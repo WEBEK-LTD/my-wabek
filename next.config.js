@@ -4,6 +4,13 @@ const nextConfig = {
     return [
       // The in-app docs moved to the public documentation site.
       { source: '/dashboard/docs', destination: '/docs', permanent: false },
+      // Short legal links used by the mobile app (Terms / EULA, Privacy) and the App Store listing.
+      { source: '/terms', destination: '/legal/terms', permanent: true },
+      { source: '/eula', destination: '/legal/terms', permanent: true },
+      { source: '/privacy', destination: '/legal/privacy', permanent: true },
+      { source: '/refund', destination: '/legal/refund', permanent: true },
+      { source: '/license', destination: '/legal/license', permanent: true },
+      { source: '/accessibility', destination: '/legal/accessibility', permanent: true },
     ]
   },
   async rewrites() {
