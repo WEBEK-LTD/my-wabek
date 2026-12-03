@@ -104,6 +104,63 @@ export async function sendEmail(opts: EmailOptions): Promise<boolean> {
   }
 }
 
+/**
+ * One email to many recipients, sent in BCC chunks over a single SMTP
+ * connection (recipients never see each other). Best-effort: returns how many
+ * recipients were in chunks that were accepted / failed. Stops starting new
+ * chunks once `budgetMs` has elapsed (the rest count as failed).
+ */
+export async function sendEmailBatch(
+  recipients: string[],
+  opts: { subject: string; html: string; text?: string; chunkSize?: number; budgetMs?: number },
+): Promise<{ sent: number; failed: number }> {
+  const list = Array.from(new Set(recipients.map(r => r.trim().toLowerCase()).filter(Boolean)))
+  if (!list.length) return { sent: 0, failed: 0 }
+  const config = await getSmtpConfig()
+  if (!config) {
+    console.warn('SMTP not configured — batch email not sent')
+    return { sent: 0, failed: list.length }
+  }
+  const started = Date.now()
+  const chunkSize = Math.min(Math.max(opts.chunkSize || 50, 1), 100)
+  let sent = 0
+  let failed = 0
+  try {
+    const nodemailer = await import('nodemailer')
+    const transporter = nodemailer.createTransport({
+      host: config.host,
+      port: config.port,
+      secure: config.secure,
+      requireTLS: !config.secure && config.port === 587,
+      auth: { user: config.username, pass: config.password },
+      tls: { rejectUnauthorized: false },
+    })
+    for (let i = 0; i < list.length; i += chunkSize) {
+      const chunk = list.slice(i, i + chunkSize)
+      if (opts.budgetMs && Date.now() - started > opts.budgetMs) { failed += list.length - i; break }
+      try {
+        await transporter.sendMail({
+          from: `"${config.from_name}" <${config.from_email}>`,
+          to: config.from_email,
+          bcc: chunk,
+          subject: opts.subject,
+          html: opts.html,
+          text: opts.text,
+        })
+        sent += chunk.length
+      } catch (e) {
+        console.error('Batch email chunk error:', e instanceof Error ? e.message : e)
+        failed += chunk.length
+      }
+    }
+    transporter.close()
+  } catch (e) {
+    console.error('Batch email error:', e instanceof Error ? e.message : e)
+    failed = list.length - sent
+  }
+  return { sent, failed }
+}
+
 // Email templates
 // `content` is trusted HTML built by the helpers below (which escape their inputs).
 export function emailTemplate(content: string, rawBrandName = 'WABEK', rawBrandColor = '#00D46A'): string {
