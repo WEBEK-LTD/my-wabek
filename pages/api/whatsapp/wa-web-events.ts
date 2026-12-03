@@ -3,10 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { safeEqual } from '@/lib/security'
 import { uploadMediaBuffer, parseDataUrl } from '@/lib/media-storage'
 import { isValidInstanceId } from '@/lib/wa-web'
-import { processChatbotMessage } from '@/lib/chatbot-engine'
-import { processAIReply } from '@/lib/ai-engine'
+import { runInboundBots } from '@/lib/bot-orchestrator'
 import { insertMessage } from '@/lib/message-insert'
-import { executeAutomationFlow } from '@/lib/automation-engine'
 import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected } from '@/lib/notifications'
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
@@ -14,6 +12,12 @@ import { handleOptKeyword } from '@/lib/opt-out'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
+
+// Bots must have finished (or scheduled the rest) within this time, so the
+// event is answered before the function's own timeout (Netlify: 10 s by
+// default) freezes it. Raise WA_WEB_EVENT_BUDGET_MS only together with the
+// function timeout (Site settings → Functions).
+const EVENT_BUDGET_MS = Math.min(Math.max(parseInt(process.env.WA_WEB_EVENT_BUDGET_MS || '', 10) || 7500, 3000), 25000)
 
 /** Accepted event secrets: WA_WEB_SERVER_SECRET (as before) and, if set, WABEK_EVENTS_SECRET. */
 function eventSecrets(): string[] {
@@ -63,6 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
+  const startedAt = Date.now()
   const db = supabaseAdmin()
   const { event, instanceId } = req.body || {}
   // Outgoing webhooks run alongside bot replies and are awaited at the end
@@ -231,39 +236,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
 
-        // Run automation flows
-        if (content) {
-          await executeAutomationFlow({
-            userId: instance.user_id,
-            instanceId,
-            from: data.from,
-            message: content,
-          })
-        }
-        // Try chatbot flow
-        const chatbotHandled = await processChatbotMessage({
-          userId: instance.user_id,
-          instanceId: instanceId,
-          instance: instance,
-          from: data.from,
-          message: content,
-          contactName: data.pushName,
-          contactId,
+        // Bot replies — automation → chatbot → AI, at most one of them
+        // answers. Long delays and AI replies that do not fit in the time
+        // budget are scheduled (bot_scheduled_jobs, run by the cron).
+        const responder = await runInboundBots({
+          instance, from: data.from, message: content, contactId,
+          contactName: data.pushName, deadline: startedAt + EVENT_BUDGET_MS, emit,
         })
-        console.log(`[WEBHOOK] chatbot done, handled=${chatbotHandled}`)
-        if (chatbotHandled) break
-
-        // AI fallback — only if chatbot didn't handle it
-        console.log(`[WEBHOOK] chatbotHandled=${chatbotHandled}, calling AI...`)
-        await processAIReply({
-          userId: instance.user_id,
-          instanceId: instanceId,
-          instance: instance,
-          from: data.from,
-          message: content,
-          contactName: data.pushName,
-          contactId: contactId,
-        })
+        console.log(`[wa-web-events] bot reply by ${responder || 'none'}`)
         break
       }
 
