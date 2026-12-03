@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useAuthStore } from '@/lib/store'
+import { SsrLangContext } from '@/lib/i18n-ssr'
 import { translations, Language, TranslationKey, LANGUAGES, getStoredLang, DEFAULT_LANG } from '@/lib/i18n'
 
 const SUPPORTED = LANGUAGES.map(l => l.code)
@@ -16,7 +17,9 @@ let hydrated = false
  */
 export function useTranslation() {
   const userLang = useAuthStore(s => s.user?.language)
-  const [deviceLang, setDeviceLang] = useState<string>(() => (hydrated ? getStoredLang() : DEFAULT_LANG))
+  // Server-rendered public pages (e.g. /pricing?lang=fr) hydrate in the language they were rendered in.
+  const ssrLang = useContext(SsrLangContext)
+  const [deviceLang, setDeviceLang] = useState<string>(() => (hydrated ? getStoredLang() : (ssrLang || DEFAULT_LANG)))
 
   useEffect(() => {
     hydrated = true

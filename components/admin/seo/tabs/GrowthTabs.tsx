@@ -1,14 +1,15 @@
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import {
-  ArrowTopRightOnSquareIcon, ArrowUturnRightIcon, CameraIcon, ExclamationTriangleIcon, KeyIcon, LightBulbIcon, LinkIcon, PlusIcon, SignalIcon, TrashIcon, TrophyIcon,
+  ArrowTopRightOnSquareIcon, ArrowUturnRightIcon, CameraIcon, ExclamationTriangleIcon, KeyIcon, LightBulbIcon, LinkIcon, MagnifyingGlassIcon, PlusIcon, SignalIcon, TrashIcon, TrophyIcon,
 } from '@heroicons/react/24/outline'
 import { CheckCircleIcon } from '@heroicons/react/20/solid'
-import { Badge, Button, Input, Select, StatCard, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
+import { Badge, Button, Input, Select, StatCard, Switch, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
 import { useAdminT } from '../../i18n'
 import { CopyButton, Notice } from '../../shared'
 import { KEYWORD_DATA, LONGTAIL } from '../data'
-import { fmtRedirects, type SeoState } from '../useSeoAdmin'
+import type { Redirect, SeoState } from '../useSeoAdmin'
+import { matchRedirect, normalizeRedirect, redirectIssues } from '@/lib/seo/redirects'
 import { ListRow, SeoCard } from '../ui'
 import messages from '@/locales/admin/seo/growth'
 
@@ -250,75 +251,79 @@ export function BacklinksTab() {
   )
 }
 
-/* ── Redirects ── */
+/* ── Redirects (applied live by middleware.ts) ── */
 export function RedirectsTab({ s }: { s: SeoState }) {
   const { t } = useAdminT(messages)
-  // Real checks over the configured list.
+  const [test, setTest] = useState('')
   const issues = useMemo(() => {
-    const byFrom = new Map(s.redirects.map(r => [r.from, r]))
-    const chains: string[] = []
-    const loops: string[] = []
-    for (const r of s.redirects) {
-      const seen = new Set([r.from])
-      let cur = byFrom.get(r.to)
-      const path = [r.from, r.to]
-      while (cur) {
-        if (seen.has(cur.from) || seen.has(cur.to)) { loops.push(path.join(' → ')); break }
-        seen.add(cur.from); path.push(cur.to); cur = byFrom.get(cur.to)
-      }
-      if (path.length > 2 && !loops.includes(path.join(' → '))) chains.push(path.join(' → '))
-    }
-    const dupes = s.redirects.filter((r, i) => s.redirects.findIndex(x => x.from === r.from) !== i).map(r => r.from)
-    return { chains, loops: [...new Set(loops)], dupes: [...new Set(dupes)] }
+    const { chains, loops } = redirectIssues(s.redirects)
+    const seen = new Set<string>()
+    const dupes = s.redirects.filter(r => { const d = seen.has(r.from); seen.add(r.from); return d }).map(r => r.from)
+    return { chains, loops, dupes: Array.from(new Set(dupes)) }
   }, [s.redirects])
+  const candidate = normalizeRedirect({ ...s.newRedirect, active: true })
+  const invalidNew = !!(s.newRedirect.from || s.newRedirect.to) && !candidate
   const add = () => {
-    if (!s.newRedirect.from || !s.newRedirect.to) return
-    s.setRedirects(prev => [...prev, { ...s.newRedirect, active: true }])
-    s.setNewRedirect({ from: '', to: '', type: '301' })
+    if (!candidate) return
+    s.setRedirects(prev => [...prev.filter(r => r.from !== candidate.from), candidate])
+    s.setNewRedirect({ from: '', to: '', status: 301 })
   }
-  const out = fmtRedirects(s.redirects)
+  const update = (i: number, patch: Partial<Redirect>) => s.setRedirects(prev => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const testPath = test.trim() ? (() => { try { return new URL(test.trim(), s.siteUrl) } catch { return null } })() : null
+  const hit = testPath ? matchRedirect(s.redirects, testPath.pathname, testPath.search) : null
+  const statusOptions = [301, 302, 307, 308].map(n => ({ value: String(n), label: String(n) }))
   return (
     <div className="grid gap-5 xl:grid-cols-5">
-      <SeoCard className="xl:col-span-3" icon={ArrowUturnRightIcon} title={t('redirectManager')} subtitle={t('listSavedDatabaseCopy')}>
+      <SeoCard className="xl:col-span-3" icon={ArrowUturnRightIcon} title={t('redirectManager')} subtitle={t('redirectsLiveHint')}
+        action={<Button size="sm" loading={s.savingRedirects} disabled={!s.redirectsDirty || !s.formLoaded} onClick={() => s.saveRedirects()}>{t('saveRedirects')}</Button>}>
+        {s.redirectsDirty && <Notice tone="warning">{t('unsavedRedirects')}</Notice>}
         <ul className="space-y-2">
           {s.redirects.map((r, i) => (
-            <li key={i} dir="ltr" className="flex items-center gap-2.5 rounded-xl bg-surface-2 px-3 py-2.5">
-              <Badge size="sm" tone={r.type === '301' ? 'success' : 'brand'}>{r.type}</Badge>
+            <li key={r.from + i} dir="ltr" className={cn('flex flex-wrap items-center gap-2.5 rounded-xl bg-surface-2 px-3 py-2.5', !r.active && 'opacity-60')}>
+              <Switch size="sm" checked={r.active} onChange={v => update(i, { active: v })} aria-label={t('activeRedirect', { from: r.from })} />
               <code className="min-w-0 flex-1 truncate font-mono text-xs text-link">{r.from}</code>
               <span className="text-xs text-muted">→</span>
               <code className="min-w-0 flex-1 truncate font-mono text-xs text-success">{r.to}</code>
+              <Select size="sm" className="w-20" value={String(r.status)} onChange={e => update(i, { status: Number(e.target.value) as Redirect['status'] })} options={statusOptions} aria-label={t('type')} />
               <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('delete', { from: r.from })} onClick={() => s.setRedirects(prev => prev.filter((_, j) => j !== i))} />
             </li>
           ))}
           {!s.redirects.length && <li className="rounded-xl bg-surface-2 px-4 py-6 text-center text-sm text-muted">{t('noRedirects')}</li>}
         </ul>
         <form className="grid gap-2 sm:grid-cols-[1fr_1fr_96px_auto]" onSubmit={e => { e.preventDefault(); add() }}>
-          <Input dir="ltr" className="font-mono" value={s.newRedirect.from} onChange={e => s.setNewRedirect(r => ({ ...r, from: e.target.value }))} placeholder="/old-page" aria-label={t('from')} />
-          <Input dir="ltr" className="font-mono" value={s.newRedirect.to} onChange={e => s.setNewRedirect(r => ({ ...r, to: e.target.value }))} placeholder="/new-page" aria-label={t('to')} />
-          <Select value={s.newRedirect.type} onChange={e => s.setNewRedirect(r => ({ ...r, type: e.target.value }))} options={[{ value: '301', label: '301' }, { value: '302', label: '302' }]} aria-label={t('type')} />
-          <Button type="submit" icon={PlusIcon} disabled={!s.newRedirect.from || !s.newRedirect.to}>{t('add')}</Button>
+          <Input dir="ltr" className="font-mono" value={s.newRedirect.from} onChange={e => s.setNewRedirect(r => ({ ...r, from: e.target.value }))} placeholder="/old-page" aria-label={t('from')} invalid={invalidNew} />
+          <Input dir="ltr" className="font-mono" value={s.newRedirect.to} onChange={e => s.setNewRedirect(r => ({ ...r, to: e.target.value }))} placeholder="/new-page" aria-label={t('to')} invalid={invalidNew} />
+          <Select value={String(s.newRedirect.status)} onChange={e => s.setNewRedirect(r => ({ ...r, status: Number(e.target.value) as Redirect['status'] }))} options={statusOptions} aria-label={t('type')} />
+          <Button type="submit" icon={PlusIcon} disabled={!candidate}>{t('add')}</Button>
         </form>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between"><p className="text-xs font-semibold text-muted">{t('netlifyTomlOutput')}</p><CopyButton size="xs" text={out} label={t('copy')} /></div>
-          <pre dir="ltr" className="max-h-64 overflow-auto rounded-xl bg-surface-2 p-3 text-start font-mono text-xs text-body">{out || '—'}</pre>
-        </div>
+        <p className={cn('text-xs', invalidNew ? 'text-danger' : 'text-muted')}>{invalidNew ? t('invalidRedirect') : t('redirectSyntaxHint')}</p>
       </SeoCard>
-      <SeoCard className="xl:col-span-2" icon={ExclamationTriangleIcon} title={t('redirectIssues')} subtitle={t('computedCurrentList')}>
-        {[
-          { k: t('chains'), items: issues.chains, fix: t('pointFirstUrlStraight') },
-          { k: t('loops'), items: issues.loops, fix: t('removeOneRedirectBreak') },
-          { k: t('duplicateSources'), items: issues.dupes, fix: t('keepSingleRedirectPer') },
-        ].map(row => (
-          <div key={row.k} className="rounded-xl bg-surface-2 p-3.5">
-            <div className="flex items-center gap-2">
-              {row.items.length ? <ExclamationTriangleIcon className="h-4 w-4 text-warning" aria-hidden="true" /> : <CheckCircleIcon className="h-4 w-4 text-success" aria-hidden="true" />}
-              <p className="text-sm font-medium text-ink">{row.k}</p>
-              <span className="ms-auto text-xs text-muted">{row.items.length ? row.items.length : t('none')}</span>
+      <div className="space-y-5 xl:col-span-2">
+        <SeoCard icon={MagnifyingGlassIcon} title={t('testUrl')} subtitle={t('testUrlHint')}>
+          <Input dir="ltr" className="font-mono" value={test} onChange={e => setTest(e.target.value)} placeholder="/old/page?utm_source=x" aria-label={t('testUrl')} />
+          {test.trim() && (
+            hit
+              ? <p dir="ltr" className="text-start font-mono text-xs text-success">{hit.status} → {hit.to}</p>
+              : <p className="text-xs text-muted">{t('noRuleMatches')}</p>
+          )}
+        </SeoCard>
+        <SeoCard icon={ExclamationTriangleIcon} title={t('redirectIssues')} subtitle={t('computedCurrentList')}>
+          {[
+            { k: t('chains'), items: issues.chains, fix: t('pointFirstUrlStraight') },
+            { k: t('loops'), items: issues.loops, fix: t('removeOneRedirectBreak') },
+            { k: t('duplicateSources'), items: issues.dupes, fix: t('keepSingleRedirectPer') },
+          ].map(row => (
+            <div key={row.k} className="rounded-xl bg-surface-2 p-3.5">
+              <div className="flex items-center gap-2">
+                {row.items.length ? <ExclamationTriangleIcon className="h-4 w-4 text-warning" aria-hidden="true" /> : <CheckCircleIcon className="h-4 w-4 text-success" aria-hidden="true" />}
+                <p className="text-sm font-medium text-ink">{row.k}</p>
+                <span className="ms-auto text-xs text-muted">{row.items.length ? row.items.length : t('none')}</span>
+              </div>
+              {row.items.length > 0 && <><ul dir="ltr" className="mt-2 space-y-0.5 text-start font-mono text-2xs text-body">{row.items.map(x => <li key={x}>{x}</li>)}</ul><p className="mt-1.5 text-xs text-warning">{row.fix}</p></>}
             </div>
-            {row.items.length > 0 && <><ul dir="ltr" className="mt-2 space-y-0.5 text-start font-mono text-2xs text-body">{row.items.map(x => <li key={x}>{x}</li>)}</ul><p className="mt-1.5 text-xs text-warning">{row.fix}</p></>}
-          </div>
-        ))}
-      </SeoCard>
+          ))}
+        </SeoCard>
+      </div>
     </div>
   )
 }

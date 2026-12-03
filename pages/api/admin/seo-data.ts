@@ -1,6 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { normalizeRedirects } from '@/lib/seo/redirects'
+import { invalidateSeoCache } from '@/lib/seo/server'
 
 // Keys for different SEO data types
 const KEYS = {
@@ -35,7 +37,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const raw = req.query.type
     const key = keyFor(Array.isArray(raw) ? raw[0] : raw)
     if (!key) return res.status(400).json({ error: 'Invalid type' })
-    const { data } = await db.from('system_settings').select('value').eq('key', key).maybeSingle()
+    const { data, error } = await db.from('system_settings').select('value').eq('key', key).maybeSingle()
+    if (error) {
+      console.error('[admin seo-data] load failed:', error.message)
+      return res.status(500).json({ error: 'Failed to load' })
+    }
     return res.status(200).json({ data: data?.value || null })
   }
 
@@ -44,11 +50,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const key = keyFor(type)
     if (!key) return res.status(400).json({ error: 'Invalid type' })
     if (data === undefined || data === null) return res.status(400).json({ error: 'data is required' })
-    const { error } = await db.from('system_settings').upsert({ key, value: data, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+    // Redirects are live (middleware.ts): only valid rules are stored.
+    const value = type === 'redirects' ? normalizeRedirects(data) : data
+    const { error } = await db.from('system_settings').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' })
     if (error) {
       console.error('[admin seo-data] save failed:', error.message)
       return res.status(500).json({ error: 'Failed to save' })
     }
+    if (type === 'redirects') invalidateSeoCache()
     return res.status(200).json({ success: true })
   }
 

@@ -4,6 +4,9 @@ import common from '../common'
 export default defineMessages({
   en: {
     ...common.en,
+    loadError: "The SEO settings could not be loaded. Saving is disabled until the page is reloaded.",
+    pagesIndexable: "Indexable pages",
+    pageSeo: "Page SEO",
     audit: 'Audit',
     pageAnalyzer: 'Page analyzer',
     contentSeo: 'Content SEO',
@@ -37,6 +40,9 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    loadError: "تعذر تحميل إعدادات SEO. الحفظ معطل حتى إعادة تحميل الصفحة.",
+    pagesIndexable: "صفحات قابلة للفهرسة",
+    pageSeo: "SEO الصفحات",
     audit: 'التدقيق',
     pageAnalyzer: 'محلل الصفحات',
     contentSeo: 'المحتوى',
@@ -70,6 +76,9 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    loadError: "Impossible de charger les réglages SEO. L’enregistrement est désactivé jusqu’au rechargement.",
+    pagesIndexable: "Pages indexables",
+    pageSeo: "SEO des pages",
     audit: 'Audit',
     pageAnalyzer: 'Analyse des pages',
     contentSeo: 'SEO du contenu',
@@ -103,6 +112,9 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    loadError: "SEO ayarları yüklenemedi. Sayfa yeniden yüklenene kadar kaydetme devre dışı.",
+    pagesIndexable: "Dizinlenebilir sayfalar",
+    pageSeo: "Sayfa SEO’su",
     audit: 'Denetim',
     pageAnalyzer: 'Sayfa analizi',
     contentSeo: 'İçerik SEO’su',

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
-import Head from 'next/head'
 import Link from 'next/link'
 import { CalendarDaysIcon, ChevronDownIcon, DocumentTextIcon, PrinterIcon, ScaleIcon } from '@heroicons/react/24/outline'
 import { useT } from '@/lib/i18n-local'
+import { PageSeo } from '@/components/seo/PageSeo'
+import seoMessages from '@/locales/public/seo'
 import messages from '@/locales/public/marketing'
 import { Button } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
@@ -46,6 +47,8 @@ interface NavItem { id: string; text: string }
  */
 export function LegalLayout({ lang, dir, onLangChange, active, headTitle, eyebrow, title, description, updated, meta, docDir, toc, children }: LegalLayoutProps) {
   const { t } = useT(messages)
+  const { t: ts } = useT(seoMessages)
+  const pageTitle = typeof title === 'string' ? title : undefined
   const bodyRef = useRef<HTMLDivElement>(null)
   const [nav, setNav] = useState<NavItem[]>([])
   const [current, setCurrent] = useState('')
@@ -94,10 +97,12 @@ export function LegalLayout({ lang, dir, onLangChange, active, headTitle, eyebro
 
   return (
     <>
-      <Head>
-        <link rel="icon" href="/brand/favicon-32.png" />
-        <title>{headTitle}</title>
-      </Head>
+      <PageSeo
+        title={pageTitle}
+        absoluteTitle={pageTitle ? undefined : headTitle}
+        description={typeof description === 'string' ? description : undefined}
+        crumbs={[{ name: ts('crumb_legal'), path: '/legal' }, { name: pageTitle || headTitle, path: active }]}
+      />
       <MarketingPage active={active} lang={lang} dir={dir} onLangChange={onLangChange}>
         {/* Title block */}
         <header className="border-b border-line bg-surface print:border-0 print:bg-transparent">

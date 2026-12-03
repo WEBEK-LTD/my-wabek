@@ -47,11 +47,15 @@ export function fallbackPlans(t: PlanT): PublicPlan[] {
   ]
 }
 
-/** Loads the plans from /api/plans, falling back to the original catalogue when none are published. */
-export function usePublicPlans() {
+/**
+ * Loads the plans from /api/plans, falling back to the original catalogue when none are published.
+ * `initial`: plans already loaded by the server render (public pages using withSeo({ plans: true }));
+ * the browser then skips the request, so prices are part of the server HTML.
+ */
+export function usePublicPlans(initial?: PublicPlan[] | null) {
   const { t, lang } = useT(messages)
-  const [apiPlans, setApiPlans] = useState<PublicPlan[] | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [apiPlans, setApiPlans] = useState<PublicPlan[] | null>(initial ?? null)
+  const [loading, setLoading] = useState(initial == null)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -61,7 +65,7 @@ export function usePublicPlans() {
       .finally(() => setLoading(false))
   }, [])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { if (initial == null) load() }, [load]) // eslint-disable-line react-hooks/exhaustive-deps
   const isFallback = !loading && (!apiPlans || apiPlans.length === 0)
   const plans = useMemo(
     () => (isFallback ? fallbackPlans(t) : (apiPlans || []).map(p => localizePlan(p, lang))),

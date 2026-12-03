@@ -3,15 +3,34 @@ import React from 'react'
 import {
   ArrowPathIcon, ArrowTopRightOnSquareIcon, BoltIcon, BugAntIcon, DocumentMagnifyingGlassIcon, ExclamationTriangleIcon, GlobeAltIcon, LinkIcon, MagnifyingGlassIcon, ShareIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, EmptyState, StatCard, Tooltip, cn } from '@/components/ui'
+import { Badge, Button, Card, EmptyState, ProgressBar, Select, StatCard, Tooltip, cn } from '@/components/ui'
 import { useAdminT } from '../../i18n'
 import { Notice, ScoreRing } from '../../shared'
 import { PUBLIC_PAGES, type PublicPage } from '../data'
-import type { SeoState } from '../useSeoAdmin'
-import { Check, ListRow, Meter, ScoreBadge, SeoCard, SerpPreview, usePageLabel } from '../ui'
+import { scoreKey, type AuditBase, type SeoState } from '../useSeoAdmin'
+import type { SeoLang } from '@/lib/seo/config'
+import { Check, ListRow, Meter, ScoreBadge, SeoCard, SerpPreview, useIssueText, usePageLabel } from '../ui'
 import messages from '@/locales/admin/seo/audit'
 
-function PageHead({ page, children, extra }: { page: PublicPage; children?: React.ReactNode; extra?: React.ReactNode }) {
+const CONTENT_PAGES = PUBLIC_PAGES.filter(p => p.kind !== 'legal')
+
+/** Language + target (live site / this deployment) for the audits. */
+export function AuditToolbar({ s, langs = true }: { s: SeoState; langs?: boolean }) {
+  const { t } = useAdminT(messages)
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {langs && (
+        <Select size="sm" aria-label={t('auditLanguage')} className="w-44" value={s.auditLang || 'ar'}
+          onChange={e => s.setAuditLang(e.target.value === 'ar' ? null : e.target.value as SeoLang)}
+          options={[{ value: 'ar', label: 'العربية (x-default)' }, { value: 'en', label: 'English (?lang=en)' }, { value: 'fr', label: 'Français (?lang=fr)' }, { value: 'tr', label: 'Türkçe (?lang=tr)' }]} />
+      )}
+      <Select size="sm" aria-label={t('auditTarget')} className="w-52" value={s.auditBase} onChange={e => s.setAuditBase(e.target.value as AuditBase)}
+        options={[{ value: 'site', label: t('targetSite', { host: s.siteUrl.replace(/^https?:\/\//, '') }) }, { value: 'current', label: t('targetCurrent') }]} />
+    </div>
+  )
+}
+
+function PageHead({ page, children, extra, href }: { page: PublicPage; children?: React.ReactNode; extra?: React.ReactNode; href?: string }) {
   const { t } = useAdminT(messages)
   const label = usePageLabel()
   return (
@@ -22,7 +41,7 @@ function PageHead({ page, children, extra }: { page: PublicPage; children?: Reac
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {children}
-        <Tooltip content={t('openPage')}><Button size="icon-sm" variant="ghost" icon={ArrowTopRightOnSquareIcon} href={page.path} external aria-label={t('openAlt', { page: label(page) })} /></Tooltip>
+        <Tooltip content={t('openPage')}><Button size="icon-sm" variant="ghost" icon={ArrowTopRightOnSquareIcon} href={href || page.path} external aria-label={t('openAlt', { page: label(page) })} /></Tooltip>
       </div>
     </div>
   )
@@ -30,43 +49,75 @@ function PageHead({ page, children, extra }: { page: PublicPage; children?: Reac
 
 /* ── Page analyzer ── */
 export function PagesTab({ s }: { s: SeoState }) {
-  const { t, tn } = useAdminT(messages)
+  const { t, tn, fmtDateTime } = useAdminT(messages)
+  const issueText = useIssueText()
+  const connected = !!s.gscStatus?.connected
+  const urlFor = (path: string) => s.siteUrl + (path === '/' ? '/' : path) + (s.auditLang ? `?lang=${s.auditLang}` : '')
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">{t('liveAnalysisDeployedPages')}</p>
-        <Button size="sm" variant="secondary" icon={ArrowPathIcon} loading={s.analyzeAll} onClick={s.runAnalyzeAll}>{t('analyzeAll')}</Button>
+        <p className="max-w-xl text-sm text-muted">{t('liveAnalysisDeployedPages')}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <AuditToolbar s={s} />
+          <Button size="sm" variant="secondary" icon={ArrowPathIcon} loading={s.analyzeAll} onClick={s.runAnalyzeAll}>{t('analyzeAll')}</Button>
+        </div>
       </div>
       {PUBLIC_PAGES.map(page => {
-        const sc = s.pageScores[page.path]
-        const busy = s.analyzing === page.path
+        const key = scoreKey(page.path, s.auditLang)
+        const sc = s.pageScores[key]
+        const busy = s.analyzing === key
+        const insp = s.inspections[key]
+        const issues: { code?: string; severity?: string }[] = Array.isArray(sc?.issues) ? sc.issues : []
+        const errors = issues.filter(i => i.severity === 'error')
+        const warnings = issues.filter(i => i.severity !== 'error')
         return (
           <Card key={page.path} className="space-y-4">
-            <PageHead page={page} extra={sc && !sc.error ? <><ScoreBadge score={sc.score} /><Badge size="sm" tone={sc.indexed ? 'success' : 'danger'}>{sc.indexed ? t('indexed') : t('notIndexed')}</Badge></> : undefined}>
+            <PageHead page={page} href={urlFor(page.path)} extra={sc && !sc.error ? <><ScoreBadge score={sc.score} /><Badge size="sm" tone={sc.indexed ? 'success' : 'danger'}>{sc.indexed ? t('indexable') : t('notIndexable')}</Badge></> : undefined}>
               {sc && !sc.error && <ScoreRing value={sc.score} size={48} />}
+              {connected && <Button size="sm" variant="ghost" icon={GlobeAltIcon} loading={s.inspecting === key} onClick={() => s.inspectUrl(page.path)}>{t('googleStatus')}</Button>}
               <Button size="sm" variant="secondary" icon={sc ? ArrowPathIcon : MagnifyingGlassIcon} loading={busy} onClick={() => s.analyzePage(page.path)}>{sc ? t('reRun') : t('analyze')}</Button>
             </PageHead>
-            {sc?.error && <Notice tone="danger" icon={ExclamationTriangleIcon}>{(sc.issues || []).join(' · ')}</Notice>}
+            {insp && (
+              <ListRow end={insp.link ? <Button size="xs" variant="ghost" href={insp.link} external iconEnd={ArrowTopRightOnSquareIcon}>{t('open')}</Button> : undefined}>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge size="sm" tone={insp.verdict === 'PASS' ? 'success' : insp.verdict === 'FAIL' ? 'danger' : 'warning'}><span dir="ltr">Google: {insp.verdict}</span></Badge>
+                  <span dir="ltr" className="text-body">{insp.coverageState}</span>
+                  {insp.lastCrawlTime && <span className="text-muted">{t('lastCrawl', { when: fmtDateTime(insp.lastCrawlTime) })}</span>}
+                </div>
+              </ListRow>
+            )}
+            {sc?.error && <Notice tone="danger" icon={ExclamationTriangleIcon}>{sc.message || issues.map(issueText).join(' · ')}</Notice>}
             {sc && !sc.error && (
               <>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <Meter label={t('title')} value={sc.title} detail={sc.titleLen ? t('chars', { titleLen: sc.titleLen }) : undefined} />
+                  <Meter label={t('title')} value={sc.titleScore ?? sc.title} detail={sc.titleLen ? t('chars', { titleLen: sc.titleLen }) : undefined} />
                   <Meter label={t('metaDesc')} value={sc.meta} detail={sc.metaLen ? t('chars2', { metaLen: sc.metaLen }) : undefined} />
-                  <Meter label="H1" value={sc.h1} detail={sc.h1Count !== undefined ? t('found', { h1Count: sc.h1Count }) : undefined} />
-                  <Meter label={t('speed')} value={sc.speed} detail={sc.sizeKB ? `${sc.sizeKB}KB` : undefined} />
+                  <Meter label="H1" value={sc.h1Score ?? sc.h1} detail={sc.h1Count !== undefined ? t('found', { h1Count: sc.h1Count }) : undefined} />
+                  <Meter label={t('speed')} value={sc.speed} detail={sc.ms ? `${sc.ms} ms · ${sc.sizeKB} KB` : undefined} />
                   <Meter label={t('mobile')} value={sc.mobile} detail="Viewport" />
                 </div>
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-                  <Check ok={!!sc.hasCanonical} label={t('canonicalUrl')} />
+                  <Check ok={!!sc.hasCanonical && sc.canonicalSelf !== false} label={t('canonicalUrl')} />
+                  <Check ok={(sc.hreflang || []).length >= 5} label={t('hreflangCount', { n: (sc.hreflang || []).length })} />
                   <Check ok={!!sc.hasOgImage} label={t('ogImage')} />
-                  <Check ok={!!sc.hasStructuredData} label={t('structuredData')} />
+                  <Check ok={!!sc.hasStructuredData && !sc.jsonLdErrors} label={(sc.jsonLdTypes || []).length ? (sc.jsonLdTypes as string[]).join(', ') : t('structuredData')} />
                   <Check ok={!sc.imgWithoutAlt} label={t('altText')} />
+                  <Check ok={!sc.noindex && !sc.blockedByRobots} label={t('robotsAllowed')} />
+                  <Check ok={!!sc.htmlLang && String(sc.htmlLang).slice(0, 2) === (s.auditLang || 'ar')} label={<span dir="ltr">{`<html lang="${sc.htmlLang || '—'}">`}</span>} />
+                  <Check ok={!!sc.twitterCard} label={t('twitterCard')} />
                 </div>
-                {sc.issues?.length > 0 && (
-                  <Notice tone="danger" icon={ExclamationTriangleIcon} title={tn('issuesFound', sc.issues.length, { n: sc.issues.length })}>
-                    <ul className="mt-1 list-disc space-y-0.5 ps-4">{sc.issues.map((iss: string, i: number) => <li key={i}>{iss}</li>)}</ul>
+                {sc.title && <SerpPreview title={sc.title} url={String(sc.finalUrl || urlFor(page.path)).replace(/^https?:\/\//, '')} description={sc.description} />}
+                {errors.length > 0 && (
+                  <Notice tone="danger" icon={ExclamationTriangleIcon} title={tn('issuesFound', errors.length, { n: errors.length })}>
+                    <ul className="mt-1 list-disc space-y-0.5 ps-4">{errors.map((iss, i) => <li key={i}>{issueText(iss)}</li>)}</ul>
                   </Notice>
                 )}
+                {warnings.length > 0 && (
+                  <Notice tone="warning" title={tn('warningsFound', warnings.length, { n: warnings.length })}>
+                    <ul className="mt-1 list-disc space-y-0.5 ps-4">{warnings.map((iss, i) => <li key={i}>{issueText(iss)}</li>)}</ul>
+                  </Notice>
+                )}
+                {sc.checkedAt && <p className="text-2xs text-muted">{t('checkedAt', { when: fmtDateTime(sc.checkedAt) })}</p>}
               </>
             )}
           </Card>
@@ -83,9 +134,12 @@ export function ContentTab({ s }: { s: SeoState }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">{t('fetchesRealHtmlChecks')}</p>
-        <Button size="sm" variant="secondary" icon={ArrowPathIcon} loading={s.parseAll} onClick={s.runParseAll}>{t('parseAllPages')}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <AuditToolbar s={s} langs={false} />
+          <Button size="sm" variant="secondary" icon={ArrowPathIcon} loading={s.parseAll} onClick={s.runParseAll}>{t('parseAllPages')}</Button>
+        </div>
       </div>
-      {PUBLIC_PAGES.slice(0, 7).map(page => {
+      {CONTENT_PAGES.map(page => {
         const d = s.parsedPages[page.path]
         const busy = s.parsing === page.path
         const topKws = d?.keywords ? Object.entries(d.keywords).slice(0, 8) : []
@@ -153,38 +207,58 @@ export function ContentTab({ s }: { s: SeoState }) {
   )
 }
 
-/* ── Crawl monitor ── */
+/* ── Crawl monitor (every page × every language) ── */
 export function CrawlTab({ s }: { s: SeoState }) {
   const { t, fmtNumber, tn } = useAdminT(messages)
   const pageLabel = usePageLabel()
+  const issueText = useIssueText()
   const rows = Array.isArray(s.crawlResults) ? s.crawlResults.filter(Boolean) : []
+  const ok = (r: { status?: unknown }) => r.status === 200
+  const counts = rows.flatMap(r => (Array.isArray(r.codes) ? r.codes : []) as string[])
+    .reduce<Record<string, number>>((m, c) => { m[c] = (m[c] || 0) + 1; return m }, {})
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8)
   return (
     <div className="space-y-5">
       {rows.length > 0 && (
-        <div className="grid grid-cols-3 gap-3.5">
-          <StatCard label={t('pagesOk')} value={fmtNumber(rows.filter(r => r.status === 200).length)} subTone="success" />
-          <StatCard label={t('errors')} value={fmtNumber(rows.filter(r => r.status !== 200).length)} subTone="danger" />
+        <div className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
+          <StatCard label={t('pagesOk')} value={fmtNumber(rows.filter(ok).length)} sub={t('ofUrls', { n: fmtNumber(rows.length) })} subTone="success" />
+          <StatCard label={t('errors')} value={fmtNumber(rows.filter(r => !ok(r)).length)} subTone="danger" />
+          <StatCard label={t('indexableUrls')} value={fmtNumber(rows.filter(r => r.indexed).length)} />
           <StatCard label={t('totalIssues')} value={fmtNumber(rows.reduce((a, r) => a + (r?.issues || 0), 0))} />
         </div>
       )}
       <SeoCard icon={BugAntIcon} title={t('siteCrawlMonitor')} subtitle={t('crawlsPublicPagesDetects')}
-        action={<Button size="sm" icon={BugAntIcon} loading={s.crawling} onClick={s.runCrawl}>{t('runFullCrawl')}</Button>}>
+        action={<div className="flex flex-wrap items-center gap-2"><AuditToolbar s={s} langs={false} /><Button size="sm" icon={BugAntIcon} loading={s.crawling} onClick={s.runCrawl}>{t('runFullCrawl')}</Button></div>}>
+        {s.crawling && <ProgressBar value={s.crawlProgress} max={100} size="sm" aria-label={t('runFullCrawl')} />}
+        {top.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-muted">{t('mostCommonIssues')}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {top.map(([code, n]) => <Badge key={code} size="sm" tone="warning">{issueText({ code, params: { n: '#', ms: '#', kb: '#', status: '#', tags: 'og', url: '…', actual: '?', expected: '?' } })} · {fmtNumber(n)}</Badge>)}
+            </div>
+          </div>
+        )}
         {rows.length === 0 ? (
           <EmptyState size="sm" icon={BugAntIcon} title={t('noCrawlResultsYet')} description={t('runCrawlAnalyzeAll')} />
         ) : (
-          <ul className="space-y-2">
+          <ul className="max-h-[640px] space-y-2 overflow-y-auto pe-1">
             {rows.map((r: any, i: number) => {
-              const bad = r.status === 404 || r.status === 'error'
+              const bad = !ok(r)
               return (
                 <li key={i} className={cn('flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5', bad ? 'border border-danger/25 bg-danger-bg' : 'bg-surface-2')}>
-                  <Badge size="sm" tone={r.status === 200 ? 'success' : r.status === 404 ? 'danger' : 'neutral'}><span dir="ltr">{r.status}</span></Badge>
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm text-ink">{pageLabel(r)}</p><p dir="ltr" className="text-start font-mono text-2xs text-muted">{r.path}</p></div>
+                  <Badge size="sm" tone={ok(r) ? 'success' : 'danger'}><span dir="ltr">{r.status}</span></Badge>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-ink">{pageLabel(r)}</p>
+                    <p dir="ltr" className="text-start font-mono text-2xs text-muted">{r.path}{r.lang && r.lang !== 'ar' ? `?lang=${r.lang}` : ''}</p>
+                  </div>
                   <div className="flex flex-wrap gap-1.5 text-2xs">
+                    <Badge size="sm" tone="neutral"><span dir="ltr">{r.lang || 'ar'}</span></Badge>
                     {r.score > 0 && !isNaN(r.score) && <Badge size="sm" tone={r.score >= 80 ? 'success' : r.score >= 60 ? 'warning' : 'danger'}>SEO {Math.round(r.score)}</Badge>}
                     {r.issues > 0 && <Badge size="sm" tone="warning">{tn('issueCount', r.issues, { n: r.issues })}</Badge>}
-                    {!!r.size && <Badge size="sm" tone="neutral">{r.size}KB</Badge>}
-                    {r.hasCanonical === false && <Badge size="sm" tone="warning">{t('noCanonical')}</Badge>}
-                    {r.hasStructuredData === false && <Badge size="sm" tone="violet">{t('noSchema')}</Badge>}
+                    {ok(r) && r.indexed === false && <Badge size="sm" tone="danger">{t('notIndexable')}</Badge>}
+                    {!!r.ms && <Badge size="sm" tone="neutral"><span dir="ltr">{r.ms} ms</span></Badge>}
+                    {ok(r) && r.hasCanonical === false && <Badge size="sm" tone="warning">{t('noCanonical')}</Badge>}
+                    {ok(r) && r.hasStructuredData === false && <Badge size="sm" tone="violet">{t('noSchema')}</Badge>}
                   </div>
                 </li>
               )
@@ -211,9 +285,11 @@ export function SpeedTab({ s }: { s: SeoState }) {
   ]
   return (
     <div className="space-y-5">
-      <SeoCard icon={BoltIcon} title={t('coreWebVitals')} subtitle={t('realScoresGooglePagespeed')}>
+      <SeoCard icon={BoltIcon} title={t('coreWebVitals')} subtitle={t('realScoresGooglePagespeed')}
+        action={<div className="flex flex-wrap gap-2"><AuditToolbar s={s} langs={false} /><Select size="sm" className="w-36" aria-label={t('device')} value={s.speedStrategy} onChange={e => s.setSpeedStrategy(e.target.value as 'mobile' | 'desktop')}
+          options={[{ value: 'mobile', label: t('mobile') }, { value: 'desktop', label: t('desktop') }]} /></div>}>
         <div className="space-y-3">
-          {PUBLIC_PAGES.slice(0, 7).map(page => {
+          {CONTENT_PAGES.map(page => {
             const d = s.speedData[page.path]
             return (
               <div key={page.path} className="space-y-3 rounded-xl border border-line-soft p-4">
@@ -232,7 +308,7 @@ export function SpeedTab({ s }: { s: SeoState }) {
                       ))}
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      {[{ l: 'LCP', v: d.lcp, tip: t('should25s') }, { l: 'CLS', v: d.cls, tip: t('should01') }, { l: 'TTI', v: d.fid, tip: t('should38s') }].map(v => (
+                      {[{ l: 'LCP', v: d.lcp, tip: t('should25s') }, { l: 'CLS', v: d.cls, tip: t('should01') }, d.inp ? { l: 'INP', v: d.inp, tip: t('should200ms') } : { l: 'TBT', v: d.tbt ?? d.fid, tip: t('should200ms') }].map(v => (
                         <div key={v.l} className="rounded-xl bg-surface-2 p-2.5 text-center">
                           <p dir="ltr" className="tabular text-sm font-bold text-ink">{v.v}</p>
                           <p className="text-2xs text-muted">{v.l} · {v.tip}</p>
@@ -263,7 +339,7 @@ export function SpeedTab({ s }: { s: SeoState }) {
 export function LinksTab({ s }: { s: SeoState }) {
   const { t } = useAdminT(messages)
   const label = usePageLabel()
-  const pages = PUBLIC_PAGES.slice(0, 7)
+  const pages = CONTENT_PAGES
   const parsed = s.parsedPages
   const has = Object.keys(parsed).length > 0
 

@@ -13,7 +13,14 @@ const nextConfig = {
       { source: '/accessibility', destination: '/legal/accessibility', permanent: true },
     ]
   },
+  env: {
+    // lastmod for sitemap.xml entries without their own date (the deploy date).
+    SEO_BUILD_DATE: new Date().toISOString().slice(0, 10),
+  },
   async rewrites() {
+    // /sitemap.xml and /robots.txt are generated from the admin SEO settings
+    // (there must be no pages/sitemap.xml.tsx or pages/robots.txt.tsx: a page
+    // would win over these rewrites).
     return [
       { source: '/sitemap.xml', destination: '/api/sitemap' },
       { source: '/robots.txt', destination: '/api/robots' },

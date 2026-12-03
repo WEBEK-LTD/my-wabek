@@ -1,6 +1,9 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
-import { safeFetch } from '@/lib/security'
+import { queryLang } from '@/lib/seo/config'
+import { decodeEntities, parseAttrs } from '@/lib/seo/audit'
+import { fetchPage, requestOrigin } from '@/lib/seo/fetch-page'
+import { loadSeoConfig } from '@/lib/seo/server'
 
 interface ParseResult {
   path: string
@@ -60,32 +63,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!admin) return
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { url } = req.body || {}
-  if (typeof url !== 'string' || !url) return res.status(400).json({ error: 'url required' })
+  // { path, lang?, base?: 'site' | 'current' } (or a legacy absolute { url }).
+  const { url: rawUrl, path: rawPath, lang, base } = req.body || {}
+  let url = typeof rawUrl === 'string' && /^https?:\/\//i.test(rawUrl) ? rawUrl : ''
+  if (typeof rawPath === 'string' && /^\/[A-Za-z0-9\-._~/%]*$/.test(rawPath)) {
+    const config = await loadSeoConfig()
+    const origin = base === 'current' ? requestOrigin(req) : config.siteUrl
+    const l = queryLang(lang)
+    url = origin + rawPath + (l && l !== 'ar' ? `?lang=${l}` : '')
+  }
+  if (!url) return res.status(400).json({ error: 'url required' })
 
   try {
-    // Public http(s) hosts only; every redirect hop is re-validated; 10s / 3MB caps.
-    const response = await safeFetch(url, {
-      headers: { 'User-Agent': 'WABEK-SEO-Parser/1.0' },
-      timeoutMs: 10000,
-      maxBytes: 3 * 1024 * 1024,
-    })
+    // Public http(s) hosts only (localhost while developing); 10s / 3MB caps.
+    const response = await fetchPage(url, { timeoutMs: 10000 })
 
     if (response.status < 200 || response.status >= 300) {
       return res.status(200).json({ error: `HTTP ${response.status}`, path: url })
     }
 
-    const html = response.body.toString('utf8')
-    const path = new URL(url).pathname
+    const html = response.html
+    const path = typeof rawPath === 'string' ? rawPath : new URL(url).pathname
 
-    // Title
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
-    const title = titleMatch ? titleMatch[1].trim() : ''
-
-    // Meta description
-    const metaMatch = html.match(/name=["']description["'][^>]+content=["']([^"']+)["']/i)
-      || html.match(/content=["']([^"']+)["'][^>]*name=["']description["']/i)
-    const metaDescription = metaMatch ? metaMatch[1].trim() : ''
+    // Title / meta description (attribute order and quotes do not matter)
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    const title = titleMatch ? decodeEntities(titleMatch[1].replace(/<[^>]+>/g, '')).trim() : ''
+    const metaTag = (html.match(/<meta\b[^>]*>/gi) || []).map(parseAttrs).find(m => (m.name || '').toLowerCase() === 'description')
+    const metaDescription = (metaTag?.content || '').trim()
 
     // Headings
     const h1 = [...html.matchAll(/<h1[^>]*>(.*?)<\/h1>/gis)].map(m => m[1].replace(/<[^>]+>/g, '').trim()).filter(Boolean)
@@ -104,17 +108,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }).filter(l => l.href && !l.href.startsWith('#') && !l.href.startsWith('mailto:') && !l.href.startsWith('javascript:'))
 
     // Images
-    const imgMatches = [...html.matchAll(/<img([^>]+)>/gi)]
-    const images = imgMatches.map(m => {
-      const attrs = m[1]
-      const srcMatch = attrs.match(/src=["']([^"']+)["']/i)
-      const altMatch = attrs.match(/alt=["']([^"']*)["']/i)
-      return {
-        src: srcMatch ? srcMatch[1] : '',
-        alt: altMatch ? altMatch[1] : '',
-        hasAlt: !!altMatch && altMatch[1].trim().length > 0,
-      }
-    }).filter(img => img.src)
+    const images = (html.match(/<img\b[^>]*>/gi) || []).map(parseAttrs).map(at => ({
+      src: at.src || '',
+      alt: at.alt || '',
+      hasAlt: 'alt' in at,
+    })).filter(img => img.src)
 
     // Text content
     const text = extractText(html)

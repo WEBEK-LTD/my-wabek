@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react'
-import Head from 'next/head'
 import Link from 'next/link'
 import { ArrowLeftIcon, NewspaperIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
@@ -10,6 +9,8 @@ import { CategoryPill, PostCard, PostCover, PostMeta, blogT, postView } from '@/
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/blog'
 import { posts } from '@/lib/blog-posts'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
 export default function BlogIndex() {
   const { brandName } = useWhiteLabel()
@@ -25,11 +26,7 @@ export default function BlogIndex() {
 
   return (
     <>
-      <Head>
-        <link rel="icon" href="/brand/favicon-32.png" />
-        <title>{`${t('blog_title')} | ${name}`}</title>
-        <meta name="description" content={t('blog_subtitle')} />
-      </Head>
+      <PageSeo title={t('blog_title')} description={t('blog_subtitle')} crumbs={[{ name: t('blog_title'), path: '/blog' }]} />
       <MarketingPage
         active="/blog"
         lang={lang}
@@ -102,3 +99,5 @@ export default function BlogIndex() {
     </>
   )
 }
+
+export const getServerSideProps = withSeo()

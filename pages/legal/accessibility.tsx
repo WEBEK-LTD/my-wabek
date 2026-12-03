@@ -4,6 +4,7 @@ import { LegalLayout } from '@/components/marketing/LegalLayout'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
 import { legalList, legalText } from '@/lib/legal-i18n'
+import { withSeo } from '@/lib/seo/server'
 
 // The statement exists in English and Arabic; French and Turkish visitors read the English text.
 export default function AccessibilityPage() {
@@ -73,3 +74,5 @@ export default function AccessibilityPage() {
     </LegalLayout>
   )
 }
+
+export const getServerSideProps = withSeo()

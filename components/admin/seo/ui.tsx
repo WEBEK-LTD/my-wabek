@@ -7,6 +7,7 @@ import { useAdminT } from '../i18n'
 import { scoreTone } from '../shared'
 import messages from '@/locales/admin/seo/ui'
 import pageNames from '@/locales/admin/seo/pages'
+import issueMessages from '@/locales/admin/seo/issues'
 
 /** Localised name of a public site page (falls back to its English label). */
 export function usePageLabel() {
@@ -14,6 +15,18 @@ export function usePageLabel() {
   return (p: { path: string; label: string }) => {
     const name = t(p.path as keyof typeof pageNames.en)
     return name === p.path ? p.label : name
+  }
+}
+
+export interface AuditIssueLike { code?: string; severity?: string; params?: Record<string, string | number> }
+
+/** Translated text of an audit issue (lib/seo/audit.ts codes); older stored results may hold plain strings. */
+export function useIssueText() {
+  const { t } = useT(issueMessages)
+  return (i: AuditIssueLike | string) => {
+    if (typeof i === 'string') return i
+    const code = i?.code || 'fetchFailed'
+    return code in issueMessages.en ? t(code as keyof typeof issueMessages.en, i.params) : code
   }
 }
 
@@ -85,6 +98,26 @@ export function SerpPreview({ title, url, description }: { title?: string; url: 
 
 export function CharCount({ n, max }: { n: number; max: number }) {
   return <span className={cn('tabular text-xs', n > max ? 'text-danger' : 'text-muted')} dir="ltr">{n}/{max}</span>
+}
+
+const LANG_NAMES: Record<string, string> = { ar: 'العربية', en: 'English', fr: 'Français', tr: 'Türkçe' }
+
+/** Language switcher for per-language SEO fields (native language names). */
+export function LangPills<L extends string>({ value, onChange, langs, label, filled }: {
+  value: L; onChange: (l: L) => void; langs: readonly L[]; label: string; filled?: (l: L) => boolean
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
+      {langs.map(l => (
+        <button key={l} type="button" role="radio" aria-checked={value === l} onClick={() => onChange(l)} lang={l}
+          className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+            value === l ? 'border-brand-teal bg-chip text-chip-ink' : 'border-line text-muted hover:text-ink')}>
+          {filled?.(l) && <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />}
+          {LANG_NAMES[l] || l}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 /** Small list row used by checklists and guides. */

@@ -1,26 +1,10 @@
-// Static SEO reference data (moved out of pages/admin/seo.tsx).
+// SEO reference data for the admin SEO manager.
+import { SEO_ROUTES, type SeoRoute } from '@/lib/seo/routes'
 
-export interface PublicPage { path: string; label: string; priority: string; changefreq: string }
+export type PublicPage = SeoRoute
 
-export const PUBLIC_PAGES: PublicPage[] = [
-  { path: '/', label: 'Homepage', priority: '1.0', changefreq: 'daily' },
-  { path: '/features', label: 'Features', priority: '0.9', changefreq: 'weekly' },
-  { path: '/integrations', label: 'Integrations', priority: '0.9', changefreq: 'weekly' },
-  { path: '/pricing', label: 'Pricing', priority: '0.9', changefreq: 'weekly' },
-  { path: '/about', label: 'About Us', priority: '0.7', changefreq: 'monthly' },
-  { path: '/support', label: 'Support', priority: '0.8', changefreq: 'weekly' },
-  { path: '/blog', label: 'Blog Index', priority: '0.8', changefreq: 'daily' },
-  { path: '/blog/whatsapp-automation-guide-2026', label: 'Blog: Automation Guide', priority: '0.8', changefreq: 'monthly' },
-  { path: '/blog/whatsapp-chatbot-setup-2026', label: 'Blog: Chatbot Setup', priority: '0.8', changefreq: 'monthly' },
-  { path: '/blog/ai-whatsapp-replies-2026', label: 'Blog: AI Replies', priority: '0.8', changefreq: 'monthly' },
-  { path: '/blog/whatsapp-bulk-campaigns-2026', label: 'Blog: Bulk Campaigns', priority: '0.8', changefreq: 'monthly' },
-  { path: '/blog/whatsapp-cloud-api-vs-web-2026', label: 'Blog: Cloud API vs Web', priority: '0.8', changefreq: 'monthly' },
-  { path: '/blog/whatsapp-reseller-business-2026', label: 'Blog: Reseller Business', priority: '0.8', changefreq: 'monthly' },
-  { path: '/blog/whmcs-whatsapp-integration-2026', label: 'Blog: WHMCS Integration', priority: '0.8', changefreq: 'monthly' },
-  { path: '/legal/privacy', label: 'Privacy Policy', priority: '0.3', changefreq: 'yearly' },
-  { path: '/legal/terms', label: 'Terms of Service', priority: '0.3', changefreq: 'yearly' },
-  { path: '/legal/license', label: 'License', priority: '0.2', changefreq: 'yearly' },
-]
+/** Every public page (same list as sitemap.xml). */
+export const PUBLIC_PAGES: PublicPage[] = SEO_ROUTES
 
 /** Keyword targets. Volume/difficulty are manual estimates, not live data. */
 export const KEYWORD_DATA = [
@@ -60,7 +44,7 @@ export const SCHEMA_TEMPLATES: Record<string, string> = {
   "@type": "Organization",
   "name": "WABEK",
   "url": "https://waabek.com",
-  "logo": "https://waabek.com/logo.png",
+  "logo": "https://waabek.com/brand/logo-mark-512.png",
   "sameAs": [],
   "contactPoint": {
     "@type": "ContactPoint",
@@ -85,11 +69,7 @@ export const SCHEMA_TEMPLATES: Record<string, string> = {
   "@type": "WebSite",
   "name": "WABEK",
   "url": "https://waabek.com",
-  "potentialAction": {
-    "@type": "SearchAction",
-    "target": "https://waabek.com/blog?q={search_term_string}",
-    "query-input": "required name=search_term_string"
-  }
+  "inLanguage": ["ar", "en", "fr", "tr"]
 }`,
   FAQPage: `{
   "@context": "https://schema.org",
@@ -103,13 +83,6 @@ export const SCHEMA_TEMPLATES: Record<string, string> = {
     }
   }]
 }`,
-}
-
-export const OG_TEMPLATES: Record<string, { title: string; desc: string; type: string }> = {
-  homepage: { title: 'WABEK — WhatsApp Business Automation Platform', desc: 'Send bulk campaigns, build AI chatbots, manage team inbox, and automate WhatsApp. Integrates with Wix, WordPress, WHMCS and more.', type: 'website' },
-  features: { title: 'All WhatsApp Business Features — WABEK', desc: 'Bulk campaigns, AI auto-reply, team inbox, chatbot builder, analytics and more. Everything for WhatsApp automation.', type: 'website' },
-  pricing: { title: 'WhatsApp Automation Pricing — WABEK', desc: 'Free plan available. No hidden fees. Start free and scale as you grow.', type: 'website' },
-  blog: { title: 'WhatsApp Business Blog — WABEK', desc: 'Tutorials, guides, and best practices for WhatsApp automation and business growth.', type: 'website' },
 }
 
 export const DEFAULT_TRACKING = [
@@ -129,42 +102,32 @@ export const DEFAULT_COMPETITORS = [
   { domain: 'twilio.com', name: 'Twilio', da: 88, traffic: 5200000, keywords: 85000, backlinks: 320000 },
 ]
 
-export const DEFAULT_REDIRECTS = [
-  { from: '/home', to: '/', type: '301', active: true },
-  { from: '/whatsapp-automation', to: '/features', type: '301', active: true },
-  { from: '/contact', to: '/support', type: '302', active: true },
-]
-
 export const DEFAULT_FORM = {
   site_title: 'WABEK — WhatsApp Business Automation Platform',
   title_template: '%page% | WABEK',
   site_description: 'Send bulk campaigns, build AI chatbots, manage a shared team inbox, and automate WhatsApp messages. Integrates with Wix, WordPress, WHMCS and more.',
   focus_kw: 'WhatsApp automation, WhatsApp business platform, WhatsApp chatbot',
   canonical: 'https://waabek.com',
-  og_image: 'https://waabek.com/og-image.jpg',
+  og_image: '',
+  twitter_card: 'summary_large_image',
+  gtm_id: '',
+  clarity_id: '',
+  consent_mode: 'none',
+  org_name: '',
+  org_logo: '',
+  org_same_as: '',
+  org_email: '',
+  org_phone: '',
+  i18n: { ar: { title: '', description: '' }, en: { title: '', description: '' }, fr: { title: '', description: '' }, tr: { title: '', description: '' } } as Record<string, { title: string; description: string }>,
   twitter_handle: '@waabek',
   ga_id: '',
   gsc_verify: '',
   fb_pixel: '',
   hotjar_id: '',
-  robots_txt: 'User-agent: *\nAllow: /\nDisallow: /dashboard/\nDisallow: /admin/\nDisallow: /api/\nSitemap: https://waabek.com/sitemap.xml',
+  // Empty = the default (lib/seo/config defaultRobotsTxt), shown in the editor as a placeholder.
+  robots_txt: '',
   custom_head: '',
   redirect_www: true,
   force_https: true,
   index_site: true,
 }
-
-export const NETLIFY_HEADERS = `[[headers]]
-  for = "/*"
-  [headers.values]
-    X-Frame-Options = "SAMEORIGIN"
-    X-Content-Type-Options = "nosniff"
-    Referrer-Policy = "strict-origin-when-cross-origin"
-    Cache-Control = "public, max-age=3600"
-
-[[headers]]
-  for = "/sitemap.xml"
-  [headers.values]
-    Content-Type = "application/xml"`
-
-export const NETLIFY_HEADERS_COPY = `[[headers]]\n  for = "/*"\n  [headers.values]\n    X-Frame-Options = "SAMEORIGIN"\n    Cache-Control = "public, max-age=3600"`

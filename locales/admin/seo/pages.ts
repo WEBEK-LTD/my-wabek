@@ -4,6 +4,10 @@ import common from '../common'
 export default defineMessages({
   en: {
     ...common.en,
+    "/legal/accessibility": "Accessibility",
+    "/legal/refund": "Refund policy",
+    "/legal": "Legal",
+    "/status": "System status",
     '/': 'Homepage',
     '/features': 'Features',
     '/integrations': 'Integrations',
@@ -24,6 +28,10 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    "/legal/accessibility": "إمكانية الوصول",
+    "/legal/refund": "سياسة الاسترداد",
+    "/legal": "الصفحات القانونية",
+    "/status": "حالة النظام",
     '/': 'الصفحة الرئيسية',
     '/features': 'الميزات',
     '/integrations': 'التكاملات',
@@ -44,6 +52,10 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    "/legal/accessibility": "Accessibilité",
+    "/legal/refund": "Politique de remboursement",
+    "/legal": "Mentions légales",
+    "/status": "État du système",
     '/': 'Accueil',
     '/features': 'Fonctionnalités',
     '/integrations': 'Intégrations',
@@ -64,6 +76,10 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    "/legal/accessibility": "Erişilebilirlik",
+    "/legal/refund": "İade politikası",
+    "/legal": "Yasal",
+    "/status": "Sistem durumu",
     '/': 'Ana sayfa',
     '/features': 'Özellikler',
     '/integrations': 'Entegrasyonlar',

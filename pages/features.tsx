@@ -1,15 +1,15 @@
 import React from 'react'
-import Head from 'next/head'
 import {
   BellAlertIcon, BoltIcon, ChartBarIcon, ChatBubbleLeftRightIcon, DevicePhoneMobileIcon, InboxStackIcon,
   KeyIcon, LinkIcon, MegaphoneIcon, RectangleStackIcon, SparklesIcon, UserGroupIcon,
 } from '@heroicons/react/24/outline'
-import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, IconTile } from '@/components/marketing/Blocks'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/features'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
 type Tone = 'brand' | 'violet' | 'warning' | 'success'
 type Key = keyof typeof messages.en
@@ -30,17 +30,12 @@ const FEATURES: { icon: React.ElementType; tone: Tone; tk: Key; dk: Key; bk: Key
 ]
 
 export default function FeaturesPage() {
-  const { brandName } = useWhiteLabel()
-  const name = brandName || 'WABEK'
   const { t, lang, dir } = useT(messages)
   const [lead, ...rest] = FEATURES
 
   return (
     <>
-      <Head>
-        <link rel="icon" href="/brand/favicon-32.png" />
-        <title>{`${t('feat_title')} | ${name}`}</title>
-      </Head>
+      <PageSeo title={t('feat_title')} description={t('feat_subtitle')} crumbs={[{ name: t('feat_title'), path: '/features' }]} />
       <MarketingPage
         active="/features"
         lang={lang}
@@ -96,3 +91,5 @@ export default function FeaturesPage() {
     </>
   )
 }
+
+export const getServerSideProps = withSeo()

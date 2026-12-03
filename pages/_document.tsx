@@ -1,6 +1,7 @@
 import Document, { Html, Head, Main, NextScript, type DocumentContext, type DocumentInitialProps } from 'next/document'
 import { THEME_INIT_SCRIPT, THEME_COLORS } from '@/hooks/useTheme'
-import { LANG_INIT_SCRIPT, LANG_PENDING_CSS, DEFAULT_LANG, LANG_COOKIE, routeLang, translations } from '@/lib/i18n'
+import { LANG_INIT_SCRIPT, LANG_PENDING_CSS, DEFAULT_LANG, LANG_COOKIE, SHELL_ROUTE_RE, routeLang, translations } from '@/lib/i18n'
+import { queryLang } from '@/lib/seo/config'
 
 interface Props extends DocumentInitialProps {
   lang: string
@@ -18,9 +19,13 @@ function cookieLang(header: string | undefined): string | null {
 export default class AppDocument extends Document<Props> {
   static async getInitialProps(ctx: DocumentContext): Promise<Props> {
     const initial = await Document.getInitialProps(ctx)
-    const fromRoute = routeLang(ctx.asPath || ctx.pathname)
-    // Otherwise: the language cookie (mirrors the stored choice), else Arabic.
-    const lang = fromRoute || cookieLang(ctx.req?.headers?.cookie) || DEFAULT_LANG
+    // The URL fixes the language: /en/… and /docs, or `?lang=xx` (hreflang alternates of public pages).
+    const fromRoute = routeLang(ctx.asPath || ctx.pathname) || queryLang(ctx.query?.lang)
+    // Otherwise, in the app shells: the language cookie (mirrors the stored choice), else Arabic.
+    // Public pages are rendered in Arabic on the bare URL whatever the cookie says (the HTML is
+    // shared through the CDN cache); LANG_INIT_SCRIPT then applies the visitor's language.
+    const shell = SHELL_ROUTE_RE.test(ctx.pathname || '')
+    const lang = fromRoute || (shell ? cookieLang(ctx.req?.headers?.cookie) : null) || DEFAULT_LANG
     return { ...initial, lang, dir: lang === 'ar' ? 'rtl' : 'ltr', fixed: !!fromRoute }
   }
 
