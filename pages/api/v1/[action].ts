@@ -448,10 +448,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!phone || typeof phone !== 'string') return res.status(400).json({ error: 'phone required' })
     const allowedPurposes = ['verification', 'login', 'transaction'] as const
     const safePurpose = (allowedPurposes as readonly string[]).includes(purpose) ? purpose : 'verification'
-    // Recipients who opted out / are blocked get no codes either (OTP sends
-    // are not counted against the monthly message limit).
+    const digits = phone.replace(/[^0-9]/g, '')
+    if (digits.length < 7 || digits.length > 15) return res.status(400).json({ success: false, error: 'Invalid phone number', code: 'invalid_phone' })
+    // Abuse limits (shared store, 429 + Retry-After): one code per number per
+    // minute and 5 per hour, and an hourly cap per API key / account.
+    const keyCap = Math.max(1, parseInt(process.env.OTP_HOURLY_CAP_PER_KEY || '', 10) || 300)
+    if (!(await rateLimitByKey(res, `otp:phone:${auth.userId}:${digits}:1m`, { maxRequests: 1, windowMs: 60 * 1000 }))) return
+    if (!(await rateLimitByKey(res, `otp:phone:${auth.userId}:${digits}:1h`, { maxRequests: 5, windowMs: 60 * 60 * 1000 }))) return
+    if (!(await rateLimitByKey(res, `otp:key:${auth.keyId || auth.userId}:1h`, { maxRequests: keyCap, windowMs: 60 * 60 * 1000 }))) return
+    // Recipients who opted out / are blocked get no codes, and OTP codes count
+    // toward the plan's monthly message limit (enforced with
+    // MESSAGE_LIMIT_MODE=enforce, like every other send).
     const guard = await checkSendAllowed(auth.userId, phone)
-    if (!guard.allowed && guard.code !== 'plan_limit') {
+    if (!guard.allowed) {
       return res.status(403).json({ success: false, error: guard.error, code: guard.code })
     }
     const { sendOTP, OtpSendError } = await import('@/lib/otp')

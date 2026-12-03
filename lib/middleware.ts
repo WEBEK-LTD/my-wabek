@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { monthStartInTz } from './tz-dates'
 
 // ── Rate Limiter ──────────────────────────────────────────────────────────────
 // Serverless-safe: Upstash Redis REST (if configured) → Supabase
@@ -291,9 +292,14 @@ export async function checkPlanLimit(
       return ALLOW(limit)
     }
 
-    // 4. Count current usage
+    // 4. Count current usage. "This month" is the calendar month in the
+    //    user's time zone (users.timezone, default UTC).
     const now        = new Date()
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+    let monthStart   = monthStartInTz(now, 'UTC').toISOString()
+    if (type === 'messages' || type === 'campaigns') {
+      const { data: tzRow } = await db.from('users').select('timezone').eq('id', userId).maybeSingle()
+      monthStart = monthStartInTz(now, (tzRow as { timezone?: string | null } | null)?.timezone || 'UTC').toISOString()
+    }
 
     let current = 0
 
@@ -305,6 +311,13 @@ export async function checkPlanLimit(
         .gte('created_at', monthStart)
       if (count === null) throw new Error('message count unavailable')
       current = count
+      // OTP codes sent through the API count as messages too (WhatsApp Web
+      // OTPs are never stored as message rows).
+      const { count: otpCount, error: otpErr } = await db.from('otp_codes')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .gte('created_at', monthStart)
+      if (!otpErr) current += otpCount || 0
 
     } else if (type === 'contacts') {
       const { count } = await db.from('contacts')
@@ -328,12 +341,23 @@ export async function checkPlanLimit(
       current = count
 
     } else if (type === 'campaigns') {
-      const { count } = await db.from('campaigns')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .gte('created_at', monthStart)
+      // Campaigns CREATED this month — including ones deleted since
+      // (DELETE /api/campaigns/:id logs `campaign_deleted` with the
+      // campaign's created_at), so delete + recreate does not reset the limit.
+      const [{ count }, deleted] = await Promise.all([
+        db.from('campaigns')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .gte('created_at', monthStart),
+        db.from('system_logs')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .eq('action', 'campaign_deleted')
+          .gte('created_at', monthStart)
+          .gte('details->>created_at', monthStart),
+      ])
       if (count === null) throw new Error('campaign count unavailable')
-      current = count
+      current = count + (deleted.error ? 0 : (deleted.count || 0))
     }
 
     // 5. Compare

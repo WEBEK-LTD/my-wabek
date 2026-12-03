@@ -191,3 +191,73 @@ export async function writeCampaignCompat(
   warnMissingOnce('campaigns.template_* columns (stored in meta)', first.error)
   return op(templateColumnsIntoMeta(row))
 }
+
+// ── Template header / buttons + campaign media ────────────────────────────────
+// A template whose HEADER is an image / video / document needs that media as
+// a header parameter on every send; a TEXT header with {{1}} needs its value;
+// a URL button with a dynamic suffix ({{1}}) needs the suffix. The builder
+// collects these (meta.template_header_format / template_header_params /
+// template_button_params, the media in campaigns.media_url).
+export const TEMPLATE_HEADER_FORMATS = ['TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'] as const
+export type TemplateHeaderFormat = (typeof TEMPLATE_HEADER_FORMATS)[number]
+
+export const campaignTemplateExtraFields = {
+  template_header_format: z.enum(TEMPLATE_HEADER_FORMATS).optional(),
+  template_header_params: z.array(z.string().max(60)).max(1).optional(),
+  template_button_params: z.array(z.object({
+    index: z.number().int().min(0).max(9),
+    text: z.string().min(1).max(2000),
+  })).max(10).optional(),
+}
+
+/** https URL of a campaign attachment (the sender re-checks it against SSRF). */
+export const campaignMediaUrl = z.string().max(2048).url().refine(u => /^https:\/\//i.test(u), 'media_url must be https')
+
+/** Media kind from a URL's file extension (image when unknown). */
+export function guessMediaType(url: string): 'image' | 'video' | 'document' | 'audio' {
+  const path = String(url || '').split(/[?#]/)[0].toLowerCase()
+  if (/\.(mp4|3gp|mov|m4v|webm)$/.test(path)) return 'video'
+  if (/\.(pdf|docx?|xlsx?|pptx?|txt|csv|zip)$/.test(path)) return 'document'
+  if (/\.(mp3|ogg|opus|aac|m4a|amr|wav)$/.test(path)) return 'audio'
+  return 'image'
+}
+
+/** File name for a document header / attachment (last URL segment). */
+export function mediaFileName(url: string): string {
+  const last = String(url || '').split(/[?#]/)[0].split('/').pop() || ''
+  try { return decodeURIComponent(last).slice(0, 120) || 'document' } catch { return last.slice(0, 120) || 'document' }
+}
+
+type Param = { type: string; text?: string; parameter_name?: string; [k: string]: unknown }
+
+/**
+ * All template components for one contact: header (media or text param),
+ * body params and dynamic URL buttons. Components without parameters are
+ * left out (Meta rejects an empty `parameters` array).
+ */
+export function buildTemplateComponents(p: {
+  bodyParams: Param[]
+  headerFormat?: string | null
+  headerParams?: string[] | null
+  mediaUrl?: string | null
+  buttonParams?: Array<{ index: number; text: string }> | null
+  contact: CampaignContactVars
+}): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = []
+  const fmt = String(p.headerFormat || '').toUpperCase()
+  if ((fmt === 'IMAGE' || fmt === 'VIDEO' || fmt === 'DOCUMENT') && p.mediaUrl) {
+    const kind = fmt.toLowerCase()
+    const media: Record<string, string> = { link: p.mediaUrl }
+    if (kind === 'document') media.filename = mediaFileName(p.mediaUrl)
+    out.push({ type: 'header', parameters: [{ type: kind, [kind]: media }] })
+  } else if (fmt === 'TEXT' && p.headerParams?.length) {
+    out.push({ type: 'header', parameters: p.headerParams.map(v => ({ type: 'text', text: cleanTemplateParam(personalize(v, p.contact, 'Customer')).slice(0, 60) })) })
+  }
+  if (p.bodyParams.length) out.push({ type: 'body', parameters: p.bodyParams })
+  for (const b of p.buttonParams || []) {
+    const text = personalize(b.text, p.contact, '').trim()
+    if (!text) continue
+    out.push({ type: 'button', sub_type: 'url', index: String(b.index), parameters: [{ type: 'text', text: text.slice(0, 2000) }] })
+  }
+  return out
+}

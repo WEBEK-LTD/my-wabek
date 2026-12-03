@@ -3,6 +3,36 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getMessageTemplates } from '@/lib/whatsapp'
 
+/**
+ * What a campaign must supply besides the body variables:
+ *  - headerFormat TEXT (with headerVariableCount {{1}}), IMAGE, VIDEO or DOCUMENT
+ *    (a media link on every send);
+ *  - urlButtons: URL buttons with a dynamic suffix ({{1}}) need a value.
+ * `unsupported` marks templates campaigns cannot fill (location header,
+ * copy-code / one-tap / flow / catalog buttons, more than one or a named header variable).
+ */
+function templateExtras(components: any[]) {
+  const header = components.find((c: any) => c.type === 'HEADER')
+  const headerFormat = header ? String(header.format || 'TEXT').toUpperCase() : null
+  const headerText: string = header && headerFormat === 'TEXT' ? String(header.text || '') : ''
+  const headerVariableCount = headerFormat === 'TEXT' ? (headerText.match(/\{\{\s*[a-z0-9_]+\s*\}\}/gi) || []).length : 0
+  const buttons: any[] = components.find((c: any) => c.type === 'BUTTONS')?.buttons || []
+  const urlButtons = buttons
+    .map((b: any, index: number) => ({ index, type: String(b.type || '').toUpperCase(), text: String(b.text || ''), url: String(b.url || '') }))
+    .filter(b => b.type === 'URL' && /\{\{\s*1\s*\}\}/.test(b.url))
+  const unsupportedButton = buttons.some((b: any) => ['COPY_CODE', 'OTP', 'FLOW', 'CATALOG', 'MPM', 'SPM'].includes(String(b.type || '').toUpperCase()))
+  // A named header variable ({{customer}}) would need its parameter name too.
+  const namedHeaderVar = /\{\{\s*[a-z_][a-z0-9_]*\s*\}\}/i.test(headerText)
+  const unsupported = headerFormat === 'LOCATION' || unsupportedButton || headerVariableCount > 1 || namedHeaderVar
+  return {
+    headerFormat,
+    headerText,
+    headerVariableCount,
+    urlButtons: urlButtons.map(b => ({ index: b.index, text: b.text, url: b.url })),
+    unsupported,
+  }
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).end()
   const user = await requireAuth(req, res)
@@ -55,6 +85,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         paramNames: isNamed ? named : [],
         variableCount: isNamed ? named.length : positional.reduce((max, p) => Math.max(max, parseInt(p.replace(/[{}\s]/g, ''), 10) || 0), 0),
         hasButtons: (t.components || []).some((c: any) => c.type === 'BUTTONS'),
+        ...templateExtras(t.components || []),
       }
     })
 

@@ -11,6 +11,7 @@ import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected }
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
+import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -18,18 +19,6 @@ export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
 /** Accepted event secrets: WA_WEB_SERVER_SECRET (as before) and, if set, WABEK_EVENTS_SECRET. */
 function eventSecrets(): string[] {
   return [process.env.WA_WEB_SERVER_SECRET || '', process.env.WABEK_EVENTS_SECRET || ''].filter(Boolean)
-}
-
-/**
- * Delivery statuses a receipt may overwrite (pending → sent → delivered →
- * read). 'failed' only replaces a not-yet-delivered status; a later
- * delivered/read receipt still wins over 'failed'.
- */
-const STATUS_OVERWRITES: Record<string, string[]> = {
-  sent: ['pending'],
-  delivered: ['pending', 'sent', 'failed'],
-  read: ['pending', 'sent', 'delivered', 'failed'],
-  failed: ['pending', 'sent'],
 }
 
 /**
@@ -272,28 +261,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!data.messageId) break
         // Older Baileys builds sent 'played' (voice notes); messages.status
         // only allows pending/sent/delivered/read/failed.
-        const newStatus = data.status === 'played' ? 'read' : data.status
-        const overwritable = STATUS_OVERWRITES[newStatus as string]
-        if (!overwritable) break
-        const { data: before } = await db.from('messages').select('id, status, user_id, contact_id, campaign_id')
-          .eq('wa_message_id', data.messageId).eq('instance_id', instanceId).limit(1)
-        // Monotonic: never move a message back (read → delivered, delivered →
-        // sent), receipts can arrive out of order.
-        const { data: updated } = await db
-          .from('messages')
-          .update({ status: newStatus })
-          .eq('wa_message_id', data.messageId)
-          .eq('instance_id', instanceId)
-          .or(`status.is.null,status.in.(${overwritable.join(',')})`)
-          .select('id')
+        const newStatus = normalizeStatus(data.status)
+        if (!newStatus) break
+        const { data: rows } = await db.from('messages').select('id, status, user_id, contact_id, campaign_id, meta')
+          .eq('wa_message_id', data.messageId).eq('instance_id', instanceId).limit(5)
+        // Monotonic (never read → delivered, delivered → sent; receipts can
+        // arrive out of order), compare-and-set per row, and the campaign
+        // delivered / read counters move with each real transition — same
+        // rules as the Cloud API webhook (lib/campaign-counters).
+        let changedRow: { id: string; user_id: string; contact_id: string | null; campaign_id: string | null } | null = null
+        for (const row of rows || []) {
+          const r = await applyMessageStatus(db, { rowId: row.id, next: newStatus, row })
+          if (r.changed && !changedRow) changedRow = row
+        }
 
-        console.log(`[message_status] id=${data.messageId} status=${newStatus} updated=${updated?.length || 0}`)
+        console.log(`[message_status] id=${data.messageId} status=${newStatus} updated=${changedRow ? 1 : 0}`)
 
-        const prev = before?.[0]
-        if (prev && updated?.length && ['delivered', 'read', 'failed'].includes(newStatus) && prev.status !== newStatus) {
-          emit(prev.user_id, 'message_status', {
-            message_id: data.messageId, id: prev.id, status: newStatus, to: data.to || data.remoteJid || null,
-            contact_id: prev.contact_id || null, campaign_id: prev.campaign_id || null, instance_id: instanceId,
+        if (changedRow && ['delivered', 'read', 'failed'].includes(newStatus)) {
+          emit(changedRow.user_id, 'message_status', {
+            message_id: data.messageId, id: changedRow.id, status: newStatus, to: data.to || data.remoteJid || null,
+            contact_id: changedRow.contact_id || null, campaign_id: changedRow.campaign_id || null, instance_id: instanceId,
           })
         }
         

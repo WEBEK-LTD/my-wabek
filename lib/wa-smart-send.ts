@@ -620,8 +620,10 @@ export async function smartSendMedia(params: {
   contactId?: string | null
   source?: string
   sentBy?: string
+  /** Stored on the messages row (campaign stats). */
+  campaignId?: string | null
 }): Promise<SmartSendResult> {
-  const { userId, instance, to, caption, contactId, source = 'api', sentBy } = params
+  const { userId, instance, to, caption, contactId, source = 'api', sentBy, campaignId = null } = params
   const provider = resolveProvider(instance)
   const isJid = /@(lid|g\.us|s\.whatsapp\.net|broadcast)$/.test(to)
   const cleanPhone = isJid ? to : to.replace(/[^0-9]/g, '')
@@ -674,10 +676,11 @@ export async function smartSendMedia(params: {
     wa_message_id: messageId, direction: 'outbound',
     type: mediaType, content: caption || '',
     media_url: mediaUrl, media_mime_type: params.mimeType || null, media_filename: params.filename || null,
+    ...(campaignId ? { campaign_id: campaignId } : {}),
     status: 'sent', meta: { method: 'media', source, ...(sentBy ? { sent_by: sentBy } : {}) },
   })
   if (insertErr) console.error('[smart-send] media DB insert error:', insertErr)
-  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId, type: mediaType, content: caption || '', source, method: 'media' })
+  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId, type: mediaType, content: caption || '', source, method: 'media', campaignId })
 
   return { messageId, method: 'media', inWindow }
 }

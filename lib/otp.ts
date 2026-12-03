@@ -1,14 +1,87 @@
-import { smartSend, smartSendWAWeb, isInWindow } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, isInWindow, phoneVariants } from '@/lib/wa-smart-send'
 import { supabaseAdmin } from './supabase'
 import { sendOtpTemplate } from './otp-template'
-import { createHash } from 'crypto'
-import { randomDigits, safeEqual } from './security'
+import { createHash, createHmac } from 'crypto'
+import { randomDigits, safeEqual, getJwtSecret } from './security'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 
 export const MAX_OTP_ATTEMPTS = 5
 
 function sha256(v: string): string {
   return createHash('sha256').update(v).digest('hex')
+}
+
+// ── Code hashing ──────────────────────────────────────────────────────────────
+// A 6-digit code has only 10^6 values, so a plain SHA-256 in a leaked table
+// is reversed instantly. Codes are stored as HMAC-SHA256 with a server-side
+// key (OTP_HASH_SECRET, else derived from the JWT signing secret), marked
+// with an "h1:" prefix. Older rows (plain SHA-256, no prefix) still verify
+// until they expire.
+const HMAC_PREFIX = 'h1:'
+
+function otpHmacKey(): string | null {
+  if (process.env.OTP_HASH_SECRET) return process.env.OTP_HASH_SECRET
+  const jwt = getJwtSecret()
+  return jwt ? createHmac('sha256', jwt).update('wabek-otp-v1').digest('hex') : null
+}
+
+/** Stored hash of a code (HMAC when a server secret is available). */
+export function hashOtpCode(code: string): string {
+  const key = otpHmacKey()
+  return key ? HMAC_PREFIX + createHmac('sha256', key).update(String(code)).digest('hex') : sha256(String(code))
+}
+
+/** Whether `code` matches a stored hash (HMAC or legacy SHA-256). */
+export function otpCodeMatches(code: string, stored: unknown): boolean {
+  const s = typeof stored === 'string' ? stored : ''
+  if (!s) return false
+  if (s.startsWith(HMAC_PREFIX)) {
+    const key = otpHmacKey()
+    if (!key) return false
+    return safeEqual(HMAC_PREFIX + createHmac('sha256', key).update(String(code)).digest('hex'), s)
+  }
+  return safeEqual(sha256(String(code)), s)
+}
+
+/**
+ * Brand shown in the WhatsApp Web OTP text: letters, digits, spaces and
+ * & ' - only (no links, no formatting), at most 40 characters. Anything else
+ * is dropped, so the field cannot carry a phishing link or message.
+ */
+export function sanitizeOtpBrand(raw: unknown): string {
+  return String(raw ?? '')
+    .normalize('NFKC')
+    .replace(/[^\p{L}\p{M}\p{N} &'-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40)
+    .trim()
+}
+
+/**
+ * Atomically take one verification attempt on an OTP row (compare-and-set
+ * on `attempts`), BEFORE the code is compared — parallel guesses can never
+ * exceed MAX_OTP_ATTEMPTS. Returns the attempt number taken, 'exhausted', or
+ * 'unsupported' when the attempts column does not exist (pre-027).
+ */
+async function takeAttempt(table: 'otp_codes' | 'otp_pending', id: string, current: unknown): Promise<number | 'exhausted' | 'unsupported'> {
+  const db = supabaseAdmin()
+  if (typeof current !== 'number') return 'unsupported'
+  let a = current
+  for (let i = 0; i < 5; i++) {
+    if (a >= MAX_OTP_ATTEMPTS) return 'exhausted'
+    const { data, error } = await db.from(table).update({ attempts: a + 1 })
+      .eq('id', id).eq('attempts', a).eq('is_used', false).select('attempts')
+    if (error) {
+      if (isMissingDbObject(error)) { warnMissingOnce(`${table}.attempts`, error); return 'unsupported' }
+      throw new Error(`attempt update failed: ${error.message}`)
+    }
+    if (data?.length) return a + 1
+    const { data: row } = await db.from(table).select('attempts, is_used').eq('id', id).maybeSingle()
+    if (!row || row.is_used) return 'exhausted'
+    a = typeof row.attempts === 'number' ? row.attempts : a + 1
+  }
+  return 'exhausted'
 }
 
 /** A send failure the API can report to the caller (no internals leaked). */
@@ -39,7 +112,12 @@ export async function sendOTP(params: {
 
   const otp = randomDigits(6)
   const expiresAt = new Date(Date.now() + OTP_EXPIRY).toISOString()
-  const otpHash = sha256(otp)
+  const otpHash = hashOtpCode(otp)
+
+  // A new code replaces every earlier unused code for this number.
+  const { error: invErr } = await db.from('otp_codes').update({ is_used: true })
+    .eq('user_id', params.userId).in('phone', phoneVariants(params.phone)).eq('is_used', false)
+  if (invErr) console.error('[otp] invalidating earlier codes failed:', invErr.message)
 
   const { data, error } = await db.from('otp_codes').insert({
     user_id: params.userId,
@@ -78,9 +156,22 @@ export async function sendOTP(params: {
       .eq('status', 'connected')
     instance = allInstances?.find(i => i.is_default) || allInstances?.find(i => i.instance_type === 'wa_web') || allInstances?.[0]
   }
-  if (!instance) throw new OtpSendError('No connected WhatsApp number found for this account', 'no_instance')
+  if (!instance) {
+    await db.from('otp_codes').update({ is_used: true }).eq('id', data.id)
+    throw new OtpSendError('No connected WhatsApp number found for this account', 'no_instance')
+  }
+  try {
+    await deliverOtp(instance, params.userId, params.phone, otp, sanitizeOtpBrand(params.brandName))
+  } catch (e) {
+    // The code never reached the user: it must not stay verifiable.
+    await db.from('otp_codes').update({ is_used: true }).eq('id', data.id)
+    throw e
+  }
+  return { success: true, otpId: data.id }
+}
 
-  const brand = (params.brandName || '').replace(/[*_~`\r\n]/g, '').trim().slice(0, 60)
+async function deliverOtp(instance: Record<string, any>, userId: string, phone: string, otp: string, brand: string): Promise<void> {
+  const params = { userId, phone }
   const minutes = otpExpiryMinutes()
   const message = brand
     ? `*${brand}*\n\nرمز التحقق: *${otp}*\nYour verification code: *${otp}*\n\nصالح لمدة ${minutes} دقائق. لا تشاركه مع أحد.`
@@ -129,8 +220,6 @@ export async function sendOTP(params: {
       if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed')
     }
   }
-
-  return { success: true, otpId: data.id }
 }
 
 export async function verifyOTP(params: {
@@ -139,24 +228,24 @@ export async function verifyOTP(params: {
   userId?: string // when given, the OTP must belong to this user
 }): Promise<{ valid: boolean; reason?: string }> {
   const db = supabaseAdmin()
-  const otpHash = sha256(String(params.otp ?? ''))
+  const code = String(params.otp ?? '').trim()
   const { data } = await db.from('otp_codes').select('*').eq('id', params.otpId).maybeSingle()
 
   if (!data) return { valid: false, reason: 'OTP not found' }
   if (params.userId && data.user_id !== params.userId) return { valid: false, reason: 'OTP not found' }
   if (data.is_used) return { valid: false, reason: 'OTP already used' }
   if (new Date(data.expires_at) < new Date()) return { valid: false, reason: 'OTP expired' }
-  const attempts = typeof data.attempts === 'number' ? data.attempts : 0
-  if (attempts >= MAX_OTP_ATTEMPTS) {
+
+  // Take the attempt first (atomic), then compare.
+  const attempt = await takeAttempt('otp_codes', data.id, data.attempts)
+  if (attempt === 'exhausted') {
     await db.from('otp_codes').update({ is_used: true }).eq('id', params.otpId)
     return { valid: false, reason: 'Too many attempts' }
   }
-  if (!safeEqual(otpHash, data.otp_hash)) {
-    const next = attempts + 1
-    const { error: attErr } = await db.from('otp_codes').update({ attempts: next, ...(next >= MAX_OTP_ATTEMPTS ? { is_used: true } : {}) }).eq('id', params.otpId)
-    // Migration 027 not applied → no attempts column: verification still
-    // works, attempt counting is skipped (rate limits still apply).
-    if (attErr && isMissingDbObject(attErr)) warnMissingOnce('otp_codes.attempts', attErr)
+  if (!/^\d{4,8}$/.test(code) || !otpCodeMatches(code, data.otp_hash)) {
+    if (typeof attempt === 'number' && attempt >= MAX_OTP_ATTEMPTS) {
+      await db.from('otp_codes').update({ is_used: true }).eq('id', params.otpId)
+    }
     return { valid: false, reason: 'Invalid OTP' }
   }
 
@@ -187,7 +276,7 @@ export async function createPendingOtp(params: {
   const { error } = await db.from('otp_pending').insert({
     user_id: params.userId,
     phone: params.phone || '',
-    otp_hash: sha256(code),
+    otp_hash: hashOtpCode(code),
     purpose: params.purpose,
     expires_at: new Date(Date.now() + params.expiryMinutes * 60 * 1000).toISOString(),
   })
@@ -218,18 +307,17 @@ export async function verifyPendingOtp(params: {
   const rec = pending?.[0]
   if (!rec) return { ok: false, error: 'Code expired or not found. Request a new one.' }
 
-  const attempts = typeof rec.attempts === 'number' ? rec.attempts : 0
-  if (attempts >= MAX_OTP_ATTEMPTS) {
+  const attempt = await takeAttempt('otp_pending', rec.id, rec.attempts)
+  if (attempt === 'exhausted') {
     await db.from('otp_pending').update({ is_used: true }).eq('id', rec.id)
     return { ok: false, error: 'Too many attempts. Request a new code.' }
   }
 
   const code = typeof params.otp === 'string' || typeof params.otp === 'number' ? String(params.otp).trim() : ''
-  if (!/^\d{4,8}$/.test(code) || !safeEqual(sha256(code), rec.otp_hash)) {
-    const next = attempts + 1
-    const { error: attErr } = await db.from('otp_pending').update({ attempts: next, ...(next >= MAX_OTP_ATTEMPTS ? { is_used: true } : {}) }).eq('id', rec.id)
-    if (attErr && isMissingDbObject(attErr)) warnMissingOnce('otp_pending.attempts', attErr)
-    return { ok: false, error: next >= MAX_OTP_ATTEMPTS ? 'Too many attempts. Request a new code.' : 'Invalid verification code' }
+  if (!/^\d{4,8}$/.test(code) || !otpCodeMatches(code, rec.otp_hash)) {
+    const last = typeof attempt === 'number' && attempt >= MAX_OTP_ATTEMPTS
+    if (last) await db.from('otp_pending').update({ is_used: true }).eq('id', rec.id)
+    return { ok: false, error: last ? 'Too many attempts. Request a new code.' : 'Invalid verification code' }
   }
 
   const { data: consumed } = await db.from('otp_pending')
