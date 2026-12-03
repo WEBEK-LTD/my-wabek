@@ -1,0 +1,47 @@
+// Display text of a notification in the UI language (client-side).
+//
+// Rows with a known `code` (migration 043) are translated from their params.
+// Older rows only have an English title/body: the two known system texts are
+// recognised and translated too; anything else is shown as stored.
+import { translate } from '@/lib/i18n-local'
+import dict from '@/locales/dashboard/notification-codes'
+
+export interface NotificationLike {
+  title?: string | null
+  body?: string | null
+  code?: string | null
+  params?: Record<string, unknown> | null
+}
+
+const CODES = ['login_verified', 'gift_redeemed'] as const
+type Code = typeof CODES[number]
+
+function legacy(n: NotificationLike): { code: Code; params: Record<string, string> } | null {
+  const title = String(n.title || '')
+  const body = String(n.body || '')
+  if (title === 'New login verified') {
+    const m = body.match(/^Login from (.*) \(([^()]*)\)$/)
+    return { code: 'login_verified', params: { device: m?.[1] || '', ip: m?.[2] || '' } }
+  }
+  if (title === '🎁 Gift Code Redeemed!') {
+    const m = body.match(/^(.*) plan activated for (\d+) days$/)
+    if (m) return { code: 'gift_redeemed', params: { plan: m[1], days: m[2] } }
+  }
+  return null
+}
+
+export function notificationText(n: NotificationLike, lang: string): { title: string; body: string } {
+  let code = (CODES as readonly string[]).includes(String(n.code || '')) ? (n.code as Code) : null
+  let params: Record<string, unknown> = (n.params && typeof n.params === 'object') ? n.params : {}
+  if (!code) {
+    const l = legacy(n)
+    if (l) { code = l.code; params = l.params }
+  }
+  if (!code) return { title: String(n.title || ''), body: String(n.body || '') }
+  const vars: Record<string, string> = {}
+  for (const [k, v] of Object.entries(params)) vars[k] = v === null || v === undefined ? '' : String(v)
+  return {
+    title: translate(dict, lang, `${code}_title` as keyof typeof dict.en, vars),
+    body: translate(dict, lang, `${code}_body` as keyof typeof dict.en, vars),
+  }
+}

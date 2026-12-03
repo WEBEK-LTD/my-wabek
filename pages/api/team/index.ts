@@ -2,12 +2,42 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { getUserPlan } from '@/lib/middleware'
 import { v4 as uuidv4 } from 'uuid'
 import crypto from 'crypto'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
 
 const INVITE_TTL_DAYS = 7
 const VALID_ROLES = ['agent', 'admin', 'viewer']
+
+type DB = ReturnType<typeof supabaseAdmin>
+
+/**
+ * How many people the owner may have on the team (active + pending invites),
+ * from the plan's max_team_members — the owner is one of those seats, so a
+ * plan with 1 allows no invites. -1 = unlimited. Expired plan / no plan → the
+ * Free plan. Same reading of 0 as checkPlanLimit (not set = unlimited unless
+ * PLAN_LIMIT_ZERO=none).
+ */
+async function teamInviteLimit(db: DB, ownerId: string): Promise<{ seats: number; invites: number }> {
+  let plan = await getUserPlan(ownerId)
+  if (!plan) {
+    const { data: free } = await db.from('plans').select('*').ilike('name', 'free').order('id').limit(1)
+    plan = free?.[0] || null
+  }
+  if (!plan) return { seats: -1, invites: -1 } // no Free plan configured → don't block
+  const n = parseInt(String(plan.max_team_members ?? 1), 10)
+  if (!Number.isFinite(n) || n < 0) return { seats: -1, invites: -1 }
+  if (n === 0) return process.env.PLAN_LIMIT_ZERO === 'none' ? { seats: 0, invites: 0 } : { seats: -1, invites: -1 }
+  return { seats: n, invites: Math.max(0, n - 1) }
+}
+
+function inviteExpired(r: Record<string, any>): boolean {
+  if (r.status !== 'pending') return false
+  const issued = new Date(r.invited_at || r.created_at || 0).getTime()
+  const exp = r.invite_expires_at ? new Date(r.invite_expires_at).getTime() : issued + INVITE_TTL_DAYS * 86400000
+  return exp < Date.now()
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireAuth(req, res)
@@ -55,26 +85,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       allowed_instances: m.user_id ? (permsMap[m.user_id] || []) : m.pending_instances,
     }))
 
-    return res.status(200).json({ members: enriched, instances: instances || [] })
+    // Plan seats (owner included) for the invite button / counter.
+    const lim = user.role === 'admin' ? { seats: -1, invites: -1 } : await teamInviteLimit(db, user.userId)
+    const usedSeats = 1 + (rows || []).filter((r: Record<string, any>) => (r.status === 'active' || r.status === 'pending') && !inviteExpired(r)).length
+
+    return res.status(200).json({ members: enriched, instances: instances || [], seats: { limit: lim.seats, used: usedSeats } })
   }
 
   if (req.method === 'POST') {
     // Team management is owner-only.
-    if (!isOwner) return res.status(403).json({ error: 'Only the account owner can do this' })
+    if (!isOwner) return res.status(403).json({ error: 'Only the account owner can do this', code: 'member_forbidden' })
 
     const { email: rawEmail, name: rawName, role: rawRole = 'agent', permissions: rawPerms, instances: rawInstances } = req.body || {}
     if (typeof rawEmail !== 'string' || typeof rawName !== 'string' || !rawEmail || !rawName.trim()) {
-      return res.status(400).json({ error: 'email and name required' })
+      return res.status(400).json({ error: 'email and name required', code: 'invalid_input' })
     }
     const email = rawEmail.toLowerCase().trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ error: 'Invalid email' })
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ error: 'Invalid email', code: 'invalid_email' })
     const name = rawName.trim().slice(0, 100)
     // Per-section permissions ({ preset, areas }) win over the plain role.
     const perms = parseStoredPermissions(rawPerms)
     const role = perms ? roleForPreset(perms.preset, perms.areas) : VALID_ROLES.includes(rawRole) ? rawRole : 'agent'
 
     const { data: owner } = await db.from('users').select('name, email').eq('id', user.userId).maybeSingle()
-    if (owner?.email?.toLowerCase() === email) return res.status(400).json({ error: 'You cannot invite yourself' })
+    if (owner?.email?.toLowerCase() === email) return res.status(400).json({ error: 'You cannot invite yourself', code: 'invite_self' })
 
     const { data: dups } = await db.from('team_members')
       .select('*').eq('owner_id', user.userId).eq('email', email).in('status', ['pending', 'active'])
@@ -85,7 +119,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         await db.from('team_members').delete().eq('id', d.id).eq('status', 'pending') // stale invite
         continue
       }
-      return res.status(409).json({ error: 'This person is already on your team or has a pending invite' })
+      return res.status(409).json({ error: 'This person is already on your team or has a pending invite', code: 'already_on_team' })
+    }
+
+    // Plan seats: active members + pending (unexpired) invites.
+    if (user.role !== 'admin') {
+      const lim = await teamInviteLimit(db, user.userId)
+      if (lim.invites >= 0) {
+        const { data: team, error: teamErr } = await db.from('team_members')
+          .select('*').eq('owner_id', user.userId).in('status', ['pending', 'active'])
+        if (teamErr) {
+          console.error('[team invite] count failed:', teamErr.message)
+          return res.status(500).json({ error: 'Could not create invitation', code: 'server_error' })
+        }
+        const used = (team || []).filter((r: Record<string, any>) => !inviteExpired(r)).length
+        if (used >= lim.invites) {
+          return res.status(403).json({
+            error: lim.invites > 0
+              ? `Your plan allows ${lim.seats} team seats including you. Upgrade your plan to invite more people.`
+              : 'Team members are not included in your plan.',
+            code: 'team_limit', upgrade_required: true, limit: lim.seats, current: used + 1,
+          })
+        }
+      }
     }
 
     const inviteToken = crypto.randomBytes(32).toString('hex')
@@ -116,7 +172,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (error) {
       console.error('[team invite] insert failed:', error.message)
-      return res.status(500).json({ error: 'Could not create invitation' })
+      return res.status(500).json({ error: 'Could not create invitation', code: 'server_error' })
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'

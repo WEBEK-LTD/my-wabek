@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { isToday, isYesterday } from 'date-fns'
@@ -13,8 +13,10 @@ import { Button, Card, EmptyState, PageHeader, Skeleton, Tabs, Tooltip } from '@
 import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/notifications'
+import { notificationText } from '@/lib/notification-text'
 
-interface Notification { id: string; type?: string; title: string; body?: string; link?: string; is_read?: boolean; created_at: string }
+interface Notification { id: string; type?: string; title: string; body?: string; link?: string; is_read?: boolean; created_at: string; code?: string | null; params?: Record<string, unknown> | null }
+interface NotifPage { notifications: Notification[]; unread_count?: number; next_before?: string | null }
 
 const TYPE_STYLE: Record<string, { icon: React.ElementType; tone: string }> = {
   info: { icon: InformationCircleIcon, tone: 'bg-chip text-chip-ink' },
@@ -29,18 +31,19 @@ const TYPE_STYLE: Record<string, { icon: React.ElementType; tone: string }> = {
 export default function NotificationsPage() {
   const qc = useQueryClient()
   const router = useRouter()
-  const { t, locale, fmtRelative } = useT(messages)
+  const { t, lang, locale, fmtRelative } = useT(messages)
   const [filter, setFilter] = useState('all')
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery('notifications-all',
-    () => axios.get('/api/notifications?limit=100').then(r => r.data))
-  const notifications: Notification[] = data?.notifications || []
+  const { data, isLoading, isError, refetch, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<NotifPage>('notifications-all',
+    ({ pageParam }) => axios.get(`/api/notifications?limit=50${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`).then(r => r.data),
+    { getNextPageParam: last => last?.next_before || undefined })
+  const notifications: Notification[] = (data?.pages || []).flatMap(p => p.notifications || [])
 
   const invalidate = () => { qc.invalidateQueries('notifications-all'); qc.invalidateQueries('notifications') }
 
   const markAllMut = useMutation(
     () => axios.put('/api/notifications', { action: 'mark_all_read' }),
-    { onSuccess: () => { invalidate(); toast.success(t('marked_all')) } }
+    { onSuccess: () => { invalidate(); toast.success(t('marked_all')) }, onError: () => { toast.error(t('mark_failed')) } }
   )
 
   const markOneMut = useMutation(
@@ -54,7 +57,9 @@ export default function NotificationsPage() {
       onMutate: async (id: string) => {
         await qc.cancelQueries('notifications-all')
         const prev = qc.getQueryData<any>('notifications-all')
-        qc.setQueryData('notifications-all', (old: any) => ({ ...(old || {}), notifications: (old?.notifications || []).filter((n: Notification) => n.id !== id) }))
+        qc.setQueryData('notifications-all', (old: any) => old?.pages
+          ? { ...old, pages: old.pages.map((p: NotifPage) => ({ ...p, notifications: (p.notifications || []).filter((n: Notification) => n.id !== id) })) }
+          : old)
         return { prev }
       },
       onError: (_e, _id, ctx: any) => { if (ctx?.prev) qc.setQueryData('notifications-all', ctx.prev); toast.error(t('delete_failed')) },
@@ -63,7 +68,8 @@ export default function NotificationsPage() {
     }
   )
 
-  const unreadCount = notifications.filter(n => !n.is_read).length
+  const firstPage = data?.pages?.[0]
+  const unreadCount = typeof firstPage?.unread_count === 'number' ? firstPage.unread_count : notifications.filter(n => !n.is_read).length
 
   const filtered = filter === 'unread'
     ? notifications.filter(n => !n.is_read)
@@ -144,6 +150,7 @@ export default function NotificationsPage() {
                 <Card padding="none" className="overflow-hidden">
                   <ul className="divide-y divide-line-soft">
                     {g.items.map(n => {
+                      const txt = notificationText(n, lang)
                       const st = TYPE_STYLE[n.type || 'info'] || TYPE_STYLE.info
                       const Icon = st.icon
                       return (
@@ -155,14 +162,14 @@ export default function NotificationsPage() {
                           <button type="button" onClick={() => open(n)} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-start">
                             <span className="flex w-full items-start justify-between gap-3">
                               <span className={cn('text-sm', n.is_read ? 'text-body' : 'font-semibold text-ink')}>
-                                {n.title}
+                                {txt.title}
                                 {!n.is_read && <span className="sr-only"> · {t('unread')}</span>}
                               </span>
                               <time dateTime={n.created_at} className="tabular shrink-0 text-xs text-muted">
                                 {fmtRelative(n.created_at)}
                               </time>
                             </span>
-                            {n.body && <span className="line-clamp-2 text-[13px] text-muted">{n.body}</span>}
+                            {txt.body && <span className="line-clamp-2 text-[13px] text-muted">{txt.body}</span>}
                           </button>
                           <div className="flex shrink-0 items-center gap-1 self-center">
                             {!n.is_read && <span className="h-2 w-2 rounded-full bg-brand-teal" aria-hidden="true" />}
@@ -181,6 +188,11 @@ export default function NotificationsPage() {
                 </Card>
               </section>
             ))}
+            {hasNextPage && filter !== 'unread' && (
+              <div className="flex justify-center">
+                <Button variant="secondary" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>{t('load_more')}</Button>
+              </div>
+            )}
           </div>
         )}
       </div>
