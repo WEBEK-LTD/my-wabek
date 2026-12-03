@@ -78,6 +78,20 @@ const KNOWN: Array<[RegExp, CommonKey | ((m: RegExpMatchArray) => string)]> = [
   [/^HTTP (\d{3})$/i, m => tc('err_http_status', { code: m[1] })],
   [/outside the 24-hour/i, 'err_outside_window'],
   [/^Failed to load/i, 'err_failed_to_load'],
+  [/^Recipient has opted out$/i, 'err_opted_out'],
+  [/^Recipient is blocked$/i, 'err_blocked'],
+  [/^Monthly message limit reached/i, 'err_month_limit'],
+  [/^Invalid phone number$/i, 'err_invalid_phone'],
+  [/^Campaign is still stopping/i, 'err_campaign_busy'],
+  [/^Campaign is already being sent$/i, 'err_already_running'],
+  [/^Cannot pause$/i, 'err_cannot_pause'],
+  [/^Cannot cancel$/i, 'err_cannot_cancel'],
+  [/^Failed to count recipients$/i, 'err_count_failed'],
+  [/^outside_window$/i, 'err_outside_window'],
+  [/^Send failed \(WhatsApp Web\)$/i, 'err_send_failed_web'],
+  [/^Media URL not allowed$/i, 'err_media_not_allowed'],
+  [/^Media send failed$/i, 'err_media_failed'],
+  [/^Analytics is not available on your current plan$/i, 'err_feature_not_in_plan'],
 ]
 
 /** Known server message → translated text; unknown messages are returned as-is. */
@@ -115,6 +129,10 @@ export function knownCodeMessage(d: ApiErrBody | undefined): string | null {
     case 'opted_out': return tc('err_opted_out')
     case 'blocked': return tc('err_blocked')
     case 'no_instance': return tc('err_no_instance')
+    case 'campaign_busy': return tc('err_campaign_busy')
+    case 'count_failed': return tc('err_count_failed')
+    case 'plan_feature': return tc('err_feature_not_in_plan')
+    case 'invalid_phone': return tc('err_invalid_phone')
     default: return null
   }
 }
@@ -148,6 +166,8 @@ const CAMPAIGN_STATUS: Record<string, { key: CommonKey; tone: Tone }> = {
   paused:    { key: 'cs_paused', tone: 'warning' },
   completed: { key: 'cs_completed', tone: 'success' },
   failed:    { key: 'cs_failed', tone: 'danger' },
+  cancelled: { key: 'cs_cancelled', tone: 'neutral' },
+  queued:    { key: 'cs_queued', tone: 'warning' },
 }
 
 /** Status label + tone; pass the `t` of useT(common). */
@@ -155,6 +175,57 @@ export const campaignStatus = (s: string | null | undefined, t: Translator) => {
   const st = CAMPAIGN_STATUS[s || '']
   return st ? { label: t(st.key), tone: st.tone } : { label: s || '—', tone: 'neutral' as Tone }
 }
+
+export interface CampaignLike {
+  status: string
+  scheduled_at?: string | null
+  meta?: Record<string, any> | null
+  total_contacts?: number | null
+  sent_count?: number | null
+  delivered_count?: number | null
+  read_count?: number | null
+  failed_count?: number | null
+}
+
+/**
+ * Display status of a campaign row: a stopped campaign shows as Cancelled,
+ * one waiting for another campaign on the same number as Queued.
+ */
+export function campaignDisplayStatus(c: CampaignLike): string {
+  const meta = c.meta || {}
+  if (c.status === 'failed' && meta.cancelled) return 'cancelled'
+  if (c.status === 'scheduled' && meta.queued_reason) return 'queued'
+  return c.status
+}
+
+/** Label + tone for a campaign row (see campaignDisplayStatus). */
+export const campaignStatusOf = (c: CampaignLike, t: Translator) => campaignStatus(campaignDisplayStatus(c), t)
+
+/**
+ * Sending now, between batches, or queued behind another campaign of the
+ * same number: the UI keeps polling and offers Pause.
+ */
+export function isCampaignActive(c: CampaignLike | null | undefined): boolean {
+  if (!c) return false
+  if (c.status === 'running') return true
+  return c.status === 'scheduled' && (!!c.meta?.queued_reason || (!!c.scheduled_at && Date.parse(c.scheduled_at) <= Date.now()))
+}
+
+/**
+ * Delivered count for rates and funnels — ONE rule everywhere (campaign
+ * list, report, analytics, home): a read message was also delivered, so
+ * delivered = max(delivered, read) (older rows counted them separately).
+ */
+export const deliveredCount = (c: { delivered_count?: number | null; read_count?: number | null }) =>
+  Math.max(Number(c.delivered_count) || 0, Number(c.read_count) || 0)
+
+/** Delivery rate in % of sent (failed messages are not "sent"). */
+export const deliveryRate = (c: { sent_count?: number | null; delivered_count?: number | null; read_count?: number | null }) =>
+  pct(deliveredCount(c), Number(c.sent_count) || 0)
+
+/** Read rate in % of sent. */
+export const readRate = (c: { sent_count?: number | null; read_count?: number | null }) =>
+  pct(Number(c.read_count) || 0, Number(c.sent_count) || 0)
 
 const MESSAGE_STATUS: Record<string, { key: CommonKey; tone: Tone }> = {
   sent:      { key: 'ms_sent', tone: 'brand' },
@@ -183,7 +254,9 @@ export const DELIVERY_COLORS = {
 /** Result of POST /api/campaigns/[id] {action:'start'} → toast text + tone. */
 export function startResultMessage(data: any): { ok: boolean; text: string } {
   if (!data) return { ok: true, text: tc('start_started') }
+  if (data.code === 'plan_limit' && data.status === 'paused') return { ok: false, text: tc('start_plan_limit', { offset: fmtN(data.offset), total: fmtN(data.total) }) }
   if (data.success === false) return { ok: false, text: data.error === 'Campaign stopped due to an internal error' ? tc('err_campaign_internal_stop') : friendlyError({ response: { data } }) }
+  if (data.queued) return { ok: true, text: tc('start_queued') }
   if (data.message === 'No contacts found') return { ok: true, text: tc('start_no_contacts') }
   if (data.done) return { ok: true, text: data.failed ? tc('start_done_failed', { sent: fmtN(data.sent), failed: fmtN(data.failed) }) : tc('start_done', { sent: fmtN(data.sent) }) }
   if (data.status === 'paused') return { ok: true, text: tc('start_paused', { offset: fmtN(data.offset), total: fmtN(data.total) }) }

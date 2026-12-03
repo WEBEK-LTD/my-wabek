@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/router'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import axios from 'axios'
@@ -6,7 +6,7 @@ import toast from 'react-hot-toast'
 import {
   PlayIcon, PauseIcon, TrashIcon, UsersIcon, PaperAirplaneIcon, CheckCircleIcon, EyeIcon, XCircleIcon,
   MegaphoneIcon, ExclamationTriangleIcon, InboxIcon, CheckBadgeIcon, Cog6ToothIcon, ArrowPathIcon,
-  ChatBubbleLeftEllipsisIcon, LockClosedIcon,
+  ChatBubbleLeftEllipsisIcon, LockClosedIcon, StopIcon, DocumentDuplicateIcon, ClockIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, PageHeader, SearchInput, Skeleton,
@@ -18,7 +18,7 @@ import { DeliveryBar, funnel } from '@/components/campaigns/DeliveryBar'
 import { Funnel } from '@/components/campaigns/Funnel'
 import { WhatsAppPreview } from '@/components/campaigns/WhatsAppPreview'
 import {
-  DELIVERY_COLORS, campaignStatus, errorStatus, friendlyError, isMemberForbidden, messageStatus, pct,
+  DELIVERY_COLORS, campaignStatusOf, errorStatus, friendlyError, isCampaignActive, isMemberForbidden, messageStatus, pct,
   startResultMessage, translateServerMessage, useTeamRole,
 } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
@@ -27,6 +27,11 @@ import common from '@/locales/dashboard/common-a'
 import componentMessages from '@/locales/dashboard/campaign-components'
 
 const PAGE = 50
+/** The list grows page by page up to this many rows (the API returns at most 200 per request). */
+const MAX_ROWS = 200
+
+interface Counts { total: number; pending: number; sent: number; delivered: number; read: number; failed: number }
+interface Reason { reason: string | null; code: string | null; count: number }
 
 export default function CampaignDetailPage() {
   const { t, fmtNumber, fmtDate, fmtDateTime, fmtTime } = useT(dict)
@@ -36,17 +41,62 @@ export default function CampaignDetailPage() {
   const router = useRouter()
   const { id } = router.query
   const [campaign, setCampaign] = useState<any>(null)
-  const [messages, setMessages] = useState<any[]>([])
+  const [summary, setSummary] = useState<{ counts: Counts; reasons: Reason[] } | null>(null)
+  const [rows, setRows] = useState<any[]>([])
+  const [rowsTotal, setRowsTotal] = useState(0)
+  const [rowsLoading, setRowsLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [limit, setLimit] = useState(PAGE)
-  const [busy, setBusy] = useState<'start' | 'pause' | null>(null)
+  const [busy, setBusy] = useState<'start' | 'pause' | 'cancel' | 'duplicate' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmStop, setConfirmStop] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const { canWrite, roleLabel } = useTeamRole()
   const canManage = canWrite('campaigns')
+  // Latest list request wins (filter / search / polling can overlap).
+  const listSeq = useRef(0)
+
+  useEffect(() => {
+    const tm = setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => clearTimeout(tm)
+  }, [search])
+
+  // The campaign and its report counts (counted in SQL, not from a row list).
+  async function load() {
+    try {
+      const [cRes, sRes] = await Promise.all([
+        axios.get(`/api/campaigns/${id}`),
+        axios.get(`/api/campaigns/${id}/messages`, { params: { summary: 1 } }),
+      ])
+      setCampaign(cRes.data.campaign)
+      setSummary(sRes.data)
+      setLoadError(null)
+    } catch (e) {
+      setLoadError(e)
+      if (errorStatus(e) === 404) setCampaign(null)
+    }
+    setLoading(false)
+  }
+
+  // One page of recipients (server-side filter, search and paging).
+  async function loadRows(quiet = false) {
+    const seq = ++listSeq.current
+    if (!quiet) setRowsLoading(true)
+    try {
+      const r = await axios.get(`/api/campaigns/${id}/messages`, { params: { status: filter, q: debouncedSearch || undefined, limit, offset: 0 } })
+      if (seq !== listSeq.current) return
+      setRows(r.data.messages || [])
+      setRowsTotal(Number(r.data.total) || 0)
+    } catch (e) {
+      if (seq === listSeq.current && !quiet) setLoadError(e)
+    } finally {
+      if (seq === listSeq.current) setRowsLoading(false)
+    }
+  }
 
   useEffect(() => {
     if (!id) return
@@ -54,65 +104,32 @@ export default function CampaignDetailPage() {
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (campaign?.status !== 'running') return
-    const interval = setInterval(load, 3000)
+    if (!id) return
+    loadRows()
+  }, [id, filter, debouncedSearch, limit]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Poll while sending, between batches or queued.
+  const active = isCampaignActive(campaign)
+  useEffect(() => {
+    if (!active) return
+    const interval = setInterval(() => { load(); loadRows(true) }, 3000)
     return () => clearInterval(interval)
-  }, [campaign?.status, id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, id, filter, debouncedSearch, limit]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function load() {
-    try {
-      const [cRes, mRes] = await Promise.all([
-        axios.get(`/api/campaigns?id=${id}`),
-        axios.get(`/api/campaigns/${id}/messages`),
-      ])
-      const camp = (cRes.data.campaigns || []).find((c: any) => c.id === id) || cRes.data.campaign
-      setCampaign(camp)
-      setMessages(mRes.data.messages || [])
-      setLoadError(null)
-    } catch (e) {
-      setLoadError(e)
-    }
-    setLoading(false)
+  const counts: Counts = summary?.counts || { total: 0, pending: 0, sent: 0, delivered: 0, read: 0, failed: 0 }
+  const stats = {
+    total: counts.total,
+    // accepted = sent, delivered or read
+    sent: counts.sent + counts.delivered + counts.read,
+    delivered: counts.delivered,
+    read: counts.read,
+    failed: counts.failed,
+    pending: counts.pending,
   }
+  const q = debouncedSearch
+  const reasons = summary?.reasons || []
 
-  const stats = useMemo(() => ({
-    total:     messages.length,
-    sent:      messages.filter(m => ['sent', 'delivered', 'read'].includes(m.status)).length,
-    delivered: messages.filter(m => m.status === 'delivered').length,
-    read:      messages.filter(m => m.status === 'read').length,
-    failed:    messages.filter(m => m.status === 'failed').length,
-    pending:   messages.filter(m => ['pending', 'waiting'].includes(m.status)).length,
-  }), [messages])
-
-  const matchesFilter = (m: any) =>
-    filter === 'all' ? true :
-    filter === 'read' ? m.status === 'read' :
-    filter === 'delivered' ? m.status === 'delivered' :
-    filter === 'failed' ? m.status === 'failed' :
-    filter === 'sent' ? ['sent', 'delivered', 'read'].includes(m.status) :
-    filter === 'pending' ? ['pending', 'waiting'].includes(m.status) :
-    true
-  const q = search.trim().toLowerCase()
-  const filtered = messages.filter(m => matchesFilter(m) &&
-    (!q || `${m.contacts?.name || ''} ${m.contacts?.phone || ''}`.toLowerCase().includes(q)))
-
-  // Failure reasons, most frequent first (null reason = unknown, labelled at render)
-  const reasons = useMemo(() => {
-    const map = new Map<string, { reason: string | null; code?: string | number; count: number }>()
-    for (const m of messages) {
-      if (m.status !== 'failed') continue
-      const raw = m.meta?.error || m.meta?.error_msg
-      const reason = raw ? String(raw) : null
-      const code = m.meta?.code
-      const key = `${code || ''}|${reason || ''}`
-      const cur = map.get(key)
-      if (cur) cur.count++
-      else map.set(key, { reason, code, count: 1 })
-    }
-    return Array.from(map.values()).sort((a, b) => b.count - a.count)
-  }, [messages])
-
-  const runAction = async (action: 'start' | 'pause') => {
+  const runAction = async (action: 'start' | 'pause' | 'cancel') => {
     setBusy(action)
     // A start keeps the request open while the batch is sent: refresh early
     // so the page switches to "running" and polls the progress.
@@ -120,13 +137,30 @@ export default function CampaignDetailPage() {
     try {
       const r = await axios.post(`/api/campaigns/${id}`, { action })
       if (action === 'pause') toast.success(t('paused_toast'))
+      else if (action === 'cancel') toast.success(t('stopped_toast'))
       else { const m = startResultMessage(r.data); (m.ok ? toast.success : toast.error)(m.text) }
     } catch (e) {
       toast.error(friendlyError(e, t('action_failed')))
     } finally {
       if (early) clearTimeout(early)
       setBusy(null)
+      setConfirmStop(false)
       load()
+      loadRows(true)
+    }
+  }
+
+  const duplicate = async () => {
+    setBusy('duplicate')
+    try {
+      const r = await axios.post('/api/campaigns', { duplicate_of: id, name_suffix: t('copy_suffix') })
+      toast.success(t('duplicated_toast'))
+      const newId = r.data?.campaign?.id
+      if (newId) router.push(`/dashboard/campaigns/${newId}`)
+    } catch (e) {
+      toast.error(friendlyError(e, t('duplicate_failed')))
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -174,9 +208,10 @@ export default function CampaignDetailPage() {
     </DashboardLayout>
   )
 
-  const st = campaignStatus(campaign.status, tc)
-  const running = campaign.status === 'running'
-  const startable = ['draft', 'scheduled', 'paused'].includes(campaign.status)
+  const st = campaignStatusOf(campaign, tc)
+  const running = active
+  const startable = ['draft', 'scheduled', 'paused'].includes(campaign.status) && !active
+  const stoppable = ['draft', 'scheduled', 'running', 'paused'].includes(campaign.status)
   const total = Math.max(campaign.total_contacts || 0, stats.total)
   const f = funnel({ total, sent: stats.sent, delivered: stats.delivered + stats.read, read: stats.read, failed: stats.failed })
   const processed = f.sent + f.failed
@@ -185,7 +220,7 @@ export default function CampaignDetailPage() {
   const filterInfo = campaign.contact_filter || {}
   const audience = filterInfo.segment_id ? (Array.isArray(filterInfo.conditions) ? t('aud_segment_rules', { n: fmtNum(filterInfo.conditions.length) }) : t('aud_segment'))
     : Array.isArray(filterInfo.tags) && filterInfo.tags.length ? t('aud_tags', { tags: filterInfo.tags.join(t('list_sep')) }) : t('aud_all')
-  const visible = filtered.slice(0, limit)
+  const visible = rows
   const tplLabel = `${campaign.template_name}${campaign.template_language ? ` · ${campaign.template_language}` : ''}`
 
   const tabs = [
@@ -221,7 +256,11 @@ export default function CampaignDetailPage() {
               {running && (
                 <Button variant="secondary" icon={PauseIcon} loading={busy === 'pause'} disabled={!!busy} onClick={() => runAction('pause')}>{t('pause')}</Button>
               )}
-              {!running && (
+              {stoppable && (
+                <Button variant="secondary" icon={StopIcon} disabled={!!busy} onClick={() => setConfirmStop(true)}>{t('stop')}</Button>
+              )}
+              <Button variant="ghost" icon={DocumentDuplicateIcon} loading={busy === 'duplicate'} disabled={!!busy} onClick={duplicate}>{t('duplicate')}</Button>
+              {campaign.status !== 'running' && (
                 <Button variant="danger-soft" icon={TrashIcon} onClick={() => setConfirmDelete(true)}>{tc('delete')}</Button>
               )}
             </>
@@ -235,8 +274,20 @@ export default function CampaignDetailPage() {
         )}
         {loadError && <Notice tone="warning">{t('stale_note', { error: friendlyError(loadError) })}</Notice>}
         {meta.error && <Notice tone="danger" title={t('stopped_title')}>{meta.error === 'Campaign stopped due to an internal error' ? t('stopped_internal') : translateServerMessage(String(meta.error))}</Notice>}
-        {campaign.status === 'paused' && processed > 0 && (
+        {campaign.status === 'paused' && meta.paused_reason === 'plan_limit' && (
+          <Notice tone="danger" icon={ExclamationTriangleIcon} title={t('paused_limit_title')}
+            action={canManage ? <Button size="sm" variant="secondary" href="/dashboard/billing">{t('upgrade')}</Button> : undefined}>
+            {t('paused_limit_body', { done: fmtNum(processed), total: fmtNum(f.total) })}
+          </Notice>
+        )}
+        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && processed > 0 && (
           <Notice tone="warning" icon={PauseIcon}>{t('paused_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
+        )}
+        {campaign.status === 'scheduled' && meta.queued_reason === 'instance_busy' && (
+          <Notice tone="info" icon={ClockIcon}>{t('queued_note')}</Notice>
+        )}
+        {campaign.status === 'failed' && meta.cancelled && (
+          <Notice tone="info" icon={StopIcon}>{t('cancelled_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
         )}
 
         {/* Progress hero */}
@@ -335,17 +386,19 @@ export default function CampaignDetailPage() {
         {/* Recipients */}
         <Card padding="none">
           <CardHeader className="px-5 pt-5 sm:px-6" title={t('recipients_title')} icon={InboxIcon}
-            subtitle={filter !== 'all' || q ? t('recipients_sub_match', { n: fmtNum(filtered.length) }) : t('recipients_sub', { n: fmtNum(filtered.length) })} />
+            subtitle={filter !== 'all' || q ? t('recipients_sub_match', { n: fmtNum(rowsTotal) }) : t('recipients_sub', { n: fmtNum(rowsTotal) })} />
           <div className="flex flex-col gap-3 px-5 pb-4 pt-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="-mx-1 overflow-x-auto px-1 scrollbar-none">
               <Tabs variant="segmented" size="sm" value={filter} onChange={v => { setFilter(v); setLimit(PAGE) }} aria-label={t('msg_filter_aria')} tabs={tabs} />
             </div>
             <SearchInput size="sm" value={search} onChange={v => { setSearch(v); setLimit(PAGE) }} placeholder={t('search_ph')} className="lg:w-64" />
           </div>
-          {messages.length === 0 ? (
+          {rowsLoading && rows.length === 0 ? (
+            <div className="space-y-2 px-5 pb-5 sm:px-6">{[0, 1, 2].map(i => <Skeleton key={i} className="h-12 w-full" />)}</div>
+          ) : stats.total === 0 ? (
             <EmptyState size="sm" icon={PaperAirplaneIcon} title={t('no_messages_title')}
               description={startable ? t('no_messages_startable') : t('no_messages_desc')} />
-          ) : filtered.length === 0 ? (
+          ) : rows.length === 0 ? (
             <EmptyState size="sm" icon={InboxIcon} title={t('no_match_title')} description={t('no_match_desc')} />
           ) : (
             <>
@@ -392,10 +445,12 @@ export default function CampaignDetailPage() {
                   })}
                 </TBody>
               </Table>
-              {filtered.length > limit && (
+              {rowsTotal > rows.length && (
                 <div className="flex items-center justify-center gap-3 border-t border-line-soft p-4">
-                  <span className="text-xs text-muted">{t('shown_of', { n: fmtNum(limit), total: fmtNum(filtered.length) })}</span>
-                  <Button size="sm" variant="secondary" onClick={() => setLimit(l => l + PAGE * 2)}>{t('show_more')}</Button>
+                  <span className="text-xs text-muted">{t('shown_of', { n: fmtNum(rows.length), total: fmtNum(rowsTotal) })}</span>
+                  {limit < MAX_ROWS && (
+                    <Button size="sm" variant="secondary" loading={rowsLoading} onClick={() => setLimit(l => Math.min(MAX_ROWS, l + PAGE * 2))}>{t('show_more')}</Button>
+                  )}
                 </div>
               )}
             </>
@@ -413,6 +468,9 @@ export default function CampaignDetailPage() {
               {Array.isArray(campaign.template_variables) && campaign.template_variables.length > 0 && (
                 <InfoRow label={t('r_vars')}><span dir="ltr" className="font-mono text-[13px]">{campaign.template_variables.map((v: string) => v || '∅').join(' · ')}</span></InfoRow>
               )}
+              {campaign.media_url && (
+                <InfoRow label={t('r_media')}><a href={campaign.media_url} target="_blank" rel="noopener noreferrer" dir="ltr" className="block max-w-[260px] truncate font-mono text-[13px] text-link">{campaign.media_url}</a></InfoRow>
+              )}
               <InfoRow label={t('r_when')}>{campaign.scheduled_at ? fmtDateTime(campaign.scheduled_at) : t('when_immediate')}</InfoRow>
               <InfoRow label={t('r_delay')}><span className="tabular">{t('delay_value', { n: fmtNum(campaign.delay_seconds || 3) })}</span></InfoRow>
             </div>
@@ -425,6 +483,17 @@ export default function CampaignDetailPage() {
         </div>
       </div>
 
+      <ConfirmDialog
+        destructive
+        open={confirmStop}
+        onClose={() => setConfirmStop(false)}
+        onConfirm={() => runAction('cancel')}
+        loading={busy === 'cancel'}
+        title={t('stop_title')}
+        description={t('stop_desc', { name: campaign.name })}
+        confirmLabel={t('stop')}
+        cancelLabel={tc('cancel')}
+      />
       <ConfirmDialog
         destructive
         open={confirmDelete}

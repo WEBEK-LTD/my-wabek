@@ -12,8 +12,8 @@ import { Button, ConfirmDialog, EmptyState, PageHeader, SearchInput, Skeleton, S
 import { Notice } from '@/components/settings/Shared'
 import { LoadError } from '@/components/analytics/LoadError'
 import { CampaignWizard } from '@/components/campaigns/CampaignWizard'
-import { CampaignRow, CampaignRowData } from '@/components/campaigns/CampaignRow'
-import { friendlyError, isMemberForbidden, pct, startResultMessage, useTeamRole } from '@/components/campaigns/shared'
+import { CampaignRow, CampaignRowAction, CampaignRowData } from '@/components/campaigns/CampaignRow'
+import { deliveredCount, friendlyError, isCampaignActive, isMemberForbidden, pct, startResultMessage, useTeamRole } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/campaigns'
 import common from '@/locales/dashboard/common-a'
@@ -38,6 +38,7 @@ export default function CampaignsPage() {
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [toDelete, setToDelete] = useState<CampaignRowData | null>(null)
+  const [toStop, setToStop] = useState<CampaignRowData | null>(null)
   const { canWrite, roleLabel } = useTeamRole()
   const canManage = canWrite('campaigns')
 
@@ -48,15 +49,17 @@ export default function CampaignsPage() {
 
   const { data: cData, isLoading, isError, error, refetch } = useQuery('campaigns', () => axios.get('/api/campaigns').then(r => r.data), {
     refetchInterval: (data: any) => {
-      // Poll every 3s while any campaign is running
-      const hasRunning = data?.campaigns?.some((c: any) => c.status === 'running')
+      // Poll every 3s while any campaign is sending, between batches or queued
+      const hasRunning = data?.campaigns?.some((c: any) => isCampaignActive(c))
       return hasRunning ? 3000 : false
     },
   })
   const campaigns: CampaignRowData[] = cData?.campaigns || []
 
   const actionMut = useMutation(
-    ({ id, action }: { id: string; action: 'start' | 'pause' }) => axios.post(`/api/campaigns/${id}`, { action }),
+    ({ id, action }: { id: string; action: CampaignRowAction }) => action === 'duplicate'
+      ? axios.post('/api/campaigns', { duplicate_of: id, name_suffix: t('copy_suffix') })
+      : axios.post(`/api/campaigns/${id}`, { action }),
     {
       // A start request keeps sending for up to ~20s: refresh early so the
       // row switches to "running" and the progress polling kicks in.
@@ -64,6 +67,8 @@ export default function CampaignsPage() {
       onSuccess: (r: any, { action }) => {
         qc.invalidateQueries('campaigns')
         if (action === 'pause') { toast.success(t('paused_toast')); return }
+        if (action === 'cancel') { setToStop(null); toast.success(t('stopped_toast')); return }
+        if (action === 'duplicate') { toast.success(t('duplicated_toast')); return }
         const m = startResultMessage(r?.data)
         ;(m.ok ? toast.success : toast.error)(m.text)
       },
@@ -82,12 +87,13 @@ export default function CampaignsPage() {
   const counts = useMemo(() => {
     const out: Record<string, number> = { all: campaigns.length }
     for (const c of campaigns) out[c.status] = (out[c.status] || 0) + 1
+    out.active = campaigns.filter(c => isCampaignActive(c)).length
     return out
   }, [campaigns])
 
   const totals = useMemo(() => campaigns.reduce((a, c) => ({
     sent: a.sent + (c.sent_count || 0),
-    delivered: a.delivered + Math.max(c.delivered_count || 0, c.read_count || 0),
+    delivered: a.delivered + deliveredCount(c),
     read: a.read + (c.read_count || 0),
     failed: a.failed + (c.failed_count || 0),
   }), { sent: 0, delivered: 0, read: 0, failed: 0 }), [campaigns])
@@ -150,8 +156,8 @@ export default function CampaignsPage() {
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3.5">
               <StatCard label={t('stat_campaigns')} value={fmtNum(campaigns.length)} icon={MegaphoneIcon}
-                sub={counts.running ? t('stat_running_now', { n: fmtNum(counts.running) }) : counts.scheduled ? t('stat_scheduled', { n: fmtNum(counts.scheduled) }) : t('stat_idle')}
-                subTone={counts.running ? 'brand' : counts.scheduled ? 'warning' : 'muted'} />
+                sub={counts.active ? t('stat_running_now', { n: fmtNum(counts.active) }) : counts.scheduled ? t('stat_scheduled', { n: fmtNum(counts.scheduled) }) : t('stat_idle')}
+                subTone={counts.active ? 'brand' : counts.scheduled ? 'warning' : 'muted'} />
               <StatCard label={t('stat_sent')} value={fmtNum(totals.sent)} icon={PaperAirplaneIcon}
                 sub={totals.failed ? t('stat_failed', { n: fmtNum(totals.failed) }) : t('stat_no_failures')} subTone={totals.failed ? 'danger' : 'success'} />
               <StatCard label={t('stat_delivery')} value={`${pct(totals.delivered, totals.sent)}%`} icon={CheckCircleIcon}
@@ -187,14 +193,14 @@ export default function CampaignsPage() {
                     c={c}
                     canWrite={canManage}
                     busy={actionMut.isLoading && actionMut.variables?.id === c.id}
-                    onAction={action => actionMut.mutate({ id: c.id, action })}
+                    onAction={action => (action === 'cancel' ? setToStop(c) : actionMut.mutate({ id: c.id, action }))}
                     onDelete={() => setToDelete(c)}
                   />
                 ))}
               </div>
             )}
 
-            {counts.running > 0 && (
+            {counts.active > 0 && (
               <p className="flex items-center gap-1.5 text-xs text-muted">
                 <BoltIcon className="h-4 w-4 text-brand-ink" aria-hidden="true" />
                 {t('auto_refresh')}
@@ -204,6 +210,17 @@ export default function CampaignsPage() {
         )}
       </div>
 
+      <ConfirmDialog
+        destructive
+        open={!!toStop}
+        onClose={() => setToStop(null)}
+        onConfirm={() => { if (toStop) actionMut.mutate({ id: toStop.id, action: 'cancel' }) }}
+        loading={actionMut.isLoading && actionMut.variables?.action === 'cancel'}
+        title={t('stop_title')}
+        description={toStop ? t('stop_desc', { name: toStop.name }) : undefined}
+        confirmLabel={t('stop_confirm')}
+        cancelLabel={tc('cancel')}
+      />
       <ConfirmDialog
         destructive
         open={!!toDelete}

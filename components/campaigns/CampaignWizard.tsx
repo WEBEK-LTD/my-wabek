@@ -9,7 +9,7 @@ import {
   UsersIcon, ChatBubbleLeftEllipsisIcon, CalendarDaysIcon, RocketLaunchIcon, XMarkIcon,
   DevicePhoneMobileIcon, FunnelIcon, TagIcon, GlobeAltIcon,
   DocumentTextIcon, CheckBadgeIcon, PencilSquareIcon, ClockIcon, BoltIcon, ExclamationTriangleIcon,
-  InformationCircleIcon, ArrowPathIcon, PlayIcon, BookmarkIcon,
+  InformationCircleIcon, ArrowPathIcon, PlayIcon, BookmarkIcon, PhotoIcon, LinkIcon,
 } from '@heroicons/react/24/outline'
 import {
   AvatarGroup, Badge, Button, Card, CardHeader, EmptyState, Field, Input, SearchInput, Select, Skeleton, cn,
@@ -25,8 +25,10 @@ import { Notice, InfoRow } from '@/components/settings/Shared'
 import { Stepper, WizardStep } from './Stepper'
 import { BackArrowIcon, ForwardArrowIcon } from './icons'
 import { WhatsAppPreview, fillSample } from './WhatsAppPreview'
-import { AIGenerator, BlockEditor, Block, defaultBlocks, StarterLibrary, buildMessage } from './MessageComposer'
+import { AIGenerator, BlockEditor, Block, defaultBlocks, StarterLibrary, buildMessage, blocksMediaUrl } from './MessageComposer'
 import { browserTimeZone, friendlyError, startResultMessage } from './shared'
+import { estimateCampaignDurationMs } from '@/lib/campaign-throughput'
+import { monthStartInTz } from '@/lib/tz-dates'
 import { rich } from './rich'
 
 type AudienceMode = 'all' | 'segment' | 'tags'
@@ -43,9 +45,23 @@ interface WizardForm {
   template_language: string
   template_variables: string[]
   template_param_names: string[]
+  /** Template header: TEXT (with a variable) / IMAGE / VIDEO / DOCUMENT, '' = none */
+  template_header_format: string
+  template_header_params: string[]
+  /** Link of the template's media header */
+  header_media_url: string
+  /** Dynamic URL buttons: suffix per button index */
+  template_button_params: Array<{ index: number; text: string; label: string; url: string }>
 }
 
-const EMPTY_FORM: WizardForm = { name: '', instance_id: '', tags: '', segment_id: '', delay_seconds: '3', scheduled_at: '', template_name: '', template_language: '', template_variables: [] as string[], template_param_names: [] as string[] }
+const EMPTY_FORM: WizardForm = {
+  name: '', instance_id: '', tags: '', segment_id: '', delay_seconds: '3', scheduled_at: '', template_name: '', template_language: '',
+  template_variables: [] as string[], template_param_names: [] as string[],
+  template_header_format: '', template_header_params: [] as string[], header_media_url: '', template_button_params: [],
+}
+
+const MEDIA_HEADERS = ['IMAGE', 'VIDEO', 'DOCUMENT']
+const isHttpsUrl = (v: string) => /^https:\/\/[^\s]+$/i.test(v.trim())
 
 const isWaWeb = (inst: any) => (inst?.instance_type || inst?.type) === 'wa_web'
 
@@ -139,7 +155,9 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
     { enabled: !!form.instance_id }
   )
   const allTemplates: any[] = tplData?.templates || []
-  const approvedTemplates = allTemplates.filter((t: any) => t.status === 'APPROVED')
+  // Templates whose header / buttons a campaign can't fill (location header,
+  // copy-code / flow / catalog buttons …) are not offered.
+  const approvedTemplates = allTemplates.filter((t: any) => t.status === 'APPROVED' && !t.unsupported)
   const otherTemplates = allTemplates.length - approvedTemplates.length
   const instances: any[] = (iData?.instances || []).filter((i: any) => i.status === 'connected')
   const instance = instances.find(i => i.id === form.instance_id)
@@ -195,6 +213,12 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   const selectedTemplate = approvedTemplates.find((t: any) => t.name === form.template_name && t.language === form.template_language)
   const usingTemplate = messageMode === 'template' && !!form.template_name
   const blocksMessage = buildMessage(blocks)
+  // WA Web: the first image block is sent as the attachment (text = caption).
+  const blocksMedia = waWeb ? blocksMediaUrl(blocks) : null
+  const headerIsMedia = usingTemplate && MEDIA_HEADERS.includes(form.template_header_format)
+  const headerMediaOk = !headerIsMedia || isHttpsUrl(form.header_media_url)
+  const headerParamsOk = !usingTemplate || form.template_header_params.every(v => v.trim())
+  const buttonParamsOk = !usingTemplate || form.template_button_params.every(b => b.text.trim())
   const message = usingTemplate
     ? (templateText(selectedTemplate?.body || '', form.template_variables, form.template_param_names).trim() || form.template_name)
     : blocksMessage
@@ -204,14 +228,21 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
     const [name, language] = value.split('|')
     const t = approvedTemplates.find((x: any) => x.name === name && x.language === language)
     const count = t?.variableCount || 0
+    const fmt = String(t?.headerFormat || '').toUpperCase()
     setForm(d => ({
       ...d, template_name: name || '', template_language: language || '',
       // Defaults: first variable = contact name; edit below
       template_variables: Array.from({ length: count }, (_, i) => (i === 0 ? '{name}' : '')),
       template_param_names: t?.parameterFormat === 'NAMED' ? (t.paramNames || []) : [],
+      template_header_format: fmt === 'TEXT' ? (t?.headerVariableCount ? 'TEXT' : '') : MEDIA_HEADERS.includes(fmt) ? fmt : '',
+      template_header_params: fmt === 'TEXT' && t?.headerVariableCount ? [''] : [],
+      template_button_params: (t?.urlButtons || []).map((b: any) => ({ index: Number(b.index) || 0, text: '', label: String(b.text || ''), url: String(b.url || '') })),
     }))
   }
-  const clearTemplate = () => setForm(d => ({ ...d, template_name: '', template_language: '', template_variables: [], template_param_names: [] }))
+  const clearTemplate = () => setForm(d => ({
+    ...d, template_name: '', template_language: '', template_variables: [], template_param_names: [],
+    template_header_format: '', template_header_params: [], template_button_params: [],
+  }))
 
   const shownTemplates = approvedTemplates.filter((t: any) => !tplSearch || `${t.name} ${t.body}`.toLowerCase().includes(tplSearch.toLowerCase()))
 
@@ -226,10 +257,12 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
 
   /* ── Plan limits (only when the plan data is there) ──────── */
   const maxMsgs = Number(features?.max_messages_month)
-  const sentThisMonth = statsData?.stats ? Number(statsData.stats.sent_this_month || 0) : null
+  // What the plan limit counts (outbound messages + API OTP codes)
+  const sentThisMonth = statsData?.stats ? Number(statsData.stats.messages_used_this_month ?? statsData.stats.sent_this_month ?? 0) : null
   const msgsLeft = Number.isFinite(maxMsgs) && maxMsgs > 0 && sentThisMonth !== null ? Math.max(0, maxMsgs - sentThisMonth) : null
   const maxCampaigns = Number(features?.max_campaigns)
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
+  // The month in the profile time zone, like the server's limit check
+  const monthStart = monthStartInTz(new Date(), profileTz || 'UTC').getTime()
   const campaignsThisMonth = cData?.campaigns ? cData.campaigns.filter((c: any) => new Date(c.created_at).getTime() >= monthStart).length : null
 
   /* ── Create ──────────────────────────────────────────────── */
@@ -261,8 +294,10 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
     if (!form.name) { toast.error(t('need_name')); return }
     if (!form.instance_id) { toast.error(t('need_sender')); return }
     if (!message.trim()) { toast.error(t('need_message')); return }
+    if (!headerMediaOk || !headerParamsOk || !buttonParamsOk) { toast.error(t('need_tpl_extras')); return }
     startAfterCreate.current = start
     const tplName = usingTemplate ? form.template_name : ''
+    const mediaUrl = tplName ? (headerIsMedia ? form.header_media_url.trim() : null) : blocksMedia
     createMut.mutate({
       name: form.name,
       instance_id: form.instance_id,
@@ -273,7 +308,11 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
       ...(tplName ? {
         template_variables: form.template_variables,
         ...(form.template_param_names.length ? { template_param_names: form.template_param_names } : {}),
+        ...(form.template_header_format ? { template_header_format: form.template_header_format } : {}),
+        ...(form.template_header_params.length ? { template_header_params: form.template_header_params.map(v => v.trim()) } : {}),
+        ...(form.template_button_params.length ? { template_button_params: form.template_button_params.map(b => ({ index: b.index, text: b.text.trim() })) } : {}),
       } : {}),
+      ...(mediaUrl ? { media_url: mediaUrl } : {}),
       segment_id: form.segment_id || undefined,
       contact_filter: form.segment_id ? { segment_id: form.segment_id }
         : form.tags ? { tags: form.tags.split(',').map(t => t.trim()).filter(Boolean), tag_operator: 'any' } : { all: true },
@@ -286,7 +325,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   /* ── Navigation ──────────────────────────────────────────── */
   const stepValid = (s: number) => {
     if (s === 1) return !!form.name.trim() && !!form.instance_id && (audienceMode !== 'segment' || !!form.segment_id) && (audienceMode !== 'tags' || !!form.tags.trim())
-    if (s === 2) return messageMode === 'template' ? !!form.template_name : !!blocksMessage.trim()
+    if (s === 2) return messageMode === 'template' ? (!!form.template_name && headerMediaOk && headerParamsOk && buttonParamsOk) : !!blocksMessage.trim()
     if (s === 3) return scheduleMode === 'now' || (!!form.scheduled_at && !scheduleInPast)
     return true
   }
@@ -312,7 +351,14 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
       <WhatsAppPreview
         message={fillSample(message, previewContact, {}, lang)}
         contactName={previewContact}
-        header={usingTemplate ? <p className="mb-2 text-center"><Badge tone="neutral" size="sm" icon={CheckBadgeIcon}>{t('tpl_choice_title')} · <span dir="ltr">{form.template_language}</span></Badge></p> : undefined}
+        header={usingTemplate || blocksMedia ? (
+          <div className="mb-2 space-y-2 text-center">
+            {usingTemplate && <p><Badge tone="neutral" size="sm" icon={CheckBadgeIcon}>{t('tpl_choice_title')} · <span dir="ltr">{form.template_language}</span></Badge></p>}
+            {(headerIsMedia ? form.header_media_url : blocksMedia) && (
+              <p className="flex items-center justify-center gap-1.5 text-xs text-muted"><PhotoIcon className="h-4 w-4" aria-hidden="true" /><span dir="ltr" className="max-w-[220px] truncate">{headerIsMedia ? form.header_media_url : blocksMedia}</span></p>
+            )}
+          </div>
+        ) : undefined}
       />
       <p className="text-xs text-muted">
         {t('chars_note', { n: fmtNum(message.length) })}
@@ -500,6 +546,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                                 {tp.category && <Badge size="sm" tone="neutral"><span dir="ltr">{tp.category}</span></Badge>}
                                 <Badge size="sm" tone="violet">{t(tp.variableCount === 1 ? 'tpl_vars_one' : 'tpl_vars_other', { n: fmtNum(tp.variableCount) })}</Badge>
                                 {tp.hasButtons && <Badge size="sm" tone="neutral">{t('tpl_buttons')}</Badge>}
+                                {MEDIA_HEADERS.includes(String(tp.headerFormat || '').toUpperCase()) && <Badge size="sm" tone="warning" icon={PhotoIcon}>{t('tpl_media_header')}</Badge>}
                               </span>
                               {tp.body && <span dir="auto" className="line-clamp-2 whitespace-pre-wrap text-[13px] text-muted">{tp.body}</span>}
                             </label>
@@ -517,6 +564,27 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                         <p className="text-sm font-semibold text-ink">{t('tpl_vars_title')}</p>
                         <Button size="xs" variant="ghost" icon={XMarkIcon} onClick={clearTemplate}>{t('clear_selection')}</Button>
                       </div>
+                      {headerIsMedia && (
+                        <Field label={t(form.template_header_format === 'VIDEO' ? 'tpl_header_video' : form.template_header_format === 'DOCUMENT' ? 'tpl_header_document' : 'tpl_header_image')} required
+                          hint={t('tpl_header_media_hint')}
+                          error={form.header_media_url && !isHttpsUrl(form.header_media_url) ? t('tpl_https_only') : undefined}>
+                          <Input icon={PhotoIcon} dir="ltr" value={form.header_media_url} placeholder="https://"
+                            onChange={e => setForm(d => ({ ...d, header_media_url: e.target.value }))} />
+                        </Field>
+                      )}
+                      {form.template_header_format === 'TEXT' && form.template_header_params.map((v, i) => (
+                        <Field key={`h${i}`} label={t('tpl_header_var_label')} required>
+                          <Input dir="auto" className="font-mono text-sm" value={v} maxLength={60} placeholder={t('var_ph', { label: '{{1}}' })}
+                            onChange={e => setForm(d => ({ ...d, template_header_params: d.template_header_params.map((x, j) => (j === i ? e.target.value : x)) }))} />
+                        </Field>
+                      ))}
+                      {form.template_button_params.map((b, i) => (
+                        <Field key={`b${b.index}`} label={t('tpl_button_label', { label: b.label || String(b.index + 1) })} required
+                          hint={<span dir="ltr" className="font-mono">{b.url}</span>}>
+                          <Input icon={LinkIcon} dir="ltr" className="font-mono text-sm" value={b.text} maxLength={2000} placeholder={t('tpl_button_ph')}
+                            onChange={e => setForm(d => ({ ...d, template_button_params: d.template_button_params.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) }))} />
+                        </Field>
+                      ))}
                       {form.template_variables.length === 0 ? (
                         <p className="text-xs text-muted">{t('tpl_no_vars')}</p>
                       ) : (
@@ -566,7 +634,10 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                 <StarterLibrary onPick={(b, name) => { setBlocks(b); toast.success(t('starter_loaded', { name })) }} />
                 <Card>
                   <CardHeader title={t('editor_title')} subtitle={t('editor_sub')} icon={PencilSquareIcon} />
-                  <div className="mt-4"><BlockEditor blocks={blocks} setBlocks={setBlocks} extraVariables={contactVarKeys} /></div>
+                  <div className="mt-4"><BlockEditor blocks={blocks} setBlocks={setBlocks} extraVariables={contactVarKeys} allowMedia={waWeb} /></div>
+                  {waWeb && blocks.some(b => b.type === 'image') && !blocksMedia && (
+                    <Notice tone="warning" className="mt-3">{t('image_https_note')}</Notice>
+                  )}
                 </Card>
               </>
             )}
@@ -627,7 +698,8 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
               <p className="mt-1.5 text-sm text-muted">
                 {recipientCount !== null
                   ? rich(t('duration_body'), {
-                    min: <span className="font-semibold text-ink tabular">{fmtNum(Math.ceil((recipientCount * delaySecs) / 60))}</span>,
+                    // Same batching as the sender (lib/campaign-throughput.ts)
+                    min: <span className="font-semibold text-ink tabular">{fmtNum(Math.max(1, Math.ceil(estimateCampaignDurationMs(recipientCount, delaySecs) / 60_000)))}</span>,
                     n: <span className="tabular">{fmtNum(recipientCount)}</span>,
                     s: fmtNum(delaySecs),
                   })

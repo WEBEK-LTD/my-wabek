@@ -257,8 +257,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!runnerLeaseExpired(campaign, now)) return res.status(409).json({ error: 'Campaign is already running or cannot be started' })
       } else if (!STARTABLE.includes(campaign.status)) {
         return res.status(400).json({ error: 'Cannot start' })
-      } else if (meta.lock_until && Date.parse(meta.lock_until) > now) {
+      } else if (meta.lock_until && Date.parse(meta.lock_until) > now && !meta.continuation) {
         // Paused a moment ago: the previous sender has not stopped yet.
+        // (Between two batches — meta.continuation — no sender is alive.)
         return res.status(409).json({ error: 'Campaign is still stopping — try again in a few seconds', code: 'campaign_busy' })
       }
     }
@@ -665,7 +666,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // the lease (it ends when the delay before the next message is over)
       // and hand over to the next batch.
       const lockUntil = nextLockUntil && nextLockUntil > Date.now() ? new Date(nextLockUntil).toISOString() : new Date().toISOString()
-      const released = await writeMeta({ lock_until: lockUntil, continuation: true, last_progress_at: new Date().toISOString() }, { scheduled_at: lockUntil }, ['running'])
+      const released = await writeMeta({ lock_until: lockUntil, continuation: true, last_progress_at: new Date().toISOString() }, {}, ['running'])
       console.log(`[Campaign] BATCH DONE id=${id} processed=${processedInBatch} total=${processedTotal}/${totalContacts} — continuing`)
       if (released && (Date.parse(lockUntil) - Date.now()) <= CHAIN_MAX_WAIT_MS) await kickContinuation(id)
       const { sent, failed } = await counters()
