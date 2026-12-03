@@ -98,6 +98,7 @@ export default defineMessages({
     playground_ph: 'e.g. What are your prices?',
     playground_hint: 'Type a question the way your customer would to see how the assistant replies.',
     playground_note: 'Each message is tested on its own, without the context of earlier messages, and counts toward the daily usage limit.',
+    err_upgrade_ai: 'The AI assistant is not included in your plan. Upgrade to enable it.',
   },
   ar: {
     default_escalation: 'agent,human,انسان,موظف,بشري',
@@ -193,6 +194,7 @@ export default defineMessages({
     playground_ph: 'مثال: ما أسعاركم؟',
     playground_hint: 'اكتب سؤالًا كما سيكتبه عميلك لترى كيف سيرد المساعد.',
     playground_note: 'تُختبر كل رسالة منفردة دون سياق الرسائل السابقة، وتُحتسب ضمن حد الاستخدام اليومي.',
+    err_upgrade_ai: 'المساعد الذكي غير مشمول في باقتك. رقِّ باقتك لتفعيله.',
   },
   fr: {
     default_escalation: 'agent,human,humain,conseiller',
@@ -288,6 +290,7 @@ export default defineMessages({
     playground_ph: 'Ex. : Quels sont vos tarifs ?',
     playground_hint: 'Posez une question comme le ferait votre client pour voir la réponse de l’assistant.',
     playground_note: 'Chaque message est testé seul, sans le contexte des messages précédents, et compte dans la limite d’utilisation quotidienne.',
+    err_upgrade_ai: 'L’assistant IA n’est pas inclus dans votre forfait. Passez à un forfait supérieur pour l’activer.',
   },
   tr: {
     default_escalation: 'agent,human,temsilci,insan',
@@ -383,5 +386,6 @@ export default defineMessages({
     playground_ph: 'ör. Fiyatlarınız nedir?',
     playground_hint: 'Asistanın nasıl yanıt vereceğini görmek için müşterinizin soracağı gibi bir soru yazın.',
     playground_note: 'Her mesaj, önceki mesajların bağlamı olmadan tek başına test edilir ve günlük kullanım sınırına dahil edilir.',
+    err_upgrade_ai: 'Yapay zeka asistanı planınıza dahil değil. Etkinleştirmek için planınızı yükseltin.',
   },
 })

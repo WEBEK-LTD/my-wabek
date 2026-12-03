@@ -45,7 +45,7 @@ interface Flow {
   id: string; name: string; trigger_type: string; trigger_keywords: string[] | null; instance_id: string | null
   nodes: FlowNode[] | null; edges: FlowEdge[] | null; is_active: boolean; trigger_count: number | null; created_at: string; updated_at?: string
 }
-interface TestTarget { id: string; name: string; nodes?: FlowNode[]; edges?: FlowEdge[]; trigger_keywords?: string[] }
+interface TestTarget { id: string; name: string; nodes?: FlowNode[]; edges?: FlowEdge[]; trigger_type?: string; trigger_keywords?: string[] }
 
 const newDraft = (): ChatbotFlowDraft => ({
   name: '', trigger_type: 'keyword', trigger_keywords: [], instance_id: '',
@@ -81,7 +81,7 @@ export default function ChatbotPage() {
     ({ id, is_active }: { id: string; is_active: boolean }) => axios.put(`/api/chatbot/${id}`, { is_active }),
     {
       onSuccess: (_r, v) => { qc.invalidateQueries('chatbot-flows'); toast.success(v.is_active ? t('activated') : t('deactivated')) },
-      onError: (e: unknown) => { toast.error(apiError(e, t('toggle_failed'))) },
+      onError: (e: unknown) => { toast.error(flowError(e, t('toggle_failed'))) },
     },
   )
   const deleteMut = useMutation(
@@ -103,14 +103,14 @@ export default function ChatbotPage() {
   const saveFlow = async (d: ChatbotFlowDraft) => {
     setSaving(true)
     try {
-      const payload = { name: d.name, trigger_type: d.trigger_type, trigger_keywords: d.trigger_keywords, instance_id: d.instance_id || null, nodes: d.nodes, edges: d.edges }
+      const payload = { name: d.name, trigger_type: d.trigger_type, trigger_keywords: d.trigger_type === 'keyword' ? d.trigger_keywords : [], instance_id: d.instance_id || null, nodes: d.nodes, edges: d.edges }
       if (d.id) await axios.put(`/api/chatbot/${d.id}`, payload)
       else await axios.post('/api/chatbot', payload)
       toast.success(t('saved'))
       qc.invalidateQueries('chatbot-flows')
       setEditing(null)
     } catch (e) {
-      toast.error(apiError(e, t('save_failed')))
+      toast.error(flowError(e, t('save_failed')))
     } finally {
       setSaving(false)
     }
@@ -127,7 +127,7 @@ export default function ChatbotPage() {
     try {
       // From the editor the draft is sent; from the list only flow_id (the API loads the saved flow).
       const body = testFlow.nodes
-        ? { flow_id: testFlow.id, message: userMsg, nodes: testFlow.nodes, edges: testFlow.edges, trigger_keywords: testFlow.trigger_keywords, state: testState }
+        ? { flow_id: testFlow.id, message: userMsg, nodes: testFlow.nodes, edges: testFlow.edges, trigger_type: testFlow.trigger_type, trigger_keywords: testFlow.trigger_keywords, state: testState }
         : { flow_id: testFlow.id, message: userMsg, state: testState }
       const { data } = await axios.post('/api/chatbot/test', body)
       setTestState(data?.state || null)
@@ -139,6 +139,14 @@ export default function ChatbotPage() {
       setTestMessages(m => [...m, { role: 'bot', text: apiError(e, t('test_failed')), error: true }])
     }
     setTestLoading(false)
+  }
+
+  // Plan gate / validation errors carry a code: show them in the UI language.
+  const flowError = (e: unknown, fallback: string) => {
+    const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+    if (code === 'plan_feature') return t('err_upgrade_chatbot')
+    if (code === 'keywords_required') return t('e_keywords_required')
+    return apiError(e, fallback)
   }
 
   const instanceName = (id: string | null) => {
@@ -158,7 +166,7 @@ export default function ChatbotPage() {
           saving={saving}
           onBack={() => setEditing(null)}
           onSave={saveFlow}
-          onTest={d => openTest({ id: d.id || 'draft', name: d.name || t('unnamed'), nodes: d.nodes, edges: d.edges, trigger_keywords: d.trigger_type === 'keyword' ? d.trigger_keywords : [] })}
+          onTest={d => openTest({ id: d.id || 'draft', name: d.name || t('unnamed'), nodes: d.nodes, edges: d.edges, trigger_type: d.trigger_type, trigger_keywords: d.trigger_type === 'keyword' ? d.trigger_keywords : [] })}
         />
       ) : (
         <div className="flex flex-col gap-6">

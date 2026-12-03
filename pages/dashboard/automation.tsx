@@ -66,6 +66,14 @@ export default function AutomationPage() {
   const active = flows.filter(f => f.is_active).length
   const triggered = flows.reduce((s, f) => s + (f.trigger_count || 0), 0)
 
+  // Plan gate / validation errors carry a code: show them in the UI language.
+  const flowError = (e: unknown, fallback: string) => {
+    const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+    if (code === 'plan_feature') return t('err_upgrade_automation')
+    if (code === 'keywords_required') return t('err_keywords')
+    return apiError(e, fallback)
+  }
+
   const saveMut = useMutation(
     (d: AutomationDraft) => {
       const body = { name: d.name, instance_id: d.instance_id || null, trigger_type: d.trigger_type, trigger_value: d.trigger_value || null, nodes: d.nodes }
@@ -73,7 +81,7 @@ export default function AutomationPage() {
     },
     {
       onSuccess: (_r, d) => { qc.invalidateQueries('flows'); setModalOpen(false); toast.success(d.id ? t('saved') : t('created')) },
-      onError: (e: unknown) => { toast.error(apiError(e, t('save_failed'))) },
+      onError: (e: unknown) => { toast.error(flowError(e, t('save_failed'))) },
     },
   )
 
@@ -81,7 +89,7 @@ export default function AutomationPage() {
     ({ id, is_active }: { id: string; is_active: boolean }) => axios.put(`/api/automation/${id}`, { is_active }),
     {
       onSuccess: (_r, v) => { qc.invalidateQueries('flows'); toast.success(v.is_active ? t('activated') : t('deactivated')) },
-      onError: (e: unknown) => { toast.error(apiError(e, t('toggle_failed'))) },
+      onError: (e: unknown) => { toast.error(flowError(e, t('toggle_failed'))) },
     },
   )
 

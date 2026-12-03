@@ -3,14 +3,14 @@ import { z } from 'zod'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
-import { clampMaxTokens, clampTemperature, AI_DEFAULT_MAX_TOKENS } from '@/lib/ai-engine'
+import { clampMaxTokens, clampTemperature, AI_DEFAULT_MAX_TOKENS, DEFAULT_ESCALATION_KEYWORDS, getAIConfig } from '@/lib/ai-engine'
 
 const settingsSchema = z.object({
   instance_id: z.string().uuid(),
   is_enabled: z.boolean().optional(),
   system_prompt: z.string().max(8000).nullable().optional(),
   company_name: z.string().max(200).nullable().optional(),
-  model: z.string().optional(), // ignored — model is fixed server-side
+  model: z.string().optional(), // ignored — the model is the one configured in Admin → AI settings
   max_tokens: z.coerce.number().optional(),
   temperature: z.coerce.number().optional(),
   escalation_keywords: z.string().max(1000).nullable().optional(),
@@ -29,7 +29,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .select('*')
         .eq('user_id', user.userId)
         .order('created_at')
-      return res.status(200).json({ settings: data || [] })
+      // The provider/model actually used (Admin → AI settings, else env).
+      const cfg = await getAIConfig().catch(() => null)
+      return res.status(200).json({
+        settings: data || [],
+        engine: cfg ? { provider: cfg.provider, model: cfg.model } : null,
+      })
     } catch {
       return res.status(200).json({ settings: [], warning: 'ai_settings table not found - run migration 010_with_ai.sql' })
     }
@@ -52,6 +57,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!allowed) {
         return res.status(403).json({
           error: 'Upgrade required',
+          code: 'plan_feature',
+          feature: 'allow_ai',
           detail: 'AI Agents are available on Pro and Business plans. Please upgrade to enable the AI assistant.',
           upgrade_required: true,
         })
@@ -63,6 +70,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .select('id').eq('id', instance_id).eq('user_id', user.userId).maybeSingle()
     if (!inst) return res.status(404).json({ error: 'Instance not found' })
 
+    const cfg = await getAIConfig().catch(() => null)
+
     // No explicit `id`: on conflict the existing row keeps its primary key
     // (the column has a gen_random_uuid() default for inserts).
     const { data, error } = await db.from('ai_settings').upsert({
@@ -71,10 +80,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       is_enabled: is_enabled ?? false,
       system_prompt: system_prompt || null,
       company_name: company_name || null,
-      model: 'deepseek-v4-flash',
+      // Informational: replies always use the admin-configured model.
+      model: cfg?.model || 'deepseek-v4-flash',
       max_tokens: clampMaxTokens(max_tokens, AI_DEFAULT_MAX_TOKENS),
       temperature: clampTemperature(temperature),
-      escalation_keywords: escalation_keywords || 'agent,human,انسان,موظف,بشري',
+      escalation_keywords: escalation_keywords || DEFAULT_ESCALATION_KEYWORDS,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id,instance_id' }).select().single()
 

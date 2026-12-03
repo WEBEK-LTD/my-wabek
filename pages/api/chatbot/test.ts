@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import {
-  buttonEdge, conditionEdge, evaluateCondition, firstEdge, matchButton, nodeMessageText, renderFlowText,
+  buttonEdge, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, matchButton, nodeMessageText, renderFlowText,
 } from '@/lib/chatbot-engine'
 
 interface FlowNode {
@@ -27,6 +27,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let nodes: FlowNode[] = req.body.nodes
   let edges: FlowEdge[] = req.body.edges
   let triggerKeywords: string[] = req.body.trigger_keywords
+  // Without a trigger type (older clients) keywords imply a keyword flow.
+  let triggerType: string = typeof req.body.trigger_type === 'string' ? req.body.trigger_type
+    : (Array.isArray(triggerKeywords) && triggerKeywords.length ? 'keyword' : 'any_message')
   let flowName = 'Flow'
 
   // If nodes/edges weren't provided directly (e.g. testing from the flow
@@ -35,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!flow_id) return res.status(400).json({ error: 'flow_id or nodes required' })
     const db = supabaseAdmin()
     const { data: flow } = await db.from('chatbot_flows')
-      .select('id, name, nodes, edges, trigger_keywords')
+      .select('id, name, nodes, edges, trigger_type, trigger_keywords')
       .eq('id', flow_id)
       .eq('user_id', user.userId)
       .single()
@@ -44,6 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     nodes = flow.nodes || []
     edges = flow.edges || []
     triggerKeywords = flow.trigger_keywords || []
+    triggerType = flow.trigger_type || 'keyword'
     flowName = flow.name
   }
   edges = edges || []
@@ -108,14 +112,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (!current) return reply(null)
   } else {
-    // 1. Check trigger keywords (empty = matches any message)
-    const msgLower = message.toLowerCase()
-    const triggered = triggerKeywords.length === 0 ||
-      triggerKeywords.some((kw: string) => msgLower.includes(kw.toLowerCase().trim()))
+    // 1. Check the trigger exactly like the engine (trigger type, whole-word
+    //    normalised keywords; the tester's first message counts as the
+    //    contact's first message).
+    const flowTrigger = { trigger_type: triggerType, trigger_keywords: triggerKeywords }
+    const triggered = flowTriggerMatches(flowTrigger, message, true)
 
     if (!triggered) {
+      const isKeyword = flowTriggerKind(flowTrigger) === 'keyword'
       return res.status(200).json({
-        response: `No trigger matched. This flow triggers on: ${triggerKeywords.join(', ') || 'any message'}`,
+        response: `No trigger matched. This flow triggers on: ${isKeyword ? triggerKeywords.join(', ') : 'any message'}`,
         triggered_nodes: [],
         triggered: false,
         state: null,
@@ -173,7 +179,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       triggeredNodes.push('Buttons (waits for reply)')
       return reply({ node_id: node.id })
     } else if (type === 'delay') {
-      triggeredNodes.push(`Delay ${node.data?.seconds || 1}s`)
+      triggeredNodes.push(`Delay ${Math.min(Math.max(parseInt(String(node.data?.seconds), 10) || 1, 1), 60)}s`)
     } else if (type === 'condition') {
       const result = evaluateCondition(node.data || {}, variables)
       triggeredNodes.push(`Condition: ${node.data?.variable} ${node.data?.operator} ${node.data?.value ?? ''} → ${result ? 'true' : 'false'}`)

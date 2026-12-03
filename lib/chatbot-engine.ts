@@ -2,7 +2,8 @@ import { smartSend, smartSendWAWeb, SmartSendResult } from '@/lib/wa-smart-send'
 import { supabaseAdmin } from './supabase'
 import { isValidAssignee, saveConversationAssignment } from './inbox-access'
 import { emitWebhookEvent } from './outgoing-webhooks'
-import { anyKeywordMatches, isMediaPlaceholder, normalizeText, toLatinDigits } from './bot-text'
+import { z } from 'zod'
+import { anyKeywordMatches, cleanKeywords, isMediaPlaceholder, normalizeText, toLatinDigits } from './bot-text'
 import { botRepliesRateLimited, createPlanCheck, findContactId, isWAWebInstance, PlanCheck, sleepUntil } from './bot-guard'
 import { BOT_INLINE_DELAY_MS, botJobsAvailable, delayNodeMs, enqueueBotJob } from './bot-jobs'
 import { v4 as uuidv4 } from 'uuid'
@@ -49,6 +50,32 @@ const STALE_RESUME_MS = 5 * 60 * 1000
 
 /** Trigger types the engine and editor know. Legacy opt_in / button_reply behave like any_message. */
 export const CHATBOT_TRIGGERS = ['keyword', 'any_message', 'first_message', 'opt_in', 'button_reply'] as const
+
+// ── Shared validation for chatbot flows (POST + PUT) ─────────────────────────
+export const chatbotFlowSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().max(2000).nullable().optional(),
+  trigger_type: z.enum(CHATBOT_TRIGGERS),
+  // Empty / blank keywords are rejected (they would never match anything).
+  trigger_keywords: z.array(z.string().trim().min(1).max(200)).max(100),
+  instance_id: z.string().uuid().nullable().optional(),
+  nodes: z.array(z.record(z.unknown())).max(200),
+  edges: z.array(z.record(z.unknown())).max(500),
+  is_active: z.boolean(),
+  priority: z.number().int().min(-1000).max(1000),
+})
+
+/**
+ * Keywords to store for a flow: only a keyword flow keeps any (cleaned,
+ * de-duplicated); other triggers store none, so stale keywords never
+ * linger. A keyword flow needs at least one.
+ */
+export function keywordsForTrigger(triggerType: string, keywords: readonly string[] | null | undefined): { keywords: string[] } | { error: string } {
+  if (triggerType !== 'keyword') return { keywords: [] }
+  const clean = cleanKeywords(keywords || [])
+  if (!clean.length) return { error: 'At least one keyword is required' }
+  return { keywords: clean }
+}
 
 // ─────────────────────────────────────────────────────────
 // Branch selection (pure; shared with the flow tester /api/chatbot/test)

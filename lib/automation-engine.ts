@@ -37,6 +37,8 @@ export function normalizeAutomationTrigger(
   triggerValue: string | null | undefined,
 ): { trigger_value: string | null } | { error: string } | undefined {
   if (triggerType === undefined && triggerValue === undefined) return undefined
+  // 'scheduled' (not selectable in the editor, never run by the engine) keeps its value untouched.
+  if (triggerType === 'scheduled') return triggerValue === undefined ? undefined : { trigger_value: triggerValue }
   if (triggerType !== undefined && triggerType !== 'keyword') return { trigger_value: null }
   const keywords = cleanKeywords(splitList(triggerValue))
   if (triggerType === 'keyword' && !keywords.length) return { error: 'At least one keyword is required' }
