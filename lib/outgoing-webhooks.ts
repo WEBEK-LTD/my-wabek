@@ -64,6 +64,9 @@ interface HookRow {
   target_url: string
   secret?: string | null
   trigger_count?: number | null
+  /** Consecutive failed deliveries (migration 032); reset by a success. */
+  failure_count?: number | null
+  event?: string | null
   /** zapier_hooks.secret does not exist yet (pre-032): deliver unsigned. */
   noSecretColumn?: boolean
 }
@@ -79,7 +82,7 @@ type HookQuery = (columns: string) => PromiseLike<{ data: unknown; error: { mess
 
 async function selectHooks(base: string, run: HookQuery): Promise<{ data: unknown; error: { message: string } | null; legacy: boolean }> {
   if (!_hooksLegacySchema) {
-    const r = await run(`${base}, secret`)
+    const r = await run(`${base}, secret, failure_count`)
     if (!r.error || !isMissingDbObject(r.error)) return { ...r, legacy: false }
     warnMissingOnce('zapier_hooks.secret (webhooks delivered unsigned)', r.error)
     _hooksLegacySchema = true
@@ -154,6 +157,14 @@ async function deliver(hook: HookRow, event: string, deliveryId: string, body: s
   }
 }
 
+/**
+ * A subscription whose endpoint failed this many deliveries IN A ROW (no
+ * success in between) is paused automatically, and the owner is notified.
+ * Retries of the same event count too, so a dead endpoint is paused after
+ * a few events. Resuming it (Integrations) resets the counter.
+ */
+export const WEBHOOK_AUTO_DISABLE_AFTER = 25
+
 async function recordOutcome(hook: HookRow, outcome: { ok: boolean; status?: number; error?: string }): Promise<void> {
   const db = supabaseAdmin()
   try {
@@ -163,6 +174,7 @@ async function recordOutcome(hook: HookRow, outcome: { ok: boolean; status?: num
         ...legacy,
         last_status: outcome.status ?? null,
         last_error: null,
+        ...(hook.noSecretColumn ? {} : { failure_count: 0 }),
       }).eq('id', hook.id)
       // last_status / last_error from 032 missing → keep the legacy counters.
       if (error && isMissingDbObject(error)) {
@@ -170,11 +182,28 @@ async function recordOutcome(hook: HookRow, outcome: { ok: boolean; status?: num
         await db.from('zapier_hooks').update(legacy).eq('id', hook.id)
       }
     } else {
+      const failures = (hook.failure_count || 0) + 1
+      const disable = !hook.noSecretColumn && failures >= WEBHOOK_AUTO_DISABLE_AFTER
       const { error } = await db.from('zapier_hooks').update({
         last_status: outcome.status ?? null,
         last_error: outcome.error || null,
+        ...(hook.noSecretColumn ? {} : { failure_count: failures }),
+        ...(disable ? { is_active: false } : {}),
       }).eq('id', hook.id)
       if (error && isMissingDbObject(error)) warnMissingOnce('zapier_hooks.last_status/last_error', error)
+      hook.failure_count = failures
+      if (disable && !error) {
+        invalidateWebhookCache(hook.user_id)
+        console.warn(`[webhooks] hook ${hook.id} paused after ${failures} consecutive failed deliveries`)
+        const { createNotification } = await import('./notifications')
+        await createNotification({
+          userId: hook.user_id,
+          type: 'warning',
+          title: 'Webhook paused after repeated failures',
+          body: `${hook.target_url} failed ${failures} deliveries in a row (${outcome.error || 'error'}). Fix the endpoint, then resume it in Integrations → Webhooks.`,
+          link: '/dashboard/integrations',
+        })
+      }
     }
   } catch { /* non-critical */ }
 }
@@ -263,13 +292,18 @@ export async function retryWebhookDeliveries(limit = 50): Promise<{ retried: num
   }
   if (!due?.length) return { retried: 0, delivered: 0 }
 
-  // Claim the batch so an overlapping cron run does not pick it up too
-  await db.from('webhook_deliveries')
-    .update({ next_attempt_at: new Date(Date.now() + 2 * 60_000).toISOString() })
-    .in('id', due.map(r => r.id)).eq('status', 'pending')
-
   let delivered = 0
+  const nowIso = new Date().toISOString()
   await Promise.allSettled(due.map(async row => {
+    // Claim THIS row with a conditional update: only the run that moves
+    // next_attempt_at forward while it is still due delivers it, so
+    // overlapping cron runs never deliver the same row twice.
+    const { data: claimed, error: claimErr } = await db.from('webhook_deliveries')
+      .update({ next_attempt_at: new Date(Date.now() + 2 * 60_000).toISOString() })
+      .eq('id', row.id).eq('status', 'pending').lte('next_attempt_at', nowIso)
+      .select('id')
+    if (claimErr || !claimed?.length) return
+
     const sel = await selectHooks('id, user_id, target_url, trigger_count, is_active', cols => db.from('zapier_hooks')
       .select(cols)
       .eq('id', row.hook_id).maybeSingle())
