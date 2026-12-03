@@ -14,7 +14,9 @@ const posTone = (p: number) => (p <= 5 ? 'text-success' : p <= 15 ? 'text-warnin
 export function GscTab({ s }: { s: SeoState }) {
   const { t, fmtShort, fmtNumber, tn } = useAdminT(messages)
   const connected = !!s.gscStatus?.connected
-  const redirectUri = (typeof window !== 'undefined' ? window.location.origin : 'https://waabek.com') + '/api/admin/gsc-callback'
+  // The exact URI the server sends to Google (NEXT_PUBLIC_APP_URL), to register in Google Cloud.
+  const redirectUri = s.gscStatus?.redirect_uri || (typeof window !== 'undefined' ? window.location.origin : s.siteUrl) + '/api/admin/gsc-callback'
+  const configured = s.gscStatus?.configured !== false
   const chart = (s.gscSummary?.chart || []) as { date: string; clicks: number; impressions?: number }[]
   const ctrOps = (s.gscData || []).filter((r: any) => r.impressions > 500 && r.ctr < 3)
 
@@ -23,10 +25,10 @@ export function GscTab({ s }: { s: SeoState }) {
       <SeoCard icon={MagnifyingGlassCircleIcon} title="Google Search Console" subtitle={t('realDataClicksImpressions')}
         action={connected ? (
           <div className="flex items-center gap-3">
-            <div className="text-end"><Badge tone="success" dot size="sm">{t('connected')}</Badge><p dir="ltr" className="mt-0.5 text-2xs text-muted">{s.gscStatus.email}</p></div>
+            <div className="text-end"><Badge tone="success" dot size="sm">{t('connected')}</Badge>{s.gscStatus.email && <p dir="ltr" className="mt-0.5 text-2xs text-muted">{s.gscStatus.email}</p>}</div>
             <Button size="sm" variant="danger-soft" icon={LinkSlashIcon} onClick={s.disconnectGsc}>{t('disconnect')}</Button>
           </div>
-        ) : <Button icon={LinkIcon} loading={s.gscConnecting} onClick={s.connectGsc}>{t('connectSearchConsole')}</Button>}>
+        ) : <Button icon={LinkIcon} loading={s.gscConnecting} disabled={!configured} onClick={s.connectGsc}>{t('connectSearchConsole')}</Button>}>
         {!connected && (
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="space-y-3 rounded-xl border border-line-soft bg-surface-2 p-4">
@@ -44,9 +46,15 @@ export function GscTab({ s }: { s: SeoState }) {
                 <p className="text-xs text-muted">{t('redirectUri')}</p>
                 <div className="mt-1 flex items-center gap-2"><code dir="ltr" className="min-w-0 flex-1 break-all font-mono text-xs text-link">{redirectUri}</code><CopyButton text={redirectUri} /></div>
               </div>
-              <Notice tone="warning">{t('missingGoogleClientId')}</Notice>
+              {configured ? <Notice tone="success">{t('oauthConfigured')}</Notice> : <Notice tone="warning">{t('missingGoogleClientId')}</Notice>}
             </div>
           </div>
+        )}
+        {connected && s.gscStatus?.can_submit === false && (
+          <Notice tone="info">
+            <span>{t('reconnectForSitemaps')}</span>{' '}
+            <button type="button" className="font-semibold underline" onClick={s.connectGsc}>{t('reconnect')}</button>
+          </Notice>
         )}
         {connected && (
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -59,7 +67,7 @@ export function GscTab({ s }: { s: SeoState }) {
               { value: '7', label: t('last7Days') }, { value: '28', label: t('last28Days') },
               { value: '90', label: t('last90Days') }, { value: '180', label: t('last6Months') },
             ]} />
-            <Button icon={ChartBarIcon} loading={s.gscLoading} onClick={() => { s.loadGscData(); s.loadGscSites() }}>{t('loadData')}</Button>
+            <Button icon={ChartBarIcon} loading={s.gscLoading} disabled={!s.gscSite} onClick={() => { s.loadGscData(); s.loadGscSitemaps() }}>{t('loadData')}</Button>
           </div>
         )}
       </SeoCard>

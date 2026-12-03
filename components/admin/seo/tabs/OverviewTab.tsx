@@ -5,6 +5,7 @@ import { Button, EmptyState, ProgressBar, cn } from '@/components/ui'
 import { useAdminT } from '../../i18n'
 import { ScoreRing } from '../../shared'
 import { PUBLIC_PAGES } from '../data'
+import { scoreKey } from '../useSeoAdmin'
 import type { SeoState } from '../useSeoAdmin'
 import { PriorityBadge, ScoreBadge, SeoCard, usePageLabel } from '../ui'
 import messages from '@/locales/admin/seo/overview'
@@ -13,19 +14,21 @@ export function OverviewTab({ s }: { s: SeoState }) {
   const { t } = useAdminT(messages)
   const pageLabel = usePageLabel()
   const f = s.form as Record<string, unknown>
-  const actions = [
-    { p: 'HIGH', t: t('submitSitemapGoogleSearch'), url: 'https://search.google.com/search-console', done: !!s.gscStatus?.connected },
-    { p: 'HIGH', t: t('addGoogleAnalytics4'), go: 'analytics', done: !!f.ga_id },
+  const web = s.webmaster || {}
+  const i18n = (f.i18n || {}) as Record<string, { title?: string; description?: string }>
+  const scores = Object.values(s.pageScores) as { imgWithoutAlt?: number; error?: boolean }[]
+  const actions: { p: string; t: string; go?: string; url?: string; done: boolean }[] = [
     { p: 'HIGH', t: t('connectGoogleSearchConsole'), go: 'gsc', done: !!s.gscStatus?.connected },
-    { p: 'HIGH', t: t('saveOrganizationJsonLd'), go: 'schema', done: !!f.schema_organization },
-    { p: 'HIGH', t: t('setGlobalMetaTitle'), go: 'meta', done: !!(f.site_title && f.site_description) },
-    { p: 'MEDIUM', t: t('createOgImage1200x630px'), go: 'og', done: !!f.og_image },
+    { p: 'HIGH', t: t('submitSitemapGoogleSearch'), go: 'sitemap', done: (s.gscSitemaps || []).some(m => String(m.path).endsWith('/sitemap.xml')) },
+    { p: 'HIGH', t: t('verifySearchEngines'), go: 'analytics', done: !!(web.google_site_verification || f.gsc_verify || s.gscStatus?.connected) && !!web.bing_site_verification },
+    { p: 'HIGH', t: t('addGoogleAnalytics4'), go: 'analytics', done: !!(f.ga_id || f.gtm_id) },
+    { p: 'HIGH', t: t('setDefaultsPerLanguage'), go: 'meta', done: ['ar', 'en', 'fr', 'tr'].every(l => i18n[l]?.description) },
     { p: 'MEDIUM', t: t('addCanonicalDomainPrevent'), go: 'meta', done: !!f.canonical },
-    { p: 'MEDIUM', t: t('runFullPageAnalysis'), go: 'pages', done: Object.keys(s.pageScores).length >= 5 },
+    { p: 'MEDIUM', t: t('createOgImage1200x630px'), go: 'og', done: !!f.og_image },
+    { p: 'MEDIUM', t: t('completeOrganization'), go: 'schema', done: !!(f.org_same_as && String(f.org_same_as).trim()) },
+    { p: 'MEDIUM', t: t('runFullPageAnalysis'), go: 'pages', done: s.analyzed >= 5 },
     { p: 'MEDIUM', t: t('runSiteCrawlFind'), go: 'crawl', done: s.crawlResults.length > 0 },
-    { p: 'MEDIUM', t: t('listG2CapterraProduct'), go: 'backlinks', done: false },
-    { p: 'LOW', t: t('optimizeImageAltTags'), go: 'content', done: !Object.values(s.pageScores).some((p: { imgWithoutAlt?: number }) => (p?.imgWithoutAlt || 0) > 0) },
-    { p: 'LOW', t: t('addFaqSchemaHomepage'), go: 'schema', done: !!f.schema_faqpage },
+    { p: 'LOW', t: t('optimizeImageAltTags'), go: 'content', done: scores.length > 0 && !scores.some(p => !p?.error && (p?.imgWithoutAlt || 0) > 0) },
     { p: 'LOW', t: t('saveKeywordRankSnapshot'), go: 'rank', done: Object.keys(s.rankHistory).length > 0 },
   ]
   const done = actions.filter(a => a.done).length
@@ -39,7 +42,7 @@ export function OverviewTab({ s }: { s: SeoState }) {
         ) : (
           <ul className="space-y-2">
             {PUBLIC_PAGES.map(p => {
-              const sc = s.pageScores[p.path]
+              const sc = s.pageScores[scoreKey(p.path, s.auditLang)]
               const label = pageLabel(p)
               if (!sc || sc.error) return (
                 <li key={p.path} className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 opacity-60">
@@ -56,14 +59,14 @@ export function OverviewTab({ s }: { s: SeoState }) {
                     <p dir="ltr" className="truncate text-start font-mono text-2xs text-muted">{p.path}</p>
                   </div>
                   <div className="hidden items-end gap-1 sm:flex" aria-hidden="true">
-                    {[sc.title, sc.meta, sc.h1, sc.speed, sc.mobile].map((v: number, i: number) => (
+                    {[sc.titleScore ?? sc.title, sc.meta, sc.h1Score ?? sc.h1, sc.speed, sc.mobile].map((v: number, i: number) => (
                       <span key={i} className="flex h-6 w-1.5 items-end overflow-hidden rounded-full bg-track">
                         <span className={cn('w-full rounded-full', v >= 80 ? 'bg-success' : v >= 60 ? 'bg-warning' : 'bg-danger')} style={{ height: `${Math.max(0, Math.min(100, v || 0))}%` }} />
                       </span>
                     ))}
                   </div>
                   <ScoreBadge score={sc.score} />
-                  <span className={cn('text-xs', sc.indexed ? 'text-success' : 'text-danger')}>{sc.indexed ? t('indexed') : t('notIndexed')}</span>
+                  <span className={cn('text-xs', sc.indexed ? 'text-success' : 'text-danger')}>{sc.indexed ? t('indexable') : t('notIndexable')}</span>
                 </li>
               )
             })}

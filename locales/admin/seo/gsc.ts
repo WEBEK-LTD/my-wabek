@@ -4,6 +4,9 @@ import common from '../common'
 export default defineMessages({
   en: {
     ...common.en,
+    reconnect: "Reconnect",
+    reconnectForSitemaps: "This connection is read-only. Reconnect once to submit the sitemap from here.",
+    oauthConfigured: "The Google OAuth client is configured on the server. Register the redirect URI above in Google Cloud, then connect.",
     realDataClicksImpressions: 'Real data: clicks, impressions, CTR and position per query and page.',
     disconnect: 'Disconnect',
     connectSearchConsole: 'Connect Search Console',
@@ -48,6 +51,9 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    reconnect: "إعادة الربط",
+    reconnectForSitemaps: "هذا الربط للقراءة فقط. أعد الربط مرة واحدة لإرسال خريطة الموقع من هنا.",
+    oauthConfigured: "عميل Google OAuth مُعد على الخادم. سجّل رابط إعادة التوجيه أعلاه في Google Cloud ثم اربط الحساب.",
     realDataClicksImpressions: 'بيانات فعلية: النقرات، مرات الظهور، نسبة النقر، المركز لكل استعلام وصفحة.',
     disconnect: 'فصل',
     connectSearchConsole: 'ربط Search Console',
@@ -92,6 +98,9 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    reconnect: "Reconnecter",
+    reconnectForSitemaps: "Cette connexion est en lecture seule. Reconnectez-vous une fois pour envoyer le sitemap d’ici.",
+    oauthConfigured: "Le client OAuth Google est configuré sur le serveur. Enregistrez l’URI de redirection ci-dessus dans Google Cloud, puis connectez-vous.",
     realDataClicksImpressions: 'Données réelles : clics, impressions, CTR et position par requête et par page.',
     disconnect: 'Déconnecter',
     connectSearchConsole: 'Connecter Search Console',
@@ -136,6 +145,9 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    reconnect: "Yeniden bağlan",
+    reconnectForSitemaps: "Bu bağlantı salt okunur. Site haritasını buradan göndermek için bir kez yeniden bağlanın.",
+    oauthConfigured: "Google OAuth istemcisi sunucuda yapılandırılmış. Yukarıdaki yönlendirme URI’sini Google Cloud’a kaydedin, sonra bağlanın.",
     realDataClicksImpressions: 'Gerçek veriler: sorgu ve sayfa başına tıklama, gösterim, TO ve konum.',
     disconnect: 'Bağlantıyı kes',
     connectSearchConsole: 'Search Console’u bağla',

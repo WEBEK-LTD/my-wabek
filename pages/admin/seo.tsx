@@ -6,12 +6,12 @@ import {
 } from '@heroicons/react/24/outline'
 import { Button, PageHeader, StatCard, Tabs } from '@/components/ui'
 import { useAdminT } from '@/components/admin/i18n'
-import { ScoreRing } from '@/components/admin/shared'
+import { Notice, ScoreRing } from '@/components/admin/shared'
 import { PUBLIC_PAGES } from '@/components/admin/seo/data'
 import { useSeoAdmin } from '@/components/admin/seo/useSeoAdmin'
 import { OverviewTab } from '@/components/admin/seo/tabs/OverviewTab'
 import { ContentTab, CrawlTab, LinksTab, PagesTab, SpeedTab } from '@/components/admin/seo/tabs/AuditTabs'
-import { AnalyticsTab, MetaTab, OgTab, SchemaTab, SitemapTab, TechnicalTab } from '@/components/admin/seo/tabs/OnPageTabs'
+import { AnalyticsTab, MetaTab, OgTab, OverridesTab, SchemaTab, SitemapTab, TechnicalTab } from '@/components/admin/seo/tabs/OnPageTabs'
 import { BacklinksTab, CompetitorsTab, KeywordsTab, RankTab, RedirectsTab } from '@/components/admin/seo/tabs/GrowthTabs'
 import { GscTab } from '@/components/admin/seo/tabs/GscTab'
 import { AiTab } from '@/components/admin/seo/tabs/AiTab'
@@ -35,7 +35,7 @@ export default function SeoAdminPage() {
     },
     {
       id: 'onpage', label: t('page'), icon: TagIcon, tabs: [
-        { id: 'meta', label: t('metaTags') }, { id: 'og', label: 'Open Graph' }, { id: 'schema', label: t('structuredData') },
+        { id: 'meta', label: t('metaTags') }, { id: 'overrides', label: t('pageSeo') }, { id: 'og', label: 'Open Graph' }, { id: 'schema', label: t('structuredData') },
         { id: 'sitemap', label: t('sitemap') }, { id: 'technical', label: t('technical') }, { id: 'analytics', label: t('analytics') },
       ],
     },
@@ -52,7 +52,7 @@ export default function SeoAdminPage() {
 
   const panels: Record<string, React.ReactNode> = {
     overview: <OverviewTab s={s} />, pages: <PagesTab s={s} />, content: <ContentTab s={s} />, crawl: <CrawlTab s={s} />, speed: <SpeedTab s={s} />, links: <LinksTab s={s} />,
-    meta: <MetaTab s={s} />, og: <OgTab s={s} />, schema: <SchemaTab s={s} />, sitemap: <SitemapTab s={s} />, technical: <TechnicalTab s={s} />, analytics: <AnalyticsTab s={s} />,
+    meta: <MetaTab s={s} />, overrides: <OverridesTab s={s} />, og: <OgTab s={s} />, schema: <SchemaTab s={s} />, sitemap: <SitemapTab s={s} />, technical: <TechnicalTab s={s} />, analytics: <AnalyticsTab s={s} />,
     gsc: <GscTab s={s} />, keywords: <KeywordsTab s={s} />, rank: <RankTab s={s} />, competitors: <CompetitorsTab s={s} />, backlinks: <BacklinksTab />, redirects: <RedirectsTab s={s} />,
     ai: <AiTab s={s} />,
   }
@@ -84,9 +84,11 @@ export default function SeoAdminPage() {
         </div>
         <StatCard icon={ClipboardDocumentCheckIcon} label={t('pagesAnalyzed')} value={<span dir="ltr">{s.analyzed}<span className="text-lg text-muted"> / {PUBLIC_PAGES.length}</span></span>}
           progress={s.analyzed} progressMax={PUBLIC_PAGES.length} />
-        <StatCard icon={GlobeAltIcon} label={t('pagesIndexed')} value={s.analyzed ? fmtNumber(s.indexed) : '—'} sub={t('readyGoogle')} subTone="success" />
+        <StatCard icon={GlobeAltIcon} label={t('pagesIndexable')} value={s.analyzed ? fmtNumber(s.indexed) : '—'} sub={t('readyGoogle')} subTone="success" />
         <StatCard icon={ExclamationTriangleIcon} label={t('issuesFound')} value={s.analyzed ? fmtNumber(s.issues) : '—'} sub={t('needFixing')} subTone={s.issues > 10 ? 'danger' : 'warning'} />
       </div>
+
+      {s.loadError && <Notice tone="danger" className="mb-5">{t('loadError')}</Notice>}
 
       {group.tabs.length > 1 && (
         <div className="-mx-4 mb-5 overflow-x-auto px-4 scrollbar-none sm:mx-0 sm:px-0">
