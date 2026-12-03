@@ -1,48 +1,158 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import {
+  ContactFilter, applyContactFilter, chunks, isUuid, parseContactFilter, runLimited, scanContacts,
+} from '@/lib/contacts-query'
+
+/**
+ * POST /api/contacts/bulk
+ *   { action: 'delete' | 'block' | 'unblock' | 'add_tag' | 'remove_tag',
+ *     ids?: string[]                                   // up to 1000 contacts, or
+ *     filter?: { search?, tags?: string[], status? },  // every matching contact (≤ 50,000)
+ *     tags?: string[] | tag?: string }                 // add_tag / remove_tag (≤ 20 tags)
+ * → 200 { success: true, action, matched, affected }  (+ `deleted` for delete)
+ *   matched = contacts targeted, affected = rows actually changed.
+ *
+ * Side effects: none of these actions change opted_out, and the single-contact
+ * endpoint emits no webhook for block / unblock / delete / tag edits, so there
+ * is nothing to emit here either.
+ */
+const MAX_IDS = 1000
+const MAX_FILTER = 50_000
+const ID_CHUNK = 200 // keeps `id=in.(…)` URLs well under proxy limits
+const CONCURRENCY = 6
+
+type Action = 'delete' | 'block' | 'unblock' | 'add_tag' | 'remove_tag'
+const ACTIONS: Action[] = ['delete', 'block', 'unblock', 'add_tag', 'remove_tag']
+
+class DbError extends Error {}
+const check = <T extends { error: { message: string } | null }>(r: T): T => {
+  if (r.error) throw new DbError(r.error.message)
+  return r
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const user = await requireMemberAccess(req, res, 'contacts')
   if (!user) return
   const db = supabaseAdmin()
+  const userId = user.userId
 
-  const { ids, action } = req.body || {}
-  if (!Array.isArray(ids) || !ids.length || ids.some((i: unknown) => typeof i !== 'string')) {
-    return res.status(400).json({ error: 'ids array required' })
-  }
-  if (ids.length > 1000) return res.status(400).json({ error: 'Too many ids (max 1000)' })
+  const body = (req.body || {}) as Record<string, unknown>
+  const action = body.action as Action
+  if (!ACTIONS.includes(action)) return res.status(400).json({ error: 'Invalid action' })
 
-  // Ensure all IDs belong to this user
-  if (action === 'delete') {
-    await db.from('contacts').delete().in('id', ids).eq('user_id', user.userId)
-    return res.status(200).json({ success: true, deleted: ids.length })
-  }
-
-  if (action === 'block') {
-    await db.from('contacts').update({ is_blocked: true }).in('id', ids).eq('user_id', user.userId)
-    return res.status(200).json({ success: true })
-  }
-
-  if (action === 'unblock') {
-    await db.from('contacts').update({ is_blocked: false }).in('id', ids).eq('user_id', user.userId)
-    return res.status(200).json({ success: true })
+  // Target: explicit ids or a filter (never both).
+  let ids: string[] | null = null
+  let filter: ContactFilter | null = null
+  if (body.filter && typeof body.filter === 'object' && !Array.isArray(body.filter)) {
+    filter = parseContactFilter(body.filter as Record<string, unknown>)
+  } else {
+    const raw = body.ids
+    if (!Array.isArray(raw) || !raw.length || raw.some(i => !isUuid(i))) {
+      return res.status(400).json({ error: 'ids array required' })
+    }
+    ids = Array.from(new Set(raw as string[]))
+    if (ids.length > MAX_IDS) return res.status(400).json({ error: `Too many ids (max ${MAX_IDS})` })
   }
 
-  if (action === 'add_tag') {
-    const { tag } = req.body
-    if (!tag || typeof tag !== 'string' || tag.length > 100) return res.status(400).json({ error: 'tag required' })
-    // Add tag to each contact
-    const { data: contacts } = await db.from('contacts').select('id, tags').in('id', ids).eq('user_id', user.userId)
-    for (const c of contacts || []) {
-      const tags: string[] = c.tags || []
-      if (!tags.includes(tag)) {
-        await db.from('contacts').update({ tags: [...tags, tag] }).eq('id', c.id).eq('user_id', user.userId)
+  let tags: string[] = []
+  if (action === 'add_tag' || action === 'remove_tag') {
+    const list = Array.isArray(body.tags) ? body.tags : [body.tag]
+    if (list.some(t => typeof t !== 'string' || !t.trim() || t.trim().length > 100)) {
+      return res.status(400).json({ error: 'tag required' })
+    }
+    tags = Array.from(new Set((list as string[]).map(t => t.trim())))
+    if (!tags.length || tags.length > 20) return res.status(400).json({ error: 'tag required' })
+  }
+
+  const now = new Date().toISOString()
+  try {
+    // How many contacts the filter selects (the UI showed this number).
+    let matched = ids ? ids.length : 0
+    if (filter) {
+      const { count } = check(await applyContactFilter(
+        db.from('contacts').select('id', { count: 'exact', head: true }), userId, filter,
+      ))
+      matched = count || 0
+      if (matched > MAX_FILTER) {
+        return res.status(400).json({ error: `Too many contacts for one bulk action (max ${MAX_FILTER}). Narrow the filter.`, code: 'bulk_too_many', limit: MAX_FILTER })
+      }
+      if (!matched) return res.status(200).json({ success: true, action, matched: 0, affected: 0, ...(action === 'delete' ? { deleted: 0 } : {}) })
+    }
+
+    if (action === 'delete' || action === 'block' || action === 'unblock') {
+      const run = async (scope: (q: any) => any): Promise<number> => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        let q
+        if (action === 'delete') q = db.from('contacts').delete({ count: 'exact' })
+        else q = db.from('contacts').update({ is_blocked: action === 'block', updated_at: now }, { count: 'exact' })
+          .eq('is_blocked', action !== 'block') // count only rows that actually change
+        const { count } = check(await scope(q))
+        return count || 0
+      }
+      let affected = 0
+      if (filter) {
+        // One statement for the whole filter (count checked above).
+        affected = await run(q => applyContactFilter(q, userId, filter!))
+      } else {
+        await runLimited(chunks(ids!, ID_CHUNK), CONCURRENCY, async part => {
+          affected += await run(q => q.eq('user_id', userId).in('id', part))
+        })
+      }
+      return res.status(200).json({ success: true, action, matched, affected, ...(action === 'delete' ? { deleted: affected } : {}) })
+    }
+
+    // add_tag / remove_tag: read (id, tags), compute the new array per row,
+    // then write rows that end up with the same array together.
+    type Row = { id: string; created_at: string; tags: string[] | null }
+    const groups = new Map<string, { tags: string[]; ids: string[] }>()
+    const plan = (rows: Row[]) => {
+      for (const r of rows) {
+        const cur = Array.isArray(r.tags) ? r.tags : []
+        let next: string[]
+        if (action === 'add_tag') {
+          const missing = tags.filter(t => !cur.includes(t))
+          if (!missing.length) continue
+          next = [...cur, ...missing].slice(0, 100)
+        } else {
+          next = cur.filter(t => !tags.includes(t))
+          if (next.length === cur.length) continue
+        }
+        const key = JSON.stringify(next)
+        const g = groups.get(key)
+        if (g) g.ids.push(r.id)
+        else groups.set(key, { tags: next, ids: [r.id] })
       }
     }
-    return res.status(200).json({ success: true })
-  }
 
-  return res.status(400).json({ error: 'Invalid action' })
+    if (filter) {
+      await scanContacts<Row>(db, userId, filter, {
+        select: 'id, created_at, tags',
+        max: MAX_FILTER,
+        // remove_tag only needs rows that carry one of the tags
+        where: action === 'remove_tag' ? q => q.overlaps('tags', tags) : undefined,
+        onRows: plan,
+      })
+    } else {
+      await runLimited(chunks(ids!, ID_CHUNK), CONCURRENCY, async part => {
+        const { data } = check(await db.from('contacts').select('id, created_at, tags').eq('user_id', userId).in('id', part))
+        plan((data || []) as Row[])
+      })
+    }
+
+    const writes: Array<{ tags: string[]; ids: string[] }> = []
+    for (const g of Array.from(groups.values())) for (const part of chunks(g.ids, ID_CHUNK)) writes.push({ tags: g.tags, ids: part })
+    let affected = 0
+    await runLimited(writes, CONCURRENCY, async w => {
+      const { count } = check(await db.from('contacts')
+        .update({ tags: w.tags, updated_at: now }, { count: 'exact' })
+        .eq('user_id', userId).in('id', w.ids))
+      affected += count || 0
+    })
+    return res.status(200).json({ success: true, action, matched, affected })
+  } catch (err) {
+    console.error(`[contacts] bulk ${action} error:`, (err as Error).message)
+    return res.status(500).json({ error: 'Bulk action failed' })
+  }
 }
