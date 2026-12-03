@@ -160,7 +160,8 @@ export default function AISettingsPage() {
       })
       setChat(c => [...c, { role: 'bot', text: data.reply || t('no_reply') }])
     } catch (e) {
-      setChat(c => [...c, { role: 'bot', text: apiError(e, t('reply_failed')), error: true }])
+      const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+      setChat(c => [...c, { role: 'bot', text: code === 'plan_feature' ? t('err_upgrade_ai') : apiError(e, t('reply_failed')), error: true }])
     }
     setTesting(false)
   }
