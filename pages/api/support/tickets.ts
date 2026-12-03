@@ -42,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: maxRow } = await db.from('support_tickets').select('ticket_number').order('ticket_number', { ascending: false }).limit(1).maybeSingle()
       ticketNumber = (maxRow?.ticket_number || 7253) + 1
     }
-    const { data: userRow } = await db.from('users').select('email, name').eq('id', user.userId).single()
+    const { data: userRow } = await db.from('users').select('email, name, phone, language').eq('id', user.userId).single()
 
     const { data: ticket, error } = await db.from('support_tickets').insert({
       ticket_number: ticketNumber,

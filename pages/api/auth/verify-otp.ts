@@ -50,6 +50,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (purpose === 'registration') {
       await db.from('users').update({ is_verified: true }).eq('id', userId)
+      // Welcome email (template 'welcome', editable in Admin → Email → Templates). Best-effort.
+      if (!user.is_verified && user.email) {
+        try {
+          const { renderEmail } = await import('@/lib/email-templates')
+          const { sendEmail } = await import('@/lib/email')
+          const lang = ['en', 'ar', 'fr', 'tr'].includes(String(user.language)) ? String(user.language) : 'en'
+          const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
+          const mail = await renderEmail('welcome', lang as 'en', { name: user.name || '', url: `${appUrl}/dashboard` })
+          await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text })
+        } catch (e) {
+          console.error('[verify-otp] welcome email failed:', e instanceof Error ? e.message : e)
+        }
+      }
     }
 
     await db.from('users').update({
