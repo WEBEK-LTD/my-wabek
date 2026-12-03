@@ -1,13 +1,13 @@
 import React from 'react'
-import Head from 'next/head'
 import { CheckIcon } from '@heroicons/react/24/outline'
-import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand } from '@/components/marketing/Blocks'
 import { IntegrationLogo, IntegrationLogoKey } from '@/components/marketing/IntegrationLogo'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/integrations'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
 type Key = keyof typeof messages.en
 
@@ -27,16 +27,11 @@ const INTEGRATIONS: { logo: IntegrationLogoKey; extra?: IntegrationLogoKey; name
 ]
 
 export default function IntegrationsPage() {
-  const { brandName } = useWhiteLabel()
-  const name = brandName || 'WABEK'
   const { t, lang, dir } = useT(messages)
 
   return (
     <>
-      <Head>
-        <link rel="icon" href="/brand/favicon-32.png" />
-        <title>{`${t('integ_title')} | ${name}`}</title>
-      </Head>
+      <PageSeo title={t('integ_title')} description={t('integ_subtitle')} crumbs={[{ name: t('integ_title'), path: '/integrations' }]} />
       <MarketingPage
         active="/integrations"
         lang={lang}
@@ -104,3 +99,5 @@ export default function IntegrationsPage() {
     </>
   )
 }
+
+export const getServerSideProps = withSeo()

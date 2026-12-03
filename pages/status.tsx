@@ -1,18 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import Head from 'next/head'
 import axios from 'axios'
 import {
   ArrowPathIcon, BellAlertIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, CheckIcon, CircleStackIcon,
   ClockIcon, ComputerDesktopIcon, CpuChipIcon, DevicePhoneMobileIcon, EnvelopeIcon, ExclamationTriangleIcon,
   LinkIcon, PaperAirplaneIcon, ServerStackIcon, ShieldCheckIcon, Squares2X2Icon, WrenchScrewdriverIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
-import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, Tabs, Textarea, Tooltip } from '@/components/ui'
 import type { Tone } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, PageHero } from '@/components/marketing/MarketingPage'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/status'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
 // Country codes for phone subscription
 const COUNTRIES = [
@@ -61,8 +61,6 @@ const DAY = 86400000
 const dayKey = (d: Date) => d.toISOString().slice(0, 10)
 
 export default function StatusPage() {
-  const { brandName } = useWhiteLabel()
-  const name = brandName || 'WABEK'
   const { t: T, lang, dir, fmtDate, fmtDateTime } = useT(messages)
 
   const [svcStatus, setSvcStatus] = useState<Record<string, string>>({})
@@ -157,10 +155,7 @@ export default function StatusPage() {
   const ringColor = overall === 'outage' ? 'bg-danger-solid' : overall === 'degraded' ? 'bg-[#E08A3C]' : 'bg-brand-green'
 
   return (<>
-    <Head>
-      <link rel="icon" href="/brand/favicon-32.png" />
-      <title>{`${T('title')} | ${name}`}</title>
-    </Head>
+    <PageSeo title={T('title')} crumbs={[{ name: T('title'), path: '/status' }]} />
     <MarketingPage
       active="/status"
       lang={lang}
@@ -373,3 +368,5 @@ export default function StatusPage() {
     </MarketingPage>
   </>)
 }
+
+export const getServerSideProps = withSeo()

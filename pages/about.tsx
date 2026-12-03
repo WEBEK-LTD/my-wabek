@@ -1,18 +1,17 @@
 import React from 'react'
-import Head from 'next/head'
 import {
   ArrowTopRightOnSquareIcon, AtSymbolIcon, BuildingOffice2Icon, ChatBubbleLeftRightIcon, CpuChipIcon,
   DevicePhoneMobileIcon, EnvelopeIcon, EyeIcon, GlobeAltIcon, GlobeEuropeAfricaIcon, HashtagIcon, InboxStackIcon,
   LightBulbIcon, LockClosedIcon, MapPinIcon, MegaphoneIcon, PhoneIcon, ShieldCheckIcon, WindowIcon,
 } from '@heroicons/react/24/outline'
-import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, IconTile } from '@/components/marketing/Blocks'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/about'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
-const LOGO = '/brand/favicon-32.png'
 
 type Key = keyof typeof messages.en
 
@@ -36,8 +35,6 @@ const REGIONS = [1, 2, 3, 4] as const
 const ext = { target: '_blank', rel: 'noopener noreferrer' }
 
 export default function AboutPage() {
-  const { brandName } = useWhiteLabel()
-  const name = brandName || 'WABEK'
   const { t, lang, dir } = useT(messages)
   const tx = (key: Key) => t(key)
   const outArrow = <ArrowTopRightOnSquareIcon className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
@@ -52,11 +49,7 @@ export default function AboutPage() {
   ]
 
   return (<>
-    <Head>
-      <link rel="icon" href={LOGO} />
-      <title>{`${tx('page_title')} | ${name}`}</title>
-      <meta name="description" content={tx('hero_sub')} />
-    </Head>
+    <PageSeo title={tx('page_title')} description={tx('hero_sub')} crumbs={[{ name: tx('page_title'), path: '/about' }]} />
     <MarketingPage
       active="/about"
       lang={lang}
@@ -243,3 +236,5 @@ export default function AboutPage() {
     </MarketingPage>
   </>)
 }
+
+export const getServerSideProps = withSeo()

@@ -1,13 +1,13 @@
 import React, { useState } from 'react'
-import Head from 'next/head'
 import axios from 'axios'
 import { BookOpenIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, EnvelopeIcon, PaperAirplaneIcon } from '@heroicons/react/24/outline'
-import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button, Field, Input, Textarea } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { FaqList, IconTile } from '@/components/marketing/Blocks'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/support'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
 const CHANNELS = [
   { icon: BookOpenIcon, tone: 'brand', tk: 'support_docs_title', dk: 'support_docs_desc', cta: 'support_docs_cta', href: '/docs' },
@@ -18,8 +18,6 @@ const CHANNELS = [
 const FAQS = [1, 2, 3, 4, 5, 6] as const
 
 export default function SupportPage() {
-  const { brandName } = useWhiteLabel()
-  const name = brandName || 'WABEK'
   const { t, lang, dir } = useT(messages)
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' })
   const [formLoading, setFormLoading] = useState(false)
@@ -44,10 +42,12 @@ export default function SupportPage() {
 
   return (
     <>
-      <Head>
-        <link rel="icon" href="/brand/favicon-32.png" />
-        <title>{`${t('support_title')} | ${name}`}</title>
-      </Head>
+      <PageSeo
+        title={t('support_title')}
+        description={t('support_subtitle')}
+        crumbs={[{ name: t('support_title'), path: '/support' }]}
+        faq={FAQS.map(n => ({ q: t(`support_faq${n}_q`), a: t(`support_faq${n}_a`) }))}
+      />
       <MarketingPage
         active="/support"
         lang={lang}
@@ -111,3 +111,5 @@ export default function SupportPage() {
     </>
   )
 }
+
+export const getServerSideProps = withSeo()

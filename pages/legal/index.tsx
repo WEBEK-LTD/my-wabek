@@ -1,15 +1,14 @@
 import React from 'react'
-import Head from 'next/head'
 import Link from 'next/link'
 import { ArrowLeftIcon, BuildingOffice2Icon, CreditCardIcon, DocumentTextIcon, EnvelopeIcon, EyeIcon, LockClosedIcon, ScaleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
-import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { IconTile } from '@/components/marketing/Blocks'
 import { localeFor, useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
 import { legalText } from '@/lib/legal-i18n'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
-const LOGO = '/brand/favicon-32.png'
 
 const DOCS: { href: string; icon: React.ElementType; n: 1 | 2 | 3 | 4 | 5; date: string }[] = [
   { href: '/legal/privacy', icon: ShieldCheckIcon, n: 1, date: '2025-05-01' },
@@ -20,8 +19,6 @@ const DOCS: { href: string; icon: React.ElementType; n: 1 | 2 | 3 | 4 | 5; date:
 ]
 
 export default function LegalIndexPage() {
-  const { brandName } = useWhiteLabel()
-  const name = brandName || 'WABEK'
   const { lang, dir } = useT(messages)
   const T = (k: string) => legalText('index', lang, k)
   // "May 2025"
@@ -30,11 +27,7 @@ export default function LegalIndexPage() {
   }
 
   return (<>
-    <Head>
-      <link rel="icon" href={LOGO} />
-      <title>{`${T('title')} | ${name}`}</title>
-      <meta name="description" content={T('subtitle')} />
-    </Head>
+    <PageSeo title={T('title')} description={T('subtitle')} crumbs={[{ name: T('title'), path: '/legal' }]} />
     <MarketingPage
       active="/legal"
       lang={lang}
@@ -83,3 +76,5 @@ export default function LegalIndexPage() {
     </MarketingPage>
   </>)
 }
+
+export const getServerSideProps = withSeo()

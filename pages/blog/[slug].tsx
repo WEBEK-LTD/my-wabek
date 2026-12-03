@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { ArrowRightIcon, DocumentMagnifyingGlassIcon } from '@heroicons/react/24/outline'
@@ -13,6 +12,11 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/blog'
 import { posts } from '@/lib/blog-posts'
 import { getPostContent } from '@/lib/blog-translations'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
+
+/** 'April 27, 2026' → '2026-04-27' (schema.org dates). */
+const isoDay = (raw: string) => { const d = new Date(raw); return Number.isNaN(d.getTime()) ? undefined : d.toISOString().slice(0, 10) }
 
 export default function BlogPost() {
   const { brandName } = useWhiteLabel()
@@ -80,10 +84,7 @@ export default function BlogPost() {
   if (!post || !view) {
     return (
       <>
-        <Head>
-          <link rel="icon" href="/brand/favicon-32.png" />
-          <title>{`${t('mk_article_not_found')} | ${name}`}</title>
-        </Head>
+        <PageSeo title={t('mk_article_not_found')} noindex />
         <MarketingPage active="/blog" lang={lang} dir={dir}>
           <Section narrow>
             <EmptyState
@@ -101,13 +102,15 @@ export default function BlogPost() {
 
   return (
     <>
-      <Head>
-        <link rel="icon" href="/brand/favicon-32.png" />
-        <title>{`${view.title} | ${name}`}</title>
-        <meta name="description" content={view.excerpt} />
-        <meta property="og:title" content={view.title} />
-        <meta property="og:description" content={view.excerpt} />
-      </Head>
+      <PageSeo
+        type="article"
+        title={view.title}
+        description={view.excerpt}
+        image={post.image}
+        imageAlt={view.title}
+        crumbs={[{ name: t('blog_title'), path: '/blog' }, { name: view.title, path: '/blog/' + post.slug }]}
+        article={{ published: isoDay(post.date), section: view.category }}
+      />
       <MarketingPage active="/blog" lang={lang} dir={dir}>
         <article>
           {/* Header */}
@@ -194,3 +197,6 @@ export default function BlogPost() {
     </>
   )
 }
+
+// Server-rendered so the article (title, body, JSON-LD) is in the HTML; unknown slugs answer 404.
+export const getServerSideProps = withSeo({ blogPost: true })

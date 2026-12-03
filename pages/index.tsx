@@ -1,5 +1,4 @@
 import React from 'react'
-import Head from 'next/head'
 import Link from 'next/link'
 import {
   ArrowLeftIcon, BoltIcon, ChartBarIcon, ChatBubbleLeftRightIcon, InboxStackIcon,
@@ -10,12 +9,16 @@ import { Button, Logo } from '@/components/ui'
 import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList, FeatureRow, IconTile, LogoStrip, MiniUiCard, StatsBand } from '@/components/marketing/Blocks'
 import { ProductPreview } from '@/components/marketing/ProductPreview'
-import { PlanCards, usePublicPlans } from '@/components/marketing/plans'
+import { PlanCards, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
+import { useSeo } from '@/components/seo/SeoContext'
+import { offersFromPlans } from '@/lib/seo/head'
 import { IntegrationLogo, IntegrationLogoKey } from '@/components/marketing/IntegrationLogo'
 import HeroIllustration from '@/components/HeroIllustration'
 import TestimonialsSection from '@/components/TestimonialsSection'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/home'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
 type Key = keyof typeof messages.en
 
@@ -47,7 +50,7 @@ export default function HomePage() {
   const { brandName, customLogo } = useWhiteLabel()
   const name = brandName || 'WABEK'
   const { t, lang, dir, locale } = useT(messages)
-  const plans = usePublicPlans()
+  const plans = usePublicPlans(useSeo().page?.plans as PublicPlan[] | null | undefined)
 
   const arrow = <ArrowLeftIcon className="h-4 w-4 ltr:rotate-180" aria-hidden="true" />
   const more = (href: string, label: string) => (
@@ -86,12 +89,13 @@ export default function HomePage() {
 
   return (
     <>
-      <Head>
-        <link rel="icon" href="/brand/favicon-32.png" />
-        <title>{t('meta_title', { name })}</title>
-        <meta name="description" content={t('meta_description')} />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-      </Head>
+      <PageSeo
+        home
+        absoluteTitle={t('meta_title', { name })}
+        description={t('meta_description')}
+        faq={FAQ.map(n => ({ q: t(`faq${n}_q`), a: t(`faq${n}_a`) }))}
+        offers={plans.loading ? undefined : offersFromPlans(plans.plans)}
+      />
 
       <MarketingPage active="/" lang={lang} dir={dir} hero={hero} rings>
         {/* Hero cards (campaign, inbox, auto-reply, chat) */}
@@ -254,3 +258,5 @@ export default function HomePage() {
     </>
   )
 }
+
+export const getServerSideProps = withSeo({ plans: true })

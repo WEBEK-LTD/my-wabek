@@ -3,6 +3,7 @@ import { LegalLayout } from '@/components/marketing/LegalLayout'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
 import { legalList, legalText, legalToc } from '@/lib/legal-i18n'
+import { withSeo } from '@/lib/seo/server'
 
 export default function LicensePage() {
   const { brandName } = useWhiteLabel()
@@ -101,3 +102,5 @@ export default function LicensePage() {
     </LegalLayout>
   )
 }
+
+export const getServerSideProps = withSeo()

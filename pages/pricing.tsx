@@ -1,17 +1,19 @@
 import React, { useState } from 'react'
-import Head from 'next/head'
 import { CheckIcon, CreditCardIcon, LockClosedIcon, MinusIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button, Table, THead, TBody, TR, TH, TD } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList } from '@/components/marketing/Blocks'
-import { Cycle, PlanCards, PlanComparison, fallbackPlans, hasYearly, maxYearlySaving, usePublicPlans } from '@/components/marketing/plans'
+import { Cycle, PlanCards, PlanComparison, fallbackPlans, hasYearly, maxYearlySaving, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
+import { useSeo } from '@/components/seo/SeoContext'
+import { offersFromPlans } from '@/lib/seo/head'
 import planMessages from '@/locales/public/plans'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/pricing'
+import { PageSeo } from '@/components/seo/PageSeo'
+import { withSeo } from '@/lib/seo/server'
 
-const LOGO = '/brand/favicon-32.png'
 
 type Key = keyof typeof messages.en
 type Cell = boolean | string
@@ -44,7 +46,7 @@ export default function PricingPage() {
   const name = brandName || 'WABEK'
   const { t, lang, dir, fmtNumber } = useT(messages)
   const [cycle, setCycle] = useState<Cycle>('monthly')
-  const plans = usePublicPlans()
+  const plans = usePublicPlans(useSeo().page?.plans as PublicPlan[] | null | undefined)
   const { t: tp } = useT(planMessages)
   // The original comparison table describes the four standard tiers.
   const tiers = fallbackPlans(tp)
@@ -79,11 +81,13 @@ export default function PricingPage() {
 
   return (
     <>
-      <Head>
-        <link rel="icon" href={LOGO} />
-        <title>{`${T('title')} | ${name}`}</title>
-        <meta name="description" content={T('subtitle')} />
-      </Head>
+      <PageSeo
+        title={T('title')}
+        description={T('subtitle')}
+        crumbs={[{ name: T('pricing'), path: '/pricing' }]}
+        faq={FAQS.map(n => ({ q: T(`faq${n}_q`), a: T(`faq${n}_a`) }))}
+        offers={plans.loading ? undefined : offersFromPlans(plans.plans)}
+      />
       <MarketingPage
         active="/pricing"
         lang={lang}
@@ -172,3 +176,5 @@ export default function PricingPage() {
     </>
   )
 }
+
+export const getServerSideProps = withSeo({ plans: true })
