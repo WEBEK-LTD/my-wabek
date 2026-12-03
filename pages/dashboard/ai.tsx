@@ -17,6 +17,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/ai'
+import { keywordMatches, splitList } from '@/lib/bot-text'
 
 type Key = keyof typeof messages.en
 type T = (key: Key, vars?: Record<string, string | number>) => string
@@ -94,7 +95,9 @@ export default function AISettingsPage() {
   const stats = statsData || {}
   const limit = stats.limit ?? 0
   const planOk = limit === -1 || (limit > 0 && !!stats.allowed)
-  const usagePct = limit > 0 ? Math.round(((stats.replies_this_month || 0) / limit) * 100) : 0
+  // The plan quota counts the replies recorded on ai_settings (checkAILimit `used`).
+  const usedThisMonth = stats.used ?? stats.replies_this_month ?? 0
+  const usagePct = limit > 0 ? Math.round((usedThisMonth / limit) * 100) : 0
   const activeCount = aiSettings.filter(s => s.is_enabled).length
   const current = instances.find(i => i.id === selectedInstance)
 
@@ -128,11 +131,15 @@ export default function AISettingsPage() {
         setDirty(false)
         toast.success(t('saved'))
       },
-      onError: (e: unknown) => { toast.error(apiError(e, t('save_failed'))) },
+      onError: (e: unknown) => {
+        const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+        toast.error(code === 'plan_feature' ? t('err_upgrade_ai') : apiError(e, t('save_failed')))
+      },
     },
   )
 
-  const escalationWords = form.escalation_keywords.split(',').map(k => k.trim()).filter(Boolean)
+  // Comma or Arabic comma separated, like the engine (lib/bot-text.ts splitList).
+  const escalationWords = splitList(form.escalation_keywords)
 
   const runTest = async () => {
     const msg = testMsg.trim()
@@ -140,7 +147,7 @@ export default function AISettingsPage() {
     setTestMsg('')
     setChat(c => [...c, { role: 'user', text: msg }])
     // Same check the live engine runs before calling the model.
-    const hit = escalationWords.find(k => msg.toLowerCase().includes(k.toLowerCase()))
+    const hit = escalationWords.find(k => keywordMatches(msg, k))
     if (hit) {
       setChat(c => [...c, { role: 'bot', text: t('escalated'), meta: t('escalation_word', { word: hit }) }])
       return
@@ -153,7 +160,8 @@ export default function AISettingsPage() {
       })
       setChat(c => [...c, { role: 'bot', text: data.reply || t('no_reply') }])
     } catch (e) {
-      setChat(c => [...c, { role: 'bot', text: apiError(e, t('reply_failed')), error: true }])
+      const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+      setChat(c => [...c, { role: 'bot', text: code === 'plan_feature' ? t('err_upgrade_ai') : apiError(e, t('reply_failed')), error: true }])
     }
     setTesting(false)
   }
@@ -196,7 +204,7 @@ export default function AISettingsPage() {
             <div className="flex items-center gap-2 text-[13px] text-muted"><CpuChipIcon className="h-[18px] w-[18px] text-brand-ink" aria-hidden="true" />{t('replies_month')}</div>
             {statsLoading ? <Skeleton className="h-8 w-32" /> : (
               <p className="tabular text-[28px] font-bold leading-none text-ink">
-                {formatNumber(stats.replies_this_month || 0)}
+                {formatNumber(usedThisMonth)}
                 {limit > 0 && <span className="ms-1 text-sm font-normal text-muted">/ {formatNumber(limit)}</span>}
                 {limit === -1 && <span className="ms-1 text-sm font-normal text-muted">/ {t('unlimited')}</span>}
               </p>

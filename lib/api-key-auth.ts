@@ -12,6 +12,8 @@ import { createHash } from 'crypto'
 import { supabaseAdmin } from './supabase'
 import { safeEqual } from './security'
 import { noteAddonClient } from './addon-usage'
+import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import type { JWTPayload, MemberArea } from './auth'
 
 export interface ApiKeyAuth {
   userId: string
@@ -20,6 +22,39 @@ export interface ApiKeyAuth {
   keyId?: string
   /** api_keys.permissions; null/empty = full access (legacy keys) */
   permissions?: string[] | null
+  /** Dashboard session of a team member (via 'jwt' only): who, and what they may do. */
+  actualUserId?: string
+  memberRole?: JWTPayload['memberRole']
+  memberPermissions?: JWTPayload['memberPermissions']
+}
+
+/**
+ * Team-member check for dashboard (JWT) calls to the integration API: a
+ * member may only do through the API what their team role allows in the
+ * dashboard (a viewer cannot send, a member without campaigns access cannot
+ * send codes …). API-key and owner calls are not affected.
+ */
+export async function apiAuthMemberCan(auth: ApiKeyAuth, area: MemberArea, method: string): Promise<boolean> {
+  if (auth.via !== 'jwt' || !auth.actualUserId) return true
+  const { memberCan } = await import('./auth')
+  return memberCan(auth, area, method)
+}
+
+export const MEMBER_FORBIDDEN_ERROR = {
+  error: 'Your team role does not allow this action',
+  code: 'member_forbidden',
+} as const
+
+function fromSession(p: JWTPayload): ApiKeyAuth {
+  return {
+    userId: p.userId, via: 'jwt',
+    ...(p.actualUserId ? { actualUserId: p.actualUserId, memberRole: p.memberRole, memberPermissions: p.memberPermissions } : {}),
+  }
+}
+
+/** SHA-256 hex of an API key (api_keys.key_hash, users.api_key_hash). */
+export function hashApiKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex')
 }
 
 // ── API key permissions ───────────────────────────────────────────────────────
@@ -79,11 +114,17 @@ export function queryApiKeyAllowed(): boolean {
   return process.env.ALLOW_QUERY_API_KEY !== '0'
 }
 
-/** Look up an API key: api_keys.key_hash (sha256), then the legacy users.api_key column. */
+let _userKeyHashMissing = false
+
+/**
+ * Look up an API key: api_keys.key_hash (sha256), then the account default
+ * key — users.api_key_hash (rotated keys), then the legacy plaintext
+ * users.api_key (never rotated). Suspended accounts never authenticate.
+ */
 export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
   if (!apiKey || apiKey.length > 256) return null
   const db = supabaseAdmin()
-  const keyHash = createHash('sha256').update(apiKey).digest('hex')
+  const keyHash = hashApiKey(apiKey)
 
   const { data: rows } = await db
     .from('api_keys')
@@ -93,6 +134,10 @@ export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
     .limit(1)
   const keyRecord = rows?.[0]
   if (keyRecord?.user_id) {
+    // A suspended account's keys stop working (same rule as sessions and
+    // the legacy key below).
+    const { data: owner } = await db.from('users').select('is_active').eq('id', keyRecord.user_id).maybeSingle()
+    if (!owner || owner.is_active === false) return null
     db.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', keyRecord.id).then(() => {}, () => {})
     return {
       userId: keyRecord.user_id, via: 'api_key', keyId: keyRecord.id,
@@ -100,8 +145,25 @@ export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
     }
   }
 
-  // Legacy per-user key (not every user has an api_keys row yet). The value is
-  // re-checked in constant time after the lookup.
+  // The account's default key, stored hashed once rotated (migration 042).
+  if (!_userKeyHashMissing) {
+    const { data: hashed, error: hashErr } = await db
+      .from('users')
+      .select('id, is_active')
+      .eq('api_key_hash', keyHash)
+      .limit(1)
+    if (hashErr) {
+      if (isMissingDbObject(hashErr)) { _userKeyHashMissing = true; warnMissingOnce('users.api_key_hash', hashErr) }
+    } else if (hashed?.[0]?.id) {
+      return hashed[0].is_active === false ? null : { userId: hashed[0].id, via: 'legacy_user_key' }
+    }
+  }
+
+  // Never-rotated default key, still in plaintext in users.api_key. A rotated
+  // or disabled key leaves a placeholder there that contains ':' — real keys
+  // never do, so a placeholder can never be used as a key.
+  if (apiKey.includes(':')) return null
+  // The value is re-checked in constant time after the lookup.
   const { data: users } = await db
     .from('users')
     .select('id, api_key')
@@ -130,7 +192,7 @@ export async function authenticateApiKey(
     // membership → owner's account) — same rules as requireAuth.
     const { getAuthUser } = await import('./auth')
     const r = await getAuthUser(req)
-    if (r.ok) return { userId: r.payload.userId, via: 'jwt' }
+    if (r.ok) return fromSession(r.payload)
     return null
   }
 
@@ -143,7 +205,7 @@ export async function authenticateApiKey(
     if (opts.allowJwt && req.cookies?.['wabek_token'] && sameOriginRequest(req)) {
       const { getAuthUser } = await import('./auth')
       const r = await getAuthUser(req)
-      if (r.ok) return { userId: r.payload.userId, via: 'jwt' }
+      if (r.ok) return fromSession(r.payload)
     }
     return null
   }

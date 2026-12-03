@@ -18,6 +18,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!(await checkPlanFeature(user.userId, 'allow_ai'))) {
     return res.status(403).json({
       error: 'Upgrade required',
+      code: 'plan_feature',
+      feature: 'allow_ai',
       detail: 'AI Agents are available on Pro and Business plans.',
       upgrade_required: true,
     })

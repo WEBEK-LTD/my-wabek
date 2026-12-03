@@ -134,7 +134,7 @@ export function AutomationGuides({ appUrl }: { appUrl: string }) {
         <div className="mt-4 space-y-3">
           <CopyField label="POST" value={trigger} />
           <CopyField label={t('header_label')} value={`X-API-Key: ${apiKey}`} />
-          <CodeBlock label="Body (JSON)" code={`{
+          <CodeBlock label={t('body_json')} code={`{
   "to": "201234567890",
   "message": "Hello {{name}}!",
   "instance_id": "optional"

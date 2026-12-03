@@ -4,9 +4,7 @@ import { verifyWebhook, verifyMetaSignature, parseWebhookPayload, fetchInboundMe
 import { uploadMediaBuffer } from '@/lib/media-storage'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage } from '@/lib/notifications'
-import { executeAutomationFlow } from '@/lib/automation-engine'
-import { processChatbotMessage } from '@/lib/chatbot-engine'
-import { processAIReply } from '@/lib/ai-engine'
+import { runInboundBots } from '@/lib/bot-orchestrator'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
@@ -60,16 +58,16 @@ type Emit = (...args: Parameters<typeof emitWebhookEvent>) => void
  * Outgoing webhooks run alongside the bot replies (a slow receiver must not
  * delay them) and are awaited before the message counts as processed.
  */
-async function handleInbound(msg: WebhookMessage, instances: Map<string, Resolved | null>): Promise<void> {
+async function handleInbound(msg: WebhookMessage, instances: Map<string, Resolved | null>, deadline: number): Promise<void> {
   const events: Promise<void>[] = []
   try {
-    await handleInboundMessage(msg, instances, (...args) => { events.push(emitWebhookEvent(...args)) })
+    await handleInboundMessage(msg, instances, (...args) => { events.push(emitWebhookEvent(...args)) }, deadline)
   } finally {
     await Promise.allSettled(events)
   }
 }
 
-async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, Resolved | null>, emit: Emit): Promise<void> {
+async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, Resolved | null>, emit: Emit, deadline: number): Promise<void> {
   const db = supabaseAdmin()
 
   // Ignore broadcast/newsletter senders
@@ -196,36 +194,12 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
 
-  await executeAutomationFlow({
-    userId: instance.user_id,
-    instanceId: instance.id,
-    from: msg.from,
-    message: content,
+  // Bot replies — automation → chatbot → AI, at most one of them answers.
+  // Long delays and AI replies that do not fit in the budget are scheduled.
+  await runInboundBots({
+    instance, from: msg.from, message: content, contactId,
+    contactName: msg.contactName, deadline, emit,
   })
-
-  // Run chatbot flows
-  const chatbotHandled = await processChatbotMessage({
-    userId: instance.user_id,
-    instanceId: instance.id,
-    instance: instance,
-    from: msg.from,
-    message: content,
-    contactName: msg.contactName,
-    contactId,
-  })
-
-  // AI fallback — only if chatbot didn't handle it
-  if (!chatbotHandled) {
-    await processAIReply({
-      userId: instance.user_id,
-      instanceId: instance.id,
-      instance: instance,
-      from: msg.from,
-      message: content,
-      contactName: msg.contactName,
-      contactId: contactId,
-    })
-  }
 }
 
 async function handleStatus(status: WebhookStatus, instances: Map<string, Resolved | null>, emit: Emit): Promise<void> {
@@ -323,12 +297,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'Invalid JSON' })
   }
 
+  const startedAt = Date.now()
   const work = (async () => {
     try {
       const { messages, statuses } = parseWebhookPayload(body)
       const instances = new Map<string, Resolved | null>()
+      // Bots stop starting new work shortly before the response goes out.
+      const deadline = startedAt + PROCESSING_BUDGET_MS - 500
       for (const msg of messages) {
-        try { await handleInbound(msg, instances) } catch (err) { console.error('[WEBHOOK] message error:', err) }
+        try { await handleInbound(msg, instances, deadline) } catch (err) { console.error('[WEBHOOK] message error:', err) }
       }
       const statusEvents: Promise<void>[] = []
       for (const status of statuses) {

@@ -49,11 +49,13 @@ export function CloudApiForm({ open, onClose, onSubmit, loading, webhookUrl }: {
           <Field label={t('displayName')}>
             <Input {...register('display_name')} placeholder={t('displayNamePlaceholder')} />
           </Field>
-          <Field label="Phone Number ID" hint={t('fromPortal')} required error={errors.phone_number_id && req}>
+          <Field label={t('phoneNumberIdLabel')} hint={t('fromPortal')} required error={errors.phone_number_id && req}>
             <Input {...register('phone_number_id', { required: true })} placeholder="123456789012345" dir="ltr" className="font-mono" />
           </Field>
-          <Field label="WABA ID" hint={t('wabaHint')} required error={errors.waba_id && req}>
-            <Input {...register('waba_id', { required: true })} placeholder="987654321098765" dir="ltr" className="font-mono" />
+          {/* Optional on the server too; without it Meta cannot be subscribed
+              for incoming messages (the server returns a warning). */}
+          <Field label={t('wabaIdLabel')} hint={t('wabaOptionalHint')}>
+            <Input {...register('waba_id')} placeholder="987654321098765" dir="ltr" className="font-mono" />
           </Field>
         </div>
         <Field label={t('tokenLabel')} hint={t('tokenHint')} required error={errors.access_token && req}>

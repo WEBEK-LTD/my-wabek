@@ -132,7 +132,10 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
   const number = (id: string) => all.findIndex(n => n.id === id) + 1
   const teamName = (id: string) => teamMembers.find(m => m.user_id === id)?.name
 
-  const draft = (): ChatbotFlowDraft => ({ id: initial.id, name: name.trim(), trigger_type: triggerType, trigger_keywords: keywords, instance_id: instanceId, nodes, edges })
+  const [keywordsError, setKeywordsError] = useState(false)
+  // Keywords only belong to keyword flows: other triggers save none.
+  const cleanKw = keywords.map(k => k.trim()).filter(Boolean)
+  const draft = (): ChatbotFlowDraft => ({ id: initial.id, name: name.trim(), trigger_type: triggerType, trigger_keywords: triggerType === 'keyword' ? cleanKw : [], instance_id: instanceId, nodes, edges })
 
   const targetOf = (source: string, label: string | null) => edges.find(e => e.source === source && (e.label ?? null) === label)?.target || ''
   const connect = (source: string, label: string | null, target: string) => {
@@ -186,6 +189,7 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
 
   const save = () => {
     if (!name.trim()) { setNameError(true); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
+    if (triggerType === 'keyword' && !cleanKw.length) { setKeywordsError(true); return }
     onSave(draft())
   }
 
@@ -295,8 +299,8 @@ export function ChatbotFlowEditor({ initial, instances, teamMembers, saving, onB
             ))}
           </div>
           {triggerType === 'keyword' && (
-            <Field label={t('e_keywords')} hint={t('e_keywords_hint')} className="mt-4">
-              <KeywordInput value={keywords} onChange={setKeywords} placeholder={t('e_keywords_ph')} />
+            <Field label={t('e_keywords')} hint={t('e_keywords_hint')} error={keywordsError && !cleanKw.length ? t('e_keywords_required') : undefined} className="mt-4">
+              <KeywordInput value={keywords} onChange={v => { setKeywords(v); setKeywordsError(false) }} placeholder={t('e_keywords_ph')} />
             </Field>
           )}
           <Field label={t('e_number')} className="mt-4">

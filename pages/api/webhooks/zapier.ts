@@ -13,6 +13,8 @@ import { v4 as uuidv4 } from 'uuid'
 //   POST {target_url,event,label}         → create; returns `secret` ONCE
 //   POST {action:'test', id}              → send a signed test payload
 //   POST {action:'rotate_secret', id}     → new secret, returned ONCE
+//   PUT  {id, is_active?, target_url?, label?} → pause / resume / edit
+//   GET  ?deliveries=<hook id>            → recent delivery attempts (webhook_deliveries)
 //   DELETE ?id=
 const PUBLIC_FIELDS = 'id, user_id, target_url, event, label, is_active, last_triggered_at, trigger_count, created_at'
 
@@ -20,6 +22,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const user = await requireMemberAccess(req, res, 'integrations')
   if (!user) return
   const db = supabaseAdmin()
+
+  if (req.method === 'GET' && typeof req.query.deliveries === 'string') {
+    // Delivery log of one subscription: failed deliveries and their retries
+    // (successful first attempts are not stored, see lib/outgoing-webhooks.ts).
+    const hookId = req.query.deliveries
+    const { data: hook } = await db.from('zapier_hooks').select('id').eq('id', hookId).eq('user_id', user.userId).maybeSingle()
+    if (!hook) return res.status(404).json({ error: 'Webhook not found' })
+    const { data, error } = await db.from('webhook_deliveries')
+      .select('id, event, status, attempts, last_status, last_error, created_at, next_attempt_at, delivered_at')
+      .eq('user_id', user.userId).eq('hook_id', hookId)
+      .order('created_at', { ascending: false }).limit(50)
+    if (error) {
+      if (isMissingDbObject(error)) return res.status(200).json({ deliveries: [], unavailable: true })
+      return res.status(500).json({ error: 'Failed to load deliveries' })
+    }
+    return res.status(200).json({ deliveries: data || [] })
+  }
 
   if (req.method === 'GET') {
     let migrated = true
@@ -94,6 +113,44 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return res.status(500).json({ error: 'Failed to save hook' })
     invalidateWebhookCache(user.userId)
     return res.status(201).json({ hook: data, ...(signed ? { secret } : {}) })
+  }
+
+  if (req.method === 'PUT') {
+    const { id, is_active, target_url, label } = req.body || {}
+    if (typeof id !== 'string' || !id) return res.status(400).json({ error: 'id required' })
+    const update: Record<string, unknown> = {}
+    if (is_active !== undefined) {
+      if (typeof is_active !== 'boolean') return res.status(400).json({ error: 'is_active must be a boolean' })
+      update.is_active = is_active
+    }
+    if (label !== undefined) {
+      if (label !== null && typeof label !== 'string') return res.status(400).json({ error: 'Invalid label' })
+      update.label = typeof label === 'string' ? label.slice(0, 100) : ''
+    }
+    if (target_url !== undefined) {
+      if (typeof target_url !== 'string' || target_url.length > 2048) return res.status(400).json({ error: 'target_url must be a public https URL' })
+      try {
+        await assertPublicUrl(target_url, { httpsOnly: true })
+      } catch {
+        return res.status(400).json({ error: 'target_url must be a public https URL' })
+      }
+      update.target_url = target_url.trim()
+    }
+    if (!Object.keys(update).length) return res.status(400).json({ error: 'Nothing to update' })
+
+    // Resuming (or pointing at a new URL) starts the failure streak afresh.
+    const resetsFailures = update.is_active === true || update.target_url !== undefined
+    let { data, error } = await db.from('zapier_hooks')
+      .update(resetsFailures ? { ...update, failure_count: 0, last_error: null } : update)
+      .eq('id', id).eq('user_id', user.userId).select(PUBLIC_FIELDS).maybeSingle()
+    if (error && isMissingDbObject(error)) {
+      ;({ data, error } = await db.from('zapier_hooks').update(update)
+        .eq('id', id).eq('user_id', user.userId).select(PUBLIC_FIELDS).maybeSingle())
+    }
+    if (error) return res.status(500).json({ error: 'Failed to update hook' })
+    if (!data) return res.status(404).json({ error: 'Webhook not found' })
+    invalidateWebhookCache(user.userId)
+    return res.status(200).json({ hook: data })
   }
 
   if (req.method === 'DELETE') {

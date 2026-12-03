@@ -1,51 +1,65 @@
-import { smartSend, smartSendWAWeb, resolveProvider } from '@/lib/wa-smart-send'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
-import { supabaseAdmin } from '@/lib/supabase'
+import { sendWHMCSNotification, WHMCSEvent, WHMCSLang } from '@/lib/whmcs'
+
+// POST /api/whmcs/test { phone, event, lang? } — sends the SAME notification a
+// real WHMCS webhook would (lib/whmcs.ts: default connected number, the
+// message texts customers get) with sample values. `lang` is the dashboard
+// language: Arabic texts for 'ar', English otherwise (the WHMCS notification
+// texts exist in those two languages); dates use the dashboard locale.
+const EVENTS: readonly WHMCSEvent[] = [
+  'invoice_created', 'invoice_paid', 'invoice_overdue', 'ticket_open', 'ticket_reply',
+  'service_active', 'service_suspended', 'payment_reminder',
+]
+
+const LOCALES: Record<string, string> = { ar: 'ar-EG-u-nu-latn', en: 'en-GB', fr: 'fr-FR', tr: 'tr-TR' }
+
+const SAMPLES: Record<WHMCSLang, Record<string, string>> = {
+  ar: {
+    client_name: 'عميل تجريبي', subject: 'مساعدة بخصوص خدمتي', service_name: 'استضافة المواقع',
+    service_details: 'هذه رسالة تجريبية من WABEK',
+  },
+  en: {
+    client_name: 'Test Client', subject: 'Help with my service', service_name: 'Web Hosting',
+    service_details: 'This is a test message from WABEK',
+  },
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const user = await requireMemberAccess(req, res, 'integrations')
   if (!user) return
-  const db = supabaseAdmin()
 
-  const { phone, event } = req.body || {}
+  const { phone, event, lang } = req.body || {}
   if (!phone || typeof phone !== 'string') return res.status(400).json({ error: 'phone required' })
+  const ev: WHMCSEvent = EVENTS.includes(event) ? event : 'invoice_paid'
+  const uiLang = typeof lang === 'string' && LOCALES[lang] ? lang : 'en'
+  const msgLang: WHMCSLang = uiLang === 'ar' ? 'ar' : 'en'
 
-  const { data: instances } = await db
-    .from('whatsapp_instances')
-    .select('id, user_id, display_name, phone_number, instance_type, type, phone_number_id, access_token')
-    .eq('user_id', user.userId)
-    .eq('status', 'connected')
-    .limit(1)
-
-  const instance = instances?.[0]
-  if (!instance) return res.status(400).json({ error: 'No connected WhatsApp instance' })
-
-  const templates: Record<string, string> = {
-    invoice_created: `🧾 *Test: New Invoice #1234*\n\nHi Test Client,\n\nTotal: $99.00 USD\nDue: ${new Date(Date.now() + 7 * 86400000).toLocaleDateString()}\n\nPay here: https://your-whmcs.com/viewinvoice.php?id=1234\n\n_This is a test message from WABEK_`,
-    invoice_paid: `✅ *Test: Payment Received*\n\nHi Test Client,\n\nYour payment of $99.00 USD for invoice #1234 has been received.\n\nThank you! 🙏\n\n_This is a test message from WABEK_`,
-    invoice_overdue: `⚠️ *Test: Overdue Invoice #1234*\n\nHi Test Client,\n\nYour invoice of $99.00 USD is overdue.\n\n_This is a test message from WABEK_`,
-    ticket_open: `🎫 *Test: Support Ticket #42*\n\nHi Test Client,\n\nYour support ticket has been received.\nSubject: Help with my service\n\nOur team will respond shortly.\n\n_This is a test message from WABEK_`,
-    ticket_reply: `💬 *Test: Ticket Reply #42*\n\nHi Test Client,\n\nA new reply has been added to your support ticket.\n\n_This is a test message from WABEK_`,
-    service_active: `🚀 *Test: Service Activated*\n\nHi Test Client,\n\nYour service has been activated!\n\n_This is a test message from WABEK_`,
-    service_suspended: `🔴 *Test: Service Suspended*\n\nHi Test Client,\n\nYour service has been suspended due to non-payment.\n\n_This is a test message from WABEK_`,
-    payment_reminder: `💰 *Test: Payment Reminder*\n\nHi Test Client,\n\nInvoice #1234 is due in 3 days. Amount: $99.00 USD\n\n_This is a test message from WABEK_`,
+  let dueDate: string
+  try {
+    dueDate = new Intl.DateTimeFormat(LOCALES[uiLang], { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(Date.now() + 7 * 86400000))
+  } catch {
+    dueDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
   }
 
-  const message = templates[event] || templates['invoice_paid']
-
-  // smartSend / smartSendWAWeb return errors instead of throwing
-  const r = resolveProvider(instance) === 'wa_web' || instance.type === 'baileys'
-    ? await smartSendWAWeb({ userId: user.userId, instanceId: instance.id, to: phone, text: message })
-    : await smartSend({ userId: user.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: phone, text: message, forceTemplate: false })
-  if (r.error) {
-    console.error('WHMCS test send error:', r.error)
-    return res.status(r.blocked ? 403 : 502).json({ error: r.error || 'Send failed — check your WhatsApp instance is connected' })
-  }
-  return res.status(200).json({
-    success: true,
-    message: `Test sent to ${phone}`,
-    instance: instance.display_name || instance.phone_number,
+  const r = await sendWHMCSNotification({
+    userId: user.userId,
+    phone,
+    event: ev,
+    lang: msgLang,
+    variables: {
+      ...SAMPLES[msgLang],
+      invoice_id: '1234', ticket_id: '42', amount: '99.00', currency: 'USD', due_date: dueDate,
+      invoice_url: 'https://your-whmcs.com/viewinvoice.php?id=1234',
+      ticket_url: 'https://your-whmcs.com/viewticket.php?tid=42',
+    },
   })
+  if (!r.sent) {
+    if (r.reason === 'no_instance') return res.status(400).json({ error: 'No connected WhatsApp instance', code: 'no_instance' })
+    if (r.reason === 'outside_window') return res.status(422).json({ error: r.error, code: 'outside_window' })
+    console.error('WHMCS test send error:', r.error)
+    return res.status(r.blocked ? 403 : 502).json({ error: r.error || 'Send failed — check your WhatsApp instance is connected', ...(r.blocked ? { code: r.blocked } : {}) })
+  }
+  return res.status(200).json({ success: true, message_id: r.messageId || null })
 }

@@ -66,7 +66,7 @@ const B = ({ children }: { children: ReactNode }) => <strong className="text-ink
 const C = ({ children }: { children: ReactNode }) => <code dir="ltr" className="font-mono text-ink">{children}</code>
 
 export default function WHMCSPage() {
-  const { t } = useT(messages)
+  const { t, lang } = useT(messages)
   const [tab, setTab] = useState('setup')
   const [testPhone, setTestPhone] = useState('')
   const [testEvent, setTestEvent] = useState('invoice_created')
@@ -76,7 +76,7 @@ export default function WHMCSPage() {
     if (!testPhone) { toast.error(t('enterPhone')); return }
     setTesting(true)
     try {
-      await axios.post('/api/whmcs/test', { phone: testPhone, event: testEvent })
+      await axios.post('/api/whmcs/test', { phone: testPhone, event: testEvent, lang })
       toast.success(t('testSent'))
     } catch (e) {
       toast.error(apiError(e, t('testError')))

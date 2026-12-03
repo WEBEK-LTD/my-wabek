@@ -20,6 +20,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'Invalid Phone Number ID or WABA ID' })
   }
 
+  // One account per Cloud API number (the webhook ignores a number shared
+  // between accounts).
+  const { data: sameNumber } = await supabaseAdmin().from('whatsapp_instances')
+    .select('id, user_id').eq('phone_number_id', String(phone_number_id)).limit(10)
+  if (sameNumber?.some(r => r.user_id !== userId)) {
+    return res.status(409).json({
+      error: 'This WhatsApp number (Phone Number ID) is already connected to another WABEK account. Remove it from that account first, or contact support.',
+      code: 'number_in_use',
+    })
+  }
+
   // Plan limit applies to creating new instances only
   const limit = await checkInstanceCreateAllowed(userId)
   if (!limit.allowed) return res.status(403).json({ error: limit.error, code: 'PLAN_LIMIT' })
@@ -60,6 +71,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }).select('*').single()
 
   if (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'This WhatsApp number is already connected to another WABEK account.', code: 'number_in_use' })
     console.error('[wix connect-cloud] insert failed:', error.message)
     return res.status(500).json({ error: 'Failed to save WhatsApp number' })
   }

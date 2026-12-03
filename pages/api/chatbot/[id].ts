@@ -1,21 +1,11 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { z } from 'zod'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
+import { chatbotFlowSchema, keywordsForTrigger } from '@/lib/chatbot-engine'
 
 // Whitelisted, validated fields for PUT — never spread req.body into the row.
-const updateSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  description: z.string().max(2000).nullable().optional(),
-  trigger_type: z.enum(['keyword', 'any_message', 'opt_in', 'button_reply', 'first_message']).optional(),
-  trigger_keywords: z.array(z.string().max(200)).max(100).optional(),
-  instance_id: z.string().uuid().nullable().optional(),
-  nodes: z.array(z.record(z.unknown())).max(200).optional(),
-  edges: z.array(z.record(z.unknown())).max(500).optional(),
-  is_active: z.boolean().optional(),
-  priority: z.number().int().min(-1000).max(1000).optional(),
-})
+const updateSchema = chatbotFlowSchema.partial()
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'chatbot')
@@ -38,6 +28,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!allowed) {
         return res.status(403).json({
           error: 'Upgrade required',
+          code: 'plan_feature',
+          feature: 'allow_chatbot',
           detail: 'The Chatbot Builder is available on Pro and Business plans. Please upgrade to activate chatbot flows.',
           upgrade_required: true,
         })
@@ -50,8 +42,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!inst) return res.status(400).json({ error: 'Instance not found' })
     }
 
+    // Keywords only belong to keyword flows: stored keywords are cleared when
+    // the trigger changes to anything else.
+    const update: Record<string, unknown> = { ...body }
+    if (body.trigger_type !== undefined || body.trigger_keywords !== undefined) {
+      const kw = keywordsForTrigger(body.trigger_type ?? String(flow.trigger_type || 'keyword'), body.trigger_keywords ?? flow.trigger_keywords ?? [])
+      if ('error' in kw) return res.status(400).json({ error: kw.error, code: 'keywords_required' })
+      update.trigger_keywords = kw.keywords
+    }
+
     const { data, error } = await db.from('chatbot_flows').update({
-      ...body,
+      ...update,
       updated_at: new Date().toISOString(),
     }).eq('id', id).eq('user_id', user.userId).select().single()
     if (error) {

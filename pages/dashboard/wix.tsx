@@ -171,10 +171,6 @@ export default function WixPage() {
     setSending(true)
     try {
       const ev = byKey.get(testEvent)
-      const instancesResp = await axios.get('/api/whatsapp/instances')
-      const allInstances = instancesResp.data?.instances || []
-      const inst = allInstances.find((i: any) => i.status === 'connected')
-      if (!inst) return toast.error(t('noConnected'))
 
       const now = new Date(Date.now() + 86400000)
       const samples: Record<string, string> = {
@@ -192,10 +188,11 @@ export default function WixPage() {
       }
       const msg = (ev ? shownText(ev) : '').replace(/{{\s*([a-z_]+)\s*}}/g, (m, k) => samples[k] ?? m)
 
-      await axios.post('/api/whatsapp/send', { instance_id: inst.id, to: testPhone, type: 'text', text: msg })
+      // Sent from the account's default connected number (server-side choice).
+      await axios.post('/api/wix/send-test', { to: testPhone, message: msg })
       toast.success(t('testSent'))
     } catch (e: any) {
-      toast.error(apiError(e, t('sendError')))
+      toast.error(e?.response?.data?.code === 'no_instance' ? t('noConnected') : apiError(e, t('sendError')))
     } finally {
       setSending(false)
     }
