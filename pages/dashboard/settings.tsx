@@ -34,7 +34,9 @@ const TAB_IDS = TABS.map(t => t.id)
 const TAB_ALIASES = { password: 'security' }
 
 // Language names are shown in the current UI language (keys `lang_<code>`).
-const LANG_OPTIONS = ['ar', 'en', 'fr', 'tr', 'es']
+// Only the UI languages (a stored 'es' from earlier versions shows as English).
+const LANG_OPTIONS = ['ar', 'en', 'fr', 'tr']
+const uiLang = (l?: string) => (l && LANG_OPTIONS.includes(l) ? l : 'en')
 const TZ_OPTIONS = [
   { value: 'UTC', label: 'tz_utc' },
   { value: 'Asia/Riyadh', label: 'tz_riyadh' },
@@ -60,7 +62,7 @@ export default function SettingsPage() {
   const { user, setUser, fetchMe } = useAuthStore()
   const { theme, setTheme } = useTheme()
   const [tab, setTab] = useState('profile')
-  const [profile, setProfile] = useState({ name: user?.name || '', phone: user?.phone || '', language: user?.language || 'en', timezone: user?.timezone || 'UTC' })
+  const [profile, setProfile] = useState({ name: user?.name || '', phone: user?.phone || '', language: uiLang(user?.language), timezone: user?.timezone || 'UTC' })
 
   // Deep link: ?tab=security
   useEffect(() => {
@@ -79,10 +81,17 @@ export default function SettingsPage() {
   // Sync profile state when user loads/changes
   useEffect(() => {
     if (user) {
-      setProfile({ name: user.name || '', phone: user.phone || '', language: user.language || 'en', timezone: user.timezone || 'UTC' })
+      setProfile({ name: user.name || '', phone: user.phone || '', language: uiLang(user.language), timezone: user.timezone || 'UTC' })
       setOtp({ otp_mode: user.otp_mode || 'disabled' })
     }
-  }, [user?.id, user?.phone, user?.otp_mode])
+  }, [user?.id, user?.name, user?.phone, user?.otp_mode, user?.language, user?.timezone])
+  // OAuth sign-ups have no password until they set one (email code).
+  const hasPassword = user?.has_password !== false
+  const isOwnerAccount = !user?.member_role && !user?.sub_account_of
+  const [setPw, setSetPw] = useState({ code: '', newPass: '', confirm: '' })
+  const [codeSent, setCodeSent] = useState(false)
+  const [deleteForm, setDeleteForm] = useState({ password: '', confirm: '' })
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [passwords, setPasswords] = useState({ current: '', newPass: '', confirm: '' })
   const [otp, setOtp] = useState({ otp_mode: user?.otp_mode || 'disabled' })
   // Phone change is confirmed with a code sent to the new number (API → 202).
@@ -122,6 +131,34 @@ export default function SettingsPage() {
     (body) => axios.put('/api/settings/password', body),
     { onSuccess: () => { toast.success(t('passwordChanged')); setPasswords({ current: '', newPass: '', confirm: '' }) },
       onError: (e) => toast.error(apiError(e, t('passwordError'))) }
+  )
+
+  const sendCodeMut = useMutation(
+    () => axios.post('/api/settings/password', { action: 'send_code' }),
+    { onSuccess: () => { setCodeSent(true); toast.success(t('emailCodeSent', { email: user?.email || '' })) },
+      onError: (e) => toast.error(apiError(e, t('passwordError'))) }
+  )
+  const setPasswordMut = useMutation(
+    (body) => axios.put('/api/settings/password', body),
+    { onSuccess: async () => { toast.success(t('passwordSet')); setSetPw({ code: '', newPass: '', confirm: '' }); setCodeSent(false); await fetchMe() },
+      onError: (e) => toast.error(apiError(e, t('passwordError'))) }
+  )
+  const submitSetPassword = () => {
+    if (setPw.newPass !== setPw.confirm) { toast.error(t('passwordMismatch')); return }
+    if (setPw.newPass.length < 8) { toast.error(t('passwordTooShort')); return }
+    setPasswordMut.mutate({ email_code: setPw.code, new_password: setPw.newPass })
+  }
+
+  const deleteAccountMut = useMutation(
+    () => axios.post('/api/settings/delete-account', { password: deleteForm.password, confirm: deleteForm.confirm }),
+    {
+      onSuccess: () => {
+        toast.success(t('deleteDone'))
+        useAuthStore.setState({ user: null, token: null })
+        window.location.href = '/auth/login'
+      },
+      onError: (e) => { setDeleteOpen(false); toast.error(apiError(e, t('deleteError'))) },
+    }
   )
 
   const securityMut = useMutation(
@@ -272,7 +309,10 @@ export default function SettingsPage() {
                 })}
               </div>
 
-              {weakening2fa && (
+              {weakening2fa && !hasPassword && (
+                <Notice tone="warning" className="mt-4">{t('setPasswordFirst')}</Notice>
+              )}
+              {weakening2fa && hasPassword && (
                 <div className="mt-4 rounded-card border border-warning/25 bg-warning-bg/60 p-4">
                   <Field label={t('currentPassword')} hint={t('currentPasswordHint')} required>
                     <Input type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} autoComplete="current-password" />
@@ -280,13 +320,39 @@ export default function SettingsPage() {
                 </div>
               )}
               <Button className="mt-4" fullWidth loading={securityMut.isLoading}
-                disabled={!otpDirty || (weakening2fa && !currentPassword)}
+                disabled={!otpDirty || (weakening2fa && (!hasPassword || !currentPassword))}
                 onClick={() => securityMut.mutate(weakening2fa ? { ...otp, current_password: currentPassword } : otp)}>
                 {t('saveSecurity')}
               </Button>
             </Card>
 
             <div className="space-y-5">
+              {!hasPassword ? (
+              <Card>
+                <SectionTitle icon={KeyIcon} title={t('setPassword')} subtitle={t('setPasswordSub')} />
+                <form className="space-y-4" onSubmit={e => { e.preventDefault(); submitSetPassword() }}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button variant="secondary" loading={sendCodeMut.isLoading} onClick={() => sendCodeMut.mutate()}>{codeSent ? t('resendEmailCode') : t('sendEmailCode')}</Button>
+                    {codeSent && <span className="text-xs text-muted">{t('emailCodeSent', { email: user?.email || '' })}</span>}
+                  </div>
+                  {codeSent && (
+                    <>
+                      <Field label={t('emailCode')} required>
+                        <Input value={setPw.code} onChange={e => setSetPw(p => ({ ...p, code: e.target.value.replace(/\D/g, '').slice(0, 8) }))}
+                          inputMode="numeric" autoComplete="one-time-code" placeholder="123456" dir="ltr" className="tracking-[0.3em] tabular" />
+                      </Field>
+                      <Field label={t('newPassword')} hint={t('newPasswordHint')} required>
+                        <Input type="password" value={setPw.newPass} onChange={e => setSetPw(p => ({ ...p, newPass: e.target.value }))} autoComplete="new-password" />
+                      </Field>
+                      <Field label={t('confirmPassword')} required error={setPw.confirm && setPw.confirm !== setPw.newPass ? t('passwordMismatch') : undefined}>
+                        <Input type="password" value={setPw.confirm} onChange={e => setSetPw(p => ({ ...p, confirm: e.target.value }))} autoComplete="new-password" />
+                      </Field>
+                      <Button type="submit" variant="dark" loading={setPasswordMut.isLoading} disabled={!setPw.code || !setPw.newPass}>{t('setPasswordBtn')}</Button>
+                    </>
+                  )}
+                </form>
+              </Card>
+              ) : (
               <Card>
                 <SectionTitle icon={KeyIcon} title={t('changePassword')} />
                 <form className="space-y-4" onSubmit={e => { e.preventDefault(); submitPassword() }}>
@@ -310,6 +376,7 @@ export default function SettingsPage() {
                   <Button type="submit" variant="dark" loading={passwordMut.isLoading} disabled={!passwords.current || !passwords.newPass}>{t('changePassword')}</Button>
                 </form>
               </Card>
+              )}
 
               <Card>
                 <h3 className="mb-1 font-semibold text-ink">{t('accountActivity')}</h3>
@@ -329,6 +396,24 @@ export default function SettingsPage() {
                   {t('logoutAll')}
                 </Button>
               </Card>
+
+              {isOwnerAccount && (
+                <Card>
+                  <SectionTitle icon={TrashIcon} title={t('deleteAccount')} subtitle={t('deleteAccountSub')} />
+                  <p className="mb-4 text-sm text-muted">{t('deleteAccountBody')}</p>
+                  <form className="space-y-4" onSubmit={e => { e.preventDefault(); setDeleteOpen(true) }}>
+                    {hasPassword && (
+                      <Field label={t('currentPassword')} required>
+                        <Input type="password" value={deleteForm.password} onChange={e => setDeleteForm(f => ({ ...f, password: e.target.value }))} autoComplete="current-password" />
+                      </Field>
+                    )}
+                    <Field label={t('deleteTypeLabel')} required>
+                      <Input value={deleteForm.confirm} onChange={e => setDeleteForm(f => ({ ...f, confirm: e.target.value }))} placeholder="DELETE" dir="ltr" autoComplete="off" />
+                    </Field>
+                    <Button type="submit" variant="danger" icon={TrashIcon} disabled={deleteForm.confirm !== 'DELETE' || (hasPassword && !deleteForm.password)}>{t('deleteBtn')}</Button>
+                  </form>
+                </Card>
+              )}
             </div>
           </div>
         </TabPanel>
@@ -436,6 +521,17 @@ export default function SettingsPage() {
         title={t('removeDeviceTitle')}
         description={t('removeDeviceDesc')}
         confirmLabel={t('remove')}
+      />
+
+      <ConfirmDialog cancelLabel={t('cancel')}
+        destructive
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => deleteAccountMut.mutate()}
+        loading={deleteAccountMut.isLoading}
+        title={t('deleteTitle')}
+        description={t('deleteDesc')}
+        confirmLabel={t('deleteBtn')}
       />
 
       <ConfirmDialog cancelLabel={t('cancel')}
