@@ -159,9 +159,9 @@ export default function AdminPlansPage() {
                   </div>
                   <div className="mt-auto flex items-center justify-between border-t border-line-soft pt-3">
                     <Badge tone={p.is_active ? 'success' : 'neutral'} dot>{p.is_active ? t('activeAlt') : t('inactive')}</Badge>
-                    {Number(p.price_monthly) === 0 ? <span className="text-xs text-muted">{t('freeNoStripeNeeded')}</span>
-                      : <Badge tone={p.stripe_price_id_monthly ? 'brand' : 'warning'} size="sm" icon={p.stripe_price_id_monthly ? CheckCircleIcon : ExclamationTriangleIcon}>
-                          {p.stripe_price_id_monthly ? t('stripeSynced') : t('notSynced')}
+                    {!(Number(p.price_monthly) > 0) && !(Number(p.price_yearly) > 0) ? <span className="text-xs text-muted">{t('freeNoStripeNeeded')}</span>
+                      : <Badge tone={(Number(p.price_monthly) > 0 ? p.stripe_price_id_monthly : p.stripe_price_id_yearly) ? 'brand' : 'warning'} size="sm" icon={(Number(p.price_monthly) > 0 ? p.stripe_price_id_monthly : p.stripe_price_id_yearly) ? CheckCircleIcon : ExclamationTriangleIcon}>
+                          {(Number(p.price_monthly) > 0 ? p.stripe_price_id_monthly : p.stripe_price_id_yearly) ? t('stripeSynced') : t('notSynced')}
                         </Badge>}
                   </div>
                 </Card>

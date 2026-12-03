@@ -12,10 +12,10 @@ import {
 import type { Column } from '@/components/ui'
 import { useApiError, useAdminT, useEnumLabel, usd } from '@/components/admin/i18n'
 import { ErrorState, Notice } from '@/components/admin/shared'
-import { PAYOUT_METHODS, RESELLER_KEYS, useResellers, type ResellerProfile } from '@/components/admin/resellers/types'
+import { PAYOUT_METHODS, RESELLER_KEYS, useResellers, type PendingPayout, type ResellerProfile } from '@/components/admin/resellers/types'
 import messages from '@/locales/admin/payouts'
 
-const EMPTY = { reseller_id: '', amount: '', method: 'bank_transfer', reference: '', period_start: '', period_end: '' }
+const EMPTY = { reseller_id: '', amount: '', method: 'bank_transfer', reference: '', period_start: '', period_end: '', request_id: '' }
 
 export default function AdminPayoutsPage() {
   const { t, fmtDate, fmtNumber } = useAdminT(messages)
@@ -26,6 +26,7 @@ export default function AdminPayoutsPage() {
   // One key per payout attempt: retries/double clicks reuse it; a new reseller/amount or a success gets a fresh one.
   const [idemKey, setIdemKey] = useState(() => uuidv4())
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [declineId, setDeclineId] = useState<string | null>(null)
 
   const { data, isLoading, isError, refetch } = useResellers('admin-payouts-only')
   const approved = useMemo(() => (data?.resellers || []).filter(r => r.is_approved), [data])
@@ -43,13 +44,32 @@ export default function AdminPayoutsPage() {
   const canSubmit = !!form.reseller_id && form.amount !== '' && !amountError
 
   const setField = (k: keyof typeof EMPTY, v: string) => {
-    setForm(f => ({ ...f, [k]: v }))
+    // Choosing another reseller detaches the form from the payout request being paid.
+    setForm(f => ({ ...f, [k]: v, ...(k === 'reseller_id' && v !== f.reseller_id ? { request_id: '' } : {}) }))
     if (k === 'reseller_id' || k === 'amount') setIdemKey(uuidv4())
   }
   const prefill = (r: ResellerProfile) => {
-    setForm(f => ({ ...f, reseller_id: r.user_id, amount: (Number(r.balance_pending) || 0).toFixed(2) }))
+    setForm(f => ({ ...f, reseller_id: r.user_id, amount: (Number(r.balance_pending) || 0).toFixed(2), request_id: '' }))
     setIdemKey(uuidv4())
   }
+  const payRequest = (p: PendingPayout) => {
+    setForm(f => ({
+      ...f, reseller_id: p.reseller_id, amount: Number(p.amount).toFixed(2), request_id: p.id,
+      method: p.method && (PAYOUT_METHODS as readonly string[]).includes(p.method) ? p.method : f.method,
+    }))
+    setIdemKey(uuidv4())
+  }
+  const activeRequest = pendingRequests.find(p => p.id === form.request_id)
+
+  const declineMut = useMutation((id: string) => axios.patch('/api/admin/payouts', { payout_id: id, decline: true }), {
+    onSuccess: (_, id) => {
+      RESELLER_KEYS.forEach(k => qc.invalidateQueries(k))
+      toast.success(t('requestDeclined'))
+      if (form.request_id === id) setForm(EMPTY)
+      setDeclineId(null)
+    },
+    onError: e => { toast.error(apiError(e, t('couldNotDeclineRequest'))); setDeclineId(null) },
+  })
 
   // Deep link from the resellers page: /admin/payouts?reseller=<user_id>
   useEffect(() => {
@@ -76,6 +96,7 @@ export default function AdminPayoutsPage() {
     payMut.mutate({
       reseller_id: form.reseller_id, amount, method: form.method, reference: form.reference || undefined,
       period_start: form.period_start || undefined, period_end: form.period_end || undefined, idempotency_key: idemKey,
+      payout_id: form.request_id || undefined,
     })
   }
 
@@ -131,9 +152,10 @@ export default function AdminPayoutsPage() {
                         <span className="min-w-0 flex-1 truncate text-ink">{p.reseller?.name || p.reseller?.email || p.reseller_id}</span>
                         <span className="tabular font-semibold" dir="ltr">{usd(p.amount)}</span>
                         <span className="hidden text-xs text-muted sm:inline">{fmtDate(p.created_at)}</span>
-                        <Button size="xs" variant="ghost" onClick={() => { setForm(f => ({ ...f, reseller_id: p.reseller_id, amount: Number(p.amount).toFixed(2), method: p.method && (PAYOUT_METHODS as readonly string[]).includes(p.method) ? p.method : f.method })); setIdemKey(uuidv4()) }}>
-                          {t('use')}
+                        <Button size="xs" variant={form.request_id === p.id ? 'primary' : 'secondary'} icon={BanknotesIcon} onClick={() => payRequest(p)}>
+                          {t('pay')}
                         </Button>
+                        <Button size="xs" variant="ghost" onClick={() => setDeclineId(p.id)}>{t('decline')}</Button>
                       </li>
                     ))}
                   </ul>
@@ -146,6 +168,11 @@ export default function AdminPayoutsPage() {
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-gradient text-[#04282C]"><BanknotesIcon className="h-5 w-5" aria-hidden="true" /></span>
                 <h2 className="section-title">{t('recordPayout')}</h2>
               </div>
+              {activeRequest && (
+                <Notice tone="info" icon={ClockIcon}>
+                  {t('payingRequest', { amount: usd(activeRequest.amount), date: fmtDate(activeRequest.created_at) })}
+                </Notice>
+              )}
               <Field label={t('reseller')} required>
                 <Select value={form.reseller_id} onChange={e => setField('reseller_id', e.target.value)} placeholder={t('selectReseller')}
                   options={approved.map(r => ({ value: r.user_id, label: `${r.user?.name || r.user?.email} — ${usd(r.balance_pending || 0)}` }))} />
@@ -186,6 +213,17 @@ export default function AdminPayoutsPage() {
         description={selected ? t('recordViaDeductedTheir', { amount: usd(amount), method: methodLabel(form.method), v: selected.user?.name || selected.user?.email }) : undefined}
         confirmLabel={t('record')}
         onConfirm={submit}
+      />
+
+      <ConfirmDialog cancelLabel={t('cancel')}
+        open={!!declineId}
+        destructive
+        onClose={() => setDeclineId(null)}
+        loading={declineMut.isLoading}
+        title={t('declineRequestTitle')}
+        description={t('declineRequestDesc')}
+        confirmLabel={t('decline')}
+        onConfirm={() => { if (declineId) declineMut.mutate(declineId) }}
       />
     </AdminLayout>
   )
