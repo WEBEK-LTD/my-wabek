@@ -44,7 +44,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
-    await db.from('contacts').delete().eq('id', id).eq('user_id', user.userId)
+    const { error } = await db.from('contacts').delete().eq('id', id).eq('user_id', user.userId)
+    if (error) {
+      console.error('[contacts] delete error:', error.message)
+      return res.status(500).json({ error: 'Failed to delete contact' })
+    }
     return res.status(200).json({ success: true })
   }
 
