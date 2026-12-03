@@ -1,7 +1,7 @@
 import React from 'react'
 import {
   CloudIcon, DevicePhoneMobileIcon, EllipsisHorizontalIcon, QrCodeIcon, TrashIcon,
-  ClipboardDocumentIcon, StarIcon,
+  ClipboardDocumentIcon, StarIcon, WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { Badge, Button, Card, Dropdown, StatusPill, cn } from '@/components/ui'
@@ -37,11 +37,16 @@ export const STATUS_META: Record<string, { label: keyof typeof messages.en; tone
 
 export const isWebInstance = (i: Instance) => i.instance_type === 'wa_web'
 
-export function NumberCard({ inst, onDelete, onReconnect, reconnecting }: {
+export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDefault, onFixWebhook, fixingWebhook }: {
   inst: Instance
   onDelete: (inst: Instance) => void
   onReconnect?: (inst: Instance) => void
   reconnecting?: boolean
+  /** Make this the account's default sending number. */
+  onSetDefault?: (inst: Instance) => void
+  /** Cloud API: (re)subscribe the app to the WABA's webhooks. */
+  onFixWebhook?: (inst: Instance) => void
+  fixingWebhook?: boolean
 }) {
   const { t, fmtDate } = useT(messages)
   const web = isWebInstance(inst)
@@ -86,6 +91,8 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting }: {
           trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
           items={[
             { label: t('copyId'), icon: ClipboardDocumentIcon, onClick: copyId },
+            ...(!inst.is_default && onSetDefault ? [{ label: t('setDefault'), icon: StarIcon, onClick: () => onSetDefault(inst) }] : []),
+            ...(!web && inst.waba_id && onFixWebhook ? [{ label: t('fixWebhook'), icon: WrenchScrewdriverIcon, onClick: () => onFixWebhook(inst) }] : []),
             ...(canReconnect && onReconnect ? [{ label: inst.status === 'qr_pending' ? t('showQr') : t('reconnect'), icon: QrCodeIcon, onClick: () => onReconnect(inst) }] : []),
             { label: t('deleteNumber'), icon: TrashIcon, danger: true, divider: true, onClick: () => onDelete(inst) },
           ]}
@@ -96,12 +103,18 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting }: {
         <CopyField label={t('numberId')} value={inst.id} />
         {!web && (
           <>
-            <CopyField label="Phone Number ID" value={inst.phone_number_id || ''} copyable={!!inst.phone_number_id} />
-            {inst.webhook_url && <CopyField label="Webhook" value={inst.webhook_url} />}
+            <CopyField label={t('phoneNumberIdLabel')} value={inst.phone_number_id || ''} copyable={!!inst.phone_number_id} />
+            {inst.webhook_url && <CopyField label={t('webhookShort')} value={inst.webhook_url} />}
           </>
         )}
         <div className="flex items-center justify-between gap-3 pt-1">
           <span className="text-xs text-muted">{inst.created_at ? t('addedOn', { date: fmtDate(inst.created_at) }) : ''}</span>
+          {!web && !inst.waba_id && <span className="text-xs text-warning">{t('noWabaWarn')}</span>}
+          {!web && inst.waba_id && onFixWebhook && (
+            <Button size="sm" variant="ghost" icon={WrenchScrewdriverIcon} loading={fixingWebhook} onClick={() => onFixWebhook(inst)}>
+              {t('fixWebhook')}
+            </Button>
+          )}
           {canReconnect && onReconnect && (
             <Button size="sm" variant={inst.status === 'qr_pending' ? 'primary' : 'secondary'} icon={QrCodeIcon} loading={reconnecting} onClick={() => onReconnect(inst)}>
               {inst.status === 'qr_pending' ? t('showQr') : t('reconnect')}
