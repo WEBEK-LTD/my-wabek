@@ -38,7 +38,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (term) query = query.or(`email.ilike.%${term}%,name.ilike.%${term}%`)
 
     // plan_id=free → no plan.
-    if (planId === 'free') query = query.is('plan_id', null)
+    if (planId === 'free') {
+      // Free = the Free plan (owners without a plan are moved onto it by migration 044).
+      // A single filter: a second or= next to the search one would not combine as intended.
+      const { data: freeRows } = await db.from('plans').select('id').ilike('name', 'free').limit(1)
+      const freeId = freeRows?.[0]?.id
+      query = freeId ? query.eq('plan_id', freeId) : query.is('plan_id', null)
+    }
     else if (planId && planId !== 'all') query = query.eq('plan_id', planId)
     // Accounts with is_active NULL are treated as active (as in getAuthUser).
     // `is_active IS NOT FALSE` — not a second `or=` param next to the search one.

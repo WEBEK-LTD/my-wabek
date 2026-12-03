@@ -55,8 +55,10 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   const planChanged = planId !== (user.plan_id || '')
   const expiryChanged = expiry !== dayOnly(user.plan_expires_at)
   const roleChanged = role !== (user.role === 'admin' ? 'admin' : 'user')
+  // Owners always have a plan: "no plan" is the Free plan (DB trigger, migration 044).
+  const freePlan = plans.find(p => String(p.name).trim().toLowerCase() === 'free')
   const planOptions = [
-    { value: '', label: t('noPlanFree') },
+    ...(freePlan ? [] : [{ value: '', label: t('noPlanFree') }]),
     ...plans.map(p => ({ value: p.id, label: `${p.name} — $${p.price_monthly ?? 0}${t('mo')}` })),
     ...(user.plan_id && !plans.some(p => p.id === user.plan_id)
       ? [{ value: user.plan_id, label: `${user.plans?.name || user.plan_id} (${t('inactive')})` }] : []),
@@ -156,7 +158,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
                 <Button variant="ghost" size="sm" onClick={() => { setPlanId(user.plan_id || ''); setExpiry(dayOnly(user.plan_expires_at)) }}>{t('reset')}</Button>
               )}
               <Button size="sm" loading={saving} disabled={!planChanged && !(planId && expiryChanged)}
-                onClick={() => (planChanged && !planId && user.plan_id ? setConfirm('removePlan') : savePlan())}>
+                onClick={() => (planChanged && user.plan_id && (!planId || planId === freePlan?.id) ? setConfirm('removePlan') : savePlan())}>
                 {t('savePlan')}
               </Button>
             </div>
