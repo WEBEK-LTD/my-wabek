@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCron, getCronSecret } from '@/lib/security'
 import { retryWebhookDeliveries } from '@/lib/outgoing-webhooks'
+import { runnerLeaseExpired } from '@/lib/campaign-throughput'
 
 // Called every minute by netlify/functions/campaign-runner.mts:
 //   POST /api/campaigns/scheduler   header: x-cron-secret: <CRON_SECRET>
@@ -12,6 +13,12 @@ import { retryWebhookDeliveries } from '@/lib/outgoing-webhooks'
 // keeps running its batch after we stop waiting, and anything left over is
 // picked up on the next tick (the campaign stays 'scheduled' until [id].ts
 // marks it running), so the scheduler itself never hits the function timeout.
+//
+// Watchdog: a 'running' campaign is resumed when its sender is gone — the
+// lease (meta.lock_until) ran out because a batch was handed over or the
+// invocation was killed at the function limit, or (rows without a lease)
+// there was no progress for 2 minutes. [id].ts claims it again atomically,
+// so a campaign is never sent by two invocations at once.
 
 const KICK_TIMEOUT_MS = 2500
 const MAX_PER_TICK = 25
@@ -30,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return { retried: 0, delivered: 0 }
   })
 
-  const { data: campaigns, error } = await db
+  const { data: due, error } = await db
     .from('campaigns')
     .select('id')
     .eq('status', 'scheduled')
@@ -43,7 +50,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await webhookRetry
     return res.status(500).json({ error: 'Query failed' })
   }
-  if (!campaigns?.length) {
+
+  // Running campaigns whose sender finished its batch or died.
+  const { data: running, error: runErr } = await db
+    .from('campaigns')
+    .select('id, meta, started_at, updated_at')
+    .eq('status', 'running')
+    .order('updated_at', { ascending: true })
+    .limit(MAX_PER_TICK * 2)
+  if (runErr) console.error('[scheduler] running query failed:', runErr.message)
+  const stale = (running || []).filter(c => runnerLeaseExpired(c as { meta?: Record<string, any> | null; started_at?: string | null; updated_at?: string | null }))
+  if (stale.length) console.log(`[scheduler] resuming ${stale.length} running campaign(s) without an active sender`)
+
+  const seen = new Set<string>()
+  const campaigns = [...stale, ...(due || [])].filter(c => (seen.has(c.id) ? false : (seen.add(c.id), true))).slice(0, MAX_PER_TICK)
+  if (!campaigns.length) {
     return res.status(200).json({ message: 'No campaigns due', processed: 0, webhooks: await webhookRetry })
   }
 

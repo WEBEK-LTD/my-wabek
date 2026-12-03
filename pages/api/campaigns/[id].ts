@@ -2,11 +2,20 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
-import { isCronRequest } from '@/lib/security'
-import { smartSend, smartSendWAWeb, getTemplateName, resolveProvider } from '@/lib/wa-smart-send'
+import { isCronRequest, getCronSecret } from '@/lib/security'
+import { logAction } from '@/lib/middleware'
+import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, resolveProvider } from '@/lib/wa-smart-send'
 import { notifyCampaignComplete } from '@/lib/notifications'
 import { applyCampaignFilter, CampaignContactFilter } from '@/lib/segments'
-import { parseScheduledAt, userTimeZone, personalize, cleanTemplateParam, buildTemplateBodyParams, campaignTemplateFields, withTemplateFields, writeCampaignCompat } from '@/lib/campaign-templates'
+import {
+  parseScheduledAt, userTimeZone, personalize, cleanTemplateParam, buildTemplateBodyParams, campaignTemplateFields,
+  campaignTemplateExtraFields, campaignMediaUrl, withTemplateFields, writeCampaignCompat, buildTemplateComponents, guessMediaType,
+  mediaFileName,
+} from '@/lib/campaign-templates'
+import { incrementCampaignCounters } from '@/lib/campaign-counters'
+import {
+  BATCH_BUDGET_MS, CHAIN_MAX_WAIT_MS, LEASE_MS, SLEEP_SLICE_MS, canSendMore, planSleep, runnerLeaseExpired,
+} from '@/lib/campaign-throughput'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -22,22 +31,54 @@ const updateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   instance_id: z.string().uuid().optional(),
   message: z.string().min(1).optional(),
-  media_url: z.string().url().nullable().optional(),
+  media_url: campaignMediaUrl.nullable().optional(),
   scheduled_at: z.string().max(40).nullable().optional(),
   delay_seconds: z.number().min(1).max(60).optional(),
   template_name: campaignTemplateFields.template_name.nullable(),
   template_language: campaignTemplateFields.template_language.nullable(),
   template_variables: campaignTemplateFields.template_variables.nullable(),
   template_param_names: campaignTemplateFields.template_param_names.nullable(),
+  template_header_format: campaignTemplateExtraFields.template_header_format.nullable(),
+  template_header_params: campaignTemplateExtraFields.template_header_params.nullable(),
+  template_button_params: campaignTemplateExtraFields.template_button_params.nullable(),
 })
 
 const STARTABLE = ['draft', 'scheduled', 'paused']
 const CONTACT_PAGE_SIZE = 200
 const CONNECTED_STATUSES = ['connected', 'active', 'open', 'ready']
-
 type CampaignContact = { id: string; phone: string | null; name: string | null; variables: Record<string, string> | null }
+type Meta = Record<string, any>
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/**
+ * Fire the next batch right away (a chained invocation, authenticated with
+ * the cron secret). Only waits for the request to be accepted; the next
+ * invocation keeps running on its own.
+ */
+async function kickContinuation(id: string): Promise<void> {
+  if (process.env.CAMPAIGN_SELF_CHAIN === '0') return
+  const secret = getCronSecret()
+  if (!secret) return
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.URL || 'https://waabek.com'
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 1500)
+  try {
+    await fetch(`${appUrl}/api/campaigns/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-cron-secret': secret },
+      body: JSON.stringify({ action: 'start', continuation: true }),
+      signal: ctrl.signal,
+    })
+  } catch (e) {
+    if ((e as Error)?.name !== 'AbortError') console.error(`[Campaign] continuation kick failed id=${id}:`, (e as Error)?.message)
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const handlerStartedAt = Date.now()
   const db = supabaseAdmin()
   const id = typeof req.query.id === 'string' ? req.query.id : ''
   if (!id) return res.status(400).json({ error: 'Campaign id required' })
@@ -55,7 +96,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method !== 'POST' || req.body?.action !== 'start') {
       return res.status(403).json({ error: 'Forbidden' })
     }
-    const { data } = await db.from('campaigns').select('*').eq('id', id).maybeSingle()
+    const { data, error } = await db.from('campaigns').select('*').eq('id', id).maybeSingle()
+    if (error) return res.status(500).json({ error: 'Failed to load campaign' })
     campaign = withTemplateFields(data)
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
     userId = campaign.user_id
@@ -63,7 +105,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const authed = await requireMemberAccess(req, res, 'campaigns')
     if (!authed) return
     userId = authed.userId
-    const { data } = await db.from('campaigns').select('*').eq('id', id).eq('user_id', userId).maybeSingle()
+    const { data, error } = await db.from('campaigns').select('*').eq('id', id).eq('user_id', userId).maybeSingle()
+    if (error) return res.status(500).json({ error: 'Failed to load campaign' })
     campaign = withTemplateFields(data)
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
   }
@@ -92,6 +135,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (b.template_language !== undefined) nextMeta.template_language = b.template_language || undefined
     if (b.template_param_names !== undefined) nextMeta.template_param_names = b.template_param_names?.length ? b.template_param_names : undefined
     if (b.template_variables !== undefined) nextMeta.template_variables_explicit = Array.isArray(b.template_variables) || undefined
+    if (b.template_header_format !== undefined) nextMeta.template_header_format = b.template_header_format || undefined
+    if (b.template_header_params !== undefined) nextMeta.template_header_params = b.template_header_params?.length ? b.template_header_params : undefined
+    if (b.template_button_params !== undefined) nextMeta.template_button_params = b.template_button_params?.length ? b.template_button_params : undefined
 
     const { data, error } = await writeCampaignCompat({
       name: b.name, message: b.message, media_url: b.media_url, scheduled_at: scheduledAt,
@@ -114,324 +160,527 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'POST') {
     const { action } = req.body || {}
 
-    if (action === 'start') {
-      if (!STARTABLE.includes(campaign.status)) return res.status(400).json({ error: 'Cannot start' })
-
-      // The instance must belong to the campaign owner
-      const { data: instance } = await db.from('whatsapp_instances').select('*')
-        .eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle()
-      if (!instance) return res.status(400).json({ error: 'Instance not found' })
-      if (!CONNECTED_STATUSES.includes(instance.status)) {
-        console.log(`[Campaign] ABORT: instance not connected status=${instance.status}`)
-        return res.status(400).json({ error: `Instance not connected (status: ${instance.status})` })
-      }
-
-      // Audience: all contacts, tags, or a segment's rules (copied at creation)
-      const filter = (campaign.contact_filter as CampaignContactFilter) || {}
-
-      // Total audience — exact count, no 1000-row truncation
-      const countQuery = applyCampaignFilter(db.from('contacts').select('id', { count: 'exact', head: true })
-        .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false), filter)
-      const { count: totalCount } = await countQuery
-      const totalContacts = totalCount || 0
-
-      // ── Batch resume support ──────────────────────────────────────────
-      // A single serverless invocation has a hard ~26s limit, so large lists
-      // are sent over several invocations. Contacts are walked in `id` order
-      // with a keyset cursor (`meta.last_contact_id`) so nothing is skipped or
-      // sent twice between batches, even if contacts are added/removed.
-      const isFreshStart = campaign.status === 'draft'
-      const meta = (campaign.meta as Record<string, any>) || {}
-      let cursor: string | null = isFreshStart ? null : (meta.last_contact_id || null)
-      let processedTotal = isFreshStart ? 0 : (Number(meta.offset) || 0)
-      let sent = isFreshStart ? 0 : (campaign.sent_count || 0)
-      let failed = isFreshStart ? 0 : (campaign.failed_count || 0)
-      let reengagementBlocked = isFreshStart ? 0 : (meta.reengagement_blocked || 0)
-
-      // Backward compatibility: campaigns paused/rescheduled by the previous
-      // version stored only a numeric `meta.offset` into an unordered list,
-      // which can't be mapped onto id order. Instead, skip every contact that
-      // already got an outbound message on this instance since the campaign
-      // started. After this batch the keyset cursor takes over.
-      let legacySkip: Set<string> | null = null
-      if (!isFreshStart && !meta.last_contact_id && Number(meta.offset) > 0) {
-        legacySkip = new Set<string>()
-        const since = campaign.started_at || campaign.created_at
-        for (let from = 0; ; from += 1000) {
-          const { data: rows } = await db.from('messages').select('id, contact_id')
-            .eq('user_id', userId).eq('instance_id', campaign.instance_id)
-            .eq('direction', 'outbound').gte('created_at', since)
-            .not('contact_id', 'is', null)
-            .order('id').range(from, from + 999)
-          for (const r of rows || []) legacySkip.add(r.contact_id as string)
-          if (!rows || rows.length < 1000) break
-        }
-        console.log(`[Campaign] legacy resume offset=${meta.offset} skip=${legacySkip.size}`)
-      }
-
-      // ── Atomic start: only one invocation may claim the campaign ──────
-      const { data: claimed } = await db.from('campaigns').update({
-        status: 'running',
-        started_at: campaign.started_at || new Date().toISOString(),
-        total_contacts: totalContacts,
-        ...(isFreshStart ? { sent_count: 0, failed_count: 0 } : {}),
-      }).eq('id', id).eq('user_id', userId).in('status', STARTABLE).select('id')
-      if (!claimed?.length) {
-        return res.status(409).json({ error: 'Campaign is already running or cannot be started' })
-      }
-
-      if (totalContacts === 0) {
-        await db.from('campaigns').update({ status: 'completed', completed_at: new Date().toISOString() }).eq('id', id)
-        await emitWebhookEvent(userId, 'campaign_completed', {
-          campaign_id: id, name: campaign.name, status: 'completed', total: 0, sent: 0, failed: 0,
-          completed_at: new Date().toISOString(),
-        })
-        return res.status(200).json({ success: true, message: 'No contacts found' })
-      }
-
-      // ONLY trust instance_type — the 'type' column is legacy and may contain wrong values
-      const provider = resolveProvider(instance)
-      const isWAWeb = provider === 'wa_web'
-      console.log(`[Campaign] start id=${id} provider=${provider} fresh=${isFreshStart} cursor=${cursor || 'none'} total=${totalContacts}`)
-
-      // Cloud API: use selected template or fall back to marketing_offer.
-      // The language is left unset (→ 'ar', 'en', 'en_US' are tried) unless
-      // the campaign saved the template's real language.
-      if (!isWAWeb && !campaign.template_name) {
-        await db.from('campaigns').update({ template_name: 'marketing_offer' }).eq('id', id)
-        campaign.template_name = 'marketing_offer'
-      }
-
-      const buildMeta = () => ({
-        ...meta,
-        reengagement_blocked: reengagementBlocked,
-        last_contact_id: cursor,
-        offset: processedTotal,
-      })
-
-      // NOTE: We respond AFTER the loop so Netlify keeps the function alive
-      const delayMs = (campaign.delay_seconds || 3) * 1000
-
-      // Hard time budget per invocation — must stay under Netlify's 26s
-      // function limit. Leave a safety margin for the final DB write + response.
-      const BATCH_TIME_BUDGET_MS = 20000
-      const batchStartedAt = Date.now()
-      let processedInBatch = 0
-      let externalStatus: string | null = null
-      let exhausted = false
-
-      const fetchPage = async (after: string | null): Promise<CampaignContact[]> => {
-        let q = applyCampaignFilter(db.from('contacts').select('id, phone, name, variables')
-          .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false), filter)
-        if (after) q = q.gt('id', after)
-        const { data, error } = await q.order('id', { ascending: true }).limit(CONTACT_PAGE_SIZE)
-        if (error) throw new Error(`contacts query failed: ${error.message}`)
-        return (data || []) as CampaignContact[]
-      }
-
-      const sendOne = async (contact: CampaignContact): Promise<void> => {
-        const rawPhone = contact.phone || ''
-        if (rawPhone.includes('@lid') || rawPhone.includes('@newsletter') || rawPhone.includes('@broadcast')) {
-          failed++
-          return
-        }
-        // Validate and normalize phone (E.164 — digits only, starts with country code)
-        const cleanPhone = rawPhone.replace(/[^0-9]/g, '')
-        if (cleanPhone.length < 7 || cleanPhone.length > 15) {
-          failed++
-          return
-        }
-
-        let payloadType = 'text'
-        try {
-          // Build personalized message ({{name}}, {{phone}}, {{<variable>}})
-          const vars = { name: contact.name, phone: cleanPhone, variables: contact.variables }
-          const msg = personalize(campaign.message || '', vars).trim()
-
-          // Saved template language (column, or meta for older rows); unset
-          // → smartSend tries 'ar', 'en', 'en_US'.
-          const templateLang: string | null = campaign.template_language || meta.template_language || null
-          const templateVars: string[] = Array.isArray(campaign.template_variables) ? campaign.template_variables.map(String) : []
-          const paramNames: string[] | null = Array.isArray(meta.template_param_names) ? meta.template_param_names : null
-          const explicitVars = meta.template_variables_explicit === true
-
-          if (isWAWeb) {
-            const r = await smartSendWAWeb({
-              userId, instanceId: instance.id,
-              to: cleanPhone, text: msg, contactId: contact.id,
-              source: 'campaign', campaignId: id,
-            })
-            if (r.error && !r.messageId) throw new Error(r.error)
-          } else {
-            // Campaigns ALWAYS use templates — never text, no 24h window check
-            // No template chosen: the "default campaign template" setting, else MARKETING (renamable).
-            const campaignTemplate = campaign.template_name || await getTemplateName('MARKETING', 'campaign')
-
-            let bodyParams: Array<{ type: string; text: string; parameter_name?: string }>
-            if (templateVars.length > 0 || explicitVars) {
-              // Positional {{1}}, {{2}} … or named params, personalised per contact
-              bodyParams = buildTemplateBodyParams(templateVars, vars, paramNames)
-            } else if (campaignTemplate === 'marketing_offer') {
-              // marketing_offer's approved body:
-              //   "Hello {{customer_name}}, {{offer_details}} Thank you, Wabek Team"
-              bodyParams = [
-                { type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') },
-                { type: 'text', parameter_name: 'offer_details', text: cleanTemplateParam(msg || 'We have a special offer for you.') },
-              ]
-            } else {
-              // Legacy campaigns (no variables saved): one {{customer_name}}
-              bodyParams = [{ type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') }]
-            }
-            payloadType = 'template'
-
-            const r = await smartSend({
-              userId,
-              instanceId: instance.id,
-              phoneNumberId: instance.phone_number_id,
-              accessToken: instance.access_token,
-              to: cleanPhone,
-              text: msg,
-              contactId: contact.id,
-              templateKey: 'MARKETING',
-              templateNameOverride: campaignTemplate,
-              templateLanguage: templateLang || undefined,
-              templateComponents: [{ type: 'body', parameters: bodyParams }],
-              forceTemplate: true,
-              source: 'campaign',
-              campaignId: id,
-            })
-            payloadType = r.method === 'template' ? 'template' : 'text'
-            if (r.error?.includes('131047') || r.error?.includes('Re-engagement')) reengagementBlocked++
-            // smartSend reports failures via `error` instead of throwing
-            if (r.error && !r.messageId) throw new Error(r.error)
-          }
-          // smartSend / smartSendWAWeb already persist the outbound message
-          sent++
-        } catch (e: any) {
-          const metaBody = e?.response?.data
-          const errMsg = metaBody?.error?.message || e?.message || 'Unknown error'
-          const errCode = metaBody?.error?.code
-          const errSubcode = metaBody?.error?.error_subcode
-          console.error(`[Campaign] FAILED contact=${contact.id} code=${errCode} reason="${String(errMsg).slice(0, 200)}"`)
-          if (errCode === 131047) reengagementBlocked++
-          const { error: failInsertErr } = await db.from('messages').insert({
-            id: uuidv4(), user_id: userId, instance_id: campaign.instance_id,
-            contact_id: contact.id, campaign_id: id,
-            wa_message_id: uuidv4(), direction: 'outbound',
-            type: payloadType, content: campaign.template_name || campaign.message, status: 'failed',
-            meta: { error: errMsg, code: errCode, subcode: errSubcode, source: 'campaign' },
-          })
-          if (failInsertErr) console.log(`[Campaign] failed message insert warn: ${failInsertErr.message}`)
-          failed++
-        }
-      }
-
-      try {
-        let page = await fetchPage(cursor)
-        outer: while (true) {
-          if (!page.length) { exhausted = true; break }
-          for (let i = 0; i < page.length; i++) {
-            const contact = page[i]
-            if (Date.now() - batchStartedAt > BATCH_TIME_BUDGET_MS) break outer
-
-            if (legacySkip?.has(contact.id)) { cursor = contact.id; continue }
-
-            const { data: current } = await db.from('campaigns').select('status').eq('id', id).maybeSingle()
-            if (current?.status !== 'running') {
-              externalStatus = current?.status || null
-              break outer
-            }
-
-            await sendOne(contact)
-            cursor = contact.id
-            processedTotal++
-            processedInBatch++
-
-            // Persist progress (and cursor) after every message so a crash or
-            // timeout never re-sends to contacts already processed.
-            await db.from('campaigns').update({
-              sent_count: sent, failed_count: failed, accepted_count: sent,
-              meta: buildMeta(),
-            }).eq('id', id)
-
-            const isLastOnPage = i === page.length - 1
-            const maybeMore = !isLastOnPage || page.length === CONTACT_PAGE_SIZE
-            if (delayMs > 0 && maybeMore) await new Promise(r => setTimeout(r, delayMs))
-          }
-          if (page.length < CONTACT_PAGE_SIZE) { exhausted = true; break }
-          page = await fetchPage(cursor)
-        }
-
-        if (exhausted) {
-          await db.from('campaigns').update({
-            status: 'completed', completed_at: new Date().toISOString(),
-            sent_count: sent, failed_count: failed,
-            meta: buildMeta(),
-          }).eq('id', id)
-          console.log(`[Campaign] COMPLETE id=${id} sent=${sent} failed=${failed} reengagement_blocked=${reengagementBlocked}`)
-          await notifyCampaignComplete(userId, campaign.name, sent, failed)
-          await emitWebhookEvent(userId, 'campaign_completed', {
-            campaign_id: id, name: campaign.name, status: 'completed', total: totalContacts, sent, failed,
-            completed_at: new Date().toISOString(),
-          })
-          return res.status(200).json({ success: true, sent, failed, done: true, message: `Campaign completed — sent to ${sent} contacts` })
-        }
-
-        if (externalStatus === 'paused' || externalStatus === 'failed') {
-          // User explicitly paused/cancelled mid-batch. Save progress but DO NOT
-          // override their chosen status with 'scheduled' — that would silently
-          // resume a paused campaign via the next scheduler tick.
-          await db.from('campaigns').update({
-            sent_count: sent, failed_count: failed, meta: buildMeta(),
-          }).eq('id', id)
-          return res.status(200).json({
-            success: true, sent, failed, done: false, status: externalStatus,
-            offset: processedTotal, total: totalContacts,
-            message: `Campaign ${externalStatus} — progress saved at ${processedTotal}/${totalContacts}. Resume with "start" to continue from here.`,
-          })
-        }
-
-        // Batch time limit reached with contacts remaining. Reschedule for
-        // immediate pickup by the scheduler cron (runs every minute).
-        await db.from('campaigns').update({
-          status: 'scheduled',
-          scheduled_at: new Date().toISOString(),
-          sent_count: sent, failed_count: failed,
-          meta: buildMeta(),
-        }).eq('id', id).eq('status', 'running')
-        console.log(`[Campaign] BATCH DONE id=${id} processed=${processedInBatch} total=${processedTotal}/${totalContacts} — rescheduled`)
-        return res.status(200).json({
-          success: true, sent, failed, done: false,
-          offset: processedTotal, total: totalContacts,
-          message: `Batch sent ${processedInBatch} (${processedTotal}/${totalContacts}) — campaign rescheduled to continue`,
-        })
-      } catch (loopErr: any) {
-        console.error(`[Campaign] LOOP ERROR id=${id}: ${loopErr?.message}`)
-        await db.from('campaigns').update({
-          status: 'failed', completed_at: new Date().toISOString(),
-          sent_count: sent, failed_count: failed,
-          meta: { ...buildMeta(), error: 'Campaign stopped due to an internal error' },
-        }).eq('id', id)
-        return res.status(200).json({ success: false, sent, failed, error: 'Campaign stopped due to an internal error' })
-      }
-    }
+    if (action === 'start') return startCampaign()
 
     if (action === 'pause') {
-      await db.from('campaigns').update({ status: 'paused' }).eq('id', id).eq('user_id', userId)
-      return res.status(200).json({ success: true })
+      // Running (incl. between batches) or queued campaigns can be paused.
+      // Only the status changes: the sender notices it before its next
+      // message, saves its position and stops.
+      const { data, error } = await db.from('campaigns')
+        .update({ status: 'paused', updated_at: new Date().toISOString() })
+        .eq('id', id).eq('user_id', userId).in('status', ['running', 'scheduled']).select('id')
+      if (error) {
+        console.error('[Campaign] pause error:', error.message)
+        return res.status(500).json({ error: 'Failed to pause campaign' })
+      }
+      if (!data?.length) return res.status(409).json({ error: 'Cannot pause', code: 'invalid_transition', status: campaign.status })
+      return res.status(200).json({ success: true, status: 'paused' })
     }
+
     if (action === 'cancel') {
-      await db.from('campaigns').update({ status: 'failed' }).eq('id', id).eq('user_id', userId)
-      return res.status(200).json({ success: true })
+      // Stop for good. Clearing run_id makes an in-flight sender's next write
+      // miss, so it stops before its next message.
+      const meta: Meta = { ...(campaign.meta || {}), cancelled: true, run_id: null, lock_until: null, continuation: false }
+      const { data, error } = await db.from('campaigns')
+        .update({ status: 'failed', completed_at: new Date().toISOString(), updated_at: new Date().toISOString(), meta })
+        .eq('id', id).eq('user_id', userId).in('status', ['draft', 'scheduled', 'running', 'paused']).select('id')
+      if (error) {
+        console.error('[Campaign] cancel error:', error.message)
+        return res.status(500).json({ error: 'Failed to cancel campaign' })
+      }
+      if (!data?.length) return res.status(409).json({ error: 'Cannot cancel', code: 'invalid_transition', status: campaign.status })
+      return res.status(200).json({ success: true, status: 'failed', cancelled: true })
     }
     return res.status(400).json({ error: 'Unknown action' })
   }
 
   if (req.method === 'DELETE') {
     if (campaign.status === 'running') return res.status(400).json({ error: 'Pause campaign before deleting' })
-    await db.from('campaigns').delete().eq('id', id).eq('user_id', userId)
+    const { data, error } = await db.from('campaigns').delete().eq('id', id).eq('user_id', userId).neq('status', 'running').select('id')
+    if (error) {
+      console.error('[Campaign] delete error:', error.message)
+      return res.status(500).json({ error: 'Failed to delete campaign' })
+    }
+    if (!data?.length) return res.status(409).json({ error: 'Pause campaign before deleting' })
+    // The monthly campaign limit counts campaigns CREATED this month, deleted
+    // ones included (lib/middleware.ts checkPlanLimit reads these entries).
+    await logAction({
+      userId, action: 'campaign_deleted', resource: 'campaigns', resourceId: id,
+      details: { created_at: new Date(campaign.created_at || Date.now()).toISOString(), name: String(campaign.name || '').slice(0, 200) },
+    })
     return res.status(200).json({ success: true })
   }
 
   return res.status(405).json({ error: 'Method not allowed' })
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Sending
+  //
+  // One invocation sends one batch (≤ BATCH_BUDGET_MS), then hands over:
+  //  - the campaign stays 'running' between batches (meta.continuation), so
+  //    the UI keeps showing progress and Pause;
+  //  - meta.run_id + meta.lock_until form a lease: only the invocation that
+  //    holds it may send or write progress, and a new one can only claim the
+  //    campaign once the lease is released or has run out (a killed
+  //    invocation's lease always runs out: LEASE_MS > the function limit);
+  //  - the next batch is started by this invocation (short delays) or by the
+  //    scheduler, which also resumes 'running' campaigns whose lease ran out
+  //    (pages/api/campaigns/scheduler.ts).
+  // Contacts are walked in `id` order with a keyset cursor
+  // (meta.last_contact_id) saved after every message, so nothing is skipped
+  // or sent twice between batches. Counters are atomic increments
+  // (lib/campaign-counters.ts) — never written from in-memory totals.
+  // ─────────────────────────────────────────────────────────────────────────
+  async function startCampaign() {
+    const meta: Meta = (campaign.meta as Meta) || {}
+    const now = Date.now()
+    const isContinuation = campaign.status === 'running'
+
+    if (isSystemCall) {
+      // Scheduler / chained call: a due scheduled campaign, or a running one
+      // whose sender has finished its batch or died.
+      if (campaign.status === 'scheduled') {
+        if (campaign.scheduled_at && Date.parse(campaign.scheduled_at) > now + 5000) return res.status(409).json({ error: 'Not due yet', code: 'not_due' })
+      } else if (campaign.status === 'running') {
+        const lockUntil = meta.lock_until ? Date.parse(meta.lock_until) : 0
+        if (req.body?.continuation && lockUntil > now && lockUntil - now <= CHAIN_MAX_WAIT_MS) {
+          // Chained batch: wait out the rest of the delay, then claim.
+          await sleep(lockUntil - now + 50)
+        } else if (!runnerLeaseExpired(campaign, now)) {
+          return res.status(409).json({ error: 'Campaign is already being sent', code: 'campaign_busy' })
+        }
+      } else {
+        return res.status(409).json({ error: 'Cannot start', code: 'invalid_transition' })
+      }
+    } else {
+      if (campaign.status === 'running') {
+        if (!runnerLeaseExpired(campaign, now)) return res.status(409).json({ error: 'Campaign is already running or cannot be started' })
+      } else if (!STARTABLE.includes(campaign.status)) {
+        return res.status(400).json({ error: 'Cannot start' })
+      } else if (meta.lock_until && Date.parse(meta.lock_until) > now) {
+        // Paused a moment ago: the previous sender has not stopped yet.
+        return res.status(409).json({ error: 'Campaign is still stopping — try again in a few seconds', code: 'campaign_busy' })
+      }
+    }
+
+    // The instance must belong to the campaign owner
+    const { data: instance } = await db.from('whatsapp_instances').select('*')
+      .eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle()
+    if (!instance) return res.status(400).json({ error: 'Instance not found' })
+    if (!CONNECTED_STATUSES.includes(instance.status)) {
+      console.log(`[Campaign] ABORT: instance not connected status=${instance.status}`)
+      return res.status(400).json({ error: `Instance not connected (status: ${instance.status})` })
+    }
+
+    // One campaign at a time per WhatsApp number: another one sending (or
+    // between batches) from this number → queue this one behind it.
+    const queueBehindOther = async (): Promise<boolean> => {
+      const { data: others } = await db.from('campaigns').select('id')
+        .eq('instance_id', campaign.instance_id).eq('status', 'running').neq('id', id).limit(1)
+      return !!others?.length
+    }
+    const queue = async () => {
+      if (campaign.status !== 'running') {
+        await db.from('campaigns').update({
+          status: 'scheduled', scheduled_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+          meta: { ...meta, queued_reason: 'instance_busy' },
+        }).eq('id', id).in('status', STARTABLE)
+      }
+      return res.status(200).json({ success: true, queued: true, done: false, code: 'instance_busy', message: 'Queued — another campaign is sending from this number' })
+    }
+    if (await queueBehindOther()) return queue()
+
+    // Audience: all contacts, tags, or a segment's rules (copied at creation)
+    const filter = (campaign.contact_filter as CampaignContactFilter) || {}
+
+    // Total audience — exact count, no 1000-row truncation. A failed count
+    // must not look like an empty audience (that would complete the campaign).
+    const { count: totalCount, error: countErr } = await applyCampaignFilter(db.from('contacts').select('id', { count: 'exact', head: true })
+      .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false), filter)
+    if (countErr || totalCount === null || totalCount === undefined) {
+      console.error(`[Campaign] audience count failed id=${id}: ${countErr?.message || 'no count'}`)
+      return res.status(500).json({ error: 'Failed to count recipients', code: 'count_failed' })
+    }
+    const totalContacts = totalCount
+
+    const isFreshStart = campaign.status === 'draft'
+    let cursor: string | null = isFreshStart ? null : (meta.last_contact_id || null)
+    let processedTotal = isFreshStart ? 0 : (Number(meta.offset) || 0)
+    let reengagementBlocked = isFreshStart ? 0 : (Number(meta.reengagement_blocked) || 0)
+
+    // Backward compatibility: campaigns paused/rescheduled by an old version
+    // stored only a numeric `meta.offset` into an unordered list. Skip every
+    // contact that already got an outbound message on this instance since the
+    // campaign started; after this batch the keyset cursor takes over.
+    let legacySkip: Set<string> | null = null
+    if (!isFreshStart && !meta.last_contact_id && Number(meta.offset) > 0) {
+      legacySkip = new Set<string>()
+      const since = campaign.started_at || campaign.created_at
+      for (let from = 0; ; from += 1000) {
+        const { data: rows } = await db.from('messages').select('id, contact_id')
+          .eq('user_id', userId).eq('instance_id', campaign.instance_id)
+          .eq('direction', 'outbound').gte('created_at', since)
+          .not('contact_id', 'is', null)
+          .order('id').range(from, from + 999)
+        for (const r of rows || []) legacySkip.add(r.contact_id as string)
+        if (!rows || rows.length < 1000) break
+      }
+      console.log(`[Campaign] legacy resume offset=${meta.offset} skip=${legacySkip.size}`)
+    }
+
+    // ── Claim the lease (atomic: only one invocation wins) ─────────────
+    const runId = uuidv4()
+    let rev = (Number(meta.rev) || 0) + 1
+    const claimedAt = new Date()
+    let runMeta: Meta = {
+      ...meta,
+      run_id: runId,
+      rev,
+      lock_until: new Date(claimedAt.getTime() + LEASE_MS).toISOString(),
+      last_progress_at: claimedAt.toISOString(),
+      continuation: false,
+      queued_reason: null,
+      paused_reason: null,
+      error: null,
+      ...(isFreshStart ? { last_contact_id: null, offset: 0, reengagement_blocked: 0 } : {}),
+    }
+    let claimQ = db.from('campaigns').update({
+      status: 'running',
+      started_at: campaign.started_at || claimedAt.toISOString(),
+      total_contacts: totalContacts,
+      updated_at: claimedAt.toISOString(),
+      meta: runMeta,
+      ...(isFreshStart ? { sent_count: 0, failed_count: 0, delivered_count: 0, read_count: 0 } : {}),
+    }).eq('id', id).eq('user_id', userId).in('status', isContinuation ? ['running'] : STARTABLE)
+    // Optimistic check on the row version we read: a sender that wrote its
+    // final position after our read makes this claim miss (retry later).
+    claimQ = meta.rev !== undefined && meta.rev !== null ? claimQ.eq('meta->>rev', String(meta.rev)) : claimQ.is('meta->>rev', null)
+    const { data: claimed, error: claimErr } = await claimQ.select('id')
+    if (claimErr) {
+      console.error(`[Campaign] claim failed id=${id}: ${claimErr.message}`)
+      return res.status(500).json({ error: 'Failed to start campaign' })
+    }
+    if (!claimed?.length) {
+      return res.status(409).json({ error: 'Campaign is already running or cannot be started', code: 'campaign_busy' })
+    }
+
+    // Two campaigns of the same number claimed at the same moment: the one
+    // with the larger id steps back and waits.
+    {
+      const { data: rivals } = await db.from('campaigns').select('id')
+        .eq('instance_id', campaign.instance_id).eq('status', 'running').neq('id', id).lt('id', id).limit(1)
+      if (rivals?.length) {
+        await db.from('campaigns').update({
+          status: 'scheduled', scheduled_at: new Date().toISOString(),
+          meta: { ...runMeta, run_id: null, lock_until: null, rev: rev + 1, queued_reason: 'instance_busy' },
+        }).eq('id', id).eq('meta->>run_id', runId)
+        return res.status(200).json({ success: true, queued: true, done: false, code: 'instance_busy', message: 'Queued — another campaign is sending from this number' })
+      }
+    }
+
+    // Write meta only while we still hold the lease.
+    const writeMeta = async (patch: Meta, extra: Record<string, unknown> = {}, statusIn?: string[]): Promise<boolean> => {
+      rev++
+      const nextMeta = { ...runMeta, ...patch, rev, reengagement_blocked: reengagementBlocked, last_contact_id: cursor, offset: processedTotal }
+      let q = db.from('campaigns').update({ meta: nextMeta, updated_at: new Date().toISOString(), ...extra })
+        .eq('id', id).eq('meta->>run_id', runId)
+      if (statusIn) q = q.in('status', statusIn)
+      const { data, error } = await q.select('id')
+      if (error) {
+        console.error(`[Campaign] progress write failed id=${id}: ${error.message}`)
+        throw new Error(`progress write failed: ${error.message}`)
+      }
+      if (data?.length) runMeta = nextMeta
+      return !!data?.length
+    }
+    const currentState = async (): Promise<{ status: string | null; ours: boolean }> => {
+      const { data, error } = await db.from('campaigns').select('status, meta').eq('id', id).maybeSingle()
+      if (error) throw new Error(`status read failed: ${error.message}`)
+      return { status: data?.status || null, ours: (data?.meta as Meta | null)?.run_id === runId }
+    }
+
+    if (totalContacts === 0) {
+      await writeMeta({ lock_until: null, run_id: null, continuation: false }, { status: 'completed', completed_at: new Date().toISOString() })
+      await emitWebhookEvent(userId, 'campaign_completed', {
+        campaign_id: id, name: campaign.name, status: 'completed', total: 0, sent: 0, failed: 0,
+        completed_at: new Date().toISOString(),
+      })
+      return res.status(200).json({ success: true, done: true, sent: 0, failed: 0, message: 'No contacts found' })
+    }
+
+    // ONLY trust instance_type — the 'type' column is legacy and may contain wrong values
+    const provider = resolveProvider(instance)
+    const isWAWeb = provider === 'wa_web'
+    console.log(`[Campaign] start id=${id} run=${runId} provider=${provider} fresh=${isFreshStart} continuation=${isContinuation} cursor=${cursor || 'none'} total=${totalContacts}`)
+
+    // Cloud API: the campaign's template, else the admin's "default campaign
+    // template" setting, else MARKETING (marketing_offer, renamable). Resolved
+    // at send time and never saved onto the campaign, so changing the setting
+    // applies to campaigns that did not pick a template.
+    const campaignTemplate: string | null = isWAWeb ? null : (campaign.template_name || await getTemplateName('MARKETING', 'campaign'))
+    if (campaignTemplate && runMeta.template_used !== campaignTemplate) runMeta = { ...runMeta, template_used: campaignTemplate }
+
+    const delayMs = Math.max(0, Number(campaign.delay_seconds) || 3) * 1000
+    // Deadline counted from the start of this request (the function limit is too).
+    const elapsed = () => Date.now() - handlerStartedAt
+    let processedInBatch = 0
+    let stopReason: 'exhausted' | 'status' | 'lost_lease' | 'budget' | 'plan_limit' = 'budget'
+    let externalStatus: string | null = null
+
+    const fetchPage = async (after: string | null): Promise<CampaignContact[]> => {
+      let q = applyCampaignFilter(db.from('contacts').select('id, phone, name, variables')
+        .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false), filter)
+      if (after) q = q.gt('id', after)
+      const { data, error } = await q.order('id', { ascending: true }).limit(CONTACT_PAGE_SIZE)
+      if (error) throw new Error(`contacts query failed: ${error.message}`)
+      return (data || []) as CampaignContact[]
+    }
+
+    const templateLang: string | null = campaign.template_language || meta.template_language || null
+    const templateVars: string[] = Array.isArray(campaign.template_variables) ? campaign.template_variables.map(String) : []
+    const paramNames: string[] | null = Array.isArray(meta.template_param_names) ? meta.template_param_names : null
+    const explicitVars = meta.template_variables_explicit === true
+    const headerFormat: string | null = typeof meta.template_header_format === 'string' ? meta.template_header_format : null
+    const headerParams: string[] | null = Array.isArray(meta.template_header_params) ? meta.template_header_params.map(String) : null
+    const buttonParams: Array<{ index: number; text: string }> | null = Array.isArray(meta.template_button_params) ? meta.template_button_params : null
+    const mediaUrl: string | null = typeof campaign.media_url === 'string' && campaign.media_url ? campaign.media_url : null
+
+    /** Failed recipient: always a messages row (so report counts match) + the failed counter. */
+    const recordFailure = async (contact: CampaignContact, errMsg: string, type: string, extraMeta: Record<string, unknown> = {}) => {
+      const { error: failInsertErr } = await db.from('messages').insert({
+        id: uuidv4(), user_id: userId, instance_id: campaign.instance_id,
+        contact_id: contact.id, campaign_id: id,
+        wa_message_id: uuidv4(), direction: 'outbound',
+        type, content: campaign.template_name || campaign.message, status: 'failed',
+        meta: { error: errMsg, source: 'campaign', ...extraMeta },
+      })
+      if (failInsertErr) console.log(`[Campaign] failed message insert warn: ${failInsertErr.message}`)
+      await incrementCampaignCounters(db, id, { failed: 1 })
+    }
+
+    /** Send to one contact. Returns 'plan_limit' when the plan's monthly limit stops the campaign (nothing recorded). */
+    const sendOne = async (contact: CampaignContact): Promise<'sent' | 'failed' | 'plan_limit'> => {
+      const rawPhone = contact.phone || ''
+      if (rawPhone.includes('@lid') || rawPhone.includes('@newsletter') || rawPhone.includes('@broadcast')) {
+        await recordFailure(contact, 'Invalid phone number', 'text', { code: 'invalid_phone' })
+        return 'failed'
+      }
+      // Validate and normalize phone (E.164 — digits only, starts with country code)
+      const cleanPhone = rawPhone.replace(/[^0-9]/g, '')
+      if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+        await recordFailure(contact, 'Invalid phone number', 'text', { code: 'invalid_phone' })
+        return 'failed'
+      }
+
+      let payloadType = isWAWeb ? (mediaUrl ? guessMediaType(mediaUrl) : 'text') : 'template'
+      try {
+        // Build personalized message ({{name}}, {{phone}}, {{<variable>}})
+        const vars = { name: contact.name, phone: cleanPhone, variables: contact.variables }
+        const msg = personalize(campaign.message || '', vars).trim()
+        let r: { messageId: string | null; error?: string; blocked?: string }
+
+        if (isWAWeb) {
+          r = mediaUrl
+            ? await smartSendMedia({
+              userId, instance, to: cleanPhone, mediaUrl, mediaType: payloadType, caption: msg || undefined,
+              filename: payloadType === 'document' ? mediaFileName(mediaUrl) : undefined,
+              contactId: contact.id, source: 'campaign', campaignId: id,
+            })
+            : await smartSendWAWeb({
+              userId, instanceId: instance.id,
+              to: cleanPhone, text: msg, contactId: contact.id,
+              source: 'campaign', campaignId: id,
+            })
+        } else {
+          // Campaigns ALWAYS use templates on the Cloud API — never text, no 24h window check
+          let bodyParams: Array<{ type: string; text: string; parameter_name?: string }>
+          if (templateVars.length > 0 || explicitVars) {
+            // Positional {{1}}, {{2}} … or named params, personalised per contact
+            bodyParams = buildTemplateBodyParams(templateVars, vars, paramNames)
+          } else if (campaignTemplate === 'marketing_offer') {
+            // marketing_offer's approved body:
+            //   "Hello {{customer_name}}, {{offer_details}} Thank you, Wabek Team"
+            bodyParams = [
+              { type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') },
+              { type: 'text', parameter_name: 'offer_details', text: cleanTemplateParam(msg || 'We have a special offer for you.') },
+            ]
+          } else {
+            // Legacy campaigns (no variables saved): one {{customer_name}}
+            bodyParams = [{ type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') }]
+          }
+          const components = buildTemplateComponents({ bodyParams, headerFormat, headerParams, mediaUrl, buttonParams, contact: vars })
+
+          const sr = await smartSend({
+            userId,
+            instanceId: instance.id,
+            phoneNumberId: instance.phone_number_id,
+            accessToken: instance.access_token,
+            to: cleanPhone,
+            text: msg,
+            contactId: contact.id,
+            templateKey: 'MARKETING',
+            templateNameOverride: campaignTemplate || undefined,
+            templateLanguage: templateLang || undefined,
+            templateComponents: components,
+            forceTemplate: true,
+            source: 'campaign',
+            campaignId: id,
+          })
+          payloadType = sr.method === 'template' ? 'template' : 'text'
+          if (sr.error?.includes('131047') || sr.error?.includes('Re-engagement')) reengagementBlocked++
+          r = sr
+        }
+        // The plan's monthly message limit: pause the campaign instead of
+        // failing every remaining contact (MESSAGE_LIMIT_MODE=enforce only).
+        if (r.blocked === 'plan_limit') return 'plan_limit'
+        // smartSend reports failures via `error` instead of throwing
+        if (r.error && !r.messageId) {
+          await recordFailure(contact, r.error, payloadType, r.blocked ? { code: r.blocked } : {})
+          return 'failed'
+        }
+        // smartSend / smartSendWAWeb / smartSendMedia already persist the outbound message
+        await incrementCampaignCounters(db, id, { sent: 1 })
+        return 'sent'
+      } catch (e: any) {
+        const metaBody = e?.response?.data
+        const errMsg = metaBody?.error?.message || e?.message || 'Unknown error'
+        const errCode = metaBody?.error?.code
+        const errSubcode = metaBody?.error?.error_subcode
+        console.error(`[Campaign] FAILED contact=${contact.id} code=${errCode} reason="${String(errMsg).slice(0, 200)}"`)
+        if (errCode === 131047) reengagementBlocked++
+        await recordFailure(contact, errMsg, payloadType, { code: errCode, subcode: errSubcode })
+        return 'failed'
+      }
+    }
+
+    /** Sleep `ms` in slices, stopping early when the campaign is paused / cancelled / taken over. */
+    const sleepWatching = async (ms: number): Promise<boolean> => {
+      let left = ms
+      while (left > 0) {
+        const step = Math.min(left, SLEEP_SLICE_MS)
+        await sleep(step)
+        left -= step
+        if (left > 0) {
+          const st = await currentState()
+          if (st.status !== 'running' || !st.ours) return false
+        }
+      }
+      return true
+    }
+
+    let nextLockUntil: number | null = null
+    try {
+      let page = await fetchPage(cursor)
+      outer: while (true) {
+        if (!page.length) { stopReason = 'exhausted'; break }
+        for (let i = 0; i < page.length; i++) {
+          const contact = page[i]
+          if (!canSendMore(elapsed())) { stopReason = 'budget'; break outer }
+
+          if (legacySkip?.has(contact.id)) { cursor = contact.id; continue }
+
+          // Paused / cancelled / another sender took over → stop before sending.
+          const st = await currentState()
+          if (!st.ours) { stopReason = 'lost_lease'; break outer }
+          if (st.status !== 'running') { stopReason = 'status'; externalStatus = st.status; break outer }
+
+          const outcome = await sendOne(contact)
+          if (outcome === 'plan_limit') { stopReason = 'plan_limit'; break outer }
+          cursor = contact.id
+          processedTotal++
+          processedInBatch++
+
+          // Persist the cursor after every message so a crash or timeout
+          // never re-sends to contacts already processed.
+          if (!(await writeMeta({ last_progress_at: new Date().toISOString() }))) { stopReason = 'lost_lease'; break outer }
+
+          const isLastOnPage = i === page.length - 1
+          const maybeMore = !isLastOnPage || page.length === CONTACT_PAGE_SIZE
+          if (delayMs > 0 && maybeMore) {
+            // Sleep only if the sleep and the next send fit in this
+            // invocation; otherwise hand over and let the next batch wait.
+            const plan = planSleep(elapsed(), delayMs, BATCH_BUDGET_MS)
+            if (plan.endBatch) { nextLockUntil = Date.now() + delayMs; stopReason = 'budget'; break outer }
+            if (!(await sleepWatching(plan.sleepMs))) {
+              const after = await currentState()
+              if (!after.ours) { stopReason = 'lost_lease'; break outer }
+              stopReason = 'status'; externalStatus = after.status; break outer
+            }
+          }
+        }
+        if (page.length < CONTACT_PAGE_SIZE) { stopReason = 'exhausted'; break }
+        page = await fetchPage(cursor)
+      }
+
+      const counters = async () => {
+        const { data } = await db.from('campaigns').select('sent_count, failed_count').eq('id', id).maybeSingle()
+        return { sent: Number(data?.sent_count) || 0, failed: Number(data?.failed_count) || 0 }
+      }
+
+      if (stopReason === 'exhausted') {
+        const completedAt = new Date().toISOString()
+        const ok = await writeMeta({ lock_until: null, run_id: null, continuation: false },
+          { status: 'completed', completed_at: completedAt }, ['running', 'paused'])
+        const { sent, failed } = await counters()
+        if (ok) {
+          console.log(`[Campaign] COMPLETE id=${id} sent=${sent} failed=${failed} reengagement_blocked=${reengagementBlocked}`)
+          await notifyCampaignComplete(userId, campaign.name, sent, failed)
+          await emitWebhookEvent(userId, 'campaign_completed', {
+            campaign_id: id, name: campaign.name, status: 'completed', total: totalContacts, sent, failed,
+            completed_at: completedAt,
+          })
+        }
+        return res.status(200).json({ success: true, sent, failed, done: true, message: `Campaign completed — sent to ${sent} contacts` })
+      }
+
+      if (stopReason === 'plan_limit') {
+        await writeMeta({ lock_until: null, run_id: null, continuation: false, paused_reason: 'plan_limit' }, { status: 'paused' }, ['running'])
+        const { sent, failed } = await counters()
+        console.log(`[Campaign] PAUSED (plan limit) id=${id} at ${processedTotal}/${totalContacts}`)
+        return res.status(200).json({
+          success: false, sent, failed, done: false, status: 'paused', code: 'plan_limit',
+          offset: processedTotal, total: totalContacts,
+          error: 'Monthly message limit reached for your plan — campaign paused',
+        })
+      }
+
+      if (stopReason === 'lost_lease') {
+        const { sent, failed } = await counters()
+        return res.status(200).json({ success: true, sent, failed, done: false, offset: processedTotal, total: totalContacts, message: 'Stopped — the campaign was changed elsewhere' })
+      }
+
+      if (stopReason === 'status') {
+        // Paused or cancelled mid-batch: save the position and release the
+        // lease, but keep the status the user chose.
+        await writeMeta({ lock_until: null, continuation: false })
+        const { sent, failed } = await counters()
+        return res.status(200).json({
+          success: true, sent, failed, done: false, status: externalStatus,
+          offset: processedTotal, total: totalContacts,
+          message: `Campaign ${externalStatus} — progress saved at ${processedTotal}/${totalContacts}. Resume with "start" to continue from here.`,
+        })
+      }
+
+      // Batch time used up with contacts remaining: stay 'running', release
+      // the lease (it ends when the delay before the next message is over)
+      // and hand over to the next batch.
+      const lockUntil = nextLockUntil && nextLockUntil > Date.now() ? new Date(nextLockUntil).toISOString() : new Date().toISOString()
+      const released = await writeMeta({ lock_until: lockUntil, continuation: true, last_progress_at: new Date().toISOString() }, { scheduled_at: lockUntil }, ['running'])
+      console.log(`[Campaign] BATCH DONE id=${id} processed=${processedInBatch} total=${processedTotal}/${totalContacts} — continuing`)
+      if (released && (Date.parse(lockUntil) - Date.now()) <= CHAIN_MAX_WAIT_MS) await kickContinuation(id)
+      const { sent, failed } = await counters()
+      return res.status(200).json({
+        success: true, sent, failed, done: false, continuing: true,
+        offset: processedTotal, total: totalContacts,
+        message: `Batch sent ${processedInBatch} (${processedTotal}/${totalContacts}) — continuing`,
+      })
+    } catch (loopErr: any) {
+      console.error(`[Campaign] LOOP ERROR id=${id}: ${loopErr?.message}`)
+      try {
+        await writeMeta({ lock_until: null, run_id: null, continuation: false, error: 'Campaign stopped due to an internal error' },
+          { status: 'failed', completed_at: new Date().toISOString() })
+      } catch { /* the error is reported below */ }
+      return res.status(200).json({ success: false, error: 'Campaign stopped due to an internal error' })
+    }
+  }
 }

@@ -4,14 +4,17 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanLimit } from '@/lib/middleware'
 import { applyCampaignFilter } from '@/lib/segments'
-import { parseScheduledAt, campaignTemplateFields, resolveContactFilter, userTimeZone, writeCampaignCompat, withTemplateFields } from '@/lib/campaign-templates'
+import {
+  parseScheduledAt, campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl, resolveContactFilter, userTimeZone,
+  writeCampaignCompat, withTemplateFields,
+} from '@/lib/campaign-templates'
 import { v4 as uuidv4 } from 'uuid'
 
 const createSchema = z.object({
   name: z.string().min(1).max(200),
   instance_id: z.string().uuid(),
   message: z.string().min(1),
-  media_url: z.string().url().optional(),
+  media_url: campaignMediaUrl.optional(),
   contact_filter: z.object({
     tags: z.array(z.string().max(100)).max(50).optional(),
     tag_operator: z.enum(['any', 'all']).optional(),
@@ -23,7 +26,14 @@ const createSchema = z.object({
   scheduled_at: z.string().max(40).optional(),
   delay_seconds: z.number().min(1).max(60).default(3),
   ...campaignTemplateFields,
+  ...campaignTemplateExtraFields,
 })
+
+// Meta keys copied when a campaign is duplicated (its settings, not its progress).
+const COPY_META_KEYS = [
+  'template_name', 'template_language', 'template_variables', 'template_param_names', 'template_variables_explicit',
+  'template_header_format', 'template_header_params', 'template_button_params',
+]
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'campaigns')
@@ -51,6 +61,47 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
 
+    // POST { duplicate_of: <campaign id> } → a new draft with the same settings.
+    if (req.body && typeof req.body.duplicate_of === 'string') {
+      const srcId = req.body.duplicate_of
+      if (!/^[0-9a-f-]{36}$/i.test(srcId)) return res.status(400).json({ error: 'Invalid data' })
+      const { data: src, error: srcErr } = await db.from('campaigns').select('*').eq('id', srcId).eq('user_id', user.userId).maybeSingle()
+      if (srcErr) return res.status(500).json({ error: 'Failed to create campaign' })
+      if (!src) return res.status(404).json({ error: 'Campaign not found' })
+      const srcMeta = (src.meta || {}) as Record<string, unknown>
+      const meta: Record<string, unknown> = {}
+      for (const k of COPY_META_KEYS) if (srcMeta[k] !== undefined && srcMeta[k] !== null) meta[k] = srcMeta[k]
+      const filter = (src.contact_filter || { all: true }) as Record<string, unknown>
+      const { count, error: cntErr } = await applyCampaignFilter(
+        db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId).eq('is_blocked', false).eq('opted_out', false),
+        filter)
+      if (cntErr) console.error('[campaigns] duplicate count error:', cntErr.message)
+      const suffix = typeof req.body.name_suffix === 'string' ? req.body.name_suffix.slice(0, 40) : ' (copy)'
+      const { data, error } = await writeCampaignCompat({
+        id: uuidv4(),
+        user_id: user.userId,
+        instance_id: src.instance_id,
+        name: `${String(src.name || '').slice(0, 200 - suffix.length)}${suffix}`,
+        message: src.message,
+        media_url: src.media_url || null,
+        contact_filter: filter,
+        delay_seconds: src.delay_seconds || 3,
+        ...(src.template_name !== undefined ? { template_name: src.template_name ?? null } : {}),
+        ...(src.template_language !== undefined ? { template_language: src.template_language ?? null } : {}),
+        ...(src.template_variables !== undefined ? { template_variables: src.template_variables ?? null } : {}),
+        scheduled_at: null,
+        status: 'draft',
+        total_contacts: count || 0,
+        sent_count: 0, delivered_count: 0, read_count: 0, failed_count: 0,
+        meta: { ...meta, duplicated_from: src.id },
+      }, row => db.from('campaigns').insert(row).select().single())
+      if (error) {
+        console.error('[campaigns] duplicate error:', error.message)
+        return res.status(500).json({ error: 'Failed to create campaign' })
+      }
+      return res.status(201).json({ campaign: withTemplateFields(data) })
+    }
+
     try {
       const body = createSchema.parse(req.body)
 
@@ -76,7 +127,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         contactFilter)
       const { count } = await contactQuery
 
-      const { segment_id: _sid, template_param_names, ...fields } = body
+      const { segment_id: _sid, template_param_names, template_header_format, template_header_params, template_button_params, ...fields } = body
       const { data, error } = await writeCampaignCompat({
         id: uuidv4(),
         user_id: user.userId,
@@ -96,6 +147,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ...(template_param_names?.length ? { template_param_names } : {}),
           // An explicit (possibly empty) variables list: send exactly these
           ...(body.template_variables ? { template_variables_explicit: true } : {}),
+          ...(body.template_name && template_header_format ? { template_header_format } : {}),
+          ...(body.template_name && template_header_params?.length ? { template_header_params } : {}),
+          ...(body.template_name && template_button_params?.length ? { template_button_params } : {}),
         },
       }, row => db.from('campaigns').insert(row).select().single())
 
