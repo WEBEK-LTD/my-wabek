@@ -368,13 +368,41 @@ async function processConversation(
   }
 }
 
+const LAST_RUN_KEY = 'ai_review_last_run'
+
+/**
+ * Whether the admin's review interval (ai_review_interval_hours, /admin/ai-settings)
+ * has elapsed since the last run. The scheduler calls us hourly, so intervals
+ * below 1 h behave like 1 h. A few minutes of slack absorb scheduler jitter.
+ */
+async function reviewIntervalElapsed(): Promise<boolean> {
+  const db = supabaseAdmin()
+  const { data } = await db.from('system_settings')
+    .select('key, value').in('key', ['ai_review_interval_hours', LAST_RUN_KEY])
+  const map: Record<string, unknown> = {}
+  for (const row of data || []) map[row.key] = row.value
+  const interval = parseFloat(String(jsonVal(map['ai_review_interval_hours']) || '1'))
+  if (!Number.isFinite(interval) || interval <= 1) return true
+  const last = Date.parse(String(jsonVal(map[LAST_RUN_KEY]) || ''))
+  if (!Number.isFinite(last)) return true
+  return Date.now() - last >= interval * 3600_000 - 5 * 60_000
+}
+
+export type ReviewRunResult = 'disabled' | 'not_due' | 'ran'
+
 // Called by the hourly scheduler
-export async function runScheduledReviews(): Promise<void> {
+export async function runScheduledReviews(): Promise<ReviewRunResult> {
   const db = supabaseAdmin()
   const startedAt = Date.now()
 
   const settings = await getAISettings()
-  if (!settings) return
+  if (!settings) return 'disabled'
+
+  if (!(await reviewIntervalElapsed())) {
+    console.log('[ai-review] review interval not elapsed yet — skipping this run')
+    return 'not_due'
+  }
+  await db.from('system_settings').upsert({ key: LAST_RUN_KEY, value: JSON.stringify(new Date(startedAt).toISOString()) }, { onConflict: 'key' })
 
   // Get inactivity threshold
   const { data: inactivityRow } = await db.from('system_settings')
@@ -402,4 +430,5 @@ export async function runScheduledReviews(): Promise<void> {
     const batch = list.slice(i, i + Math.min(BATCH_SIZE, limit - usage))
     await Promise.allSettled(batch.map(c => processConversation(c as any, settings)))
   }
+  return 'ran'
 }

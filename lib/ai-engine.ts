@@ -44,16 +44,41 @@ export async function consumeAiQuota(userId: string): Promise<boolean> {
   return data === true
 }
 
-async function getDeepSeek() {
-  const key = process.env.DEEPSEEK_API_KEY
-  if (!key) throw new Error('DEEPSEEK_API_KEY not set in environment variables')
+const AI_PROVIDERS: Record<string, { baseURL: string; defaultModel: string }> = {
+  deepseek: { baseURL: 'https://api.deepseek.com', defaultModel: 'deepseek-v4-flash' },
+  openai: { baseURL: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
+}
+
+export interface AIClientConfig { provider: string; apiKey: string; baseURL: string; model: string; source: 'admin' | 'env' }
+
+/**
+ * Provider / key / model for the AI features (auto-replies, AI test, reply
+ * suggestions, support AI). The key saved in /admin/ai-settings wins, with the
+ * admin's provider and optional `ai_model` setting; otherwise DEEPSEEK_API_KEY
+ * from the environment. Server-side only: the key never leaves the server.
+ */
+export async function getAIConfig(): Promise<AIClientConfig | null> {
+  const { getSetting } = await import('./settings')
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+  const adminKey = str(await getSetting('ai_deepseek_api_key', ''))
+  if (adminKey) {
+    const provider = str(await getSetting('ai_provider', 'deepseek')) || 'deepseek'
+    const p = AI_PROVIDERS[provider] || AI_PROVIDERS.deepseek
+    const model = str(await getSetting('ai_model', '')) || p.defaultModel
+    return { provider: AI_PROVIDERS[provider] ? provider : 'deepseek', apiKey: adminKey, baseURL: p.baseURL, model, source: 'admin' }
+  }
+  const envKey = str(process.env.DEEPSEEK_API_KEY)
+  if (!envKey) return null
+  return { provider: 'deepseek', apiKey: envKey, baseURL: AI_PROVIDERS.deepseek.baseURL, model: str(process.env.DEEPSEEK_MODEL) || AI_PROVIDERS.deepseek.defaultModel, source: 'env' }
+}
+
+/** OpenAI-compatible client for getAIConfig(); throws when AI is not configured. */
+export async function getAIClient(opts: { maxRetries?: number } = {}) {
+  const cfg = await getAIConfig()
+  if (!cfg) throw new Error('AI is not configured (no key in admin AI settings or DEEPSEEK_API_KEY)')
   const { default: OpenAI } = await import('openai')
-  return new OpenAI({
-    apiKey: key,
-    baseURL: 'https://api.deepseek.com',
-    timeout: 20000,
-    maxRetries: 1,
-  })
+  const client = new OpenAI({ apiKey: cfg.apiKey, baseURL: cfg.baseURL, timeout: 20000, maxRetries: opts.maxRetries ?? 1 })
+  return { client, model: cfg.model, provider: cfg.provider }
 }
 
 type ChatTurn = { role: 'user' | 'assistant'; content: string }
@@ -156,9 +181,9 @@ export async function processAIReply(params: {
   const history = await getHistory(userId, from)
   const systemPrompt: string = settings.system_prompt || `You are a helpful customer support assistant for ${settings.company_name || 'our company'}. Be friendly, concise. Reply in the same language the customer uses.`
 
-  let deepseek: Awaited<ReturnType<typeof getDeepSeek>>
+  let ai: Awaited<ReturnType<typeof getAIClient>>
   try {
-    deepseek = await getDeepSeek()
+    ai = await getAIClient()
   } catch (e: any) {
     console.error(`[AI] init error: ${e.message}`)
     return false
@@ -166,8 +191,8 @@ export async function processAIReply(params: {
 
   let aiReply: string | undefined
   try {
-    const completion = await deepseek.chat.completions.create({
-      model: 'deepseek-v4-flash',
+    const completion = await ai.client.chat.completions.create({
+      model: ai.model,
       max_tokens: clampMaxTokens(settings.max_tokens),
       temperature: clampTemperature(settings.temperature),
       messages: [

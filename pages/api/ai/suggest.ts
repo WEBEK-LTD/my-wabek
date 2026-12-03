@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
-import { clampMaxTokens, clampTemperature, consumeAiQuota } from '@/lib/ai-engine'
+import { clampMaxTokens, clampTemperature, consumeAiQuota, getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { getAllowedInstances } from '@/lib/inbox-access'
 
 /**
@@ -72,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       upgrade_required: true,
     })
   }
-  if (!process.env.DEEPSEEK_API_KEY) return res.status(500).json({ error: 'AI is not configured' })
+  if (!(await getAIConfig())) return res.status(500).json({ error: 'AI is not configured' })
 
   let q = db.from('messages').select('direction, content, type')
     .eq('user_id', ownerId).eq('contact_id', contactId)
@@ -117,15 +117,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .slice(-6000)
 
   try {
-    const { default: OpenAI } = await import('openai') as any
-    const deepseek = new OpenAI({
-      apiKey: process.env.DEEPSEEK_API_KEY,
-      baseURL: 'https://api.deepseek.com',
-      timeout: 20000,
-      maxRetries: 0,
-    })
-    const completion = await deepseek.chat.completions.create({
-      model: 'deepseek-v4-flash',
+    const ai = await getAIClient({ maxRetries: 0 })
+    const completion = await ai.client.chat.completions.create({
+      model: ai.model,
       max_tokens: clampMaxTokens(SUGGEST_MAX_TOKENS, SUGGEST_MAX_TOKENS),
       temperature: clampTemperature(cfg.temperature),
       messages: [
