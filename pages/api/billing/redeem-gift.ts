@@ -1,8 +1,9 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { rateLimit, logAction, getClientIp } from '@/lib/middleware'
+import { rateLimit, logAction, getClientIp, getSubAccountLink } from '@/lib/middleware'
 import { upsertSubscriptionRow, LIVE_SUB_STATUSES } from '@/lib/stripe'
+import { insertCodedNotification } from '@/lib/notification-codes'
 
 const redeemLimiter = rateLimit({ maxRequests: 10, windowMs: 60 * 1000 })
 const MAX_REDEEMS_PER_HOUR = 5
@@ -14,8 +15,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const user = await requireOwnerOrRole(req, res)
   if (!user) return
 
+  // A sub-account's plan comes from its owner.
+  if (await getSubAccountLink(user.userId)) {
+    return res.status(403).json({ error: 'Your plan is managed by your account provider', code: 'sub_account_billing' })
+  }
+
   const raw = req.body?.code
-  if (typeof raw !== 'string' || !raw.trim() || raw.length > 64) return res.status(400).json({ error: 'Gift code required' })
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 64) return res.status(400).json({ error: 'Gift code required', code: 'gift_code_required' })
   const code = raw.toUpperCase().trim()
 
   const db = supabaseAdmin()
@@ -26,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select('id', { count: 'exact', head: true })
     .eq('used_by', user.userId).gte('used_at', since)
   if ((recent || 0) >= MAX_REDEEMS_PER_HOUR) {
-    return res.status(429).json({ error: 'Too many gift codes redeemed recently. Please try again later.' })
+    return res.status(429).json({ error: 'Too many gift codes redeemed recently. Please try again later.', code: 'rate_limited' })
   }
 
   // A gift must never replace a live paid Stripe subscription.
@@ -36,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .in('status', [...LIVE_SUB_STATUSES])
     .limit(1).maybeSingle()
   if (liveSub) {
-    return res.status(409).json({ error: 'You already have an active paid subscription. Gift codes can be redeemed once it ends.' })
+    return res.status(409).json({ error: 'You already have an active paid subscription. Gift codes can be redeemed once it ends.', code: 'gift_active_sub' })
   }
 
   const { data: gift } = await db.from('gift_invites')
@@ -44,10 +50,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq('code', code)
     .maybeSingle()
 
-  if (!gift || gift.is_used) return res.status(404).json({ error: 'Invalid or already used gift code' })
-  if (gift.expires_at && new Date(gift.expires_at) < new Date()) return res.status(410).json({ error: 'This gift code has expired' })
+  if (!gift || gift.is_used) return res.status(404).json({ error: 'Invalid or already used gift code', code: 'gift_invalid' })
+  if (gift.expires_at && new Date(gift.expires_at) < new Date()) return res.status(410).json({ error: 'This gift code has expired', code: 'gift_expired' })
   const plan = gift.plan as unknown as { id: string; name: string; is_active: boolean } | null
-  if (!plan) return res.status(404).json({ error: 'Invalid or already used gift code' })
+  if (!plan) return res.status(404).json({ error: 'Invalid or already used gift code', code: 'gift_invalid' })
 
   const durationDays = Math.min(Math.max(parseInt(String(gift.duration_days), 10) || 0, 1), 365)
 
@@ -60,9 +66,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select('id')
   if (claimErr) {
     console.error('[redeem-gift] claim failed:', claimErr.message)
-    return res.status(500).json({ error: 'Could not redeem gift code' })
+    return res.status(500).json({ error: 'Could not redeem gift code', code: 'server_error' })
   }
-  if (!claimed?.length) return res.status(404).json({ error: 'Invalid or already used gift code' })
+  if (!claimed?.length) return res.status(404).json({ error: 'Invalid or already used gift code', code: 'gift_invalid' })
 
   try {
     // Extend an unexpired plan of the same kind instead of cutting it short.
@@ -91,9 +97,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       updated_at: usedAt,
     })
 
-    await db.from('notifications').insert({
-      user_id: user.userId,
+    await insertCodedNotification({
+      userId: user.actualUserId || user.userId,
       type: 'success',
+      code: 'gift_redeemed',
+      params: { plan: plan.name, days: durationDays },
       title: '🎁 Gift Code Redeemed!',
       body: `${plan.name} plan activated for ${durationDays} days`,
       link: '/dashboard/billing',
@@ -112,6 +120,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Release the claim so the code is not burned by a server error.
     await db.from('gift_invites').update({ is_used: false, used_by: null, used_at: null })
       .eq('id', gift.id).eq('used_by', user.userId)
-    return res.status(500).json({ error: 'Could not redeem gift code' })
+    return res.status(500).json({ error: 'Could not redeem gift code', code: 'server_error' })
   }
 }

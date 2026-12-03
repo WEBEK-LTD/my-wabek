@@ -90,13 +90,14 @@ async function retrieveSub(stripe: Stripe, id: string, accountId: string): Promi
   }
 }
 
-async function syncSub(db: DB, sub: Stripe.Subscription, ctx: ConnectContext) {
+async function syncSub(db: DB, sub: Stripe.Subscription, ctx: ConnectContext, accountId: string) {
   return applySubscriptionState(db, {
     userId: ctx.userId,
     planId: ctx.planId,
     sub,
     status: mapStripeStatus(sub.status),
     cycle: cycleOf(sub),
+    stripeAccountId: accountId,
   })
 }
 
@@ -111,7 +112,7 @@ async function processEvent(stripe: Stripe, db: DB, event: Stripe.Event, account
       if (!sub) return
       const ctx = await resolveContext(db, accountId, { ...(sub.metadata || {}), ...(session.metadata || {}) }, event.id, true)
       if (!ctx) return
-      await syncSub(db, sub, ctx)
+      await syncSub(db, sub, ctx, accountId)
       // Earnings are recorded from invoice.payment_succeeded only (once per invoice).
       return
     }
@@ -125,7 +126,7 @@ async function processEvent(stripe: Stripe, db: DB, event: Stripe.Event, account
       const ctx = await resolveContext(db, accountId, sub.metadata, event.id, false)
       if (!ctx) return
       // Renewal: the retrieved subscription carries the new period end.
-      const synced = await syncSub(db, sub, ctx)
+      const synced = await syncSub(db, sub, ctx, accountId)
       if (synced && invoice.amount_paid > 0) {
         await recordResellerEarning(db, {
           resellerId: ctx.resellerId,
@@ -148,7 +149,7 @@ async function processEvent(stripe: Stripe, db: DB, event: Stripe.Event, account
       const sub = (await retrieveSub(stripe, evSub.id, accountId)) || evSub
       const ctx = await resolveContext(db, accountId, sub.metadata, event.id, false)
       if (!ctx) return
-      await syncSub(db, sub, ctx)
+      await syncSub(db, sub, ctx, accountId)
       return
     }
   }

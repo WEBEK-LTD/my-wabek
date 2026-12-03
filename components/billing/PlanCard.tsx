@@ -60,19 +60,26 @@ export function yearlySaving(plan: Plan): number {
   return pct > 0 ? pct : 0
 }
 
-export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, choosing }: {
+export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, choosing, readOnly }: {
   plan: Plan
   cycle: 'monthly' | 'yearly'
   isCurrent: boolean
   isPopular: boolean
   hasSub: boolean
-  onChoose: (priceId: string) => void
+  /** Called with the billing cycle this plan is actually bought with. */
+  onChoose: (cycle: 'monthly' | 'yearly') => void
   choosing?: boolean
+  /** Show the plan without a buy button (team members, App Store subscribers). */
+  readOnly?: boolean
 }) {
   const { t, lang, locale } = useT(messages)
-  const yearly = cycle === 'yearly' && Number(plan.price_yearly) > 0
+  // Yearly is only offered for plans that have a yearly price (and a yearly
+  // Stripe price); others stay monthly and say so.
+  const hasYearlyPrice = Number(plan.price_yearly) > 0 && !!plan.stripe_price_id_yearly
+  const yearly = cycle === 'yearly' && hasYearlyPrice
+  const monthlyOnly = cycle === 'yearly' && !hasYearlyPrice
   const price = yearly ? Number(plan.price_yearly) : Number(plan.price_monthly)
-  const priceId = cycle === 'yearly' && plan.stripe_price_id_yearly ? plan.stripe_price_id_yearly : plan.stripe_price_id_monthly
+  const priceId = yearly ? plan.stripe_price_id_yearly : plan.stripe_price_id_monthly
   const features = planFeatures(plan, t, lang)
   const saving = yearly ? yearlySaving(plan) : 0
   const currency = (plan.currency || 'USD').toUpperCase()
@@ -103,7 +110,7 @@ export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, 
           </>
         )}
       </div>
-      <p className="mt-1 h-5 text-xs text-success">{saving > 0 ? t('saving', { pct: saving }) : ''}</p>
+      <p className={cn('mt-1 h-5 text-xs', monthlyOnly ? 'text-muted' : 'text-success')}>{monthlyOnly && price > 0 ? t('monthlyOnly') : saving > 0 ? t('saving', { pct: saving }) : ''}</p>
 
       <ul className="mt-5 flex-1 space-y-2.5">
         {features.slice(0, 9).map(f => (
@@ -117,12 +124,12 @@ export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, 
       <div className="mt-6">
         {isCurrent ? (
           <Button variant="secondary" fullWidth disabled icon={CheckIcon}>{t('yourPlan')}</Button>
-        ) : price === 0 ? (
+        ) : readOnly ? null : price === 0 ? (
           <Button variant="secondary" fullWidth disabled>{t('freePlan')}</Button>
         ) : !priceId ? (
           <Button variant="secondary" fullWidth disabled>{t('soon')}</Button>
         ) : (
-          <Button variant={isPopular ? 'primary' : 'dark'} fullWidth loading={choosing} onClick={() => onChoose(priceId)}>
+          <Button variant={isPopular ? 'primary' : 'dark'} fullWidth loading={choosing} onClick={() => onChoose(yearly ? 'yearly' : 'monthly')}>
             {hasSub ? t('switchPlan') : t('startNow')}
           </Button>
         )}

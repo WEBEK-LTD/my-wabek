@@ -1,95 +1,107 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { requireAuth, requireOwnerOrRole } from '@/lib/auth'
-import { BillingError, BillingCycle, createCheckoutSession, createPortalSession, getStripe } from '@/lib/stripe'
+import { requireAuth } from '@/lib/auth'
+import { getSubAccountLink } from '@/lib/middleware'
+import {
+  BillingError, BillingCycle, LIVE_SUB_STATUSES, cancelAtPeriodEnd, createCheckoutSession, createPortalSession,
+  createResellerCheckoutSession, getResellerBilling, isAppleSubscriptionId, resellerPlansForDisplay,
+} from '@/lib/stripe'
+
+/** Who bills the current subscription (drives what the billing page offers). */
+type Provider = 'stripe' | 'stripe_connect' | 'apple' | 'manual'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // GET is readable by team members; buying / managing billing (POST) is
   // owner-only.
-  const user = req.method === 'POST' ? await requireOwnerOrRole(req, res) : await requireAuth(req, res)
+  const user = await requireAuth(req, res)
   if (!user) return
   const db = supabaseAdmin()
+  const isMember = !!user.actualUserId
+
+  // Sub-accounts (client accounts created by an owner) have no plan of their
+  // own: the owner's plan and the limits the owner set apply.
+  const subLink = await getSubAccountLink(user.userId)
+  const isSubAccount = !!(subLink && subLink.isActive)
 
   if (req.method === 'GET') {
-    // Get user record first
-    const { data: userRecord } = await db
+    if (isSubAccount) {
+      return res.status(200).json({ plans: [], subscription: null, isResellerBilling: false, sub_account: true, is_member: isMember })
+    }
+
+    const { data: userRecord, error: userErr } = await db
       .from('users')
       .select('plan_id, plan_expires_at, trial_ends_at, referred_by, stripe_customer_id')
       .eq('id', user.userId)
       .single()
+    if (userErr) {
+      console.error('[billing] user lookup failed:', userErr.message)
+      return res.status(500).json({ error: 'Could not load billing', code: 'load_failed' })
+    }
 
-    // ── Find active subscription ──────────────────────
-    // 1. Check subscriptions table
-    const { data: stripeSub } = await db
+    // ── Current subscription ───────────────────────────
+    // Live = active / trialing / past_due (a past_due card can still be
+    // updated through Manage billing). Gift / admin rows have no
+    // stripe_subscription_id and count while their period has not ended.
+    const { data: rows, error: subErr } = await db
       .from('subscriptions')
       .select('*, plans(*)')
       .eq('user_id', user.userId)
-      .eq('status', 'active')
+      .in('status', [...LIVE_SUB_STATUSES])
       .order('created_at', { ascending: false })
       .limit(1)
-      .maybeSingle()
+    if (subErr) console.error('[billing] subscription lookup failed:', subErr.message)
+    let liveSub: Record<string, any> | null = rows?.[0] || null
+    if (liveSub && !liveSub.stripe_subscription_id && liveSub.current_period_end && new Date(liveSub.current_period_end) < new Date()) {
+      liveSub = null // an ended gift / admin period
+    }
 
-    let effectiveSubscription = stripeSub
+    const rb = await getResellerBilling(db, user.userId)
 
-    // 2. Fallback: user has plan_id set (admin-assigned or gift)
-    if (!effectiveSubscription && userRecord?.plan_id) {
-      // Check if not expired
+    let effectiveSubscription: Record<string, any> | null = null
+    let provider: Provider | null = null
+    if (liveSub) {
+      const sid = liveSub.stripe_subscription_id as string | null
+      provider = !sid ? 'manual'
+        : isAppleSubscriptionId(sid) ? 'apple'
+        : liveSub.stripe_account_id || rb?.mode === 'connect' ? 'stripe_connect'
+        : 'stripe'
+      effectiveSubscription = { ...liveSub, provider }
+    } else if (userRecord?.plan_id) {
+      // Plan set on the user without a subscription row (admin-assigned).
       const isExpired = userRecord.plan_expires_at && new Date(userRecord.plan_expires_at) < new Date()
       if (!isExpired) {
-        const { data: plan } = await db.from('plans').select('*').eq('id', userRecord.plan_id).single()
+        const { data: plan } = await db.from('plans').select('*').eq('id', userRecord.plan_id).maybeSingle()
         if (plan) {
+          provider = 'manual'
           effectiveSubscription = {
             id: 'manual',
             user_id: user.userId,
             plan_id: userRecord.plan_id,
             status: 'active',
-            billing_cycle: 'monthly',
-            current_period_start: new Date().toISOString(),
-            current_period_end: userRecord.plan_expires_at || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+            billing_cycle: null,
+            current_period_start: null,
+            // No expiry = no end date (never a made-up "renews on" date).
+            current_period_end: userRecord.plan_expires_at || null,
             cancel_at_period_end: false,
             stripe_subscription_id: null,
             plans: plan,
+            provider,
           }
         }
       }
     }
 
-    // ── Get plans ─────────────────────────────────────
-    let plans = null
-    let isResellerBilling = false
-
-    // Check if user came via reseller
-    if (userRecord?.referred_by) {
-      const { data: resellerPlans } = await db
-        .from('reseller_plans')
-        .select('*, base_plan:base_plan_id(*)')
-        .eq('reseller_id', userRecord.referred_by)
-        .eq('is_active', true)
-
-      if (resellerPlans?.length) {
-        plans = resellerPlans.map(rp => ({
-          ...rp.base_plan,
-          id: rp.base_plan_id,
-          name: rp.custom_name || rp.base_plan?.name,
-          price_monthly: rp.custom_price_monthly,
-          price_yearly: rp.custom_price_yearly || rp.base_plan?.price_yearly,
-          stripe_price_id_monthly: rp.base_plan?.stripe_price_id_monthly,
-          stripe_price_id_yearly: rp.base_plan?.stripe_price_id_yearly,
-          reseller_plan_id: rp.id,
-          reseller_id: userRecord.referred_by,
-        }))
-        isResellerBilling = true
-      }
-    }
-
-    if (!plans) {
+    // ── Plans ──────────────────────────────────────────
+    let plans: Record<string, unknown>[] = []
+    if (rb) {
+      plans = resellerPlansForDisplay(rb)
+    } else {
       const { data: defaultPlans } = await db.from('plans').select('*').eq('is_active', true).order('sort_order')
       plans = defaultPlans || []
 
-      // Auto-sync Stripe if needed
-      const needsSync = plans.some((p: { price_monthly: number; stripe_price_id_monthly?: string }) => p.price_monthly > 0 && !p.stripe_price_id_monthly)
-      // Only an admin's own request can trigger the (admin-only) sync.
-      if (needsSync && process.env.STRIPE_SECRET_KEY && user.role === 'admin') {
+      // Auto-sync Stripe if needed — only an admin's own request can trigger the (admin-only) sync.
+      const needsSync = plans.some(p => Number(p.price_monthly) > 0 && !p.stripe_price_id_monthly)
+      if (needsSync && process.env.STRIPE_SECRET_KEY && user.role === 'admin' && !isMember) {
         try {
           await fetch(`${process.env.NEXT_PUBLIC_APP_URL}/api/admin/sync-stripe`, {
             method: 'POST',
@@ -105,101 +117,69 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    return res.status(200).json({ plans, subscription: effectiveSubscription, isResellerBilling })
+    return res.status(200).json({
+      plans,
+      subscription: effectiveSubscription,
+      isResellerBilling: !!rb,
+      reseller_billing_mode: rb?.mode || null,
+      is_member: isMember,
+    })
   }
 
   if (req.method === 'POST') {
-    const { action, plan_id, reseller_id, reseller_plan_id } = req.body || {}
+    if (isMember) return res.status(403).json({ error: 'Only the account owner can manage billing', code: 'member_forbidden' })
+    if (isSubAccount) return res.status(403).json({ error: 'Your plan is managed by your account provider', code: 'sub_account_billing' })
+
+    const { action, plan_id, reseller_plan_id } = req.body || {}
     const billing_cycle: BillingCycle = req.body?.billing_cycle === 'yearly' ? 'yearly' : 'monthly'
     const appUrl = process.env.NEXT_PUBLIC_APP_URL
+    const successUrl = `${appUrl}/dashboard/billing?success=1`
+    const cancelUrl = `${appUrl}/dashboard/billing?cancelled=1`
 
     try {
       if (action === 'checkout') {
-        // Reseller with Stripe Connect
-        if (reseller_id) {
-          const { data: me } = await db.from('users').select('referred_by').eq('id', user.userId).single()
-          if (!me?.referred_by || me.referred_by !== reseller_id) {
-            return res.status(400).json({ error: 'Invalid reseller' })
-          }
-
-          const { data: resellerProfile } = await db.from('reseller_profiles')
-            .select('stripe_connect_account_id, payment_method')
-            .eq('user_id', reseller_id).single()
-
-          if (resellerProfile?.stripe_connect_account_id && resellerProfile?.payment_method !== 'platform') {
-            if (typeof reseller_plan_id !== 'string' || !reseller_plan_id) return res.status(400).json({ error: 'reseller_plan_id required' })
-            const stripe = getStripe()
-            const { data: rPlan } = await db.from('reseller_plans')
-              .select('*, base_plan:base_plan_id(name, price_yearly)')
-              .eq('id', reseller_plan_id)
-              .eq('reseller_id', reseller_id)
-              .eq('is_active', true)
-              .maybeSingle()
-            if (!rPlan) return res.status(404).json({ error: 'Plan not found' })
-
-            const amount = billing_cycle === 'yearly'
-              ? Number(rPlan.custom_price_yearly || rPlan.base_plan?.price_yearly || 0)
-              : Number(rPlan.custom_price_monthly || 0)
-            if (!(amount > 0)) return res.status(400).json({ error: 'This plan is not available for the selected billing cycle' })
-
-            const price = await stripe.prices.create({
-              currency: rPlan.currency?.toLowerCase() || 'usd',
-              unit_amount: Math.round(amount * 100),
-              recurring: { interval: billing_cycle === 'yearly' ? 'year' : 'month' },
-              product_data: { name: rPlan.custom_name || rPlan.base_plan?.name || 'Plan' },
-            }, { stripeAccount: resellerProfile.stripe_connect_account_id })
-
-            const meta = {
-              userId: user.userId,
-              planId: rPlan.base_plan_id,          // server-derived, never the client's plan_id
-              resellerId: reseller_id,
-              resellerPlanId: rPlan.id,
-              billingCycle: billing_cycle,
-            }
-            const session = await stripe.checkout.sessions.create({
-              payment_method_types: ['card'],
-              mode: 'subscription',
-              client_reference_id: user.userId,
-              line_items: [{ price: price.id, quantity: 1 }],
-              success_url: `${appUrl}/dashboard/billing?success=1`,
-              cancel_url: `${appUrl}/dashboard/billing?cancelled=1`,
-              metadata: meta,
-              subscription_data: { metadata: meta },
-            }, { stripeAccount: resellerProfile.stripe_connect_account_id })
-
-            return res.status(200).json({ url: session.url })
-          }
+        // Customers of an approved reseller buy the reseller's plans (price
+        // and who charges are decided server-side, see lib/stripe.ts).
+        const rb = await getResellerBilling(db, user.userId)
+        if (rb) {
+          const rPlan = rb.plans.find(p => (typeof reseller_plan_id === 'string' && p.id === reseller_plan_id) ||
+            (!reseller_plan_id && typeof plan_id === 'string' && p.base_plan_id === plan_id))
+          if (!rPlan) return res.status(404).json({ error: 'Plan not found', code: 'plan_not_found' })
+          const session = await createResellerCheckoutSession({
+            userId: user.userId, email: user.email,
+            resellerPlanId: rPlan.id, billingCycle: billing_cycle,
+            successUrl, cancelUrl,
+          })
+          return res.status(200).json({ url: session.url })
         }
 
         // Platform checkout: the price is chosen server-side from plan + cycle
         // (any client-sent price_id is ignored).
-        if (!process.env.STRIPE_SECRET_KEY) return res.status(400).json({ error: 'Stripe is not configured. Ask the admin to add Stripe keys.' })
-        if (typeof plan_id !== 'string' || !plan_id) return res.status(400).json({ error: 'plan_id required' })
-
+        if (typeof plan_id !== 'string' || !plan_id) return res.status(400).json({ error: 'plan_id required', code: 'invalid_input' })
         const session = await createCheckoutSession({
           userId: user.userId, email: user.email,
           planId: plan_id,
           billingCycle: billing_cycle,
-          successUrl: `${appUrl}/dashboard/billing?success=1`,
-          cancelUrl: `${appUrl}/dashboard/billing?cancelled=1`,
+          successUrl, cancelUrl,
         })
         return res.status(200).json({ url: session.url })
       }
 
       if (action === 'portal') {
-        if (!process.env.STRIPE_SECRET_KEY) return res.status(400).json({ error: 'Stripe not configured' })
-        const session = await createPortalSession({
-          userId: user.userId,
-          returnUrl: `${appUrl}/dashboard/billing`,
-        })
+        const session = await createPortalSession({ userId: user.userId, returnUrl: `${appUrl}/dashboard/billing` })
         return res.status(200).json({ url: session.url })
       }
 
-      return res.status(400).json({ error: 'Unknown action' })
+      if (action === 'cancel') {
+        const r = await cancelAtPeriodEnd({ userId: user.userId })
+        return res.status(200).json({ success: true, ...r })
+      }
+
+      return res.status(400).json({ error: 'Unknown action', code: 'invalid_input' })
     } catch (err: unknown) {
-      if (err instanceof BillingError) return res.status(err.status).json({ error: err.message })
+      if (err instanceof BillingError) return res.status(err.status).json({ error: err.message, code: err.code, ...(err.extra || {}) })
       console.error('[billing] checkout/portal error:', (err as Error)?.message)
-      return res.status(500).json({ error: 'Payment provider error. Please try again later.' })
+      return res.status(500).json({ error: 'Payment provider error. Please try again later.', code: 'payment_provider_error' })
     }
   }
 
