@@ -28,10 +28,23 @@ export function pct(part: number, total: number): number {
   return total > 0 ? Math.round((part / total) * 100) : 0
 }
 
-/** Download rows as a UTF-8 CSV (with BOM so Excel shows Arabic correctly). */
+/**
+ * Spreadsheet formula injection guard: text starting with = + - @ tab or CR is
+ * prefixed with an apostrophe so Excel / Sheets show it instead of running it.
+ * Plain numbers and phone numbers ("+905551234567", "-12.5") are left as is.
+ */
+export function csvSafe(v: string): string {
+  return /^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s().-]+$/.test(v) ? `'${v}` : v
+}
+
+/** Download rows as a UTF-8 CSV (with BOM so Excel shows Arabic correctly). Text cells are formula-escaped. */
 export function downloadCSV(filename: string, rows: Array<Array<string | number | null | undefined>>) {
-  const csv = Papa.unparse(rows.map(r => r.map(v => (v === null || v === undefined ? '' : v))))
-  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
+  const csv = Papa.unparse(rows.map(r => r.map(v => (v === null || v === undefined ? '' : typeof v === 'string' ? csvSafe(v) : v))))
+  downloadBlob(filename, new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
+}
+
+/** Save a Blob (e.g. a file returned by the API) under `filename`. */
+export function downloadBlob(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

@@ -4,7 +4,7 @@ import axios from 'axios'
 import {
   ArrowDownTrayIcon, ArrowUpTrayIcon, CheckCircleIcon, DocumentTextIcon, ExclamationTriangleIcon, TableCellsIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Field, Modal, Select, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
+import { Badge, Button, Checkbox, Field, Modal, Select, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
 import { apiError, downloadCSV } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/import-wizard'
@@ -29,6 +29,20 @@ const GUESS: Record<Target, RegExp> = {
   email: /^(e-?mail|courriel|e-?posta|\u0627\u0644\u0628\u0631\u064A\u062F|\u0628\u0631\u064A\u062F)/i,
   tags: /^(tags?|labels?|étiquettes?|etiketler?|\u0627\u0644\u0648\u0633\u0648\u0645|\u0648\u0633\u0648\u0645|\u0648\u0633\u0645)/i,
 }
+
+/**
+ * Other columns can be imported as custom fields (contact.variables, used as
+ * {key} in messages). They are sent as var_<key>; columns already named
+ * var_<key> (as in a contacts export) are pre-selected.
+ */
+const VAR_PREFIX = 'var_'
+const RESERVED_KEYS = ['__proto__', 'constructor', 'prototype']
+export function customFieldKey(header: string): string {
+  const raw = header.toLowerCase().startsWith(VAR_PREFIX) ? header.slice(VAR_PREFIX.length) : header
+  const key = raw.trim().replace(/\s+/g, '_').replace(/[^\w.-]/g, '').slice(0, 64)
+  return RESERVED_KEYS.includes(key) ? '' : key
+}
+const MAX_CUSTOM = 50
 
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_ROWS = 20000
@@ -70,10 +84,12 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
   const [dragging, setDragging] = useState(false)
   const [importing, setImporting] = useState(false)
   const [result, setResult] = useState<{ imported: number; total: number; skipped: number } | null>(null)
+  const [custom, setCustom] = useState<string[]>([])
 
   const reset = () => {
     setStep('upload'); setParsed(null); setError(''); setResult(null); setImporting(false)
     setMapping({ phone: '', name: '', email: '', tags: '' })
+    setCustom([])
     if (fileRef.current) fileRef.current.value = ''
   }
   const close = () => { if (importing) return; onClose(); setTimeout(reset, 250) }
@@ -92,6 +108,8 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
         const guess = { phone: '', name: '', email: '', tags: '' } as Record<Target, string>
         for (const tg of TARGETS) guess[tg.key] = headers.find(h => GUESS[tg.key].test(h)) || ''
         setMapping(guess)
+        const used = new Set(Object.values(guess).filter(Boolean))
+        setCustom(headers.filter(h => !used.has(h) && h.toLowerCase().startsWith(VAR_PREFIX) && customFieldKey(h)).slice(0, MAX_CUSTOM))
         setParsed({ fileName: file.name, headers, rows: res.data })
         setStep('map')
       },
@@ -99,11 +117,22 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
     })
   }
 
+  // Columns not mapped to a core field can become custom fields (unique keys).
+  const mappedCols = new Set(Object.values(mapping).filter(Boolean))
+  const customOptions = (parsed?.headers || []).filter(h => !mappedCols.has(h) && customFieldKey(h))
+  const customCols: Array<{ column: string; key: string }> = []
+  for (const h of customOptions) {
+    const key = customFieldKey(h)
+    if (custom.includes(h) && !customCols.some(c => c.key === key) && customCols.length < MAX_CUSTOM) customCols.push({ column: h, key })
+  }
+  const toggleCustom = (h: string) => setCustom(cs => (cs.includes(h) ? cs.filter(x => x !== h) : [...cs, h]))
+
   const mapped = (parsed?.rows || []).map(r => ({
     phone: mapping.phone ? String(r[mapping.phone] ?? '').trim() : '',
     name: mapping.name ? String(r[mapping.name] ?? '').trim() : '',
     email: mapping.email ? String(r[mapping.email] ?? '').trim() : '',
     tags: mapping.tags ? String(r[mapping.tags] ?? '').trim() : '',
+    vars: customCols.map(c => String(r[c.column] ?? '').trim()),
   }))
   const valid = mapped.filter(r => r.phone.replace(/\D/g, '').length >= 5)
   const skipped = mapped.length - valid.length
@@ -111,7 +140,10 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
 
   const runImport = async () => {
     if (!valid.length) return
-    const csv = Papa.unparse({ fields: ['phone', 'name', 'email', 'tags'], data: valid.slice(0, MAX_ROWS).map(r => [r.phone, r.name, r.email, r.tags]) })
+    const csv = Papa.unparse({
+      fields: ['phone', 'name', 'email', 'tags', ...customCols.map(c => VAR_PREFIX + c.key)],
+      data: valid.slice(0, MAX_ROWS).map(r => [r.phone, r.name, r.email, r.tags, ...r.vars]),
+    })
     if (csv.length > MAX_BYTES) { setError(t('err_mapped_too_big')); return }
     setImporting(true); setError('')
     try {
@@ -126,7 +158,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
     }
   }
 
-  const template = () => downloadCSV('wabek-contacts-template.csv', [['phone', 'name', 'email', 'tags'], ['+905551234567', 'Ahmed Ali', 'ahmed@example.com', 'vip;customer']])
+  const template = () => downloadCSV('wabek-contacts-template.csv', [['phone', 'name', 'email', 'tags', 'var_city'], ['+905551234567', 'Ahmed Ali', 'ahmed@example.com', 'vip;customer', 'Istanbul']])
 
   const footer = step === 'upload' ? (
     <>
@@ -201,8 +233,28 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
             ))}
           </div>
 
+          {customOptions.length > 0 && (
+            <fieldset className="rounded-card border border-line-soft p-3">
+              <legend className="px-1 text-sm font-medium text-ink">{t('custom_title')}</legend>
+              <p className="mb-3 text-xs text-muted">{t('custom_hint')}</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2.5">
+                {customOptions.map(h => {
+                  const on = custom.includes(h)
+                  const key = customFieldKey(h)
+                  return (
+                    <Checkbox key={h} checked={on} onChange={() => toggleCustom(h)}
+                      disabled={!on && customCols.length >= MAX_CUSTOM}
+                      label={<span dir="auto">{h}</span>}
+                      description={on ? <code dir="ltr" className="font-mono">{`{${key}}`}</code> : undefined} />
+                  )
+                })}
+              </div>
+            </fieldset>
+          )}
+
           <div className="flex flex-wrap gap-2">
             <Badge tone="success" icon={CheckCircleIcon}>{t('ready_n', { n: formatNumber(valid.length) })}</Badge>
+            {customCols.length > 0 && <Badge tone="brand">{t('custom_n', { n: formatNumber(customCols.length) })}</Badge>}
             {skipped > 0 && <Badge tone="warning" icon={ExclamationTriangleIcon}>{t('skipped_n', { n: formatNumber(skipped) })}</Badge>}
             {overLimit && <Badge tone="danger">{t('limit_n', { n: formatNumber(MAX_ROWS) })}</Badge>}
           </div>

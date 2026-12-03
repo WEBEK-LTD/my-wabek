@@ -5,8 +5,9 @@ import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanLimit, contactLimitError } from '@/lib/middleware'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
-import { escapeFilterValue } from '@/lib/security'
 import Papa from 'papaparse'
+import { applyContactFilter, orderContacts, parseContactFilter, scanContacts } from '@/lib/contacts-query'
+import { VAR_PREFIX, unescapeFormula } from '@/lib/contacts-export'
 
 const createSchema = z.object({
   phone: z.string().min(5).max(64),
@@ -22,23 +23,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { tags } = req.query
-    const search = typeof req.query.search === 'string' ? escapeFilterValue(req.query.search) : ''
+    if (req.query.facets === '1') return tagFacets(db, user.userId, res)
+
+    const filter = parseContactFilter(req.query as Record<string, unknown>)
     const pageNum = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1)
     const limitNum = Math.min(Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50), 200)
     const offset = (pageNum - 1) * limitNum
 
-    let query = db.from('contacts')
-      .select('*', { count: 'exact' })
-      .eq('user_id', user.userId)
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limitNum - 1)
-
-    if (search) query = query.or(`name.ilike.%${search}%,phone.ilike.%${search}%,email.ilike.%${search}%`)
-    if (tags && typeof tags === 'string') {
-      const tagArray = tags.split(',').map(t => t.trim()).filter(Boolean).slice(0, 50)
-      query = query.overlaps('tags', tagArray)
-    }
+    // created_at alone is not unique (an import inserts many rows with the same
+    // timestamp), so `id` breaks ties and pages never overlap or skip rows.
+    const query = orderContacts(applyContactFilter(
+      db.from('contacts').select('*', { count: 'exact' }), user.userId, filter,
+    )).range(offset, offset + limitNum - 1)
 
     const { data, error, count } = await query
     if (error) {
@@ -51,6 +47,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'POST') {
     try {
       const body = createSchema.parse(req.body)
+      // Phones are stored as digits only (as the importer does), so "+966 50…"
+      // and "96650…" are the same contact.
+      body.phone = body.phone.replace(/\D/g, '')
+      if (body.phone.length < 5 || body.phone.length > 20) {
+        return res.status(400).json({ error: 'Invalid data', details: [{ path: ['phone'], message: 'Invalid phone number' }] })
+      }
 
       // Check duplicate
       const { data: existing } = await db.from('contacts').select('id').eq('user_id', user.userId).eq('phone', body.phone).maybeSingle()
@@ -87,25 +89,43 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!csv_data || typeof csv_data !== 'string') return res.status(400).json({ error: 'csv_data required' })
     if (csv_data.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'CSV too large' })
 
-    const parsed = Papa.parse(csv_data, { header: true, skipEmptyLines: true })
-    const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+    const parsed = Papa.parse(csv_data, { header: true, skipEmptyLines: true, transformHeader: h => h.trim() })
+    // Exported files guard formula-like text with a leading apostrophe; drop it.
+    const clean = (v: unknown, max: number) => (typeof v === 'string' ? unescapeFormula(v.trim()).slice(0, max) : '')
+
+    // Custom fields: columns named var_<key> (as written by the export and the
+    // import wizard) become contact.variables[<key>]. Keys use the same
+    // characters as the contact profile editor ([A-Za-z0-9_.-], ≤ 64).
+    const varColumns: Array<{ column: string; key: string }> = []
+    for (const field of parsed.meta.fields || []) {
+      if (!field.toLowerCase().startsWith(VAR_PREFIX)) continue
+      const key = field.slice(VAR_PREFIX.length).trim().replace(/[^\w.-]/g, '').slice(0, 64)
+      if (!key || ['__proto__', 'constructor', 'prototype'].includes(key)) continue
+      if (!varColumns.some(v => v.key === key) && varColumns.length < 50) varColumns.push({ column: field, key })
+    }
 
     // One row per normalized phone (the last occurrence in the file wins), so
     // the upsert never touches the same (user_id, phone) twice.
-    type Row = { phone: string; name: string; email: string; tags: string[] }
+    type Row = { phone: string; name: string; email: string; tags: string[]; vars: Record<string, string> }
     const byPhone = new Map<string, Row>()
     for (const row of (parsed.data as Array<Record<string, string>>)) {
       const phone = typeof row?.phone === 'string' ? row.phone.replace(/\D/g, '') : ''
       if (!phone) continue
       if (!byPhone.has(phone) && byPhone.size >= 20000) continue
+      const vars: Record<string, string> = {}
+      for (const { column, key } of varColumns) {
+        const v = clean(row[column], 1000)
+        if (v) vars[key] = v
+      }
       byPhone.delete(phone) // keep insertion order = last occurrence
       byPhone.set(phone, {
         phone,
         name: clean(row.name, 200),
         email: clean(row.email, 254),
         tags: typeof row.tags === 'string'
-          ? row.tags.split(';').map(t => t.trim().slice(0, 100)).filter(Boolean).slice(0, 50)
+          ? clean(row.tags, 10000).split(';').map(t => t.trim().slice(0, 100)).filter(Boolean).slice(0, 50)
           : [],
+        vars,
       })
     }
     const rows = Array.from(byPhone.values())
@@ -113,16 +133,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Existing contacts for these phones: an empty CSV cell must not erase a
     // saved name/email, and imported tags are added to the saved ones.
-    const existing = new Map<string, { name: string | null; email: string | null; tags: string[] | null }>()
+    type Prev = { name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null }
+    const existing = new Map<string, Prev>()
     for (let i = 0; i < phones.length; i += 500) {
       const { data: found, error: findErr } = await db.from('contacts')
-        .select('phone, name, email, tags')
+        .select('phone, name, email, tags, variables')
         .eq('user_id', user.userId).in('phone', phones.slice(i, i + 500))
       if (findErr) {
         console.error('[contacts] import lookup error:', findErr.message)
         return res.status(500).json({ error: 'Import failed' })
       }
-      for (const c of found || []) existing.set(c.phone, c)
+      for (const c of found || []) existing.set(c.phone, c as Prev)
     }
     const newCount = phones.length - existing.size
 
@@ -140,12 +161,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const payload = rows.map(r => {
       const prev = existing.get(r.phone)
       const prevTags = Array.isArray(prev?.tags) ? prev!.tags : []
+      // Imported custom fields are merged into the saved ones (empty cells
+      // never erase a saved value); at most 100 keys per contact.
+      const prevVars = prev?.variables && typeof prev.variables === 'object' && !Array.isArray(prev.variables) ? prev.variables : {}
+      const variables: Record<string, unknown> = { ...prevVars }
+      for (const [k, v] of Object.entries(r.vars)) {
+        if (k in variables || Object.keys(variables).length < 100) variables[k] = v
+      }
       return {
         user_id: user.userId,
         phone: r.phone,
         name: r.name || prev?.name || null,
         email: r.email || prev?.email || null,
         tags: Array.from(new Set([...prevTags, ...r.tags])).slice(0, 100),
+        variables,
       }
     })
 
@@ -169,4 +198,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   return res.status(405).json({ error: 'Method not allowed' })
+}
+
+/**
+ * GET /api/contacts?facets=1 → { tags: [{ tag, count }], scanned, truncated }
+ * Distinct tags of this tenant with the number of contacts carrying each,
+ * most used first. Contacts are scanned in pages of 1000 (only rows that
+ * have tags), up to 50,000 rows / ~6 s; `truncated` is true when it stopped
+ * early (counts then cover the newest contacts only). At most 1000 tags.
+ */
+async function tagFacets(db: ReturnType<typeof supabaseAdmin>, userId: string, res: NextApiResponse) {
+  const counts = new Map<string, number>()
+  try {
+    const { read, next } = await scanContacts<{ id: string; created_at: string; tags: string[] | null }>(
+      db, userId, { search: '', tags: [], status: null }, {
+        select: 'id, created_at, tags',
+        where: q => q.not('tags', 'eq', '{}'),
+        max: 50_000,
+        deadline: Date.now() + 6000,
+        onRows: rows => {
+          for (const r of rows) for (const tag of r.tags || []) counts.set(tag, (counts.get(tag) || 0) + 1)
+        },
+      },
+    )
+    const tags = Array.from(counts, ([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    res.setHeader('Cache-Control', 'private, max-age=30')
+    return res.status(200).json({ tags: tags.slice(0, 1000), distinct: tags.length, scanned: read, truncated: !!next })
+  } catch (err) {
+    console.error('[contacts] tag facets error:', (err as Error).message)
+    return res.status(500).json({ error: 'Failed to load tags' })
+  }
 }

@@ -3,6 +3,9 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    custom_title: 'Custom fields',
+    custom_hint: 'Tick other columns to save them on each contact as custom fields, usable in messages as {key}. Empty cells keep the saved value.',
+    custom_n: '{n} custom fields',
     t_phone: 'Phone number',
     t_phone_hint: 'Symbols and spaces are removed automatically',
     t_name: 'Name',
@@ -43,6 +46,9 @@ export default defineMessages({
     res_skipped: 'Ignored',
   },
   ar: {
+    custom_title: 'حقول مخصّصة',
+    custom_hint: 'حدّد أعمدة أخرى لحفظها في كل جهة اتصال كحقول مخصّصة يمكن استخدامها في الرسائل بصيغة {key}. الخلايا الفارغة لا تمحو القيمة المحفوظة.',
+    custom_n: '{n} حقول مخصّصة',
     t_phone: 'رقم الهاتف',
     t_phone_hint: 'تُحذف الرموز والمسافات تلقائيًا',
     t_name: 'الاسم',
@@ -83,6 +89,9 @@ export default defineMessages({
     res_skipped: 'تُجوهل',
   },
   fr: {
+    custom_title: 'Champs personnalisés',
+    custom_hint: 'Cochez d’autres colonnes pour les enregistrer sur chaque contact comme champs personnalisés, utilisables dans les messages sous la forme {key}. Une cellule vide conserve la valeur enregistrée.',
+    custom_n: '{n} champs personnalisés',
     t_phone: 'Numéro de téléphone',
     t_phone_hint: 'Les symboles et espaces sont supprimés automatiquement',
     t_name: 'Nom',
@@ -123,6 +132,9 @@ export default defineMessages({
     res_skipped: 'Ignorés',
   },
   tr: {
+    custom_title: 'Özel alanlar',
+    custom_hint: 'Diğer sütunları işaretleyerek her kişiye özel alan olarak kaydedin; mesajlarda {key} biçiminde kullanılabilir. Boş hücreler kayıtlı değeri silmez.',
+    custom_n: '{n} özel alan',
     t_phone: 'Telefon numarası',
     t_phone_hint: 'Semboller ve boşluklar otomatik olarak kaldırılır',
     t_name: 'Ad',
