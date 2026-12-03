@@ -77,11 +77,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // ── 2. WhatsApp ───────────────────────────────────────────
   const waMessage = `Hi ${ticketUser?.name || 'there'} 👋\n\nWe replied to your support ticket *#${ticketNum}*\n${ticket.subject}\n\n${content}`
 
+  // Only the ticket's own number or the account's phone. Never a row from the user's
+  // contacts: those are the user's customers, not the user.
   let userPhone: string | null = (ticket as any).whatsapp_phone || ticketUser?.phone || null
-  if (!userPhone) {
-    const { data: cr } = await db.from('contacts').select('phone').eq('user_id', ticketUser?.id).limit(1).maybeSingle()
-    userPhone = cr?.phone || null
-  }
   if (userPhone) userPhone = userPhone.replace(/[^0-9]/g, '')
 
   console.log(`[support reply] ticket #${ticketNum} phone=${userPhone}`)

@@ -49,7 +49,9 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
 
   if (!user) return <Drawer open={false} onClose={onClose} />
 
-  const stripeBilled = !!detail?.subscription?.stripe_subscription_id
+  const source = detail?.billing_source || (detail?.subscription?.stripe_subscription_id ? 'stripe' : null)
+  const stripeBilled = source === 'stripe'
+  const appleBilled = source === 'apple'
   const planChanged = planId !== (user.plan_id || '')
   const expiryChanged = expiry !== dayOnly(user.plan_expires_at)
   const roleChanged = role !== (user.role === 'admin' ? 'admin' : 'user')
@@ -63,7 +65,9 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   const savePlan = () => {
     const body: UserUpdateBody = {}
     if (planChanged) body.plan_id = planId || null
-    if (planId && expiryChanged) body.plan_expires_at = expiry ? new Date(expiry).toISOString() : null
+    // A plan change always carries the expiry shown in the form (empty = no expiry),
+    // so the server never silently drops the date the admin sees.
+    if (planId && (expiryChanged || planChanged)) body.plan_expires_at = expiry ? new Date(expiry).toISOString() : null
     return onSave(user.id, body, t('planUpdated'))
   }
 
@@ -130,6 +134,11 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
             {stripeBilled && (
               <Notice tone="warning" title={t('billedThroughStripe')}>
                 {t('planCanTSwitched')}
+              </Notice>
+            )}
+            {appleBilled && (
+              <Notice tone="warning" title={t('billedThroughApple')}>
+                {t('appleManaged')}
               </Notice>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
