@@ -1,22 +1,29 @@
-import { cleanTemplateParam } from '@/lib/campaign-templates'
-import { smartSend, smartSendWAWeb } from '@/lib/wa-smart-send'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isMissingDbObject } from '@/lib/db-compat'
+import { runResellerCampaign } from '@/lib/reseller-campaigns'
 import { v4 as uuidv4 } from 'uuid'
 
+// Reseller → referred customers WhatsApp campaigns.
+//   GET                                   referrals count, connected numbers, campaign log
+//   POST { instance_id, message, target, scheduled_at?, delay_seconds? }   create (sends the first batch now unless scheduled)
+//   POST { action: 'continue', campaign_id }                              send the next batch (the open page calls this;
+//                                                                          the cron /api/reseller/campaigns-run does it otherwise)
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireOwnerOrRole(req, res)
   if (!user) return
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    // Get all referral users
-    const { data: referrals } = await db
+    const { data: referrals, error: refErr } = await db
       .from('reseller_referrals')
-      .select('referred_user_id')
+      .select('referred_user_id, status')
       .eq('reseller_id', user.userId)
-
+    if (refErr) {
+      console.error('[reseller/campaigns] referrals failed:', refErr.message)
+      return res.status(500).json({ error: 'Could not load campaigns', code: 'load_failed' })
+    }
     const referredIds = (referrals || []).map(r => r.referred_user_id)
 
     // Get reseller's own instances
@@ -26,143 +33,135 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('user_id', user.userId)
       .eq('status', 'connected')
 
-    // Get past reseller campaigns
-    const { data: campaigns } = await db
+    // Past reseller campaigns (the recipient list is not sent back)
+    const { data: campaigns, error: cErr } = await db
       .from('reseller_campaigns')
       .select('*')
       .eq('reseller_id', user.userId)
       .order('created_at', { ascending: false })
       .limit(50)
+    if (cErr) {
+      console.error('[reseller/campaigns] list failed:', cErr.message)
+      return res.status(500).json({ error: 'Could not load campaigns', code: 'load_failed' })
+    }
 
     return res.status(200).json({
       referrals: referredIds,
       referral_count: referredIds.length,
+      active_referral_count: (referrals || []).filter(r => r.status === 'active').length,
       instances: instances || [],
-      campaigns: campaigns || [],
+      campaigns: (campaigns || []).map(({ target_user_ids: _ids, locked_until: _l, ...c }: Record<string, unknown>) => c),
     })
   }
 
-  if (req.method === 'POST') {
-    const { instance_id, message, target, scheduled_at, delay_seconds = 3 } = req.body || {}
-    // target: 'all' | 'active' | specific user_ids[]
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-    if (typeof instance_id !== 'string' || typeof message !== 'string' || !instance_id || !message.trim()) {
-      return res.status(400).json({ error: 'instance_id and message required' })
+  if (req.body?.action === 'continue') {
+    const id = req.body?.campaign_id
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'Invalid campaign', code: 'invalid_input' })
+    const { data: own, error } = await db.from('reseller_campaigns').select('id, status, scheduled_at')
+      .eq('id', id).eq('reseller_id', user.userId).maybeSingle()
+    if (error) {
+      console.error('[reseller/campaigns] lookup failed:', error.message)
+      return res.status(500).json({ error: 'Could not continue the campaign', code: 'server_error' })
     }
-    if (message.length > 4096) return res.status(400).json({ error: 'Message too long' })
-    const delay = Math.min(Math.max(Number(delay_seconds) || 0, 1), 60)
-
-    // Verify instance belongs to reseller
-    const { data: instance } = await db
-      .from('whatsapp_instances')
-      .select('id, status')
-      .eq('id', instance_id)
-      .eq('user_id', user.userId)
-      .single()
-
-    if (!instance) return res.status(404).json({ error: 'Instance not found' })
-    if (instance.status !== 'connected') return res.status(400).json({ error: 'Instance is not connected' })
-
-    // Get target users
-    // Only the reseller's OWN referrals can ever be targeted.
-    const { data: refs } = await db
-      .from('reseller_referrals')
-      .select('referred_user_id')
-      .eq('reseller_id', user.userId)
-      .eq('status', 'active')
-    const ownReferrals = new Set((refs || []).map(r => r.referred_user_id as string))
-
-    let targetUserIds: string[] = []
-    if (target === 'all' || target === 'active' || !target) {
-      targetUserIds = Array.from(ownReferrals)
-    } else if (Array.isArray(target)) {
-      targetUserIds = Array.from(new Set(target.filter((id: unknown): id is string => typeof id === 'string' && ownReferrals.has(id))))
-    }
-
-    if (targetUserIds.length === 0) {
-      return res.status(400).json({ error: 'No target users found' })
-    }
-
-    // Get phone numbers for target users
-    const { data: users } = await db
-      .from('users')
-      .select('id, name, phone')
-      .in('id', targetUserIds)
-      .eq('is_active', true)
-
-    const contacts = (users || []).filter(u => u.phone)
-
-    // Create campaign record
-    const campaignId = uuidv4()
-    await db.from('reseller_campaigns').insert({
-      id: campaignId,
-      reseller_id: user.userId,
-      instance_id,
-      message,
-      target_count: contacts.length,
-      status: scheduled_at ? 'scheduled' : 'sending',
-      scheduled_at: scheduled_at || null,
-      created_at: new Date().toISOString(),
-    })
-
-    if (!scheduled_at) {
-      // Send immediately in background
-      sendToContacts(contacts, message, instance_id, campaignId, delay, user.userId)
-    }
-
-    return res.status(201).json({
-      campaign_id: campaignId,
-      target_count: contacts.length,
-      status: scheduled_at ? 'scheduled' : 'sending',
-    })
+    if (!own) return res.status(404).json({ error: 'Campaign not found', code: 'not_found' })
+    const r = (own.status === 'sending' || own.status === 'scheduled') ? await runResellerCampaign(id) : null
+    const { data: fresh } = await db.from('reseller_campaigns')
+      .select('id, status, target_count, sent_count, failed_count, cursor, scheduled_at, completed_at, error')
+      .eq('id', id).maybeSingle()
+    return res.status(200).json({ campaign: fresh || r || own })
   }
 
-  return res.status(405).json({ error: 'Method not allowed' })
-}
+  const { instance_id, message, target, scheduled_at, delay_seconds = 3 } = req.body || {}
+  // target: 'all' | 'active' | specific user_ids[]
 
-async function sendToContacts(
-  contacts: { id: string; name: string; phone: string }[],
-  message: string,
-  instanceId: string,
-  campaignId: string,
-  delay: number,
-  resellerUserId: string
-) {
-  const db = supabaseAdmin()
-  let sent = 0
-
-  for (const contact of contacts) {
-    try {
-      const msg = message
-        .replace('{{name}}', contact.name || '')
-        .replace('{{phone}}', contact.phone || '')
-
-      // Send via smart-send (handles both WA Web and Cloud API)
-      const { data: inst } = await supabaseAdmin()
-        .from('whatsapp_instances')
-        .select('id,phone_number_id,access_token,instance_type,type,status')
-        .eq('id', instanceId).maybeSingle()
-      if (inst) {
-        const isWAWeb = inst.instance_type === 'wa_web'
-        if (isWAWeb) {
-          await smartSendWAWeb({ userId: resellerUserId, instanceId: inst.id, to: contact.phone, text: msg, source: 'campaign' })
-        } else {
-          await smartSend({ userId: resellerUserId, instanceId: inst.id, phoneNumberId: inst.phone_number_id, accessToken: inst.access_token, to: contact.phone, text: msg, forceTemplate: false, source: 'campaign',
-            // Outside the 24h window: the marketing template carries this text
-            templateKey: 'MARKETING', templateComponents: [{ type: 'body', parameters: [{ type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') }, { type: 'text', parameter_name: 'offer_details', text: cleanTemplateParam(msg) }] }] })
-        }
-      }
-      sent++
-
-      if (delay > 0) {
-        await new Promise(r => setTimeout(r, delay * 1000))
-      }
-    } catch {}
+  if (typeof instance_id !== 'string' || typeof message !== 'string' || !instance_id || !message.trim()) {
+    return res.status(400).json({ error: 'instance_id and message required', code: 'invalid_input' })
+  }
+  if (message.length > 4096) return res.status(400).json({ error: 'Message too long', code: 'input_too_long' })
+  const delay = Math.min(Math.max(Number(delay_seconds) || 0, 1), 60)
+  let scheduledAt: string | null = null
+  if (scheduled_at) {
+    const d = new Date(scheduled_at)
+    if (Number.isNaN(d.getTime())) return res.status(400).json({ error: 'Invalid send time', code: 'invalid_scheduled_at' })
+    if (d.getTime() > Date.now() + 30_000) scheduledAt = d.toISOString()
   }
 
-  await db.from('reseller_campaigns').update({
-    status: 'completed',
-    sent_count: sent,
-    completed_at: new Date().toISOString(),
-  }).eq('id', campaignId)
+  // Verify instance belongs to reseller
+  const { data: instance } = await db
+    .from('whatsapp_instances')
+    .select('id, status')
+    .eq('id', instance_id)
+    .eq('user_id', user.userId)
+    .maybeSingle()
+
+  if (!instance) return res.status(404).json({ error: 'Instance not found', code: 'instance_not_found' })
+  if (instance.status !== 'connected') return res.status(400).json({ error: 'Instance is not connected', code: 'instance_not_connected' })
+
+  // Only the reseller's OWN, active referrals can ever be targeted.
+  const { data: refs, error: refsErr } = await db
+    .from('reseller_referrals')
+    .select('referred_user_id')
+    .eq('reseller_id', user.userId)
+    .eq('status', 'active')
+  if (refsErr) {
+    console.error('[reseller/campaigns] referrals failed:', refsErr.message)
+    return res.status(500).json({ error: 'Could not create the campaign', code: 'server_error' })
+  }
+  const ownReferrals = new Set((refs || []).map(r => r.referred_user_id as string))
+
+  let targetUserIds: string[] = []
+  if (target === 'all' || target === 'active' || !target) {
+    targetUserIds = Array.from(ownReferrals)
+  } else if (Array.isArray(target)) {
+    targetUserIds = Array.from(new Set(target.filter((id: unknown): id is string => typeof id === 'string' && ownReferrals.has(id))))
+  }
+
+  // Recipients with a WhatsApp number (active accounts only)
+  const { data: users, error: usersErr } = targetUserIds.length
+    ? await db.from('users').select('id, phone').in('id', targetUserIds).eq('is_active', true)
+    : { data: [], error: null }
+  if (usersErr) {
+    console.error('[reseller/campaigns] recipients failed:', usersErr.message)
+    return res.status(500).json({ error: 'Could not create the campaign', code: 'server_error' })
+  }
+  const recipients = (users || []).filter(u => u.phone).map(u => u.id as string)
+  if (recipients.length === 0) return res.status(400).json({ error: 'No target users found', code: 'no_recipients' })
+
+  const campaignId = uuidv4()
+  const { error: insErr } = await db.from('reseller_campaigns').insert({
+    id: campaignId,
+    reseller_id: user.userId,
+    instance_id,
+    message,
+    target_count: recipients.length,
+    sent_count: 0,
+    failed_count: 0,
+    cursor: 0,
+    delay_seconds: delay,
+    target_user_ids: recipients,
+    status: scheduledAt ? 'scheduled' : 'sending',
+    scheduled_at: scheduledAt,
+    created_at: new Date().toISOString(),
+  })
+  if (insErr) {
+    console.error('[reseller/campaigns] insert failed:', insErr.message)
+    if (isMissingDbObject(insErr)) {
+      return res.status(503).json({ error: 'Reseller campaigns need database migration 043. Ask the platform admin to apply it.', code: 'migration_required' })
+    }
+    return res.status(500).json({ error: 'Could not create the campaign', code: 'server_error' })
+  }
+
+  // First batch right away (the page keeps calling action=continue; the cron
+  // finishes it otherwise). Scheduled campaigns are started by the cron.
+  const state = scheduledAt ? null : await runResellerCampaign(campaignId)
+
+  return res.status(201).json({
+    campaign_id: campaignId,
+    target_count: recipients.length,
+    status: state?.status || (scheduledAt ? 'scheduled' : 'sending'),
+    sent_count: state?.sent_count || 0,
+    failed_count: state?.failed_count || 0,
+  })
 }

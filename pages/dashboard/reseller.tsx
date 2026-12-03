@@ -97,7 +97,8 @@ function ResellerContent() {
   const [showInviteForm, setShowInviteForm] = useState(false)
   const [showPlanForm, setShowPlanForm] = useState(false)
   const [inviteForm, setInviteForm] = useState({ label: '', reseller_plan_id: '', trial_days: 14, discount_pct: 0, max_uses: '', custom_code: '' })
-  const [planForm, setPlanForm] = useState({ base_plan_id: '', custom_name: '', custom_price_monthly: '', custom_price_yearly: '' })
+  const EMPTY_PLAN = { id: '', base_plan_id: '', custom_name: '', custom_price_monthly: '', custom_price_yearly: '' }
+  const [planForm, setPlanForm] = useState(EMPTY_PLAN)
   const [profileForm, setProfileForm] = useState(null)
   const [giftCode, setGiftCode] = useState('')
   const [toDeleteInvite, setToDeleteInvite] = useState(null)
@@ -141,6 +142,24 @@ function ResellerContent() {
     onError: (e: any) => toast.error(apiError(e, t('payoutRequestFailed'))),
   })
 
+  // Sending campaigns advance in bounded batches: while this page is open it
+  // asks for the next batch; the server cron continues otherwise.
+  const sendingIds = campaigns.filter(c => c.status === 'sending').map(c => c.id).join(',')
+  useEffect(() => {
+    if (!sendingIds) return
+    let stop = false
+    const tick = async () => {
+      for (const id of sendingIds.split(',')) {
+        if (stop) return
+        try { await axios.post('/api/reseller/campaigns', { action: 'continue', campaign_id: id }) } catch {}
+      }
+      if (!stop) refetchCamp()
+    }
+    const iv = setInterval(tick, 6000)
+    tick()
+    return () => { stop = true; clearInterval(iv) }
+  }, [sendingIds])
+
   const sendCampMut = useMutation(
     body => axios.post('/api/reseller/campaigns', body).then(r => r.data),
     {
@@ -160,9 +179,20 @@ function ResellerContent() {
   )
 
   const createPlanMut = useMutation(
-    (body) => axios.post('/api/reseller/plans', body),
-    { onSuccess: () => { qc.invalidateQueries('reseller-plans'); setShowPlanForm(false); toast.success(t('planCreated')) }, onError: e => toast.error(apiError(e, t('planError'))) }
+    (body) => body.id
+      ? axios.put('/api/reseller/plans', { id: body.id, custom_name: body.custom_name, custom_price_monthly: body.custom_price_monthly, custom_price_yearly: body.custom_price_yearly })
+      : axios.post('/api/reseller/plans', body),
+    { onSuccess: (_r, body) => { qc.invalidateQueries('reseller-plans'); setShowPlanForm(false); setPlanForm(EMPTY_PLAN); toast.success(body.id ? t('planUpdated') : t('planCreated')) }, onError: e => toast.error(apiError(e, t('planError'))) }
   )
+  const togglePlanMut = useMutation(
+    (plan) => axios.put('/api/reseller/plans', { id: plan.id, is_active: plan.is_active === false }),
+    { onSuccess: () => { qc.invalidateQueries('reseller-plans'); toast.success(t('planUpdated')) }, onError: e => toast.error(apiError(e, t('planError'))) }
+  )
+  const openNewPlan = () => { setPlanForm(EMPTY_PLAN); setShowPlanForm(true) }
+  const openEditPlan = (plan) => {
+    setPlanForm({ id: plan.id, base_plan_id: plan.base_plan_id, custom_name: plan.custom_name || '', custom_price_monthly: String(plan.custom_price_monthly ?? ''), custom_price_yearly: plan.custom_price_yearly ? String(plan.custom_price_yearly) : '' })
+    setShowPlanForm(true)
+  }
 
   const createInviteMut = useMutation(
     (body) => axios.post('/api/reseller/invites', body),
@@ -180,13 +210,18 @@ function ResellerContent() {
 
   const deleteInviteMut = useMutation(
     id => axios.delete(`/api/reseller/invites/${id}`),
-    { onSuccess: () => { qc.invalidateQueries('reseller-invites'); setToDeleteInvite(null); toast.success(t('inviteDeleted')) } }
+    { onSuccess: () => { qc.invalidateQueries('reseller-invites'); setToDeleteInvite(null); toast.success(t('inviteDeleted')) },
+      onError: e => { setToDeleteInvite(null); toast.error(apiError(e, t('inviteDeleteError'))) } }
   )
 
   const disconnectStripe = () => {
     setDisconnecting(true)
     axios.post('/api/reseller/stripe-connect/disconnect')
-      .then(() => { qc.invalidateQueries('reseller-profile'); toast.success(t('stripeDisconnected')) })
+      .then((r) => {
+        qc.invalidateQueries('reseller-profile')
+        if (r.data?.deauthorized === false) toast(t('disconnectPartial'), { duration: 10000 })
+        else toast.success(t('stripeDisconnected'))
+      })
       .catch(e => toast.error(apiError(e, t('disconnectError'))))
       .finally(() => { setDisconnecting(false); setConfirmDisconnect(false) })
   }
@@ -319,30 +354,40 @@ function ResellerContent() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted">{t('plansIntro')}</p>
-              <Button icon={PlusIcon} onClick={() => setShowPlanForm(true)}>{t('customPlan')}</Button>
+              <Button icon={PlusIcon} onClick={openNewPlan}>{t('customPlan')}</Button>
             </div>
             {plansLoading ? <Skeleton className="h-40 w-full rounded-panel" /> : plans.length === 0 ? (
               <EmptyState variant="card" icon={CubeIcon} title={t('noPlans')}
                 description={t('noPlansDesc')}
-                action={<Button icon={PlusIcon} onClick={() => setShowPlanForm(true)}>{t('createPlan')}</Button>} />
+                action={<Button icon={PlusIcon} onClick={openNewPlan}>{t('createPlan')}</Button>} />
             ) : (
               <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))]">
                 {plans.map(plan => {
                   const cost = plan.base_plan?.price_monthly || 0
                   const p = plan.custom_price_monthly - cost
                   return (
-                    <Card key={plan.id} interactive>
+                    <Card key={plan.id} interactive className={plan.is_active === false ? 'opacity-70' : undefined}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-lg font-bold text-ink">{plan.custom_name || plan.base_plan?.name}</p>
                           <p className="text-xs text-muted">{t('basedOn', { name: plan.base_plan?.name })}</p>
                         </div>
-                        <Badge tone="success" size="sm" dot>{t('active')}</Badge>
+                        {plan.is_active === false
+                          ? <Badge tone="neutral" size="sm" dot>{t('inactive')}</Badge>
+                          : <Badge tone="success" size="sm" dot>{t('active')}</Badge>}
                       </div>
                       <p className="mt-4 text-3xl font-bold text-ink tabular"><span dir="ltr">{money(plan.custom_price_monthly)}</span><span className="ms-1 text-sm font-normal text-muted">{t('perMonth')}</span></p>
                       <div className="mt-4 space-y-2 rounded-card bg-surface-2 p-3 text-sm">
                         <div className="flex justify-between"><span className="text-muted">{t('yourCost')}</span><span className="tabular text-body">{t('priceMonth', { price: money(cost) })}</span></div>
                         <div className="flex justify-between border-t border-line-soft pt-2"><span className="font-medium text-success">{t('yourProfit')}</span><span className="font-bold text-success tabular">{t('priceMonth', { price: money(p) })}</span></div>
+                      </div>
+                      <div className="mt-3 flex justify-end gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => openEditPlan(plan)}>{t('editPlan')}</Button>
+                        <Button size="sm" variant={plan.is_active === false ? 'secondary' : 'danger-soft'}
+                          loading={togglePlanMut.isLoading && togglePlanMut.variables?.id === plan.id}
+                          onClick={() => togglePlanMut.mutate(plan)}>
+                          {plan.is_active === false ? t('activatePlan') : t('deactivatePlan')}
+                        </Button>
                       </div>
                     </Card>
                   )
@@ -443,7 +488,7 @@ function ResellerContent() {
               <Card padding="none">
                 <CardHeader title={t('campaignLog')} divider />
                 <Table minWidth={640} caption={t('campaignLog')}>
-                  <THead><TR><TH>{t('th_date')}</TH><TH>{t('th_message')}</TH><TH align="center">{t('th_targets')}</TH><TH align="center">{t('th_sent')}</TH><TH>{t('th_status')}</TH></TR></THead>
+                  <THead><TR><TH>{t('th_date')}</TH><TH>{t('th_message')}</TH><TH align="center">{t('th_targets')}</TH><TH align="center">{t('th_sent')}</TH><TH align="center">{t('th_failed')}</TH><TH>{t('th_status')}</TH></TR></THead>
                   <TBody>
                     {campaigns.map(c => (
                       <TR key={c.id}>
@@ -451,7 +496,11 @@ function ResellerContent() {
                         <TD className="max-w-xs"><p className="truncate text-sm text-body">{c.message}</p></TD>
                         <TD align="center" className="tabular">{c.target_count}</TD>
                         <TD align="center" className="font-semibold tabular">{c.sent_count || 0}</TD>
-                        <TD><StatusPill status={c.status}>{statusLabel(c.status)}</StatusPill></TD>
+                        <TD align="center" className="tabular text-muted">{c.failed_count || 0}</TD>
+                        <TD>
+                          <StatusPill status={c.status}>{statusLabel(c.status)}</StatusPill>
+                          {c.status === 'sending' && <span className="ms-2 text-xs text-muted tabular">{t('campaignProgress', { done: (c.sent_count || 0) + (c.failed_count || 0), total: c.target_count })}</span>}
+                        </TD>
                       </TR>
                     ))}
                   </TBody>
@@ -558,7 +607,7 @@ function ResellerContent() {
                 <Card>
                   <SectionTitle icon={BanknotesIcon} title={t('receiveEarnings')} subtitle={t('receiveEarningsSub')} />
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label={t('payoutSchedule')}>
+                    <Field label={t('payoutSchedule')} hint={t('payoutScheduleHint')}>
                       <Select value={profileForm?.payout_schedule || 'monthly'} onChange={e => setProfileForm(f => ({ ...f, payout_schedule: e.target.value }))} options={PAYOUT_SCHEDULES.map(o => ({ value: o.value, label: t(o.label) }))} />
                     </Field>
                     <Field label={t('payoutMethod')}>
@@ -599,13 +648,13 @@ function ResellerContent() {
       </div>
 
       {/* Create plan */}
-      <Modal open={showPlanForm} onClose={() => setShowPlanForm(false)} size="lg" icon={CubeIcon} title={t('planFormTitle')}
-        description={t('planFormDesc')}
+      <Modal open={showPlanForm} onClose={() => setShowPlanForm(false)} size="lg" icon={CubeIcon} title={planForm.id ? t('planEditTitle') : t('planFormTitle')}
+        description={planForm.id ? t('planEditDesc') : t('planFormDesc')}
         footer={<><Button variant="secondary" onClick={() => setShowPlanForm(false)}>{t('cancel')}</Button>
-          <Button loading={createPlanMut.isLoading} disabled={!planForm.base_plan_id || !planForm.custom_price_monthly} onClick={() => createPlanMut.mutate(planForm)}>{t('createPlan')}</Button></>}>
+          <Button loading={createPlanMut.isLoading} disabled={!planForm.base_plan_id || !planForm.custom_price_monthly} onClick={() => createPlanMut.mutate(planForm)}>{planForm.id ? t('savePlan') : t('createPlan')}</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('basePlan')} required>
-            <Select value={planForm.base_plan_id} onChange={e => setPlanForm(f => ({ ...f, base_plan_id: e.target.value }))} placeholder={t('choosePlan')}
+            <Select value={planForm.base_plan_id} disabled={!!planForm.id} onChange={e => setPlanForm(f => ({ ...f, base_plan_id: e.target.value }))} placeholder={t('choosePlan')}
               options={basePlans.filter(p => p.price_monthly > 0).map(p => ({ value: p.id, label: t('baseOption', { name: p.name, price: money(p.price_monthly) }) }))} />
           </Field>
           <Field label={t('clientPlanName')}>
@@ -640,7 +689,7 @@ function ResellerContent() {
           </Field>
           <Field label={t('plan')} className="sm:col-span-2">
             <Select value={inviteForm.reseller_plan_id} onChange={e => setInviteForm(f => ({ ...f, reseller_plan_id: e.target.value }))}
-              options={[{ value: '', label: t('anyPlan') }, ...plans.map(p => ({ value: p.id, label: t('planOption', { name: p.custom_name || p.base_plan?.name, price: money(p.custom_price_monthly) }) }))]} />
+              options={[{ value: '', label: t('anyPlan') }, ...plans.filter(p => p.is_active !== false).map(p => ({ value: p.id, label: t('planOption', { name: p.custom_name || p.base_plan?.name, price: money(p.custom_price_monthly) }) }))]} />
           </Field>
           <Field label={t('trialDaysLabel')}>
             <Input type="number" min={0} max={90} dir="ltr" value={inviteForm.trial_days} onChange={e => setInviteForm(f => ({ ...f, trial_days: parseInt(e.target.value) || 0 }))} />
