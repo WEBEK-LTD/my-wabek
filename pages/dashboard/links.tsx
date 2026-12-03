@@ -116,6 +116,15 @@ function LinkStatsModal({ link, shortUrl, onClose }: { link: TrackedLink | null;
   )
 }
 
+const LINK_ERRORS: Record<string, keyof typeof messages.en> = {
+  link_invalid_url: 'err_link_invalid_url',
+  link_scheme: 'err_link_scheme',
+  link_credentials: 'err_link_credentials',
+  link_private_host: 'err_link_private_host',
+  link_shortener: 'err_link_shortener',
+  link_self_link: 'err_link_self_link',
+}
+
 export default function LinksPage() {
   const { t, fmtNumber, fmtDate } = useT(messages)
   const { t: tcm } = useT(common)
@@ -154,7 +163,12 @@ export default function LinksPage() {
         navigator.clipboard?.writeText(url).catch(() => undefined)
         toast.success(t('created_toast', { url }))
       },
-      onError: (e: unknown) => void toast.error(apiError(e, t('create_failed'))),
+      onError: (e: unknown) => {
+        // Destination rejected by the server (lib/link-safety.ts): show why, translated.
+        const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code || ''
+        const key = LINK_ERRORS[code]
+        void toast.error(key ? t(key) : apiError(e, t('create_failed')))
+      },
     },
   )
 
