@@ -23,40 +23,40 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'POST') {
     const { data: profile } = await db.from('reseller_profiles').select('is_approved').eq('user_id', user.userId).maybeSingle()
-    if (!profile?.is_approved) return res.status(403).json({ error: 'Your reseller account has not been approved yet' })
+    if (!profile?.is_approved) return res.status(403).json({ error: 'Your reseller account has not been approved yet', code: 'reseller_not_approved' })
 
     const { reseller_plan_id, label, trial_days, discount_pct, max_uses, expires_at, custom_code } = req.body || {}
 
     // The plan (if any) must be one of the caller's own, active reseller plans.
     if (reseller_plan_id) {
-      if (typeof reseller_plan_id !== 'string') return res.status(400).json({ error: 'Invalid plan' })
+      if (typeof reseller_plan_id !== 'string') return res.status(400).json({ error: 'Invalid plan', code: 'plan_not_found' })
       const { data: rp } = await db.from('reseller_plans').select('id, is_active')
         .eq('id', reseller_plan_id).eq('reseller_id', user.userId).maybeSingle()
-      if (!rp || rp.is_active === false) return res.status(400).json({ error: 'Plan not found' })
+      if (!rp || rp.is_active === false) return res.status(400).json({ error: 'Plan not found', code: 'plan_not_found' })
     }
 
     const trial = parseInt(String(trial_days ?? 0), 10)
     if (!Number.isFinite(trial) || trial < 0 || trial > MAX_TRIAL_DAYS) {
-      return res.status(400).json({ error: `trial_days must be between 0 and ${MAX_TRIAL_DAYS}` })
+      return res.status(400).json({ error: `trial_days must be between 0 and ${MAX_TRIAL_DAYS}`, code: 'invalid_trial_days', max: MAX_TRIAL_DAYS })
     }
     const discount = parseFloat(String(discount_pct ?? 0))
-    if (!Number.isFinite(discount) || discount < 0 || discount > 100) return res.status(400).json({ error: 'Invalid discount' })
+    if (!Number.isFinite(discount) || discount < 0 || discount > 100) return res.status(400).json({ error: 'Invalid discount', code: 'invalid_discount' })
     const maxUses = max_uses === undefined || max_uses === null || max_uses === '' ? null : parseInt(String(max_uses), 10)
-    if (maxUses !== null && (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 1_000_000)) return res.status(400).json({ error: 'Invalid max_uses' })
+    if (maxUses !== null && (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 1_000_000)) return res.status(400).json({ error: 'Invalid max_uses', code: 'invalid_input' })
     let expiresAt: string | null = null
     if (expires_at) {
       const d = new Date(expires_at)
-      if (isNaN(d.getTime())) return res.status(400).json({ error: 'Invalid expires_at' })
+      if (isNaN(d.getTime())) return res.status(400).json({ error: 'Invalid expires_at', code: 'invalid_input' })
       expiresAt = d.toISOString()
     }
     if (label !== undefined && label !== null && (typeof label !== 'string' || label.length > 100)) {
-      return res.status(400).json({ error: 'Invalid label' })
+      return res.status(400).json({ error: 'Invalid label', code: 'invalid_input' })
     }
 
     let code: string
     if (custom_code) {
       if (typeof custom_code !== 'string' || !/^[A-Za-z0-9-]{4,32}$/.test(custom_code)) {
-        return res.status(400).json({ error: 'Code must be 4-32 letters, digits or dashes' })
+        return res.status(400).json({ error: 'Code must be 4-32 letters, digits or dashes', code: 'invalid_invite_code' })
       }
       code = custom_code.toUpperCase()
     } else {
@@ -65,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const { data: existing } = await db.from('reseller_invites').select('id').eq('code', code).maybeSingle()
-    if (existing) return res.status(409).json({ error: 'Code already exists, try another' })
+    if (existing) return res.status(409).json({ error: 'Code already exists, try another', code: 'invite_code_taken' })
 
     const { data, error } = await db.from('reseller_invites').insert({
       id: uuidv4(),
@@ -81,7 +81,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (error) {
       console.error('[reseller/invites] insert failed:', error.message)
-      return res.status(500).json({ error: 'Could not create invite' })
+      return res.status(500).json({ error: 'Could not create invite', code: 'server_error' })
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL

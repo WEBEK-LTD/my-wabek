@@ -4,6 +4,8 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { sendEmail, appBaseUrl } from '@/lib/email'
 import { renderEmail, getUserEmailLang } from '@/lib/email-templates'
+import { hitRateLimit } from '@/lib/middleware'
+import { getSupportHours } from '@/lib/support-hours'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'inbox')
@@ -17,20 +19,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'GET') {
-    const { data } = await db
+    const { data, error } = await db
       .from('support_tickets')
       .select('*')
       .eq('user_id', user.userId)
       .order('created_at', { ascending: false })
-    return res.status(200).json({ tickets: data || [] })
+    if (error) {
+      console.error('[support/tickets] list failed:', error.message)
+      return res.status(500).json({ error: 'Could not load tickets', code: 'load_failed' })
+    }
+    return res.status(200).json({ tickets: data || [], support_hours: await getSupportHours() })
   }
 
   if (req.method === 'POST') {
     const { subject, message, whatsapp_phone } = req.body || {}
     if (!subject || !message || typeof subject !== 'string' || typeof message !== 'string') {
-      return res.status(400).json({ error: 'subject and message required' })
+      return res.status(400).json({ error: 'subject and message required', code: 'invalid_input' })
     }
-    if (subject.length > 300 || message.length > 10000) return res.status(400).json({ error: 'Input too long' })
+    if (subject.length > 300 || message.length > 10000) return res.status(400).json({ error: 'Input too long', code: 'input_too_long' })
+    // Abuse guard: at most 5 new tickets per person per hour.
+    if (!(await hitRateLimit(`support-ticket:${user.actualUserId || user.userId}`, 5, 60 * 60))) {
+      return res.status(429).json({ error: 'Too many tickets opened. Please try again later.', code: 'ticket_rate_limited' })
+    }
+    // Optional number for the WhatsApp confirmation (digits, optional leading +).
+    const waPhone = typeof whatsapp_phone === 'string' ? whatsapp_phone.replace(/[\s()-]/g, '').slice(0, 32) : ''
+    if (waPhone && !/^\+?\d{6,15}$/.test(waPhone)) return res.status(400).json({ error: 'Invalid WhatsApp number', code: 'invalid_phone' })
 
     // Race-free ticket numbers from a Postgres sequence (migration 026).
     // Fallback to max+1 only if the function isn't deployed yet.
@@ -49,16 +62,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       user_id: user.userId,
       subject,
       status: 'open',
-      whatsapp_phone: typeof whatsapp_phone === 'string' ? whatsapp_phone.slice(0, 32) : null,
+      whatsapp_phone: waPhone || null,
     }).select().single()
     if (error) {
       console.error('[support/tickets] insert error:', error.message)
-      return res.status(500).json({ error: 'Failed to create ticket' })
+      return res.status(500).json({ error: 'Failed to create ticket', code: 'server_error' })
     }
 
-    await db.from('support_messages').insert({
+    const { error: msgErr } = await db.from('support_messages').insert({
       ticket_id: ticket.id, sender_type: 'user', sender_id: user.userId, content: message,
     })
+    if (msgErr) {
+      console.error('[support/tickets] first message insert failed:', msgErr.message)
+      await db.from('support_tickets').delete().eq('id', ticket.id)
+      return res.status(500).json({ error: 'Failed to create ticket', code: 'server_error' })
+    }
     await sendAdminPush('support_ticket', { number: ticketNumber, from: userRow?.name || userRow?.email || 'Customer', subject: String(subject).slice(0, 120) }, { ticket_id: String(ticket.id) })
 
     const appUrl = appBaseUrl()
@@ -89,7 +107,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     } catch (e) { console.error('[support/tickets] admin email failed:', e instanceof Error ? e.message : e) }
 
     // WhatsApp confirmation via notification system
-    const userPhone = (userRow as any)?.phone
+    // The number given on the form wins over the account's phone.
+    const userPhone = waPhone || (userRow as any)?.phone
     if (userPhone) {
       try {
         const { sendNotification } = await import('@/lib/wa-notifications')

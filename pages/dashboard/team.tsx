@@ -166,6 +166,11 @@ export default function TeamPage() {
             {!isOwner && (
               <Notice tone="info">{t('memberNotice')}</Notice>
             )}
+            {isOwner && data?.seats?.limit > 0 && (
+              data.seats.used >= data.seats.limit
+                ? <Notice tone="warning" action={<Button size="xs" variant="secondary" href="/dashboard/billing">{t('upgrade')}</Button>}>{t('seatsFull', { limit: data.seats.limit })}</Notice>
+                : <p className="text-sm text-muted">{t('seatsUsed', { used: data.seats.used, limit: data.seats.limit })}</p>
+            )}
 
             {isLoading ? (
               <Card padding="none"><div className="space-y-3 p-5">{[0, 1, 2].map(i => <Skeleton key={i} className="h-14 w-full" />)}</div></Card>

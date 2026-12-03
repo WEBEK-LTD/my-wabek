@@ -10,7 +10,9 @@ import { sendOtpWhatsApp } from '@/lib/otp-sender'
 // The ONLY columns a user may change here. role, plan_id, sub_account_of,
 // is_active, email, api_key ... are never writable through this endpoint.
 const EDITABLE = ['name', 'language', 'timezone'] as const
-const LANGUAGES = ['en', 'ar', 'tr', 'fr', 'es']
+// UI languages. 'es' is not one (it used to be offered): a stored 'es' is
+// still returned as-is, but it can no longer be chosen.
+const LANGUAGES = ['en', 'ar', 'tr', 'fr']
 
 function normalizePhone(p: string): string {
   return p.replace(/[\s()-]/g, '')
@@ -34,15 +36,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if ('name' in updates) {
       if (typeof updates.name !== 'string' || updates.name.trim().length < 1 || updates.name.length > 100) {
-        return res.status(400).json({ error: 'Invalid name' })
+        return res.status(400).json({ error: 'Invalid name', code: 'invalid_name' })
       }
       updates.name = (updates.name as string).trim()
     }
     if ('language' in updates && !LANGUAGES.includes(updates.language as string)) {
-      return res.status(400).json({ error: 'Invalid language' })
+      return res.status(400).json({ error: 'Invalid language', code: 'invalid_input' })
     }
     if ('timezone' in updates && (typeof updates.timezone !== 'string' || updates.timezone.length > 64)) {
-      return res.status(400).json({ error: 'Invalid timezone' })
+      return res.status(400).json({ error: 'Invalid timezone', code: 'invalid_input' })
     }
 
     const { data: current } = await db.from('users').select('phone').eq('id', selfId).maybeSingle()
@@ -56,28 +58,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const oldPhone = current.phone ? normalizePhone(current.phone) : ''
 
       if (newPhone !== oldPhone) {
-        if (newPhone && !/^\+?\d{6,15}$/.test(newPhone)) return res.status(400).json({ error: 'Invalid phone number' })
+        if (newPhone && !/^\+?\d{6,15}$/.test(newPhone)) return res.status(400).json({ error: 'Invalid phone number', code: 'invalid_phone' })
 
         // New number → code goes to the new number. Removing the number →
         // code goes to the current number.
         const target = newPhone || oldPhone
         if (body.phone_otp) {
           if (!(await hitRateLimit(`phone-verify:${selfId}`, 10, 15 * 60))) {
-            return res.status(429).json({ error: 'Too many attempts. Please try again later.' })
+            return res.status(429).json({ error: 'Too many attempts. Please try again later.', code: 'rate_limited' })
           }
           const check = await verifyPendingOtp({ userId: selfId, purpose: 'phone_change', otp: body.phone_otp, phone: target })
-          if (!check.ok) return res.status(400).json({ error: check.error, requiresPhoneVerification: true })
+          if (!check.ok) return res.status(400).json({ error: check.error, code: 'invalid_code', requiresPhoneVerification: true })
           updates.phone = newPhone || null
           phoneStatus = newPhone ? 'updated' : 'removed'
         } else {
           if (!(await hitRateLimit(`otp-send:${selfId}`, 5, 15 * 60))) {
-            return res.status(429).json({ error: 'Too many verification codes requested. Please try again later.' })
+            return res.status(429).json({ error: 'Too many verification codes requested. Please try again later.', code: 'rate_limited' })
           }
           const expiryMinutes = Number(await getSetting('otp_expiry_minutes', 10)) || 10
           const code = await createPendingOtp({ userId: selfId, phone: target, purpose: 'phone_change', expiryMinutes })
           const sent = await sendOtpWhatsApp(target, `🔐 *WABEK Phone Verification*\n\nYour code: *${code}*\n\nExpires in ${expiryMinutes} minutes. Do not share this code.`, code)
           if (!sent) {
-            return res.status(503).json({ error: 'Could not send a verification code to this number. Please try again later.' })
+            return res.status(503).json({ error: 'Could not send a verification code to this number. Please try again later.', code: 'phone_code_unavailable' })
           }
           phoneStatus = 'verification_sent'
         }

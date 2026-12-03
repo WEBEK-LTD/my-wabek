@@ -1,20 +1,29 @@
 // @ts-nocheck
 import { useState, useEffect } from 'react'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { useQuery, useMutation } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   SwatchIcon, GlobeAltIcon, CheckCircleIcon, XCircleIcon, ClockIcon, MagnifyingGlassIcon,
   LifebuoyIcon, AdjustmentsHorizontalIcon, EyeIcon, BookOpenIcon, ChatBubbleLeftRightIcon, HomeIcon, UsersIcon,
+  ShieldCheckIcon,
 } from '@heroicons/react/24/outline'
 import { apiError } from '@/components/settings/Shared'
-import { Button, Card, Field, Input, PageHeader, Skeleton, Switch, Textarea, Table, TBody, TD, TH, THead, TR } from '@/components/ui'
+import { Badge, Button, Card, Field, Input, PageHeader, Skeleton, Switch, Textarea, Table, TBody, TD, TH, THead, TR } from '@/components/ui'
 import { CopyButton, Notice, PlanGate, SectionTitle, rich } from '@/components/settings/Shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/white-label'
 
-const DNS_TARGET = 'wabek.netlify.app'
+/** Same rule as the real theme (hooks/useWhiteLabel brandThemeCss): only light backgrounds are applied. */
+function isLight(hex) {
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex || '')) return false
+  let h = hex.slice(1)
+  if (h.length === 3) h = h.split('').map(c => c + c).join('')
+  const n = parseInt(h, 16)
+  const f = c => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255) > 0.75
+}
 
 export default function WhiteLabelPage() {
   return <PlanGate feature="allow_white_label"><WhiteLabelContent /></PlanGate>
@@ -36,6 +45,7 @@ function ColorField({ label, value, onChange }) {
 
 function WhiteLabelContent() {
   const { t } = useT(messages)
+  const qc = useQueryClient()
   const [dnsStatus, setDnsStatus] = useState(null) // null | 'ok' | 'pending' | 'error'
   const [dnsChecking, setDnsChecking] = useState(false)
 
@@ -70,7 +80,10 @@ function WhiteLabelContent() {
     (body) => axios.put('/api/white-label', body),
     {
       onSuccess: (r) => {
-        if (r.data.domain_status === 'configured') {
+        qc.invalidateQueries('white-label')
+        if (r.data.domain_status === 'verification_required') {
+          toast.success(t('savedNeedsVerify'))
+        } else if (r.data.domain_status === 'configured') {
           toast.success(t('savedDomain'))
         } else if (r.data.domain_status === 'netlify_error') {
           toast.success(t('savedSettings'))
@@ -83,8 +96,27 @@ function WhiteLabelContent() {
     }
   )
 
+  const verifyMut = useMutation(
+    () => axios.post('/api/white-label', { action: 'verify_domain' }).then(r => r.data),
+    {
+      onSuccess: (d) => {
+        qc.invalidateQueries('white-label')
+        if (d.domain_status === 'configured') toast.success(t('verifiedToast'))
+        else toast(t('verifiedNetlifyError'))
+      },
+      onError: (e) => toast.error(e?.response?.data?.code === 'domain_txt_missing' ? t('txtNotFound') : apiError(e, t('saveError'))),
+    }
+  )
+
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }))
-  const subdomain = form.custom_domain?.split('.').slice(0, -2).join('.') || 'app'
+  // DNS instructions come from the server (target host from config, public-suffix-aware host name).
+  const savedDomain = data?.domain?.domain || null
+  const domainDirty = (form.custom_domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') !== (savedDomain || '')
+  const dns = !domainDirty ? data?.domain?.dns : null
+  const dnsTarget = dns?.target || data?.dns_target || ''
+  const hostName = dns?.host || '—'
+  const verification = !domainDirty ? data?.domain?.verification : null
+  const domainVerified = !domainDirty && !!savedDomain && data?.domain?.verified
 
   return (
     <DashboardLayout title={t('pageTitle')}>
@@ -115,7 +147,10 @@ function WhiteLabelContent() {
                     <Input value={form.brand_logo} onChange={e => set('brand_logo', e.target.value)} placeholder="https://..." dir="ltr" />
                   </Field>
                   <ColorField label={t('primaryColor')} value={form.brand_color} onChange={v => set('brand_color', v)} />
-                  <ColorField label={t('bgColor')} value={form.brand_secondary_color} onChange={v => set('brand_secondary_color', v)} />
+                  <div>
+                    <ColorField label={t('bgColor')} value={form.brand_secondary_color} onChange={v => set('brand_secondary_color', v)} />
+                    <p className="mt-1 text-xs text-muted">{t('bgColorHint')}</p>
+                  </div>
                   <Field label={t('faviconUrl')} className="sm:col-span-2">
                     <Input value={form.favicon_url} onChange={e => set('favicon_url', e.target.value)} placeholder="https://..." dir="ltr" />
                   </Field>
@@ -124,7 +159,10 @@ function WhiteLabelContent() {
 
               {/* Domain */}
               <Card>
-                <SectionTitle icon={GlobeAltIcon} title={t('domainTitle')} subtitle={t('domainSubtitle')} />
+                <SectionTitle icon={GlobeAltIcon} title={t('domainTitle')} subtitle={t('domainSubtitle')}
+                  action={savedDomain && !domainDirty ? (domainVerified
+                    ? <Badge tone="success" dot size="sm">{t('verifiedBadge')}</Badge>
+                    : <Badge tone="warning" dot size="sm">{t('unverifiedBadge')}</Badge>) : undefined} />
                 <Field label={t('domain')}>
                   <div className="flex gap-2">
                     <Input value={form.custom_domain} onChange={e => { set('custom_domain', e.target.value); setDnsStatus(null) }} placeholder="app.mycompany.com" dir="ltr" wrapperClassName="flex-1" className="flex-1" />
@@ -144,14 +182,46 @@ function WhiteLabelContent() {
                     <TBody>
                       <TR>
                         <TD><code className="font-mono text-ink">CNAME</code></TD>
-                        <TD><code dir="ltr" className="font-mono text-ink">{subdomain}</code></TD>
-                        <TD><code dir="ltr" className="font-mono text-ink">{DNS_TARGET}</code></TD>
-                        <TD align="end"><CopyButton text={DNS_TARGET} label={t('copyValue')} /></TD>
+                        <TD><code dir="ltr" className="font-mono text-ink">{hostName}</code></TD>
+                        <TD><code dir="ltr" className="font-mono text-ink">{dnsTarget}</code></TD>
+                        <TD align="end">{dnsTarget && <CopyButton text={dnsTarget} label={t('copyValue')} />}</TD>
                       </TR>
                     </TBody>
                   </Table>
+                  {savedDomain && !domainDirty && (
+                    <p className="border-t border-line-soft px-4 py-2 text-xs text-muted">{t('recordFullName', { name: savedDomain })}</p>
+                  )}
                   <p className="border-t border-line-soft px-4 py-2.5 text-xs text-muted">{t('propagation')}</p>
                 </div>
+                {dns?.apex && <Notice tone="warning" className="mt-3">{t('apexNote', { zone: dns.zone })}</Notice>}
+                {domainDirty && form.custom_domain ? (
+                  <p className="mt-3 text-xs text-muted">{t('saveFirst')}</p>
+                ) : verification ? (
+                  <div className="mt-4 overflow-hidden rounded-card border border-warning/30">
+                    <div className="flex items-start gap-3 border-b border-line-soft bg-warning-bg/50 px-4 py-3">
+                      <ShieldCheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-ink">{t('verifyTitle')}</p>
+                        <p className="mt-0.5 text-xs text-muted">{t('verifyBody')}</p>
+                      </div>
+                    </div>
+                    <Table minWidth={420} dense caption={t('verifyTitle')} wrapperClassName="rounded-none border-0">
+                      <THead><TR><TH>{t('th_type')}</TH><TH>{t('th_name')}</TH><TH>{t('th_value')}</TH><TH align="end"><span className="sr-only">{t('th_copy')}</span></TH></TR></THead>
+                      <TBody>
+                        <TR>
+                          <TD><code className="font-mono text-ink">TXT</code></TD>
+                          <TD><code dir="ltr" className="break-all font-mono text-ink">{verification.host}</code></TD>
+                          <TD><code dir="ltr" className="break-all font-mono text-ink">{verification.value}</code></TD>
+                          <TD align="end"><CopyButton text={verification.value} label={t('copyValue')} /></TD>
+                        </TR>
+                      </TBody>
+                    </Table>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-4 py-2.5">
+                      <p className="text-xs text-muted">{t('recordFullName', { name: verification.name })}</p>
+                      <Button size="sm" icon={ShieldCheckIcon} loading={verifyMut.isLoading} onClick={() => verifyMut.mutate()}>{t('verifyBtn')}</Button>
+                    </div>
+                  </div>
+                ) : null}
                 <Notice tone="warning" className="mt-3" title={t('cloudflareTitle')}>
                   {rich(t('cloudflareBody'), { mode: <strong dir="ltr">DNS only</strong> })}
                 </Notice>
@@ -194,8 +264,8 @@ function WhiteLabelContent() {
                   <span className="h-2.5 w-2.5 rounded-full bg-[#F28B9B]" /><span className="h-2.5 w-2.5 rounded-full bg-[#F5C26B]" /><span className="h-2.5 w-2.5 rounded-full bg-[#8BE07A]" />
                   <span className="ms-2 flex-1 truncate rounded-md bg-white px-2 py-0.5 text-[11px] text-[#4A6668]" dir="ltr">{form.custom_domain || 'app.mycompany.com'}</span>
                 </div>
-                <div className="flex min-h-[15rem]" style={{ backgroundColor: form.brand_secondary_color }}>
-                  <div className="flex w-32 flex-col gap-2 p-3" style={{ backgroundColor: form.brand_color }}>
+                <div className="flex min-h-[15rem]" style={{ backgroundColor: isLight(form.brand_secondary_color) ? form.brand_secondary_color : '#F3F7F6' }}>
+                  <div className="flex w-32 flex-col gap-2 bg-[#04282C] p-3">
                     <div className="mb-2 flex items-center gap-1.5">
                       {form.brand_logo && !logoError ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -206,10 +276,14 @@ function WhiteLabelContent() {
                       <span className="truncate text-[11px] font-bold text-white">{form.brand_name || t('previewBrand')}</span>
                     </div>
                     {[HomeIcon, ChatBubbleLeftRightIcon, UsersIcon].map((I, i) => (
-                      <span key={i} className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] text-white ${i === 0 ? 'bg-white/25' : 'opacity-80'}`}>
+                      <span key={i} className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] text-white ${i === 0 ? '' : 'opacity-80'}`}
+                        style={i === 0 ? { backgroundColor: form.brand_color } : undefined}>
                         <I className="h-3 w-3" aria-hidden="true" /><span className="h-1.5 w-12 rounded-full bg-white/60" />
                       </span>
                     ))}
+                    <span className="mt-auto text-center text-[8px] leading-tight text-white/70">
+                      {form.custom_footer || (form.hide_powered_by ? '' : t('poweredBy'))}
+                    </span>
                   </div>
                   <div className="flex flex-1 flex-col gap-2 p-3">
                     <span className="h-2.5 w-20 rounded-full bg-black/15" />
@@ -220,10 +294,8 @@ function WhiteLabelContent() {
                     <span className="mt-auto inline-flex w-fit rounded-md px-2.5 py-1 text-[10px] font-semibold text-white" style={{ backgroundColor: form.brand_color }}>{t('primaryButton')}</span>
                   </div>
                 </div>
-                <div className="border-t border-black/5 bg-white px-3 py-1.5 text-center text-[10px] text-[#4A6668]">
-                  {form.custom_footer || (form.hide_powered_by ? '' : t('poweredBy'))}
-                </div>
               </div>
+              <p className="text-xs text-muted">{t('previewNote')}</p>
               {form.brand_logo && logoError && <p className="text-xs text-danger">{t('logoError')}</p>}
             </div>
           </div>

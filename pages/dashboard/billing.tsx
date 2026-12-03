@@ -6,7 +6,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   CreditCardIcon, ArrowTopRightOnSquareIcon, BoltIcon, LockClosedIcon, CalendarDaysIcon,
-  ArrowPathIcon, ExclamationTriangleIcon, ReceiptPercentIcon,
+  ArrowPathIcon, ExclamationTriangleIcon, ReceiptPercentIcon, DevicePhoneMobileIcon, UserGroupIcon,
 } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/router'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '@/components/ui'
@@ -53,11 +53,19 @@ export default function BillingPage() {
   const plans = data?.plans || []
   const sub = data?.subscription
   const currentPlanId = sub?.plan_id || null
-  // Admin Assigned = has plan but no stripe subscription ID at all
-  const isManualSub = sub?.id === 'manual' && !sub?.stripe_subscription_id
+  // Who bills the subscription: stripe / stripe_connect / apple / manual (gift or admin).
+  const provider = sub?.provider || (sub?.stripe_subscription_id ? (String(sub.stripe_subscription_id).startsWith('apple:') ? 'apple' : 'stripe') : 'manual')
+  const isManualSub = provider === 'manual'
+  const isApple = provider === 'apple'
+  const isStripeSub = provider === 'stripe' || provider === 'stripe_connect'
+  const pastDue = sub?.status === 'past_due'
+  const isMember = !!data?.is_member || !!me?.member_role
+  const canManage = isStripeSub && !isMember
   const periodEnd = sub?.current_period_end ? new Date(sub.current_period_end) : null
   const hasYearly = plans.some(p => p.price_yearly > 0)
   const maxSaving = Math.max(0, ...plans.map(yearlySaving))
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [cancelOffered, setCancelOffered] = useState(false)
 
   useEffect(() => {
     if (router.query.success) {
@@ -75,8 +83,8 @@ export default function BillingPage() {
     body => axios.post('/api/billing', { action: 'checkout', ...body }).then(r => r.data),
     { onSuccess: d => { if (d.url) window.location.href = d.url }, onError: e => {
       const msg = apiError(e, t('stripeError'))
-      if (e?.response?.status === 409) {
-        // Already subscribed → plan changes / cancellation go through Manage billing.
+      // Already subscribed (Stripe) → plan changes / cancellation go through Manage billing.
+      if (e?.response?.data?.code === 'already_subscribed') {
         setAlreadySubscribed(msg)
         return
       }
@@ -85,14 +93,28 @@ export default function BillingPage() {
   )
   const portalMut = useMutation(
     () => axios.post('/api/billing', { action: 'portal' }).then(r => r.data),
-    { onSuccess: d => { if (d.url) window.location.href = d.url }, onError: e => toast.error(apiError(e, t('portalNotConfigured'))) }
+    { onSuccess: d => { if (d.url) window.location.href = d.url }, onError: e => {
+      // A reseller's Stripe account without a customer portal: cancel here instead.
+      if (e?.response?.data?.can_cancel) setCancelOffered(true)
+      toast.error(apiError(e, t('portalNotConfigured')))
+    } }
+  )
+  const cancelMut = useMutation(
+    () => axios.post('/api/billing', { action: 'cancel' }).then(r => r.data),
+    {
+      onSuccess: d => {
+        setCancelOpen(false)
+        toast.success(d?.current_period_end ? t('cancelled', { date: fmtDate(d.current_period_end) }) : t('cancelledNoDate'))
+        qc.invalidateQueries('billing')
+      },
+      onError: e => toast.error(apiError(e, t('stripeError'))),
+    }
   )
   const redeemMut = useMutation(
     code => axios.post('/api/billing/redeem-gift', { code }).then(r => r.data),
     {
       onSuccess: r => { toast.success(t('giftActivated', { plan: r.plan, days: r.duration_days })); qc.invalidateQueries('billing') },
-      // The redeem endpoint answers in English without a code: 404 = invalid/used code, 409 = paid plan active.
-      onError: e => toast.error(e?.response?.status === 404 ? t('giftInvalid') : e?.response?.status === 409 ? t('giftActiveSub') : apiError(e, t('giftInvalid'))),
+      onError: e => toast.error(apiError(e, t('giftInvalid'))),
     }
   )
 
@@ -107,10 +129,28 @@ export default function BillingPage() {
     )
   }
 
-  const choose = (plan, priceId) => {
+  const choose = (plan, planCycle) => {
     setPendingPlanId(plan.id)
-    checkoutMut.mutate({ plan_id: plan.id, billing_cycle: cycle, price_id: priceId, reseller_id: plan.reseller_id, reseller_plan_id: plan.reseller_plan_id })
+    checkoutMut.mutate({ plan_id: plan.id, billing_cycle: planCycle, reseller_plan_id: plan.reseller_plan_id })
   }
+
+  // Sub-account: the owner's plan applies; nothing to buy here.
+  if (data?.sub_account) {
+    return (
+      <DashboardLayout title={t('pageTitle')}>
+        <div className="space-y-6">
+          <PageHeader eyebrow={t('eyebrow')} title={t('title')} />
+          <Notice tone="info" icon={UserGroupIcon} title={t('subAccountTitle')}>{t('subAccountBody')}</Notice>
+        </div>
+      </DashboardLayout>
+    )
+  }
+
+  const manageButton = (variant) => canManage ? (
+    <Button variant={variant} icon={ArrowTopRightOnSquareIcon} loading={portalMut.isLoading} onClick={() => portalMut.mutate()}>{variant === 'secondary' ? t('manageBilling') : t('manageSub')}</Button>
+  ) : isApple ? (
+    <Button variant={variant} icon={DevicePhoneMobileIcon} href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener noreferrer">{t('appStoreOpen')}</Button>
+  ) : undefined
 
   return (
     <DashboardLayout title={t('pageTitle')}>
@@ -119,10 +159,19 @@ export default function BillingPage() {
           eyebrow={t('eyebrow')}
           title={t('title')}
           description={t('description')}
-          actions={!isManualSub && sub?.stripe_subscription_id
-            ? <Button variant="secondary" icon={ArrowTopRightOnSquareIcon} loading={portalMut.isLoading} onClick={() => portalMut.mutate()}>{t('manageBilling')}</Button>
-            : undefined}
+          actions={manageButton('secondary')}
         />
+
+        {isMember && <Notice tone="info">{t('memberNotice')}</Notice>}
+        {isApple && (
+          <Notice tone="info" icon={DevicePhoneMobileIcon} title={t('appStoreTitle')}>{t('appStoreBody')}</Notice>
+        )}
+        {pastDue && isStripeSub && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('pastDueTitle')} action={manageButton('secondary')}>{t('pastDueBody')}</Notice>
+        )}
+        {cancelOffered && canManage && !sub?.cancel_at_period_end && (
+          <Notice tone="info" action={<Button size="sm" variant="danger-soft" onClick={() => setCancelOpen(true)}>{t('cancelSub')}</Button>}>{t('cancelDesc')}</Notice>
+        )}
 
         {/* Current plan + usage */}
         {isLoading ? (
@@ -141,28 +190,34 @@ export default function BillingPage() {
                   <p className="text-[13px] text-deep-muted">{t('currentPlan')}</p>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2">
                     <h2 className="text-2xl font-bold text-deep-ink">{sub.plans?.name || t('active')}</h2>
-                    <Badge tone="success" dot size="sm">{t('active')}</Badge>
-                    {isManualSub && <Badge tone="neutral" size="sm">{t('adminAssigned')}</Badge>}
+                    {pastDue
+                      ? <Badge tone="warning" dot size="sm">{t('statusPastDue')}</Badge>
+                      : sub.status === 'trialing'
+                        ? <Badge tone="brand" dot size="sm">{t('statusTrialing')}</Badge>
+                        : <Badge tone="success" dot size="sm">{t('active')}</Badge>}
+                    {isManualSub && <Badge tone="neutral" size="sm">{sub.id === 'manual' ? t('adminAssigned') : t('giftOrAdmin')}</Badge>}
+                    {isApple && <Badge tone="neutral" size="sm">{t('appStoreTitle')}</Badge>}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-deep-muted">
                     {!isManualSub && sub.billing_cycle && <span className="flex items-center gap-1.5"><ArrowPathIcon className="h-4 w-4" aria-hidden="true" />{sub.billing_cycle === 'yearly' ? t('billedYearly') : t('billedMonthly')}</span>}
-                    {periodEnd && (
+                    {periodEnd ? (
                       <span className="flex items-center gap-1.5">
                         {sub.cancel_at_period_end ? <ExclamationTriangleIcon className="h-4 w-4 text-[#F5C26B]" aria-hidden="true" /> : <CalendarDaysIcon className="h-4 w-4" aria-hidden="true" />}
-                        {t(sub.cancel_at_period_end ? 'endsOn' : 'renewsOn', { date: fmtDate(periodEnd) })}
+                        {/* Only a paid subscription renews; a gift / admin plan just ends. */}
+                        {t(sub.cancel_at_period_end || isManualSub ? 'endsOn' : 'renewsOn', { date: fmtDate(periodEnd) })}
                       </span>
-                    )}
+                    ) : isManualSub ? (
+                      <span className="flex items-center gap-1.5"><CalendarDaysIcon className="h-4 w-4" aria-hidden="true" />{t('noExpiry')}</span>
+                    ) : null}
                   </div>
                 </div>
-                {!isManualSub && sub.stripe_subscription_id && (
-                  <Button variant="on-deep" icon={ArrowTopRightOnSquareIcon} loading={portalMut.isLoading} onClick={() => portalMut.mutate()}>{t('manageSub')}</Button>
-                )}
+                {manageButton('on-deep')}
               </div>
             </div>
             <div className="space-y-3 p-5 sm:p-6">
               <p className="text-sm font-medium text-ink">{t('usage')}</p>
               <UsageMeters plan={sub.plans} usage={usage} loading={statsLoading} />
-              {!isManualSub && sub.stripe_subscription_id && (
+              {canManage && (
                 <p className="flex items-center gap-2 text-xs text-muted">
                   <ReceiptPercentIcon className="h-4 w-4" aria-hidden="true" />
                   {t('invoicesHint')}
@@ -205,15 +260,16 @@ export default function BillingPage() {
                 isCurrent={currentPlanId === plan.id}
                 isPopular={plan.sort_order === 1 || plan.name?.toLowerCase() === 'pro'}
                 hasSub={!!sub}
+                readOnly={isMember || isApple}
                 choosing={checkoutMut.isLoading && pendingPlanId === plan.id}
-                onChoose={priceId => choose(plan, priceId)}
+                onChoose={planCycle => choose(plan, planCycle)}
               />
             ))}
           </div>
         )}
 
         <div className="grid gap-5 md:grid-cols-[minmax(0,420px)_1fr] md:items-start">
-          <GiftCodeCard loading={redeemMut.isLoading} onRedeem={(code, done) => redeemMut.mutate(code, { onSuccess: done })} />
+          {!isMember && <GiftCodeCard loading={redeemMut.isLoading} onRedeem={(code, done) => redeemMut.mutate(code, { onSuccess: done })} />}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted md:pt-4">
             <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{t('securePayments')}</span>
             <a href="/legal/refund" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('refundPolicy')}</a>
@@ -230,6 +286,18 @@ export default function BillingPage() {
         title={t('alreadyTitle')}
         description={t('alreadyDesc')}
         confirmLabel={t('openBilling')}
+        cancelLabel={t('notNow')}
+      />
+
+      <ConfirmDialog
+        destructive
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        onConfirm={() => cancelMut.mutate()}
+        loading={cancelMut.isLoading}
+        title={t('cancelTitle')}
+        description={t('cancelDesc')}
+        confirmLabel={t('cancelConfirm')}
         cancelLabel={t('notNow')}
       />
     </DashboardLayout>

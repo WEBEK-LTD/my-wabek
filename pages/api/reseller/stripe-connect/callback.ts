@@ -46,9 +46,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.redirect(`${appUrl}/dashboard/reseller?tab=settings&error=stripe_error`)
     }
 
+    // Only the account id is kept: the platform acts on the connected account
+    // with its own secret key + the Stripe-Account header, so the OAuth
+    // access / refresh tokens are not needed and are never stored.
     const {
-      access_token,
-      refresh_token,
       stripe_user_id,       // Their Stripe account ID e.g. acct_xxx
       stripe_publishable_key,
     } = tokenData
@@ -62,16 +63,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Save to reseller profile (keep the existing row id if there is one)
     const { data: existing } = await db.from('reseller_profiles').select('id').eq('user_id', userId).maybeSingle()
-    await db.from('reseller_profiles').upsert({
+    const { error: saveErr } = await db.from('reseller_profiles').upsert({
       id: existing?.id || uuidv4(),
       user_id: userId,
       payment_method: 'stripe_own',
       stripe_connect_account_id: stripe_user_id,
-      stripe_connect_access_token: access_token,
-      stripe_connect_refresh_token: refresh_token,
+      stripe_connect_access_token: null,
+      stripe_connect_refresh_token: null,
       own_stripe_publishable_key: stripe_publishable_key,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' })
+    if (saveErr) {
+      console.error('Stripe Connect callback save failed:', saveErr.message)
+      return res.redirect(`${appUrl}/dashboard/reseller?tab=settings&error=server_error`)
+    }
 
     return res.redirect(`${appUrl}/dashboard/reseller?tab=settings&success=stripe_connected`)
   } catch (e) {

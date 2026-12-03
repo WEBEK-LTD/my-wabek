@@ -1,6 +1,7 @@
 import Papa from 'papaparse'
 import { localeFor } from '@/lib/i18n-local'
 import { currentLang, errorBody, knownCodeMessage, tc, translateServerMessage } from '@/components/campaigns/shared'
+import { apiCodeMessage } from '@/lib/api-error-text'
 
 /**
  * Date helpers for the analytics-style pages. Pass `locale` from useT(); when
@@ -64,6 +65,8 @@ export function apiError(e: unknown, fallback?: string): string {
   const data = errorBody(e)
   const known = knownCodeMessage(data)
   if (known) return known
+  const coded = apiCodeMessage(data, currentLang())
+  if (coded) return coded
   if (data?.detail) return data.detail
   if (data?.error) return translateServerMessage(String(data.error))
   if (!data && (e as Error)?.message === 'Network Error') return tc('err_network')

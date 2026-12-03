@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import dns from 'dns'
 import { promisify } from 'util'
+import { dnsTarget } from '@/lib/white-label-domain'
 
 const resolveCname = promisify(dns.resolveCname)
 const resolve4 = promisify(dns.resolve4)
@@ -16,18 +17,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'domain required' })
   }
 
-  const clean = domain.toLowerCase().trim().replace(/^https?:\/\//, '').split('/')[0]
+  const clean = domain.toLowerCase().trim().replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.$/, '')
+  if (!/^[a-z0-9.-]{3,253}$/.test(clean)) return res.status(400).json({ error: 'Invalid domain', code: 'invalid_domain' })
 
   try {
     // Try CNAME lookup
     const cnames = await resolveCname(clean)
-    const appHost = (process.env.NEXT_PUBLIC_NETLIFY_URL || process.env.NEXT_PUBLIC_APP_URL || 'wabek.netlify.app').replace(/^https?:\/\//, '').split('/')[0]
-    const pointsToUs = cnames.some(c =>
-      c === appHost ||
-      c.endsWith('.' + appHost) ||
-      c.includes('netlify') ||
-      c.includes('waabek')
-    )
+    const target = dnsTarget()
+    const appHost = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/^https?:\/\//, '').split('/')[0].toLowerCase()
+    const pointsToUs = cnames.some(raw => {
+      const c = raw.toLowerCase().replace(/\.$/, '')
+      return c === target || (!!appHost && c === appHost)
+    })
     if (pointsToUs) {
       return res.status(200).json({ status: 'ok', cname: cnames[0] })
     }

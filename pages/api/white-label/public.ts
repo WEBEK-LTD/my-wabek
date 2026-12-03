@@ -1,5 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
+import { checkPlanFeature } from '@/lib/middleware'
+import { isMissingDbObject } from '@/lib/db-compat'
 
 const LEGACY_LOGO = /res\.cloudinary\.com\/dkl7ntpgw\//
 /** Official logo as an absolute URL (this response is also read by plugins on other origins). */
@@ -41,15 +43,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!/^[a-z0-9.-]{1,253}$/.test(cleanDomain)) return res.status(200).json({ settings: null })
 
-  // Branding columns only — never user_id or anything account-related.
-  const { data } = await db
-    .from('white_label_settings')
-    .select('brand_name, brand_logo, brand_color, brand_secondary_color, custom_domain, favicon_url, support_email, support_whatsapp, hide_powered_by, custom_css, custom_footer')
-    .ilike('custom_domain', cleanDomain)
-    .limit(1)
-    .maybeSingle()
+  // Branding columns only are returned — never user_id or anything account-related.
+  const BRAND_COLS = 'brand_name, brand_logo, brand_color, brand_secondary_color, custom_domain, favicon_url, support_email, support_whatsapp, hide_powered_by, custom_css, custom_footer'
+  let r = await db.from('white_label_settings')
+    .select(`${BRAND_COLS}, user_id, domain_verified`)
+    .ilike('custom_domain', cleanDomain).limit(1).maybeSingle()
+  if (r.error && isMissingDbObject(r.error)) {
+    // Before migration 043 (no domain_verified): every saved domain is a legacy, accepted one.
+    r = await db.from('white_label_settings')
+      .select(`${BRAND_COLS}, user_id`)
+      .ilike('custom_domain', cleanDomain).limit(1).maybeSingle()
+  }
+  const row = r.data as Record<string, unknown> | null
+
+  // Branding is only served for a domain whose ownership was verified and
+  // while the owner's plan includes white-label.
+  let settings: Record<string, unknown> | null = null
+  if (row && row.domain_verified !== false && typeof row.user_id === 'string' && await checkPlanFeature(row.user_id, 'allow_white_label')) {
+    const { user_id: _u, domain_verified: _v, ...brand } = row
+    settings = brand
+  }
 
   // Cache for 5 minutes
   res.setHeader('Cache-Control', 'public, s-maxage=300')
-  return res.status(200).json({ settings: data || null })
+  return res.status(200).json({ settings })
 }

@@ -6,17 +6,17 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   PlusIcon, UserGroupIcon, NoSymbolIcon, CheckCircleIcon, SignalIcon, UsersIcon, ChatBubbleLeftRightIcon,
-  ShieldCheckIcon, BookOpenIcon,
+  ShieldCheckIcon, BookOpenIcon, MegaphoneIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, StatCard,
 } from '@/components/ui'
-import { CardsSkeleton, ErrorState, PlanGate, apiError } from '@/components/settings/Shared'
+import { CardsSkeleton, ErrorState, Notice, PlanGate, apiError } from '@/components/settings/Shared'
 import { fmtLimit } from '@/components/settings/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/sub-accounts'
 
-const EMPTY_FORM = { name: '', email: '', password: '', max_contacts: -1, max_instances: 1, max_messages_month: 1000 }
+const EMPTY_FORM = { name: '', email: '', password: '', max_contacts: -1, max_instances: 1, max_messages_month: 1000, max_campaigns: -1 }
 
 export default function SubAccountsPage() {
   return <PlanGate feature="allow_sub_accounts"><SubAccountsContent /></PlanGate>
@@ -32,6 +32,8 @@ function SubAccountsContent() {
   const { data, isLoading, isError, error, refetch } = useQuery('sub-accounts', () => axios.get('/api/sub-accounts').then(r => r.data))
   const accounts = data?.accounts || []
   const activeCount = accounts.filter(a => a.user?.is_active).length
+  const seatLimit = typeof data?.limit === 'number' && data.limit > 0 ? data.limit : null
+  const seatsFull = data && data.can_create === false
 
   const suspendMut = useMutation(
     id => axios.delete(`/api/sub-accounts/${id}`),
@@ -74,6 +76,12 @@ function SubAccountsContent() {
           }
         />
 
+        {seatsFull && seatLimit ? (
+          <Notice tone="warning" action={<Button size="xs" variant="secondary" href="/dashboard/billing">{t('upgrade')}</Button>}>{t('seatsFull', { limit: seatLimit })}</Notice>
+        ) : seatLimit ? (
+          <p className="text-sm text-muted">{t('seatsUsed', { used: activeCount, limit: seatLimit })}</p>
+        ) : null}
+
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5">
           <StatCard label={t('statAll')} value={String(accounts.length)} icon={UserGroupIcon} loading={isLoading} />
           <StatCard label={t('statActive')} value={String(activeCount)} icon={CheckCircleIcon} loading={isLoading} />
@@ -110,11 +118,12 @@ function SubAccountsContent() {
                       <p className="mt-0.5 text-xs text-muted">{t('createdOn', { date: fmtDate(acc.user?.created_at) })}</p>
                     </div>
                   </div>
-                  <dl className="grid grid-cols-3 divide-x divide-line-soft border-y border-line-soft bg-surface-2/50 text-center rtl:divide-x-reverse">
+                  <dl className="grid grid-cols-2 divide-x divide-line-soft border-y border-line-soft bg-surface-2/50 text-center sm:grid-cols-4 rtl:divide-x-reverse">
                     {[
                       { icon: SignalIcon, label: t('limNumbers'), value: fmtLimit(acc.max_instances, lang) },
                       { icon: UsersIcon, label: t('limContacts'), value: fmtLimit(acc.max_contacts, lang) },
                       { icon: ChatBubbleLeftRightIcon, label: t('limMessages'), value: fmtLimit(acc.max_messages_month, lang) },
+                      { icon: MegaphoneIcon, label: t('limCampaigns'), value: fmtLimit(acc.max_campaigns ?? -1, lang) },
                     ].map(s => (
                       <div key={s.label} className="px-2 py-3">
                         <dt className="flex items-center justify-center gap-1 text-[11px] text-muted"><s.icon className="h-3.5 w-3.5" aria-hidden="true" />{s.label}</dt>
@@ -176,15 +185,18 @@ function SubAccountsContent() {
           </div>
           <fieldset className="rounded-card border border-line-soft bg-surface-2/60 p-4">
             <legend className="px-1 text-sm font-medium text-ink">{t('limits')}</legend>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('fNumbers')}>
                 <Input type="number" min={1} value={form.max_instances} onChange={num('max_instances')} dir="ltr" />
               </Field>
               <Field label={t('fContacts')} hint={t('fContactsHint')}>
                 <Input type="number" value={form.max_contacts} onChange={num('max_contacts')} dir="ltr" />
               </Field>
-              <Field label={t('fMessages')}>
-                <Input type="number" value={form.max_messages_month} onChange={num('max_messages_month')} dir="ltr" />
+              <Field label={t('fMessages')} hint={t('fContactsHint')}>
+                <Input type="number" min={-1} value={form.max_messages_month} onChange={num('max_messages_month')} dir="ltr" />
+              </Field>
+              <Field label={t('fCampaigns')} hint={t('fContactsHint')}>
+                <Input type="number" min={-1} value={form.max_campaigns} onChange={num('max_campaigns')} dir="ltr" />
               </Field>
             </div>
           </fieldset>

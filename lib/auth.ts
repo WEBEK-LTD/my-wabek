@@ -431,7 +431,11 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
 
   if (existing) {
     if (existing.is_active === false) return { ok: false, status: 403, error: 'Account suspended', code: 'account_suspended' }
-    await db.from('users').update({ ...(avatar ? { avatar_url: avatar } : {}) }).eq('id', existing.id)
+    if (avatar && avatar !== existing.avatar_url) {
+      // Best effort: users.avatar_url only exists from migration 043.
+      const { error: avErr } = await db.from('users').update({ avatar_url: avatar }).eq('id', existing.id)
+      if (avErr && !/avatar_url/.test(avErr.message || '')) console.error('[oauth] avatar update failed:', avErr.message)
+    }
     return { ok: true, user: existing, avatar }
   }
 
@@ -454,7 +458,12 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
     ...(avatar ? { avatar_url: avatar } : {}),
     created_at: new Date().toISOString(),
   }
-  const { error: insertError } = await db.from('users').insert(newUser)
+  let { error: insertError } = await db.from('users').insert(newUser)
+  if (insertError && avatar && /avatar_url/.test(insertError.message || '')) {
+    // Before migration 043 there is no avatar_url column: sign up without the picture.
+    const { avatar_url: _a, ...withoutAvatar } = newUser as typeof newUser & { avatar_url?: string }
+    ;({ error: insertError } = await db.from('users').insert(withoutAvatar))
+  }
   if (insertError) {
     console.error('[oauth] user insert failed:', insertError.message)
     return { ok: false, status: 500, error: 'Failed to create user', code: 'server_error' }
