@@ -103,9 +103,15 @@ export function resolveProvider(instance: { instance_type?: string; type?: strin
   return 'cloud_api'  // default to cloud_api
 }
 
+// Built-in Meta template per key. Must stay in sync with TEMPLATE_MAP in
+// lib/wa-notifications.ts (names + parameters) and the admin page
+// /admin/wa-templates; admins can rename each one (system_settings.wa_templates).
 export const TEMPLATES = {
   OTP:                  'wabek_otp',
   WELCOME:              'welcome_message_v2',
+  WELCOME_V1:           'welcome_message',
+  SUPPORT_TICKET_OPEN:  'support_ticket_update',
+  // Support replies use support_ticket_update with {{customer_name}}.
   SUPPORT_REPLY:        'support_ticket_update',
   AI_FOLLOWUP:          'ai_assistant_followup',
   PAYMENT_REMINDER:     'payment_reminder',
@@ -322,17 +328,57 @@ export async function isInWindow(userId: string, phone: string, instanceId?: str
   return diff < hours24
 }
 
-/** Get template config from system_settings or use default */
-export async function getTemplateName(templateKey: TemplateKey): Promise<string> {
-  const db = supabaseAdmin()
-  const { data } = await db
-    .from('system_settings')
-    .select('value')
-    .eq('key', 'wa_templates')
-    .maybeSingle()
+/**
+ * "Window behaviour" settings (/admin/wa-templates): the template a flow uses
+ * once the 24-hour window has closed, when the caller did not pick one.
+ */
+export const WINDOW_DEFAULT_SETTING: Partial<Record<NonNullable<SmartSendParams['source']>, string>> = {
+  campaign: 'default_campaign_template',
+  support_reply: 'default_support_template',
+  ai_assistant: 'default_ai_template',
+}
 
-  const config = data?.value as Record<string, string> | null
-  return config?.[templateKey] || TEMPLATES[templateKey]
+// Short cache: smartSend reads the config on every send.
+let templateConfigCache: { value: Record<string, string>; exp: number } | null = null
+
+/** Admin template config (system_settings.wa_templates): key renames + window defaults. */
+export async function getTemplateConfig(): Promise<Record<string, string>> {
+  if (templateConfigCache && templateConfigCache.exp > Date.now()) return templateConfigCache.value
+  try {
+    const { data } = await supabaseAdmin()
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'wa_templates')
+      .maybeSingle()
+    let v: unknown = data?.value
+    if (typeof v === 'string') { try { v = JSON.parse(v) } catch { v = null } }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+    const out: Record<string, string> = {}
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (typeof val === 'string' && val.trim()) out[k] = val.trim()
+    }
+    templateConfigCache = { value: out, exp: Date.now() + 30_000 }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** The flow's window default template (see WINDOW_DEFAULT_SETTING), if the admin set one. */
+export async function getWindowDefaultTemplate(source?: SmartSendParams['source'] | string | null): Promise<string | null> {
+  const settingKey = source ? WINDOW_DEFAULT_SETTING[source as NonNullable<SmartSendParams['source']>] : undefined
+  if (!settingKey) return null
+  return (await getTemplateConfig())[settingKey] || null
+}
+
+/**
+ * Template name for a key: the flow's window default (when `source` has one
+ * and it is set) → the admin's rename of this key → the built-in name.
+ */
+export async function getTemplateName(templateKey: TemplateKey, source?: SmartSendParams['source'] | string | null): Promise<string> {
+  const config = await getTemplateConfig()
+  const settingKey = source ? WINDOW_DEFAULT_SETTING[source as NonNullable<SmartSendParams['source']>] : undefined
+  return (settingKey && config[settingKey]) || config[templateKey] || TEMPLATES[templateKey]
 }
 
 /** Main smart send function */
@@ -371,7 +417,9 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
   const windowDecision = forceTemplate ? 'FORCE_TEMPLATE' : inWindow ? 'IN_WINDOW' : 'OUTSIDE_WINDOW'
 
   const decidedMethod = (inWindow && !forceTemplate) ? 'text' : 'template'
-  const templateName = templateNameOverride || (templateKey ? await getTemplateName(templateKey as TemplateKey) : 'none')
+  // Outside the window: caller's template → the flow's window default → the key's (renamed) template.
+  const windowDefault = templateNameOverride ? null : await getWindowDefaultTemplate(source)
+  const templateName = templateNameOverride || (templateKey ? await getTemplateName(templateKey as TemplateKey, source) : windowDefault || 'none')
   console.log(`[SEND] source=${source} instance_id=${instanceId} provider=CLOUD_API phone=${cleanPhone} method=${decidedMethod} inWindow=${inWindow} window=${windowDecision} template=${templateName} campaign_id=${campaignId || 'none'} ticket_id=${ticketId || 'none'}`)
 
   let messageId: string | null = null
@@ -399,11 +447,13 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
       // templateNameOverride). Without one we do NOT substitute a generic
       // template — that would deliver a different message than the caller's
       // text — and report `outside_window` instead.
-      if (!templateKey && !templateNameOverride) {
+      // The flow's window default (/admin/wa-templates "Window behaviour")
+      // counts as the caller's choice when it is set.
+      if (!templateKey && !templateNameOverride && !windowDefault) {
         console.log(`[smart-send] OUTSIDE WINDOW and no template given → not sending (outside_window) to ${cleanPhone}`)
         return { messageId: null, method: 'template', inWindow: false, error: 'outside_window' }
       }
-      templateUsed = templateNameOverride || await getTemplateName(templateKey as TemplateKey)
+      templateUsed = templateName
 
       console.log(`[smart-send] OUTSIDE WINDOW → template "${templateUsed}" to ${cleanPhone}`)
 

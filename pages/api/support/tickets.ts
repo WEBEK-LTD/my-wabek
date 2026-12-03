@@ -89,7 +89,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           userId: user.userId,
           phone: userPhone,
           templateKey: 'SUPPORT_TICKET_OPEN',
-          params: {},
+          params: { customer_name: userRow?.name || 'Customer' },
           fallbackText: `Hi ${userRow?.name || 'there'} 👋
 
 🎫 Ticket #${ticketNumber} opened!

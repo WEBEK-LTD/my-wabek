@@ -14,15 +14,26 @@ import { ErrorState, InfoTile } from '@/components/admin/shared'
 import supportMessages from '@/locales/admin/support'
 
 type Status = 'open' | 'pending' | 'resolved' | 'closed'
+type Priority = 'low' | 'normal' | 'high' | 'urgent'
 interface TicketUser { name?: string | null; email?: string | null; created_at?: string | null }
 interface Ticket {
   id: string; ticket_number: string | number; subject: string; status: Status; created_at: string; updated_at: string
-  users?: TicketUser | null; support_messages?: { content?: string }[]
+  priority?: Priority | null
+  users?: TicketUser | null
+}
+interface ReplyResults {
+  email?: 'sent' | 'failed' | 'skipped'
+  whatsapp?: 'sent' | 'failed' | 'skipped'
+  whatsapp_reason?: 'no_phone' | 'no_instance' | 'send_failed' | 'outside_window'
+  whatsapp_sender?: 'platform' | 'admin'
 }
 interface Message { id: string; sender_type: 'admin' | 'user' | 'ai' | string; content: string; created_at: string }
 
 const STATUSES: Status[] = ['open', 'pending', 'resolved', 'closed']
 const TONE: Record<Status, Tone> = { open: 'brand', pending: 'warning', resolved: 'success', closed: 'neutral' }
+const PRIORITIES: Priority[] = ['low', 'normal', 'high', 'urgent']
+const PRIORITY_TONE: Record<Priority, Tone> = { low: 'neutral', normal: 'info', high: 'warning', urgent: 'danger' }
+const PAGE_SIZE = 50
 
 export default function AdminSupportPage() {
   const { t, fmtDate, fmtTime, fmtDateTime } = useAdminT(supportMessages)
@@ -43,6 +54,9 @@ export default function AdminSupportPage() {
   const bottomRef = useRef<HTMLDivElement>(null)
 
   const statusLabel = (s: Status) => ({ open: t('openAlt'), pending: t('pending'), resolved: t('resolved'), closed: t('closed') })[s] || s
+  const priorityLabel = (p: Priority) => ({ low: t('priorityLow'), normal: t('priorityNormal'), high: t('priorityHigh'), urgent: t('priorityUrgent') })[p] || p
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   useEffect(() => { loadTickets() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [filterStatus])
   useEffect(() => { axios.get('/api/admin/support/knowledge').then(r => setKnowledge(r.data.knowledge || '')).catch(() => {}) }, [])
@@ -52,11 +66,23 @@ export default function AdminSupportPage() {
   async function loadTickets() {
     setLoadingList(true)
     try {
-      const r = await axios.get(`/api/admin/support/tickets?status=${filterStatus}`)
+      const r = await axios.get('/api/admin/support/tickets', { params: { status: filterStatus, limit: PAGE_SIZE, offset: 0 } })
       setTickets(r.data.tickets || [])
+      setHasMore(!!r.data.hasMore)
       setListError(null)
     } catch (e) { setListError(apiError(e, t('couldNotLoadTickets'))) }
     setLoadingList(false)
+  }
+
+  async function loadMoreTickets() {
+    setLoadingMore(true)
+    try {
+      const r = await axios.get('/api/admin/support/tickets', { params: { status: filterStatus, limit: PAGE_SIZE, offset: tickets.length } })
+      const more: Ticket[] = r.data.tickets || []
+      setTickets(ts => [...ts, ...more.filter(m => !ts.some(x => x.id === m.id))])
+      setHasMore(!!r.data.hasMore)
+    } catch (e) { toast.error(apiError(e, t('couldNotLoadTickets'))) }
+    setLoadingMore(false)
   }
 
   async function loadMessages(ticketId: string) {
@@ -72,8 +98,17 @@ export default function AdminSupportPage() {
     if (!reply.trim() || !active) return
     setSending(true)
     try {
-      await axios.post('/api/admin/support/reply', { ticket_id: active.id, content: reply })
-      toast.success(t('replySentUserNotified'))
+      const r = await axios.post('/api/admin/support/reply', { ticket_id: active.id, content: reply })
+      const res: ReplyResults = r.data?.results || {}
+      const parts = [
+        res.email === 'sent' ? t('notifyEmailSent') : res.email === 'failed' ? t('notifyEmailFailed') : t('notifyEmailNone'),
+        res.whatsapp === 'sent' ? (res.whatsapp_sender === 'platform' ? t('notifyWaSentPlatform') : t('notifyWaSent'))
+          : res.whatsapp === 'failed' ? (res.whatsapp_reason === 'outside_window' ? t('notifyWaOutsideWindow') : t('notifyWaFailed'))
+          : res.whatsapp_reason === 'no_instance' ? t('notifyWaNoInstance') : t('notifyWaNoPhone'),
+      ]
+      const msg = `${t('replySaved')} — ${parts.join(' · ')}`
+      if (res.email === 'failed' || res.whatsapp === 'failed') toast(msg, { icon: '⚠️', duration: 7000 })
+      else toast.success(msg, { duration: 5000 })
       setReply('')
       await loadMessages(active.id)
       await loadTickets()
@@ -90,13 +125,22 @@ export default function AdminSupportPage() {
     } catch (e) { toast.error(apiError(e, t('couldNotUpdateStatus'))) }
   }
 
+  async function updatePriority(id: string, priority: Priority) {
+    try {
+      await axios.put('/api/admin/support/tickets', { id, priority })
+      setTickets(ts => ts.map(x => (x.id === id ? { ...x, priority } : x)))
+      if (active?.id === id) setActive(a => (a ? { ...a, priority } : a))
+      toast.success(t('priorityUpdated', { priority: priorityLabel(priority) }))
+    } catch (e) { toast.error(apiError(e, t('couldNotUpdatePriority'))) }
+  }
+
   async function saveKnowledge() {
     setSavingKnowledge(true)
     try {
       await axios.post('/api/admin/support/knowledge', { knowledge })
       toast.success(t('aiKnowledgeUpdated'))
       setShowKnowledge(false)
-    } catch { toast.error(t('failedSave')) }
+    } catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setSavingKnowledge(false)
   }
 
@@ -154,7 +198,10 @@ export default function AdminSupportPage() {
                           active?.id === t.id && 'bg-chip/50 shadow-[inset_3px_0_0_rgb(var(--brand-teal))] rtl:shadow-[inset_-3px_0_0_rgb(var(--brand-teal))]')}>
                         <div className="flex items-center justify-between gap-2">
                           <span className="tabular text-xs font-semibold text-muted" dir="ltr">#{t.ticket_number}</span>
-                          <Badge tone={TONE[t.status]} size="sm">{statusLabel(t.status)}</Badge>
+                          <span className="flex items-center gap-1">
+                            {t.priority && t.priority !== 'normal' && <Badge tone={PRIORITY_TONE[t.priority]} size="sm">{priorityLabel(t.priority)}</Badge>}
+                            <Badge tone={TONE[t.status]} size="sm">{statusLabel(t.status)}</Badge>
+                          </span>
                         </div>
                         <p className="mt-1 truncate text-sm font-medium text-ink">{t.subject}</p>
                         <div className="mt-1.5 flex items-center gap-2">
@@ -165,6 +212,11 @@ export default function AdminSupportPage() {
                       </button>
                     </li>
                   ))}
+                  {hasMore && (
+                    <li className="p-3 text-center">
+                      <Button size="sm" variant="secondary" loading={loadingMore} onClick={loadMoreTickets}>{t('loadMore')}</Button>
+                    </li>
+                  )}
                 </ul>
               )}
             </div>
@@ -186,6 +238,17 @@ export default function AdminSupportPage() {
                     trigger={<><Badge tone={TONE[active.status]} size="sm" dot>{statusLabel(active.status)}</Badge><span className="text-muted">{t('change')}</span></>}
                     items={STATUSES.map(s => ({ label: statusLabel(s), selected: s === active.status, icon: s === active.status ? CheckIcon : undefined, disabled: s === active.status, onClick: () => updateStatus(active.id, s) }))}
                   />
+                  {active.priority !== undefined && (() => {
+                    const cur: Priority = active.priority || 'normal'
+                    return (
+                      <Dropdown
+                        label={t('changePriority')}
+                        triggerClassName="h-9 gap-2 rounded-xl border border-line px-3 text-sm hover:bg-surface-2"
+                        trigger={<><Badge tone={PRIORITY_TONE[cur]} size="sm">{priorityLabel(cur)}</Badge><span className="text-muted">{t('priority')}</span></>}
+                        items={PRIORITIES.map(p => ({ label: priorityLabel(p), selected: p === cur, icon: p === cur ? CheckIcon : undefined, disabled: p === cur, onClick: () => updatePriority(active.id, p) }))}
+                      />
+                    )
+                  })()}
                 </div>
 
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-canvas/50 px-4 py-5 sm:px-5" aria-live="polite">
@@ -251,6 +314,7 @@ export default function AdminSupportPage() {
                 <div className="grid gap-2">
                   <InfoTile label={t('ticket')} value={<span dir="ltr" className="tabular">#{active.ticket_number}</span>} />
                   <InfoTile label={t('status')} value={<Badge tone={TONE[active.status]} size="sm">{statusLabel(active.status)}</Badge>} />
+                  {active.priority && <InfoTile label={t('priority')} value={<Badge tone={PRIORITY_TONE[active.priority]} size="sm">{priorityLabel(active.priority)}</Badge>} />}
                   <InfoTile label={t('opened2')} value={fmtDateTime(active.created_at)} />
                   <InfoTile label={t('customerSince')} value={fmtDate(customer.created_at)} />
                 </div>
