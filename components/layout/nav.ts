@@ -4,7 +4,7 @@ import {
   CpuChipIcon, ChartBarIcon, PuzzlePieceIcon, AdjustmentsHorizontalIcon,
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
-  ClipboardDocumentListIcon, SignalIcon, CubeIcon,
+  ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -108,6 +108,13 @@ export const ADMIN_SECTIONS: NavSection[] = [
   },
   { id: 'users', labelKey: 'admin_users', icon: UsersIcon, items: [{ href: '/admin/users', labelKey: 'admin_users' }] },
   { id: 'plans', labelKey: 'admin_plans', icon: CreditCardIcon, items: [{ href: '/admin/plans', labelKey: 'admin_plans' }] },
+  {
+    id: 'billing', labelKey: 'admin_billing', icon: BanknotesIcon,
+    items: [
+      { href: '/admin/subscriptions', labelKey: 'admin_subscriptions' },
+      { href: '/admin/invoices', labelKey: 'admin_invoices' },
+    ],
+  },
   {
     id: 'resellers', labelKey: 'admin_resellers', icon: BuildingStorefrontIcon,
     items: [

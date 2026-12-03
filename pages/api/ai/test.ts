@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanFeature } from '@/lib/middleware'
-import { clampMaxTokens, clampTemperature, consumeAiQuota } from '@/lib/ai-engine'
+import { clampMaxTokens, clampTemperature, consumeAiQuota, getAIConfig, getAIClient } from '@/lib/ai-engine'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
   }
 
-  if (!process.env.DEEPSEEK_API_KEY) {
+  if (!(await getAIConfig())) {
     return res.status(500).json({ error: 'AI is not configured' })
   }
 
@@ -32,26 +32,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { default: OpenAI } = await import('openai') as any
-    const deepseek = new OpenAI({
-      apiKey: process.env.DEEPSEEK_API_KEY,
-      baseURL: 'https://api.deepseek.com',
-      timeout: 20000,
-      maxRetries: 1,
-    })
+    const ai = await getAIClient()
 
     const systemPrompt = system_prompt ||
       `You are a helpful customer support assistant for ${String(company_name || 'our company').slice(0, 200)}. Be friendly, concise. Reply in the same language the customer uses.`
 
-    const completion = await deepseek.chat.completions.create({
-      model: 'deepseek-v4-flash',
+    const completion = await ai.client.chat.completions.create({
+      model: ai.model,
       max_tokens: clampMaxTokens(max_tokens),
       temperature: clampTemperature(temperature),
       messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: message }],
     })
 
     const reply = completion.choices[0]?.message?.content?.trim()
-    return res.status(200).json({ reply, model: 'deepseek-v4-flash' })
+    return res.status(200).json({ reply, model: ai.model })
   } catch (e: any) {
     console.error('AI test error:', e?.message)
     return res.status(500).json({ error: 'AI request failed' })

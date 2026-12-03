@@ -4,6 +4,8 @@ import common from './common'
 export default defineMessages({
   en: {
     ...common.en,
+    freeNoPlan: "Free / no plan",
+    mrrShort: "MRR",
     platformAnalytics: 'Platform analytics',
     liveFiguresDatabaseGrowth: 'Live figures from the database: growth, revenue and usage.',
     newMonth: '{v} new this month',
@@ -25,6 +27,8 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    freeNoPlan: "مجاني / بدون خطة",
+    mrrShort: "الإيراد الشهري المتكرر",
     platformAnalytics: 'تحليلات المنصة',
     liveFiguresDatabaseGrowth: 'أرقام فعلية من قاعدة البيانات: النمو والإيراد والاستخدام.',
     newMonth: '{v} جديد هذا الشهر',
@@ -46,6 +50,8 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    freeNoPlan: "Gratuit / sans forfait",
+    mrrShort: "MRR (revenu mensuel récurrent)",
     platformAnalytics: 'Analyses de la plateforme',
     liveFiguresDatabaseGrowth: 'Chiffres en direct issus de la base de données : croissance, revenus et utilisation.',
     newMonth: '{v} nouveaux ce mois-ci',
@@ -67,6 +73,8 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    freeNoPlan: "Ücretsiz / plansız",
+    mrrShort: "MRR (aylık yinelenen gelir)",
     platformAnalytics: 'Platform analitiği',
     liveFiguresDatabaseGrowth: 'Veritabanından canlı veriler: büyüme, gelir ve kullanım.',
     newMonth: 'Bu ay {v} yeni',

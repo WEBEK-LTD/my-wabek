@@ -1,20 +1,24 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { requireAuth } from '@/lib/auth'
+import { requireAdmin } from '@/lib/auth'
+import { logAction, getClientIp } from '@/lib/middleware'
 
 // Admin-only: backfill site_name/site_url for Wix installations that have
 // access_tokens but no site info. Call once from Dashboard → Admin.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
-  const user = await requireAuth(req, res)
+  const user = await requireAdmin(req, res)
   if (!user) return
-  if (user.role !== 'admin') return res.status(403).json({ error: 'Admin only' })
 
   const db = supabaseAdmin()
-  const { data: installs } = await db
+  const { data: installs, error: loadErr } = await db
     .from('wix_installations')
     .select('wix_instance_id, access_token, site_name')
     .is('site_name', null)
+  if (loadErr) {
+    console.error('[wix-backfill] load failed:', loadErr.message)
+    return res.status(500).json({ error: 'Failed to load installations' })
+  }
 
   if (!installs?.length) return res.status(200).json({ message: 'Nothing to backfill', updated: 0 })
 
@@ -54,5 +58,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
+  await logAction({
+    userId: user.userId, action: 'admin_wix_backfill_sites', resource: 'wix_installation',
+    details: { candidates: installs.length, updated }, ipAddress: getClientIp(req),
+  })
   return res.status(200).json({ message: `Backfilled ${updated}/${installs.length}`, updated, results })
 }

@@ -70,7 +70,12 @@ export default function AdminUsersPage() {
         qc.invalidateQueries('admin-users')
         qc.invalidateQueries(['admin-user-detail', vars.id])
         toast.success(vars.label)
-        for (const n of res?.notes || []) toast(n)
+        const NOTE_TEXT: Record<string, string> = {
+          apple_expiry_unchanged: t('noteAppleExpiryUnchanged'),
+          stripe_subscription_cancelled: t('noteStripeSubscriptionCancelled'),
+          stripe_expiry_unchanged: t('noteStripeExpiryUnchanged'),
+        }
+        for (const n of res?.notes || []) toast(NOTE_TEXT[n] || n)
         if (res?.user && selected?.id === vars.id) {
           const merged = { ...selected, ...res.user } as AdminUser
           merged.plans = merged.plan_id ? (plans.find(p => p.id === merged.plan_id) || selected.plans || null) : null

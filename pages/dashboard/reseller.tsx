@@ -135,6 +135,12 @@ function ResellerContent() {
   const [campForm, setCampForm] = useState({ instance_id: '', message: '', target: 'all', scheduled_at: '', delay_seconds: 3 })
   const [showCampForm, setShowCampForm] = useState(false)
 
+  const openPayoutRequest = payouts.some(p => p.status === 'pending' || p.status === 'processing')
+  const requestPayoutMut = useMutation(() => axios.post('/api/reseller/payouts', {}).then(r => r.data), {
+    onSuccess: () => { toast.success(t('payoutRequested')); qc.invalidateQueries('reseller-profile') },
+    onError: (e: any) => toast.error(apiError(e, t('payoutRequestFailed'))),
+  })
+
   const sendCampMut = useMutation(
     body => axios.post('/api/reseller/campaigns', body).then(r => r.data),
     {
@@ -242,6 +248,8 @@ function ResellerContent() {
                   <Button variant="on-deep" className="rtl:[&>svg]:rotate-180" iconEnd={ArrowRightIcon} onClick={() => changeTab('settings')}>{t('applyNow')}</Button>
                 </div>
               </Card>
+            ) : !profile.is_approved && (profile.approval_status === 'rejected' || profile.approval_status === 'revoked') ? (
+              <Notice tone="danger" icon={ShieldCheckIcon} title={t('notActiveTitle')}>{t(profile.approval_status === 'rejected' ? 'rejectedBody' : 'revokedBody')}</Notice>
             ) : !profile.is_approved ? (
               <Notice tone="warning" icon={ClockIcon} title={t('reviewTitle')}>{t('reviewBody')}</Notice>
             ) : null}
@@ -462,6 +470,14 @@ function ResellerContent() {
                 <p className="relative text-[13px] text-deep-muted">{t('nextPayout')}</p>
                 <p className="relative mt-1 text-3xl font-bold text-deep-ink tabular">{money(profile?.balance_pending)}</p>
                 <p className="relative mt-1 text-xs text-deep-muted">{t('paidNextCycle', { schedule: scheduleLabel(profile?.payout_schedule) })}</p>
+                <div className="relative mt-3">
+                  {openPayoutRequest ? (
+                    <Badge tone="warning" size="sm" dot>{t('payoutRequestPending')}</Badge>
+                  ) : (
+                    <Button size="xs" variant="secondary" icon={BanknotesIcon} disabled={!(Number(profile?.balance_pending) > 0)}
+                      loading={requestPayoutMut.isLoading} onClick={() => requestPayoutMut.mutate()}>{t('requestPayout')}</Button>
+                  )}
+                </div>
               </Card>
               <StatCard label={t('statPaid')} value={money(profile?.balance_paid)} icon={CheckIcon} />
               <StatCard label={t('statTotal')} value={money(profile?.balance_total)} icon={CurrencyDollarIcon} />
@@ -573,6 +589,7 @@ function ResellerContent() {
               <div className="mt-3">
                 {!profile ? <Badge tone="neutral">{t('notApplied')}</Badge>
                   : profile.is_approved ? <Badge tone="success" dot>{t('approved')}</Badge>
+                  : profile.approval_status === 'rejected' || profile.approval_status === 'revoked' ? <Badge tone="danger" dot>{t('notActiveTitle')}</Badge>
                   : <Badge tone="warning" dot>{t('underReview')}</Badge>}
               </div>
               <p className="mt-3 text-sm leading-relaxed text-muted">{t('secretsNote')}</p>

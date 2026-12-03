@@ -35,29 +35,53 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.from('messages').select('*', { count: 'exact', head: true }),
     db.from('messages').select('*', { count: 'exact', head: true }).gte('created_at', monthStart),
     db.from('contacts').select('*', { count: 'exact', head: true }),
-    db.from('subscriptions').select('*', { count: 'exact', head: true }).eq('status', 'active'),
+    // Paying subscriptions: billed by Stripe or Apple (admin-assigned plans have no billing id), incl. past_due.
+    db.from('subscriptions').select('*', { count: 'exact', head: true }).in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null),
     db.from('campaigns').select('*', { count: 'exact', head: true }),
     db.from('chatbot_flows').select('*', { count: 'exact', head: true }),
     db.from('whatsapp_instances').select('*', { count: 'exact', head: true }),
     db.from('whatsapp_instances').select('*', { count: 'exact', head: true }).eq('status', 'connected'),
     db.from('system_logs').select('*').order('created_at', { ascending: false }).limit(50),
-    db.from('plans').select('id, name, price_monthly').eq('is_active', true),
-    db.from('subscriptions').select('plans(price_monthly)').eq('status', 'active'),
+    db.from('plans').select('id, name, price_monthly, is_active'),
+    db.from('subscriptions').select('status, billing_cycle, stripe_subscription_id, plans(price_monthly, price_yearly)').in('status', ['active', 'past_due', 'trialing']).not('stripe_subscription_id', 'is', null),
     db.from('users').select('created_at').gte('created_at', weekStart).order('created_at'),
   ])
 
-  // Users per plan
-  const planStats = []
-  for (const plan of plans || []) {
-    const { count } = await db.from('users').select('*', { count: 'exact', head: true }).eq('plan_id', plan.id)
-    planStats.push({ plan: plan.name, count: count || 0 })
-  }
+  // Users per plan: all plan counts in parallel (head-only counts, no rows
+  // pulled), plus a "Free / no plan" bucket (`none: true`, labelled by the UI)
+  // for everyone without a plan or on a deleted plan.
+  const planCounts = await Promise.all((plans || []).map(p =>
+    db.from('users').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).then(r => r.count || 0)))
+  const planStats: { id: string | null; plan: string; count: number; none?: boolean }[] = (plans || [])
+    .map((p, i) => ({ id: p.id as string | null, plan: p.name as string, count: planCounts[i], active: p.is_active }))
+    .filter(p => p.active || p.count > 0)
+    .map(({ active: _a, ...p }) => { void _a; return p })
+    .sort((a, b) => b.count - a.count)
+  const onPlans = planCounts.reduce((a, c) => a + c, 0)
+  const noPlan = Math.max((totalUsers || 0) - onPlans, 0)
+  if (noPlan > 0) planStats.push({ id: null, plan: 'Free / no plan', count: noPlan, none: true })
 
-  // MRR calculation
-  let mrr = 0
-  for (const s of (revenueData || [])) {
-    mrr += (s as Record<string, { price_monthly?: number }>).plans?.price_monthly || 0
+  // Recent activity: who did it (one lookup for all user ids).
+  const logUserIds = Array.from(new Set((logs || []).map(l => l.user_id).filter((v): v is string => !!v)))
+  const logUsers = new Map<string, { id: string; name: string | null; email: string }>()
+  if (logUserIds.length) {
+    const { data: us } = await db.from('users').select('id, name, email').in('id', logUserIds)
+    for (const u of us || []) logUsers.set(u.id, u)
   }
+  const recentLogs = (logs || []).map(l => ({ ...l, users: l.user_id ? logUsers.get(l.user_id) || null : null }))
+
+  // MRR: paying subscriptions only (trials excluded); yearly plans count as price_yearly / 12.
+  let mrr = 0
+  let trialingSubs = 0
+  let appleSubs = 0
+  for (const row of (revenueData || []) as { status: string; billing_cycle?: string | null; stripe_subscription_id?: string | null; plans?: { price_monthly?: number | string | null; price_yearly?: number | string | null } | null }[]) {
+    if (row.status === 'trialing') { trialingSubs++; continue }
+    if (String(row.stripe_subscription_id || '').startsWith('apple:')) appleSubs++
+    const monthly = Number(row.plans?.price_monthly || 0)
+    const yearly = Number(row.plans?.price_yearly || 0)
+    mrr += row.billing_cycle === 'yearly' && yearly > 0 ? yearly / 12 : monthly
+  }
+  mrr = Math.round(mrr * 100) / 100
 
   // Daily signups last 7 days
   const signupsByDay: Record<string, number> = {}
@@ -84,9 +108,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       total_instances: totalInstances || 0,
       connected_instances: connectedInstances || 0,
       mrr: mrr,
+      trialing_subscriptions: trialingSubs,
+      apple_subscriptions: appleSubs,
     },
     plan_distribution: planStats,
     daily_signups: Object.entries(signupsByDay).map(([date, count]) => ({ date, count })),
-    recent_logs: logs || [],
+    recent_logs: recentLogs,
   })
 }

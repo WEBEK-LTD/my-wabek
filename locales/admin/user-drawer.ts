@@ -3,6 +3,8 @@ import common from './common'
 
 export default defineMessages({
   en: {
+    billedThroughApple: "Billed through Apple (In-App Purchase)",
+    appleManaged: "The user pays through the iPhone app. Only the user can change or cancel the plan (Apple ID settings), and refunds go through Apple. Plan and expiry update automatically from Apple.",
     ...common.en,
     noPlanFree: 'No plan (Free)',
     mo: '/mo',
@@ -44,6 +46,8 @@ export default defineMessages({
     userAlt: 'User',
   },
   ar: {
+    billedThroughApple: "مدفوع عبر Apple (الشراء داخل التطبيق)",
+    appleManaged: "المستخدم بيدفع من تطبيق الآيفون. تغيير الباقة أو إلغاؤها يتم من المستخدم نفسه من إعدادات Apple ID، والاسترداد عن طريق Apple. الباقة وتاريخ الانتهاء بيتحدّثوا تلقائيًا من Apple.",
     ...common.ar,
     noPlanFree: 'بدون باقة (مجانية)',
     mo: '/شهريًا',
@@ -85,6 +89,8 @@ export default defineMessages({
     userAlt: 'مستخدم',
   },
   fr: {
+    billedThroughApple: "Facturé via Apple (achat intégré)",
+    appleManaged: "L’utilisateur paie via l’app iPhone. Seul l’utilisateur peut changer ou annuler le forfait (réglages de l’identifiant Apple) ; les remboursements passent par Apple. Le forfait et l’expiration se mettent à jour automatiquement.",
     ...common.fr,
     noPlanFree: 'Aucun forfait (gratuit)',
     mo: '/mois',
@@ -126,6 +132,8 @@ export default defineMessages({
     userAlt: 'Utilisateur',
   },
   tr: {
+    billedThroughApple: "Apple üzerinden faturalandırılıyor (uygulama içi satın alma)",
+    appleManaged: "Kullanıcı iPhone uygulaması üzerinden ödüyor. Planı yalnızca kullanıcı Apple Kimliği ayarlarından değiştirebilir veya iptal edebilir; iadeler Apple üzerinden yapılır. Plan ve bitiş tarihi Apple’dan otomatik güncellenir.",
     ...common.tr,
     noPlanFree: 'Plan yok (Ücretsiz)',
     mo: '/ay',

@@ -4,7 +4,7 @@
  * All outbound notifications route through here
  */
 import { supabaseAdmin } from '@/lib/supabase'
-import { smartSend, smartSendWAWeb, resolveProvider } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, resolveProvider, getTemplateName } from '@/lib/wa-smart-send'
 import { v4 as uuidv4 } from 'uuid'
 
 interface NotifyParams {
@@ -59,9 +59,11 @@ export const TEMPLATE_MAP = {
     paramStyle: 'named' as const,
   },
   SUPPORT_REPLY: {
-    name: 'support_reply',
-    // Body: "You have received a new reply... Message: {{message}} ..."
-    paramNames: ['message'],
+    // Same template and parameters the admin support reply actually sends
+    // (pages/api/admin/support/reply.ts): support_ticket_update.
+    name: 'support_ticket_update',
+    // Body: "Hello {{customer_name}}, We have an important update regarding your service..."
+    paramNames: ['customer_name'],
     paramStyle: 'named' as const,
   },
   PAYMENT_REMINDER: {
@@ -186,12 +188,15 @@ export async function sendNotification(p: NotifyParams): Promise<{ success: bool
     }
   }
 
+  // Admin rename (/admin/wa-templates) or the built-in name.
+  const templateName = await getTemplateName(p.templateKey).catch(() => tmpl.name) || tmpl.name
+
   // Never log params: they can contain OTP codes and reset links.
-  console.log(`[notify] ${p.templateKey} → template=${tmpl.name} phone=${cleanPhone} params=${Object.keys(p.params).join(',')}`)
+  console.log(`[notify] ${p.templateKey} → template=${templateName} phone=${cleanPhone} params=${Object.keys(p.params).join(',')}`)
 
   const provider = resolveProvider(inst)
   const bypassLimits = p.bypassLimits === true || SYSTEM_TEMPLATE_KEYS.has(p.templateKey)
-  console.log(`[notify] instance_id=${inst.id} instance_type=${inst.instance_type} provider=${provider.toUpperCase()} phone=${cleanPhone} template=${tmpl.name}`)
+  console.log(`[notify] instance_id=${inst.id} instance_type=${inst.instance_type} provider=${provider.toUpperCase()} phone=${cleanPhone} template=${templateName}`)
 
   if (provider === 'wa_web') {
     const r = await smartSendWAWeb({
@@ -210,7 +215,8 @@ export async function sendNotification(p: NotifyParams): Promise<{ success: bool
     to: cleanPhone,
     text: p.fallbackText,
     contactId: p.contactId,
-    templateKey: p.templateKey as any,
+    templateKey: p.templateKey,
+    templateNameOverride: templateName,
     templateLanguage: 'en',
     templateComponents: components,
     forceTemplate: true,

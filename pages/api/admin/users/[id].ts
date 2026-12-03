@@ -21,14 +21,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: rawInstances } = await db.from('whatsapp_instances').select('*').eq('user_id', id)
     // Never ship tokens/session blobs to the browser.
     const instances = (rawInstances || []).map(i => {
-      const { access_token, session_data, qr_code, webhook_secret, verify_token, ...rest } = i as Record<string, unknown>
-      void access_token; void session_data; void qr_code; void webhook_secret; void verify_token
+      const { access_token, session_data, qr_code, webhook_secret, verify_token, webhook_verify_token, ...rest } = i as Record<string, unknown>
+      void access_token; void session_data; void qr_code; void webhook_secret; void verify_token; void webhook_verify_token
       return rest
     })
     const { count: msgCount } = await db.from('messages').select('*', { count: 'exact', head: true }).eq('user_id', id)
     const { count: contactCount } = await db.from('contacts').select('*', { count: 'exact', head: true }).eq('user_id', id)
-    const { data: subscription } = await db.from('subscriptions').select('*, plans(*)').eq('user_id', id).eq('status', 'active').limit(1).maybeSingle()
-    return res.status(200).json({ user, instances, subscription, stats: { messages: msgCount, contacts: contactCount } })
+    // Live = active, trialing or past_due (not only 'active').
+    const { data: subscription } = await db.from('subscriptions').select('*, plans(*)').eq('user_id', id).in('status', [...LIVE_SUB_STATUSES]).order('created_at', { ascending: false }).limit(1).maybeSingle()
+    const sid = String(subscription?.stripe_subscription_id || '')
+    const billing_source = !subscription ? null : sid.startsWith('apple:') ? 'apple' : sid ? 'stripe' : 'manual'
+    return res.status(200).json({ user, instances, subscription, billing_source, stats: { messages: msgCount, contacts: contactCount } })
   }
 
   if (req.method === 'PUT') {
@@ -62,6 +65,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     let subscriptionAction: 'none' | 'assign' | 'cancel' = 'none'
     let newPlanId: string | null = null
+    // Note codes (translated by the admin UI): apple_expiry_unchanged,
+    // stripe_subscription_cancelled, stripe_expiry_unchanged.
     const notes: string[] = []
 
     if (hasPlan || hasExpiry) {
@@ -79,12 +84,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!plan) return res.status(400).json({ error: 'Plan not found' })
       }
 
-      if (liveSub) {
+      const appleBilled = String(liveSub?.stripe_subscription_id || '').startsWith('apple:')
+      if (liveSub && appleBilled) {
+        // Apple In-App Purchase: only the customer (Apple ID settings) or Apple can cancel or refund.
+        // Removing the plan here would come back on the next renewal notification.
+        if (hasPlan && newPlanId !== current.plan_id) {
+          return res.status(409).json({ error: 'This user pays through Apple In-App Purchase. The plan can only be changed or cancelled by the user in their Apple ID settings (or refunded by Apple).', code: 'apple_billed' })
+        }
+        if (hasExpiry) notes.push('apple_expiry_unchanged')
+      } else if (liveSub) {
         if (hasPlan && newPlanId === null) {
           // Admin removes the plan → stop the Stripe billing too.
           try {
             await cancelStripeSubscription(liveSub.stripe_subscription_id as string)
-            notes.push('Stripe subscription cancelled')
+            notes.push('stripe_subscription_cancelled')
           } catch (e) {
             console.error('[admin users] Stripe cancel failed:', (e as Error)?.message)
             return res.status(502).json({ error: 'Could not cancel the user\'s Stripe subscription. The plan was not changed.' })
@@ -96,7 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           return res.status(409).json({ error: 'This user has an active Stripe subscription. Change the plan in Stripe, or remove the plan first (which cancels the subscription).' })
         } else {
           // Same plan: billing is managed by Stripe; leave plan and expiry as-is.
-          if (hasExpiry) notes.push('Plan expiry is managed by Stripe for this user and was not changed')
+          if (hasExpiry) notes.push('stripe_expiry_unchanged')
         }
       } else if (hasPlan && newPlanId === null) {
         update.plan_id = null

@@ -3,6 +3,7 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { randomCode } from '@/lib/security'
 import { logAction, getClientIp } from '@/lib/middleware'
+import { isMissingDbObjectNamed, warnMissingOnce } from '@/lib/db-compat'
 
 const MAX_DURATION_DAYS = 365
 const MAX_QUANTITY = 50
@@ -24,8 +25,58 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ? db.from('gift_invites').select('*, plan:plan_id(name), used_by_user:used_by(name, email)').order('created_at', { ascending: false })
       : db.from('gift_invites').select('id, code, plan_id, duration_days, note, is_used, used_at, expires_at, created_at, plan:plan_id(name)').eq('created_by', user.userId).order('created_at', { ascending: false })
 
-    const { data } = await query
+    const { data, error } = await query
+    if (error) {
+      console.error('[gifts] list failed:', error.message)
+      return res.status(500).json({ error: 'Failed to load gift codes' })
+    }
     return res.status(200).json({ gifts: data || [] })
+  }
+
+  // PATCH (admin): { id, action: 'revoke' } or { id, expires_at: ISO | null }.
+  // Revoking expires the code now (redeem-gift already rejects expired codes)
+  // and stamps revoked_at (migration 038) when the column exists.
+  if (req.method === 'PATCH') {
+    if (!isAdmin) return res.status(403).json({ error: 'Admin access required' })
+    const { id, action } = req.body || {}
+    if (typeof id !== 'string' || !id) return res.status(400).json({ error: 'id required' })
+    const { data: gift } = await db.from('gift_invites').select('id, code, is_used').eq('id', id).maybeSingle()
+    if (!gift) return res.status(404).json({ error: 'Gift code not found' })
+    if (gift.is_used) return res.status(409).json({ error: 'This code has already been redeemed' })
+
+    const nowIso = new Date().toISOString()
+    let update: Record<string, unknown>
+    if (action === 'revoke') {
+      update = { expires_at: nowIso, revoked_at: nowIso }
+    } else if ('expires_at' in (req.body || {})) {
+      const raw = req.body.expires_at
+      if (raw === null || raw === '') update = { expires_at: null, revoked_at: null }
+      else {
+        const d = new Date(String(raw))
+        if (isNaN(d.getTime())) return res.status(400).json({ error: 'Invalid expires_at' })
+        update = { expires_at: d.toISOString() }
+      }
+    } else {
+      return res.status(400).json({ error: 'Nothing to update' })
+    }
+
+    let { data, error } = await db.from('gift_invites').update(update).eq('id', id).eq('is_used', false).select('*, plan:plan_id(name), used_by_user:used_by(name, email)').maybeSingle()
+    if (error && 'revoked_at' in update && isMissingDbObjectNamed(error, 'revoked_at')) {
+      warnMissingOnce('gift_invites.revoked_at', error)
+      const legacy = { ...update }
+      delete legacy.revoked_at
+      ;({ data, error } = await db.from('gift_invites').update(legacy).eq('id', id).eq('is_used', false).select('*, plan:plan_id(name), used_by_user:used_by(name, email)').maybeSingle())
+    }
+    if (error) {
+      console.error('[gifts] update failed:', error.message)
+      return res.status(500).json({ error: 'Failed to update gift code' })
+    }
+    if (!data) return res.status(409).json({ error: 'This code has already been redeemed' })
+    await logAction({
+      userId: user.userId, action: action === 'revoke' ? 'admin_revoke_gift' : 'admin_update_gift', resource: 'gift_invite', resourceId: id,
+      details: { code: gift.code, expires_at: update.expires_at ?? null }, ipAddress: getClientIp(req),
+    })
+    return res.status(200).json({ gift: data })
   }
 
   if (req.method === 'POST') {

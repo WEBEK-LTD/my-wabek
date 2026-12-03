@@ -15,7 +15,10 @@ import { ErrorState, JsonViewer } from '@/components/admin/shared'
 import { RESELLER_KEYS, useResellers, type ResellerProfile } from '@/components/admin/resellers/types'
 import messages from '@/locales/admin/resellers'
 
-type Patch = { user_id: string; is_approved?: boolean; commission_pct?: number }
+type Status = 'pending' | 'approved' | 'rejected' | 'revoked'
+type Patch = { user_id: string; status?: Status; commission_pct?: number }
+
+const statusOf = (r: ResellerProfile): Status => r.approval_status || (r.is_approved ? 'approved' : 'pending')
 
 function CommissionEditor({ value, onSave, saving, label }: { value: number; onSave: (v: number) => void; saving: boolean; label: string }) {
   const { t } = useAdminT(messages)
@@ -46,8 +49,9 @@ export default function AdminResellersPage() {
 
   const { data, isLoading, isError, refetch } = useResellers('admin-resellers')
   const resellers = data?.resellers || []
-  const pending = resellers.filter(r => !r.is_approved)
-  const approved = resellers.filter(r => r.is_approved)
+  const pending = resellers.filter(r => statusOf(r) === 'pending')
+  const approved = resellers.filter(r => statusOf(r) === 'approved')
+  const closed = resellers.filter(r => statusOf(r) === 'rejected' || statusOf(r) === 'revoked')
   const pendingBalance = approved.reduce((s, r) => s + (Number(r.balance_pending) || 0), 0)
 
   const mut = useMutation((body: Patch & { msg: string }) => {
@@ -88,6 +92,32 @@ export default function AdminResellersPage() {
     },
   ]
 
+  const closedCols: Column<ResellerProfile>[] = [
+    cols[0],
+    {
+      key: 'st', header: t('status'),
+      cell: r => statusOf(r) === 'revoked'
+        ? <Badge tone="danger" size="sm" dot>{t('statusRevoked')}</Badge>
+        : <Badge tone="neutral" size="sm" dot>{t('statusRejected')}</Badge>,
+    },
+    { key: 'pending', header: t('pending'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-muted" dir="ltr">{usd(r.balance_pending || 0)}</span> },
+    { key: 'applied', header: t('applied'), hideBelow: 'md', cell: r => <span className="text-xs text-muted">{fmtDate(r.created_at)}</span> },
+    {
+      key: 'a', header: <span className="sr-only">{t('actions')}</span>, align: 'end',
+      cell: r => (
+        <div className="flex justify-end gap-1.5">
+          <Button size="xs" variant="secondary" icon={CheckCircleIcon} loading={mut.isLoading}
+            onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', commission_pct: Number(r.referral_commission_pct) || 10, msg: t('resellerApproved') })}>
+            {t('approve')}
+          </Button>
+          {statusOf(r) === 'rejected' && (
+            <Button size="xs" variant="ghost" onClick={() => mut.mutate({ user_id: r.user_id, status: 'pending', msg: t('movedToPending') })}>{t('moveToPending')}</Button>
+          )}
+        </div>
+      ),
+    },
+  ]
+
   return (
     <AdminLayout title={t('resellers')}>
       <PageHeader className="mb-6"
@@ -99,6 +129,7 @@ export default function AdminResellersPage() {
         <Tabs idPrefix="resellers" value={tab} onChange={setTab} tabs={[
           { id: 'pending', label: t('pendingReview'), icon: ClockIcon, count: pending.length },
           { id: 'approved', label: t('approved2'), icon: CheckCircleIcon, count: approved.length },
+          { id: 'closed', label: t('rejectedRevoked'), icon: XCircleIcon, count: closed.length },
         ]} />
       </PageHeader>
 
@@ -146,7 +177,7 @@ export default function AdminResellersPage() {
                         onChange={e => setCommission(p => ({ ...p, [r.user_id]: e.target.value }))}
                         aria-label={t('commissionRate')} wrapperClassName="w-28" endAdornment={<span className="text-xs text-muted">%</span>} />
                       <Button size="sm" icon={CheckCircleIcon} disabled={!validPct(pct)} loading={mut.isLoading}
-                        onClick={() => mut.mutate({ user_id: r.user_id, is_approved: true, commission_pct: parseFloat(pct), msg: t('resellerApproved') })}>
+                        onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', commission_pct: parseFloat(pct), msg: t('resellerApproved') })}>
                         {t('approve')}
                       </Button>
                       <Tooltip content={t('reject')}>
@@ -165,6 +196,13 @@ export default function AdminResellersPage() {
                 empty={<EmptyState size="sm" icon={BuildingStorefrontIcon} title={t('noApprovedResellersYet')} />} />
             </Card>
           )}
+
+          {tab === 'closed' && (
+            <Card padding="none" role="tabpanel" id="resellers-panel-closed" aria-labelledby="resellers-tab-closed">
+              <DataTable rows={closed} loading={isLoading} rowKey={r => r.id} columns={closedCols} minWidth={640} caption={t('rejectedRevoked')}
+                empty={<EmptyState size="sm" icon={XCircleIcon} title={t('noRejectedRevoked')} />} />
+            </Card>
+          )}
         </div>
       )}
 
@@ -178,7 +216,7 @@ export default function AdminResellersPage() {
           ? t('wonTAbleUse', { r: name(confirm.r) })
           : t('losesResellerAccessExisting', { r: name(confirm.r) })) : undefined}
         confirmLabel={confirm?.kind === 'reject' ? t('reject') : t('revoke')}
-        onConfirm={() => { if (confirm) mut.mutate({ user_id: confirm.r.user_id, is_approved: false, msg: confirm.kind === 'reject' ? t('applicationRejected') : t('resellerRevoked') }) }}
+        onConfirm={() => { if (confirm) mut.mutate({ user_id: confirm.r.user_id, status: confirm.kind === 'reject' ? 'rejected' : 'revoked', msg: confirm.kind === 'reject' ? t('applicationRejected') : t('resellerRevoked') }) }}
       />
 
       <Modal open={!!details} onClose={() => setDetails(null)} title={t('payoutDetails')} description={details ? name(details) : undefined} icon={DocumentTextIcon}>

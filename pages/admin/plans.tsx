@@ -18,11 +18,16 @@ import messages from '@/locales/admin/plans'
 
 interface Gift {
   id: string; code: string; duration_days: number; price: number; is_used: boolean; note?: string | null; created_at: string
+  expires_at?: string | null; revoked_at?: string | null
   plan?: { name: string } | null; used_by_user?: { name: string | null; email: string } | null
 }
+type GiftState = 'used' | 'revoked' | 'expired' | 'available'
+const giftState = (g: Gift): GiftState => g.is_used ? 'used' : g.revoked_at ? 'revoked'
+  : g.expires_at && new Date(g.expires_at).getTime() <= Date.now() ? 'expired' : 'available'
+const GIFT_TONE: Record<GiftState, 'neutral' | 'danger' | 'warning' | 'success'> = { used: 'neutral', revoked: 'danger', expired: 'warning', available: 'success' }
 interface SyncResult { plan: string; status: string; error?: string }
 
-const GIFT_EMPTY = { plan_id: '', duration_days: 30, price: 0, note: '', quantity: 1 }
+const GIFT_EMPTY = { plan_id: '', duration_days: 30, price: 0, note: '', quantity: 1, expires_at: '' }
 
 export default function AdminPlansPage() {
   const { t, tn, fmtDate, fmtNumber } = useAdminT(messages)
@@ -34,6 +39,7 @@ export default function AdminPlansPage() {
   const [toDeactivate, setToDeactivate] = useState<Plan | null>(null)
   const [syncResults, setSyncResults] = useState<SyncResult[] | null>(null)
   const [gf, setGf] = useState(GIFT_EMPTY)
+  const [toRevoke, setToRevoke] = useState<Gift | null>(null)
 
   const plansQ = useQuery<{ plans: Plan[] }>('admin-plans-full', () => axios.get('/api/admin/plans').then(r => r.data))
   const giftsQ = useQuery<{ gifts: Gift[] }>('admin-gifts', () => axios.get('/api/admin/gifts').then(r => r.data))
@@ -60,7 +66,15 @@ export default function AdminPlansPage() {
     onSuccess: () => { qc.invalidateQueries('admin-plans-full'); toast.success(t('planDeactivated')); setToDeactivate(null) },
     onError: e => void toast.error(apiError(e, t('couldNotDeactivatePlan'))),
   })
-  const giftMut = useMutation((b: typeof GIFT_EMPTY) => axios.post('/api/admin/gifts', b).then(r => r.data), {
+  const revokeMut = useMutation((id: string) => axios.patch('/api/admin/gifts', { id, action: 'revoke' }), {
+    onSuccess: () => { giftsQ.refetch(); toast.success(t('giftRevoked')); setToRevoke(null) },
+    onError: e => { toast.error(apiError(e, t('couldNotRevokeGift'))); setToRevoke(null) },
+  })
+  const giftMut = useMutation((b: typeof GIFT_EMPTY) => axios.post('/api/admin/gifts', {
+    ...b,
+    // Date input → end of that day (local time).
+    expires_at: b.expires_at ? new Date(`${b.expires_at}T23:59:59`).toISOString() : undefined,
+  }).then(r => r.data), {
     onSuccess: d => {
       giftsQ.refetch()
       const codes = (d.gifts || []).map((g: Gift) => g.code).join('\n')
@@ -76,9 +90,17 @@ export default function AdminPlansPage() {
     { key: 'plan', header: t('plan'), cell: g => g.plan?.name || '—' },
     { key: 'days', header: t('duration'), cell: g => <span className="tabular">{tn('dayCount', g.duration_days, { n: g.duration_days })}</span> },
     { key: 'price', header: t('price'), cell: g => g.price > 0 ? <span className="tabular" dir="ltr">{usd(g.price)}</span> : <Badge tone="brand" size="sm">{t('freeAlt')}</Badge> },
-    { key: 'status', header: t('status'), cell: g => <Badge tone={g.is_used ? 'neutral' : 'success'} dot>{g.is_used ? t('used') : t('available')}</Badge> },
+    {
+      key: 'status', header: t('status'),
+      cell: g => { const st = giftState(g); return <Badge tone={GIFT_TONE[st]} dot>{({ used: t('used'), revoked: t('giftStateRevoked'), expired: t('giftStateExpired'), available: t('available') })[st]}</Badge> },
+    },
+    { key: 'exp', header: t('giftExpires'), hideBelow: 'md', cell: g => <span className="text-xs text-muted">{g.expires_at ? fmtDate(g.expires_at) : t('giftNoExpiry')}</span> },
     { key: 'used', header: t('used2'), hideBelow: 'md', cell: g => g.used_by_user ? <div><p className="text-sm text-ink">{g.used_by_user.name}</p><p dir="ltr" className="text-start text-xs text-muted">{g.used_by_user.email}</p></div> : '—' },
     { key: 'created', header: t('created'), hideBelow: 'lg', cell: g => <div className="text-xs text-muted">{fmtDate(g.created_at)}{g.note && <p className="mt-0.5 text-2xs">{g.note}</p>}</div> },
+    {
+      key: 'a', header: <span className="sr-only">{t('actions')}</span>, align: 'end',
+      cell: g => giftState(g) === 'available' ? <Button size="xs" variant="danger-soft" onClick={() => setToRevoke(g)}>{t('revokeGift')}</Button> : null,
+    },
   ]
 
   return (
@@ -159,9 +181,9 @@ export default function AdminPlansPage() {
                   </div>
                   <div className="mt-auto flex items-center justify-between border-t border-line-soft pt-3">
                     <Badge tone={p.is_active ? 'success' : 'neutral'} dot>{p.is_active ? t('activeAlt') : t('inactive')}</Badge>
-                    {Number(p.price_monthly) === 0 ? <span className="text-xs text-muted">{t('freeNoStripeNeeded')}</span>
-                      : <Badge tone={p.stripe_price_id_monthly ? 'brand' : 'warning'} size="sm" icon={p.stripe_price_id_monthly ? CheckCircleIcon : ExclamationTriangleIcon}>
-                          {p.stripe_price_id_monthly ? t('stripeSynced') : t('notSynced')}
+                    {!(Number(p.price_monthly) > 0) && !(Number(p.price_yearly) > 0) ? <span className="text-xs text-muted">{t('freeNoStripeNeeded')}</span>
+                      : <Badge tone={(Number(p.price_monthly) > 0 ? p.stripe_price_id_monthly : p.stripe_price_id_yearly) ? 'brand' : 'warning'} size="sm" icon={(Number(p.price_monthly) > 0 ? p.stripe_price_id_monthly : p.stripe_price_id_yearly) ? CheckCircleIcon : ExclamationTriangleIcon}>
+                          {(Number(p.price_monthly) > 0 ? p.stripe_price_id_monthly : p.stripe_price_id_yearly) ? t('stripeSynced') : t('notSynced')}
                         </Badge>}
                   </div>
                 </Card>
@@ -190,6 +212,9 @@ export default function AdminPlansPage() {
               <Field label={t('price2')} hint={t('n0Free')}><Input type="number" dir="ltr" min={0} step={0.01} value={gf.price} onChange={e => setGf(p => ({ ...p, price: parseFloat(e.target.value) || 0 }))} /></Field>
               <Field label={t('qty')} hint={t('max50')}><Input type="number" dir="ltr" min={1} max={50} value={gf.quantity} onChange={e => setGf(p => ({ ...p, quantity: Math.min(50, parseInt(e.target.value) || 1) }))} /></Field>
             </div>
+            <Field label={t('giftExpires')} hint={t('giftExpiresHint')}>
+              <Input type="date" dir="ltr" min={new Date().toISOString().slice(0, 10)} value={gf.expires_at} onChange={e => setGf(p => ({ ...p, expires_at: e.target.value }))} />
+            </Field>
             <Field label={t('internalNote')}><Input value={gf.note} onChange={e => setGf(p => ({ ...p, note: e.target.value }))} placeholder={t('eGRamadanPromotion')} /></Field>
             <Button fullWidth icon={GiftIcon} loading={giftMut.isLoading} disabled={!gf.plan_id} onClick={() => giftMut.mutate(gf)}>
               {tn('generateCodes', gf.quantity, { n: gf.quantity })}
@@ -208,6 +233,17 @@ export default function AdminPlansPage() {
           </Card>
         </div>
       )}
+
+      <ConfirmDialog cancelLabel={t('cancel')}
+        open={!!toRevoke}
+        destructive
+        onClose={() => setToRevoke(null)}
+        loading={revokeMut.isLoading}
+        title={t('revokeGiftTitle')}
+        description={toRevoke ? t('revokeGiftDesc', { code: toRevoke.code }) : undefined}
+        confirmLabel={t('revokeGift')}
+        onConfirm={() => { if (toRevoke) revokeMut.mutate(toRevoke.id) }}
+      />
 
       <PlanEditor open={editor.open} plan={editor.plan} onClose={() => setEditor({ open: false, plan: null })} saving={saveMut.isLoading} onSave={b => saveMut.mutate(b)} />
       <ConfirmDialog cancelLabel={t('cancel')}

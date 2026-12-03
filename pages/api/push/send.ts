@@ -10,11 +10,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { title, body, url, user_ids } = req.body
   if (!title || !body) return res.status(400).json({ error: 'title and body required' })
 
-  const vapidPublic = process.env.VAPID_PUBLIC_KEY
-  const vapidPrivate = process.env.VAPID_PRIVATE_KEY
+  const db = supabaseAdmin()
+  // Keys saved in Admin → SEO & settings → Push win (browsers subscribe with that public key);
+  // the VAPID_* environment variables are the fallback.
+  const { data: row } = await db.from('system_settings').select('value').eq('key', 'push_settings').maybeSingle()
+  const saved = (row?.value && typeof row.value === 'object' ? row.value : {}) as { vapid_public?: string; vapid_private?: string; vapid_subject?: string }
+  const vapidPublic = saved.vapid_public || process.env.VAPID_PUBLIC_KEY
+  const vapidPrivate = (saved.vapid_public && saved.vapid_private) ? saved.vapid_private : process.env.VAPID_PRIVATE_KEY
   if (!vapidPublic || !vapidPrivate) return res.status(400).json({ error: 'VAPID keys not configured' })
 
-  const db = supabaseAdmin()
   let query = db.from('push_subscriptions').select('subscription, user_id')
   if (user_ids?.length) query = query.in('user_id', user_ids)
 
@@ -23,7 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   let sent = 0
   const webpush = await import('web-push')
-  webpush.default.setVapidDetails(`mailto:admin@waabek.com`, vapidPublic, vapidPrivate)
+  webpush.default.setVapidDetails(saved.vapid_subject && /^(mailto:|https:)/.test(saved.vapid_subject) ? saved.vapid_subject : 'mailto:admin@waabek.com', vapidPublic, vapidPrivate)
 
   for (const sub of subs) {
     try {

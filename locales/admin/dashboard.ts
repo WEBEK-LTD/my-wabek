@@ -4,6 +4,7 @@ import common from './common'
 export default defineMessages({
   en: {
     ...common.en,
+    freeNoPlan: "Free / no plan",
     adminDashboard: 'Admin dashboard',
     platformHealthGlanceUsers: 'Platform health at a glance: users, subscriptions, messages and WhatsApp numbers.',
     manageUsers: 'Manage users',
@@ -37,6 +38,7 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    freeNoPlan: "مجاني / بدون خطة",
     adminDashboard: 'لوحة الإدارة',
     platformHealthGlanceUsers: 'صحة المنصة في لمحة: المستخدمون والاشتراكات والرسائل وأرقام واتساب.',
     manageUsers: 'إدارة المستخدمين',
@@ -70,6 +72,7 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    freeNoPlan: "Gratuit / sans forfait",
     adminDashboard: 'Tableau de bord d’administration',
     platformHealthGlanceUsers: 'L’état de la plateforme en un coup d’œil : utilisateurs, abonnements, messages et numéros WhatsApp.',
     manageUsers: 'Gérer les utilisateurs',
@@ -103,6 +106,7 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    freeNoPlan: "Ücretsiz / plansız",
     adminDashboard: 'Yönetim paneli',
     platformHealthGlanceUsers: 'Platformun durumu tek bakışta: kullanıcılar, abonelikler, mesajlar ve WhatsApp numaraları.',
     manageUsers: 'Kullanıcıları yönet',

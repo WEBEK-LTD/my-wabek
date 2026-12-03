@@ -30,7 +30,8 @@ export interface AdminLog {
 
 export interface AdminStatsResponse {
   stats: AdminStats
-  plan_distribution: { plan: string; count: number }[]
+  /** `none: true` is the "Free / no plan" bucket (label it in the UI). */
+  plan_distribution: { id?: string | null; plan: string; count: number; none?: boolean }[]
   daily_signups: { date: string; count: number }[]
   recent_logs: AdminLog[]
 }

@@ -13,6 +13,8 @@ export interface ResellerProfile {
   payout_details?: unknown
   referral_commission_pct?: number | null
   is_approved: boolean
+  /** pending | approved | rejected | revoked (derived server-side before migration 038). */
+  approval_status?: 'pending' | 'approved' | 'rejected' | 'revoked' | null
   approved_at?: string | null
   notes?: string | null
   created_at?: string | null

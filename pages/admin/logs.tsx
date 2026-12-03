@@ -2,14 +2,15 @@ import React, { useEffect, useRef, useState } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { useQuery } from 'react-query'
 import axios from 'axios'
+import toast from 'react-hot-toast'
 import {
-  ClipboardDocumentListIcon, CodeBracketIcon, ComputerDesktopIcon, MagnifyingGlassIcon, UserIcon, XMarkIcon,
+  ArrowDownTrayIcon, ClipboardDocumentListIcon, CodeBracketIcon, ComputerDesktopIcon, MagnifyingGlassIcon, UserIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, DataTable, EmptyState, Input, PageHeader, SearchInput, Select, Tabs, cn,
 } from '@/components/ui'
 import type { Column, Tone } from '@/components/ui'
-import { useAdminT, useEnumLabel } from '@/components/admin/i18n'
+import { useAdminT, useApiError, useEnumLabel } from '@/components/admin/i18n'
 import { Drawer, ErrorState, InfoTile, JsonViewer, Pagination } from '@/components/admin/shared'
 import type { AdminLog } from '@/components/admin/useAdminStats'
 import messages from '@/locales/admin/logs'
@@ -39,6 +40,8 @@ export default function AdminLogsPage() {
   const [showSuggest, setShowSuggest] = useState(false)
   const [detail, setDetail] = useState<AdminLog | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
+  const apiError = useApiError()
+  const [exporting, setExporting] = useState(false)
 
   const handleSearch = (v: string) => {
     setSearch(v)
@@ -60,6 +63,25 @@ export default function AdminLogsPage() {
   const logs = data?.logs || []
   const actions = data?.actions || []
   const suggestions = data?.userSuggestions || []
+
+  // CSV of the filtered logs (server caps it at 10,000 rows, newest first).
+  const exportCsv = async () => {
+    setExporting(true)
+    try {
+      const r = await axios.get('/api/admin/logs', { params: { ...params, page: undefined, export: 'csv' }, responseType: 'blob' })
+      const url = URL.createObjectURL(r.data as Blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `system-logs-${new Date().toISOString().slice(0, 10)}.csv`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const n = Number(r.headers?.['x-export-rows'] || 0)
+      toast.success(n >= 10000 ? t('exportCapped', { n: fmtNumber(n) }) : t('exportDone', { n: fmtNumber(n) }))
+    } catch (e) { toast.error(apiError(e, t('exportFailed'))) }
+    setExporting(false)
+  }
 
   const clearFilters = () => { setSearch(''); setDSearch(''); setActionFilter('all'); setDateFrom(''); setDateTo(''); setSelectedUser(null); setPage(1) }
   const hasFilters = !!(dSearch || actionFilter !== 'all' || dateFrom || dateTo || selectedUser)
@@ -88,7 +110,10 @@ export default function AdminLogsPage() {
         eyebrow={t('monitoring')}
         title={t('systemLogs')}
         description={t('everySignificantActionPlatform')}
-        actions={<Badge tone="neutral" className="tabular">{tn('entryCount', data?.total ?? 0, { n: fmtNumber(data?.total ?? 0) })}</Badge>}
+        actions={<>
+          <Badge tone="neutral" className="tabular">{tn('entryCount', data?.total ?? 0, { n: fmtNumber(data?.total ?? 0) })}</Badge>
+          <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} loading={exporting} disabled={!data?.total} onClick={exportCsv}>{t('exportCsv')}</Button>
+        </>}
       >
         <Tabs idPrefix="logs" value={mode} onChange={switchMode} tabs={[
           { id: 'system', label: t('systemLogs'), icon: ComputerDesktopIcon },

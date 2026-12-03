@@ -4,11 +4,11 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   ArrowTopRightOnSquareIcon, BellAlertIcon, ChartBarIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, CircleStackIcon, CloudIcon, CpuChipIcon,
-  EnvelopeIcon, ExclamationTriangleIcon, LinkIcon, LockClosedIcon, MegaphoneIcon, PencilSquareIcon, PhoneIcon, PlusIcon, ServerStackIcon,
-  SignalIcon, TrashIcon, WrenchScrewdriverIcon,
+  EnvelopeIcon, EnvelopeOpenIcon, ExclamationTriangleIcon, LinkIcon, LockClosedIcon, MegaphoneIcon, PencilSquareIcon, PhoneIcon, PlusIcon, ServerStackIcon,
+  PaperAirplaneIcon, SignalIcon, TrashIcon, WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline'
 import {
-  Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, StatCard, Tabs, cn,
+  Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, StatCard, Switch, Tabs, Textarea, cn,
 } from '@/components/ui'
 import type { Column, Tone } from '@/components/ui'
 import { useApiError, useAdminT, useEnumLabel } from '@/components/admin/i18n'
@@ -35,7 +35,7 @@ const S_TONE: Record<SvcStatus, Tone> = { operational: 'success', degraded: 'war
 const S_ICON: Record<SvcStatus, React.ElementType> = { operational: CheckCircleIcon, degraded: ExclamationTriangleIcon, outage: SignalIcon, maintenance: WrenchScrewdriverIcon }
 const INC_STATUSES = ['resolved', 'investigating', 'identified', 'monitoring']
 const today = () => new Date().toISOString().split('T')[0]
-const EMPTY_INC = { title: '', status: 'resolved', duration: '', incident_date: today() }
+const EMPTY_INC = { title: '', status: 'resolved', duration: '', incident_date: today(), notify: true }
 
 export default function ServiceStatusPage() {
   const { t, fmtDate, fmtDateTime, fmtNumber } = useAdminT(messages)
@@ -50,7 +50,11 @@ export default function ServiceStatusPage() {
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [subscribers, setSubscribers] = useState<Subscriber[]>([])
   const [contactMessages, setContactMessages] = useState<ContactMsg[]>([])
-  const [incEditor, setIncEditor] = useState<null | { id?: string; title: string; status: string; duration: string; incident_date: string }>(null)
+  const [incEditor, setIncEditor] = useState<null | { id?: string; title: string; status: string; duration: string; incident_date: string; notify: boolean; prevStatus?: string }>(null)
+  const [replyTo, setReplyTo] = useState<ContactMsg | null>(null)
+  const [replyText, setReplyText] = useState('')
+  const [replying, setReplying] = useState(false)
+  const [marking, setMarking] = useState<string | null>(null)
   const [savingInc, setSavingInc] = useState(false)
   const [toDelete, setToDelete] = useState<Incident | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -92,16 +96,20 @@ export default function ServiceStatusPage() {
     if (!incEditor.title.trim()) { toast.error(t('titleRequired')); return }
     setSavingInc(true)
     try {
+      const { prevStatus: _p, ...payload } = incEditor
+      void _p
+      const notifiedMsg = (n?: { sent?: number; failed?: number; pending?: boolean } | null) =>
+        !n ? '' : n.pending ? ` · ${t('subscribersBeingNotified')}` : (n.sent || n.failed) ? ` · ${t('subscribersNotified', { n: fmtNumber(n.sent || 0) })}` : ''
       if (incEditor.id) {
-        await axios.put('/api/status/incidents', incEditor)
-        setIncidents(list => list.map(i => (i.id === incEditor.id ? { ...i, ...incEditor } as Incident : i)))
-        toast.success(t('incidentUpdated'))
+        const r = await axios.put('/api/status/incidents', payload)
+        setIncidents(list => list.map(i => (i.id === incEditor.id ? { ...i, ...(r.data.incident || payload) } as Incident : i)))
+        toast.success(t('incidentUpdated') + notifiedMsg(r.data.notified))
       } else {
-        const { id: _id, ...body } = incEditor
+        const { id: _id, ...body } = payload
         void _id
         const r = await axios.post('/api/status/incidents', body)
         setIncidents(i => [r.data.incident, ...i])
-        toast.success(t('incidentAddedLiveStatus'))
+        toast.success(t('incidentAddedLiveStatus') + notifiedMsg(r.data.notified))
       }
       setIncEditor(null)
     } catch (e) { toast.error(apiError(e, t('failedSave'))) }
@@ -118,6 +126,29 @@ export default function ServiceStatusPage() {
       setToDelete(null)
     } catch (e) { toast.error(apiError(e, t('failedDelete'))) }
     setDeleting(false)
+  }
+
+  const markMessage = async (m: ContactMsg, status: 'read' | 'new') => {
+    setMarking(m.id)
+    try {
+      await axios.patch('/api/admin/status-messages', { id: m.id, status })
+      setContactMessages(list => list.map(x => (x.id === m.id ? { ...x, status } : x)))
+    } catch (e) { toast.error(apiError(e, t('failedSave'))) }
+    setMarking(null)
+  }
+
+  const sendMessageReply = async () => {
+    if (!replyTo || !replyText.trim()) return
+    setReplying(true)
+    try {
+      const r = await axios.post('/api/admin/status-messages', { id: replyTo.id, message: replyText })
+      const status = r.data?.status || 'replied'
+      setContactMessages(list => list.map(x => (x.id === replyTo.id ? { ...x, status } : x)))
+      toast.success(t('replyEmailed', { email: replyTo.email }))
+      setReplyTo(null)
+      setReplyText('')
+    } catch (e) { toast.error(apiError(e, t('replyFailed'))) }
+    setReplying(false)
   }
 
   const subCols: Column<Subscriber>[] = [
@@ -226,7 +257,7 @@ export default function ServiceStatusPage() {
                     </div>
                     <p className="mt-0.5 text-xs text-muted">{fmtDate(inc.incident_date)}{inc.duration ? ` · ${inc.duration}` : ''}</p>
                     <div className="mt-2 flex gap-1">
-                      <Button size="xs" variant="ghost" icon={PencilSquareIcon} onClick={() => setIncEditor({ id: inc.id, title: inc.title, status: inc.status, duration: inc.duration || '', incident_date: inc.incident_date })}>{t('edit')}</Button>
+                      <Button size="xs" variant="ghost" icon={PencilSquareIcon} onClick={() => setIncEditor({ id: inc.id, title: inc.title, status: inc.status, duration: inc.duration || '', incident_date: inc.incident_date, notify: true, prevStatus: inc.status })}>{t('edit')}</Button>
                       <Button size="xs" variant="ghost" icon={TrashIcon} className="text-danger" onClick={() => setToDelete(inc)}>{t('delete')}</Button>
                     </div>
                   </div>
@@ -265,7 +296,13 @@ export default function ServiceStatusPage() {
                   </div>
                   {m.subject && <p className="mt-1 text-sm font-medium text-body">{m.subject}</p>}
                   <p dir="auto" className="mt-1 whitespace-pre-wrap text-sm text-muted">{m.message}</p>
-                  <p className="mt-2 text-2xs text-muted">{fmtDateTime(m.created_at)}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <p className="me-auto text-2xs text-muted">{fmtDateTime(m.created_at)}</p>
+                    {m.status === 'new'
+                      ? <Button size="xs" variant="ghost" icon={EnvelopeOpenIcon} loading={marking === m.id} onClick={() => markMessage(m, 'read')}>{t('markRead')}</Button>
+                      : m.status === 'read' && <Button size="xs" variant="ghost" icon={EnvelopeIcon} loading={marking === m.id} onClick={() => markMessage(m, 'new')}>{t('markUnread')}</Button>}
+                    <Button size="xs" variant="secondary" icon={PaperAirplaneIcon} className="rtl:[&_svg]:-scale-x-100" onClick={() => { setReplyTo(m); setReplyText('') }}>{t('replyByEmail')}</Button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -289,6 +326,26 @@ export default function ServiceStatusPage() {
               <Field label={t('duration')}><Input value={incEditor.duration} onChange={e => setIncEditor(i => i && ({ ...i, duration: e.target.value }))} placeholder={t('n45Min')} /></Field>
               <Field label={t('date')}><Input type="date" dir="ltr" value={incEditor.incident_date} onChange={e => setIncEditor(i => i && ({ ...i, incident_date: e.target.value }))} /></Field>
             </div>
+            <Switch checked={incEditor.notify} onChange={v => setIncEditor(i => i && ({ ...i, notify: v }))}
+              label={t('emailSubscribers')}
+              description={incEditor.id ? t('emailSubscribersOnStatusChange') : t('emailSubscribersHint', { n: fmtNumber(subscribers.filter(s => s.type === 'email').length) })} />
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!replyTo} onClose={() => setReplyTo(null)} icon={EnvelopeIcon}
+        title={t('replyByEmail')}
+        description={replyTo ? `${replyTo.name} · ${replyTo.email}` : undefined}
+        footer={<><Button variant="secondary" onClick={() => setReplyTo(null)}>{t('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={replying} disabled={!replyText.trim()} onClick={sendMessageReply}>{t('sendReply')}</Button></>}>
+        {replyTo && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-line-soft bg-surface-2 p-3 text-sm">
+              {replyTo.subject && <p className="font-medium text-ink">{replyTo.subject}</p>}
+              <p dir="auto" className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-muted">{replyTo.message}</p>
+            </div>
+            <Field label={t('yourReply')} required>
+              <Textarea rows={7} value={replyText} onChange={e => setReplyText(e.target.value)} maxLength={10000} />
+            </Field>
           </div>
         )}
       </Modal>

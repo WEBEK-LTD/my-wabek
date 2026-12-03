@@ -15,7 +15,8 @@ const BUILT_IN_TEMPLATES = (t: AdminT<typeof messages.en>) => [
   { key: 'WELCOME', name: 'welcome_message_v2', params: [], use: t('newCustomerWelcomeNo') },
   { key: 'WELCOME_V1', name: 'welcome_message', params: [], use: t('welcomeLegacyNoVariables') },
   { key: 'SUPPORT_TICKET_OPEN', name: 'support_ticket_update', params: ['customer_name'], use: t('serviceUpdateNotification') },
-  { key: 'SUPPORT_REPLY', name: 'support_reply', params: ['message'], use: t('supportTeamReply') },
+  // Same template + parameter the support reply sends (pages/api/admin/support/reply.ts).
+  { key: 'SUPPORT_REPLY', name: 'support_ticket_update', params: ['customer_name'], use: t('supportTeamReply') },
   { key: 'MARKETING', name: 'marketing_offer', params: ['customer_name', 'offer_details'], use: t('marketingCampaigns') },
   { key: 'BROADCAST', name: 'broadcast_notification', params: ['customer_name'], use: t('bulkAnnouncements') },
   { key: 'INVOICE_CREATED', name: 'invoice_created', params: ['customer_name'], use: t('newInvoice') },
@@ -42,7 +43,8 @@ export default function WATemplatesPage() {
   const load = () => {
     setLoading(true); setError(false)
     axios.get('/api/admin/wa-templates')
-      .then(r => { const c = r.data.templates || r.data.defaults || {}; setConfig(c); setSaved(c) })
+      // Only real overrides: an empty config means every template uses its built-in name.
+      .then(r => { const c = r.data.overrides || {}; setConfig(c); setSaved(c) })
       .catch(() => setError(true))
       .finally(() => setLoading(false))
   }
@@ -53,8 +55,10 @@ export default function WATemplatesPage() {
   const save = async () => {
     setSaving(true)
     try {
-      await axios.post('/api/admin/wa-templates', { templates: config })
-      setSaved(config)
+      const r = await axios.post('/api/admin/wa-templates', { templates: config })
+      const c = r.data?.overrides || config
+      setConfig(c)
+      setSaved(c)
       toast.success(t('templatesSaved'))
     } catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setSaving(false)

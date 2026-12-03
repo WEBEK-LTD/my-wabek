@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { isCronRequest } from '@/lib/security'
-import { smartSend, smartSendWAWeb, TEMPLATES, resolveProvider } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, getTemplateName, resolveProvider } from '@/lib/wa-smart-send'
 import { notifyCampaignComplete } from '@/lib/notifications'
 import { applyCampaignFilter, CampaignContactFilter } from '@/lib/segments'
 import { parseScheduledAt, userTimeZone, personalize, cleanTemplateParam, buildTemplateBodyParams, campaignTemplateFields, withTemplateFields, writeCampaignCompat } from '@/lib/campaign-templates'
@@ -264,7 +264,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             if (r.error && !r.messageId) throw new Error(r.error)
           } else {
             // Campaigns ALWAYS use templates — never text, no 24h window check
-            const campaignTemplate = campaign.template_name || TEMPLATES.MARKETING
+            // No template chosen: the "default campaign template" setting, else MARKETING (renamable).
+            const campaignTemplate = campaign.template_name || await getTemplateName('MARKETING', 'campaign')
 
             let bodyParams: Array<{ type: string; text: string; parameter_name?: string }>
             if (templateVars.length > 0 || explicitVars) {

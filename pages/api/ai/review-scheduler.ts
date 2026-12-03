@@ -37,8 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     console.log('[review-scheduler] Starting scheduled review run')
-    await runScheduledReviews()
-    return res.status(200).json({ success: true, message: 'Review run completed' })
+    const result = await runScheduledReviews()
+    return res.status(200).json({ success: true, result, message: result === 'ran' ? 'Review run completed' : `Review run skipped (${result})` })
   } catch (err) {
     console.error('[review-scheduler] Error:', (err as Error)?.message)
     return res.status(500).json({ error: 'Review run failed' })

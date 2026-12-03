@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
-import { consumeAiQuota, AI_MAX_TOKENS_CAP } from '@/lib/ai-engine'
+import { consumeAiQuota, AI_MAX_TOKENS_CAP, getAIConfig, getAIClient } from '@/lib/ai-engine'
 
 const DEFAULT_KNOWLEDGE = `
 You are WABEK AI, the support assistant for WABEK — a WhatsApp Business automation platform owned by webek.org.
@@ -33,8 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ticket_id || !message || typeof message !== 'string') return res.status(400).json({ error: 'ticket_id and message required' })
   if (message.length > 4000) return res.status(400).json({ error: 'message too long' })
 
-  const apiKey = process.env.DEEPSEEK_API_KEY
-  if (!apiKey) return res.status(500).json({ error: 'AI not configured' })
+  if (!(await getAIConfig())) return res.status(500).json({ error: 'AI not configured' })
 
   if (!(await checkPlanFeature(user.userId, 'allow_ai'))) {
     return res.status(403).json({
@@ -80,19 +79,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .order('created_at')
     .limit(10)
 
-  const messages = (history || []).map(m => ({
-    role: m.sender_type === 'user' ? 'user' : 'assistant',
-    content: m.content,
+  const messages: { role: 'user' | 'assistant'; content: string }[] = (history || []).map(m => ({
+    role: m.sender_type === 'user' ? 'user' as const : 'assistant' as const,
+    content: String(m.content || ''),
   }))
   messages.push({ role: 'user', content: message })
 
   const systemPrompt = `${DEFAULT_KNOWLEDGE}${customKnowledge ? `\n\nADDITIONAL KNOWLEDGE:\n${customKnowledge}` : ''}\n\nCurrent ticket subject: "${ticket.subject}"`
 
   try {
-    const { default: OpenAI } = await import('openai') as any
-    const deepseek = new OpenAI({ apiKey, baseURL: 'https://api.deepseek.com', timeout: 20000, maxRetries: 1 })
-    const completion = await deepseek.chat.completions.create({
-      model: 'deepseek-v4-flash',
+    const ai = await getAIClient()
+    const completion = await ai.client.chat.completions.create({
+      model: ai.model,
       max_tokens: AI_MAX_TOKENS_CAP,
       temperature: 0.6,
       messages: [{ role: 'system', content: systemPrompt }, ...messages],
