@@ -4,6 +4,9 @@ import common from './common'
 export default defineMessages({
   en: {
     ...common.en,
+    noteAppleExpiryUnchanged: "Plan expiry is managed by Apple for this user and was not changed",
+    noteStripeSubscriptionCancelled: "Stripe subscription cancelled",
+    noteStripeExpiryUnchanged: "Plan expiry is managed by Stripe for this user and was not changed",
     updateFailed: 'Update failed',
     allPlans: 'All plans',
     expires: 'Expires',
@@ -35,6 +38,9 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    noteAppleExpiryUnchanged: "تاريخ انتهاء الخطة لهذا المستخدم تديره Apple ولم يتغير",
+    noteStripeSubscriptionCancelled: "تم إلغاء اشتراك Stripe",
+    noteStripeExpiryUnchanged: "تاريخ انتهاء الخطة لهذا المستخدم يديره Stripe ولم يتغير",
     updateFailed: 'تعذّر تحديث المستخدم',
     allPlans: 'كل الباقات',
     expires: 'تنتهي',
@@ -66,6 +72,9 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    noteAppleExpiryUnchanged: "L’expiration du forfait de cet utilisateur est gérée par Apple et n’a pas été modifiée",
+    noteStripeSubscriptionCancelled: "Abonnement Stripe annulé",
+    noteStripeExpiryUnchanged: "L’expiration du forfait de cet utilisateur est gérée par Stripe et n’a pas été modifiée",
     updateFailed: 'Échec de la mise à jour',
     allPlans: 'Tous les forfaits',
     expires: 'Expire',
@@ -97,6 +106,9 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    noteAppleExpiryUnchanged: "Bu kullanıcının plan bitiş tarihi Apple tarafından yönetiliyor ve değiştirilmedi",
+    noteStripeSubscriptionCancelled: "Stripe aboneliği iptal edildi",
+    noteStripeExpiryUnchanged: "Bu kullanıcının plan bitiş tarihi Stripe tarafından yönetiliyor ve değiştirilmedi",
     updateFailed: 'Güncelleme başarısız',
     allPlans: 'Tüm planlar',
     expires: 'Bitiş',

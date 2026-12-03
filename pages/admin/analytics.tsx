@@ -16,7 +16,7 @@ export default function AdminAnalyticsPage() {
   const { data, isLoading, isError, refetch } = useAdminStats()
   const s = data?.stats
   const signups = data?.daily_signups || []
-  const planDist = data?.plan_distribution || []
+  const planDist = (data?.plan_distribution || []).map(p => (p.none ? { ...p, plan: t('freeNoPlan') } : p))
   const planTotal = planDist.reduce((a, p) => a + p.count, 0)
   const week = signups.reduce((a, d) => a + d.count, 0)
   const peak = signups.reduce((m, d) => (d.count > (m?.count ?? -1) ? d : m), undefined as undefined | { date: string; count: number })
@@ -37,7 +37,7 @@ export default function AdminAnalyticsPage() {
             <StatCard loading={isLoading} icon={UserGroupIcon} label={t('totalUsers')} value={fmtNumber(s?.total_users ?? 0)}
               sub={t('newMonth', { v: fmtNumber(s?.new_users_this_month ?? 0) })}
               sparkline={signups.length > 1 ? signups.map(d => d.count) : undefined} />
-            <StatCard loading={isLoading} icon={CreditCardIcon} label="MRR" value={<span dir="ltr">{usd(s?.mrr || 0, 0)}</span>}
+            <StatCard loading={isLoading} icon={CreditCardIcon} label={t('mrrShort')} value={<span dir="ltr">{usd(s?.mrr || 0, 0)}</span>}
               sub={t('activePaidSubscriptions', { v: fmtNumber(s?.active_subscriptions ?? 0) })} subTone="brand" />
             <StatCard loading={isLoading} icon={ChatBubbleLeftRightIcon} label={t('messagesMonth')} value={fmtNumber(s?.messages_this_month ?? 0)}
               sub={t('totalAlt', { v: fmtNumber(s?.total_messages ?? 0) })} />

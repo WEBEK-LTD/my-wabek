@@ -65,6 +65,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     let subscriptionAction: 'none' | 'assign' | 'cancel' = 'none'
     let newPlanId: string | null = null
+    // Note codes (translated by the admin UI): apple_expiry_unchanged,
+    // stripe_subscription_cancelled, stripe_expiry_unchanged.
     const notes: string[] = []
 
     if (hasPlan || hasExpiry) {
@@ -89,13 +91,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (hasPlan && newPlanId !== current.plan_id) {
           return res.status(409).json({ error: 'This user pays through Apple In-App Purchase. The plan can only be changed or cancelled by the user in their Apple ID settings (or refunded by Apple).', code: 'apple_billed' })
         }
-        if (hasExpiry) notes.push('Plan expiry is managed by Apple for this user and was not changed')
+        if (hasExpiry) notes.push('apple_expiry_unchanged')
       } else if (liveSub) {
         if (hasPlan && newPlanId === null) {
           // Admin removes the plan → stop the Stripe billing too.
           try {
             await cancelStripeSubscription(liveSub.stripe_subscription_id as string)
-            notes.push('Stripe subscription cancelled')
+            notes.push('stripe_subscription_cancelled')
           } catch (e) {
             console.error('[admin users] Stripe cancel failed:', (e as Error)?.message)
             return res.status(502).json({ error: 'Could not cancel the user\'s Stripe subscription. The plan was not changed.' })
@@ -107,7 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           return res.status(409).json({ error: 'This user has an active Stripe subscription. Change the plan in Stripe, or remove the plan first (which cancels the subscription).' })
         } else {
           // Same plan: billing is managed by Stripe; leave plan and expiry as-is.
-          if (hasExpiry) notes.push('Plan expiry is managed by Stripe for this user and was not changed')
+          if (hasExpiry) notes.push('stripe_expiry_unchanged')
         }
       } else if (hasPlan && newPlanId === null) {
         update.plan_id = null

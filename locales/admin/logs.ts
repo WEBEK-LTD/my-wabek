@@ -4,6 +4,10 @@ import common from './common'
 export default defineMessages({
   en: {
     ...common.en,
+    exportCsv: "Export CSV",
+    exportDone: "Exported {n} log entries",
+    exportCapped: "Exported the newest {n} entries (export limit). Narrow the filters for older ones.",
+    exportFailed: "Could not export the logs",
     details: 'Details',
     hasDetails: 'Has details',
     logs: 'Logs',
@@ -32,6 +36,10 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    exportCsv: "تصدير CSV",
+    exportDone: "تم تصدير {n} سجل",
+    exportCapped: "تم تصدير أحدث {n} سجل (حد التصدير). ضيّق عوامل التصفية للسجلات الأقدم.",
+    exportFailed: "تعذّر تصدير السجلات",
     details: 'التفاصيل',
     hasDetails: 'يحتوي تفاصيل',
     logs: 'السجلات',
@@ -60,6 +68,10 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    exportCsv: "Exporter en CSV",
+    exportDone: "{n} entrées exportées",
+    exportCapped: "Les {n} entrées les plus récentes ont été exportées (limite). Affinez les filtres pour les plus anciennes.",
+    exportFailed: "Impossible d’exporter les journaux",
     details: 'Détails',
     hasDetails: 'Contient des détails',
     logs: 'Journaux',
@@ -88,6 +100,10 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    exportCsv: "CSV dışa aktar",
+    exportDone: "{n} kayıt dışa aktarıldı",
+    exportCapped: "En yeni {n} kayıt dışa aktarıldı (dışa aktarma sınırı). Eski kayıtlar için filtreleri daraltın.",
+    exportFailed: "Kayıtlar dışa aktarılamadı",
     details: 'Ayrıntılar',
     hasDetails: 'Ayrıntı içerir',
     logs: 'Kayıtlar',

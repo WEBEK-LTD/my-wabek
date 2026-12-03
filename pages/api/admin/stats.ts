@@ -42,17 +42,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.from('whatsapp_instances').select('*', { count: 'exact', head: true }),
     db.from('whatsapp_instances').select('*', { count: 'exact', head: true }).eq('status', 'connected'),
     db.from('system_logs').select('*').order('created_at', { ascending: false }).limit(50),
-    db.from('plans').select('id, name, price_monthly').eq('is_active', true),
+    db.from('plans').select('id, name, price_monthly, is_active'),
     db.from('subscriptions').select('status, billing_cycle, stripe_subscription_id, plans(price_monthly, price_yearly)').in('status', ['active', 'past_due', 'trialing']).not('stripe_subscription_id', 'is', null),
     db.from('users').select('created_at').gte('created_at', weekStart).order('created_at'),
   ])
 
-  // Users per plan
-  const planStats = []
-  for (const plan of plans || []) {
-    const { count } = await db.from('users').select('*', { count: 'exact', head: true }).eq('plan_id', plan.id)
-    planStats.push({ plan: plan.name, count: count || 0 })
+  // Users per plan: all plan counts in parallel (head-only counts, no rows
+  // pulled), plus a "Free / no plan" bucket (`none: true`, labelled by the UI)
+  // for everyone without a plan or on a deleted plan.
+  const planCounts = await Promise.all((plans || []).map(p =>
+    db.from('users').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).then(r => r.count || 0)))
+  const planStats: { id: string | null; plan: string; count: number; none?: boolean }[] = (plans || [])
+    .map((p, i) => ({ id: p.id as string | null, plan: p.name as string, count: planCounts[i], active: p.is_active }))
+    .filter(p => p.active || p.count > 0)
+    .map(({ active: _a, ...p }) => { void _a; return p })
+    .sort((a, b) => b.count - a.count)
+  const onPlans = planCounts.reduce((a, c) => a + c, 0)
+  const noPlan = Math.max((totalUsers || 0) - onPlans, 0)
+  if (noPlan > 0) planStats.push({ id: null, plan: 'Free / no plan', count: noPlan, none: true })
+
+  // Recent activity: who did it (one lookup for all user ids).
+  const logUserIds = Array.from(new Set((logs || []).map(l => l.user_id).filter((v): v is string => !!v)))
+  const logUsers = new Map<string, { id: string; name: string | null; email: string }>()
+  if (logUserIds.length) {
+    const { data: us } = await db.from('users').select('id, name, email').in('id', logUserIds)
+    for (const u of us || []) logUsers.set(u.id, u)
   }
+  const recentLogs = (logs || []).map(l => ({ ...l, users: l.user_id ? logUsers.get(l.user_id) || null : null }))
 
   // MRR: paying subscriptions only (trials excluded); yearly plans count as price_yearly / 12.
   let mrr = 0
@@ -97,6 +113,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     },
     plan_distribution: planStats,
     daily_signups: Object.entries(signupsByDay).map(([date, count]) => ({ date, count })),
-    recent_logs: logs || [],
+    recent_logs: recentLogs,
   })
 }

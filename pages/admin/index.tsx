@@ -20,7 +20,7 @@ export default function AdminDashboard() {
   const { data, isLoading, isError, refetch } = useAdminStats()
   const s = data?.stats
   const signups = data?.daily_signups || []
-  const planDist = data?.plan_distribution || []
+  const planDist = (data?.plan_distribution || []).map(p => (p.none ? { ...p, plan: t('freeNoPlan') } : p))
   const logs = (data?.recent_logs || []).slice(0, 8)
   const signupsWeek = signups.reduce((a, d) => a + (d.count || 0), 0)
 
@@ -159,7 +159,14 @@ export default function AdminDashboard() {
                       {logs.map(log => (
                         <TR key={log.id}>
                           <TD><span className="text-xs font-medium text-ink" title={log.action}>{label('action', log.action)}</span></TD>
-                          <TD><span dir="ltr" className="font-mono text-xs text-muted">{log.user_id ? `${log.user_id.slice(0, 8)}…` : t('system')}</span></TD>
+                          <TD>
+                            {log.users ? (
+                              <span className="block min-w-0">
+                                <span className="block max-w-[180px] truncate text-xs font-medium text-ink">{log.users.name || log.users.email}</span>
+                                {log.users.name && <span dir="ltr" className="block max-w-[180px] truncate text-start text-2xs text-muted">{log.users.email}</span>}
+                              </span>
+                            ) : <span dir="ltr" className="font-mono text-xs text-muted">{log.user_id ? `${log.user_id.slice(0, 8)}…` : t('system')}</span>}
+                          </TD>
                           <TD className="text-xs text-muted">{label('resource', log.resource)}</TD>
                           <TD align="end" className="tabular whitespace-nowrap text-xs text-muted">{fmtDateTime(log.created_at)}</TD>
                         </TR>

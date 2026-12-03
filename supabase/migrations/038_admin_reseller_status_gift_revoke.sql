@@ -19,3 +19,7 @@ BEGIN
       CHECK (approval_status IN ('pending', 'approved', 'rejected', 'revoked'));
   END IF;
 END $$;
+
+-- Gift codes: when an admin revoked an unused code (revoking also sets
+-- expires_at = now(), so redemption is blocked even before this column exists).
+ALTER TABLE gift_invites ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
