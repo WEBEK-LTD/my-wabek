@@ -121,11 +121,16 @@ CREATE INDEX IF NOT EXISTS reseller_campaigns_due_idx ON public.reseller_campaig
 -- ── 6. reseller_profiles: no stored Connect OAuth tokens / unused own keys ───
 -- The "own Stripe secret / webhook key" fields were never used for billing
 -- (Stripe Connect is the only reseller payment path) — erase the stored secrets.
-UPDATE public.reseller_profiles
-   SET stripe_connect_access_token = NULL, stripe_connect_refresh_token = NULL,
-       own_stripe_secret_key = NULL, own_stripe_webhook_secret = NULL
- WHERE stripe_connect_access_token IS NOT NULL OR stripe_connect_refresh_token IS NOT NULL
-    OR own_stripe_secret_key IS NOT NULL OR own_stripe_webhook_secret IS NOT NULL;
+DO $$
+DECLARE col text;
+BEGIN
+  FOREACH col IN ARRAY ARRAY['stripe_connect_access_token', 'stripe_connect_refresh_token', 'own_stripe_secret_key', 'own_stripe_webhook_secret'] LOOP
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'reseller_profiles' AND column_name = col) THEN
+      EXECUTE format('UPDATE public.reseller_profiles SET %I = NULL WHERE %I IS NOT NULL', col, col);
+    END IF;
+  END LOOP;
+END $$;
 
 -- ── 7. subscriptions.stripe_account_id ───────────────────────────────────────
 ALTER TABLE public.subscriptions ADD COLUMN IF NOT EXISTS stripe_account_id text;
