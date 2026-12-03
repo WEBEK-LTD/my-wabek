@@ -94,6 +94,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         refresh_token: tokens.refresh_token || null,
         expires_at: Date.now() + ((tokens.expires_in || 3600) * 1000),
         email,
+        scope: typeof tokens.scope === 'string' ? tokens.scope : '',
         connected_at: new Date().toISOString(),
       },
       updated_at: new Date().toISOString(),
