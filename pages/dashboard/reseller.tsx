@@ -19,6 +19,7 @@ import { CopyButton, CopyField, Notice, PlanGate, SectionTitle, apiError, rich }
 import { fmtMoney } from '@/components/settings/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/reseller'
+import OwnStripeCard from '@/components/reseller/OwnStripeCard'
 
 // Labels below are keys of locales/dashboard/reseller.ts.
 const PAYOUT_METHODS = [
@@ -576,6 +577,11 @@ function ResellerContent() {
                   })}
                 </div>
               </Card>
+
+              {/* Own Stripe keys first: when active they take precedence over Connect. */}
+              {showStripe && (
+                <OwnStripeCard paymentMethod={profileForm?.payment_method} hasProfile={!!profile} connectConnected={!!profile?.stripe_connect_account_id} />
+              )}
 
               {showStripe && (
                 <Card>

@@ -30,7 +30,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Live = active, trialing or past_due (not only 'active').
     const { data: subscription } = await db.from('subscriptions').select('*, plans(*)').eq('user_id', id).in('status', [...LIVE_SUB_STATUSES]).order('created_at', { ascending: false }).limit(1).maybeSingle()
     const sid = String(subscription?.stripe_subscription_id || '')
-    const billing_source = !subscription ? null : sid.startsWith('apple:') ? 'apple' : sid ? 'stripe' : 'manual'
+    // 'reseller' = billed on the reseller's own Stripe account ('rs:' ids, lib/reseller-stripe.ts).
+    const billing_source = !subscription ? null : sid.startsWith('apple:') ? 'apple' : sid.startsWith('rs:') ? 'reseller' : sid ? 'stripe' : 'manual'
     return res.status(200).json({ user, instances, subscription, billing_source, stats: { messages: msgCount, contacts: contactCount } })
   }
 
@@ -100,7 +101,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (hasExpiry) notes.push('apple_expiry_unchanged')
       } else if (liveSub) {
         if (hasPlan && newPlanId === null) {
-          // Admin removes the plan → stop the Stripe billing too.
+          // Admin removes the plan → stop the Stripe billing too (platform
+          // account, or the reseller's own account for 'rs:' ids).
           try {
             await cancelStripeSubscription(liveSub.stripe_subscription_id as string)
             notes.push('stripe_subscription_cancelled')

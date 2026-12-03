@@ -10,7 +10,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!user) return
 
   const db = supabaseAdmin()
-  const { data: profile, error: pErr } = await db.from('reseller_profiles').select('stripe_connect_account_id').eq('user_id', user.userId).maybeSingle()
+  const { data: profile, error: pErr } = await db.from('reseller_profiles').select('stripe_connect_account_id, own_stripe_secret_key').eq('user_id', user.userId).maybeSingle()
   if (pErr) {
     console.error('[stripe-connect/disconnect] lookup failed:', pErr.message)
     return res.status(500).json({ error: 'Could not disconnect Stripe', code: 'server_error' })
@@ -51,13 +51,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error('[stripe-connect/disconnect] STRIPE_CONNECT_CLIENT_ID / STRIPE_SECRET_KEY not configured — cannot deauthorize', accountId)
   }
 
-  // Clear from DB
+  // Clear from DB. With own Stripe keys saved, the publishable key and the
+  // payment method belong to them and are kept.
+  const ownKeys = !!profile?.own_stripe_secret_key
   const { error } = await db.from('reseller_profiles').update({
     stripe_connect_account_id: null,
     stripe_connect_access_token: null,
     stripe_connect_refresh_token: null,
-    own_stripe_publishable_key: null,
-    payment_method: 'platform',
+    ...(ownKeys ? {} : { own_stripe_publishable_key: null, payment_method: 'platform' }),
     updated_at: new Date().toISOString(),
   }).eq('user_id', user.userId)
   if (error) {

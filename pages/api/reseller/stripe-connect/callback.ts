@@ -48,10 +48,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Only the account id is kept: the platform acts on the connected account
     // with its own secret key + the Stripe-Account header, so the OAuth
-    // access / refresh tokens are not needed and are never stored.
+    // access / refresh tokens are not needed and are never stored. (The
+    // publishable key is not stored either: own_stripe_publishable_key belongs
+    // to the reseller's own keys, lib/reseller-stripe.ts.)
     const {
       stripe_user_id,       // Their Stripe account ID e.g. acct_xxx
-      stripe_publishable_key,
     } = tokenData
 
     const db = supabaseAdmin()
@@ -70,7 +71,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       stripe_connect_account_id: stripe_user_id,
       stripe_connect_access_token: null,
       stripe_connect_refresh_token: null,
-      own_stripe_publishable_key: stripe_publishable_key,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' })
     if (saveErr) {

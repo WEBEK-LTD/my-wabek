@@ -7,18 +7,20 @@ import { escapeFilterValue } from '@/lib/security'
  * GET /api/admin/subscriptions — subscribers (users with a subscriptions row).
  *
  *   ?page=1&limit=20&status=all|active|trialing|past_due|cancelled|paused
- *   &source=all|stripe|apple|manual&q=<name or email>
+ *   &source=all|stripe|apple|reseller|manual&q=<name or email>
  *   → { subscriptions: AdminSubscription[], total, page, limit, stripe_dashboard }
  *
- *   ?summary=1 → { summary: { paying, trialing, mrr, stripe, apple, manual, cancelling } }
+ *   ?summary=1 → { summary: { paying, trialing, mrr, stripe, apple, reseller, manual, cancelling } }
  *   ?export=csv (same filters) → text/csv with every matching row (max 5000)
  *
  * Source comes from stripe_subscription_id: 'apple:<originalTransactionId>' = Apple
- * In-App Purchase, another value = Stripe, NULL = plan assigned by an admin (or a gift).
+ * In-App Purchase, 'rs:<resellerId>:<sub_id>' = billed on a reseller's own Stripe
+ * account (paid to the reseller: not in paying / MRR, no amount), another value =
+ * Stripe, NULL = plan assigned by an admin (or a gift).
  */
 
 const STATUSES = ['active', 'trialing', 'past_due', 'cancelled', 'paused'] as const
-const SOURCES = ['stripe', 'apple', 'manual'] as const
+const SOURCES = ['stripe', 'apple', 'reseller', 'manual'] as const
 const EXPORT_CAP = 5000
 const CHUNK = 1000
 
@@ -48,7 +50,7 @@ interface RawRow {
 
 const sourceOf = (sid: string | null | undefined): Source => {
   const s = String(sid || '')
-  return s.startsWith('apple:') ? 'apple' : s ? 'stripe' : 'manual'
+  return s.startsWith('apple:') ? 'apple' : s.startsWith('rs:') ? 'reseller' : s ? 'stripe' : 'manual'
 }
 
 const cyclePrice = (plan: PlanRef | null | undefined, cycle: string | null | undefined): number | null => {
@@ -71,7 +73,7 @@ function shape(r: RawRow) {
   return {
     ...rest,
     source,
-    amount: source === 'manual' ? null : cyclePrice(plan, r.billing_cycle),
+    amount: source === 'manual' || source === 'reseller' ? null : cyclePrice(plan, r.billing_cycle),
     user: user ? { ...user, is_active: user.is_active !== false } : null,
     plan,
   }
@@ -86,8 +88,9 @@ function filtered(db: DB, p: { status?: string; source?: string; term: string },
   if (p.status && p.status !== 'all') query = query.eq('status', p.status)
   if (p.source === 'manual') query = query.is('stripe_subscription_id', null)
   else if (p.source === 'apple') query = query.like('stripe_subscription_id', 'apple:%')
+  else if (p.source === 'reseller') query = query.like('stripe_subscription_id', 'rs:%')
   // NOT LIKE also drops NULLs, so this is "Stripe" only.
-  else if (p.source === 'stripe') query = query.not('stripe_subscription_id', 'like', 'apple:%')
+  else if (p.source === 'stripe') query = query.not('stripe_subscription_id', 'like', 'apple:%').not('stripe_subscription_id', 'like', 'rs:%')
   if (p.term) query = query.or(`email.ilike.%${p.term}%,name.ilike.%${p.term}%`, { referencedTable: 'users' })
   return query
 }
@@ -100,7 +103,7 @@ const csvCell = (v: unknown) => {
 }
 
 async function summary(db: DB) {
-  const out = { paying: 0, trialing: 0, mrr: 0, stripe: 0, apple: 0, manual: 0, cancelling: 0 }
+  const out = { paying: 0, trialing: 0, mrr: 0, stripe: 0, apple: 0, reseller: 0, manual: 0, cancelling: 0 }
   for (let from = 0; from < 100_000; from += CHUNK) {
     const { data, error } = await db.from('subscriptions')
       .select('id, status, billing_cycle, stripe_subscription_id, cancel_at_period_end, plans(price_monthly, price_yearly)')
@@ -113,6 +116,8 @@ async function summary(db: DB) {
       const source = sourceOf(r.stripe_subscription_id)
       if (r.status === 'trialing') { out.trialing++; continue }
       if (source === 'manual') { out.manual++; continue }
+      // Paid to the reseller on their own Stripe account: not platform revenue.
+      if (source === 'reseller') { out.reseller++; continue }
       // Paying: active + past_due with a billing id (Stripe or Apple).
       out.paying++
       out[source]++

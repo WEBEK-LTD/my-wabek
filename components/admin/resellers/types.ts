@@ -19,6 +19,10 @@ export interface ResellerProfile {
   notes?: string | null
   created_at?: string | null
   stripe_connect_account_id?: string | null
+  /** Who charges this reseller's customers: own Stripe keys, Stripe Connect or the platform. */
+  billing_mode?: 'own_keys' | 'connect' | 'platform' | null
+  /** Own Stripe keys: not_set | keys_saved | active | webhook_verified. */
+  own_stripe_status?: 'not_set' | 'keys_saved' | 'active' | 'webhook_verified' | null
   user?: { id: string; name: string | null; email: string } | null
 }
 

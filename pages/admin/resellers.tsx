@@ -20,6 +20,24 @@ type Patch = { user_id: string; status?: Status; commission_pct?: number }
 
 const statusOf = (r: ResellerProfile): Status => r.approval_status || (r.is_approved ? 'approved' : 'pending')
 
+type Mode = 'own_keys' | 'connect' | 'platform'
+const MODE_TONE = { own_keys: 'success', connect: 'violet', platform: 'neutral' } as const
+
+/** How the reseller's customers are charged (own Stripe keys / Connect / platform). */
+function ModeBadge({ r }: { r: ResellerProfile }) {
+  const { t } = useAdminT(messages)
+  const mode: Mode = (r.billing_mode as Mode) || (r.stripe_connect_account_id && r.payment_method !== 'platform' ? 'connect' : 'platform')
+  const note = mode === 'own_keys' && r.own_stripe_status === 'active' ? t('ownKeysWebhookPending')
+    : mode !== 'own_keys' && r.own_stripe_status === 'keys_saved' ? t('ownKeysSavedInactive')
+    : null
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <Badge tone={MODE_TONE[mode]} size="sm">{t(`mode_${mode}`)}</Badge>
+      {note && <span className="text-2xs text-muted">{note}</span>}
+    </div>
+  )
+}
+
 function CommissionEditor({ value, onSave, saving, label }: { value: number; onSave: (v: number) => void; saving: boolean; label: string }) {
   const { t } = useAdminT(messages)
   const [v, setV] = useState(String(value))
@@ -77,6 +95,7 @@ export default function AdminResellersPage() {
       cell: r => <CommissionEditor value={Number(r.referral_commission_pct) || 0} saving={mut.isLoading} label={t('commission2', { r: name(r) })}
         onSave={v => mut.mutate({ user_id: r.user_id, commission_pct: v, msg: t('commissionUpdated') })} />,
     },
+    { key: 'mode', header: t('chargedVia'), hideBelow: 'md', cell: r => <ModeBadge r={r} /> },
     { key: 'pending', header: t('pending'), align: 'end', cell: r => <span className="tabular font-semibold text-warning" dir="ltr">{usd(r.balance_pending || 0)}</span> },
     { key: 'paid', header: t('paid'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-success" dir="ltr">{usd(r.balance_paid || 0)}</span> },
     { key: 'total', header: t('allTime'), align: 'end', hideBelow: 'md', cell: r => <span className="tabular text-ink" dir="ltr">{usd(r.balance_total || 0)}</span> },
@@ -163,6 +182,7 @@ export default function AdminResellersPage() {
                         <p dir="ltr" className="text-start text-sm text-muted">{r.user?.email}</p>
                         <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
                           <div className="flex items-center gap-1"><CreditCardIcon className="h-3.5 w-3.5" aria-hidden="true" /><dt>{t('payment')}</dt><dd className="text-body">{label('payMethod', r.payment_method || 'platform')}</dd></div>
+                          <div className="flex items-center gap-1"><dt>{t('chargedVia')}</dt><dd><ModeBadge r={r} /></dd></div>
                           <div className="flex items-center gap-1"><CalendarDaysIcon className="h-3.5 w-3.5" aria-hidden="true" /><dt>{t('schedule')}</dt><dd className="text-body">{label('schedule', r.payout_schedule || 'monthly')}</dd></div>
                           <div className="flex items-center gap-1"><BanknotesIcon className="h-3.5 w-3.5" aria-hidden="true" /><dt>{t('payoutVia')}</dt><dd className="text-body">{label('payout', r.payout_method)}</dd></div>
                           <div className="flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" /><dt>{t('applied')}</dt><dd className="text-body">{fmtDate(r.created_at)}</dd></div>
@@ -192,7 +212,7 @@ export default function AdminResellersPage() {
 
           {tab === 'approved' && (
             <Card padding="none" role="tabpanel" id="resellers-panel-approved" aria-labelledby="resellers-tab-approved">
-              <DataTable rows={approved} loading={isLoading} rowKey={r => r.id} columns={cols} minWidth={760} caption={t('approvedResellers')}
+              <DataTable rows={approved} loading={isLoading} rowKey={r => r.id} columns={cols} minWidth={880} caption={t('approvedResellers')}
                 empty={<EmptyState size="sm" icon={BuildingStorefrontIcon} title={t('noApprovedResellersYet')} />} />
             </Card>
           )}

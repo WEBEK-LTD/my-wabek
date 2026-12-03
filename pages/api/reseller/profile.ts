@@ -2,18 +2,28 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
+import { isMissingDbObject } from '@/lib/db-compat'
+import { secretsKey } from '@/lib/secret-box'
+import { PUBLISHABLE_KEY_RE, SECRET_KEY_RE, WEBHOOK_SECRET_RE, encryptResellerSecret } from '@/lib/reseller-stripe'
 
 const PAYMENT_METHODS = ['platform', 'stripe_own', 'both']
 const PAYOUT_SCHEDULES = ['weekly', 'biweekly', 'monthly']
 const PAYOUT_METHODS = ['bank_transfer', 'paypal', 'wise', 'crypto']
-const SECRET_FIELDS = ['own_stripe_secret_key', 'own_stripe_webhook_secret', 'stripe_connect_access_token', 'stripe_connect_refresh_token']
+const SECRET_FIELDS = ['own_stripe_secret_key', 'own_stripe_webhook_secret', 'own_stripe_publishable_key', 'stripe_connect_access_token', 'stripe_connect_refresh_token']
 
-/** Never send secrets to the browser — only whether they are configured. */
+/**
+ * Never send secrets to the browser — only whether they are configured (and
+ * the last 4 characters of the publishable key). The full own-Stripe status is
+ * GET /api/reseller/own-stripe.
+ */
 function sanitize(profile: Record<string, any> | null) {
   if (!profile) return null
   const out: Record<string, unknown> = { ...profile }
   for (const k of SECRET_FIELDS) delete out[k]
   out.has_stripe_connect = !!profile.stripe_connect_account_id
+  out.has_stripe_key = !!profile.own_stripe_secret_key
+  out.has_stripe_webhook_secret = !!profile.own_stripe_webhook_secret
+  out.stripe_publishable_key_last4 = profile.own_stripe_publishable_key ? String(profile.own_stripe_publishable_key).slice(-4) : null
   return out
 }
 
@@ -39,6 +49,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       updated_at: new Date().toISOString(),
     }
 
+    // Reseller's own Stripe keys: write-only. Only replaced when a new, well-formed
+    // value is sent; an empty/omitted field keeps the stored secret. Secrets are
+    // stored encrypted (lib/secret-box.ts). A new secret key is NOT active until
+    // it passes a live test (POST /api/reseller/own-stripe action=test).
+    const keyRules: [string, RegExp][] = [
+      ['own_stripe_secret_key', SECRET_KEY_RE],
+      ['own_stripe_publishable_key', PUBLISHABLE_KEY_RE],
+      ['own_stripe_webhook_secret', WEBHOOK_SECRET_RE],
+    ]
+    let newSecretKey = false
+    for (const [field, re] of keyRules) {
+      const v = body[field]
+      if (typeof v === 'string' && v.trim()) {
+        const value = v.trim()
+        if (!re.test(value)) return res.status(400).json({ error: `Invalid ${field.replace(/_/g, ' ')}`, code: 'invalid_input' })
+        if (field === 'own_stripe_publishable_key') {
+          upsertData[field] = value
+          continue
+        }
+        if (!secretsKey()) return res.status(503).json({ error: 'Secure storage is not configured.', code: 'encryption_unavailable' })
+        upsertData[field] = encryptResellerSecret(user.userId, field as 'own_stripe_secret_key' | 'own_stripe_webhook_secret', value)
+        if (field === 'own_stripe_secret_key') newSecretKey = true
+      }
+    }
     if (body.payment_method !== undefined && body.payment_method !== null) {
       if (!PAYMENT_METHODS.includes(body.payment_method)) return res.status(400).json({ error: 'Invalid payment method', code: 'invalid_input' })
       upsertData.payment_method = body.payment_method
@@ -58,9 +92,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       upsertData.payout_details = body.payout_details
     }
 
-    // Own Stripe secret / webhook keys are no longer accepted: they were never
-    // used for billing — Stripe Connect (OAuth) is the reseller payment path.
-
     // Only set these on new profiles (never override admin-controlled data)
     if (!existing) {
       upsertData.is_approved = false
@@ -75,6 +106,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) {
       console.error('[reseller/profile] upsert failed:', error.message)
       return res.status(500).json({ error: 'Could not save profile', code: 'server_error' })
+    }
+    if (newSecretKey) {
+      // The new key has not been tested yet (migration 045 column; absent before).
+      const { error: vErr } = await db.from('reseller_profiles')
+        .update({ own_stripe_verified_at: null, own_stripe_webhook_verified_at: null }).eq('user_id', user.userId)
+      if (vErr && !isMissingDbObject(vErr)) console.error('[reseller/profile] verification reset failed:', vErr.message)
     }
     return res.status(200).json({ profile: sanitize(data) })
   }

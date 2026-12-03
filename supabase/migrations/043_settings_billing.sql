@@ -118,13 +118,14 @@ ALTER TABLE public.reseller_campaigns ADD COLUMN IF NOT EXISTS started_at      t
 ALTER TABLE public.reseller_campaigns ADD COLUMN IF NOT EXISTS error           text;
 CREATE INDEX IF NOT EXISTS reseller_campaigns_due_idx ON public.reseller_campaigns (status, scheduled_at);
 
--- ── 6. reseller_profiles: no stored Connect OAuth tokens / unused own keys ───
--- The "own Stripe secret / webhook key" fields were never used for billing
--- (Stripe Connect is the only reseller payment path) — erase the stored secrets.
+-- ── 6. reseller_profiles: no stored Connect OAuth tokens ─────────────────────
+-- (Until 045 this also erased own_stripe_secret_key / own_stripe_webhook_secret,
+-- which were unused then. Since 045 resellers bill with their own, encrypted
+-- Stripe keys, so a re-run of this file must not wipe them.)
 DO $$
 DECLARE col text;
 BEGIN
-  FOREACH col IN ARRAY ARRAY['stripe_connect_access_token', 'stripe_connect_refresh_token', 'own_stripe_secret_key', 'own_stripe_webhook_secret'] LOOP
+  FOREACH col IN ARRAY ARRAY['stripe_connect_access_token', 'stripe_connect_refresh_token'] LOOP
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = 'reseller_profiles' AND column_name = col) THEN
       EXECUTE format('UPDATE public.reseller_profiles SET %I = NULL WHERE %I IS NOT NULL', col, col);

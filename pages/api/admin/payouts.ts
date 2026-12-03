@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, isMissingDbObjectNamed, warnMissingOnce } from '@/lib/db-compat'
 import { logAction, getClientIp } from '@/lib/middleware'
+import { resellerPaymentModes } from '@/lib/reseller-stripe'
 
 const PAYOUT_METHODS = ['bank_transfer', 'paypal', 'wise', 'crypto', 'stripe', 'other']
 const RESELLER_STATUSES = ['pending', 'approved', 'rejected', 'revoked'] as const
@@ -50,8 +51,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('status', 'pending')
       .order('created_at')
 
+    // How each reseller's customers are charged: own Stripe keys / Connect / platform.
+    const modes = await resellerPaymentModes(db)
     return res.status(200).json({
-      resellers: ((resellers || []) as unknown as Record<string, unknown>[]).map(r => ({ ...r, approval_status: resellerStatus(r) })),
+      resellers: ((resellers || []) as unknown as Record<string, unknown>[]).map(r => {
+        const m = modes.get(String(r.user_id))
+        return {
+          ...r,
+          approval_status: resellerStatus(r),
+          billing_mode: m?.mode || (r.stripe_connect_account_id && r.payment_method !== 'platform' ? 'connect' : 'platform'),
+          own_stripe_status: m?.own_stripe_status || 'not_set',
+        }
+      }),
       pendingPayouts: pendingPayouts || [],
     })
   }
