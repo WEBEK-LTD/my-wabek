@@ -53,11 +53,14 @@ export default function BillingPage() {
   const plans = data?.plans || []
   const sub = data?.subscription
   const currentPlanId = sub?.plan_id || null
-  // Who bills the subscription: stripe / stripe_connect / apple / manual (gift or admin).
-  const provider = sub?.provider || (sub?.stripe_subscription_id ? (String(sub.stripe_subscription_id).startsWith('apple:') ? 'apple' : 'stripe') : 'manual')
+  // Who bills the subscription: stripe / stripe_connect / reseller (the
+  // reseller's own Stripe account) / apple / manual (gift or admin).
+  const sid = String(sub?.stripe_subscription_id || '')
+  const provider = sub?.provider || (sid ? (sid.startsWith('apple:') ? 'apple' : sid.startsWith('rs:') ? 'reseller' : 'stripe') : 'manual')
   const isManualSub = provider === 'manual'
   const isApple = provider === 'apple'
-  const isStripeSub = provider === 'stripe' || provider === 'stripe_connect'
+  const isResellerBilled = provider === 'reseller'
+  const isStripeSub = provider === 'stripe' || provider === 'stripe_connect' || isResellerBilled
   const pastDue = sub?.status === 'past_due'
   const isMember = !!data?.is_member || !!me?.member_role
   const canManage = isStripeSub && !isMember
@@ -197,6 +200,7 @@ export default function BillingPage() {
                         : <Badge tone="success" dot size="sm">{t('active')}</Badge>}
                     {isManualSub && <Badge tone="neutral" size="sm">{sub.id === 'manual' ? t('adminAssigned') : t('giftOrAdmin')}</Badge>}
                     {isApple && <Badge tone="neutral" size="sm">{t('appStoreTitle')}</Badge>}
+                    {isResellerBilled && <Badge tone="neutral" size="sm">{t('billedByReseller')}</Badge>}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-deep-muted">
                     {!isManualSub && sub.billing_cycle && <span className="flex items-center gap-1.5"><ArrowPathIcon className="h-4 w-4" aria-hidden="true" />{sub.billing_cycle === 'yearly' ? t('billedYearly') : t('billedMonthly')}</span>}

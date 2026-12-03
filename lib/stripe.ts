@@ -1,6 +1,9 @@
 import Stripe from 'stripe'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import {
+  loadOwnStripeRow, ownKeysCustomer, ownStripeState, parseOwnKeysSubscriptionId, resellerOwnStripe, stripeErrorSummary,
+} from './reseller-stripe'
 
 type DB = ReturnType<typeof supabaseAdmin>
 export type BillingCycle = 'monthly' | 'yearly'
@@ -215,7 +218,13 @@ export async function createCheckoutSession(params: {
 //
 // A customer who signed up through a reseller (users.referred_by) sees the
 // reseller's plans and prices when the reseller is approved and has active
-// reseller plans. Who charges:
+// reseller plans. Who charges (first match):
+//   'own_keys' — the reseller saved and verified their OWN Stripe API keys
+//                (lib/reseller-stripe.ts): the checkout runs on the reseller's
+//                Stripe account with their key; their webhook
+//                (/api/reseller/stripe-webhook/<token>) syncs it. Connect is
+//                not used; no platform fee / reseller earning is recorded (the
+//                money is already the reseller's);
 //   'connect'  — the reseller connected Stripe (payment_method stripe_own/both):
 //                direct charge on the reseller's account
 //                (/api/reseller/stripe-connect/webhook syncs it);
@@ -224,7 +233,7 @@ export async function createCheckoutSession(params: {
 //                (invoice.payment_succeeded → recordResellerEarning).
 // Either way the price shown is the price charged.
 
-export type ResellerBillingMode = 'connect' | 'platform'
+export type ResellerBillingMode = 'own_keys' | 'connect' | 'platform'
 
 export interface ResellerBilling {
   resellerId: string
@@ -251,6 +260,17 @@ export async function getResellerBilling(db: DB, userId: string): Promise<Resell
   if (error) console.error('[stripe] reseller plans lookup failed:', error.message)
   const usable = (plans || []).filter((rp: Record<string, any>) => rp.base_plan && rp.base_plan.is_active !== false)
   if (!usable.length) return null
+
+  // Own keys first. An error reading them (e.g. migration 045 not applied)
+  // only means they are not used.
+  let ownKeys = false
+  try {
+    const { row, migrated } = await loadOwnStripeRow(db, { userId: resellerId })
+    ownKeys = ownStripeState(row, migrated).active
+  } catch (e) {
+    console.error('[stripe] reseller own-keys lookup failed:', (e as Error).message)
+  }
+  if (ownKeys) return { resellerId, mode: 'own_keys', connectAccountId: null, plans: usable }
 
   const connect = !!profile.stripe_connect_account_id && profile.payment_method !== 'platform'
   return {
@@ -322,6 +342,8 @@ export async function createResellerCheckoutSession(params: {
       : new BillingError('Plan not found', 404, 'plan_not_found')
   }
 
+  if (rb.mode === 'own_keys') return createOwnKeysCheckoutSession(db, rb, rPlan, amount, params)
+
   const stripe = getStripe()
   await assertNoLiveSubscription(db, params.userId)
 
@@ -376,6 +398,93 @@ export async function createResellerCheckoutSession(params: {
 }
 
 /**
+ * Checkout on the reseller's OWN Stripe account (their secret key): the
+ * reseller plan price (Product/Price found by lookup_key on their account),
+ * the customer found or created on their account (reseller_customers), the
+ * invite discount as a coupon on their account. No platform fee applies.
+ */
+async function createOwnKeysCheckoutSession(
+  db: DB,
+  rb: ResellerBilling,
+  rPlan: Record<string, any>,
+  amount: number,
+  params: { userId: string; email: string; billingCycle: BillingCycle; successUrl: string; cancelUrl: string },
+): Promise<Stripe.Checkout.Session> {
+  const own = await resellerOwnStripe(db, rb.resellerId, { requireActive: true })
+  if (!own) throw new BillingError('Payments are temporarily unavailable. Please try again later.', 503, 'reseller_payments_unavailable')
+  const stripe = own.stripe
+  await assertNoLiveSubscription(db, params.userId)
+
+  try {
+    const yearly = params.billingCycle === 'yearly'
+    const currency = String(rPlan.currency || 'usd').toLowerCase()
+    const unitAmount = Math.round(amount * 100)
+    const interval = yearly ? 'year' : 'month'
+    const priceId = await recurringPrice(stripe, {
+      lookupKey: `wabek_rp_${rPlan.id}_${interval}_${currency}_${unitAmount}`,
+      currency, unitAmount, interval,
+      productName: rPlan.custom_name || rPlan.base_plan?.name || 'Plan',
+      planId: rPlan.base_plan_id,
+    })
+
+    const customerId = await ownKeysCustomer(stripe, db, { resellerId: rb.resellerId, userId: params.userId, email: params.email })
+
+    // A subscription the webhook has not delivered yet (or missed) must not
+    // be doubled: check the reseller's account too.
+    const subs = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 })
+    if (subs.data.some(s => s.status === 'active' || s.status === 'trialing' || s.status === 'past_due')) {
+      throw new BillingError('You already have an active subscription. Use "Manage billing" to change or cancel it.', 409, 'already_subscribed')
+    }
+
+    // Invite discount: first payment of the first paid subscription only.
+    // The reseller funds it entirely (no platform price floor on own keys).
+    let discountPct = await inviteDiscountPct(db, rb.resellerId, params.userId)
+    if (discountPct > 0 && await hadPaidSubscription(db, params.userId)) discountPct = 0
+    const coupon = discountPct > 0 ? await firstPaymentCoupon(stripe, Math.round(discountPct * 100) / 100) : null
+
+    const meta = {
+      wabek_user_id: params.userId,
+      wabek_plan_id: rPlan.base_plan_id,      // server-derived, never the client's plan_id
+      wabek_reseller_plan_id: rPlan.id,
+      reseller_id: rb.resellerId,
+      cycle: params.billingCycle,
+    }
+    return await stripe.checkout.sessions.create({
+      customer: customerId,
+      mode: 'subscription',
+      client_reference_id: params.userId,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: params.successUrl,
+      cancel_url: params.cancelUrl,
+      metadata: meta,
+      subscription_data: { metadata: meta },
+      ...(coupon ? { discounts: [{ coupon }] } : {}),
+    })
+  } catch (e) {
+    if (e instanceof BillingError) throw e
+    // Errors from the reseller's account (key revoked, missing permission,
+    // unsupported currency, ...) are the reseller's to fix; never echo them.
+    console.error(`[stripe] own-keys checkout for reseller ${rb.resellerId} failed:`, stripeErrorSummary(e))
+    throw new BillingError('Payments are temporarily unavailable. Please try again later.', 503, 'reseller_payments_unavailable')
+  }
+}
+
+/** Portal on the reseller's own account; no portal configuration → offer cancelling here. */
+async function ownKeysPortalSession(db: DB, sid: string, returnUrl: string): Promise<Stripe.BillingPortal.Session> {
+  const parsed = parseOwnKeysSubscriptionId(sid)!
+  const own = await resellerOwnStripe(db, parsed.resellerId, { requireActive: false })
+  if (!own) throw new BillingError('Online billing management is not available for this subscription.', 409, 'portal_unavailable', { can_cancel: false })
+  try {
+    const sub = await own.stripe.subscriptions.retrieve(parsed.subId)
+    const customer = typeof sub.customer === 'string' ? sub.customer : sub.customer.id
+    return await own.stripe.billingPortal.sessions.create({ customer, return_url: returnUrl })
+  } catch (e) {
+    console.error(`[stripe] own-keys portal for reseller ${parsed.resellerId} failed:`, stripeErrorSummary(e))
+    throw new BillingError('Online billing management is not available for this subscription.', 409, 'portal_unavailable', { can_cancel: true })
+  }
+}
+
+/**
  * Where a Stripe subscription lives: the platform account (null) or a
  * reseller's connected account. Uses subscriptions.stripe_account_id (043)
  * when stored, else asks the referring reseller's connected account.
@@ -401,13 +510,17 @@ async function subscriptionAccount(stripe: Stripe, db: DB, userId: string, sub: 
  * App Store subscriptions are refused (managed in the App Store).
  */
 export async function createPortalSession(params: { userId: string; returnUrl: string }): Promise<Stripe.BillingPortal.Session> {
-  const stripe = getStripe()
   const db = supabaseAdmin()
 
   const live = await findLiveSubscription(db, params.userId)
   if (live && isAppleSubscriptionId(live.stripe_subscription_id)) {
     throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
   }
+  // Billed with the reseller's own Stripe keys.
+  if (live?.stripe_subscription_id && parseOwnKeysSubscriptionId(live.stripe_subscription_id)) {
+    return ownKeysPortalSession(db, live.stripe_subscription_id, params.returnUrl)
+  }
+  const stripe = getStripe()
 
   if (live?.stripe_subscription_id) {
     const account = await subscriptionAccount(stripe, db, params.userId, live)
@@ -431,15 +544,24 @@ export async function createPortalSession(params: { userId: string; returnUrl: s
 
 /** Cancel the user's Stripe subscription at the end of the paid period (platform or Connect). */
 export async function cancelAtPeriodEnd(params: { userId: string }): Promise<{ current_period_end: string | null }> {
-  const stripe = getStripe()
   const db = supabaseAdmin()
   const live = await findLiveSubscription(db, params.userId)
   if (!live?.stripe_subscription_id) throw new BillingError('No active subscription', 404, 'no_subscription')
   if (isAppleSubscriptionId(live.stripe_subscription_id)) {
     throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
   }
-  const account = await subscriptionAccount(stripe, db, params.userId, live)
-  const sub = await stripe.subscriptions.update(live.stripe_subscription_id, { cancel_at_period_end: true }, account ? { stripeAccount: account } : undefined)
+  let sub: Stripe.Subscription
+  const own = parseOwnKeysSubscriptionId(live.stripe_subscription_id)
+  if (own) {
+    // On the reseller's own Stripe account (works without a billing portal).
+    const client = await resellerOwnStripe(db, own.resellerId, { requireActive: false })
+    if (!client) throw new BillingError('Payments are temporarily unavailable. Please try again later.', 503, 'reseller_payments_unavailable')
+    sub = await client.stripe.subscriptions.update(own.subId, { cancel_at_period_end: true })
+  } else {
+    const stripe = getStripe()
+    const account = await subscriptionAccount(stripe, db, params.userId, live)
+    sub = await stripe.subscriptions.update(live.stripe_subscription_id, { cancel_at_period_end: true }, account ? { stripeAccount: account } : undefined)
+  }
   const { error } = await db.from('subscriptions')
     .update({ cancel_at_period_end: true, updated_at: new Date().toISOString() })
     .eq('user_id', params.userId).eq('stripe_subscription_id', live.stripe_subscription_id)
@@ -447,11 +569,25 @@ export async function cancelAtPeriodEnd(params: { userId: string }): Promise<{ c
   return { current_period_end: iso(sub.current_period_end) }
 }
 
-/** Cancels a platform Stripe subscription immediately (used by admin plan removal). */
+/**
+ * Cancels a Stripe subscription immediately (used by admin plan removal): on
+ * the platform account or — for 'rs:<reseller>:<sub>' ids — on the reseller's
+ * own Stripe account with their key.
+ */
 export async function cancelStripeSubscription(subscriptionId: string): Promise<void> {
-  const stripe = getStripe()
+  const own = parseOwnKeysSubscriptionId(subscriptionId)
+  let stripe: Stripe
+  let id = subscriptionId
+  if (own) {
+    const client = await resellerOwnStripe(supabaseAdmin(), own.resellerId, { requireActive: false })
+    if (!client) throw new Error('reseller Stripe keys unavailable')
+    stripe = client.stripe
+    id = own.subId
+  } else {
+    stripe = getStripe()
+  }
   try {
-    await stripe.subscriptions.cancel(subscriptionId)
+    await stripe.subscriptions.cancel(id)
   } catch (e) {
     // Already cancelled / missing is fine; anything else is surfaced.
     const code = (e as { code?: string })?.code
@@ -464,6 +600,19 @@ export async function fetchSubscriptionState(
   subscriptionId: string,
   stripeAccount?: string
 ): Promise<{ status: Stripe.Subscription.Status; current_period_end: number } | null> {
+  const own = parseOwnKeysSubscriptionId(subscriptionId)
+  if (own) {
+    // Reseller's own account. Keys removed → throw (the cron keeps the plan, never guesses).
+    const client = await resellerOwnStripe(supabaseAdmin(), own.resellerId, { requireActive: false })
+    if (!client) throw new Error('reseller Stripe keys unavailable')
+    try {
+      const sub = await client.stripe.subscriptions.retrieve(own.subId)
+      return { status: sub.status, current_period_end: sub.current_period_end }
+    } catch (e) {
+      if ((e as { code?: string })?.code === 'resource_missing') return null
+      throw e
+    }
+  }
   const stripe = getStripe()
   try {
     const sub = await stripe.subscriptions.retrieve(subscriptionId, undefined, stripeAccount ? { stripeAccount } : undefined)

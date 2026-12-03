@@ -47,6 +47,7 @@
 |---|---|
 | `META_APP_SECRETS` | قائمة مفصولة بفواصل لأسرار تطبيقات Meta الخاصة ببعض المستأجرين (tenants لهم Meta App خاص). **إن وُجد مستأجر بتطبيق خاص ولم تُضف سرّه هنا ستُرفض webhooks الخاصة به.** |
 | `META_APP_ID`, `META_CONFIG_ID` | Embedded Signup. |
+| `RESELLER_SECRETS_KEY` | مفتاح تشفير (AES-256-GCM) لمفاتيح Stripe الخاصة بالموزّعين (`own_stripe_secret_key` و`own_stripe_webhook_secret`). 64 حرف hex: `openssl rand -hex 32`. إن غاب يُشتق المفتاح من سر JWT (HMAC، `wabek-reseller-secrets-v1`) — تغيير `JWT_SECRET` حينها يجعل المفاتيح المحفوظة غير مقروءة فيعيد الموزّعون إدخالها. اضبطه ولا تغيّره. |
 | `WHATSAPP_API_VERSION` | `v25.0` افتراضياً (Graph API لكل الإرسال والتحقق، بما فيه `admin/validate-wa-token`). |
 | `WHATSAPP_SUBSCRIBE_API_VERSION` | `v25.0` افتراضياً (subscribed_apps فقط). |
 | `MESSAGE_LIMIT_MODE` | **الافتراضي log-only**: تجاوز حد الرسائل الشهري يُسجَّل فقط (`[send-guard] ... not blocking`). ضع `enforce` لتفعيل الحجب (`403 plan_limit`). (opt-out / blocked يُحجب دائماً.) |

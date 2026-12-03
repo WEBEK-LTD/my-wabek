@@ -50,7 +50,9 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   if (!user) return <Drawer open={false} onClose={onClose} />
 
   const source = detail?.billing_source || (detail?.subscription?.stripe_subscription_id ? 'stripe' : null)
-  const stripeBilled = source === 'stripe'
+  // 'reseller' = billed on the reseller's own Stripe account: same rules as Stripe.
+  const resellerBilled = source === 'reseller'
+  const stripeBilled = source === 'stripe' || resellerBilled
   const appleBilled = source === 'apple'
   const planChanged = planId !== (user.plan_id || '')
   const expiryChanged = expiry !== dayOnly(user.plan_expires_at)
@@ -134,8 +136,8 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
               <h3 className="section-title">{t('planAssignment')}</h3>
             </div>
             {stripeBilled && (
-              <Notice tone="warning" title={t('billedThroughStripe')}>
-                {t('planCanTSwitched')}
+              <Notice tone="warning" title={resellerBilled ? t('billedByReseller') : t('billedThroughStripe')}>
+                {resellerBilled ? t('resellerBilledBody') : t('planCanTSwitched')}
               </Notice>
             )}
             {appleBilled && (

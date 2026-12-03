@@ -6,9 +6,13 @@ import {
   BillingError, BillingCycle, LIVE_SUB_STATUSES, cancelAtPeriodEnd, createCheckoutSession, createPortalSession,
   createResellerCheckoutSession, getResellerBilling, isAppleSubscriptionId, resellerPlansForDisplay,
 } from '@/lib/stripe'
+import { isOwnKeysSubscriptionId } from '@/lib/reseller-stripe'
 
-/** Who bills the current subscription (drives what the billing page offers). */
-type Provider = 'stripe' | 'stripe_connect' | 'apple' | 'manual'
+/**
+ * Who bills the current subscription (drives what the billing page offers).
+ * 'reseller' = the reseller's own Stripe account (own keys, 'rs:' ids).
+ */
+type Provider = 'stripe' | 'stripe_connect' | 'reseller' | 'apple' | 'manual'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // GET is readable by team members; buying / managing billing (POST) is
@@ -63,6 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const sid = liveSub.stripe_subscription_id as string | null
       provider = !sid ? 'manual'
         : isAppleSubscriptionId(sid) ? 'apple'
+        : isOwnKeysSubscriptionId(sid) ? 'reseller'
         : liveSub.stripe_account_id || rb?.mode === 'connect' ? 'stripe_connect'
         : 'stripe'
       effectiveSubscription = { ...liveSub, provider }

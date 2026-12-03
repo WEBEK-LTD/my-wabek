@@ -17,7 +17,7 @@ export interface AdminUserDetail {
   user: AdminUser & Record<string, unknown>
   instances: { id: string; display_name?: string | null; phone_number?: string | null; instance_type?: string | null; type?: string | null; status?: string | null }[]
   subscription?: { id: string; status: string; stripe_subscription_id?: string | null; current_period_end?: string | null; plans?: AdminPlanRef | null } | null
-  billing_source?: 'apple' | 'stripe' | 'manual' | null
+  billing_source?: 'apple' | 'stripe' | 'reseller' | 'manual' | null
   stats: { messages: number | null; contacts: number | null }
 }
 

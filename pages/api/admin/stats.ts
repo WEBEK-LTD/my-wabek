@@ -36,7 +36,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.from('messages').select('*', { count: 'exact', head: true }).gte('created_at', monthStart),
     db.from('contacts').select('*', { count: 'exact', head: true }),
     // Paying subscriptions: billed by Stripe or Apple (admin-assigned plans have no billing id), incl. past_due.
-    db.from('subscriptions').select('*', { count: 'exact', head: true }).in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null),
+    // Customers billed on a reseller's own Stripe account ('rs:' ids) pay the reseller, not the platform.
+    db.from('subscriptions').select('*', { count: 'exact', head: true }).in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null).not('stripe_subscription_id', 'like', 'rs:%'),
     db.from('campaigns').select('*', { count: 'exact', head: true }),
     db.from('chatbot_flows').select('*', { count: 'exact', head: true }),
     db.from('whatsapp_instances').select('*', { count: 'exact', head: true }),
@@ -76,6 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let appleSubs = 0
   for (const row of (revenueData || []) as { status: string; billing_cycle?: string | null; stripe_subscription_id?: string | null; plans?: { price_monthly?: number | string | null; price_yearly?: number | string | null } | null }[]) {
     if (row.status === 'trialing') { trialingSubs++; continue }
+    if (String(row.stripe_subscription_id || '').startsWith('rs:')) continue // paid to a reseller's own Stripe
     if (String(row.stripe_subscription_id || '').startsWith('apple:')) appleSubs++
     const monthly = Number(row.plans?.price_monthly || 0)
     const yearly = Number(row.plans?.price_yearly || 0)

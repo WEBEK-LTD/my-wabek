@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ArrowDownTrayIcon, ArrowTopRightOnSquareIcon, BanknotesIcon, ClockIcon, CreditCardIcon, DevicePhoneMobileIcon,
+  ArrowDownTrayIcon, ArrowTopRightOnSquareIcon, BanknotesIcon, BuildingStorefrontIcon, ClockIcon, CreditCardIcon, DevicePhoneMobileIcon,
   EllipsisHorizontalIcon, EyeIcon, FunnelIcon, ShieldCheckIcon, UserGroupIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import {
@@ -21,7 +21,8 @@ import messages from '@/locales/admin/subscriptions'
 
 const PAGE = 20
 
-type Source = 'stripe' | 'apple' | 'manual'
+// 'reseller' = billed on a reseller's own Stripe account (paid to the reseller).
+type Source = 'stripe' | 'apple' | 'reseller' | 'manual'
 interface AdminSubscription {
   id: string
   user_id: string
@@ -34,13 +35,13 @@ interface AdminSubscription {
   cancel_at_period_end: boolean | null
   created_at: string
   source: Source
-  /** Plan price for the billing cycle (null for plans assigned by an admin). */
+  /** Plan price for the billing cycle (null for plans assigned by an admin or billed by a reseller). */
   amount: number | null
   user: AdminUser | null
   plan: { id: string; name: string; price_monthly?: number | null; price_yearly?: number | null } | null
 }
 interface ListResponse { subscriptions: AdminSubscription[]; total: number; page: number; limit: number; stripe_dashboard: string }
-interface Summary { paying: number; trialing: number; mrr: number; stripe: number; apple: number; manual: number; cancelling: number }
+interface Summary { paying: number; trialing: number; mrr: number; stripe: number; apple: number; reseller?: number; manual: number; cancelling: number }
 
 function useDebounced<T>(value: T, delay = 400) {
   const [v, setV] = useState(value)
@@ -48,8 +49,8 @@ function useDebounced<T>(value: T, delay = 400) {
   return v
 }
 
-const SOURCE_TONE: Record<Source, Tone> = { stripe: 'violet', apple: 'info', manual: 'neutral' }
-const SOURCE_ICON: Record<Source, React.ElementType> = { stripe: CreditCardIcon, apple: DevicePhoneMobileIcon, manual: ShieldCheckIcon }
+const SOURCE_TONE: Record<Source, Tone> = { stripe: 'violet', apple: 'info', reseller: 'success', manual: 'neutral' }
+const SOURCE_ICON: Record<Source, React.ElementType> = { stripe: CreditCardIcon, apple: DevicePhoneMobileIcon, reseller: BuildingStorefrontIcon, manual: ShieldCheckIcon }
 
 export default function AdminSubscriptionsPage() {
   const { t, tn, fmtDate, fmtNumber } = useAdminT(messages)
@@ -158,7 +159,7 @@ export default function AdminSubscriptionsPage() {
     active: t('statusActive'), trialing: t('statusTrialing'), past_due: t('statusPastDue'), cancelled: t('statusCancelled'), paused: t('statusPaused'),
   }
   const statusTone: Record<string, Tone> = { active: 'success', trialing: 'warning', past_due: 'danger', cancelled: 'neutral', paused: 'neutral' }
-  const sourceLabel: Record<Source, string> = { stripe: t('sourceStripe'), apple: t('sourceApple'), manual: t('sourceManual') }
+  const sourceLabel: Record<Source, string> = { stripe: t('sourceStripe'), apple: t('sourceApple'), reseller: t('sourceReseller'), manual: t('sourceManual') }
   const stripeUrl = (s: AdminSubscription) => `${data?.stripe_dashboard || 'https://dashboard.stripe.com'}/subscriptions/${encodeURIComponent(s.stripe_subscription_id || '')}`
 
   const columns: Column<AdminSubscription>[] = [
@@ -189,6 +190,7 @@ export default function AdminSubscriptionsPage() {
         <div className="flex flex-col items-start gap-1">
           <Badge tone={SOURCE_TONE[s.source]} icon={SOURCE_ICON[s.source]}>{sourceLabel[s.source]}</Badge>
           {s.source === 'apple' && <span className="text-2xs text-muted">{t('appStoreManaged')}</span>}
+          {s.source === 'reseller' && <span className="text-2xs text-muted">{t('billedByReseller')}</span>}
         </div>
       ),
     },
@@ -199,7 +201,7 @@ export default function AdminSubscriptionsPage() {
     {
       key: 'amount', header: t('amount'), hideBelow: 'md',
       cell: s => s.amount === null
-        ? <span className="text-xs text-muted">{t('notBilled')}</span>
+        ? <span className="text-xs text-muted">{s.source === 'reseller' ? t('billedByReseller') : t('notBilled')}</span>
         : <span className="tabular whitespace-nowrap text-sm font-medium text-ink" dir="ltr">{usd(s.amount)}<span className="text-xs font-normal text-muted">{s.billing_cycle === 'yearly' ? t('perYear') : t('perMonth')}</span></span>,
     },
     { key: 'started', header: t('started'), hideBelow: 'lg', cell: s => <span className="tabular whitespace-nowrap text-xs text-muted">{fmtDate(s.created_at)}</span> },
@@ -233,7 +235,9 @@ export default function AdminSubscriptionsPage() {
                 ? [{ label: t('openInStripe'), icon: ArrowTopRightOnSquareIcon, divider: true, onClick: () => { window.open(stripeUrl(s), '_blank', 'noopener,noreferrer') } }]
                 : s.source === 'apple'
                   ? [{ label: t('appStoreManaged'), icon: DevicePhoneMobileIcon, divider: true, disabled: true }]
-                  : []),
+                  : s.source === 'reseller'
+                    ? [{ label: t('billedByReseller'), icon: BuildingStorefrontIcon, divider: true, disabled: true }]
+                    : []),
             ]}
           />
         </div>
@@ -260,7 +264,9 @@ export default function AdminSubscriptionsPage() {
       <div className="mb-6 grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(210px,1fr))]">
         <StatCard loading={summaryLoading} icon={UserGroupIcon} label={t('payingSubscribers')}
           value={fmtNumber(sum?.paying ?? 0)}
-          sub={sum?.cancelling ? t('cancellingAtPeriodEnd', { n: fmtNumber(sum.cancelling) }) : undefined} subTone="warning" />
+          sub={sum?.cancelling ? t('cancellingAtPeriodEnd', { n: fmtNumber(sum.cancelling) })
+            : sum?.reseller ? t('resellerBilledCount', { n: fmtNumber(sum.reseller) }) : undefined}
+          subTone={sum?.cancelling ? 'warning' : 'muted'} />
         <StatCard loading={summaryLoading} icon={ClockIcon} label={t('trials')}
           value={fmtNumber(sum?.trialing ?? 0)} sub={t('trialsNotInMrr')} />
         <StatCard loading={summaryLoading} icon={BanknotesIcon} label={t('mrr')}
@@ -290,6 +296,7 @@ export default function AdminSubscriptionsPage() {
                 { value: 'all', label: t('allSources') },
                 { value: 'stripe', label: t('sourceStripe') },
                 { value: 'apple', label: t('sourceApple') },
+                { value: 'reseller', label: t('sourceReseller') },
                 { value: 'manual', label: t('sourceManual') },
               ]} />
             {filtering && <Button size="sm" variant="ghost" icon={XMarkIcon} onClick={clearFilters}>{t('clear')}</Button>}
