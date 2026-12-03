@@ -137,6 +137,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         email: user.email,
         name: user.name,
         whatsappMessage: `🔐 *WABEK Verification*\n\nWelcome!\n\nYour verification code: *${otp}*\n\nExpires in ${expiryMinutes} minutes.`,
+        purpose: 'verification',
+        // A brand-new account still has the default language; the UI language
+        // the visitor registered in (wabek_lang cookie) is the better signal.
+        lang: req.cookies?.wabek_lang || user.language,
+        expiryMinutes,
       })
 
       return res.status(201).json({

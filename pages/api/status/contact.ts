@@ -2,8 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { requireAdmin } from '@/lib/auth'
-import { sendEmail } from '@/lib/email'
-import { escapeHtml } from '@/lib/security'
+import { sendEmail, appBaseUrl } from '@/lib/email'
+import { renderEmail } from '@/lib/email-templates'
 import { getClientIp } from '@/lib/middleware'
 
 const MAX_PER_IP_PER_HOUR = 5
@@ -49,12 +49,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Notify admin
     try {
       const adminEmail = process.env.ADMIN_EMAIL || 'support@waabek.com'
-      await sendEmail({
-        to: adminEmail,
-        subject: `New contact message: ${row.subject.replace(/[\r\n]+/g, ' ').slice(0, 150)}`,
-        html: `<div style="font-family:sans-serif"><h2>New message from ${escapeHtml(row.name)}</h2><p><strong>Email:</strong> ${escapeHtml(row.email)}</p><p><strong>Subject:</strong> ${escapeHtml(row.subject)}</p><p><strong>Message:</strong></p><p style="white-space:pre-wrap">${escapeHtml(row.message)}</p></div>`,
+      const mail = await renderEmail('contact_admin_alert', 'en', {
+        name: row.name.replace(/[\r\n]+/g, ' ').slice(0, 200),
+        email: row.email,
+        subject: row.subject.replace(/[\r\n]+/g, ' ').slice(0, 150),
+        message: row.message,
+        url: `${appBaseUrl()}/admin/service-status`,
       })
-    } catch {}
+      await sendEmail({ to: adminEmail, subject: mail.subject, html: mail.html, text: mail.text })
+    } catch (e) { console.error('[status/contact] admin email failed:', e instanceof Error ? e.message : e) }
 
     return res.status(200).json({ success: true })
   }

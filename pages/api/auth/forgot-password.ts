@@ -2,7 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { authRateLimitAsync, hitRateLimit, getClientIp } from '@/lib/middleware'
 import { sendOtpWhatsApp } from '@/lib/otp-sender'
-import { sendEmail, passwordResetEmail } from '@/lib/email'
+import { sendEmail } from '@/lib/email'
+import { renderEmail, loadEmailSettings, getUserEmailLang } from '@/lib/email-templates'
 import crypto from 'crypto'
 
 // Identical response whether or not the account exists (no enumeration).
@@ -47,22 +48,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
     const resetUrl = `${appUrl}/auth/reset-password?token=${token}`
 
-    const { data: brandRow } = await db.from('system_settings').select('value').eq('key', 'brand_settings').maybeSingle()
-    const brandName = (brandRow?.value as any)?.brand_name || 'WABEK'
-    const brandColor = (brandRow?.value as any)?.brand_color || '#00D46A'
+    const { brand } = await loadEmailSettings()
 
     let sent = false
     if (user.phone) {
-      const msg = `🔐 *${brandName} Password Reset*\n\nReset your password:\n${resetUrl}\n\n⏱️ Expires in 1 hour.`
+      const msg = `🔐 *${brand.name} Password Reset*\n\nReset your password:\n${resetUrl}\n\n⏱️ Expires in 1 hour.`
       sent = await sendOtpWhatsApp(user.phone, msg)
     }
     if (!sent) {
-      sent = await sendEmail({
-        to: user.email,
-        subject: `${brandName} — Password Reset`,
-        html: passwordResetEmail(user.name, resetUrl, brandName, brandColor),
-        text: `Reset your password: ${resetUrl}`,
-      })
+      const mail = await renderEmail('password_reset', await getUserEmailLang(user.id), { name: user.name, url: resetUrl })
+      sent = await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text })
     }
     if (!sent) console.warn('[forgot-password] no delivery channel available for user', user.id)
   } catch (err) {

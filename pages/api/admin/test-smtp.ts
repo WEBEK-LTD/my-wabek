@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { assertPublicUrl } from '@/lib/security'
 import { isRedactedPlaceholder } from '@/lib/settings'
+import { renderEmail, getUserEmailLang } from '@/lib/email-templates'
 import { lookup } from 'dns/promises'
 import net from 'net'
 import nodemailer from 'nodemailer'
@@ -62,12 +63,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
     const safeName = String(from_name || 'WABEK').replace(/["\r\n<>]/g, '').slice(0, 100)
+    const mail = await renderEmail('smtp_test', await getUserEmailLang(admin.userId))
     await transporter.sendMail({
       from: `"${safeName}" <${from_email || username}>`,
       to,
-      subject: '✅ WABEK SMTP Test',
-      text: 'Your SMTP configuration is working correctly!',
-      html: '<p>Your SMTP configuration is working correctly! ✅</p><p>Sent from <strong>WABEK</strong></p>',
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
     })
 
     return res.status(200).json({ success: true, message: 'Test email sent successfully' })

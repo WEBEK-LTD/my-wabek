@@ -2,9 +2,9 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { sendEmail } from '@/lib/email'
+import { sendEmail, appBaseUrl } from '@/lib/email'
+import { renderEmail } from '@/lib/email-templates'
 import { smartSend, smartSendWAWeb, resolveProvider } from '@/lib/wa-smart-send'
-import { escapeHtml } from '@/lib/security'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { getSetting } from '@/lib/settings'
 import { isMissingDbObjectNamed } from '@/lib/db-compat'
@@ -21,38 +21,23 @@ export interface SupportReplyResults {
   template_used?: boolean
 }
 
-// Customer-facing texts in the user's language (users.language); English otherwise.
+// WhatsApp texts in the user's language (users.language); English otherwise.
+// The email uses the editable 'ticket_reply' template (lib/email-templates.ts).
 const TEXTS = {
   en: {
-    subject: (n: string, s: string) => `We replied to your ticket #${n} — ${s}`,
-    heading: (n: string) => `We replied to your ticket #${n} 💬`,
-    hi: (name: string) => `Hi ${name},`,
     there: 'there',
-    ticket: 'Ticket',
     wa: (name: string, n: string, s: string, body: string) => `Hi ${name} 👋\n\nWe replied to your support ticket *#${n}*\n${s}\n\n${body}`,
   },
   ar: {
-    subject: (n: string, s: string) => `رددنا على تذكرتك رقم ${n} — ${s}`,
-    heading: (n: string) => `رددنا على تذكرتك رقم ${n} 💬`,
-    hi: (name: string) => `مرحبًا ${name}،`,
     there: 'بك',
-    ticket: 'التذكرة',
     wa: (name: string, n: string, s: string, body: string) => `مرحبًا ${name} 👋\n\nرددنا على تذكرة الدعم *#${n}*\n${s}\n\n${body}`,
   },
   fr: {
-    subject: (n: string, s: string) => `Nous avons répondu à votre ticket n°${n} — ${s}`,
-    heading: (n: string) => `Nous avons répondu à votre ticket n°${n} 💬`,
-    hi: (name: string) => `Bonjour ${name},`,
     there: '',
-    ticket: 'Ticket',
     wa: (name: string, n: string, s: string, body: string) => `Bonjour ${name} 👋\n\nNous avons répondu à votre ticket de support *#${n}*\n${s}\n\n${body}`,
   },
   tr: {
-    subject: (n: string, s: string) => `#${n} numaralı talebinizi yanıtladık — ${s}`,
-    heading: (n: string) => `#${n} numaralı talebinizi yanıtladık 💬`,
-    hi: (name: string) => `Merhaba ${name},`,
     there: '',
-    ticket: 'Talep',
     wa: (name: string, n: string, s: string, body: string) => `Merhaba ${name} 👋\n\n*#${n}* numaralı destek talebinizi yanıtladık\n${s}\n\n${body}`,
   },
 } as const
@@ -138,20 +123,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // ── 1. Email ──────────────────────────────────────────────
   if (ticketUser?.email) {
     try {
-      const num = escapeHtml(ticketNum)
-      const subj = escapeHtml(ticket.subject)
-      const ok = await sendEmail({
-        to: ticketUser.email,
-        subject: tx.subject(ticketNum, String(ticket.subject || '').replace(/[\r\n]+/g, ' ')),
-        html: `<div dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="font-family:sans-serif;max-width:560px;margin:0 auto">
-          <h2>${escapeHtml(tx.heading(ticketNum))}</h2>
-          <p>${escapeHtml(tx.hi(displayName))}</p>
-          <div style="background:#f0fdf4;border-left:4px solid #25D366;padding:16px;margin:16px 0;border-radius:0 8px 8px 0">
-            <p style="margin:0;white-space:pre-wrap">${escapeHtml(content)}</p>
-          </div>
-          <p><strong>${escapeHtml(tx.ticket)}:</strong> #${num} — ${subj}</p>
-        </div>`,
+      const mail = await renderEmail('ticket_reply', lang, {
+        name: ticketUser.name || '',
+        ticket_number: ticketNum,
+        subject: String(ticket.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 200),
+        message: content,
+        url: `${appBaseUrl()}/dashboard/support`,
       })
+      const ok = await sendEmail({ to: ticketUser.email, subject: mail.subject, html: mail.html, text: mail.text })
       results.email = ok ? 'sent' : 'failed'
     } catch (e: any) {
       console.error('[support reply] email error:', e?.message)
