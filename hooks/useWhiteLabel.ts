@@ -43,6 +43,37 @@ export function brandOverride(url?: string | null): string | null {
 
 const MAIN_DOMAINS = ['waabek.com', 'www.waabek.com', 'localhost', '127.0.0.1']
 
+function hexToRgb(hex?: string | null): [number, number, number] | null {
+  if (!hex || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) return null
+  let h = hex.slice(1)
+  if (h.length === 3) h = h.split('').map(c => c + c).join('')
+  const n = parseInt(h, 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+function luminance([r, g, b]: [number, number, number]): number {
+  const f = (c: number) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+
+/**
+ * CSS for a white-label domain's brand colours (theme variables in
+ * styles/globals.css): the primary colour drives buttons, accents and focus
+ * rings; the background colour is the page background in the light theme
+ * (only when it is light enough for the dark text).
+ */
+export function brandThemeCss(primary?: string | null, background?: string | null): string | null {
+  const p = hexToRgb(primary)
+  const bg = hexToRgb(background)
+  const out: string[] = []
+  if (p) {
+    out.push(`:root{--brand-teal:${p.join(' ')};--brand-500:${primary};}`)
+    out.push(`.bg-brand-gradient,.bg-brand-gradient-x,.bg-brand-gradient-soft{background-image:linear-gradient(135deg,${primary},${primary})!important;}`)
+  }
+  if (bg && luminance(bg) > 0.75) out.push(`html:not(.dark):not([data-theme='dark']){--bg:${bg.join(' ')};}`)
+  return out.length ? out.join('\n') : null
+}
+
 export function useWhiteLabel() {
   const user = useAuthStore(s => s.user)
 
@@ -73,9 +104,13 @@ export function useWhiteLabel() {
     { enabled: mounted, staleTime: 300000, retry: false }
   )
 
+  // On a custom domain the domain's branding applies to everyone signed in
+  // there (the owner and their clients); the owner's own settings are only a
+  // fallback while the domain's public settings are not served yet.
   const settings: WhiteLabelSettings = useMemo(() => {
     if (onMain) return domainWL?.settings || {}
-    return (user ? userWL?.settings : domainWL?.settings) || domainWL?.settings || {}
+    const own = user && userWL?.settings && Object.keys(userWL.settings).length ? userWL.settings : null
+    return domainWL?.settings || own || {}
   }, [onMain, user, userWL, domainWL])
 
   const customLogo = brandOverride(settings.brand_logo)
@@ -95,6 +130,10 @@ export function useWhiteLabel() {
     customFooter:        settings.custom_footer || null,
     supportEmail:        settings.support_email || null,
     supportWhatsApp:     settings.support_whatsapp || null,
+    /** Signed in on a custom (white-label) domain, not the platform's own. */
+    isCustomDomain:      !onMain,
+    /** Brand colours as theme CSS — custom (white-label) domains only. */
+    themeCss:            onMain ? null : brandThemeCss(settings.brand_color, settings.brand_secondary_color),
     isWhiteLabel:        !onMain && !!settings.brand_name,
     settings,
     wl: settings,
