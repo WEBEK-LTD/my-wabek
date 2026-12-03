@@ -14,6 +14,8 @@ function sanitize(profile: Record<string, any> | null) {
   const out: Record<string, unknown> = { ...profile }
   for (const k of SECRET_FIELDS) delete out[k]
   out.has_stripe_connect = !!profile.stripe_connect_account_id
+  out.has_stripe_key = !!profile.own_stripe_secret_key
+  out.has_stripe_webhook_secret = !!profile.own_stripe_webhook_secret
   return out
 }
 
@@ -39,6 +41,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       updated_at: new Date().toISOString(),
     }
 
+    // Reseller's own Stripe keys: write-only. Only replaced when a new, well-formed
+    // value is sent; an empty/omitted field keeps the stored secret.
+    const keyRules: [string, RegExp][] = [
+      ['own_stripe_secret_key', /^(sk|rk)_(live|test)_[A-Za-z0-9]{10,255}$/],
+      ['own_stripe_publishable_key', /^pk_(live|test)_[A-Za-z0-9]{10,255}$/],
+      ['own_stripe_webhook_secret', /^whsec_[A-Za-z0-9]{10,255}$/],
+    ]
+    for (const [field, re] of keyRules) {
+      const v = body[field]
+      if (typeof v === 'string' && v.trim()) {
+        if (!re.test(v.trim())) return res.status(400).json({ error: `Invalid ${field.replace(/_/g, ' ')}`, code: 'invalid_input' })
+        upsertData[field] = v.trim()
+      }
+    }
     if (body.payment_method !== undefined && body.payment_method !== null) {
       if (!PAYMENT_METHODS.includes(body.payment_method)) return res.status(400).json({ error: 'Invalid payment method', code: 'invalid_input' })
       upsertData.payment_method = body.payment_method

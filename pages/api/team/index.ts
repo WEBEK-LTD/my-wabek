@@ -14,8 +14,8 @@ type DB = ReturnType<typeof supabaseAdmin>
 
 /**
  * How many people the owner may have on the team (active + pending invites),
- * from the plan's max_team_members — the owner is one of those seats, so a
- * plan with 1 allows no invites. -1 = unlimited. Expired plan / no plan → the
+ * from the plan's max_team_members — the owner is NOT counted: a plan with 3
+ * allows 3 team members besides the owner. -1 = unlimited. Expired plan / no plan → the
  * Free plan. Same reading of 0 as checkPlanLimit (not set = unlimited unless
  * PLAN_LIMIT_ZERO=none).
  */
@@ -29,7 +29,7 @@ async function teamInviteLimit(db: DB, ownerId: string): Promise<{ seats: number
   const n = parseInt(String(plan.max_team_members ?? 1), 10)
   if (!Number.isFinite(n) || n < 0) return { seats: -1, invites: -1 }
   if (n === 0) return process.env.PLAN_LIMIT_ZERO === 'none' ? { seats: 0, invites: 0 } : { seats: -1, invites: -1 }
-  return { seats: n, invites: Math.max(0, n - 1) }
+  return { seats: n, invites: n }
 }
 
 function inviteExpired(r: Record<string, any>): boolean {
@@ -85,9 +85,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       allowed_instances: m.user_id ? (permsMap[m.user_id] || []) : m.pending_instances,
     }))
 
-    // Plan seats (owner included) for the invite button / counter.
+    // Plan seats (team members, owner not counted) for the invite button / counter.
     const lim = user.role === 'admin' ? { seats: -1, invites: -1 } : await teamInviteLimit(db, user.userId)
-    const usedSeats = 1 + (rows || []).filter((r: Record<string, any>) => (r.status === 'active' || r.status === 'pending') && !inviteExpired(r)).length
+    const usedSeats = (rows || []).filter((r: Record<string, any>) => (r.status === 'active' || r.status === 'pending') && !inviteExpired(r)).length
 
     return res.status(200).json({ members: enriched, instances: instances || [], seats: { limit: lim.seats, used: usedSeats } })
   }
@@ -136,7 +136,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (used >= lim.invites) {
           return res.status(403).json({
             error: lim.invites > 0
-              ? `Your plan allows ${lim.seats} team seats including you. Upgrade your plan to invite more people.`
+              ? `Your plan allows ${lim.seats} team members. Upgrade your plan to invite more people.`
               : 'Team members are not included in your plan.',
             code: 'team_limit', upgrade_required: true, limit: lim.seats, current: used + 1,
           })
