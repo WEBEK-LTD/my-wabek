@@ -411,7 +411,7 @@ export default function ContactsPage() {
                   {exporting ? t('exporting_pct', { pct: formatNumber(exportPct) }) : t('export')}
                 </Button>
               ) : (
-                <Dropdown label={t('export_menu_aria')} width="w-72"
+                <Dropdown label={t('export_menu_aria')} width="w-72" align="start"
                   triggerClassName={buttonClasses({ variant: 'secondary' })}
                   trigger={<><ArrowDownTrayIcon className="h-5 w-5" aria-hidden="true" />{t('export')}<ChevronDownIcon className="h-4 w-4 opacity-70" aria-hidden="true" /></>}
                   header={<p className="text-xs text-muted">{t('export_menu_hint')}</p>}
