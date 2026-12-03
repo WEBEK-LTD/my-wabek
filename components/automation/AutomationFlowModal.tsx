@@ -10,6 +10,7 @@ import { rich } from '@/components/campaigns/rich'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/common-a'
 import messages from '@/locales/dashboard/automation'
+import { splitList } from '@/lib/bot-text'
 
 type Key = keyof typeof messages.en
 
@@ -19,7 +20,7 @@ type Key = keyof typeof messages.en
  *   trigger_type: keyword | message_received | opt_in | scheduled
  *   node: { id, type: send_message | delay | condition | tag_contact | end, data: Record<string, string>, next?, nextFalse? }
  * The engine runs nodes in order: send_message (data.text), delay (data.seconds,
- * capped at 10s), tag_contact (data.tag).
+ * up to 60 s; longer than a short pause is scheduled), tag_contact (data.tag).
  */
 export type AutomationTrigger = 'keyword' | 'message_received' | 'opt_in' | 'scheduled'
 export type AutomationNodeType = 'send_message' | 'delay' | 'condition' | 'tag_contact' | 'end'
@@ -51,7 +52,9 @@ export const ACTIONS: Record<AutomationNodeType, { label: Key; icon: React.Eleme
 }
 const ADDABLE: AutomationNodeType[] = ['send_message', 'delay', 'tag_contact']
 const MAX_NODES = 50
-const MAX_DELAY = 10
+// Longer pauses are scheduled server-side (bot_scheduled_jobs), so the
+// editor and the engine share one limit (lib/bot-jobs.ts BOT_MAX_DELAY_SECONDS).
+const MAX_DELAY = 60
 
 const nid = () => `node_${Math.random().toString(36).slice(2, 9)}`
 const defaults: Record<AutomationNodeType, Record<string, string>> = {
@@ -78,7 +81,7 @@ export function AutomationFlowModal({ open, initial, instances, saving, onClose,
   const [touched, setTouched] = useState(false)
   useEffect(() => { if (open) { setD(initial || emptyAutomation()); setTouched(false) } }, [open, initial])
 
-  const keywords = (d.trigger_value || '').split(',').map(k => k.trim()).filter(Boolean)
+  const keywords = splitList(d.trigger_value)
   const setNode = (i: number, data: Record<string, string>) => setD(x => ({ ...x, nodes: x.nodes.map((n, j) => (j === i ? { ...n, data: { ...n.data, ...data } } : n)) }))
   const move = (i: number, dir: -1 | 1) => setD(x => {
     const nodes = [...x.nodes]
@@ -101,7 +104,8 @@ export function AutomationFlowModal({ open, initial, instances, saving, onClose,
     e.preventDefault()
     setTouched(true)
     if (!valid) return
-    onSave({ ...d, name: d.name.trim(), trigger_value: d.trigger_type === 'keyword' ? keywords.join(', ') : (d.trigger_value || null) })
+    // Keywords only belong to keyword flows (the server clears them otherwise too).
+    onSave({ ...d, name: d.name.trim(), trigger_value: d.trigger_type === 'keyword' ? keywords.join(', ') : d.trigger_type === 'scheduled' ? (d.trigger_value || null) : null })
   }
 
   const triggerChoices = SELECTABLE_TRIGGERS.includes(d.trigger_type) ? SELECTABLE_TRIGGERS : [...SELECTABLE_TRIGGERS, d.trigger_type]

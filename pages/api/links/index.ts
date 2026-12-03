@@ -2,22 +2,13 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { randomCode } from '@/lib/security'
+import { rateLimitByKey } from '@/lib/middleware'
+import { checkLinkDestination, LINK_REJECTION_MESSAGES } from '@/lib/link-safety'
 import { v4 as uuidv4 } from 'uuid'
 
 const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-
-// Only http(s) destinations are allowed (no javascript:, data:, file:, ...)
-function normalizeHttpUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length > 2048) return null
-  try {
-    const u = new URL(raw.trim())
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
-    if (!u.hostname) return null
-    return u.toString()
-  } catch {
-    return null
-  }
-}
+// Per account: enough for any campaign workflow, too few for a spam run.
+const CREATE_LIMIT = { maxRequests: 60, windowMs: 60 * 60 * 1000 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'links')
@@ -31,8 +22,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'POST') {
     const { title, campaign_id } = req.body || {}
-    const original_url = normalizeHttpUrl(req.body?.original_url)
-    if (!original_url) return res.status(400).json({ error: 'A valid http(s) original_url is required' })
+    // Only public http(s) destinations: no javascript:/data:/file:, no
+    // credentials in the URL, no other shorteners, no loops into /l/.
+    const checked = checkLinkDestination(req.body?.original_url)
+    if ('reason' in checked) return res.status(400).json({ error: LINK_REJECTION_MESSAGES[checked.reason], code: `link_${checked.reason}` })
+    const original_url = checked.url
+    if (!(await rateLimitByKey(res, `links:create:${user.userId}`, CREATE_LIMIT))) return
 
     if (campaign_id) {
       const { data: camp } = await db.from('campaigns').select('id')

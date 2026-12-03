@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanFeature } from '@/lib/middleware'
-import { automationFlowSchema } from '@/lib/automation-engine'
+import { automationFlowSchema, normalizeAutomationTrigger } from '@/lib/automation-engine'
 
 // Same validation as POST, but every field optional (and no defaults, so a
 // partial update such as `{ is_active }` doesn't reset other columns).
@@ -27,11 +27,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!parsed.success) return res.status(400).json({ error: 'Invalid data', details: parsed.error.errors })
     const body = parsed.data
 
+    // Keywords only belong to keyword flows (cleared for any other trigger).
+    if (body.trigger_type !== undefined || body.trigger_value !== undefined) {
+      const trig = normalizeAutomationTrigger(body.trigger_type ?? String(flow.trigger_type || ''), body.trigger_value !== undefined ? body.trigger_value : flow.trigger_value)
+      if (trig && 'error' in trig) return res.status(400).json({ error: trig.error, code: 'keywords_required' })
+      if (trig) body.trigger_value = trig.trigger_value
+    }
+
     if (body.is_active) {
       const allowed = await checkPlanFeature(user.userId, 'allow_automation')
       if (!allowed) {
         return res.status(403).json({
           error: 'Upgrade required',
+          code: 'plan_feature',
+          feature: 'allow_automation',
           detail: 'Automation Flows are available on Starter, Pro, and Business plans. Please upgrade to activate automation flows.',
           upgrade_required: true,
         })

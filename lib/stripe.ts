@@ -5,18 +5,25 @@ import { isMissingDbObject, warnMissingOnce } from './db-compat'
 type DB = ReturnType<typeof supabaseAdmin>
 export type BillingCycle = 'monthly' | 'yearly'
 
-/** Error whose message is safe to show to the end user. */
+/**
+ * Error whose message is safe to show to the end user. `code` is a stable
+ * error code the dashboard translates (locales/dashboard/api-errors.ts).
+ */
 export class BillingError extends Error {
   status: number
-  constructor(message: string, status = 400) {
+  code: string
+  extra?: Record<string, unknown>
+  constructor(message: string, status = 400, code = 'billing_error', extra?: Record<string, unknown>) {
     super(message)
     this.status = status
+    this.code = code
+    this.extra = extra
   }
 }
 
 export function getStripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY
-  if (!key) throw new BillingError('Stripe is not configured. Ask the admin to add Stripe keys.', 400)
+  if (!key) throw new BillingError('Stripe is not configured. Ask the admin to add Stripe keys.', 400, 'stripe_not_configured')
   return new Stripe(key, { apiVersion: '2023-10-16' })
 }
 
@@ -41,6 +48,112 @@ export function mapStripeStatus(s: Stripe.Subscription.Status): 'active' | 'tria
 /** Statuses for which a Stripe subscription is still considered live/billing. */
 export const LIVE_SUB_STATUSES = ['active', 'trialing', 'past_due'] as const
 
+/** App Store subscriptions are stored as `apple:<originalTransactionId>` (lib/apple-iap.ts). */
+export function isAppleSubscriptionId(id: unknown): boolean {
+  return typeof id === 'string' && id.startsWith('apple:')
+}
+
+export type LiveSubscription = {
+  id: string
+  stripe_subscription_id: string | null
+  status: string
+  stripe_account_id?: string | null
+  cancel_at_period_end?: boolean | null
+}
+
+/** The user's live paid subscription (Stripe or App Store), if any. */
+export async function findLiveSubscription(db: DB, userId: string): Promise<LiveSubscription | null> {
+  const { data, error } = await db.from('subscriptions')
+    .select('*')
+    .eq('user_id', userId)
+    .not('stripe_subscription_id', 'is', null)
+    .in('status', [...LIVE_SUB_STATUSES])
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error) {
+    console.error('[stripe] live subscription lookup failed:', error.message)
+    throw new BillingError('Payment provider error. Please try again later.', 500, 'server_error')
+  }
+  return (data?.[0] as LiveSubscription | undefined) || null
+}
+
+/** Refuse a second concurrent subscription (would double-bill). */
+async function assertNoLiveSubscription(db: DB, userId: string): Promise<void> {
+  const live = await findLiveSubscription(db, userId)
+  if (!live) return
+  if (isAppleSubscriptionId(live.stripe_subscription_id)) {
+    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
+  }
+  throw new BillingError('You already have an active subscription. Use "Manage billing" to change or cancel it.', 409, 'already_subscribed')
+}
+
+/** Stripe customer of the user on the platform account (created on first use). */
+async function platformCustomer(stripe: Stripe, db: DB, userId: string, email: string): Promise<string> {
+  const { data: user, error: userErr } = await db.from('users')
+    .select('stripe_customer_id').eq('id', userId).single()
+  if (userErr) console.error('[stripe] user lookup failed:', userErr.message)
+  let customerId = user?.stripe_customer_id as string | null | undefined
+  if (!customerId) {
+    const customer = await stripe.customers.create({ email, metadata: { userId } })
+    customerId = customer.id
+    const { error } = await db.from('users').update({ stripe_customer_id: customerId }).eq('id', userId)
+    if (error) console.error('[stripe] saving stripe_customer_id failed:', error.message)
+  }
+  return customerId
+}
+
+/** Stripe customer of the user on a connected (reseller) account — found by metadata, else created. */
+async function connectCustomer(stripe: Stripe, accountId: string, userId: string, email: string): Promise<string> {
+  const opts = { stripeAccount: accountId }
+  const list = await stripe.customers.list({ email, limit: 20 }, opts)
+  const mine = list.data.find(c => c.metadata?.userId === userId)
+  if (mine) return mine.id
+  const created = await stripe.customers.create({ email, metadata: { userId } }, opts)
+  return created.id
+}
+
+/**
+ * A recurring Price for (product name, amount, currency, interval), reused
+ * through its lookup_key instead of creating a new Price on every click.
+ */
+async function recurringPrice(stripe: Stripe, p: {
+  lookupKey: string
+  currency: string
+  unitAmount: number
+  interval: 'month' | 'year'
+  productName: string
+  planId: string
+}, stripeAccount?: string | null): Promise<string> {
+  const opts = stripeAccount ? { stripeAccount } : undefined
+  const found = await stripe.prices.list({ lookup_keys: [p.lookupKey], active: true, limit: 1 }, opts)
+  const hit = found.data.find(x => x.unit_amount === p.unitAmount && x.currency === p.currency && x.recurring?.interval === p.interval)
+  if (hit) return hit.id
+  const price = await stripe.prices.create({
+    currency: p.currency,
+    unit_amount: p.unitAmount,
+    recurring: { interval: p.interval },
+    lookup_key: p.lookupKey,
+    transfer_lookup_key: true,
+    metadata: { wabek_plan_id: p.planId },
+    product_data: { name: p.productName.slice(0, 250) || 'Plan', metadata: { wabek_plan_id: p.planId } },
+  }, opts)
+  return price.id
+}
+
+/** A "<pct>% off the first payment" coupon, reused by id. */
+async function firstPaymentCoupon(stripe: Stripe, pct: number, stripeAccount?: string | null): Promise<string> {
+  const opts = stripeAccount ? { stripeAccount } : undefined
+  const id = `wabek_first_${Math.round(pct * 100)}`
+  try {
+    const c = await stripe.coupons.retrieve(id, undefined, opts)
+    if (c && !(c as { deleted?: boolean }).deleted && c.valid) return c.id
+  } catch (e) {
+    if ((e as { code?: string })?.code !== 'resource_missing') throw e
+  }
+  const c = await stripe.coupons.create({ id, percent_off: pct, duration: 'once', name: `${pct}% off the first payment` }, opts)
+  return c.id
+}
+
 // ── Checkout / portal ─────────────────────────────────────────────────────────
 
 /**
@@ -62,35 +175,20 @@ export async function createCheckoutSession(params: {
     .select('id, name, is_active, stripe_price_id_monthly, stripe_price_id_yearly')
     .eq('id', params.planId).maybeSingle()
   if (planErr) console.error('[stripe] plan lookup failed:', planErr.message)
-  if (!plan || plan.is_active === false) throw new BillingError('Plan not found', 404)
+  if (!plan || plan.is_active === false) throw new BillingError('Plan not found', 404, 'plan_not_found')
 
   const priceId = params.billingCycle === 'yearly' ? plan.stripe_price_id_yearly : plan.stripe_price_id_monthly
-  if (!priceId) throw new BillingError('No Stripe price for this plan and billing cycle. Ask the admin to sync plans with Stripe.')
+  if (!priceId) {
+    throw params.billingCycle === 'yearly'
+      ? new BillingError('This plan has no yearly price.', 400, 'yearly_not_available')
+      : new BillingError('No Stripe price for this plan and billing cycle. Ask the admin to sync plans with Stripe.', 400, 'no_stripe_price')
+  }
 
   const stripe = getStripe()
+  await assertNoLiveSubscription(db, params.userId)
 
-  const { data: user, error: userErr } = await db.from('users')
-    .select('stripe_customer_id, referred_by').eq('id', params.userId).single()
-  if (userErr) console.error('[stripe] user lookup failed:', userErr.message)
-
-  // Refuse a second concurrent Stripe subscription (would double-bill).
-  const { data: liveSub } = await db.from('subscriptions')
-    .select('id, stripe_subscription_id, status')
-    .eq('user_id', params.userId)
-    .not('stripe_subscription_id', 'is', null)
-    .in('status', [...LIVE_SUB_STATUSES])
-    .limit(1).maybeSingle()
-  if (liveSub) {
-    throw new BillingError('You already have an active subscription. Use "Manage billing" to change or cancel it.', 409)
-  }
-
-  let customerId = user?.stripe_customer_id as string | null | undefined
-  if (!customerId) {
-    const customer = await stripe.customers.create({ email: params.email, metadata: { userId: params.userId } })
-    customerId = customer.id
-    const { error } = await db.from('users').update({ stripe_customer_id: customerId }).eq('id', params.userId)
-    if (error) console.error('[stripe] saving stripe_customer_id failed:', error.message)
-  }
+  const { data: user } = await db.from('users').select('referred_by').eq('id', params.userId).maybeSingle()
+  const customerId = await platformCustomer(stripe, db, params.userId, params.email)
 
   const meta = {
     userId: params.userId,
@@ -113,12 +211,240 @@ export async function createCheckoutSession(params: {
   })
 }
 
+// ── Reseller billing ──────────────────────────────────────────────────────────
+//
+// A customer who signed up through a reseller (users.referred_by) sees the
+// reseller's plans and prices when the reseller is approved and has active
+// reseller plans. Who charges:
+//   'connect'  — the reseller connected Stripe (payment_method stripe_own/both):
+//                direct charge on the reseller's account
+//                (/api/reseller/stripe-connect/webhook syncs it);
+//   'platform' — otherwise: the platform charges the reseller's price and the
+//                reseller earns the difference to the base plan price
+//                (invoice.payment_succeeded → recordResellerEarning).
+// Either way the price shown is the price charged.
+
+export type ResellerBillingMode = 'connect' | 'platform'
+
+export interface ResellerBilling {
+  resellerId: string
+  mode: ResellerBillingMode
+  connectAccountId: string | null
+  plans: Record<string, any>[]
+}
+
+/** The reseller billing context of a referred customer, or null for normal billing. */
+export async function getResellerBilling(db: DB, userId: string): Promise<ResellerBilling | null> {
+  const { data: me } = await db.from('users').select('referred_by').eq('id', userId).maybeSingle()
+  const resellerId = me?.referred_by as string | null | undefined
+  if (!resellerId || resellerId === userId) return null
+
+  const { data: profile } = await db.from('reseller_profiles')
+    .select('is_approved, stripe_connect_account_id, payment_method')
+    .eq('user_id', resellerId).maybeSingle()
+  if (!profile?.is_approved) return null
+
+  const { data: plans, error } = await db.from('reseller_plans')
+    .select('*, base_plan:base_plan_id(*)')
+    .eq('reseller_id', resellerId)
+    .eq('is_active', true)
+  if (error) console.error('[stripe] reseller plans lookup failed:', error.message)
+  const usable = (plans || []).filter((rp: Record<string, any>) => rp.base_plan && rp.base_plan.is_active !== false)
+  if (!usable.length) return null
+
+  const connect = !!profile.stripe_connect_account_id && profile.payment_method !== 'platform'
+  return {
+    resellerId,
+    mode: connect ? 'connect' : 'platform',
+    connectAccountId: connect ? profile.stripe_connect_account_id : null,
+    plans: usable,
+  }
+}
+
+/** Reseller plan rows → the plan shape the billing page shows (price = price charged). */
+export function resellerPlansForDisplay(rb: ResellerBilling): Record<string, unknown>[] {
+  return rb.plans.map(rp => ({
+    ...rp.base_plan,
+    id: rp.base_plan_id,
+    name: rp.custom_name || rp.base_plan?.name,
+    price_monthly: Number(rp.custom_price_monthly || 0),
+    // No reseller yearly price → no yearly option (the base yearly price is in
+    // another currency and is not what this reseller charges).
+    price_yearly: Number(rp.custom_price_yearly) > 0 ? Number(rp.custom_price_yearly) : null,
+    currency: (rp.currency || 'USD').toUpperCase(),
+    // Checkout picks the Stripe price server-side; these only mark the plan purchasable.
+    stripe_price_id_monthly: Number(rp.custom_price_monthly) > 0 ? `reseller:${rp.id}:monthly` : null,
+    stripe_price_id_yearly: Number(rp.custom_price_yearly) > 0 ? `reseller:${rp.id}:yearly` : null,
+    reseller_plan_id: rp.id,
+    reseller_id: rb.resellerId,
+  }))
+}
+
+/** discount_pct of the invite the customer signed up with (first payment only). */
+async function inviteDiscountPct(db: DB, resellerId: string, userId: string): Promise<number> {
+  const { data: ref } = await db.from('reseller_referrals')
+    .select('invite_id, invite_code').eq('reseller_id', resellerId).eq('referred_user_id', userId).maybeSingle()
+  if (!ref) return 0
+  let q = db.from('reseller_invites').select('discount_pct').eq('reseller_id', resellerId)
+  if (ref.invite_id) q = q.eq('id', ref.invite_id)
+  else if (ref.invite_code) q = q.eq('code', ref.invite_code)
+  else return 0
+  const { data: inv } = await q.maybeSingle()
+  const pct = Number(inv?.discount_pct || 0)
+  return Number.isFinite(pct) && pct > 0 ? Math.min(pct, 100) : 0
+}
+
+/** Whether the user ever had a paid (Stripe / App Store) subscription. */
+async function hadPaidSubscription(db: DB, userId: string): Promise<boolean> {
+  const { data } = await db.from('subscriptions').select('id')
+    .eq('user_id', userId).not('stripe_subscription_id', 'is', null).limit(1)
+  return !!data?.length
+}
+
+export async function createResellerCheckoutSession(params: {
+  userId: string
+  email: string
+  resellerPlanId: string
+  billingCycle: BillingCycle
+  successUrl: string
+  cancelUrl: string
+}): Promise<Stripe.Checkout.Session> {
+  const db = supabaseAdmin()
+  const rb = await getResellerBilling(db, params.userId)
+  const rPlan = rb?.plans.find(p => p.id === params.resellerPlanId)
+  if (!rb || !rPlan) throw new BillingError('Plan not found', 404, 'plan_not_found')
+
+  const yearly = params.billingCycle === 'yearly'
+  const amount = yearly ? Number(rPlan.custom_price_yearly || 0) : Number(rPlan.custom_price_monthly || 0)
+  if (!(amount > 0)) {
+    throw yearly
+      ? new BillingError('This plan has no yearly price.', 400, 'yearly_not_available')
+      : new BillingError('Plan not found', 404, 'plan_not_found')
+  }
+
+  const stripe = getStripe()
+  await assertNoLiveSubscription(db, params.userId)
+
+  const account = rb.mode === 'connect' ? rb.connectAccountId : null
+  const currency = String(rPlan.currency || 'usd').toLowerCase()
+  const unitAmount = Math.round(amount * 100)
+  const interval = yearly ? 'year' : 'month'
+  const priceId = await recurringPrice(stripe, {
+    lookupKey: `wabek_rp_${rPlan.id}_${interval}_${currency}_${unitAmount}`,
+    currency, unitAmount, interval,
+    productName: rPlan.custom_name || rPlan.base_plan?.name || 'Plan',
+    planId: rPlan.base_plan_id,
+  }, account)
+
+  const customerId = account
+    ? await connectCustomer(stripe, account, params.userId, params.email)
+    : await platformCustomer(stripe, db, params.userId, params.email)
+
+  // Invite discount: first payment only, first paid subscription only. On
+  // platform billing the reseller funds it from their margin, so it never
+  // takes the price below the platform's base price.
+  let discountPct = await inviteDiscountPct(db, rb.resellerId, params.userId)
+  if (discountPct > 0 && rb.mode === 'platform') {
+    const base = yearly
+      ? Number(rPlan.base_plan?.price_yearly || Number(rPlan.base_plan?.price_monthly || 0) * 12)
+      : Number(rPlan.base_plan?.price_monthly || 0)
+    const maxPct = amount > base ? Math.floor((1 - base / amount) * 10000) / 100 : 0
+    discountPct = Math.min(discountPct, maxPct)
+  }
+  if (discountPct > 0 && await hadPaidSubscription(db, params.userId)) discountPct = 0
+  const coupon = discountPct > 0 ? await firstPaymentCoupon(stripe, Math.round(discountPct * 100) / 100, account) : null
+
+  const meta = {
+    userId: params.userId,
+    planId: rPlan.base_plan_id,          // server-derived, never the client's plan_id
+    resellerId: rb.resellerId,
+    resellerPlanId: rPlan.id,
+    billingCycle: params.billingCycle,
+  }
+  return stripe.checkout.sessions.create({
+    customer: customerId,
+    payment_method_types: ['card'],
+    mode: 'subscription',
+    client_reference_id: params.userId,
+    line_items: [{ price: priceId, quantity: 1 }],
+    success_url: params.successUrl,
+    cancel_url: params.cancelUrl,
+    metadata: meta,
+    subscription_data: { metadata: meta },
+    ...(coupon ? { discounts: [{ coupon }] } : {}),
+  }, account ? { stripeAccount: account } : undefined)
+}
+
+/**
+ * Where a Stripe subscription lives: the platform account (null) or a
+ * reseller's connected account. Uses subscriptions.stripe_account_id (043)
+ * when stored, else asks the referring reseller's connected account.
+ */
+async function subscriptionAccount(stripe: Stripe, db: DB, userId: string, sub: LiveSubscription): Promise<string | null> {
+  if (sub.stripe_account_id) return sub.stripe_account_id
+  const { data: me } = await db.from('users').select('referred_by').eq('id', userId).maybeSingle()
+  if (!me?.referred_by) return null
+  const { data: rp } = await db.from('reseller_profiles').select('stripe_connect_account_id').eq('user_id', me.referred_by).maybeSingle()
+  const acct = rp?.stripe_connect_account_id as string | null | undefined
+  if (!acct || !sub.stripe_subscription_id) return null
+  try {
+    await stripe.subscriptions.retrieve(sub.stripe_subscription_id, undefined, { stripeAccount: acct })
+    return acct
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Stripe customer portal for the user's subscription — on the platform
+ * account, or on the reseller's connected account for Connect subscriptions.
+ * App Store subscriptions are refused (managed in the App Store).
+ */
 export async function createPortalSession(params: { userId: string; returnUrl: string }): Promise<Stripe.BillingPortal.Session> {
   const stripe = getStripe()
   const db = supabaseAdmin()
+
+  const live = await findLiveSubscription(db, params.userId)
+  if (live && isAppleSubscriptionId(live.stripe_subscription_id)) {
+    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
+  }
+
+  if (live?.stripe_subscription_id) {
+    const account = await subscriptionAccount(stripe, db, params.userId, live)
+    if (account) {
+      try {
+        const sub = await stripe.subscriptions.retrieve(live.stripe_subscription_id, undefined, { stripeAccount: account })
+        const customer = typeof sub.customer === 'string' ? sub.customer : sub.customer.id
+        return await stripe.billingPortal.sessions.create({ customer, return_url: params.returnUrl }, { stripeAccount: account })
+      } catch (e) {
+        console.error('[stripe] connect portal failed:', (e as Error).message)
+        // The reseller has not set up a customer portal: offer cancelling here.
+        throw new BillingError('Online billing management is not available for this subscription.', 409, 'portal_unavailable', { can_cancel: true })
+      }
+    }
+  }
+
   const { data: user } = await db.from('users').select('stripe_customer_id').eq('id', params.userId).single()
-  if (!user?.stripe_customer_id) throw new BillingError('No billing account found for this user', 404)
+  if (!user?.stripe_customer_id) throw new BillingError('No billing account found for this user', 404, 'no_billing_account')
   return stripe.billingPortal.sessions.create({ customer: user.stripe_customer_id, return_url: params.returnUrl })
+}
+
+/** Cancel the user's Stripe subscription at the end of the paid period (platform or Connect). */
+export async function cancelAtPeriodEnd(params: { userId: string }): Promise<{ current_period_end: string | null }> {
+  const stripe = getStripe()
+  const db = supabaseAdmin()
+  const live = await findLiveSubscription(db, params.userId)
+  if (!live?.stripe_subscription_id) throw new BillingError('No active subscription', 404, 'no_subscription')
+  if (isAppleSubscriptionId(live.stripe_subscription_id)) {
+    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
+  }
+  const account = await subscriptionAccount(stripe, db, params.userId, live)
+  const sub = await stripe.subscriptions.update(live.stripe_subscription_id, { cancel_at_period_end: true }, account ? { stripeAccount: account } : undefined)
+  const { error } = await db.from('subscriptions')
+    .update({ cancel_at_period_end: true, updated_at: new Date().toISOString() })
+    .eq('user_id', params.userId).eq('stripe_subscription_id', live.stripe_subscription_id)
+  if (error) console.error('[stripe] local cancel flag failed:', error.message)
+  return { current_period_end: iso(sub.current_period_end) }
 }
 
 /** Cancels a platform Stripe subscription immediately (used by admin plan removal). */
@@ -323,7 +649,7 @@ async function syncSubscription(
   const status = mapStripeStatus(sub.status)
 
   if (!plan) console.error(`[stripe] subscription ${sub.id}: price ${price?.id} does not map to a plan`)
-  return applySubscriptionState(db, { userId, planId: plan?.id || null, sub, status, cycle })
+  return applySubscriptionState(db, { userId, planId: plan?.id || null, sub, status, cycle, stripeAccountId: null })
 }
 
 /**
@@ -337,6 +663,8 @@ export async function applySubscriptionState(db: DB, p: {
   sub: Pick<Stripe.Subscription, 'id' | 'current_period_start' | 'current_period_end' | 'cancel_at_period_end'>
   status: ReturnType<typeof mapStripeStatus>
   cycle: BillingCycle
+  /** Connected (reseller) account holding the subscription; omit for the platform. */
+  stripeAccountId?: string | null
 }): Promise<{ planId: string; cycle: BillingCycle } | null> {
   const { userId, sub, status, cycle } = p
   const { data: user } = await db.from('users').select('plan_id').eq('id', userId).maybeSingle()
@@ -367,6 +695,7 @@ export async function applySubscriptionState(db: DB, p: {
     current_period_end: iso(sub.current_period_end) || new Date().toISOString(),
     cancel_at_period_end: !!sub.cancel_at_period_end,
     updated_at: new Date().toISOString(),
+    ...(p.stripeAccountId !== undefined ? { stripe_account_id: p.stripeAccountId } : {}),
   })
 
   let userUpdate: Record<string, unknown> | null = null
@@ -392,6 +721,8 @@ type SubscriptionRow = {
   user_id: string; plan_id: string; stripe_subscription_id: string | null; status: string
   billing_cycle: BillingCycle; current_period_start: string; current_period_end: string
   cancel_at_period_end: boolean; updated_at?: string
+  /** Connected account of a reseller (Connect) subscription — migration 043. */
+  stripe_account_id?: string | null
 }
 
 /**
@@ -401,6 +732,12 @@ type SubscriptionRow = {
 export async function upsertSubscriptionRow(db: DB, row: SubscriptionRow): Promise<void> {
   const { error } = await db.from('subscriptions').upsert(row, { onConflict: 'user_id' })
   if (!error) return
+  // Before migration 043 there is no stripe_account_id column.
+  if ('stripe_account_id' in row && isMissingDbObject(error) && /stripe_account_id/.test(error.message || '')) {
+    warnMissingOnce('subscriptions.stripe_account_id', error)
+    const { stripe_account_id: _acct, ...rest } = row
+    return upsertSubscriptionRow(db, rest)
+  }
   // Pre-028 001 schema: the status CHECK has no 'paused'. Store it as
   // past_due (closest pre-028 state); the user's plan update is unaffected.
   if (error.code === '23514' && row.status === 'paused') {

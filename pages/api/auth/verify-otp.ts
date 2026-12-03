@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { issueSession } from '@/lib/auth'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
 import { verifyPendingOtp } from '@/lib/otp'
+import { insertCodedNotification } from '@/lib/notification-codes'
 import { v4 as uuidv4 } from 'uuid'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -86,15 +87,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
 
-    try {
-      await db.from('notifications').insert({
-        user_id: userId,
-        type: 'success',
-        title: 'New login verified',
-        body: `Login from ${getDeviceName(req)} (${ip})`,
-        link: '/dashboard/settings',
-      })
-    } catch {}
+    // Security alert for the person who logged in (a team member's own id, never the owner's).
+    await insertCodedNotification({
+      userId,
+      type: 'success',
+      code: 'login_verified',
+      params: { device: getDeviceName(req), ip },
+      title: 'New login verified',
+      body: `Login from ${getDeviceName(req)} (${ip})`,
+      link: '/dashboard/settings',
+    })
 
     const token = await issueSession(res, user)
     return res.status(200).json({

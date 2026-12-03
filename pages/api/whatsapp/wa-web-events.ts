@@ -3,33 +3,26 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { safeEqual } from '@/lib/security'
 import { uploadMediaBuffer, parseDataUrl } from '@/lib/media-storage'
 import { isValidInstanceId } from '@/lib/wa-web'
-import { processChatbotMessage } from '@/lib/chatbot-engine'
-import { processAIReply } from '@/lib/ai-engine'
+import { runInboundBots } from '@/lib/bot-orchestrator'
 import { insertMessage } from '@/lib/message-insert'
-import { executeAutomationFlow } from '@/lib/automation-engine'
 import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected } from '@/lib/notifications'
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
+import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
 
+// Bots must have finished (or scheduled the rest) within this time, so the
+// event is answered before the function's own timeout (Netlify: 10 s by
+// default) freezes it. Raise WA_WEB_EVENT_BUDGET_MS only together with the
+// function timeout (Site settings → Functions).
+const EVENT_BUDGET_MS = Math.min(Math.max(parseInt(process.env.WA_WEB_EVENT_BUDGET_MS || '', 10) || 7500, 3000), 25000)
+
 /** Accepted event secrets: WA_WEB_SERVER_SECRET (as before) and, if set, WABEK_EVENTS_SECRET. */
 function eventSecrets(): string[] {
   return [process.env.WA_WEB_SERVER_SECRET || '', process.env.WABEK_EVENTS_SECRET || ''].filter(Boolean)
-}
-
-/**
- * Delivery statuses a receipt may overwrite (pending → sent → delivered →
- * read). 'failed' only replaces a not-yet-delivered status; a later
- * delivered/read receipt still wins over 'failed'.
- */
-const STATUS_OVERWRITES: Record<string, string[]> = {
-  sent: ['pending'],
-  delivered: ['pending', 'sent', 'failed'],
-  read: ['pending', 'sent', 'delivered', 'failed'],
-  failed: ['pending', 'sent'],
 }
 
 /**
@@ -63,6 +56,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
+  const startedAt = Date.now()
   const db = supabaseAdmin()
   const { event, instanceId } = req.body || {}
   // Outgoing webhooks run alongside bot replies and are awaited at the end
@@ -231,39 +225,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
 
-        // Run automation flows
-        if (content) {
-          await executeAutomationFlow({
-            userId: instance.user_id,
-            instanceId,
-            from: data.from,
-            message: content,
-          })
-        }
-        // Try chatbot flow
-        const chatbotHandled = await processChatbotMessage({
-          userId: instance.user_id,
-          instanceId: instanceId,
-          instance: instance,
-          from: data.from,
-          message: content,
-          contactName: data.pushName,
-          contactId,
+        // Bot replies — automation → chatbot → AI, at most one of them
+        // answers. Long delays and AI replies that do not fit in the time
+        // budget are scheduled (bot_scheduled_jobs, run by the cron).
+        const responder = await runInboundBots({
+          instance, from: data.from, message: content, contactId,
+          contactName: data.pushName, deadline: startedAt + EVENT_BUDGET_MS, emit,
         })
-        console.log(`[WEBHOOK] chatbot done, handled=${chatbotHandled}`)
-        if (chatbotHandled) break
-
-        // AI fallback — only if chatbot didn't handle it
-        console.log(`[WEBHOOK] chatbotHandled=${chatbotHandled}, calling AI...`)
-        await processAIReply({
-          userId: instance.user_id,
-          instanceId: instanceId,
-          instance: instance,
-          from: data.from,
-          message: content,
-          contactName: data.pushName,
-          contactId: contactId,
-        })
+        console.log(`[wa-web-events] bot reply by ${responder || 'none'}`)
         break
       }
 
@@ -272,28 +241,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!data.messageId) break
         // Older Baileys builds sent 'played' (voice notes); messages.status
         // only allows pending/sent/delivered/read/failed.
-        const newStatus = data.status === 'played' ? 'read' : data.status
-        const overwritable = STATUS_OVERWRITES[newStatus as string]
-        if (!overwritable) break
-        const { data: before } = await db.from('messages').select('id, status, user_id, contact_id, campaign_id')
-          .eq('wa_message_id', data.messageId).eq('instance_id', instanceId).limit(1)
-        // Monotonic: never move a message back (read → delivered, delivered →
-        // sent), receipts can arrive out of order.
-        const { data: updated } = await db
-          .from('messages')
-          .update({ status: newStatus })
-          .eq('wa_message_id', data.messageId)
-          .eq('instance_id', instanceId)
-          .or(`status.is.null,status.in.(${overwritable.join(',')})`)
-          .select('id')
+        const newStatus = normalizeStatus(data.status)
+        if (!newStatus) break
+        const { data: rows } = await db.from('messages').select('id, status, user_id, contact_id, campaign_id, meta')
+          .eq('wa_message_id', data.messageId).eq('instance_id', instanceId).limit(5)
+        // Monotonic (never read → delivered, delivered → sent; receipts can
+        // arrive out of order), compare-and-set per row, and the campaign
+        // delivered / read counters move with each real transition — same
+        // rules as the Cloud API webhook (lib/campaign-counters).
+        let changedRow: { id: string; user_id: string; contact_id: string | null; campaign_id: string | null } | null = null
+        for (const row of rows || []) {
+          const r = await applyMessageStatus(db, { rowId: row.id, next: newStatus, row })
+          if (r.changed && !changedRow) changedRow = row
+        }
 
-        console.log(`[message_status] id=${data.messageId} status=${newStatus} updated=${updated?.length || 0}`)
+        console.log(`[message_status] id=${data.messageId} status=${newStatus} updated=${changedRow ? 1 : 0}`)
 
-        const prev = before?.[0]
-        if (prev && updated?.length && ['delivered', 'read', 'failed'].includes(newStatus) && prev.status !== newStatus) {
-          emit(prev.user_id, 'message_status', {
-            message_id: data.messageId, id: prev.id, status: newStatus, to: data.to || data.remoteJid || null,
-            contact_id: prev.contact_id || null, campaign_id: prev.campaign_id || null, instance_id: instanceId,
+        if (changedRow && ['delivered', 'read', 'failed'].includes(newStatus)) {
+          emit(changedRow.user_id, 'message_status', {
+            message_id: data.messageId, id: changedRow.id, status: newStatus, to: data.to || data.remoteJid || null,
+            contact_id: changedRow.contact_id || null, campaign_id: changedRow.campaign_id || null, instance_id: instanceId,
           })
         }
         

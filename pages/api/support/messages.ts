@@ -15,17 +15,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     const { ticket_id } = req.query
+    if (typeof ticket_id !== 'string' || !ticket_id) return res.status(400).json({ error: 'ticket_id required', code: 'invalid_input' })
     const { data: ticket } = await db
       .from('support_tickets').select('id')
       .eq('id', ticket_id).eq('user_id', user.userId).maybeSingle()
-    if (!ticket) return res.status(404).json({ error: 'Ticket not found' })
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found', code: 'not_found' })
 
     // Get support messages
-    const { data: msgs } = await db
+    const { data: msgs, error: msgsErr } = await db
       .from('support_messages')
       .select('*')
       .eq('ticket_id', ticket_id)
       .order('created_at')
+    if (msgsErr) {
+      console.error('[support/messages] list failed:', msgsErr.message)
+      return res.status(500).json({ error: 'Could not load messages', code: 'load_failed' })
+    }
 
     if (!msgs?.length) return res.status(200).json({ messages: [] })
 
@@ -55,24 +60,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'POST') {
     const { ticket_id, content } = req.body || {}
-    if (!ticket_id || !content || typeof content !== 'string') return res.status(400).json({ error: 'ticket_id and content required' })
-    if (content.length > 10000) return res.status(400).json({ error: 'Message too long' })
+    if (!ticket_id || !content || typeof content !== 'string') return res.status(400).json({ error: 'ticket_id and content required', code: 'invalid_input' })
+    if (content.length > 10000) return res.status(400).json({ error: 'Message too long', code: 'input_too_long' })
     const { data: ticket } = await db
-      .from('support_tickets').select('id, ticket_number, users(name, email)')
+      .from('support_tickets').select('id, ticket_number, status, users(name, email)')
       .eq('id', ticket_id).eq('user_id', user.userId).maybeSingle()
-    if (!ticket) return res.status(404).json({ error: 'Ticket not found' })
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found', code: 'not_found' })
+    // A closed ticket stays closed: the customer opens a new one.
+    if ((ticket as { status?: string }).status === 'closed') {
+      return res.status(409).json({ error: 'This ticket is closed. Open a new ticket.', code: 'ticket_closed' })
+    }
 
     const { data: msg, error } = await db.from('support_messages').insert({
       ticket_id, sender_type: 'user', sender_id: user.userId, content,
     }).select().single()
     if (error) {
       console.error('[support/messages] insert error:', error.message)
-      return res.status(500).json({ error: 'Failed to send message' })
+      return res.status(500).json({ error: 'Failed to send message', code: 'server_error' })
     }
 
-    await db.from('support_tickets').update({
+    // A reply re-opens a pending / resolved ticket (never a closed one — refused above).
+    const { error: stErr } = await db.from('support_tickets').update({
       status: 'open', updated_at: new Date().toISOString()
-    }).eq('id', ticket_id)
+    }).eq('id', ticket_id).neq('status', 'closed')
+    if (stErr) console.error('[support/messages] status update failed:', stErr.message)
 
     const who = (ticket as { users?: { name?: string; email?: string } | null }).users
     await sendAdminPush('support_reply', { number: String((ticket as { ticket_number?: number }).ticket_number ?? ''), from: who?.name || who?.email || 'Customer', preview: content.slice(0, 160) }, { ticket_id: String(ticket_id) })

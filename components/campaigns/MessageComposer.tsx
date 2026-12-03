@@ -69,12 +69,23 @@ export function starterTemplates(t: T): Array<{ id: string; name: string; catego
   ]
 }
 
+/**
+ * Message text from the blocks. Image blocks are not text: their link is
+ * sent as the message's attachment (see blocksMediaUrl), never in the text.
+ */
 export function buildMessage(blocks: Block[]): string {
-  return blocks.map(b => {
+  return blocks.filter(b => b.type !== 'image').map(b => {
     if (b.type === 'header') return `*${b.content}*`
     if (b.type === 'divider') return '─────────────'
     return b.content
   }).filter(Boolean).join('\n\n')
+}
+
+/** The first image block's link (https only) — the campaign attachment. */
+export function blocksMediaUrl(blocks: Block[]): string | null {
+  const img = blocks.find(b => b.type === 'image' && b.content.trim())
+  const url = img?.content.trim() || ''
+  return /^https:\/\/[^\s]+$/i.test(url) && !/example\.com/i.test(url) ? url : null
 }
 
 /** Default message for a new campaign, in the UI language. */
@@ -88,10 +99,12 @@ export function defaultBlocks(t: T): Block[] {
 
 /* ── Block editor ─────────────────────────────────────────── */
 
-export function BlockEditor({ blocks, setBlocks, extraVariables = [] }: {
+export function BlockEditor({ blocks, setBlocks, extraVariables = [], allowMedia = true }: {
   blocks: Block[]
   setBlocks: React.Dispatch<React.SetStateAction<Block[]>>
   extraVariables?: string[]
+  /** false: no image block (Cloud API free text can't carry an attachment). */
+  allowMedia?: boolean
 }) {
   const { t } = useT(messages)
   const [showEmoji, setShowEmoji] = useState<string | null>(null)
@@ -127,7 +140,7 @@ export function BlockEditor({ blocks, setBlocks, extraVariables = [] }: {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2" role="group" aria-label={t('add_block_aria')}>
-        {BLOCK_TYPES.map(bt => (
+        {BLOCK_TYPES.filter(bt => allowMedia || bt.type !== 'image').map(bt => (
           <Button key={bt.type} type="button" size="xs" variant="secondary" icon={bt.icon} onClick={() => addBlock(bt.type)}>{t(bt.labelKey)}</Button>
         ))}
       </div>

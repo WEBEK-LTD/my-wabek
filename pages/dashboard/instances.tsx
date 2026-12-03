@@ -20,6 +20,14 @@ import { rich } from '@/components/settings/Shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/instances'
 
+// Server webhook_warning_code → dictionary key (the server text is English).
+const WEBHOOK_WARNINGS: Record<string, keyof typeof messages.en> = {
+  subscribe_failed: 'warnSubscribeFailed',
+  subscribe_unconfirmed: 'warnSubscribeUnconfirmed',
+  subscribe_error: 'warnSubscribeError',
+  no_waba: 'warnNoWaba',
+}
+
 export default function InstancesPage() {
   const { t } = useT(messages)
   const qc = useQueryClient()
@@ -166,9 +174,27 @@ export default function InstancesPage() {
     (body) => axios.post('/api/whatsapp/instances', body),
     { onSuccess: (res) => {
         qc.invalidateQueries('instances'); setShowCloudForm(false)
-        toast.success(t('cloudConnected'))
-        if (res?.data?.webhook_warning) toast(res.data.webhook_warning, { duration: 8000 })
-      }, onError: (e) => toast.error(apiError(e, t('connectError'))) }
+        toast.success(res?.data?.reconnected ? t('cloudReconnected') : t('cloudConnected'))
+        const warnKey = WEBHOOK_WARNINGS[res?.data?.webhook_warning_code]
+        if (warnKey) toast(t(warnKey, { reason: res?.data?.meta_reason || '' }), { duration: 9000 })
+        else if (res?.data?.webhook_warning) toast(res.data.webhook_warning, { duration: 8000 })
+      }, onError: (e) => toast.error(e?.response?.data?.code === 'number_in_use' ? t('numberInUse') : apiError(e, t('connectError'))) }
+  )
+
+  const setDefaultMut = useMutation(
+    (id) => axios.put(`/api/whatsapp/instances/${id}`, { is_default: true }),
+    {
+      onSuccess: () => { qc.invalidateQueries('instances'); toast.success(t('defaultSet')) },
+      onError: (e) => toast.error(apiError(e, t('defaultSetError'))),
+    }
+  )
+
+  const fixWebhookMut = useMutation(
+    (id) => axios.post('/api/whatsapp/subscribe-webhook', { instance_id: id }),
+    {
+      onSuccess: () => toast.success(t('webhookFixed'), { duration: 6000 }),
+      onError: (e) => toast.error(t('webhookFixFailed', { reason: e?.response?.data?.error || '' }), { duration: 9000 }),
+    }
   )
 
   const createWebMut = useMutation(
@@ -294,6 +320,9 @@ export default function InstancesPage() {
                     onDelete={setToDelete}
                     onReconnect={isWebInstance(inst) ? reconnect : undefined}
                     reconnecting={refreshQRMut.isLoading && refreshQRMut.variables === inst.id}
+                    onSetDefault={i => setDefaultMut.mutate(i.id)}
+                    onFixWebhook={isWebInstance(inst) ? undefined : i => fixWebhookMut.mutate(i.id)}
+                    fixingWebhook={fixWebhookMut.isLoading && fixWebhookMut.variables === inst.id}
                   />
                 ))}
               </div>

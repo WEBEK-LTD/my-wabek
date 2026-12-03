@@ -4,12 +4,11 @@ import { verifyWebhook, verifyMetaSignature, parseWebhookPayload, fetchInboundMe
 import { uploadMediaBuffer } from '@/lib/media-storage'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage } from '@/lib/notifications'
-import { executeAutomationFlow } from '@/lib/automation-engine'
-import { processChatbotMessage } from '@/lib/chatbot-engine'
-import { processAIReply } from '@/lib/ai-engine'
+import { runInboundBots } from '@/lib/bot-orchestrator'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
+import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { v4 as uuidv4 } from 'uuid'
 
 // Raw body is required to verify X-Hub-Signature-256.
@@ -59,16 +58,16 @@ type Emit = (...args: Parameters<typeof emitWebhookEvent>) => void
  * Outgoing webhooks run alongside the bot replies (a slow receiver must not
  * delay them) and are awaited before the message counts as processed.
  */
-async function handleInbound(msg: WebhookMessage, instances: Map<string, Resolved | null>): Promise<void> {
+async function handleInbound(msg: WebhookMessage, instances: Map<string, Resolved | null>, deadline: number): Promise<void> {
   const events: Promise<void>[] = []
   try {
-    await handleInboundMessage(msg, instances, (...args) => { events.push(emitWebhookEvent(...args)) })
+    await handleInboundMessage(msg, instances, (...args) => { events.push(emitWebhookEvent(...args)) }, deadline)
   } finally {
     await Promise.allSettled(events)
   }
 }
 
-async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, Resolved | null>, emit: Emit): Promise<void> {
+async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, Resolved | null>, emit: Emit, deadline: number): Promise<void> {
   const db = supabaseAdmin()
 
   // Ignore broadcast/newsletter senders
@@ -195,36 +194,12 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
 
-  await executeAutomationFlow({
-    userId: instance.user_id,
-    instanceId: instance.id,
-    from: msg.from,
-    message: content,
+  // Bot replies — automation → chatbot → AI, at most one of them answers.
+  // Long delays and AI replies that do not fit in the budget are scheduled.
+  await runInboundBots({
+    instance, from: msg.from, message: content, contactId,
+    contactName: msg.contactName, deadline, emit,
   })
-
-  // Run chatbot flows
-  const chatbotHandled = await processChatbotMessage({
-    userId: instance.user_id,
-    instanceId: instance.id,
-    instance: instance,
-    from: msg.from,
-    message: content,
-    contactName: msg.contactName,
-    contactId,
-  })
-
-  // AI fallback — only if chatbot didn't handle it
-  if (!chatbotHandled) {
-    await processAIReply({
-      userId: instance.user_id,
-      instanceId: instance.id,
-      instance: instance,
-      from: msg.from,
-      message: content,
-      contactName: msg.contactName,
-      contactId: contactId,
-    })
-  }
 }
 
 async function handleStatus(status: WebhookStatus, instances: Map<string, Resolved | null>, emit: Emit): Promise<void> {
@@ -244,7 +219,7 @@ async function handleStatus(status: WebhookStatus, instances: Map<string, Resolv
 
   const { data: msgRows } = await db
     .from('messages')
-    .select('id, campaign_id, contact_id, status')
+    .select('id, campaign_id, contact_id, status, meta')
     .eq('wa_message_id', status.messageId)
     .in('instance_id', resolved.ids)
     .limit(1)
@@ -253,36 +228,27 @@ async function handleStatus(status: WebhookStatus, instances: Map<string, Resolv
   console.log(`[webhook status] phone=${recipientPhone} msgId=${status.messageId} status=${status.status} campaign_id=${msgRow?.campaign_id || 'none'} found=${!!msgRow} error_code=${errorCode || 'none'}`)
   if (!msgRow) return
 
-  await db
-    .from('messages')
-    .update({
-      status: status.status,
-      ...(errorCode ? { meta: { error_code: errorCode, error_msg: errorMsg } } : {}),
-    })
-    .eq('wa_message_id', status.messageId)
-    .in('instance_id', resolved.ids)
+  // Forward-only, compare-and-set on the current status: a late 'delivered'
+  // never overwrites 'read', a Meta retry of the same receipt changes nothing
+  // (and counts nothing), and the campaign counters move by the real
+  // transition (read without delivered still counts as delivered; a later
+  // 'failed' moves the message from sent to failed) — see lib/campaign-counters.
+  const next = normalizeStatus(status.status)
+  if (!next) return
+  const r = await applyMessageStatus(db, {
+    rowId: msgRow.id,
+    next,
+    row: msgRow,
+    // Keep the existing meta (source, template, sent_by …); only add the error.
+    extra: errorCode || errorMsg ? (row) => ({ meta: { ...row.meta, error_code: errorCode ?? null, error_msg: errorMsg ?? null } }) : undefined,
+  })
 
-  if (['delivered', 'read', 'failed'].includes(status.status) && msgRow.status !== status.status) {
+  if (r.changed && ['delivered', 'read', 'failed'].includes(next)) {
     emit(instance.user_id, 'message_status', {
-      message_id: status.messageId, id: msgRow.id, status: status.status, to: recipientPhone,
+      message_id: status.messageId, id: msgRow.id, status: next, to: recipientPhone,
       contact_id: msgRow.contact_id || null, campaign_id: msgRow.campaign_id || null, instance_id: instance.id,
-      ...(status.status === 'failed' ? { error: { code: errorCode || null, message: errorMsg || null } } : {}),
+      ...(next === 'failed' ? { error: { code: errorCode || null, message: errorMsg || null } } : {}),
     })
-  }
-
-  // Update campaign stats
-  if (msgRow.campaign_id) {
-    const statField = status.status === 'delivered' ? 'delivered_count'
-      : status.status === 'read' ? 'read_count'
-      : status.status === 'failed' ? 'failed_count' : null
-    if (statField) {
-      try {
-        const { data: cmp } = await db.from('campaigns').select(statField).eq('id', msgRow.campaign_id).eq('user_id', instance.user_id).maybeSingle()
-        if (cmp) {
-          await db.from('campaigns').update({ [statField]: ((cmp as any)[statField] || 0) + 1 }).eq('id', msgRow.campaign_id)
-        }
-      } catch {}
-    }
   }
 }
 
@@ -331,12 +297,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'Invalid JSON' })
   }
 
+  const startedAt = Date.now()
   const work = (async () => {
     try {
       const { messages, statuses } = parseWebhookPayload(body)
       const instances = new Map<string, Resolved | null>()
+      // Bots stop starting new work shortly before the response goes out.
+      const deadline = startedAt + PROCESSING_BUDGET_MS - 500
       for (const msg of messages) {
-        try { await handleInbound(msg, instances) } catch (err) { console.error('[WEBHOOK] message error:', err) }
+        try { await handleInbound(msg, instances, deadline) } catch (err) { console.error('[WEBHOOK] message error:', err) }
       }
       const statusEvents: Promise<void>[] = []
       for (const status of statuses) {

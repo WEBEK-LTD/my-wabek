@@ -1,10 +1,18 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isMissingDbObject } from '@/lib/db-compat'
 
 // Never returned: password_hash, api_key, tokens or any other secret.
-const SELF_COLUMNS = 'id, email, name, role, phone, otp_mode, is_verified, last_login_at, last_login_ip, last_login_device, created_at, language, timezone, avatar_url, sub_account_of'
-const SELF_COLUMNS_FALLBACK = 'id, email, name, role, phone, otp_mode, is_verified, last_login_at, last_login_ip, last_login_device, created_at, sub_account_of'
+// Tried in order: a column missing from an older database (avatar_url before
+// migration 043, language/timezone before 006) must not drop the others —
+// otherwise Preferences always show en/UTC and the language reverts.
+const BASE_COLUMNS = 'id, email, name, role, phone, otp_mode, is_verified, last_login_at, last_login_ip, last_login_device, created_at, sub_account_of'
+const SELF_COLUMN_SETS = [
+  `${BASE_COLUMNS}, language, timezone, avatar_url`,
+  `${BASE_COLUMNS}, language, timezone`,
+  BASE_COLUMNS,
+]
 const PLAN_COLUMNS = 'plan_id, trial_ends_at, plan_expires_at'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -15,9 +23,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const db = supabaseAdmin()
     const selfId = user.actualUserId || user.userId
 
-    let { data: self, error } = await db.from('users').select(SELF_COLUMNS).eq('id', selfId).maybeSingle()
-    if (error) {
-      ;({ data: self, error } = await db.from('users').select(SELF_COLUMNS_FALLBACK).eq('id', selfId).maybeSingle())
+    let self: Record<string, unknown> | null = null
+    let error: { message: string } | null = null
+    for (const cols of SELF_COLUMN_SETS) {
+      const r = await db.from('users').select(cols).eq('id', selfId).maybeSingle()
+      self = r.data as Record<string, unknown> | null
+      error = r.error
+      if (!error || !isMissingDbObject(error)) break
     }
     if (error || !self) {
       if (error) console.error('[me] lookup failed:', error.message)
@@ -39,6 +51,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('user_id', user.userId)
       .order('connected_at', { ascending: false })
 
+    // Whether this person can sign in with a password (OAuth sign-ups have
+    // none until they set one in Settings → Security). The hash never leaves.
+    const { data: pw } = await db.from('users').select('password_hash').eq('id', selfId).maybeSingle()
+    const hasPassword = !!(pw as { password_hash?: string | null } | null)?.password_hash
+
     const isOwner = !user.actualUserId
     const apiKey = (account as { api_key?: string | null } | null)?.api_key || null
 
@@ -59,6 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         has_api_key: isOwner ? !!apiKey : undefined,
         api_key_prefix: isOwner && apiKey ? apiKey.slice(0, 12) : undefined,
         wix_instance_id: wixLinks?.[0]?.wix_instance_id || null,
+        has_password: hasPassword,
       },
     })
   }

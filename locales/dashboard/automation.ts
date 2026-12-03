@@ -85,6 +85,7 @@ export default defineMessages({
     created_on: 'Created {date}',
     delete_title: 'Delete automation?',
     delete_desc: '“{name}” will be permanently deleted.',
+    err_upgrade_automation: 'Automation flows are not included in your plan. Upgrade to create or activate them.',
   },
   ar: {
     tr_keyword: 'كلمة مفتاحية',
@@ -126,7 +127,7 @@ export default defineMessages({
     message_ph: 'مرحبًا {name}! شكرًا لتواصلك معنا.\n\nكيف يمكننا مساعدتك؟',
     vars_help: 'المتغيرات: {c1} {c2} وأي حقل مخصّص لجهة الاتصال مثل {c3}، ويمكن كتابتها أيضًا بصيغة {c4}.',
     delay_n: 'مدة الانتظار {n}',
-    seconds_upto: 'ثانية (حتى {max} ثوانٍ)',
+    seconds_upto: 'ثانية (حتى {max} ثانية)',
     tag_n: 'الوسم {n}',
     unsupported: 'هذا الإجراء محفوظ من إصدار سابق ولا ينفّذه المحرك حاليًا.',
 
@@ -167,6 +168,7 @@ export default defineMessages({
     created_on: 'أُنشئت {date}',
     delete_title: 'حذف الأتمتة؟',
     delete_desc: 'ستُحذف «{name}» نهائيًا.',
+    err_upgrade_automation: 'مسارات الأتمتة غير مشمولة في باقتك. رقِّ باقتك لإنشائها أو تفعيلها.',
   },
   fr: {
     tr_keyword: 'Mot-clé',
@@ -249,6 +251,7 @@ export default defineMessages({
     created_on: 'Créée le {date}',
     delete_title: 'Supprimer l’automatisation ?',
     delete_desc: '« {name} » sera définitivement supprimée.',
+    err_upgrade_automation: 'Les automatisations ne sont pas incluses dans votre forfait. Passez à un forfait supérieur pour les créer ou les activer.',
   },
   tr: {
     tr_keyword: 'Anahtar kelime',
@@ -331,5 +334,6 @@ export default defineMessages({
     created_on: '{date} tarihinde oluşturuldu',
     delete_title: 'Otomasyon silinsin mi?',
     delete_desc: '“{name}” kalıcı olarak silinecek.',
+    err_upgrade_automation: 'Otomasyon akışları planınıza dahil değil. Oluşturmak veya etkinleştirmek için planınızı yükseltin.',
   },
 })

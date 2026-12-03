@@ -3,10 +3,21 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const user = await requireMemberAccess(req, res, 'quick_replies')
+  // POST { action: 'use' }: the reply was inserted from the inbox composer —
+  // anyone who may read quick replies may count a use.
+  const isUse = req.method === 'POST' && req.body?.action === 'use'
+  const user = await requireMemberAccess(req, res, 'quick_replies', isUse ? { write: false } : {})
   if (!user) return
   const db = supabaseAdmin()
   const { id } = req.query
+
+  if (isUse) {
+    if (typeof id !== 'string' || !id) return res.status(400).json({ error: 'Invalid id' })
+    const { data: row } = await db.from('quick_replies').select('id, use_count').eq('id', id).eq('user_id', user.userId).maybeSingle()
+    if (!row) return res.status(404).json({ error: 'Quick reply not found' })
+    await db.from('quick_replies').update({ use_count: (row.use_count || 0) + 1 }).eq('id', id).eq('user_id', user.userId)
+    return res.status(200).json({ success: true, use_count: (row.use_count || 0) + 1 })
+  }
 
   if (req.method === 'PUT') {
     const { title, message, shortcut, tags } = req.body || {}

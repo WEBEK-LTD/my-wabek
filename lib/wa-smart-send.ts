@@ -14,6 +14,7 @@ import { insertMessage } from '@/lib/message-insert'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { checkPlanLimit } from '@/lib/middleware'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
 import { v4 as uuidv4 } from 'uuid'
 
 // ── Template language fallback ────────────────────────────────
@@ -74,6 +75,11 @@ export async function sendTemplateWithFallback(p: {
   throw lastErr
 }
 
+// Bot replies run inside the inbound webhook's short time budget: their
+// message_sent deliveries are not awaited either (a failed one is queued for
+// retry by emitWebhookEvent like any other).
+const NO_AWAIT_WEBHOOK_SOURCES = new Set(['campaign', 'automation', 'chatbot', 'ai_assistant'])
+
 /**
  * Fire the `message_sent` outgoing webhook (never throws). Campaign batches
  * keep running for many seconds, so their deliveries are not awaited (a slow
@@ -90,7 +96,7 @@ async function emitMessageSent(d: {
     contact_id: d.contactId || null, type: d.type, message: d.content, source: d.source,
     method: d.method, campaign_id: d.campaignId || null, ...(d.template ? { template: d.template } : {}),
   })
-  if (d.source !== 'campaign') await p
+  if (!NO_AWAIT_WEBHOOK_SOURCES.has(d.source)) await p
 }
 
 // ── Provider resolver — single source of truth ────────────────
@@ -485,6 +491,8 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
     // Meta's own error message is actionable for the tenant; internal errors are not exposed.
     error = e?.response?.data?.error?.message || 'Send failed'
     console.error(`[smart-send] ❌ FAILED: ${e?.response?.data?.error?.message || e?.message}`)
+    // Expired / revoked access token: the number can no longer send.
+    if (isMetaAuthError(e)) await markCloudInstanceAuthFailed(instanceId, userId, e?.response?.data?.error?.message)
   }
 
   // Save to messages table (skip if this wa_message_id is already stored)
@@ -620,8 +628,10 @@ export async function smartSendMedia(params: {
   contactId?: string | null
   source?: string
   sentBy?: string
+  /** Stored on the messages row (campaign stats). */
+  campaignId?: string | null
 }): Promise<SmartSendResult> {
-  const { userId, instance, to, caption, contactId, source = 'api', sentBy } = params
+  const { userId, instance, to, caption, contactId, source = 'api', sentBy, campaignId = null } = params
   const provider = resolveProvider(instance)
   const isJid = /@(lid|g\.us|s\.whatsapp\.net|broadcast)$/.test(to)
   const cleanPhone = isJid ? to : to.replace(/[^0-9]/g, '')
@@ -666,6 +676,7 @@ export async function smartSendMedia(params: {
     }
   } catch (e: any) {
     console.error(`[smart-send] media send failed provider=${provider}:`, e?.response?.data || e?.message)
+    if (provider === 'cloud_api' && isMetaAuthError(e)) await markCloudInstanceAuthFailed(instance.id, userId, e?.response?.data?.error?.message)
     return { messageId: null, method: 'media', inWindow, error: e?.response?.data?.error?.message || 'Media send failed' }
   }
 
@@ -674,10 +685,11 @@ export async function smartSendMedia(params: {
     wa_message_id: messageId, direction: 'outbound',
     type: mediaType, content: caption || '',
     media_url: mediaUrl, media_mime_type: params.mimeType || null, media_filename: params.filename || null,
+    ...(campaignId ? { campaign_id: campaignId } : {}),
     status: 'sent', meta: { method: 'media', source, ...(sentBy ? { sent_by: sentBy } : {}) },
   })
   if (insertErr) console.error('[smart-send] media DB insert error:', insertErr)
-  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId, type: mediaType, content: caption || '', source, method: 'media' })
+  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId, type: mediaType, content: caption || '', source, method: 'media', campaignId })
 
   return { messageId, method: 'media', inWindow }
 }

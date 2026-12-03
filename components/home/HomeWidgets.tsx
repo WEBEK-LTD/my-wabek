@@ -12,12 +12,13 @@ import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/home'
 import type { MessageKey as HomeCopyKey } from '@/locales/dashboard/home'
+import { deliveryRate, readRate } from '@/components/campaigns/shared'
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
 /* ── Recent campaigns ──────────────────────────────────────── */
 
-export interface CampaignRow { name: string; sent_count?: number; delivered_count?: number; read_count?: number; failed_count?: number; status?: string; created_at?: string }
+export interface CampaignRow { name: string; sent_count?: number; delivered_count?: number; read_count?: number; failed_count?: number; status?: string; created_at?: string; meta?: Record<string, any> | null }
 
 const STATUS_KEYS: Record<string, HomeCopyKey> = {
   running: 's_running', sending: 's_sending', completed: 's_completed', sent: 's_sent', scheduled: 's_scheduled',
@@ -59,9 +60,10 @@ export function RecentCampaigns({ campaigns, loading }: { campaigns: CampaignRow
           <TBody>
             {campaigns.map((cm, i) => {
               const sent = cm.sent_count || 0
-              const delivered = pct(cm.delivered_count || 0, sent)
-              const read = pct(cm.read_count || 0, sent)
-              const status = (cm.status || '').toLowerCase()
+              // Same rule as the campaigns list and analytics (a read message was delivered).
+              const delivered = deliveryRate(cm)
+              const read = readRate(cm)
+              const status = cm.meta?.cancelled ? 'cancelled' : (cm.status || '').toLowerCase()
               return (
                 <TR key={`${cm.name}-${i}`}>
                   <TD sub={cm.created_at ? dateFmt.format(new Date(cm.created_at)) : undefined}>

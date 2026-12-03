@@ -4,8 +4,9 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey, checkPlanLimit, contactLimitError } from '@/lib/middleware'
 import {
   authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, ApiKeyPermission,
-  PLAN_NO_API_ERROR, permissionDeniedError,
+  PLAN_NO_API_ERROR, permissionDeniedError, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR,
 } from '@/lib/api-key-auth'
+import type { MemberArea } from '@/lib/auth'
 import { insertMessage } from '@/lib/message-insert'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
@@ -23,6 +24,18 @@ function requiredPermission(method: string | undefined, action: string): ApiKeyP
     case 'contacts': return method === 'GET' ? 'contacts:read' : 'contacts:write'
     case 'contacts-opt-out': case 'opt-out': return 'contacts:write'
     case 'otp': case 'otp-verify': return 'otp'
+    default: return null
+  }
+}
+
+// Dashboard section a team member needs for each action when calling with
+// their session (JWT): sending and codes are campaigns work, contacts are
+// contacts, numbers are numbers.
+function memberArea(action: string): MemberArea | null {
+  switch (action) {
+    case 'send': case 'message-status': case 'otp': case 'otp-verify': case 'whmcs-webhook': return 'campaigns'
+    case 'contacts': case 'contacts-opt-out': case 'opt-out': return 'contacts'
+    case 'instances': return 'instances'
     default: return null
   }
 }
@@ -62,6 +75,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const needed = requiredPermission(req.method, String(action || ''))
   if (needed && !apiKeyHasPermission(auth, needed)) return res.status(403).json(permissionDeniedError(needed))
+  // Team members using their dashboard session: same limits as in the dashboard.
+  const area = memberArea(String(action || ''))
+  if (area && !(await apiAuthMemberCan(auth, area, String(req.method || 'GET')))) {
+    return res.status(403).json({ ...MEMBER_FORBIDDEN_ERROR, role: auth.memberRole || 'viewer' })
+  }
 
   // ── Robust body parsing ─────────────────────────────────────────────
   // Some HTTP clients (e.g. PHP cURL with the wrong Content-Type, or
@@ -349,9 +367,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // GET /api/v1/contacts - List contacts
+  //   ?limit=1..500 (default 100)  and either ?page=1.. or ?cursor=<next_cursor>
+  //   (cursor = keyset pagination on created_at,id — stable while contacts are added).
   if (req.method === 'GET' && action === 'contacts') {
-    const { data } = await db.from('contacts').select('*').eq('user_id', auth.userId).limit(100)
-    return res.status(200).json({ contacts: data })
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? ''), 10) || 100, 1), 500)
+    const cursorRaw = typeof req.query.cursor === 'string' ? req.query.cursor : ''
+    let q = db.from('contacts').select('*').eq('user_id', auth.userId)
+      .order('created_at', { ascending: true }).order('id', { ascending: true })
+    if (cursorRaw) {
+      let cur: { t?: string; id?: string } | null = null
+      try { cur = JSON.parse(Buffer.from(cursorRaw, 'base64url').toString('utf8')) } catch { cur = null }
+      if (!cur?.t || !cur?.id || isNaN(Date.parse(cur.t)) || !/^[0-9a-f-]{36}$/i.test(cur.id)) {
+        return res.status(400).json({ error: 'Invalid cursor' })
+      }
+      q = q.or(`created_at.gt.${new Date(cur.t).toISOString()},and(created_at.eq.${new Date(cur.t).toISOString()},id.gt.${cur.id})`)
+      const { data, error } = await q.limit(limit + 1)
+      if (error) return res.status(500).json({ error: 'Failed to load contacts' })
+      return res.status(200).json(contactsPage(data || [], limit, null))
+    }
+    const page = Math.max(parseInt(String(req.query.page ?? ''), 10) || 1, 1)
+    const from = (page - 1) * limit
+    const { data, error } = await q.range(from, from + limit) // one extra row → has_more
+    if (error) return res.status(500).json({ error: 'Failed to load contacts' })
+    return res.status(200).json(contactsPage(data || [], limit, page))
   }
 
   // POST /api/v1/contacts - Create contact
@@ -448,10 +486,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!phone || typeof phone !== 'string') return res.status(400).json({ error: 'phone required' })
     const allowedPurposes = ['verification', 'login', 'transaction'] as const
     const safePurpose = (allowedPurposes as readonly string[]).includes(purpose) ? purpose : 'verification'
-    // Recipients who opted out / are blocked get no codes either (OTP sends
-    // are not counted against the monthly message limit).
+    const digits = phone.replace(/[^0-9]/g, '')
+    if (digits.length < 7 || digits.length > 15) return res.status(400).json({ success: false, error: 'Invalid phone number', code: 'invalid_phone' })
+    // Abuse limits (shared store, 429 + Retry-After): one code per number per
+    // minute and 5 per hour, and an hourly cap per API key / account.
+    const keyCap = Math.max(1, parseInt(process.env.OTP_HOURLY_CAP_PER_KEY || '', 10) || 300)
+    if (!(await rateLimitByKey(res, `otp:phone:${auth.userId}:${digits}:1m`, { maxRequests: 1, windowMs: 60 * 1000 }))) return
+    if (!(await rateLimitByKey(res, `otp:phone:${auth.userId}:${digits}:1h`, { maxRequests: 5, windowMs: 60 * 60 * 1000 }))) return
+    if (!(await rateLimitByKey(res, `otp:key:${auth.keyId || auth.userId}:1h`, { maxRequests: keyCap, windowMs: 60 * 60 * 1000 }))) return
+    // Recipients who opted out / are blocked get no codes, and OTP codes count
+    // toward the plan's monthly message limit (enforced with
+    // MESSAGE_LIMIT_MODE=enforce, like every other send).
     const guard = await checkSendAllowed(auth.userId, phone)
-    if (!guard.allowed && guard.code !== 'plan_limit') {
+    if (!guard.allowed) {
       return res.status(403).json({ success: false, error: guard.error, code: guard.code })
     }
     const { sendOTP, OtpSendError } = await import('@/lib/otp')
@@ -508,4 +555,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   return res.status(404).json({ error: 'Unknown action' })
+}
+
+/** One page of contacts: `limit` rows, has_more, and the cursor for the next page. */
+function contactsPage(rows: Record<string, any>[], limit: number, page: number | null) {
+  const hasMore = rows.length > limit
+  const contacts = rows.slice(0, limit)
+  const last = contacts[contacts.length - 1]
+  const nextCursor = hasMore && last
+    ? Buffer.from(JSON.stringify({ t: last.created_at, id: last.id })).toString('base64url')
+    : null
+  return {
+    contacts,
+    pagination: { limit, ...(page ? { page } : {}), has_more: hasMore, next_cursor: nextCursor },
+  }
 }

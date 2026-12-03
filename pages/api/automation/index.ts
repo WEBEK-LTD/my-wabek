@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { v4 as uuidv4 } from 'uuid'
 import { checkPlanFeature } from '@/lib/middleware'
-import { automationFlowSchema as createSchema } from '@/lib/automation-engine'
+import { automationFlowSchema as createSchema, normalizeAutomationTrigger } from '@/lib/automation-engine'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'automation')
@@ -28,6 +28,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!allowed) {
       return res.status(403).json({
         error: 'Upgrade required',
+        code: 'plan_feature',
+        feature: 'allow_automation',
         detail: 'Automation Flows are available on Starter, Pro, and Business plans. Please upgrade to create automation flows.',
         upgrade_required: true,
       })
@@ -35,6 +37,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
       const body = createSchema.parse(req.body)
+      const trig = normalizeAutomationTrigger(body.trigger_type, body.trigger_value)
+      if (trig && 'error' in trig) return res.status(400).json({ error: trig.error, code: 'keywords_required' })
+      if (trig) body.trigger_value = trig.trigger_value
       if (body.instance_id) {
         const { data: inst } = await db.from('whatsapp_instances').select('id')
           .eq('id', body.instance_id).eq('user_id', user.userId).maybeSingle()

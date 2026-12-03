@@ -78,6 +78,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .limit(1).maybeSingle()
 
       newPlanId = hasPlan ? ((body.plan_id === '' || body.plan_id === null) ? null : String(body.plan_id)) : current.plan_id
+      // Choosing the Free plan = removing the paid plan (cancels billing below); the DB
+      // trigger (migration 044) then puts the account on Free.
+      if (newPlanId) {
+        const { data: freeRows } = await db.from('plans').select('id, name').ilike('name', 'free').limit(1)
+        if (freeRows?.[0]?.id === newPlanId && current.plan_id !== newPlanId) newPlanId = null
+      }
 
       if (newPlanId) {
         const { data: plan } = await db.from('plans').select('id').eq('id', newPlanId).maybeSingle()

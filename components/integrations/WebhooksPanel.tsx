@@ -1,4 +1,5 @@
-// Outgoing webhooks: list, create (secret shown once), test, rotate secret, delete.
+// Outgoing webhooks: list, create (secret shown once), test, rotate secret,
+// pause / resume, edit, delivery log, delete.
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -6,6 +7,7 @@ import toast from 'react-hot-toast'
 import {
   PlusIcon, TrashIcon, BoltIcon, KeyIcon, BeakerIcon, LinkIcon, ExclamationTriangleIcon,
   CheckCircleIcon, XCircleIcon, ClockIcon, EllipsisHorizontalIcon, LockClosedIcon, ShieldExclamationIcon,
+  PauseIcon, PlayIcon, PencilSquareIcon, QueueListIcon,
 } from '@heroicons/react/24/outline'
 import {
   Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, Skeleton, cn,
@@ -31,7 +33,24 @@ interface Hook {
   created_at: string
   last_status?: number | null
   last_error?: string | null
+  failure_count?: number | null
+  pending_deliveries?: number | null
+  failed_deliveries?: number | null
 }
+
+interface Delivery {
+  id: string
+  event: string
+  status: 'pending' | 'delivered' | 'failed'
+  attempts: number
+  last_status?: number | null
+  last_error?: string | null
+  created_at: string
+  next_attempt_at?: string | null
+  delivered_at?: string | null
+}
+
+const DELIVERY_TONE = { pending: 'warning', delivered: 'success', failed: 'danger' } as const
 
 interface RevealedSecret { event: string; label?: string; secret: string; rotated?: boolean }
 interface TestResult { ok: boolean; status?: number; error?: string; at: number }
@@ -54,6 +73,12 @@ export function WebhooksPanel() {
   const [tests, setTests] = useState<Record<string, TestResult>>({})
   const [toRotate, setToRotate] = useState<Hook | null>(null)
   const [toDelete, setToDelete] = useState<Hook | null>(null)
+  const [editing, setEditing] = useState<Hook | null>(null)
+  const [editForm, setEditForm] = useState({ target_url: '', label: '' })
+  const [logHook, setLogHook] = useState<Hook | null>(null)
+  const logQ = useQuery(['zapier-deliveries', logHook?.id], () => axios.get(`/api/webhooks/zapier?deliveries=${encodeURIComponent(logHook!.id)}`).then(r => r.data),
+    { enabled: !!logHook })
+  const deliveries: Delivery[] = logQ.data?.deliveries || []
 
   const { data, isLoading, isError, error, refetch } = useQuery('zapier-hooks', () => axios.get('/api/webhooks/zapier').then(r => r.data))
   const hooks: Hook[] = data?.hooks || []
@@ -61,6 +86,19 @@ export function WebhooksPanel() {
   const events = Array.isArray(data?.events) ? EVENTS.filter(e => data.events.includes(e.value)) : EVENTS
 
   const urlValid = /^https:\/\/[^\s/$.?#].[^\s]*$/i.test(form.target_url.trim())
+  const editUrlValid = /^https:\/\/[^\s/$.?#].[^\s]*$/i.test(editForm.target_url.trim())
+
+  const updateMut = useMutation(
+    (body: { id: string; is_active?: boolean; target_url?: string; label?: string }) => axios.put('/api/webhooks/zapier', body),
+    {
+      onSuccess: (_r, body) => {
+        qc.invalidateQueries('zapier-hooks')
+        if (body.target_url !== undefined) setEditing(null)
+        toast.success(body.is_active === false ? t('hook_paused') : body.is_active === true ? t('hook_resumed') : t('hook_saved'))
+      },
+      onError: (e: any) => { toast.error(friendlyError(e, t('hook_update_failed'))) },
+    }
+  )
 
   // One subscription per selected event (the API subscribes a URL to one event)
   const create = async () => {
@@ -212,6 +250,9 @@ export function WebhooksPanel() {
                         <code dir="ltr" className="font-mono text-[11.5px] text-muted">{hook.event}</code>
                         {hook.label && <Badge size="sm" tone="neutral">{hook.label}</Badge>}
                         <Badge size="sm" tone={hook.is_active ? 'success' : 'neutral'} dot>{hook.is_active ? t('active') : t('paused')}</Badge>
+                        {!hook.is_active && (hook.failure_count || 0) > 0 && <Badge size="sm" tone="danger">{t('auto_paused', { n: fmtNum(hook.failure_count) })}</Badge>}
+                        {(hook.failed_deliveries || 0) > 0 && <Badge size="sm" tone="danger">{t('failed_n', { n: fmtNum(hook.failed_deliveries) })}</Badge>}
+                        {(hook.pending_deliveries || 0) > 0 && <Badge size="sm" tone="warning">{t('retrying_n', { n: fmtNum(hook.pending_deliveries) })}</Badge>}
                       </div>
                       <div className="flex min-w-0 items-center gap-1">
                         <LinkIcon className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
@@ -243,6 +284,11 @@ export function WebhooksPanel() {
                         <Dropdown label={t('hook_options')} align="end"
                           trigger={<span className="flex h-9 w-9 items-center justify-center rounded-btn border border-line text-muted transition hover:text-ink"><EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" /></span>}
                           items={[
+                            hook.is_active
+                              ? { label: t('pause'), icon: PauseIcon, onClick: () => updateMut.mutate({ id: hook.id, is_active: false }) }
+                              : { label: t('resume'), icon: PlayIcon, onClick: () => updateMut.mutate({ id: hook.id, is_active: true }) },
+                            { label: t('edit_hook'), icon: PencilSquareIcon, onClick: () => { setEditing(hook); setEditForm({ target_url: hook.target_url, label: hook.label || '' }) } },
+                            { label: t('delivery_log'), icon: QueueListIcon, onClick: () => setLogHook(hook) },
                             { label: t('new_secret'), icon: KeyIcon, onClick: () => setToRotate(hook) },
                             { label: tc('delete'), icon: TrashIcon, danger: true, divider: true, onClick: () => setToDelete(hook) },
                           ]} />
@@ -294,6 +340,55 @@ export function WebhooksPanel() {
             <Input value={form.label} maxLength={100} onChange={e => setForm(f => ({ ...f, label: e.target.value }))} placeholder={t('label_ph')} />
           </Field>
         </div>
+      </Modal>
+
+      {/* Edit */}
+      <Modal open={!!editing} onClose={() => !updateMut.isLoading && setEditing(null)} size="md" icon={PencilSquareIcon}
+        title={t('edit_hook')} description={editing ? `${evLabel(editing.event)} · ${editing.event}` : undefined}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditing(null)} disabled={updateMut.isLoading}>{tc('cancel')}</Button>
+            <Button loading={updateMut.isLoading} disabled={!editUrlValid}
+              onClick={() => { if (editing) updateMut.mutate({ id: editing.id, target_url: editForm.target_url.trim(), label: editForm.label }) }}>{t('save_hook')}</Button>
+          </>
+        }>
+        <div className="space-y-4">
+          <Field label={t('url_label')} required hint={t('url_hint')} error={editForm.target_url && !editUrlValid ? t('url_error') : undefined}>
+            <Input dir="ltr" icon={LinkIcon} value={editForm.target_url} onChange={e => setEditForm(f => ({ ...f, target_url: e.target.value }))} />
+          </Field>
+          <Field label={t('label_label')} hint={t('label_hint')}>
+            <Input value={editForm.label} maxLength={100} onChange={e => setEditForm(f => ({ ...f, label: e.target.value }))} placeholder={t('label_ph')} />
+          </Field>
+        </div>
+      </Modal>
+
+      {/* Delivery log */}
+      <Modal open={!!logHook} onClose={() => setLogHook(null)} size="lg" icon={QueueListIcon}
+        title={t('delivery_log')} description={t('delivery_log_desc')}
+        footer={<Button variant="secondary" onClick={() => setLogHook(null)}>{t('done')}</Button>}>
+        {logQ.isLoading ? (
+          <div className="space-y-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-12 w-full" />)}</div>
+        ) : logQ.isError ? (
+          <LoadError size="sm" title={t('load_failed')} description={friendlyError(logQ.error)} onRetry={() => logQ.refetch()} />
+        ) : deliveries.length === 0 ? (
+          <EmptyState size="sm" icon={CheckCircleIcon} title={t('no_failed_deliveries')} description={logQ.data?.unavailable ? t('delivery_log_unavailable') : undefined} />
+        ) : (
+          <ul className="divide-y divide-line-soft">
+            {deliveries.map(d => (
+              <li key={d.id} className="flex flex-col gap-1 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge size="sm" tone={DELIVERY_TONE[d.status] || 'neutral'} dot>{t(`delivery_${d.status}` as Parameters<typeof t>[0])}</Badge>
+                  <code dir="ltr" className="font-mono text-xs text-muted">{d.event}</code>
+                  <span className="text-xs text-muted">{fmtRelative(d.created_at)}</span>
+                  <span className="text-xs text-muted">{t('attempts_n', { n: fmtNum(d.attempts) })}</span>
+                  {typeof d.last_status === 'number' && <code dir="ltr" className="font-mono text-xs text-muted">HTTP {d.last_status}</code>}
+                </div>
+                {d.last_error && d.status !== 'delivered' && <p className="text-xs text-danger" dir="auto">{d.last_error}</p>}
+                {d.status === 'pending' && d.next_attempt_at && <p className="text-xs text-muted">{t('next_attempt', { when: fmtRelative(d.next_attempt_at) })}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
       </Modal>
 
       <ConfirmDialog

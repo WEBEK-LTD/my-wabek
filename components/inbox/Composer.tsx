@@ -62,7 +62,12 @@ export function Composer(p: ComposerProps) {
     !query || r.title?.toLowerCase().includes(query) || r.message?.toLowerCase().includes(query)), [p.quickReplies, query])
   useEffect(() => { setHi(0) }, [query, qrOpen])
 
-  const pickReply = (r: { message: string }) => {
+  const pickReply = (r: { id?: string; message: string }) => {
+    // Usage counter (sorts the most used replies first); never blocks the composer.
+    if (r.id) fetch(`/api/quick-replies/${encodeURIComponent(r.id)}`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'use' }),
+    }).catch(() => {})
     p.onText(r.message)
     p.onShowQuickReplies(false)
     p.textareaRef.current?.focus()

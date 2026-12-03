@@ -12,6 +12,7 @@ import { usePlanGuard } from '@/hooks/usePlanFeature'
 import { useT, translate } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/common-b'
 import { copyText, currentLang } from './format'
+import { apiCodeMessage } from '@/lib/api-error-text'
 
 /* ── Copy ─────────────────────────────────────────────────── */
 
@@ -282,12 +283,15 @@ const KNOWN_ERROR_CODES = new Set([
  * other server message is shown as-is, then the (translated) fallback.
  */
 export function apiError(e: unknown, fallback?: string): string {
-  const err = e as { response?: { data?: { error?: string; message?: string; code?: string } }; message?: string }
+  const err = e as { response?: { data?: { error?: string; message?: string; code?: string; limit?: number } }; message?: string }
   const data = err?.response?.data
   const lang = currentLang()
   const raw = String(data?.code || '').toLowerCase()
   const code = raw === 'internal' ? 'server_error' : raw
   if (code && KNOWN_ERROR_CODES.has(code)) return translate(common, lang, `err_${code}` as keyof typeof common.en)
+  // Codes of the settings / billing / team / reseller / white-label / support APIs.
+  const coded = apiCodeMessage(data, lang)
+  if (coded) return coded
   return data?.error || data?.message || fallback || translate(common, lang, 'genericError')
 }
 

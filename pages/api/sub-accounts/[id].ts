@@ -1,6 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole, bumpTokenVersion } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { checkPlanLimit, forgetSubAccountLink } from '@/lib/middleware'
+import { isMissingDbObject } from '@/lib/db-compat'
 
 function limitInt(v: unknown): number | undefined {
   if (v === undefined || v === null || v === '') return undefined
@@ -14,41 +16,79 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!user) return
   const db = supabaseAdmin()
   const { id } = req.query
-  if (typeof id !== 'string') return res.status(400).json({ error: 'Invalid id' })
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'Invalid id', code: 'invalid_input' })
 
-  // Verify ownership
-  const { data: sub } = await db.from('sub_accounts').select('*').eq('id', id).eq('owner_id', user.userId).maybeSingle()
-  if (!sub) return res.status(404).json({ error: 'Sub-account not found' })
+  // Verify ownership (owner_id; parent_id before migration 043)
+  let found = await db.from('sub_accounts').select('*').eq('id', id).eq('owner_id', user.userId).maybeSingle()
+  if (found.error && isMissingDbObject(found.error)) {
+    found = await db.from('sub_accounts').select('*').eq('id', id).eq('parent_id', user.userId).maybeSingle()
+  }
+  if (found.error) {
+    console.error('[sub-accounts] lookup failed:', found.error.message)
+    return res.status(500).json({ error: 'Could not load sub-account', code: 'server_error' })
+  }
+  const sub = found.data as Record<string, any> | null
+  if (!sub) return res.status(404).json({ error: 'Sub-account not found', code: 'not_found' })
+  const wasActive = sub.is_active !== false && sub.status !== 'suspended'
 
   if (req.method === 'PUT') {
-    const { max_contacts, max_instances, max_messages_month, is_active } = req.body || {}
+    const { max_contacts, max_instances, max_messages_month, max_campaigns, is_active } = req.body || {}
     const updates: Record<string, unknown> = {}
-    const mc = limitInt(max_contacts), mi = limitInt(max_instances), mm = limitInt(max_messages_month)
+    const mc = limitInt(max_contacts), mi = limitInt(max_instances), mm = limitInt(max_messages_month), mca = limitInt(max_campaigns)
     if (mc !== undefined) updates.max_contacts = mc
     if (mi !== undefined) updates.max_instances = mi
     if (mm !== undefined) updates.max_messages_month = mm
+    if (mca !== undefined) updates.max_campaigns = mca
     if (typeof is_active === 'boolean') updates.is_active = is_active
-    if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update', code: 'invalid_input' })
 
-    const { data, error } = await db.from('sub_accounts').update(updates).eq('id', id).eq('owner_id', user.userId).select().single()
+    // Reactivating takes a seat again.
+    if (is_active === true && !wasActive && user.role !== 'admin') {
+      const lim = await checkPlanLimit(user.userId, 'sub_accounts')
+      if (!lim.allowed) {
+        return res.status(403).json({
+          error: 'Sub-account limit reached for your plan',
+          code: lim.limit > 0 ? 'sub_account_limit' : 'sub_accounts_not_in_plan',
+          upgrade_required: true, limit: lim.limit, current: lim.current,
+        })
+      }
+    }
+
+    const { data, error } = await db.from('sub_accounts').update(updates).eq('id', id).select().single()
     if (error) {
       console.error('[sub-accounts PUT] failed:', error.message)
-      return res.status(500).json({ error: 'Could not update sub-account' })
+      if (isMissingDbObject(error)) return res.status(503).json({ error: 'Sub-accounts need database migration 043.', code: 'migration_required' })
+      return res.status(500).json({ error: 'Could not update sub-account', code: 'server_error' })
     }
 
-    if (typeof is_active === 'boolean') {
-      await db.from('users').update({ is_active }).eq('id', sub.user_id)
+    if (typeof is_active === 'boolean' && sub.user_id) {
+      const { error: uErr } = await db.from('users').update({ is_active }).eq('id', sub.user_id)
+      if (uErr) {
+        console.error('[sub-accounts PUT] user update failed:', uErr.message)
+        return res.status(500).json({ error: 'Could not update sub-account', code: 'server_error' })
+      }
       if (!is_active) await bumpTokenVersion(sub.user_id)
     }
+    if (sub.user_id) forgetSubAccountLink(sub.user_id)
 
     return res.status(200).json({ account: data })
   }
 
   if (req.method === 'DELETE') {
     // Suspend the user account and revoke its sessions
-    await db.from('users').update({ is_active: false }).eq('id', sub.user_id)
-    await db.from('sub_accounts').update({ is_active: false }).eq('id', id).eq('owner_id', user.userId)
-    await bumpTokenVersion(sub.user_id)
+    if (sub.user_id) {
+      const { error: uErr } = await db.from('users').update({ is_active: false }).eq('id', sub.user_id)
+      if (uErr) {
+        console.error('[sub-accounts DELETE] user update failed:', uErr.message)
+        return res.status(500).json({ error: 'Could not suspend sub-account', code: 'server_error' })
+      }
+    }
+    const { error } = await db.from('sub_accounts').update({ is_active: false }).eq('id', id)
+    if (error && !isMissingDbObject(error)) console.error('[sub-accounts DELETE] row update failed:', error.message)
+    if (sub.user_id) {
+      await bumpTokenVersion(sub.user_id)
+      forgetSubAccountLink(sub.user_id)
+    }
     return res.status(200).json({ success: true })
   }
 

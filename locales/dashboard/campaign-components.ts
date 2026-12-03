@@ -39,6 +39,8 @@ export default defineMessages({
     preview_aria: 'Preview of the message as it appears in WhatsApp',
     preview_contact: 'Contact',
     preview_online: 'online',
+    row_duplicate: 'Duplicate',
+    row_stop: 'Stop campaign',
   },
   ar: {
     row_recipients: '{n} مستلم',
@@ -72,6 +74,8 @@ export default defineMessages({
     preview_aria: 'معاينة الرسالة كما تظهر في واتساب',
     preview_contact: 'جهة الاتصال',
     preview_online: 'متصل الآن',
+    row_duplicate: 'نسخ',
+    row_stop: 'إنهاء الحملة',
   },
   fr: {
     row_recipients: '{n} destinataires',
@@ -105,6 +109,8 @@ export default defineMessages({
     preview_aria: 'Aperçu du message tel qu’il apparaît dans WhatsApp',
     preview_contact: 'Contact',
     preview_online: 'en ligne',
+    row_duplicate: 'Dupliquer',
+    row_stop: 'Arrêter la campagne',
   },
   tr: {
     row_recipients: '{n} alıcı',
@@ -138,5 +144,7 @@ export default defineMessages({
     preview_aria: 'Mesajın WhatsApp’ta görünen önizlemesi',
     preview_contact: 'Kişi',
     preview_online: 'çevrimiçi',
+    row_duplicate: 'Kopyala',
+    row_stop: 'Kampanyayı durdur',
   },
 })

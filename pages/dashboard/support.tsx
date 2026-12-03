@@ -10,7 +10,8 @@ import {
   Badge, Button, EmptyState, Field, Input, Modal, PageHeader, Skeleton, Textarea, cn,
 } from '@/components/ui'
 import type { Tone } from '@/components/ui'
-import { ErrorState, apiError } from '@/components/settings/Shared'
+import { ErrorState, Notice, apiError } from '@/components/settings/Shared'
+import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/support'
 
@@ -46,14 +47,12 @@ function WaStatus({ status }: { status?: string }) {
   )
 }
 
-function isBusinessHours() {
-  const now = new Date()
-  const h = now.getHours()
-  return h >= 9 && h < 18
-}
+type SupportHours = { timezone: string; start: number; end: number; online: boolean }
+const hh = (h: number) => `${String(h % 24).padStart(2, '0')}:00`
 
 export default function SupportPage() {
   const { t, fmtDate, fmtTime } = useT(dict)
+  const wl = useWhiteLabel()
   const statusLabel = (s: string) => (STATUS_CFG[s] ? t(STATUS_CFG[s].label) : s)
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [ticketsLoading, setTicketsLoading] = useState(true)
@@ -70,8 +69,10 @@ export default function SupportPage() {
   const [waPhone, setWaPhone] = useState('')
   const [creating, setCreating] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
-  const [online, setOnline] = useState(true)
-  useEffect(() => { setOnline(isBusinessHours()) }, [])
+  // Support hours are defined server-side in one time zone (lib/support-hours.ts).
+  const [hours, setHours] = useState<SupportHours | null>(null)
+  const online = hours ? hours.online : true
+  const hoursText = hours ? t('hoursFmt', { start: hh(hours.start), end: hh(hours.end), tz: hours.timezone }) : ''
 
   useEffect(() => { loadTickets() }, [])
   useEffect(() => {
@@ -94,6 +95,7 @@ export default function SupportPage() {
     try {
       const r = await axios.get('/api/support/tickets')
       setTickets(r.data.tickets || [])
+      if (r.data.support_hours) setHours(r.data.support_hours)
       setTicketsError(false)
     } catch { setTicketsError(true) }
     setTicketsLoading(false)
@@ -139,8 +141,21 @@ export default function SupportPage() {
     const sentMsg = newMsg; setNewMsg('')
     try {
       const r = await axios.post('/api/support/ai-reply', { ticket_id: activeTicket.id, message: sentMsg })
-      setMessages(m => [...m, { id: Date.now().toString() + '1', ticket_id: activeTicket.id, sender_type: 'ai', content: r.data.reply, created_at: new Date().toISOString() }])
-    } catch (e: any) { toast.error(t('aiUnavailable')) }
+      const saved = r.data.question
+      const ai = r.data.message || { id: Date.now().toString() + '1', ticket_id: activeTicket.id, sender_type: 'ai', content: r.data.reply, created_at: new Date().toISOString() }
+      setMessages(m => [...m.map(x => (x.id === userMsg.id && saved ? saved : x)), ai])
+    } catch (e: any) {
+      const saved = e?.response?.data?.question
+      if (saved) {
+        // The question is on the ticket for the support team even without an AI answer.
+        setMessages(m => m.map(x => (x.id === userMsg.id ? saved : x)))
+        toast(t('aiQuestionKept'))
+      } else {
+        setMessages(m => m.filter(x => x.id !== userMsg.id))
+        setNewMsg(sentMsg)
+        toast.error(apiError(e, t('aiUnavailable')))
+      }
+    }
     setAiLoading(false)
   }
 
@@ -163,6 +178,14 @@ export default function SupportPage() {
           }
         />
 
+        {wl.isCustomDomain && (wl.supportEmail || wl.supportWhatsApp) && (
+          <Notice tone="info" icon={LifebuoyIcon} title={t('providerTitle')}>
+            <span>{t('providerBody')}</span>{' '}
+            {wl.supportEmail && <span className="me-3 inline-block">{t('providerEmail')}: <a dir="ltr" className="text-link hover:text-link-hover" href={`mailto:${wl.supportEmail}`}>{wl.supportEmail}</a></span>}
+            {wl.supportWhatsApp && <span className="inline-block">{t('providerWhatsApp')}: <a dir="ltr" className="text-link hover:text-link-hover" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${wl.supportWhatsApp.replace(/[^\d]/g, '')}`}>{wl.supportWhatsApp}</a></span>}
+          </Notice>
+        )}
+
         <div className="grid h-[calc(100vh-15rem)] min-h-[560px] overflow-hidden rounded-panel border border-line bg-surface shadow-card lg:grid-cols-[320px_minmax(0,1fr)]">
           {/* Ticket list */}
           <aside className={cn('flex min-h-0 flex-col border-line lg:border-e', activeTicket && 'hidden lg:flex')} aria-label={t('tickets')}>
@@ -175,7 +198,7 @@ export default function SupportPage() {
             </div>
             <div className={cn('mx-3 mt-3 flex items-center gap-2 rounded-xl px-3 py-2 text-xs', online ? 'bg-success-bg text-success' : 'bg-warning-bg text-warning')}>
               <span className={cn('h-2 w-2 shrink-0 rounded-full', online ? 'animate-pulse bg-success' : 'bg-warning')} aria-hidden="true" />
-              {online ? t('teamOnline') : t('teamOffline')}
+              {online ? t('teamOnline', { hours: hoursText }) : t('teamOffline')}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto py-2">
               {ticketsLoading ? (
@@ -264,7 +287,7 @@ export default function SupportPage() {
                   {!online && (
                     <p className="mb-3 flex items-start gap-2 rounded-xl bg-warning-bg px-3 py-2 text-xs text-warning">
                       <ClockIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      {t('offlineNotice')}
+                      {t('offlineNotice', { hours: hoursText })}
                     </p>
                   )}
                   <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); sendMessage() }}>

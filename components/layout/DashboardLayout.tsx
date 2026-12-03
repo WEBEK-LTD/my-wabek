@@ -19,6 +19,7 @@ import { getPushStatus } from '@/lib/push-client'
 import { setStoredLang } from '@/lib/i18n'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useWhiteLabel, BRAND_ASSETS } from '@/hooks/useWhiteLabel'
+import { notificationText } from '@/lib/notification-text'
 import UpgradeWall from '@/components/UpgradeWall'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/components/ui/utils'
@@ -75,6 +76,8 @@ interface NotificationRow {
   link?: string
   is_read?: boolean
   created_at: string
+  code?: string | null
+  params?: Record<string, unknown> | null
 }
 
 export default function DashboardLayout({ children, title: rawTitle, titleKey, bleed, hideSubnav }: DashboardLayoutProps) {
@@ -87,7 +90,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
   const { ready } = useAuth({ required: true })
 
   // White label (tenants on their own domain keep their logo / colours / favicon)
-  const { brandName, customLogo, favIcon, hidePoweredBy, customCss, customFooter } = useWhiteLabel()
+  const { brandName, customLogo, favIcon, hidePoweredBy, customCss, customFooter, themeCss } = useWhiteLabel()
 
   /* ── Push notifications ───────────────────────────────── */
   useEffect(() => {
@@ -124,7 +127,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
     { refetchInterval: 30000, retry: false, enabled: ready },
   )
   const notifications: NotificationRow[] = notifData?.notifications || []
-  const unreadCount = notifications.filter(n => !n.is_read).length
+  const unreadCount: number = typeof notifData?.unread_count === 'number' ? notifData.unread_count : notifications.filter(n => !n.is_read).length
 
   // Plan features — drive locked nav items and the upgrade wall
   const { data: planData } = useQuery('plan-features',
@@ -248,7 +251,8 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
             <Link href="/legal/privacy" className="text-deep-muted hover:text-white">{t('privacy')}</Link>
             <Link href="/status" className="text-deep-muted hover:text-white">{t('pub_status')}</Link>
           </div>
-          {!hidePoweredBy && <p className="text-center opacity-80">{customFooter || `${t('shell_powered_by')} ${brandName || 'webek.org'}`}</p>}
+          {/* Custom footer text always shows; "Powered by" only when not hidden (same as the white-label preview). */}
+          {(customFooter || !hidePoweredBy) && <p className="text-center opacity-80">{customFooter || `${t('shell_powered_by')} ${brandName || 'webek.org'}`}</p>}
         </div>
       }
     />
@@ -278,6 +282,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
       <Head>
         <title>{`${title} | ${brandName || BRAND_ASSETS.name}`}</title>
         <link key="favicon" rel="icon" href={favIcon || BRAND_ASSETS.favicon} />
+        {themeCss && <style>{themeCss}</style>}
         {customCss && <style>{customCss}</style>}
       </Head>
 
@@ -383,6 +388,7 @@ function NotificationsMenu({ t, lang, items, unread, onMarkAllRead }: {
                   </div>
                 ) : items.map(n => {
                   const Icon = notifIcons[n.type || ''] || InformationCircleIcon
+                  const txt = notificationText(n, lang)
                   return (
                     <Link
                       key={n.id}
@@ -394,8 +400,8 @@ function NotificationsMenu({ t, lang, items, unread, onMarkAllRead }: {
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold">{n.title}</span>
-                        {n.body && <span className="block truncate text-xs text-muted">{n.body}</span>}
+                        <span className="block truncate text-[13px] font-semibold">{txt.title}</span>
+                        {txt.body && <span className="block truncate text-xs text-muted">{txt.body}</span>}
                         <span className="mt-0.5 block text-[11px] text-muted">
                           {(() => { try { return formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale }) } catch { return '' } })()}
                         </span>
