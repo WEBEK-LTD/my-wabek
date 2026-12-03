@@ -10,7 +10,7 @@ import { processAIReply } from './ai-engine'
 import { withTimeout } from './raw-body'
 
 const MAX_ATTEMPTS = 3
-/** A job claimed longer ago than this (function killed mid-run) may be retried. */
+/** A job still 'running' this long after it was claimed is considered dead (function killed mid-run). */
 const LOCK_MS = 2 * 60 * 1000
 /** Jobs older than this are dropped instead of sent (a reply hours late is worse than none). */
 const MAX_LATENESS_MS = 30 * 60 * 1000
@@ -49,7 +49,7 @@ async function runJob(job: JobRow, deadline: number): Promise<string> {
       from: String(payload.from || ''), message: String(payload.message || ''),
       contactId: (payload.contact_id as string | null) || null,
       contactName: (payload.contact_name as string | null) || undefined,
-      planCheck, allowQueue: false,
+      planCheck, allowQueue: false, deadline,
       repliedSinceSkip: typeof payload.queued_at === 'string' ? payload.queued_at : undefined,
     })
     return ok ? 'sent' : 'done'
@@ -68,10 +68,11 @@ export async function processDueBotJobs(opts: { limit?: number; budgetMs?: numbe
   const budgetMs = opts.budgetMs ?? 20_000
   const now = new Date()
 
-  // Release jobs whose runner died mid-run.
+  // A job whose runner died mid-run may already have sent its message:
+  // mark it failed instead of running it again (no duplicate messages).
   await db.from('bot_scheduled_jobs')
-    .update({ status: 'pending', updated_at: now.toISOString() })
-    .eq('status', 'running').lt('locked_until', now.toISOString()).lt('attempts', MAX_ATTEMPTS)
+    .update({ status: 'failed', last_error: 'Runner stopped while running the job', updated_at: now.toISOString() })
+    .eq('status', 'running').lt('locked_until', now.toISOString())
     .then(() => {}, () => {})
 
   const { data: due, error } = await db.from('bot_scheduled_jobs')
@@ -96,8 +97,8 @@ export async function processDueBotJobs(opts: { limit?: number; budgetMs?: numbe
       .select('id')
     if (!claimed?.length) return // another run took it
 
-    // Each job gets what is left of the runner's budget (at least 8 s).
-    const deadline = Math.max(startedAt + budgetMs, Date.now() + 8000)
+    // Each job gets what is left of the runner's budget.
+    const deadline = Math.max(startedAt + budgetMs, Date.now() + 3000)
     let outcome = 'done'
     let errorText: string | null = null
     try {
