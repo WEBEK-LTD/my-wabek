@@ -12,21 +12,27 @@ import {
 } from '@/components/ui'
 import { BarList } from '@/components/analytics/BarList'
 import { LoadError } from '@/components/analytics/LoadError'
-import { downloadCSV, formatDay, pct, todayStamp } from '@/components/analytics/format'
+import { apiError, downloadCSV, formatDay, todayStamp } from '@/components/analytics/format'
+import { deliveredCount, deliveryRate, readRate, isMemberForbidden } from '@/components/campaigns/shared'
+import toast from 'react-hot-toast'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/analytics'
 
 type Key = keyof typeof messages.en
 
 interface DayPoint { date: string; sent: number; delivered: number; received: number }
-interface CampaignRow { name: string; status: string; sent_count: number; delivered_count: number; read_count: number; failed_count: number; created_at: string }
+interface CampaignRow { name: string; status: string; sent_count: number; delivered_count: number; read_count: number; failed_count: number; created_at: string; meta?: Record<string, any> | null }
 interface StatsResponse {
   stats: {
     total_messages: number; sent_this_month: number; sent_last_month: number; mom_growth: number
     total_contacts: number; new_contacts_this_month: number; active_campaigns: number; active_chatbots: number
     link_clicks_total: number; open_conversations: number; ai_replies_this_month: number; inbound_this_month: number
     delivery_rate: number; read_rate: number
+    range_sent: number; range_prev_sent: number; range_growth: number; range_delivered: number; range_read: number
+    range_failed: number; range_inbound: number
   }
+  timezone?: string
+  range_days?: number
   status_breakdown: { sent: number; delivered: number; read: number; failed: number }
   daily_chart: DayPoint[]
   recent_campaigns: CampaignRow[]
@@ -55,10 +61,12 @@ export default function AnalyticsPage() {
   const rangeTabs = RANGES.map(r => ({ id: r.id, label: t(r.key) }))
   const [range, setRange] = useState('30')
 
-  const { data, isLoading, isError, refetch } = useQuery<StatsResponse>(
-    'analytics-stats',
-    () => axios.get('/api/dashboard/stats').then(r => r.data),
-    { staleTime: 60000 },
+  // The range drives every headline figure (sent, rates, status breakdown),
+  // counted on the server in the account's time zone.
+  const { data, isLoading, isError, error, refetch } = useQuery<StatsResponse>(
+    ['analytics-stats', range],
+    () => axios.get('/api/dashboard/stats', { params: { range, scope: 'analytics' } }).then(r => r.data),
+    { staleTime: 60000, keepPreviousData: true, retry: (n, e) => n < 2 && ![403, 401].includes(Number((e as { response?: { status?: number } })?.response?.status)) },
   )
 
   const stats = data?.stats
@@ -82,10 +90,19 @@ export default function AnalyticsPage() {
     ['Date', 'Sent', 'Delivered', 'Received'],
     ...chart.map(d => [d.date, d.sent || 0, d.delivered || 0, d.received || 0]),
   ])
-  const exportCampaigns = () => downloadCSV(`wabek-campaigns-${todayStamp()}.csv`, [
-    ['Campaign', 'Status', 'Sent', 'Delivered', 'Read', 'Failed', 'Delivery Rate'],
-    ...campaigns.map(c => [c.name, c.status, c.sent_count || 0, c.delivered_count || 0, c.read_count || 0, c.failed_count || 0, `${pct(c.delivered_count || 0, c.sent_count || 0)}%`]),
-  ])
+  // Every campaign (not only the 8 recent ones shown in the table).
+  const exportCampaigns = async () => {
+    try {
+      const all: CampaignRow[] = (await axios.get('/api/campaigns')).data?.campaigns || []
+      downloadCSV(`wabek-campaigns-${todayStamp()}.csv`, [
+        ['Campaign', 'Status', 'Created', 'Sent', 'Delivered', 'Read', 'Failed', 'Delivery Rate', 'Read Rate'],
+        ...all.map(c => [c.name, c.meta?.cancelled ? 'cancelled' : c.status, c.created_at, c.sent_count || 0, deliveredCount(c), c.read_count || 0, c.failed_count || 0, `${deliveryRate(c)}%`, `${readRate(c)}%`]),
+      ])
+    } catch (e) {
+      toast.error(apiError(e, t('export_failed')))
+    }
+  }
+  const rangeN = Number(range)
 
   return (
     <DashboardLayout title={t('page_title')}>
@@ -104,7 +121,7 @@ export default function AnalyticsPage() {
                 trigger={<><ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" />{t('export')}</>}
                 items={[
                   { label: t('export_daily'), icon: ChartBarIcon, onClick: exportDaily, disabled: !chart.length },
-                  { label: t('export_campaigns'), icon: MegaphoneIcon, onClick: exportCampaigns, disabled: !campaigns.length },
+                  { label: t('export_campaigns'), icon: MegaphoneIcon, onClick: () => { void exportCampaigns() }, disabled: !campaigns.length },
                 ]}
               />
             </>
@@ -112,27 +129,27 @@ export default function AnalyticsPage() {
         />
 
         {isError ? (
-          <Card><LoadError onRetry={() => refetch()} /></Card>
+          <Card><LoadError description={isMemberForbidden(error) || (error as { response?: { status?: number } })?.response?.status === 403 ? apiError(error) : undefined} onRetry={() => refetch()} /></Card>
         ) : (
           <>
             {/* KPI row */}
             <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(210px,1fr))]">
-              <StatCard loading={isLoading} label={t('k_sent')} icon={PaperAirplaneIcon}
-                value={formatNumber(stats?.sent_this_month)}
-                trend={stats && stats.sent_last_month > 0 ? stats.mom_growth : undefined}
-                trendLabel={t('k_vs_last')}
-                sub={stats && stats.sent_last_month === 0 ? t('k_no_last') : undefined}
+              <StatCard loading={isLoading} label={t('k_sent_range')} icon={PaperAirplaneIcon}
+                value={formatNumber(stats?.range_sent)}
+                trend={stats && stats.range_prev_sent > 0 ? stats.range_growth : undefined}
+                trendLabel={t('k_vs_prev', { n: formatNumber(rangeN) })}
+                sub={stats && stats.range_prev_sent === 0 ? t('k_no_prev', { n: formatNumber(rangeN) }) : stats?.range_failed ? t('k_failed_n', { n: formatNumber(stats.range_failed) }) : undefined}
                 sparkline={sentSpark.length > 1 ? sentSpark : undefined} />
               <StatCard loading={isLoading} label={t('k_delivery')} icon={CheckCircleIcon}
                 value={`${stats?.delivery_rate ?? 0}%`}
-                sub={t('k_delivered_n', { n: formatNumber(sb.delivered + sb.read) })}
+                sub={t('k_delivered_n', { n: formatNumber(stats?.range_delivered ?? sb.delivered + sb.read) })}
                 progress={stats?.delivery_rate ?? 0} progressMax={100} />
               <StatCard loading={isLoading} label={t('k_read')} icon={EyeIcon}
                 value={`${stats?.read_rate ?? 0}%`}
                 sub={t('k_read_n', { n: formatNumber(sb.read) })}
                 progress={stats?.read_rate ?? 0} progressMax={100} />
-              <StatCard loading={isLoading} label={t('k_inbound')} icon={ChatBubbleLeftRightIcon}
-                value={formatNumber(stats?.inbound_this_month)}
+              <StatCard loading={isLoading} label={t('k_inbound_range')} icon={ChatBubbleLeftRightIcon}
+                value={formatNumber(stats?.range_inbound)}
                 sparkline={receivedSpark.length > 1 ? receivedSpark : undefined} sparklineColor="#8BE07A" />
             </div>
 
@@ -144,7 +161,7 @@ export default function AnalyticsPage() {
               <StatCard loading={isLoading} label={t('k_clicks')} icon={LinkIcon} href="/dashboard/links"
                 value={formatNumber(stats?.link_clicks_total)} sub={t('k_since_start')} />
               <StatCard loading={isLoading} label={t('k_bots')} icon={CpuChipIcon} href="/dashboard/chatbot"
-                value={formatNumber(stats?.active_chatbots)} sub={t('k_campaigns_running', { n: formatNumber(stats?.active_campaigns || 0) })} />
+                value={formatNumber(stats?.active_chatbots)} sub={t('k_campaigns_active', { n: formatNumber(stats?.active_campaigns || 0) })} />
               <StatCard loading={isLoading} label={t('k_ai')} icon={SparklesIcon} href="/dashboard/ai"
                 value={formatNumber(stats?.ai_replies_this_month)} sub={t('k_this_month')} />
             </div>
@@ -154,7 +171,7 @@ export default function AnalyticsPage() {
               <Card padding="lg" className="lg:col-span-2">
                 <CardHeader className="!p-0"
                   title={t('chart_title')}
-                  subtitle={t('chart_sub', { range: rangeTabs.find(r => r.id === range)?.label })}
+                  subtitle={`${t('chart_sub', { range: rangeTabs.find(r => r.id === range)?.label })}${data?.timezone ? ` · ${t('tz_note', { tz: data.timezone })}` : ''}`}
                   action={!isLoading && (
                     <dl className="hidden items-center gap-5 text-xs sm:flex">
                       <div><dt className="text-muted">{t('sent')}</dt><dd className="tabular text-base font-semibold text-ink">{formatNumber(rangeTotals.sent)}</dd></div>
@@ -182,7 +199,7 @@ export default function AnalyticsPage() {
               </Card>
 
               <Card padding="lg">
-                <CardHeader className="!p-0" title={t('status_title')} subtitle={t('status_sub')} />
+                <CardHeader className="!p-0" title={t('status_title')} subtitle={t('status_sub_range', { range: rangeTabs.find(r => r.id === range)?.label })} />
                 <div className="mt-5 flex justify-center">
                   {isLoading ? <Skeleton circle className="h-36 w-36" /> : statusTotal === 0 ? (
                     <EmptyState size="sm" icon={PaperAirplaneIcon} title={t('status_empty')} />
@@ -221,12 +238,12 @@ export default function AnalyticsPage() {
                     <THead><TR><TH>{t('th_campaign')}</TH><TH>{t('th_status')}</TH><TH align="end">{t('th_sent')}</TH><TH>{t('th_delivery')}</TH><TH>{t('th_read')}</TH><TH align="end">{t('th_failed')}</TH></TR></THead>
                     <TBody>
                       {campaigns.map((c, i) => {
-                        const delivered = pct(c.delivered_count || 0, c.sent_count || 0)
-                        const read = pct(c.read_count || 0, c.sent_count || 0)
+                        const delivered = deliveryRate(c)
+                        const read = readRate(c)
                         return (
                           <TR key={`${c.name}-${i}`}>
                             <TD className="max-w-[220px] truncate font-medium">{c.name}</TD>
-                            <TD><StatusPill status={c.status}>{CAMPAIGN_STATUS[c.status] ? t(CAMPAIGN_STATUS[c.status]) : c.status}</StatusPill></TD>
+                            <TD><StatusPill status={c.status}>{c.meta?.cancelled ? t('cs_cancelled') : CAMPAIGN_STATUS[c.status] ? t(CAMPAIGN_STATUS[c.status]) : c.status}</StatusPill></TD>
                             <TD align="end" className="tabular">{formatNumber(c.sent_count || 0)}</TD>
                             <TD><ProgressBar value={delivered} showValue className="w-32" aria-label={t('delivery_aria', { p: delivered })} /></TD>
                             <TD><ProgressBar value={read} showValue tone="brand" className="w-32" aria-label={t('read_aria', { p: read })} /></TD>
