@@ -2,8 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { sendAdminPush } from '@/lib/mobile-push'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { sendEmail } from '@/lib/email'
-import { escapeHtml } from '@/lib/security'
+import { sendEmail, appBaseUrl } from '@/lib/email'
+import { renderEmail, getUserEmailLang } from '@/lib/email-templates'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'inbox')
@@ -42,9 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: maxRow } = await db.from('support_tickets').select('ticket_number').order('ticket_number', { ascending: false }).limit(1).maybeSingle()
       ticketNumber = (maxRow?.ticket_number || 7253) + 1
     }
-    const { data: userRow } = await db.from('users').select('email, name').eq('id', user.userId).single()
-    const safeSubject = escapeHtml(subject)
-    const safeName = escapeHtml(userRow?.name || 'there')
+    const { data: userRow } = await db.from('users').select('email, name, phone, language').eq('id', user.userId).single()
 
     const { data: ticket, error } = await db.from('support_tickets').insert({
       ticket_number: ticketNumber,
@@ -63,22 +61,32 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
     await sendAdminPush('support_ticket', { number: ticketNumber, from: userRow?.name || userRow?.email || 'Customer', subject: String(subject).slice(0, 120) }, { ticket_id: String(ticket.id) })
 
-    try {
-      await sendEmail({
-        to: userRow?.email || '',
-        subject: `Ticket #${ticketNumber} opened — ${subject.replace(/[\r\n]+/g, ' ').slice(0, 150)}`,
-        html: `<div style="font-family:sans-serif;max-width:560px;margin:0 auto"><h2>Ticket #${ticketNumber} opened ✅</h2><p>Hi ${safeName},</p><p>We received your request. Our team will reply during business hours <strong>(9 AM – 6 PM daily)</strong>.</p><div style="background:#f9fafb;border:1px solid #e9edef;border-radius:8px;padding:16px"><p><strong>Subject:</strong> ${safeSubject}</p><p><strong>Ticket #:</strong> ${ticketNumber}</p></div></div>`,
-      })
-    } catch {}
+    const appUrl = appBaseUrl()
+    const cleanSubject = subject.replace(/[\r\n]+/g, ' ').slice(0, 150)
+    if (userRow?.email) {
+      try {
+        const mail = await renderEmail('ticket_opened', await getUserEmailLang(user.userId), {
+          name: userRow.name || '',
+          ticket_number: ticketNumber,
+          subject: cleanSubject,
+          url: `${appUrl}/dashboard/support`,
+        })
+        await sendEmail({ to: userRow.email, subject: mail.subject, html: mail.html, text: mail.text })
+      } catch (e) { console.error('[support/tickets] customer email failed:', e instanceof Error ? e.message : e) }
+    }
 
     try {
       const adminEmail = process.env.ADMIN_EMAIL || 'support@waabek.com'
-      await sendEmail({
-        to: adminEmail,
-        subject: `New ticket #${ticketNumber} — ${String(userRow?.name || userRow?.email || '').replace(/[\r\n]+/g, ' ').slice(0, 100)}`,
-        html: `<div style="font-family:sans-serif"><h2>New ticket #${ticketNumber}</h2><p><strong>From:</strong> ${escapeHtml(userRow?.name)} (${escapeHtml(userRow?.email)})</p><p><strong>Subject:</strong> ${safeSubject}</p><blockquote style="white-space:pre-wrap">${escapeHtml(message)}</blockquote><a href="https://waabek.com/admin/support">View in admin →</a></div>`,
+      const mail = await renderEmail('ticket_admin_alert', 'en', {
+        name: String(userRow?.name || userRow?.email || '').replace(/[\r\n]+/g, ' ').slice(0, 100),
+        email: userRow?.email || '',
+        ticket_number: ticketNumber,
+        subject: cleanSubject,
+        message,
+        url: `${appUrl}/admin/support`,
       })
-    } catch {}
+      await sendEmail({ to: adminEmail, subject: mail.subject, html: mail.html, text: mail.text })
+    } catch (e) { console.error('[support/tickets] admin email failed:', e instanceof Error ? e.message : e) }
 
     // WhatsApp confirmation via notification system
     const userPhone = (userRow as any)?.phone

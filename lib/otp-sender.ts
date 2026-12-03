@@ -86,8 +86,14 @@ export async function sendOtpCode(opts: {
   email?: string | null
   name?: string | null
   whatsappMessage: string
-  emailSubject?: string
   allowEmail?: boolean
+  /** Email template: account verification (default) or two-step sign-in. */
+  purpose?: 'verification' | 'login'
+  /** Recipient's users.language (email only; 'en' when unknown). */
+  lang?: string | null
+  expiryMinutes?: number
+  /** Shown in the sign-in email ("Chrome on macOS"). */
+  device?: string
 }): Promise<{ sent: boolean; method: 'whatsapp' | 'email' | 'none' }> {
   if (opts.phone) {
     const ok = await sendOtpWhatsApp(opts.phone, opts.whatsappMessage, opts.code)
@@ -95,16 +101,16 @@ export async function sendOtpCode(opts: {
   }
   if (opts.email && opts.allowEmail !== false) {
     try {
-      const { sendEmail, otpEmail } = await import('./email')
-      const { data: brandRow } = await supabaseAdmin().from('system_settings').select('value').eq('key', 'brand_settings').maybeSingle()
-      const brandName = (brandRow?.value as any)?.brand_name || 'WABEK'
-      const brandColor = (brandRow?.value as any)?.brand_color || '#00D46A'
-      const ok = await sendEmail({
-        to: opts.email,
-        subject: opts.emailSubject || `${brandName} — Verification Code`,
-        html: otpEmail(opts.name || '', opts.code, brandName, brandColor),
-        text: `Your verification code: ${opts.code}`,
+      const { sendEmail } = await import('./email')
+      const { renderEmail, formatEmailDuration, normalizeEmailLang } = await import('./email-templates')
+      const lang = normalizeEmailLang(opts.lang)
+      const mail = await renderEmail(opts.purpose === 'login' ? 'login_code' : 'verification_code', lang, {
+        name: opts.name || '',
+        code: opts.code,
+        expires_in: formatEmailDuration(opts.expiryMinutes || 10, 'minute', lang),
+        device: opts.device || '',
       })
+      const ok = await sendEmail({ to: opts.email, subject: mail.subject, html: mail.html, text: mail.text })
       if (ok) return { sent: true, method: 'email' }
     } catch (e) {
       console.error('[otp-sender] email fallback failed:', e)

@@ -123,11 +123,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const inviteUrl = `${appUrl}/auth/team-invite?token=${inviteToken}`
 
     try {
-      const { sendEmail, teamInviteEmail } = await import('@/lib/email')
+      const { sendEmail } = await import('@/lib/email')
+      const { renderEmail, getUserEmailLang, getEmailLangByAddress, formatEmailDuration } = await import('@/lib/email-templates')
       const { data: wl } = await db.from('white_label_settings').select('brand_name').eq('user_id', user.userId).maybeSingle()
       const platformName = wl?.brand_name || process.env.NEXT_PUBLIC_APP_NAME || 'WABEK'
-      const html = teamInviteEmail(owner?.name || platformName, platformName, inviteUrl)
-      await sendEmail({ to: email, subject: `You've been invited to join ${String(platformName).replace(/[\r\n]/g, ' ')}`, html })
+      // Invitee's own language when they already have an account, else the inviter's.
+      const lang = (await getEmailLangByAddress(email)) || (await getUserEmailLang(user.userId))
+      const mail = await renderEmail('team_invite', lang, {
+        inviter: owner?.name || platformName,
+        team: platformName,
+        url: inviteUrl,
+        expires_in: formatEmailDuration(INVITE_TTL_DAYS, 'day', lang),
+      })
+      await sendEmail({ to: email, subject: mail.subject, html: mail.html, text: mail.text })
     } catch (emailErr: any) {
       console.error('[team invite] email send failed:', emailErr?.message)
     }

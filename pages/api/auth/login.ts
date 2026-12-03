@@ -105,6 +105,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           email: user.email,
           name: user.name,
           whatsappMessage: `🔐 *WABEK Verification*\n\nYour code: *${otp}*\n\nExpires in ${expiryMinutes} minutes.`,
+          purpose: 'verification',
+          lang: user.language,
+          expiryMinutes,
         })
       }
       return res.status(403).json({ error: 'Account not verified', requiresVerification: true, userId: user.id })
@@ -134,7 +137,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           email: user.email,
           name: user.name,
           whatsappMessage: `🔐 *WABEK Login Verification*\n\nYour login code: *${otp}*\n\nDevice: ${getDeviceName(req)}\n\n⏱️ Expires in ${expiryMinutes} minutes.\n\nIf this wasn't you, change your password immediately!`,
-          emailSubject: 'Your login verification code',
+          purpose: 'login',
+          lang: user.language,
+          expiryMinutes,
+          device: getDeviceName(req),
         })
         if (!sent.sent) {
           return res.status(503).json({ error: 'Could not send your verification code. Please try again later or contact support.' })

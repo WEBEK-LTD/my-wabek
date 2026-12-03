@@ -1,10 +1,9 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { sendEmail, emailTemplate } from '@/lib/email'
-import { escapeHtml } from '@/lib/security'
+import { sendEmail } from '@/lib/email'
+import { renderEmail, guessEmailLang } from '@/lib/email-templates'
 import { logAction, getClientIp } from '@/lib/middleware'
-import { getSetting } from '@/lib/settings'
 
 /**
  * Status-page contact messages (status_messages; listed by GET /api/status/contact).
@@ -45,26 +44,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (!msg) return res.status(404).json({ error: 'Message not found' })
 
-    const brandSettings = await getSetting('brand_settings', null) as { brand_name?: string; brand_color?: string } | null
-    const brand = (typeof brandSettings?.brand_name === 'string' && brandSettings.brand_name.trim()) || process.env.NEXT_PUBLIC_APP_NAME || 'WABEK'
     const original = String(msg.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 200)
+    const originalMessage = String(msg.message || '').slice(0, 2000)
+    // Status-page contacts have no account: reply in Arabic when the conversation is in Arabic.
+    const mail = await renderEmail('contact_reply', guessEmailLang(text, msg.message, msg.subject), {
+      name: msg.name || '',
+      reply: text,
+      original_subject: original,
+      original_message: originalMessage,
+    })
     const subject = typeof req.body?.subject === 'string' && req.body.subject.trim()
       ? req.body.subject.replace(/[\r\n]+/g, ' ').trim().slice(0, 200)
-      : `Re: ${original}`
+      : mail.subject
 
-    const ok = await sendEmail({
-      to: msg.email,
-      subject,
-      html: emailTemplate(`
-        <p style="margin:0 0 12px;color:#0f172a">Hi ${escapeHtml(msg.name || '')},</p>
-        <p style="margin:0 0 16px;color:#0f172a;white-space:pre-wrap">${escapeHtml(text)}</p>
-        <div style="border-left:3px solid #e5e7eb;padding:8px 12px;color:#6b7280;font-size:13px">
-          <p style="margin:0 0 4px"><strong>${escapeHtml(original)}</strong></p>
-          <p style="margin:0;white-space:pre-wrap">${escapeHtml(String(msg.message || '').slice(0, 2000))}</p>
-        </div>
-      `, brand, brandSettings?.brand_color || '#00D46A'),
-      text: `${text}\n\n---\n${original}\n${String(msg.message || '').slice(0, 2000)}`,
-    })
+    const ok = await sendEmail({ to: msg.email, subject, html: mail.html, text: mail.text })
     if (!ok) return res.status(502).json({ error: 'The email could not be sent (check the SMTP settings)' })
 
     const { error: upErr } = await db.from('status_messages').update({ status: 'replied' }).eq('id', id)
