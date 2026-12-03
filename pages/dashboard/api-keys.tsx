@@ -5,9 +5,10 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   PlusIcon, KeyIcon, TrashIcon, ShieldCheckIcon, BookOpenIcon, LockClosedIcon, ExclamationTriangleIcon,
+  ArrowPathIcon, NoSymbolIcon, PencilSquareIcon,
 } from '@heroicons/react/24/outline'
 import {
-  Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader,
+  Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader,
   Skeleton, Table, TBody, TD, TH, THead, TR, Tooltip,
 } from '@/components/ui'
 import { CopyField, ErrorState, Notice, PlanGate, apiError, apiStatus } from '@/components/settings/Shared'
@@ -25,7 +26,19 @@ interface ApiKeyRow {
   created_at: string
 }
 
-const PERMISSION_LABELS: Record<string, keyof typeof messages.en> = { send: 'perm_send', contacts: 'perm_contacts', otp: 'perm_otp' }
+const PERMISSION_LABELS: Record<string, keyof typeof messages.en> = {
+  send: 'perm_send', contacts: 'perm_contacts', 'contacts:read': 'perm_contacts_read', 'contacts:write': 'perm_contacts_write', otp: 'perm_otp',
+}
+// Scopes a key can be given (lib/api-key-auth.ts API_KEY_PERMISSIONS).
+const SCOPES = ['send', 'contacts:read', 'contacts:write', 'otp'] as const
+// Legacy 'contacts' = read + write; no permissions stored = full access.
+const expandScopes = (perms: string[] | null | undefined): string[] => {
+  const out = new Set<string>()
+  for (const p of perms || []) {
+    if (p === 'contacts') { out.add('contacts:read'); out.add('contacts:write') } else out.add(p)
+  }
+  return perms && perms.length ? Array.from(out) : [...SCOPES]
+}
 
 export default function ApiKeysPage() {
   return <PlanGate feature="allow_api_access"><ApiKeysContent /></PlanGate>
@@ -38,6 +51,10 @@ function ApiKeysContent() {
   const [newKeyName, setNewKeyName] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
   const [toRevoke, setToRevoke] = useState<ApiKeyRow | null>(null)
+  const [newScopes, setNewScopes] = useState<string[]>([...SCOPES])
+  const [editing, setEditing] = useState<ApiKeyRow | null>(null)
+  const [editScopes, setEditScopes] = useState<string[]>([])
+  const [confirmDefault, setConfirmDefault] = useState<'rotate' | 'disable' | null>(null)
 
   const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://waabek.com'
 
@@ -46,23 +63,51 @@ function ApiKeysContent() {
   const defaultQ = useQuery('default-api-key',
     () => axios.get('/api/settings/default-api-key').then(r => r.data), { retry: false, staleTime: Infinity })
   const defaultApiKey: string | null = defaultQ.data?.api_key || null
+  const defaultHashed: boolean = !!defaultQ.data?.hashed
+  const defaultDisabled: boolean = !!defaultQ.data?.disabled
+  const defaultPrefix: string | null = defaultQ.data?.prefix || null
   const keys: ApiKeyRow[] = keysQ.data?.keys || []
   const ownerOnly = apiStatus(keysQ.error) === 403 || apiStatus(defaultQ.error) === 403
   const activeCount = keys.filter(k => k.is_active).length
 
   const createMut = useMutation(
-    () => axios.post('/api/settings/api-keys', { name: newKeyName }).then(r => r.data),
+    () => axios.post('/api/settings/api-keys', { name: newKeyName, permissions: newScopes }).then(r => r.data),
     {
       onSuccess: (data) => {
         qc.invalidateQueries('api-keys')
         setNewKey(data.key)
         setNewKeyName('')
+        setNewScopes([...SCOPES])
         setShowNew(false)
         toast.success(t('keyCreated'))
       },
       onError: (e) => void toast.error(apiError(e, t('createError'))),
     }
   )
+
+  const scopesMut = useMutation(
+    ({ id, permissions }: { id: string; permissions: string[] }) => axios.put(`/api/settings/api-keys/${id}`, { permissions }),
+    {
+      onSuccess: () => { qc.invalidateQueries('api-keys'); setEditing(null); toast.success(t('scopesSaved')) },
+      onError: (e) => void toast.error(apiError(e, t('scopesError'))),
+    }
+  )
+
+  const defaultMut = useMutation(
+    (action: 'rotate' | 'disable') => axios.post('/api/settings/default-api-key', { action }).then(r => r.data),
+    {
+      onSuccess: (data, action) => {
+        qc.invalidateQueries('default-api-key')
+        setConfirmDefault(null)
+        if (action === 'rotate' && data?.api_key) setNewKey(data.api_key)
+        toast.success(action === 'rotate' ? t('defaultRotated') : t('defaultDisabled'))
+      },
+      onError: (e) => void toast.error(apiError(e, t('defaultActionError'))),
+    }
+  )
+
+  const toggleScope = (list: string[], scope: string, on: boolean) =>
+    on ? Array.from(new Set([...list, scope])) : list.filter(x => x !== scope)
 
   const deleteMut = useMutation(
     (id: string) => axios.delete(`/api/settings/api-keys/${id}`),
@@ -150,6 +195,12 @@ function ApiKeysContent() {
                       <TD className="whitespace-nowrap text-sm text-muted">{fmtDate(k.created_at)}</TD>
                       <TD align="end">
                         {k.is_active && (
+                          <Tooltip content={t('editScopes')}>
+                            <Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} aria-label={t('editScopesNamed', { name: k.name })} className="text-muted hover:text-ink"
+                              onClick={() => { setEditing(k); setEditScopes(expandScopes(k.permissions)) }} />
+                          </Tooltip>
+                        )}
+                        {k.is_active && (
                           <Tooltip content={t('revokeKey')}>
                             <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('revokeKeyNamed', { name: k.name })} className="text-muted hover:text-danger" onClick={() => setToRevoke(k)} />
                           </Tooltip>
@@ -181,10 +232,29 @@ function ApiKeysContent() {
                 <p className="rounded-field bg-white/[0.06] px-3 py-2.5 text-sm text-deep-muted">{t('defaultOwnerOnly')}</p>
               ) : defaultApiKey ? (
                 <CopyField value={defaultApiKey} secret className="border-white/10 bg-white/[0.06] [&_code]:text-deep-ink [&_button]:text-deep-muted" />
+              ) : defaultHashed ? (
+                <div className="rounded-field bg-white/[0.06] px-3 py-2.5 text-sm text-deep-muted">
+                  <code dir="ltr" className="font-mono text-deep-ink">{defaultPrefix}••••</code>
+                  <p className="mt-1 text-xs">{t('defaultHashedNote')}</p>
+                </div>
+              ) : defaultDisabled ? (
+                <p className="rounded-field bg-white/[0.06] px-3 py-2.5 text-sm text-deep-muted">{t('defaultDisabledNote')}</p>
               ) : (
                 <p className="rounded-field bg-white/[0.06] px-3 py-2.5 text-sm text-deep-muted">{t('noDefault')}</p>
               )}
               <p className="text-xs leading-relaxed text-deep-muted">{t('defaultHint')}</p>
+              {!defaultQ.isLoading && !defaultQ.isError && (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" icon={ArrowPathIcon} onClick={() => setConfirmDefault('rotate')}>
+                    {defaultDisabled ? t('defaultCreate') : t('defaultRotate')}
+                  </Button>
+                  {!defaultDisabled && (
+                    <Button size="sm" variant="ghost" icon={NoSymbolIcon} className="text-deep-muted hover:text-danger" onClick={() => setConfirmDefault('disable')}>
+                      {t('defaultDisable')}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           </Card>
         </div>
@@ -203,7 +273,7 @@ function ApiKeysContent() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setShowNew(false)}>{t('cancel')}</Button>
-            <Button loading={createMut.isLoading} disabled={!newKeyName.trim()} onClick={() => createMut.mutate()}>{t('createKey')}</Button>
+            <Button loading={createMut.isLoading} disabled={!newKeyName.trim() || !newScopes.length} onClick={() => createMut.mutate()}>{t('createKey')}</Button>
           </>
         }
       >
@@ -214,10 +284,55 @@ function ApiKeysContent() {
             placeholder={t('keyNamePlaceholder')}
             maxLength={100}
             autoFocus
-            onKeyDown={e => { if (e.key === 'Enter' && newKeyName.trim()) createMut.mutate() }}
+            onKeyDown={e => { if (e.key === 'Enter' && newKeyName.trim() && newScopes.length) createMut.mutate() }}
           />
         </Field>
+        <fieldset className="mt-4 space-y-2.5">
+          <legend className="mb-2 text-sm font-medium text-ink">{t('scopes')}</legend>
+          {SCOPES.map(sc => (
+            <Checkbox key={sc} label={t(PERMISSION_LABELS[sc])} checked={newScopes.includes(sc)}
+              onChange={e => setNewScopes(l => toggleScope(l, sc, e.target.checked))} />
+          ))}
+          {!newScopes.length && <p className="text-xs text-danger">{t('scopesRequired')}</p>}
+        </fieldset>
       </Modal>
+
+      {/* Edit scopes */}
+      <Modal
+        open={!!editing}
+        onClose={() => setEditing(null)}
+        size="sm"
+        icon={PencilSquareIcon}
+        title={t('editScopesNamed', { name: editing?.name || '' })}
+        description={t('scopesDesc')}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditing(null)}>{t('cancel')}</Button>
+            <Button loading={scopesMut.isLoading} disabled={!editScopes.length}
+              onClick={() => { if (editing) scopesMut.mutate({ id: editing.id, permissions: editScopes }) }}>{t('saveScopes')}</Button>
+          </>
+        }
+      >
+        <fieldset className="space-y-2.5">
+          <legend className="sr-only">{t('scopes')}</legend>
+          {SCOPES.map(sc => (
+            <Checkbox key={sc} label={t(PERMISSION_LABELS[sc])} checked={editScopes.includes(sc)}
+              onChange={e => setEditScopes(l => toggleScope(l, sc, e.target.checked))} />
+          ))}
+          {!editScopes.length && <p className="text-xs text-danger">{t('scopesRequired')}</p>}
+        </fieldset>
+      </Modal>
+
+      <ConfirmDialog cancelLabel={t('cancel')}
+        destructive
+        open={!!confirmDefault}
+        onClose={() => setConfirmDefault(null)}
+        onConfirm={() => { if (confirmDefault) defaultMut.mutate(confirmDefault) }}
+        loading={defaultMut.isLoading}
+        title={confirmDefault === 'disable' ? t('defaultDisableTitle') : t('defaultRotateTitle')}
+        description={confirmDefault === 'disable' ? t('defaultDisableDesc') : t('defaultRotateDesc')}
+        confirmLabel={confirmDefault === 'disable' ? t('defaultDisable') : (defaultDisabled ? t('defaultCreate') : t('defaultRotate'))}
+      />
 
       {/* Reveal once */}
       <Modal
