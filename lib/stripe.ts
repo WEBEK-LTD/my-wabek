@@ -1,6 +1,7 @@
 import Stripe from 'stripe'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { checkPlanFeature } from './middleware'
 import {
   loadOwnStripeRow, ownKeysCustomer, ownStripeState, parseOwnKeysSubscriptionId, resellerOwnStripe, stripeErrorSummary,
 } from './reseller-stripe'
@@ -32,6 +33,61 @@ export function getStripe(): Stripe {
 
 const iso = (unix: number | null | undefined) => (unix ? new Date(unix * 1000).toISOString() : null)
 const round2 = (n: number) => Math.round(n * 100) / 100
+
+// ── Money ─────────────────────────────────────────────────────────────────────
+
+/** Currencies Stripe charges in whole units (no cents): amount 100 = 100, not 1.00. */
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  'bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf',
+])
+
+/** Decimal amount → Stripe's smallest currency unit (zero-decimal safe). */
+export function toMinorUnits(amount: number, currency: string): number {
+  return ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toLowerCase()) ? Math.round(amount) : Math.round(amount * 100)
+}
+
+/** Stripe's smallest currency unit → decimal amount (zero-decimal safe). */
+export function fromMinorUnits(minor: number, currency: string): number {
+  return ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toLowerCase()) ? minor : round2(minor / 100)
+}
+
+/**
+ * Reseller plans are priced in USD only: reseller earnings are computed
+ * against the platform's USD base prices, and there is no FX conversion.
+ */
+export const RESELLER_CURRENCY = 'USD'
+export const isResellerCurrency = (c: unknown) => String(c || RESELLER_CURRENCY).toUpperCase() === RESELLER_CURRENCY
+
+/**
+ * Base (platform) price of a plan for a cycle — the floor of a reseller price
+ * on platform billing and the platform's share in reseller earnings.
+ */
+export function basePlanPrice(plan: { price_monthly?: unknown; price_yearly?: unknown } | null | undefined, cycle: BillingCycle): number {
+  const monthly = Number(plan?.price_monthly || 0)
+  if (cycle === 'yearly') return Number(plan?.price_yearly) > 0 ? Number(plan?.price_yearly) : monthly * 12
+  return monthly
+}
+
+/**
+ * Whether a reseller may sell NEW subscriptions: approved (and not revoked /
+ * rejected), account active, and on a plan that includes reselling.
+ * Renewals of subscriptions that already exist do not depend on this.
+ */
+export async function resellerCanSell(db: ReturnType<typeof supabaseAdmin>, resellerId: string): Promise<boolean> {
+  try {
+    const { data: profile, error } = await db.from('reseller_profiles').select('*').eq('user_id', resellerId).maybeSingle()
+    if (error) { console.error('[stripe] reseller profile lookup failed:', error.message); return false }
+    if (!profile?.is_approved) return false
+    // approval_status (038) — absent before the migration.
+    if (profile.approval_status && profile.approval_status !== 'approved') return false
+    const { data: u } = await db.from('users').select('is_active').eq('id', resellerId).maybeSingle()
+    if (!u || u.is_active === false) return false
+    return await checkPlanFeature(resellerId, 'allow_reseller')
+  } catch (e) {
+    console.error('[stripe] reseller check failed:', (e as Error).message)
+    return false
+  }
+}
 
 // subscriptions.status CHECK: active | cancelled | past_due | trialing | paused (028)
 export function mapStripeStatus(s: Stripe.Subscription.Status): 'active' | 'trialing' | 'past_due' | 'cancelled' | 'paused' {
@@ -225,9 +281,12 @@ export async function createCheckoutSession(params: {
 //                (/api/reseller/stripe-webhook/<token>) syncs it. Connect is
 //                not used; no platform fee / reseller earning is recorded (the
 //                money is already the reseller's);
-//   'connect'  — the reseller connected Stripe (payment_method stripe_own/both):
-//                direct charge on the reseller's account
-//                (/api/reseller/stripe-connect/webhook syncs it);
+//   'connect'  — LEGACY. The reseller connected Stripe (payment_method
+//                stripe_own/both): direct charge on the reseller's account
+//                with no application fee, so the platform collects nothing
+//                and no reseller earning is recorded
+//                (/api/reseller/stripe-connect/webhook only syncs the plan).
+//                Closed to new resellers; existing ones keep it working;
 //   'platform' — otherwise: the platform charges the reseller's price and the
 //                reseller earns the difference to the base plan price
 //                (invoice.payment_succeeded → recordResellerEarning).
@@ -252,6 +311,9 @@ export async function getResellerBilling(db: DB, userId: string): Promise<Resell
     .select('is_approved, stripe_connect_account_id, payment_method')
     .eq('user_id', resellerId).maybeSingle()
   if (!profile?.is_approved) return null
+  // Revoked / suspended / downgraded resellers sell nothing new: their
+  // customers see the normal platform plans.
+  if (!(await resellerCanSell(db, resellerId))) return null
 
   const { data: plans, error } = await db.from('reseller_plans')
     .select('*, base_plan:base_plan_id(*)')
@@ -279,6 +341,70 @@ export async function getResellerBilling(db: DB, userId: string): Promise<Resell
     connectAccountId: connect ? profile.stripe_connect_account_id : null,
     plans: usable,
   }
+}
+
+/** Longest Stripe trial a reseller subscription may carry (same cap as reseller invites). */
+export const MAX_RESELLER_TRIAL_DAYS = 30
+
+/**
+ * Checks a subscription that lives on a reseller's Stripe account (own keys
+ * or legacy Connect) before it may GRANT a plan. The reseller controls that
+ * account, so metadata alone proves nothing. Returns null when the plan may
+ * be granted (or the status grants nothing), else a reason for the log.
+ *
+ * NEW subscription (not yet in `subscriptions`): the reseller must be allowed
+ * to sell (resellerCanSell), the price must be one of this reseller's plan
+ * prices for this base plan (lookup key from the checkout), in USD, monthly or
+ * yearly, at least the reseller plan's current price, and a trial may last
+ * at most MAX_RESELLER_TRIAL_DAYS.
+ * KNOWN subscription (renewal / update): keeps working as long as it still
+ * charges something, whatever the reseller's status or later price changes.
+ */
+export async function resellerGrantProblem(db: DB, p: {
+  resellerId: string
+  planId: string
+  /** Id as stored in subscriptions.stripe_subscription_id ('rs:…' for own keys). */
+  storedSubId: string
+  sub: Stripe.Subscription
+}): Promise<string | null> {
+  const status = mapStripeStatus(p.sub.status)
+  if (status !== 'active' && status !== 'trialing') return null
+
+  const item = p.sub.items?.data?.[0]
+  const price = item?.price
+  const quantity = item?.quantity ?? 1
+  if (!price || !(Number(price.unit_amount) > 0) || !(quantity >= 1)) return 'price without an amount'
+
+  const { data: known, error: knownErr } = await db.from('subscriptions').select('id')
+    .eq('stripe_subscription_id', p.storedSubId).limit(1)
+  if (knownErr) throw new Error(`subscription lookup failed: ${knownErr.message}`)
+  if (known?.length) return null
+
+  if (!(await resellerCanSell(db, p.resellerId))) return 'reseller may not sell (not approved, suspended or plan without reselling)'
+
+  if (p.sub.status === 'trialing') {
+    const start = Number(p.sub.trial_start || p.sub.start_date || 0)
+    const end = Number(p.sub.trial_end || 0)
+    if (!end || !start || end - start > MAX_RESELLER_TRIAL_DAYS * 86400 + 3600) return 'trial longer than allowed'
+  }
+
+  const interval = price.recurring?.interval
+  if ((interval !== 'month' && interval !== 'year') || (price.recurring?.interval_count || 1) !== 1) return 'unsupported billing interval'
+  if (String(price.currency || '').toUpperCase() !== RESELLER_CURRENCY) return 'price not in USD'
+
+  const { data: rplans, error } = await db.from('reseller_plans')
+    .select('id, custom_price_monthly, custom_price_yearly, currency, is_active')
+    .eq('reseller_id', p.resellerId).eq('base_plan_id', p.planId).eq('is_active', true).limit(1)
+  if (error) throw new Error(`reseller plan lookup failed: ${error.message}`)
+  const rp = rplans?.[0]
+  if (!rp) return 'plan not offered by this reseller'
+  if (!isResellerCurrency(rp.currency)) return 'reseller plan not priced in USD'
+  if (!String(price.lookup_key || '').startsWith(`wabek_rp_${rp.id}_`)) return 'price does not belong to this reseller plan'
+
+  const expected = Number(interval === 'year' ? rp.custom_price_yearly : rp.custom_price_monthly)
+  if (!(expected > 0)) return 'no reseller price for this interval'
+  if (Number(price.unit_amount) * quantity < toMinorUnits(expected, RESELLER_CURRENCY)) return 'price below the reseller plan price'
+  return null
 }
 
 /** Reseller plan rows → the plan shape the billing page shows (price = price charged). */
@@ -334,6 +460,12 @@ export async function createResellerCheckoutSession(params: {
   const rPlan = rb?.plans.find(p => p.id === params.resellerPlanId)
   if (!rb || !rPlan) throw new BillingError('Plan not found', 404, 'plan_not_found')
 
+  // Reseller prices are USD only. A plan saved in another currency before
+  // that rule is refused instead of being charged against USD base prices.
+  if (!isResellerCurrency(rPlan.currency)) {
+    throw new BillingError('This plan can’t be bought right now because it is not priced in US dollars. Please contact your provider.', 409, 'reseller_currency_unsupported')
+  }
+
   const yearly = params.billingCycle === 'yearly'
   const amount = yearly ? Number(rPlan.custom_price_yearly || 0) : Number(rPlan.custom_price_monthly || 0)
   if (!(amount > 0)) {
@@ -342,14 +474,21 @@ export async function createResellerCheckoutSession(params: {
       : new BillingError('Plan not found', 404, 'plan_not_found')
   }
 
+  // Platform billing: the platform must collect at least its own price (a
+  // plan saved below it, or one that fell back from own keys / Connect).
+  if (rb.mode === 'platform' && amount < basePlanPrice(rPlan.base_plan, params.billingCycle)) {
+    console.warn(`[stripe] reseller plan ${rPlan.id} is priced below the base plan — checkout refused`)
+    throw new BillingError('This plan can’t be bought right now. Please contact your provider.', 409, 'reseller_price_below_base')
+  }
+
   if (rb.mode === 'own_keys') return createOwnKeysCheckoutSession(db, rb, rPlan, amount, params)
 
   const stripe = getStripe()
   await assertNoLiveSubscription(db, params.userId)
 
   const account = rb.mode === 'connect' ? rb.connectAccountId : null
-  const currency = String(rPlan.currency || 'usd').toLowerCase()
-  const unitAmount = Math.round(amount * 100)
+  const currency = RESELLER_CURRENCY.toLowerCase()
+  const unitAmount = toMinorUnits(amount, currency)
   const interval = yearly ? 'year' : 'month'
   const priceId = await recurringPrice(stripe, {
     lookupKey: `wabek_rp_${rPlan.id}_${interval}_${currency}_${unitAmount}`,
@@ -367,9 +506,7 @@ export async function createResellerCheckoutSession(params: {
   // takes the price below the platform's base price.
   let discountPct = await inviteDiscountPct(db, rb.resellerId, params.userId)
   if (discountPct > 0 && rb.mode === 'platform') {
-    const base = yearly
-      ? Number(rPlan.base_plan?.price_yearly || Number(rPlan.base_plan?.price_monthly || 0) * 12)
-      : Number(rPlan.base_plan?.price_monthly || 0)
+    const base = basePlanPrice(rPlan.base_plan, params.billingCycle)
     const maxPct = amount > base ? Math.floor((1 - base / amount) * 10000) / 100 : 0
     discountPct = Math.min(discountPct, maxPct)
   }
@@ -417,8 +554,8 @@ async function createOwnKeysCheckoutSession(
 
   try {
     const yearly = params.billingCycle === 'yearly'
-    const currency = String(rPlan.currency || 'usd').toLowerCase()
-    const unitAmount = Math.round(amount * 100)
+    const currency = RESELLER_CURRENCY.toLowerCase()
+    const unitAmount = toMinorUnits(amount, currency)
     const interval = yearly ? 'year' : 'month'
     const priceId = await recurringPrice(stripe, {
       lookupKey: `wabek_rp_${rPlan.id}_${interval}_${currency}_${unitAmount}`,
@@ -711,6 +848,7 @@ async function processEvent(db: DB, event: Stripe.Event, idempotent: boolean): P
           planId: synced.planId,
           cycle: synced.cycle,
           amountCents: invoice.amount_paid,
+          currency: invoice.currency,
           paymentRef: invoice.id,
         })
       }
@@ -911,6 +1049,7 @@ async function trackResellerEarning(db: DB, p: {
   planId: string
   cycle: BillingCycle
   amountCents: number
+  currency: string
   paymentRef: string
 }) {
   try {
@@ -929,25 +1068,33 @@ async function trackResellerEarning(db: DB, p: {
 }
 
 /**
- * Records one reseller earning for a paid invoice: inserts reseller_earnings
- * (unique per reseller + payment_ref, so a replay is a no-op) and only then
- * credits the balance atomically via reseller_add_earning (028).
- * Earning = amount paid − the platform price of the base plan for the cycle.
+ * Records one reseller earning for a PLATFORM-billed paid invoice (only
+ * money the platform actually collected): inserts reseller_earnings (unique
+ * per reseller + payment_ref, so a replay is a no-op) and only then credits
+ * the balance atomically via reseller_add_earning (028).
+ * Earning = amount paid − the platform price of the base plan for the cycle,
+ * both in USD; an invoice in any other currency earns nothing (no FX).
+ * Never called for Connect or own-keys subscriptions (the money is on the
+ * reseller's account, not the platform's).
  */
-export async function recordResellerEarning(db: DB, p: {
+async function recordResellerEarning(db: DB, p: {
   resellerId: string
   userId: string
   planId: string
   cycle: BillingCycle
   amountCents: number
+  currency: string
   paymentRef: string
 }): Promise<void> {
   const resellerId = p.resellerId
   try {
+    if (String(p.currency || '').toUpperCase() !== RESELLER_CURRENCY) {
+      console.warn(`[stripe] invoice ${p.paymentRef} is in ${String(p.currency || '?').toUpperCase()}, not USD — no reseller earning recorded`)
+      return
+    }
     const { data: plan } = await db.from('plans').select('price_monthly, price_yearly').eq('id', p.planId).maybeSingle()
-    const monthly = Number(plan?.price_monthly || 0)
-    const platformFee = p.cycle === 'yearly' ? Number(plan?.price_yearly || monthly * 12) : monthly
-    const grossAmount = round2(p.amountCents / 100)
+    const platformFee = basePlanPrice(plan, p.cycle)
+    const grossAmount = fromMinorUnits(p.amountCents, p.currency)
     const resellerEarning = round2(Math.max(0, grossAmount - platformFee))
     if (resellerEarning <= 0) return
 

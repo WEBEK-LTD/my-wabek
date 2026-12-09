@@ -378,3 +378,66 @@ export async function countLiveOwnKeysSubscriptions(db: DB, resellerId: string):
   }
   return count || 0
 }
+
+/** The live 'rs:<resellerId>:<sub_id>' subscriptions billed with the reseller's own keys. */
+async function liveOwnKeysSubscriptionIds(db: DB, resellerId: string): Promise<string[]> {
+  const { data, error } = await db.from('subscriptions')
+    .select('stripe_subscription_id')
+    .like('stripe_subscription_id', `rs:${resellerId}:%`)
+    .in('status', ['active', 'trialing', 'past_due'])
+    .limit(1000)
+  if (error) throw new Error(`live subscriptions lookup failed: ${error.message}`)
+  return (data || [])
+    .map(r => parseOwnKeysSubscriptionId(r.stripe_subscription_id))
+    .filter((x): x is { resellerId: string; subId: string } => !!x && x.resellerId === resellerId)
+    .map(x => x.subId)
+}
+
+/**
+ * Whether `stripe` (a candidate new key) reaches the account that holds the
+ * reseller's live subscriptions: it can read one of them. Throws on network
+ * errors; false when Stripe says the subscription does not exist there.
+ */
+export async function ownKeySeesLiveSubscriptions(db: DB, resellerId: string, stripe: Stripe): Promise<boolean> {
+  const ids = await liveOwnKeysSubscriptionIds(db, resellerId)
+  if (!ids.length) return true
+  try {
+    await stripe.subscriptions.retrieve(ids[0])
+    return true
+  } catch (e) {
+    if ((e as { code?: string })?.code === 'resource_missing') return false
+    throw e
+  }
+}
+
+/**
+ * Before the reseller's keys are removed: sets every live subscription on
+ * their account to cancel at the end of the paid period (customers are not
+ * billed again). Already cancelled / missing ones count as done.
+ */
+export async function cancelOwnKeysSubscriptionsAtPeriodEnd(db: DB, resellerId: string, stripe: Stripe): Promise<{ cancelled: number; failed: number }> {
+  let ids: string[]
+  try {
+    ids = await liveOwnKeysSubscriptionIds(db, resellerId)
+  } catch (e) {
+    console.error('[reseller-stripe] cancel-at-period-end lookup failed:', (e as Error).message)
+    return { cancelled: 0, failed: 1 }
+  }
+  let cancelled = 0
+  let failed = 0
+  for (const id of ids) {
+    try {
+      await stripe.subscriptions.update(id, { cancel_at_period_end: true })
+      cancelled++
+    } catch (e) {
+      const code = (e as { code?: string })?.code
+      if (code === 'resource_missing') { cancelled++; continue }
+      // A subscription that is already canceled cannot be updated: done.
+      const msg = String((e as { message?: string })?.message || '')
+      if ((e as { type?: string })?.type === 'StripeInvalidRequestError' && /cancel/i.test(msg)) { cancelled++; continue }
+      console.error(`[reseller-stripe] cancel at period end of ${id} for reseller ${resellerId} failed:`, stripeErrorSummary(e))
+      failed++
+    }
+  }
+  return { cancelled, failed }
+}
