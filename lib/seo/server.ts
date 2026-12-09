@@ -11,6 +11,14 @@ import {
   DEFAULT_SEO_LANG, normalizeSeoConfig, queryLang,
   type PublicSeoConfig, type SeoLang,
 } from './config'
+
+/** Cookie mirror of the visitor's language (lib/i18n LANG_COOKIE; not imported to keep the dictionaries out). */
+const LANG_COOKIE = 'wabek_lang'
+
+function cookieLang(header: string | undefined): SeoLang | null {
+  const m = (header || '').match(/(?:^|;\s*)wabek_lang=([a-z]{2})(?:;|$)/)
+  return m ? queryLang(m[1]) : null
+}
 import { normalizeRedirects, type RedirectRule } from './redirects'
 
 export const SEO_SETTING_KEYS = ['seo_settings', 'webmaster_settings', 'brand_settings', 'seo_pages', 'seo_redirects', 'push_settings'] as const
@@ -99,7 +107,7 @@ export async function loadPublicPlans(): Promise<Record<string, unknown>[] | nul
 /** Props every public page receives under `__seo` (read by _app). */
 export interface SeoPageProps {
   config: PublicSeoConfig
-  /** Language the page is server-rendered in. */
+  /** Language the page is server-rendered in (`?lang=`, else the visitor's saved language cookie, else Arabic). */
   lang: SeoLang
   /** Language named by `?lang=`, null on the bare URL. */
   urlLang: SeoLang | null
@@ -127,16 +135,26 @@ export function withSeo(opts: WithSeoOptions = {}): GetServerSideProps {
       if (typeof slug !== 'string' || !posts.some(p => p.slug === slug)) return { notFound: true }
     }
     const urlLang = queryLang(ctx.query.lang)
+    // Bare URL: render in the visitor's saved language (cookie) so the page is not hidden
+    // while the client switches from the default language (see LANG_INIT_SCRIPT).
+    const savedLang = urlLang ? null : cookieLang(ctx.req.headers.cookie)
+    const personal = !!savedLang && savedLang !== DEFAULT_SEO_LANG
     const [{ config }, plans] = await Promise.all([loadSeo(), opts.plans ? loadPublicPlans() : Promise.resolve(null)])
 
-    // HTML depends only on the URL (path + ?lang), so the CDN may cache it briefly.
-    ctx.res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
-    ctx.res.setHeader('Netlify-CDN-Cache-Control', 'public, durable, s-maxage=60, stale-while-revalidate=86400')
-    ctx.res.setHeader('Netlify-Vary', 'query=lang')
+    if (personal) {
+      // Rendered for this visitor's language: never stored in a shared cache.
+      ctx.res.setHeader('Cache-Control', 'private, no-store')
+      ctx.res.setHeader('Netlify-CDN-Cache-Control', 'no-store')
+    } else {
+      // HTML depends only on the URL (path + ?lang), so the CDN may cache it briefly.
+      ctx.res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
+      ctx.res.setHeader('Netlify-CDN-Cache-Control', 'public, durable, s-maxage=60, stale-while-revalidate=86400')
+    }
+    ctx.res.setHeader('Netlify-Vary', `query=lang,cookie=${LANG_COOKIE}`)
 
     const seo: SeoPageProps = {
       config: configFor(config, path),
-      lang: urlLang || DEFAULT_SEO_LANG,
+      lang: urlLang || savedLang || DEFAULT_SEO_LANG,
       urlLang,
       ...(opts.plans ? { plans } : {}),
     }

@@ -22,15 +22,20 @@ export default class AppDocument extends Document<Props> {
     // The URL fixes the language: /en/… and /docs, or `?lang=xx` (hreflang alternates of public pages).
     const fromRoute = routeLang(ctx.asPath || ctx.pathname) || queryLang(ctx.query?.lang)
     // Otherwise, in the app shells: the language cookie (mirrors the stored choice), else Arabic.
-    // Public pages are rendered in Arabic on the bare URL whatever the cookie says (the HTML is
-    // shared through the CDN cache); LANG_INIT_SCRIPT then applies the visitor's language.
+    // Public pages: the language they were rendered in (see render()); LANG_INIT_SCRIPT then
+    // applies the visitor's language when it differs.
     const shell = SHELL_ROUTE_RE.test(ctx.pathname || '')
     const lang = fromRoute || (shell ? cookieLang(ctx.req?.headers?.cookie) : null) || DEFAULT_LANG
     return { ...initial, lang, dir: lang === 'ar' ? 'rtl' : 'ltr', fixed: !!fromRoute }
   }
 
   render() {
-    const { lang = DEFAULT_LANG, dir = 'rtl', fixed = false } = this.props
+    const { fixed = false } = this.props
+    // Public pages server-rendered per language (withSeo) may use the visitor's language
+    // cookie on the bare URL: <html lang/dir> must match the language the page was rendered in.
+    const seoLang = (this.props.__NEXT_DATA__?.props as { pageProps?: { __seo?: { lang?: unknown } } } | undefined)?.pageProps?.__seo?.lang
+    const lang = !fixed && typeof seoLang === 'string' && translations[seoLang] ? seoLang : (this.props.lang || DEFAULT_LANG)
+    const dir = lang === 'ar' ? 'rtl' : 'ltr'
     return (
       // LANG_INIT_SCRIPT applies the stored language before paint unless the route fixes it.
       <Html lang={lang} dir={dir} data-lang-fixed={fixed ? '' : undefined} suppressHydrationWarning>
