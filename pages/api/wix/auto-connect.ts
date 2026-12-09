@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
-import { verifyWixInstance, getLinkedUserId, wixAppConfigured, reactivateWixInstallation } from '@/lib/wix-auth'
+import { verifyWixInstance, getLinkedUserId, wixAppConfigured, reactivateWixInstallation, wixAccountEmail } from '@/lib/wix-auth'
 import { v4 as uuidv4 } from 'uuid'
 
 // Called by /wix-setup with the `instance` param Wix gives the app page.
@@ -19,7 +19,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const db = supabaseAdmin()
   const instanceId = data.instanceId
-  const wixUid = String(data.uid || data.siteOwnerId || '')
   const vendorProductId = String(data.vendorProductId || '')
 
   // Already linked → that account
@@ -35,9 +34,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
   }
 
-  // Create new WABEK account for this Wix user
-  const safeUid = (wixUid || instanceId.split('-')[0]).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)
-  const email = `wix_${safeUid}@wix.waabek.com`
+  // The WABEK account of this Wix SITE OWNER (siteOwnerId — never the viewing
+  // user's uid, who may be a collaborator), or of this site when Wix sends
+  // no owner (full instance id — never a truncated, collision-prone one).
+  const email = wixAccountEmail(data)
 
   const { data: existingUser } = await db
     .from('users').select('id, email').eq('email', email).maybeSingle()
@@ -82,10 +82,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await reactivateWixInstallation(instanceId)
   }
 
-  await db.from('wix_user_links').upsert({
-    user_id: userId, wix_instance_id: instanceId,
-    connected_at: new Date().toISOString(),
-  }, { onConflict: 'user_id,wix_instance_id' })
+  const link = { user_id: userId, wix_instance_id: instanceId, connected_at: new Date().toISOString() }
+  const { error: linkErr } = await db.from('wix_user_links').upsert({ ...link, linked_by: userId, api_key_id: null }, { onConflict: 'user_id,wix_instance_id' })
+  if (linkErr) await db.from('wix_user_links').upsert(link, { onConflict: 'user_id,wix_instance_id' }) // before migration 048
 
   // Try to fetch site name/URL from Wix API and save them
   try {

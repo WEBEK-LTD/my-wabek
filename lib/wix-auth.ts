@@ -17,7 +17,8 @@ import { createHmac } from 'crypto'
 import { importSPKI, jwtVerify, decodeJwt, KeyLike, JWTPayload as JoseJWTPayload } from 'jose'
 import { safeEqual, requireEnv } from './security'
 import { supabaseAdmin } from './supabase'
-import { requireAuth } from './auth'
+import { requireAuth, memberCan, type JWTPayload, type MemberArea } from './auth'
+import { isMissingDbObject, warnMissingOnce } from './db-compat'
 
 export interface WixInstance {
   instanceId: string
@@ -97,23 +98,71 @@ export function getWixInstanceParam(req: NextApiRequest): string | null {
   return null
 }
 
-/** WABEK user linked to a Wix instance id (oldest link wins if several exist). */
+type LinkRow = { id?: string; user_id: string; connected_at?: string | null; linked_by?: string | null; api_key_id?: string | null }
+
+/**
+ * Whether a link still stands (migration 048 columns; absent → always):
+ * a link made with an API key ends when that key is revoked / deleted, a
+ * link made by someone other than the account owner ends when that person
+ * is no longer an active team member.
+ */
+async function linkStillValid(db: ReturnType<typeof supabaseAdmin>, link: LinkRow): Promise<boolean> {
+  if (link.api_key_id) {
+    const { data: key, error } = await db.from('api_keys').select('id, is_active').eq('id', link.api_key_id).maybeSingle()
+    if (error) return true // never unlink on a transient error
+    if (!key || key.is_active === false) return false
+  }
+  if (link.linked_by && link.linked_by !== link.user_id) {
+    const { data: m, error } = await db.from('team_members').select('id')
+      .eq('owner_id', link.user_id).eq('user_id', link.linked_by).eq('status', 'active').limit(1)
+    if (error) return true
+    if (!m?.length) return false
+  }
+  return true
+}
+
+/**
+ * WABEK user linked to a Wix instance id (oldest link wins if several exist).
+ * A link whose API key was revoked, or whose (team member) creator was
+ * removed, is deleted here and no longer counts.
+ */
 export async function getLinkedUserId(wixInstanceId: string): Promise<string | null> {
-  const { data } = await supabaseAdmin()
+  const db = supabaseAdmin()
+  let { data, error } = await db
     .from('wix_user_links')
-    .select('user_id, connected_at')
+    .select('id, user_id, connected_at, linked_by, api_key_id')
     .eq('wix_instance_id', wixInstanceId)
     .order('connected_at', { ascending: true })
     .limit(1)
-  return data?.[0]?.user_id || null
+  if (error && isMissingDbObject(error)) {
+    warnMissingOnce('wix_user_links.linked_by / api_key_id (048)', error)
+    ;({ data, error } = await db.from('wix_user_links').select('id, user_id, connected_at')
+      .eq('wix_instance_id', wixInstanceId).order('connected_at', { ascending: true }).limit(1) as unknown as { data: typeof data; error: typeof error })
+  }
+  const link = (data?.[0] || null) as LinkRow | null
+  if (!link?.user_id) return null
+  if (!(await linkStillValid(db, link))) {
+    console.warn(`[wix-auth] link of Wix instance ${wixInstanceId} to ${link.user_id} is no longer valid (key revoked / member removed) — unlinked`)
+    await db.from('wix_user_links').delete().eq('wix_instance_id', wixInstanceId).eq('user_id', link.user_id)
+    return null
+  }
+  return link.user_id
+}
+
+export interface LinkMeta {
+  /** Who made the link (the account owner's id for owner links). */
+  linkedBy?: string | null
+  /** api_keys.id when the link was made with an API key (/api/wix/setup). */
+  apiKeyId?: string | null
 }
 
 /**
  * Link a (verified) Wix instance to a WABEK user. Refuses when the store is
  * already linked to another account, and never overwrites an existing
- * installation owner.
+ * installation owner. Only the account owner (or a full-scope API key of the
+ * owner) may call this — see /api/wix/link-account, /connect, /setup.
  */
-export async function linkWixInstance(userId: string, wixInstanceId: string): Promise<'linked' | 'taken'> {
+export async function linkWixInstance(userId: string, wixInstanceId: string, meta: LinkMeta = {}): Promise<'linked' | 'taken'> {
   const db = supabaseAdmin()
   const { data: links } = await db.from('wix_user_links').select('user_id').eq('wix_instance_id', wixInstanceId)
   if (links?.some(l => l.user_id !== userId)) return 'taken'
@@ -125,10 +174,62 @@ export async function linkWixInstance(userId: string, wixInstanceId: string): Pr
   } else {
     await reactivateWixInstallation(wixInstanceId)
   }
+  const base = { user_id: userId, wix_instance_id: wixInstanceId, connected_at: now }
+  const audit = { linked_by: meta.linkedBy ?? userId, api_key_id: meta.apiKeyId ?? null }
   if (!links?.length) {
-    await db.from('wix_user_links').upsert({ user_id: userId, wix_instance_id: wixInstanceId, connected_at: now }, { onConflict: 'user_id,wix_instance_id' })
+    const { error } = await db.from('wix_user_links').upsert({ ...base, ...audit }, { onConflict: 'user_id,wix_instance_id' })
+    if (error && isMissingDbObject(error)) {
+      warnMissingOnce('wix_user_links.linked_by / api_key_id (048)', error)
+      await db.from('wix_user_links').upsert(base, { onConflict: 'user_id,wix_instance_id' })
+    }
+  } else {
+    // Re-linked by the owner: record who did it now (a key link becomes an owner link).
+    const { error } = await db.from('wix_user_links').update(audit).eq('wix_instance_id', wixInstanceId).eq('user_id', userId)
+    if (error && !isMissingDbObject(error)) console.error('[wix-auth] link audit update failed:', error.message)
   }
   return 'linked'
+}
+
+// ── Wix-created accounts / magic link ─────────────────────────────────────────
+
+const WIX_EMAIL_DOMAIN = 'wix.waabek.com'
+const safeKey = (v: string) => v.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)
+
+/**
+ * Email of the WABEK account auto-created for a Wix site: keyed on the Wix
+ * SITE OWNER (siteOwnerId), never on the viewing user (uid, may be a
+ * collaborator). Without a siteOwnerId it is keyed on the FULL instance id
+ * (one account per site), never a truncated one that could collide.
+ */
+export function wixAccountEmail(wix: WixInstance): string {
+  const owner = safeKey(String(wix.siteOwnerId || ''))
+  if (owner) return `wix_${owner}@${WIX_EMAIL_DOMAIN}`
+  return `wix_i_${safeKey(wix.instanceId.replace(/-/g, ''))}@${WIX_EMAIL_DOMAIN}`
+}
+
+
+/**
+ * Whether "Open full dashboard" (/api/wix/magic-link) may mint a session for
+ * `userId` from this signed instance. Only for an account that was CREATED
+ * FOR THIS WIX SITE OWNER by the Wix app (it has no password; email
+ * wixAccountEmail), opened by the site owner themself, and only while the
+ * installation's recorded owner matches. A regular WABEK account linked to a
+ * store must sign in normally (site collaborators must never get it).
+ */
+export async function magicLinkAllowed(userId: string, wix: WixInstance): Promise<boolean> {
+  const owner = String(wix.siteOwnerId || '')
+  // The viewer must be the site owner (Wix sends uid = the logged-in user).
+  if (owner && wix.uid && String(wix.uid) !== owner) return false
+  const db = supabaseAdmin()
+  const { data: u } = await db.from('users').select('email').eq('id', userId).maybeSingle()
+  const email = String(u?.email || '').toLowerCase()
+  if (!email || email !== wixAccountEmail(wix).toLowerCase()) return false
+  // wix_installations.owner_id: the WABEK user id (auto-connect / link) or
+  // the Wix owner uid (OAuth install). Either way it must match.
+  const { data: install } = await db.from('wix_installations').select('owner_id').eq('wix_instance_id', wix.instanceId).maybeSingle()
+  const recorded = String(install?.owner_id || '')
+  if (recorded && recorded !== userId && !(owner && recorded === owner)) return false
+  return true
 }
 
 /**
@@ -152,6 +253,29 @@ export interface WixCaller {
   wixInstanceId?: string
   wix?: WixInstance
   via: 'wix' | 'session'
+  /** The dashboard session (via 'session'): team role / permissions. */
+  session?: JWTPayload
+}
+
+/**
+ * Whether the caller may do `method` in `area`. A signed Wix instance is an
+ * admin of that Wix site (the Wix app page); a dashboard session follows the
+ * team permissions like every other dashboard API.
+ */
+export function wixCallerCan(caller: WixCaller, area: MemberArea, method: string): boolean {
+  if (caller.via === 'wix') return true
+  return !!caller.session && memberCan(caller.session, area, method)
+}
+
+/** resolveWixCaller + wixCallerCan; sends 403 member_forbidden when not allowed. */
+export async function requireWixCaller(req: NextApiRequest, res: NextApiResponse, area: MemberArea, method = String(req.method || 'GET')): Promise<WixCaller | null> {
+  const caller = await resolveWixCaller(req, res)
+  if (!caller) return null
+  if (!wixCallerCan(caller, area, method)) {
+    res.status(403).json({ error: 'Your team role does not allow this action', code: 'member_forbidden', role: caller.session?.memberRole || 'viewer' })
+    return null
+  }
+  return caller
 }
 
 /**
@@ -177,7 +301,7 @@ export async function resolveWixCaller(req: NextApiRequest, res: NextApiResponse
   }
   const user = await requireAuth(req, res)
   if (!user) return null
-  return { userId: user.userId, via: 'session' }
+  return { userId: user.userId, via: 'session', session: user }
 }
 
 // ── Webhooks ──────────────────────────────────────────────────────────────────
@@ -204,7 +328,7 @@ export function isWixPublicKeyConfigured(): boolean {
 
 /**
  * Decode a Wix webhook JWT WITHOUT verifying it. Only for the order webhook
- * while WIX_PUBLIC_KEY is not configured (previous behaviour); never for
+ * outside production while WIX_PUBLIC_KEY is not configured; never for
  * billing. Returns null when the body is not a JWT.
  */
 export function decodeUnverifiedWixWebhook(rawBody: string): JoseJWTPayload | null {

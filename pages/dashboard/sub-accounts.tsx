@@ -6,7 +6,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   PlusIcon, UserGroupIcon, NoSymbolIcon, CheckCircleIcon, SignalIcon, UsersIcon, ChatBubbleLeftRightIcon,
-  ShieldCheckIcon, BookOpenIcon, MegaphoneIcon,
+  ShieldCheckIcon, BookOpenIcon, MegaphoneIcon, AdjustmentsHorizontalIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, StatCard,
@@ -16,7 +16,60 @@ import { fmtLimit } from '@/components/settings/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/sub-accounts'
 
-const EMPTY_FORM = { name: '', email: '', password: '', max_contacts: -1, max_instances: 1, max_messages_month: 1000, max_campaigns: -1 }
+// Limit fields: form value (string) ↔ API field, cap key (owner's plan) and default.
+const LIMIT_FIELDS = [
+  { field: 'max_instances', cap: 'instances', def: 1, label: 'fNumbers' },
+  { field: 'max_contacts', cap: 'contacts', def: -1, label: 'fContacts' },
+  { field: 'max_messages_month', cap: 'messages', def: 1000, label: 'fMessages' },
+  { field: 'max_campaigns', cap: 'campaigns', def: -1, label: 'fCampaigns' },
+]
+
+const capOf = (caps, key) => (caps && typeof caps[key] === 'number' ? caps[key] : -1)
+const clamp = (value, cap) => (cap < 0 ? value : value < 0 ? cap : Math.min(value, cap))
+
+function limitValues(source, caps) {
+  const out = {}
+  for (const f of LIMIT_FIELDS) {
+    const v = source && typeof source[f.field] === 'number' ? source[f.field] : clamp(f.def, capOf(caps, f.cap))
+    out[f.field] = String(v)
+  }
+  return out
+}
+
+/** Field errors (message keys + params) for the limit inputs; {} when valid. */
+function limitErrors(values, caps, t) {
+  const errs = {}
+  for (const f of LIMIT_FIELDS) {
+    const s = String(values[f.field] ?? '').trim()
+    if (!/^-?\d{1,9}$/.test(s) || parseInt(s, 10) < -1) { errs[f.field] = t('limitInvalid'); continue }
+    const n = parseInt(s, 10)
+    const cap = capOf(caps, f.cap)
+    if (cap >= 0 && (n < 0 || n > cap)) errs[f.field] = t('limitAboveCap', { max: fmtLimit(cap) })
+  }
+  return errs
+}
+
+const toPayload = values => Object.fromEntries(LIMIT_FIELDS.map(f => [f.field, parseInt(String(values[f.field]).trim(), 10)]))
+
+function LimitFields({ values, onChange, caps, errors, t }) {
+  return (
+    <fieldset className="rounded-card border border-line-soft bg-surface-2/60 p-4">
+      <legend className="px-1 text-sm font-medium text-ink">{t('limits')}</legend>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {LIMIT_FIELDS.map(f => {
+          const cap = capOf(caps, f.cap)
+          return (
+            <Field key={f.field} label={t(f.label)} error={errors[f.field]}
+              hint={cap >= 0 ? t('capHint', { max: fmtLimit(cap) }) : t('fContactsHint')}>
+              <Input type="number" inputMode="numeric" min={cap >= 0 ? 0 : -1} max={cap >= 0 ? cap : undefined} step={1}
+                value={values[f.field]} onChange={e => onChange(f.field, e.target.value)} dir="ltr" />
+            </Field>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}
 
 export default function SubAccountsPage() {
   return <PlanGate feature="allow_sub_accounts"><SubAccountsContent /></PlanGate>
@@ -26,14 +79,28 @@ function SubAccountsContent() {
   const { t, lang, fmtDate } = useT(messages)
   const qc = useQueryClient()
   const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState(EMPTY_FORM)
+  const [form, setForm] = useState({ name: '', email: '', limits: limitValues(null, null) })
+  const [formTouched, setFormTouched] = useState(false)
   const [toSuspend, setToSuspend] = useState(null)
+  const [editing, setEditing] = useState(null) // { account, limits }
+  const [editTouched, setEditTouched] = useState(false)
 
   const { data, isLoading, isError, error, refetch } = useQuery('sub-accounts', () => axios.get('/api/sub-accounts').then(r => r.data))
   const accounts = data?.accounts || []
+  const caps = data?.caps || null
   const activeCount = accounts.filter(a => a.user?.is_active).length
   const seatLimit = typeof data?.limit === 'number' && data.limit > 0 ? data.limit : null
   const seatsFull = data && data.can_create === false
+
+  const openCreate = () => {
+    setForm({ name: '', email: '', limits: limitValues(null, caps) })
+    setFormTouched(false)
+    setShowForm(true)
+  }
+  const openEdit = acc => {
+    setEditing({ account: acc, limits: limitValues(acc, null) })
+    setEditTouched(false)
+  }
 
   const suspendMut = useMutation(
     id => axios.delete(`/api/sub-accounts/${id}`),
@@ -47,19 +114,41 @@ function SubAccountsContent() {
   )
 
   const createMut = useMutation(
-    (body) => axios.post('/api/sub-accounts', body),
+    (body) => axios.post('/api/sub-accounts', body).then(r => r.data),
     {
-      onSuccess: () => {
+      onSuccess: (d, body) => {
         qc.invalidateQueries('sub-accounts')
         setShowForm(false)
-        setForm(EMPTY_FORM)
-        toast.success(t('created'))
+        if (d?.invite_sent === false) toast(t('createdNoInvite'), { icon: '⚠️' })
+        else toast.success(t('createdInvite', { email: body.email }))
       },
       onError: (e) => toast.error(apiError(e, t('createError'))),
     }
   )
 
-  const num = (k) => e => setForm(f => ({ ...f, [k]: parseInt(e.target.value) }))
+  const editMut = useMutation(
+    ({ id, body }) => axios.put(`/api/sub-accounts/${id}`, body),
+    {
+      onSuccess: () => { qc.invalidateQueries('sub-accounts'); setEditing(null); toast.success(t('limitsSaved')) },
+      onError: (e) => toast.error(apiError(e, t('limitsSaveError'))),
+    }
+  )
+
+  const createErrors = limitErrors(form.limits, caps, t)
+  const createValid = !!form.name.trim() && !!form.email.trim() && Object.keys(createErrors).length === 0
+  const editErrors = editing ? limitErrors(editing.limits, caps, t) : {}
+  const editValid = Object.keys(editErrors).length === 0
+
+  const submitCreate = () => {
+    setFormTouched(true)
+    if (!createValid) return
+    createMut.mutate({ name: form.name.trim(), email: form.email.trim(), ...toPayload(form.limits) })
+  }
+  const submitEdit = () => {
+    setEditTouched(true)
+    if (!editing || !editValid) return
+    editMut.mutate({ id: editing.account.id, body: toPayload(editing.limits) })
+  }
 
   return (
     <DashboardLayout title={t('pageTitle')}>
@@ -71,7 +160,7 @@ function SubAccountsContent() {
           actions={
             <>
               <Button variant="secondary" icon={BookOpenIcon} href="/docs/guides/sub-accounts">{t('guide')}</Button>
-              <Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('newAccount')}</Button>
+              <Button icon={PlusIcon} onClick={openCreate} disabled={isLoading || isError}>{t('newAccount')}</Button>
             </>
           }
         />
@@ -99,7 +188,7 @@ function SubAccountsContent() {
             icon={UserGroupIcon}
             title={t('emptyTitle')}
             description={t('emptyDesc')}
-            action={<Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('createFirst')}</Button>}
+            action={<Button icon={PlusIcon} onClick={openCreate}>{t('createFirst')}</Button>}
           />
         ) : (
           <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]">
@@ -113,6 +202,7 @@ function SubAccountsContent() {
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="truncate font-semibold text-ink">{acc.user?.name || '—'}</p>
                         <Badge tone={active ? 'success' : 'danger'} size="sm" dot>{active ? t('active') : t('inactive')}</Badge>
+                        {active && acc.user?.is_verified === false && <Badge tone="warning" size="sm">{t('pendingVerify')}</Badge>}
                       </div>
                       <p className="truncate text-sm text-muted"><span dir="ltr">{acc.user?.email}</span></p>
                       <p className="mt-0.5 text-xs text-muted">{t('createdOn', { date: fmtDate(acc.user?.created_at) })}</p>
@@ -131,7 +221,8 @@ function SubAccountsContent() {
                       </div>
                     ))}
                   </dl>
-                  <div className="flex justify-end px-5 py-3">
+                  <div className="flex flex-wrap justify-end gap-2 px-5 py-3">
+                    <Button size="sm" variant="secondary" icon={AdjustmentsHorizontalIcon} onClick={() => openEdit(acc)}>{t('editLimits')}</Button>
                     {active ? (
                       <Button size="sm" variant="danger-soft" icon={NoSymbolIcon} onClick={() => setToSuspend(acc)}>{t('suspend')}</Button>
                     ) : (
@@ -167,40 +258,44 @@ function SubAccountsContent() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setShowForm(false)}>{t('cancel')}</Button>
-            <Button type="submit" form="sub-form" loading={createMut.isLoading} disabled={!form.name || !form.email || !form.password}>{t('createAccount')}</Button>
+            <Button type="submit" form="sub-form" loading={createMut.isLoading} disabled={!form.name.trim() || !form.email.trim()}>{t('createAccount')}</Button>
           </>
         }
       >
-        <form id="sub-form" className="space-y-5" onSubmit={e => { e.preventDefault(); createMut.mutate(form) }}>
+        <form id="sub-form" className="space-y-5" noValidate onSubmit={e => { e.preventDefault(); submitCreate() }}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('fullName')} required>
               <Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder={t('namePlaceholder')} />
             </Field>
-            <Field label={t('email')} required>
+            <Field label={t('email')} required hint={t('emailHint')}>
               <Input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} placeholder="client@example.com" dir="ltr" />
             </Field>
-            <Field label={t('password')} hint={t('passwordHint')} required className="sm:col-span-2">
-              <Input type="password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} autoComplete="new-password" />
-            </Field>
           </div>
-          <fieldset className="rounded-card border border-line-soft bg-surface-2/60 p-4">
-            <legend className="px-1 text-sm font-medium text-ink">{t('limits')}</legend>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('fNumbers')}>
-                <Input type="number" min={1} value={form.max_instances} onChange={num('max_instances')} dir="ltr" />
-              </Field>
-              <Field label={t('fContacts')} hint={t('fContactsHint')}>
-                <Input type="number" value={form.max_contacts} onChange={num('max_contacts')} dir="ltr" />
-              </Field>
-              <Field label={t('fMessages')} hint={t('fContactsHint')}>
-                <Input type="number" min={-1} value={form.max_messages_month} onChange={num('max_messages_month')} dir="ltr" />
-              </Field>
-              <Field label={t('fCampaigns')} hint={t('fContactsHint')}>
-                <Input type="number" min={-1} value={form.max_campaigns} onChange={num('max_campaigns')} dir="ltr" />
-              </Field>
-            </div>
-          </fieldset>
+          <LimitFields t={t} caps={caps} errors={formTouched ? createErrors : {}}
+            values={form.limits} onChange={(k, v) => setForm(f => ({ ...f, limits: { ...f.limits, [k]: v } }))} />
         </form>
+      </Modal>
+
+      <Modal
+        open={!!editing}
+        onClose={() => setEditing(null)}
+        size="lg"
+        icon={AdjustmentsHorizontalIcon}
+        title={t('editTitle')}
+        description={editing ? t('editDesc', { name: editing.account.user?.name || editing.account.user?.email || t('theClient') }) : ''}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditing(null)}>{t('cancel')}</Button>
+            <Button type="submit" form="sub-edit-form" loading={editMut.isLoading}>{t('saveLimits')}</Button>
+          </>
+        }
+      >
+        {editing && (
+          <form id="sub-edit-form" className="space-y-5" noValidate onSubmit={e => { e.preventDefault(); submitEdit() }}>
+            <LimitFields t={t} caps={caps} errors={editTouched ? editErrors : {}}
+              values={editing.limits} onChange={(k, v) => setEditing(ed => ({ ...ed, limits: { ...ed.limits, [k]: v } }))} />
+          </form>
+        )}
       </Modal>
 
       <ConfirmDialog cancelLabel={t('cancel')}

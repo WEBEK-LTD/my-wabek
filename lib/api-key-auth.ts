@@ -22,6 +22,8 @@ export interface ApiKeyAuth {
   keyId?: string
   /** api_keys.permissions; null/empty = full access (legacy keys) */
   permissions?: string[] | null
+  /** api_keys.created_by (048): who created the key (a team member's id, or the owner's); null = unknown / before 048. */
+  createdBy?: string | null
   /** Dashboard session of a team member (via 'jwt' only): who, and what they may do. */
   actualUserId?: string
   memberRole?: JWTPayload['memberRole']
@@ -79,6 +81,59 @@ export function apiKeyHasPermission(auth: Pick<ApiKeyAuth, 'permissions'>, neede
   return false
 }
 
+/**
+ * A key with every permission (or the legacy empty / '*' list): the only kind
+ * that may do account-level things such as linking a Wix store.
+ */
+export function apiKeyIsFullScope(auth: Pick<ApiKeyAuth, 'via' | 'permissions'>): boolean {
+  if (auth.via === 'legacy_user_key') return true
+  if (auth.via !== 'api_key') return false
+  const perms = Array.isArray(auth.permissions) ? auth.permissions.map(String) : []
+  if (!perms.length || perms.includes('*')) return true
+  return API_KEY_PERMISSIONS.every(p => apiKeyHasPermission(auth, p))
+}
+
+/**
+ * When a team member leaves: deactivates the API keys they created on the
+ * owner's account and removes the Wix store links they made (needs migration
+ * 048's api_keys.created_by / wix_user_links.linked_by; before it, nothing
+ * can be attributed and nothing is changed). Call from the member removal
+ * endpoint (pages/api/team/[id].ts). Never throws.
+ */
+export async function revokeMemberCreatedKeys(ownerId: string, memberId: string): Promise<{ keys: number; wixLinks: number }> {
+  const out = { keys: 0, wixLinks: 0 }
+  if (!ownerId || !memberId || ownerId === memberId) return out
+  const db = supabaseAdmin()
+  try {
+    const { data, error } = await db.from('api_keys')
+      .update({ is_active: false })
+      .eq('user_id', ownerId).eq('created_by', memberId).eq('is_active', true)
+      .select('id')
+    if (error) {
+      if (isMissingDbObject(error)) warnMissingOnce('api_keys.created_by (048)', error)
+      else console.error('[api-key] revoking member keys failed:', error.message)
+    } else {
+      out.keys = data?.length || 0
+    }
+    const keyIds = (data || []).map(r => r.id as string)
+    const { data: links, error: lErr } = await db.from('wix_user_links')
+      .delete().eq('user_id', ownerId).eq('linked_by', memberId).select('id')
+    if (lErr) {
+      if (isMissingDbObject(lErr)) warnMissingOnce('wix_user_links.linked_by (048)', lErr)
+      else console.error('[api-key] removing member Wix links failed:', lErr.message)
+    } else {
+      out.wixLinks = links?.length || 0
+    }
+    if (keyIds.length) {
+      const { data: keyLinks } = await db.from('wix_user_links').delete().eq('user_id', ownerId).in('api_key_id', keyIds).select('id')
+      out.wixLinks += keyLinks?.length || 0
+    }
+  } catch (e) {
+    console.error('[api-key] revokeMemberCreatedKeys error:', (e as Error).message)
+  }
+  return out
+}
+
 function headerKey(req: NextApiRequest): { key: string | null; bearer: string | null } {
   const x = req.headers['x-api-key']
   const auth = req.headers.authorization
@@ -126,13 +181,18 @@ export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
   const db = supabaseAdmin()
   const keyHash = hashApiKey(apiKey)
 
-  const { data: rows } = await db
+  let { data: rows, error: keyErr } = await db
     .from('api_keys')
-    .select('id, user_id, permissions')
+    .select('id, user_id, permissions, created_by')
     .eq('key_hash', keyHash)
     .eq('is_active', true)
     .limit(1)
-  const keyRecord = rows?.[0]
+  if (keyErr && isMissingDbObject(keyErr)) {
+    warnMissingOnce('api_keys.created_by (048)', keyErr)
+    ;({ data: rows } = await db.from('api_keys').select('id, user_id, permissions')
+      .eq('key_hash', keyHash).eq('is_active', true).limit(1) as unknown as { data: typeof rows; error: typeof keyErr })
+  }
+  const keyRecord = rows?.[0] as { id: string; user_id: string; permissions?: unknown; created_by?: string | null } | undefined
   if (keyRecord?.user_id) {
     // A suspended account's keys stop working (same rule as sessions and
     // the legacy key below).
@@ -142,6 +202,7 @@ export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
     return {
       userId: keyRecord.user_id, via: 'api_key', keyId: keyRecord.id,
       permissions: Array.isArray(keyRecord.permissions) ? keyRecord.permissions : null,
+      createdBy: keyRecord.created_by ?? null,
     }
   }
 

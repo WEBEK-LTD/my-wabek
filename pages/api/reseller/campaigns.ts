@@ -10,6 +10,21 @@ import { v4 as uuidv4 } from 'uuid'
 //   POST { instance_id, message, target, scheduled_at?, delay_seconds? }   create (sends the first batch now unless scheduled)
 //   POST { action: 'continue', campaign_id }                              send the next batch (the open page calls this;
 //                                                                          the cron /api/reseller/campaigns-run does it otherwise)
+type DB = ReturnType<typeof supabaseAdmin>
+
+/** Of `userIds`, those with an active (or trialing) subscription — the "active subscribers" audience. */
+async function withActiveSubscription(db: DB, userIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  for (let i = 0; i < userIds.length; i += 500) {
+    const chunk = userIds.slice(i, i + 500)
+    const { data, error } = await db.from('subscriptions').select('user_id')
+      .in('user_id', chunk).in('status', ['active', 'trialing'])
+    if (error) throw new Error(`subscriptions lookup failed: ${error.message}`)
+    for (const r of data || []) out.add(r.user_id as string)
+  }
+  return out
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireOwnerOrRole(req, res)
   if (!user) return
@@ -45,10 +60,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ error: 'Could not load campaigns', code: 'load_failed' })
     }
 
+    let subscriberCount = 0
+    try {
+      subscriberCount = (await withActiveSubscription(db, referredIds)).size
+    } catch (e) {
+      console.error('[reseller/campaigns]', (e as Error).message)
+    }
+
     return res.status(200).json({
       referrals: referredIds,
       referral_count: referredIds.length,
       active_referral_count: (referrals || []).filter(r => r.status === 'active').length,
+      subscriber_count: subscriberCount,
       instances: instances || [],
       campaigns: (campaigns || []).map(({ target_user_ids: _ids, locked_until: _l, ...c }: Record<string, unknown>) => c),
     })
@@ -112,8 +135,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ownReferrals = new Set((refs || []).map(r => r.referred_user_id as string))
 
   let targetUserIds: string[] = []
-  if (target === 'all' || target === 'active' || !target) {
+  if (target === 'all' || !target) {
     targetUserIds = Array.from(ownReferrals)
+  } else if (target === 'active') {
+    // Active subscribers only: referrals with an active / trialing subscription.
+    try {
+      const subs = await withActiveSubscription(db, Array.from(ownReferrals))
+      targetUserIds = Array.from(ownReferrals).filter(id => subs.has(id))
+    } catch (e) {
+      console.error('[reseller/campaigns]', (e as Error).message)
+      return res.status(500).json({ error: 'Could not create the campaign', code: 'server_error' })
+    }
   } else if (Array.isArray(target)) {
     targetUserIds = Array.from(new Set(target.filter((id: unknown): id is string => typeof id === 'string' && ownReferrals.has(id))))
   }

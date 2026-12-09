@@ -47,7 +47,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const BRAND_COLS = 'brand_name, brand_logo, brand_color, brand_secondary_color, custom_domain, favicon_url, support_email, support_whatsapp, hide_powered_by, custom_css, custom_footer'
   let r = await db.from('white_label_settings')
     .select(`${BRAND_COLS}, user_id, domain_verified`)
-    .ilike('custom_domain', cleanDomain).limit(1).maybeSingle()
+    // Unverified claims may coexist with the verified one (migration 048): prefer it.
+    .ilike('custom_domain', cleanDomain).order('domain_verified', { ascending: false }).limit(1).maybeSingle()
   if (r.error && isMissingDbObject(r.error)) {
     // Before migration 043 (no domain_verified): every saved domain is a legacy, accepted one.
     r = await db.from('white_label_settings')

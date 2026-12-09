@@ -1,10 +1,10 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { resolveWixCaller } from '@/lib/wix-auth'
+import { requireWixCaller } from '@/lib/wix-auth'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Authenticated owners only: the QR code is a login credential for the number
-  const caller = await resolveWixCaller(req, res)
+  const caller = await requireWixCaller(req, res, 'instances', 'POST')
   if (!caller) return
 
   const waInstanceId = req.query.wa_instance_id as string

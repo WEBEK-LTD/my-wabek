@@ -66,8 +66,11 @@ function WhiteLabelContent() {
     hide_powered_by: false, custom_css: '', custom_footer: '',
   })
   const [logoError, setLogoError] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState({}) // { brand_logo?: string, favicon_url?: string }
 
-  const { data, isLoading } = useQuery('white-label', () => axios.get('/api/white-label').then(r => r.data))
+  const { data, isLoading, isError, refetch, isFetching } = useQuery('white-label', () => axios.get('/api/white-label').then(r => r.data), { retry: 1 })
+  // Never save over settings we could not load (it would replace them with defaults).
+  const loadFailed = isError && !data
 
   useEffect(() => {
     if (data?.settings && Object.keys(data.settings).length > 0) {
@@ -92,7 +95,12 @@ function WhiteLabelContent() {
           toast.success(t('savedWhiteLabel'))
         }
       },
-      onError: (e) => toast.error(apiError(e, t('saveError'))),
+      onError: (e) => {
+        const msg = apiError(e, t('saveError'))
+        const field = e?.response?.data?.field
+        if (field === 'brand_logo' || field === 'favicon_url') setFieldErrors({ [field]: msg })
+        toast.error(msg)
+      },
     }
   )
 
@@ -108,7 +116,10 @@ function WhiteLabelContent() {
     }
   )
 
-  const set = (key, val) => setForm(f => ({ ...f, [key]: val }))
+  const set = (key, val) => {
+    setForm(f => ({ ...f, [key]: val }))
+    setFieldErrors(fe => (fe[key] ? { ...fe, [key]: undefined } : fe))
+  }
   // DNS instructions come from the server (target host from config, public-suffix-aware host name).
   const savedDomain = data?.domain?.domain || null
   const domainDirty = (form.custom_domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') !== (savedDomain || '')
@@ -128,7 +139,14 @@ function WhiteLabelContent() {
           actions={<Button variant="secondary" icon={BookOpenIcon} href="/docs/guides/white-label">{t('guide')}</Button>}
         />
 
-        {isLoading ? (
+        {loadFailed && (
+          <Notice tone="danger" icon={XCircleIcon} title={t('loadErrorTitle')}
+            action={<Button size="sm" variant="secondary" loading={isFetching} onClick={() => refetch()}>{t('retry')}</Button>}>
+            {t('loadErrorBody')}
+          </Notice>
+        )}
+
+        {loadFailed ? null : isLoading ? (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
             <div className="space-y-5">{[0, 1, 2].map(i => <Skeleton key={i} className="h-56 w-full rounded-panel" />)}</div>
             <Skeleton className="h-80 w-full rounded-panel" />
@@ -143,7 +161,7 @@ function WhiteLabelContent() {
                   <Field label={t('brandName')}>
                     <Input value={form.brand_name} onChange={e => set('brand_name', e.target.value)} placeholder={t('brandNamePlaceholder')} />
                   </Field>
-                  <Field label={t('logoUrl')} hint={t('logoHint')}>
+                  <Field label={t('logoUrl')} hint={t('logoHint')} error={fieldErrors.brand_logo}>
                     <Input value={form.brand_logo} onChange={e => set('brand_logo', e.target.value)} placeholder="https://..." dir="ltr" />
                   </Field>
                   <ColorField label={t('primaryColor')} value={form.brand_color} onChange={v => set('brand_color', v)} />
@@ -151,7 +169,7 @@ function WhiteLabelContent() {
                     <ColorField label={t('bgColor')} value={form.brand_secondary_color} onChange={v => set('brand_secondary_color', v)} />
                     <p className="mt-1 text-xs text-muted">{t('bgColorHint')}</p>
                   </div>
-                  <Field label={t('faviconUrl')} className="sm:col-span-2">
+                  <Field label={t('faviconUrl')} className="sm:col-span-2" error={fieldErrors.favicon_url}>
                     <Input value={form.favicon_url} onChange={e => set('favicon_url', e.target.value)} placeholder="https://..." dir="ltr" />
                   </Field>
                 </div>
@@ -304,7 +322,7 @@ function WhiteLabelContent() {
 
       {/* Sticky save bar */}
       <div className="pointer-events-none sticky bottom-4 z-10 -mt-20 flex justify-end">
-        <Button size="lg" className="pointer-events-auto shadow-hero" loading={saveMut.isLoading} disabled={isLoading} onClick={() => saveMut.mutate(form)}>{t('saveAll')}</Button>
+        <Button size="lg" className="pointer-events-auto shadow-hero" loading={saveMut.isLoading} disabled={isLoading || loadFailed} onClick={() => saveMut.mutate(form)}>{t('saveAll')}</Button>
       </div>
     </DashboardLayout>
   )

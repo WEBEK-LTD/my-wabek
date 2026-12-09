@@ -23,6 +23,7 @@ import {
   campaignStatus, errorStatus, friendlyError, isMemberForbidden, messageStatus, useTeamRole,
 } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
+import { useAuthStore } from '@/lib/store'
 import dict from '@/locales/dashboard/contact-detail'
 import common from '@/locales/dashboard/common-a'
 
@@ -152,7 +153,11 @@ export default function ContactDetailPage() {
   const [aiBusy, setAiBusy] = useState(false)
   const { canWrite, roleLabel, role } = useTeamRole()
   const canEdit = canWrite('contacts')
-  const canSend = role !== 'viewer'
+  // Quick send = an inbox action: owner, team admin, or a member with Inbox edit.
+  const me = useAuthStore(s => s.user)
+  const canSend = !me?.sub_account_of || me.member_role === 'admin' || (
+    me.member_permissions ? me.member_permissions.inbox === 'edit' : role === 'agent'
+  )
 
   const { data, isLoading, isError, error, refetch } = useQuery(
     ['contact', id],
@@ -164,8 +169,13 @@ export default function ContactDetailPage() {
 
   const contact = data?.contact
   const messages: any[] = data?.messages || []
+  const messagesHidden = data?.messages_hidden === true
   const instances: any[] = instancesData?.instances || []
-  const connectedInstance = instances.find(i => i.status === 'connected')
+  // Reply from the number this contact last talked to, else the default number, else any connected one.
+  const connected = instances.filter(i => i.status === 'connected')
+  const connectedInstance = connected.find(i => i.id === data?.last_instance_id)
+    || connected.find(i => i.is_default)
+    || connected[0]
 
   const updateMut = useMutation(
     (body: any) => axios.put(`/api/contacts/${id}`, body),
@@ -251,6 +261,10 @@ export default function ContactDetailPage() {
   }, [campData])
 
   const received = useMemo(() => {
+    // Server-side list (all messages of this contact); older API: from the loaded messages.
+    if (Array.isArray(data?.received_campaigns)) {
+      return [...data.received_campaigns].sort((a, b) => (a.last < b.last ? 1 : -1))
+    }
     const map = new Map<string, { id: string; count: number; last: string; status: string }>()
     for (const m of messages) {
       if (!m.campaign_id) continue
@@ -259,10 +273,11 @@ export default function ContactDetailPage() {
       else { cur.count++; if (m.created_at > cur.last) { cur.last = m.created_at; cur.status = m.status } }
     }
     return Array.from(map.values()).sort((a, b) => (a.last < b.last ? 1 : -1))
-  }, [messages])
+  }, [messages, data])
 
-  const inbound = messages.filter(m => m.direction !== 'outbound').length
-  const outbound = messages.length - inbound
+  // Totals over all messages (server-side), not just the 50 loaded.
+  const inbound = typeof data?.stats?.inbound === 'number' ? data.stats.inbound : messages.filter(m => m.direction !== 'outbound').length
+  const outbound = typeof data?.stats?.outbound === 'number' ? data.stats.outbound : messages.length - inbound
 
   if (isLoading || !id) return (
     <DashboardLayout title={t('page_title')}>
@@ -297,7 +312,7 @@ export default function ContactDetailPage() {
 
   const displayName = contact.name || contact.phone
   const state = contact.is_blocked ? { label: t('st_blocked'), tone: 'danger' as const } : contact.opted_out ? { label: t('st_opted_out'), tone: 'warning' as const } : { label: t('st_active'), tone: 'success' as const }
-  const lastActivity = messages[0]?.created_at
+  const lastActivity = data?.stats?.last_activity || messages[0]?.created_at
 
   return (
     <DashboardLayout title={displayName}>
@@ -424,6 +439,7 @@ export default function ContactDetailPage() {
 
           {/* ── Activity column ────────────────────────── */}
           <div className="min-w-0 space-y-4">
+            {canSend && (
             <Card>
               <CardHeader title={t('quick_title')} icon={PaperAirplaneIcon}
                 subtitle={connectedInstance ? t('quick_from', { name: connectedInstance.display_name || connectedInstance.phone_number }) : undefined} />
@@ -434,8 +450,6 @@ export default function ContactDetailPage() {
                   <p className="text-sm text-muted">{t('cant_blocked')}</p>
                 ) : contact.opted_out ? (
                   <p className="text-sm text-muted">{t('cant_opted_out')}</p>
-                ) : !canSend ? (
-                  <p className="text-sm text-muted">{t('cant_role')}</p>
                 ) : (
                   <div className="flex items-end gap-2">
                     <div className="min-w-0 flex-1">
@@ -446,18 +460,22 @@ export default function ContactDetailPage() {
                     <Button size="icon" icon={PaperAirplaneIcon} loading={sendingMsg} disabled={!quickMsg.trim()} onClick={sendMsg} aria-label={t('send')} className="rtl:-scale-x-100" />
                   </div>
                 )}
-                {connectedInstance && !contact.is_blocked && !contact.opted_out && canSend && (
+                {connectedInstance && !contact.is_blocked && !contact.opted_out && (
                   <p className="mt-2 text-xs text-muted">{t('send_hint')}</p>
                 )}
               </div>
             </Card>
+            )}
 
             <Card padding="none">
               <CardHeader className="px-5 pt-5 sm:px-6" title={t('history_title')} icon={InboxIcon}
                 subtitle={messages.length ? t('history_sub', { n: fmtNum(messages.length) }) : undefined}
                 action={messages.length ? <Button size="sm" variant="ghost" href={`/dashboard/chat?contact=${id}`}>{t('full_chat')}</Button> : undefined} />
               <div className="mt-4 max-h-[560px] overflow-y-auto border-t border-line-soft bg-surface-2/50 px-4 py-4 sm:px-6">
-                {messages.length === 0 ? (
+                {messagesHidden ? (
+                  <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('history_hidden_title')}
+                    description={t('history_hidden_desc')} />
+                ) : messages.length === 0 ? (
                   <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('no_messages_title')}
                     description={t('no_messages_desc')} />
                 ) : (

@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
-import { verifyWixInstance, getWixInstanceParam, getLinkedUserId, wixAppConfigured } from '@/lib/wix-auth'
+import { verifyWixInstance, getWixInstanceParam, getLinkedUserId, magicLinkAllowed, wixAppConfigured } from '@/lib/wix-auth'
 
 // "Open full dashboard" from the Wix app page. The account is derived from a
 // VERIFIED (signed) Wix instance → wix_user_links; a user_id in the request
@@ -15,6 +15,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const userId = await getLinkedUserId(wix.instanceId)
   if (!userId) return res.status(404).json({ error: 'Store not connected' })
+  // Only the Wix site owner, for the account the Wix app created for them.
+  // A regular WABEK account linked to this store signs in normally.
+  if (!(await magicLinkAllowed(userId, wix))) {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || ''
+    return res.status(403).json({ error: 'Please sign in to your WABEK dashboard directly.', code: 'wix_sign_in_required', url: `${appUrl}/auth/login` })
+  }
 
   const db = supabaseAdmin()
   const { data: user } = await db.from('users').select('id, email, role, is_active').eq('id', userId).maybeSingle()

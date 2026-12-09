@@ -41,12 +41,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'POST') {
+    // Only the ACCOUNT OWNER links a store (a link lets that Wix site act on
+    // the account; a team member's link would outlive their membership).
+    if (user.actualUserId) return res.status(403).json({ error: 'Only the account owner can link a Wix store', code: 'owner_only' })
     // Proof of the store is a SIGNED Wix instance; a bare wix_instance_id is not accepted
     if (!wixAppConfigured(res)) return
     const wix = verifyWixInstance(getWixInstanceParam(req))
     if (!wix) return res.status(400).json({ error: 'A valid Wix session is required. Please open the app from your Wix dashboard.' })
 
-    const result = await linkWixInstance(user.userId, wix.instanceId)
+    const result = await linkWixInstance(user.userId, wix.instanceId, { linkedBy: user.userId })
     if (result === 'taken') return res.status(409).json({ error: 'This Wix store is already linked to another account' })
     return res.status(200).json({ success: true })
   }

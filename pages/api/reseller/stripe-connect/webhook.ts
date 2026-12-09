@@ -1,28 +1,33 @@
 /**
- * Stripe Connect webhook — subscriptions that resellers sell on their OWN
- * connected Stripe account (direct charges, created by POST /api/billing
- * action=checkout with reseller_id). The platform webhook
+ * Stripe Connect webhook (LEGACY) — subscriptions that resellers sell on
+ * their connected Stripe account (direct charges, created by POST
+ * /api/billing action=checkout with reseller_id). Connect is closed to new
+ * resellers; existing Connect resellers keep it working. The platform webhook
  * (/api/billing/webhook) ignores every event that carries `event.account`.
  *
  * Handled (all for connected accounts only):
  *   checkout.session.completed      → activate subscription + plan
  *   invoice.payment_succeeded       → (first payment and every renewal)
- *                                      extend plan_expires_at + record the
- *                                      reseller earning exactly once
+ *                                      extend plan_expires_at
  *   customer.subscription.updated / deleted / paused / resumed
  *                                   → status / cancel / period changes
  *
+ * No reseller earning is recorded: these are direct charges WITHOUT an
+ * application fee, so the whole payment is already on the reseller's account
+ * and the platform never collected anything to share.
+ *
  * Trust model: the connected account comes from the signed event; it must
  * belong to the reseller in the subscription metadata, the user must be that
- * reseller's referral, and the plan must be one the reseller sells.
- * Idempotency: processed_stripe_events (shared with the platform webhook) +
- * the unique (reseller_id, payment_ref) index on reseller_earnings (028).
+ * reseller's referral, and the plan must be one the reseller sells. A NEW
+ * subscription must also pass resellerGrantProblem (reseller allowed to sell,
+ * USD price of this reseller plan, at least its price).
+ * Idempotency: processed_stripe_events (shared with the platform webhook).
  */
 import { NextApiRequest, NextApiResponse } from 'next'
 import Stripe from 'stripe'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
-import { applySubscriptionState, mapStripeStatus, recordResellerEarning, BillingCycle } from '@/lib/stripe'
+import { applySubscriptionState, mapStripeStatus, resellerGrantProblem, BillingCycle } from '@/lib/stripe'
 
 export const config = { api: { bodyParser: false } }
 
@@ -91,6 +96,11 @@ async function retrieveSub(stripe: Stripe, id: string, accountId: string): Promi
 }
 
 async function syncSub(db: DB, sub: Stripe.Subscription, ctx: ConnectContext, accountId: string) {
+  const problem = await resellerGrantProblem(db, { resellerId: ctx.resellerId, planId: ctx.planId, storedSubId: sub.id, sub })
+  if (problem) {
+    console.warn(`[connect-webhook] subscription ${sub.id} of reseller ${ctx.resellerId} not granted: ${problem}`)
+    return null
+  }
   return applySubscriptionState(db, {
     userId: ctx.userId,
     planId: ctx.planId,
@@ -113,7 +123,6 @@ async function processEvent(stripe: Stripe, db: DB, event: Stripe.Event, account
       const ctx = await resolveContext(db, accountId, { ...(sub.metadata || {}), ...(session.metadata || {}) }, event.id, true)
       if (!ctx) return
       await syncSub(db, sub, ctx, accountId)
-      // Earnings are recorded from invoice.payment_succeeded only (once per invoice).
       return
     }
 
@@ -126,17 +135,8 @@ async function processEvent(stripe: Stripe, db: DB, event: Stripe.Event, account
       const ctx = await resolveContext(db, accountId, sub.metadata, event.id, false)
       if (!ctx) return
       // Renewal: the retrieved subscription carries the new period end.
-      const synced = await syncSub(db, sub, ctx, accountId)
-      if (synced && invoice.amount_paid > 0) {
-        await recordResellerEarning(db, {
-          resellerId: ctx.resellerId,
-          userId: ctx.userId,
-          planId: ctx.planId,
-          cycle: synced.cycle,
-          amountCents: invoice.amount_paid,
-          paymentRef: invoice.id,
-        })
-      }
+      // No reseller earning: the payment is entirely on the reseller's account.
+      await syncSub(db, sub, ctx, accountId)
       return
     }
 
@@ -202,8 +202,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Idempotency: first writer wins; duplicates are acknowledged and skipped.
   // processed_stripe_events (migration 027/028) missing → process without
-  // the dedupe table (previous behaviour); reseller_earnings' payment_ref
-  // check still guards the balance where its unique index exists.
+  // the dedupe table (previous behaviour; syncing a subscription twice is
+  // harmless).
   let claimed = false
   const { error: dupErr } = await db.from('processed_stripe_events').insert({ id: event.id })
   if (dupErr) {
