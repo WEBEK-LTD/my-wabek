@@ -41,8 +41,8 @@ export function fallbackPlans(t: PlanT): PublicPlan[] {
   const f = (p: string) => [1, 2, 3, 4, 5].map(i => t(`fb_${p}_f${i}` as keyof typeof messages.en))
   return [
     { id: 'free', name: t('fb_free_name'), price_monthly: 0, price_yearly: 0, is_popular: false, sort_order: 0, features: f('free'), cta_text: t('fb_cta_free') },
-    { id: 'starter', name: t('fb_starter_name'), price_monthly: 29, price_yearly: 23 * 12, is_popular: true, sort_order: 1, features: f('starter'), cta_text: t('fb_cta_trial'), badge: t('mk_most_popular') },
-    { id: 'pro', name: t('fb_pro_name'), price_monthly: 79, price_yearly: 63 * 12, is_popular: false, sort_order: 2, features: f('pro'), cta_text: t('fb_cta_trial') },
+    { id: 'starter', name: t('fb_starter_name'), price_monthly: 29, price_yearly: 23 * 12, is_popular: true, sort_order: 1, features: f('starter'), badge: t('mk_most_popular') },
+    { id: 'pro', name: t('fb_pro_name'), price_monthly: 79, price_yearly: 63 * 12, is_popular: false, sort_order: 2, features: f('pro') },
     { id: 'business', name: t('fb_business_name'), price_monthly: 199, price_yearly: 159 * 12, is_popular: false, sort_order: 3, features: f('business'), cta_text: t('fb_cta_sales'), cta_href: '/support#contact' },
   ]
 }
@@ -99,6 +99,33 @@ export function maxYearlySaving(plans: PublicPlan[]): number {
 /** Which plan to emphasise: the one flagged popular, else none. */
 const isFeatured = (p: PublicPlan) => !!p.is_popular
 
+/** Free-trial length of a plan when the plan row publishes one (plans.trial_days), else 0. */
+export const trialDays = (p: PublicPlan) => Math.max(0, Math.floor(num(p.trial_days)))
+
+/** Limits at or above this are placeholders for "no limit" (e.g. 1,000,000 contacts). */
+export const UNLIMITED_FROM = 1_000_000
+
+/**
+ * FAQ answer that depends on a plan flag (e.g. allow_white_label): names the
+ * live plans that include it, or a generic answer while the live plans are
+ * unknown (fallback catalogue / column not published).
+ */
+export function featureFaqAnswer(
+  state: { plans: PublicPlan[]; loading: boolean; isFallback: boolean },
+  column: string,
+  locale: string,
+  text: { some: (names: string) => string; generic: () => string; none: () => string },
+): string {
+  if (state.loading || state.isFallback || !state.plans.some(p => typeof p[column] === 'boolean')) return text.generic()
+  const names = state.plans.filter(p => p[column] === true).map(p => p.name)
+  if (!names.length) return text.none()
+  try {
+    return text.some(new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(names))
+  } catch {
+    return text.some(names.join(', '))
+  }
+}
+
 export interface PlanCardsProps {
   plans: PublicPlan[]
   loading: boolean
@@ -109,7 +136,7 @@ export interface PlanCardsProps {
   maxFeatures?: number
   /** Strings that differ between pages. */
   labels?: { cta?: string; ctaFree?: string }
-  /** Pricing-page notes: "Free forever", trial / yearly billing line, "No credit card required". */
+  /** Pricing-page notes: "Free forever" / trial / billing line, and "No credit card required" under the Free plan. */
   notes?: boolean
   className?: string
 }
@@ -166,8 +193,16 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
         const price = useYearly ? yearly : monthly
         const features = Array.isArray(p.features) ? p.features : []
         const shown = maxFeatures ? features.slice(0, maxFeatures) : features
-        const cta = p.cta_text || (free ? labels?.ctaFree || t('plan_start_free') : labels?.cta || t('plan_start_trial'))
-        const ctaHref = p.cta_href || (/sales/i.test(String(p.cta_text || '')) ? '/support#contact' : '/auth/register')
+        const trial = free ? 0 : trialDays(p)
+        const cta = p.cta_text || (free ? labels?.ctaFree || t('plan_start_free') : trial ? t('plan_start_trial') : labels?.cta || t('plan_choose', { name: p.name }))
+        const ctaHref = p.cta_href || '/auth/register'
+        // Self-serve paid plans get the billing line; a "contact sales" card does not.
+        const selfServe = !p.cta_href || p.cta_href === '/auth/register'
+        const note = free ? t('free_forever')
+          : useYearly ? t('billed_yearly', { total: formatPrice(yearly) })
+          : !selfServe ? ''
+          : trial ? t('trial', { n: trial })
+          : t('billed_monthly')
         const badge = p.badge || (featured ? t('mk_most_popular') : '')
         return (
           <article
@@ -194,10 +229,8 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
                 <span dir="ltr">≈ {formatPrice(yearly / 12)}</span> {t('mk_per_month')}
               </p>
             )}
-            {notes && (
-              <p className={cn('-mt-2 text-[13px] font-medium', featured ? 'text-brand-green' : 'text-brand-ink')}>
-                {free ? t('free_forever') : useYearly ? t('billed_yearly', { total: formatPrice(yearly) }) : t('trial')}
-              </p>
+            {notes && note && (
+              <p className={cn('-mt-2 text-[13px] font-medium', featured ? 'text-brand-green' : 'text-brand-ink')}>{note}</p>
             )}
             {p.description && <p dir="auto" className={cn('text-[15px] leading-[1.8]', featured ? 'text-deep-muted' : 'text-body')}>{p.description}</p>}
             {shown.length > 0 && (
@@ -220,7 +253,7 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
               >
                 {cta}
               </Button>
-              {notes && !free && <p className={cn('text-center text-xs', featured ? 'text-deep-muted' : 'text-muted')}>{t('no_card')}</p>}
+              {notes && free && <p className={cn('text-center text-xs', featured ? 'text-deep-muted' : 'text-muted')}>{t('no_card')}</p>}
             </div>
           </article>
         )
@@ -247,9 +280,11 @@ const FEATURE_COLUMNS: [string, string][] = [
 type CompareRow = { label: string; cells: (boolean | string)[] }
 
 /**
- * Builds the comparison rows from the plan columns themselves:
- * max_* limits (-1 = unlimited), allow_* flags, then the plans' feature lists.
- * Only columns present in the API response produce rows.
+ * Builds the comparison rows from the plan columns themselves: max_* limits
+ * (negative or ≥ UNLIMITED_FROM = unlimited) and allow_* flags. Only columns
+ * present in the API response produce rows. The admin-written feature lists
+ * are free text ("Everything in Starter", "API access"…) that cannot be
+ * compared reliably, so they stay on the plan cards only.
  */
 export function buildComparison(plans: PublicPlan[], t: (k: string) => string, fmt: (n: number) => string = n => n.toLocaleString('en-US')): { limits: CompareRow[]; features: CompareRow[] } {
   const present = (col: string) => plans.some(p => p[col] !== undefined && p[col] !== null)
@@ -259,7 +294,7 @@ export function buildComparison(plans: PublicPlan[], t: (k: string) => string, f
       const v = p[col]
       if (v === undefined || v === null) return '—'
       const n = num(v)
-      if (n < 0) return t('mk_limit_unlimited')
+      if (n < 0 || n >= UNLIMITED_FROM) return t('mk_limit_unlimited')
       if (n === 0) return '—'
       return fmt(n)
     }),
@@ -269,17 +304,6 @@ export function buildComparison(plans: PublicPlan[], t: (k: string) => string, f
     label: t(key),
     cells: plans.map(p => p[col] === true),
   }))
-
-  // Feature lists written by the admin for each plan (union, in first-seen order).
-  const seen = new Set<string>()
-  const listed: string[] = []
-  for (const p of plans) for (const f of Array.isArray(p.features) ? p.features : []) {
-    const k = String(f).trim()
-    if (k && !seen.has(k.toLowerCase())) { seen.add(k.toLowerCase()); listed.push(k) }
-  }
-  for (const f of listed) {
-    features.push({ label: f, cells: plans.map(p => (Array.isArray(p.features) ? p.features : []).some(x => String(x).trim().toLowerCase() === f.toLowerCase())) })
-  }
   return { limits, features }
 }
 

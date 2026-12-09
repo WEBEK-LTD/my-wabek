@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { ClockIcon } from '@heroicons/react/24/outline'
 import type { BlogPost } from '@/lib/blog-posts'
+import { getPostContent, readMinutes } from '@/lib/blog-translations'
 import { cn } from '@/components/ui/utils'
 import { localeFor, translate, useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/blog'
@@ -69,23 +70,51 @@ export function CategoryPill({ cat, label, className }: { cat: string; label: st
 
 export function PostMeta({ post, className }: { post: BlogPost; className?: string }) {
   const { t, lang, fmtNumber } = useT(messages)
+  // Reading time of the text shown in this language (a translated summary is much shorter).
+  const minutes = readMinutes(getPostContent(post.slug, lang) || post.content)
   return (
     <span className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted', className)}>
       <time dateTime={new Date(post.date).toString() !== 'Invalid Date' ? new Date(post.date).toISOString().slice(0, 10) : undefined}>{formatPostDate(post.date, lang)}</time>
       <span aria-hidden="true">·</span>
-      <span className="inline-flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtNumber(post.readTime)} {t('blog_min_read')}</span>
+      <span className="inline-flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtNumber(minutes)} {t('blog_min_read')}</span>
     </span>
   )
 }
 
+/** Same Unsplash photo at other widths (`w=` parameter), for srcset. */
+function unsplashSrcSet(url: string): string | undefined {
+  if (!/^https:\/\/images\.unsplash\.com\//.test(url) || !/[?&]w=\d+/.test(url)) return undefined
+  return [400, 800, 1200, 1600].map(w => `${url.replace(/([?&]w=)\d+/, `$1${w}`)} ${w}w`).join(', ')
+}
+
 /** Cover image, or a branded gradient tile when a post has none. */
-export function PostCover({ post, alt, className }: { post: BlogPost; alt: string; className?: string }) {
+export function PostCover({ post, alt, className, sizes = '(min-width: 1024px) 400px, (min-width: 640px) 50vw, 100vw', priority }: {
+  post: BlogPost
+  alt: string
+  className?: string
+  /** `sizes` for the responsive image (layout width of the cover). */
+  sizes?: string
+  /** Above the fold (article header): load eagerly. */
+  priority?: boolean
+}) {
   const [failed, setFailed] = useState(false)
   return (
     <div className={cn('relative overflow-hidden bg-deep-panel', className)}>
       {post.image && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={post.image} alt={alt} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
+        <img
+          src={post.image}
+          srcSet={unsplashSrcSet(post.image)}
+          sizes={sizes}
+          width={800}
+          height={450}
+          alt={alt}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+          {...(priority ? { fetchpriority: 'high' } : {})}
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+        />
       ) : (
         <div aria-hidden="true" className="h-full w-full bg-[radial-gradient(80%_100%_at_100%_0%,#12B5BE,rgba(18,181,190,0)_60%),radial-gradient(60%_80%_at_0%_100%,#8BE07A55,transparent_60%)]" />
       )}

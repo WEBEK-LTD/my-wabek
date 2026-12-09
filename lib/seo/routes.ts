@@ -3,6 +3,8 @@
  * Kept apart from config.ts because it pulls in the blog posts.
  */
 import { posts } from '@/lib/blog-posts'
+import { isFullTranslation } from '@/lib/blog-translations'
+import { SEO_LANGS, type SeoLang } from './config'
 
 export interface SeoRoute {
   path: string
@@ -14,6 +16,8 @@ export interface SeoRoute {
   lastmod?: string
   image?: string
   kind: 'page' | 'post' | 'legal'
+  /** Languages the page fully exists in (blog posts whose other translations are summaries); default all. */
+  langs?: SeoLang[]
 }
 
 const isoDate = (raw: string): string | undefined => {
@@ -44,6 +48,7 @@ export const SEO_ROUTES: SeoRoute[] = [
   ...posts.map(p => ({
     path: '/blog/' + p.slug, label: 'Blog: ' + p.title, priority: '0.8', changefreq: 'monthly' as const,
     lastmod: isoDate(p.date), image: p.image, kind: 'post' as const,
+    langs: SEO_LANGS.filter(l => isFullTranslation(p.slug, l, p.content)),
   })),
   ...STATIC_ROUTES.slice(7),
 ]

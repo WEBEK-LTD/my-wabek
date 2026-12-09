@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { ArrowRightIcon, DocumentMagnifyingGlassIcon } from '@heroicons/react/24/outline'
+import { ArrowRightIcon, DocumentMagnifyingGlassIcon, LanguageIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button, EmptyState, Skeleton } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
@@ -11,7 +11,8 @@ import { Prose, withHeadingIds } from '@/components/marketing/Prose'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/blog'
 import { posts } from '@/lib/blog-posts'
-import { getPostContent } from '@/lib/blog-translations'
+import { getPostContent, isFullTranslation } from '@/lib/blog-translations'
+import { SEO_LANGS, type SeoLang } from '@/lib/seo/config'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
 
@@ -33,10 +34,16 @@ export default function BlogPost() {
 
   // Article HTML is repository-authored (lib/blog-posts.ts, lib/blog-translations.ts), never user input.
   const translatedContent = post ? getPostContent(post.slug, lang) : null
-  const { html, headings } = useMemo(
-    () => withHeadingIds(post ? translatedContent || post.content : ''),
-    [post, translatedContent],
-  )
+  const { html, headings } = useMemo(() => {
+    const raw = post ? translatedContent || post.content : ''
+    // The product name follows the brand of the domain (the WHMCS module keeps its real name).
+    return withHeadingIds(brandName ? raw.replace(/\bWABEK\b(?! WhatsApp)/g, brandName) : raw)
+  }, [post, translatedContent, brandName])
+  // Translations shorter than half the English article are summaries: they link to the full
+  // English article and get no hreflang alternate (only full versions are announced).
+  const fullLangs: SeoLang[] = post ? SEO_LANGS.filter(l => isFullTranslation(post.slug, l, post.content)) : []
+  const isFull = (fullLangs as string[]).includes(lang)
+  const isSummary = !!translatedContent && !isFull
   const contentDir = translatedContent ? dir : 'ltr'
   const toc = headings.filter(h => h.level === 2)
 
@@ -110,6 +117,7 @@ export default function BlogPost() {
         imageAlt={view.title}
         crumbs={[{ name: t('blog_title'), path: '/blog' }, { name: view.title, path: '/blog/' + post.slug }]}
         article={{ published: isoDay(post.date), section: view.category }}
+        alternates={isFull ? fullLangs : false}
       />
       <MarketingPage active="/blog" lang={lang} dir={dir}>
         <article>
@@ -130,7 +138,7 @@ export default function BlogPost() {
                 </div>
               </div>
             </div>
-            <PostCover post={post} alt={view.title} className="mx-auto mt-8 aspect-[21/9] max-w-5xl rounded-panel shadow-hero" />
+            <PostCover post={post} alt={view.title} sizes="(min-width: 1024px) 1024px, 100vw" priority className="mx-auto mt-8 aspect-[21/9] max-w-5xl rounded-panel shadow-hero" />
           </header>
 
           {/* Body + TOC */}
@@ -146,6 +154,14 @@ export default function BlogPost() {
                   </ol>
                 </details>
               )}
+              {isSummary && (
+                <p className="mx-auto mb-8 flex max-w-[720px] flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-line bg-surface-2 px-4 py-3 text-sm text-body">
+                  <LanguageIcon className="h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />
+                  <span>{t('summary_notice')}</span>
+                  {/* Full page load: ?lang=en renders the article in English (and switches the site language). */}
+                  <a href={`/blog/${post.slug}?lang=en`} hrefLang="en" className="font-semibold">{t('summary_link')}</a>
+                </p>
+              )}
               <Prose dir={contentDir} className="mx-auto max-w-[720px]" dangerouslySetInnerHTML={{ __html: html }} />
 
               <div className="relative mx-auto mt-14 max-w-[720px] overflow-hidden rounded-panel bg-[#04282C] p-8 text-center text-deep-ink">
@@ -159,7 +175,7 @@ export default function BlogPost() {
             </div>
 
             {toc.length > 1 && (
-              <aside className="hidden lg:block">
+              <div className="hidden lg:block">
                 <nav aria-label={t('mk_toc')} className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto">
                   <p className="mb-3 px-3 text-xs font-semibold text-muted">{t('mk_toc')}</p>
                   <ol className="flex flex-col gap-0.5" dir={contentDir}>
@@ -179,7 +195,7 @@ export default function BlogPost() {
                     ))}
                   </ol>
                 </nav>
-              </aside>
+              </div>
             )}
           </div>
         </article>

@@ -35,9 +35,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         favicon_url: notLegacy(brand.favicon_url),
         brand_color: brand.primary_color || brand.brand_color || null,
       }
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+      // Browser cache only (the answer depends on ?domain / Host): brand changes show within a minute.
+      res.setHeader('Cache-Control', 'private, max-age=60')
       return res.status(200).json({ settings: settings.brand_logo || settings.brand_name ? settings : null })
     }
+    res.setHeader('Cache-Control', 'private, max-age=60')
     return res.status(200).json({ settings: null })
   }
 

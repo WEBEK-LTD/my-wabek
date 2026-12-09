@@ -21,7 +21,7 @@ export const translations: Record<string, Record<string, string>> = {
     hero_subtitle: 'Send bulk campaigns, build smart chatbots, manage a shared team inbox, automate customer journeys, and track every result, all from one platform.',
     hero_cta: 'Start Free, No Credit Card',
     hero_cta2: 'Explore All Features',
-    hero_note: 'Free plan available. 14-day Pro trial. Cancel anytime.',
+    hero_note: "Free plan available. No credit card required.",
     stat_messages: 'Messages per month',
     stat_uptime: 'Platform uptime',
     stat_delivery: 'Message delivery',
@@ -375,7 +375,6 @@ export const translations: Record<string, Record<string, string>> = {
     footer_company: 'Company',
     footer_legal: 'Legal',
     footer_rights: 'All rights reserved.',
-    footer_proprietary: 'Proprietary Software. Unauthorized use prohibited.',
     footer_built_by: 'Proudly built with care by webek.org',
 
     // ── App shell / navigation ──
@@ -515,7 +514,7 @@ export const translations: Record<string, Record<string, string>> = {
     hero_subtitle: 'أرسل حملات جماعية، وأنشئ روبوتات محادثة ذكية، وأدِر صندوق وارد مشتركًا لفريقك، وأتمِت رحلات العملاء، وتابع النتائج كلها من منصة واحدة.',
     hero_cta: 'ابدأ مجانًا، دون بطاقة ائتمان',
     hero_cta2: 'استكشف جميع المزايا',
-    hero_note: 'تتوفر باقة مجانية وتجربة مجانية لمدة 14 يومًا، ويمكنك الإلغاء في أي وقت.',
+    hero_note: "تتوفر باقة مجانية دون الحاجة إلى بطاقة ائتمان.",
     stat_messages: 'رسالة شهريًا',
     stat_uptime: 'جاهزية المنصة',
     stat_delivery: 'تسليم الرسائل',
@@ -859,7 +858,6 @@ export const translations: Record<string, Record<string, string>> = {
     footer_company: 'الشركة',
     footer_legal: 'الشؤون القانونية',
     footer_rights: 'جميع الحقوق محفوظة.',
-    footer_proprietary: 'برنامج مملوك، ويُحظر استخدامه دون تصريح.',
     footer_built_by: 'صُنع بعناية لدى webek.org',
 
     // ── App shell / navigation ──
@@ -999,7 +997,7 @@ export const translations: Record<string, Record<string, string>> = {
     hero_subtitle: "Envoyez des campagnes en masse, créez des chatbots intelligents, gérez une boîte de réception d'équipe, automatisez les parcours clients depuis une seule plateforme.",
     hero_cta: 'Commencer gratuitement, sans carte bancaire',
     hero_cta2: 'Explorer les fonctionnalités',
-    hero_note: 'Plan gratuit disponible. Essai Pro 14 jours. Annulez à tout moment.',
+    hero_note: "Offre gratuite disponible. Aucune carte bancaire requise.",
     stat_messages: 'Messages par mois',
     stat_uptime: 'Disponibilité plateforme',
     stat_delivery: 'Livraison messages',
@@ -1343,7 +1341,6 @@ export const translations: Record<string, Record<string, string>> = {
     footer_company: 'Entreprise',
     footer_legal: 'Légal',
     footer_rights: 'Tous droits réservés.',
-    footer_proprietary: 'Logiciel propriétaire. Utilisation non autorisée interdite.',
     footer_built_by: 'Conçu avec soin via webek.org',
 
     // ── App shell / navigation ──
@@ -1483,7 +1480,7 @@ export const translations: Record<string, Record<string, string>> = {
     hero_subtitle: 'Toplu kampanyalar gönderin, akıllı chatbotlar oluşturun, ekip gelen kutusunu yönetin, müşteri yolculuklarını otomatikleştirin, hepsi tek platformdan.',
     hero_cta: 'Ücretsiz Başla, Kredi Kartı Gerekmez',
     hero_cta2: 'Tüm Özellikleri Keşfet',
-    hero_note: 'Ücretsiz plan mevcut. 14 gün Pro deneme. İstediğiniz zaman iptal.',
+    hero_note: "Ücretsiz plan mevcut. Kredi kartı gerekmez.",
     stat_messages: 'Aylık mesaj',
     stat_uptime: 'Platform erişilebilirliği',
     stat_delivery: 'Mesaj teslimi',
@@ -1827,7 +1824,6 @@ export const translations: Record<string, Record<string, string>> = {
     footer_company: 'Şirket',
     footer_legal: 'Yasal',
     footer_rights: 'Tüm haklar saklıdır.',
-    footer_proprietary: 'Tescilli Yazılım. İzinsiz kullanım yasaktır.',
     footer_built_by: 'Özenle webek.org tarafından yapıldı',
 
     // ── App shell / navigation ──
@@ -2010,12 +2006,14 @@ export const SHELL_ROUTE_RE = /^\/(dashboard|admin)(\/|$)/
 
 /**
  * Attribute LANG_INIT_SCRIPT puts on <html> when the stored language is not
- * the language public pages are pre-rendered in (Arabic). While it is set,
- * LANG_PENDING_CSS hides the page content; _app removes it right after the
- * first client render in the stored language, so en/fr/tr visitors never
- * see the Arabic server HTML. The page itself still hydrates in Arabic, so
- * there is no hydration mismatch. A CSS animation reveals the content after
- * 1.2s in any case (e.g. if the JavaScript bundle fails to load).
+ * the language the page was server-rendered in (<html lang> from the server).
+ * Public pages are rendered in the visitor's language cookie when there is
+ * one (lib/seo/server.ts), so this only happens when the cookie is missing or
+ * out of date. While it is set, LANG_PENDING_CSS hides the page content; _app
+ * removes it right after the first client render in the stored language. The
+ * page still hydrates in the server language, so there is no hydration
+ * mismatch. A CSS animation reveals the content after 1.2s in any case (e.g.
+ * if the JavaScript bundle fails to load).
  */
 export const LANG_PENDING_ATTR = 'data-lang-pending'
 
@@ -2028,7 +2026,7 @@ export const LANG_PENDING_CSS =
  * LANG_PENDING_ATTR, see above). Skipped when the server fixed the language
  * from the route (data-lang-fixed). Reads localStorage, then the cookie.
  */
-export const LANG_INIT_SCRIPT = `(function(){try{var r=document.documentElement;if(r.hasAttribute('data-lang-fixed'))return;var l=null;try{l=localStorage.getItem('wabek_lang')||localStorage.getItem('lang')}catch(e){}if(!l){var m=document.cookie.match(/(?:^|;\\s*)${LANG_COOKIE}=([a-z]{2})/);l=m&&m[1]}if(['en','ar','fr','tr'].indexOf(l)<0)l='${DEFAULT_LANG}';r.lang=l;r.dir=l==='ar'?'rtl':'ltr';if(l!=='${DEFAULT_LANG}'&&!/^\\/(dashboard|admin)(\\/|$)/.test(location.pathname))r.setAttribute('${LANG_PENDING_ATTR}','')}catch(e){}})();`
+export const LANG_INIT_SCRIPT = `(function(){try{var r=document.documentElement;if(r.hasAttribute('data-lang-fixed'))return;var l=null;try{l=localStorage.getItem('wabek_lang')||localStorage.getItem('lang')}catch(e){}if(!l){var m=document.cookie.match(/(?:^|;\\s*)${LANG_COOKIE}=([a-z]{2})/);l=m&&m[1]}if(['en','ar','fr','tr'].indexOf(l)<0)l='${DEFAULT_LANG}';var s=r.lang||'${DEFAULT_LANG}';r.lang=l;r.dir=l==='ar'?'rtl':'ltr';if(l!==s&&!/^\\/(dashboard|admin)(\\/|$)/.test(location.pathname))r.setAttribute('${LANG_PENDING_ATTR}','')}catch(e){}})();`
 
 export type Language = keyof typeof translations
 export type TranslationKey = keyof typeof translations['en']

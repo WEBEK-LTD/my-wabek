@@ -39,7 +39,7 @@
   /* Brand */
   --brand-teal:  18 181 190;   /* #12B5BE */
   --brand-green: 139 224 122;  /* #8BE07A */
-  --brand-ink:   11 138 146;   /* #0B8A92 icons & large text only */
+  --brand-ink:   11 125 133;   /* #0B7D85  4.9:1 on surface, 4.5:1 on bg (AA text) */
   --link:        9 122 129;    /* #097A81  4.7:1 on bg (AA body text) */
   --link-hover:  6 102 108;    /* #06666C */
   --chip:        221 243 239;  /* #DDF3EF */
@@ -88,7 +88,7 @@
   --deep:          2 22 25;
   --deep-2:        14 108 114;
 
-  --brand-ink:   95 214 208;   /* #5FD6D0 */
+  --brand-ink:   95 214 208;   /* #5FD6D0  8.7:1 on surface */
   --link:        95 214 208;   /* 8.7:1 on surface */
   --link-hover:  139 224 122;
   --chip:        13 68 72;     /* #0D4448 */

@@ -33,8 +33,12 @@ export interface PageHeadInput {
   imageAlt?: string
   type?: 'website' | 'article'
   noindex?: boolean
-  /** Set false for pages that exist in one language only. */
-  alternates?: boolean
+  /**
+   * Set false for pages that exist in one language only, or list the
+   * languages the page really exists in (e.g. a blog post whose other
+   * translations are summaries).
+   */
+  alternates?: boolean | SeoLang[]
   breadcrumbs?: Breadcrumb[]
   faq?: FaqItem[]
   article?: ArticleInput
@@ -217,9 +221,12 @@ export function buildPageHead(i: PageHeadInput): HeadModel {
   const noindex = !c.indexSite || !!override.noindex || !!i.noindex
   const robots = noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1'
 
-  const alternates = i.alternates === false || noindex ? [] : [
-    ...SEO_LANGS.map(l => ({ hrefLang: l, href: langUrl(c.siteUrl, i.path, l) })),
-    { hrefLang: 'x-default', href: langUrl(c.siteUrl, i.path, null) },
+  const altLangs: SeoLang[] = Array.isArray(i.alternates) ? SEO_LANGS.filter(l => (i.alternates as SeoLang[]).includes(l)) : i.alternates === false ? [] : [...SEO_LANGS]
+  // x-default: the bare URL when it is one of the versions, else the first listed language.
+  const xDefault = altLangs.includes(DEFAULT_SEO_LANG) ? null : altLangs[0]
+  const alternates = altLangs.length < 2 || noindex ? [] : [
+    ...altLangs.map(l => ({ hrefLang: l, href: langUrl(c.siteUrl, i.path, l) })),
+    { hrefLang: 'x-default', href: langUrl(c.siteUrl, i.path, xDefault) },
   ]
 
   const explicitImage = override.og_image || i.image || c.ogImage
@@ -232,7 +239,7 @@ export function buildPageHead(i: PageHeadInput): HeadModel {
     ...(description ? [{ key: 'og:description', property: 'og:description', content: description }] : []),
     { key: 'og:url', property: 'og:url', content: canonical },
     { key: 'og:locale', property: 'og:locale', content: OG_LOCALE[lang] },
-    ...SEO_LANGS.filter(l => l !== lang && i.alternates !== false).map(l => ({ key: 'og:locale:alternate:' + l, property: 'og:locale:alternate', content: OG_LOCALE[l] })),
+    ...altLangs.filter(l => l !== lang && altLangs.length > 1).map(l => ({ key: 'og:locale:alternate:' + l, property: 'og:locale:alternate', content: OG_LOCALE[l] })),
     ...(image ? [
       { key: 'og:image', property: 'og:image', content: image },
       { key: 'og:image:alt', property: 'og:image:alt', content: i.imageAlt || title },

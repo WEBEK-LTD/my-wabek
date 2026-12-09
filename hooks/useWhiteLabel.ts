@@ -99,7 +99,8 @@ export function useWhiteLabel() {
     'white-label-public',
     () => {
       const host = window.location.hostname
-      return axios.get(`/api/white-label/public?domain=${encodeURIComponent(host)}&_t=${Date.now()}`).then(r => r.data)
+      // Cacheable (the API sets Cache-Control): no cache-busting parameter.
+      return axios.get(`/api/white-label/public?domain=${encodeURIComponent(host)}`).then(r => r.data)
     },
     { enabled: mounted, staleTime: 300000, retry: false }
   )
