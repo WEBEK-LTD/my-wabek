@@ -110,7 +110,7 @@ export function IconTile({ icon: Icon, tone = 'brand', size = 'md', className }:
 export interface MiniRow {
   /** Plain colour dot (legacy). Ignored when `avatar` or `icon` is set. */
   color?: string
-  /** Example person: image shown as a round avatar (illustrative, see public/brand/avatars). */
+  /** Example person: image shown as a round avatar (illustrative, see public/brand/people). */
   avatar?: string
   /** Presence dot on the avatar. */
   status?: 'online' | 'away'

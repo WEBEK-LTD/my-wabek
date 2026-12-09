@@ -37,7 +37,7 @@ export function ProductPreview() {
               <span className="truncate">/campaigns/winter-sale</span>
             </div>
             <div className="hidden shrink-0 sm:block">
-              <AvatarGroup size="xs" people={[{ name: 'Sara', src: '/brand/avatars/sara.svg' }, { name: 'Karim', src: '/brand/avatars/karim.svg' }]} />
+              <AvatarGroup size="xs" people={[{ name: 'Sara', src: '/brand/people/sara.jpg' }, { name: 'Karim', src: '/brand/people/karim.jpg' }]} />
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
