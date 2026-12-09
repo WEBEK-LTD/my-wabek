@@ -13,6 +13,7 @@ import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import messages from '@/locales/public/about'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
+import { YallappPartner } from '@/components/marketing/YallappPartner'
 
 
 type Key = keyof typeof messages.en
@@ -141,6 +142,9 @@ export default function AboutPage() {
           </ul>
         </div>
       </Section>
+
+      {/* Official partner: Yallapp */}
+      <YallappPartner className="pt-4" />
 
       {/* WEBEK services */}
       <Section eyebrow={<span dir="ltr">WEBEK LTD</span>} title={tx('services_title')} subtitle={tx('services_sub')} className="pt-4">
