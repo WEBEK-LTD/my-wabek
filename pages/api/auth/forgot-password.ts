@@ -1,10 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { authRateLimitAsync, hitRateLimit, getClientIp } from '@/lib/middleware'
-import { sendOtpWhatsApp } from '@/lib/otp-sender'
-import { sendEmail } from '@/lib/email'
-import { renderEmail, loadEmailSettings, getUserEmailLang } from '@/lib/email-templates'
-import crypto from 'crypto'
+import { sendPasswordResetLink } from '@/lib/auth-flows'
 
 // Identical response whether or not the account exists (no enumeration).
 const GENERIC = { success: true, message: 'If an account exists for this email, a reset link has been sent.' }
@@ -27,39 +24,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const db = supabaseAdmin()
-    const { data: user } = await db.from('users').select('id, email, name, phone, is_active').eq('email', normalized).maybeSingle()
+    const { data: user } = await db.from('users').select('id, email, name, is_active').eq('email', normalized).maybeSingle()
     if (!user || user.is_active === false) return res.status(200).json(GENERIC)
 
-    // Only the newest link is valid.
-    await db.from('system_logs').delete().eq('action', 'password_reset_token').eq('user_id', user.id)
-
-    const token = crypto.randomBytes(32).toString('hex')
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex')
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString()
-
-    await db.from('system_logs').insert({
-      user_id: user.id,
-      action: 'password_reset_token',
-      resource: 'token_hash',
-      resource_id: tokenHash,
-      details: { expires_at: expiresAt },
-    })
-
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
-    const resetUrl = `${appUrl}/auth/reset-password?token=${token}`
-
-    const { brand } = await loadEmailSettings()
-
-    let sent = false
-    if (user.phone) {
-      const msg = `🔐 *${brand.name} Password Reset*\n\nReset your password:\n${resetUrl}\n\n⏱️ Expires in 1 hour.`
-      sent = await sendOtpWhatsApp(user.phone, msg)
-    }
-    if (!sent) {
-      const mail = await renderEmail('password_reset', await getUserEmailLang(user.id), { name: user.name, url: resetUrl })
-      sent = await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text })
-    }
-    if (!sent) console.warn('[forgot-password] no delivery channel available for user', user.id)
+    // The link goes to the account's email address only. The phone number
+    // stored on an account is never verified as belonging to its owner, so a
+    // link that can take over the account is never sent there.
+    await sendPasswordResetLink(user)
   } catch (err) {
     console.error('[forgot-password] error:', err)
   }

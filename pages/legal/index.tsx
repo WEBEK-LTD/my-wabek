@@ -3,28 +3,24 @@ import Link from 'next/link'
 import { ArrowLeftIcon, BuildingOffice2Icon, CreditCardIcon, DocumentTextIcon, EnvelopeIcon, EyeIcon, LockClosedIcon, ScaleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { IconTile } from '@/components/marketing/Blocks'
-import { localeFor, useT } from '@/lib/i18n-local'
+import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
-import { legalText } from '@/lib/legal-i18n'
+import { legalText, legalUpdatedDate, LEGAL_UPDATED } from '@/lib/legal-i18n'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
 
 
-const DOCS: { href: string; icon: React.ElementType; n: 1 | 2 | 3 | 4 | 5; date: string }[] = [
-  { href: '/legal/privacy', icon: ShieldCheckIcon, n: 1, date: '2025-05-01' },
-  { href: '/legal/terms', icon: DocumentTextIcon, n: 2, date: '2025-05-01' },
-  { href: '/legal/refund', icon: CreditCardIcon, n: 3, date: '2025-05-01' },
-  { href: '/legal/license', icon: LockClosedIcon, n: 4, date: '2025-05-01' },
-  { href: '/legal/accessibility', icon: EyeIcon, n: 5, date: '2025-05-01' },
+const DOCS: { href: string; icon: React.ElementType; n: 1 | 2 | 3 | 4 | 5 }[] = [
+  { href: '/legal/privacy', icon: ShieldCheckIcon, n: 1 },
+  { href: '/legal/terms', icon: DocumentTextIcon, n: 2 },
+  { href: '/legal/refund', icon: CreditCardIcon, n: 3 },
+  { href: '/legal/license', icon: LockClosedIcon, n: 4 },
+  { href: '/legal/accessibility', icon: EyeIcon, n: 5 },
 ]
 
 export default function LegalIndexPage() {
   const { lang, dir } = useT(messages)
   const T = (k: string) => legalText('index', lang, k)
-  // "May 2025"
-  const month = (iso: string) => {
-    try { return new Intl.DateTimeFormat(localeFor(lang), { year: 'numeric', month: 'long' }).format(new Date(iso)) } catch { return iso }
-  }
 
   return (<>
     <PageSeo title={T('title')} description={T('subtitle')} crumbs={[{ name: T('title'), path: '/legal' }]} />
@@ -46,7 +42,7 @@ export default function LegalIndexPage() {
                 <div className="flex min-w-0 flex-1 flex-col gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-semibold text-ink">{T(`doc${doc.n}_title`)}</h2>
-                    <span className="rounded-full bg-surface-3 px-2.5 py-0.5 text-xs text-muted">{T('updated')}: <time dateTime={doc.date}>{month(doc.date)}</time></span>
+                    <span className="rounded-full bg-surface-3 px-2.5 py-0.5 text-xs text-muted">{T('updated')}: <time dateTime={LEGAL_UPDATED}>{legalUpdatedDate(lang)}</time></span>
                   </div>
                   <p className="text-[15px] leading-relaxed text-body">{T(`doc${doc.n}_desc`)}</p>
                   <span className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-link">

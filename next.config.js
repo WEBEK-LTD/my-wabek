@@ -1,3 +1,19 @@
+const docsManifest = require('./content/docs/manifest.json')
+
+// /docs/<section> (and /en/docs/<section>) has no page of its own: send it to
+// the section's first page, in sidebar order.
+function docsSectionRedirects() {
+  const out = []
+  for (const section of docsManifest.sections || []) {
+    const first = section.pages && section.pages[0] && section.pages[0].slug
+    if (!first || first === section.id) continue
+    for (const base of ['/docs', '/en/docs']) {
+      out.push({ source: `${base}/${section.id}`, destination: `${base}/${first}`, permanent: false })
+    }
+  }
+  return out
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async redirects() {
@@ -11,6 +27,7 @@ const nextConfig = {
       { source: '/refund', destination: '/legal/refund', permanent: true },
       { source: '/license', destination: '/legal/license', permanent: true },
       { source: '/accessibility', destination: '/legal/accessibility', permanent: true },
+      ...docsSectionRedirects(),
     ]
   },
   env: {

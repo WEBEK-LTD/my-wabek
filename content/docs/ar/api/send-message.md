@@ -22,6 +22,7 @@ POST /api/v1/send
 |---|---|
 | `X-API-Key` | مفتاحك (أو `Authorization: Bearer <key>`) |
 | `Content-Type` | `application/json` |
+| `Idempotency-Key` | اختيارية. قيمة فريدة لكل رسالة (من 8 إلى 100 حرف: حروف وأرقام و`. _ : -`). إذا أُعيد الطلب بالمفتاح نفسه خلال 24 ساعة، تُعاد نتيجة الطلب الأول (مع `"idempotent_replay": true`) ولا تُرسل الرسالة مرتين. |
 
 ## جسم الطلب
 
@@ -29,7 +30,7 @@ POST /api/v1/send
 |---|---|---|---|
 | `to` | string | نعم | رقم المستلم بالصيغة الدولية، أرقام فقط مع رمز الدولة (مثل `966500000000`). يُقبل `phone` بديلًا. |
 | `message` | string | نعم | نص الرسالة. |
-| `instance_id` | string | لا | معرّف الرقم المرسِل. إن لم يُحدَّد يُستخدم أقدم رقم متصل في حسابك. |
+| `instance_id` | string | لا | معرّف الرقم المرسِل. إن لم يُحدَّد يُستخدم رقمك **الافتراضي** إذا كان متصلًا، وإلا أقدم رقم متصل في حسابك. |
 | `template` | string | لا | اسم قالب معتمد يُستخدم إذا كان المستلم خارج نافذة الـ 24 ساعة (Cloud API). |
 | `template_params` | object أو array | لا | معاملات نص القالب، تُستخدم مع `template`: كائن للمعاملات المسمّاة (`{"customer_name": "Sara"}`) أو مصفوفة للمعاملات المرقّمة (`["Sara", "1042"]` ← `{{1}}` و`{{2}}`). |
 | `template_language` | string | لا | رمز لغة القالب المعتمدة كما يظهر في WhatsApp Manager تمامًا (مثل `ar` أو `en` أو `en_US`). |
@@ -69,6 +70,7 @@ POST /api/v1/send
 |---|---|---|
 | `success` | boolean | `true` عند قبول الرسالة للإرسال |
 | `message_id` | string أو null | معرّف الرسالة لدى واتساب (قد يكون `null` لبعض رسائل واتساب ويب) |
+| `idempotent_replay` | boolean | يظهر (`true`) فقط عندما تكون هذه النتيجة المحفوظة لطلب سابق بنفس `Idempotency-Key` |
 
 تُحفظ الرسالة في صندوق الوارد كرسالة صادرة.
 
@@ -80,6 +82,7 @@ POST /api/v1/send
 | `401` | `{"error": "Invalid API key"}` | مفتاح غير صالح |
 | `403` | `{"error": "Recipient has opted out", "code": "opted_out"}` | حد الباقة، أو إلغاء اشتراك، أو حظر؛ وأيضًا `plan_no_api` / `permission_denied` |
 | `404` | `{"error": "No connected WhatsApp instance"}` | لا يوجد رقم في الحساب |
+| `409` | `{"error": "A request with this Idempotency-Key is still in progress", "code": "idempotency_in_progress"}` | طلب آخر بنفس `Idempotency-Key` لم ينتهِ بعد. انتظر ثم أعد المحاولة بالمفتاح نفسه |
 | `422` | انظر أدناه | خارج النافذة وفشلت كل محاولات القالب |
 | `429` | `{"error": "Too many requests", "code": "rate_limited", "retryAfter": 60}` مع ترويسة `Retry-After` | تجاوزت حد الطلبات |
 | `502` | `{"error": "Failed to send message", "detail": "..."}` | رفض مزوّد واتساب الرسالة |

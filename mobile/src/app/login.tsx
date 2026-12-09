@@ -54,7 +54,10 @@ export default function Login() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setError(t('err_login'))
       else if (e instanceof ApiError && e.status === 403 && e.data.requiresVerification && typeof e.data.userId === 'string') {
-        router.push({ pathname: '/verify', params: { userId: e.data.userId, purpose: 'registration' } })
+        // Email not verified yet: the code was emailed (unless codeSent is false).
+        pendingLogin.email = email.trim().toLowerCase()
+        pendingLogin.password = password
+        router.push({ pathname: '/verify', params: { userId: e.data.userId, purpose: 'registration', method: 'email', email: typeof e.data.email === 'string' ? e.data.email : '', sent: e.data.codeSent === false ? '0' : '1' } })
       } else if (e instanceof ApiError && e.status === 403) setError(t('err_suspended'))
       else setError(errText(e))
     } finally {

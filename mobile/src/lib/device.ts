@@ -15,3 +15,6 @@ export async function deviceFingerprint(): Promise<string> {
 
 /** Credentials of the sign-in waiting for its code (memory only, never stored) — used to resend the code. */
 export const pendingLogin: { email: string; password: string } = { email: '', password: '' }
+
+/** The sign-up waiting for its email code (memory only) — posting it again re-sends the code. */
+export const pendingRegistration: { name: string; email: string; password: string; phone: string } = { name: '', email: '', password: '', phone: '' }

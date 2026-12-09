@@ -9,6 +9,7 @@ import { useErrorText } from '@/lib/useApi'
 import { AuthShell } from '@/components/AuthShell'
 import { Btn, Field, T } from '@/components/ui'
 import { C } from '@/lib/theme'
+import { pendingRegistration } from '@/lib/device'
 
 export default function Register() {
   const { t } = useI18n()
@@ -30,13 +31,16 @@ export default function Register() {
     if (cleanPhone && !/^\+?\d{8,15}$/.test(cleanPhone)) return setError(t('err_invalid_phone'))
     setBusy(true)
     try {
-      const r = await api<{ token?: string; requiresVerification?: boolean; userId?: string }>('/api/auth/register', {
+      const body = { name: name.trim(), email: email.trim().toLowerCase(), password, phone: cleanPhone ? (cleanPhone.startsWith('+') ? cleanPhone : `+${cleanPhone}`) : '' }
+      const r = await api<{ token?: string; requiresVerification?: boolean; userId?: string; email?: string; codeSent?: boolean }>('/api/auth/register', {
         method: 'POST',
         auth: false,
-        body: { name: name.trim(), email: email.trim().toLowerCase(), password, phone: cleanPhone ? (cleanPhone.startsWith('+') ? cleanPhone : `+${cleanPhone}`) : '' },
+        body,
       })
       if (r.requiresVerification && r.userId) {
-        router.replace({ pathname: '/verify', params: { userId: r.userId, purpose: 'registration', method: 'whatsapp', phone: cleanPhone } })
+        // The code is emailed: it proves the address belongs to you.
+        Object.assign(pendingRegistration, body)
+        router.replace({ pathname: '/verify', params: { userId: r.userId, purpose: 'registration', method: 'email', email: r.email || body.email, sent: r.codeSent === false ? '0' : '1' } })
       } else if (r.token) {
         await completeSignIn(r.token)
         router.replace('/home')

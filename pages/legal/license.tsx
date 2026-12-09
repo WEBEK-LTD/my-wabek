@@ -2,7 +2,8 @@ import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { LegalLayout } from '@/components/marketing/LegalLayout'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
-import { legalList, legalText, legalToc } from '@/lib/legal-i18n'
+import { legalList, legalText, legalToc, LEGAL_UPDATED, legalUpdatedLabel } from '@/lib/legal-i18n'
+import { useActiveLegalChipIntoView } from '@/components/legal/LegalDocument'
 import { withSeo } from '@/lib/seo/server'
 
 export default function LicensePage() {
@@ -11,6 +12,7 @@ export default function LicensePage() {
   const { lang, dir } = useT(messages)
   const L = (k: string) => legalText('license', lang, k)
   const LL = (k: string) => legalList('license', lang, k)
+  useActiveLegalChipIntoView('/legal/license', lang)
 
   return (
     <LegalLayout
@@ -22,8 +24,8 @@ export default function LicensePage() {
       eyebrow={L('t2')}
       title={L('t1')}
       description={L('t3')}
-      updated={L('t4')}
-      meta={<><span className="rounded-full bg-violet-bg px-3 py-1 text-xs font-medium text-violet" dir="ltr">Proprietary</span><span className="rounded-full bg-chip px-3 py-1 text-xs font-medium text-chip-ink" dir="ltr">webek.org</span></>}
+      updated={<time dateTime={LEGAL_UPDATED}>{legalUpdatedLabel(lang)}</time>}
+      meta={<><span className="rounded-full bg-violet-bg px-3 py-1 text-xs font-medium text-violet" dir="ltr">Proprietary</span><span className="rounded-full bg-chip px-3 py-1 text-xs font-medium text-chip-ink" dir="ltr">WEBEK LTD</span></>}
     >
 
       {/* Owner box */}
@@ -34,7 +36,7 @@ export default function LicensePage() {
         <p className="mb-1.5 text-sm font-bold">
           {L('t5')}
         </p>
-        <p className="owner-name mb-2 text-[32px] font-bold leading-none" dir="ltr">webek.org</p>
+        <p className="owner-name mb-2 text-[32px] font-bold leading-none" dir="ltr">WEBEK LTD</p>
         <p className="text-[13px]">
           {L('t6')}
         </p>
@@ -91,7 +93,7 @@ export default function LicensePage() {
       </div>
 
       <div className="lfooter">
-        <p className="text-sm font-bold text-ink">WABEK — webek.org</p>
+        <p className="text-sm font-bold text-ink">© {new Date().getFullYear()} WEBEK LTD — WABEK</p>
         <p className="text-xs text-violet">
           {L('t21')}
         </p>

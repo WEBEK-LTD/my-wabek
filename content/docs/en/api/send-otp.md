@@ -27,6 +27,8 @@ WABEK generates a random **6-digit** code, stores it hashed, and sends it to the
 |---|---|---|---|
 | `phone` | string | Yes | Recipient number in international format (digits only). `to` is accepted as an alias. |
 | `purpose` | string | No | `verification` (default), `login` or `transaction` |
+| `instance_id` | string | No | ID of one of your connected numbers to send from (see `GET /api/v1/instances`) |
+| `brand_name` | string | No | Name shown above the code in WhatsApp Web messages, e.g. your store name. Letters, digits, spaces and `& ' -` only, at most 40 characters (anything else is removed) |
 
 ## Code properties
 
@@ -36,12 +38,16 @@ WABEK generates a random **6-digit** code, stores it hashed, and sends it to the
 | Validity | 10 minutes by default (may vary with platform settings) |
 | Use | Single use |
 | Attempts | At most 5 wrong attempts, then the code is invalidated |
-| Storage | SHA-256 hash; the code itself is never stored |
+| Storage | Keyed hash (HMAC-SHA256); the code itself is never stored |
+| Sending limits | 1 code per number per minute and 5 per number per hour (`429` + `Retry-After`) |
 
 ## Sending number
 
-- If the platform has a dedicated verification-code number configured, the code is sent from it.
-- Otherwise it is sent from one of your connected numbers, preferring WhatsApp Web numbers.
+The code is always sent from **your own** connected numbers:
+
+- the number given in `instance_id`, if it is yours and connected;
+- otherwise your **default** number;
+- otherwise a connected WhatsApp Web number, else your first connected number.
 - On Cloud API numbers the code is sent through an approved **Authentication** template. See [The verification-code template](/docs/getting-started/messaging-window).
 
 > **Note:** The text of the code message is fixed and cannot be customized from this endpoint. If you want your own branded text, generate the code yourself and send it with [Send a message](/docs/api/send-message) using the `code` field.
@@ -64,10 +70,15 @@ WABEK generates a random **6-digit** code, stores it hashed, and sends it to the
 | Status | Response | Cause |
 |---|---|---|
 | `400` | `{"error": "phone required"}` | Missing number |
+| `400` | `{"success": false, "error": "Invalid phone number", "code": "invalid_phone"}` | The number has fewer than 7 or more than 15 digits |
 | `401` | `{"error": "Invalid API key"}` | Invalid key |
 | `403` | `{"success": false, "error": "Recipient has opted out", "code": "opted_out"}` | The recipient opted out or is blocked in your account (also `plan_no_api` / `permission_denied`) |
-| `429` | `{"error": "Too many requests", ...}` + `Retry-After` | Request limit exceeded |
-| `500` | Internal error | No connected number, or every Authentication template attempt failed |
+| `409` | `{"success": false, "error": "Failed to send verification code", "code": "no_instance"}` | You have no connected WhatsApp number (or `instance_id` isn't one of yours) |
+| `429` | `{"error": "Too many requests", ...}` + `Retry-After` | Request limit exceeded (per number, or per key per hour) |
+| `500` | `{"success": false, "error": "Failed to send verification code", "code": "internal"}` | The code could not be created |
+| `502` | `{"success": false, "error": "Failed to send verification code", "code": "template_failed"}` | WhatsApp refused the message. `code` is `template_failed` (no approved Authentication template worked), `outside_window` (no template configured and the recipient is outside the 24-hour window) or `send_failed` |
+
+When sending fails the code is invalidated, so it can never be verified.
 
 ## Examples
 
