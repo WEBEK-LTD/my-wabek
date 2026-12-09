@@ -1,7 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { issueSession } from '@/lib/auth'
 import { authRateLimitAsync } from '@/lib/middleware'
+import { magicLoginKey } from '@/lib/auth'
+import { completeSignIn, requireSecondFactor } from '@/lib/auth-flows'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -14,10 +15,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const db = supabaseAdmin()
-    const key = `magic_login_${token}`
 
     // One-time use: delete-and-return, so only one request can win the token.
-    const { data: deleted } = await db.from('system_settings').delete().eq('key', key).select('value')
+    const { data: deleted } = await db.from('system_settings').delete().eq('key', magicLoginKey(token)).select('value')
     const record = deleted?.[0]
     if (!record?.value) return res.status(401).json({ error: 'Invalid or expired link' })
 
@@ -32,7 +32,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!user) return res.status(401).json({ error: 'Invalid or expired link' })
     if (user.is_active === false) return res.status(403).json({ error: 'Account suspended' })
 
-    const authToken = await issueSession(res, user)
+    // Same two-step verification as a password sign-in.
+    const second = await requireSecondFactor(req, user)
+    if (second) return res.status(second.status).json(second.body)
+
+    const authToken = await completeSignIn(req, res, user, 'login_magic_link')
     return res.status(200).json({
       success: true,
       token: authToken,

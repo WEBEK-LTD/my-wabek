@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
+import { magicLoginKey } from '@/lib/auth'
 import { verifyWixInstance, getWixInstanceParam, getLinkedUserId, wixAppConfigured } from '@/lib/wix-auth'
 
 // "Open full dashboard" from the Wix app page. The account is derived from a
@@ -22,10 +23,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Never mint platform-admin sessions from a Wix store
   if (user.role === 'admin') return res.status(403).json({ error: 'Please sign in to the dashboard directly' })
 
-  // One-time magic token — valid 5 minutes (consumed by /api/auth/magic-verify)
+  // One-time magic token — valid 5 minutes (consumed by /api/auth/magic-verify).
+  // Only its hash is stored, so a database read can't be turned into a sign-in.
   const token = randomBytes(32).toString('hex')
   await db.from('system_settings').upsert({
-    key:        `magic_login_${token}`,
+    key:        magicLoginKey(token),
     value:      { user_id: user.id, email: user.email, created_at: new Date().toISOString() },
     updated_at: new Date().toISOString(),
   }, { onConflict: 'key' })

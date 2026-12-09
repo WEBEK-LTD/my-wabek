@@ -25,7 +25,12 @@ export default function MagicLogin() {
     })
       .then(r => r.json())
       .then(d => {
-        if (d.success) {
+        if (d.requiresOtp && d.userId) {
+          // Two-step verification is on: enter the code on the sign-in page.
+          const q = new URLSearchParams({ otp: d.userId, m: d.method || '', via: 'magic' })
+          if (redirect !== '/dashboard') q.set('redirect', redirect)
+          router.replace(`/auth/login?${q.toString()}`)
+        } else if (d.success) {
           // The server set the HttpOnly session cookie. Keep only the profile
           // (persisted) — the token itself is never written to storage.
           if (d.user) useAuthStore.getState().setUser(d.user)

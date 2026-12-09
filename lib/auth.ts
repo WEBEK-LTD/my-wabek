@@ -104,6 +104,15 @@ export function sessionCookie(token: string): string {
   return `wabek_token=${token}; HttpOnly; Path=/; Max-Age=${SESSION_MAX_AGE}; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`
 }
 
+/** Add a Set-Cookie header without dropping cookies already set on this response. */
+export function appendSetCookie(res: NextApiResponse, cookie: string): void {
+  const prev = res.getHeader('Set-Cookie')
+  const list = Array.isArray(prev) ? prev.map(String) : prev ? [String(prev)] : []
+  // One value per cookie name: a later write replaces an earlier one.
+  const name = cookie.split('=')[0]
+  res.setHeader('Set-Cookie', [...list.filter(c => c.split('=')[0] !== name), cookie])
+}
+
 /** Sign a token for a DB user row, set the httpOnly cookie, and return the token. */
 export async function issueSession(
   res: NextApiResponse,
@@ -115,7 +124,7 @@ export async function issueSession(
     role: user.role === 'admin' ? 'admin' : 'user',
     tv: typeof user.token_version === 'number' ? user.token_version : 0,
   })
-  res.setHeader('Set-Cookie', sessionCookie(token))
+  appendSetCookie(res, sessionCookie(token))
   // Lets the SPA swap its stored bearer token when a session is rotated.
   res.setHeader('X-Session-Token', token)
   return token
@@ -386,8 +395,78 @@ export function generateApiKey(): { key: string; prefix: string; hash: string } 
   return { key, prefix, hash }
 }
 
+// ── Account creation (shared by every sign-up path) ──────────────────────────
+export interface NewUserFields {
+  email: string
+  name: string
+  /** '' for accounts that sign in with a provider only (no password). */
+  passwordHash: string
+  phone?: string | null
+  isVerified: boolean
+  avatarUrl?: string
+  referredBy?: string | null
+}
+
+export type CreatedUser = {
+  id: string; email: string; name: string; role: string; token_version?: number | null
+  plan_id?: string | null; trial_ends_at?: string | null; language?: string | null
+  [k: string]: unknown
+}
+
+/**
+ * Insert a new user the same way for every sign-up path (email + password,
+ * Google / Facebook / GitHub): Free plan, the default trial, an API key.
+ */
+export async function createUserAccount(f: NewUserFields): Promise<{ ok: true; user: CreatedUser } | { ok: false; error: string }> {
+  const { supabaseAdmin } = await import('./supabase')
+  const { getSetting } = await import('./settings')
+  const { v4: uuidv4 } = await import('uuid')
+  const db = supabaseAdmin()
+
+  const { data: freePlan } = await db.from('plans').select('id').eq('name', 'Free').limit(1)
+  const rawDays = Number(await getSetting('default_trial_days', 14))
+  const trialDays = Number.isFinite(rawDays) && rawDays >= 0 ? rawDays : 14
+
+  const row: Record<string, unknown> = {
+    id: uuidv4(),
+    email: f.email,
+    name: f.name,
+    phone: f.phone || null,
+    password_hash: f.passwordHash,
+    role: 'user',
+    plan_id: freePlan?.[0]?.id || null,
+    api_key: generateApiKey().key,
+    is_active: true,
+    is_verified: f.isVerified,
+    trial_ends_at: new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString(),
+    referred_by: f.referredBy || null,
+    ...(f.avatarUrl ? { avatar_url: f.avatarUrl } : {}),
+  }
+  let { data, error } = await db.from('users').insert(row).select().single()
+  if (error && f.avatarUrl && /avatar_url/.test(error.message || '')) {
+    // Before migration 043 there is no avatar_url column: sign up without the picture.
+    const { avatar_url: _a, ...withoutAvatar } = row
+    ;({ data, error } = await db.from('users').insert(withoutAvatar).select().single())
+  }
+  if (error || !data) {
+    console.error('[auth] user insert failed:', error?.message)
+    return { ok: false, error: 'Failed to create user' }
+  }
+  const user = data as CreatedUser
+  return { ok: true, user: { ...user, token_version: user.token_version ?? 0 } }
+}
+
+/**
+ * system_settings key of a one-time magic sign-in token (Wix "open dashboard"):
+ * only the SHA-256 of the token is stored, never the token itself.
+ */
+export function magicLoginKey(token: string): string {
+  return `magic_login_${createHash('sha256').update(token).digest('hex')}`
+}
+
 // ── OAuth (Supabase) user linking ─────────────────────────────────────────────
 export const ALLOWED_OAUTH_PROVIDERS = ['google', 'github', 'facebook'] as const
+export type OAuthProvider = typeof ALLOWED_OAUTH_PROVIDERS[number]
 
 export interface SupabaseOAuthUser {
   email?: string | null
@@ -401,9 +480,19 @@ export interface SupabaseOAuthUser {
  * Only verified emails from allow-listed OAuth providers are accepted —
  * otherwise anyone could sign up to Supabase with email+password using a
  * victim's address and be linked to the victim's account.
+ *
+ * Linking to an existing local account:
+ *  - verified account → signed in (the provider and the account agree on who
+ *    owns the address);
+ *  - account whose email was NEVER verified → it may have been created by
+ *    someone who does not own the address, waiting for the owner to show up
+ *    (pre-registration hijack). The provider has just proved ownership, so the
+ *    owner takes the account over: the password and the (unverified) phone
+ *    chosen at sign-up are removed, pending codes and sessions are revoked, and
+ *    the account becomes verified. Whoever set that password can't use it any more.
  */
 export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promise<
-  | { ok: true; user: { id: string; email: string; name: string; role: string; token_version?: number | null }; avatar: string }
+  | { ok: true; user: CreatedUser; avatar: string; claimed?: boolean }
   | { ok: false; status: number; error: string; code: string }
 > {
   const provider = oauthUser?.app_metadata?.provider
@@ -431,12 +520,30 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
 
   if (existing) {
     if (existing.is_active === false) return { ok: false, status: 403, error: 'Account suspended', code: 'account_suspended' }
+    let user: CreatedUser = existing
+    let claimed = false
+    if (existing.is_verified === false) {
+      const patch = { password_hash: '', phone: null, is_verified: true, failed_login_attempts: 0, locked_until: null }
+      const { error: claimErr } = await db.from('users').update(patch).eq('id', existing.id)
+      if (claimErr) {
+        console.error('[oauth] claiming unverified account failed:', claimErr.message)
+        return { ok: false, status: 500, error: 'Server error', code: 'server_error' }
+      }
+      await db.from('otp_pending').update({ is_used: true }).eq('user_id', existing.id).eq('is_used', false)
+      const tv = await bumpTokenVersion(existing.id)
+      user = { ...existing, ...patch, token_version: tv ?? existing.token_version }
+      claimed = true
+      try {
+        const { logAction } = await import('./middleware')
+        await logAction({ userId: existing.id, action: 'oauth_claimed_unverified_account', details: { provider } })
+      } catch { /* best effort */ }
+    }
     if (avatar && avatar !== existing.avatar_url) {
       // Best effort: users.avatar_url only exists from migration 043.
       const { error: avErr } = await db.from('users').update({ avatar_url: avatar }).eq('id', existing.id)
       if (avErr && !/avatar_url/.test(avErr.message || '')) console.error('[oauth] avatar update failed:', avErr.message)
     }
-    return { ok: true, user: existing, avatar }
+    return { ok: true, user, avatar, claimed }
   }
 
   const { getSetting } = await import('./settings')
@@ -445,28 +552,8 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
     return { ok: false, status: 403, error: 'Registration is currently disabled', code: 'registration_disabled' }
   }
 
-  const { v4: uuidv4 } = await import('uuid')
-  const newUser = {
-    id: uuidv4(),
-    email,
-    name,
-    password_hash: '',
-    role: 'user',
-    is_active: true,
-    is_verified: true,
-    api_key: generateApiKey().key,
-    ...(avatar ? { avatar_url: avatar } : {}),
-    created_at: new Date().toISOString(),
-  }
-  let { error: insertError } = await db.from('users').insert(newUser)
-  if (insertError && avatar && /avatar_url/.test(insertError.message || '')) {
-    // Before migration 043 there is no avatar_url column: sign up without the picture.
-    const { avatar_url: _a, ...withoutAvatar } = newUser as typeof newUser & { avatar_url?: string }
-    ;({ error: insertError } = await db.from('users').insert(withoutAvatar))
-  }
-  if (insertError) {
-    console.error('[oauth] user insert failed:', insertError.message)
-    return { ok: false, status: 500, error: 'Failed to create user', code: 'server_error' }
-  }
-  return { ok: true, user: { ...newUser, token_version: 0 }, avatar }
+  // The provider verified the address, so the account is verified from the start.
+  const created = await createUserAccount({ email, name, passwordHash: '', isVerified: true, avatarUrl: avatar || undefined })
+  if (!created.ok) return { ok: false, status: 500, error: 'Failed to create user', code: 'server_error' }
+  return { ok: true, user: created.user, avatar }
 }
