@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hashPassword, bumpTokenVersion } from '@/lib/auth'
 import { authRateLimitAsync } from '@/lib/middleware'
+import { passwordTokenExpired, passwordTokenPurpose } from '@/lib/auth-flows'
 import crypto from 'crypto'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -25,14 +26,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .delete()
       .eq('action', 'password_reset_token')
       .eq('resource_id', tokenHash)
-      .select('id, user_id, details')
+      .select('id, user_id, details, created_at')
 
     const log = consumed?.[0]
-    if (!log) return res.status(400).json({ error: 'Invalid or expired reset link' })
+    if (!log) return res.status(400).json({ error: 'Invalid or expired reset link', code: 'invalid_link' })
 
-    const details = (log.details || {}) as { expires_at?: string }
-    if (!details.expires_at || new Date(details.expires_at) < new Date()) {
-      return res.status(400).json({ error: 'Reset link has expired. Please request a new one.' })
+    // Reset links live 1 hour, account invitations (sub-accounts) 7 days.
+    const purpose = passwordTokenPurpose(log.details)
+    if (passwordTokenExpired(log.details, log.created_at)) {
+      return res.status(400).json({ error: 'Reset link has expired. Please request a new one.', code: 'link_expired', purpose })
     }
 
     const passwordHash = await hashPassword(password)
@@ -64,7 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await db.from('otp_pending').update({ is_used: true }).eq('user_id', log.user_id).eq('is_used', false)
     }
 
-    return res.status(200).json({ success: true })
+    return res.status(200).json({ success: true, purpose })
   } catch (err) {
     console.error('[reset-password] error:', err)
     return res.status(500).json({ error: 'Could not reset password' })

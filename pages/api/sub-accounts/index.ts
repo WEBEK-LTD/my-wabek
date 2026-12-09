@@ -5,12 +5,11 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getSetting } from '@/lib/settings'
 import { checkPlanLimit, getSubAccountLink, hitRateLimit, ownerSubAccountCaps, parseSubAccountLimits, SubAccountLimits } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { sendEmail } from '@/lib/email'
-import { renderEmail, getUserEmailLang } from '@/lib/email-templates'
+import { getUserEmailLang } from '@/lib/email-templates'
+import { sendAccountInviteLink } from '@/lib/auth-flows'
 import { v4 as uuidv4 } from 'uuid'
 
 const PUBLIC_USER_FIELDS = 'id, name, email, is_active, is_verified, created_at'
-const SET_PASSWORD_TTL_MS = 60 * 60 * 1000 // the password_reset email says "1 hour"
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -25,30 +24,19 @@ async function listSubAccounts(db: DB, ownerId: string) {
 }
 
 /**
- * Emails the new client a one-time link to choose their password (the same
- * token flow and email template as "forgot password"). The account stays
- * unverified until they sign in and confirm the emailed code, so an owner
+ * Emails the new client a one-time link to choose their password (template
+ * 'account_invite', valid for 7 days). The account stays unverified until the
+ * link is used or they sign in and confirm the emailed code, so an owner
  * cannot create a working login on someone else's address.
  */
 async function sendSetPasswordLink(db: DB, newUser: { id: string; email: string; name: string | null }, ownerId: string): Promise<boolean> {
   try {
-    const token = crypto.randomBytes(32).toString('hex')
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex')
-    const { error } = await db.from('system_logs').insert({
-      user_id: newUser.id,
-      action: 'password_reset_token',
-      resource: 'token_hash',
-      resource_id: tokenHash,
-      details: { expires_at: new Date(Date.now() + SET_PASSWORD_TTL_MS).toISOString(), reason: 'sub_account_created' },
+    const { data: owner } = await db.from('users').select('name, email').eq('id', ownerId).maybeSingle()
+    return await sendAccountInviteLink(newUser, {
+      inviter: String(owner?.name || owner?.email || '').trim().slice(0, 100),
+      lang: await getUserEmailLang(ownerId),
+      reason: 'sub_account_created',
     })
-    if (error) {
-      console.error('[sub-accounts] set-password token failed:', error.message)
-      return false
-    }
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
-    const url = `${appUrl}/auth/reset-password?token=${token}`
-    const mail = await renderEmail('password_reset', await getUserEmailLang(ownerId), { name: newUser.name || '', url })
-    return await sendEmail({ to: newUser.email, subject: mail.subject, html: mail.html, text: mail.text })
   } catch (e) {
     console.error('[sub-accounts] set-password email failed:', e)
     return false

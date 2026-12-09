@@ -86,6 +86,32 @@ export async function hitRateLimit(key: string, max: number, windowSeconds: numb
   return memoryHit(k, max, win * 1000)
 }
 
+/** Forget every hit counted against `key` (all stores; best-effort). */
+export async function clearRateLimit(key: string): Promise<void> {
+  const k = `rl:${key}`.slice(0, 512)
+  rateLimitStore.delete(k)
+  const url = process.env.UPSTASH_REDIS_REST_URL
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN
+  if (url && token) {
+    try {
+      const ctrl = new AbortController()
+      const t = setTimeout(() => ctrl.abort(), 2000)
+      const r = await fetch(`${url.replace(/\/$/, '')}/pipeline`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify([['DEL', k]]),
+        signal: ctrl.signal,
+      }).finally(() => clearTimeout(t))
+      if (r.ok) return
+    } catch { /* fall through to the DB store */ }
+  }
+  if (_rlDbMissingUntil > Date.now()) return
+  try {
+    const { error } = await supabaseAdmin().from('rate_limits').delete().eq('key', k)
+    if (error && isMissingDbObject(error)) _rlDbMissingUntil = Date.now() + 5 * 60 * 1000
+  } catch { /* best-effort */ }
+}
+
 function routeKey(req: NextApiRequest): string {
   return (req.url || '').split('?')[0].split('#')[0]
 }

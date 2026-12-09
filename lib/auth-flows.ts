@@ -3,13 +3,14 @@
 // verification (users.otp_mode), "trust this device", finishing a sign-in and
 // the password-reset link.
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { createHash, randomBytes } from 'crypto'
+import { createHash, createHmac, randomBytes } from 'crypto'
 import { supabaseAdmin } from './supabase'
 import { appendSetCookie, issueSession } from './auth'
 import { hitRateLimit, logAction, getClientIp } from './middleware'
 import { getSetting } from './settings'
 import { sendOtpCode } from './otp-sender'
-import { createPendingOtp } from './otp'
+import { createPendingOtp, OTP_SEND_LIMIT } from './otp'
+import { getJwtSecret, safeEqual } from './security'
 
 export interface FlowUser {
   id: string
@@ -145,8 +146,16 @@ export async function requireSecondFactor(req: NextApiRequest, user: FlowUser, o
   const otpMode = user.otp_mode || 'disabled'
   if (otpMode !== 'always' && otpMode !== 'new_device') return null
   if (otpMode === 'new_device' && await isTrustedDevice(user.id, req, opts.appDeviceId)) return null
+  return sendLoginCode(req, user)
+}
 
-  if (!(await hitRateLimit(`otp-send:${user.id}`, 5, 15 * 60))) {
+/**
+ * Send a (new) two-step sign-in code: WhatsApp when the account has a phone,
+ * else email. Limited to OTP_SEND_LIMIT codes per account — one budget,
+ * whether the code is asked for by signing in again or by "resend code".
+ */
+export async function sendLoginCode(req: NextApiRequest, user: FlowUser): Promise<FlowResponse> {
+  if (!(await hitRateLimit(`otp-send:${user.id}`, OTP_SEND_LIMIT.max, OTP_SEND_LIMIT.windowSeconds))) {
     return { status: 429, body: { error: 'Too many verification codes requested. Please try again later.', code: 'otp_rate_limited' } }
   }
   const expiryMinutes = await otpExpiry()
@@ -180,6 +189,67 @@ export async function requireSecondFactor(req: NextApiRequest, user: FlowUser, o
   }
 }
 
+// ── "Resend code" permit for sign-ins that can't simply be repeated ─────────
+// A password sign-in gets a new code by signing in again. A magic link is
+// single-use, so after it the browser keeps a short-lived, HMAC-signed,
+// HttpOnly permit that lets POST /api/auth/resend-otp send that account a
+// new two-step code (and nothing else) — the first factor was already shown.
+const TICKET_COOKIE = 'wabek_2fa'
+const TICKET_PATH = '/api/auth'
+const TICKET_TTL_SECONDS = 15 * 60
+
+function ticketKey(): string | null {
+  const jwt = getJwtSecret()
+  return jwt ? createHmac('sha256', jwt).update('wabek-2fa-resend-v1').digest('hex') : null
+}
+
+function ticketCookie(value: string, maxAge: number): string {
+  return `${TICKET_COOKIE}=${value}; HttpOnly; Path=${TICKET_PATH}; Max-Age=${maxAge}; SameSite=Strict${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`
+}
+
+/** Let this browser ask for new two-step codes for `userId` for the next 15 minutes. */
+export function setSecondFactorTicket(res: NextApiResponse, userId: string): void {
+  const key = ticketKey()
+  if (!key) return
+  const payload = `${userId}.${Math.floor(Date.now() / 1000) + TICKET_TTL_SECONDS}`
+  const sig = createHmac('sha256', key).update(payload).digest('base64url')
+  appendSetCookie(res, ticketCookie(`${payload}.${sig}`, TICKET_TTL_SECONDS))
+}
+
+/** Whether the caller holds a valid, unexpired permit for `userId`. */
+export function hasSecondFactorTicket(req: NextApiRequest, userId: string): boolean {
+  const key = ticketKey()
+  const raw = req.cookies?.[TICKET_COOKIE]
+  if (!key || typeof raw !== 'string' || raw.length > 256) return false
+  const parts = raw.split('.')
+  if (parts.length !== 3) return false
+  const [uid, exp, sig] = parts
+  const expected = createHmac('sha256', key).update(`${uid}.${exp}`).digest('base64url')
+  if (!safeEqual(expected, sig)) return false
+  return uid === userId && Number(exp) * 1000 > Date.now()
+}
+
+export function clearSecondFactorTicket(res: NextApiResponse): void {
+  appendSetCookie(res, ticketCookie('', 0))
+}
+
+// ── Ids for sign-ups that create nothing ──────────────────────────────────────
+/**
+ * The id sign-up answers with when the email is already registered: it
+ * matches no account, but — like a real pending sign-up — the same email and
+ * password always get the same id, so repeating a sign-up can't tell the two
+ * cases apart.
+ */
+export function placeholderUserId(email: string, password: string): string {
+  const jwt = getJwtSecret()
+  const h = jwt
+    ? createHmac('sha256', createHmac('sha256', jwt).update('wabek-signup-placeholder-v1').digest()).update(`${email}\u0000${password}`).digest('hex')
+    : randomBytes(16).toString('hex')
+  // RFC 4122 version 4 / variant 1 layout, like a real id.
+  const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16)
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
 /** Issue the session and record the sign-in. Returns the session token. */
 export async function completeSignIn(req: NextApiRequest, res: NextApiResponse, user: FlowUser, action = 'login'): Promise<string> {
   const ip = getClientIp(req)
@@ -200,7 +270,7 @@ export async function completeSignIn(req: NextApiRequest, res: NextApiResponse, 
  * `limited` → not sent because of the per-account send limit.
  */
 export async function sendVerificationCode(user: { id: string; email: string; name?: string | null }, lang?: string | null): Promise<{ sent: boolean; limited?: boolean }> {
-  if (!(await hitRateLimit(`otp-send:${user.id}`, 5, 15 * 60))) return { sent: false, limited: true }
+  if (!(await hitRateLimit(`otp-send:${user.id}`, OTP_SEND_LIMIT.max, OTP_SEND_LIMIT.windowSeconds))) return { sent: false, limited: true }
   const expiryMinutes = await otpExpiry()
   const otp = await createPendingOtp({ userId: user.id, phone: null, purpose: 'registration', expiryMinutes })
   const r = await sendOtpCode({
@@ -217,34 +287,99 @@ export async function sendVerificationCode(user: { id: string; email: string; na
   return { sent: r.sent }
 }
 
-// ── Password reset link ───────────────────────────────────────────────────────
+// ── Password links (reset / account invitation) ──────────────────────────────
+/**
+ * One-time "choose a password" links, stored hashed in system_logs
+ * (action 'password_reset_token'; only the newest one per account is valid).
+ * How long a link lives depends on why it was sent: a reset link 1 hour, the
+ * invitation to an account someone else created for you (sub-account) 7 days.
+ */
+export type PasswordTokenPurpose = 'reset' | 'invite'
+export const PASSWORD_TOKEN_TTL_MS: Record<PasswordTokenPurpose, number> = {
+  reset: 60 * 60 * 1000,
+  invite: 7 * 24 * 60 * 60 * 1000,
+}
+
+/** The purpose recorded on a token row (older rows: from their reason). */
+export function passwordTokenPurpose(details: unknown): PasswordTokenPurpose {
+  const d = (details || {}) as { purpose?: unknown; reason?: unknown }
+  return d.purpose === 'invite' || d.reason === 'sub_account_created' ? 'invite' : 'reset'
+}
+
+/** Whether a token row is past its expiry — never later than its purpose allows. */
+export function passwordTokenExpired(details: unknown, createdAt?: string | null): boolean {
+  const d = (details || {}) as { expires_at?: unknown }
+  const exp = typeof d.expires_at === 'string' ? new Date(d.expires_at).getTime() : NaN
+  if (!Number.isFinite(exp) || exp < Date.now()) return true
+  const created = createdAt ? new Date(createdAt).getTime() : NaN
+  const maxAge = PASSWORD_TOKEN_TTL_MS[passwordTokenPurpose(details)] + 60 * 1000
+  return Number.isFinite(created) && Date.now() > created + maxAge
+}
+
+/**
+ * Create a link token for `userId` (replacing any earlier one) and return the
+ * page URL; null when the token could not be stored.
+ */
+export async function createPasswordLink(userId: string, purpose: PasswordTokenPurpose, extra: Record<string, unknown> = {}): Promise<string | null> {
+  const db = supabaseAdmin()
+  await db.from('system_logs').delete().eq('action', 'password_reset_token').eq('user_id', userId)
+
+  const token = randomBytes(32).toString('hex')
+  const tokenHash = createHash('sha256').update(token).digest('hex')
+  const { error } = await db.from('system_logs').insert({
+    user_id: userId,
+    action: 'password_reset_token',
+    resource: 'token_hash',
+    resource_id: tokenHash,
+    details: { ...extra, purpose, expires_at: new Date(Date.now() + PASSWORD_TOKEN_TTL_MS[purpose]).toISOString() },
+  })
+  if (error) {
+    console.error('[auth] password link token failed:', error.message)
+    return null
+  }
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
+  return `${appUrl}/auth/reset-password?token=${token}${purpose === 'invite' ? '&invite=1' : ''}`
+}
+
 /**
  * Create a one-hour reset link (only the newest one is valid) and email it.
  * Sent to the email address only: an unverified phone number must never
  * receive a link that takes over the account.
  */
 export async function sendPasswordResetLink(user: { id: string; email: string; name?: string | null }): Promise<boolean> {
-  const db = supabaseAdmin()
-  await db.from('system_logs').delete().eq('action', 'password_reset_token').eq('user_id', user.id)
-
-  const token = randomBytes(32).toString('hex')
-  const tokenHash = createHash('sha256').update(token).digest('hex')
-  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString()
-  await db.from('system_logs').insert({
-    user_id: user.id,
-    action: 'password_reset_token',
-    resource: 'token_hash',
-    resource_id: tokenHash,
-    details: { expires_at: expiresAt },
-  })
-
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
-  const resetUrl = `${appUrl}/auth/reset-password?token=${token}`
+  const resetUrl = await createPasswordLink(user.id, 'reset')
+  if (!resetUrl) return false
   const { renderEmail, getUserEmailLang } = await import('./email-templates')
   const { sendEmail } = await import('./email')
   const mail = await renderEmail('password_reset', await getUserEmailLang(user.id), { name: user.name || '', url: resetUrl })
   const sent = await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text })
   if (!sent) console.warn('[auth] password reset email could not be sent for user', user.id)
+  return sent
+}
+
+/**
+ * Invitation to an account someone else created for this address (a
+ * sub-account): a 7-day "set your password" link, email template
+ * 'account_invite'. `inviter` is the name of the person who created it.
+ */
+export async function sendAccountInviteLink(
+  user: { id: string; email: string; name?: string | null },
+  opts: { inviter: string; lang: unknown; reason?: string },
+): Promise<boolean> {
+  const url = await createPasswordLink(user.id, 'invite', opts.reason ? { reason: opts.reason } : {})
+  if (!url) return false
+  const { renderEmail, formatEmailDuration, normalizeEmailLang } = await import('./email-templates')
+  const { sendEmail } = await import('./email')
+  const lang = normalizeEmailLang(opts.lang)
+  const days = Math.round(PASSWORD_TOKEN_TTL_MS.invite / (24 * 60 * 60 * 1000))
+  const mail = await renderEmail('account_invite', lang, {
+    name: user.name || '',
+    inviter: opts.inviter,
+    url,
+    expires_in: formatEmailDuration(days, 'day', lang),
+  })
+  const sent = await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text })
+  if (!sent) console.warn('[auth] account invitation email could not be sent for user', user.id)
   return sent
 }
 

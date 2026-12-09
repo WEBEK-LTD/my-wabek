@@ -320,6 +320,58 @@ const T: EmailTemplateDef[] = [
     },
   },
 
+  {
+    key: 'account_invite', group: 'account', audience: 'customer', button: true,
+    description: 'Invitation to an account created for the recipient (sub-account): a link to set their password.',
+    vars: ['name', 'inviter', 'url', 'expires_in'],
+    defaults: {
+      en: {
+        subject: '{{inviter}} created a {{brand}} account for you',
+        heading: 'Set your password',
+        body: p(
+          'Hi {{name}},',
+          '**{{inviter}}** created a {{brand}} account for you, so you can manage your WhatsApp conversations, contacts and campaigns.',
+          'Click the button below to choose your password and activate your account. You’ll sign in with this email address.',
+          'This link expires in **{{expires_in}}** and can only be used once. If you weren’t expecting this, you can ignore this email.',
+        ),
+        button_label: 'Set your password',
+      },
+      ar: {
+        subject: 'أنشأ لك {{inviter}} حسابًا في {{brand}}',
+        heading: 'عيّن كلمة المرور',
+        body: p(
+          'مرحبًا {{name}}،',
+          'أنشأ لك **{{inviter}}** حسابًا في {{brand}} لتدير منه محادثات واتساب وجهات الاتصال والحملات.',
+          'اضغط على الزر أدناه لاختيار كلمة المرور وتفعيل حسابك. ستسجّل الدخول بعنوان البريد هذا.',
+          'تنتهي صلاحية هذا الرابط خلال **{{expires_in}}** ولا يمكن استخدامه إلا مرة واحدة. إذا لم تكن تتوقع هذه الرسالة، فيمكنك تجاهلها.',
+        ),
+        button_label: 'تعيين كلمة المرور',
+      },
+      fr: {
+        subject: '{{inviter}} vous a créé un compte {{brand}}',
+        heading: 'Définissez votre mot de passe',
+        body: p(
+          'Bonjour {{name}},',
+          '**{{inviter}}** vous a créé un compte {{brand}} pour gérer vos conversations WhatsApp, vos contacts et vos campagnes.',
+          'Cliquez sur le bouton ci-dessous pour choisir votre mot de passe et activer votre compte. Vous vous connecterez avec cette adresse e-mail.',
+          'Ce lien expire dans **{{expires_in}}** et ne peut être utilisé qu’une seule fois. Si vous ne vous y attendiez pas, vous pouvez ignorer cet e-mail.',
+        ),
+        button_label: 'Définir mon mot de passe',
+      },
+      tr: {
+        subject: '{{inviter}} sizin için bir {{brand}} hesabı oluşturdu',
+        heading: 'Şifrenizi belirleyin',
+        body: p(
+          'Merhaba {{name}},',
+          '**{{inviter}}**, WhatsApp konuşmalarınızı, kişilerinizi ve kampanyalarınızı yönetebilmeniz için sizin adınıza bir {{brand}} hesabı oluşturdu.',
+          'Şifrenizi seçip hesabınızı etkinleştirmek için aşağıdaki düğmeye tıklayın. Bu e-posta adresiyle giriş yapacaksınız.',
+          'Bu bağlantı **{{expires_in}}** sonra geçerliliğini yitirir ve yalnızca bir kez kullanılabilir. Bunu beklemiyorsanız bu e-postayı görmezden gelebilirsiniz.',
+        ),
+        button_label: 'Şifremi belirle',
+      },
+    },
+  },
+
   /* ── Team ── */
   {
     key: 'team_invite', group: 'team', audience: 'customer', button: true,
@@ -767,7 +819,7 @@ const T: EmailTemplateDef[] = [
 export const EMAIL_TEMPLATES: Record<string, EmailTemplateDef> = Object.fromEntries(T.map(t => [t.key, t]))
 export const EMAIL_TEMPLATE_KEYS = T.map(t => t.key)
 export type EmailTemplateKey =
-  | 'password_reset' | 'verification_code' | 'login_code' | 'welcome' | 'team_invite'
+  | 'password_reset' | 'verification_code' | 'login_code' | 'welcome' | 'account_invite' | 'team_invite'
   | 'ticket_opened' | 'ticket_reply' | 'ticket_admin_alert'
   | 'incident_created' | 'incident_updated' | 'contact_reply' | 'contact_admin_alert' | 'smtp_test'
 
@@ -1079,10 +1131,11 @@ export function sampleEmailVars(key: string, lang: EmailLang): Record<string, st
   const def = EMAIL_TEMPLATES[key]
   const out: Record<string, string> = {}
   for (const n of def?.vars || []) out[n] = sampleValue(n, lang)
-  if (key === 'team_invite') out.expires_in = formatEmailDuration(7, 'day', lang)
+  if (key === 'team_invite' || key === 'account_invite') out.expires_in = formatEmailDuration(7, 'day', lang)
   if (def?.vars.includes('url')) {
     const paths: Record<string, string> = {
       password_reset: '/auth/reset-password?token=example',
+      account_invite: '/auth/reset-password?token=example&invite=1',
       team_invite: '/auth/team-invite?token=example',
       ticket_opened: '/dashboard/support', ticket_reply: '/dashboard/support',
       ticket_admin_alert: '/admin/support', contact_admin_alert: '/admin/service-status',

@@ -1,0 +1,66 @@
+import { NextApiRequest, NextApiResponse } from 'next'
+import { supabaseAdmin } from '@/lib/supabase'
+import { authRateLimitAsync } from '@/lib/middleware'
+import { simulatePendingOtpSend } from '@/lib/otp'
+import { hasSecondFactorTicket, sendLoginCode, sendVerificationCode } from '@/lib/auth-flows'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// Registration answers take at least this long whether or not an email went
+// out, so the answer for an id with no account looks like a real one.
+const MIN_REGISTRATION_MS = 1500
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/**
+ * POST { userId, purpose } — send a new code for a sign-in or sign-up that is
+ * waiting for one. Same per-account limit as every other send (5 codes per
+ * 15 minutes, shared with signing in again) plus the per-IP auth limit.
+ *
+ *  - purpose "registration": the account-verification code, emailed. Any id
+ *    gets the same answer ({ success, method: 'email', codeSent }) — sign-up
+ *    hands out ids that match no account for already-registered emails.
+ *  - purpose "login": a new two-step code after a magic link, which can't be
+ *    reused. Needs the permit cookie /api/auth/magic-verify set for this
+ *    account (401 `otp_resend_expired` without it). Answers like a sign-in
+ *    that asks for a code ({ requiresOtp, method, email | phone }).
+ */
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  if (!(await authRateLimitAsync(req, res))) return
+
+  const { userId, purpose = 'registration' } = req.body || {}
+  if (typeof userId !== 'string' || !UUID_RE.test(userId)) return res.status(400).json({ error: 'userId required', code: 'invalid_input' })
+  if (purpose !== 'registration' && purpose !== 'login') return res.status(400).json({ error: 'Invalid purpose', code: 'invalid_input' })
+
+  const expired = { error: 'This sign-in has expired. Please sign in again.', code: 'otp_resend_expired' }
+  if (purpose === 'login' && !hasSecondFactorTicket(req, userId)) return res.status(401).json(expired)
+
+  try {
+    const db = supabaseAdmin()
+
+    if (purpose === 'login') {
+      const { data: user } = await db.from('users')
+        .select('id, email, name, role, phone, otp_mode, language, is_active').eq('id', userId).maybeSingle()
+      if (!user || user.is_active === false) return res.status(401).json(expired)
+      const r = await sendLoginCode(req, user)
+      return res.status(r.status).json(r.body)
+    }
+
+    const started = Date.now()
+    const { data: user } = await db.from('users')
+      .select('id, email, name, is_verified, is_active, language').eq('id', userId).maybeSingle()
+    let codeSent: boolean
+    if (user && user.is_verified === false && user.is_active !== false && user.email) {
+      codeSent = (await sendVerificationCode(user, user.language)).sent
+    } else {
+      // No account waiting for a code: count the send and reset the guess
+      // counter exactly as a real send would.
+      codeSent = await simulatePendingOtpSend(userId, 'registration')
+    }
+    await sleep(MIN_REGISTRATION_MS + Math.floor(Math.random() * 250) - (Date.now() - started))
+    return res.status(200).json({ success: true, method: 'email', codeSent })
+  } catch (err) {
+    console.error('[resend-otp] error:', err)
+    return res.status(500).json({ error: 'Could not send a new code' })
+  }
+}

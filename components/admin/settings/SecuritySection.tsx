@@ -44,8 +44,6 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
       <Card>
         <CardHeader icon={ShieldCheckIcon} title={t('whatsappOtpVerification')} subtitle={t('controlVerificationCodesAll')} />
         <div className="mt-2">
-          <ToggleRow {...b} k="otp_required_on_register" label={t('requireOtpRegistration')}
-            desc={t('newUsersMustVerify')} />
           <SelectRow {...b} k="otp_provider" label={t('otpProvider')} desc={t('whatsappConnectionUsedSend')}
             options={[{ value: 'wa_web', label: t('whatsappWebQr') }, { value: 'cloud_api', label: 'Cloud API (Meta)' }]} />
           <SettingRow label={t('otpWhatsappNumber')} description={t('connectedNumberThatSends')} htmlFor="set-otp_instance_id">
