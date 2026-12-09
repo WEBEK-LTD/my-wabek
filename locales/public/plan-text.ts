@@ -6,6 +6,10 @@ type Row = { ar: string; fr?: string; tr?: string }
 const PLAN_TEXT: Record<string, Row> = {
   // names: plan names are product names (Free, Starter, Pro, Business) and stay as written.
   // descriptions
+  'free forever — start sending today': { ar: 'مجاني دائمًا — ابدأ الإرسال اليوم', fr: 'Gratuit pour toujours — commencez à envoyer dès aujourd’hui', tr: 'Sonsuza kadar ücretsiz — bugün göndermeye başlayın' },
+  'free forever - start sending today': { ar: 'مجاني دائمًا — ابدأ الإرسال اليوم', fr: 'Gratuit pour toujours — commencez à envoyer dès aujourd’hui', tr: 'Sonsuza kadar ücretsiz — bugün göndermeye başlayın' },
+  'free forever': { ar: 'مجاني دائمًا', fr: 'Gratuit pour toujours', tr: 'Sonsuza kadar ücretsiz' },
+  'basic free plan': { ar: 'باقة مجانية أساسية', fr: 'Offre gratuite de base', tr: 'Temel ücretsiz plan' },
   'for small businesses': { ar: 'للأنشطة التجارية الصغيرة', fr: 'Pour les petites entreprises', tr: 'Küçük işletmeler için' },
   'most popular for growing teams': { ar: 'الأكثر طلبًا للفرق النامية', fr: 'La plus choisie par les équipes en croissance', tr: 'Büyüyen ekiplerin en çok tercih ettiği' },
   'for large organizations': { ar: 'للمؤسسات الكبيرة', fr: 'Pour les grandes organisations', tr: 'Büyük kuruluşlar için' },
