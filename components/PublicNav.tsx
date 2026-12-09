@@ -4,7 +4,7 @@ import { useRouter } from 'next/router'
 import { Bars3Icon, XMarkIcon, LanguageIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { useAuthStore } from '@/lib/store'
-import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang } from '@/lib/i18n'
+import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
 import { Logo } from '@/components/ui/Logo'
 import { Button } from '@/components/ui/Button'
 import { Dropdown } from '@/components/ui/Dropdown'
@@ -36,7 +36,11 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
   const [menuOpen, setMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
 
-  useEffect(() => { setMounted(true); setLang(getStoredLang()) }, [])
+  useEffect(() => {
+    setMounted(true)
+    const stored = getStoredLang()
+    whenLangLoaded(stored, () => setLang(stored))
+  }, [])
   useEffect(() => {
     const onChange = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (typeof d === 'string') setLang(d) }
     window.addEventListener('langchange', onChange)
@@ -60,11 +64,14 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
     return () => window.removeEventListener('keydown', onKey)
   }, [menuOpen])
 
+  // Switches once the dictionary is loaded (right away when it already is).
   const changeLang = (code: string) => {
-    setLang(code)
-    setStoredLang(code)
-    onLangChange?.(code)
-    window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+    whenLangLoaded(code, () => {
+      setLang(code)
+      setStoredLang(code)
+      onLangChange?.(code)
+      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+    })
   }
 
   const deep = variant === 'deep'

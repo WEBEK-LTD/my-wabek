@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/router'
-import { setStoredLang } from '@/lib/i18n'
+import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import { docsHref, type DocsLang } from './lib/manifest'
 
 /** The language the visitor explicitly chose before (null when nothing is stored). */
@@ -11,7 +11,8 @@ function explicitStoredLang(): string | null {
 /** Store the language and tell the rest of the site (nav, footer, <html lang/dir>). */
 export function rememberDocsLang(code: string) {
   setStoredLang(code)
-  window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+  // Announce it once its dictionary is loaded (right away when it already is).
+  whenLangLoaded(code, () => window.dispatchEvent(new CustomEvent('langchange', { detail: code })))
 }
 
 /**

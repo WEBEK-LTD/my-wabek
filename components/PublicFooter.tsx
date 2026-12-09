@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
-import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang } from '@/lib/i18n'
+import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
 import { translate } from '@/lib/i18n-local'
 import marketing from '@/locales/public/marketing'
 import { Logo } from '@/components/ui/Logo'
@@ -24,17 +24,21 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
   const year = new Date().getFullYear()
 
   useEffect(() => {
-    setLang(getStoredLang())
+    const stored = getStoredLang()
+    whenLangLoaded(stored, () => setLang(stored))
     const handler = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (typeof d === 'string') setLang(d) }
     window.addEventListener('langchange', handler)
     return () => window.removeEventListener('langchange', handler)
   }, [])
 
+  // Switches once the dictionary is loaded (right away when it already is).
   const changeLang = (code: string) => {
-    setLang(code)
-    setStoredLang(code)
-    onLangChange?.(code)
-    window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+    whenLangLoaded(code, () => {
+      setLang(code)
+      setStoredLang(code)
+      onLangChange?.(code)
+      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+    })
   }
 
   const deep = variant === 'deep'

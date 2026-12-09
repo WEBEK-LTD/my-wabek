@@ -10,7 +10,7 @@ import { cn } from '@/components/ui/utils'
 import { LanguageMenu, ThemeToggle } from '@/components/layout/AppShell'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { useAuthStore } from '@/lib/store'
-import { setStoredLang } from '@/lib/i18n'
+import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
@@ -45,12 +45,15 @@ export function AuthLayout({ title, children, width = 'sm' }: AuthLayoutProps) {
   const user = useAuthStore(s => s.user)
   const setUser = useAuthStore(s => s.setUser)
   const changeLang = (code: string) => {
-    setStoredLang(code)
-    window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    if (user) {
-      setUser({ ...user, language: code })
-      axios.put('/api/settings/profile', { language: code }).catch(() => {})
-    }
+    // Switch once the dictionary is loaded (right away when it already is).
+    whenLangLoaded(code, () => {
+      setStoredLang(code)
+      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+      if (user) {
+        setUser({ ...user, language: code })
+        axios.put('/api/settings/profile', { language: code }).catch(() => {})
+      }
+    })
   }
 
   // Keep <html lang/dir> on the effective language (profile → device).

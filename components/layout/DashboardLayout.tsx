@@ -16,7 +16,7 @@ import { useAuthStore } from '@/lib/store'
 import { useAuth } from '@/hooks/useAuth'
 import SessionLoading from './SessionLoading'
 import { getPushStatus } from '@/lib/push-client'
-import { setStoredLang } from '@/lib/i18n'
+import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useWhiteLabel, BRAND_ASSETS } from '@/hooks/useWhiteLabel'
 import { notificationText } from '@/lib/notification-text'
@@ -194,9 +194,12 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
   useCommandShortcut(openSearch)
 
   const changeLang = (code: string) => {
-    setStoredLang(code)
-    window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    if (user) setUser({ ...user, language: code })
+    // Switch once the dictionary is loaded (right away when it already is).
+    whenLangLoaded(code, () => {
+      setStoredLang(code)
+      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+      if (user) setUser({ ...user, language: code })
+    })
     axios.put('/api/settings/profile', { language: code }).catch(() => {})
   }
 
