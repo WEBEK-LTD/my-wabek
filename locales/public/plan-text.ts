@@ -4,8 +4,7 @@
 type Row = { ar: string; fr?: string; tr?: string }
 
 const PLAN_TEXT: Record<string, Row> = {
-  // names
-  'free': { ar: 'مجانية', fr: 'Gratuit', tr: 'Ücretsiz' },
+  // names: plan names are product names (Free, Starter, Pro, Business) and stay as written.
   // descriptions
   'for small businesses': { ar: 'للأنشطة التجارية الصغيرة', fr: 'Pour les petites entreprises', tr: 'Küçük işletmeler için' },
   'most popular for growing teams': { ar: 'الأكثر طلبًا للفرق النامية', fr: 'La plus choisie par les équipes en croissance', tr: 'Büyüyen ekiplerin en çok tercih ettiği' },
