@@ -22,6 +22,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/home'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
+import { YallappPartner } from '@/components/marketing/YallappPartner'
 
 type Key = keyof typeof messages.en
 
@@ -132,6 +133,9 @@ export default function HomePage() {
 
         {/* Integrations */}
         <LogoStrip title={t('partners_title')} names={PARTNERS} />
+
+        {/* Official partner: Yallapp */}
+        <YallappPartner />
 
         {/* Product rows */}
         <Section title={t('mk_home_h1')} subtitle={t('mk_home_sub')} className="pt-20 sm:pt-24">
