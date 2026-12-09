@@ -25,7 +25,7 @@ export interface ComposerProps {
   savingNote?: boolean
   textareaRef: React.RefObject<HTMLTextAreaElement>
   // Quick replies
-  quickReplies: { id: string; title: string; message: string }[]
+  quickReplies: { id: string; title: string; message: string; shortcut?: string | null }[]
   showQuickReplies: boolean
   onShowQuickReplies: (v: boolean | ((p: boolean) => boolean)) => void
   showEmoji: boolean
@@ -59,7 +59,9 @@ export function Composer(p: ComposerProps) {
   const query = slash ? p.text.slice(1).toLowerCase() : p.text.toLowerCase()
   const qrOpen = p.mode === 'reply' && (slash || p.showQuickReplies)
   const qrItems = useMemo(() => p.quickReplies.filter(r =>
-    !query || r.title?.toLowerCase().includes(query) || r.message?.toLowerCase().includes(query)), [p.quickReplies, query])
+    !query || r.shortcut?.replace(/^\//, '').toLowerCase().includes(query) || r.title?.toLowerCase().includes(query) || r.message?.toLowerCase().includes(query))
+    // An exact shortcut match ("/hi") comes first.
+    .sort((a, b) => Number((b.shortcut || '').replace(/^\//, '').toLowerCase() === query) - Number((a.shortcut || '').replace(/^\//, '').toLowerCase() === query)), [p.quickReplies, query])
   useEffect(() => { setHi(0) }, [query, qrOpen])
 
   const pickReply = (r: { id?: string; message: string }) => {

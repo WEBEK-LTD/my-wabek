@@ -89,6 +89,7 @@ export interface ConversationListProps {
   totalCount: number
   loading: boolean
   activeId?: string | null
+  /** Unread per conversation id. */
   unreadCounts: Record<string, number>
   inboxes: any[]
   canSeeAll: boolean
@@ -102,12 +103,16 @@ export interface ConversationListProps {
   onAssignFilter: (f: AssignFilter) => void
   onRefresh: () => void
   onOpen: (conv: any) => void
+  /** More conversations on the server (infinite scroll / "Load more"). */
+  hasMore?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
   className?: string
 }
 
 export function ConversationList(p: ConversationListProps) {
   const { t } = useT(messages)
-  const totalUnread = Object.values(p.unreadCounts).reduce((a, b) => a + (b || 0), 0)
+  const totalUnread = p.inboxes.reduce((a: number, i: any) => a + (i.unread || 0), 0)
   const filtersActive = !!p.searchQ || p.assignFilter !== 'all'
 
   return (
@@ -183,8 +188,14 @@ export function ConversationList(p: ConversationListProps) {
         </div>
       </div>
 
-      {/* List */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* List — loads the next page when scrolled near the end */}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        onScroll={e => {
+          const el = e.currentTarget
+          if (p.hasMore && !p.loadingMore && p.onLoadMore && el.scrollHeight - el.scrollTop - el.clientHeight < 240) p.onLoadMore()
+        }}
+      >
         {p.loading ? (
           <div className="flex flex-col gap-1 p-3" aria-busy="true">
             {[0, 1, 2, 3, 4, 5].map(i => (
@@ -208,12 +219,17 @@ export function ConversationList(p: ConversationListProps) {
                 <ConversationItem
                   conv={conv}
                   active={p.activeId === conv.id}
-                  unread={p.unreadCounts[conv.contact_id] || 0}
+                  unread={p.unreadCounts[conv.id] || 0}
                   showInboxBadge={p.selectedInbox === null && p.inboxes.length > 1}
                   onClick={() => p.onOpen(conv)}
                 />
               </li>
             ))}
+            {p.hasMore && p.onLoadMore && (
+              <li className="flex justify-center p-3">
+                <Button size="sm" variant="secondary" loading={p.loadingMore} onClick={p.onLoadMore}>{t('load_more')}</Button>
+              </li>
+            )}
           </ul>
         )}
       </div>
