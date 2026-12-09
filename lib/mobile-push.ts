@@ -14,6 +14,8 @@ import http2 from 'node:http2'
 import { SignJWT, importPKCS8 } from 'jose'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { teamAudience } from './team-recipients'
+import type { PermGroup } from './team-permissions'
 
 export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connected' | 'campaign_done'
   // admins only (sendAdminPush)
@@ -23,7 +25,10 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
 
 type Vars = Record<string, string | number>
 
-const TEXT: Record<'en' | 'ar', Record<MobilePushKind, { title: string; body: string }>> = {
+export type PushLocale = 'en' | 'ar' | 'fr' | 'tr'
+export const PUSH_LOCALES: readonly PushLocale[] = ['en', 'ar', 'fr', 'tr']
+
+const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: string }>> = {
   en: {
     message: { title: '{from}', body: '{preview}' },
     number_disconnected: { title: 'WhatsApp number disconnected', body: '{phone} is offline. Tap to reconnect.' },
@@ -44,6 +49,39 @@ const TEXT: Record<'en' | 'ar', Record<MobilePushKind, { title: string; body: st
     deletion_request: { title: 'طلب حذف حساب', body: '{email} طلب حذف حسابه.' },
     support_answered: { title: 'الدعم رد على #{number}', body: '{preview}' },
   },
+  fr: {
+    message: { title: '{from}', body: '{preview}' },
+    number_disconnected: { title: 'Numéro WhatsApp déconnecté', body: '{phone} est hors ligne. Touchez pour le reconnecter.' },
+    number_connected: { title: 'Numéro WhatsApp connecté', body: '{phone} est prêt à envoyer.' },
+    campaign_done: { title: 'Campagne terminée', body: '« {name} » : {sent} envoyés, {failed} en échec.' },
+    support_ticket: { title: 'Nouveau ticket de support #{number}', body: '{from} : {subject}' },
+    support_reply: { title: 'Réponse du client sur #{number}', body: '{from} : {preview}' },
+    deletion_request: { title: 'Suppression de compte demandée', body: '{email} a demandé la suppression de son compte.' },
+    support_answered: { title: 'Le support a répondu à #{number}', body: '{preview}' },
+  },
+  tr: {
+    message: { title: '{from}', body: '{preview}' },
+    number_disconnected: { title: 'WhatsApp numarasının bağlantısı kesildi', body: '{phone} çevrimdışı. Yeniden bağlamak için dokunun.' },
+    number_connected: { title: 'WhatsApp numarası bağlandı', body: '{phone} göndermeye hazır.' },
+    campaign_done: { title: 'Kampanya tamamlandı', body: '“{name}”: {sent} gönderildi, {failed} başarısız.' },
+    support_ticket: { title: 'Yeni destek talebi #{number}', body: '{from}: {subject}' },
+    support_reply: { title: 'Müşteri #{number} talebine yanıt verdi', body: '{from}: {preview}' },
+    deletion_request: { title: 'Hesap silme talebi', body: '{email} hesabının silinmesini istedi.' },
+    support_answered: { title: 'Destek #{number} talebine yanıt verdi', body: '{preview}' },
+  },
+}
+
+/** Dashboard section a team member needs (view) to get each kind; null = any active member. */
+const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
+  message: 'inbox',
+  number_disconnected: 'numbers',
+  number_connected: 'numbers',
+  campaign_done: 'campaigns',
+  support_answered: null,
+  // Platform-admin alerts never go to team members' phones.
+  support_ticket: 'never',
+  support_reply: 'never',
+  deletion_request: 'never',
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -79,7 +117,7 @@ export function isDevicePushToken(t: unknown, provider: unknown): t is string {
   return false
 }
 
-interface TokenRow { token: string; provider: string | null; locale: string | null; prefs: Record<string, unknown> | null }
+interface TokenRow { token: string; provider: string | null; locale: string | null; prefs: Record<string, unknown> | null; actual_user_id?: string | null }
 interface Msg { title: string; body: string; channel: string; data: Record<string, string> }
 
 // ── Apple (APNs, token-based auth with the .p8 key) ─────────────────────────
@@ -196,20 +234,40 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]>
   return dead
 }
 
-/** Send one notification kind to every app install of an account. Never throws. */
-export async function sendMobilePush(userId: string, kind: MobilePushKind, vars: Vars, extra: Record<string, string> = {}): Promise<void> {
+/**
+ * Send one notification kind to the app installs of an account. Never throws.
+ *
+ * Installs signed in by the owner always get it. Installs signed in by a team
+ * member (actual_user_id) only while the membership is active, the member may
+ * view the section (e.g. inbox for messages) and, with `opts.instanceId`, may
+ * use that number. Tokens of members who left / were suspended are removed.
+ */
+export async function sendMobilePush(
+  userId: string, kind: MobilePushKind, vars: Vars, extra: Record<string, string> = {},
+  opts: { instanceId?: string | null } = {},
+): Promise<void> {
   try {
     const db = supabaseAdmin()
-    const { data, error } = await db.from('mobile_push_tokens').select('token, provider, locale, prefs').eq('user_id', userId).limit(50)
+    const { data, error } = await db.from('mobile_push_tokens').select('token, provider, locale, prefs, actual_user_id').eq('user_id', userId).limit(100)
     if (error) {
       if (isMissingDbObject(error)) warnMissingOnce('mobile_push_tokens (mobile app push)', error)
       return
     }
-    const rows = ((data || []) as TokenRow[]).filter(r => isDevicePushToken(r.token, r.provider) && r.prefs?.[PREF[kind]] !== false)
+    let rows = ((data || []) as TokenRow[]).filter(r => isDevicePushToken(r.token, r.provider) && r.prefs?.[PREF[kind]] !== false)
     if (!rows.length) return
 
+    const memberIds = Array.from(new Set(rows.map(r => r.actual_user_id).filter((x): x is string => !!x && x !== userId)))
+    if (memberIds.length) {
+      const group = MEMBER_GROUP[kind]
+      const audience = await teamAudience(userId, group === 'never' ? null : group, opts.instanceId, memberIds)
+      const stale = audience ? rows.filter(r => r.actual_user_id && r.actual_user_id !== userId && !audience.active.has(r.actual_user_id)).map(r => r.token) : []
+      if (stale.length) await db.from('mobile_push_tokens').delete().in('token', stale)
+      rows = rows.filter(r => !r.actual_user_id || r.actual_user_id === userId || (group !== 'never' && !!audience?.allowed.has(r.actual_user_id)))
+      if (!rows.length) return
+    }
+
     const build = (r: TokenRow) => {
-      const lang = r.locale === 'ar' ? 'ar' : 'en'
+      const lang: PushLocale = (PUSH_LOCALES as readonly string[]).includes(String(r.locale)) ? (r.locale as PushLocale) : 'en'
       const t = TEXT[lang][kind]
       const msg: Msg = {
         title: fill(t.title, vars).slice(0, 120),

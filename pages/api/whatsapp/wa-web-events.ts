@@ -96,14 +96,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         await db.from('whatsapp_instances').update(connUpdate).eq('id', instanceId)
 
         const { data: inst } = await db.from('whatsapp_instances').select('user_id, phone_number').eq('id', instanceId).maybeSingle()
-        if (inst) await notifyInstanceConnected(inst.user_id, data.phoneNumber || inst.phone_number)
+        if (inst) await notifyInstanceConnected(inst.user_id, data.phoneNumber || inst.phone_number, instanceId)
         break
       }
 
       case 'disconnected': {
         const { data: inst } = await db.from('whatsapp_instances').select('user_id, phone_number').eq('id', instanceId).maybeSingle()
         await db.from('whatsapp_instances').update({ status: 'disconnected', qr_code: null }).eq('id', instanceId)
-        if (inst) await notifyInstanceDisconnected(inst.user_id, inst.phone_number)
+        if (inst) await notifyInstanceDisconnected(inst.user_id, inst.phone_number, instanceId)
         break
       }
 
@@ -197,7 +197,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         // Notification
-        await notifyNewMessage(instance.user_id, data.pushName || data.from, content)
+        await notifyNewMessage(instance.user_id, data.pushName || data.from, content, instanceId)
 
         emit(instance.user_id, 'message_received', {
           message_id: data.messageId || null, id: msgErr ? null : savedId, from: data.from, name: data.pushName || null,

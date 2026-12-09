@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { isDevicePushToken } from '@/lib/mobile-push'
+import { isDevicePushToken, PUSH_LOCALES } from '@/lib/mobile-push'
 import { isMissingDbObject } from '@/lib/db-compat'
 
 // Mobile app push token.
@@ -21,7 +21,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     : typeof token === 'string' && (isDevicePushToken(token, 'apns') || isDevicePushToken(token, 'fcm'))
   if (!valid) return res.status(400).json({ error: 'Invalid push token' })
 
-  const locale = body.locale === 'ar' ? 'ar' : 'en'
+  // en / ar from the current app; fr / tr accepted for newer builds (lib/mobile-push.ts has all four).
+  const locale = (PUSH_LOCALES as readonly unknown[]).includes(body.locale) ? (body.locale as string) : 'en'
   const prefs: Record<string, boolean> = {}
   if (body.prefs && typeof body.prefs === 'object') {
     for (const k of ['messages', 'numbers', 'campaigns']) {
