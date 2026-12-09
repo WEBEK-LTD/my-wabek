@@ -1,5 +1,7 @@
 import React from 'react'
 import Link from 'next/link'
+import Head from 'next/head'
+import { APP_STORE_ID } from '@/lib/app-stores'
 import {
   ArrowLeftIcon, BoltIcon, ChartBarIcon, ChatBubbleLeftRightIcon, InboxStackIcon,
   MegaphoneIcon, SparklesIcon,
@@ -9,6 +11,7 @@ import { Button, Logo } from '@/components/ui'
 import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList, FeatureRow, IconTile, LogoStrip, MiniUiCard, StatsBand } from '@/components/marketing/Blocks'
 import { ProductPreview } from '@/components/marketing/ProductPreview'
+import { StoreBadges } from '@/components/marketing/StoreBadges'
 import { PlanCards, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
 import { useSeo } from '@/components/seo/SeoContext'
 import { offersFromPlans } from '@/lib/seo/head'
@@ -79,6 +82,7 @@ export default function HomePage() {
             {t('hero_cta2')}
           </Button>
         </div>
+        <StoreBadges lang={lang} tone="deep" />
         <p className="text-[13px] text-deep-muted">
           {t('hero_note')} <Link href="/docs" className="font-semibold text-deep-ink underline-offset-4 hover:underline">{t('mk_read_docs')}</Link>
         </p>
@@ -96,6 +100,9 @@ export default function HomePage() {
         faq={FAQ.map(n => ({ q: t(`faq${n}_q`), a: t(`faq${n}_a`) }))}
         offers={plans.loading ? undefined : offersFromPlans(plans.plans)}
       />
+
+      {/* Safari on iPhone shows its "Open in the App Store" banner. */}
+      {!brandName && <Head><meta key="apple-itunes-app" name="apple-itunes-app" content={`app-id=${APP_STORE_ID}`} /></Head>}
 
       <MarketingPage active="/" lang={lang} dir={dir} hero={hero} rings>
         {/* Hero cards (campaign, inbox, auto-reply, chat) */}
