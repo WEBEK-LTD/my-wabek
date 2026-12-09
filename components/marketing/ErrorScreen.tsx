@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { Logo } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 
@@ -34,6 +34,22 @@ export function ErrorScreen({ code, title, body, actions, dir, lang, children }:
       </div>
     </main>
   )
+}
+
+/**
+ * Whether the visitor has a session (GET /api/auth/me answers 200). False
+ * until the check returns, so logged-out visitors never see app links.
+ */
+export function useSignedIn(): boolean {
+  const [signedIn, setSignedIn] = useState(false)
+  useEffect(() => {
+    let alive = true
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then(r => { if (alive) setSignedIn(r.ok) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return signedIn
 }
 
 export default ErrorScreen
