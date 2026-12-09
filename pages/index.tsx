@@ -9,12 +9,11 @@ import { Button, Logo } from '@/components/ui'
 import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList, FeatureRow, IconTile, LogoStrip, MiniUiCard, StatsBand } from '@/components/marketing/Blocks'
 import { ProductPreview } from '@/components/marketing/ProductPreview'
-import { PlanCards, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
+import { PlanCards, featureFaqAnswer, num, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
 import { useSeo } from '@/components/seo/SeoContext'
 import { offersFromPlans } from '@/lib/seo/head'
 import { IntegrationLogo, IntegrationLogoKey } from '@/components/marketing/IntegrationLogo'
 import HeroIllustration from '@/components/HeroIllustration'
-import TestimonialsSection from '@/components/TestimonialsSection'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/home'
 import { PageSeo } from '@/components/seo/PageSeo'
@@ -22,8 +21,8 @@ import { withSeo } from '@/lib/seo/server'
 
 type Key = keyof typeof messages.en
 
-// Partner names of the original strip, plus the apps listed by the redesign.
-const PARTNERS = ['Wix', 'WordPress', 'Shopify', 'Stripe', 'Zapier', 'Meta', 'Google', 'Cloudflare', 'WhatsApp', 'cPanel', 'WHMCS', 'WEBEK', 'WhatsApp Cloud API', 'WooCommerce']
+// Integrations that exist today (see /integrations).
+const PARTNERS = ['Wix', 'WordPress', 'WooCommerce', 'WHMCS', 'Zapier', 'Meta Cloud API', 'Stripe billing', 'REST API']
 
 const FEATURES: { icon: React.ElementType; tk: Key; dk: Key; tone: 'brand' | 'violet' | 'warning' | 'success' }[] = [
   { icon: MegaphoneIcon, tk: 'feat_campaigns_title', dk: 'feat_campaigns_desc', tone: 'brand' },
@@ -51,6 +50,16 @@ export default function HomePage() {
   const name = brandName || 'WABEK'
   const { t, lang, dir, locale } = useT(messages)
   const plans = usePublicPlans(useSeo().page?.plans as PublicPlan[] | null | undefined)
+  const hasFreePlan = plans.isFallback || plans.plans.some(p => num(p.price_monthly) === 0)
+  // White-label answer from the live plans (which plans have allow_white_label).
+  const faqAnswer = (n: number) => n === 6
+    ? featureFaqAnswer(plans, 'allow_white_label', locale, {
+        some: names => t('faq6_a', { plans: names }),
+        generic: () => t('faq6_a_generic'),
+        none: () => t('faq6_a_none'),
+      })
+    : t(`faq${n}_a` as Key)
+  const faq = FAQ.map(n => ({ q: t(`faq${n}_q` as Key, { name }), a: faqAnswer(n) }))
 
   const arrow = <ArrowLeftIcon className="h-4 w-4 ltr:rotate-180" aria-hidden="true" />
   const more = (href: string, label: string) => (
@@ -68,7 +77,7 @@ export default function HomePage() {
           {t('hero_badge')}
         </span>
         <h1 className="max-w-[1000px] text-[38px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-[56px] lg:text-[72px] lg:leading-[1.15] lg:tracking-[-1px]">
-          {t('hero_title1')}<br />{t('hero_title2')} <span className="text-gradient">{t('hero_title3')}</span>
+          {t('hero_title1')}{' '}<br />{t('hero_title2')} <span className="text-gradient">{t('hero_title3')}</span>
         </h1>
         <p className="max-w-[640px] text-[17px] font-light leading-[1.8] text-deep-muted sm:text-xl">{t('hero_sub')}</p>
         <div className="flex flex-wrap justify-center gap-3">
@@ -93,7 +102,7 @@ export default function HomePage() {
         home
         absoluteTitle={t('meta_title', { name })}
         description={t('meta_description')}
-        faq={FAQ.map(n => ({ q: t(`faq${n}_q`), a: t(`faq${n}_a`) }))}
+        faq={faq}
         offers={plans.loading ? undefined : offersFromPlans(plans.plans)}
       />
 
@@ -101,19 +110,19 @@ export default function HomePage() {
         {/* Hero cards (campaign, inbox, auto-reply, chat) */}
         <HeroIllustration />
 
-        {/* Stats */}
+        {/* Product facts (no usage figures) */}
         <StatsBand
           label={t('stats_label')}
           locale={locale}
           items={[
-            { value: 10, suffix: 'M+', label: t('stat1'), duration: 2000 },
-            { value: 99.9, decimals: 1, suffix: '%', label: t('stat2'), duration: 2500 },
-            { value: 1, suffix: 's', label: t('stat3'), duration: 1200 },
-            { value: 50, suffix: '+', label: t('stat4'), duration: 1800 },
+            { value: 4, label: t('stat1'), duration: 1200 },
+            { value: 0, display: 'Cloud API + QR', label: t('stat2') },
+            ...(hasFreePlan ? [{ value: 0, display: '$0', label: t('stat3') }] : []),
+            { value: 0, display: 'REST API', label: t('stat4') },
           ]}
         />
 
-        {/* Partners */}
+        {/* Integrations */}
         <LogoStrip title={t('partners_title')} names={PARTNERS} />
 
         {/* Product rows */}
@@ -234,19 +243,16 @@ export default function HomePage() {
           {more('/pricing', t('pricing_link'))}
         </Section>
 
-        {/* Testimonials */}
-        <TestimonialsSection name={name} />
-
         {/* FAQ */}
         <Section title={t('faq_title')} narrow>
-          <FaqList items={FAQ.map(n => ({ q: t(`faq${n}_q`), a: t(`faq${n}_a`) }))} />
+          <FaqList items={faq} />
         </Section>
 
         <CtaBand
           eyebrow={t('mk_cta_title')}
           title={t('cta_title')}
-          subtitle={t('cta_subtitle')}
-          note={<>{t('cta_note')}<br />{t('mk_cta_note')}</>}
+          subtitle={t('cta_subtitle', { name })}
+          note={t('cta_note')}
           actions={
             <>
               <Button href="/auth/register" size="xl" className="rounded-2xl px-[34px] text-lg font-bold">{t('cta_btn')}</Button>

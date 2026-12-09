@@ -1,7 +1,7 @@
 import React from 'react'
 import {
   BellAlertIcon, BoltIcon, ChartBarIcon, ChatBubbleLeftRightIcon, DevicePhoneMobileIcon, InboxStackIcon,
-  KeyIcon, LinkIcon, MegaphoneIcon, RectangleStackIcon, SparklesIcon, UserGroupIcon,
+  CodeBracketIcon, KeyIcon, MegaphoneIcon, RectangleStackIcon, SparklesIcon, UserGroupIcon,
 } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
@@ -20,13 +20,13 @@ const FEATURES: { icon: React.ElementType; tone: Tone; tk: Key; dk: Key; bk: Key
   { icon: InboxStackIcon, tone: 'brand', tk: 'feat_inbox_title', dk: 'feat_inbox_desc', bk: 'feat_badge_support' },
   { icon: ChatBubbleLeftRightIcon, tone: 'warning', tk: 'feat_chatbot_title', dk: 'feat_chatbot_desc', bk: 'feat_badge_automation' },
   { icon: ChartBarIcon, tone: 'success', tk: 'feat_analytics_title', dk: 'feat_analytics_desc', bk: 'feat_badge_analytics' },
-  { icon: UserGroupIcon, tone: 'violet', tk: 'feat_inbox_title', dk: 'feat_inbox_desc', bk: 'feat_badge_crm' },
+  { icon: UserGroupIcon, tone: 'violet', tk: 'feat_contacts_title', dk: 'feat_contacts_desc', bk: 'feat_badge_crm' },
   { icon: BoltIcon, tone: 'warning', tk: 'feat_automation_title', dk: 'feat_automation_desc', bk: 'feat_badge_automation' },
   { icon: KeyIcon, tone: 'brand', tk: 'feat_otp_title', dk: 'feat_otp_desc', bk: 'feat_badge_security' },
   { icon: RectangleStackIcon, tone: 'success', tk: 'feat_quick_title', dk: 'feat_quick_desc', bk: 'feat_badge_support' },
   { icon: DevicePhoneMobileIcon, tone: 'violet', tk: 'feat_multi_title', dk: 'feat_multi_desc', bk: 'feat_badge_platform' },
   { icon: BellAlertIcon, tone: 'warning', tk: 'feat_notif_title', dk: 'feat_notif_desc', bk: 'feat_badge_platform' },
-  { icon: LinkIcon, tone: 'brand', tk: 'integrations_title', dk: 'integrations_subtitle', bk: 'feat_badge_platform' },
+  { icon: CodeBracketIcon, tone: 'brand', tk: 'feat_api_title', dk: 'feat_api_desc', bk: 'feat_badge_platform' },
 ]
 
 export default function FeaturesPage() {
@@ -66,9 +66,9 @@ export default function FeaturesPage() {
                 <p className="max-w-xl text-base leading-[1.9] text-deep-muted">{t(lead.dk)}</p>
               </div>
             </li>
-            {rest.map((f, i) => (
+            {rest.map(f => (
               <li
-                key={i}
+                key={f.tk}
                 className="group flex flex-col gap-4 rounded-card border border-line bg-surface p-6 shadow-card transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-line-strong hover:shadow-card-hover"
               >
                 <div className="flex items-start justify-between gap-3">
