@@ -4,7 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { comparePassword, createUserAccount, hashPassword } from '@/lib/auth'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
 import { getSetting } from '@/lib/settings'
-import { maskEmail, sendPasswordResetLink, sendVerificationCode } from '@/lib/auth-flows'
+import { maskEmail, placeholderUserId, sendPasswordResetLink, sendVerificationCode } from '@/lib/auth-flows'
+import { simulatePendingOtpSend } from '@/lib/otp'
 import { v4 as uuidv4 } from 'uuid'
 
 const MAX_INVITE_TRIAL_DAYS = 30
@@ -68,12 +69,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Already registered (or someone else's unverified sign-up): reveal
       // nothing. The owner of the address gets a reset link by email; the
       // caller gets the same answer as a new sign-up, with an id that matches
-      // no account (no code will ever arrive for it).
+      // no account (no code will ever arrive for it). Like a real pending
+      // sign-up, the same email + password always get the same id, and the
+      // send limit / "codeSent" behave as if a code had been sent.
       await hashPassword(body.password) // same cost as a real sign-up
       if (existing.is_active !== false && await hitRateLimit(`forgot:${email}`, 3, 60 * 60)) {
         try { await sendPasswordResetLink(existing) } catch (e) { console.error('[register] reset link failed:', e) }
       }
-      return pending(uuidv4(), true)
+      const placeholderId = placeholderUserId(email, body.password)
+      return pending(placeholderId, await simulatePendingOtpSend(placeholderId, 'registration'))
     }
 
     const passwordHash = await hashPassword(body.password)

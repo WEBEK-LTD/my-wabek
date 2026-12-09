@@ -20,6 +20,7 @@ export function describeAuthError(err: any): AuthErrorView {
   if (!err?.response) return { body: 'err_network', tone: 'danger' }
   const status: number = err.response.status
   const msg: string = String(err.response.data?.error || err.response.data?.details || '')
+  if (err.response.data?.code === 'otp_resend_expired') return { body: 'err_otp_resend_expired', tone: 'warning' }
   if (/suspended/i.test(msg)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
   const locked = msg.match(/locked\. Try again in (\d+)/i)
   if (locked) return { title: 'err_locked_t', body: 'err_locked_d', vars: { mins: Number(locked[1]) }, tone: 'warning' }

@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { authRateLimitAsync } from '@/lib/middleware'
 import { magicLoginKey } from '@/lib/auth'
-import { completeSignIn, requireSecondFactor } from '@/lib/auth-flows'
+import { completeSignIn, requireSecondFactor, setSecondFactorTicket } from '@/lib/auth-flows'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -33,8 +33,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (user.is_active === false) return res.status(403).json({ error: 'Account suspended' })
 
     // Same two-step verification as a password sign-in.
+    // The link can't be used again, so this browser gets a short-lived
+    // permit to ask for a new code (POST /api/auth/resend-otp).
     const second = await requireSecondFactor(req, user)
-    if (second) return res.status(second.status).json(second.body)
+    if (second) {
+      if (second.body.requiresOtp) setSecondFactorTicket(res, user.id)
+      return res.status(second.status).json(second.body)
+    }
 
     const authToken = await completeSignIn(req, res, user, 'login_magic_link')
     return res.status(200).json({

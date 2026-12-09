@@ -96,13 +96,33 @@ export default function LoginPage() {
   }
 
   // A new code: the password form signs in again; a provider sign-in starts
-  // over with that provider (it sends a fresh code); a magic link can't be reused.
+  // over with that provider (it sends a fresh code); a magic link can't be
+  // reused, so the server sends one on the strength of the short-lived permit
+  // it gave this browser with the link (same per-account limit).
   const resendCode = () => {
     if ((PROVIDER_VIA as string[]).includes(via)) {
       window.location.href = `/api/auth/oauth/${via}${redirectTo !== '/dashboard' ? `?redirect=${encodeURIComponent(redirectTo)}` : ''}`
       return
     }
+    if (via === 'magic') { resendAfterMagicLink(); return }
     submitLogin(true)
+  }
+
+  const resendAfterMagicLink = async () => {
+    setLoading(true)
+    setOtpError(null)
+    try {
+      const { data } = await axios.post('/api/auth/resend-otp', { userId: pendingUserId, purpose: 'login' })
+      if (data?.method === 'email' || data?.method === 'whatsapp') setMethod(data.method)
+      setPendingPhone(data?.phone || '')
+      setPendingEmail(data?.email || '')
+      setNotSent(false)
+      setOtp('')
+      setResendLeft(RESEND_SECONDS)
+      toast.success(t('code_resent'))
+    } catch (e: any) {
+      setOtpError(describeAuthError(e))
+    } finally { setLoading(false) }
   }
 
   const submitLogin = async (resend = false) => {
@@ -270,18 +290,16 @@ export default function LoginPage() {
           </form>
 
           <div className="mt-6 flex flex-col items-center gap-3 text-sm">
-            {via !== 'magic' && (
-              <p className="text-muted">
-                {t('didnt_receive')}{' '}
-                {resendLeft > 0 ? (
-                  <span className="tabular text-muted">{t('resend_in', { s: resendLeft })}</span>
-                ) : (
-                  <button type="button" onClick={resendCode} disabled={loading} className="font-semibold text-link hover:text-link-hover disabled:opacity-60">
-                    {(PROVIDER_VIA as string[]).includes(via) ? t('resend_via_provider') : t('resend')}
-                  </button>
-                )}
-              </p>
-            )}
+            <p className="text-muted">
+              {t('didnt_receive')}{' '}
+              {resendLeft > 0 ? (
+                <span className="tabular text-muted">{t('resend_in', { s: resendLeft })}</span>
+              ) : (
+                <button type="button" onClick={resendCode} disabled={loading} className="font-semibold text-link hover:text-link-hover disabled:opacity-60">
+                  {(PROVIDER_VIA as string[]).includes(via) ? t('resend_via_provider') : t('resend')}
+                </button>
+              )}
+            </p>
             <button type="button" onClick={backToForm} className="inline-flex items-center gap-1.5 text-muted hover:text-ink">
               <ArrowLeftIcon className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
               {t('back_to_login')}

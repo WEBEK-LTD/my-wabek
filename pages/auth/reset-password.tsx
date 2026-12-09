@@ -14,6 +14,8 @@ import type { MessageKey as AuthCopyKey } from '@/locales/auth'
 export default function ResetPasswordPage() {
   const router = useRouter()
   const token = typeof router.query.token === 'string' ? router.query.token : ''
+  // A link from an account invitation (sub-account): "set", not "reset".
+  const invite = router.query.invite === '1'
   const { t, lang } = useT(messages)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -40,11 +42,11 @@ export default function ResetPasswordPage() {
     try {
       await axios.post('/api/auth/reset-password', { token, password })
       setDone(true)
-      toast.success(t('rp_toast'))
+      toast.success(t(invite ? 'rp_invite_toast' : 'rp_toast'))
     } catch (err: any) {
       const msg = String(err?.response?.data?.error || '')
       if (!err?.response) setServerError({ key: 'err_network' })
-      else if (/expired|invalid/i.test(msg)) setServerError({ key: 'rp_expired' })
+      else if (/expired|invalid/i.test(msg)) setServerError({ key: invite ? 'rp_invite_expired' : 'rp_expired' })
       else if (/too short/i.test(msg)) setErrors({ password: 'err_password_short' })
       else setServerError({ key: 'err_generic', raw: msg || undefined })
     } finally {
@@ -55,10 +57,10 @@ export default function ResetPasswordPage() {
   const missingToken = router.isReady && !token
 
   return (
-    <AuthLayout title={t('rp_title')}>
+    <AuthLayout title={t(invite ? 'rp_invite_title' : 'rp_title')}>
       {!done ? (
         <>
-          <AuthHeading icon={LockClosedIcon} title={t('rp_title')} subtitle={t('rp_subtitle')} />
+          <AuthHeading icon={LockClosedIcon} title={t(invite ? 'rp_invite_title' : 'rp_title')} subtitle={t(invite ? 'rp_invite_subtitle' : 'rp_subtitle')} />
           {missingToken && (
             <AuthAlert tone="warning" className="mb-5">
               {t('rp_missing_token')}{' '}
@@ -80,13 +82,13 @@ export default function ResetPasswordPage() {
             {serverError && (
               <AuthAlert tone="danger">
                 {(lang === 'en' && serverError.raw) || t(serverError.key)}{' '}
-                {serverError.key === 'rp_expired' && (
+                {(serverError.key === 'rp_expired' || serverError.key === 'rp_invite_expired') && (
                   <Link href="/auth/forgot-password" className="font-semibold text-inherit underline underline-offset-4">{t('rp_request_new')}</Link>
                 )}
               </AuthAlert>
             )}
             <Button type="submit" size="lg" fullWidth loading={loading} disabled={!token}>
-              {loading ? t('rp_saving') : t('rp_save')}
+              {loading ? t('rp_saving') : t(invite ? 'rp_invite_save' : 'rp_save')}
             </Button>
           </form>
         </>
@@ -95,8 +97,8 @@ export default function ResetPasswordPage() {
           <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-[22px] bg-brand-gradient text-[#04282C] shadow-glow">
             <CheckCircleIcon className="h-8 w-8" aria-hidden="true" />
           </span>
-          <h1 className="text-[26px] font-bold text-ink">{t('rp_done_title')}</h1>
-          <p className="mt-3 text-[15px] leading-relaxed text-muted">{t('rp_done_body')}</p>
+          <h1 className="text-[26px] font-bold text-ink">{t(invite ? 'rp_invite_done_title' : 'rp_done_title')}</h1>
+          <p className="mt-3 text-[15px] leading-relaxed text-muted">{t(invite ? 'rp_invite_done_body' : 'rp_done_body')}</p>
           <Button href="/auth/login" className="mt-6">{t('go_to_login')}</Button>
         </div>
       )}
