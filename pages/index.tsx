@@ -136,7 +136,7 @@ export default function HomePage() {
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-green" />
           {t('hero_badge')}
         </span>
-        <h1 className="max-w-[1000px] text-[38px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-[56px] lg:text-[72px] lg:leading-[1.15] lg:tracking-[-1px]">
+        <h1 className="max-w-[1000px] text-[38px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-[56px] lg:text-[72px] lg:leading-[1.15] lg:tracking-[-1px] rtl:leading-[1.45] rtl:tracking-normal rtl:lg:leading-[1.4] rtl:lg:tracking-normal">
           {t('hero_title1')}{' '}<br />{t('hero_title2')} <span className="text-gradient">{t('hero_title3')}</span>
         </h1>
         <p className="max-w-[640px] text-[17px] font-light leading-[1.8] text-deep-muted sm:text-xl">{t('hero_sub')}</p>
