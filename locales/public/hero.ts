@@ -31,6 +31,8 @@ export default defineMessages({
     m_sent2: "Perfect, thanks!",
     badge_rate: "98% read rate",
     badge_del: "Delivered in 1s",
+    inbox_ai: "AI assistant is handling {n} chats",
+    inbox_team: "Team online",
   },
   ar: {
     label: "معاينة المنتج: حملة وصندوق وارد الفريق والرد التلقائي",
@@ -61,6 +63,8 @@ export default defineMessages({
     m_sent2: "ممتاز، شكرًا!",
     badge_rate: "معدل قراءة 98%",
     badge_del: "تسليم خلال ثانية",
+    inbox_ai: "المساعد الذكي يتولى {n} محادثات",
+    inbox_team: "الفريق متصل",
   },
   fr: {
     label: "Aperçu du produit : campagne, boîte d’équipe et réponse auto",
@@ -91,6 +95,8 @@ export default defineMessages({
     m_sent2: "Parfait, merci!",
     badge_rate: "98% taux de lecture",
     badge_del: "Livré en 1s",
+    inbox_ai: "L’assistant IA gère {n} conversations",
+    inbox_team: "Équipe en ligne",
   },
   tr: {
     label: "Ürün önizlemesi: kampanya, ekip kutusu ve otomatik yanıt",
@@ -121,5 +127,7 @@ export default defineMessages({
     m_sent2: "Harika, teşekkürler!",
     badge_rate: "98% okunma oranı",
     badge_del: "1 saniyede iletildi",
+    inbox_ai: "Yapay zeka asistanı {n} sohbeti yanıtlıyor",
+    inbox_team: "Ekip çevrimiçi",
   },
 })

@@ -4,6 +4,7 @@ import { useRouter } from 'next/router'
 import { ArrowRightIcon, DocumentMagnifyingGlassIcon, LanguageIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button, EmptyState, Skeleton } from '@/components/ui'
+import { Logo } from '@/components/ui/Logo'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
 import { CategoryPill, PostCard, PostCover, PostMeta, blogT, postView } from '@/components/marketing/blog'
@@ -20,7 +21,7 @@ import { withSeo } from '@/lib/seo/server'
 const isoDay = (raw: string) => { const d = new Date(raw); return Number.isNaN(d.getTime()) ? undefined : d.toISOString().slice(0, 10) }
 
 export default function BlogPost() {
-  const { brandName } = useWhiteLabel()
+  const { brandName, customLogo } = useWhiteLabel()
   const name = brandName || 'WABEK'
   const router = useRouter()
   const { slug } = router.query
@@ -130,7 +131,9 @@ export default function BlogPost() {
                 <h1 className="text-[30px] font-bold leading-[1.3] text-ink sm:text-[42px] sm:leading-[1.25]">{view.title}</h1>
                 <p className="text-lg leading-[1.85] text-body">{view.excerpt}</p>
                 <div className="flex items-center gap-3 border-y border-line py-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-gradient text-xs font-bold text-[#04282C]" aria-hidden="true">{name.slice(0, 1)}</span>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface" aria-hidden="true">
+                    <Logo src={customLogo} name={brandName} size={26} wordmark={false} decorative />
+                  </span>
                   <div className="flex flex-col">
                     <span className="text-sm font-semibold text-ink">{name}</span>
                     <PostMeta post={post} />

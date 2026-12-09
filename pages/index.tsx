@@ -3,8 +3,8 @@ import Link from 'next/link'
 import Head from 'next/head'
 import { APP_STORE_ID } from '@/lib/app-stores'
 import {
-  ArrowLeftIcon, BoltIcon, ChartBarIcon, ChatBubbleLeftRightIcon, InboxStackIcon,
-  MegaphoneIcon, SparklesIcon,
+  ArrowLeftIcon, ArrowsRightLeftIcon, BoltIcon, ChartBarIcon, ChatBubbleLeftRightIcon, CheckCircleIcon,
+  InboxStackIcon, MegaphoneIcon, SparklesIcon, StarIcon,
 } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button, Logo } from '@/components/ui'
@@ -22,11 +22,67 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/home'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
+import { YallappPartner } from '@/components/marketing/YallappPartner'
 
 type Key = keyof typeof messages.en
 
-// Integrations that exist today (see /integrations).
-const PARTNERS = ['Wix', 'WordPress', 'WooCommerce', 'WHMCS', 'Zapier', 'Meta Cloud API', 'Stripe billing', 'REST API']
+// Integrations that exist today (see /integrations), with their official logos.
+const PARTNERS: { name: string; logo: IntegrationLogoKey }[] = [
+  { name: 'Wix', logo: 'wix' },
+  { name: 'WordPress', logo: 'wordpress' },
+  { name: 'WooCommerce', logo: 'woocommerce' },
+  { name: 'WHMCS', logo: 'whmcs' },
+  { name: 'Zapier', logo: 'zapier' },
+  { name: 'Meta Cloud API', logo: 'meta' },
+  { name: 'Stripe billing', logo: 'stripe' },
+  { name: 'REST API', logo: 'api' },
+]
+
+/** Section headings wrap in balanced lines (no lone last word). */
+const bal = (s: string) => <span className="block text-balance">{s}</span>
+
+/** Splits "Sara · Sales" into name and role. */
+const person = (s: string) => {
+  const [name, ...role] = s.split(' · ')
+  return { label: name, sub: role.join(' · ') || undefined }
+}
+
+/** Illustrative API request/response, drawn as a code window (always LTR). */
+function ApiSnippet() {
+  const k = (s: string) => <span className="text-[#5FD6D0]">&quot;{s}&quot;</span>
+  const v = (s: string) => <span className="text-[#A6E89A]">&quot;{s}&quot;</span>
+  const p = 'text-[#6F9995]'
+  return (
+    <div dir="ltr" className="w-full max-w-[440px] overflow-hidden rounded-card bg-[#071C1F] text-start font-mono text-[12.5px] leading-[1.75] text-[#D7ECEA] shadow-hero ring-1 ring-white/10 transition-transform duration-300 group-hover:-translate-y-1">
+      <div className="flex items-center gap-3 border-b border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
+        <span aria-hidden="true" className="flex gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57]" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E]" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#28C840]" />
+        </span>
+        <span className="text-[11px] text-[#8FB3AF]">send-message.sh</span>
+      </div>
+      <div className="px-4 py-4 sm:px-5">
+        <p>
+          <span className="me-2 rounded-md bg-brand-teal/20 px-1.5 py-0.5 text-[11px] font-semibold text-[#5FD6D0]">POST</span>
+          <span>/api/v1/send</span>
+        </p>
+        <pre className="mt-2 whitespace-pre-wrap break-all font-mono"><span className={p}>{'{'}</span>{'\n'}
+{'  '}{k('to')}<span className={p}>: </span>{v('+20100…')}<span className={p}>,</span>{'\n'}
+{'  '}{k('template')}<span className={p}>: </span>{v('order_update')}<span className={p}>,</span>{'\n'}
+{'  '}{k('language')}<span className={p}>: </span>{v('ar')}{'\n'}
+<span className={p}>{'}'}</span></pre>
+      </div>
+      <div className="border-t border-white/[0.08] bg-white/[0.03] px-4 py-3 sm:px-5">
+        <p className="mb-1 flex items-center gap-2 text-[11px]">
+          <span className="rounded-full bg-[#28C840]/15 px-2 py-0.5 font-semibold text-[#7BE38A]">200 OK</span>
+          <span className="text-[#8FB3AF]">42 ms</span>
+        </p>
+        <pre className="whitespace-pre-wrap break-all font-mono"><span className={p}>{'{ '}</span>{k('id')}<span className={p}>: </span>{v('msg_8f2c…')}<span className={p}>, </span>{k('status')}<span className={p}>: </span>{v('queued')}<span className={p}>{' }'}</span></pre>
+      </div>
+    </div>
+  )
+}
 
 const FEATURES: { icon: React.ElementType; tk: Key; dk: Key; tone: 'brand' | 'violet' | 'warning' | 'success' }[] = [
   { icon: MegaphoneIcon, tk: 'feat_campaigns_title', dk: 'feat_campaigns_desc', tone: 'brand' },
@@ -80,7 +136,7 @@ export default function HomePage() {
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-green" />
           {t('hero_badge')}
         </span>
-        <h1 className="max-w-[1000px] text-[38px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-[56px] lg:text-[72px] lg:leading-[1.15] lg:tracking-[-1px]">
+        <h1 className="max-w-[1000px] text-[38px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-[56px] lg:text-[72px] lg:leading-[1.15] lg:tracking-[-1px] rtl:leading-[1.45] rtl:tracking-normal rtl:lg:leading-[1.4] rtl:lg:tracking-normal">
           {t('hero_title1')}{' '}<br />{t('hero_title2')} <span className="text-gradient">{t('hero_title3')}</span>
         </h1>
         <p className="max-w-[640px] text-[17px] font-light leading-[1.8] text-deep-muted sm:text-xl">{t('hero_sub')}</p>
@@ -131,10 +187,16 @@ export default function HomePage() {
         />
 
         {/* Integrations */}
-        <LogoStrip title={t('partners_title')} names={PARTNERS} />
+        <LogoStrip
+          title={t('partners_title')}
+          items={PARTNERS.map(p => ({ name: p.name, logo: <IntegrationLogo logo={p.logo} size="xs" eager /> }))}
+        />
+
+        {/* Official partner: Yallapp */}
+        <YallappPartner />
 
         {/* Product rows */}
-        <Section title={t('mk_home_h1')} subtitle={t('mk_home_sub')} className="pt-20 sm:pt-24">
+        <Section title={bal(t('mk_home_h1'))} subtitle={bal(t('mk_home_sub'))} className="pt-20 sm:pt-24">
           <div id="product" className="flex scroll-mt-24 flex-col gap-20">
             <FeatureRow
               kicker={t('mk_row1_k')}
@@ -148,9 +210,9 @@ export default function HomePage() {
                   tag={t('mk_row1_tag')}
                   note={t('mk_illustrative')}
                   rows={[
-                    { color: '#F5C26B', label: t('mk_row1_m1'), value: t('mk_row1_v1') },
-                    { color: '#5FD6D0', label: t('mk_row1_m2'), value: t('mk_row1_v2') },
-                    { color: '#B59CF5', label: t('mk_row1_m3'), value: t('mk_row1_v3') },
+                    { avatar: '/brand/avatars/sara.svg', status: 'online', ...person(t('mk_row1_m1')), value: t('mk_row1_v1'), bar: 26 },
+                    { avatar: '/brand/avatars/karim.svg', status: 'online', ...person(t('mk_row1_m2')), value: t('mk_row1_v2'), bar: 16 },
+                    { icon: SparklesIcon, iconTone: 'violet', label: t('mk_row1_m3'), value: t('mk_row1_v3'), bar: 58 },
                   ]}
                 />
               }
@@ -168,9 +230,9 @@ export default function HomePage() {
                   tag={t('mk_row2_tag')}
                   note={t('mk_illustrative')}
                   rows={[
-                    { color: '#8BE07A', label: t('mk_row2_m1'), value: '412' },
-                    { color: '#12B5BE', label: t('mk_row2_m2'), value: '27' },
-                    { color: '#F5C26B', label: t('mk_row2_m3'), value: '4.8 / 5' },
+                    { icon: CheckCircleIcon, iconTone: 'success', label: t('mk_row2_m1'), value: '412', bar: 94 },
+                    { icon: ArrowsRightLeftIcon, iconTone: 'violet', label: t('mk_row2_m2'), value: '27', bar: 6 },
+                    { icon: StarIcon, iconTone: 'warning', label: t('mk_row2_m3'), value: '4.8 / 5', bar: 96 },
                   ]}
                 />
               }
@@ -182,24 +244,13 @@ export default function HomePage() {
               points={[t('mk_row3_p1'), t('mk_row3_p2'), t('mk_row3_p3')]}
               panel="linear-gradient(150deg, #12B5BE, #1D6B4A)"
               action={<Button href="/docs" variant="secondary" iconEnd={ArrowLeftIcon} className="ltr:[&_svg]:rotate-180">{t('mk_read_docs')}</Button>}
-              visual={
-                <MiniUiCard
-                  mono
-                  title="POST /api/v1/send"
-                  tag="200 OK"
-                  rows={[
-                    { color: '#12B5BE', label: 'to: "+20100…"', value: 'string', mono: true },
-                    { color: '#8BE07A', label: 'template: "order_update"', value: 'string', mono: true },
-                    { color: '#F5C26B', label: 'status: "queued"', value: '42ms', mono: true },
-                  ]}
-                />
-              }
+              visual={<ApiSnippet />}
             />
           </div>
         </Section>
 
         {/* Features */}
-        <Section id="features" title={t('features_title')} subtitle={t('features_subtitle')} className="scroll-mt-24 pt-8">
+        <Section id="features" title={bal(t('features_title'))} subtitle={bal(t('features_subtitle'))} className="scroll-mt-24 pt-8">
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map(f => (
               <li key={f.tk} className="group flex flex-col gap-4 rounded-card border border-line bg-surface p-6 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-card-hover">
@@ -213,9 +264,8 @@ export default function HomePage() {
         </Section>
 
         {/* Steps */}
-        <Section title={t('steps_title')} subtitle={t('steps_subtitle')} className="pt-4">
+        <Section title={bal(t('steps_title'))} subtitle={bal(t('steps_subtitle'))} className="pt-4">
           <ol className="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-[12%] top-[34px] hidden h-px bg-gradient-to-l from-brand-teal/0 via-brand-teal/40 to-brand-green/0 lg:block" />
             {STEPS.map(n => (
               <li key={n} className="relative flex flex-col gap-3 rounded-card border border-line bg-surface p-6 shadow-card">
                 <span className="tabular flex h-11 w-11 items-center justify-center rounded-full bg-brand-gradient text-base font-bold text-[#04282C] shadow-glow">{n}</span>
@@ -227,7 +277,7 @@ export default function HomePage() {
         </Section>
 
         {/* Integrations */}
-        <Section title={t('integrations_title')} subtitle={t('integrations_subtitle')} className="pt-4">
+        <Section title={bal(t('integrations_title'))} subtitle={bal(t('integrations_subtitle'))} className="pt-4">
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {INTEGRATIONS.map(i => (
               <li key={i.name} className="flex flex-col gap-4 rounded-card border border-line bg-surface p-6 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-card-hover">
@@ -246,13 +296,13 @@ export default function HomePage() {
         </Section>
 
         {/* Pricing */}
-        <Section id="pricing" eyebrow={t('mk_pricing_title')} title={t('pricing_title')} subtitle={t('pricing_subtitle')} className="scroll-mt-24">
+        <Section id="pricing" eyebrow={t('mk_pricing_title')} title={bal(t('pricing_title'))} subtitle={bal(t('pricing_subtitle'))} className="scroll-mt-24">
           <PlanCards {...plans} onRetry={plans.reload} maxFeatures={4} />
           {more('/pricing', t('pricing_link'))}
         </Section>
 
         {/* FAQ */}
-        <Section title={t('faq_title')} narrow>
+        <Section title={bal(t('faq_title'))} narrow>
           <FaqList items={faq} />
         </Section>
 

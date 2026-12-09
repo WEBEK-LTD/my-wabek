@@ -88,11 +88,16 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
   ]
   const isActive = (href: string) => active === href || (href !== '/' && active.startsWith(href + '/'))
 
+  // Fixed (not sticky): pages render the nav inside a wrapper (e.g. the deep hero),
+  // and a sticky element only sticks within its parent, so the bar used to scroll
+  // away after the hero. The spacer keeps the 76px the bar occupies in the flow.
   return (
+    <>
+    <div aria-hidden="true" className="h-[76px] shrink-0" />
     <header
       dir={dir}
       className={cn(
-        'sticky top-0 z-40 transition-[background-color,box-shadow,border-color] duration-200',
+        'fixed inset-x-0 top-0 z-40 transition-[background-color,box-shadow,border-color] duration-200',
         deep
           ? cn('text-[#EAF7F5]', scrolled || menuOpen ? 'bg-[#04282C]/90 shadow-[0_10px_40px_rgba(0,0,0,0.25)] backdrop-blur-md' : 'bg-transparent')
           : cn('border-b bg-surface/90 text-ink backdrop-blur-md', scrolled ? 'border-line shadow-card' : 'border-transparent'),
@@ -165,7 +170,7 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
         <div
           id="public-mobile-menu"
           className={cn(
-            'border-t px-4 pb-6 pt-3 sm:px-8 lg:hidden',
+            'max-h-[calc(100dvh-76px)] overflow-y-auto overscroll-contain border-t px-4 pb-6 pt-3 sm:px-8 lg:hidden',
             deep ? 'border-white/10 bg-[#04282C] text-[#EAF7F5]' : 'border-line bg-surface text-ink',
           )}
         >
@@ -216,5 +221,6 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
         </div>
       )}
     </header>
+    </>
   )
 }

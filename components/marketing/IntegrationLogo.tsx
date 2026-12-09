@@ -3,7 +3,7 @@ import { CodeBracketIcon } from '@heroicons/react/24/outline'
 import { cn } from '@/components/ui/utils'
 
 /** Official logos of the platforms WABEK integrates with (public/brand/integrations, see the notes in each SVG). */
-export type IntegrationLogoKey = 'wix' | 'wordpress' | 'woocommerce' | 'zapier' | 'whmcs' | 'meta' | 'api'
+export type IntegrationLogoKey = 'wix' | 'wordpress' | 'woocommerce' | 'zapier' | 'whmcs' | 'meta' | 'stripe' | 'api'
 
 const SIZES = {
   xs: 'h-7 w-7 rounded-lg p-1',
@@ -15,8 +15,9 @@ const SIZES = {
 /**
  * A white tile with the platform's logo in its own colours (readable on the dark
  * and light sections alike). `api` shows a code icon instead of a brand logo.
+ * `eager`: load right away (logos that slide into view, e.g. the logo marquee).
  */
-export function IntegrationLogo({ logo, size = 'sm', className }: { logo: IntegrationLogoKey; size?: keyof typeof SIZES; className?: string }) {
+export function IntegrationLogo({ logo, size = 'sm', eager, className }: { logo: IntegrationLogoKey; size?: keyof typeof SIZES; eager?: boolean; className?: string }) {
   return (
     <span
       aria-hidden="true"
@@ -31,7 +32,7 @@ export function IntegrationLogo({ logo, size = 'sm', className }: { logo: Integr
       {logo === 'api'
         ? <CodeBracketIcon className="h-full w-full" />
         // eslint-disable-next-line @next/next/no-img-element
-        : <img src={`/brand/integrations/${logo}.svg`} alt="" width={32} height={32} loading="lazy" decoding="async" className="h-full w-full object-contain" />}
+        : <img src={`/brand/integrations/${logo}.svg`} alt="" width={32} height={32} loading={eager ? 'eager' : 'lazy'} decoding="async" className="h-full w-full object-contain" />}
     </span>
   )
 }

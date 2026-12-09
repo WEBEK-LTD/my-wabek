@@ -8,6 +8,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/integrations'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
+import { YallappPartner } from '@/components/marketing/YallappPartner'
 
 type Key = keyof typeof messages.en
 
@@ -84,6 +85,9 @@ export default function IntegrationsPage() {
             ))}
           </ul>
         </Section>
+
+        {/* Official partner: Yallapp */}
+        <YallappPartner className="pt-0" />
 
         <CtaBand
           title={t('integ_cta_title')}

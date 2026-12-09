@@ -144,6 +144,10 @@ export interface PlanCardsProps {
 /** PlanCards — real plans as cards, with loading, empty and error states. */
 export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', maxFeatures, labels, notes, className }: PlanCardsProps) {
   const { t } = useT(messages)
+  const isFreeCard = (p: PublicPlan) => num(p.price_monthly) === 0 && (cycle !== 'yearly' || num(p.price_yearly) === 0)
+  // The Free card has a "No credit card required" line under its button; the
+  // other cards reserve the same space so the buttons line up side by side.
+  const freeNote = !!notes && plans.some(isFreeCard)
   if (loading) {
     return (
       <div className={cn('grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]', className)} aria-busy="true">
@@ -253,7 +257,9 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
               >
                 {cta}
               </Button>
-              {notes && free && <p className={cn('text-center text-xs', featured ? 'text-deep-muted' : 'text-muted')}>{t('no_card')}</p>}
+              {freeNote && (free
+                ? <p className={cn('text-center text-xs', featured ? 'text-deep-muted' : 'text-muted')}>{t('no_card')}</p>
+                : <p aria-hidden="true" className="invisible hidden text-xs sm:block">&nbsp;</p>)}
             </div>
           </article>
         )
@@ -328,7 +334,7 @@ export function PlanComparison({ plans, caption }: { plans: PublicPlan[]; captio
       </TR>
       {rows.map((r, i) => (
         <TR key={title + i}>
-          <TD className="font-medium text-ink"><span dir="auto">{r.label}</span></TD>
+          <TD className="sticky start-0 z-10 whitespace-normal bg-surface font-medium text-ink"><span dir="auto">{r.label}</span></TD>
           {r.cells.map((c, ci) => <TD key={ci} align="center">{cell(c)}</TD>)}
         </TR>
       ))}
@@ -337,10 +343,11 @@ export function PlanComparison({ plans, caption }: { plans: PublicPlan[]; captio
 
   return (
     <div className="relative overflow-hidden rounded-card border border-line bg-surface shadow-card">
-      <Table minWidth={Math.max(560, 200 + plans.length * 140)} caption={caption}>
+      {/* On narrow screens the table scrolls sideways; the label column stays pinned. */}
+      <Table minWidth={Math.max(520, 170 + plans.length * 110)} caption={caption}>
         <THead>
           <TR>
-            <TH className="w-[34%]"><span className="sr-only">{t('price_feature')}</span></TH>
+            <TH className="sticky start-0 z-10 w-[34%]"><span className="sr-only">{t('price_feature')}</span></TH>
             {plans.map(p => (
               <TH key={p.id} align="center">
                 <span className={cn('text-sm font-semibold', p.is_popular ? 'text-link' : 'text-ink')}>{p.name}</span>

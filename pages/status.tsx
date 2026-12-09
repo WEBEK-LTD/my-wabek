@@ -164,6 +164,14 @@ export default function StatusPage() {
     setFormLoading(false)
   }
 
+  // Incident titles are written in English by the admin; one that is exactly a
+  // service name is shown with that service's translated label.
+  const incidentTitle = (title: unknown) => {
+    const raw = String(title ?? '')
+    const svc = SERVICES.find(sv => messages.en[`svc_${sv.key}`].toLowerCase() === raw.trim().toLowerCase())
+    return svc ? T(`svc_${svc.key}`) : raw
+  }
+
   const getStatus = (key: string) => (STATUS_META[svcStatus[key]] ? svcStatus[key] : 'operational')
   // An open (not yet resolved) incident also means "affected", even before the services are updated.
   const openIncidents = incidents.filter(isOpen)
@@ -314,7 +322,7 @@ export default function StatusPage() {
                 return (
                   <li key={inc.id} className="flex items-start justify-between gap-3 px-5 py-4 sm:px-6">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink">{inc.title}</p>
+                      <p className="text-sm font-semibold text-ink" dir="auto">{incidentTitle(inc.title)}</p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         <span className="inline-flex items-center gap-1"><CalendarDaysIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtDate(localDate(inc.incident_date))}</span>
                         {inc.duration && <span className="inline-flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{inc.duration}</span>}
@@ -387,7 +395,7 @@ export default function StatusPage() {
 
         {/* Contact Form */}
         <Card padding="lg">
-          <CardHeader title={T('contact_title')} subtitle={T('contact_desc')} icon={EnvelopeIcon} />
+          <CardHeader title={T('contact_title')} subtitle={T('contact_desc')} icon={EnvelopeIcon} className="!p-0 [&_p]:whitespace-normal" />
           {formDone ? (
             <div role="status" className="flex flex-col items-center gap-3 py-6 text-center">
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-success-bg text-success"><CheckCircleIcon className="h-8 w-8" aria-hidden="true" /></span>
