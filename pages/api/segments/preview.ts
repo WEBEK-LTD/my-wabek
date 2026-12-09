@@ -1,11 +1,12 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth } from '@/lib/auth'
+import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { cleanSegmentConditions, applySegmentConditions } from '@/lib/segments'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  const user = await requireAuth(req, res)
+  // Reading contacts: members need at least view on contacts / segments.
+  const user = await requireMemberAccess(req, res, 'segments', { write: false })
   if (!user) return
   const db = supabaseAdmin()
 

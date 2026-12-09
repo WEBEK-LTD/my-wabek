@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
-import { cleanSegmentConditions as cleanConditions, countSegmentContacts } from '@/lib/segments'
+import { cleanSegmentConditions as cleanConditions, countSegmentContacts, applySegmentConditions } from '@/lib/segments'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'segments')
@@ -11,7 +11,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     const { data } = await db.from('contact_segments').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
-    return res.status(200).json({ segments: data || [] })
+    // Live counts (contacts change after a segment is saved); the stored
+    // contact_count is only kept when counting fails. `?counts=0` skips it.
+    const rows = (data || []) as Record<string, any>[]
+    if (req.query.counts !== '0') {
+      await Promise.all(rows.slice(0, 100).map(async seg => {
+        const conditions = cleanConditions(Array.isArray(seg.conditions) ? seg.conditions : [])
+        if (!conditions) return
+        const { count, error } = await applySegmentConditions(
+          db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId),
+          conditions, seg.operator === 'OR' ? 'OR' : 'AND')
+        if (error || typeof count !== 'number') return // keep the stored count
+        seg.contact_count = count
+        seg.counted_at = new Date().toISOString()
+      }))
+    }
+    return res.status(200).json({ segments: rows })
   }
 
   if (req.method === 'POST') {

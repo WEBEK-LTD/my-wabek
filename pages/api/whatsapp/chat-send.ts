@@ -13,6 +13,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
+import { markConversationRead } from '@/lib/inbox-unread'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, isInWindow } from '@/lib/wa-smart-send'
 import { sanitizeDisplayFilename } from '@/lib/media-storage'
@@ -97,6 +98,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!instance) return res.status(404).json({ error: 'Instance not found' })
   // Members limited to some numbers (Team → Inboxes) can only reply from those.
   if (!(await memberMayUseInstance(db, user, instance.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+  // A reply means the conversation was read (resets its unread count for the team).
+  const markReplied = async () => {
+    if (typeof contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(contact_id)) await markConversationRead(db, user.userId, { contactId: contact_id, instanceId: instance.id })
+  }
 
   const provider = resolveProvider(instance)
   const isJid = /@(lid|g\.us|s\.whatsapp\.net|broadcast)$/.test(to)
@@ -150,6 +155,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sentBy,
     })
     if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked })
+    await markReplied()
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'template', template: parsed.name, content: preview })
   }
   // ── End template send path ──
@@ -180,6 +186,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
     if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked })
+    await markReplied()
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'media', inWindow: r.inWindow })
   }
   // ── End media send path ──
@@ -199,6 +206,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
     console.log(`[live_chat] WA_WEB result: msgId=${r.messageId} error=${r.error || 'none'}`)
     if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked })
+    await markReplied()
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text' })
   }
 
@@ -223,6 +231,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
     console.log(`[live_chat] IN_WINDOW result: method=${r.method} msgId=${r.messageId}`)
     if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked, inWindow: true })
+    await markReplied()
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text', inWindow: true })
   }
 

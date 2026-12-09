@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireMemberAccess } from '@/lib/auth'
+import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { consumeAiQuota, AI_MAX_TOKENS_CAP, getAIConfig, getAIClient } from '@/lib/ai-engine'
@@ -27,7 +27,9 @@ HOW TO HELP:
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
-  const user = await requireMemberAccess(req, res, 'inbox')
+  // The account's support channel: every signed-in person of the account
+  // (owner or any team member) may use it; tickets stay scoped to the owner.
+  const user = await requireAuth(req, res)
   if (!user) return
 
   const { ticket_id, message } = req.body || {}

@@ -1,8 +1,9 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth, requireMemberAccess } from '@/lib/auth'
+import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { escapeFilterValue } from '@/lib/security'
 import { getAllowedInstances, canUseInstance, ownsContact, isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
+import { unreadByConversation } from '@/lib/inbox-unread'
 import { v4 as uuidv4 } from 'uuid'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
@@ -55,9 +56,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (status !== 'all') query = query.eq('status', status)
-    if (assigned_to) query = query.eq('assigned_to', assigned_to)
+    // assigned_to: a user id, 'me' (the signed-in person) or 'none' (unassigned)
+    if (assigned_to === 'none') query = query.is('assigned_to', null)
+    else if (assigned_to === 'me') query = query.eq('assigned_to', actingUserId)
+    else if (assigned_to && /^[0-9a-f-]{36}$/i.test(assigned_to)) query = query.eq('assigned_to', assigned_to)
     if (contactFilter) query = query.eq('contact_id', contactFilter)
-    if (search) {
+    if (search.startsWith('#')) {
+      // "#tag" → conversations carrying that tag
+      const tag = search.slice(1).trim().replace(/[{}]/g, '')
+      if (tag) query = query.contains('tags', [tag])
+    } else if (search) {
       // An `or` on the embedded contacts table is not a valid top-level
       // filter; find the matching contacts first, then filter by contact_id.
       const { data: matches, error: searchErr } = await db.from('contacts')
@@ -114,13 +122,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       for (const inst of instances || []) instanceMap[inst.id] = inst
     }
 
+    // Unread since the conversation was last opened by any agent (migration
+    // 047). Without it, `unread` is left out and the client shows none.
+    const unreadRows = rows.length ? await unreadByConversation(db, ownerId, allowedInstances) : []
+    const unreadMap = new Map((unreadRows || []).map(r => [r.conversation_id, r.unread]))
+
     const conversations = rows.map((conv, i) => ({
       ...conv,
       last_message:       lastMessages[i] || null,
       whatsapp_instances: conv.instance_id ? (instanceMap[conv.instance_id] || null) : null,
+      ...(unreadRows ? { unread: unreadMap.get(conv.id) || 0 } : {}),
     }))
 
-    return res.status(200).json({ conversations, total: count, page })
+    return res.status(200).json({
+      conversations, total: count, page,
+      has_more: (count || 0) > offset + rows.length,
+    })
   }
 
   if (req.method === 'POST') {
@@ -148,19 +165,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: 'Invalid assignee' })
     }
 
+    // Only the fields that were sent: opening an existing conversation (e.g.
+    // a deep link from a contact) must not reset its assignee, tags or notes.
+    // A new row gets the table defaults (open, normal, no tags).
     const upsertData: Record<string, unknown> = {
       id: uuidv4(),
       owner_id: ownerId,
       contact_id,
       instance_id: instance_id || null,
-      assigned_to: assigned_to || null,
-      status: status || 'open',
-      priority: priority || 'normal',
-      tags: tags || [],
-      notes: notes ? String(notes).slice(0, 5000) : null,
-      last_message_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }
+    if (assigned_to !== undefined) upsertData.assigned_to = assigned_to || null
+    if (status) upsertData.status = status
+    if (priority) upsertData.priority = priority
+    if (tags !== undefined) upsertData.tags = tags
+    if (notes !== undefined) upsertData.notes = notes ? String(notes).slice(0, 5000) : null
 
     // Upsert with the correct conflict target based on whether instance_id is set
     // Select-then-update/insert (022's unique key includes instance_id, and
