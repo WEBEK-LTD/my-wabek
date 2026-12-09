@@ -1,5 +1,6 @@
 import React from 'react'
-import { AreaChart, Badge, ProgressBar } from '@/components/ui'
+import { LockClosedIcon } from '@heroicons/react/24/solid'
+import { AreaChart, AvatarGroup, Badge, ProgressBar } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
 
@@ -24,11 +25,20 @@ export function ProductPreview() {
     <section aria-label={t('mk_preview_label')} className="relative mx-auto max-w-[1160px] px-4 pt-14 sm:px-8 sm:pt-[70px]">
       <div className="rounded-t-hero border border-b-0 border-white/[0.14] bg-white/[0.06] p-2.5 pb-0 sm:p-3.5 sm:pb-0">
         <div className="flex min-h-[380px] flex-col gap-4 rounded-t-[18px] bg-canvas p-4 text-ink sm:gap-[18px] sm:p-6">
-          {/* window dots */}
-          <div aria-hidden="true" className="flex gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-line-strong" />
-            <span className="h-2.5 w-2.5 rounded-full bg-line-strong" />
-            <span className="h-2.5 w-2.5 rounded-full bg-line-strong" />
+          {/* window bar: traffic lights, address pill, teammates */}
+          <div aria-hidden="true" className="flex items-center gap-3" dir="ltr">
+            <div className="flex shrink-0 gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#28C840]" />
+            </div>
+            <div className="mx-auto flex h-7 min-w-0 max-w-[340px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-surface-3 px-3 text-[11px] text-muted">
+              <LockClosedIcon className="h-3 w-3 shrink-0" />
+              <span className="truncate">/campaigns/winter-sale</span>
+            </div>
+            <div className="hidden shrink-0 sm:block">
+              <AvatarGroup size="xs" people={[{ name: 'Sara', src: '/brand/avatars/sara.svg' }, { name: 'Karim', src: '/brand/avatars/karim.svg' }]} />
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-0.5">

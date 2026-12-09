@@ -107,25 +107,76 @@ export function IconTile({ icon: Icon, tone = 'brand', size = 'md', className }:
   )
 }
 
-export interface MiniRow { color: string; label: React.ReactNode; value: React.ReactNode; mono?: boolean }
+export interface MiniRow {
+  /** Plain colour dot (legacy). Ignored when `avatar` or `icon` is set. */
+  color?: string
+  /** Example person: image shown as a round avatar (illustrative, see public/brand/avatars). */
+  avatar?: string
+  /** Presence dot on the avatar. */
+  status?: 'online' | 'away'
+  /** Icon in a round tile instead of a dot or avatar. */
+  icon?: React.ElementType
+  iconTone?: 'brand' | 'violet' | 'warning' | 'success'
+  label: React.ReactNode
+  /** Second, muted line under the label (e.g. a teammate's role). */
+  sub?: React.ReactNode
+  value: React.ReactNode
+  /** Optional 0–100 bar under the label. */
+  bar?: number
+  mono?: boolean
+}
+
+const MINI_TONES = {
+  brand: 'bg-chip text-chip-ink',
+  violet: 'bg-violet-bg text-violet',
+  warning: 'bg-warning-bg text-warning',
+  success: 'bg-success-bg text-success',
+}
 
 /** MiniUiCard — small product-UI card used in feature rows (illustrative). */
-export function MiniUiCard({ title, tag, rows, note, mono }: { title: React.ReactNode; tag: React.ReactNode; rows: MiniRow[]; note?: React.ReactNode; mono?: boolean }) {
+export function MiniUiCard({ title, tag, rows, note, mono, footer }: { title: React.ReactNode; tag: React.ReactNode; rows: MiniRow[]; note?: React.ReactNode; mono?: boolean; footer?: React.ReactNode }) {
   return (
     <div className="w-full max-w-[420px] rounded-card bg-surface p-5 text-ink shadow-hero ring-1 ring-black/5 transition-transform duration-300 group-hover:-translate-y-1">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <span className={cn('text-[15px] font-semibold', mono && 'font-mono text-[13px]')} dir={mono ? 'ltr' : undefined}>{title}</span>
-        <span className="rounded-full bg-chip px-2.5 py-0.5 text-[11px] font-medium text-chip-ink" dir={mono ? 'ltr' : undefined}>{tag}</span>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <span className={cn('min-w-0 text-[15px] font-semibold', mono && 'font-mono text-[13px]')} dir={mono ? 'ltr' : undefined}>{title}</span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-chip px-2.5 py-0.5 text-[11px] font-medium text-chip-ink" dir={mono ? 'ltr' : undefined}>
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-teal" />
+          {tag}
+        </span>
       </div>
       <ul className="flex flex-col gap-2.5">
-        {rows.map((r, i) => (
-          <li key={i} className="flex items-center gap-3 rounded-xl bg-canvas px-3 py-2.5">
-            <span aria-hidden="true" className="h-[30px] w-[30px] shrink-0 rounded-full" style={{ background: r.color }} />
-            <span className={cn('min-w-0 flex-1 truncate text-[13px]', r.mono && 'font-mono text-[12px]')} dir={r.mono ? 'ltr' : undefined}>{r.label}</span>
-            <span className="tabular text-xs text-muted" dir="ltr">{r.value}</span>
-          </li>
-        ))}
+        {rows.map((r, i) => {
+          const Icon = r.icon
+          return (
+            <li key={i} className="flex items-center gap-3 rounded-xl bg-canvas px-3 py-2.5">
+              {r.avatar ? (
+                <span className="relative shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={r.avatar} alt="" width={34} height={34} loading="lazy" decoding="async" className="h-[34px] w-[34px] rounded-full ring-2 ring-surface" />
+                  {r.status && <span aria-hidden="true" className={cn('absolute -bottom-0.5 -end-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-canvas', r.status === 'online' ? 'bg-[#22C55E]' : 'bg-[#F5C26B]')} />}
+                </span>
+              ) : Icon ? (
+                <span aria-hidden="true" className={cn('flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full', MINI_TONES[r.iconTone || 'brand'])}>
+                  <Icon className="h-[18px] w-[18px]" />
+                </span>
+              ) : r.color ? (
+                <span aria-hidden="true" className="h-[30px] w-[30px] shrink-0 rounded-full" style={{ background: r.color }} />
+              ) : null}
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className={cn('truncate text-[13px] font-medium', r.mono && 'font-mono text-[12px] font-normal')} dir={r.mono ? 'ltr' : undefined}>{r.label}</span>
+                {r.sub && <span className="truncate text-[11px] text-muted">{r.sub}</span>}
+                {r.bar !== undefined && (
+                  <span aria-hidden="true" className="mt-1 block h-1 overflow-hidden rounded-full bg-line-soft">
+                    <span className="block h-full rounded-full bg-brand-gradient" style={{ width: `${Math.max(0, Math.min(100, r.bar))}%` }} />
+                  </span>
+                )}
+              </span>
+              <span className="tabular shrink-0 text-xs font-medium text-muted" dir="ltr">{r.value}</span>
+            </li>
+          )
+        })}
       </ul>
+      {footer && <div className="mt-3">{footer}</div>}
       {note && <p className="mt-3 text-[11px] text-muted">{note}</p>}
     </div>
   )
@@ -227,11 +278,22 @@ export function StatsBand({ items, locale, label, className }: { items: StatItem
     <section aria-label={label} className={cn('mx-auto w-full max-w-[1280px] px-4 pt-14 sm:px-8 sm:pt-16', className)}>
       <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {items.map((s, i) => (
-          <div key={i} className="group relative flex flex-col items-center gap-2 overflow-hidden rounded-card border border-line bg-surface px-4 py-7 text-center shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-card-hover sm:py-9">
+          <div key={i} className="group relative flex flex-col items-center gap-2 overflow-hidden rounded-card border border-line bg-surface px-3 py-7 text-center shadow-card sm:px-4 transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-card-hover sm:py-9">
             <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-gradient opacity-80" />
             <dt className="order-2 text-sm text-muted">{s.label}</dt>
             {s.display !== undefined ? (
-              <dd className="order-1 flex min-h-[34px] items-center text-[22px] font-bold leading-tight text-ink sm:min-h-[44px] sm:text-[28px]" dir="ltr">{s.display}</dd>
+              // Short facts ("$0") get the big figure size; longer ones a size that fits two columns on phones.
+              <dd
+                className={cn(
+                  'order-1 flex min-h-[34px] items-center font-bold leading-tight text-ink sm:min-h-[44px]',
+                  typeof s.display === 'string' && s.display.length <= 4
+                    ? 'text-[34px] leading-none sm:text-[44px]'
+                    : 'text-balance text-[17px] sm:text-[28px] lg:text-[22px] xl:text-[28px]',
+                )}
+                dir="ltr"
+              >
+                {s.display}
+              </dd>
             ) : (
               <dd className="order-1 text-[34px] font-bold leading-none text-ink sm:text-[44px]">
                 <CountUp value={s.value} decimals={s.decimals} prefix={s.prefix} suffix={s.suffix} duration={s.duration} locale={locale} />
@@ -244,23 +306,36 @@ export function StatsBand({ items, locale, label, className }: { items: StatItem
   )
 }
 
-/** LogoStrip — partner / integration names as chips in a slow, pausable marquee. */
-export function LogoStrip({ title, names, className }: { title: React.ReactNode; names: string[]; className?: string }) {
-  const chip = (n: string, i: number, hidden?: boolean) => (
-    <li key={(hidden ? 'b' : 'a') + i} aria-hidden={hidden || undefined} className="shrink-0">
-      <span dir="ltr" className="inline-flex items-center gap-2 rounded-[14px] border border-line bg-surface px-5 py-3 text-[15px] font-medium text-body shadow-card">
-        <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-lg bg-chip text-[11px] font-bold text-chip-ink">{n.slice(0, 1)}</span>
-        {n}
+export interface LogoStripItem {
+  name: string
+  /** Logo shown before the name (e.g. <IntegrationLogo size="xs" />). Falls back to the first letter. */
+  logo?: React.ReactNode
+}
+
+/**
+ * LogoStrip — partner / integration logos in a slow marquee (paused on hover).
+ * With reduced motion the chips wrap onto centred lines instead, so all stay visible.
+ * Pass `items` (name + logo) or plain `names`.
+ */
+export function LogoStrip({ title, names, items, className }: { title: React.ReactNode; names?: string[]; items?: LogoStripItem[]; className?: string }) {
+  const list: LogoStripItem[] = items || (names || []).map(name => ({ name }))
+  // Each chip carries its own trailing space (pe-*) rather than a flex gap, so the
+  // duplicated half is exactly 50% of the track and the loop never jumps.
+  const chip = (it: LogoStripItem, i: number, hidden?: boolean) => (
+    <li key={(hidden ? 'b' : 'a') + i} aria-hidden={hidden || undefined} className={cn('shrink-0 pe-3 motion-reduce:pe-0 sm:pe-4 sm:motion-reduce:pe-0', hidden && 'motion-reduce:hidden')}>
+      <span dir="ltr" className="inline-flex h-[52px] items-center gap-2.5 whitespace-nowrap rounded-2xl border border-line bg-surface pe-5 ps-3 text-[15px] font-semibold text-ink shadow-card transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-card-hover">
+        {it.logo ?? <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-chip text-[12px] font-bold text-chip-ink">{it.name.slice(0, 1)}</span>}
+        {it.name}
       </span>
     </li>
   )
   return (
-    <section className={cn('mx-auto max-w-[1280px] px-4 pb-2 pt-14 sm:px-8 sm:pt-[60px]', className)}>
-      <h2 className="mb-6 text-center text-sm font-medium text-muted">{title}</h2>
-      <div className="group relative overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_8%,#000_92%,transparent)]" dir="ltr">
-        <ul className="flex w-max gap-3 py-1 motion-safe:animate-[marquee_40s_linear_infinite] group-hover:[animation-play-state:paused] sm:gap-3.5">
-          {names.map((n, i) => chip(n, i))}
-          {names.map((n, i) => chip(n, i, true))}
+    <section className={cn('mx-auto w-full max-w-[1280px] pb-2 pt-14 sm:px-8 sm:pt-[60px]', className)}>
+      <h2 className="mb-5 px-4 text-center text-[13px] font-semibold uppercase tracking-[0.12em] text-muted">{title}</h2>
+      <div className="group relative overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)] motion-reduce:px-4 motion-reduce:[mask-image:none]" dir="ltr">
+        <ul className="flex w-max py-2 motion-safe:animate-[marquee_45s_linear_infinite] group-hover:[animation-play-state:paused] motion-reduce:w-full motion-reduce:flex-wrap motion-reduce:justify-center motion-reduce:gap-3">
+          {list.map((it, i) => chip(it, i))}
+          {list.map((it, i) => chip(it, i, true))}
         </ul>
       </div>
       <style jsx global>{`
