@@ -89,7 +89,7 @@ export function PageHero({ eyebrow, title, subtitle, actions, children, align = 
             {eyebrow}
           </span>
         )}
-        <h1 className="whitespace-pre-line text-[34px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-5xl sm:leading-[1.15]">
+        <h1 className="whitespace-pre-line text-[34px] font-bold leading-[1.2] tracking-[-0.5px] text-deep-ink sm:text-5xl sm:leading-[1.15] rtl:leading-[1.45] rtl:tracking-normal">
           {title}
         </h1>
         {subtitle && <p className="max-w-2xl text-base font-light leading-[1.9] text-deep-muted sm:text-lg">{subtitle}</p>}

@@ -108,12 +108,16 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
           </div>
         </div>
 
-        <StoreBadges lang={lang} tone={deep ? 'deep' : 'light'} className="mt-5 justify-start" />
-
-        {!hidePoweredBy && (
-          <p className={cn('mt-4 text-xs', deep ? 'text-[#B5D3D0]' : 'text-muted')}>
-            {m('footer_built_by')}
-          </p>
+        {/* Store badges are hidden on white-label domains (StoreBadges returns null there). */}
+        {(!brandName || !hidePoweredBy) && (
+          <div className={cn('mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t pt-5', deep ? 'border-white/10' : 'border-line-soft')}>
+            <StoreBadges lang={lang} tone={deep ? 'deep' : 'light'} align="start" />
+            {!hidePoweredBy && (
+              <p className={cn('text-xs', deep ? 'text-[#B5D3D0]' : 'text-muted')}>
+                {m('footer_built_by')}
+              </p>
+            )}
+          </div>
         )}
       </div>
     </footer>

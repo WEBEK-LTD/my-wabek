@@ -107,6 +107,9 @@ function ConsentBanner({ onChoose }: { onChoose: (v: 'granted' | 'denied') => vo
   )
 }
 
+/** Routes that set their own tab title: auth screens (<AuthLayout>) and the error pages. */
+const OWN_TITLE_RE = /^\/(auth\/(login|register|forgot-password|reset-password|team-invite)|404|500)$/
+
 /**
  * Site-wide head for every route (favicon, viewport, fallback title) plus,
  * on public routes only (not /dashboard or /admin): search-engine
@@ -116,10 +119,11 @@ function ConsentBanner({ onChoose }: { onChoose: (v: 'granted' | 'denied') => vo
  */
 export function GlobalSeo() {
   const router = useRouter()
-  const { config, loaded } = useSeo()
+  const { config, loaded, page } = useSeo()
   const [consent, setConsent, consentReady] = useConsent()
   const { lang } = useT(messages)
   const isShell = SHELL_ROUTE_RE.test(router.pathname)
+  const ownTitle = !!page || OWN_TITLE_RE.test(router.pathname)
   const path = (router.asPath || '/').split(/[?#]/)[0] || '/'
   const favicon = brandOverride(config.favicon) || BRAND_ASSETS.favicon
   const v = config.verification
@@ -132,7 +136,11 @@ export function GlobalSeo() {
   return (
     <>
       <Head>
-        <title key="title">{config.siteName}</title>
+        {/* Fallback title only on routes that set none: withSeo() routes render
+            <PageSeo>, the auth screens <AuthLayout>. next/head keeps the title of the
+            last-mounted <Head>, which is not always the page's after hydration, so
+            the browser tab showed "WABEK" instead of the page title. */}
+        {!ownTitle && <title key="title">{config.siteName}</title>}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <link key="favicon" rel="icon" href={favicon} />
         <link key="apple-touch-icon" rel="apple-touch-icon" href={brandOverride(config.favicon) || BRAND_ASSETS.appleTouch} />
