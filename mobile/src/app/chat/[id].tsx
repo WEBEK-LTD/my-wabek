@@ -11,7 +11,7 @@ import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { api, ApiError } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
-import { cachedConversation } from '@/lib/convCache'
+import { cachedConversation, noteConversationRead } from '@/lib/convCache'
 import { C, F, shadow } from '@/lib/theme'
 import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected } from '@/lib/types'
 import { Avatar, Btn, Empty, Field, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
@@ -103,6 +103,29 @@ export default function Chat() {
   }, [load]))
 
   const lastInbound = useMemo(() => [...(messages || [])].reverse().find(m => m.direction === 'inbound'), [messages])
+
+  // Opening the chat marks it read for the whole team (POST /api/inbox/read),
+  // and so does each new incoming message while it's on screen. Best-effort:
+  // a server without the endpoint (or the read markers) just keeps its count.
+  const focused = useRef(false)
+  const markRead = useCallback(() => {
+    if (!conv?.id) return
+    noteConversationRead(conv.id)
+    api('/api/inbox/read', { method: 'POST', body: { conversation_id: conv.id } }).catch(() => {})
+  }, [conv?.id])
+  useFocusEffect(useCallback(() => {
+    focused.current = true
+    markRead()
+    return () => { focused.current = false }
+  }, [markRead]))
+  const lastInboundId = lastInbound?.id
+  const seenInbound = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!lastInboundId) return
+    const first = seenInbound.current === undefined
+    seenInbound.current = lastInboundId
+    if (!first && focused.current) markRead()
+  }, [lastInboundId, markRead])
   const cloud = isCloud(instance)
   const windowClosed = cloud && (!lastInbound || Date.now() - new Date(lastInbound.created_at).getTime() > DAY)
   const numberDown = !!instance && !isConnected(instance.status)

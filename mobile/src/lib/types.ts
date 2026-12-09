@@ -34,6 +34,8 @@ export interface Conversation {
   priority?: string
   assigned_to: string | null
   last_message_at: string | null
+  /** Messages since the conversation was last opened by anyone on the team (GET /api/inbox; absent before migration 047). */
+  unread?: number | null
   unread_count?: number | null
   contacts: Contact | null
   assigned_user: { id: string; name: string | null; email: string } | null

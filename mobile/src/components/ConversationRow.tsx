@@ -5,7 +5,7 @@ import { useI18n, type Key } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { C } from '@/lib/theme'
 import { type Conversation, isCloud } from '@/lib/types'
-import { rememberConversation } from '@/lib/convCache'
+import { rememberConversation, unreadCount } from '@/lib/convCache'
 import { Avatar, T } from './ui'
 
 export function mediaLabel(type: string | null | undefined): Key | null {
@@ -29,7 +29,7 @@ export function ConversationRow({ c, last, compact }: { c: Conversation; last?: 
   const waitingLong = lm?.direction === 'inbound' && Date.now() - new Date(lm.created_at).getTime() > 5 * 60 * 1000
   const mine = !!c.assigned_to && (c.assigned_to === me?.id)
   const inst = c.whatsapp_instances
-  const unread = Number(c.unread_count || 0)
+  const unread = unreadCount(c)
 
   return (
     <Pressable

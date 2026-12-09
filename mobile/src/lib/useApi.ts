@@ -45,12 +45,18 @@ export function useApi<T>(
     void load('initial')
   }, [load])
 
+  // Polled screens also refresh when you come back to them (e.g. a chat was
+  // just opened and read), not only on the next tick.
+  const focusedKey = useRef<string | null>(null)
   useFocusEffect(
     useCallback(() => {
       if (!opts.pollMs) return
+      // Same request as last focus → this is a return to the screen (a new key already loads itself).
+      if (focusedKey.current === key) void load('silent')
+      focusedKey.current = key
       const id = setInterval(() => void load('silent'), opts.pollMs)
       return () => clearInterval(id)
-    }, [load, opts.pollMs]),
+    }, [load, key, opts.pollMs]),
   )
 
   return { data, setData, error, loading, refreshing, reload: () => load('initial'), refresh: () => load('refresh'), silentReload: () => load('silent') }
