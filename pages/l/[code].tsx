@@ -1,5 +1,7 @@
-import { GetServerSideProps } from 'next'
+import type { GetServerSideProps, GetServerSidePropsContext } from 'next'
+import type { IncomingHttpHeaders } from 'http'
 import Head from 'next/head'
+import { isMissingDbObject } from '@/lib/db-compat'
 import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
 import { Button, Spinner } from '@/components/ui'
@@ -43,9 +45,40 @@ function safeHttpUrl(raw: unknown): string | null {
   }
 }
 
+/**
+ * Visitor country (ISO 3166-1 alpha-2) from the edge headers: Netlify's
+ * x-country / x-nf-geo (base64 JSON), Cloudflare's cf-ipcountry. Null when unknown.
+ */
+function clickCountry(headers: IncomingHttpHeaders): string | null {
+  const ok = (v: unknown) => (typeof v === 'string' && /^[A-Za-z]{2}$/.test(v.trim()) && !/^(xx|t1)$/i.test(v.trim()) ? v.trim().toUpperCase() : null)
+  const direct = ok(headers['x-country'])
+  if (direct) return direct
+  const geo = headers['x-nf-geo']
+  if (typeof geo === 'string' && geo) {
+    try {
+      const parsed = JSON.parse(Buffer.from(geo, 'base64').toString('utf8'))
+      const fromGeo = ok(parsed?.country?.code)
+      if (fromGeo) return fromGeo
+    } catch { /* malformed header */ }
+  }
+  return ok(headers['cf-ipcountry'])
+}
+
+const HOME = { redirect: { destination: '/', permanent: false } } as const
+
 export const getServerSideProps: GetServerSideProps = async (context) => {
+  try {
+    return await resolveShortLink(context)
+  } catch (e) {
+    // A database hiccup must never show the visitor an error page.
+    console.error('[l/code] redirect failed:', e instanceof Error ? e.message : e)
+    return HOME
+  }
+}
+
+async function resolveShortLink(context: GetServerSidePropsContext) {
   const { code } = context.params as { code: string }
-  if (!code || !/^[A-Za-z0-9_-]{1,64}$/.test(code)) return { redirect: { destination: '/', permanent: false } }
+  if (!code || !/^[A-Za-z0-9_-]{1,64}$/.test(code)) return HOME
   const db = supabaseAdmin()
 
   // Link-preview fetchers (WhatsApp, Facebook, Telegram, Slack …), crawlers,
@@ -75,10 +108,10 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     }
   }
 
-  if (!link) return { redirect: { destination: '/', permanent: false } }
+  if (!link) return HOME
 
   const destination = safeHttpUrl(link.original_url)
-  if (!destination) return { redirect: { destination: '/', permanent: false } }
+  if (!destination) return HOME
 
   // Record click — a keyed hash of the IP (unique visitors still countable,
   // the address itself is not stored).
@@ -87,12 +120,18 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     const ip = (typeof nfIp === 'string' && nfIp.trim())
       || (context.req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
       || context.req.socket.remoteAddress || ''
-    await db.from('link_clicks').insert({
-      id: uuidv4(),
-      link_id: link.id,
-      ip_address: hashClickIp(ip.slice(0, 64)),
-      user_agent: ua.slice(0, 500),
-    })
+    try {
+      const row = {
+        id: uuidv4(),
+        link_id: link.id,
+        ip_address: hashClickIp(ip.slice(0, 64)),
+        user_agent: ua.slice(0, 500),
+      }
+      const country = clickCountry(context.req.headers)
+      const { error } = await db.from('link_clicks').insert(country ? { ...row, country } : row)
+      // Before migration 047 there is no country column: store the click without it.
+      if (error && country && isMissingDbObject(error)) await db.from('link_clicks').insert(row)
+    } catch { /* the click record never blocks the redirect */ }
     try {
       const { data: owner } = await db.from('tracked_links').select('user_id, short_code').eq('id', link.id).maybeSingle()
       if (owner?.user_id) {

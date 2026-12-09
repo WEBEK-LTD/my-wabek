@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -7,6 +7,7 @@ import {
   LinkIcon, PlusIcon, TrashIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { usePermissions } from '@/components/layout/usePermissions'
 import {
   AreaChart, Button, Card, ConfirmDialog, DataTable, Dropdown, EmptyState, Field, Input, Modal, PageHeader,
   SearchInput, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR,
@@ -42,26 +43,21 @@ function LinkStatsModal({ link, shortUrl, onClose }: { link: TrackedLink | null;
   const { t, fmtNumber, locale } = useT(messages)
   const { t: tcm } = useT(common)
   const formatNumber = (n: number) => fmtNumber(Number(n) || 0)
-  const { data, isLoading, isError, refetch } = useQuery<{ link: TrackedLink; clicks: LinkClick[] }>(
+  const { data, isLoading, isError, refetch } = useQuery<{ link: TrackedLink; clicks: LinkClick[]; daily?: { date: string; count: number }[] }>(
     ['tracked-link', link?.id],
     () => axios.get(`/api/links/${link!.id}`).then(r => r.data),
     { enabled: !!link },
   )
   const clicks = data?.clicks || []
 
-  // Clicks per day over the last 14 days, from the clicks the API returns.
-  const daily = useMemo(() => {
-    const days: { key: string; label: string; count: number }[] = []
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000)
-      days.push({ key: d.toISOString().slice(0, 10), label: formatDay(d, locale), count: 0 })
-    }
-    for (const c of clicks) {
-      const day = days.find(d => d.key === c.clicked_at?.slice(0, 10))
-      if (day) day.count++
-    }
-    return days
-  }, [clicks, locale])
+  // Clicks per day over the last 14 days: counted by the server in the
+  // account's time zone (all clicks, not only the latest 100).
+  const daily = useMemo(() => (data?.daily || []).map(d => ({
+    key: d.date,
+    // Noon local time keeps the calendar day whatever the viewer's offset.
+    label: formatDay(new Date(`${d.date}T12:00:00`), locale),
+    count: d.count,
+  })), [data?.daily, locale])
 
   return (
     <Modal open={!!link} onClose={onClose} size="lg" icon={ChartBarIcon}
@@ -130,6 +126,8 @@ export default function LinksPage() {
   const { t: tcm } = useT(common)
   const formatNumber = (n: number) => fmtNumber(Number(n) || 0)
   const qc = useQueryClient()
+  // View-only members see links and stats but cannot create or delete them.
+  const canEdit = usePermissions().can('links', 'edit')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ original_url: '', title: '' })
   const [urlError, setUrlError] = useState('')
@@ -139,7 +137,9 @@ export default function LinksPage() {
 
   const { data, isLoading, isError, refetch } = useQuery<{ links: TrackedLink[] }>('tracked-links', () => axios.get('/api/links').then(r => r.data))
   const links = data?.links || []
-  const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://waabek.com'
+  // Same value on the server and in the first client render; the real origin after mount.
+  const [appUrl, setAppUrl] = useState('https://waabek.com')
+  useEffect(() => { setAppUrl(window.location.origin) }, [])
   const shortUrlOf = (l: TrackedLink) => `${appUrl}/l/${l.short_code}`
 
   const filtered = useMemo(() => {
@@ -199,7 +199,7 @@ export default function LinksPage() {
           eyebrow={t('eyebrow')}
           title={t('title')}
           description={t('description')}
-          actions={<Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('new_link')}</Button>}
+          actions={canEdit ? <Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('new_link')}</Button> : undefined}
         />
 
         <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
@@ -228,7 +228,7 @@ export default function LinksPage() {
               ) : (
                 <EmptyState icon={LinkIcon} title={t('empty_title')}
                   description={t('empty_desc')}
-                  action={<Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('empty_action')}</Button>} />
+                  action={canEdit ? <Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('empty_action')}</Button> : undefined} />
               )}
               columns={[
                 {
@@ -264,7 +264,7 @@ export default function LinksPage() {
                           { label: t('click_stats'), icon: ChartBarIcon, onClick: () => setStatsFor(l) },
                           { label: t('copy_short'), icon: ClipboardDocumentIcon, onClick: () => copyText(shortUrlOf(l)) },
                           { label: t('open_target'), icon: ArrowTopRightOnSquareIcon, onClick: () => window.open(l.original_url, '_blank', 'noopener,noreferrer') },
-                          { label: tcm('delete'), icon: TrashIcon, danger: true, divider: true, onClick: () => setToDelete(l) },
+                          ...(canEdit ? [{ label: tcm('delete'), icon: TrashIcon, danger: true, divider: true, onClick: () => setToDelete(l) }] : []),
                         ]} />
                     </div>
                   ),
