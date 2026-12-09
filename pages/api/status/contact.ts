@@ -15,13 +15,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'POST') {
     const { name, email, subject, message } = req.body || {}
-    if (!name || !email || !subject || !message) return res.status(400).json({ error: 'All fields required' })
-    if ([name, email, subject, message].some(v => typeof v !== 'string')) return res.status(400).json({ error: 'Invalid input' })
+    // `code` lets the public pages show a translated message (the `error` text is English).
+    if ([name, email, subject, message].some(v => typeof v !== 'string' || !v.trim())) return res.status(400).json({ error: 'All fields required', code: 'missing_fields' })
     if (name.length > 200 || email.length > 254 || subject.length > 300 || message.length > 5000) {
-      return res.status(400).json({ error: 'Input too long' })
+      return res.status(400).json({ error: 'Input too long', code: 'too_long' })
     }
     const cleanEmail = email.trim().toLowerCase()
-    if (!EMAIL_RE.test(cleanEmail)) return res.status(400).json({ error: 'Invalid email' })
+    if (!EMAIL_RE.test(cleanEmail)) return res.status(400).json({ error: 'Invalid email', code: 'invalid_email' })
 
     // ── Rate limiting (DB-backed, works across serverless instances) ──
     const ip = getClientIp(req).trim().slice(0, 64)
@@ -32,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       db.from('status_messages').select('id', { count: 'exact', head: true }).eq('email', cleanEmail).gte('created_at', cooldownStart),
     ])
     if ((emailCount ?? 0) > 0 || (!ipErr && (ipCount ?? 0) >= MAX_PER_IP_PER_HOUR)) {
-      return res.status(429).json({ error: 'Too many messages. Please try again later.' })
+      return res.status(429).json({ error: 'Too many messages. Please try again later.', code: 'rate_limited' })
     }
 
     const row = { name: name.trim(), email: cleanEmail, subject: subject.trim(), message }
@@ -43,7 +43,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (error) {
       console.error('[status/contact] insert error:', error.message)
-      return res.status(500).json({ error: 'Failed to send message' })
+      return res.status(500).json({ error: 'Failed to send message', code: 'send_failed' })
     }
 
     // Notify admin

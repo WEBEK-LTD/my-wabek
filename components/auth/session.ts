@@ -1,23 +1,5 @@
 import type { MessageKey as AuthCopyKey } from '@/locales/auth'
 
-/** Stable per-browser fingerprint (used for "trust this device"). */
-export function getDeviceFingerprint(): string {
-  if (typeof window === 'undefined') return 'server'
-  try {
-    const stored = localStorage.getItem('wabek_device_fp')
-    if (stored) return stored
-  } catch {}
-  const raw = [navigator.userAgent, navigator.language, screen.width, screen.height, new Date().getTimezoneOffset()].join('|')
-  let hash = 0
-  for (let i = 0; i < raw.length; i++) {
-    hash = ((hash << 5) - hash) + raw.charCodeAt(i)
-    hash = hash & hash
-  }
-  const fp = Math.abs(hash).toString(36)
-  try { localStorage.setItem('wabek_device_fp', fp) } catch {}
-  return fp
-}
-
 /** Only same-site relative paths (no protocol-relative //evil.com or /\evil.com). */
 export function safeRedirect(v: unknown, fallback = '/dashboard'): string {
   return typeof v === 'string' && /^\/(?![\/\\])[^\\\s]*$/.test(v) ? v : fallback
@@ -38,23 +20,41 @@ export function describeAuthError(err: any): AuthErrorView {
   if (!err?.response) return { body: 'err_network', tone: 'danger' }
   const status: number = err.response.status
   const msg: string = String(err.response.data?.error || err.response.data?.details || '')
+  if (err.response.data?.code === 'otp_resend_expired') return { body: 'err_otp_resend_expired', tone: 'warning' }
   if (/suspended/i.test(msg)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
   const locked = msg.match(/locked\. Try again in (\d+)/i)
   if (locked) return { title: 'err_locked_t', body: 'err_locked_d', vars: { mins: Number(locked[1]) }, tone: 'warning' }
   if (/locked/i.test(msg)) return { title: 'err_locked_t', body: 'err_locked_d_generic', tone: 'warning' }
+  // Five wrong codes: that code is dead, but a new one can be requested right away.
+  if (err.response.data?.code === 'otp_exhausted' || /request a new code/i.test(msg)) return { body: 'err_otp_exhausted', tone: 'danger' }
   if (status === 429 || /too many/i.test(msg)) return { title: 'err_rate_t', body: 'err_rate_d', tone: 'warning' }
   if (/invalid email or password/i.test(msg)) return { body: 'err_invalid', tone: 'danger' }
   if (/could not send your verification code/i.test(msg)) return { body: 'err_otp_unavailable', tone: 'danger' }
+  if (err.response.data?.code === 'otp_invalid' || /invalid or expired verification code/i.test(msg)) return { body: 'err_otp_bad', tone: 'danger' }
   if ((/expired/i.test(msg) && /code/i.test(msg)) || /already used/i.test(msg)) return { body: 'err_otp_expired', tone: 'danger' }
   if (/invalid (verification )?code|incorrect code|wrong code|invalid otp/i.test(msg)) return { body: 'err_otp_invalid', tone: 'danger' }
   if (msg && !/failed$/i.test(msg)) return { body: 'err_generic', tone: 'danger', raw: msg }
   return { body: 'err_generic', tone: 'danger' }
 }
 
+const QUERY_ERRORS: Record<string, AuthErrorView> = {
+  invalid_link: { body: 'err_magic', tone: 'danger' },
+  oauth_unverified: { title: 'err_oauth_unverified_t', body: 'err_oauth_unverified', tone: 'warning' },
+  registration_disabled: { body: 'reg_err_disabled', tone: 'warning' },
+  no_code: { body: 'err_oauth_no_code', tone: 'danger' },
+  no_token: { body: 'err_oauth_no_code', tone: 'danger' },
+  exchange_failed: { body: 'err_oauth_no_code', tone: 'danger' },
+  oauth_cancelled: { body: 'err_oauth_cancelled', tone: 'warning' },
+  oauth_state: { body: 'err_oauth_state', tone: 'warning' },
+  oauth_provider: { body: 'err_oauth_provider', tone: 'danger' },
+  otp_rate_limited: { title: 'err_rate_t', body: 'err_rate_d', tone: 'warning' },
+  otp_unavailable: { body: 'err_otp_unavailable', tone: 'danger' },
+}
+
 /** Messages for `?error=` on the login page (OAuth / magic link failures). */
 export function describeQueryError(code: unknown): AuthErrorView | null {
   if (typeof code !== 'string' || !code) return null
-  if (code === 'invalid_link') return { body: 'err_magic', tone: 'danger' }
+  if (QUERY_ERRORS[code]) return QUERY_ERRORS[code]
   if (/suspended/i.test(code)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
   return { body: 'err_oauth', tone: 'danger' }
 }

@@ -177,6 +177,8 @@ export interface StatItem {
   label: React.ReactNode
   /** Count-up duration in ms. */
   duration?: number
+  /** Text shown instead of a counted number (e.g. "Cloud API + QR"). */
+  display?: React.ReactNode
 }
 
 /** CountUp — animates from 0 to `value` once it scrolls into view (static when reduced motion is on). */
@@ -219,7 +221,7 @@ export function CountUp({ value, decimals = 0, prefix = '', suffix = '', duratio
   return <span ref={ref} className="tabular" dir="ltr">{prefix}{text}{suffix}</span>
 }
 
-/** StatsBand — four big figures with a count-up animation. */
+/** StatsBand — four big figures (count-up animation) or short facts. */
 export function StatsBand({ items, locale, label, className }: { items: StatItem[]; locale: string; label?: string; className?: string }) {
   return (
     <section aria-label={label} className={cn('mx-auto w-full max-w-[1280px] px-4 pt-14 sm:px-8 sm:pt-16', className)}>
@@ -228,9 +230,13 @@ export function StatsBand({ items, locale, label, className }: { items: StatItem
           <div key={i} className="group relative flex flex-col items-center gap-2 overflow-hidden rounded-card border border-line bg-surface px-4 py-7 text-center shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-card-hover sm:py-9">
             <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-gradient opacity-80" />
             <dt className="order-2 text-sm text-muted">{s.label}</dt>
-            <dd className="order-1 text-[34px] font-bold leading-none text-ink sm:text-[44px]">
-              <CountUp value={s.value} decimals={s.decimals} prefix={s.prefix} suffix={s.suffix} duration={s.duration} locale={locale} />
-            </dd>
+            {s.display !== undefined ? (
+              <dd className="order-1 flex min-h-[34px] items-center text-[22px] font-bold leading-tight text-ink sm:min-h-[44px] sm:text-[28px]" dir="ltr">{s.display}</dd>
+            ) : (
+              <dd className="order-1 text-[34px] font-bold leading-none text-ink sm:text-[44px]">
+                <CountUp value={s.value} decimals={s.decimals} prefix={s.prefix} suffix={s.suffix} duration={s.duration} locale={locale} />
+              </dd>
+            )}
           </div>
         ))}
       </dl>

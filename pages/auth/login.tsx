@@ -9,18 +9,23 @@ import { useAuthStore } from '@/lib/store'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { AuthLayout, AuthHeading } from '@/components/auth/AuthLayout'
 import {
-  AuthAlert, AuthDivider, AuthErrorAlert, OAuthButtons, OtpCodeInput, PasswordInput, useCooldown,
+  AuthAlert, AuthDivider, AuthErrorAlert, OAuthButtons, OtpCodeInput, PasswordInput, useCooldown, useRedirectIfSignedIn,
 } from '@/components/auth/AuthParts'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
 import type { MessageKey as AuthCopyKey } from '@/locales/auth'
 import {
-  describeAuthError, describeQueryError, getDeviceFingerprint, safeRedirect, validateEmail,
+  describeAuthError, describeQueryError, safeRedirect, validateEmail,
 } from '@/components/auth/session'
 import type { AuthErrorView } from '@/components/auth/session'
 
 type Step = 'form' | 'otp'
 type Purpose = 'login' | 'registration'
+/** How the sign-in that asked for a code started: password form, a provider, or a magic link. */
+type Via = 'password' | 'google' | 'facebook' | 'github' | 'magic'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const PROVIDER_VIA: readonly Via[] = ['google', 'facebook', 'github']
 
 const RESEND_SECONDS = 30
 
@@ -47,8 +52,23 @@ export default function LoginPage() {
   const [otpError, setOtpError] = useState<AuthErrorView | null>(null)
   const [trustDevice, setTrustDevice] = useState(false)
   const [resendLeft, setResendLeft] = useCooldown(0)
+  const [via, setVia] = useState<Via>('password')
+  const [notSent, setNotSent] = useState(false)
 
   const queryError = describeQueryError(router.query.error)
+
+  // Two-step verification after Google / Facebook / GitHub or a magic link:
+  // the server sent the code and sent the browser here (?otp=<user id>&m=&via=).
+  const otpUser = typeof router.query.otp === 'string' && UUID_RE.test(router.query.otp) ? router.query.otp : ''
+  // Already signed in → go straight on (not while a code is being entered).
+  const checkingSession = useRedirectIfSignedIn(redirectTo, router.isReady && !otpUser)
+
+  useEffect(() => {
+    if (!router.isReady || !otpUser) return
+    const m = router.query.m === 'email' || router.query.m === 'whatsapp' ? router.query.m : null
+    const v = String(router.query.via || '')
+    startOtp({ userId: otpUser, purpose: 'login', method: m, via: ([...PROVIDER_VIA, 'magic'] as string[]).includes(v) ? v as Via : 'magic' })
+  }, [router.isReady, otpUser])
 
   useEffect(() => { setError(null) }, [form.email, form.password])
 
@@ -61,16 +81,48 @@ export default function LoginPage() {
     useAuthStore.getState().fetchMe().catch(() => {})
   }
 
-  const startOtp = (opts: { userId: string; purpose: Purpose; method?: 'whatsapp' | 'email' | null; phone?: string; email?: string }) => {
+  const startOtp = (opts: { userId: string; purpose: Purpose; method?: 'whatsapp' | 'email' | null; phone?: string; email?: string; via?: Via; sent?: boolean }) => {
     setPendingUserId(opts.userId)
     setPurpose(opts.purpose)
     setMethod(opts.method ?? null)
     setPendingPhone(opts.phone || '')
     setPendingEmail(opts.email || '')
+    setVia(opts.via || 'password')
+    setNotSent(opts.sent === false)
     setOtp('')
     setOtpError(null)
     setStep('otp')
-    setResendLeft(RESEND_SECONDS)
+    setResendLeft(opts.sent === false ? 0 : RESEND_SECONDS)
+  }
+
+  // A new code: the password form signs in again; a provider sign-in starts
+  // over with that provider (it sends a fresh code); a magic link can't be
+  // reused, so the server sends one on the strength of the short-lived permit
+  // it gave this browser with the link (same per-account limit).
+  const resendCode = () => {
+    if ((PROVIDER_VIA as string[]).includes(via)) {
+      window.location.href = `/api/auth/oauth/${via}${redirectTo !== '/dashboard' ? `?redirect=${encodeURIComponent(redirectTo)}` : ''}`
+      return
+    }
+    if (via === 'magic') { resendAfterMagicLink(); return }
+    submitLogin(true)
+  }
+
+  const resendAfterMagicLink = async () => {
+    setLoading(true)
+    setOtpError(null)
+    try {
+      const { data } = await axios.post('/api/auth/resend-otp', { userId: pendingUserId, purpose: 'login' })
+      if (data?.method === 'email' || data?.method === 'whatsapp') setMethod(data.method)
+      setPendingPhone(data?.phone || '')
+      setPendingEmail(data?.email || '')
+      setNotSent(false)
+      setOtp('')
+      setResendLeft(RESEND_SECONDS)
+      toast.success(t('code_resent'))
+    } catch (e: any) {
+      setOtpError(describeAuthError(e))
+    } finally { setLoading(false) }
   }
 
   const submitLogin = async (resend = false) => {
@@ -88,7 +140,6 @@ export default function LoginPage() {
       const { data } = await axios.post('/api/auth/login', {
         ...form,
         email: form.email.trim(),
-        deviceFingerprint: getDeviceFingerprint(),
       })
       if (data.requiresOtp) {
         startOtp({ userId: data.userId, purpose: 'login', method: data.method, phone: data.phone, email: data.email })
@@ -101,9 +152,11 @@ export default function LoginPage() {
     } catch (e: any) {
       const d = e?.response?.data
       if (e?.response?.status === 403 && d?.requiresVerification && d?.userId) {
-        // Registration not completed: the server just sent a verification code.
-        startOtp({ userId: d.userId, purpose: 'registration' })
-        if (resend) toast.success(t('code_resent'))
+        // Email not verified yet: the server emails a code unless its send
+        // limit was reached (codeSent false) — only then say one is coming.
+        const sent = d.codeSent !== false
+        startOtp({ userId: d.userId, purpose: 'registration', method: 'email', email: d.email, sent })
+        if (resend && sent) toast.success(t('code_resent'))
       } else if (step === 'otp') {
         setOtpError(describeAuthError(e))
       } else {
@@ -122,8 +175,8 @@ export default function LoginPage() {
         userId: pendingUserId,
         otp: code,
         purpose,
-        trustDevice,
-        deviceFingerprint: getDeviceFingerprint(),
+        // The server keeps the device in an HttpOnly cookie.
+        trustDevice: purpose === 'login' && trustDevice,
       })
       toast.success(t('welcome_toast'))
       finish(data)
@@ -133,7 +186,15 @@ export default function LoginPage() {
     } finally { setLoading(false) }
   }
 
-  const backToForm = () => { setStep('form'); setOtp(''); setOtpError(null) }
+  const backToForm = () => {
+    setStep('form'); setOtp(''); setOtpError(null)
+    // Leave the provider/magic-link code step for the plain form.
+    if (otpUser) router.replace(redirectTo !== '/dashboard' ? `/auth/login?redirect=${encodeURIComponent(redirectTo)}` : '/auth/login', undefined, { shallow: true })
+  }
+
+  if (checkingSession && step === 'form') {
+    return <AuthLayout title={t('login_title')}><div className="min-h-[420px]" aria-busy="true" /></AuthLayout>
+  }
 
   const sentLine = method === 'email' ? t('otp_sent_email') : method === 'whatsapp' ? t('otp_sent_whatsapp') : t('otp_sent_generic')
   const sentTo = method === 'email' ? pendingEmail : pendingPhone
@@ -146,7 +207,7 @@ export default function LoginPage() {
 
           {queryError && <AuthErrorAlert error={queryError} className="mb-5" />}
 
-          <OAuthButtons providers={['google', 'github']} />
+          <OAuthButtons providers={['google', 'facebook', 'github']} redirect={redirectTo} />
           <AuthDivider>{t('or_email')}</AuthDivider>
 
           <form onSubmit={e => { e.preventDefault(); submitLogin() }} noValidate className="flex flex-col gap-4">
@@ -197,7 +258,9 @@ export default function LoginPage() {
             }
           />
 
-          {purpose === 'registration' && (
+          {notSent ? (
+            <AuthAlert tone="warning" className="mb-5">{t('otp_not_sent')}</AuthAlert>
+          ) : purpose === 'registration' && (
             <AuthAlert tone="info" className="mb-5">{t('otp_unverified_note')}</AuthAlert>
           )}
 
@@ -232,8 +295,8 @@ export default function LoginPage() {
               {resendLeft > 0 ? (
                 <span className="tabular text-muted">{t('resend_in', { s: resendLeft })}</span>
               ) : (
-                <button type="button" onClick={() => submitLogin(true)} disabled={loading} className="font-semibold text-link hover:text-link-hover disabled:opacity-60">
-                  {t('resend')}
+                <button type="button" onClick={resendCode} disabled={loading} className="font-semibold text-link hover:text-link-hover disabled:opacity-60">
+                  {(PROVIDER_VIA as string[]).includes(via) ? t('resend_via_provider') : t('resend')}
                 </button>
               )}
             </p>

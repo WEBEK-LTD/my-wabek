@@ -6,18 +6,18 @@ import toast from 'react-hot-toast'
 import {
   EnvelopeIcon, UserIcon, PhoneIcon, TicketIcon, ShieldCheckIcon, ArrowLeftIcon, GiftIcon, ChevronDownIcon,
 } from '@heroicons/react/24/outline'
-import { Button, Field, Input, Checkbox, Badge, Spinner } from '@/components/ui'
+import { Button, Field, Input, Badge, Spinner } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { useAuthStore } from '@/lib/store'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { AuthLayout, AuthHeading } from '@/components/auth/AuthLayout'
 import {
-  AuthDivider, AuthErrorAlert, OAuthButtons, OtpCodeInput, PasswordInput, PasswordStrength, useCooldown,
+  AuthAlert, AuthDivider, AuthErrorAlert, OAuthButtons, OtpCodeInput, PasswordInput, PasswordStrength, useCooldown, useRedirectIfSignedIn,
 } from '@/components/auth/AuthParts'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
 import type { MessageKey as AuthCopyKey } from '@/locales/auth'
-import { describeAuthError, getDeviceFingerprint, safeRedirect, validateEmail } from '@/components/auth/session'
+import { describeAuthError, safeRedirect, validateEmail } from '@/components/auth/session'
 import type { AuthErrorView } from '@/components/auth/session'
 
 const PHONE_RE = /^\+?[0-9 ()-]{6,24}$/
@@ -44,8 +44,10 @@ export default function RegisterPage() {
 
   const [form, setForm] = useState({ name: '', email: '', password: '', phone: '' })
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, AuthCopyKey>>>({})
-  const [error, setError] = useState<{ view: AuthErrorView; exists?: boolean } | null>(null)
+  const [error, setError] = useState<{ view: AuthErrorView } | null>(null)
   const [loading, setLoading] = useState(false)
+  // Already signed in → no sign-up form, go straight on.
+  const checkingSession = useRedirectIfSignedIn(redirectTo, router.isReady)
 
   // Reseller invite code (?code=…)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -59,7 +61,8 @@ export default function RegisterPage() {
   const [pendingUserId, setPendingUserId] = useState('')
   const [otp, setOtp] = useState('')
   const [otpError, setOtpError] = useState<AuthErrorView | null>(null)
-  const [trustDevice, setTrustDevice] = useState(true)
+  const [sentTo, setSentTo] = useState('')
+  const [notSent, setNotSent] = useState(false)
   const [resendLeft, setResendLeft] = useCooldown(0)
 
   const validateInvite = (code: string) => {
@@ -97,6 +100,17 @@ export default function RegisterPage() {
     useAuthStore.getState().fetchMe().catch(() => {})
   }
 
+  const registerBody = () => {
+    const code = inviteCode.trim()
+    return {
+      name: form.name.trim(),
+      email: form.email.trim(),
+      password: form.password,
+      phone: form.phone.trim(),
+      ...(code ? { invite_code: code } : {}),
+    }
+  }
+
   const handleRegister = async () => {
     const errs: typeof fieldErrors = {}
     if (form.name.trim().length < 2) errs.name = 'err_name'
@@ -110,27 +124,25 @@ export default function RegisterPage() {
     setLoading(true)
     setError(null)
     try {
-      const code = inviteCode.trim()
-      const { data } = await axios.post('/api/auth/register', {
-        name: form.name.trim(),
-        email: form.email.trim(),
-        password: form.password,
-        phone: form.phone.trim(),
-        ...(code ? { invite_code: code } : {}),
-      })
+      const { data } = await axios.post('/api/auth/register', registerBody())
       if (data.requiresVerification) {
+        // The code goes to the email address: it proves the address is yours.
+        const sent = data.codeSent !== false
         setPendingUserId(data.userId)
+        setSentTo(data.email || form.email.trim())
+        setNotSent(!sent)
         setOtp('')
+        setOtpError(null)
         setStep('otp')
-        setResendLeft(30)
-        toast.success(t('otp_sent_whatsapp'))
+        setResendLeft(sent ? 30 : 0)
+        if (sent) toast.success(t('otp_sent_email'))
       } else {
         finish(data, t('welcome_new', { brand }))
       }
     } catch (e: any) {
       const status = e?.response?.status
       const d = e?.response?.data
-      if (status === 409) setError({ view: { body: 'reg_err_exists', tone: 'danger' }, exists: true })
+      if (status === 409) setError({ view: { body: 'reg_err_exists', tone: 'danger' } })
       else if (status === 403) setError({ view: { body: 'reg_err_disabled', tone: 'warning' } })
       else if (status === 429) setError({ view: { title: 'err_rate_t', body: 'reg_err_rate', tone: 'warning' } })
       else if (status === 400 && Array.isArray(d?.details)) {
@@ -159,8 +171,6 @@ export default function RegisterPage() {
         userId: pendingUserId,
         otp: code,
         purpose: 'registration',
-        trustDevice,
-        deviceFingerprint: getDeviceFingerprint(),
       })
       finish(data, t('verified_welcome'))
     } catch (e: any) {
@@ -169,20 +179,19 @@ export default function RegisterPage() {
     } finally { setLoading(false) }
   }
 
-  // The account now exists (unverified): signing in with it re-sends the
-  // registration code (403 requiresVerification). Re-posting /register would
-  // only answer 409 "already registered".
+  // Posting the same sign-up again re-sends the code for an unverified
+  // account started with this password (and answers exactly like the first
+  // time otherwise, so it reveals nothing about existing accounts).
   const resendOtp = async () => {
     setLoading(true)
     setOtpError(null)
     try {
-      const { data } = await axios.post('/api/auth/login', { email: form.email.trim(), password: form.password, deviceFingerprint: getDeviceFingerprint() })
-      if (data?.success) { finish(data, t('welcome_new', { brand })); return }
-      toast.success(t('code_resent'))
-      setResendLeft(30)
+      const { data } = await axios.post('/api/auth/register', registerBody())
+      const sent = data?.codeSent !== false
+      setNotSent(!sent)
+      if (sent) { toast.success(t('code_resent')); setResendLeft(30) }
     } catch (e: any) {
-      if (e?.response?.data?.requiresVerification) { toast.success(t('code_resent')); setResendLeft(30) }
-      else setOtpError(describeAuthError(e))
+      setOtpError(e?.response?.status === 429 ? { title: 'err_rate_t', body: 'err_rate_d', tone: 'warning' } : describeAuthError(e))
     } finally { setLoading(false) }
   }
 
@@ -194,14 +203,14 @@ export default function RegisterPage() {
         <AuthHeading
           icon={ShieldCheckIcon}
           title={t('otp_title_verify')}
-          subtitle={form.phone
-            ? <>{t('otp_sent_whatsapp')} <bdi dir="ltr" className="font-semibold text-ink">{form.phone}</bdi></>
-            : t('otp_sent_generic')}
+          subtitle={<>{t('otp_sent_email')} <bdi dir="ltr" className="font-semibold text-ink">{sentTo}</bdi></>}
         />
+        {notSent
+          ? <AuthAlert tone="warning" className="mb-5">{t('otp_not_sent')}</AuthAlert>
+          : <AuthAlert tone="info" className="mb-5">{t('reg_verify_note')}</AuthAlert>}
         <form onSubmit={e => { e.preventDefault(); verifyOtp() }} className="flex flex-col gap-5">
           <OtpCodeInput value={otp} onChange={v => { setOtp(v); setOtpError(null) }} onComplete={v => verifyOtp(v)} invalid={!!otpError} disabled={loading} autoFocus />
           <AuthErrorAlert error={otpError} />
-          <Checkbox label={t('trust_device')} description={t('trust_device_d')} checked={trustDevice} onChange={e => setTrustDevice(e.target.checked)} />
           <Button type="submit" size="lg" fullWidth loading={loading} disabled={otp.length !== 6}>
             {loading ? t('verifying') : t('verify_account')}
           </Button>
@@ -220,6 +229,10 @@ export default function RegisterPage() {
         </div>
       </AuthLayout>
     )
+  }
+
+  if (checkingSession) {
+    return <AuthLayout title={t('reg_title')} width="md"><div className="min-h-[520px]" aria-busy="true" /></AuthLayout>
   }
 
   return (
@@ -242,7 +255,7 @@ export default function RegisterPage() {
         </div>
       )}
 
-      <OAuthButtons providers={['google', 'facebook', 'github']} />
+      <OAuthButtons providers={['google', 'facebook', 'github']} redirect={redirectTo} />
       <AuthDivider>{t('or_email')}</AuthDivider>
 
       <form onSubmit={e => { e.preventDefault(); handleRegister() }} noValidate className="flex flex-col gap-4">
@@ -300,13 +313,6 @@ export default function RegisterPage() {
         {error && (
           <AuthErrorAlert error={error.view} />
         )}
-        {error?.exists && (
-          <p className="-mt-2 text-sm">
-            <Link href="/auth/login" className="font-semibold text-link hover:text-link-hover">{t('sign_in_link')}</Link>
-            <span className="text-muted"> · </span>
-            <Link href="/auth/forgot-password" className="font-medium text-link hover:text-link-hover">{t('forgot')}</Link>
-          </p>
-        )}
 
         <Button type="submit" size="lg" fullWidth loading={loading} className="mt-1">
           {loading ? t('creating') : t('create_account')}
@@ -322,7 +328,7 @@ export default function RegisterPage() {
 
       <p className="mt-7 text-center text-sm text-muted">
         {t('have_account')}{' '}
-        <Link href="/auth/login" className="font-semibold text-link hover:text-link-hover">{t('sign_in_link')}</Link>
+        <Link href={redirectTo !== '/dashboard' ? `/auth/login?redirect=${encodeURIComponent(redirectTo)}` : '/auth/login'} className="font-semibold text-link hover:text-link-hover">{t('sign_in_link')}</Link>
       </p>
     </AuthLayout>
   )

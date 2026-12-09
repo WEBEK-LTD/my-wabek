@@ -9,7 +9,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * account's notifications; a team member only reads their own (e.g. their
  * login alerts) — never the owner's.
  *
- * GET    ?limit=20&before=<created_at ISO>  → { notifications, unread_count, next_before }
+ * GET    ?limit=20&before=<created_at ISO>[&unread=1]  → { notifications, unread_count, next_before }
  * PUT    { id } marks one read; {} / { action: 'mark_all_read' } marks all read
  * DELETE { id } deletes one; { all: true } deletes all
  */
@@ -25,6 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     let q = db.from('notifications').select('*').eq('user_id', selfId)
     if (before) q = q.lt('created_at', before)
+    if (req.query.unread === '1') q = q.eq('is_read', false)
     const { data, error } = await q.order('created_at', { ascending: false }).limit(limit + 1)
     if (error) {
       console.error('[notifications] list failed:', error.message)

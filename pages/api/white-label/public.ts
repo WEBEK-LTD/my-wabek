@@ -35,9 +35,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         favicon_url: notLegacy(brand.favicon_url),
         brand_color: brand.primary_color || brand.brand_color || null,
       }
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+      // Browser cache only (the answer depends on ?domain / Host): brand changes show within a minute.
+      res.setHeader('Cache-Control', 'private, max-age=60')
       return res.status(200).json({ settings: settings.brand_logo || settings.brand_name ? settings : null })
     }
+    res.setHeader('Cache-Control', 'private, max-age=60')
     return res.status(200).json({ settings: null })
   }
 
@@ -47,7 +49,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const BRAND_COLS = 'brand_name, brand_logo, brand_color, brand_secondary_color, custom_domain, favicon_url, support_email, support_whatsapp, hide_powered_by, custom_css, custom_footer'
   let r = await db.from('white_label_settings')
     .select(`${BRAND_COLS}, user_id, domain_verified`)
-    .ilike('custom_domain', cleanDomain).limit(1).maybeSingle()
+    // Unverified claims may coexist with the verified one (migration 048): prefer it.
+    .ilike('custom_domain', cleanDomain).order('domain_verified', { ascending: false }).limit(1).maybeSingle()
   if (r.error && isMissingDbObject(r.error)) {
     // Before migration 043 (no domain_verified): every saved domain is a legacy, accepted one.
     r = await db.from('white_label_settings')

@@ -16,7 +16,7 @@ import { useAuthStore } from '@/lib/store'
 import { useAuth } from '@/hooks/useAuth'
 import SessionLoading from './SessionLoading'
 import { getPushStatus } from '@/lib/push-client'
-import { setStoredLang } from '@/lib/i18n'
+import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useWhiteLabel, BRAND_ASSETS } from '@/hooks/useWhiteLabel'
 import { notificationText } from '@/lib/notification-text'
@@ -48,7 +48,7 @@ export interface DashboardLayoutProps {
 }
 
 /** Legacy full-height pages that offset the content padding themselves (-m-6). */
-const BLEED_ROUTES = ['/dashboard/chat', '/dashboard/docs']
+const BLEED_ROUTES = ['/dashboard/chat']
 
 const DATE_LOCALES = { ar: arLocale, en: enUS, fr: frLocale, tr: trLocale } as const
 
@@ -194,10 +194,17 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
   useCommandShortcut(openSearch)
 
   const changeLang = (code: string) => {
-    setStoredLang(code)
-    window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    if (user) setUser({ ...user, language: code })
+    // Switch once the dictionary is loaded (right away when it already is).
+    whenLangLoaded(code, () => {
+      setStoredLang(code)
+      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+      if (user) setUser({ ...user, language: code })
+    })
     axios.put('/api/settings/profile', { language: code }).catch(() => {})
+  }
+
+  const markOneRead = (n: NotificationRow) => {
+    axios.put('/api/notifications', { id: n.id }).then(() => refetchNotifs()).catch(() => {})
   }
 
   const markAllRead = async () => {
@@ -309,6 +316,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
               items={notifications}
               unread={unreadCount}
               onMarkAllRead={markAllRead}
+              onOpenItem={markOneRead}
             />
             {memberRole !== 'viewer' && canCreateCampaign && (
               <Button variant="dark" size="sm" href="/dashboard/campaigns" icon={PlusIcon} className="ms-1 h-10 px-3 sm:px-4" aria-label={t('shell_new_campaign')}>
@@ -342,12 +350,14 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
 
 /* ── Notifications bell ─────────────────────────────────── */
 
-function NotificationsMenu({ t, lang, items, unread, onMarkAllRead }: {
+function NotificationsMenu({ t, lang, items, unread, onMarkAllRead, onOpenItem }: {
   t: (k: string, f?: string) => string
   lang: string
   items: NotificationRow[]
   unread: number
   onMarkAllRead: () => void
+  /** Clicking a notification marks it read. */
+  onOpenItem: (n: NotificationRow) => void
 }) {
   const locale = DATE_LOCALES[lang as keyof typeof DATE_LOCALES] || enUS
   const label = unread > 0 ? `${t('shell_notifications')} (${unread})` : t('shell_notifications')
@@ -393,7 +403,7 @@ function NotificationsMenu({ t, lang, items, unread, onMarkAllRead }: {
                     <Link
                       key={n.id}
                       href={n.link || '/dashboard/notifications'}
-                      onClick={() => close()}
+                      onClick={() => { if (!n.is_read) onOpenItem(n); close() }}
                       className={cn('flex items-start gap-3 border-b border-line-soft px-4 py-3 text-ink transition-colors last:border-0 hover:bg-surface-2 hover:text-ink', !n.is_read && 'bg-chip/40')}
                     >
                       <span className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]', notifTone[n.type || ''] || 'bg-chip text-chip-ink')}>

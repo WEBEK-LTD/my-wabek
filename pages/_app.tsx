@@ -1,6 +1,7 @@
 import { useEffect, useState, createContext } from 'react'
 import Router from 'next/router'
-import { DEFAULT_LANG, LANG_PENDING_ATTR, SHELL_ROUTE_RE, getStoredLang, setStoredLang, isRtlLang, routeLang } from '@/lib/i18n'
+import { DEFAULT_LANG, LANG_PENDING_ATTR, SHELL_ROUTE_RE, getStoredLang, setStoredLang, isRtlLang, routeLang, whenLangLoaded } from '@/lib/i18n'
+import { I18nPreload } from '@/lib/i18n/preload'
 import { SsrLangContext } from '@/lib/i18n-ssr'
 import { urlQueryLang } from '@/lib/seo/config'
 import { AppToaster } from '@/components/ui/Toast'
@@ -47,12 +48,15 @@ export default function App({ Component, pageProps }: AppProps) {
   // stored language is applied right after mount.
   const [globalLang, setGlobalLang] = useState<string>(seo?.lang || DEFAULT_LANG)
 
+  // Switches once the dictionary is loaded (right away when it already is).
   const setLang = (l: string) => {
-    setGlobalLang(l)
-    if (typeof window !== 'undefined') {
-      setStoredLang(l)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: l }))
-    }
+    whenLangLoaded(l, () => {
+      setGlobalLang(l)
+      if (typeof window !== 'undefined') {
+        setStoredLang(l)
+        window.dispatchEvent(new CustomEvent('langchange', { detail: l }))
+      }
+    })
   }
 
   // Public pages: keep <html lang/dir> in sync with the chosen language.
@@ -82,7 +86,8 @@ export default function App({ Component, pageProps }: AppProps) {
     // Sync lang from localStorage on mount
     const stored = getStoredLang()
     setStoredLang(stored) // mirrors the choice into the cookie read by _document
-    if (stored !== globalLang) setGlobalLang(stored)
+    // Switch once its dictionary is loaded (right away when it already is).
+    whenLangLoaded(stored, () => { if (stored !== globalLang) setGlobalLang(stored) })
 
     // Listen for changes
     const onLangChange = (e: any) => {
@@ -114,6 +119,8 @@ export default function App({ Component, pageProps }: AppProps) {
   return (
     <LangContext.Provider value={{ lang: globalLang, setLang }}>
       <SsrLangContext.Provider value={seo?.lang || null}>
+        {/* Dictionary of the server-rendered language, loaded before hydration. */}
+        <I18nPreload lang={seo?.lang || DEFAULT_LANG} />
         <SeoProvider page={seo}>
           <QueryClientProvider client={queryClient}>
             <GlobalSeo />

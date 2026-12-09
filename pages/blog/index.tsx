@@ -46,7 +46,7 @@ export default function BlogIndex() {
                 href={`/blog/${featured.post.slug}`}
                 className="group grid overflow-hidden rounded-panel border border-line bg-surface text-ink shadow-hero transition-shadow hover:text-ink hover:shadow-card-hover md:grid-cols-[1.1fr_1fr]"
               >
-                <PostCover post={featured.post} alt="" className="aspect-[16/9] md:aspect-auto md:min-h-[340px]" />
+                <PostCover post={featured.post} alt="" sizes="(min-width: 1280px) 650px, (min-width: 768px) 55vw, 100vw" priority className="aspect-[16/9] md:aspect-auto md:min-h-[340px]" />
                 <div className="flex flex-col justify-center gap-4 p-6 sm:p-9">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-full bg-brand-gradient px-2.5 py-0.5 text-xs font-semibold text-[#04282C]">{t('blog_featured')}</span>

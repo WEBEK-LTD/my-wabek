@@ -2,13 +2,13 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requestQRCode } from '@/lib/wa-web'
 import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
-import { resolveWixCaller } from '@/lib/wix-auth'
+import { requireWixCaller } from '@/lib/wix-auth'
 import { v4 as uuidv4 } from 'uuid'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const caller = await resolveWixCaller(req, res)
+  const caller = await requireWixCaller(req, res, 'instances', 'POST')
   if (!caller) return
   const userId = caller.userId
 

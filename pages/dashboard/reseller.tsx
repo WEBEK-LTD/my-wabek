@@ -67,7 +67,10 @@ const PAYOUT_FIELDS = {
 // Referral / campaign / payout status → `st_<status>`.
 const STATUSES = ['active', 'inactive', 'completed', 'sending', 'scheduled', 'failed', 'paid', 'processing', 'pending', 'cancelled']
 
-const money = (n) => fmtMoney(Number(n || 0))
+// Reseller plans and balances are in USD (plans saved in another currency
+// before the USD-only rule show their own currency until edited).
+const money = (n, currency = 'USD') => fmtMoney(Number(n || 0), currency || 'USD')
+const MAX_INVITE_TRIAL_DAYS = 30 // same cap as POST /api/reseller/invites
 
 export default function ResellerPage() {
   return <PlanGate feature="allow_reseller"><ResellerContent /></PlanGate>
@@ -89,7 +92,7 @@ function ResellerContent() {
       router.replace('/dashboard/reseller?tab=settings', undefined, { shallow: true })
     }
     if (router.query.error) {
-      const errors = ['stripe_denied', 'expired', 'stripe_error', 'server_error']
+      const errors = ['stripe_denied', 'expired', 'stripe_error', 'server_error', 'connect_closed']
       const code = router.query.error as string
       toast.error(errors.includes(code) ? t(`err_${code}`) : t('connectError'))
       router.replace('/dashboard/reseller?tab=settings', undefined, { shallow: true })
@@ -134,6 +137,7 @@ function ResellerContent() {
   const campInstances = campData?.instances || []
   const campaigns = campData?.campaigns || []
   const referralCount = campData?.referral_count || 0
+  const subscriberCount = campData?.subscriber_count || 0
   const [campForm, setCampForm] = useState({ instance_id: '', message: '', target: 'all', scheduled_at: '', delay_seconds: 3 })
   const [showCampForm, setShowCampForm] = useState(false)
 
@@ -366,6 +370,7 @@ function ResellerContent() {
                 {plans.map(plan => {
                   const cost = plan.base_plan?.price_monthly || 0
                   const p = plan.custom_price_monthly - cost
+                  const notUsd = String(plan.currency || 'USD').toUpperCase() !== 'USD'
                   return (
                     <Card key={plan.id} interactive className={plan.is_active === false ? 'opacity-70' : undefined}>
                       <div className="flex items-start justify-between gap-2">
@@ -377,10 +382,11 @@ function ResellerContent() {
                           ? <Badge tone="neutral" size="sm" dot>{t('inactive')}</Badge>
                           : <Badge tone="success" size="sm" dot>{t('active')}</Badge>}
                       </div>
-                      <p className="mt-4 text-3xl font-bold text-ink tabular"><span dir="ltr">{money(plan.custom_price_monthly)}</span><span className="ms-1 text-sm font-normal text-muted">{t('perMonth')}</span></p>
+                      <p className="mt-4 text-3xl font-bold text-ink tabular"><span dir="ltr">{money(plan.custom_price_monthly, plan.currency)}</span><span className="ms-1 text-sm font-normal text-muted">{t('perMonth')}</span></p>
+                      {notUsd && <Notice tone="warning" className="mt-3">{t('planNotUsd')}</Notice>}
                       <div className="mt-4 space-y-2 rounded-card bg-surface-2 p-3 text-sm">
                         <div className="flex justify-between"><span className="text-muted">{t('yourCost')}</span><span className="tabular text-body">{t('priceMonth', { price: money(cost) })}</span></div>
-                        <div className="flex justify-between border-t border-line-soft pt-2"><span className="font-medium text-success">{t('yourProfit')}</span><span className="font-bold text-success tabular">{t('priceMonth', { price: money(p) })}</span></div>
+                        {!notUsd && <div className="flex justify-between border-t border-line-soft pt-2"><span className="font-medium text-success">{t('yourProfit')}</span><span className="font-bold text-success tabular">{t('priceMonth', { price: money(p) })}</span></div>}
                       </div>
                       <div className="mt-3 flex justify-end gap-2">
                         <Button size="sm" variant="ghost" onClick={() => openEditPlan(plan)}>{t('editPlan')}</Button>
@@ -587,6 +593,8 @@ function ResellerContent() {
                 <Card>
                   <SectionTitle icon={ShieldCheckIcon} title={t('stripeAccount')} subtitle={t('stripeAccountSub')} />
                   {profile?.stripe_connect_account_id ? (
+                    <div className="space-y-3">
+                    <Notice tone="warning" title={t('connectLegacyTitle')}>{t('connectLegacyBody')}</Notice>
                     <div className="flex flex-wrap items-center gap-3 rounded-card border border-success/20 bg-success-bg/60 p-4">
                       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-success text-white"><CheckIcon className="h-5 w-5" aria-hidden="true" /></span>
                       <div className="min-w-0 flex-1">
@@ -595,16 +603,9 @@ function ResellerContent() {
                       </div>
                       <Button size="sm" variant="danger-soft" onClick={() => setConfirmDisconnect(true)}>{t('disconnect')}</Button>
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <p className="text-sm text-body">{t('connectStripeIntro')}</p>
-                      <a href="/api/reseller/stripe-connect/authorize" className={buttonClasses({ variant: 'dark' })}><CreditCardIcon className="h-[18px] w-[18px]" aria-hidden="true" />{t('connectStripe')}</a>
-                      <ul className="space-y-1 text-xs text-muted">
-                        <li className="flex items-center gap-1.5"><CheckIcon className="h-3.5 w-3.5 text-success" aria-hidden="true" />{t('stripe1')}</li>
-                        <li className="flex items-center gap-1.5"><CheckIcon className="h-3.5 w-3.5 text-success" aria-hidden="true" />{t('stripe2')}</li>
-                        <li className="flex items-center gap-1.5"><CheckIcon className="h-3.5 w-3.5 text-success" aria-hidden="true" />{t('stripe3')}</li>
-                      </ul>
                     </div>
+                  ) : (
+                    <Notice tone="info" title={t('connectClosedTitle')}>{t('connectClosedBody')}</Notice>
                   )}
                 </Card>
               )}
@@ -657,7 +658,7 @@ function ResellerContent() {
       <Modal open={showPlanForm} onClose={() => setShowPlanForm(false)} size="lg" icon={CubeIcon} title={planForm.id ? t('planEditTitle') : t('planFormTitle')}
         description={planForm.id ? t('planEditDesc') : t('planFormDesc')}
         footer={<><Button variant="secondary" onClick={() => setShowPlanForm(false)}>{t('cancel')}</Button>
-          <Button loading={createPlanMut.isLoading} disabled={!planForm.base_plan_id || !planForm.custom_price_monthly} onClick={() => createPlanMut.mutate(planForm)}>{planForm.id ? t('savePlan') : t('createPlan')}</Button></>}>
+          <Button loading={createPlanMut.isLoading} disabled={!planForm.base_plan_id || !planForm.custom_price_monthly} onClick={() => createPlanMut.mutate({ ...planForm, currency: 'USD' })}>{planForm.id ? t('savePlan') : t('createPlan')}</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('basePlan')} required>
             <Select value={planForm.base_plan_id} disabled={!!planForm.id} onChange={e => setPlanForm(f => ({ ...f, base_plan_id: e.target.value }))} placeholder={t('choosePlan')}
@@ -666,7 +667,7 @@ function ResellerContent() {
           <Field label={t('clientPlanName')}>
             <Input value={planForm.custom_name} onChange={e => setPlanForm(f => ({ ...f, custom_name: e.target.value }))} placeholder={t('clientPlanNamePh')} />
           </Field>
-          <Field label={t('monthlyPrice')} required>
+          <Field label={t('monthlyPrice')} required hint={t('usdOnlyHint')}>
             <Input type="number" min="0" step="0.01" dir="ltr" value={planForm.custom_price_monthly} onChange={e => setPlanForm(f => ({ ...f, custom_price_monthly: e.target.value }))} placeholder="49" />
           </Field>
           <Field label={t('yearlyPrice')}>
@@ -698,7 +699,7 @@ function ResellerContent() {
               options={[{ value: '', label: t('anyPlan') }, ...plans.filter(p => p.is_active !== false).map(p => ({ value: p.id, label: t('planOption', { name: p.custom_name || p.base_plan?.name, price: money(p.custom_price_monthly) }) }))]} />
           </Field>
           <Field label={t('trialDaysLabel')}>
-            <Input type="number" min={0} max={90} dir="ltr" value={inviteForm.trial_days} onChange={e => setInviteForm(f => ({ ...f, trial_days: parseInt(e.target.value) || 0 }))} />
+            <Input type="number" min={0} max={MAX_INVITE_TRIAL_DAYS} dir="ltr" value={inviteForm.trial_days} onChange={e => setInviteForm(f => ({ ...f, trial_days: Math.min(Math.max(parseInt(e.target.value) || 0, 0), MAX_INVITE_TRIAL_DAYS) }))} />
           </Field>
           <Field label={t('discountLabel')}>
             <Input type="number" min={0} max={100} dir="ltr" value={inviteForm.discount_pct} onChange={e => setInviteForm(f => ({ ...f, discount_pct: parseFloat(e.target.value) || 0 }))} />
@@ -724,7 +725,7 @@ function ResellerContent() {
           </Field>
           <Field label={t('audience')}>
             <Select value={campForm.target} onChange={e => setCampForm(f => ({ ...f, target: e.target.value }))}
-              options={[{ value: 'all', label: t('allReferred', { n: referralCount }) }, { value: 'active', label: t('activeOnly') }]} />
+              options={[{ value: 'all', label: t('allReferred', { n: referralCount }) }, { value: 'active', label: `${t('activeOnly')} (${subscriberCount})` }]} />
           </Field>
           <Field label={t('message')} required className="sm:col-span-2" hint={rich(t('variablesHint'), { vars: <><code dir="ltr" className="font-mono">{'{{name}}'}</code> <code dir="ltr" className="font-mono">{'{{phone}}'}</code></> })}>
             <Textarea rows={4} value={campForm.message} onChange={e => setCampForm(f => ({ ...f, message: e.target.value }))} placeholder={t('messagePh')} />

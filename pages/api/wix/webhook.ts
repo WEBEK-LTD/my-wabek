@@ -33,14 +33,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!rawBody) return res.status(400).json({ error: 'Empty body' })
 
   // Wix app webhooks are RS256 JWTs signed by Wix — verify before trusting
-  // anything. While WIX_PUBLIC_KEY is not configured (or unusable), ORDER
-  // notifications are still processed unverified, as the previous code did,
-  // so merchants keep getting them. (Billing stays fail-closed.)
+  // anything. In production a missing / unusable WIX_PUBLIC_KEY fails CLOSED
+  // (503: Wix retries once the key is set) — an unverified body could make
+  // us message any phone number from a merchant's WhatsApp. Outside
+  // production (local / preview without the key) the body is still decoded
+  // unverified, with a loud warning.
   let jwt: Record<string, any> | null
   try {
     jwt = await verifyWixWebhook(rawBody) as Record<string, any> | null
   } catch (e) {
-    console.error('[wix webhook] ⚠️ SECURITY: WIX_PUBLIC_KEY missing/invalid — accepting UNVERIFIED order webhook. Set WIX_PUBLIC_KEY now.', isWixPublicKeyConfigured() ? (e as Error).message : '')
+    const detail = isWixPublicKeyConfigured() ? (e as Error).message : 'WIX_PUBLIC_KEY is not set'
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[wix webhook] SECURITY: cannot verify Wix webhooks — rejected. Set a valid WIX_PUBLIC_KEY.', detail)
+      return res.status(503).json({ error: 'Webhook verification not configured' })
+    }
+    console.error('[wix webhook] ⚠️ SECURITY: WIX_PUBLIC_KEY missing/invalid — accepting UNVERIFIED webhook (not production).', detail)
     jwt = decodeUnverifiedWixWebhook(rawBody) as Record<string, any> | null
     if (!jwt) return res.status(400).json({ error: 'Invalid body' })
   }

@@ -39,7 +39,7 @@ export async function markCloudInstanceAuthFailed(instanceId: string, userId: st
     const row = updated?.[0]
     if (!row) return // already disconnected (or not ours to change)
     console.warn(`[instance-health] Cloud number ${instanceId} marked disconnected: Meta rejected the access token${reason ? ` (${reason})` : ''}`)
-    await notifyInstanceDisconnected(row.user_id || userId, String(row.phone_number || row.display_name || ''))
+    await notifyInstanceDisconnected(row.user_id || userId, String(row.phone_number || row.display_name || ''), row.id)
   } catch (e) {
     console.error('[instance-health] could not mark instance disconnected:', (e as Error)?.message)
   }

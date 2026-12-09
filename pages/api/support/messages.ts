@@ -1,10 +1,12 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { sendAdminPush } from '@/lib/mobile-push'
-import { requireMemberAccess } from '@/lib/auth'
+import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const user = await requireMemberAccess(req, res, 'inbox')
+  // The account's support channel: every signed-in person of the account
+  // (owner or any team member) may use it; tickets stay scoped to the owner.
+  const user = await requireAuth(req, res)
   if (!user) return
   const db = supabaseAdmin()
 

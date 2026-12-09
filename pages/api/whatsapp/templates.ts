@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getMessageTemplates } from '@/lib/whatsapp'
+import { memberMayUseInstance } from '@/lib/inbox-access'
 
 /**
  * What a campaign must supply besides the body variables:
@@ -47,9 +48,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select('*')
     .eq('id', instanceId)
     .eq('user_id', user.userId)
-    .single()
+    .maybeSingle()
 
-  if (!instance) return res.status(404).json({ error: 'Instance not found' })
+  // Team members limited to some numbers (Team → Inboxes) only see those numbers' templates.
+  if (!instance || !(await memberMayUseInstance(db, user, instance.id))) return res.status(404).json({ error: 'Instance not found' })
 
   if ((instance.instance_type || instance.type) !== 'cloud_api') {
     return res.status(200).json({ templates: [], note: 'WA Web instances do not use Meta templates.' })

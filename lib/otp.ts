@@ -4,6 +4,7 @@ import { sendOtpTemplate } from './otp-template'
 import { createHash, createHmac } from 'crypto'
 import { randomDigits, safeEqual, getJwtSecret } from './security'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { clearRateLimit, hitRateLimit } from './middleware'
 
 export const MAX_OTP_ATTEMPTS = 5
 
@@ -261,6 +262,42 @@ export async function verifyOTP(params: {
 // ── Pending OTPs for login / registration / phone change (otp_pending) ────────
 export type PendingOtpPurpose = 'login' | 'registration' | 'phone_change'
 
+// ── Codes that don't exist ────────────────────────────────────────────────────
+// Sign-up answers an already-registered email with an id that matches no
+// account, and a real account's code can be expired or already used. Guesses
+// against "no code" must look exactly like guesses against a real code: the
+// first MAX_OTP_ATTEMPTS-1 wrong guesses say "invalid", then "too many
+// attempts, request a new code" — until a new code is requested. Every wrong
+// guess since the last send (against a real code or none) is counted in the
+// rate-limit store under this key, which is cleared when a code is sent — or,
+// for an id with no account, when one would have been. So the count carries
+// on the same way after a real code expires as for an id that never had one.
+const GHOST_WINDOW_SECONDS = 60 * 60
+
+function ghostKey(purpose: string, userId: string): string {
+  return `otp-ghost:${purpose}:${userId}`
+}
+
+/** Count one wrong guess: true → guesses left for an id without a code, false → "too many". */
+async function takeGhostAttempt(purpose: string, userId: string): Promise<boolean> {
+  return hitRateLimit(ghostKey(purpose, userId), MAX_OTP_ATTEMPTS - 1, GHOST_WINDOW_SECONDS)
+}
+
+/** Per-id limit on sending codes (shared by every flow that sends one). */
+export const OTP_SEND_LIMIT = { max: 5, windowSeconds: 15 * 60 } as const
+
+/**
+ * The "a new code was sent" step for an id with no account behind it (or an
+ * account that gets no code): counts against the same per-id send limit as
+ * a real send and resets the guess counter like a new code would.
+ * Returns whether a real send would have gone out (the `codeSent` flag).
+ */
+export async function simulatePendingOtpSend(userId: string, purpose: PendingOtpPurpose): Promise<boolean> {
+  const ok = await hitRateLimit(`otp-send:${userId}`, OTP_SEND_LIMIT.max, OTP_SEND_LIMIT.windowSeconds)
+  if (ok) await clearRateLimit(ghostKey(purpose, userId))
+  return ok
+}
+
 /** Create a fresh code, invalidating any earlier unused code for the same purpose. */
 export async function createPendingOtp(params: {
   userId: string
@@ -284,44 +321,69 @@ export async function createPendingOtp(params: {
     console.error('[otp] pending insert failed:', error.message)
     throw new Error('Failed to create verification code')
   }
+  await clearRateLimit(ghostKey(params.purpose, params.userId))
   return code
 }
 
-/** Verify a pending code: attempts counter, invalidation after 5 failures, single use. */
+const PENDING_MESSAGES = {
+  not_found: 'Code expired or not found. Request a new one.',
+  exhausted: 'Too many attempts. Request a new code.',
+  invalid: 'Invalid verification code',
+  used: 'Code already used. Request a new one.',
+} as const
+export type PendingOtpFailure = keyof typeof PENDING_MESSAGES
+
+/**
+ * Verify a pending code: attempts counter, invalidation after 5 failures,
+ * single use. Failures carry `reason`; 'exhausted' means "request a new code".
+ * A user id with no code (or no account at all) fails exactly like a real
+ * code: MAX_OTP_ATTEMPTS-1 × not_found, then exhausted until a new code.
+ */
 export async function verifyPendingOtp(params: {
   userId: string
   purpose: PendingOtpPurpose
   otp: unknown
   phone?: string
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true } | { ok: false; error: string; reason: PendingOtpFailure }> {
+  const fail = (reason: PendingOtpFailure) => ({ ok: false as const, error: PENDING_MESSAGES[reason], reason })
   const db = supabaseAdmin()
+  // The newest unexpired code, used or not: a code locked by too many wrong
+  // guesses keeps answering "too many attempts" until a new one is sent.
   let q = db.from('otp_pending')
     .select('*')
     .eq('user_id', params.userId)
     .eq('purpose', params.purpose)
-    .eq('is_used', false)
     .gt('expires_at', new Date().toISOString())
   if (params.phone !== undefined) q = q.eq('phone', params.phone)
   const { data: pending } = await q.order('created_at', { ascending: false }).limit(1)
 
   const rec = pending?.[0]
-  if (!rec) return { ok: false, error: 'Code expired or not found. Request a new one.' }
+  if (!rec || rec.is_used) {
+    if (rec && typeof rec.attempts === 'number' && rec.attempts >= MAX_OTP_ATTEMPTS) return fail('exhausted')
+    return (await takeGhostAttempt(params.purpose, params.userId)) ? fail('not_found') : fail('exhausted')
+  }
 
   const attempt = await takeAttempt('otp_pending', rec.id, rec.attempts)
   if (attempt === 'exhausted') {
-    await db.from('otp_pending').update({ is_used: true }).eq('id', rec.id)
-    return { ok: false, error: 'Too many attempts. Request a new code.' }
+    await Promise.all([
+      db.from('otp_pending').update({ is_used: true }).eq('id', rec.id),
+      takeGhostAttempt(params.purpose, params.userId),
+    ])
+    return fail('exhausted')
   }
 
   const code = typeof params.otp === 'string' || typeof params.otp === 'number' ? String(params.otp).trim() : ''
   if (!/^\d{4,8}$/.test(code) || !otpCodeMatches(code, rec.otp_hash)) {
     const last = typeof attempt === 'number' && attempt >= MAX_OTP_ATTEMPTS
-    if (last) await db.from('otp_pending').update({ is_used: true }).eq('id', rec.id)
-    return { ok: false, error: last ? 'Too many attempts. Request a new code.' : 'Invalid verification code' }
+    await Promise.all([
+      last ? db.from('otp_pending').update({ is_used: true }).eq('id', rec.id) : null,
+      takeGhostAttempt(params.purpose, params.userId),
+    ])
+    return fail(last ? 'exhausted' : 'invalid')
   }
 
   const { data: consumed } = await db.from('otp_pending')
     .update({ is_used: true }).eq('id', rec.id).eq('is_used', false).select('id')
-  if (!consumed?.length) return { ok: false, error: 'Code already used. Request a new one.' }
+  if (!consumed?.length) return fail('used')
   return { ok: true }
 }

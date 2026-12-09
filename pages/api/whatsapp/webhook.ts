@@ -168,7 +168,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   }
 
   // Notification for new message
-  await notifyNewMessage(instance.user_id, msg.contactName || msg.from, content)
+  await notifyNewMessage(instance.user_id, msg.contactName || msg.from, content, instance.id)
 
   emit(instance.user_id, 'message_received', {
     message_id: msg.messageId, id: inserted.id, from: msg.from, name: msg.contactName || null,

@@ -9,10 +9,24 @@ import type { Instance } from './NumberCard'
 /** WhatsApp rotates linking codes roughly every 20–60 s; we count down 60 s per code. */
 const QR_TTL = 60
 
-export function qrSrc(code: string) {
-  return code.startsWith('data:')
-    ? code
-    : `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(code)}`
+/**
+ * Image for a linking code. The raw payload is a WhatsApp login secret, so it
+ * is rendered in the browser (never sent to a third-party QR service).
+ */
+export function useQrSrc(code: string | null): string | null {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    if (!code) { setSrc(null); return }
+    if (code.startsWith('data:image/')) { setSrc(code); return }
+    let cancelled = false
+    setSrc(null)
+    import('qrcode')
+      .then(m => (m.default || m).toDataURL(code, { errorCorrectionLevel: 'M', margin: 1, width: 320 }))
+      .then(url => { if (!cancelled) setSrc(url) })
+      .catch(() => { if (!cancelled) setSrc(null) })
+    return () => { cancelled = true }
+  }, [code])
+  return src
 }
 
 /**
@@ -27,6 +41,7 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
 }) {
   const { t: tr } = useT(messages)
   const code = instance?.qr_code || null
+  const src = useQrSrc(code)
   const [left, setLeft] = useState(QR_TTL)
 
   // Restart the countdown whenever a new code arrives.
@@ -59,10 +74,10 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
         <div className="mx-auto flex flex-col items-center gap-3">
           <div className="relative rounded-[26px] bg-brand-gradient p-[3px] shadow-hero">
             <div className="relative flex h-[17rem] w-[17rem] items-center justify-center rounded-[23px] bg-white p-4 sm:h-[18.5rem] sm:w-[18.5rem]">
-              {code ? (
+              {code && src ? (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={qrSrc(code)} alt={tr('qrAlt')} className={cn('h-full w-full object-contain transition', expired && 'opacity-15 blur-[2px]')} />
+                  <img src={src} alt={tr('qrAlt')} className={cn('h-full w-full object-contain transition', expired && 'opacity-15 blur-[2px]')} />
                   {expired && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
                       <p className="text-sm font-semibold text-[#04282C]">{tr('codeExpired')}</p>
@@ -84,7 +99,7 @@ export function QrDialog({ instance, onClose, onRefresh, refreshing }: {
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="flex items-center gap-1.5">
                 <span className={cn('h-2 w-2 rounded-full', code && !expired ? 'animate-pulse bg-success' : 'bg-warning')} aria-hidden="true" />
-                {code ? (expired ? tr('requestNew') : tr('waitingScan')) : tr('waitingServer')}
+                {code && src ? (expired ? tr('requestNew') : tr('waitingScan')) : tr('waitingServer')}
               </span>
               {code && !expired && <span className="tabular">{tr('expiresIn', { s: left })}</span>}
             </div>

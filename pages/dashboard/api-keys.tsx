@@ -24,6 +24,10 @@ interface ApiKeyRow {
   last_used_at?: string | null
   is_active: boolean
   created_at: string
+  /** Who created the key (migration 048); null = unknown (older keys). */
+  created_by?: string | null
+  created_by_name?: string | null
+  created_by_owner?: boolean | null
 }
 
 const PERMISSION_LABELS: Record<string, keyof typeof messages.en> = {
@@ -67,7 +71,8 @@ function ApiKeysContent() {
   const defaultDisabled: boolean = !!defaultQ.data?.disabled
   const defaultPrefix: string | null = defaultQ.data?.prefix || null
   const keys: ApiKeyRow[] = keysQ.data?.keys || []
-  const ownerOnly = apiStatus(keysQ.error) === 403 || apiStatus(defaultQ.error) === 403
+  // The named keys need Integrations edit; the default key is owner-only (its card says so).
+  const ownerOnly = apiStatus(keysQ.error) === 403
   const activeCount = keys.filter(k => k.is_active).length
 
   const createMut = useMutation(
@@ -163,7 +168,7 @@ function ApiKeysContent() {
                 action={<Button size="sm" icon={PlusIcon} onClick={() => setShowNew(true)}>{t('createFirst')}</Button>}
               />
             ) : (
-              <Table minWidth={720} caption={t('namedKeys')}>
+              <Table minWidth={840} caption={t('namedKeys')}>
                 <THead>
                   <TR>
                     <TH>{t('th_name')}</TH>
@@ -171,6 +176,7 @@ function ApiKeysContent() {
                     <TH>{t('th_permissions')}</TH>
                     <TH>{t('th_lastUsed')}</TH>
                     <TH>{t('th_created')}</TH>
+                    <TH>{t('th_createdBy')}</TH>
                     <TH align="end"><span className="sr-only">{t('th_actions')}</span></TH>
                   </TR>
                 </THead>
@@ -193,6 +199,9 @@ function ApiKeysContent() {
                       </TD>
                       <TD className="whitespace-nowrap text-sm text-muted">{k.last_used_at ? fmtRelative(k.last_used_at) : t('neverUsed')}</TD>
                       <TD className="whitespace-nowrap text-sm text-muted">{fmtDate(k.created_at)}</TD>
+                      <TD className="max-w-[180px] truncate text-sm text-muted">
+                        {k.created_by_owner ? t('createdByOwner') : k.created_by ? (k.created_by_name || t('createdByMember')) : '—'}
+                      </TD>
                       <TD align="end">
                         {k.is_active && (
                           <Tooltip content={t('editScopes')}>

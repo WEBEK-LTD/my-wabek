@@ -50,7 +50,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select('id, user_id, status, instance_type, type, phone_number_id, access_token')
     .eq('user_id', userId).eq('status', 'connected')
   if (instanceId) instanceQuery = instanceQuery.eq('id', instanceId)
-  const { data: instances } = await instanceQuery.limit(1)
+  // No instance_id → the default number, else the oldest connected one (stable choice).
+  const { data: instances } = await instanceQuery
+    .order('is_default', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: true })
+    .limit(1)
   const instance = instances?.[0]
 
   if (!instance) {

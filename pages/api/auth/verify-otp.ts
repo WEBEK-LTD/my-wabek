@@ -4,20 +4,19 @@ import { issueSession } from '@/lib/auth'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
 import { verifyPendingOtp } from '@/lib/otp'
 import { insertCodedNotification } from '@/lib/notification-codes'
-import { v4 as uuidv4 } from 'uuid'
+import { clearSecondFactorTicket, getDeviceName, trustDevice as trustThisDevice } from '@/lib/auth-flows'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Only purposes that may result in a session. (phone_change codes are
 // verified by /api/settings/profile and must never log anyone in.)
 const PURPOSES = ['login', 'registration'] as const
+const INVALID_CODE = 'Invalid or expired verification code'
+const EXHAUSTED = 'Too many attempts. Request a new code.'
+// Every failed check takes at least this long, so a wrong code, a code that
+// doesn't exist and an id with no account can't be told apart by timing.
+const MIN_FAIL_MS = 400
 
-function getDeviceName(req: NextApiRequest): string {
-  const ua = req.headers['user-agent'] || ''
-  if (ua.includes('Mobile')) return 'Mobile Browser'
-  if (ua.includes('Chrome')) return 'Chrome Browser'
-  if (ua.includes('Firefox')) return 'Firefox Browser'
-  return 'Unknown Device'
-}
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -39,14 +38,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const db = supabaseAdmin()
     const ip = getClientIp(req)
 
+    // A wrong, expired or unknown code all get the same answer: sign-up answers
+    // with an id that matches no account when the email is already registered,
+    // and this endpoint must not tell the two apart — the same status, codes
+    // and attempt count (verifyPendingOtp counts guesses for ids without a
+    // code too, so they also lock after 5 with "request a new code").
+    const started = Date.now()
+    const failed = async (exhausted: boolean) => {
+      await sleep(MIN_FAIL_MS - (Date.now() - started))
+      return res.status(400).json(exhausted
+        ? { error: EXHAUSTED, code: 'otp_exhausted' }
+        : { error: INVALID_CODE, code: 'otp_invalid' })
+    }
     const result = await verifyPendingOtp({ userId, purpose, otp })
     if (!result.ok) {
       await logAction({ userId, action: 'otp_failed', ipAddress: ip })
-      return res.status(400).json({ error: result.error })
+      return failed(result.reason === 'exhausted')
     }
 
     const { data: user } = await db.from('users').select('*').eq('id', userId).maybeSingle()
-    if (!user) return res.status(400).json({ error: 'Code expired or not found. Request a new one.' })
+    if (!user) return failed(false)
     if (user.is_active === false) return res.status(403).json({ error: 'Account suspended' })
 
     if (purpose === 'registration') {
@@ -75,17 +86,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAction({ userId, action: 'otp_verified', ipAddress: ip })
 
-    if (trustDevice && typeof deviceFingerprint === 'string' && deviceFingerprint.length <= 128) {
-      await db.from('trusted_devices').upsert({
-        id: uuidv4(),
-        user_id: userId,
-        device_fingerprint: deviceFingerprint,
-        device_name: getDeviceName(req),
-        ip_address: ip,
-        user_agent: String(req.headers['user-agent'] || '').slice(0, 500),
-        expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      })
-    }
+    // Browsers get an HttpOnly device cookie; the mobile app sends its install id.
+    if (trustDevice === true) await trustThisDevice(req, res, userId, deviceFingerprint)
 
     // Security alert for the person who logged in (a team member's own id, never the owner's).
     await insertCodedNotification({
@@ -97,6 +99,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       body: `Login from ${getDeviceName(req)} (${ip})`,
       link: '/dashboard/settings',
     })
+
+    // The magic-link "resend code" permit is no longer needed.
+    if (purpose === 'login') clearSecondFactorTicket(res)
 
     const token = await issueSession(res, user)
     return res.status(200).json({

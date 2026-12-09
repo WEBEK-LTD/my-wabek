@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   XMarkIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ArchiveBoxIcon, ArrowUturnLeftIcon,
@@ -18,8 +18,11 @@ export interface CustomerPanelProps {
   messages: any[]
   user: { id: string } | null
   teamMembers: any[]
+  /** The account owner (conversations can be assigned to them). */
+  owner?: { id: string; name: string } | null
+  /** View-only inbox members: everything shown, nothing editable. */
+  readOnly?: boolean
   onUpdate: (updates: Record<string, unknown>) => void
-  onNotesChange: (notes: string) => void
   onClose: () => void
   className?: string
 }
@@ -36,6 +39,21 @@ function Section({ title, children }: { title: React.ReactNode; children: React.
 export function CustomerPanel(p: CustomerPanelProps) {
   const { t, lang } = useT(messages)
   const [tagInput, setTagInput] = useState('')
+  // Notes are edited locally and saved on blur only when they changed.
+  const savedNotes: string = p.conv.notes || ''
+  const [notes, setNotes] = useState(savedNotes)
+  const [notesFocused, setNotesFocused] = useState(false)
+  useEffect(() => { if (!notesFocused) setNotes(savedNotes) }, [savedNotes, p.conv.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const ro = !!p.readOnly
+
+  // Assignee choices: the owner, me, and active team members (no duplicates);
+  // a current assignee who is no longer listed stays visible.
+  const assignees: { id: string; label: string }[] = []
+  const pushAssignee = (id: string | null | undefined, label: string) => { if (id && !assignees.some(a => a.id === id)) assignees.push({ id, label }) }
+  if (p.user?.id) pushAssignee(p.user.id, t('me'))
+  if (p.owner) pushAssignee(p.owner.id, p.owner.name)
+  for (const m of p.teamMembers) if (m.status === 'active' && m.user_id) pushAssignee(m.user_id, m.name)
+  if (p.conv.assigned_to) pushAssignee(p.conv.assigned_to, p.conv.assigned_user?.name || p.conv.assigned_user?.email || '—')
   const contact = p.contact || p.conv.contacts || {}
   const convTags: string[] = Array.isArray(p.conv.tags) ? p.conv.tags : []
   const contactTags: string[] = Array.isArray(contact.tags) ? contact.tags : (Array.isArray(p.conv.contacts?.tags) ? p.conv.contacts.tags : [])
@@ -98,22 +116,20 @@ export function CustomerPanel(p: CustomerPanelProps) {
           )}
         </Section>
 
+
         <Section title={t('conversation')}>
           <Field label={t('status')}>
-            <Select size="sm" value={p.conv.status} onChange={e => p.onUpdate({ status: e.target.value })}
+            <Select size="sm" value={p.conv.status} disabled={ro} onChange={e => p.onUpdate({ status: e.target.value })}
               options={['open', 'pending', 'resolved', 'spam'].map(s => ({ value: s, label: t(STATUS_KEYS[s]) }))} />
           </Field>
           <Field label={t('assigned_to')}>
-            <Select size="sm" value={p.conv.assigned_to || ''} onChange={e => p.onUpdate({ assigned_to: e.target.value || null })}>
+            <Select size="sm" value={p.conv.assigned_to || ''} disabled={ro} onChange={e => p.onUpdate({ assigned_to: e.target.value || null })}>
               <option value="">{t('unassigned')}</option>
-              {p.user?.id && <option value={p.user.id}>{t('me')}</option>}
-              {p.teamMembers.filter(m => m.status === 'active' && m.user_id && m.user_id !== p.user?.id).map(m => (
-                <option key={m.id} value={m.user_id}>{m.name}</option>
-              ))}
+              {assignees.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
             </Select>
           </Field>
           <Field label={t('priority')}>
-            <Select size="sm" value={p.conv.priority || 'normal'} onChange={e => p.onUpdate({ priority: e.target.value })}
+            <Select size="sm" value={p.conv.priority || 'normal'} disabled={ro} onChange={e => p.onUpdate({ priority: e.target.value })}
               options={[
                 { value: 'low', label: t('p_low') }, { value: 'normal', label: t('p_normal') },
                 { value: 'high', label: t('p_high') }, { value: 'urgent', label: t('p_urgent') },
@@ -127,25 +143,29 @@ export function CustomerPanel(p: CustomerPanelProps) {
             {convTags.length > 0 && (
               <ul className="flex flex-wrap gap-1.5">
                 {convTags.map(tag => (
-                  <li key={tag} className="inline-flex items-center gap-1 rounded-full bg-chip py-1 pe-1 ps-2.5 text-xs font-medium text-chip-ink">
+                  <li key={tag} className={cn('inline-flex items-center gap-1 rounded-full bg-chip py-1 ps-2.5 text-xs font-medium text-chip-ink', ro ? 'pe-2.5' : 'pe-1')}>
                     #{tag}
-                    <button type="button" aria-label={t('remove_tag', { tag: tag })} onClick={() => p.onUpdate({ tags: convTags.filter(x => x !== tag) })}
-                      className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-brand-teal/15">
-                      <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    {!ro && (
+                      <button type="button" aria-label={t('remove_tag', { tag: tag })} onClick={() => p.onUpdate({ tags: convTags.filter(x => x !== tag) })}
+                        className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-brand-teal/15">
+                        <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
-            <input
-              value={tagInput}
-              onChange={e => setTagInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag() } }}
-              onBlur={() => { if (tagInput.trim()) addTag() }}
-              placeholder={t('add_tag_ph')}
-              aria-label={t('add_tag_ph')}
-              className="h-9 w-full rounded-field border border-dashed border-line-strong bg-surface px-3 text-[13px] text-ink outline-none placeholder:text-muted/80 focus:border-brand-teal focus:shadow-ring"
-            />
+            {!ro && (
+              <input
+                value={tagInput}
+                onChange={e => setTagInput(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag() } }}
+                onBlur={() => { if (tagInput.trim()) addTag() }}
+                placeholder={t('add_tag_ph')}
+                aria-label={t('add_tag_ph')}
+                className="h-9 w-full rounded-field border border-dashed border-line-strong bg-surface px-3 text-[13px] text-ink outline-none placeholder:text-muted/80 focus:border-brand-teal focus:shadow-ring"
+              />
+            )}
           </div>
           {contactTags.length > 0 && (
             <div className="flex flex-col gap-2">
@@ -160,10 +180,15 @@ export function CustomerPanel(p: CustomerPanelProps) {
         <Section title={t('notes')}>
           <Textarea
             rows={4}
-            value={p.conv.notes || ''}
-            onChange={e => p.onNotesChange(e.target.value)}
-            onBlur={() => p.onUpdate({ notes: p.conv.notes })}
-            placeholder={t('notes_ph')}
+            value={notes}
+            readOnly={ro}
+            onChange={e => setNotes(e.target.value)}
+            onFocus={() => setNotesFocused(true)}
+            onBlur={() => {
+              setNotesFocused(false)
+              if (!ro && notes !== savedNotes) p.onUpdate({ notes })
+            }}
+            placeholder={ro ? undefined : t('notes_ph')}
             aria-label={t('notes')}
             className="bg-warning-bg/40 text-[13px]"
           />
@@ -184,16 +209,18 @@ export function CustomerPanel(p: CustomerPanelProps) {
           </ol>
         </Section>
 
-        <div className="flex flex-col gap-2 px-5 py-4">
-          {p.conv.status === 'resolved' || p.conv.status === 'spam' ? (
-            <Button variant="secondary" size="sm" icon={ArrowUturnLeftIcon} onClick={() => p.onUpdate({ status: 'open' })}>{t('reopen')}</Button>
-          ) : (
-            <Button variant="secondary" size="sm" icon={CheckCircleIcon} onClick={() => p.onUpdate({ status: 'resolved' })}>{t('mark_resolved')}</Button>
-          )}
-          {p.conv.status !== 'spam' && (
-            <Button variant="danger-soft" size="sm" icon={ArchiveBoxIcon} onClick={() => p.onUpdate({ status: 'spam' })}>{t('mark_spam')}</Button>
-          )}
-        </div>
+        {!ro && (
+          <div className="flex flex-col gap-2 px-5 py-4">
+            {p.conv.status === 'resolved' || p.conv.status === 'spam' ? (
+              <Button variant="secondary" size="sm" icon={ArrowUturnLeftIcon} onClick={() => p.onUpdate({ status: 'open' })}>{t('reopen')}</Button>
+            ) : (
+              <Button variant="secondary" size="sm" icon={CheckCircleIcon} onClick={() => p.onUpdate({ status: 'resolved' })}>{t('mark_resolved')}</Button>
+            )}
+            {p.conv.status !== 'spam' && (
+              <Button variant="danger-soft" size="sm" icon={ArchiveBoxIcon} onClick={() => p.onUpdate({ status: 'spam' })}>{t('mark_spam')}</Button>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   )

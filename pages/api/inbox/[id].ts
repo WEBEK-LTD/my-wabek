@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances, isValidAssignee } from '@/lib/inbox-access'
+import { isMissingDbObject } from '@/lib/db-compat'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -11,6 +12,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!user) return
   const db = supabaseAdmin()
   const id = typeof req.query.id === 'string' ? req.query.id : ''
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return res.status(400).json({ error: 'Invalid conversation id', code: 'invalid_id' })
   const ownerId = user.userId
 
   if (req.method === 'PUT') {
@@ -24,7 +26,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'Access denied to this inbox' })
     }
 
-    const { assigned_to, status, priority, tags, notes } = req.body || {}
+    const { assigned_to, status, priority, tags, notes, append_note } = req.body || {}
+
+    // Internal note added from the composer: appended server-side to the
+    // current notes (a client copy may be stale and would drop other agents' notes).
+    if (append_note !== undefined) {
+      const entry = typeof append_note === 'string' ? append_note.trim().slice(0, 2000) : ''
+      if (!entry) return res.status(400).json({ error: 'append_note must be a non-empty string' })
+      const rpc = await db.rpc('inbox_append_note', { p_id: id, p_owner: ownerId, p_entry: entry })
+      if (!rpc.error) {
+        const row = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data
+        if (row) return res.status(200).json({ conversation: row })
+      } else if (!isMissingDbObject(rpc.error)) {
+        console.error('[inbox] append note error:', rpc.error.message)
+        return res.status(500).json({ error: 'Failed to update conversation' })
+      }
+      // Before migration 047: read-then-write.
+      const { data: cur } = await db.from('conversation_assignments').select('notes').eq('id', id).eq('owner_id', ownerId).maybeSingle()
+      const next = (((cur?.notes as string | null) ? `${cur!.notes}\n` : '') + entry).slice(-20000)
+      const { data, error } = await db.from('conversation_assignments')
+        .update({ notes: next, updated_at: new Date().toISOString() }).eq('id', id).eq('owner_id', ownerId).select().single()
+      if (error) {
+        console.error('[inbox] append note error:', error.message)
+        return res.status(500).json({ error: 'Failed to update conversation' })
+      }
+      return res.status(200).json({ conversation: data })
+    }
+
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() }
 
     if (assigned_to !== undefined) {
@@ -51,7 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       update.tags = tags.slice(0, 50)
     }
-    if (notes !== undefined) update.notes = notes === null ? null : String(notes).slice(0, 5000)
+    if (notes !== undefined) update.notes = notes === null ? null : String(notes).slice(0, 20000)
     if (status === 'resolved') update.resolved_at = new Date().toISOString()
 
     const { data, error } = await db.from('conversation_assignments').update(update).eq('id', id).eq('owner_id', ownerId).select().single()

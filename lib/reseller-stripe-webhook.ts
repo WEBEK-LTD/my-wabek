@@ -11,12 +11,16 @@
 // Trust model: the event is signed with THIS reseller's webhook secret, the
 // subscription is re-read with THIS reseller's key, the metadata must name
 // this reseller, the user must be this reseller's customer, and the plan must
-// be one the reseller sells. No platform fee and no reseller earning are
+// be one the reseller sells. The reseller controls that Stripe account, so a
+// NEW subscription only grants a plan after resellerGrantProblem (lib/stripe):
+// reseller approved + active + plan with reselling, active (or a trial of at
+// most 30 days), the USD price of this reseller plan, at least its price.
+// No platform fee and no reseller earning are
 // recorded (the money is already on the reseller's account).
 // Subscriptions are stored as 'rs:<resellerId>:<sub_id>'.
 import Stripe from 'stripe'
 import { supabaseAdmin } from './supabase'
-import { applySubscriptionState, mapStripeStatus, type BillingCycle } from './stripe'
+import { applySubscriptionState, fromMinorUnits, mapStripeStatus, resellerGrantProblem, type BillingCycle } from './stripe'
 import { OWN_STRIPE_EVENTS, ownKeysSubscriptionId, saveCustomerMapping } from './reseller-stripe'
 import { insertCodedNotification } from './notification-codes'
 
@@ -98,12 +102,19 @@ async function retrieveSub(stripe: Stripe, id: string): Promise<Stripe.Subscript
 
 const idOf = (v: string | { id: string } | null | undefined) => (typeof v === 'string' ? v : v?.id || null)
 
-async function sync(db: DB, sub: Stripe.Subscription, ctx: Ctx) {
-  return applySubscriptionState(db, {
+/** Syncs the subscription; false when it may not grant the plan (logged, nothing written). */
+async function sync(db: DB, sub: Stripe.Subscription, ctx: Ctx): Promise<boolean> {
+  const storedSubId = ownKeysSubscriptionId(ctx.resellerId, sub.id)
+  const problem = await resellerGrantProblem(db, { resellerId: ctx.resellerId, planId: ctx.planId, storedSubId, sub })
+  if (problem) {
+    console.warn(`[own-stripe-webhook] subscription ${sub.id} of reseller ${ctx.resellerId} not granted: ${problem}`)
+    return false
+  }
+  await applySubscriptionState(db, {
     userId: ctx.userId,
     planId: ctx.planId,
     sub: {
-      id: ownKeysSubscriptionId(ctx.resellerId, sub.id),
+      id: storedSubId,
       current_period_start: sub.current_period_start,
       current_period_end: sub.current_period_end,
       cancel_at_period_end: sub.cancel_at_period_end,
@@ -113,6 +124,7 @@ async function sync(db: DB, sub: Stripe.Subscription, ctx: Ctx) {
     // Not a Connect account: clears a value left by an earlier Connect subscription.
     stripeAccountId: null,
   })
+  return true
 }
 
 export type OwnEventOutcome = 'processed' | 'ignored'
@@ -140,7 +152,7 @@ export async function processOwnStripeEvent(
       if (!sub) return 'ignored'
       const ctx = await resolveContext(db, resellerId, { ...(sub.metadata || {}), ...(session.metadata || {}) }, event.id, true)
       if (!ctx) return 'ignored'
-      await sync(db, sub, ctx)
+      if (!(await sync(db, sub, ctx))) return 'ignored'
       const customer = idOf(session.customer as string | { id: string } | null)
       if (customer) await saveCustomerMapping(db, resellerId, ctx.userId, customer)
       return 'processed'
@@ -157,8 +169,7 @@ export async function processOwnStripeEvent(
       const sub = (await retrieveSub(stripe, evSub.id)) || evSub
       const ctx = await resolveContext(db, resellerId, sub.metadata, event.id, false)
       if (!ctx) return 'ignored'
-      await sync(db, sub, ctx)
-      return 'processed'
+      return (await sync(db, sub, ctx)) ? 'processed' : 'ignored'
     }
 
     case 'invoice.payment_succeeded':
@@ -171,7 +182,7 @@ export async function processOwnStripeEvent(
       const ctx = await resolveContext(db, resellerId, sub.metadata, event.id, false)
       if (!ctx) return 'ignored'
       // Renewal: the re-read subscription carries the new period end.
-      await sync(db, sub, ctx)
+      if (!(await sync(db, sub, ctx))) return 'ignored'
       if (event.type === 'invoice.payment_failed') await notifyPaymentFailed(db, ctx, invoice, deps)
       return 'processed'
     }
@@ -180,7 +191,7 @@ export async function processOwnStripeEvent(
 }
 
 async function notifyPaymentFailed(db: DB, ctx: Ctx, invoice: Stripe.Invoice, deps: OwnEventDeps): Promise<void> {
-  const amount = `${((invoice.amount_due || 0) / 100).toFixed(2)} ${String(invoice.currency || '').toUpperCase()}`.trim()
+  const amount = `${fromMinorUnits(invoice.amount_due || 0, invoice.currency || 'usd').toFixed(2)} ${String(invoice.currency || '').toUpperCase()}`.trim()
   const { data: u } = await db.from('users').select('name, email').eq('id', ctx.userId).maybeSingle()
   const client = String(u?.name || u?.email || '').slice(0, 120)
   await deps.notify({

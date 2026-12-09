@@ -57,6 +57,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const db = supabaseAdmin()
 
+    // Stripe Connect is legacy and closed to new resellers: only an already
+    // connected reseller may re-authorise the SAME account.
+    const { data: current } = await db.from('reseller_profiles').select('stripe_connect_account_id').eq('user_id', userId).maybeSingle()
+    if (!current?.stripe_connect_account_id || current.stripe_connect_account_id !== stripe_user_id) {
+      return res.redirect(`${appUrl}/dashboard/reseller?tab=settings&error=connect_closed`)
+    }
+
     // An account can only be connected to one reseller.
     const { data: other } = await db.from('reseller_profiles').select('user_id')
       .eq('stripe_connect_account_id', stripe_user_id).neq('user_id', userId).limit(1)

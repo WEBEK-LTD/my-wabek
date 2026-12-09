@@ -1,11 +1,11 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
-import { hashPassword, issueSession, generateApiKey } from '@/lib/auth'
+import { comparePassword, createUserAccount, hashPassword } from '@/lib/auth'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
 import { getSetting } from '@/lib/settings'
-import { sendOtpCode } from '@/lib/otp-sender'
-import { createPendingOtp } from '@/lib/otp'
+import { maskEmail, placeholderUserId, sendPasswordResetLink, sendVerificationCode } from '@/lib/auth-flows'
+import { simulatePendingOtpSend } from '@/lib/otp'
 import { v4 as uuidv4 } from 'uuid'
 
 const MAX_INVITE_TRIAL_DAYS = 30
@@ -18,6 +18,17 @@ const schema = z.object({
   invite_code: z.string().trim().max(64).optional(),
 })
 
+/**
+ * Sign-up. Every new account starts unverified and a 6-digit code is emailed
+ * to the address; the account becomes usable once the code is entered
+ * (POST /api/auth/verify-otp, purpose "registration") — the same
+ * "unverified → verify code" step the apps already handle.
+ *
+ * The answer is the same whether or not the email is already registered, so
+ * the form can't be used to find out who has an account. When it is
+ * registered, the address's owner is emailed a password-reset link instead
+ * (nothing about the existing account changes).
+ */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await authRateLimitAsync(req, res))) return
@@ -27,6 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const body = schema.parse(req.body)
+    const email = body.email.toLowerCase().trim()
     const db = supabaseAdmin()
 
     // Check if registration is allowed
@@ -35,22 +47,42 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'Registration is currently disabled' })
     }
 
-    // Check email exists
-    const { data: existing } = await db.from('users').select('id').eq('email', body.email.toLowerCase()).limit(1)
-    if (existing?.length) return res.status(409).json({ error: 'Email already registered' })
+    const pending = (userId: string, codeSent: boolean) => res.status(201).json({
+      success: true,
+      requiresVerification: true,
+      userId,
+      method: 'email',
+      email: maskEmail(email),
+      codeSent,
+      message: 'Check your email for a verification code.',
+    })
+
+    const { data: existing } = await db.from('users')
+      .select('id, email, name, password_hash, is_verified, is_active, language').eq('email', email).maybeSingle()
+    if (existing) {
+      // Sign-up that was started but never verified, retried by the person who
+      // started it (same password): send them a new code.
+      if (existing.is_verified === false && existing.is_active !== false && await comparePassword(body.password, existing.password_hash)) {
+        const sent = await sendVerificationCode(existing, req.cookies?.wabek_lang || existing.language)
+        return pending(existing.id, sent.sent)
+      }
+      // Already registered (or someone else's unverified sign-up): reveal
+      // nothing. The owner of the address gets a reset link by email; the
+      // caller gets the same answer as a new sign-up, with an id that matches
+      // no account (no code will ever arrive for it). Like a real pending
+      // sign-up, the same email + password always get the same id, and the
+      // send limit / "codeSent" behave as if a code had been sent.
+      await hashPassword(body.password) // same cost as a real sign-up
+      if (existing.is_active !== false && await hitRateLimit(`forgot:${email}`, 3, 60 * 60)) {
+        try { await sendPasswordResetLink(existing) } catch (e) { console.error('[register] reset link failed:', e) }
+      }
+      const placeholderId = placeholderUserId(email, body.password)
+      return pending(placeholderId, await simulatePendingOtpSend(placeholderId, 'registration'))
+    }
 
     const passwordHash = await hashPassword(body.password)
-    const { key: apiKey } = generateApiKey()
-    const { data: freePlan } = await db.from('plans').select('id').eq('name', 'Free').limit(1)
-    const trialDays = await getSetting('default_trial_days', 14) as number
-    const trialEndsAt = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString()
-
-    // Check if OTP required on register
-    const otpRequired = await getSetting('otp_required_on_register', 'false')
-    const requireOtp = (otpRequired === 'true' || otpRequired === true) && body.phone
 
     // Handle reseller invite code
-    let resellerId: string | null = null
     let inviteRecord: any = null
     if (body.invite_code) {
       const { data: invite } = await db.from('reseller_invites')
@@ -64,42 +96,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           // Only approved resellers can refer users / grant trials.
           const { data: rp } = await db.from('reseller_profiles')
             .select('is_approved').eq('user_id', invite.reseller_id).maybeSingle()
-          if (rp?.is_approved) {
-            resellerId = invite.reseller_id
-            inviteRecord = invite
-          }
+          if (rp?.is_approved) inviteRecord = invite
         }
       }
     }
 
-    const { data: user, error: insertError } = await db.from('users').insert({
-      id: uuidv4(),
-      email: body.email.toLowerCase(),
+    const created = await createUserAccount({
+      email,
       name: body.name,
       phone: body.phone || null,
-      password_hash: passwordHash,
-      role: 'user',
-      plan_id: freePlan?.[0]?.id || null,
-      api_key: apiKey,
-      is_active: true,
-      is_verified: !requireOtp,
-      trial_ends_at: trialEndsAt,
-      referred_by: resellerId,
-    }).select().single()
-
-    if (insertError || !user) {
-      console.error('[register] insert failed:', insertError?.message)
-      return res.status(500).json({ error: 'Registration failed' })
-    }
+      passwordHash,
+      // Usable only after the emailed code is entered.
+      isVerified: false,
+      referredBy: inviteRecord?.reseller_id || null,
+    })
+    if (!created.ok) return res.status(500).json({ error: 'Registration failed' })
+    const user = created.user
 
     // Activate reseller invite
-    if (inviteRecord && user) {
-      // Update invite use count
+    if (inviteRecord) {
       await db.from('reseller_invites').update({
         use_count: (inviteRecord.use_count || 0) + 1,
       }).eq('id', inviteRecord.id)
 
-      // Create referral record
       await db.from('reseller_referrals').insert({
         id: uuidv4(),
         reseller_id: inviteRecord.reseller_id,
@@ -127,40 +146,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAction({ userId: user.id, action: 'register', ipAddress: getClientIp(req) })
 
-    // If OTP required, send OTP and return pending state
-    if (requireOtp && body.phone) {
-      const expiryMinutes = Number(await getSetting('otp_expiry_minutes', 10)) || 10
-      const otp = await createPendingOtp({ userId: user.id, phone: body.phone, purpose: 'registration', expiryMinutes })
-      await sendOtpCode({
-        code: otp,
-        phone: body.phone,
-        email: user.email,
-        name: user.name,
-        whatsappMessage: `🔐 *WABEK Verification*\n\nWelcome!\n\nYour verification code: *${otp}*\n\nExpires in ${expiryMinutes} minutes.`,
-        purpose: 'verification',
-        // A brand-new account still has the default language; the UI language
-        // the visitor registered in (wabek_lang cookie) is the better signal.
-        lang: req.cookies?.wabek_lang || user.language,
-        expiryMinutes,
-      })
-
-      return res.status(201).json({
-        success: true,
-        requiresVerification: true,
-        userId: user.id,
-        message: `Verification code sent to ${body.phone}`,
-      })
-    }
-
-    // No OTP required — login immediately
-    const token = await issueSession(res, user)
-
-    return res.status(201).json({
-      success: true,
-      requiresVerification: false,
-      user: { id: user.id, email: user.email, name: user.name, role: user.role },
-      token,
-    })
+    // A brand-new account still has the default language; the UI language
+    // the visitor registered in (wabek_lang cookie) is the better signal.
+    const sent = await sendVerificationCode(user, req.cookies?.wabek_lang || user.language)
+    return pending(user.id, sent.sent)
   } catch (err) {
     if (err instanceof z.ZodError) {
       return res.status(400).json({ error: 'Invalid data', details: err.errors.map(e => ({ path: e.path, message: e.message })) })

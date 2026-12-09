@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hashPassword, bumpTokenVersion } from '@/lib/auth'
 import { authRateLimitAsync } from '@/lib/middleware'
+import { passwordTokenExpired, passwordTokenPurpose } from '@/lib/auth-flows'
 import crypto from 'crypto'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -25,23 +26,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .delete()
       .eq('action', 'password_reset_token')
       .eq('resource_id', tokenHash)
-      .select('id, user_id, details')
+      .select('id, user_id, details, created_at')
 
     const log = consumed?.[0]
-    if (!log) return res.status(400).json({ error: 'Invalid or expired reset link' })
+    if (!log) return res.status(400).json({ error: 'Invalid or expired reset link', code: 'invalid_link' })
 
-    const details = (log.details || {}) as { expires_at?: string }
-    if (!details.expires_at || new Date(details.expires_at) < new Date()) {
-      return res.status(400).json({ error: 'Reset link has expired. Please request a new one.' })
+    // Reset links live 1 hour, account invitations (sub-accounts) 7 days.
+    const purpose = passwordTokenPurpose(log.details)
+    if (passwordTokenExpired(log.details, log.created_at)) {
+      return res.status(400).json({ error: 'Reset link has expired. Please request a new one.', code: 'link_expired', purpose })
     }
 
     const passwordHash = await hashPassword(password)
-    const { error } = await db.from('users').update({
+    const { data: target } = await db.from('users').select('id, is_verified').eq('id', log.user_id).maybeSingle()
+    const update: Record<string, unknown> = {
       password_hash: passwordHash,
       failed_login_attempts: 0,
       locked_until: null,
       updated_at: new Date().toISOString(),
-    }).eq('id', log.user_id)
+    }
+    // The link was emailed to the account's address, so using it proves the
+    // person owns that address. An account that was never verified becomes
+    // verified; the phone typed at sign-up (never verified, possibly someone
+    // else's) is removed — it can be added again from Settings with a code.
+    if (target && target.is_verified === false) {
+      update.is_verified = true
+      update.phone = null
+    }
+    const { error } = await db.from('users').update(update).eq('id', log.user_id)
     if (error) {
       console.error('[reset-password] update failed:', error.message)
       return res.status(500).json({ error: 'Could not reset password' })
@@ -50,8 +62,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Invalidate every other outstanding reset link and every session.
     await db.from('system_logs').delete().eq('action', 'password_reset_token').eq('user_id', log.user_id)
     await bumpTokenVersion(log.user_id)
+    if (update.is_verified) {
+      await db.from('otp_pending').update({ is_used: true }).eq('user_id', log.user_id).eq('is_used', false)
+    }
 
-    return res.status(200).json({ success: true })
+    return res.status(200).json({ success: true, purpose })
   } catch (err) {
     console.error('[reset-password] error:', err)
     return res.status(500).json({ error: 'Could not reset password' })

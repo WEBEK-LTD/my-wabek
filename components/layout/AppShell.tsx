@@ -496,10 +496,11 @@ export function ShellFrame({ dir, lang, t, sidebar, topbar, subnav, banner, blee
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {topbar(() => setOpen(true))}
-        <main id="main-content" tabIndex={-1} className="relative flex-1 overflow-y-auto focus:outline-none">
+        <main id="main-content" tabIndex={-1} className={cn('relative flex-1 overflow-y-auto focus:outline-none', bleed && 'flex flex-col')}>
           {subnav}
           {banner}
-          <div className={cn(bleed ? 'p-4 md:p-6' : 'mx-auto w-full max-w-content px-4 py-6 sm:px-6 lg:px-9 lg:py-7')}>{children}</div>
+          {/* Full-height pages (inbox) fill what is left below the banner: flex-1, not a fixed calc(). */}
+          <div className={cn(bleed ? 'flex flex-1 flex-col p-4 md:p-6' : 'mx-auto w-full max-w-content px-4 py-6 sm:px-6 lg:px-9 lg:py-7')}>{children}</div>
         </main>
       </div>
     </div>

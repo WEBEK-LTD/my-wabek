@@ -2,6 +2,7 @@
 // incident is created or its status changes. Phone subscribers are not
 // messaged (there is no platform channel for them yet).
 import { supabaseAdmin } from './supabase'
+import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { sendEmailBatch, appBaseUrl } from './email'
 import { renderEmail, incidentStatusLabel } from './email-templates'
 
@@ -21,7 +22,12 @@ export async function notifyStatusSubscribers(
   opts: { budgetMs?: number } = {},
 ): Promise<{ sent: number; failed: number; total: number }> {
   const db = supabaseAdmin()
-  const { data, error } = await db.from('status_subscribers').select('value').eq('type', 'email').limit(MAX_RECIPIENTS)
+  // Double opt-in (migration 049): only confirmed addresses are emailed.
+  let { data, error } = await db.from('status_subscribers').select('value').eq('type', 'email').not('confirmed_at', 'is', null).limit(MAX_RECIPIENTS)
+  if (error && isMissingDbObject(error)) {
+    warnMissingOnce('status_subscribers.confirmed_at (049)', error)
+    ;({ data, error } = await db.from('status_subscribers').select('value').eq('type', 'email').limit(MAX_RECIPIENTS))
+  }
   if (error) {
     console.error('[status-notify] loading subscribers failed:', error.message)
     return { sent: 0, failed: 0, total: 0 }

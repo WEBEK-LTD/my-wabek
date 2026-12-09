@@ -1,6 +1,6 @@
 ---
 title: "List contacts"
-description: "GET /api/v1/contacts — retrieve the contacts in your account."
+description: "GET /api/v1/contacts — retrieve the contacts in your account, page by page."
 section: api
 order: 5
 slug: api/list-contacts
@@ -12,15 +12,23 @@ slug: api/list-contacts
 GET /api/v1/contacts
 ```
 
-Returns the contacts in your account, up to **100 contacts** per response.
-
-> **Note:** This endpoint does not currently support pagination, search or sorting. If you have more than 100 contacts, you will not get all of them from this endpoint; use **Export CSV** in the dashboard.
+Returns the contacts in your account, oldest first, one page at a time (**100** per page by default, up to **500**).
 
 ## Headers
 
 | Header | Value |
 |---|---|
 | `X-API-Key` | Your key (or `Authorization: Bearer <key>`) |
+
+## Query parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `limit` | integer | Contacts per page, `1`–`500`. Default `100` |
+| `cursor` | string | The `pagination.next_cursor` of the previous page. Recommended: stays correct while contacts are being added |
+| `page` | integer | Page number (`1`, `2`, …) when you don't use `cursor`. Default `1` |
+
+Send either `cursor` or `page`. To read every contact, request the first page, then keep passing `next_cursor` until `has_more` is `false`.
 
 ## Response
 
@@ -43,7 +51,12 @@ Returns the contacts in your account, up to **100 contacts** per response.
       "created_at": "2026-10-01T12:00:00.000Z",
       "updated_at": "2026-11-15T09:30:00.000Z"
     }
-  ]
+  ],
+  "pagination": {
+    "limit": 100,
+    "has_more": true,
+    "next_cursor": "eyJ0IjoiMjAyNi0xMC0wMVQxMjowMDowMC4wMDBaIiwiaWQiOiJiNmQ4ZjBjMi0uLi4ifQ"
+  }
 }
 ```
 
@@ -59,6 +72,10 @@ Returns the contacts in your account, up to **100 contacts** per response.
 | `opted_out` | boolean | Opted out |
 | `last_seen` | string or null | Last activity |
 | `created_at` / `updated_at` | string (ISO 8601) | Created and updated times |
+| `pagination.limit` | integer | Page size used |
+| `pagination.page` | integer | Page number (only when you paged with `page`) |
+| `pagination.has_more` | boolean | `true` when there are more contacts after this page |
+| `pagination.next_cursor` | string or null | Pass it as `cursor` to get the next page; `null` on the last page |
 
 The response may include additional fields; ignore the ones you do not need.
 
@@ -66,27 +83,37 @@ The response may include additional fields; ignore the ones you do not need.
 
 | Status | `error` |
 |---|---|
+| `400` | `Invalid cursor` |
 | `401` | `Invalid API key` |
 | `429` | `Too many requests` |
+| `500` | `Failed to load contacts` |
 
 ## Examples
 
 ```bash
-curl https://waabek.com/api/v1/contacts \
+curl "https://waabek.com/api/v1/contacts?limit=500" \
   -H "X-API-Key: $WABEK_API_KEY"
 ```
 
 ```javascript
-const res = await fetch("https://waabek.com/api/v1/contacts", {
-  headers: { "X-API-Key": process.env.WABEK_API_KEY },
-});
-const { contacts } = await res.json();
-console.log(contacts.length, "contacts");
+// Read every contact, 500 at a time.
+const all = [];
+let cursor = null;
+do {
+  const url = new URL("https://waabek.com/api/v1/contacts");
+  url.searchParams.set("limit", "500");
+  if (cursor) url.searchParams.set("cursor", cursor);
+  const res = await fetch(url, { headers: { "X-API-Key": process.env.WABEK_API_KEY } });
+  const { contacts, pagination } = await res.json();
+  all.push(...contacts);
+  cursor = pagination.has_more ? pagination.next_cursor : null;
+} while (cursor);
+console.log(all.length, "contacts");
 ```
 
 ```php
 <?php
-$ch = curl_init('https://waabek.com/api/v1/contacts');
+$ch = curl_init('https://waabek.com/api/v1/contacts?limit=500&page=1');
 curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_TIMEOUT        => 30,
@@ -104,12 +131,22 @@ foreach ($data['contacts'] ?? [] as $contact) {
 import os
 import requests
 
-resp = requests.get(
-    "https://waabek.com/api/v1/contacts",
-    headers={"X-API-Key": os.environ["WABEK_API_KEY"]},
-    timeout=30,
-)
-resp.raise_for_status()
-for contact in resp.json()["contacts"]:
-    print(contact["phone"], contact.get("name"))
+cursor = None
+while True:
+    params = {"limit": 500}
+    if cursor:
+        params["cursor"] = cursor
+    resp = requests.get(
+        "https://waabek.com/api/v1/contacts",
+        headers={"X-API-Key": os.environ["WABEK_API_KEY"]},
+        params=params,
+        timeout=30,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    for contact in data["contacts"]:
+        print(contact["phone"], contact.get("name"))
+    if not data["pagination"]["has_more"]:
+        break
+    cursor = data["pagination"]["next_cursor"]
 ```

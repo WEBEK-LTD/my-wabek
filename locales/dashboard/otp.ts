@@ -80,6 +80,8 @@ export default defineMessages({
     example: 'Example',
     whmcs_note: 'Put the file in the {dir} folder of WHMCS, named {file}.',
     whmcs_file: 'WHMCS file',
+    view_only: "View only",
+    view_only_d: "Your role can read the OTP docs but cannot send test codes.",
   },
   ar: {
     page_title: 'رموز التحقق (OTP)',
@@ -159,6 +161,8 @@ export default defineMessages({
     example: 'المثال',
     whmcs_note: 'ضع الملف في مجلد {dir} في WHMCS باسم {file}.',
     whmcs_file: 'ملف WHMCS',
+    view_only: "عرض فقط",
+    view_only_d: "يمكن لدورك قراءة توثيق رموز التحقق لكن لا يمكنه إرسال رموز تجريبية.",
   },
   fr: {
     page_title: 'Codes de vérification (OTP)',
@@ -238,6 +242,8 @@ export default defineMessages({
     example: 'Exemple',
     whmcs_note: 'Placez le fichier dans le dossier {dir} de WHMCS, sous le nom {file}.',
     whmcs_file: 'Fichier WHMCS',
+    view_only: "Lecture seule",
+    view_only_d: "Votre rôle peut lire la documentation OTP mais ne peut pas envoyer de codes de test.",
   },
   tr: {
     page_title: 'Doğrulama kodları (OTP)',
@@ -317,5 +323,7 @@ export default defineMessages({
     example: 'Örnek',
     whmcs_note: 'Dosyayı WHMCS’in {dir} klasörüne {file} adıyla koyun.',
     whmcs_file: 'WHMCS dosyası',
+    view_only: "Yalnızca görüntüleme",
+    view_only_d: "Rolünüz OTP belgelerini okuyabilir ancak test kodu gönderemez.",
   },
 })

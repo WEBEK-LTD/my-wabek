@@ -1,15 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole, bumpTokenVersion } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { checkPlanLimit, forgetSubAccountLink } from '@/lib/middleware'
+import { checkPlanLimit, forgetSubAccountLink, ownerSubAccountCaps, parseSubAccountLimits, SubAccountLimits } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
-
-function limitInt(v: unknown): number | undefined {
-  if (v === undefined || v === null || v === '') return undefined
-  const n = parseInt(String(v), 10)
-  if (!Number.isFinite(n) || n < -1) return undefined
-  return Math.min(n, 10_000_000)
-}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireOwnerOrRole(req, res)
@@ -32,13 +25,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const wasActive = sub.is_active !== false && sub.status !== 'suspended'
 
   if (req.method === 'PUT') {
-    const { max_contacts, max_instances, max_messages_month, max_campaigns, is_active } = req.body || {}
-    const updates: Record<string, unknown> = {}
-    const mc = limitInt(max_contacts), mi = limitInt(max_instances), mm = limitInt(max_messages_month), mca = limitInt(max_campaigns)
-    if (mc !== undefined) updates.max_contacts = mc
-    if (mi !== undefined) updates.max_instances = mi
-    if (mm !== undefined) updates.max_messages_month = mm
-    if (mca !== undefined) updates.max_campaigns = mca
+    const body = (req.body || {}) as Record<string, unknown>
+    const { is_active } = body
+    // Limits are capped by the owner's own plan (-1 only when that plan is unlimited).
+    let caps: SubAccountLimits | null = null
+    if (user.role !== 'admin') {
+      try {
+        caps = await ownerSubAccountCaps(user.userId)
+      } catch (e) {
+        console.error('[sub-accounts PUT] plan lookup failed:', e)
+        return res.status(500).json({ error: 'Could not load your plan', code: 'server_error' })
+      }
+    }
+    const limits = parseSubAccountLimits(body, caps, false)
+    if (!limits.ok) {
+      const { ok: _ok, ...err } = limits
+      return res.status(400).json(err)
+    }
+    const updates: Record<string, unknown> = { ...limits.values }
     if (typeof is_active === 'boolean') updates.is_active = is_active
     if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update', code: 'invalid_input' })
 

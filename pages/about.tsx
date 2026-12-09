@@ -7,7 +7,9 @@ import {
 import { Button } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, IconTile } from '@/components/marketing/Blocks'
+import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
+import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import messages from '@/locales/public/about'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
@@ -36,14 +38,14 @@ const ext = { target: '_blank', rel: 'noopener noreferrer' }
 
 export default function AboutPage() {
   const { t, lang, dir } = useT(messages)
-  const tx = (key: Key) => t(key)
+  const { brandName } = useWhiteLabel()
+  const name = brandName || 'WABEK'
+  const tx = (key: Key) => t(key, { name })
   const outArrow = <ArrowTopRightOnSquareIcon className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
 
+  // Verifiable facts only (Companies House registration, product languages).
   const facts = [
-    { label: tx('founded'), value: '2024' },
     { label: tx('registered'), value: 'UK' },
-    { label: tx('countries'), value: '50+' },
-    { label: tx('products'), value: '4' },
     { label: tx('company_no'), value: '16326894' },
     { label: tx('languages'), value: '4' },
   ]
@@ -67,8 +69,8 @@ export default function AboutPage() {
           }
         >
           <dl aria-label={tx('facts_label')} className="mt-6 grid w-full max-w-3xl grid-cols-2 gap-3 sm:grid-cols-3">
-            {facts.map(f => (
-              <div key={f.label} className="flex flex-col items-center gap-1 rounded-2xl border border-white/10 bg-white/[0.05] px-3 py-4">
+            {facts.map((f, i) => (
+              <div key={f.label} className={cn('flex flex-col items-center gap-1 rounded-2xl border border-white/10 bg-white/[0.05] px-3 py-4', i === facts.length - 1 && 'col-span-2 sm:col-span-1')}>
                 <dt className="order-2 text-xs text-deep-muted">{f.label}</dt>
                 <dd className="tabular order-1 text-2xl font-bold text-deep-ink" dir="ltr">{f.value}</dd>
               </div>
@@ -90,30 +92,27 @@ export default function AboutPage() {
             <h2 className="text-2xl font-bold text-ink">{tx('company_title')}</h2>
             <p className="text-base leading-[1.95] text-body">{tx('company_body')}</p>
             <dl className="mt-2 grid gap-4 rounded-2xl bg-surface-2 p-5 text-sm">
-              <div className="flex gap-3">
-                <MapPinIcon className="mt-0.5 h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />
-                <div>
-                  <dt className="font-semibold text-ink">{tx('address_label')}</dt>
-                  <dd className="mt-0.5 leading-relaxed text-body" dir="ltr">71-75 Shelton Street, Covent Garden<br />London, WC2H 9JQ<br />United Kingdom</dd>
-                </div>
+              <div>
+                <dt className="flex items-center gap-3 font-semibold text-ink">
+                  <MapPinIcon className="h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />{tx('address_label')}
+                </dt>
+                <dd className="mt-0.5 ps-8 leading-relaxed text-body"><span dir="ltr" className="inline-block text-start">71-75 Shelton Street, Covent Garden<br />London, WC2H 9JQ<br />United Kingdom</span></dd>
               </div>
-              <div className="flex gap-3">
-                <HashtagIcon className="mt-0.5 h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />
-                <div>
-                  <dt className="font-semibold text-ink">{tx('company_no')}</dt>
-                  <dd className="tabular mt-0.5 text-body">16326894</dd>
-                </div>
+              <div>
+                <dt className="flex items-center gap-3 font-semibold text-ink">
+                  <HashtagIcon className="h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />{tx('company_no')}
+                </dt>
+                <dd className="tabular mt-0.5 ps-8 text-body">16326894</dd>
               </div>
-              <div className="flex gap-3">
-                <GlobeAltIcon className="mt-0.5 h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />
-                <div>
-                  <dt className="font-semibold text-ink">{tx('websites')}</dt>
-                  <dd className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 font-semibold" dir="ltr">
-                    <a href="https://webek.org" {...ext}>webek.org</a>
-                    <a href="https://www.webek.uk" {...ext}>webek.uk</a>
-                    <a href="https://waabek.com" {...ext}>waabek.com</a>
-                  </dd>
-                </div>
+              <div>
+                <dt className="flex items-center gap-3 font-semibold text-ink">
+                  <GlobeAltIcon className="h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />{tx('websites')}
+                </dt>
+                <dd className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 ps-8 font-semibold">
+                  <a href="https://webek.org" dir="ltr" {...ext}>webek.org</a>
+                  <a href="https://www.webek.uk" dir="ltr" {...ext}>webek.uk</a>
+                  <a href="https://waabek.com" dir="ltr" {...ext}>waabek.com</a>
+                </dd>
               </div>
             </dl>
           </article>
@@ -124,7 +123,7 @@ export default function AboutPage() {
       <Section className="pt-0">
         <div className="grid items-start gap-10 rounded-[30px] bg-[#04282C] p-7 text-deep-ink sm:p-10 lg:grid-cols-2 lg:gap-14">
           <div className="flex flex-col gap-4">
-            <span className="w-fit rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-green" dir="ltr">WABEK</span>
+            <span className="w-fit rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-green" dir="auto">{name}</span>
             <h2 className="text-[28px] font-bold leading-tight text-deep-ink sm:text-[34px]">{tx('wabek_title')}</h2>
             <p className="text-base leading-[1.95] text-deep-muted">{tx('wabek_body1')}</p>
             <p className="text-base leading-[1.95] text-deep-muted">{tx('wabek_body2')}</p>

@@ -8,7 +8,7 @@ import { useAuthStore } from '@/lib/store'
 import { useAdminAuth } from '@/hooks/useAuth'
 import { useTranslation } from '@/hooks/useTranslation'
 import { BRAND_ASSETS } from '@/hooks/useWhiteLabel'
-import { setStoredLang } from '@/lib/i18n'
+import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import SessionLoading from './SessionLoading'
 import { ADMIN_SECTIONS, findActive } from './nav'
 import {
@@ -49,9 +49,12 @@ export default function AdminLayout({ children, title: titleProp, bleed }: Admin
   useCommandShortcut(openSearch)
 
   const changeLang = (code: string) => {
-    setStoredLang(code)
-    window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    if (user) setUser({ ...user, language: code })
+    // Switch once the dictionary is loaded (right away when it already is).
+    whenLangLoaded(code, () => {
+      setStoredLang(code)
+      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+      if (user) setUser({ ...user, language: code })
+    })
     axios.put('/api/settings/profile', { language: code }).catch(() => {})
   }
 

@@ -1,12 +1,17 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { createClient } from '@supabase/supabase-js'
+import { ALLOWED_OAUTH_PROVIDERS, type OAuthProvider } from '@/lib/auth'
+import { OAUTH_STORAGE_KEY, memoryAuthStorage, safeRedirectPath, setOAuthStateCookie } from '@/lib/auth-flows'
 
+// GET /api/auth/oauth/<google|facebook|github>?redirect=/path
+// Starts a PKCE sign-in: the code verifier is kept in an HttpOnly cookie of
+// this browser (see lib/auth-flows.ts) and Supabase sends the browser back to
+// /auth/oauth-callback?code=… which hands the code to /api/auth/oauth/callback.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { provider } = req.query
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
 
-  const validProviders = ['google', 'github', 'facebook']
-  if (!validProviders.includes(provider as string)) {
+  if (typeof provider !== 'string' || !(ALLOWED_OAUTH_PROVIDERS as readonly string[]).includes(provider)) {
     return res.status(400).json({ error: 'Invalid provider' })
   }
 
@@ -18,22 +23,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const supabase = createClient(supabaseUrl, anonKey)
+    const mem = memoryAuthStorage()
+    const supabase = createClient(supabaseUrl, anonKey, {
+      auth: {
+        flowType: 'pkce',
+        storageKey: OAUTH_STORAGE_KEY,
+        storage: mem.storage,
+        persistSession: true,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    })
     const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: provider as 'google' | 'github' | 'facebook',
+      provider: provider as OAuthProvider,
       options: {
-        // Redirect to frontend page that handles #access_token fragment
+        // Frontend page that forwards ?code= to /api/auth/oauth/callback.
         redirectTo: `${appUrl}/auth/oauth-callback`,
         skipBrowserRedirect: true,
       },
     })
 
-    if (error || !data?.url) {
+    const verifier = mem.items[`${OAUTH_STORAGE_KEY}-code-verifier`]
+    if (error || !data?.url || !verifier) {
       return res.redirect(`${appUrl}/auth/login?error=oauth_init_failed`)
     }
 
+    setOAuthStateCookie(res, { v: verifier, r: safeRedirectPath(req.query.redirect), p: provider, t: Date.now() })
     return res.redirect(data.url)
   } catch (e) {
+    console.error('[oauth/start] error:', e)
     return res.redirect(`${appUrl}/auth/login?error=server_error`)
   }
 }

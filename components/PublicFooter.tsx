@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
-import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang } from '@/lib/i18n'
+import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { translate } from '@/lib/i18n-local'
+import marketing from '@/locales/public/marketing'
 import { Logo } from '@/components/ui/Logo'
 import { cn } from '@/components/ui/utils'
 import { StoreBadges } from '@/components/marketing/StoreBadges'
@@ -23,26 +25,34 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
   const year = new Date().getFullYear()
 
   useEffect(() => {
-    setLang(getStoredLang())
+    const stored = getStoredLang()
+    whenLangLoaded(stored, () => setLang(stored))
     const handler = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (typeof d === 'string') setLang(d) }
     window.addEventListener('langchange', handler)
     return () => window.removeEventListener('langchange', handler)
   }, [])
 
+  // Switches once the dictionary is loaded (right away when it already is).
   const changeLang = (code: string) => {
-    setLang(code)
-    setStoredLang(code)
-    onLangChange?.(code)
-    window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+    whenLangLoaded(code, () => {
+      setLang(code)
+      setStoredLang(code)
+      onLangChange?.(code)
+      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+    })
   }
 
   const deep = variant === 'deep'
   const muted = deep ? 'text-[#B5D3D0] hover:text-white' : 'text-muted hover:text-ink'
 
+  const m = (k: keyof typeof marketing.en) => translate(marketing, lang, k)
   const primary: [string, string][] = [
     [t(lang, 'pub_docs'), '/docs'],
     [t(lang, 'pub_status'), '/status'],
-    [t(lang, 'pub_legal'), '/legal'],
+    [m('privacy'), '/legal/privacy'],
+    [m('terms'), '/legal/terms'],
+    [m('refund'), '/legal/refund'],
+    [m('license'), '/legal/license'],
   ]
   const secondary: [string, string][] = [
     [t(lang, 'home'), '/'],
@@ -60,8 +70,8 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 text-sm">
           <div className="flex items-center gap-2.5">
             <Logo src={customLogo} name={brandName} size={24} wordmark={false} decorative={!customLogo} />
-            <span className={deep ? 'text-[#B5D3D0]' : 'text-muted'} dir="ltr">
-              © {year} {name}{!brandName && ' · webek.org'}
+            <span className={deep ? 'text-[#B5D3D0]' : 'text-muted'}>
+              <bdi>© {year} {name}</bdi>. {t(lang, 'footer_rights')}
             </span>
           </div>
           <nav aria-label={t(lang, 'footer_legal')} className="flex flex-wrap gap-x-6 gap-y-2">
@@ -102,7 +112,7 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
 
         {!hidePoweredBy && (
           <p className={cn('mt-4 text-xs', deep ? 'text-[#B5D3D0]' : 'text-muted')}>
-            {t(lang, 'footer_rights')} {t(lang, 'footer_proprietary')}
+            {m('footer_built_by')}
           </p>
         )}
       </div>

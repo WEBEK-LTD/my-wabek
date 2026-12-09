@@ -26,8 +26,27 @@ POST /api/webhooks/trigger
 | الحقل | النوع | إلزامي | الوصف |
 |---|---|---|---|
 | `to` | string | نعم | رقم المستلم بالصيغة الدولية |
-| `message` | string | نعم | نص الرسالة |
-| `instance_id` | string | لا | معرّف الرقم المرسِل. الافتراضي: أول رقم متصل |
+| `message` | string | نعم | نص الرسالة، **4096** حرفًا كحد أقصى. يمكن أن يحتوي على متغيرات (أدناه) |
+| `instance_id` | string | لا | معرّف الرقم المرسِل. الافتراضي: رقمك **الافتراضي**، وإلا أقدم رقم متصل |
+| `variables` | object | لا | قيم إضافية للمتغيرات، مثل `{"order": "1042"}`. حتى 50 مفتاحًا (حروف وأرقام و`_ . -`، 60 حرفًا كحد أقصى)، والقيم نصوص أو أرقام (1000 حرف كحد أقصى). تتقدّم على القيم المحفوظة في جهة الاتصال |
+
+## المتغيرات
+
+تُستبدل `{{name}}` و`{{phone}}` وأي `{{key}}` في `message` قبل الإرسال، كما في الحملات:
+
+- `{{name}}`: قيمة `variables.name`، وإلا اسم جهة الاتصال المحفوظة بهذا الرقم، وإلا الرقم نفسه؛
+- `{{phone}}`: رقم المستلم؛
+- `{{key}}`: قيمة `variables.key`، وإلا الحقل المخصّص `key` المحفوظ في جهة الاتصال.
+
+لا يُفرَّق بين الحروف الكبيرة والصغيرة في المفاتيح. يُستبدل `{{key}}` غير المعروف بلا شيء (ويبقى `{key}` بقوسين مفردين كما هو). إذا أصبحت الرسالة فارغة بعد الاستبدال فلا يُرسل شيء (`400`).
+
+```json
+{
+  "to": "966500000000",
+  "message": "مرحبًا {{name}}، طلبك رقم {{order}} في الطريق.",
+  "variables": { "order": "1042" }
+}
+```
 
 > **تحذير:** على أرقام Cloud API، إذا كان المستلم خارج نافذة الـ 24 ساعة فلا يُرسل شيء، ويُعاد `422` بالرمز `outside_window` (لا ترسل WABEK قالبًا مختلفًا بدل نصك أبدًا). استخدم [إرسال رسالة](/docs/api/send-message) مع `template` لهؤلاء المستلمين. راجع [نافذة الـ 24 ساعة](/docs/getting-started/messaging-window).
 
@@ -40,20 +59,27 @@ POST /api/webhooks/trigger
 ```json
 {
   "success": true,
-  "message_id": "wamid.HBgMOTY2NTAwMDAwMDAwFQIAERgSQzE2..."
+  "message_id": "wamid.HBgMOTY2NTAwMDAwMDAwFQIAERgSQzE2...",
+  "instance_id": "3f1c2a7e-0000-4000-8000-000000000000"
 }
 ```
+
+`instance_id` هو الرقم الذي أُرسلت منه الرسالة.
 
 ## الأخطاء
 
 | الحالة | `error` | السبب |
 |---|---|---|
 | `400` | `to and message required` | حقل ناقص |
+| `400` | `message is too long (max 4096 characters)` | `message` أطول من 4096 حرفًا |
+| `400` | `message is empty after filling in the placeholders` | لم يبقَ نص للإرسال |
 | `401` | `API key required` | ترويسة `X-API-Key` مفقودة |
 | `401` | `Invalid API key` | مفتاح غير صالح |
-| `403` | سبب المنع | حد الباقة، أو إلغاء اشتراك، أو حظر |
+| `403` | سبب المنع | حد الباقة، أو إلغاء اشتراك، أو حظر؛ وأيضًا `plan_no_api` / `permission_denied` |
 | `404` | `No connected WhatsApp instance` | لا يوجد رقم متصل |
 | `405` | `Method not allowed` | الطريقة ليست POST |
+| `422` | `Recipient is outside the 24-hour messaging window; …` (الرمز `outside_window`) | رقم Cloud API والمستلم خارج نافذة 24 ساعة |
+| `429` | `Too many requests` مع `Retry-After` | تجاوزت حد الطلبات |
 | `502` | سبب الفشل | رفض مزوّد واتساب الرسالة |
 
 ## أمثلة

@@ -1,14 +1,16 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { randomBytes } from 'crypto'
-import { requireOwnerOrPermission, generateApiKey } from '@/lib/auth'
+import { requireOwnerOrRole, generateApiKey } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hashApiKey } from '@/lib/api-key-auth'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { logAction, getClientIp } from '@/lib/middleware'
 
-// The account's default API key (users.api_key) — owner, or a member with
-// edit rights on Integrations. It is NOT part of /api/auth/me, so it is not
-// persisted in the browser's auth store or exposed to other team members.
+// The account's default API key (users.api_key) — the ACCOUNT OWNER only: it
+// is a full-access key (it can even link a Wix store), it cannot be scoped,
+// and it is not tied to a team member, so it would outlive their membership.
+// Members manage their own named keys (/api/settings/api-keys). It is NOT
+// part of /api/auth/me, so it is not persisted in the browser's auth store.
 //
 //   GET                       → { api_key | null, prefix, hashed, disabled }
 //   POST { action:'rotate' }  → new key, shown ONCE; the old one stops working
@@ -27,7 +29,7 @@ function placeholder(prefix: string): string {
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const user = await requireOwnerOrPermission(req, res, 'integrations', 'edit')
+  const user = await requireOwnerOrRole(req, res)
   if (!user) return
   const db = supabaseAdmin()
   res.setHeader('Cache-Control', 'no-store')

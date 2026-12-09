@@ -89,7 +89,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const lim = user.role === 'admin' ? { seats: -1, invites: -1 } : await teamInviteLimit(db, user.userId)
     const usedSeats = (rows || []).filter((r: Record<string, any>) => (r.status === 'active' || r.status === 'pending') && !inviteExpired(r)).length
 
-    return res.status(200).json({ members: enriched, instances: instances || [], seats: { limit: lim.seats, used: usedSeats } })
+    // The account owner (conversations can be assigned to them too).
+    const { data: ownerRow } = await db.from('users').select('id, name, email').eq('id', user.userId).maybeSingle()
+
+    return res.status(200).json({
+      members: enriched, instances: instances || [], seats: { limit: lim.seats, used: usedSeats },
+      owner: ownerRow ? { id: ownerRow.id, name: ownerRow.name || ownerRow.email, email: ownerRow.email } : null,
+    })
   }
 
   if (req.method === 'POST') {

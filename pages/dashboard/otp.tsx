@@ -8,6 +8,7 @@ import {
   PaperAirplaneIcon, PhoneIcon, ShieldCheckIcon, CheckIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, Select, Switch, Tabs, cn } from '@/components/ui'
 import { apiError } from '@/components/analytics/format'
 import { rich } from '@/components/campaigns/rich'
@@ -39,6 +40,8 @@ const SEND_ERRORS: Record<string, Key> = {
 
 function CodeBlock({ code, label }: { code: string; label: string }) {
   const { t } = useT(messages)
+  // Sending a test code is a send: view-only members read the docs only.
+  const canEdit = usePermissions().can('campaigns', 'edit')
   const [copied, setCopied] = useState(false)
   const copy = () => {
     navigator.clipboard?.writeText(code).then(() => {
@@ -195,6 +198,8 @@ function minutesLabel(n: number, t: T): string {
 
 export default function OTPPage() {
   const { t } = useT(messages)
+  // Sending a test code is a send: view-only members read the docs only.
+  const canEdit = usePermissions().can('campaigns', 'edit')
   // The default API key is fetched on demand (owner-only), not from the user object.
   const { data: defaultKeyData, isLoading: keyLoading } = useQuery<{ api_key: string | null }>('default-api-key',
     () => axios.get('/api/settings/default-api-key').then(r => r.data), { retry: false, staleTime: Infinity })
@@ -278,7 +283,13 @@ export default function OTPPage() {
             </ol>
 
             <div className="mt-6">
-              {step === 'send' && (
+              {step === 'send' && !canEdit && (
+                <div className="flex items-start gap-3 rounded-card bg-surface-2 p-4 text-sm text-muted" role="status">
+                  <EyeIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <p><span className="font-semibold text-ink">{t('view_only')}</span> · {t('view_only_d')}</p>
+                </div>
+              )}
+              {step === 'send' && canEdit && (
                 <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); if (phone) sendMut.mutate() }}>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label={t('phone')} hint={t('phone_hint')} required>

@@ -2,8 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction, getClientIp } from '@/lib/middleware'
-
-const SERVICE_STATUSES = ['operational', 'degraded', 'outage', 'maintenance']
+import { SERVICE_STATUSES, parseServiceStatuses } from '@/lib/service-status'
 
 const KEY = 'service_status'
 
@@ -21,7 +20,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[service-status] load failed:', error.message)
       return res.status(500).json({ error: 'Failed to load status' })
     }
-    return res.status(200).json({ services: data?.value || {} })
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(200).json({ services: parseServiceStatuses(data?.value) })
   }
 
   // POST — admin only
@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!services || typeof services !== 'object' || Array.isArray(services)) return res.status(400).json({ error: 'services required' })
     const clean: Record<string, string> = {}
     for (const [k, v] of Object.entries(services as Record<string, unknown>)) {
-      if (!/^[a-z0-9_-]{1,40}$/.test(k) || typeof v !== 'string' || !SERVICE_STATUSES.includes(v)) {
+      if (!/^[a-z0-9_-]{1,40}$/.test(k) || typeof v !== 'string' || !(SERVICE_STATUSES as readonly string[]).includes(v)) {
         return res.status(400).json({ error: `Invalid status for ${k.slice(0, 40)}` })
       }
       clean[k] = v

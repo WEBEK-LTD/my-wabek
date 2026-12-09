@@ -8,8 +8,15 @@
  *          stored value. → OwnStripeResponse (+ test)
  * POST   { action: 'test' } → live call with the stored key; refreshes the
  *          account details / verification. → OwnStripeResponse (+ test)
- * DELETE { force? } → removes the keys (409 own_stripe_has_subscriptions while
- *          customers still pay on this account, unless force).
+ * DELETE { force? } → removes the keys. While customers still pay on this
+ *          account: 409 own_stripe_has_subscriptions; with force, every live
+ *          subscription is first set to cancel at the end of its paid period
+ *          ON STRIPE with the current key (so nobody keeps being billed for a
+ *          plan the platform no longer syncs) — any failure aborts (502
+ *          own_stripe_cancel_failed) and the keys stay.
+ *
+ * While customers pay on this account, a new secret key must belong to the
+ * SAME Stripe account (409 own_stripe_account_change_blocked).
  *
  * Saving and testing call Stripe: rate-limited per reseller.
  * Errors: migration_required (503, migration 045 not applied),
@@ -23,9 +30,10 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { rateLimitByKey } from '@/lib/middleware'
 import { secretsKey } from '@/lib/secret-box'
 import {
-  OWN_STRIPE_EVENTS, PUBLISHABLE_KEY_RE, SECRET_KEY_RE, WEBHOOK_SECRET_RE, countLiveOwnKeysSubscriptions,
-  decryptResellerSecret, encryptResellerSecret, keyIsLive, loadOwnStripeRow, newWebhookToken, ownStripeState,
-  ownStripeWebhookUrl, platformAllowsTestKeys, testStripeKey, type KeyTestResult, type OwnStripeRow,
+  OWN_STRIPE_EVENTS, PUBLISHABLE_KEY_RE, SECRET_KEY_RE, WEBHOOK_SECRET_RE, cancelOwnKeysSubscriptionsAtPeriodEnd,
+  countLiveOwnKeysSubscriptions, decryptResellerSecret, encryptResellerSecret, keyIsLive, loadOwnStripeRow,
+  newWebhookToken, ownKeySeesLiveSubscriptions, ownStripeClient, ownStripeState, ownStripeWebhookUrl,
+  platformAllowsTestKeys, stripeErrorSummary, testStripeKey, type KeyTestResult, type OwnStripeRow,
 } from '@/lib/reseller-stripe'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -87,7 +95,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const force = req.body?.force === true || req.query.force === '1'
     const live = await countLiveOwnKeysSubscriptions(db, user.userId)
     if (live > 0 && !force) {
-      return res.status(409).json({ error: 'Clients still have active subscriptions on this Stripe account.', code: 'own_stripe_has_subscriptions', count: live })
+      return res.status(409).json({ error: 'Clients still have active subscriptions on this Stripe account. Ask them to cancel, or remove the keys anyway to cancel every subscription at the end of its paid period.', code: 'own_stripe_has_subscriptions', count: live })
+    }
+    if (live > 0) {
+      // Stop the billing on Stripe FIRST, with the key we are about to remove.
+      const secret = decryptResellerSecret(user.userId, 'own_stripe_secret_key', row.own_stripe_secret_key)
+      if (!secret) return res.status(502).json({ error: 'Could not cancel the subscriptions on Stripe: the saved key cannot be used. Cancel them in your Stripe dashboard, then try again.', code: 'own_stripe_cancel_failed' })
+      const r = await cancelOwnKeysSubscriptionsAtPeriodEnd(db, user.userId, ownStripeClient(secret))
+      if (r.failed > 0) {
+        return res.status(502).json({ error: 'Some subscriptions could not be cancelled on Stripe. Nothing was removed. Try again, or cancel them in your Stripe dashboard.', code: 'own_stripe_cancel_failed', cancelled: r.cancelled, failed: r.failed })
+      }
     }
     try {
       await update(db, user.userId, {
@@ -102,8 +119,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         own_stripe_webhook_verified_at: null,
       })
       if (live > 0) {
-        // The platform can no longer read or manage these subscriptions: they
-        // stop renewing the plan here; customers keep it until the paid
+        // Cancelled on Stripe at period end above; the platform can no longer
+        // read these subscriptions: customers keep the plan until the paid
         // period ends (expiry cron), then buy again.
         const { error } = await db.from('subscriptions')
           .update({ status: 'cancelled', cancel_at_period_end: true, updated_at: new Date().toISOString() })
@@ -156,6 +173,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!(await rateLimitByKey(res, `own-stripe-test:${user.userId}`, TEST_LIMIT))) return
       test = await testStripeKey(sk)
       if (!test.ok) return res.status(400).json({ error: 'Stripe rejected this key.', code: test.code })
+      // Customers paying on the current account: the new key must reach the
+      // same account (a key rotation), or their subscriptions could no longer
+      // be synced or cancelled while Stripe keeps billing them.
+      if (sk !== secret && (await countLiveOwnKeysSubscriptions(db, user.userId)) > 0) {
+        const sameById = !!test.account.id && !!row.own_stripe_account_id && test.account.id === row.own_stripe_account_id
+        let same = sameById
+        if (!same && (!test.account.id || !row.own_stripe_account_id)) {
+          try {
+            same = await ownKeySeesLiveSubscriptions(db, user.userId, ownStripeClient(sk))
+          } catch (e) {
+            console.error('[reseller/own-stripe] account check failed:', stripeErrorSummary(e))
+            same = false
+          }
+        }
+        if (!same) {
+          return res.status(409).json({ error: 'Clients still pay on your current Stripe account. Use a key of the same account, or move those clients first.', code: 'own_stripe_account_change_blocked' })
+        }
+      }
       Object.assign(fields, testFields(test))
       fields.own_stripe_secret_key = encryptResellerSecret(user.userId, 'own_stripe_secret_key', sk)
       if (sk !== secret) fields.own_stripe_webhook_verified_at = null // possibly another account: verify the webhook again

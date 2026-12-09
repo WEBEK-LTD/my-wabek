@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { secretsKey } from '@/lib/secret-box'
-import { PUBLISHABLE_KEY_RE, SECRET_KEY_RE, WEBHOOK_SECRET_RE, encryptResellerSecret } from '@/lib/reseller-stripe'
+import { PUBLISHABLE_KEY_RE, SECRET_KEY_RE, WEBHOOK_SECRET_RE, countLiveOwnKeysSubscriptions, encryptResellerSecret } from '@/lib/reseller-stripe'
 
 const PAYMENT_METHODS = ['platform', 'stripe_own', 'both']
 const PAYOUT_SCHEDULES = ['weekly', 'biweekly', 'monthly']
@@ -59,6 +59,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ['own_stripe_webhook_secret', WEBHOOK_SECRET_RE],
     ]
     let newSecretKey = false
+    // A new secret key is only accepted through /api/reseller/own-stripe
+    // (live test + same-account check) while clients pay on the current
+    // account: replacing it here could orphan subscriptions Stripe keeps billing.
+    if (typeof body.own_stripe_secret_key === 'string' && body.own_stripe_secret_key.trim() &&
+        (await countLiveOwnKeysSubscriptions(db, user.userId)) > 0) {
+      return res.status(409).json({ error: 'Clients still pay on your current Stripe account. Change the key in “Payments — your Stripe account”.', code: 'own_stripe_account_change_blocked' })
+    }
     for (const [field, re] of keyRules) {
       const v = body[field]
       if (typeof v === 'string' && v.trim()) {

@@ -1,9 +1,17 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole, bumpTokenVersion } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isMissingDbObject } from '@/lib/db-compat'
+import { revokeMemberCreatedKeys } from '@/lib/api-key-auth'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A removed / suspended member's phones stop getting this account's pushes at once. */
+async function dropMemberPushTokens(db: ReturnType<typeof supabaseAdmin>, ownerId: string, memberUserId: string) {
+  const { error } = await db.from('mobile_push_tokens').delete().eq('user_id', ownerId).eq('actual_user_id', memberUserId)
+  if (error && !isMissingDbObject(error)) console.error('[team] push token cleanup failed:', error.message)
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Team management is owner-only.
@@ -100,6 +108,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Access stops immediately: requireAuth only maps active memberships,
       // and outstanding tokens are revoked.
       await bumpTokenVersion(member.user_id)
+      await dropMemberPushTokens(db, user.userId, member.user_id)
     }
     if (member.user_id && updates.status === 'active') {
       // Re-link a reactivated member (only if not attached to another account).
@@ -121,6 +130,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await db.from('users').update({ sub_account_of: null })
         .eq('id', member.user_id).eq('sub_account_of', user.userId)
       await bumpTokenVersion(member.user_id)
+      await dropMemberPushTokens(db, user.userId, member.user_id)
+      // API keys and Wix store links the member created stop working with them.
+      await revokeMemberCreatedKeys(user.userId, member.user_id)
     }
 
     await db.from('team_members').delete().eq('id', id).eq('owner_id', user.userId)

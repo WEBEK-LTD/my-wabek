@@ -86,6 +86,32 @@ export async function hitRateLimit(key: string, max: number, windowSeconds: numb
   return memoryHit(k, max, win * 1000)
 }
 
+/** Forget every hit counted against `key` (all stores; best-effort). */
+export async function clearRateLimit(key: string): Promise<void> {
+  const k = `rl:${key}`.slice(0, 512)
+  rateLimitStore.delete(k)
+  const url = process.env.UPSTASH_REDIS_REST_URL
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN
+  if (url && token) {
+    try {
+      const ctrl = new AbortController()
+      const t = setTimeout(() => ctrl.abort(), 2000)
+      const r = await fetch(`${url.replace(/\/$/, '')}/pipeline`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify([['DEL', k]]),
+        signal: ctrl.signal,
+      }).finally(() => clearTimeout(t))
+      if (r.ok) return
+    } catch { /* fall through to the DB store */ }
+  }
+  if (_rlDbMissingUntil > Date.now()) return
+  try {
+    const { error } = await supabaseAdmin().from('rate_limits').delete().eq('key', k)
+    if (error && isMissingDbObject(error)) _rlDbMissingUntil = Date.now() + 5 * 60 * 1000
+  } catch { /* best-effort */ }
+}
+
 function routeKey(req: NextApiRequest): string {
   return (req.url || '').split('?')[0].split('#')[0]
 }
@@ -272,6 +298,80 @@ export function forgetSubAccountLink(userId: string) {
 
 export const SUB_ACCOUNT_DENIED_FEATURES = ['allow_sub_accounts', 'allow_reseller', 'allow_white_label', 'allow_gift_invites'] as const
 
+export type SubAccountLimits = SubAccountLink['limits']
+const SUB_LIMIT_COLUMNS: Record<keyof SubAccountLimits, string> = {
+  messages: 'max_messages_month', contacts: 'max_contacts', instances: 'max_instances', campaigns: 'max_campaigns',
+}
+
+/** One plan limit as checkPlanLimit reads it: -1 = unlimited (0 = unlimited unless PLAN_LIMIT_ZERO=none). */
+function planLimitValue(plan: Record<string, unknown>, column: string): number {
+  const n = parseInt(String(plan[column] ?? '-1'), 10)
+  if (!Number.isFinite(n) || n < 0) return -1
+  if (n === 0) return process.env.PLAN_LIMIT_ZERO === 'none' ? 0 : -1
+  return n
+}
+
+/**
+ * The most an owner may hand to one sub-account: its own plan's limits
+ * (Free plan when it has none / it expired). -1 = unlimited. Throws on DB errors.
+ */
+export async function ownerSubAccountCaps(ownerId: string): Promise<SubAccountLimits> {
+  const plan = await getUserPlanOrThrow(ownerId)
+  if (!plan) return { messages: -1, contacts: -1, instances: -1, campaigns: -1 } // no Free plan configured
+  return {
+    messages: planLimitValue(plan, SUB_LIMIT_COLUMNS.messages),
+    contacts: planLimitValue(plan, SUB_LIMIT_COLUMNS.contacts),
+    instances: planLimitValue(plan, SUB_LIMIT_COLUMNS.instances),
+    campaigns: planLimitValue(plan, SUB_LIMIT_COLUMNS.campaigns),
+  }
+}
+
+/** A sub-account limit never exceeds the owner's cap (-1 only when the cap is unlimited too). */
+export function clampSubLimit(value: number, cap: number): number {
+  if (cap < 0) return value
+  if (value < 0) return cap
+  return Math.min(value, cap)
+}
+
+export const SUB_LIMIT_FIELDS = [
+  { field: 'max_contacts', key: 'contacts', def: -1 },
+  { field: 'max_instances', key: 'instances', def: 1 },
+  { field: 'max_messages_month', key: 'messages', def: 1000 },
+  { field: 'max_campaigns', key: 'campaigns', def: -1 },
+] as const
+
+export type SubLimitError = { error: string; code: 'invalid_limit' | 'sub_limit_above_plan'; field: string; max?: number }
+
+/**
+ * Validates the max_* fields of a sub-account create / update body. Omitted
+ * (or null) fields get the default when `withDefaults` (clamped to the caps),
+ * otherwise they are left out. A value above the owner's cap — or -1 while the
+ * cap is finite — is refused. `caps` null = no cap (platform admin).
+ */
+export function parseSubAccountLimits(
+  body: Record<string, unknown>, caps: SubAccountLimits | null, withDefaults: boolean,
+): { ok: true; values: Record<string, number> } | ({ ok: false } & SubLimitError) {
+  const values: Record<string, number> = {}
+  for (const { field, key, def } of SUB_LIMIT_FIELDS) {
+    const raw = body[field]
+    if (raw === undefined || raw === null || raw === '') {
+      if (withDefaults) values[field] = caps ? clampSubLimit(def, caps[key]) : def
+      continue
+    }
+    const s = typeof raw === 'number' || typeof raw === 'string' ? String(raw).trim() : ''
+    const n = /^-?\d{1,9}$/.test(s) ? parseInt(s, 10) : NaN
+    if (!Number.isFinite(n) || n < -1 || n > 10_000_000) {
+      return { ok: false, error: `Invalid value for ${field}`, code: 'invalid_limit', field }
+    }
+    const cap = caps ? caps[key] : -1
+    if (cap >= 0 && (n < 0 || n > cap)) {
+      return { ok: false, error: `${field} is above your plan's limit (${cap})`, code: 'sub_limit_above_plan', field, max: cap }
+    }
+    values[field] = n
+  }
+  return { ok: true, values }
+}
+
 // ── Plan Limit Check ──────────────────────────────────────────────────────────
 // Rules:
 //   -1  → unlimited (always allow)
@@ -294,7 +394,10 @@ export async function checkPlanLimit(
     const link = await getSubAccountLink(userId)
     if (link && link.isActive && await checkPlanFeature(link.ownerId, 'allow_sub_accounts')) {
       if (type === 'sub_accounts') return BLOCK(0, 0)
-      const subLimit = link.limits[type]
+      // Clamped to the owner's plan: a row saved before (or around) the owner's
+      // own limits never grants more than that plan allows.
+      const caps = await ownerSubAccountCaps(link.ownerId)
+      const subLimit = clampSubLimit(link.limits[type], caps[type])
       if (subLimit < 0) return ALLOW(subLimit)
       if (subLimit === 0) return BLOCK(0, 0)
       const current = await countUsage(db, userId, type)
@@ -531,18 +634,36 @@ async function checkOwnPlanFeature(userId: string, feature: PlanFeature): Promis
 }
 
 // ── Get Full Plan ─────────────────────────────────────────────────────────────
+/**
+ * The plan whose limits apply to `userId` (a sub-account: its owner's). No
+ * plan, an expired plan or a plan id that no longer exists → the Free plan,
+ * like checkPlanLimit / checkPlanFeature. null only when no Free plan is
+ * configured. Throws on database errors (callers that enforce a limit must
+ * fail closed).
+ */
+export async function getUserPlanOrThrow(userId: string): Promise<Record<string, unknown> | null> {
+  const db = supabaseAdmin()
+  // A sub-account uses its owner's plan.
+  const link = await getSubAccountLink(userId)
+  if (link && link.isActive && link.ownerId !== userId) userId = link.ownerId
+  const { data: user, error: userErr } = await db.from('users').select('plan_id, plan_expires_at, trial_ends_at').eq('id', userId).maybeSingle()
+  if (userErr) throw userErr
+  if (user?.plan_id && !isPlanExpired(user)) {
+    const { data: plan, error: planErr } = await db.from('plans').select('*').eq('id', user.plan_id).maybeSingle()
+    if (planErr) throw planErr
+    if (plan) return plan
+  }
+  const { data: freePlans, error: freeErr } = await db.from('plans').select('*').ilike('name', 'free').order('id').limit(1)
+  if (freeErr) throw freeErr
+  return freePlans?.[0] || null
+}
+
+/** getUserPlanOrThrow, but null on errors too (display / best-effort use). */
 export async function getUserPlan(userId: string): Promise<Record<string, unknown> | null> {
   try {
-    const db = supabaseAdmin()
-    // A sub-account uses its owner's plan.
-    const link = await getSubAccountLink(userId)
-    if (link && link.isActive && link.ownerId !== userId) userId = link.ownerId
-    const { data: user } = await db.from('users').select('plan_id, plan_expires_at').eq('id', userId).maybeSingle()
-    if (!user?.plan_id) return null
-    if (isPlanExpired(user)) return null
-    const { data: plan } = await db.from('plans').select('*').eq('id', user.plan_id).maybeSingle()
-    return plan
-  } catch {
+    return await getUserPlanOrThrow(userId)
+  } catch (err) {
+    console.error('[getUserPlan] error:', err)
     return null
   }
 }

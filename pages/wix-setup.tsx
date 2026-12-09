@@ -8,7 +8,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Logo, Spinner, StatCard, Tabs, Textarea } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
-import { useT } from '@/lib/i18n-local'
+import { localeFor, useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/wix-setup'
 
 type Key = keyof typeof messages.en
@@ -37,20 +37,25 @@ export default function WixSetupPage() {
     return 'status'
   })
   const [templates, setTemplates]     = useState<any>({})
+  // Default text per event (merchant language) from /api/wix/templates.
+  const [tplDefaults, setTplDefaults] = useState<Record<string, string>>({})
+  // Only events the merchant edited are saved (never the defaults).
+  const [tplEdited, setTplEdited]     = useState<Record<string, true>>({})
   const [tplSaving, setTplSaving]     = useState(false)
   const [tplSaved, setTplSaved]       = useState(false)
+  const [tplError, setTplError]       = useState('')
+  const [tplLoadFailed, setTplLoadFailed] = useState(false)
+  const [plans, setPlans]             = useState<any[] | null>(null)
+  const [plansFailed, setPlansFailed] = useState(false)
+  const [dashError, setDashError]     = useState('')
   const [openingDash, setOpeningDash] = useState(false)
   const [stats, setStats]             = useState({ messages: 0, contacts: 0, campaigns: 0 })
   const [diagLoading, setDiagLoading] = useState(false)
   const [diagResult, setDiagResult]   = useState<Check[] | null>(null)
   const [wixPlanId, setWixPlanId]     = useState('') // Wix vendor product id (from auto-connect)
 
-  const DEFAULT_TEMPLATES = {
-    order_placed:    '🛒 Order Confirmed!\n\nHi {{customer_name}}, your order #{{order_id}} has been placed.\n💰 Total: {{total}}\n\nThank you! 🙏',
-    order_paid:      '✅ Payment Received!\n\nHi {{customer_name}}, payment for order #{{order_id}} confirmed.\n💰 {{total}}',
-    order_shipped:   '🚚 Order Shipped!\n\nHi {{customer_name}}, order #{{order_id}} is on its way!\n📦 Tracking: {{tracking_number}}',
-    order_cancelled: '❌ Order Cancelled\n\nHi {{customer_name}}, order #{{order_id}} has been cancelled.',
-  }
+  // Links back to WABEK: the configured app URL, else this page's own origin.
+  const appOrigin = () => (process.env.NEXT_PUBLIC_APP_URL || window.location.origin).replace(/\/$/, '')
 
   const connectedInstance = instances.find(i => i.status === 'connected')
 
@@ -77,6 +82,7 @@ export default function WixSetupPage() {
             loadUserPlan(d.user_id),
             loadTemplates(d.instance_id),
             loadStats(d.user_id),
+            loadPlans(),
           ])
         } else {
           setError(d.error ? { raw: d.error } : { key: 'err_conn' })
@@ -109,8 +115,34 @@ export default function WixSetupPage() {
 
   const loadTemplates = async (instId: string) => {
     const r = await wixFetch(`/api/wix/templates`).catch(() => null)
-    const d = await r?.json().catch(() => null)
-    setTemplates({ ...DEFAULT_TEMPLATES, ...(d?.templates || {}) })
+    const d = r?.ok ? await r.json().catch(() => null) : null
+    if (!d) { setTplLoadFailed(true); return }
+    setTplLoadFailed(false)
+    setTplDefaults(d.defaults || {})
+    setTemplates(d.templates || {})
+    setTplEdited({})
+  }
+
+  // The real plan catalogue (names, prices, limits) instead of hard-coded cards.
+  const loadPlans = async () => {
+    const r = await fetch('/api/plans').catch(() => null)
+    const d = r?.ok ? await r.json().catch(() => null) : null
+    if (!d?.plans) { setPlansFailed(true); return }
+    setPlansFailed(false)
+    setPlans(d.plans)
+  }
+
+  const fmtPrice = (n: number, currency?: string) => {
+    try {
+      return new Intl.NumberFormat(localeFor(lang), { style: 'currency', currency: (currency || 'USD').toUpperCase(), maximumFractionDigits: 2 }).format(Number(n) || 0)
+    } catch {
+      return `${Number(n) || 0} ${(currency || 'USD').toUpperCase()}`
+    }
+  }
+  const limitText = (v: unknown, unlimitedKey: Key, countKey: Key) => {
+    const n = parseInt(String(v ?? ''), 10)
+    if (!Number.isFinite(n)) return null
+    return n < 0 ? t(unlimitedKey) : t(countKey, { n: fmtNumber(n) })
   }
 
   const runDiagnostics = async () => {
@@ -148,35 +180,52 @@ export default function WixSetupPage() {
 
   const openDashboard = async (path = '/dashboard') => {
     setOpeningDash(true)
+    setDashError('')
     try {
       const r = await wixFetch('/api/wix/magic-link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       })
-      const d = await r.json()
-      // Append redirect param so magic login goes to correct page
-      const baseUrl = d.url || `https://waabek.com/auth/magic`
-      const url = baseUrl.includes('?')
-        ? `${baseUrl}&redirect=${encodeURIComponent(path)}`
-        : `${baseUrl}?redirect=${encodeURIComponent(path)}`
-      window.open(url, '_blank')
+      const d = await r.json().catch(() => ({}))
+      if (r.ok && d.url) {
+        // Append redirect param so magic login goes to correct page
+        const url = d.url.includes('?')
+          ? `${d.url}&redirect=${encodeURIComponent(path)}`
+          : `${d.url}?redirect=${encodeURIComponent(path)}`
+        window.open(url, '_blank')
+      } else {
+        // A regular WABEK account (or a site collaborator): sign in normally.
+        if (d.code === 'wix_sign_in_required') setDashError(t('sign_in_required'))
+        window.open(`${appOrigin()}/auth/login?redirect=${encodeURIComponent(path)}`, '_blank')
+      }
     } catch {
-      window.open(`https://waabek.com${path}`, '_blank')
+      window.open(`${appOrigin()}/auth/login?redirect=${encodeURIComponent(path)}`, '_blank')
     }
     setOpeningDash(false)
   }
 
   const saveTemplates = async () => {
+    // Only the events the merchant changed; an emptied field resets to the default.
+    const changed = Object.fromEntries(Object.keys(tplEdited).map(k => [k, String(templates[k] ?? '')]))
+    if (!Object.keys(changed).length) { setTplSaved(true); setTimeout(() => setTplSaved(false), 2000); return }
     setTplSaving(true)
-    await wixFetch('/api/wix/templates', {
+    setTplError('')
+    const r = await wixFetch('/api/wix/templates', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instance_id: instanceId, templates }),
+      body: JSON.stringify({ instance_id: instanceId, templates: changed }),
     }).catch(() => null)
+    const d = r ? await r.json().catch(() => null) : null
+    setTplSaving(false)
+    if (!r?.ok) {
+      setTplError(d?.error || t('save_failed'))
+      return
+    }
+    if (d?.templates) setTemplates(d.templates)
+    setTplEdited({})
     setTplSaved(true)
     setTimeout(() => setTplSaved(false), 2000)
-    setTplSaving(false)
   }
 
   // ── UI ────────────────────────────────────────────────────────────────────
@@ -331,6 +380,7 @@ export default function WixSetupPage() {
             <Button fullWidth size="lg" className="mt-4" iconEnd={ArrowTopRightOnSquareIcon} loading={openingDash} onClick={() => openDashboard('/dashboard')}>
               {openingDash ? t('opening') : t('open_full')}
             </Button>
+            {dashError && <p role="status" className="mt-2 text-center text-xs text-deep-ink">{dashError}</p>}
             <p className="mt-2 text-center text-xs text-deep-muted">{t('opens_note')}</p>
           </Card>
         </div>
@@ -340,6 +390,12 @@ export default function WixSetupPage() {
       {tab === 'messages' && (
         <Card>
           <CardHeader title={t('tpl_title')} subtitle={t('tpl_sub')} as="h3" />
+          {tplLoadFailed && (
+            <div role="alert" className="mt-4 flex items-start gap-2 rounded-btn bg-danger-bg px-3.5 py-3 text-sm text-danger">
+              <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <p>{t('tpl_load_failed')}</p>
+            </div>
+          )}
           <div className="mt-4 flex flex-col gap-5">
             {[
               { key: 'order_placed',    label: t('ev_order_placed'),    vars: ['customer_name', 'order_id', 'total'] },
@@ -356,17 +412,19 @@ export default function WixSetupPage() {
                 <Textarea
                   rows={3}
                   className="font-mono text-[13px]"
-                  value={templates[ev.key] || DEFAULT_TEMPLATES[ev.key] || ''}
-                  onChange={e => setTemplates((t: any) => ({ ...t, [ev.key]: e.target.value }))}
+                  value={templates[ev.key] ?? tplDefaults[ev.key] ?? ''}
+                  disabled={tplLoadFailed}
+                  onChange={e => { const v = e.target.value; setTemplates((t: any) => ({ ...t, [ev.key]: v })); setTplEdited(m => ({ ...m, [ev.key]: true })) }}
                 />
               </Field>
             ))}
           </div>
           <div className="mt-5 flex flex-col items-stretch gap-2">
-            <Button fullWidth icon={CheckIcon} loading={tplSaving} onClick={saveTemplates}>
+            <Button fullWidth icon={CheckIcon} loading={tplSaving} disabled={tplLoadFailed} onClick={saveTemplates}>
               {tplSaving ? t('saving') : t('save_tpl')}
             </Button>
             {tplSaved && <p role="status" className="text-center text-sm font-medium text-success">{t('saved')}</p>}
+            {tplError && <p role="alert" className="text-center text-sm font-medium text-danger">{tplError}</p>}
           </div>
         </Card>
       )}
@@ -381,14 +439,21 @@ export default function WixSetupPage() {
           </Card>
 
           <h3 className="text-sm font-semibold text-muted">{t('available')}</h3>
+          {plans === null && !plansFailed && <div className="flex justify-center py-6"><Spinner className="h-6 w-6 text-brand-teal" /></div>}
+          {plansFailed && <p role="alert" className="text-sm text-danger">{t('plans_failed')}</p>}
           <ul className="flex flex-col gap-2.5">
-            {[
-              { id: 'free',     name: 'Free',     label: t('p_free_name'), price: t('free'), mo: '',         msgs: t('p_free_msgs'),     feat: t('p_free_feat') },
-              { id: 'starter',  name: 'Starter',  label: 'Starter',        price: '$29',     mo: t('per_mo'), msgs: t('p_starter_msgs'),  feat: t('p_starter_feat') },
-              { id: 'pro',      name: 'Pro',      label: 'Pro',            price: '$79',     mo: t('per_mo'), msgs: t('p_pro_msgs'),      feat: t('p_pro_feat') },
-              { id: 'business', name: 'Business', label: 'Business',       price: '$199',    mo: t('per_mo'), msgs: t('p_business_msgs'), feat: t('p_business_feat') },
-            ].map(plan => {
-              const isCurrent = (userPlan?.name || 'Free').toLowerCase() === plan.name.toLowerCase()
+            {(plans || []).map(p => {
+              const price = Number(p.price_monthly) || 0
+              const plan = {
+                id: p.id,
+                name: String(p.name || ''),
+                label: String(p.name || '').toLowerCase() === 'free' ? t('p_free_name') : String(p.name || ''),
+                price: price > 0 ? fmtPrice(price, p.currency) : t('free'),
+                mo: price > 0 ? t('per_mo') : '',
+                msgs: limitText(p.max_messages_month, 'lim_msgs_unl', 'lim_msgs'),
+                feat: limitText(p.max_instances, 'lim_inst_unl', 'lim_inst'),
+              }
+              const isCurrent = userPlan?.id ? userPlan.id === p.id : (userPlan?.name || 'Free').toLowerCase() === plan.name.toLowerCase()
               return (
                 <li key={plan.id} className={cn('rounded-card border bg-surface px-4 py-3.5 shadow-card', isCurrent ? 'border-brand-teal ring-2 ring-brand-teal/20' : 'border-line')}>
                   <div className="flex items-center justify-between gap-3">
@@ -398,8 +463,8 @@ export default function WixSetupPage() {
                     </span>
                     <span className="tabular" dir="ltr"><span className="text-base font-bold text-ink">{plan.price}</span><span className="text-xs text-muted">{plan.mo}</span></span>
                   </div>
-                  <p className="mt-1 text-xs font-medium text-link">{plan.msgs}</p>
-                  <p className="text-xs text-muted">{plan.feat}</p>
+                  {plan.msgs && <p className="mt-1 text-xs font-medium text-link">{plan.msgs}</p>}
+                  {plan.feat && <p className="text-xs text-muted">{plan.feat}</p>}
                 </li>
               )
             })}

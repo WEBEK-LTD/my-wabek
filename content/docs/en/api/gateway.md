@@ -30,7 +30,7 @@ With `GET`, parameters are read from the URL only. With `POST`, they are read fr
 |---|---|---|---|
 | `to` | `phone`, `mobile` | Yes | Recipient number. Non-digit characters are removed. |
 | `message` | `text`, `msg` | Yes | Message text |
-| `instance_id` | `sender_id`, `sender` | No | ID of the sending number. Default: the first connected number |
+| `instance_id` | `sender_id`, `sender` | No | ID of the sending number. Default: your **default** number, otherwise your oldest connected number |
 
 > **Warning:** On Cloud API numbers, if the recipient is outside the 24-hour window, plain text cannot be delivered. When the message contains a 4–8 digit code (for example "Your code is 482913"), WABEK sends the code through your approved Authentication template; otherwise nothing is sent and the request returns `422` with code `OUTSIDE_WINDOW`. WABEK never sends a different template in place of your text.
 

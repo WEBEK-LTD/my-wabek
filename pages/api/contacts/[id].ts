@@ -1,6 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { requireMemberAccess } from '@/lib/auth'
+import { requireMemberAccess, memberCan } from '@/lib/auth'
 import { onSubscriptionChanged } from '@/lib/opt-out'
 import { z } from 'zod'
 
@@ -24,8 +24,62 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!contact) return res.status(404).json({ error: 'Contact not found' })
 
   if (req.method === 'GET') {
-    const { data: messages } = await db.from('messages').select('*').eq('contact_id', id).eq('user_id', user.userId).order('created_at', { ascending: false }).limit(50)
-    return res.status(200).json({ contact, messages: messages || [] })
+    // Message content is inbox data: a member with Contacts but without Inbox
+    // access gets the contact and the counts, not the conversation.
+    const canInbox = memberCan(user, 'inbox', 'GET')
+    const canCampaigns = memberCan(user, 'campaigns', 'GET')
+    const own = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('contact_id', id).eq('user_id', user.userId)
+
+    const [msgs, total, outbound, latest, campRows] = await Promise.all([
+      canInbox
+        ? db.from('messages').select('*').eq('contact_id', id).eq('user_id', user.userId).order('created_at', { ascending: false }).limit(50)
+        : Promise.resolve({ data: [] as Record<string, unknown>[], error: null }),
+      own(),
+      own().eq('direction', 'outbound'),
+      // Newest message: last activity + the number this contact last talked to.
+      db.from('messages').select('created_at, instance_id').eq('contact_id', id).eq('user_id', user.userId)
+        .order('created_at', { ascending: false }).limit(1),
+      canInbox || canCampaigns
+        ? db.from('messages').select('campaign_id, created_at, status').eq('contact_id', id).eq('user_id', user.userId)
+          .not('campaign_id', 'is', null).order('created_at', { ascending: false }).limit(2000)
+        : Promise.resolve({ data: null, error: null }),
+    ])
+
+    // Campaigns this contact received (newest first), counted over all their messages.
+    let receivedCampaigns: { id: string; count: number; last: string; status: string }[] | undefined
+    if (campRows.data) {
+      const byId = new Map<string, { id: string; count: number; last: string; status: string }>()
+      for (const m of campRows.data as { campaign_id: string; created_at: string; status: string }[]) {
+        const cur = byId.get(m.campaign_id)
+        if (!cur) byId.set(m.campaign_id, { id: m.campaign_id, count: 1, last: m.created_at, status: m.status })
+        else cur.count++
+      }
+      receivedCampaigns = Array.from(byId.values())
+    }
+
+    const totalCount = total.count ?? 0
+    const outboundCount = outbound.count ?? 0
+    const newest = (latest.data?.[0] || null) as { created_at?: string; instance_id?: string | null } | null
+    let lastInstanceId: string | null = newest?.instance_id || null
+    if (!lastInstanceId) {
+      const { data: lastWithInstance } = await db.from('messages').select('instance_id').eq('contact_id', id).eq('user_id', user.userId)
+        .not('instance_id', 'is', null).order('created_at', { ascending: false }).limit(1)
+      lastInstanceId = (lastWithInstance?.[0]?.instance_id as string | undefined) || null
+    }
+
+    return res.status(200).json({
+      contact,
+      messages: msgs.data || [],
+      messages_hidden: !canInbox,
+      stats: {
+        total: totalCount,
+        outbound: outboundCount,
+        inbound: Math.max(0, totalCount - outboundCount),
+        last_activity: newest?.created_at || null,
+      },
+      received_campaigns: receivedCampaigns,
+      last_instance_id: lastInstanceId,
+    })
   }
 
   if (req.method === 'PUT') {

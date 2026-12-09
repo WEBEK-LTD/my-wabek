@@ -1,11 +1,17 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth } from '@/lib/auth'
+import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances, canUseInstance } from '@/lib/inbox-access'
+import { setLastInbox } from '@/lib/inbox-prefs'
 
+/**
+ * POST { inbox_id } — remember the signed-in person's own last inbox
+ * (a personal preference: view-only inbox members may save it too; it is
+ * never written over the owner's or another member's choice).
+ */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
-  const user = await requireAuth(req, res)
+  const user = await requireMemberAccess(req, res, 'inbox', { write: false })
   if (!user) return
   const db = supabaseAdmin()
 
@@ -17,9 +23,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  await db.from('users')
-    .update({ last_inbox_id: inboxId })
-    .eq('id', user.userId)
-
+  await setLastInbox(db, user, inboxId)
   return res.status(200).json({ ok: true })
 }
