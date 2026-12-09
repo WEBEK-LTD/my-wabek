@@ -12,7 +12,8 @@ import {
   Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, Select, Skeleton,
   Switch, TabPanel, Tabs, Textarea, cn,
 } from '@/components/ui'
-import { CardsSkeleton, ErrorState, HeroPanel, StepList, apiError, rich } from '@/components/settings/Shared'
+import { CardsSkeleton, ErrorState, HeroPanel, Notice, StepList, apiError, rich } from '@/components/settings/Shared'
+import { useAuthStore } from '@/lib/store'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/wix'
 
@@ -78,6 +79,10 @@ export default function WixPage() {
   const [toDisconnect, setToDisconnect] = useState<string | null>(null)
   const areas = useRef<Record<string, HTMLTextAreaElement | null>>({})
   const qc = useQueryClient()
+  // Saving texts / switches needs edit rights on Integrations (owner and team
+  // admins always); other members see the page read-only.
+  const me = useAuthStore(s => s.user)
+  const readOnly = !!me?.sub_account_of && me.member_role !== 'admin' && me.member_permissions?.integrations !== 'edit'
 
   const has = (k: string): k is MsgKey => k in messages.en
   /** Dictionary first (keyed by event key), the API's label as fallback. */
@@ -211,6 +216,8 @@ export default function WixPage() {
           actions={<Button variant="secondary" icon={BookOpenIcon} href="/docs/integrations/wix">{t('guideBtn')}</Button>}
         />
 
+        {readOnly && <Notice tone="info" title={t('readOnlyTitle')}>{t('readOnlyBody')}</Notice>}
+
         <Tabs idPrefix="wix" aria-label={t('tabsLabel')} value={tab} onChange={v => setTab(v as typeof tab)} tabs={[
           { id: 'stores', label: t('tab_stores'), icon: BuildingStorefrontIcon, count: connections.length || undefined },
           { id: 'templates', label: t('tab_templates'), icon: ChatBubbleLeftRightIcon, count: events.length ? `${enabledCount}/${events.length}` : undefined },
@@ -322,7 +329,7 @@ export default function WixPage() {
                               </div>
                               <p className="mt-0.5 text-xs text-muted">{evDesc(ev)}</p>
                             </div>
-                            <Switch checked={isOn} disabled={toggleMutation.isLoading && toggleMutation.variables?.key === ev.key}
+                            <Switch checked={isOn} disabled={readOnly || (toggleMutation.isLoading && toggleMutation.variables?.key === ev.key)}
                               onChange={v => toggleMutation.mutate({ key: ev.key, on: v })} aria-label={t('enableEvent', { name: evLabel(ev) })} />
                           </div>
                           {isOn && (
@@ -374,7 +381,7 @@ export default function WixPage() {
                   <span className="rounded-full border border-warning/25 bg-warning-bg px-3 py-1.5 text-xs font-medium text-warning shadow-card">{t('unsavedChanges')}</span>
                 )}
                 {dirty && <Button variant="secondary" onClick={() => setEdits({})}>{t('discardChanges')}</Button>}
-                <Button size="lg" loading={tplSaving} disabled={!dirty} onClick={saveTemplates} className="shadow-hero">{t('saveChanges')}</Button>
+                <Button size="lg" loading={tplSaving} disabled={!dirty || readOnly} onClick={saveTemplates} className="shadow-hero">{t('saveChanges')}</Button>
               </div>
             )}
           </div>

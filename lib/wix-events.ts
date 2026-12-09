@@ -309,16 +309,20 @@ export function getWixEventDef(key: string): WixEventDef | undefined {
 }
 
 /**
- * Default texts the dashboard (pages/dashboard/wix.tsx) used to save as if
- * they were custom texts. A saved text equal to one of these (or to a
+ * Default texts the dashboard (pages/dashboard/wix.tsx) and the Wix app page
+ * (pages/wix-setup.tsx, per-store `wix_templates_<instanceId>`) used to save
+ * as if they were custom texts. A saved text equal to one of these (or to a
  * catalogue default) is treated as "not customised" for non-English
  * merchants, so they get the default in their language.
  */
-const LEGACY_DASHBOARD_DEFAULTS: Record<string, string> = {
-  order_shipped:   '🚚 Order Shipped!\n\nHi {{customer_name}}, order #{{order_id}} is on its way!\n📦 Track: {{tracking_number}}',
-  order_cancelled: '❌ Order Cancelled\n\nHi {{customer_name}}, order #{{order_id}} has been cancelled.\nContact us if you need help.',
-  cart_recovered:  '🎉 Welcome back!\n\nHi {{customer_name}}, your order #{{order_id}} has been completed. Thank you for coming back! 🙏',
-  back_in_stock:   '📦 Good news, {{customer_name}}!\n\nA product you were waiting for is back in stock. Order now before it sells out! 🛒',
+const LEGACY_DASHBOARD_DEFAULTS: Record<string, string[]> = {
+  order_shipped:   [
+    '🚚 Order Shipped!\n\nHi {{customer_name}}, order #{{order_id}} is on its way!\n📦 Track: {{tracking_number}}',
+    '🚚 Order Shipped!\n\nHi {{customer_name}}, order #{{order_id}} is on its way!\n📦 Tracking: {{tracking_number}}',
+  ],
+  order_cancelled: ['❌ Order Cancelled\n\nHi {{customer_name}}, order #{{order_id}} has been cancelled.\nContact us if you need help.'],
+  cart_recovered:  ['🎉 Welcome back!\n\nHi {{customer_name}}, your order #{{order_id}} has been completed. Thank you for coming back! 🙏'],
+  back_in_stock:   ['📦 Good news, {{customer_name}}!\n\nA product you were waiting for is back in stock. Order now before it sells out! 🛒'],
 }
 
 const norm = (s: string) => String(s || '').replace(/\r\n/g, '\n').trim()
@@ -328,7 +332,7 @@ export function isUntouchedDefault(key: string, text: string): boolean {
   const t = norm(text)
   if (!t) return true
   if (def && (t === norm(def.defaults.en) || t === norm(def.defaults.ar))) return true
-  return LEGACY_DASHBOARD_DEFAULTS[key] !== undefined && t === norm(LEGACY_DASHBOARD_DEFAULTS[key])
+  return (LEGACY_DASHBOARD_DEFAULTS[key] || []).some(d => t === norm(d))
 }
 
 /** Merchant language: users.language first, then the Wix site language; Arabic by default. */

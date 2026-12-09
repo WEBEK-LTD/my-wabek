@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth } from '@/lib/auth'
+import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { WIX_EVENTS, WIX_EVENT_GROUPS, WIX_PLACEHOLDERS, pickWixLanguage, isUntouchedDefault } from '@/lib/wix-events'
 
@@ -17,8 +17,11 @@ const MAX_KEYS = 60
 // POST merges into the saved maps: events the caller does not send keep
 // their saved text / switch (an older UI that knows fewer events cannot
 // wipe the others). An empty string resets an event to its default text.
+//
+// Team members: the Wix page lives under Integrations — view rights read,
+// edit rights save (the same rule the page uses to show it).
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const user = await requireAuth(req, res)
+  const user = await requireMemberAccess(req, res, 'integrations')
   if (!user) return
 
   const db = supabaseAdmin()
@@ -60,9 +63,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'POST') {
-    if (user.actualUserId && user.memberRole !== 'admin') {
-      return res.status(403).json({ error: 'Only the account owner can do this' })
-    }
     const { templates, enabled } = req.body || {}
     if (!templates || typeof templates !== 'object' || Array.isArray(templates) || JSON.stringify(templates).length > 100_000) {
       return res.status(400).json({ error: 'Invalid templates' })
