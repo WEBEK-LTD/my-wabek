@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { checkPlanFeature, getSubAccountLink, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
+import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -100,10 +100,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const features: Features = { ...owner.features }
     for (const f of SUB_ACCOUNT_DENIED_FEATURES) features[f] = false
     features.max_sub_accounts = 0
-    features.max_messages_month = link.limits.messages
-    features.max_contacts = link.limits.contacts
-    features.max_instances = link.limits.instances
-    features.max_campaigns = link.limits.campaigns
+    // Same clamp as enforcement (checkPlanLimit): never above the owner's plan.
+    const caps = await ownerSubAccountCaps(link.ownerId).catch(() => null)
+    const cap = (v: number, c?: number) => (caps && c !== undefined ? clampSubLimit(v, c) : v)
+    features.max_messages_month = cap(link.limits.messages, caps?.messages)
+    features.max_contacts = cap(link.limits.contacts, caps?.contacts)
+    features.max_instances = cap(link.limits.instances, caps?.instances)
+    features.max_campaigns = cap(link.limits.campaigns, caps?.campaigns)
     return res.status(200).json({ plan: owner.plan, features, sub_account: true })
   }
 

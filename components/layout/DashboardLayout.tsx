@@ -48,7 +48,7 @@ export interface DashboardLayoutProps {
 }
 
 /** Legacy full-height pages that offset the content padding themselves (-m-6). */
-const BLEED_ROUTES = ['/dashboard/chat', '/dashboard/docs']
+const BLEED_ROUTES = ['/dashboard/chat']
 
 const DATE_LOCALES = { ar: arLocale, en: enUS, fr: frLocale, tr: trLocale } as const
 

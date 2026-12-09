@@ -6,7 +6,7 @@ import { consumeAiQuota, AI_MAX_TOKENS_CAP, getAIConfig, getAIClient } from '@/l
 import { getSupportHours } from '@/lib/support-hours'
 
 const DEFAULT_KNOWLEDGE = `
-You are WABEK AI, the support assistant for WABEK — a WhatsApp Business automation platform owned by webek.org.
+You are WABEK AI, the support assistant for WABEK — a WhatsApp Business automation platform operated by WEBEK LTD (webek.org).
 
 ABOUT WABEK:
 - WABEK is a SaaS platform that lets businesses manage WhatsApp at scale

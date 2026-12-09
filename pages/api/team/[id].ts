@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole, bumpTokenVersion } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { revokeMemberCreatedKeys } from '@/lib/api-key-auth'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -130,6 +131,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('id', member.user_id).eq('sub_account_of', user.userId)
       await bumpTokenVersion(member.user_id)
       await dropMemberPushTokens(db, user.userId, member.user_id)
+      // API keys and Wix store links the member created stop working with them.
+      await revokeMemberCreatedKeys(user.userId, member.user_id)
     }
 
     await db.from('team_members').delete().eq('id', id).eq('owner_id', user.userId)
