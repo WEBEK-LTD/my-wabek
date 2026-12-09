@@ -4,6 +4,7 @@ import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang } from '@/lib/i18n'
 import { Logo } from '@/components/ui/Logo'
 import { cn } from '@/components/ui/utils'
+import { StoreBadges } from '@/components/marketing/StoreBadges'
 
 export interface PublicFooterProps {
   lang?: string
@@ -96,6 +97,8 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
             ))}
           </div>
         </div>
+
+        <StoreBadges lang={lang} tone={deep ? 'deep' : 'light'} className="mt-5 justify-start" />
 
         {!hidePoweredBy && (
           <p className={cn('mt-4 text-xs', deep ? 'text-[#B5D3D0]' : 'text-muted')}>

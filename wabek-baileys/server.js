@@ -30,6 +30,8 @@ const dns      = require('dns').promises
 const net      = require('net')
 
 const PORT                = process.env.PORT              || 3001
+// Behind a reverse proxy on the same machine, set HOST=127.0.0.1 so the port isn't public.
+const HOST                = process.env.HOST || undefined
 // The API below can read QR codes and send messages from every connected
 // number, so SERVER_SECRET must be a long random value. We deliberately do
 // NOT refuse to start without one: connected WhatsApp sessions must stay
@@ -638,7 +640,7 @@ async function reportMissingSessions() {
 // ─── Routes ───────────────────────────────────────────────
 
 app.get('/health', (req, res) => {
-  // Unauthenticated: just liveness for Railway. Details need X-Secret.
+  // Unauthenticated: just liveness. Details need X-Secret.
   if (!isAuthed(req)) return res.json({ ok: true })
   const list = [...sessions.entries()].map(([id, s]) => ({ id, connected: s.connected, phoneNumber: s.phoneNumber, hasQR: !!s.qr }))
   res.json({
@@ -801,8 +803,8 @@ app.get('/instances', auth, (req, res) => {
   })
 })
 
-app.listen(PORT, async () => {
-  console.log(`WABEK Baileys Server v7 — port ${PORT}`)
+app.listen(PORT, HOST, async () => {
+  console.log(`WABEK Baileys Server v7 — ${HOST || '*'}:${PORT}`)
   console.log(`Sessions: disk=${SESSIONS_DIR} + Supabase backup=${SUPABASE_URL ? '✅' : '⚠️ not configured'}`)
   if (!WABEK_EVENTS_URL) console.warn('⚠️  WABEK_EVENTS_URL not set')
   if (!SESSIONS_PERSISTENT && !(SUPABASE_URL && SUPABASE_KEY)) {

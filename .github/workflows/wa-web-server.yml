@@ -1,0 +1,114 @@
+# WhatsApp Web (QR) server on WEBEK's own WHM/cPanel server instead of Railway.
+# GitHub → Actions → "WhatsApp Web server" → Run workflow.
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   WA_HOST_SSH_KEY      root's private SSH key (WHM → Security Center → Manage root's SSH Keys)
+#   WA_HOST_ADDR         the server, e.g. host.webek.org
+#   WA_HOST_SSH_PORT     optional, default 22
+#   WA_HOST_KNOWN_HOSTS  optional, the server's host key line (printed by the first run) — recommended
+#   WA_WEB_ENV           the server settings: Railway → wabek-baileys → Variables → Raw Editor → copy all
+#
+# Actions: install (code + service + https://<domain>; restarts it only if already running)
+#          start · restart · stop · status · logs
+# Pushes to main that touch wabek-baileys/ run "install" automatically.
+name: WhatsApp Web server
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Action
+        type: choice
+        options: [install, start, restart, status, logs, stop]
+        default: install
+      domain:
+        description: Server address (subdomain on the cPanel server)
+        type: string
+        default: wa.webek.org
+  push:
+    branches: [main]
+    paths: ['wabek-baileys/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wa-web-server
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ACTION: ${{ inputs.action || 'install' }}
+      DOMAIN: ${{ inputs.domain || 'wa.webek.org' }}
+      SSH_KEY: ${{ secrets.WA_HOST_SSH_KEY }}
+      SSH_HOST: ${{ secrets.WA_HOST_ADDR }}
+      SSH_PORT: ${{ secrets.WA_HOST_SSH_PORT }}
+      KNOWN_HOSTS: ${{ secrets.WA_HOST_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the secrets
+        id: check
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$SSH_HOST" ]; then
+            if [ "${{ github.event_name }}" = push ]; then
+              echo "::notice::WA_HOST_SSH_KEY / WA_HOST_ADDR not set yet: nothing deployed."
+              echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "::error::Add the WA_HOST_SSH_KEY and WA_HOST_ADDR secrets first."; exit 1
+          fi
+          case "$DOMAIN" in *[!a-z0-9.-]*|*..*|.*|*.) echo "::error::Invalid domain $DOMAIN"; exit 1 ;; esac
+
+      - name: SSH setup
+        if: steps.check.outputs.skip != '1'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_host && chmod 600 ~/.ssh/id_host
+          PORT=${SSH_PORT:-22}
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts; CHECK=yes
+          else
+            ssh-keyscan -p "$PORT" -t ed25519,ecdsa,rsa "$SSH_HOST" 2>/dev/null > ~/.ssh/known_hosts
+            echo "::warning::WA_HOST_KNOWN_HOSTS is not set. Save this line as that secret to pin the server's key:"
+            grep -m1 ed25519 ~/.ssh/known_hosts || head -1 ~/.ssh/known_hosts
+            CHECK=yes
+          fi
+          cat > ~/.ssh/config <<EOF
+          Host wabek-host
+            HostName $SSH_HOST
+            Port $PORT
+            User root
+            IdentityFile ~/.ssh/id_host
+            IdentitiesOnly yes
+            StrictHostKeyChecking $CHECK
+            ServerAliveInterval 20
+          EOF
+          ssh wabek-host 'echo "Connected to $(hostname) — $(. /etc/os-release && echo $PRETTY_NAME) — cPanel $(cat /usr/local/cpanel/version 2>/dev/null || echo ?)"'
+
+      - name: Upload
+        if: steps.check.outputs.skip != '1'
+        env:
+          WA_WEB_ENV: ${{ secrets.WA_WEB_ENV }}
+        run: |
+          set -euo pipefail
+          ssh wabek-host 'umask 077 && rm -rf /root/.wabek-deploy && mkdir -p /root/.wabek-deploy'
+          ssh wabek-host 'cat > /root/.wabek-deploy/remote.sh' < wabek-baileys/deploy/remote.sh
+          if [ "$ACTION" = install ]; then
+            tar -czf /tmp/code.tgz -C wabek-baileys --exclude=deploy --exclude=node_modules --exclude=sessions .
+            ssh wabek-host 'cat > /root/.wabek-deploy/code.tgz' < /tmp/code.tgz
+            if [ -n "$WA_WEB_ENV" ]; then printf '%s\n' "$WA_WEB_ENV" | ssh wabek-host 'cat > /root/.wabek-deploy/env'; fi
+          fi
+
+      - name: ${{ env.ACTION }}
+        if: steps.check.outputs.skip != '1'
+        run: ssh wabek-host "bash /root/.wabek-deploy/remote.sh '$ACTION' '$DOMAIN' < /dev/null"
+
+      - name: Clean up
+        if: always() && steps.check.outputs.skip != '1'
+        run: |
+          ssh wabek-host 'rm -rf /root/.wabek-deploy' || true
+          rm -f ~/.ssh/id_host
