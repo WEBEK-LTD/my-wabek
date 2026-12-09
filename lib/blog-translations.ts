@@ -1388,7 +1388,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <ul>
   <li>مدعومة رسميًا ومتوافقة مع شروط Meta</li>
   <li>لا حاجة لبقاء الهاتف متصلًا، فكل شيء يعمل عبر خوادم Meta</li>
-  <li>حدود يومية مرتفعة (1,000 محادثة مجانية شهريًا، وعدد غير محدود مقابل الدفع)</li>
+  <li>حدود إرسال ترتفع تلقائيًا ما دام الرقم يحافظ على تقييم جودة جيد</li>
   <li>إمكانية استخدام قوالب الرسائل للمراسلة الاستباقية</li>
   <li>علامة التوثيق الخضراء للأنشطة المؤهلة</li>
   <li>إيصال أفضل للرسائل وموثوقية أعلى</li>
@@ -1398,7 +1398,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <h3>القيود</h3>
 <ul>
   <li>تتطلب إعداد حساب أعمال على Meta وتوثيقه</li>
-  <li>تسعير لكل محادثة بعد تجاوز الحصة المجانية</li>
+  <li>رسائل القوالب مدفوعة لكل رسالة (يختلف السعر بحسب الدولة ونوع القالب)</li>
   <li>الرسائل الصادرة (إلى من لم يراسلك أولًا) تتطلب قوالب معتمدة</li>
   <li>لا يمكن أن يكون رقم الهاتف مستخدمًا بالفعل في واتساب الشخصي</li>
 </ul>
@@ -1408,14 +1408,14 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 
 <h2>أسعار Cloud API في 2026</h2>
 
-<p>تسعير Meta القائم على المحادثات في 2026:</p>
+<p>منذ يوليو 2025 تحاسب Meta على كل رسالة قالب يتم تسليمها بدلًا من المحاسبة على المحادثة:</p>
 <ul>
-  <li><strong>الحصة المجانية</strong> — 1,000 محادثة شهريًا لكل نشاط تجاري (بعد رفعها مؤخرًا من 250)</li>
-  <li><strong>المحادثات التي يبدأها المستخدم</strong> — يراسلك العميل أولًا. سعر أقل (نحو 0.003 إلى 0.015 دولار لكل محادثة بحسب الدولة)</li>
-  <li><strong>المحادثات التي يبدأها النشاط التجاري</strong> — تراسل أنت العميل أولًا. سعر أعلى (نحو 0.005 إلى 0.025 دولار لكل محادثة بحسب الدولة)</li>
+  <li><strong>ردود خدمة العملاء</strong> — مجانية. أي رسالة غير القوالب ترسلها خلال 24 ساعة من آخر رسالة للعميل لا تكلّف شيئًا.</li>
+  <li><strong>قوالب الخدمات</strong> (تحديثات الطلبات والتذكيرات) — مجانية إذا أُرسلت داخل نافذة الـ 24 ساعة، ومدفوعة خارجها.</li>
+  <li><strong>قوالب التسويق والمصادقة</strong> — مدفوعة دائمًا لكل رسالة. يختلف السعر بحسب دولة المستلم، وتنشره Meta في صفحة الأسعار الخاصة بها.</li>
 </ul>
 
-<p>بالنسبة لمعظم الشركات الصغيرة والمتوسطة، تغطي الحصة المجانية أغلب المحادثات، ولا تبدأ المحادثات المدفوعة إلا لدى الشركات ذات الحجم الكبير.</p>
+<p>إذا كانت أغلب محادثاتك على واتساب يبدأها العملاء، فردودك عليهم لا تكلّف شيئًا. تبدأ التكلفة عندما ترسل قوالب تسويقية أو إشعارات استباقية، لذا راجع أسعار Meta الحالية للدول التي تستهدفها قبل التخطيط لأي حملة.</p>
 
 <h2>مقارنة جنبًا إلى جنب</h2>
 
@@ -1429,7 +1429,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <tr><td>يجب أن يبقى الهاتف متصلًا</td><td>نعم</td><td>لا</td></tr>
 <tr><td>الحد اليومي للرسائل</td><td>نحو 500 إلى 1,000</td><td>غير محدود</td></tr>
 <tr><td>انتهاء الجلسة</td><td>أحيانًا</td><td>أبدًا</td></tr>
-<tr><td>تكلفة الرسالة</td><td>لا شيء</td><td>بعد الحصة المجانية</td></tr>
+<tr><td>تكلفة الرسالة</td><td>لا شيء</td><td>رسائل القوالب فقط</td></tr>
 <tr><td>التوافق مع الشروط</td><td>منطقة رمادية</td><td>متوافق تمامًا</td></tr>
 <tr><td>الموثوقية</td><td>جيدة</td><td>ممتازة</td></tr>
 <tr><td>شارة التوثيق</td><td>لا</td><td>نعم (للمؤهلين)</td></tr>
@@ -1490,7 +1490,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <ul>
   <li>Officiellement prise en charge et conforme aux conditions de Meta</li>
   <li>Aucun téléphone à garder connecté : tout passe par les serveurs de Meta</li>
-  <li>Limites quotidiennes élevées (1 000 conversations gratuites par mois, illimitées en payant)</li>
+  <li>Des limites d'envoi qui augmentent automatiquement tant que votre numéro garde une bonne note de qualité</li>
   <li>Accès aux modèles de messages (templates) pour les envois proactifs</li>
   <li>Coche verte de vérification pour les entreprises éligibles</li>
   <li>Meilleure délivrabilité et meilleure fiabilité</li>
@@ -1500,7 +1500,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <h3>Limites</h3>
 <ul>
   <li>Nécessite la création et la vérification d'un compte Meta Business</li>
-  <li>Tarification par conversation au-delà du palier gratuit</li>
+  <li>Les messages modèles sont facturés à l'unité (tarif selon le pays et la catégorie)</li>
   <li>Les messages sortants (vers des personnes qui ne vous ont pas écrit en premier) nécessitent des modèles approuvés</li>
   <li>Le numéro ne peut pas déjà être utilisé sur un WhatsApp personnel</li>
 </ul>
@@ -1510,14 +1510,14 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 
 <h2>Tarifs de la Cloud API en 2026</h2>
 
-<p>La tarification de Meta basée sur les conversations en 2026 :</p>
+<p>Depuis juillet 2025, Meta facture chaque message modèle livré, et non plus chaque conversation :</p>
 <ul>
-  <li><strong>Palier gratuit</strong> — 1 000 conversations par mois et par entreprise (récemment relevé de 250)</li>
-  <li><strong>Conversations initiées par l'utilisateur</strong> — le client vous écrit en premier. Tarif plus bas (environ 0,003 à 0,015 $ par conversation selon le pays)</li>
-  <li><strong>Conversations initiées par l'entreprise</strong> — vous écrivez en premier au client. Tarif plus élevé (environ 0,005 à 0,025 $ par conversation selon le pays)</li>
+  <li><strong>Réponses du service client</strong> — gratuites. Tout message non modèle envoyé dans les 24 heures suivant le dernier message du client ne coûte rien.</li>
+  <li><strong>Modèles utilitaires</strong> (suivi de commande, rappels) — gratuits s'ils sont envoyés dans cette fenêtre de 24 heures, payants en dehors.</li>
+  <li><strong>Modèles marketing et d'authentification</strong> — toujours facturés à l'unité. Le tarif dépend du pays du destinataire et figure sur la page de tarification de Meta.</li>
 </ul>
 
-<p>Pour la plupart des TPE et PME, le palier gratuit couvre la majorité des conversations. Les conversations payantes ne concernent que les entreprises à fort volume.</p>
+<p>Si la plupart de vos échanges WhatsApp viennent de clients qui vous écrivent, vos réponses ne coûtent rien. Les frais commencent quand vous envoyez des modèles marketing ou des notifications proactives : vérifiez les tarifs actuels de Meta pour vos pays avant de planifier une campagne.</p>
 
 <h2>Comparatif</h2>
 
@@ -1531,7 +1531,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <tr><td>Téléphone toujours connecté</td><td>Oui</td><td>Non</td></tr>
 <tr><td>Limite quotidienne de messages</td><td>~500 à 1 000</td><td>Illimitée</td></tr>
 <tr><td>Expiration de session</td><td>Occasionnelle</td><td>Jamais</td></tr>
-<tr><td>Coût par message</td><td>Aucun</td><td>Au-delà du palier gratuit</td></tr>
+<tr><td>Coût par message</td><td>Aucun</td><td>Messages modèles uniquement</td></tr>
 <tr><td>Conformité aux conditions</td><td>Zone grise</td><td>Entièrement conforme</td></tr>
 <tr><td>Fiabilité</td><td>Bonne</td><td>Excellente</td></tr>
 <tr><td>Badge vérifié</td><td>Non</td><td>Oui (si éligible)</td></tr>
@@ -1592,7 +1592,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <ul>
   <li>Resmî olarak desteklenir ve Meta şartlarıyla uyumludur</li>
   <li>Telefonun bağlı kalması gerekmez; her şey Meta'nın sunucularında çalışır</li>
-  <li>Yüksek günlük limitler (ayda 1.000 ücretsiz konuşma, ödeme ile sınırsız)</li>
+  <li>Numaranız iyi bir kalite puanını korudukça otomatik olarak artan gönderim limitleri</li>
   <li>Proaktif mesajlaşma için mesaj şablonlarına erişim</li>
   <li>Uygun işletmeler için yeşil doğrulama işareti</li>
   <li>Daha iyi teslim oranı ve güvenilirlik</li>
@@ -1602,7 +1602,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <h3>Sınırlamalar</h3>
 <ul>
   <li>Meta Business hesabı kurulumu ve doğrulaması gerektirir</li>
-  <li>Ücretsiz kotadan sonra konuşma başına ücretlendirme</li>
+  <li>Şablon mesajlar mesaj başına ücretlendirilir (ücret ülkeye ve kategoriye göre değişir)</li>
   <li>Giden mesajlar (size önce yazmamış kişilere) onaylı şablon gerektirir</li>
   <li>Telefon numarası halihazırda kişisel WhatsApp'ta kullanılıyor olamaz</li>
 </ul>
@@ -1612,14 +1612,14 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 
 <h2>2026 Cloud API Fiyatlandırması</h2>
 
-<p>Meta'nın 2026'daki konuşma bazlı fiyatlandırması:</p>
+<p>Temmuz 2025'ten beri Meta, konuşma başına değil, teslim edilen her şablon mesaj başına ücret alıyor:</p>
 <ul>
-  <li><strong>Ücretsiz kota</strong> — İşletme başına ayda 1.000 konuşma (kısa süre önce 250'den artırıldı)</li>
-  <li><strong>Kullanıcının başlattığı konuşmalar</strong> — Müşteri size önce yazar. Daha düşük ücret (ülkeye göre konuşma başına yaklaşık 0,003-0,015 $)</li>
-  <li><strong>İşletmenin başlattığı konuşmalar</strong> — Müşteriye önce siz yazarsınız. Daha yüksek ücret (ülkeye göre konuşma başına yaklaşık 0,005-0,025 $)</li>
+  <li><strong>Müşteri hizmetleri yanıtları</strong> — ücretsiz. Müşterinin son mesajından sonraki 24 saat içinde gönderdiğiniz şablon dışı her mesaj ücretsizdir.</li>
+  <li><strong>Hizmet şablonları</strong> (sipariş güncellemeleri, hatırlatmalar) — bu 24 saatlik pencere içinde gönderilirse ücretsiz, dışında ücretli.</li>
+  <li><strong>Pazarlama ve kimlik doğrulama şablonları</strong> — her zaman mesaj başına ücretli. Ücret alıcının ülkesine göre değişir ve Meta'nın fiyat sayfasında yayınlanır.</li>
 </ul>
 
-<p>Çoğu KOBİ için ücretsiz kota konuşmaların büyük bölümünü karşılar. Ücretli konuşmalar yalnızca yüksek hacimli işletmelerde devreye girer.</p>
+<p>WhatsApp trafiğinizin çoğu size yazan müşterilerden geliyorsa yanıtlarınız ücretsizdir. Maliyet, pazarlama şablonları veya proaktif bildirimler gönderdiğinizde başlar; bir kampanya planlamadan önce hedef ülkeleriniz için Meta'nın güncel ücretlerini kontrol edin.</p>
 
 <h2>Yan Yana Karşılaştırma</h2>
 
@@ -1633,7 +1633,7 @@ Mevcut fiyatınızla yenilemek için buraya tıklayın: {{renewal_link}}
 <tr><td>Telefon açık kalmalı</td><td>Evet</td><td>Hayır</td></tr>
 <tr><td>Günlük mesaj limiti</td><td>~500-1.000</td><td>Sınırsız</td></tr>
 <tr><td>Oturum süresinin dolması</td><td>Ara sıra</td><td>Asla</td></tr>
-<tr><td>Mesaj başına maliyet</td><td>Yok</td><td>Ücretsiz kotadan sonra</td></tr>
+<tr><td>Mesaj başına maliyet</td><td>Yok</td><td>Yalnızca şablon mesajlar</td></tr>
 <tr><td>Şartlara uyum</td><td>Gri alan</td><td>Tamamen uyumlu</td></tr>
 <tr><td>Güvenilirlik</td><td>İyi</td><td>Mükemmel</td></tr>
 <tr><td>Doğrulanmış rozet</td><td>Hayır</td><td>Evet (uygunsa)</td></tr>

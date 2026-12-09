@@ -545,7 +545,7 @@ To renew at your current rate, click here: {{renewal_link}}
 <ul>
   <li>Officially supported and compliant with Meta's terms</li>
   <li>No phone needs to stay connected — runs through Meta's servers</li>
-  <li>High daily limits (1,000 conversations free per month, unlimited with payment)</li>
+  <li>Sending limits that grow automatically as your number keeps a good quality rating</li>
   <li>Access to message templates for proactive messaging</li>
   <li>Green verified tick for eligible businesses</li>
   <li>Better deliverability and reliability</li>
@@ -555,7 +555,7 @@ To renew at your current rate, click here: {{renewal_link}}
 <h3>Limitations</h3>
 <ul>
   <li>Requires Meta Business account setup and verification</li>
-  <li>Per-conversation pricing after the free tier</li>
+  <li>Template messages are paid per message (rates vary by country and category)</li>
   <li>Outbound messages (to people who haven't messaged you first) require approved templates</li>
   <li>Phone number can't already be on personal WhatsApp</li>
 </ul>
@@ -565,14 +565,14 @@ To renew at your current rate, click here: {{renewal_link}}
 
 <h2>2026 Cloud API Pricing</h2>
 
-<p>Meta's conversation-based pricing in 2026:</p>
+<p>Since July 2025, Meta charges per delivered template message instead of per conversation:</p>
 <ul>
-  <li><strong>Free tier</strong> — 1,000 conversations per month per business (recently expanded from 250)</li>
-  <li><strong>User-initiated conversations</strong> — Customer messages you first. Lower rate (~$0.003-0.015 per conversation depending on country)</li>
-  <li><strong>Business-initiated conversations</strong> — You message the customer first. Higher rate (~$0.005-0.025 per conversation depending on country)</li>
+  <li><strong>Customer service replies</strong> — free. Any non-template message you send within 24 hours of the customer's last message costs nothing.</li>
+  <li><strong>Utility templates</strong> (order updates, reminders) — free when sent inside that 24-hour window, paid outside it.</li>
+  <li><strong>Marketing and authentication templates</strong> — always paid per message. Rates depend on the recipient's country and are published on Meta's pricing page.</li>
 </ul>
 
-<p>For most SMBs, the free tier covers the majority of conversations. Paid conversations only kick in for high-volume businesses.</p>
+<p>If most of your WhatsApp traffic is customers writing to you, your replies cost nothing. Spending starts when you send marketing templates or proactive notifications, so check Meta's current rates for your countries before planning a campaign.</p>
 
 <h2>Side-by-Side Comparison</h2>
 
@@ -586,7 +586,7 @@ To renew at your current rate, click here: {{renewal_link}}
 <tr><td>Phone stays on</td><td>Yes</td><td>No</td></tr>
 <tr><td>Daily message limit</td><td>~500-1,000</td><td>Unlimited</td></tr>
 <tr><td>Session expiry</td><td>Occasional</td><td>Never</td></tr>
-<tr><td>Per-message cost</td><td>None</td><td>After free tier</td></tr>
+<tr><td>Per-message cost</td><td>None</td><td>Template messages only</td></tr>
 <tr><td>Terms compliance</td><td>Grey area</td><td>Fully compliant</td></tr>
 <tr><td>Reliability</td><td>Good</td><td>Excellent</td></tr>
 <tr><td>Verified badge</td><td>No</td><td>Yes (eligible)</td></tr>

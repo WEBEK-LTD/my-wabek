@@ -76,7 +76,7 @@ export function PostMeta({ post, className }: { post: BlogPost; className?: stri
     <span className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted', className)}>
       <time dateTime={new Date(post.date).toString() !== 'Invalid Date' ? new Date(post.date).toISOString().slice(0, 10) : undefined}>{formatPostDate(post.date, lang)}</time>
       <span aria-hidden="true">·</span>
-      <span className="inline-flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtNumber(minutes)} {t('blog_min_read')}</span>
+      <span className="inline-flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtNumber(minutes)} {t(minutes >= 3 && minutes <= 10 ? 'blog_min_read_few' : 'blog_min_read')}</span>
     </span>
   )
 }
