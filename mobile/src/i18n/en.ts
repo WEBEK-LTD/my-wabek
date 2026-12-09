@@ -380,7 +380,7 @@ const en = {
   last_active: 'Last active {when}',
   no_devices: 'No trusted devices.',
   delete_title: 'Delete your account',
-  delete_warning: 'Your account is suspended right away and then deleted with its data: numbers, contacts, chats and campaigns. This can’t be undone. An active subscription is cancelled.',
+  delete_warning: 'Your account is suspended right away and then deleted with its data: numbers, contacts, chats and campaigns. This can’t be undone. A subscription bought on the website is cancelled; an App Store subscription is not — cancel it in your iPhone’s Settings → Apple ID → Subscriptions.',
   delete_type: 'Type DELETE to confirm',
   delete_confirm_word: 'DELETE',
   delete_password: 'Your password',

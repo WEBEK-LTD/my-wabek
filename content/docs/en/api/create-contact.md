@@ -30,7 +30,7 @@ Creates a contact, or updates it if the same number already exists in your accou
 | `email` | string | No | Email |
 | `tags` | string[] | No | Tags |
 
-> **Warning:** When updating an existing contact, its tags are replaced with the list you send. If you omit `tags`, the contact's tags are cleared. Always send the full list of tags.
+> **Warning:** When updating an existing contact, its tags are replaced with the list you send — send the full list. Fields you omit (`name`, `email`, `tags`) keep their current values.
 
 > **Note:** The number is stored exactly as you send it, without normalization. Send numbers in one consistent format (digits only with country code, no `+` or spaces), or the same customer may end up as two contacts.
 
@@ -50,9 +50,17 @@ Creates a contact, or updates it if the same number already exists in your accou
     "opted_out": false,
     "created_at": "2026-11-16T10:00:00.000Z",
     "updated_at": "2026-11-16T10:00:00.000Z"
-  }
+  },
+  "created": true
 }
 ```
+
+| Field | Type | Description |
+|---|---|---|
+| `contact` | object | The saved contact |
+| `created` | boolean | `true` when a new contact was created, `false` when an existing contact with this number was updated |
+
+A new contact counts toward your plan's contact limit (an update doesn't). The `contact_created` [outgoing webhook](/docs/api/outgoing-webhooks) fires only when `created` is `true`.
 
 ## Errors
 
@@ -60,6 +68,7 @@ Creates a contact, or updates it if the same number already exists in your accou
 |---|---|---|
 | `400` | `phone required` | Missing number |
 | `401` | `Invalid API key` | Invalid key |
+| `403` | `Contact limit reached: your plan allows 500 contacts. Upgrade your plan to add more.` (code `plan_limit`, with `upgrade_required: true` and `limit`) | New contact, but your plan's contact limit is reached. Also `plan_no_api` / `permission_denied` |
 | `429` | `Too many requests` | Request limit exceeded |
 | `500` | `Failed to save contact` | Could not save |
 

@@ -22,6 +22,7 @@ Requires a plan with API access (otherwise `403` `plan_no_api`) and, for keys wi
 |---|---|
 | `X-API-Key` | Your key (or `Authorization: Bearer <key>`) |
 | `Content-Type` | `application/json` |
+| `Idempotency-Key` | Optional. A unique value per message (8–100 characters: letters, digits, `. _ : -`). If a request is retried with the same key within 24 hours, the first result is returned (with `"idempotent_replay": true`) and the message is not sent twice. |
 
 ## Request body
 
@@ -29,7 +30,7 @@ Requires a plan with API access (otherwise `403` `plan_no_api`) and, for keys wi
 |---|---|---|---|
 | `to` | string | Yes | Recipient number in international format, digits only with country code (for example `966500000000`). `phone` is accepted as an alias. |
 | `message` | string | Yes | Message text. |
-| `instance_id` | string | No | ID of the sending number. If omitted, the oldest connected number on your account is used. |
+| `instance_id` | string | No | ID of the sending number. If omitted, your **default** number is used when it is connected, otherwise your oldest connected number. |
 | `template` | string | No | Name of an approved template used if the recipient is outside the 24-hour window (Cloud API). |
 | `template_params` | object or array | No | Template body parameters, used with `template`: an object for named parameters (`{"customer_name": "Sara"}`) or an array for positional ones (`["Sara", "1042"]` → `{{1}}`, `{{2}}`). |
 | `template_language` | string | No | The template's approved language code exactly as shown in WhatsApp Manager (for example `ar`, `en`, `en_US`). |
@@ -69,6 +70,7 @@ Templates are tried in `template_language` first (when given), then `ar`, `en` a
 |---|---|---|
 | `success` | boolean | `true` when the message was accepted for sending |
 | `message_id` | string or null | WhatsApp's message ID (may be `null` for some WhatsApp Web messages) |
+| `idempotent_replay` | boolean | Only present (`true`) when this is the stored result of an earlier request with the same `Idempotency-Key` |
 
 The message is saved in the inbox as an outbound message.
 
@@ -80,6 +82,7 @@ The message is saved in the inbox as an outbound message.
 | `401` | `{"error": "Invalid API key"}` | Invalid key |
 | `403` | `{"error": "Recipient has opted out", "code": "opted_out"}` | Plan limit, opt-out or block; also `plan_no_api` / `permission_denied` |
 | `404` | `{"error": "No connected WhatsApp instance"}` | No number on the account |
+| `409` | `{"error": "A request with this Idempotency-Key is still in progress", "code": "idempotency_in_progress"}` | Another request with the same `Idempotency-Key` hasn't finished yet. Wait, then retry with the same key |
 | `422` | See below | Outside the window and every template attempt failed |
 | `429` | `{"error": "Too many requests", "code": "rate_limited", "retryAfter": 60}` + `Retry-After` header | Request limit exceeded |
 | `502` | `{"error": "Failed to send message", "detail": "..."}` | The WhatsApp provider rejected the message |
