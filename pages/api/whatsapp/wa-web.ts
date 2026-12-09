@@ -3,9 +3,11 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
 import { callWAServer, isValidInstanceId } from '@/lib/wa-web'
+import { getAllowedInstances, memberMayUseInstance } from '@/lib/inbox-access'
 import { v4 as uuidv4 } from 'uuid'
 
 const PUBLIC_COLUMNS = 'id, user_id, status, qr_code, phone_number, display_name, instance_type, type'
+const STALE_PENDING_MS = 30 * 60 * 1000
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'instances')
@@ -14,7 +16,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const WA_SERVER = process.env.WA_WEB_SERVER_URL
 
-  /** The caller's own instance, or null. Every action goes through this. */
+  /**
+   * The caller's own instance, or null. Every action goes through this.
+   * Team members limited to some numbers (Team → Inboxes) only reach those.
+   */
   const ownInstance = async (instanceId: unknown) => {
     if (!isValidInstanceId(instanceId)) return null
     const { data } = await db
@@ -23,7 +28,41 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('id', instanceId)
       .eq('user_id', user.userId)
       .maybeSingle()
+    if (data && !(await memberMayUseInstance(db, user, data.id))) return null
     return data
+  }
+
+  /** A member limited to some numbers keeps access to the number they just created. */
+  const grantCreator = async (id: string) => {
+    if (!user.actualUserId) return
+    const allowed = await getAllowedInstances(db, user.actualUserId, user.userId)
+    if (allowed) await db.from('team_member_instances').insert({ member_user_id: user.actualUserId, instance_id: id })
+  }
+
+  /** Drop a never-linked WA Web row (phone still 'pending') and its server session. */
+  const removeUnlinked = async (id: string) => {
+    if (WA_SERVER) { try { await callWAServer(`/instance/${id}/disconnect`, {}) } catch {} }
+    await db.from('whatsapp_instances').delete()
+      .eq('id', id).eq('user_id', user.userId).eq('instance_type', 'wa_web').eq('phone_number', 'pending').neq('status', 'connected')
+  }
+
+  /**
+   * QR / pairing attempts that were never completed must not keep counting
+   * against the plan's number limit: rows still waiting for a scan after
+   * STALE_PENDING_MS are removed before a new number is created.
+   */
+  const cleanupStalePending = async () => {
+    try {
+      const cutoff = new Date(Date.now() - STALE_PENDING_MS).toISOString()
+      const { data: stale } = await db.from('whatsapp_instances').select('id')
+        .eq('user_id', user.userId).eq('instance_type', 'wa_web').eq('phone_number', 'pending')
+        .in('status', ['qr_pending', 'initializing', 'pending', 'disconnected'])
+        .lt('created_at', cutoff)
+        .limit(20)
+      for (const r of stale || []) await removeUnlinked(r.id as string)
+    } catch (e) {
+      console.error('[wa-web] stale cleanup failed:', e instanceof Error ? e.message : e)
+    }
   }
 
   // GET — get QR / status
@@ -71,7 +110,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         })
       }
 
-      // Plan limit applies to CREATING instances only (existing ones keep working)
+      // Plan limit applies to CREATING instances only (existing ones keep working).
+      // Abandoned QR attempts older than 30 minutes are cleared first.
+      await cleanupStalePending()
       const limit = await checkInstanceCreateAllowed(user.userId)
       if (!limit.allowed) return res.status(403).json({ error: limit.error, code: 'PLAN_LIMIT' })
 
@@ -92,6 +133,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         console.error('[wa-web] create instance failed:', error.message)
         return res.status(500).json({ error: 'Failed to create instance' })
       }
+      await grantCreator(newId)
 
       // Request QR from Railway server
       try {
@@ -117,13 +159,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         await db.from('whatsapp_instances').delete().eq('id', newId)
         return res.status(503).json({
           error: 'Cannot connect to WA Web server',
+          code: 'wa_server_unreachable',
           message: 'Cannot reach the WhatsApp Web server. Make sure it is running and WA_WEB_SERVER_URL is correct.',
         })
       }
     }
 
     if (action === 'request_qr' && instanceId) {
-      if (!WA_SERVER) return res.status(400).json({ error: 'WA_WEB_SERVER_URL not configured in Netlify' })
+      if (!WA_SERVER) return res.status(400).json({ error: 'WA_WEB_SERVER_URL not configured in Netlify', code: 'WA_WEB_NOT_CONFIGURED', configured: false })
       const instance = await ownInstance(instanceId)
       if (!instance) return res.status(404).json({ error: 'Instance not found' })
 
@@ -141,7 +184,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         })
       } catch (err) {
         console.error('[wa-web] request_qr failed:', err instanceof Error ? err.message : err)
-        return res.status(503).json({ error: 'Cannot reach WA Web server' })
+        return res.status(503).json({ error: 'Cannot reach WA Web server', code: 'wa_server_unreachable' })
       }
     }
 
@@ -160,6 +203,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (instanceId && !instance) return res.status(404).json({ error: 'Instance not found' })
       let created = false
       if (!instance) {
+        await cleanupStalePending()
         const limit = await checkInstanceCreateAllowed(user.userId)
         if (!limit.allowed) return res.status(403).json({ error: limit.error, code: 'PLAN_LIMIT' })
         const { data, error } = await db.from('whatsapp_instances').insert({
@@ -176,6 +220,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           return res.status(500).json({ error: 'Failed to create instance' })
         }
         instance = data
+        await grantCreator(data.id)
         created = true
       }
 
@@ -190,6 +235,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (created) await db.from('whatsapp_instances').delete().eq('id', instance.id).eq('user_id', user.userId)
         return res.status(502).json({ error: 'Could not get a linking code. Try again or use the QR code.', code: 'pairing_failed' })
       }
+    }
+
+    // The QR dialog was closed before the number was linked: remove the
+    // attempt (only a row that never connected; a linked number is kept).
+    if (action === 'abandon' && instanceId) {
+      const instance = await ownInstance(instanceId)
+      if (!instance) return res.status(404).json({ error: 'Instance not found', code: 'not_found' })
+      if (instance.instance_type !== 'wa_web' || instance.status === 'connected' || instance.phone_number !== 'pending') {
+        return res.status(200).json({ success: true, removed: false })
+      }
+      await removeUnlinked(instance.id)
+      return res.status(200).json({ success: true, removed: true })
     }
 
     if (action === 'disconnect' && instanceId) {

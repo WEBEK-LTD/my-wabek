@@ -39,7 +39,8 @@ export const isWebInstance = (i: Instance) => i.instance_type === 'wa_web'
 
 export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDefault, onFixWebhook, fixingWebhook }: {
   inst: Instance
-  onDelete: (inst: Instance) => void
+  /** Omitted for view-only team members. */
+  onDelete?: (inst: Instance) => void
   onReconnect?: (inst: Instance) => void
   reconnecting?: boolean
   /** Make this the account's default sending number. */
@@ -94,7 +95,7 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDef
             ...(!inst.is_default && onSetDefault ? [{ label: t('setDefault'), icon: StarIcon, onClick: () => onSetDefault(inst) }] : []),
             ...(!web && inst.waba_id && onFixWebhook ? [{ label: t('fixWebhook'), icon: WrenchScrewdriverIcon, onClick: () => onFixWebhook(inst) }] : []),
             ...(canReconnect && onReconnect ? [{ label: inst.status === 'qr_pending' ? t('showQr') : t('reconnect'), icon: QrCodeIcon, onClick: () => onReconnect(inst) }] : []),
-            { label: t('deleteNumber'), icon: TrashIcon, danger: true, divider: true, onClick: () => onDelete(inst) },
+            ...(onDelete ? [{ label: t('deleteNumber'), icon: TrashIcon, danger: true, divider: true, onClick: () => onDelete(inst) }] : []),
           ]}
         />
       </div>

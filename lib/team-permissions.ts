@@ -79,6 +79,23 @@ export function presetOf(role: MemberRoleName, stored: unknown): PermPreset {
 export const levelAllows = (have: PermLevel | undefined, need: 'view' | 'edit') =>
   need === 'view' ? have === 'view' || have === 'edit' : have === 'edit'
 
+/**
+ * Dashboard side: whether the signed-in person (the /api/auth/me user) may
+ * `need` in `group`. Owners and team admins always may; members without stored
+ * levels get their role's legacy levels.
+ */
+export function userCan(
+  u: { sub_account_of?: string | null; member_role?: string | null; member_permissions?: Partial<Record<string, PermLevel>> | null } | null | undefined,
+  group: PermGroup,
+  need: 'view' | 'edit',
+): boolean {
+  if (!u || !u.sub_account_of) return true
+  const role: MemberRoleName = u.member_role === 'admin' || u.member_role === 'agent' ? u.member_role : 'viewer'
+  if (role === 'admin') return true
+  const perms = (u.member_permissions as PermissionMap | null | undefined) || effectivePermissions(role, null)
+  return levelAllows(perms[group], need)
+}
+
 // ── Dashboard pages ──────────────────────────────────────────────────────────
 // Which group a dashboard route belongs to. Routes not listed are personal or
 // always visible (overview, profile, notifications, support, docs).
