@@ -34,8 +34,11 @@ export default function NotificationsPage() {
   const { t, lang, locale, fmtRelative } = useT(messages)
   const [filter, setFilter] = useState('all')
 
-  const { data, isLoading, isError, refetch, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<NotifPage>('notifications-all',
-    ({ pageParam }) => axios.get(`/api/notifications?limit=50${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`).then(r => r.data),
+  // The Unread tab is filtered on the server (own pages, own "load more").
+  const unreadOnly = filter === 'unread'
+  const listKey = ['notifications-all', unreadOnly]
+  const { data, isLoading, isError, refetch, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<NotifPage>(listKey,
+    ({ pageParam }) => axios.get(`/api/notifications?limit=50${unreadOnly ? '&unread=1' : ''}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`).then(r => r.data),
     { getNextPageParam: last => last?.next_before || undefined })
   const notifications: Notification[] = (data?.pages || []).flatMap(p => p.notifications || [])
 
@@ -55,14 +58,14 @@ export default function NotificationsPage() {
     (id: string) => axios.delete('/api/notifications', { data: { id } }),
     {
       onMutate: async (id: string) => {
-        await qc.cancelQueries('notifications-all')
-        const prev = qc.getQueryData<any>('notifications-all')
-        qc.setQueryData('notifications-all', (old: any) => old?.pages
+        await qc.cancelQueries(listKey)
+        const prev = qc.getQueryData<any>(listKey)
+        qc.setQueryData(listKey, (old: any) => old?.pages
           ? { ...old, pages: old.pages.map((p: NotifPage) => ({ ...p, notifications: (p.notifications || []).filter((n: Notification) => n.id !== id) })) }
           : old)
         return { prev }
       },
-      onError: (_e, _id, ctx: any) => { if (ctx?.prev) qc.setQueryData('notifications-all', ctx.prev); toast.error(t('delete_failed')) },
+      onError: (_e, _id, ctx: any) => { if (ctx?.prev) qc.setQueryData(listKey, ctx.prev); toast.error(t('delete_failed')) },
       onSuccess: () => { toast.success(t('deleted')) },
       onSettled: invalidate,
     }
@@ -101,7 +104,7 @@ export default function NotificationsPage() {
 
   const count = (type: string) => notifications.filter(n => n.type === type).length
   const tabs = [
-    { id: 'all', label: t('f_all'), count: notifications.length || undefined },
+    { id: 'all', label: t('f_all'), count: (!unreadOnly && notifications.length) || undefined },
     { id: 'unread', label: t('f_unread'), count: unreadCount || undefined },
     { id: 'message', label: t('f_message'), count: count('message') || undefined },
     { id: 'campaign', label: t('f_campaign'), count: count('campaign') || undefined },
@@ -188,7 +191,7 @@ export default function NotificationsPage() {
                 </Card>
               </section>
             ))}
-            {hasNextPage && filter !== 'unread' && (
+            {hasNextPage && (
               <div className="flex justify-center">
                 <Button variant="secondary" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>{t('load_more')}</Button>
               </div>

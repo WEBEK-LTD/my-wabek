@@ -6,6 +6,7 @@ import {
   ArrowPathIcon, EllipsisHorizontalIcon, EyeIcon, PlusIcon, RectangleGroupIcon, TrashIcon, UserGroupIcon, UsersIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { usePermissions } from '@/components/layout/usePermissions'
 import {
   Avatar, Badge, Button, Card, ConfirmDialog, Dropdown, EmptyState, Field, Input, PageHeader, Skeleton, cn,
 } from '@/components/ui'
@@ -48,6 +49,8 @@ export default function SegmentsPage() {
   const { t: tc } = useT(common)
   const formatNumber = (n: number) => fmtNumber(Number(n) || 0)
   const qc = useQueryClient()
+  // View-only members see segments but cannot create or delete them.
+  const canEdit = usePermissions().can('contacts', 'edit')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState<FormState>(emptyForm)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -123,10 +126,10 @@ export default function SegmentsPage() {
           eyebrow={t('eyebrow')}
           title={t('title')}
           description={t('description')}
-          actions={!showForm && <Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('new_segment')}</Button>}
+          actions={canEdit && !showForm && <Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('new_segment')}</Button>}
         />
 
-        {showForm && (
+        {canEdit && showForm && (
           <Card padding="none" className="overflow-hidden border-brand-teal/40">
             <form onSubmit={save} className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px]">
               <div className="flex flex-col gap-5 p-5 sm:p-6">
@@ -200,7 +203,7 @@ export default function SegmentsPage() {
           !showForm && (
             <EmptyState variant="card" icon={RectangleGroupIcon} title={t('empty_title')}
               description={t('empty_desc')}
-              action={<Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('create_segment')}</Button>} />
+              action={canEdit ? <Button icon={PlusIcon} onClick={() => setShowForm(true)}>{t('create_segment')}</Button> : undefined} />
           )
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -217,17 +220,19 @@ export default function SegmentsPage() {
                         <p className="text-xs text-muted">{t('created_on', { date: fmtDate(seg.created_at) })}</p>
                       </div>
                     </div>
+                    {(viewTag || canEdit) && (
                     <Dropdown label={t('options_for', { name: seg.name })} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink"
                       trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
                       items={[
                         ...(viewTag ? [{ label: t('view_contacts'), icon: UsersIcon, href: `/dashboard/contacts?tag=${encodeURIComponent(viewTag)}` }] : []),
-                        { label: tc('delete'), icon: TrashIcon, danger: true, divider: !!viewTag, onClick: () => setToDelete(seg) },
+                        ...(canEdit ? [{ label: tc('delete'), icon: TrashIcon, danger: true, divider: !!viewTag, onClick: () => setToDelete(seg) }] : []),
                       ]} />
+                    )}
                   </div>
                   <div className="flex items-end justify-between gap-3">
                     <div>
                       <p className="tabular text-3xl font-bold text-ink">{formatNumber(seg.contact_count || 0)}</p>
-                      <p className="text-xs text-muted">{t('contacts_at_creation')}</p>
+                      <p className="text-xs text-muted">{t('contacts_matching')}</p>
                     </div>
                     <Badge tone="neutral">{(seg.operator || 'AND') === 'OR' ? t('badge_any') : t('badge_all')}</Badge>
                   </div>

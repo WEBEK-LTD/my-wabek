@@ -200,6 +200,10 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
     axios.put('/api/settings/profile', { language: code }).catch(() => {})
   }
 
+  const markOneRead = (n: NotificationRow) => {
+    axios.put('/api/notifications', { id: n.id }).then(() => refetchNotifs()).catch(() => {})
+  }
+
   const markAllRead = async () => {
     await axios.put('/api/notifications', { action: 'mark_all_read' }).catch(() => {})
     refetchNotifs()
@@ -309,6 +313,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
               items={notifications}
               unread={unreadCount}
               onMarkAllRead={markAllRead}
+              onOpenItem={markOneRead}
             />
             {memberRole !== 'viewer' && canCreateCampaign && (
               <Button variant="dark" size="sm" href="/dashboard/campaigns" icon={PlusIcon} className="ms-1 h-10 px-3 sm:px-4" aria-label={t('shell_new_campaign')}>
@@ -342,12 +347,14 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
 
 /* ── Notifications bell ─────────────────────────────────── */
 
-function NotificationsMenu({ t, lang, items, unread, onMarkAllRead }: {
+function NotificationsMenu({ t, lang, items, unread, onMarkAllRead, onOpenItem }: {
   t: (k: string, f?: string) => string
   lang: string
   items: NotificationRow[]
   unread: number
   onMarkAllRead: () => void
+  /** Clicking a notification marks it read. */
+  onOpenItem: (n: NotificationRow) => void
 }) {
   const locale = DATE_LOCALES[lang as keyof typeof DATE_LOCALES] || enUS
   const label = unread > 0 ? `${t('shell_notifications')} (${unread})` : t('shell_notifications')
@@ -393,7 +400,7 @@ function NotificationsMenu({ t, lang, items, unread, onMarkAllRead }: {
                     <Link
                       key={n.id}
                       href={n.link || '/dashboard/notifications'}
-                      onClick={() => close()}
+                      onClick={() => { if (!n.is_read) onOpenItem(n); close() }}
                       className={cn('flex items-start gap-3 border-b border-line-soft px-4 py-3 text-ink transition-colors last:border-0 hover:bg-surface-2 hover:text-ink', !n.is_read && 'bg-chip/40')}
                     >
                       <span className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]', notifTone[n.type || ''] || 'bg-chip text-chip-ink')}>

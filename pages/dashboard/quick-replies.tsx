@@ -4,6 +4,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import { BoltIcon, ClipboardDocumentIcon, PencilSquareIcon, PlusIcon, TrashIcon, CommandLineIcon } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { usePermissions } from '@/components/layout/usePermissions'
 import {
   Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, PageHeader, SearchInput, Skeleton, Textarea, Tooltip, cn,
 } from '@/components/ui'
@@ -83,6 +84,8 @@ export default function QuickRepliesPage() {
   const { t: tc } = useT(common)
   const formatNumber = (n: number) => fmtNumber(Number(n) || 0)
   const qc = useQueryClient()
+  // View-only members see and copy replies but cannot change them.
+  const canEdit = usePermissions().can('inbox', 'edit')
   const [creating, setCreating] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -134,10 +137,10 @@ export default function QuickRepliesPage() {
           eyebrow={t('eyebrow')}
           title={t('title')}
           description={t('description')}
-          actions={!creating && <Button icon={PlusIcon} onClick={() => { setCreating(true); setEditingId(null) }}>{t('new_reply')}</Button>}
+          actions={canEdit && !creating && <Button icon={PlusIcon} onClick={() => { setCreating(true); setEditingId(null) }}>{t('new_reply')}</Button>}
         />
 
-        {creating && (
+        {canEdit && creating && (
           <Card padding="lg" className="border-brand-teal/40">
             <h2 className="mb-4 text-base font-semibold text-ink">{t('new_reply')}</h2>
             <ReplyForm initial={EMPTY} saving={saveMut.isLoading} onCancel={() => setCreating(false)} onSave={save(null)} taken={takenBy(null)} />
@@ -152,7 +155,7 @@ export default function QuickRepliesPage() {
           !creating && (
             <EmptyState variant="card" icon={BoltIcon} title={t('empty_title')}
               description={t('empty_desc')}
-              action={<Button icon={PlusIcon} onClick={() => setCreating(true)}>{t('empty_action')}</Button>} />
+              action={canEdit ? <Button icon={PlusIcon} onClick={() => setCreating(true)}>{t('empty_action')}</Button> : undefined} />
           )
         ) : (
           <Card padding="none">
@@ -184,8 +187,8 @@ export default function QuickRepliesPage() {
                         </div>
                         <div className="flex shrink-0 items-center gap-1 self-end sm:self-start">
                           <Tooltip content={t('copy_text')}><Button size="icon-sm" variant="ghost" icon={ClipboardDocumentIcon} aria-label={t('copy_text')} onClick={() => copy(reply.message)} /></Tooltip>
-                          <Tooltip content={tc('edit')}><Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} aria-label={t('edit_x', { name: reply.title })} onClick={() => { setEditingId(reply.id); setCreating(false) }} /></Tooltip>
-                          <Tooltip content={tc('delete')}><Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('delete_x', { name: reply.title })} className="hover:text-danger" onClick={() => setToDelete(reply)} /></Tooltip>
+                          {canEdit && <Tooltip content={tc('edit')}><Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} aria-label={t('edit_x', { name: reply.title })} onClick={() => { setEditingId(reply.id); setCreating(false) }} /></Tooltip>}
+                          {canEdit && <Tooltip content={tc('delete')}><Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('delete_x', { name: reply.title })} className="hover:text-danger" onClick={() => setToDelete(reply)} /></Tooltip>}
                         </div>
                       </div>
                     )}

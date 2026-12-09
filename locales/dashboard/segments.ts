@@ -74,6 +74,7 @@ export default defineMessages({
     badge_all: 'All conditions',
     delete_title: 'Delete segment?',
     delete_desc: '“{name}” will be deleted. The contacts themselves won’t be deleted.',
+    contacts_matching: "contacts match now",
   },
   ar: {
     field_tags: 'الوسم',
@@ -144,6 +145,7 @@ export default defineMessages({
     badge_all: 'كل الشروط',
     delete_title: 'حذف الشريحة؟',
     delete_desc: 'ستُحذف «{name}». لن تُحذف جهات الاتصال نفسها.',
+    contacts_matching: "جهة اتصال مطابقة الآن",
   },
   fr: {
     field_tags: 'Étiquette',
@@ -214,6 +216,7 @@ export default defineMessages({
     badge_all: 'Toutes les conditions',
     delete_title: 'Supprimer le segment ?',
     delete_desc: '« {name} » sera supprimé. Les contacts eux-mêmes ne seront pas supprimés.',
+    contacts_matching: "contacts correspondent actuellement",
   },
   tr: {
     field_tags: 'Etiket',
@@ -284,5 +287,6 @@ export default defineMessages({
     badge_all: 'Tüm koşullar',
     delete_title: 'Segment silinsin mi?',
     delete_desc: '“{name}” silinecek. Kişilerin kendisi silinmez.',
+    contacts_matching: "kişi şu anda eşleşiyor",
   },
 })

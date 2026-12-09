@@ -74,6 +74,13 @@ export default function SupportPage() {
   const online = hours ? hours.online : true
   const hoursText = hours ? t('hoursFmt', { start: hh(hours.start), end: hh(hours.end), tz: hours.timezone }) : ''
 
+  // The ticket on screen; a late response for another ticket is ignored.
+  const activeIdRef = useRef<string | null>(null)
+  activeIdRef.current = activeTicket?.id ?? null
+  // While a send / AI question is in flight the poll must not replace the optimistic bubble.
+  const busyRef = useRef(false)
+  busyRef.current = sending || aiLoading
+
   useEffect(() => { loadTickets() }, [])
   useEffect(() => {
     if (activeTicket) { setMessages([]); setMessagesLoading(true); loadMessages(activeTicket.id).finally(() => setMessagesLoading(false)) }
@@ -83,7 +90,7 @@ export default function SupportPage() {
   useEffect(() => {
     if (!activeTicket) return
     const interval = setInterval(() => {
-      loadMessages(activeTicket.id)
+      if (!busyRef.current) loadMessages(activeTicket.id)
     }, 5000)
     return () => clearInterval(interval)
   }, [activeTicket?.id])
@@ -104,6 +111,7 @@ export default function SupportPage() {
   async function loadMessages(ticketId: string) {
     try {
       const r = await axios.get(`/api/support/messages?ticket_id=${ticketId}`)
+      if (activeIdRef.current !== ticketId) return
       setMessages(r.data.messages || [])
     } catch {}
   }
@@ -123,18 +131,20 @@ export default function SupportPage() {
 
   async function sendMessage() {
     if (!newMsg.trim() || !activeTicket) return
+    const ticketId = activeTicket.id
     setSending(true)
     try {
       const r = await axios.post('/api/support/messages', { ticket_id: activeTicket.id, content: newMsg })
-      setMessages(m => [...m, r.data.message])
+      if (activeIdRef.current === ticketId) setMessages(m => [...m, r.data.message])
       setNewMsg('')
-      setTickets(ts => ts.map(tk => tk.id === activeTicket.id ? { ...tk, status: 'open', updated_at: new Date().toISOString() } : tk))
+      setTickets(ts => ts.map(tk => tk.id === ticketId ? { ...tk, status: 'open', updated_at: new Date().toISOString() } : tk))
     } catch (e: any) { toast.error(apiError(e, t('sendError'))) }
     setSending(false)
   }
 
   async function askAI() {
     if (!newMsg.trim() || !activeTicket) return
+    const ticketId = activeTicket.id
     setAiLoading(true)
     const userMsg = { id: Date.now().toString(), ticket_id: activeTicket.id, sender_type: 'user' as const, content: newMsg, created_at: new Date().toISOString() }
     setMessages(m => [...m, userMsg])
@@ -143,16 +153,15 @@ export default function SupportPage() {
       const r = await axios.post('/api/support/ai-reply', { ticket_id: activeTicket.id, message: sentMsg })
       const saved = r.data.question
       const ai = r.data.message || { id: Date.now().toString() + '1', ticket_id: activeTicket.id, sender_type: 'ai', content: r.data.reply, created_at: new Date().toISOString() }
-      setMessages(m => [...m.map(x => (x.id === userMsg.id && saved ? saved : x)), ai])
+      if (activeIdRef.current === ticketId) setMessages(m => [...m.map(x => (x.id === userMsg.id && saved ? saved : x)), ai])
     } catch (e: any) {
       const saved = e?.response?.data?.question
       if (saved) {
         // The question is on the ticket for the support team even without an AI answer.
-        setMessages(m => m.map(x => (x.id === userMsg.id ? saved : x)))
+        if (activeIdRef.current === ticketId) setMessages(m => m.map(x => (x.id === userMsg.id ? saved : x)))
         toast(t('aiQuestionKept'))
       } else {
-        setMessages(m => m.filter(x => x.id !== userMsg.id))
-        setNewMsg(sentMsg)
+        if (activeIdRef.current === ticketId) { setMessages(m => m.filter(x => x.id !== userMsg.id)); setNewMsg(sentMsg) }
         toast.error(apiError(e, t('aiUnavailable')))
       }
     }
