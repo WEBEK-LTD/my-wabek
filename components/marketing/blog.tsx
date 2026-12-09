@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ClockIcon } from '@heroicons/react/24/outline'
+import { ChatBubbleLeftRightIcon, ClockIcon } from '@heroicons/react/24/outline'
 import type { BlogPost } from '@/lib/blog-posts'
 import { getPostContent, readMinutes } from '@/lib/blog-translations'
 import { cn } from '@/components/ui/utils'
@@ -98,11 +98,18 @@ export function PostCover({ post, alt, className, sizes = '(min-width: 1024px) 4
   priority?: boolean
 }) {
   const [failed, setFailed] = useState(false)
+  const img = useRef<HTMLImageElement>(null)
+  // A server-rendered <img> can fail before React attaches onError: check once mounted.
+  useEffect(() => {
+    const el = img.current
+    if (el && el.complete && el.naturalWidth === 0) setFailed(true)
+  }, [post.image])
   return (
     <div className={cn('relative overflow-hidden bg-deep-panel', className)}>
       {post.image && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          ref={img}
           src={post.image}
           srcSet={unsplashSrcSet(post.image)}
           sizes={sizes}
@@ -116,7 +123,13 @@ export function PostCover({ post, alt, className, sizes = '(min-width: 1024px) 4
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
         />
       ) : (
-        <div aria-hidden="true" className="h-full w-full bg-[radial-gradient(80%_100%_at_100%_0%,#12B5BE,rgba(18,181,190,0)_60%),radial-gradient(60%_80%_at_0%_100%,#8BE07A55,transparent_60%)]" />
+        <div aria-hidden="true" className="relative flex h-full w-full items-center justify-center bg-[radial-gradient(80%_100%_at_100%_0%,#12B5BE,rgba(18,181,190,0)_60%),radial-gradient(60%_80%_at_0%_100%,#8BE07A55,transparent_60%)]">
+          <span className="absolute h-[70%] max-h-[260px] rounded-full border border-white/10 [aspect-ratio:1]" />
+          <span className="absolute h-[45%] max-h-[170px] rounded-full border border-white/[0.12] [aspect-ratio:1]" />
+          <span className="relative flex h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-white/10 text-brand-green backdrop-blur-sm">
+            <ChatBubbleLeftRightIcon className="h-7 w-7" />
+          </span>
+        </div>
       )}
     </div>
   )
