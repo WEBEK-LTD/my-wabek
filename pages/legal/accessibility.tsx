@@ -3,16 +3,17 @@ import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { LegalLayout } from '@/components/marketing/LegalLayout'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
-import { legalList, legalText } from '@/lib/legal-i18n'
+import { legalList, legalText, LEGAL_UPDATED, legalUpdatedLabel } from '@/lib/legal-i18n'
+import { useActiveLegalChipIntoView } from '@/components/legal/LegalDocument'
 import { withSeo } from '@/lib/seo/server'
 
-// The statement exists in English and Arabic; French and Turkish visitors read the English text.
 export default function AccessibilityPage() {
   const { brandName: wlName } = useWhiteLabel()
   const brandName = wlName || 'WABEK'
   const { t, lang, dir } = useT(messages)
-  const docLang = lang === 'ar' ? 'ar' : 'en'
-  const docDir = docLang === 'ar' ? 'rtl' : 'ltr'
+  const docLang = lang
+  const docDir = dir
+  useActiveLegalChipIntoView('/legal/accessibility', lang)
   const L = (k: string) => legalText('accessibility', docLang, k).replace(/\{brand\}/g, brandName)
   const list = (k: string) => (
     <ul>
@@ -28,7 +29,7 @@ export default function AccessibilityPage() {
       headTitle={L('head_title')}
       eyebrow={t('mk_legal_doc')}
       title={<span dir={docDir} lang={docLang}>{L('title')}</span>}
-      updated={<span dir={docDir} lang={docLang}>{L('updated')}</span>}
+      updated={<time dateTime={LEGAL_UPDATED}>{legalUpdatedLabel(lang)}</time>}
       docDir={docDir}
     >
       <div lang={docLang}>
