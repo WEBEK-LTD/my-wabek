@@ -14,6 +14,7 @@ import type { Column, Tone } from '@/components/ui'
 import { useApiError, useAdminT, useEnumLabel } from '@/components/admin/i18n'
 import { ErrorState } from '@/components/admin/shared'
 import messages from '@/locales/admin/service-status'
+import { parseServiceStatuses } from '@/lib/service-status'
 
 type SvcStatus = 'operational' | 'degraded' | 'outage' | 'maintenance'
 interface Incident { id: string; title: string; status: string; duration?: string | null; incident_date: string }
@@ -65,7 +66,8 @@ export default function ServiceStatusPage() {
   const load = () => {
     setLoading(true); setError(false)
     axios.get('/api/admin/service-status').then(r => {
-      const data = r.data.services || {}
+      // The API parses the stored JSON; parse again in case an older deployment returns the raw string.
+      const data = parseServiceStatuses(r.data?.services)
       const map: Record<string, SvcStatus> = {}
       SERVICES.forEach(s => { map[s.key] = data[s.key] || 'operational' })
       setServices(map); setPublished(map)
