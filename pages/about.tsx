@@ -1,8 +1,9 @@
 import React from 'react'
+import Link from 'next/link'
 import {
-  ArrowTopRightOnSquareIcon, AtSymbolIcon, BuildingOffice2Icon, ChatBubbleLeftRightIcon, CpuChipIcon,
-  DevicePhoneMobileIcon, EnvelopeIcon, EyeIcon, GlobeAltIcon, GlobeEuropeAfricaIcon, HashtagIcon, InboxStackIcon,
-  LightBulbIcon, LockClosedIcon, MapPinIcon, MegaphoneIcon, PhoneIcon, ShieldCheckIcon, WindowIcon,
+  ArrowRightIcon, ArrowTopRightOnSquareIcon, AtSymbolIcon, BookOpenIcon, BuildingOffice2Icon, ChatBubbleLeftRightIcon, CpuChipIcon,
+  CreditCardIcon, DevicePhoneMobileIcon, EnvelopeIcon, EyeIcon, GlobeAltIcon, GlobeEuropeAfricaIcon, HashtagIcon, InboxStackIcon,
+  LightBulbIcon, LockClosedIcon, MapPinIcon, MegaphoneIcon, PhoneIcon, PuzzlePieceIcon, ShieldCheckIcon, Squares2X2Icon, WindowIcon,
 } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
@@ -32,7 +33,19 @@ const VALUES = [
 const WABEK_POINTS = [
   { icon: InboxStackIcon, n: 1 }, { icon: MegaphoneIcon, n: 2 }, { icon: ChatBubbleLeftRightIcon, n: 3 }, { icon: DevicePhoneMobileIcon, n: 4 },
 ] as const
-const LANGS = [1, 2, 3, 4] as const
+// Product languages: own-script name (shown big) + the name in the page language.
+const LANGS = [
+  { n: 1, code: 'ar', native: 'العربية' },
+  { n: 2, code: 'en', native: 'English' },
+  { n: 3, code: 'fr', native: 'Français' },
+  { n: 4, code: 'tr', native: 'Türkçe' },
+] as const
+const EXPLORE = [
+  { icon: Squares2X2Icon, k: 'ex_product', href: '/features' },
+  { icon: PuzzlePieceIcon, k: 'ex_integrations', href: '/integrations' },
+  { icon: CreditCardIcon, k: 'ex_pricing', href: '/pricing' },
+  { icon: BookOpenIcon, k: 'ex_docs', href: '/docs' },
+] as const
 const REGIONS = [1, 2, 3, 4] as const
 
 const ext = { target: '_blank', rel: 'noopener noreferrer' }
@@ -87,6 +100,20 @@ export default function AboutPage() {
             <IconTile icon={LightBulbIcon} tone="warning" />
             <h2 className="text-2xl font-bold text-ink">{tx('mission_title')}</h2>
             <p className="text-base leading-[1.95] text-body">{tx('mission_body')}</p>
+            <nav aria-label={tx('explore_title')} className="mt-auto rounded-2xl bg-surface-2 p-5">
+              <p className="mb-3 text-sm font-semibold text-ink">{tx('explore_title')}</p>
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {EXPLORE.map(e => (
+                  <li key={e.href}>
+                    <Link href={e.href} className="group flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 text-sm font-medium text-ink transition-colors hover:border-line-strong hover:text-ink">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-chip text-chip-ink" aria-hidden="true"><e.icon className="h-4 w-4" /></span>
+                      <span className="min-w-0 flex-1">{tx(e.k)}</span>
+                      <ArrowRightIcon className="h-4 w-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </article>
           <article className="flex flex-col gap-4 rounded-card border border-line bg-surface p-7 shadow-card sm:p-8">
             <IconTile icon={BuildingOffice2Icon} />
@@ -166,7 +193,7 @@ export default function AboutPage() {
       <Section title={tx('values_title')} className="pt-4">
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {VALUES.map((v, i) => (
-            <li key={i} className="flex flex-col gap-3 rounded-card bg-surface-2 p-6 ring-1 ring-line">
+            <li key={i} className="flex flex-col gap-3 rounded-card border border-line bg-surface p-6 shadow-card">
               <IconTile icon={v.icon} tone={(['brand', 'warning', 'success', 'violet'] as const)[i]} />
               <h3 className="text-base font-semibold text-ink">{tx(`val${v.n}_title`)}</h3>
               <p className="text-sm leading-[1.8] text-body">{tx(`val${v.n}_desc`)}</p>
@@ -190,12 +217,11 @@ export default function AboutPage() {
             </ul>
           </div>
           <ul className="grid grid-cols-2 gap-3">
-            {LANGS.map((l, i) => (
-              <li key={i} className="flex flex-col items-center gap-2 rounded-2xl bg-surface-2 p-5 text-center ring-1 ring-line">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-gradient text-sm font-bold text-[#04282C]" dir="ltr" aria-hidden="true">
-                  {(['AR', 'EN', 'FR', 'TR'])[i]}
-                </span>
-                <span className="text-sm font-semibold text-ink">{tx(`lang${l}`)}</span>
+            {LANGS.map(l => (
+              <li key={l.code} className="relative flex flex-col items-center gap-1.5 overflow-hidden rounded-2xl bg-surface-2 px-4 py-6 text-center ring-1 ring-line">
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-gradient-x" />
+                <span lang={l.code} dir={l.code === 'ar' ? 'rtl' : 'ltr'} className="text-2xl font-bold text-ink">{l.native}</span>
+                <span className="text-sm text-muted">{tx(`lang${l.n}`)}</span>
               </li>
             ))}
           </ul>

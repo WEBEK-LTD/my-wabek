@@ -32,7 +32,7 @@ function PlayLogo() {
  * "Download on the App Store" / "Get it on Google Play" buttons. Hidden on
  * white-label domains (the apps are WABEK-branded).
  */
-export function StoreBadges({ lang, tone = 'deep', className }: { lang: string; tone?: 'deep' | 'light'; className?: string }) {
+export function StoreBadges({ lang, tone = 'deep', align = 'center', className }: { lang: string; tone?: 'deep' | 'light'; align?: 'center' | 'start'; className?: string }) {
   const { brandName } = useWhiteLabel()
   if (brandName) return null
   const tx = TEXT[lang] || TEXT.en
@@ -53,7 +53,7 @@ export function StoreBadges({ lang, tone = 'deep', className }: { lang: string; 
     </a>
   )
   return (
-    <div role="group" aria-label={tx.label} className={cn('flex flex-wrap justify-center gap-3', className)}>
+    <div role="group" aria-label={tx.label} className={cn('flex flex-wrap gap-3', align === 'center' ? 'justify-center' : 'justify-start', className)}>
       {item(APP_STORE_URL, <AppleLogo />, tx.apple, 'apple')}
       {item(PLAY_STORE_URL, <PlayLogo />, tx.google, 'google')}
     </div>

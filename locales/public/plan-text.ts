@@ -14,7 +14,9 @@ const PLAN_TEXT: Record<string, Row> = {
   'most popular for growing teams': { ar: 'الأكثر طلبًا للفرق النامية', fr: 'La plus choisie par les équipes en croissance', tr: 'Büyüyen ekiplerin en çok tercih ettiği' },
   'for large organizations': { ar: 'للمؤسسات الكبيرة', fr: 'Pour les grandes organisations', tr: 'Büyük kuruluşlar için' },
   'for growing businesses': { ar: 'للأنشطة التجارية النامية', fr: 'Pour les entreprises en croissance', tr: 'Büyüyen işletmeler için' },
-  'for agencies': { ar: 'للوكالات', fr: 'Pour les agences', tr: 'Ajanslar için' },
+  'free forever — start sending today': { ar: 'مجانية دائمًا — ابدأ الإرسال اليوم', fr: 'Gratuit pour toujours — commencez à envoyer dès aujourd’hui', tr: 'Sonsuza dek ücretsiz — bugün göndermeye başlayın' },
+  'free forever - start sending today': { ar: 'مجانية دائمًا — ابدأ الإرسال اليوم', fr: 'Gratuit pour toujours — commencez à envoyer dès aujourd’hui', tr: 'Sonsuza dek ücretsiz — bugün göndermeye başlayın' },
+  'for agencies':{ ar: 'للوكالات', fr: 'Pour les agences', tr: 'Ajanslar için' },
   'for enterprises': { ar: 'للمؤسسات', fr: 'Pour les entreprises', tr: 'Kurumlar için' },
   // features
   'basic automation': { ar: 'أتمتة أساسية', fr: 'Automatisation de base', tr: 'Temel otomasyon' },
