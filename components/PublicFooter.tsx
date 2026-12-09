@@ -2,10 +2,10 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang } from '@/lib/i18n'
-import { Logo } from '@/components/ui/Logo'
-import { cn } from '@/components/ui/utils'
 import { translate } from '@/lib/i18n-local'
 import marketing from '@/locales/public/marketing'
+import { Logo } from '@/components/ui/Logo'
+import { cn } from '@/components/ui/utils'
 
 export interface PublicFooterProps {
   lang?: string
