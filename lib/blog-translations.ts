@@ -304,3 +304,29 @@ export function getPostContent(slug: string, lang: string): string | null {
   if (lang === 'en') return null // use original content
   return blogTranslations[slug]?.[lang] || null
 }
+
+/** Words in an HTML fragment (tags and entities stripped). */
+export function wordCount(html: string): number {
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/&[#a-z0-9]+;/gi, ' ')
+  return text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length
+}
+
+/** Reading time of the text actually shown, in minutes (≈ 200 words a minute). */
+export function readMinutes(html: string): number {
+  return Math.max(1, Math.round(wordCount(html) / 200))
+}
+
+/** Below this share of the English word count a translation is a summary, not the article. */
+export const FULL_TRANSLATION_MIN_RATIO = 0.5
+
+/**
+ * Whether the post is available as a full article in `lang`: always for
+ * English; for ar/fr/tr only when the translation has at least half the
+ * English word count (the current translations are summaries).
+ */
+export function isFullTranslation(slug: string, lang: string, englishHtml: string): boolean {
+  if (lang === 'en') return true
+  const tr = blogTranslations[slug]?.[lang]
+  if (!tr) return false
+  return wordCount(tr) >= FULL_TRANSLATION_MIN_RATIO * wordCount(englishHtml)
+}

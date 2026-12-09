@@ -4,7 +4,7 @@
  * post dates as lastmod, cover images, and the bilingual docs.
  */
 import { allDocSlugs, docsHref } from '@/components/docs/lib/manifest'
-import { SEO_LANGS, absUrl, langUrl, type PublicSeoConfig, type SeoLang } from './config'
+import { DEFAULT_SEO_LANG, SEO_LANGS, absUrl, langUrl, type PublicSeoConfig, type SeoLang } from './config'
 import { SEO_ROUTES } from './routes'
 
 export interface SitemapEntry {
@@ -27,12 +27,14 @@ export function sitemapEntries(config: PublicSeoConfig): SitemapEntry[] {
   for (const route of SEO_ROUTES) {
     const o = config.pages[route.path]
     if (o?.noindex || o?.exclude_sitemap || o?.canonical) continue
-    const alternates = [
-      ...SEO_LANGS.map(l => ({ hreflang: l, href: langUrl(config.siteUrl, route.path, l) })),
-      { hreflang: 'x-default', href: langUrl(config.siteUrl, route.path, null) },
+    // Blog posts: only the languages with a full article (summaries are not announced).
+    const langs: readonly SeoLang[] = route.langs && route.langs.length ? route.langs : SEO_LANGS
+    const alternates = langs.length < 2 ? [] : [
+      ...langs.map(l => ({ hreflang: l, href: langUrl(config.siteUrl, route.path, l) })),
+      { hreflang: 'x-default', href: langUrl(config.siteUrl, route.path, langs.includes(DEFAULT_SEO_LANG) ? null : langs[0]) },
     ]
     const image = o?.og_image || route.image
-    for (const lang of SEO_LANGS as readonly SeoLang[]) {
+    for (const lang of langs) {
       out.push({
         loc: langUrl(config.siteUrl, route.path, lang),
         lastmod: route.lastmod || SITE_LASTMOD,

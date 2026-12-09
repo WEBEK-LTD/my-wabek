@@ -2,7 +2,7 @@ import React from 'react'
 import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { useT } from '@/lib/i18n-local'
-import { DEFAULT_SEO_LANG, isSeoLang, urlQueryLang } from '@/lib/seo/config'
+import { DEFAULT_SEO_LANG, isSeoLang, urlQueryLang, type SeoLang } from '@/lib/seo/config'
 import { buildPageHead, jsonLdText, type ArticleInput, type Breadcrumb, type FaqItem, type JsonLd, type OfferInput } from '@/lib/seo/head'
 import messages from '@/locales/public/seo'
 import { useSeo } from './SeoContext'
@@ -24,6 +24,8 @@ export interface PageSeoProps {
   offers?: OfferInput[]
   home?: boolean
   jsonLd?: JsonLd[]
+  /** hreflang alternates: false = none, or only these languages (default: all). */
+  alternates?: boolean | SeoLang[]
 }
 
 /**
