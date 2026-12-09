@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
-import { checkPlanFeature, getUserPlan } from '@/lib/middleware'
+import { checkPlanFeature, getUserPlanOrThrow } from '@/lib/middleware'
 import { chatbotFlowSchema, keywordsForTrigger } from '@/lib/chatbot-engine'
 
 // POST: same validation as PUT (whitelisted fields, sizes, trigger types).
@@ -40,12 +40,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
 
-    // Max flows limit
-    const plan = await getUserPlan(user.userId)
-    const maxFlows = parseInt(String((plan as any)?.max_chatbot_flows ?? '-1'), 10)
-    if (maxFlows >= 0) {
-      const { count } = await db.from('chatbot_flows').select('id', { count: 'exact', head: true }).eq('user_id', user.userId)
-      if ((count ?? 0) >= maxFlows) {
+    // Max flows limit. No plan / expired plan → the Free plan's limit (like
+    // checkPlanFeature); a lookup error blocks instead of skipping the limit.
+    let plan: Record<string, unknown> | null
+    try {
+      plan = await getUserPlanOrThrow(user.userId)
+    } catch (e) {
+      console.error('[chatbot] plan lookup failed:', e)
+      return res.status(500).json({ error: 'Could not check your plan', code: 'server_error' })
+    }
+    const maxFlows = parseInt(String(plan?.max_chatbot_flows ?? '-1'), 10)
+    if (Number.isFinite(maxFlows) && maxFlows >= 0) {
+      const { count, error: countErr } = await db.from('chatbot_flows').select('id', { count: 'exact', head: true }).eq('user_id', user.userId)
+      if (countErr || count === null) {
+        console.error('[chatbot] flow count failed:', countErr?.message)
+        return res.status(500).json({ error: 'Could not check your plan', code: 'server_error' })
+      }
+      if (count >= maxFlows) {
         return res.status(403).json({
           error: 'Plan limit reached',
           code: 'plan_limit',
