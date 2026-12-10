@@ -171,8 +171,8 @@ export default function BookingPage() {
     <PublicShell business={business} title={title} wide>
       <div className="mb-8 flex flex-col gap-2">
         <h1 className="text-2xl font-bold leading-tight text-ink sm:text-[32px]">{t('book_title')}</h1>
-        {business.intro && <p className="max-w-2xl whitespace-pre-line text-[15px] leading-relaxed text-muted">{business.intro}</p>}
-        {business.address && <p className="text-sm text-muted">📍 {business.address}</p>}
+        {business.intro && <p dir="auto" className="max-w-2xl whitespace-pre-line text-start text-[15px] leading-relaxed text-muted">{business.intro}</p>}
+        {business.address && <p className="text-sm text-muted">📍 <span dir="auto">{business.address}</span></p>}
       </div>
 
       {info.services.length === 0 ? (
@@ -202,7 +202,7 @@ export default function BookingPage() {
                           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} aria-hidden="true" />
                           <span className="font-semibold text-ink">{s.name}</span>
                         </span>
-                        {s.description && <span className="line-clamp-2 text-sm leading-relaxed text-muted">{s.description}</span>}
+                        {s.description && <span dir="auto" className="line-clamp-2 text-start text-sm leading-relaxed text-muted">{s.description}</span>}
                         <span className="mt-auto flex flex-wrap items-center gap-2 pt-1">
                           <Badge size="sm" icon={ClockIcon}>{t('min', { n: s.duration_min })}</Badge>
                           <span className="text-sm font-semibold text-ink">{priceText(s)}</span>

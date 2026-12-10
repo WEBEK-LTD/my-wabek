@@ -84,7 +84,7 @@ export default function EventPage() {
             {ev.description && (
               <Card padding="lg" className="rounded-panel">
                 <h2 className="mb-3 text-base font-semibold text-ink">{t('ev_about')}</h2>
-                <p className="whitespace-pre-line text-[15px] leading-relaxed text-body">{ev.description}</p>
+                <p dir="auto" className="whitespace-pre-line text-start text-[15px] leading-relaxed text-body">{ev.description}</p>
               </Card>
             )}
           </div>
