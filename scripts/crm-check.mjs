@@ -9,12 +9,15 @@ import assert from 'node:assert/strict'
 
 process.removeAllListeners('warning')
 
-let C
+let C, PL
 try {
   C = await import('../lib/crm/core.ts')
+  PL = await import('../lib/crm/plan.ts')
 } catch {
   const { default: createJiti } = await import('jiti')
-  C = createJiti(import.meta.url)('../lib/crm/core.ts')
+  const jiti = createJiti(import.meta.url)
+  C = jiti('../lib/crm/core.ts')
+  PL = jiti('../lib/crm/plan.ts')
 }
 
 let passed = 0
@@ -172,6 +175,23 @@ test('filter parse / params round trip', () => {
   assert.equal(C.countActiveFilters(f), 8)
   assert.equal(C.parseCrmFilter({ owner: 'robert' }).owner, null)
   assert.deepEqual(C.parseCrmFilter(null), C.EMPTY_FILTER)
+})
+
+/* ── Plan gating ── */
+test('plan features: tier defaults before migration 110', () => {
+  assert.equal(PL.crmPlanFeatures({ name: 'Free' }).allow_crm, false)
+  const st = PL.crmPlanFeatures({ name: 'Starter' })
+  assert.deepEqual([st.allow_crm, st.allow_crm_dedupe, st.allow_lead_scoring, st.max_crm_custom_fields], [true, false, false, 10])
+  assert.equal(PL.crmPlanFeatures({ name: 'pro' }).allow_lead_scoring, true)
+  assert.equal(PL.crmPlanFeatures({ name: 'Business' }).max_crm_saved_views, -1)
+  assert.equal(PL.crmPlanFeatures(null).allow_crm, true)
+})
+test('plan features: columns win; never more than the CRM itself', () => {
+  const f = PL.crmPlanFeatures({ name: 'Starter', allow_crm: false, allow_crm_dedupe: true, max_crm_custom_fields: 99 })
+  assert.deepEqual([f.allow_crm, f.allow_crm_dedupe, f.max_crm_custom_fields], [false, false, 0])
+  const g = PL.crmPlanFeatures({ name: 'Custom', allow_crm: true, allow_lead_scoring: false, max_crm_saved_views: '7' })
+  assert.deepEqual([g.allow_lead_scoring, g.max_crm_saved_views, g.max_crm_custom_fields], [false, 7, -1])
+  assert.equal(PL.underLimit(4, 5), true); assert.equal(PL.underLimit(5, 5), false); assert.equal(PL.underLimit(500, -1), true)
 })
 
 console.log(`✓ ${passed} CRM checks passed`)

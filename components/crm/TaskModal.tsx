@@ -5,7 +5,7 @@ import toast from 'react-hot-toast'
 import { useQueryClient } from 'react-query'
 import { CheckCircleIcon, UserIcon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui'
-import { TASK_PRIORITIES } from '@/lib/crm/core'
+import { TASK_PRIORITIES, remindPresetTime } from '@/lib/crm/core'
 import { crmErrorText, fromLocalInput, toLocalInput, usePeople, useCrmT, type CrmKey } from './shared'
 
 export interface TaskLike {
@@ -71,7 +71,7 @@ export function TaskModal({ open, onClose, task, defaults, contactLabel }: {
     setErr(null)
     setTitle(task?.title || defaults?.title || '')
     setDesc(task?.description || '')
-    setDue(toLocalInput(task?.due_at))
+    setDue(task ? toLocalInput(task.due_at) : toLocalInput(remindPresetTime('tomorrow')))
     setRem(modeFor(task || null))
     setRemAt(toLocalInput(task?.remind_at))
     setPriority(task?.priority || 'normal')
@@ -127,7 +127,7 @@ export function TaskModal({ open, onClose, task, defaults, contactLabel }: {
     { value: 'custom', label: t('rem_custom') },
   ]
   // A relative reminder without a due date falls back to a set time.
-  const remValue: RemMode = !due && rem !== 'none' && rem !== 'custom' ? 'custom' : rem
+  const remValue: RemMode = !due && rem !== 'none' && rem !== 'custom' ? 'none' : rem
   const linked = task?.contact || null
 
   return (
