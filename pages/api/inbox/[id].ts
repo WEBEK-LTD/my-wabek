@@ -3,6 +3,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances, isValidAssignee } from '@/lib/inbox-access'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { maybeSendSurvey } from '@/lib/crm-support/surveys'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -86,6 +87,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) {
       console.error('[inbox] update error:', error.message)
       return res.status(500).json({ error: 'Failed to update conversation' })
+    }
+    // CRM: CSAT / NPS survey after a closed conversation (when the account turned it on).
+    if (status === 'resolved' && data?.contact_id) {
+      await maybeSendSurvey({ ownerId, trigger: 'conversation', conversationId: id as string, contactId: data.contact_id, instanceId: data.instance_id, agentId: data.assigned_to || user.actualUserId || ownerId })
     }
     return res.status(200).json({ conversation: data })
   }

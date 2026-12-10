@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
+import { crmInbound } from '@/lib/crm-support/inbound'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -224,6 +225,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
+
+        // CRM: chat media → contact files; a CSAT / NPS answer (numbered reply) is recorded and ends here.
+        if (await crmInbound({ ownerId: instance.user_id, from: data.from, text: data.text, contactId, messageId: msgErr ? null : savedId, mediaUrl, mediaMimeType: data.mimeType || data.mimetype || null, mediaFilename: data.filename || null })) break
 
         // Bot replies — automation → chatbot → AI, at most one of them
         // answers. Long delays and AI replies that do not fit in the time

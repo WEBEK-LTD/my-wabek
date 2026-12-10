@@ -10,6 +10,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { v4 as uuidv4 } from 'uuid'
+import { crmInbound } from '@/lib/crm-support/inbound'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -193,6 +194,9 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
+
+  // CRM: chat media → contact files; a CSAT / NPS answer is recorded and ends here.
+  if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.replyId, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
 
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.
