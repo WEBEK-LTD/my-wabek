@@ -392,6 +392,8 @@ const tr: Record<string, string> = {
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'API anahtarları',
   sub_links: 'Bağlantı takibi',
+  sub_crm_connectors: 'Bağlayıcılar',
+  sub_crm_import: 'Kişileri içe aktar',
   sub_account: 'Hesap',
   sub_team: 'Ekip',
   sub_sub_accounts: 'Alt hesaplar',

@@ -18,6 +18,7 @@ export const PERM_GROUPS = [
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
   'crm',          // CRM: deals, pipelines (lib/crm)
+  'connectors',   // CRM connectors: stores, carriers, accounting, CRM/ERP
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -31,7 +32,7 @@ const all = (l: PermLevel): PermissionMap =>
 
 export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> = {
   admin: all('edit'),
-  developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view' },
+  developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view', connectors: 'edit' },
   marketing: { ...all('none'), campaigns: 'edit', contacts: 'edit', links: 'edit', automation: 'edit', analytics: 'view', inbox: 'view', numbers: 'view' },
   support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view' },
   viewer: { ...all('view'), integrations: 'none' },
@@ -121,6 +122,8 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/whmcs': 'integrations',
   '/dashboard/links': 'links',
   '/dashboard/crm': 'crm',
+  '/dashboard/crm/connectors': 'connectors',
+  '/dashboard/crm/import': 'contacts',
 }
 
 /** Owner-only pages (never shown to team members). */

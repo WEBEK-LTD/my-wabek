@@ -56,6 +56,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     items: [
       { href: '/dashboard/crm/deals', labelKey: 'sub_crm_deals', feature: 'allow_crm' },
       { href: '/dashboard/crm/pipelines', labelKey: 'sub_crm_pipelines', feature: 'allow_crm' },
+      { href: '/dashboard/crm/connectors', labelKey: 'sub_crm_connectors' },
+      { href: '/dashboard/crm/import', labelKey: 'sub_crm_import' },
     ],
   },
   {
