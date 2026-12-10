@@ -7,11 +7,12 @@ import { useI18n, type Key } from '@/i18n'
 import { Icon, type IconName } from './Icon'
 import { T } from './ui'
 
-export type TabKey = 'home' | 'inbox' | 'analytics' | 'numbers' | 'account'
+export type TabKey = 'home' | 'inbox' | 'tasks' | 'analytics' | 'numbers' | 'account'
 
 const TABS: { key: TabKey; icon: IconName; label: Key }[] = [
   { key: 'home', icon: 'home', label: 'tab_home' },
   { key: 'inbox', icon: 'chat', label: 'tab_inbox' },
+  { key: 'tasks', icon: 'tasks', label: 'tab_tasks' },
   { key: 'analytics', icon: 'chart', label: 'tab_analytics' },
   { key: 'numbers', icon: 'phone', label: 'tab_numbers' },
   { key: 'account', icon: 'user', label: 'tab_account' },
