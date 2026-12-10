@@ -87,9 +87,13 @@ export default function TicketSettings() {
           <CardHeader className="px-5 pt-5 sm:px-6" icon={ShieldExclamationIcon} title={t('sla_policy_title')} subtitle={t('sla_policy_desc')} />
           <div className="mt-4 flex flex-col divide-y divide-line-soft border-t border-line-soft">
             {form.sla.map(r => (
-              <div key={r.priority} className="grid grid-cols-2 gap-3 px-5 py-4 sm:grid-cols-[110px_repeat(2,minmax(0,1fr))_minmax(0,1.2fr)] sm:items-end sm:px-6">
-                <div className="col-span-2 flex items-center gap-2 sm:col-span-1 sm:pb-2.5">
+              <div key={r.priority} className="grid grid-cols-2 gap-3 px-5 py-4 sm:grid-cols-[120px_repeat(2,minmax(0,0.8fr))_minmax(0,1.5fr)] sm:items-end sm:px-6">
+                <div className="col-span-2 flex items-center justify-between gap-3 sm:col-span-1 sm:flex-col sm:items-start sm:justify-end sm:gap-2 sm:pb-1">
                   <Badge tone={r.priority === 'urgent' ? 'danger' : r.priority === 'high' ? 'warning' : r.priority === 'normal' ? 'info' : 'neutral'}>{prLabel(r.priority)}</Badge>
+                  <label className="inline-flex items-center gap-2 text-xs text-muted">
+                    <Switch size="sm" checked={r.business_hours} onChange={v => setSla(r.priority, { business_hours: v })} aria-label={`${prLabel(r.priority)} · ${t('business_hours_only')}`} />
+                    {t('business_hours_only')}
+                  </label>
                 </div>
                 <Field label={t('first_response')}>
                   <Input size="sm" inputMode="decimal" value={toHours(r.first_response_minutes)} onChange={e => setSla(r.priority, { first_response_minutes: fromHours(e.target.value) })}
@@ -104,9 +108,6 @@ export default function TicketSettings() {
                     <Select size="sm" value={r.escalate_to || ''} onChange={e => setSla(r.priority, { escalate_to: e.target.value || null })}
                       options={[{ value: '', label: t('default_manager') }, ...people.map(p => ({ value: p.id, label: p.name }))]} />
                   </Field>
-                </div>
-                <div className="col-span-2 sm:col-span-4">
-                  <Switch size="sm" checked={r.business_hours} onChange={v => setSla(r.priority, { business_hours: v })} label={t('business_hours_only')} />
                 </div>
               </div>
             ))}
@@ -126,7 +127,8 @@ export default function TicketSettings() {
                 const d = form.business_hours.days[i]
                 return (
                   <li key={i} className="flex flex-wrap items-center gap-3 rounded-card bg-surface-2 px-3 py-2">
-                    <span className="w-24 shrink-0"><Switch size="sm" checked={d.open} onChange={v => setDay(i, { open: v })} label={t(`day_${i}` as 'day_0')} /></span>
+                    <Switch size="sm" checked={d.open} onChange={v => setDay(i, { open: v })} aria-label={t(`day_${i}` as 'day_0')} />
+                    <span className="min-w-[84px] text-sm font-medium text-ink">{t(`day_${i}` as 'day_0')}</span>
                     {d.open ? (
                       <span className="ms-auto flex items-center gap-2" dir="ltr">
                         <input type="time" aria-label={`${t(`day_${i}` as 'day_0')} ${t('from')}`} value={d.start} onChange={e => setDay(i, { start: e.target.value })}

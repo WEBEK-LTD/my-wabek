@@ -29,10 +29,18 @@ interface CsatResponse {
   settings: Settings
 }
 
+/** Days without answers keep the previous day's score (a gap is not a zero). */
+function carryForward(values: (number | null)[]): number[] {
+  const first = values.find(v => v !== null) ?? 0
+  let last = first
+  return values.map(v => (v === null ? last : (last = v)))
+}
+
 const scoreTone = (kind: 'csat' | 'nps', s: number) => (kind === 'csat' ? (s >= 4 ? 'success' : s <= 2 ? 'danger' : 'warning') : s >= 9 ? 'success' : s <= 6 ? 'danger' : 'warning') as 'success' | 'danger' | 'warning'
 
 export default function CsatPage() {
-  const { t, fmtNumber, fmtRelative, fmtDate } = useT(messages)
+  const { t, fmtNumber, fmtRelative, locale } = useT(messages)
+  const shortDay = (d: string) => { try { return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`)) } catch { return d } }
   const { t: tc } = useT(common)
   const canEdit = usePermissions().can('support', 'edit')
   const qc = useQueryClient()
@@ -133,8 +141,8 @@ export default function CsatPage() {
                     <CardHeader className="px-5 pt-5 sm:px-6" icon={ChartBarIcon} title={t('trend')} />
                     <div className="px-3 pb-4 pt-2 sm:px-5">
                       {data.trend.some(d => d.responses > 0) ? (
-                        <AreaChart height={220} labels={data.trend.map(d => fmtDate(d.day))} formatValue={v => (kind === 'nps' ? fmtNumber(Math.round(v)) : `${fmtNumber(Math.round(v))}%`)}
-                          series={[{ name: kind === 'nps' ? t('kpi_nps') : t('kpi_csat'), data: data.trend.map(d => (kind === 'nps' ? d.nps : d.csat) ?? 0) }]} />
+                        <AreaChart height={220} labels={data.trend.map(d => shortDay(d.day))} formatValue={v => (kind === 'nps' ? fmtNumber(Math.round(v)) : `${fmtNumber(Math.round(v))}%`)}
+                          series={[{ name: kind === 'nps' ? t('kpi_nps') : t('kpi_csat'), data: carryForward(data.trend.map(d => (kind === 'nps' ? d.nps : d.csat))) }]} />
                       ) : <p className="px-3 py-12 text-center text-sm text-muted">{t('trend_empty')}</p>}
                     </div>
                   </Card>

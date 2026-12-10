@@ -14,7 +14,7 @@ import { Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Pag
 import { apiError } from '@/components/analytics/format'
 import { CrmErrorState, errorCode } from '@/components/crm-support/StateViews'
 import {
-  ALL_STATUSES, CategoryTag, PriorityBadge, SlaChip, StatusBadge, personName, useTicketText,
+  ALL_STATUSES, PriorityBadge, SlaChip, StatusBadge, personName, useTicketText,
   type Category, type Person, type Ticket,
 } from '@/components/crm-support/tickets/shared'
 import { TICKET_PRIORITIES, slaState, type TicketPriority, type TicketStatus } from '@/lib/crm-support/sla'
@@ -118,13 +118,13 @@ export default function TicketDetailPage() {
         <PageHeader
           back={{ href: '/dashboard/tickets', label: t('back') }}
           eyebrow={<span className="font-mono tabular">#{ticket.number}</span>}
-          title={<span className="break-words">{ticket.subject}</span>}
+          title={<span className="break-words" dir="auto">{ticket.subject}</span>}
           actions={<div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={ticket.status} size="md" />
             <PriorityBadge priority={ticket.priority} size="md" />
             {ticket.sla_breached && <Badge tone="danger" icon={ExclamationTriangleIcon}>{t('escalated')}</Badge>}
             {canEdit && ticket.status !== 'resolved' && ticket.status !== 'closed' && (
-              <Button size="sm" icon={CheckCircleIcon} loading={update.isLoading} onClick={() => update.mutate({ status: 'resolved' })}>{statusLabel('resolved')}</Button>
+              <Button size="sm" icon={CheckCircleIcon} loading={update.isLoading} onClick={() => update.mutate({ status: 'resolved' })}>{t('mark_resolved')}</Button>
             )}
           </div>}
         />
@@ -228,7 +228,6 @@ export default function TicketDetailPage() {
                   <span>{tc('created')}</span>
                   <span className="text-body">{fmtDateTime(ticket.created_at)}</span>
                 </div>
-                {ticket.category && <CategoryTag category={ticket.category} />}
                 {canEdit && ticket.contact_id && (
                   <div className="border-t border-line-soft pt-3">
                     <Switch size="sm" checked={ticket.notify_customer} onChange={v => update.mutate({ notify_customer: v })} label={t('f_notify')} />
@@ -319,7 +318,7 @@ function SlaLine({ label, due, done, doneLabel }: { label: string; due: string |
           </span>
         ) : (
           <span className={cn('text-xs font-medium', late ? 'text-danger' : 'text-body')} title={due ? fmtDateTime(due) : undefined}>
-            {t('due')} {fmtRelative(due)}
+            {late ? `${t('sla_breached')} · ${fmtRelative(due)}` : `${t('due')} ${fmtRelative(due)}`}
           </span>
         )}
       </dd>

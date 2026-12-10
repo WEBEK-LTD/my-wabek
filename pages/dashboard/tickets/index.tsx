@@ -181,20 +181,23 @@ export default function TicketsPage() {
                         <th className="px-3 py-3 text-start font-medium">{t('col_priority')}</th>
                         <th className="px-3 py-3 text-start font-medium">{t('col_status')}</th>
                         <th className="px-3 py-3 text-start font-medium">{t('col_assignee')}</th>
-                        <th className="px-3 py-3 text-start font-medium">{t('col_sla')}</th>
-                        <th className="px-5 py-3 text-end font-medium">{t('col_updated')}</th>
+                        <th className="px-5 py-3 text-start font-medium">{t('col_sla')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-soft">
                       {tickets.map(tk => (
                         <tr key={tk.id} className="group cursor-pointer transition hover:bg-surface-2/70" onClick={() => router.push(`/dashboard/tickets/${tk.id}`)}>
-                          <td className="max-w-[360px] px-5 py-3.5">
+                          <td className="max-w-[340px] px-5 py-3.5">
                             <Link href={`/dashboard/tickets/${tk.id}`} className="block focus-visible:outline-none" onClick={e => e.stopPropagation()}>
                               <span className="flex items-center gap-2">
                                 <span className="font-mono text-xs text-muted tabular">#{tk.number}</span>
-                                <span className="truncate font-medium text-ink group-hover:text-link">{tk.subject}</span>
+                                <span className="truncate font-medium text-ink group-hover:text-link" dir="auto">{tk.subject}</span>
                               </span>
-                              <CategoryTag category={tk.category} />
+                              <span className="mt-0.5 flex items-center gap-2 text-xs text-muted">
+                                <CategoryTag category={tk.category} />
+                                {tk.category && <span aria-hidden="true">·</span>}
+                                <span title={t('col_updated')}>{fmtRelative(tk.updated_at)}</span>
+                              </span>
                             </Link>
                           </td>
                           <td className="max-w-[200px] px-3 py-3.5">
@@ -205,8 +208,7 @@ export default function TicketsPage() {
                           <td className="px-3 py-3.5"><PriorityBadge priority={tk.priority} /></td>
                           <td className="px-3 py-3.5"><StatusBadge status={tk.status} /></td>
                           <td className="max-w-[160px] px-3 py-3.5"><PersonChip id={tk.assignee_id} people={people} /></td>
-                          <td className="px-3 py-3.5"><SlaChip ticket={tk} /></td>
-                          <td className="whitespace-nowrap px-5 py-3.5 text-end text-xs text-muted">{fmtRelative(tk.updated_at)}</td>
+                          <td className="px-5 py-3.5"><SlaChip ticket={tk} /></td>
                         </tr>
                       ))}
                     </tbody>
@@ -221,7 +223,7 @@ export default function TicketsPage() {
                           <div className="min-w-0">
                             <p className="flex items-center gap-2">
                               <span className="font-mono text-xs text-muted tabular">#{tk.number}</span>
-                              <span className="truncate text-sm font-semibold text-ink">{tk.subject}</span>
+                              <span className="truncate text-sm font-semibold text-ink" dir="auto">{tk.subject}</span>
                             </p>
                             <p className="truncate text-xs text-muted">{tk.contact ? tk.contact.name || `+${tk.contact.phone}` : tc('no_contact')} · {fmtRelative(tk.updated_at)}</p>
                           </div>
@@ -282,7 +284,7 @@ function Board({ tickets, people, canEdit, onMove }: { tickets: Ticket[]; people
                     <span className="font-mono text-[11px] text-muted tabular">#{tk.number}</span>
                     <PriorityBadge priority={tk.priority} />
                   </div>
-                  <p className="line-clamp-2 text-sm font-medium text-ink group-hover:text-link">{tk.subject}</p>
+                  <p className="line-clamp-2 text-sm font-medium text-ink group-hover:text-link" dir="auto">{tk.subject}</p>
                   {tk.contact && <p className="mt-1 truncate text-xs text-muted">{tk.contact.name || `+${tk.contact.phone}`}</p>}
                 </Link>
                 <div className="mt-2.5 flex items-center justify-between gap-2">
