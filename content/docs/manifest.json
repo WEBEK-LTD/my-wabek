@@ -281,6 +281,13 @@
           "title_en": "Outgoing webhooks",
           "file_ar": "ar/api/outgoing-webhooks.md",
           "file_en": "en/api/outgoing-webhooks.md"
+        },
+        {
+          "slug": "api/tickets",
+          "title_ar": "تذاكر الدعم",
+          "title_en": "Support tickets",
+          "file_ar": "ar/api/tickets.md",
+          "file_en": "en/api/tickets.md"
         }
       ]
     },
