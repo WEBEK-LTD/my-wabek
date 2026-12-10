@@ -2,7 +2,7 @@
 title: "واجهة برمجة موصّلات CRM"
 description: "GET /api/v1/integrations/orders وGET وPOST /api/v1/integrations/shipments وPOST /api/v1/integrations/deals-won — الطلبات وتتبّع الشحنات والصفقات الرابحة من موصّلات CRM."
 section: api
-order: 15
+order: 16
 slug: api/integrations
 ---
 

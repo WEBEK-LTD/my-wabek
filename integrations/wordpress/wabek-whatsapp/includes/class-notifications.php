@@ -86,7 +86,12 @@ final class Notifications {
 		$order->update_meta_data( '_wabek_wa_new_order_queued', time() );
 		$order->save_meta_data();
 
-		$this->dispatch( $order, 'new_order' );
+		if ( Cod::applies( $order ) ) {
+			// WABEK sends the confirmation (Confirm / Cancel) instead of the plain "order received" message.
+			Cod::schedule( $order->get_id() );
+		} else {
+			$this->dispatch( $order, 'new_order' );
+		}
 		$this->admin_alert( $order );
 		Abandoned_Cart::mark_recovered( $order );
 	}

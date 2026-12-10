@@ -2,7 +2,7 @@
 title: "CRM connectors API"
 description: "GET /api/v1/integrations/orders, GET and POST /api/v1/integrations/shipments, POST /api/v1/integrations/deals-won — orders, shipment tracking and won deals from the CRM connectors."
 section: api
-order: 15
+order: 16
 slug: api/integrations
 ---
 

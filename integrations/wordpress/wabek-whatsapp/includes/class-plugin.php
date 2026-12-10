@@ -56,6 +56,7 @@ final class Plugin {
 		( new Queue() )->register();
 		( new Consent() )->register();
 		( new Notifications() )->register();
+		( new Cod() )->register();
 		( new Abandoned_Cart() )->register();
 		( new Otp() )->register();
 
