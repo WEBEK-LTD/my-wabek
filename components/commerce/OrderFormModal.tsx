@@ -171,7 +171,7 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
               <Select value={cur} onChange={e => setCurrency(e.target.value)} options={CURRENCY_CODES.map(c => ({ value: c, label: c }))} />
             </Field>
             <Field label={t('f_discount')} hint={approvalPct > 0 ? t('f_discount_hint_approval', { pct: fmtNumber(approvalPct) }) : undefined}>
-              <Input type="number" min={0} max={100} step="0.5" dir="ltr" value={discount} onChange={e => setDiscount(e.target.value)} endAdornment="%" />
+              <Input type="number" min={0} max={100} step="0.5" value={discount} onChange={e => setDiscount(e.target.value)} endAdornment="%" />
             </Field>
           </section>
 

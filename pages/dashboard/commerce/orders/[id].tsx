@@ -340,7 +340,7 @@ function PayModal({ open, onClose, onDone, order, installments, installmentId }:
             </Field>
           )}
           <Field label={t('pm_amount')} hint={t('pm_amount_hint')}>
-            <Input type="number" min={0} step="0.01" dir="ltr" value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} />
+            <Input type="number" min={0} step="0.01" value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} />
           </Field>
           <Checkbox label={t('pm_send')} checked={send} onChange={e => setSend(e.target.checked)} />
         </div>
@@ -363,7 +363,7 @@ function RecordPaymentModal({ open, onClose, onDone, order }: { open: boolean; o
     <Modal open={open} onClose={onClose} size="sm" icon={BanknotesIcon} title={t('rp_title')} description={t('rp_desc')}
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={mut.isLoading} onClick={() => mut.mutate()}>{t('record_payment')}</Button></>}>
       <div className="flex flex-col gap-4">
-        <Field label={t('pm_amount')}><Input type="number" min={0} step="0.01" dir="ltr" value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} /></Field>
+        <Field label={t('pm_amount')}><Input type="number" min={0} step="0.01" value={amount} placeholder={String(due)} onChange={e => setAmount(e.target.value)} endAdornment={order.currency} /></Field>
         <Field label={t('rp_method')}>
           <Select value={method} onChange={e => setMethod(e.target.value)} options={['cash', 'instapay', 'vodafone_cash', 'bank'].map(m => ({ value: m, label: tc(`pay_${m}` as 'pay_cash') }))} />
         </Field>

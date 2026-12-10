@@ -227,7 +227,7 @@ function ProductModal({ product, baseCurrency, onClose }: { product: Product | '
         <Field label={t('f_price')} required error={fe('price')}><Input type="number" min={0} step="0.01" dir="ltr" value={String(f.price)} onChange={e => set('price', e.target.value)} /></Field>
         <Field label={t('f_currency')}><Select value={String(f.currency)} onChange={e => set('currency', e.target.value)} options={CURRENCY_CODES.map(c => ({ value: c, label: c }))} /></Field>
         <Field label={t('f_compare')} hint={t('f_compare_hint')} error={fe('compare_at_price')}><Input type="number" min={0} step="0.01" dir="ltr" value={String(f.compare_at_price)} onChange={e => set('compare_at_price', e.target.value)} /></Field>
-        <Field label={t('f_vat')} hint={t('f_vat_hint')} error={fe('vat_rate')}><Input type="number" min={0} max={100} step="0.5" dir="ltr" value={String(f.vat_rate)} onChange={e => set('vat_rate', e.target.value)} endAdornment="%" /></Field>
+        <Field label={t('f_vat')} hint={t('f_vat_hint')} error={fe('vat_rate')}><Input type="number" min={0} max={100} step="0.5" value={String(f.vat_rate)} onChange={e => set('vat_rate', e.target.value)} endAdornment="%" /></Field>
         <Field label={t('f_sku')} hint={t('f_sku_hint')}><Input dir="ltr" value={String(f.sku)} onChange={e => set('sku', e.target.value)} maxLength={100} /></Field>
         <Field label={t('f_category')}><Input value={String(f.category)} onChange={e => set('category', e.target.value)} maxLength={120} /></Field>
         <div className="sm:col-span-2"><Field label={t('f_description')}><Textarea rows={3} value={String(f.description)} onChange={e => set('description', e.target.value)} maxLength={4000} /></Field></div>
