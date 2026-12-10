@@ -302,6 +302,20 @@
           "title_en": "Search the knowledge base",
           "file_ar": "ar/api/kb-search.md",
           "file_en": "en/api/kb-search.md"
+        },
+        {
+          "slug": "api/contracts-create",
+          "title_ar": "إرسال عقد للتوقيع الإلكتروني",
+          "title_en": "Send a contract for e-signature",
+          "file_ar": "ar/api/contracts-create.md",
+          "file_en": "en/api/contracts-create.md"
+        },
+        {
+          "slug": "api/contracts-get",
+          "title_ar": "جلب عقد",
+          "title_en": "Get a contract",
+          "file_ar": "ar/api/contracts-get.md",
+          "file_en": "en/api/contracts-get.md"
         }
       ]
     },

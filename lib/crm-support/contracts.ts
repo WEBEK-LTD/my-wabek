@@ -12,7 +12,7 @@ import path from 'path'
 import { randomInt } from 'crypto'
 import type { NextApiRequest } from 'next'
 import { supabaseAdmin } from '../supabase'
-import { getClientIp, hitRateLimit } from '../middleware'
+import { checkPlanLimit, getClientIp, hitRateLimit } from '../middleware'
 import { createNotification } from '../notifications'
 import { hashOtpCode, otpCodeMatches } from '../otp'
 import { sendOtpTemplate } from '../otp-template'
@@ -360,6 +360,9 @@ async function resolveContact(ownerId: string, contactId: unknown, phone: string
   if (!phone) return null
   const { data: found } = await db().from('contacts').select('id, name, phone, email').eq('user_id', ownerId).in('phone', phoneVariants(phone)).limit(1)
   if (found?.[0]) return found[0]
+  // Respect the plan's contact limit: over it, the contract goes out without a saved contact.
+  const room = await checkPlanLimit(ownerId, 'contacts')
+  if (!room.allowed) return { id: null, name, phone, email: null }
   const { data: created, error } = await db().from('contacts').insert({ user_id: ownerId, phone, name: name || null }).select('id, name, phone, email').maybeSingle()
   if (error) console.warn('[contracts] contact create skipped:', error.message)
   return created || { id: null, name, phone, email: null }
