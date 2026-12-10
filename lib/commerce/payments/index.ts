@@ -244,7 +244,13 @@ async function applyEvent(db: DB, account: ProviderAccount, ev: PaymentEvent) {
 
   if (ev.status === 'paid') {
     const amount = ev.amount && ev.amount > 0 ? Math.min(ev.amount, toNumber(pay.amount) * 1.001) : toNumber(pay.amount)
-    await recordPayment(userId, { orderId: pay.order_id, amount, provider: account.provider, method: ev.method || pay.method, paymentId: pay.id, installmentId: pay.installment_id, raw: ev.raw })
+    try {
+      await recordPayment(userId, { orderId: pay.order_id, amount, provider: account.provider, method: ev.method || pay.method, paymentId: pay.id, installmentId: pay.installment_id, raw: ev.raw })
+    } catch (e) {
+      // Forget the event so the provider's retry processes it again.
+      await db.from('commerce_payment_events').delete().eq('id', key)
+      throw e
+    }
     return
   }
   if (pay.status === 'pending') {

@@ -122,7 +122,8 @@ export async function quoteDelivery(db: DB, userId: string, address: Address, su
   return { zone, fee: roundMoney(fee, currency), belowMinimum: f.belowMinimum, freeDelivery: f.freeDelivery, hasZones: true }
 }
 
-export async function createOrder(input: CreateOrderInput): Promise<{ order: OrderRow; items: OrderItemRow[]; warnings: string[] }> {
+export async function createOrder(orderInput: CreateOrderInput): Promise<{ order: OrderRow; items: OrderItemRow[]; warnings: string[] }> {
+  let input = orderInput
   const db = supabaseAdmin()
   const s = await getCommerceSettings(input.userId, db)
   const warnings: string[] = []
@@ -130,6 +131,20 @@ export async function createOrder(input: CreateOrderInput): Promise<{ order: Ord
   if (input.items.length > 100) throw new CommerceError('too_many_items', 'At most 100 items per order')
   const phone = String(input.customerPhone || '').replace(/[^0-9]/g, '')
   if (phone.length < 7 || phone.length > 15) throw new CommerceError('invalid_phone', 'Enter the customer phone number with the country code')
+
+  // Only the account's own number / contact may be linked to the order.
+  if (input.instanceId) {
+    const { data } = await db.from('whatsapp_instances').select('id').eq('id', input.instanceId).eq('user_id', input.userId).maybeSingle()
+    if (!data) input = { ...input, instanceId: null }
+  }
+  if (input.contactId) {
+    const { data } = await db.from('contacts').select('id').eq('id', input.contactId).eq('user_id', input.userId).maybeSingle()
+    if (!data) input = { ...input, contactId: null }
+  }
+  if (!input.contactId) {
+    const { data } = await db.from('contacts').select('id').eq('user_id', input.userId).in('phone', [phone, `+${phone}`]).limit(1)
+    if (data?.[0]?.id) input = { ...input, contactId: String(data[0].id) }
+  }
 
   const productIds = [...new Set(input.items.map(i => i.product_id).filter((x): x is string => !!x))]
   const products = new Map<string, ProductRow>()

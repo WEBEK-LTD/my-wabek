@@ -33,6 +33,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: owned } = await db.from('commerce_products').select('id').eq('user_id', c.ownerId).in('id', items.map(i => i.product_id))
     if ((owned || []).length !== new Set(items.map(i => i.product_id)).size) return res.status(400).json({ error: 'A product was not found', field: 'items', code: 'invalid' })
     let contactId = isUuid(b.contact_id) ? b.contact_id : null
+    if (contactId) {
+      const { data: own } = await db.from('contacts').select('id').eq('id', contactId).eq('user_id', c.ownerId).maybeSingle()
+      if (!own) contactId = null
+    }
     if (!contactId) {
       const { data: ct } = await db.from('contacts').select('id').eq('user_id', c.ownerId).in('phone', [v.values.customer_phone as string, `+${v.values.customer_phone}`]).limit(1)
       contactId = ct?.[0]?.id || null
