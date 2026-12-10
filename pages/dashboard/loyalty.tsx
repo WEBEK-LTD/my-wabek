@@ -166,7 +166,7 @@ export default function LoyaltyPage() {
                   <DataTable<Member> rows={filteredMembers} loading={members.isLoading} rowKey={m => m.id} minWidth={760} caption={t('tab_members')} onRowClick={m => setHistoryFor(m)}
                     empty={<EmptyState icon={UsersIcon} title={t('members_empty')} description={t('members_empty_desc')} action={canEdit ? <Button icon={ShoppingBagIcon} onClick={() => setPurchaseOpen(true)}>{t('record_purchase')}</Button> : undefined} />}
                     columns={[
-                      { key: 'c', header: t('col_customer'), cell: m => <div className="min-w-0"><p className="truncate font-medium text-ink">{m.name || '—'}</p><p className="text-xs text-muted" dir="ltr">+{m.phone}</p></div> },
+                      { key: 'c', header: t('col_customer'), cell: m => <div className="min-w-0"><p className="truncate font-medium text-ink">{m.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">+{m.phone}</bdi></p></div> },
                       { key: 'b', header: t('col_balance'), align: 'end', cell: m => <span className="tabular text-base font-bold text-ink">{fmtNumber(m.points_balance)}</span> },
                       { key: 'l', header: t('col_lifetime'), align: 'end', hideBelow: 'md', cell: m => <span className="tabular text-muted">{fmtNumber(m.lifetime_points)}</span> },
                       { key: 'o', header: t('col_orders'), align: 'end', hideBelow: 'md', cell: m => <span className="tabular">{fmtNumber(m.orders_count)}</span> },

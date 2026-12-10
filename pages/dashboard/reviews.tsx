@@ -56,7 +56,7 @@ export default function ReviewsPage() {
               <StatCard loading={isLoading} icon={PaperAirplaneIcon} label={t('stat_sent')} value={fmtNumber(s?.sent || 0)} />
               <StatCard loading={isLoading} icon={EnvelopeOpenIcon} label={t('stat_opened')} value={fmtNumber(s?.opened || 0)} sub={t('of_sent', { p: pct(s?.opened || 0) })} progress={pct(s?.opened || 0)} progressMax={100} />
               <StatCard loading={isLoading} icon={ArrowTopRightOnSquareIcon} label={t('stat_clicked')} value={fmtNumber(s?.clicked || 0)} sub={t('of_sent', { p: pct(s?.clicked || 0) })} subTone="success" progress={pct(s?.clicked || 0)} progressMax={100} />
-              <StatCard loading={isLoading} icon={StarIcon} label={t('stat_avg')} value={s?.average != null ? `${s.average.toFixed(1)} / 5` : '—'} sub={t('stat_feedback', { n: fmtNumber(s?.feedback || 0) })} />
+              <StatCard loading={isLoading} icon={StarIcon} label={t('stat_avg')} value={s?.average != null ? <bdi dir="ltr">{s.average.toFixed(1)} / 5</bdi> : '—'} sub={t('stat_feedback', { n: fmtNumber(s?.feedback || 0) })} />
             </div>
 
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -66,7 +66,7 @@ export default function ReviewsPage() {
                   <DataTable<Req> rows={data?.requests} loading={isLoading} rowKey={r => r.id} minWidth={680} caption={t('requests')}
                     empty={<EmptyState icon={StarIcon} title={t('empty_title')} description={t('empty_desc')} action={canEdit && rv?.google_review_url ? <Button icon={StarIcon} onClick={() => setAskOpen(true)}>{t('ask')}</Button> : undefined} />}
                     columns={[
-                      { key: 'c', header: t('col_customer'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name || '—'}</p><p className="text-xs text-muted" dir="ltr">+{r.phone}</p></div> },
+                      { key: 'c', header: t('col_customer'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">+{r.phone}</bdi></p></div> },
                       { key: 't', header: t('col_trigger'), hideBelow: 'md', cell: r => <span className="text-[13px] text-muted">{t(`tr_${r.trigger}`)}</span> },
                       { key: 's', header: t('col_status'), cell: r => <Badge tone={TONE[r.status]} dot>{t(`rs_${r.status}`)}</Badge> },
                       { key: 'r', header: t('col_rating'), cell: r => (r.rating ? <Stars value={r.rating} /> : <span className="text-muted">—</span>) },

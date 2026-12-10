@@ -67,7 +67,7 @@ export default function ReferralsPage() {
                     { key: 'cust', header: t('col_customer'), cell: c => (
                       <div className="flex min-w-0 items-center gap-2.5">
                         <Avatar name={c.name || c.phone} size="sm" />
-                        <div className="min-w-0"><p className="truncate font-medium text-ink">{c.name || '—'}</p><p className="text-xs text-muted" dir="ltr">+{c.phone}</p></div>
+                        <div className="min-w-0"><p className="truncate font-medium text-ink">{c.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">+{c.phone}</bdi></p></div>
                       </div>
                     ) },
                     { key: 'code', header: t('col_code'), hideBelow: 'md', cell: c => (

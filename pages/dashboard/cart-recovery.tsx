@@ -101,11 +101,11 @@ export default function CartRecoveryPage() {
                 </Card>
                 <Card padding="none">
                   <SectionHeader title={t('carts')} icon={ShoppingCartIcon} />
-                  <DataTable<Cart> rows={data?.carts} loading={isLoading} rowKey={c => c.id} minWidth={600} caption={t('carts')}
+                  <DataTable<Cart> rows={data?.carts} loading={isLoading} rowKey={c => c.id} minWidth={540} caption={t('carts')}
                     empty={<EmptyState icon={ShoppingCartIcon} title={t('empty_title')} description={t('empty_desc')} />}
                     columns={[
                       { key: 'c', header: t('col_customer'), cell: c => <div className="min-w-0"><p className="truncate font-medium text-ink">{c.name || '—'}</p><p className="text-xs text-muted">{c.phone && <span dir="ltr">+{c.phone}</span>}{c.phone ? ' · ' : ''}{t(`src_${c.source}`)}</p></div> },
-                      { key: 'cart', header: t('col_cart'), cell: c => <div><p className="tabular font-semibold text-ink">{money(c.total, c.currency || cur)}</p><p className="max-w-[200px] truncate text-xs text-muted">{c.items.length ? c.items.map(i => i.name).join(', ') : t('items_n', { n: 0 })}</p></div> },
+                      { key: 'cart', header: t('col_cart'), cell: c => <div><p className="tabular font-semibold text-ink">{money(c.total, c.currency || cur)}</p><p className="max-w-[200px] truncate text-xs text-muted">{c.items.length ? c.items.map(i => i.name).join(', ') : t('items_n', { n: 0 })}</p><p className="text-xs text-muted">{fmtRelative(c.abandoned_at)}</p></div> },
                       { key: 'st', header: t('col_status'), cell: c => (
                         <div><Badge tone={TONE[c.status]} dot>{t(`cs_${c.status}`)}</Badge>
                           {c.status === 'open' && c.next_reminder_at && <p className="mt-1 text-xs text-muted">{t('next_at', { when: fmtRelative(c.next_reminder_at) })}</p>}
@@ -117,7 +117,6 @@ export default function CartRecoveryPage() {
                           {Array.from({ length: maxSteps }, (_, i) => <span key={i} className={cn('h-2 w-5 rounded-full', i < c.reminders_sent ? 'bg-brand-teal' : 'bg-track')} />)}
                         </span>
                       ) },
-                      { key: 'w', header: t('col_when'), hideBelow: 'lg', className: 'whitespace-nowrap', cell: c => <span className="text-[13px] text-muted">{fmtRelative(c.abandoned_at)}</span> },
                       { key: 'a', header: <span className="sr-only">{tc('actions')}</span>, align: 'end', cell: c => (c.cart_url || (canEdit && c.status === 'open')) ? (
                         <Dropdown label={tc('more')} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink" trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
                           items={[

@@ -117,7 +117,8 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
 
   // Early exit for a switched-off event (avoids API calls). order_updated is
   // remapped later, so it is checked after its real event is known.
-  if (route.event !== 'order_updated' && route.event !== 'booking_created' && !isOn(route.event)) {
+  // (CRM growth events still go through: cart recovery and purchases don't depend on these notifications.)
+  if (route.event !== 'order_updated' && route.event !== 'booking_created' && !['abandoned_cart', 'order_placed', 'order_paid'].includes(route.event) && !isOn(route.event)) {
     console.log('[wix webhook] event disabled by user — skip', route.event)
     return
   }

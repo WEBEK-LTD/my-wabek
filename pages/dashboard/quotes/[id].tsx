@@ -249,11 +249,14 @@ export default function QuoteEditorPage() {
                             <Input size="sm" type="number" dir="ltr" min={0} max={100} step="any" value={it.discount_pct} className="text-end" onChange={e => setItem(i, { discount_pct: e.target.value })} /></label>
                           <label className="flex flex-col gap-1 md:block"><span className="text-xs text-muted md:sr-only">{t('item_tax')}</span>
                             <Input size="sm" type="number" dir="ltr" min={0} max={100} step="any" value={it.tax_pct} className="text-end" onChange={e => setItem(i, { tax_pct: e.target.value })} /></label>
-                          <div className="flex items-center justify-between md:h-9 md:justify-end">
+                          <div className="col-span-2 flex items-center justify-between gap-2 md:col-span-1 md:h-9 md:justify-end">
                             <span className="text-xs text-muted md:sr-only">{t('item_total')}</span>
-                            <span className="tabular text-sm font-semibold text-ink">{money((Number(it.qty) || 0) * (Number(it.unit_price) || 0) * (1 - (Number(it.discount_pct) || 0) / 100), cur)}</span>
+                            <span className="ms-auto tabular text-sm font-semibold text-ink md:ms-0">{money((Number(it.qty) || 0) * (Number(it.unit_price) || 0) * (1 - (Number(it.discount_pct) || 0) / 100), cur)}</span>
+                            {editable && form.items.length > 1 && (
+                              <Button size="icon-sm" variant="ghost" icon={TrashIcon} className="md:hidden" aria-label={t('remove_item', { n: i + 1 })} onClick={() => set({ items: form.items.filter((_, k) => k !== i) })} />
+                            )}
                           </div>
-                          <div className="col-span-2 flex justify-end md:col-span-1">
+                          <div className="hidden justify-end md:flex">
                             {editable && form.items.length > 1 && (
                               <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('remove_item', { n: i + 1 })} onClick={() => set({ items: form.items.filter((_, k) => k !== i) })} />
                             )}
