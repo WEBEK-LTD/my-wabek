@@ -1,12 +1,12 @@
 ---
-title: "CRM: orders, carts, loyalty, referrals, reviews"
-description: "REST endpoints of the CRM growth features — orders, abandoned carts, loyalty points, coupons, referrals, review requests and quotes."
+title: "CRM growth: purchases, carts, loyalty, referrals, reviews"
+description: "REST endpoints of the CRM growth features — purchases, abandoned carts, loyalty points, coupons, referrals, review requests and quotes."
 section: api
 order: 14
 slug: api/crm
 ---
 
-# CRM: orders, carts, loyalty, referrals, reviews
+# CRM growth: purchases, carts, loyalty, referrals, reviews
 
 These endpoints connect your shop or app to the CRM growth features of your dashboard (CRM menu). They use the same authentication as the rest of the API ([Authentication](/docs/api/authentication)) and the same rate limit of 100 requests per minute per key ([Rate limits](/docs/api/rate-limits)).
 
@@ -26,7 +26,7 @@ When your plan does not include the feature, the answer is `403` with `"code": "
 
 > **Note:** The WABEK WhatsApp plugin for WooCommerce (version 1.2.0 or later) calls `/api/v1/growth/carts` and `/api/v1/growth/purchases` for you when you turn on “Let WABEK send the reminders” and “Send paid orders to WABEK CRM”. Wix stores are connected automatically through the WABEK app.
 
-## Record an order
+## Record a purchase
 
 ```
 POST /api/v1/growth/purchases

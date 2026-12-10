@@ -18,8 +18,21 @@ import { COD_TEXTS, STORE_NOTES } from './texts'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>
 
-export const ORDER_SOURCES = ['woocommerce', 'wix', 'api', 'manual'] as const
+export const ORDER_SOURCES = ['woocommerce', 'wix', 'api', 'manual', 'salla', 'zid', 'shopify', 'ikas'] as const
 export type OrderSource = typeof ORDER_SOURCES[number]
+
+/**
+ * Stores pushed through a hook owned by another module (generic: the hook
+ * gets the order and the transition and updates the store). Used by the CRM
+ * connectors (lib/integrations/cod-hook.ts) for Salla, Zid, Shopify and ikas.
+ */
+export type StorePushHook = (db: DB, order: Row, t: OrderTransition | null, note: string) => Promise<void>
+const STORE_PUSH_HOOKS: Partial<Record<string, () => Promise<StorePushHook>>> = {
+  salla: () => import('@/lib/integrations/cod-hook').then(m => m.pushCodOrderToStore),
+  zid: () => import('@/lib/integrations/cod-hook').then(m => m.pushCodOrderToStore),
+  shopify: () => import('@/lib/integrations/cod-hook').then(m => m.pushCodOrderToStore),
+  ikas: () => import('@/lib/integrations/cod-hook').then(m => m.pushCodOrderToStore),
+}
 
 export interface OrderInput {
   source: OrderSource
@@ -272,7 +285,7 @@ export async function applyOrderAction(db: DB, order: Row, t: OrderTransition, c
   if (ctx.reason !== undefined) patch.status_reason = ctx.reason ? ctx.reason.slice(0, 300) : null
   if (ctx.actorType === 'customer') { patch.replied_at = now; if (ctx.replyText) patch.reply_text = ctx.replyText.slice(0, 500) }
   const storeRelevant = ['confirm', 'cancel', 'rescheduled', 'no_answer', 'mark_paid'].includes(t)
-  if (storeRelevant && ctx.settings.push_to_store && (order.source === 'woocommerce' || order.source === 'wix') && order.external_id) {
+  if (storeRelevant && ctx.settings.push_to_store && (order.source === 'woocommerce' || order.source === 'wix' || STORE_PUSH_HOOKS[order.source]) && order.external_id) {
     patch.store_sync_status = 'pending'
     patch.store_sync_attempts = 0
     patch.store_sync_error = null
@@ -405,6 +418,9 @@ export async function syncOrderToStore(db: DB, order: Row, s: CodSettings, t: Or
     } else if (order.source === 'wix') {
       const cancel = order.status === 'cancelled' || (order.status === 'no_answer' && s.no_answer_action === 'cancel')
       await wixUpdateOrder(db, order.user_id, order.external_id, t !== 'mark_paid' && cancel, note)
+    } else if (STORE_PUSH_HOOKS[order.source]) {
+      const hook = await STORE_PUSH_HOOKS[order.source]!()
+      await hook(db, order, t, note)
     } else {
       return done({ store_sync_status: 'unsupported' })
     }

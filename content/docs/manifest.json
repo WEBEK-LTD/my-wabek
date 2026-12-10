@@ -189,6 +189,13 @@
           "title_en": "Zapier, Make and webhooks",
           "file_ar": "ar/integrations/zapier-webhooks.md",
           "file_en": "en/integrations/zapier-webhooks.md"
+        },
+        {
+          "slug": "integrations/connectors",
+          "title_ar": "موصّلات CRM: المتاجر والشحن والمحاسبة",
+          "title_en": "CRM connectors: stores, shipping, accounting and CRM",
+          "file_ar": "ar/integrations/connectors.md",
+          "file_en": "en/integrations/connectors.md"
         }
       ]
     },
@@ -304,6 +311,13 @@
           "file_en": "en/api/commerce.md"
         },
         {
+          "slug": "api/integrations",
+          "title_ar": "واجهة برمجة موصّلات CRM",
+          "title_en": "CRM connectors API",
+          "file_ar": "ar/api/integrations.md",
+          "file_en": "en/api/integrations.md"
+        },
+        {
           "slug": "api/orders",
           "title_ar": "الطلبات وتأكيد الدفع عند الاستلام",
           "title_en": "Orders and COD confirmation",
@@ -319,8 +333,8 @@
         },
         {
           "slug": "api/crm",
-          "title_ar": "إدارة العملاء: الطلبات والسلال والولاء",
-          "title_en": "CRM: orders, carts, loyalty",
+          "title_ar": "نمو المبيعات: المشتريات والسلال والولاء",
+          "title_en": "CRM growth: purchases, carts, loyalty",
           "file_ar": "ar/api/crm.md",
           "file_en": "en/api/crm.md"
         }

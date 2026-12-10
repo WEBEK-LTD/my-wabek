@@ -402,6 +402,8 @@ const en: Record<string, string> = {
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'API keys',
   sub_links: 'Link tracking',
+  sub_crm_connectors: 'Connectors',
+  sub_crm_import: 'Import contacts',
   sub_crm_cod: 'COD confirmation',
   sub_crm_receipts: 'Payment receipts',
   sub_crm_ads: 'Ads & ROI',

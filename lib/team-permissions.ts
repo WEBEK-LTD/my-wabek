@@ -21,6 +21,7 @@ export const PERM_GROUPS = [
   'commerce',     // Products, orders, payments, delivery (CRM commerce)
   'orders',       // CRM: COD order confirmation, payment receipts
   'ads',          // CRM: ads attribution, tracked WhatsApp links, ROI
+  'connectors',   // CRM connectors: stores, carriers, accounting, CRM/ERP
   'growth',       // CRM growth: quotes, loyalty, referrals, reviews, auto campaigns, cart recovery
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
@@ -35,7 +36,7 @@ const all = (l: PermLevel): PermissionMap =>
 
 export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> = {
   admin: all('edit'),
-  developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view' },
+  developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view', connectors: 'edit' },
   marketing: { ...all('none'), campaigns: 'edit', contacts: 'edit', links: 'edit', automation: 'edit', analytics: 'view', inbox: 'view', numbers: 'view' },
   support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view', commerce: 'edit' },
   viewer: { ...all('view'), integrations: 'none' },
@@ -129,6 +130,8 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/links': 'links',
   '/dashboard/crm': 'crm',
   '/dashboard/commerce': 'commerce',
+  '/dashboard/crm/connectors': 'connectors',
+  '/dashboard/crm/import': 'contacts',
   '/dashboard/crm/cod': 'orders',
   '/dashboard/crm/receipts': 'orders',
   '/dashboard/crm/ads': 'ads',

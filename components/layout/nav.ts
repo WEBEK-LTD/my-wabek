@@ -67,6 +67,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/commerce/price-lists', labelKey: 'sub_commerce_price_lists', feature: 'allow_price_lists' },
       { href: '/dashboard/commerce/reports', labelKey: 'sub_commerce_reports', feature: 'allow_commerce' },
       { href: '/dashboard/commerce/settings', labelKey: 'sub_commerce_settings', feature: 'allow_commerce' },
+      { href: '/dashboard/crm/connectors', labelKey: 'sub_crm_connectors' },
+      { href: '/dashboard/crm/import', labelKey: 'sub_crm_import' },
       { href: '/dashboard/quotes', labelKey: 'sub_quotes', feature: 'allow_quotes' },
       { href: '/dashboard/loyalty', labelKey: 'sub_loyalty', feature: 'allow_loyalty' },
       { href: '/dashboard/referrals', labelKey: 'sub_referrals', feature: 'allow_referrals' },

@@ -392,6 +392,8 @@ const ar: Record<string, string> = {
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'مفاتيح API',
   sub_links: 'تتبّع الروابط',
+  sub_crm_connectors: 'الموصّلات',
+  sub_crm_import: 'استيراد جهات الاتصال',
   sub_crm_cod: 'تأكيد طلبات الدفع عند الاستلام',
   sub_crm_receipts: 'إيصالات الدفع',
   sub_crm_ads: 'الإعلانات والعائد',
