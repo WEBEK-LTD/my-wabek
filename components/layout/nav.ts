@@ -5,6 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  BriefcaseIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -47,6 +48,14 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     items: [
       { href: '/dashboard/contacts', labelKey: 'sub_all_contacts' },
       { href: '/dashboard/segments', labelKey: 'sub_segments' },
+    ],
+  },
+  {
+    // CRM group: other CRM features append their items here.
+    id: 'crm', labelKey: 'nav_crm', icon: BriefcaseIcon,
+    items: [
+      { href: '/dashboard/crm/deals', labelKey: 'sub_crm_deals', feature: 'allow_crm' },
+      { href: '/dashboard/crm/pipelines', labelKey: 'sub_crm_pipelines', feature: 'allow_crm' },
     ],
   },
   {

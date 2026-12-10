@@ -623,3 +623,15 @@ export async function dealsForContact(ownerId: string, contactId: string): Promi
   const { deals } = await listDeals(ownerId, { contact_id: contactId, status: 'all', sort: 'updated_at', order: 'desc', limit: 50 })
   return deals
 }
+
+/** Number of deals (any status) per stage of the account, keyed by stage id (pipeline settings page). */
+export async function stageDealCounts(ownerId: string, stageIds: string[]): Promise<Record<string, number>> {
+  const db = supabaseAdmin()
+  const out: Record<string, number> = {}
+  await Promise.all(stageIds.slice(0, 200).map(async id => {
+    const { count, error } = await db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('stage_id', id)
+    if (error) dbFail(error, 'count deals')
+    out[id] = count || 0
+  }))
+  return out
+}
