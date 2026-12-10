@@ -482,6 +482,14 @@ const tr: Record<string, string> = {
   feature_allow_white_label: 'Beyaz etiket',
   feature_allow_sub_accounts: 'Alt hesaplar',
   feature_allow_reseller: 'Bayilik programı',
+  // CRM: scheduling (crm/appointments)
+  nav_crm: 'CRM',
+  sub_appointments: 'Randevular',
+  sub_queue: 'Sıra',
+  sub_events: 'Etkinlikler',
+  feature_allow_appointments: 'Randevular',
+  feature_allow_queue: 'Sıra sistemi',
+  feature_allow_events: 'Etkinlikler ve QR biletler',
 }
 
 export default tr

@@ -482,6 +482,14 @@ const ar: Record<string, string> = {
   feature_allow_white_label: 'العلامة البيضاء',
   feature_allow_sub_accounts: 'الحسابات الفرعية',
   feature_allow_reseller: 'برنامج الموزّعين',
+  // CRM: scheduling (crm/appointments)
+  nav_crm: 'إدارة العملاء',
+  sub_appointments: 'المواعيد',
+  sub_queue: 'الطابور',
+  sub_events: 'الفعاليات',
+  feature_allow_appointments: 'المواعيد',
+  feature_allow_queue: 'نظام الدور',
+  feature_allow_events: 'الفعاليات وتذاكر QR',
 }
 
 export default ar

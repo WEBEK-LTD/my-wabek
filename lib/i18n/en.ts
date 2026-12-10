@@ -492,6 +492,14 @@ const en: Record<string, string> = {
   feature_allow_white_label: 'White label',
   feature_allow_sub_accounts: 'Sub-accounts',
   feature_allow_reseller: 'Reseller program',
+  // CRM: scheduling (crm/appointments)
+  nav_crm: 'CRM',
+  sub_appointments: 'Appointments',
+  sub_queue: 'Queue',
+  sub_events: 'Events',
+  feature_allow_appointments: 'Appointments',
+  feature_allow_queue: 'Queue & tickets',
+  feature_allow_events: 'Events & QR tickets',
 }
 
 export default en

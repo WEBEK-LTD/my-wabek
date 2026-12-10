@@ -17,6 +17,7 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
+  'appointments', // CRM scheduling: calendar, services, staff, queue, events
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -32,7 +33,7 @@ export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> =
   admin: all('edit'),
   developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view' },
   marketing: { ...all('none'), campaigns: 'edit', contacts: 'edit', links: 'edit', automation: 'edit', analytics: 'view', inbox: 'view', numbers: 'view' },
-  support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view' },
+  support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view', appointments: 'edit' },
   viewer: { ...all('view'), integrations: 'none' },
 }
 
@@ -116,6 +117,9 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/wix': 'integrations',
   '/dashboard/whmcs': 'integrations',
   '/dashboard/links': 'links',
+  '/dashboard/appointments': 'appointments',
+  '/dashboard/queue': 'appointments',
+  '/dashboard/events': 'appointments',
 }
 
 /** Owner-only pages (never shown to team members). */

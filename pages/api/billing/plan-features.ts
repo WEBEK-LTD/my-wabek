@@ -24,6 +24,10 @@ const NO_PLAN_FEATURES: Features = {
   max_team_members: 1,
   max_chatbot_flows: 2,
   max_ai_replies: 0,
+  // CRM scheduling (migration 170)
+  allow_appointments: false,
+  allow_queue: false,
+  allow_events: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -47,6 +51,15 @@ function planFeatures(plan: Record<string, any>): Features {
     max_sub_accounts: plan.max_sub_accounts ?? 0,
     invite_credits: plan.invite_credits ?? 0,
     max_ai_replies: plan.max_ai_replies ?? 0,
+    // CRM scheduling (migration 170); unknown before it is applied → locked
+    allow_appointments: plan.allow_appointments ?? false,
+    allow_booking_deposits: plan.allow_booking_deposits ?? false,
+    allow_queue: plan.allow_queue ?? false,
+    allow_events: plan.allow_events ?? false,
+    allow_google_calendar_sync: plan.allow_google_calendar_sync ?? false,
+    max_booking_staff: plan.max_booking_staff ?? 0,
+    max_queue_lines: plan.max_queue_lines ?? 0,
+    max_events_month: plan.max_events_month ?? 0,
   }
 }
 

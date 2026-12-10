@@ -482,6 +482,14 @@ const fr: Record<string, string> = {
   feature_allow_white_label: 'Marque blanche',
   feature_allow_sub_accounts: 'Sous-comptes',
   feature_allow_reseller: 'Programme revendeur',
+  // CRM: scheduling (crm/appointments)
+  nav_crm: 'CRM',
+  sub_appointments: 'Rendez-vous',
+  sub_queue: "File d'attente",
+  sub_events: 'Événements',
+  feature_allow_appointments: 'Rendez-vous',
+  feature_allow_queue: "File d'attente",
+  feature_allow_events: 'Événements et billets QR',
 }
 
 export default fr
