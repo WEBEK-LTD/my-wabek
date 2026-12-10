@@ -5,6 +5,7 @@ import { isPlanExpired } from './middleware'
 import { anyKeywordMatches, isMediaPlaceholder, splitList } from './bot-text'
 import { botRepliesRateLimited, createPlanCheck, isWAWebInstance, PlanCheck } from './bot-guard'
 import { enqueueBotJob } from './bot-jobs'
+import { finishKbAnswer, kbForMessage } from './crm-support/kb'
 
 // ── Cost guards ───────────────────────────────────────────────────────────────
 export const AI_MAX_TOKENS_CAP = 500
@@ -252,7 +253,10 @@ export async function processAIReply(params: {
   }
 
   const history = await getHistory(userId, contactId || null, from, instanceId, message)
-  const systemPrompt: string = settings.system_prompt || `You are a helpful customer support assistant for ${settings.company_name || 'our company'}. Be friendly, concise. Reply in the same language the customer uses.`
+  const basePrompt: string = settings.system_prompt || `You are a helpful customer support assistant for ${settings.company_name || 'our company'}. Be friendly, concise. Reply in the same language the customer uses.`
+  // Knowledge base (CRM support): relevant articles with [KBn] citations.
+  const kb = await kbForMessage(userId, message).catch(() => null)
+  const systemPrompt = kb?.context ? `${basePrompt}\n\n${kb.context}` : basePrompt
 
   let ai: Awaited<ReturnType<typeof getAIClient>>
   try {
@@ -283,6 +287,7 @@ export async function processAIReply(params: {
   }
 
   if (!aiReply) { console.log(`[AI] empty reply from the model`); return false }
+  aiReply = finishKbAnswer(aiReply, kb)
 
   // Scheduled run: someone answered meanwhile → do not send a stale reply.
   if (params.repliedSinceSkip && contactId) {
