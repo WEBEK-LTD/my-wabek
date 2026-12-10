@@ -13,7 +13,7 @@ type Key = keyof typeof messages.en
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export function SettingsTab({ data, def, canEdit, onSaved }: { data: DetailResponse; def: ProviderDef; canEdit: boolean; onSaved: () => void }) {
-  const { t, lang } = useT(messages)
+  const { t, locale } = useT(messages)
   const c = data.connection
   const s = c.settings || {}
   const adv = ADVANCED_SETTINGS[def.id] || []
@@ -45,7 +45,8 @@ export function SettingsTab({ data, def, canEdit, onSaved }: { data: DetailRespo
     finally { setSaving(false) }
   }
   const einvoiceAllowed = data.gate.features.allow_einvoicing
-  const paths = (def.einvoice || []).map(p => t(`ei_${p}` as Key)).join(lang === 'ar' ? '، ' : ', ')
+  const names = (def.einvoice || []).map(p => t(`ei_${p}` as Key))
+  const paths = (() => { try { return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names) } catch { return names.join(', ') } })()
   const ro = !canEdit
 
   return (
