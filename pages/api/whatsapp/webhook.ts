@@ -10,6 +10,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { v4 as uuidv4 } from 'uuid'
+import { recordContactSource } from '@/lib/crm/source'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -113,6 +114,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
         contact_id: newContact.id, phone: newContact.phone, name: newContact.name || null, source: 'inbound_message',
         instance_id: instance.id,
       })
+      await recordContactSource(db, instance.user_id, [newContact.id], 'whatsapp', { instance_id: instance.id })
     }
   }
 

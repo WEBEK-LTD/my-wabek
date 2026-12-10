@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
+import { recordContactSource } from '@/lib/crm/source'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -158,6 +159,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
               contact_id: newContact.id, phone: newContact.phone, name: newContact.name || null, source: 'inbound_message',
               instance_id: instanceId,
             })
+            await recordContactSource(db, instance.user_id, [newContact.id], 'whatsapp', { instance_id: instanceId })
           }
         }
 

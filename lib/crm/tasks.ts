@@ -1,0 +1,59 @@
+// Task validation + enrichment shared by the dashboard API and the public API.
+import { z } from 'zod'
+import { isTaskPriority, isTaskStatus } from './core'
+import type { DB, Person } from './server'
+
+const iso = z.string().refine(v => !Number.isNaN(Date.parse(v)), 'invalid date').transform(v => new Date(v).toISOString())
+
+export const taskCreateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(4000).nullable().optional(),
+  priority: z.string().refine(isTaskPriority).optional(),
+  due_at: iso.nullable().optional(),
+  remind_at: iso.nullable().optional(),
+  assignee_id: z.string().uuid().nullable().optional(),
+  contact_id: z.string().uuid().nullable().optional(),
+  deal_id: z.string().uuid().nullable().optional(),
+  conversation_id: z.string().uuid().nullable().optional(),
+  kind: z.enum(['task', 'reminder']).optional(),
+})
+
+export const taskPatchSchema = taskCreateSchema.partial().extend({
+  status: z.string().refine(isTaskStatus).optional(),
+})
+
+export type TaskCreate = z.infer<typeof taskCreateSchema>
+export type TaskPatch = z.infer<typeof taskPatchSchema>
+
+/** Contact, conversation and assignee must belong to the account. Returns an error code or null. */
+export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], t: Partial<TaskCreate>): Promise<string | null> {
+  if (t.assignee_id && !people.some(p => p.id === t.assignee_id)) return 'invalid_assignee'
+  if (t.contact_id) {
+    const { data } = await db.from('contacts').select('id').eq('id', t.contact_id).eq('user_id', ownerId).maybeSingle()
+    if (!data) return 'invalid_contact'
+  }
+  if (t.conversation_id) {
+    const { data } = await db.from('conversation_assignments').select('id, contact_id').eq('id', t.conversation_id).eq('owner_id', ownerId).maybeSingle()
+    if (!data) return 'invalid_conversation'
+  }
+  return null
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** Adds { contact: {id,name,phone} | null, assignee: {id,name} | null } to task rows. */
+export async function enrichTasks(db: DB, ownerId: string, people: Person[], rows: any[]) {
+  const ids = Array.from(new Set(rows.map(r => r.contact_id).filter(Boolean))) as string[]
+  const contacts = new Map<string, { id: string; name: string | null; phone: string }>()
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await db.from('contacts').select('id, name, phone').eq('user_id', ownerId).in('id', ids.slice(i, i + 200))
+    for (const c of data || []) contacts.set(c.id, c as { id: string; name: string | null; phone: string })
+  }
+  return rows.map(r => {
+    const a = r.assignee_id ? people.find(p => p.id === r.assignee_id) : null
+    return {
+      ...r,
+      contact: r.contact_id ? contacts.get(r.contact_id) || null : null,
+      assignee: a ? { id: a.id, name: a.name, avatar_url: a.avatar_url } : null,
+    }
+  })
+}

@@ -206,6 +206,77 @@ CREATE TABLE IF NOT EXISTS public.crm_duplicate_dismissals (
 CREATE INDEX IF NOT EXISTS idx_crm_dismiss_a ON public.crm_duplicate_dismissals (contact_a);
 CREATE INDEX IF NOT EXISTS idx_crm_dismiss_b ON public.crm_duplicate_dismissals (contact_b);
 
+-- ── Merge (one transaction) ─────────────────────────────────────────────────
+-- Moves everything of p_other onto p_primary, applies p_patch (the merged
+-- field values computed by lib/crm/core.ts mergePlan), logs a snapshot of
+-- p_other and deletes it. Conversations on the same number are folded into
+-- the primary's conversation (tasks follow).
+CREATE OR REPLACE FUNCTION public.crm_merge_contacts(p_owner uuid, p_primary uuid, p_other uuid, p_by uuid, p_patch jsonb)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  snap   jsonb;
+  conv   record;
+  target uuid;
+BEGIN
+  IF p_primary = p_other THEN RAISE EXCEPTION 'crm_merge: same contact'; END IF;
+  PERFORM 1 FROM contacts WHERE id = p_primary AND user_id = p_owner FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'crm_merge: contact not found'; END IF;
+  SELECT to_jsonb(c) INTO snap FROM contacts c WHERE c.id = p_other AND c.user_id = p_owner FOR UPDATE;
+  IF snap IS NULL THEN RAISE EXCEPTION 'crm_merge: contact not found'; END IF;
+
+  FOR conv IN SELECT id, instance_id, last_message_at FROM conversation_assignments WHERE owner_id = p_owner AND contact_id = p_other LOOP
+    target := NULL;
+    SELECT id INTO target FROM conversation_assignments
+     WHERE owner_id = p_owner AND contact_id = p_primary AND instance_id IS NOT DISTINCT FROM conv.instance_id
+     LIMIT 1;
+    IF target IS NULL THEN
+      UPDATE conversation_assignments SET contact_id = p_primary WHERE id = conv.id;
+    ELSE
+      UPDATE crm_tasks SET conversation_id = target WHERE conversation_id = conv.id;
+      UPDATE conversation_assignments
+         SET last_message_at = GREATEST(last_message_at, conv.last_message_at)
+       WHERE id = target;
+      DELETE FROM conversation_assignments WHERE id = conv.id;
+    END IF;
+  END LOOP;
+
+  UPDATE messages              SET contact_id = p_primary WHERE user_id = p_owner AND contact_id = p_other;
+  UPDATE crm_tasks             SET contact_id = p_primary WHERE user_id = p_owner AND contact_id = p_other;
+  UPDATE crm_notes             SET contact_id = p_primary WHERE user_id = p_owner AND contact_id = p_other;
+  UPDATE crm_lifecycle_history SET contact_id = p_primary WHERE user_id = p_owner AND contact_id = p_other;
+  BEGIN
+    UPDATE ai_review_items SET contact_id = p_primary WHERE contact_id = p_other;
+  EXCEPTION WHEN undefined_table OR undefined_column THEN NULL;
+  END;
+
+  DELETE FROM contacts WHERE id = p_other AND user_id = p_owner;
+
+  UPDATE contacts SET
+    name            = NULLIF(p_patch->>'name', ''),
+    email           = NULLIF(p_patch->>'email', ''),
+    tags            = COALESCE(ARRAY(SELECT jsonb_array_elements_text(COALESCE(p_patch->'tags', '[]'::jsonb))), '{}'),
+    variables       = COALESCE(p_patch->'variables', '{}'::jsonb),
+    opted_out       = COALESCE((p_patch->>'opted_out')::boolean, opted_out),
+    is_blocked      = COALESCE((p_patch->>'is_blocked')::boolean, is_blocked),
+    lifecycle_stage = COALESCE(NULLIF(p_patch->>'lifecycle_stage', ''), lifecycle_stage),
+    lead_score      = COALESCE((p_patch->>'lead_score')::integer, lead_score),
+    owner_id        = NULLIF(p_patch->>'owner_id', '')::uuid,
+    source          = COALESCE(source, NULLIF(p_patch->>'source', '')),
+    source_detail   = CASE WHEN source IS NULL THEN p_patch->'source_detail' ELSE source_detail END,
+    updated_at      = now()
+  WHERE id = p_primary AND user_id = p_owner;
+
+  INSERT INTO crm_merge_log (user_id, primary_contact_id, merged_contact_id, merged_snapshot, merged_by)
+  VALUES (p_owner, p_primary, p_other, snap, p_by);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.crm_merge_contacts(uuid, uuid, uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_merge_contacts(uuid, uuid, uuid, uuid, jsonb) TO service_role;
+
 -- ── Lockdown: server-only tables ────────────────────────────────────────────
 DO $$
 DECLARE t text;

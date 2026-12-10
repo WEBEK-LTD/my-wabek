@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { v4 as uuidv4 } from 'uuid'
+import { recordContactSource } from '@/lib/crm/source'
 
 const schema = z.object({
   instance_id: z.string().uuid(),
@@ -43,6 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!contactId) {
       const { data: newContact } = await db.from('contacts').insert({ id: uuidv4(), user_id: user.userId, phone: body.to, tags: [] }).select().maybeSingle()
       contactId = newContact?.id || null
+      await recordContactSource(db, user.userId, [contactId], 'manual')
     }
 
     const sentBy = user.actualUserId || user.userId
