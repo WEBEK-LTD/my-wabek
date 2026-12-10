@@ -281,6 +281,13 @@
           "title_en": "Outgoing webhooks",
           "file_ar": "ar/api/outgoing-webhooks.md",
           "file_en": "en/api/outgoing-webhooks.md"
+        },
+        {
+          "slug": "api/crm",
+          "title_ar": "إدارة العملاء: العملاء والمهام والملاحظات",
+          "title_en": "CRM: customers, tasks and notes",
+          "file_ar": "ar/api/crm.md",
+          "file_en": "en/api/crm.md"
         }
       ]
     },
