@@ -8,14 +8,14 @@ export function useMoney() {
   const locale = localeFor(lang)
   return useMemo(() => {
     const cache = new Map<string, Intl.NumberFormat>()
-    const nf = (currency: string, compact: boolean) => {
-      const k = `${currency}|${compact}`
+    const nf = (currency: string, compact: boolean, cents = false) => {
+      const k = `${currency}|${compact}|${cents}`
       let f = cache.get(k)
       if (!f) {
         try {
           f = new Intl.NumberFormat(locale, {
             style: 'currency', currency, currencyDisplay: 'narrowSymbol',
-            ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: 2, minimumFractionDigits: 0 }),
+            ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: cents ? 2 : 0, minimumFractionDigits: cents ? 2 : 0 }),
           })
         } catch {
           f = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
@@ -26,7 +26,10 @@ export function useMoney() {
     }
     return {
       /** 12,500 US$ / ‎US$12,500 */
-      money: (v: number | null | undefined, currency: string) => nf(currency || 'USD', false).format(Number(v) || 0),
+      money: (v: number | null | undefined, currency: string) => {
+        const n = Number(v) || 0
+        return nf(currency || 'USD', false, Math.round(n * 100) % 100 !== 0).format(n)
+      },
       /** 12.5K */
       moneyCompact: (v: number | null | undefined, currency: string) => nf(currency || 'USD', Math.abs(Number(v) || 0) >= 10_000).format(Number(v) || 0),
     }

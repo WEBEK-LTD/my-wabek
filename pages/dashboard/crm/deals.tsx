@@ -195,22 +195,26 @@ export default function DealsPage() {
               <div className="flex flex-col gap-3 p-3 sm:p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   {pipelines.length > 1 ? (
-                    <Select size="sm" aria-label={t('pipeline')} value={pipelineId} onChange={e => setQuery({ pipeline: e.target.value })}
-                      className="h-9 min-w-[180px] font-semibold" options={pipelines.map(p => ({ value: p.id, label: p.name }))} />
+                    <div className="min-w-0 flex-1 sm:min-w-[200px] sm:flex-none">
+                      <Select size="sm" aria-label={t('pipeline')} value={pipelineId} onChange={e => setQuery({ pipeline: e.target.value })}
+                        className="h-9 font-semibold" options={pipelines.map(p => ({ value: p.id, label: p.name }))} />
+                    </div>
                   ) : pipeline ? (
                     <span className="inline-flex h-9 items-center gap-2 rounded-field bg-surface-2 px-3 text-[13px] font-semibold text-ink">
                       <BriefcaseIcon className="h-4 w-4 text-muted" aria-hidden="true" />{pipeline.name}
                     </span>
                   ) : <Skeleton className="h-9 w-44" />}
-                  <SearchInput value={search} onChange={setSearch} placeholder={t('search_ph')} aria-label={t('search_ph')} size="sm" wrapperClassName="min-w-0 flex-1 sm:max-w-xs" />
-                  <Button size="sm" variant="secondary" icon={FunnelIcon} className="lg:hidden" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(o => !o)}>
-                    {t('filters')}{activeFilters > 0 && <span className="tabular ms-0.5 rounded-full bg-brand-teal px-1.5 text-[11px] font-bold text-[#04282C]">{activeFilters}</span>}
+                  <Button size="sm" variant="secondary" icon={FunnelIcon} className="px-2.5 sm:px-3.5 lg:hidden" aria-expanded={filtersOpen} aria-label={t('filters')} onClick={() => setFiltersOpen(o => !o)}>
+                    <span className="hidden sm:inline">{t('filters')}</span>{activeFilters > 0 && <span className="tabular ms-0.5 rounded-full bg-brand-teal px-1.5 text-[11px] font-bold text-[#04282C]">{activeFilters}</span>}
                   </Button>
-                  <div className="hidden flex-wrap items-center gap-2 lg:flex">{filters}</div>
-                  <Tabs variant="segmented" size="sm" idPrefix="crm-view" aria-label={t('view_label')} className="ms-auto" value={view}
-                    onChange={v => setQuery({ view: v === 'list' ? 'list' : null })}
-                    tabs={[{ id: 'board', label: t('view_board'), icon: Squares2X2Icon }, { id: 'list', label: t('view_list'), icon: ListBulletIcon }]} />
+                  <div className="flex w-full items-center gap-2 sm:contents">
+                    <SearchInput value={search} onChange={setSearch} placeholder={t('search_ph')} aria-label={t('search_ph')} size="sm" wrapperClassName="min-w-0 flex-1 sm:w-64 sm:flex-none" />
+                    <Tabs variant="segmented" size="sm" idPrefix="crm-view" aria-label={t('view_label')} className="ms-auto" value={view}
+                      onChange={v => setQuery({ view: v === 'list' ? 'list' : null })}
+                      tabs={[{ id: 'board', label: t('view_board'), icon: Squares2X2Icon }, { id: 'list', label: t('view_list'), icon: ListBulletIcon }]} />
+                                  </div>
                 </div>
+                <div className="hidden flex-wrap items-center gap-2 border-t border-line-soft pt-3 lg:flex [&>*]:w-auto">{filters}</div>
                 {filtersOpen && <div className="grid grid-cols-2 gap-2 lg:hidden [&>*]:w-full">{filters}</div>}
               </div>
             </Card>
@@ -223,10 +227,10 @@ export default function DealsPage() {
               <Card padding="sm" className="flex flex-col justify-center gap-2">
                 <p className="flex items-center gap-1.5 text-xs font-medium text-muted"><ChartPieIcon className="h-4 w-4" aria-hidden="true" />{t('sum_plan')}</p>
                 {!limits || !usage ? <Skeleton className="h-5 w-24" /> : limits.maxOpenDeals < 0 ? (
-                  <p className="tabular text-lg font-bold text-ink">{t('usage_unlimited', { n: fmtNumber(usage.openDeals) })}</p>
+                  <p className="tabular text-base font-bold text-ink sm:text-lg">{t('usage_unlimited', { n: fmtNumber(usage.openDeals) })}</p>
                 ) : (
                   <>
-                    <p className="tabular text-lg font-bold text-ink">{t('usage_deals', { n: fmtNumber(usage.openDeals), max: fmtNumber(limits.maxOpenDeals) })}</p>
+                    <p className="tabular text-base font-bold text-ink sm:text-lg">{t('usage_deals', { n: fmtNumber(usage.openDeals), max: fmtNumber(limits.maxOpenDeals) })}</p>
                     <ProgressBar value={usage.openDeals} max={Math.max(limits.maxOpenDeals, 1)} size="xs" tone={atLimit ? 'danger' : 'gradient'} aria-label={t('sum_plan')} />
                   </>
                 )}
@@ -307,7 +311,7 @@ function Summary({ icon: Icon, label, value, hint }: { icon: React.ElementType; 
   return (
     <Card padding="sm" className="flex flex-col justify-center gap-1">
       <p className="flex items-center gap-1.5 text-xs font-medium text-muted" title={hint}><Icon className="h-4 w-4" aria-hidden="true" />{label}</p>
-      {value === null ? <Skeleton className="h-7 w-24" /> : <p className="tabular truncate text-lg font-bold text-ink sm:text-xl"><bdi>{value}</bdi></p>}
+      {value === null ? <Skeleton className="h-7 w-24" /> : <p className="tabular truncate text-base font-bold text-ink sm:text-xl"><bdi>{value}</bdi></p>}
     </Card>
   )
 }

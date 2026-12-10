@@ -208,13 +208,13 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: Pi
           <h3 className="text-sm font-semibold text-ink">{t('stages')} <span className="tabular font-normal text-muted">· {fmtNumber(stages.length)}</span></h3>
           <p className="hidden text-xs text-muted sm:block">{t('stages_hint')}</p>
         </div>
-        <div className="mb-2 hidden grid-cols-[28px_minmax(0,1fr)_96px_92px] gap-3 px-2 text-[11.5px] font-medium uppercase tracking-wide text-muted sm:grid">
+        <div className="mb-2 hidden grid-cols-[28px_minmax(0,1fr)_96px_auto] gap-3 px-2 text-[11.5px] font-medium uppercase tracking-wide text-muted sm:grid">
           <span /><span>{t('stage_name')}</span><span>{t('probability')}</span><span />
         </div>
         <ol ref={listRef} className="flex flex-col gap-2" onPointerMove={onHandleMove} onPointerUp={() => setDragKey(null)} onPointerCancel={() => setDragKey(null)}>
           {stages.map((s, i) => (
             <li key={s.key} data-stage-key={s.key}
-              className={cn('grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-card border bg-surface px-2 py-2 transition sm:grid-cols-[28px_minmax(0,1fr)_96px_92px]',
+              className={cn('grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-card border bg-surface px-2 py-2 transition sm:grid-cols-[28px_minmax(0,1fr)_96px_auto]',
                 dragKey === s.key ? 'border-brand-teal shadow-dropdown' : 'border-line-soft')}>
               <button type="button" aria-label={t('drag_handle', { name: s.name || t('stage_n', { n: i + 1 }) })} disabled={ro}
                 onPointerDown={e => onHandleDown(e, s.key)}
@@ -248,10 +248,10 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: Pi
                 <span className="text-xs text-muted sm:hidden">{t('probability')}</span>
                 <Input size="sm" value={s.probability} inputMode="numeric" readOnly={ro} aria-label={t('probability_of', { name: s.name || t('stage_n', { n: i + 1 }) })}
                   onChange={e => patch(s.key, { probability: e.target.value.replace(/\D/g, '').slice(0, 3) })} invalid={s.probability === '' || Number(s.probability) > 100}
-                  endAdornment={<span className="text-xs text-muted">%</span>} dir="ltr" wrapperClassName="w-24" />
+                  endAdornment={<span className="text-xs text-muted">%</span>} className="tabular" wrapperClassName="w-24" />
               </div>
               <div className="col-start-3 row-start-1 flex items-center justify-end gap-0.5 sm:col-start-auto sm:row-start-auto">
-                {s.deal_count > 0 && <span className="tabular me-1 hidden text-[11px] text-muted xl:inline">{t('stage_deals', { n: fmtNumber(s.deal_count) })}</span>}
+                {s.deal_count > 0 && <span className="tabular me-1 hidden whitespace-nowrap text-[11px] text-muted xl:inline">{t('stage_deals', { n: fmtNumber(s.deal_count) })}</span>}
                 {canEdit && <>
                   <Button size="icon-sm" variant="ghost" icon={ChevronUpIcon} aria-label={t('move_up', { name: s.name || t('stage_n', { n: i + 1 }) })} disabled={i === 0} onClick={() => moveStage(i, i - 1, s)} className="hidden sm:inline-flex" />
                   <Button size="icon-sm" variant="ghost" icon={ChevronDownIcon} aria-label={t('move_down', { name: s.name || t('stage_n', { n: i + 1 }) })} disabled={i === stages.length - 1} onClick={() => moveStage(i, i + 1, s)} className="hidden sm:inline-flex" />

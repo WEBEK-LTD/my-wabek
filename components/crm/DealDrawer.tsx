@@ -219,7 +219,7 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
                         </Field>
                         <Field label={t('f_probability')} hint={t('f_probability_hint', { n: stage?.probability ?? 0 })}>
                           <Input value={form.probability} inputMode="numeric" readOnly={ro} placeholder={String(stage?.probability ?? 0)}
-                            onChange={e => set('probability', e.target.value.replace(/[^\d]/g, '').slice(0, 3))} dir="ltr" endAdornment={<span className="text-muted">%</span>} />
+                            onChange={e => set('probability', e.target.value.replace(/[^\d]/g, '').slice(0, 3))} className="tabular" endAdornment={<span className="text-muted">%</span>} />
                         </Field>
                         <Field label={t('f_close_date')}>
                           <Input type="date" value={form.expected_close_date} readOnly={ro} onChange={e => set('expected_close_date', e.target.value)} dir="ltr" />
