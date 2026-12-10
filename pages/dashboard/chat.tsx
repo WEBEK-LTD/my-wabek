@@ -18,6 +18,7 @@ import { ConversationList, STATUS_KEYS } from '@/components/inbox/ConversationLi
 import type { AssignFilter } from '@/components/inbox/ConversationList'
 import { MessageBubble } from '@/components/inbox/MessageBubble'
 import { Composer } from '@/components/inbox/Composer'
+import KbSuggestions from '@/components/crm-support/kb/KbSuggestions'
 import { CustomerPanel } from '@/components/inbox/CustomerPanel'
 import { TemplatesModal, type InboxTemplate, type TemplateParams } from '@/components/inbox/TemplatesModal'
 import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/inbox/utils'
@@ -924,6 +925,7 @@ export default function ChatPage() {
                   onSuggest={suggestReply}
                   onUseSuggestion={() => { if (aiSuggestion) setText(aiSuggestion); setAiSuggestion(null); textareaRef.current?.focus() }}
                   onDismissSuggestion={() => setAiSuggestion(null)}
+                  kbSuggestions={<KbSuggestions thread={messages} onInsert={v => { setText(v); textareaRef.current?.focus() }} />}
                 />
               ) : (
                 <div className="flex items-center gap-2.5 border-t border-line-soft bg-surface px-4 py-3 text-[13px] text-muted" role="status">
