@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import {
   ChatBubbleLeftRightIcon, CodeBracketIcon, CpuChipIcon, GiftIcon, ChartBarIcon, BoltIcon,
   PaintBrushIcon, SparklesIcon, BuildingStorefrontIcon, Squares2X2Icon,
+  ShoppingBagIcon, TagIcon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Field, Input, Modal, Switch, Textarea } from '@/components/ui'
 import { useAdminT } from '../i18n'
@@ -33,6 +34,10 @@ export interface Plan {
   allow_reseller?: boolean
   allow_gift_invites?: boolean
   allow_ai?: boolean
+  allow_commerce?: boolean
+  allow_price_lists?: boolean
+  max_products?: number | null
+  max_orders_month?: number | null
   invite_credits?: number | null
   features?: string[] | null
   is_active?: boolean
@@ -48,12 +53,15 @@ export const EMPTY_PLAN: Form = {
   max_campaigns: 5, max_team_members: 1, max_chatbot_flows: 2, max_quick_replies: 10, max_segments: 5, max_links: 10, max_sub_accounts: 0,
   max_ai_replies: 0, allow_api_access: false, allow_chatbot: true, allow_automation: true, allow_analytics: true, allow_white_label: false,
   allow_sub_accounts: false, allow_reseller: false, allow_gift_invites: false, allow_ai: false, invite_credits: 0, features: '', is_active: true, sort_order: 0,
+  allow_commerce: false, allow_price_lists: false, max_products: 0, max_orders_month: 0,
 }
 
 const NUM_KEYS = ['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns', 'max_team_members',
-  'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts', 'max_ai_replies', 'invite_credits', 'sort_order'] as const
+  'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts', 'max_ai_replies', 'invite_credits', 'sort_order',
+  'max_products', 'max_orders_month'] as const
 const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
-  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active'] as const
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active',
+  'allow_commerce', 'allow_price_lists'] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -120,6 +128,8 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
     { k: 'allow_sub_accounts', label: t('subAccounts'), desc: t('isolatedClientAccounts'), icon: Squares2X2Icon },
     { k: 'allow_reseller', label: t('resellerSystem'), desc: t('sellPlatformSubscriptions'), icon: BuildingStorefrontIcon },
     { k: 'allow_gift_invites', label: t('giftInvites'), desc: t('sendGiftCodes'), icon: GiftIcon },
+    { k: 'allow_commerce', label: t('commerceFeature'), desc: t('commerceFeatureDesc'), icon: ShoppingBagIcon },
+    { k: 'allow_price_lists', label: t('priceListsFeature'), desc: t('priceListsFeatureDesc'), icon: TagIcon },
   ]
 
   return (
@@ -177,6 +187,8 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
             {num('max_links', t('trackedLinks'))}
             {num('max_sub_accounts', t('subAccounts'), 0)}
             {num('invite_credits', t('giftCreditsMonth'), 0)}
+            {num('max_products', t('maxProducts'))}
+            {num('max_orders_month', t('maxOrdersMonth'))}
           </div>
         </section>
 

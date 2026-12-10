@@ -492,6 +492,17 @@ const en: Record<string, string> = {
   feature_allow_white_label: 'White label',
   feature_allow_sub_accounts: 'Sub-accounts',
   feature_allow_reseller: 'Reseller program',
+  // CRM · commerce (crm/commerce)
+  nav_crm: 'CRM',
+  sub_commerce_orders: 'Orders',
+  sub_commerce_products: 'Products',
+  sub_commerce_subscriptions: 'Recurring orders',
+  sub_commerce_delivery: 'Delivery zones',
+  sub_commerce_price_lists: 'Price lists',
+  sub_commerce_reports: 'Sales reports',
+  sub_commerce_settings: 'Store settings',
+  feature_allow_commerce: 'WhatsApp commerce',
+  feature_allow_price_lists: 'Price lists and discount approval',
 }
 
 export default en

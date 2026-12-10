@@ -5,6 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  RectangleGroupIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -68,6 +69,19 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
   {
     id: 'reports', labelKey: 'nav_reports', icon: ChartBarIcon,
     items: [{ href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' }],
+  },
+  {
+    // CRM (roadmap phases 1–3). crm/* branches append their items here.
+    id: 'crm', labelKey: 'nav_crm', icon: RectangleGroupIcon,
+    items: [
+      { href: '/dashboard/commerce/orders', labelKey: 'sub_commerce_orders', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/products', labelKey: 'sub_commerce_products', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/subscriptions', labelKey: 'sub_commerce_subscriptions', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/delivery', labelKey: 'sub_commerce_delivery', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/price-lists', labelKey: 'sub_commerce_price_lists', feature: 'allow_price_lists' },
+      { href: '/dashboard/commerce/reports', labelKey: 'sub_commerce_reports', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/settings', labelKey: 'sub_commerce_settings', feature: 'allow_commerce' },
+    ],
   },
   {
     id: 'integrations', labelKey: 'nav_integrations', icon: PuzzlePieceIcon,

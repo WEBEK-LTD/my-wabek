@@ -482,6 +482,17 @@ const ar: Record<string, string> = {
   feature_allow_white_label: 'العلامة البيضاء',
   feature_allow_sub_accounts: 'الحسابات الفرعية',
   feature_allow_reseller: 'برنامج الموزّعين',
+  // CRM · commerce (crm/commerce)
+  nav_crm: 'إدارة العملاء',
+  sub_commerce_orders: 'الطلبات',
+  sub_commerce_products: 'المنتجات',
+  sub_commerce_subscriptions: 'الطلبات الدورية',
+  sub_commerce_delivery: 'مناطق التوصيل',
+  sub_commerce_price_lists: 'قوائم الأسعار',
+  sub_commerce_reports: 'تقارير المبيعات',
+  sub_commerce_settings: 'إعدادات المتجر',
+  feature_allow_commerce: 'التجارة عبر واتساب',
+  feature_allow_price_lists: 'قوائم الأسعار واعتماد الخصومات',
 }
 
 export default ar

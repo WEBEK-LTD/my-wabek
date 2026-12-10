@@ -482,6 +482,17 @@ const fr: Record<string, string> = {
   feature_allow_white_label: 'Marque blanche',
   feature_allow_sub_accounts: 'Sous-comptes',
   feature_allow_reseller: 'Programme revendeur',
+  // CRM · commerce (crm/commerce)
+  nav_crm: 'CRM',
+  sub_commerce_orders: 'Commandes',
+  sub_commerce_products: 'Produits',
+  sub_commerce_subscriptions: 'Commandes récurrentes',
+  sub_commerce_delivery: 'Zones de livraison',
+  sub_commerce_price_lists: 'Listes de prix',
+  sub_commerce_reports: 'Rapports de ventes',
+  sub_commerce_settings: 'Paramètres boutique',
+  feature_allow_commerce: 'Commerce WhatsApp',
+  feature_allow_price_lists: 'Listes de prix et validation des remises',
 }
 
 export default fr

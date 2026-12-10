@@ -482,6 +482,17 @@ const tr: Record<string, string> = {
   feature_allow_white_label: 'Beyaz etiket',
   feature_allow_sub_accounts: 'Alt hesaplar',
   feature_allow_reseller: 'Bayilik programı',
+  // CRM · commerce (crm/commerce)
+  nav_crm: 'CRM',
+  sub_commerce_orders: 'Siparişler',
+  sub_commerce_products: 'Ürünler',
+  sub_commerce_subscriptions: 'Düzenli siparişler',
+  sub_commerce_delivery: 'Teslimat bölgeleri',
+  sub_commerce_price_lists: 'Fiyat listeleri',
+  sub_commerce_reports: 'Satış raporları',
+  sub_commerce_settings: 'Mağaza ayarları',
+  feature_allow_commerce: 'WhatsApp ticareti',
+  feature_allow_price_lists: 'Fiyat listeleri ve indirim onayı',
 }
 
 export default tr

@@ -32,6 +32,10 @@ const planSchema = z.object({
   allow_reseller: z.boolean().optional(),
   allow_gift_invites: z.boolean().optional(),
   allow_ai: z.boolean().optional(),
+  allow_commerce: z.boolean().optional(),
+  allow_price_lists: z.boolean().optional(),
+  max_products: z.number().min(-1).optional(),
+  max_orders_month: z.number().min(-1).optional(),
   invite_credits: z.number().min(0).optional(),
   // Display
   features: z.array(z.string()).default([]),

@@ -24,6 +24,8 @@ const NO_PLAN_FEATURES: Features = {
   max_team_members: 1,
   max_chatbot_flows: 2,
   max_ai_replies: 0,
+  allow_commerce: false,
+  allow_price_lists: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -47,6 +49,10 @@ function planFeatures(plan: Record<string, any>): Features {
     max_sub_accounts: plan.max_sub_accounts ?? 0,
     invite_credits: plan.invite_credits ?? 0,
     max_ai_replies: plan.max_ai_replies ?? 0,
+    allow_commerce: plan.allow_commerce === true,
+    allow_price_lists: plan.allow_commerce === true && plan.allow_price_lists === true,
+    max_products: plan.max_products ?? 0,
+    max_orders_month: plan.max_orders_month ?? 0,
   }
 }
 
