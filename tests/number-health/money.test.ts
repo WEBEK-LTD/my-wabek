@@ -1,0 +1,76 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { SEED_RATES, rateBook, priceFor, costFromStatus, estimateCost, countMarkets, budgetCheck, normCategory } from '../../lib/number-health/pricing'
+import { lintTemplate, approvalScore, toMetaComponents, templateVariables, findPromoWords } from '../../lib/number-health/template-lint'
+import { bestHour, nextBestTime, abTestSize, abVariantFor, abWinner } from '../../lib/number-health/optimize'
+
+const book = rateBook(SEED_RATES)
+
+test('pricing', () => {
+  assert.equal(priceFor(book, 'SA', 'marketing'), 0.0455)
+  assert.equal(priceFor(book, 'TR', 'authentication_international'), priceFor(book, 'TR', 'authentication'))
+  assert.equal(priceFor(book, 'SA', 'service'), 0)
+  assert.equal(normCategory('marketing_lite'), 'marketing')
+  const c = costFromStatus(book, '966501234567', { billable: true, pricing_model: 'PMP', category: 'utility', type: 'regular' })
+  assert.deepEqual(c, { amount: 0.0107, market: 'SA', category: 'utility', billable: true })
+  assert.equal(costFromStatus(book, '966501234567', { billable: true, category: 'utility', type: 'free_customer_service' }).amount, 0)
+  assert.equal(costFromStatus(book, '966501234567', { billable: false, category: 'marketing' }).amount, 0)
+  const m = countMarkets(['966501234567', '966551234567', '14155550123', 'junk'])
+  assert.deepEqual(m, { SA: 2, NORTH_AMERICA: 1, OTHER: 1 })
+  const est = estimateCost(book, m, 'marketing')
+  assert.equal(est.total, Math.round((0.0455 * 2 + 0.025 + 0.0604) * 1e6) / 1e6)
+  assert.equal(est.lines[0].market, 'SA')
+})
+
+test('budget', () => {
+  assert.deepEqual(budgetCheck(null, 50), { capped: false, remaining: null, pct: null })
+  assert.equal(budgetCheck(100, 99.99, 0.02).capped, true)
+  assert.equal(budgetCheck(100, 50, 1).capped, false)
+  assert.equal(budgetCheck(100, 50).pct, 50)
+})
+
+test('template lint', () => {
+  const ok = lintTemplate({ name: 'order_update', category: 'UTILITY', language: 'en', body: 'Hi {{1}}, your order {{2}} has shipped and will arrive soon.', samples: { '1': 'Sara', '2': 'A-1043' } })
+  assert.deepEqual(ok, [])
+  assert.equal(approvalScore(ok), 100)
+  const bad = lintTemplate({ name: 'Bad Name', category: 'UTILITY', language: 'english', header: 'Big 🎉 sale', body: '{{1}} get 50% off with our discount {{3}}', footer: 'Hi {{1}}', samples: { '1': 'Sara' } })
+  const codes = bad.map(i => i.code)
+  for (const c of ['name_format', 'language', 'var_at_start', 'var_at_end', 'var_sequence', 'missing_sample', 'header_emoji', 'footer_vars', 'promo_in_utility']) assert.ok(codes.includes(c as never), c)
+  assert.ok(approvalScore(bad) === 0)
+  assert.ok(lintTemplate({ name: 'x', category: 'MARKETING', language: 'ar', body: 'مرحبا {{name}}{{code}} شكرا لك', samples: { name: 'a', code: 'b' } }).some(i => i.code === 'var_adjacent'))
+  assert.ok(lintTemplate({ name: 'x', category: 'MARKETING', language: 'en', body: 'Visit https://bit.ly/abc now please', samples: {} }).some(i => i.code === 'url_shortener'))
+  assert.deepEqual(templateVariables('a {{1}} b {{ name }}'), ['1', 'name'])
+  assert.ok(findPromoWords('خصم خاص').includes('خصم'))
+})
+
+test('meta components', () => {
+  const comps = toMetaComponents({ name: 'a', category: 'MARKETING', language: 'en', header: 'Hello {{1}}', body: 'Hi {{1}}, code {{2}} works today.', footer: 'Reply STOP', samples: { '1': 'Sara', '2': 'X1' }, buttons: [{ type: 'URL', text: 'Open', url: 'https://x.com/{{1}}' }, { type: 'QUICK_REPLY', text: 'Stop' }] }) as any[]
+  assert.equal(comps[0].type, 'HEADER')
+  assert.deepEqual(comps[1].example.body_text, [['Sara', 'X1']])
+  assert.equal(comps[2].type, 'FOOTER')
+  assert.equal(comps[3].buttons[0].example[0], 'https://x.com/example')
+  const named = toMetaComponents({ name: 'a', category: 'UTILITY', language: 'en', body: 'Hi {{first_name}}, thanks a lot.', samples: { first_name: 'Ali' } }) as any[]
+  assert.deepEqual(named[0].example.body_text_named_params, [{ param_name: 'first_name', example: 'Ali' }])
+})
+
+test('best send time', () => {
+  const h = Array(24).fill(0); h[18] = 4; h[19] = 3; h[3] = 1
+  assert.equal(bestHour(h), 18)
+  assert.equal(bestHour([1, 1]), null)
+  assert.equal(nextBestTime(18, new Date('2026-06-10T18:20:00Z')), null)
+  assert.equal(nextBestTime(18, new Date('2026-06-10T17:40:00Z')), null)
+  assert.equal(nextBestTime(18, new Date('2026-06-10T10:00:00Z'))?.toISOString(), '2026-06-10T18:00:00.000Z')
+  assert.equal(nextBestTime(9, new Date('2026-06-10T20:00:00Z'))?.toISOString(), '2026-06-11T09:00:00.000Z')
+  assert.equal(nextBestTime(null), null)
+})
+
+test('a/b', () => {
+  assert.equal(abTestSize(1000, 20), 200)
+  assert.equal(abTestSize(3, 20), 3)
+  assert.equal(abTestSize(10, 1), 2)
+  assert.equal(abVariantFor(0), 'A'); assert.equal(abVariantFor(1), 'B')
+  const w = abWinner({ sent: 100, replies: 10, clicks: 0 }, { sent: 100, replies: 25, clicks: 0 }, 'reply')
+  assert.equal(w.winner, 'B')
+  assert.ok(w.confidence > 0.95)
+  assert.equal(abWinner({ sent: 10, replies: 1, clicks: 0 }, { sent: 10, replies: 1, clicks: 0 }, 'reply').winner, 'A')
+})
