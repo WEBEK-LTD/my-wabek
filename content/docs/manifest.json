@@ -288,6 +288,20 @@
           "title_en": "Support tickets",
           "file_ar": "ar/api/tickets.md",
           "file_en": "en/api/tickets.md"
+        },
+        {
+          "slug": "api/kb-articles",
+          "title_ar": "مقالات قاعدة المعرفة",
+          "title_en": "Knowledge base articles",
+          "file_ar": "ar/api/kb-articles.md",
+          "file_en": "en/api/kb-articles.md"
+        },
+        {
+          "slug": "api/kb-search",
+          "title_ar": "البحث في قاعدة المعرفة",
+          "title_en": "Search the knowledge base",
+          "file_ar": "ar/api/kb-search.md",
+          "file_en": "en/api/kb-search.md"
         }
       ]
     },
