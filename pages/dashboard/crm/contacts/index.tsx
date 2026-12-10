@@ -176,7 +176,7 @@ export default function CrmContactsPage() {
   }, [router.query.stage])
 
   const list = useQuery<{ contacts: Row[]; total: number }>(['crm-contacts', params, sort, page],
-    () => axios.get(`/api/crm/contacts?${new URLSearchParams({ ...params, sort, page: String(page), limit: String(PAGE_SIZE) })}`).then(r => r.data),
+    () => axios.get(`/api/crm/customers?${new URLSearchParams({ ...params, sort, page: String(page), limit: String(PAGE_SIZE) })}`).then(r => r.data),
     { keepPreviousData: true, retry: false })
   const viewsQ = useQuery<{ views: View[]; limit: number }>('crm-views', () => axios.get('/api/crm/views').then(r => r.data), { retry: false })
   const fieldsQ = useQuery<{ fields: FieldDef[] }>('crm-fields', () => axios.get('/api/crm/fields').then(r => r.data), { retry: false, staleTime: 60_000 })
@@ -207,7 +207,7 @@ export default function CrmContactsPage() {
   const runBulk = async (body: Record<string, unknown>) => {
     setBusy(true)
     try {
-      const { data } = await axios.post('/api/crm/contacts/bulk', { ...body, ...target() })
+      const { data } = await axios.post('/api/crm/customers/bulk', { ...body, ...target() })
       toast.success(data.affected ? t('bulk_done', { n: fmtNumber(data.affected) }) : t('bulk_nothing'))
       qc.invalidateQueries('crm-contacts')
       clearSel()

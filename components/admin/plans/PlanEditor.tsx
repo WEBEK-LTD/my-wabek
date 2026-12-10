@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
-  ChatBubbleLeftRightIcon, CodeBracketIcon, CpuChipIcon, GiftIcon, ChartBarIcon, BoltIcon,
+  ChatBubbleLeftRightIcon, CodeBracketIcon, CpuChipIcon, GiftIcon, ChartBarIcon, BoltIcon, BriefcaseIcon,
   PaintBrushIcon, SparklesIcon, BuildingStorefrontIcon, Squares2X2Icon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Field, Input, Modal, Switch, Textarea } from '@/components/ui'
@@ -24,6 +24,15 @@ export interface Plan {
   max_links?: number | null
   max_sub_accounts?: number | null
   max_ai_replies?: number | null
+  max_pipelines?: number | null
+  max_open_deals?: number | null
+  allow_crm?: boolean
+  allow_crm_api?: boolean
+  allow_crm_customers?: boolean
+  allow_crm_dedupe?: boolean
+  allow_lead_scoring?: boolean
+  max_crm_custom_fields?: number | null
+  max_crm_saved_views?: number | null
   allow_api_access?: boolean
   allow_chatbot?: boolean
   allow_automation?: boolean
@@ -48,12 +57,14 @@ export const EMPTY_PLAN: Form = {
   max_campaigns: 5, max_team_members: 1, max_chatbot_flows: 2, max_quick_replies: 10, max_segments: 5, max_links: 10, max_sub_accounts: 0,
   max_ai_replies: 0, allow_api_access: false, allow_chatbot: true, allow_automation: true, allow_analytics: true, allow_white_label: false,
   allow_sub_accounts: false, allow_reseller: false, allow_gift_invites: false, allow_ai: false, invite_credits: 0, features: '', is_active: true, sort_order: 0,
+  max_pipelines: 2, max_open_deals: 250, allow_crm: true, allow_crm_api: false,
+  allow_crm_customers: true, allow_crm_dedupe: false, allow_lead_scoring: false, max_crm_custom_fields: 10, max_crm_saved_views: 5,
 }
 
 const NUM_KEYS = ['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns', 'max_team_members',
-  'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts', 'max_ai_replies', 'invite_credits', 'sort_order'] as const
+  'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts', 'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_crm_custom_fields', 'max_crm_saved_views'] as const
 const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
-  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active'] as const
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring'] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -120,6 +131,11 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
     { k: 'allow_sub_accounts', label: t('subAccounts'), desc: t('isolatedClientAccounts'), icon: Squares2X2Icon },
     { k: 'allow_reseller', label: t('resellerSystem'), desc: t('sellPlatformSubscriptions'), icon: BuildingStorefrontIcon },
     { k: 'allow_gift_invites', label: t('giftInvites'), desc: t('sendGiftCodes'), icon: GiftIcon },
+    { k: 'allow_crm', label: t('crmFeature'), desc: t('crmFeatureDesc'), icon: BriefcaseIcon },
+    { k: 'allow_crm_api', label: t('crmApiFeature'), desc: t('crmApiFeatureDesc'), icon: BriefcaseIcon },
+    { k: 'allow_crm_customers', label: t('crmCustomersFeature'), desc: t('crmCustomersFeatureDesc'), icon: BriefcaseIcon },
+    { k: 'allow_crm_dedupe', label: t('crmDedupeFeature'), icon: BriefcaseIcon },
+    { k: 'allow_lead_scoring', label: t('crmScoringFeature'), icon: BriefcaseIcon },
   ]
 
   return (
@@ -177,6 +193,10 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
             {num('max_links', t('trackedLinks'))}
             {num('max_sub_accounts', t('subAccounts'), 0)}
             {num('invite_credits', t('giftCreditsMonth'), 0)}
+            {num('max_pipelines', t('crmPipelines'))}
+            {num('max_open_deals', t('crmOpenDeals'))}
+            {num('max_crm_custom_fields', t('crmCustomFields'))}
+            {num('max_crm_saved_views', t('crmSavedViews'))}
           </div>
         </section>
 

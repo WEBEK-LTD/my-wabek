@@ -35,6 +35,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!c) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
       contactName = c.name || `+${c.phone}`
     }
+    if (dealId) {
+      const { data: deal } = await db.from('crm_deals').select('id').eq('id', dealId).eq('user_id', ownerId).maybeSingle()
+      if (!deal) return res.status(404).json({ error: 'Deal not found', code: 'not_found' })
+    }
     const people = await accountPeople(db, ownerId)
     const mentions = parseMentions(body).filter(id => people.some(p => p.id === id))
     const { data, error } = await db.from('crm_notes').insert({ user_id: ownerId, contact_id: contactId, deal_id: dealId, author_id: ctx.actorId, body, mentions }).select().single()

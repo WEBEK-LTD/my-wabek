@@ -5,8 +5,8 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  BriefcaseIcon,
 } from '@heroicons/react/24/outline'
-import { IdentificationIcon } from '@heroicons/react/24/outline'
 
 export interface NavItem {
   href: string
@@ -51,12 +51,15 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     ],
   },
   {
-    id: 'crm', labelKey: 'nav_crm', icon: IdentificationIcon,
+    // CRM group: other CRM features append their items here.
+    id: 'crm', labelKey: 'nav_crm', icon: BriefcaseIcon,
     items: [
-      { href: '/dashboard/crm/contacts', labelKey: 'sub_crm_contacts', feature: 'allow_crm' },
-      { href: '/dashboard/crm/tasks', labelKey: 'sub_crm_tasks', feature: 'allow_crm' },
+      { href: '/dashboard/crm/deals', labelKey: 'sub_crm_deals', feature: 'allow_crm' },
+      { href: '/dashboard/crm/pipelines', labelKey: 'sub_crm_pipelines', feature: 'allow_crm' },
+      { href: '/dashboard/crm/contacts', labelKey: 'sub_crm_contacts', feature: 'allow_crm_customers' },
+      { href: '/dashboard/crm/tasks', labelKey: 'sub_crm_tasks', feature: 'allow_crm_customers' },
       { href: '/dashboard/crm/duplicates', labelKey: 'sub_crm_duplicates', feature: 'allow_crm_dedupe' },
-      { href: '/dashboard/crm/settings', labelKey: 'sub_crm_settings', feature: 'allow_crm' },
+      { href: '/dashboard/crm/settings', labelKey: 'sub_crm_settings', feature: 'allow_crm_customers' },
     ],
   },
   {

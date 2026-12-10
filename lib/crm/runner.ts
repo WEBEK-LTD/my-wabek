@@ -25,7 +25,7 @@ export async function runCrmJobs(opts: { budgetMs: number }): Promise<Record<str
     throw error
   }
   const planOk = new Map<string, boolean>()
-  const allowed = async (ownerId: string, key: 'allow_crm' | 'allow_lead_scoring') => {
+  const allowed = async (ownerId: string, key: 'allow_crm_customers' | 'allow_lead_scoring') => {
     const k = `${ownerId}:${key}`
     if (!planOk.has(k)) {
       try { planOk.set(k, (await crmPlanFor(ownerId))[key]) } catch { planOk.set(k, false) }
@@ -38,7 +38,7 @@ export async function runCrmJobs(opts: { budgetMs: number }): Promise<Record<str
     const { data: claimed } = await db.from('crm_tasks').update({ reminder_sent_at: new Date().toISOString() })
       .eq('id', t.id).is('reminder_sent_at', null).eq('remind_at', t.remind_at).select('id')
     if (!claimed?.length) continue
-    if (!(await allowed(t.user_id, 'allow_crm'))) continue // plan downgraded: no reminder
+    if (!(await allowed(t.user_id, 'allow_crm_customers'))) continue // plan downgraded: no reminder
     const r = await sendTaskReminder(t)
     if (r.bell) out.reminders++
     else out.reminder_errors++

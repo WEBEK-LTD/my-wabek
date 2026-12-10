@@ -10,7 +10,7 @@ import {
 } from '@/lib/api-key-auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { crmPlanFor, type DB } from './server'
-import type { CrmPlanFeatures } from './plan'
+import type { CrmPlanFeatures } from './contacts-plan'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
@@ -33,8 +33,8 @@ export async function v1Crm(req: NextApiRequest, res: NextApiResponse, methods: 
   }
   let plan: CrmPlanFeatures
   try { plan = await crmPlanFor(auth.userId) } catch { res.status(503).json({ error: 'Service unavailable' }); return null }
-  if (!plan.allow_crm) {
-    res.status(403).json({ error: 'Your plan does not include the CRM. Upgrade to use it.', code: 'plan_feature', feature: 'allow_crm', upgrade_required: true })
+  if (!plan.allow_crm_customers) {
+    res.status(403).json({ error: 'Your plan does not include the CRM. Upgrade to use it.', code: 'plan_feature', feature: 'allow_crm_customers', upgrade_required: true })
     return null
   }
   if (req.body && typeof req.body === 'string') { try { req.body = JSON.parse(req.body) } catch { req.body = {} } }

@@ -5,7 +5,7 @@ import { applyCrmExtras, applyCrmFilter, baseFilter } from '@/lib/crm/query'
 import { crmDbError, isAccountPerson, requireCrm, setLifecycle } from '@/lib/crm/server'
 
 /**
- * POST /api/crm/contacts/bulk — bulk edit from the CRM list.
+ * POST /api/crm/customers/bulk — bulk edit from the CRM list.
  *   { action: 'set_lifecycle', stage }
  *   { action: 'set_owner', owner_id: uuid | null }
  *   { action: 'set_field', key, value }            (value '' / null clears it)

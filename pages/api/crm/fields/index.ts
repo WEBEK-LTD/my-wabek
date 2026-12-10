@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { sanitizeFieldDefinition } from '@/lib/crm/core'
-import { underLimit } from '@/lib/crm/plan'
+import { underLimit } from '@/lib/crm/contacts-plan'
 import { crmDbError, requireCrm } from '@/lib/crm/server'
 
 /**

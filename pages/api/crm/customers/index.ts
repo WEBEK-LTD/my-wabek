@@ -4,7 +4,7 @@ import { CRM_LIST_COLUMNS, applyCrmFilter, orderCrm } from '@/lib/crm/query'
 import { crmDbError, requireCrm, str } from '@/lib/crm/server'
 
 /**
- * GET /api/crm/contacts — the CRM customers list.
+ * GET /api/crm/customers — the CRM customers list.
  *   ?search&tags&status&lifecycle=a,b&source=a,b&owner=<uuid|none|me>
  *   &score_min&score_max&field_key&field_op&field_value
  *   &sort=created_desc|created_asc|name_asc|score_desc|updated_desc&page&limit (≤ 200)

@@ -3,7 +3,7 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
-import { crmPlanFeatures } from '@/lib/crm/plan'
+import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -25,7 +25,12 @@ const NO_PLAN_FEATURES: Features = {
   max_team_members: 1,
   max_chatbot_flows: 2,
   max_ai_replies: 0,
-  allow_crm: false,
+  // CRM (lib/crm/plan.ts): Free-plan values
+  allow_crm: true,
+  allow_crm_api: false,
+  max_pipelines: 1,
+  max_open_deals: 10,
+  allow_crm_customers: false,
   allow_crm_dedupe: false,
   allow_lead_scoring: false,
   max_crm_custom_fields: 0,
@@ -53,6 +58,11 @@ function planFeatures(plan: Record<string, any>): Features {
     max_sub_accounts: plan.max_sub_accounts ?? 0,
     invite_credits: plan.invite_credits ?? 0,
     max_ai_replies: plan.max_ai_replies ?? 0,
+    // CRM (lib/crm/plan.ts; Starter values until migration 100 has run)
+    allow_crm: plan.allow_crm ?? true,
+    allow_crm_api: plan.allow_crm_api ?? false,
+    max_pipelines: plan.max_pipelines ?? 2,
+    max_open_deals: plan.max_open_deals ?? 250,
     ...crmPlanFeatures(plan),
   }
 }

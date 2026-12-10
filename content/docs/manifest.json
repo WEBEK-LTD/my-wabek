@@ -283,6 +283,13 @@
           "file_en": "en/api/outgoing-webhooks.md"
         },
         {
+          "slug": "api/crm-deals",
+          "title_ar": "إدارة المبيعات: الصفقات ومسارات المبيعات",
+          "title_en": "CRM: deals and pipelines",
+          "file_ar": "ar/api/crm-deals.md",
+          "file_en": "en/api/crm-deals.md"
+        },
+        {
           "slug": "api/crm",
           "title_ar": "إدارة العملاء: العملاء والمهام والملاحظات",
           "title_en": "CRM: customers, tasks and notes",

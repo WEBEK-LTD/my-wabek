@@ -32,6 +32,10 @@ export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], 
     const { data } = await db.from('contacts').select('id').eq('id', t.contact_id).eq('user_id', ownerId).maybeSingle()
     if (!data) return 'invalid_contact'
   }
+  if (t.deal_id) {
+    const { data } = await db.from('crm_deals').select('id').eq('id', t.deal_id).eq('user_id', ownerId).maybeSingle()
+    if (!data) return 'invalid_deal'
+  }
   if (t.conversation_id) {
     const { data } = await db.from('conversation_assignments').select('id, contact_id').eq('id', t.conversation_id).eq('owner_id', ownerId).maybeSingle()
     if (!data) return 'invalid_conversation'

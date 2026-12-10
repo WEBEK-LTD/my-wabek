@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { memberCan } from '@/lib/auth'
 import { FIELD_KEY_RE, isLifecycleStage, isUuidLike, normalizeFieldValue } from '@/lib/crm/core'
-import { contactDeals } from '@/lib/crm/deals-adapter'
+import { contactDeals } from '@/lib/crm/contact-deals'
 import { loadScoreRules, rescoreContact } from '@/lib/crm/score'
 import { accountPeople, crmDbError, isAccountPerson, ownContact, requireCrm, setLifecycle, str } from '@/lib/crm/server'
 

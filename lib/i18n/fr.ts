@@ -381,6 +381,10 @@ const fr: Record<string, string> = {
   sub_flows: "Flux d'automatisation",
   sub_ai: 'Réponse IA',
   sub_quick_replies: 'Réponses rapides',
+  nav_crm: 'CRM',
+  sub_crm_deals: 'Affaires',
+  sub_crm_pipelines: 'Pipelines',
+  feature_allow_crm: 'CRM',
   sub_analytics: 'Analyses',
   sub_numbers: 'Numéros WhatsApp',
   sub_webhooks: 'Applications et webhooks',
@@ -388,7 +392,6 @@ const fr: Record<string, string> = {
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'Clés API',
   sub_links: 'Suivi des liens',
-  nav_crm: 'CRM',
   sub_crm_contacts: 'Clients',
   sub_crm_tasks: 'Mes tâches',
   sub_crm_duplicates: 'Doublons',
@@ -487,8 +490,8 @@ const fr: Record<string, string> = {
   feature_allow_white_label: 'Marque blanche',
   feature_allow_sub_accounts: 'Sous-comptes',
   feature_allow_reseller: 'Programme revendeur',
-  feature_allow_crm: 'CRM',
   feature_allow_crm_dedupe: 'Détection et fusion des doublons',
+  feature_allow_crm_customers: 'Clients, tâches et notes',
 }
 
 export default fr

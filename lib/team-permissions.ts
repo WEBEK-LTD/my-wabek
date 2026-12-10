@@ -17,7 +17,7 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
-  'crm',          // CRM: contact profiles, lifecycle, tasks, notes
+  'crm',          // CRM: deals, pipelines, customers, tasks, notes (lib/crm)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -36,6 +36,9 @@ export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> =
   support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view' },
   viewer: { ...all('view'), integrations: 'none' },
 }
+// CRM (appended): sales work sits with support agents; marketing can follow the pipeline.
+PRESET_MAPS.marketing.crm = 'view'
+PRESET_MAPS.support.crm = 'edit'
 
 /** Stored team role for a preset: admin keeps full rights; read-only presets map to viewer. */
 export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRoleName {
@@ -46,7 +49,7 @@ export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRol
 /** Members created before per-section permissions existed. */
 function legacyMap(role: MemberRoleName): PermissionMap {
   if (role === 'admin') return all('edit')
-  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', crm: 'edit', integrations: 'none' }
+  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', integrations: 'none' }
   return PRESET_MAPS.viewer
 }
 
@@ -61,8 +64,6 @@ export function parseStoredPermissions(raw: unknown): { preset: PermPreset; area
   const src = (r.areas && typeof r.areas === 'object' ? r.areas : {}) as Record<string, unknown>
   const areas = all('none')
   for (const g of PERM_GROUPS) if (LEVELS.has(String(src[g]))) areas[g] = src[g] as PermLevel
-  // Saved before the CRM section existed: same level as Contacts.
-  if (!LEVELS.has(String(src.crm))) areas.crm = areas.contacts
   return { preset, areas }
 }
 
@@ -144,7 +145,3 @@ export function canOpenPath(path: string, perms: PermissionMap | null | undefine
   const g = groupForPath(path)
   return !g || perms[g] !== 'none'
 }
-
-// ── CRM section in the presets (added with the CRM; kept here so the maps above stay untouched)
-PRESET_MAPS.marketing.crm = 'edit'
-PRESET_MAPS.support.crm = 'edit'

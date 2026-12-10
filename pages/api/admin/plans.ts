@@ -33,6 +33,17 @@ const planSchema = z.object({
   allow_gift_invites: z.boolean().optional(),
   allow_ai: z.boolean().optional(),
   invite_credits: z.number().min(0).optional(),
+  // CRM (migration 100)
+  max_pipelines: z.number().min(-1).optional(),
+  max_open_deals: z.number().min(-1).optional(),
+  allow_crm: z.boolean().optional(),
+  allow_crm_api: z.boolean().optional(),
+  // CRM customers & tasks (migration 110)
+  allow_crm_customers: z.boolean().optional(),
+  allow_crm_dedupe: z.boolean().optional(),
+  allow_lead_scoring: z.boolean().optional(),
+  max_crm_custom_fields: z.number().min(-1).optional(),
+  max_crm_saved_views: z.number().min(-1).optional(),
   // Display
   features: z.array(z.string()).default([]),
   is_active: z.boolean().default(true),

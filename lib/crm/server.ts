@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { crmPlanFeatures, type CrmPlanFeatures } from './plan'
+import { crmPlanFeatures, type CrmPlanFeatures } from './contacts-plan'
 import { isLifecycleStage, type LifecycleStage } from './core'
 
 export type DB = ReturnType<typeof supabaseAdmin>
@@ -20,7 +20,7 @@ export interface CrmContext {
   db: DB
 }
 
-type CrmFeature = 'allow_crm' | 'allow_crm_dedupe' | 'allow_lead_scoring'
+type CrmFeature = 'allow_crm_customers' | 'allow_crm_dedupe' | 'allow_lead_scoring'
 
 export async function crmPlanFor(ownerId: string): Promise<CrmPlanFeatures> {
   return crmPlanFeatures(await getUserPlanOrThrow(ownerId))
@@ -46,8 +46,8 @@ export async function requireCrm(
     res.status(503).json({ error: 'Service unavailable' })
     return null
   }
-  const feature = opts.feature || 'allow_crm'
-  if (!plan.allow_crm || !plan[feature]) {
+  const feature = opts.feature || 'allow_crm_customers'
+  if (!plan.allow_crm_customers || !plan[feature]) {
     res.status(403).json({ error: 'Your plan does not include this CRM feature. Upgrade to use it.', code: 'plan_feature', feature, upgrade_required: true })
     return null
   }

@@ -17,7 +17,7 @@ export const useCrmT = () => useT(dict)
 /* ── Data ─────────────────────────────────────────────────── */
 
 export interface Person { id: string; name: string; email: string; avatar_url: string | null; role: string }
-export interface CrmPlan { allow_crm: boolean; allow_crm_dedupe: boolean; allow_lead_scoring: boolean; max_crm_custom_fields: number; max_crm_saved_views: number }
+export interface CrmPlan { allow_crm_customers: boolean; allow_crm_dedupe: boolean; allow_lead_scoring: boolean; max_crm_custom_fields: number; max_crm_saved_views: number }
 
 /** Owner + active team members (assignees, contact owners, mentions). */
 export function usePeople(enabled = true) {
@@ -46,7 +46,7 @@ export function usePlanFeatures() {
   const f = (q.data?.features || {}) as Record<string, unknown>
   return {
     loaded: !!q.data,
-    allowCrm: f.allow_crm !== false,
+    allowCrm: f.allow_crm !== false && f.allow_crm_customers !== false,
     allowDedupe: f.allow_crm_dedupe !== false,
     allowScoring: f.allow_lead_scoring !== false,
     maxFields: typeof f.max_crm_custom_fields === 'number' ? (f.max_crm_custom_fields as number) : -1,

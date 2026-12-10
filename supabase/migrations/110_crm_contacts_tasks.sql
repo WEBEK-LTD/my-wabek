@@ -10,12 +10,15 @@
 --  * crm_saved_views — named filters / columns of the CRM contacts list.
 --  * crm_tasks — tasks & reminders (assignee, priority, due/remind time,
 --    linked contact / deal / conversation). deal_id has NO foreign key yet:
---    the deals tables arrive with the deals work (100–109), which adds it.
+--    (deal_id → crm_deals from migration 100, ON DELETE SET NULL).
 --  * crm_notes — internal notes on a contact or a deal, with @mentions.
 --  * crm_settings — per-account lead-score rules.
 --  * crm_merge_log / crm_duplicate_dismissals — merge audit + "not a duplicate".
---  * plans: allow_crm (Starter+), allow_crm_dedupe (Pro+), allow_lead_scoring
+--  * plans: allow_crm_customers (Starter+; the whole CRM stays switched by
+--    allow_crm from migration 100), allow_crm_dedupe (Pro+), allow_lead_scoring
 --    (Pro+), max_crm_custom_fields, max_crm_saved_views.
+--
+-- Runs after 100_crm_core.sql (crm_deals).
 --
 -- Every table is server-only (service role), like 026/030/036/042.
 -- The application tolerates this migration not being applied yet: CRM
@@ -137,7 +140,7 @@ CREATE TABLE IF NOT EXISTS public.crm_tasks (
   assignee_id      uuid        REFERENCES public.users(id) ON DELETE SET NULL,
   created_by       uuid        REFERENCES public.users(id) ON DELETE SET NULL,
   contact_id       uuid        REFERENCES public.contacts(id) ON DELETE SET NULL,
-  deal_id          uuid,       -- FK to deals added by the deals migration at integration
+  deal_id          uuid        REFERENCES public.crm_deals(id) ON DELETE SET NULL,
   conversation_id  uuid        REFERENCES public.conversation_assignments(id) ON DELETE SET NULL,
   kind             text        NOT NULL DEFAULT 'task' CHECK (kind IN ('task', 'reminder')),
   completed_at     timestamptz,
@@ -160,7 +163,7 @@ CREATE TABLE IF NOT EXISTS public.crm_notes (
   id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     uuid        NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   contact_id  uuid        REFERENCES public.contacts(id) ON DELETE CASCADE,
-  deal_id     uuid,       -- deal comments; FK added at integration
+  deal_id     uuid        REFERENCES public.crm_deals(id) ON DELETE CASCADE,   -- deal comments
   author_id   uuid        REFERENCES public.users(id) ON DELETE SET NULL,
   body        text        NOT NULL CHECK (char_length(body) BETWEEN 1 AND 5000),
   mentions    uuid[]      NOT NULL DEFAULT '{}',
@@ -174,6 +177,14 @@ CREATE INDEX IF NOT EXISTS idx_crm_notes_deal     ON public.crm_notes (deal_id, 
 CREATE INDEX IF NOT EXISTS idx_crm_notes_user     ON public.crm_notes (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_crm_notes_author   ON public.crm_notes (author_id) WHERE author_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_crm_notes_mentions ON public.crm_notes USING gin (mentions);
+
+-- deal_id foreign keys (also for tables created by an earlier run without them).
+DO $$ BEGIN
+  ALTER TABLE public.crm_tasks ADD CONSTRAINT crm_tasks_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.crm_deals(id) ON DELETE SET NULL;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER TABLE public.crm_notes ADD CONSTRAINT crm_notes_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.crm_deals(id) ON DELETE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- ── Per-account settings (lead-score rules) ─────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.crm_settings (
@@ -291,7 +302,7 @@ BEGIN
 END $$;
 
 -- ── Plans ───────────────────────────────────────────────────────────────────
-ALTER TABLE public.plans ADD COLUMN IF NOT EXISTS allow_crm             boolean DEFAULT true;
+ALTER TABLE public.plans ADD COLUMN IF NOT EXISTS allow_crm_customers   boolean DEFAULT true;
 ALTER TABLE public.plans ADD COLUMN IF NOT EXISTS allow_crm_dedupe      boolean DEFAULT true;
 ALTER TABLE public.plans ADD COLUMN IF NOT EXISTS allow_lead_scoring    boolean DEFAULT true;
 ALTER TABLE public.plans ADD COLUMN IF NOT EXISTS max_crm_custom_fields integer DEFAULT -1;
@@ -302,16 +313,16 @@ ALTER TABLE public.plans ADD COLUMN IF NOT EXISTS max_crm_saved_views   integer 
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.system_settings WHERE key = 'migration_110_plan_defaults') THEN
-    UPDATE public.plans SET allow_crm = false, allow_crm_dedupe = false, allow_lead_scoring = false,
+    UPDATE public.plans SET allow_crm_customers = false, allow_crm_dedupe = false, allow_lead_scoring = false,
                             max_crm_custom_fields = 0, max_crm_saved_views = 0
      WHERE name ILIKE 'free';
-    UPDATE public.plans SET allow_crm = true, allow_crm_dedupe = false, allow_lead_scoring = false,
+    UPDATE public.plans SET allow_crm_customers = true, allow_crm_dedupe = false, allow_lead_scoring = false,
                             max_crm_custom_fields = 10, max_crm_saved_views = 5
      WHERE name ILIKE 'starter';
-    UPDATE public.plans SET allow_crm = true, allow_crm_dedupe = true, allow_lead_scoring = true,
+    UPDATE public.plans SET allow_crm_customers = true, allow_crm_dedupe = true, allow_lead_scoring = true,
                             max_crm_custom_fields = 50, max_crm_saved_views = 25
      WHERE name ILIKE 'pro';
-    UPDATE public.plans SET allow_crm = true, allow_crm_dedupe = true, allow_lead_scoring = true,
+    UPDATE public.plans SET allow_crm_customers = true, allow_crm_dedupe = true, allow_lead_scoring = true,
                             max_crm_custom_fields = -1, max_crm_saved_views = -1
      WHERE name ILIKE 'business';
     INSERT INTO public.system_settings (key, value, updated_at)

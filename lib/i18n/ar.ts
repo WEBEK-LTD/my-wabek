@@ -381,6 +381,10 @@ const ar: Record<string, string> = {
   sub_flows: 'مسارات الأتمتة',
   sub_ai: 'الرد الذكي',
   sub_quick_replies: 'الردود السريعة',
+  nav_crm: 'المبيعات',
+  sub_crm_deals: 'الصفقات',
+  sub_crm_pipelines: 'مسارات المبيعات',
+  feature_allow_crm: 'إدارة المبيعات (CRM)',
   sub_analytics: 'التحليلات',
   sub_numbers: 'أرقام واتساب',
   sub_webhooks: 'التطبيقات وWebhooks',
@@ -388,7 +392,6 @@ const ar: Record<string, string> = {
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'مفاتيح API',
   sub_links: 'تتبّع الروابط',
-  nav_crm: 'إدارة العملاء',
   sub_crm_contacts: 'العملاء',
   sub_crm_tasks: 'مهامي',
   sub_crm_duplicates: 'المكررات',
@@ -487,8 +490,8 @@ const ar: Record<string, string> = {
   feature_allow_white_label: 'العلامة البيضاء',
   feature_allow_sub_accounts: 'الحسابات الفرعية',
   feature_allow_reseller: 'برنامج الموزّعين',
-  feature_allow_crm: 'إدارة العملاء',
   feature_allow_crm_dedupe: 'اكتشاف المكررات ودمجها',
+  feature_allow_crm_customers: 'العملاء والمهام والملاحظات',
 }
 
 export default ar

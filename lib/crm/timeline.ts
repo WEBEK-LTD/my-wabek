@@ -11,7 +11,7 @@
 // Paging: `before` (ISO time, exclusive). Each source returns at most PAGE
 // rows older than `before`; the merged list keeps the newest PAGE, so the next
 // page starts strictly before the last event returned.
-import { contactDeals } from './deals-adapter'
+import { contactDeals } from './contact-deals'
 import type { DB, Person } from './server'
 
 export const TIMELINE_KINDS = ['message', 'campaign', 'store', 'link_click', 'note', 'task', 'lifecycle', 'deal'] as const
