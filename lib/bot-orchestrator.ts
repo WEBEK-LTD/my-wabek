@@ -14,8 +14,9 @@ import { processChatbotMessage } from './chatbot-engine'
 import { loadInstanceAISettings, processAIReply } from './ai-engine'
 import { createPlanCheck } from './bot-guard'
 import { emitWebhookEvent } from './outgoing-webhooks'
+import { handleSchedulingReply } from './appointments/wa-inbound'
 
-export type BotResponder = 'automation' | 'chatbot' | 'ai' | null
+export type BotResponder = 'automation' | 'chatbot' | 'ai' | 'appointments' | null
 
 export async function runInboundBots(p: {
   instance: Record<string, any>
@@ -28,11 +29,16 @@ export async function runInboundBots(p: {
   deadline: number
   /** Collects outgoing-webhook deliveries (awaited by the caller alongside the replies). */
   emit?: (...args: Parameters<typeof emitWebhookEvent>) => void
+  /** Interactive list / button row id (Cloud API), when the message is such a reply. */
+  replyId?: string | null
 }): Promise<BotResponder> {
   const { instance, from, message, contactId, deadline } = p
   const userId = String(instance.user_id)
   const instanceId = String(instance.id)
   const planCheck = createPlanCheck()
+
+  // 0. Scheduling replies (booking menu, confirm / reschedule / cancel, waitlist offers).
+  if (await handleSchedulingReply({ instance, from, text: message, replyId: p.replyId, contactId, contactName: p.contactName })) return 'appointments'
 
   // Load this number's AI settings in parallel with the flows, so the
   // fallback does not pay for it after automation + chatbot declined.

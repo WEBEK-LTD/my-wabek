@@ -70,6 +70,11 @@ CREATE TABLE IF NOT EXISTS public.appointment_settings (
   no_show_action        text        NOT NULL DEFAULT 'confirm' CHECK (no_show_action IN ('confirm','deposit')),
   waitlist_enabled      boolean     NOT NULL DEFAULT true,
   waitlist_offer_minutes integer    NOT NULL DEFAULT 30 CHECK (waitlist_offer_minutes BETWEEN 5 AND 1440),
+  message_language      text        CHECK (message_language IS NULL OR message_language IN ('en','ar','fr','tr')), -- null = owner's language
+  -- Approved Meta template used outside the 24 h window (Cloud API numbers):
+  -- body {{1}} customer name, {{2}} service, {{3}} date and time.
+  wa_template_name      text,
+  wa_template_lang      text        DEFAULT 'en',
   created_at            timestamptz NOT NULL DEFAULT now(),
   updated_at            timestamptz NOT NULL DEFAULT now()
 );

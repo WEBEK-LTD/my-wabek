@@ -198,7 +198,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // Long delays and AI replies that do not fit in the budget are scheduled.
   await runInboundBots({
     instance, from: msg.from, message: content, contactId,
-    contactName: msg.contactName, deadline, emit,
+    contactName: msg.contactName, deadline, emit, replyId: msg.replyId,
   })
 }
 

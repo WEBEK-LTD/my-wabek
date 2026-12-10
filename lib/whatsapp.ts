@@ -276,7 +276,9 @@ export function parseWebhookPayload(body: unknown): {
           messageId: msg.id,
           timestamp: msg.timestamp,
           type: msg.type,
-          text: msg.text?.body,
+          // Interactive list / button replies carry their row title as text (crm/appointments).
+          text: msg.text?.body ?? msg.interactive?.list_reply?.title ?? msg.interactive?.button_reply?.title ?? msg.button?.text,
+          replyId: msg.interactive?.list_reply?.id ?? msg.interactive?.button_reply?.id ?? msg.button?.payload,
           image: msg.image,
           document: msg.document,
           audio: msg.audio,
@@ -310,6 +312,8 @@ export interface WebhookMessage {
   timestamp: string
   type: string
   text?: string
+  /** id of the interactive list row / button the customer picked */
+  replyId?: string
   image?: unknown
   document?: unknown
   audio?: unknown
