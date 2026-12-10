@@ -482,6 +482,21 @@ const ar: Record<string, string> = {
   feature_allow_white_label: 'العلامة البيضاء',
   feature_allow_sub_accounts: 'الحسابات الفرعية',
   feature_allow_reseller: 'برنامج الموزّعين',
+  // CRM growth (lib/growth)
+  nav_crm: 'إدارة العملاء',
+  sub_quotes: 'عروض الأسعار',
+  sub_loyalty: 'الولاء والقسائم',
+  sub_referrals: 'الإحالات',
+  sub_reviews: 'تقييمات Google',
+  sub_auto_campaigns: 'حملات تلقائية',
+  sub_cart_recovery: 'استرجاع السلال',
+  sub_growth_settings: 'إعدادات إدارة العملاء',
+  feature_allow_quotes: 'عروض الأسعار',
+  feature_allow_loyalty: 'نقاط الولاء والقسائم',
+  feature_allow_referrals: 'برنامج الإحالة',
+  feature_allow_review_requests: 'طلبات تقييم Google',
+  feature_allow_auto_campaigns: 'الحملات التلقائية',
+  feature_allow_cart_recovery: 'استرجاع السلال المتروكة',
 }
 
 export default ar

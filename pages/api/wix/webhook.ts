@@ -126,6 +126,11 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
   if (!parsed.ok) { console.log('[wix webhook] skip:', route.event, '—', parsed.skip); return }
   const n = parsed.notice
 
+  // CRM growth: cart recovery sequence, purchases → points / referrals / review requests (lib/growth/wix-bridge).
+  // When the growth sequence owns an abandoned cart, the single built-in reminder below is not sent.
+  const growth = await (await import('@/lib/growth/wix-bridge')).onWixNotice({ userId, notice: n, env, api })
+  if (growth.handledCart) { console.log('[wix webhook] abandoned cart handed to CRM cart recovery', n.dedupeId); return }
+
   // Turned off in the dashboard → no message (missing flag = on).
   if (!isOn(n.event)) { console.log('[wix webhook] event disabled by user — skip', n.event); return }
 

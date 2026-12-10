@@ -482,6 +482,21 @@ const tr: Record<string, string> = {
   feature_allow_white_label: 'Beyaz etiket',
   feature_allow_sub_accounts: 'Alt hesaplar',
   feature_allow_reseller: 'Bayilik programı',
+  // CRM growth (lib/growth)
+  nav_crm: 'CRM',
+  sub_quotes: 'Teklifler',
+  sub_loyalty: 'Sadakat ve kuponlar',
+  sub_referrals: 'Tavsiyeler',
+  sub_reviews: 'Google yorumları',
+  sub_auto_campaigns: 'Otomatik kampanyalar',
+  sub_cart_recovery: 'Sepet kurtarma',
+  sub_growth_settings: 'CRM ayarları',
+  feature_allow_quotes: 'Teklifler',
+  feature_allow_loyalty: 'Sadakat puanları ve kuponlar',
+  feature_allow_referrals: 'Tavsiye programı',
+  feature_allow_review_requests: 'Google yorum talepleri',
+  feature_allow_auto_campaigns: 'Otomatik kampanyalar',
+  feature_allow_cart_recovery: 'Terk edilen sepet kurtarma',
 }
 
 export default tr

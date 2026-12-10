@@ -17,6 +17,7 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
+  'growth',       // CRM growth: quotes, loyalty, referrals, reviews, auto campaigns, cart recovery
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -35,6 +36,9 @@ export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> =
   support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view' },
   viewer: { ...all('view'), integrations: 'none' },
 }
+// CRM growth: marketing members run loyalty / campaigns; support can send quotes.
+PRESET_MAPS.marketing.growth = 'edit'
+PRESET_MAPS.support.growth = 'view'
 
 /** Stored team role for a preset: admin keeps full rights; read-only presets map to viewer. */
 export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRoleName {
@@ -116,6 +120,13 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/wix': 'integrations',
   '/dashboard/whmcs': 'integrations',
   '/dashboard/links': 'links',
+  '/dashboard/quotes': 'growth',
+  '/dashboard/loyalty': 'growth',
+  '/dashboard/referrals': 'growth',
+  '/dashboard/reviews': 'growth',
+  '/dashboard/auto-campaigns': 'growth',
+  '/dashboard/cart-recovery': 'growth',
+  '/dashboard/growth-settings': 'growth',
 }
 
 /** Owner-only pages (never shown to team members). */

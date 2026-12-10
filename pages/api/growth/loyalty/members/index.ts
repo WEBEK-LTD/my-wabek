@@ -1,0 +1,48 @@
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { supabaseAdmin } from '@/lib/supabase'
+import { growthGuard, dbFail, str } from '@/lib/growth/api'
+import { applyPoints, getOrCreateAccount } from '@/lib/growth/loyalty'
+import { recordPurchase } from '@/lib/growth/purchase'
+import { digits } from '@/lib/growth/core/loyalty-core'
+import { escapeFilterValue } from '@/lib/security'
+
+// GET  /api/growth/loyalty/members?q=  — customers with points
+// POST /api/growth/loyalty/members     — { action: 'adjust', phone, points, note }
+//                                        { action: 'purchase', phone, name?, amount, order_ref?, coupon_code? }
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const ctx = await growthGuard(req, res, { feature: 'allow_loyalty' })
+  if (!ctx) return
+  const db = supabaseAdmin()
+  try {
+    if (req.method === 'GET') {
+      let q = db.from('loyalty_accounts').select('*').eq('user_id', ctx.ownerId).order('points_balance', { ascending: false }).limit(300)
+      const search = str(req.query.q, 60)
+      if (search) {
+        const v = escapeFilterValue(search)
+        q = q.or(`name.ilike.%${v}%,phone.ilike.%${digits(v) || v}%`)
+      }
+      const { data, error } = await q
+      if (error) throw error
+      return res.status(200).json({ members: data || [] })
+    }
+    const b = (req.body || {}) as Record<string, unknown>
+    const phone = digits(b.phone)
+    if (phone.length < 7) return res.status(400).json({ error: 'Enter a valid phone number with country code', code: 'invalid_phone' })
+    if (b.action === 'purchase') {
+      const amount = Number(b.amount)
+      if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Enter the order amount', code: 'invalid_amount' })
+      const ref = str(b.order_ref, 100) || `manual:${Date.now()}`
+      const r = await recordPurchase({ userId: ctx.ownerId, phone, name: str(b.name, 120) || null, amount, orderRef: ref, source: 'api', couponCode: str(b.coupon_code, 40) || null })
+      return res.status(200).json({ result: r })
+    }
+    const points = Math.trunc(Number(b.points))
+    if (!Number.isFinite(points) || points === 0 || Math.abs(points) > 1e6) return res.status(400).json({ error: 'Enter the points to add or remove', code: 'invalid_points' })
+    const account = await getOrCreateAccount(ctx.ownerId, phone, { name: str(b.name, 120) || null })
+    const r = await applyPoints({ account, points, kind: 'adjust', note: str(b.note, 300) || null, createdBy: ctx.actorId })
+    if (!r.ok) return res.status(r.reason === 'insufficient' ? 400 : 500).json({ error: r.reason === 'insufficient' ? 'Not enough points' : 'Could not update points', code: r.reason })
+    return res.status(200).json({ balance: r.balance })
+  } catch (e) {
+    return dbFail(res, e, 'update loyalty')
+  }
+}

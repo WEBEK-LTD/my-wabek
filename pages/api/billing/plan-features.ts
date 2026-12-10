@@ -3,6 +3,7 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
+import { growthPlanFrom } from '@/lib/growth/plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -24,6 +25,7 @@ const NO_PLAN_FEATURES: Features = {
   max_team_members: 1,
   max_chatbot_flows: 2,
   max_ai_replies: 0,
+  ...growthPlanFrom(null).features,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -47,6 +49,9 @@ function planFeatures(plan: Record<string, any>): Features {
     max_sub_accounts: plan.max_sub_accounts ?? 0,
     invite_credits: plan.invite_credits ?? 0,
     max_ai_replies: plan.max_ai_replies ?? 0,
+    // CRM growth flags (migration 186): explicit true only.
+    ...growthPlanFrom(plan).features,
+    ...growthPlanFrom(plan).limits,
   }
 }
 

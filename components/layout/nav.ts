@@ -5,6 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  RocketLaunchIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -47,6 +48,19 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     items: [
       { href: '/dashboard/contacts', labelKey: 'sub_all_contacts' },
       { href: '/dashboard/segments', labelKey: 'sub_segments' },
+    ],
+  },
+  {
+    // CRM — growth: quotes, loyalty, word of mouth (lib/growth)
+    id: 'crm', labelKey: 'nav_crm', icon: RocketLaunchIcon,
+    items: [
+      { href: '/dashboard/quotes', labelKey: 'sub_quotes', feature: 'allow_quotes' },
+      { href: '/dashboard/loyalty', labelKey: 'sub_loyalty', feature: 'allow_loyalty' },
+      { href: '/dashboard/referrals', labelKey: 'sub_referrals', feature: 'allow_referrals' },
+      { href: '/dashboard/reviews', labelKey: 'sub_reviews', feature: 'allow_review_requests' },
+      { href: '/dashboard/auto-campaigns', labelKey: 'sub_auto_campaigns', feature: 'allow_auto_campaigns' },
+      { href: '/dashboard/cart-recovery', labelKey: 'sub_cart_recovery', feature: 'allow_cart_recovery' },
+      { href: '/dashboard/growth-settings', labelKey: 'sub_growth_settings' },
     ],
   },
   {

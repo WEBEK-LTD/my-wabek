@@ -492,6 +492,21 @@ const en: Record<string, string> = {
   feature_allow_white_label: 'White label',
   feature_allow_sub_accounts: 'Sub-accounts',
   feature_allow_reseller: 'Reseller program',
+  // CRM growth (lib/growth)
+  nav_crm: 'CRM',
+  sub_quotes: 'Quotes',
+  sub_loyalty: 'Loyalty & coupons',
+  sub_referrals: 'Referrals',
+  sub_reviews: 'Google reviews',
+  sub_auto_campaigns: 'Auto campaigns',
+  sub_cart_recovery: 'Cart recovery',
+  sub_growth_settings: 'CRM settings',
+  feature_allow_quotes: 'Quotes',
+  feature_allow_loyalty: 'Loyalty points and coupons',
+  feature_allow_referrals: 'Referral program',
+  feature_allow_review_requests: 'Google review requests',
+  feature_allow_auto_campaigns: 'Automatic campaigns',
+  feature_allow_cart_recovery: 'Abandoned-cart recovery',
 }
 
 export default en

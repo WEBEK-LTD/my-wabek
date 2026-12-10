@@ -482,6 +482,21 @@ const fr: Record<string, string> = {
   feature_allow_white_label: 'Marque blanche',
   feature_allow_sub_accounts: 'Sous-comptes',
   feature_allow_reseller: 'Programme revendeur',
+  // CRM growth (lib/growth)
+  nav_crm: 'CRM',
+  sub_quotes: 'Devis',
+  sub_loyalty: 'Fidélité et coupons',
+  sub_referrals: 'Parrainage',
+  sub_reviews: 'Avis Google',
+  sub_auto_campaigns: 'Campagnes auto',
+  sub_cart_recovery: 'Paniers abandonnés',
+  sub_growth_settings: 'Paramètres CRM',
+  feature_allow_quotes: 'Devis',
+  feature_allow_loyalty: 'Points de fidélité et coupons',
+  feature_allow_referrals: 'Programme de parrainage',
+  feature_allow_review_requests: 'Demandes d’avis Google',
+  feature_allow_auto_campaigns: 'Campagnes automatiques',
+  feature_allow_cart_recovery: 'Relance des paniers abandonnés',
 }
 
 export default fr

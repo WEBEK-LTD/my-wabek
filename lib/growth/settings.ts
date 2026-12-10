@@ -137,7 +137,7 @@ export function sanitizeSettings(raw: unknown, base: GrowthSettings = DEFAULT_SE
   const pick = <T,>(o: Record<string, unknown>, k: string, clean: (v: unknown) => T, cur: T): T => (has(o, k) ? clean(o[k]) : cur)
 
   const steps = has(c, 'steps') && Array.isArray(c.steps)
-    ? sanitizeCartSteps((c.steps as unknown[]).map(x => ({ delay_minutes: n(obj(x).delay_minutes, 15, 20160, 60), message: langText(obj(x).message) })))
+    ? sanitizeCartSteps<CartStepSetting>((c.steps as unknown[]).map(x => ({ delay_minutes: n(obj(x).delay_minutes, 15, 20160, 60), message: langText(obj(x).message) })))
     : base.cart.steps
   const color = s(br.color, 7)
 
