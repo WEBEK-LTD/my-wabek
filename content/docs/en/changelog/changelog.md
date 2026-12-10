@@ -8,6 +8,15 @@ slug: changelog/changelog
 
 # Changelog
 
+## December 2026
+
+### New
+
+- **Appointments** (Pro and Business): services, staff working hours and time off, a day / week / month calendar, a public booking page, booking inside WhatsApp, confirmations and reminders (reply 1 / 2 / 3), deposits through your own Stripe account, a waitlist that offers freed times on WhatsApp, no-show risk with protection, and two-way Google Calendar sync per staff member. See [Appointments, queue and events](/docs/guides/appointments).
+- **Queue with QR**: customers scan, get a number and follow their turn on WhatsApp; staff call the next ticket from the dashboard.
+- **Events and QR tickets**: event page, free or paid registration, ticket QR on WhatsApp, check-in by scanning and an attendance report.
+- **Appointments API**: `/api/v1/appointments` to list services and free times, book, move and cancel. See [Appointments API](/docs/api/appointments).
+
 ## November 2026
 
 ### Behaviour changes in this update

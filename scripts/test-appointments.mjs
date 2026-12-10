@@ -124,3 +124,8 @@ test('misc', () => {
   assert.ok(SLUG_RE.test('salon-1'))
   assert.ok(!SLUG_RE.test('-bad'))
 })
+
+test('reserved slugs', () => {
+  assert.ok(!SLUG_RE.test('manage'))
+  assert.ok(SLUG_RE.test('manager'))
+})

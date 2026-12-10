@@ -21,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       name, phone: String(b.phone || ''), email: str(b.email, 200) || null, notes: str(b.notes, 1000) || null, source: 'public',
     })
     if (!r.ok) return res.status(r.code === 'slot_taken' ? 409 : 400).json({ error: r.error, code: r.code })
-    return res.status(201).json({ token: r.appointment.manage_token, status: r.appointment.status, pay_url: r.payUrl || null })
+    return res.status(201).json({ token: r.appointment.manage_token, status: r.appointment.status, pay_url: r.payUrl || null, hold_minutes: acc.settings.hold_minutes, hold_expires_at: r.appointment.hold_expires_at })
   } catch (e) {
     return publicError(res, e)
   }
