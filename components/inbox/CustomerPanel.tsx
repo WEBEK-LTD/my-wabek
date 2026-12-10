@@ -10,6 +10,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
+import { InboxCommercePanel } from '@/components/commerce/InboxCommercePanel'
 
 export interface CustomerPanelProps {
   conv: any
@@ -208,6 +209,9 @@ export function CustomerPanel(p: CustomerPanelProps) {
             ))}
           </ol>
         </Section>
+
+        {/* Commerce (CRM): orders, new order, send products */}
+        <InboxCommercePanel contactId={contact.id} phone={contact.phone} name={contact.name} instanceId={p.conv.instance_id} readOnly={ro} />
 
         {!ro && (
           <div className="flex flex-col gap-2 px-5 py-4">
