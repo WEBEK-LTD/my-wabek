@@ -70,8 +70,8 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
 
   return (
     <Card>
-      <CardHeader title={t('title')} subtitle={t('subtitle')} icon={SparklesIcon}
-        action={editable ? <Button size="sm" loading={save.isLoading} onClick={() => save.mutate()}>{t('ab_save')}</Button> : undefined} />
+      <CardHeader title={t('title')} icon={SparklesIcon} />
+      <p className="mt-2 text-sm text-muted">{t('subtitle')}</p>
 
       {reason && ['warmup_cap', 'budget_cap', 'ab_wait', 'deferred'].includes(reason) && ['scheduled', 'paused'].includes(data.campaign.status) && (
         <p className={cn('mt-4 rounded-xl px-3 py-2 text-sm', reason === 'budget_cap' ? 'bg-danger-bg text-danger' : 'bg-warning-bg text-warning')}>
@@ -180,6 +180,11 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
           )}
         </div>
       </div>
+      {editable && (
+        <div className="mt-5 flex justify-end border-t border-line-soft pt-4">
+          <Button loading={save.isLoading} onClick={() => save.mutate()} className="w-full sm:w-auto">{t('ab_save')}</Button>
+        </div>
+      )}
     </Card>
   )
 }
