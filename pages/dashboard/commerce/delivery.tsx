@@ -20,7 +20,7 @@ interface Zone {
 const KIND_ICON = { radius: ViewfinderCircleIcon, polygon: MapIcon, city: BuildingOffice2Icon }
 
 export default function DeliveryPage() {
-  const { t, fmtNumber, lang } = useT(messages)
+  const { t, fmtNumber } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const qc = useQueryClient()
@@ -42,7 +42,7 @@ export default function DeliveryPage() {
 
   const zones = data?.zones || []
   const noStore = data && (data.store.lat === null || data.store.lng === null) && zones.some(z => z.kind === 'radius' && z.center_lat === null)
-  const detail = (z: Zone) => z.kind === 'radius' ? t('dz_radius_n', { n: fmtNumber(Number(z.radius_km)) }) : z.kind === 'polygon' ? t('dz_points_n', { n: fmtNumber(z.polygon?.length || 0) }) : z.cities.slice(0, 4).join(lang === 'ar' ? '، ' : ', ') + (z.cities.length > 4 ? ` +${fmtNumber(z.cities.length - 4)}` : '')
+  const detail = (z: Zone) => z.kind === 'radius' ? t('dz_radius_n', { n: fmtNumber(Number(z.radius_km)) }) : z.kind === 'polygon' ? t('dz_points_n', { n: fmtNumber(z.polygon?.length || 0) }) : z.cities.slice(0, 4).join(t('list_sep')) + (z.cities.length > 4 ? ` +${fmtNumber(z.cities.length - 4)}` : '')
 
   return (
     <DashboardLayout>
@@ -145,7 +145,7 @@ function ZoneModal({ zone, baseCurrency, nextOrder, onClose }: { zone: Zone | 'n
           <Field label={`${t('f_center')} · ${t('f_lng')}`}><Input dir="ltr" inputMode="decimal" value={f.center_lng} onChange={e => set('center_lng', e.target.value)} /></Field>
         </>}
         {f.kind === 'polygon' && <div className="sm:col-span-2"><Field label={t('f_polygon')} hint={t('f_polygon_hint')} error={fe('polygon')}><Textarea rows={5} dir="ltr" className="font-mono text-xs" value={f.polygon} onChange={e => set('polygon', e.target.value)} placeholder={'30.07, 31.20\n30.07, 31.30\n29.98, 31.30\n29.98, 31.20'} /></Field></div>}
-        {f.kind === 'city' && <div className="sm:col-span-2"><Field label={t('f_cities')} hint={t('f_cities_hint')} error={fe('cities')}><Textarea rows={3} value={f.cities} onChange={e => set('cities', e.target.value)} placeholder="Giza, الجيزة, 6th of October" /></Field></div>}
+        {f.kind === 'city' && <div className="sm:col-span-2"><Field label={t('f_cities')} hint={t('f_cities_hint')} error={fe('cities')}><Textarea rows={3} value={f.cities} onChange={e => set('cities', e.target.value)} placeholder={t('f_cities_ph')} /></Field></div>}
         <Field label={t('f_fee')} required error={fe('fee')}><Input type="number" min={0} step="0.01" value={f.fee} onChange={e => set('fee', e.target.value)} endAdornment={f.currency} /></Field>
         <Field label={t('f_currency')}><Select value={f.currency} onChange={e => set('currency', e.target.value)} options={CURRENCY_CODES.map(c => ({ value: c, label: c }))} /></Field>
         <Field label={t('f_free_over')} error={fe('free_over')}><Input type="number" min={0} step="0.01" value={f.free_over} onChange={e => set('free_over', e.target.value)} endAdornment={f.currency} /></Field>

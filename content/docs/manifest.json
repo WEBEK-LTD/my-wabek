@@ -146,6 +146,13 @@
           "title_en": "Billing",
           "file_ar": "ar/guides/billing.md",
           "file_en": "en/guides/billing.md"
+        },
+        {
+          "slug": "guides/commerce",
+          "title_ar": "البيع عبر واتساب",
+          "title_en": "Selling on WhatsApp",
+          "file_ar": "ar/guides/commerce.md",
+          "file_en": "en/guides/commerce.md"
         }
       ]
     },
@@ -281,6 +288,13 @@
           "title_en": "Outgoing webhooks",
           "file_ar": "ar/api/outgoing-webhooks.md",
           "file_en": "en/api/outgoing-webhooks.md"
+        },
+        {
+          "slug": "api/commerce",
+          "title_ar": "واجهة التجارة البرمجية",
+          "title_en": "Commerce API",
+          "file_ar": "ar/api/commerce.md",
+          "file_en": "en/api/commerce.md"
         }
       ]
     },
