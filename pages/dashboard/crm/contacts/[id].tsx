@@ -95,8 +95,9 @@ function FieldsCard({ contactId, fields, values, canEdit, onSaved }: {
 
   return (
     <Card>
-      <CardHeader title={t('fields_title')} icon={VariableIcon} subtitle={t('fields_sub', { key: '{key}' })}
-        action={canEdit && fields.length > 0 && !editing ? <Button size="xs" variant="ghost" icon={PencilIcon} onClick={() => { setDraft({ ...values }); setEditing(true) }}>{tc('edit')}</Button> : undefined} />
+      <CardHeader title={t('fields_title')} icon={VariableIcon}
+        action={canEdit && fields.length > 0 && !editing ? <Button size="icon-sm" variant="ghost" icon={PencilIcon} aria-label={t('fields_edit')} title={t('fields_edit')} onClick={() => { setDraft({ ...values }); setEditing(true) }} /> : undefined} />
+      <p className="mt-1 text-xs text-muted">{t('fields_sub', { key: '{key}' })}</p>
       <div className="mt-4">
         {fields.length === 0 && others.length === 0 ? (
           <div className="flex flex-col items-start gap-3">
@@ -166,8 +167,9 @@ function ScoreCard({ contactId, score, enabled, onUpdated }: { contactId: string
   const band = scoreBand(score.score)
   return (
     <Card>
-      <CardHeader title={t('score_title')} icon={ChartBarIcon} subtitle={t('score_sub')}
-        action={<Button size="xs" variant="ghost" icon={ArrowPathIcon} loading={busy} onClick={recalc}>{t('score_recalc')}</Button>} />
+      <CardHeader title={t('score_title')} icon={ChartBarIcon}
+        action={<Button size="icon-sm" variant="ghost" icon={ArrowPathIcon} loading={busy} onClick={recalc} aria-label={t('score_recalc')} title={t('score_recalc')} />} />
+      <p className="mt-1 text-xs text-muted">{t('score_sub')}</p>
       <div className="mt-4 flex items-center gap-4">
         <ScoreRing score={score.score} size={64} />
         <div>
@@ -191,7 +193,7 @@ function ScoreCard({ contactId, score, enabled, onUpdated }: { contactId: string
           ))}
         </ul>
       )}
-      <Link href="/dashboard/crm/settings#scoring" className="mt-3 inline-block text-xs font-medium text-brand-ink hover:underline">{t('score_rules')}</Link>
+      <Link href="/dashboard/crm/settings#scoring" className="mt-3 inline-block text-xs font-medium text-brand-ink hover:underline">{t('score_edit_rules')}</Link>
     </Card>
   )
 }
@@ -281,7 +283,6 @@ export default function CrmContactPage() {
               <div className="-mt-10 px-5 pb-5">
                 <div className="flex items-end justify-between gap-3">
                   <div className="w-fit rounded-full ring-4 ring-surface"><Avatar name={name} size="xl" /></div>
-                  {d.plan.allow_lead_scoring && <ScoreRing score={d.score.score} size={48} className="mb-1" />}
                 </div>
                 <h2 className="mt-3 text-lg font-bold text-ink" dir="auto">{c.name || tc('no_name')}</h2>
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -304,7 +305,7 @@ export default function CrmContactPage() {
                 <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line-soft pt-4">
                   <Field label={t('stage')}>
                     {canEdit ? (
-                      <Dropdown label={t('stage_change')} align="start" width="w-52"
+                      <Dropdown label={t('stage_change')} align="start" width="w-52" triggerClassName="w-full"
                         trigger={<span className="flex h-9 w-full items-center justify-between gap-2 rounded-btn border border-line bg-surface px-2.5 text-[13px] text-ink hover:border-line-strong"><span className="truncate">{tc(`stage_${c.lifecycle_stage || 'lead'}` as CrmKey)}</span><ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /></span>}
                         items={LIFECYCLE_STAGES.map(s => ({
                           label: tc(`stage_${s}` as CrmKey), icon: s === c.lifecycle_stage ? CheckIcon : FlagIcon, selected: s === c.lifecycle_stage,
@@ -314,7 +315,7 @@ export default function CrmContactPage() {
                   </Field>
                   <Field label={t('owner')}>
                     <Select size="sm" value={c.owner_id || ''} disabled={!canEdit} onChange={e => patch({ owner_id: e.target.value || null }, t('owner_changed'))}
-                      options={[{ value: '', label: tc('unassigned') }, ...d.people.map(p => ({ value: p.id, label: p.id === d.me ? tc('me_suffix', { name: p.name }) : p.name }))]} />
+                      options={[{ value: '', label: tc('unassigned') }, ...d.people.map(p => ({ value: p.id, label: p.id === d.me ? tc('you') : p.name }))]} />
                   </Field>
                 </div>
 

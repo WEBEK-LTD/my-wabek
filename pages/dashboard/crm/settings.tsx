@@ -136,13 +136,13 @@ function ScoringCard({ enabled, canEdit }: { enabled: boolean; canEdit: boolean 
                   </div>
                   <div className="flex items-center gap-2">
                     <Input size="sm" type="number" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
-                      onChange={e => set(k, { points: Math.max(-100, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="w-20 tabular" dir="ltr" />
-                    <span className="w-14 text-xs text-muted">{per ? t('per_item') : ''}</span>
-                    {per && (<>
-                      <span className="text-xs text-muted">{t('col_cap')}</span>
-                      <Input size="sm" type="number" min={0} max={100} value={r.cap} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
-                        onChange={e => set(k, { cap: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="w-20 tabular" dir="ltr" />
-                    </>)}
+                      onChange={e => set(k, { points: Math.max(-100, Math.min(100, Math.round(Number(e.target.value) || 0))) })} wrapperClassName="w-20" className="tabular" dir="ltr" />
+                    <span className="w-12 text-xs text-muted">{per ? t('per_item') : ''}</span>
+                    <span className={cn('flex items-center gap-2', !per && 'invisible')} aria-hidden={!per || undefined}>
+                      <span className="whitespace-nowrap text-xs text-muted">{t('col_cap')}</span>
+                      <Input size="sm" type="number" min={0} max={100} value={r.cap} tabIndex={per ? undefined : -1} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
+                        onChange={e => set(k, { cap: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} wrapperClassName="w-20" className="tabular" dir="ltr" />
+                    </span>
                   </div>
                   <Switch size="sm" checked={r.enabled} onChange={v => set(k, { enabled: v })} label={<span className="sr-only">{t('col_on')}</span>} />
                 </li>

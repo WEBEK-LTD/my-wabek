@@ -42,7 +42,7 @@ function GroupCard({ g, canEdit, onDone }: { g: Group; canEdit: boolean; onDone:
   }
 
   return (
-    <Card padding="none" as="section" aria-label={t('group_label', { reasons })}>
+    <Card padding="none" as="section" className="overflow-hidden" aria-label={t('group_label', { reasons })}>
       <div className="flex flex-wrap items-center gap-2 border-b border-line-soft px-5 py-3">
         {g.reasons.map(r => <Badge key={r} tone={r === 'name' ? 'warning' : 'brand'} size="sm" icon={r === 'phone' ? PhoneIcon : r === 'email' ? EnvelopeIcon : undefined}>{t(`reason_${r}` as Key)}</Badge>)}
         <span className="flex-1" />
@@ -51,12 +51,12 @@ function GroupCard({ g, canEdit, onDone }: { g: Group; canEdit: boolean; onDone:
           <Button size="sm" icon={ArrowsRightLeftIcon} disabled={busy} onClick={() => setConfirm(true)}>{t('merge', { n: fmtNumber(g.contacts.length) })}</Button>
         </>}
       </div>
-      <div role="radiogroup" aria-label={t('keep')} className="grid gap-px bg-line-soft sm:grid-cols-2 xl:grid-cols-3">
+      <div role="radiogroup" aria-label={t('keep')} className="grid sm:grid-cols-2 xl:grid-cols-3 [&>*]:border-b [&>*]:border-line-soft sm:[&>*]:border-e">
         {g.contacts.map(c => {
           const on = c.id === keep
           return (
             <button key={c.id} type="button" role="radio" aria-checked={on} disabled={!canEdit} onClick={() => setKeep(c.id)}
-              className={cn('relative flex flex-col gap-2 bg-surface p-4 text-start transition', on ? 'ring-2 ring-inset ring-brand-teal' : 'hover:bg-surface-2', !canEdit && 'cursor-default')}>
+              className={cn('relative -mb-px flex flex-col gap-2 bg-surface p-4 text-start transition', on ? 'ring-2 ring-inset ring-brand-teal' : 'hover:bg-surface-2', !canEdit && 'cursor-default')}>
               <span className="flex items-center gap-3">
                 <Avatar name={c.name || c.phone} size="md" />
                 <span className="min-w-0 flex-1">

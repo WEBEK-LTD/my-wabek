@@ -63,7 +63,7 @@ function FiltersModal({ open, onClose, value, onApply, fields, people, me }: {
   const def = fields.find(d => d.key === f.field?.key)
   const ops: FieldOp[] = !def ? [] : def.type === 'date' ? ['eq', 'gt', 'lt', 'set', 'not_set'] : def.type === 'select' ? ['eq', 'set', 'not_set'] : def.type === 'text' ? ['eq', 'contains', 'set', 'not_set'] : ['eq', 'set', 'not_set']
   const apply = () => {
-    onApply({ ...f, tags: Array.from(new Set(tags.split(/[,،]/).map(s => s.trim()).filter(Boolean))).slice(0, 50) })
+    onApply({ ...f, tags: Array.from(new Set(tags.split(/[,\u060C]/).map(s => s.trim()).filter(Boolean))).slice(0, 50) })
     onClose()
   }
   const chipBtn = (on: boolean) => cn('rounded-full border px-3 py-1.5 text-xs font-medium transition', on ? 'border-transparent bg-brand-gradient text-[#04282C]' : 'border-line bg-surface text-body hover:border-line-strong')
@@ -296,11 +296,12 @@ export default function CrmContactsPage() {
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium text-ink" dir="auto">{r.name || tc('no_name')}</span>
             <span className="block truncate text-xs text-muted tabular" dir="ltr">+{r.phone}</span>
+            <span className="mt-1 flex items-center gap-1.5 sm:hidden"><StageBadge stage={r.lifecycle_stage} size="sm" />{plan.allowScoring && <ScorePill score={r.lead_score || 0} />}</span>
           </span>
         </Link>
       ),
     },
-    { key: 'stage', header: t('col_stage'), cell: r => <StageBadge stage={r.lifecycle_stage} size="sm" /> },
+    { key: 'stage', header: t('col_stage'), hideBelow: 'sm', cell: r => <StageBadge stage={r.lifecycle_stage} size="sm" /> },
     ...(plan.allowScoring ? [{ key: 'score', header: t('col_score'), hideBelow: 'sm' as const, cell: (r: Row) => <ScorePill score={r.lead_score || 0} /> }] : []),
     { key: 'source', header: t('col_source'), hideBelow: 'md', cell: r => <span className="text-sm text-body"><SourceLabel source={r.source} /></span> },
     { key: 'owner', header: t('col_owner'), hideBelow: 'lg', cell: r => <PersonChip person={people.find(p => p.id === r.owner_id) || null} me={me} /> },
@@ -471,7 +472,7 @@ export default function CrmContactsPage() {
           <Button loading={busy} disabled={bulkModal === 'field' ? !bulkField : !bulkValue.trim()}
             onClick={() => runBulk(bulkModal === 'field'
               ? { action: 'set_field', key: bulkField, value: bulkValue }
-              : { action: bulkModal, tags: bulkValue.split(/[,،]/).map(s => s.trim()).filter(Boolean) })}>
+              : { action: bulkModal, tags: bulkValue.split(/[,\u060C]/).map(s => s.trim()).filter(Boolean) })}>
             {t('bulk_apply', { n: fmtNumber(selCount) })}
           </Button>
         </>}>
