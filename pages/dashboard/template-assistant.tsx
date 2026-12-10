@@ -23,11 +23,15 @@ interface Overview {
   runs: Array<{ id: string; action: 'write' | 'improve' | 'submit'; category: string | null; language: string | null; name: string | null; created_at: string }>
 }
 
-const LANGS = [
-  { value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }, { value: 'en_US', label: 'English (US)' }, { value: 'fr', label: 'Français' },
-  { value: 'tr', label: 'Türkçe' }, { value: 'es', label: 'Español' }, { value: 'de', label: 'Deutsch' }, { value: 'pt_BR', label: 'Português (BR)' },
-  { value: 'id', label: 'Bahasa Indonesia' }, { value: 'ur', label: 'اردو' },
-]
+const LANG_CODES = ['ar', 'en', 'en_US', 'fr', 'tr', 'es', 'de', 'pt_BR', 'id', 'ur']
+/** Template languages, each named in its own language (Intl). */
+const LANGS = LANG_CODES.map(code => {
+  const tag = code.replace('_', '-')
+  let label = code
+  try { label = new Intl.DisplayNames([tag], { type: 'language' }).of(tag) || code } catch { /* code */ }
+  return { value: code, label: label.charAt(0).toUpperCase() + label.slice(1) }
+})
+const RTL_SCRIPT = new RegExp('[\\u0590-\\u08FF]')
 const CATS: TemplateCategory[] = ['MARKETING', 'UTILITY', 'AUTHENTICATION']
 
 const emptyDraft = (lang: string): TemplateDraft => ({ name: '', category: 'MARKETING', language: lang, header: '', body: '', footer: '', buttons: [], samples: {} })
@@ -36,7 +40,7 @@ const emptyDraft = (lang: string): TemplateDraft => ({ name: '', category: 'MARK
 function Preview({ d, empty }: { d: TemplateDraft; empty: string }) {
   const fill = (s: string) => s.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_m, v) => d.samples?.[v] || `{{${v}}}`)
   if (!d.body.trim() && !d.header) return <p className="py-10 text-center text-sm text-muted">{empty}</p>
-  const rtl = /[؀-ۿ]/.test(d.body)
+  const rtl = RTL_SCRIPT.test(d.body)
   return (
     <div className="rounded-card bg-[#E9E2D7] p-4 dark:bg-[#0B1F1A]" style={{ backgroundImage: 'radial-gradient(rgba(0,0,0,.04) 1px, transparent 1px)', backgroundSize: '14px 14px' }}>
       <div className="max-w-[92%] rounded-2xl rounded-ss-md bg-white p-3 shadow-sm dark:bg-[#1F2C34]" dir={rtl ? 'rtl' : 'ltr'}>

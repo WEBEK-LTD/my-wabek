@@ -37,6 +37,7 @@ export default function SendRulesPage() {
   const { t: tc } = useT(common)
   const canEdit = usePermissions().can('send_quality', 'edit')
   const region = useRegionName(locale)
+  const listFmt = (xs: string[]) => { try { return new Intl.ListFormat(locale, { style: 'narrow', type: 'unit' }).format(xs) } catch { return xs.join(', ') } }
   const { data, isLoading, isError, refetch } = useQuery<SettingsResp>('nh-settings', () => axios.get('/api/number-health/settings').then(r => r.data))
   const [rules, setRules] = useState<SendRules | null>(null)
   const [enabled, setEnabled] = useState(false)
@@ -186,7 +187,7 @@ export default function SendRulesPage() {
                       </div>
                       <div className="min-w-0">
                         <p className="font-semibold text-ink">{t(`o_${o.id}` as never)}</p>
-                        <p className="text-xs text-muted">{o.hijri ? hijriOf(o.date) : (o.countries.length ? o.countries.map(c => region(c)).join(locale.startsWith('ar') ? '، ' : ', ') : t('everywhere'))}</p>
+                        <p className="text-xs text-muted">{o.hijri ? hijriOf(o.date) : (o.countries.length ? listFmt(o.countries.map(c => region(c))) : t('everywhere'))}</p>
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           <Badge size="sm" tone={o.category === 'religious' ? 'violet' : o.category === 'national' ? 'brand' : 'warning'}>{t(`cat_${o.category}` as never)}</Badge>
                           <Badge size="sm" tone="neutral">{n <= 0 ? t('today_badge') : n === 1 ? t('tomorrow') : t('in_days', { n: fmtNumber(n) })}</Badge>

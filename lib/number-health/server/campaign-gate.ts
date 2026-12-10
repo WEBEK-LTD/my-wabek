@@ -176,6 +176,11 @@ export async function createCampaignGate(p: {
           await db.from('campaign_send_options').update({ ab_state: 'waiting', ab_results: { decide_at: decideAt.toISOString() }, updated_at: now.toISOString() }).eq('campaign_id', campaign.id)
           return { kind: 'stop', reason: 'ab_wait', resumeAt: decideAt }
         }
+        if (abOn && abState === 'waiting') {
+          // Started again before the results are in (e.g. "Start now"): wait for the decision.
+          const decideAt = Date.parse(String(opt?.ab_results?.decide_at || '')) || now.getTime() + waitMs
+          return { kind: 'stop', reason: 'ab_wait', resumeAt: new Date(Math.max(decideAt, now.getTime() + 60_000)) }
+        }
         if (rulesOn) {
           const w = sendWindow(rules, contact.phone, now)
           if (!w.ok && w.notBefore) return { kind: 'defer', notBefore: w.notBefore, reason: w.reason || 'quiet_hours' }

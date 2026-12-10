@@ -13,6 +13,13 @@ import { applyCloudSnapshot, phoneLabel, type Instance } from './health'
 import { recordStatusCosts } from './costs'
 import { raiseAlert } from './alerts'
 
+/** Newer payloads carry the limit as a number (verify against Meta's current webhook reference). */
+function limitToTier(n: unknown): string | null {
+  const v = Number(n)
+  if (!Number.isFinite(v) || v <= 0) return null
+  return v >= 1000 && v % 1000 === 0 ? `TIER_${v / 1000}K` : `TIER_${v}`
+}
+
 async function instancesFor(wabaId: string, phone?: string | null): Promise<Instance[]> {
   const db = supabaseAdmin()
   const { data } = await db.from('whatsapp_instances').select('*').eq('waba_id', wabaId).limit(50)
@@ -38,7 +45,7 @@ export async function handleNumberHealthWebhook(body: unknown): Promise<void> {
           const event = String(v.event || '').toUpperCase()
           for (const inst of await instancesFor(wabaId, v.display_phone_number)) {
             await applyCloudSnapshot(inst, {
-              messaging_limit_tier: v.current_limit || null,
+              messaging_limit_tier: v.current_limit || limitToTier(v.max_daily_conversations_per_business ?? v.max_daily_conversation_per_phone),
               ...(event === 'FLAGGED' ? { flagged: true, quality_rating: 'RED' } : {}),
               ...(event === 'UNFLAGGED' ? { flagged: false } : {}),
             }, 'webhook', event || 'QUALITY_UPDATE')
