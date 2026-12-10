@@ -6,7 +6,7 @@ import axios from 'axios'
 import { useQuery, useQueryClient } from 'react-query'
 import toast from 'react-hot-toast'
 import {
-  DocumentDuplicateIcon, DocumentTextIcon, PencilSquareIcon, PlusIcon, TrashIcon, MagnifyingGlassIcon, ChevronRightIcon,
+  DocumentDuplicateIcon, DocumentTextIcon, HashtagIcon, PencilSquareIcon, PlusIcon, TrashIcon, MagnifyingGlassIcon, ChevronRightIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
@@ -39,6 +39,7 @@ export default function ContractsPage() {
   const [q, setQ] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [composer, setComposer] = useState(false)
+  const [composerTemplate, setComposerTemplate] = useState<string | null>(null)
   const [editing, setEditing] = useState<ContractTemplate | null | 'new'>(null)
   const [sent, setSent] = useState<SendResult | null>(null)
   const [toDelete, setToDelete] = useState<ContractTemplate | null>(null)
@@ -139,8 +140,9 @@ export default function ContractsPage() {
               </div>
               {canEdit && (
                 <div className="mt-auto flex items-center gap-1 border-t border-line-soft pt-3">
-                  <Button size="sm" variant="secondary" icon={PlusIcon} onClick={() => { setComposer(true) }}>{t('new_contract')}</Button>
+                  <Button size="sm" variant="secondary" icon={PlusIcon} onClick={() => { setComposerTemplate(tp.id); setComposer(true) }}>{t('new_contract')}</Button>
                   <span className="flex-1" />
+                  <Tooltip content={t('copy_id')}><Button size="icon-sm" variant="ghost" icon={HashtagIcon} aria-label={t('copy_id')} onClick={() => navigator.clipboard?.writeText(tp.id).then(() => toast.success(t('id_copied')), () => undefined)} /></Tooltip>
                   <Tooltip content={tc('edit')}><Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} aria-label={tc('edit')} onClick={() => setEditing(tp)} /></Tooltip>
                   <Tooltip content={tc('delete')}><Button size="icon-sm" variant="ghost" icon={TrashIcon} className="hover:text-danger" aria-label={tc('delete')} onClick={() => setToDelete(tp)} /></Tooltip>
                 </div>
@@ -171,7 +173,7 @@ export default function ContractsPage() {
           : <div role="tabpanel" id={`contracts-panel-${tab}`} aria-labelledby={`contracts-tab-${tab}`}>{tab === 'contracts' ? contractsView : templatesView}</div>}
       </div>
 
-      <NewContractModal open={composer} onClose={() => setComposer(false)} templates={tpls}
+      <NewContractModal open={composer} onClose={() => { setComposer(false); setComposerTemplate(null) }} templates={tpls} initialTemplateId={composerTemplate}
         onCreateTemplate={() => { setComposer(false); setEditing('new') }}
         onDone={r => { setComposer(false); refresh(); if (r.sent) setSent(r); else setOpenId(r.contract.id) }} />
       <TemplateEditorModal open={!!editing} template={editing === 'new' ? null : editing} onClose={() => setEditing(null)}

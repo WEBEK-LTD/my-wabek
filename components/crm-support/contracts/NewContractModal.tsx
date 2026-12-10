@@ -1,6 +1,6 @@
 // Compose a contract from a template for a customer, preview it, then save a
 // draft or send the signing link on WhatsApp.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
 import { useQuery } from 'react-query'
 import toast from 'react-hot-toast'
@@ -15,11 +15,12 @@ import { BUILTIN_VARS, displayPhone, type ContractTemplate, type SendResult } fr
 
 interface PickedContact { id: string; name: string | null; phone: string; email?: string | null }
 
-export default function NewContractModal({ open, onClose, templates, presetContact, onDone, onCreateTemplate }: {
+export default function NewContractModal({ open, onClose, templates, presetContact, initialTemplateId, onDone, onCreateTemplate }: {
   open: boolean
   onClose: () => void
   templates: ContractTemplate[]
   presetContact?: PickedContact | null
+  initialTemplateId?: string | null
   onDone: (r: SendResult & { sent: boolean }) => void
   onCreateTemplate: () => void
 }) {
@@ -36,12 +37,18 @@ export default function NewContractModal({ open, onClose, templates, presetConta
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState<'draft' | 'send' | null>(null)
 
+  // Reset when the dialog opens (props may be new objects on every render).
+  const latest = useRef({ templates, presetContact, initialTemplateId })
+  latest.current = { templates, presetContact, initialTemplateId }
   useEffect(() => {
     if (!open) return
-    setTemplateId(templates[0]?.id || '')
-    setContact(presetContact || null)
+    const { templates: tl, presetContact: pc, initialTemplateId: it } = latest.current
+    setTemplateId((it && tl.some(x => x.id === it) ? it : tl[0]?.id) || '')
+    setContact(pc || null)
     setSearch(''); setPhone(''); setSignerName(''); setValues({}); setDays('14'); setMessage('')
-  }, [open, presetContact, templates])
+  }, [open])
+  // Templates may arrive after the dialog opened.
+  useEffect(() => { if (open && !templateId && templates[0]) setTemplateId(templates[0].id) }, [open, templateId, templates])
 
   useEffect(() => { const id = setTimeout(() => setDebounced(search.trim()), 250); return () => clearTimeout(id) }, [search])
 
