@@ -146,6 +146,13 @@
           "title_en": "Billing",
           "file_ar": "ar/guides/billing.md",
           "file_en": "en/guides/billing.md"
+        },
+        {
+          "slug": "guides/commerce",
+          "title_ar": "البيع عبر واتساب",
+          "title_en": "Selling on WhatsApp",
+          "file_ar": "ar/guides/commerce.md",
+          "file_en": "en/guides/commerce.md"
         }
       ]
     },
@@ -182,6 +189,13 @@
           "title_en": "Zapier, Make and webhooks",
           "file_ar": "ar/integrations/zapier-webhooks.md",
           "file_en": "en/integrations/zapier-webhooks.md"
+        },
+        {
+          "slug": "integrations/connectors",
+          "title_ar": "موصّلات CRM: المتاجر والشحن والمحاسبة",
+          "title_en": "CRM connectors: stores, shipping, accounting and CRM",
+          "file_ar": "ar/integrations/connectors.md",
+          "file_en": "en/integrations/connectors.md"
         }
       ]
     },
@@ -288,6 +302,48 @@
           "title_en": "CRM: deals and pipelines",
           "file_ar": "ar/api/crm-deals.md",
           "file_en": "en/api/crm-deals.md"
+        },
+        {
+          "slug": "api/commerce",
+          "title_ar": "واجهة التجارة البرمجية",
+          "title_en": "Commerce API",
+          "file_ar": "ar/api/commerce.md",
+          "file_en": "en/api/commerce.md"
+        },
+        {
+          "slug": "api/integrations",
+          "title_ar": "واجهة برمجة موصّلات CRM",
+          "title_en": "CRM connectors API",
+          "file_ar": "ar/api/integrations.md",
+          "file_en": "en/api/integrations.md"
+        },
+        {
+          "slug": "api/orders",
+          "title_ar": "الطلبات وتأكيد الدفع عند الاستلام",
+          "title_en": "Orders and COD confirmation",
+          "file_ar": "ar/api/orders.md",
+          "file_en": "en/api/orders.md"
+        },
+        {
+          "slug": "api/attribution",
+          "title_ar": "مصدر العميل (الإسناد)",
+          "title_en": "Lead source (attribution)",
+          "file_ar": "ar/api/attribution.md",
+          "file_en": "en/api/attribution.md"
+        },
+        {
+          "slug": "api/crm",
+          "title_ar": "نمو المبيعات: المشتريات والسلال والولاء",
+          "title_en": "CRM growth: purchases, carts, loyalty",
+          "file_ar": "ar/api/crm.md",
+          "file_en": "en/api/crm.md"
+        },
+        {
+          "slug": "api/crm-customers",
+          "title_ar": "إدارة العملاء: العملاء والمهام والملاحظات",
+          "title_en": "CRM: customers, tasks and notes",
+          "file_ar": "ar/api/crm-customers.md",
+          "file_en": "en/api/crm-customers.md"
         },
         {
           "slug": "api/tickets",

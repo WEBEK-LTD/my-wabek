@@ -112,6 +112,9 @@ export const EMAIL_VARS: Record<string, VarDef> = {
     },
   },
   original_subject: { kind: 'plain', sample: { en: 'Messages delayed', ar: 'تأخر الرسائل', fr: 'Messages retardés', tr: 'Mesajlar gecikiyor' } },
+  task_title: { kind: 'plain', sample: { en: 'Call Sara about the renewal', ar: 'الاتصال بسارة بخصوص التجديد', fr: 'Appeler Camille pour le renouvellement', tr: 'Yenileme için Elif’i ara' } },
+  due: { kind: 'plain', sample: { en: '12 Dec 2026, 10:00', ar: '12 ديسمبر 2026، 10:00', fr: '12 déc. 2026, 10:00', tr: '12 Ara 2026, 10:00' } },
+  contact: { kind: 'plain', sample: { en: 'Sara Ali', ar: 'سارة علي', fr: 'Camille Martin', tr: 'Elif Yılmaz' } },
   original_message: { kind: 'plain', sample: { en: 'Our messages have been delayed since this morning.', ar: 'رسائلنا متأخرة منذ صباح اليوم.', fr: 'Nos messages sont retardés depuis ce matin.', tr: 'Mesajlarımız bu sabahtan beri gecikiyor.' } },
 }
 
@@ -814,6 +817,58 @@ const T: EmailTemplateDef[] = [
       },
     },
   },
+  /* ── CRM ── */
+  {
+    key: 'task_reminder', group: 'team', audience: 'customer', button: true,
+    description: 'Reminder of a CRM task, sent to its assignee at the reminder time (CRM → My tasks).',
+    vars: ['name', 'task_title', 'due', 'contact', 'url'],
+    defaults: {
+      en: {
+        subject: 'Reminder: {{task_title}}',
+        heading: 'Task reminder',
+        body: p(
+          'Hi {{name}},',
+          'This is your reminder for the task **{{task_title}}**.',
+          'Due: **{{due}}**\nCustomer: **{{contact}}**',
+          'Open your tasks to mark it done or snooze it.',
+        ),
+        button_label: 'Open my tasks',
+      },
+      ar: {
+        subject: 'تذكير: {{task_title}}',
+        heading: 'تذكير بمهمة',
+        body: p(
+          'مرحبًا {{name}}،',
+          'هذا تذكير بالمهمة **{{task_title}}**.',
+          'موعد الاستحقاق: **{{due}}**\nالعميل: **{{contact}}**',
+          'افتح مهامك لتحديدها كمنجزة أو لتأجيل التذكير.',
+        ),
+        button_label: 'فتح مهامي',
+      },
+      fr: {
+        subject: 'Rappel : {{task_title}}',
+        heading: 'Rappel de tâche',
+        body: p(
+          'Bonjour {{name}},',
+          'Voici votre rappel pour la tâche **{{task_title}}**.',
+          'Échéance : **{{due}}**\nClient : **{{contact}}**',
+          'Ouvrez vos tâches pour la marquer comme terminée ou la reporter.',
+        ),
+        button_label: 'Ouvrir mes tâches',
+      },
+      tr: {
+        subject: 'Hatırlatma: {{task_title}}',
+        heading: 'Görev hatırlatması',
+        body: p(
+          'Merhaba {{name}},',
+          '**{{task_title}}** görevi için hatırlatmanız.',
+          'Son tarih: **{{due}}**\nMüşteri: **{{contact}}**',
+          'Tamamlandı olarak işaretlemek veya ertelemek için görevlerinizi açın.',
+        ),
+        button_label: 'Görevlerimi aç',
+      },
+    },
+  },
 ]
 
 export const EMAIL_TEMPLATES: Record<string, EmailTemplateDef> = Object.fromEntries(T.map(t => [t.key, t]))
@@ -822,6 +877,7 @@ export type EmailTemplateKey =
   | 'password_reset' | 'verification_code' | 'login_code' | 'welcome' | 'account_invite' | 'team_invite'
   | 'ticket_opened' | 'ticket_reply' | 'ticket_admin_alert'
   | 'incident_created' | 'incident_updated' | 'contact_reply' | 'contact_admin_alert' | 'smtp_test'
+  | 'task_reminder'
 
 /* ── Localised values for variables ───────────────────────────────────────── */
 

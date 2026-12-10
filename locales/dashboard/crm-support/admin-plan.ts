@@ -1,0 +1,53 @@
+// components/crm-support/AdminPlanFields.tsx (admin plan editor)
+import { defineMessages } from '@/lib/i18n-local'
+
+export default defineMessages({
+  en: {
+    section: 'CRM support & documents',
+    allow_helpdesk: 'Support tickets', allow_helpdesk_desc: 'Tickets, SLA targets and escalation',
+    allow_csat: 'Satisfaction surveys', allow_csat_desc: 'CSAT / NPS on WhatsApp with results per agent',
+    allow_knowledge_base: 'Knowledge base', allow_knowledge_base_desc: 'Articles the AI answers from, public help page',
+    allow_esign: 'Contracts & e-signature', allow_esign_desc: 'Signing links with WhatsApp code and signed PDF',
+    allow_contact_files: 'Customer files', allow_contact_files_desc: 'File library on each contact',
+    allow_warranties: 'Warranties & maintenance', allow_warranties_desc: 'Warranty records, reminders, QR registration',
+    max_kb_articles: 'Knowledge base articles',
+    max_file_storage_mb: 'File storage (MB)',
+    unlimited: 'Unlimited',
+  },
+  ar: {
+    section: 'الدعم والمستندات',
+    allow_helpdesk: 'تذاكر الدعم', allow_helpdesk_desc: 'التذاكر وأهداف مستوى الخدمة والتصعيد',
+    allow_csat: 'استبيانات الرضا', allow_csat_desc: 'CSAT / NPS عبر واتساب مع نتائج لكل موظف',
+    allow_knowledge_base: 'قاعدة المعرفة', allow_knowledge_base_desc: 'مقالات يجيب منها الذكاء الاصطناعي وصفحة مساعدة عامة',
+    allow_esign: 'العقود والتوقيع الإلكتروني', allow_esign_desc: 'روابط توقيع برمز واتساب وملف PDF موقّع',
+    allow_contact_files: 'ملفات العملاء', allow_contact_files_desc: 'مكتبة ملفات لكل جهة اتصال',
+    allow_warranties: 'الضمانات والصيانة', allow_warranties_desc: 'سجلات الضمان والتذكيرات والتسجيل برمز QR',
+    max_kb_articles: 'مقالات قاعدة المعرفة',
+    max_file_storage_mb: 'مساحة الملفات (MB)',
+    unlimited: 'غير محدود',
+  },
+  fr: {
+    section: 'Support et documents',
+    allow_helpdesk: 'Tickets de support', allow_helpdesk_desc: 'Tickets, objectifs SLA et escalade',
+    allow_csat: 'Enquêtes de satisfaction', allow_csat_desc: 'CSAT / NPS sur WhatsApp avec résultats par agent',
+    allow_knowledge_base: 'Base de connaissances', allow_knowledge_base_desc: 'Articles utilisés par l’IA, page d’aide publique',
+    allow_esign: 'Contrats et signature électronique', allow_esign_desc: 'Liens de signature avec code WhatsApp et PDF signé',
+    allow_contact_files: 'Fichiers clients', allow_contact_files_desc: 'Bibliothèque de fichiers par contact',
+    allow_warranties: 'Garanties et maintenance', allow_warranties_desc: 'Garanties, rappels, enregistrement par QR',
+    max_kb_articles: 'Articles de la base de connaissances',
+    max_file_storage_mb: 'Stockage de fichiers (Mo)',
+    unlimited: 'Illimité',
+  },
+  tr: {
+    section: 'Destek ve belgeler',
+    allow_helpdesk: 'Destek talepleri', allow_helpdesk_desc: 'Talepler, SLA hedefleri ve yükseltme',
+    allow_csat: 'Memnuniyet anketleri', allow_csat_desc: 'WhatsApp’ta CSAT / NPS, temsilci bazında sonuçlar',
+    allow_knowledge_base: 'Bilgi bankası', allow_knowledge_base_desc: 'Yapay zekânın yanıt verdiği makaleler, herkese açık yardım sayfası',
+    allow_esign: 'Sözleşmeler ve e-imza', allow_esign_desc: 'WhatsApp kodlu imza bağlantıları ve imzalı PDF',
+    allow_contact_files: 'Müşteri dosyaları', allow_contact_files_desc: 'Her kişide dosya kütüphanesi',
+    allow_warranties: 'Garantiler ve bakım', allow_warranties_desc: 'Garanti kayıtları, hatırlatmalar, QR ile kayıt',
+    max_kb_articles: 'Bilgi bankası makaleleri',
+    max_file_storage_mb: 'Dosya depolama (MB)',
+    unlimited: 'Sınırsız',
+  },
+})

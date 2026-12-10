@@ -92,6 +92,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (status === 'resolved' && data?.contact_id) {
       await maybeSendSurvey({ ownerId, trigger: 'conversation', conversationId: id as string, contactId: data.contact_id, instanceId: data.instance_id, agentId: data.assigned_to || user.actualUserId || ownerId })
     }
+    // CRM growth: optional review request after a closed conversation (lib/growth).
+    if (status === 'resolved' && data?.contact_id) await (await import('@/lib/growth/inbound')).onConversationClosed({ userId: ownerId, contactId: data.contact_id })
     return res.status(200).json({ conversation: data })
   }
 

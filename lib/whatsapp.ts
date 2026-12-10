@@ -286,6 +286,9 @@ export function parseWebhookPayload(body: unknown): {
           contactName: value?.contacts?.[0]?.profile?.name,
           referral: msg.referral,
           buttonPayload: msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload,
+          // Commerce (lib/commerce/chat.ts): shared location and catalog cart.
+          location: msg.location,
+          order: msg.order,
         })
       }
 
@@ -323,6 +326,8 @@ export interface WebhookMessage {
   referral?: unknown
   /** Interactive reply id or template quick-reply payload. */
   buttonPayload?: string
+  location?: { latitude?: number; longitude?: number; name?: string; address?: string }
+  order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number; item_price?: number; currency?: string }[] }
 }
 
 export interface WebhookStatus {

@@ -285,6 +285,8 @@ export function AreaChart({
               {labels.map((l, i) => {
                 const step = Math.ceil(labels.length / 8)
                 if (i % step !== 0 && i !== labels.length - 1) return null
+                // Skip a tick that would collide with the last label.
+                if (i !== labels.length - 1 && labels.length - 1 - i < Math.max(1, step * 0.6)) return null
                 const left = labels.length <= 1 ? 50 : (i / (labels.length - 1)) * 100
                 return (
                   <span key={i} className={cn('absolute whitespace-nowrap', i === 0 ? '' : i === labels.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: `${left}%` }}>

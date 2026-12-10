@@ -1,0 +1,160 @@
+// Small pure helpers shared by the connectors (no server-only imports).
+import type { HttpClient, HttpRequest, HttpResponse, NormalizedCustomer, OrderStage, ShipmentStage } from './types'
+import { ConnectorError } from './types'
+
+/** fetch-based HTTP client with a timeout, JSON / form bodies and query params. */
+export const fetchHttp: HttpClient = async <T,>(req: HttpRequest): Promise<HttpResponse<T>> => {
+  const url = withQuery(req.url, req.query)
+  const headers: Record<string, string> = { Accept: 'application/json', ...(req.headers || {}) }
+  let body: string | undefined = req.body
+  if (req.json !== undefined) { body = JSON.stringify(req.json); headers['Content-Type'] = headers['Content-Type'] || 'application/json' }
+  else if (req.form) { body = new URLSearchParams(req.form).toString(); headers['Content-Type'] = 'application/x-www-form-urlencoded' }
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), req.timeoutMs || 20000)
+  try {
+    const r = await fetch(url, { method: req.method || (body ? 'POST' : 'GET'), headers, body, signal: ctrl.signal })
+    const text = await r.text()
+    let data: unknown = text
+    try { data = text ? JSON.parse(text) : null } catch { /* not JSON (XML / text) */ }
+    const h: Record<string, string> = {}
+    r.headers.forEach((v, k) => { h[k.toLowerCase()] = v })
+    return { status: r.status, ok: r.ok, headers: h, data: data as T, text }
+  } catch (e) {
+    const aborted = (e as Error)?.name === 'AbortError'
+    throw new ConnectorError(aborted ? 'provider_timeout' : 'provider_unreachable', aborted ? 'The provider did not answer in time' : 'Could not reach the provider')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export function withQuery(url: string, query?: HttpRequest['query']): string {
+  if (!query) return url
+  const qs = Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&')
+  if (!qs) return url
+  return url + (url.includes('?') ? '&' : '?') + qs
+}
+
+/** Throw a ConnectorError for a non-2xx answer (401/403 → auth_failed). */
+export function ensureOk<T>(r: HttpResponse<T>, what: string): HttpResponse<T> {
+  if (r.ok) return r
+  const code = r.status === 401 || r.status === 403 ? 'auth_failed' : r.status === 404 ? 'not_found' : r.status === 429 ? 'rate_limited' : 'provider_error'
+  throw new ConnectorError(code, `${what} failed (HTTP ${r.status})`, r.status, providerMessage(r.data) || r.text.slice(0, 300))
+}
+
+/** Best-effort error text from a provider's JSON error body. */
+export function providerMessage(data: unknown): string {
+  if (!data || typeof data !== 'object') return ''
+  const d = data as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+  const m = d.message || d.error_description || d.error?.message || d.errors?.[0]?.message || d.errors?.[0]?.detail || d.Message || d.error
+  return typeof m === 'string' ? m.slice(0, 300) : ''
+}
+
+/** Digits only; 00 prefix dropped; a local number gets `defaultCc` when given. */
+export function normalizePhone(raw: unknown, defaultCc?: string): string {
+  if (raw === null || raw === undefined) return ''
+  let s = String(raw).trim()
+  if (!s) return ''
+  const plus = s.startsWith('+')
+  s = s.replace(/[^\d]/g, '')
+  if (!s) return ''
+  if (!plus && s.startsWith('00')) s = s.slice(2)
+  else if (!plus && defaultCc && s.startsWith('0')) s = defaultCc + s.replace(/^0+/, '')
+  else if (!plus && defaultCc && s.length <= 10 && !s.startsWith(defaultCc)) s = defaultCc + s
+  return s.length >= 8 && s.length <= 15 ? s : ''
+}
+
+/** Phone from a country code + national number pair (Salla / Zid style). */
+export function joinPhone(code: unknown, num: unknown): string {
+  const c = String(code ?? '').replace(/[^\d]/g, '')
+  const n = String(num ?? '').replace(/[^\d]/g, '').replace(/^0+/, '')
+  if (!n) return ''
+  if (c && !n.startsWith(c)) return normalizePhone('+' + c + n)
+  return normalizePhone('+' + n)
+}
+
+export function num(v: unknown, fallback = 0): number {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : fallback
+  if (v && typeof v === 'object' && 'amount' in (v as object)) return num((v as { amount: unknown }).amount, fallback)
+  const n = parseFloat(String(v ?? '').replace(/[^\d.-]/g, ''))
+  return Number.isFinite(n) ? n : fallback
+}
+
+export function str(v: unknown): string {
+  return v === null || v === undefined ? '' : String(v)
+}
+
+export function fullName(first?: unknown, last?: unknown, fallback = ''): string {
+  return [str(first).trim(), str(last).trim()].filter(Boolean).join(' ') || fallback
+}
+
+export function customer(partial: Partial<NormalizedCustomer> & { externalId: string }): NormalizedCustomer {
+  return { name: '', phone: '', ...partial }
+}
+
+/** Map free-form status text to an OrderStage using keyword tables. */
+export function stageFromText(text: unknown): OrderStage {
+  const s = str(text).toLowerCase()
+  if (!s) return 'unknown'
+  if (/(refund|returned|مسترجع|استرجاع|iade)/.test(s)) return 'refunded'
+  if (/(cancel|declin|void|reject|ملغي|إلغاء|iptal)/.test(s)) return 'cancelled'
+  if (/(deliver|completed|complete|تم التوصيل|تم التنفيذ|teslim)/.test(s)) return 'delivered'
+  if (/(ship|fulfil|dispatch|in_transit|delivering|تم الشحن|جاري التوصيل|kargo)/.test(s)) return 'shipped'
+  if (/(process|prepar|picking|invoiced|جاري التجهيز|hazırlan)/.test(s)) return 'processing'
+  if (/(paid|confirm|approved|accepted|authorized|مدفوع|مؤكد|onay)/.test(s)) return 'confirmed'
+  if (/(pending|new|created|unpaid|awaiting|بانتظار|جديد|yeni|bekle)/.test(s)) return 'pending'
+  return 'unknown'
+}
+
+export function shipmentStageFromText(text: unknown): ShipmentStage {
+  const s = str(text).toLowerCase()
+  if (!s) return 'unknown'
+  if (/(return|rto|iade)/.test(s)) return 'returned'
+  if (/(cancel|iptal)/.test(s)) return 'cancelled'
+  if (/(not delivered|failed|unsuccessful|attempt|refused|teslim edilemedi)/.test(s)) return 'failed_attempt'
+  if (/(delivered|teslim edildi|tesl[iı]m)/.test(s)) return 'delivered'
+  if (/(out for delivery|with courier|dağıtım|dagitim|delivering)/.test(s)) return 'out_for_delivery'
+  if (/(picked|collected|pickup|received at|alındı)/.test(s)) return 'picked_up'
+  if (/(transit|departed|arrived|hub|transfer|yolda|aktarma|forward)/.test(s)) return 'in_transit'
+  if (/(created|registered|information received|data received|new|oluşturuldu)/.test(s)) return 'created'
+  return 'unknown'
+}
+
+/** Constant-time string compare (webhook signatures). */
+export function safeEqual(a: string, b: string): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false
+  let r = 0
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return r === 0
+}
+
+export function header(h: Record<string, string | string[] | undefined>, name: string): string {
+  const v = h[name.toLowerCase()] ?? h[name]
+  return Array.isArray(v) ? str(v[0]) : str(v)
+}
+
+export function parseJson(raw: string): any { // eslint-disable-line @typescript-eslint/no-explicit-any
+  try { return JSON.parse(raw) } catch { return null }
+}
+
+export const isoDate = (d: Date | string = new Date()) => (typeof d === 'string' ? d : d.toISOString()).slice(0, 10)
+
+/** Escape text for an XML element body (SOAP carriers). */
+export function xmlEscape(v: unknown): string {
+  return str(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+}
+
+/** First text content of <tag> (namespace prefix ignored) in an XML string. */
+export function xmlTag(xml: string, tag: string): string {
+  const m = new RegExp(`<(?:\\w+:)?${tag}[^>]*>([\\s\\S]*?)</(?:\\w+:)?${tag}>`, 'i').exec(xml || '')
+  return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : ''
+}
+
+/** Every <tag>…</tag> block in an XML string. */
+export function xmlBlocks(xml: string, tag: string): string[] {
+  const re = new RegExp(`<(?:\\w+:)?${tag}[^>]*>([\\s\\S]*?)</(?:\\w+:)?${tag}>`, 'gi')
+  const out: string[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(xml || ''))) out.push(m[1])
+  return out
+}

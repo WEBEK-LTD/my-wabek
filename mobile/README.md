@@ -10,13 +10,15 @@ language, Arabic the second one (full right-to-left layout).
 | Opening | animated splash, welcome, introduction, sign in, create account, 2-step code, forgot password, app lock (Face ID / fingerprint) |
 | Home | live numbers, disconnected-number alert with one-tap reconnect, quick actions, chats waiting for a reply |
 | Chats | filters (open / mine / pending / resolved / all), search, conversation with text, photos, documents, AI-suggested reply, approved templates when the 24-hour window is closed (Cloud API), resolve / assign |
+| Tasks (CRM) | my tasks / everyone, overdue · today · upcoming, complete, snooze, new task with quick due dates and assignee; reminders arrive as push notifications |
+| Customer profile (CRM) | stage (change with one tap), lead score, source, owner, custom fields, open tasks, internal notes with @mentions, full activity timeline; opened from a chat's options or a notification |
 | Analytics | 7 / 30 days, animated chart, delivery & read rates, AI vs team replies, campaigns, top links, export |
 | Numbers | link a WhatsApp number **with an 8-character code** (from the same phone), **QR code**, or **Meta Cloud API**; reconnect, default number, remove |
 | Account | profile, plan & usage, contact support (tickets), team, language, password, two-step verification, app lock, signed-in devices, notification switches, help, privacy, terms, sign out, delete account |
 | Admin (admins only) | service status, users / subscriptions / revenue / messages, sign-ups, support tickets with replies, users search, suspend / activate, account-deletion requests. Opens with Face ID; every admin request is also checked on the server. |
 
 Push notifications: new message, number disconnected / connected, campaign
-finished, support answered; for admins: new ticket, customer reply, deletion
+finished, support answered, task reminder / assigned task, @mention in a note; for admins: new ticket, customer reply, deletion
 request — in the language of the app.
 
 ## Run it

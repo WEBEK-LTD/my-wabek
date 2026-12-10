@@ -9,8 +9,11 @@ import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected }
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
+import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { crmInbound } from '@/lib/crm-support/inbound'
+import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
+import { recordContactSource } from '@/lib/crm/source'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -159,6 +162,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
               contact_id: newContact.id, phone: newContact.phone, name: newContact.name || null, source: 'inbound_message',
               instance_id: instanceId,
             })
+            await recordContactSource(db, instance.user_id, [newContact.id], 'whatsapp', { instance_id: instanceId })
           }
         }
 
@@ -228,6 +232,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // CRM: chat media → contact files; a CSAT / NPS answer (numbered reply) is recorded and ends here.
         if (await crmInbound({ ownerId: instance.user_id, from: data.from, text: data.text, contactId, messageId: msgErr ? null : savedId, mediaUrl, mediaMimeType: data.mimeType || data.mimetype || null, mediaFilename: data.filename || null })) break
+        // CRM: tracked-link attribution, COD order answers (no bot reply), payment receipts
+        if (await handleQuickWinsInbound({
+          userId: instance.user_id, instanceId, provider: 'wa_web', from: data.from, contactId,
+          waMessageId: data.messageId || null, messageRowId: msgErr ? null : savedId, type: data.type || 'text',
+          text: data.text || data.caption || null, mediaUrl, mimeType: data.mimeType || data.mimetype || null,
+        })) break
+
+        // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
+        if (data.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break
+
+        // Commerce: shared location → delivery address, NOTIFY / PRICE / PAUSE keywords.
+        const commerceMsg = { type: data.type || 'text', text: data.text || null, location: data.location || null, order: null, replyId: null }
+        if (mightBeCommerce(commerceMsg) && await handleCommerceInbound({
+          ...commerceMsg, userId: instance.user_id, instanceId, from: data.from, contactId, contactName: data.pushName || null,
+        })) break
 
         // Bot replies — automation → chatbot → AI, at most one of them
         // answers. Long delays and AI replies that do not fit in the time

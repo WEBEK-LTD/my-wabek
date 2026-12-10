@@ -12,6 +12,7 @@ import { ForwardArrowIcon } from '@/components/campaigns/icons'
 import { rich } from '@/components/campaigns/rich'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/integrations'
+import { HubConnectorsCard } from '@/components/crm-integrations/PublicConnectors'
 
 function Tile({ icon: Icon, className }: { icon: React.ElementType; className?: string }) {
   return (
@@ -111,6 +112,8 @@ export function IntegrationHub({ onOpenTab }: { onOpenTab: (tab: string) => void
           </div>
         </Card>
       </div>
+
+      <HubConnectorsCard />
 
       <Card variant="muted" className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <KeyIcon className="h-6 w-6 shrink-0 text-brand-ink" aria-hidden="true" />

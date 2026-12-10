@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon, UserCircleIcon, ChatBubbleLeftRightIcon, ClockIcon, CheckBadgeIcon, InformationCircleIcon, EyeIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { RemindMeButton } from '@/components/crm/RemindMe'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Avatar, Button, Select, Skeleton, Tooltip } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
@@ -851,6 +852,7 @@ export default function ChatPage() {
                     <Button size="icon-sm" variant="ghost" icon={CheckBadgeIcon} aria-label={t('mark_resolved')} onClick={() => updateConversation({ status: 'resolved' })} className="hidden sm:inline-flex" />
                   </Tooltip>
                 )}
+                <RemindMeButton contactId={activeConv.contact_id} conversationId={activeConv.id || null} contactLabel={activeConv.contacts?.name || (activeConv.contacts?.phone ? `+${activeConv.contacts.phone}` : '')} showProfileLink />
                 <Tooltip content={t('details')}>
                   <Button size="icon-sm" variant={showDetails ? 'secondary' : 'ghost'} icon={isWide ? InformationCircleIcon : UserCircleIcon} aria-label={t('details')} aria-pressed={showDetails} onClick={() => setShowDetails(v => !v)} />
                 </Tooltip>
