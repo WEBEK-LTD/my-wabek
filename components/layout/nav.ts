@@ -5,7 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
-  HeartIcon,
+  BriefcaseIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -51,6 +51,19 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     ],
   },
   {
+    // CRM group: other CRM features append their items here.
+    id: 'crm', labelKey: 'nav_crm', icon: BriefcaseIcon,
+    items: [
+      { href: '/dashboard/crm/deals', labelKey: 'sub_crm_deals', feature: 'allow_crm' },
+      { href: '/dashboard/crm/pipelines', labelKey: 'sub_crm_pipelines', feature: 'allow_crm' },
+      // Number health, warm-up, send rules, messaging cost, template assistant (crm/number-health)
+      { href: '/dashboard/number-health', labelKey: 'sub_number_health' },
+      { href: '/dashboard/send-rules', labelKey: 'sub_send_rules' },
+      { href: '/dashboard/messaging-costs', labelKey: 'sub_messaging_costs' },
+      { href: '/dashboard/template-assistant', labelKey: 'sub_template_assistant' },
+    ],
+  },
+  {
     id: 'campaigns', labelKey: 'nav_campaigns', icon: PaperAirplaneIcon,
     items: [
       { href: '/dashboard/campaigns', labelKey: 'sub_campaigns' },
@@ -69,16 +82,6 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
   {
     id: 'reports', labelKey: 'nav_reports', icon: ChartBarIcon,
     items: [{ href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' }],
-  },
-  {
-    id: 'crm', labelKey: 'nav_crm', icon: HeartIcon,
-    items: [
-      // Number health, warm-up, send rules, messaging cost, template assistant (crm/number-health)
-      { href: '/dashboard/number-health', labelKey: 'sub_number_health' },
-      { href: '/dashboard/send-rules', labelKey: 'sub_send_rules' },
-      { href: '/dashboard/messaging-costs', labelKey: 'sub_messaging_costs' },
-      { href: '/dashboard/template-assistant', labelKey: 'sub_template_assistant' },
-    ],
   },
   {
     id: 'integrations', labelKey: 'nav_integrations', icon: PuzzlePieceIcon,
