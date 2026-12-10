@@ -1,4 +1,4 @@
-// Public QR warranty registration page (pages/w/[slug].tsx).
+// Public QR warranty registration page (pages/warranty/[slug].tsx).
 import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({

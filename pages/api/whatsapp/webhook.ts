@@ -196,7 +196,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
 
   // CRM: chat media → contact files; a CSAT / NPS answer is recorded and ends here.
-  if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.replyId, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
+  if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
 
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.

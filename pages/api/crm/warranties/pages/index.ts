@@ -15,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') {
     const { data, error } = await db.from('warranty_registration_pages').select(PAGE_COLUMNS).eq('user_id', caller.ownerId).order('created_at', { ascending: false }).limit(200)
     if (error) return dbFail(res, 'wpages.list', error)
-    return res.status(200).json({ pages: data || [], base_url: `${appBaseUrl()}/w/` })
+    return res.status(200).json({ pages: data || [], base_url: `${appBaseUrl()}/warranty/` })
   }
 
   const parsed = parsePageInput((req.body || {}) as Record<string, unknown>, { partial: false })

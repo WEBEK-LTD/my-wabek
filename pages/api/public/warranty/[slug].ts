@@ -1,4 +1,4 @@
-// Public warranty registration (QR page /w/:slug). No auth; rate-limited per IP.
+// Public warranty registration (QR page /warranty/:slug). No auth; rate-limited per IP.
 //   POST { name, phone, serial_number?, purchase_date?, consent: true }
 //   → 201 { ok, product_name, starts_on, expires_on }
 import type { NextApiRequest, NextApiResponse } from 'next'

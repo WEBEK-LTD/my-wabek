@@ -32,12 +32,9 @@ const NO_PLAN_FEATURES: Features = {
 }
 
 function planFeatures(plan: Record<string, any>): Features {
-  // Every allow_* / max_* column (newer feature flags such as the CRM ones)
-  // first; the explicit defaults below still win for the core flags.
-  const extra: Features = {}
-  for (const [k, v] of Object.entries(plan)) if (k.startsWith('allow_') || k.startsWith('max_')) extra[k] = v
   return {
-    ...extra,
+    // Every other allow_* / max_* column as stored (newer features, e.g. CRM); the explicit defaults below win.
+    ...Object.fromEntries(Object.entries(plan).filter(([k]) => k.startsWith('allow_') || k.startsWith('max_'))),
     allow_api_access: plan.allow_api_access ?? false,
     allow_chatbot: plan.allow_chatbot ?? true,
     allow_automation: plan.allow_automation ?? true,

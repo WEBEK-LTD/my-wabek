@@ -90,7 +90,7 @@ export default function QrPagesTab({ canEdit, createSignal }: { canEdit: boolean
   const { data: inst } = useQuery('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data), { retry: false })
   const instances = ((inst?.instances || []) as { id: string; display_name?: string; phone_number?: string }[])
     .map(i => ({ id: i.id, label: [i.display_name, i.phone_number ? `+${String(i.phone_number).replace(/^\+/, '')}` : ''].filter(Boolean).join(' · ') }))
-  const base = data?.base_url || '/w/'
+  const base = data?.base_url || '/warranty/'
   const current = editing === 'new' ? null : editing
 
   const save = useMutation((v: PageFormValue) => {

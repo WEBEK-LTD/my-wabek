@@ -276,15 +276,16 @@ export function parseWebhookPayload(body: unknown): {
           messageId: msg.id,
           timestamp: msg.timestamp,
           type: msg.type,
-          // Interactive replies (reply buttons / list rows / template quick replies) carry their title as text.
+          // Button replies carry their title as the visible text.
           text: msg.text?.body ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? msg.button?.text,
-          replyId: msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload,
           image: msg.image,
           document: msg.document,
           audio: msg.audio,
           video: msg.video,
           sticker: msg.sticker,
           contactName: value?.contacts?.[0]?.profile?.name,
+          referral: msg.referral,
+          buttonPayload: msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload,
         })
       }
 
@@ -312,14 +313,16 @@ export interface WebhookMessage {
   timestamp: string
   type: string
   text?: string
-  /** id of the tapped reply button / list row (interactive replies only) */
-  replyId?: string
   image?: unknown
   document?: unknown
   audio?: unknown
   video?: unknown
   sticker?: unknown
   contactName?: string
+  /** Click-to-WhatsApp ad / post the customer came from. */
+  referral?: unknown
+  /** Interactive reply id or template quick-reply payload. */
+  buttonPayload?: string
 }
 
 export interface WebhookStatus {

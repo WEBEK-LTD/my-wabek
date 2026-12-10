@@ -1,4 +1,4 @@
-// Public QR warranty registration page: /w/:slug (#80). Mobile first.
+// Public QR warranty registration page: /warranty/:slug (#80). Mobile first.
 import { useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
