@@ -9,6 +9,7 @@ import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected }
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
+import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
@@ -224,6 +225,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
+
+        // Commerce: shared location → delivery address, NOTIFY / PRICE / PAUSE keywords.
+        const commerceMsg = { type: data.type || 'text', text: data.text || null, location: data.location || null, order: null, replyId: null }
+        if (mightBeCommerce(commerceMsg) && await handleCommerceInbound({
+          ...commerceMsg, userId: instance.user_id, instanceId, from: data.from, contactId, contactName: data.pushName || null,
+        })) break
 
         // Bot replies — automation → chatbot → AI, at most one of them
         // answers. Long delays and AI replies that do not fit in the time

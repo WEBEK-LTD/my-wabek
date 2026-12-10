@@ -283,6 +283,10 @@ export function parseWebhookPayload(body: unknown): {
           video: msg.video,
           sticker: msg.sticker,
           contactName: value?.contacts?.[0]?.profile?.name,
+          // Commerce (lib/commerce/chat.ts): shared location, catalog cart, button replies.
+          location: msg.location,
+          order: msg.order,
+          replyId: msg.interactive?.button_reply?.id || msg.interactive?.list_reply?.id || msg.button?.payload || undefined,
         })
       }
 
@@ -316,6 +320,9 @@ export interface WebhookMessage {
   video?: unknown
   sticker?: unknown
   contactName?: string
+  location?: { latitude?: number; longitude?: number; name?: string; address?: string }
+  order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number; item_price?: number; currency?: string }[] }
+  replyId?: string
 }
 
 export interface WebhookStatus {
