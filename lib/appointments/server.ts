@@ -601,3 +601,4 @@ export function appointmentOut(a: AppointmentRow) {
 export const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
 export const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 export const todayKey = (tz: string) => dateKeyIn(Date.now(), tz)
+export const cleanPhoneOrNull = (v: unknown) => { const p = cleanPhone(v); return p.length >= 7 ? p : null }
