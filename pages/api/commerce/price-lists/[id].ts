@@ -24,7 +24,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const b = body(req)
     if (req.method === 'POST') {
-      const ids = (Array.isArray(b.contact_ids) ? b.contact_ids : []).filter(isUuid).slice(0, 500)
+      let ids = (Array.isArray(b.contact_ids) ? b.contact_ids : []).filter(isUuid).slice(0, 500)
+      // Or by phone number (contacts are matched with and without "+").
+      const phones = (Array.isArray(b.phones) ? b.phones : []).map((x: unknown) => String(x).replace(/\D/g, '')).filter((x: string) => x.length >= 7).slice(0, 100)
+      if (!ids.length && phones.length) {
+        const { data: found } = await db.from('contacts').select('id').eq('user_id', c.ownerId).in('phone', [...phones, ...phones.map((x: string) => `+${x}`)])
+        ids = (found || []).map(r => r.id)
+        if (!ids.length) return res.status(404).json({ error: 'No contact with this number', code: 'contact_not_found' })
+      }
       if (!ids.length) return res.status(400).json({ error: 'Choose customers', code: 'invalid' })
       if (b.action === 'unassign') {
         const { error } = await db.from('commerce_customer_price_lists').delete().eq('user_id', c.ownerId).eq('price_list_id', id).in('contact_id', ids)
