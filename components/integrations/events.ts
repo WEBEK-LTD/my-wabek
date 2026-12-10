@@ -1,7 +1,7 @@
 import type React from 'react'
 import {
   InboxArrowDownIcon, PaperAirplaneIcon, CheckCircleIcon, UserPlusIcon, MegaphoneIcon, BellSlashIcon, BellAlertIcon,
-  CpuChipIcon, CursorArrowRaysIcon,
+  CpuChipIcon, CursorArrowRaysIcon, BriefcaseIcon, ArrowsRightLeftIcon, TrophyIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
 import type messages from '@/locales/dashboard/integrations'
 
@@ -21,6 +21,10 @@ export const EVENTS: Array<{ value: string; labelKey: Key; descKey: Key; icon: R
   { value: 'opt_in', labelKey: 'ev_opt_in', descKey: 'ev_opt_in_desc', icon: BellAlertIcon },
   { value: 'chatbot_triggered', labelKey: 'ev_chatbot_triggered', descKey: 'ev_chatbot_triggered_desc', icon: CpuChipIcon },
   { value: 'link_clicked', labelKey: 'ev_link_clicked', descKey: 'ev_link_clicked_desc', icon: CursorArrowRaysIcon },
+  { value: 'deal.created', labelKey: 'ev_deal_created', descKey: 'ev_deal_created_desc', icon: BriefcaseIcon },
+  { value: 'deal.stage_changed', labelKey: 'ev_deal_stage_changed', descKey: 'ev_deal_stage_changed_desc', icon: ArrowsRightLeftIcon },
+  { value: 'deal.won', labelKey: 'ev_deal_won', descKey: 'ev_deal_won_desc', icon: TrophyIcon },
+  { value: 'deal.lost', labelKey: 'ev_deal_lost', descKey: 'ev_deal_lost_desc', icon: XCircleIcon },
 ]
 
 export const eventMeta = (v: string) => EVENTS.find(e => e.value === v)

@@ -25,11 +25,20 @@ const NO_PLAN_FEATURES: Features = {
   max_team_members: 1,
   max_chatbot_flows: 2,
   max_ai_replies: 0,
+  // CRM (lib/crm/plan.ts): Free-plan values
+  allow_crm: true,
+  allow_crm_api: false,
+  max_pipelines: 1,
+  max_open_deals: 10,
+  allow_commerce: false,
+  allow_price_lists: false,
   ...growthPlanFrom(null).features,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
   return {
+    // Every other allow_* / max_* column as stored (newer features, e.g. CRM); the explicit defaults below win.
+    ...Object.fromEntries(Object.entries(plan).filter(([k]) => k.startsWith('allow_') || k.startsWith('max_'))),
     allow_api_access: plan.allow_api_access ?? false,
     allow_chatbot: plan.allow_chatbot ?? true,
     allow_automation: plan.allow_automation ?? true,
@@ -49,6 +58,11 @@ function planFeatures(plan: Record<string, any>): Features {
     max_sub_accounts: plan.max_sub_accounts ?? 0,
     invite_credits: plan.invite_credits ?? 0,
     max_ai_replies: plan.max_ai_replies ?? 0,
+    // CRM (lib/crm/plan.ts; Starter values until migration 100 has run)
+    allow_crm: plan.allow_crm ?? true,
+    allow_crm_api: plan.allow_crm_api ?? false,
+    max_pipelines: plan.max_pipelines ?? 2,
+    max_open_deals: plan.max_open_deals ?? 250,
     // CRM growth flags (migration 186): explicit true only.
     ...growthPlanFrom(plan).features,
     ...growthPlanFrom(plan).limits,

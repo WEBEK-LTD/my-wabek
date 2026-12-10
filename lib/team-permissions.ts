@@ -17,6 +17,10 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
+  'crm',          // CRM: deals, pipelines (lib/crm)
+  'commerce',     // Products, orders, payments, delivery (CRM commerce)
+  'orders',       // CRM: COD order confirmation, payment receipts
+  'ads',          // CRM: ads attribution, tracked WhatsApp links, ROI
   'growth',       // CRM growth: quotes, loyalty, referrals, reviews, auto campaigns, cart recovery
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
@@ -33,9 +37,12 @@ export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> =
   admin: all('edit'),
   developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view' },
   marketing: { ...all('none'), campaigns: 'edit', contacts: 'edit', links: 'edit', automation: 'edit', analytics: 'view', inbox: 'view', numbers: 'view' },
-  support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view' },
+  support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view', commerce: 'edit' },
   viewer: { ...all('view'), integrations: 'none' },
 }
+// CRM (appended): sales work sits with support agents; marketing can follow the pipeline.
+PRESET_MAPS.marketing.crm = 'view'
+PRESET_MAPS.support.crm = 'edit'
 // CRM growth: marketing members run loyalty / campaigns; support can send quotes.
 PRESET_MAPS.marketing.growth = 'edit'
 PRESET_MAPS.support.growth = 'view'
@@ -120,6 +127,12 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/wix': 'integrations',
   '/dashboard/whmcs': 'integrations',
   '/dashboard/links': 'links',
+  '/dashboard/crm': 'crm',
+  '/dashboard/commerce': 'commerce',
+  '/dashboard/crm/cod': 'orders',
+  '/dashboard/crm/receipts': 'orders',
+  '/dashboard/crm/ads': 'ads',
+  '/dashboard/crm/wa-links': 'ads',
   '/dashboard/quotes': 'growth',
   '/dashboard/loyalty': 'growth',
   '/dashboard/referrals': 'growth',
@@ -151,3 +164,8 @@ export function canOpenPath(path: string, perms: PermissionMap | null | undefine
   const g = groupForPath(path)
   return !g || perms[g] !== 'none'
 }
+
+// CRM quick wins: the new sections in the existing templates (marketing runs
+// ads and links; support confirms orders and reviews receipts).
+PRESET_MAPS.marketing.ads = 'edit'
+PRESET_MAPS.support.orders = 'edit'

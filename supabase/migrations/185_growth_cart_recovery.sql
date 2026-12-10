@@ -2,9 +2,9 @@
 -- (roadmap #34). Additive, idempotent.
 --
 -- A cart arrives from the Wix "abandoned checkout" webhook or from the WABEK
--- WordPress plugin (POST /api/v1/carts). The runner sends up to 3 timed
+-- WordPress plugin (POST /api/v1/growth/carts). The runner sends up to 3 timed
 -- reminders (settings: growth_settings.settings.cart) and stops when an order
--- is placed (Wix order webhook, plugin, POST /api/v1/orders) — the cart is then
+-- is placed (Wix order webhook, plugin, POST /api/v1/growth/purchases) — the cart is then
 -- "recovered" when it had been reminded at least once (recovered_amount feeds
 -- the recovered-revenue report).
 

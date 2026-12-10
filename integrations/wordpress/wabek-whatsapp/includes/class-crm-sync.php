@@ -11,10 +11,10 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Sends carts and orders to the WABEK CRM (both off by default):
- *  - cart_wabek: abandoned carts go to POST /api/v1/carts and WABEK sends the
+ *  - cart_wabek: abandoned carts go to POST /api/v1/growth/carts and WABEK sends the
  *    1–3 timed reminders of CRM → Cart recovery (the plugin's single reminder
  *    is then not used);
- *  - crm_orders: paid orders go to POST /api/v1/orders (loyalty points,
+ *  - crm_orders: paid orders go to POST /api/v1/growth/purchases (loyalty points,
  *    coupons, referral rewards, review requests, recovered-cart revenue).
  * Calls are short and never break the checkout.
  */
@@ -129,7 +129,7 @@ final class Crm_Sync {
 			}
 			$coupons = method_exists( $order, 'get_coupon_codes' ) ? $order->get_coupon_codes() : array();
 			$body    = array(
-				'order_id'    => (string) $order->get_order_number(),
+				'order_id'    => (string) $order->get_id(), // same key as the COD flow (external_id): one purchase per order
 				'status'      => $status,
 				'source'      => 'woocommerce',
 				'phone'       => ltrim( $phone, '+' ),

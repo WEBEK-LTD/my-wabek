@@ -15,14 +15,16 @@ export const PLAN_EDITABLE_FIELDS = [
   'allow_white_label', 'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai',
   'invite_credits', 'features', 'is_active', 'sort_order',
   'stripe_price_id_monthly', 'stripe_price_id_yearly',
+  'max_pipelines', 'max_open_deals', 'allow_crm', 'allow_crm_api', // CRM (migration 100)
+  'allow_commerce', 'allow_price_lists', 'max_products', 'max_orders_month',
   ...GROWTH_PLAN_FIELDS,
 ] as const
 
 const NUMERIC = new Set(['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns',
   'max_team_members', 'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts',
-  'max_ai_replies', 'invite_credits', 'sort_order', ...GROWTH_LIMITS])
+  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', ...GROWTH_LIMITS])
 const BOOLEAN = new Set(['allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
-  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', ...GROWTH_FEATURES])
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', ...GROWTH_FEATURES])
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res)

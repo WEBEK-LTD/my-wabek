@@ -172,7 +172,7 @@ export async function decideQuote(q: QuoteRow, p: { decision: 'accept' | 'declin
     const r = await createOrderFromQuote({
       userId: q.user_id, quoteId: q.id, number: q.number, contactId: q.contact_id,
       customer: { name: q.customer_name || '', phone: q.customer_phone || '', email: q.customer_email || '' },
-      currency: q.currency, items: q.items.map(i => ({ name: i.name, qty: i.qty, unit_price: i.unit_price })), total: q.total,
+      currency: q.currency, language: q.language, items: q.items.map(i => ({ name: i.name, qty: i.qty, unit_price: i.unit_price, net: i.net, tax_pct: i.tax_pct })), discount_total: q.discount_total, total: q.total,
     })
     action = r.ok ? 'order_created' : `order_${r.reason}`
     if (r.ok && r.id) await db().from('quotes').update({ order_id: r.id }).eq('id', q.id)

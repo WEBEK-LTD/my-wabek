@@ -1,6 +1,6 @@
 // One entry point for "a customer bought something", whatever the source:
 // Wix order webhooks, the WordPress plugin / any shop through
-// POST /api/v1/orders, an accepted quote, or the orders module (lib/commerce)
+// POST /api/v1/growth/purchases, an accepted quote, or the orders module (lib/commerce)
 // through `recordPurchase`. Each step checks its own plan feature and
 // settings, and each step is idempotent per order reference.
 //

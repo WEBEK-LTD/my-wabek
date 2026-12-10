@@ -146,6 +146,13 @@
           "title_en": "Billing",
           "file_ar": "ar/guides/billing.md",
           "file_en": "en/guides/billing.md"
+        },
+        {
+          "slug": "guides/commerce",
+          "title_ar": "البيع عبر واتساب",
+          "title_en": "Selling on WhatsApp",
+          "file_ar": "ar/guides/commerce.md",
+          "file_en": "en/guides/commerce.md"
         }
       ]
     },
@@ -281,6 +288,34 @@
           "title_en": "Outgoing webhooks",
           "file_ar": "ar/api/outgoing-webhooks.md",
           "file_en": "en/api/outgoing-webhooks.md"
+        },
+        {
+          "slug": "api/crm-deals",
+          "title_ar": "إدارة المبيعات: الصفقات ومسارات المبيعات",
+          "title_en": "CRM: deals and pipelines",
+          "file_ar": "ar/api/crm-deals.md",
+          "file_en": "en/api/crm-deals.md"
+        },
+        {
+          "slug": "api/commerce",
+          "title_ar": "واجهة التجارة البرمجية",
+          "title_en": "Commerce API",
+          "file_ar": "ar/api/commerce.md",
+          "file_en": "en/api/commerce.md"
+        },
+        {
+          "slug": "api/orders",
+          "title_ar": "الطلبات وتأكيد الدفع عند الاستلام",
+          "title_en": "Orders and COD confirmation",
+          "file_ar": "ar/api/orders.md",
+          "file_en": "en/api/orders.md"
+        },
+        {
+          "slug": "api/attribution",
+          "title_ar": "مصدر العميل (الإسناد)",
+          "title_en": "Lead source (attribution)",
+          "file_ar": "ar/api/attribution.md",
+          "file_en": "en/api/attribution.md"
         },
         {
           "slug": "api/crm",

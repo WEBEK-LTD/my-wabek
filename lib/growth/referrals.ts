@@ -4,7 +4,7 @@
 // shows the business and opens a WhatsApp chat with a prefilled message that
 // contains the code; when the friend sends it, the inbound hook
 // (lib/growth/inbound.ts) records the referral. The API can also record one
-// (POST /api/v1/referrals) for sign-ups on the account's own site.
+// (POST /api/v1/growth/referrals) for sign-ups on the account's own site.
 // The referrer is rewarded on the friend's sign-up or first purchase (settings).
 import { supabaseAdmin } from '@/lib/supabase'
 import { digits, randomCode } from './core/loyalty-core'

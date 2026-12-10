@@ -1,0 +1,462 @@
+// COD order confirmation bot (#22): create orders, send the confirmation,
+// read the customer's answer, remind, auto-cancel / flag, push the result
+// back to the store (WooCommerce REST, Wix eCom).
+import axios from 'axios'
+import { supabaseAdmin } from '@/lib/supabase'
+import { checkLinkDestination } from '@/lib/link-safety'
+import { createWixApiClient } from '@/lib/wix-api'
+import { resolveProvider } from '@/lib/wa-smart-send'
+import {
+  type CodAction, codPayload, normalizePhone, parseCodPayload, parseCodReply, renderTemplate, formatMoney, scoreOrderRisk,
+} from './logic'
+import {
+  type CodSettings, type DB, type Lang, LANGS, audit, ensureContact, loadSettings, monthStartIso, openSecret, pickInstance, qwPlan,
+  sendBotMessage, withinLimit,
+} from './server'
+import { COD_TEXTS, STORE_NOTES } from './texts'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Row = Record<string, any>
+
+export const ORDER_SOURCES = ['woocommerce', 'wix', 'api', 'manual'] as const
+export type OrderSource = typeof ORDER_SOURCES[number]
+
+export interface OrderInput {
+  source: OrderSource
+  external_id?: string | null
+  order_number?: string | null
+  customer_name?: string | null
+  phone: string
+  currency?: string | null
+  total: number
+  items?: { name: string; quantity?: number; price?: number }[]
+  shipping_address?: string | null
+  payment_method?: 'cod' | 'transfer' | 'other'
+  language?: Lang | null
+  instance_id?: string | null
+  /** false = store only, never message the customer. */
+  send_confirmation?: boolean
+}
+
+export type CreateOrderResult =
+  | { ok: true; order: Row; created: boolean }
+  | { ok: false; code: 'invalid_phone' | 'invalid_total' | 'db_error' | 'not_migrated'; error: string }
+
+const clean = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
+
+/** Validates loose input (API body, store payload) into an OrderInput, or an error string. */
+export function parseOrderInput(body: Row, source: OrderSource): OrderInput | string {
+  const phone = clean(body.phone ?? body.to ?? body.customer_phone, 40)
+  if (!phone) return 'phone is required'
+  const total = Number(body.total ?? body.amount)
+  if (!Number.isFinite(total) || total < 0 || total > 1e9) return 'total must be a positive number'
+  const items = Array.isArray(body.items) ? body.items.slice(0, 50).map((i: Row) => ({
+    name: String(i?.name ?? i?.title ?? '').slice(0, 200),
+    quantity: Number.isFinite(Number(i?.quantity)) ? Number(i.quantity) : undefined,
+    price: Number.isFinite(Number(i?.price)) ? Number(i.price) : undefined,
+  })).filter((i: { name: string }) => i.name) : []
+  const pm = String(body.payment_method || 'cod').toLowerCase()
+  const lang = String(body.language || '').toLowerCase()
+  return {
+    source,
+    external_id: clean(body.external_id ?? body.order_id, 120),
+    order_number: clean(body.order_number ?? body.number ?? body.order_id, 60),
+    customer_name: clean(body.customer_name ?? body.name, 200),
+    phone,
+    currency: clean(body.currency, 8)?.toUpperCase() || null,
+    total: Math.round(total * 100) / 100,
+    items,
+    shipping_address: clean(body.shipping_address ?? body.address, 1000),
+    payment_method: pm === 'transfer' || pm === 'bank_transfer' ? 'transfer' : pm === 'cod' ? 'cod' : 'other',
+    language: (LANGS as string[]).includes(lang) ? (lang as Lang) : null,
+    instance_id: clean(body.instance_id, 40),
+    send_confirmation: body.send_confirmation === false ? false : true,
+  }
+}
+
+async function accountLang(db: DB, userId: string, s: CodSettings, order?: Row | null): Promise<Lang> {
+  if (order?.language && (LANGS as string[]).includes(order.language)) return order.language
+  if (s.language !== 'auto') return s.language
+  const { data } = await db.from('users').select('language').eq('id', userId).maybeSingle()
+  const l = String(data?.language || 'ar')
+  return (LANGS as string[]).includes(l) ? (l as Lang) : 'ar'
+}
+
+async function storeName(db: DB, userId: string): Promise<string> {
+  const { data } = await db.from('users').select('*').eq('id', userId).maybeSingle()
+  return String((data as Row | null)?.company_name || (data as Row | null)?.name || '').slice(0, 80)
+}
+
+/** Orders that already used this month's quota. */
+async function codSentThisMonth(db: DB, userId: string): Promise<number> {
+  const { count } = await db.from('crm_orders').select('id', { count: 'exact', head: true })
+    .eq('user_id', userId).not('sent_at', 'is', null).gte('sent_at', monthStartIso())
+  return count || 0
+}
+
+/** Fake-order signals for a phone in this account. */
+export async function orderRisk(db: DB, userId: string, phone: string, total: number, excludeId?: string) {
+  const [{ data: blocked }, { data: prior }, { data: recent }] = await Promise.all([
+    db.from('crm_phone_blocklist').select('id').eq('user_id', userId).eq('phone', phone).limit(1),
+    db.from('crm_orders').select('id, status, created_at').eq('user_id', userId).eq('phone', phone).order('created_at', { ascending: false }).limit(50),
+    db.from('crm_orders').select('total').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
+  ])
+  const others = (prior || []).filter(o => o.id !== excludeId)
+  const dayAgo = Date.now() - 86400000
+  const totals = (recent || []).map(r => Number(r.total) || 0).filter(n => n > 0)
+  return scoreOrderRisk({
+    blocklisted: !!blocked?.length,
+    priorCancelled: others.filter(o => o.status === 'cancelled').length,
+    priorNoAnswer: others.filter(o => o.status === 'no_answer').length,
+    priorConfirmed: others.filter(o => o.status === 'confirmed' || o.status === 'rescheduled').length,
+    ordersLast24h: others.filter(o => Date.parse(o.created_at) > dayAgo).length + 1,
+    phoneValid: true,
+    total,
+    avgTotal: totals.length >= 5 ? totals.reduce((a, b) => a + b, 0) / totals.length : 0,
+  })
+}
+
+/**
+ * Stores an order (idempotent per source + external id) and, for a COD order
+ * on an account with the bot on, sends the confirmation right away.
+ */
+export async function createOrder(userId: string, input: OrderInput, actor: { type: 'api' | 'store' | 'user'; id?: string | null }): Promise<CreateOrderResult> {
+  const db = supabaseAdmin()
+  const settings = await loadSettings(db, userId)
+  const s = settings.cod
+  const phone = normalizePhone(input.phone, s.default_country_code)
+  if (!phone) return { ok: false, code: 'invalid_phone', error: 'The phone number must be in international format (country code first).' }
+  if (!Number.isFinite(input.total) || input.total < 0) return { ok: false, code: 'invalid_total', error: 'Invalid total' }
+
+  if (input.external_id) {
+    const { data: existing, error } = await db.from('crm_orders').select('*').eq('user_id', userId).eq('source', input.source).eq('external_id', input.external_id).maybeSingle()
+    if (error) return { ok: false, code: 'db_error', error: error.message }
+    if (existing) return { ok: true, order: existing, created: false }
+  }
+
+  const contactId = await ensureContact(db, userId, phone, input.customer_name)
+  const risk = await orderRisk(db, userId, phone, input.total)
+  const plan = await qwPlan(userId)
+  const isCod = (input.payment_method || 'cod') === 'cod'
+  const sourceOn = input.source === 'manual' || s.sources[input.source as 'woocommerce' | 'wix' | 'api'] !== false
+
+  let status = 'not_required'
+  let reason: string | null = null
+  if (isCod && s.enabled && sourceOn && input.send_confirmation !== false) {
+    if (!plan.features.allow_cod_confirm) { status = 'failed'; reason = 'plan' }
+    else if (!withinLimit(plan.limits.max_cod_orders_month, await codSentThisMonth(db, userId))) { status = 'failed'; reason = 'quota' }
+    else if (risk.reasons.includes('blocklist')) { status = 'flagged'; reason = 'blocklist' }
+    else if (risk.level === 'high' && s.flag_high_risk) { status = 'flagged'; reason = 'high_risk' }
+    else status = 'pending'
+  }
+
+  const row = {
+    user_id: userId, source: input.source, external_id: input.external_id || null,
+    order_number: input.order_number || input.external_id || null,
+    contact_id: contactId, instance_id: input.instance_id || s.instance_id || null,
+    customer_name: input.customer_name || null, phone,
+    currency: input.currency || s.currency || null, total: input.total, items: input.items || [],
+    shipping_address: input.shipping_address || null, payment_method: input.payment_method || 'cod',
+    status, status_reason: reason, send_error: reason === 'plan' || reason === 'quota' ? reason : null,
+    risk_score: risk.score, risk_reasons: risk.reasons, language: input.language || null,
+  }
+  const { data: order, error } = await db.from('crm_orders').insert(row).select('*').single()
+  if (error) {
+    if (error.code === '23505' && input.external_id) {
+      const { data: again } = await db.from('crm_orders').select('*').eq('user_id', userId).eq('source', input.source).eq('external_id', input.external_id).maybeSingle()
+      if (again) return { ok: true, order: again, created: false }
+    }
+    const missing = /does not exist|schema cache/i.test(error.message || '')
+    return { ok: false, code: missing ? 'not_migrated' : 'db_error', error: error.message }
+  }
+  await audit(db, { userId, entity: 'order', entityId: order.id, action: 'created', actorType: actor.type, actorId: actor.id, detail: { source: input.source, status, risk: risk.score, reason } })
+
+  if (status === 'pending') {
+    const sent = await sendConfirmation(db, order, s)
+    return { ok: true, order: sent || order, created: true }
+  }
+  return { ok: true, order, created: true }
+}
+
+function itemsBlock(items: unknown, currency: string | null): string {
+  if (!Array.isArray(items) || !items.length) return ''
+  const lines = items.slice(0, 8).map((i: Row) => `• ${i.quantity && i.quantity !== 1 ? `${i.quantity} × ` : ''}${i.name}${i.price ? ` — ${formatMoney(i.price, currency)}` : ''}`)
+  if (items.length > 8) lines.push('…')
+  return lines.join('\n') + '\n\n'
+}
+
+/**
+ * Sends (or re-sends as a reminder) the confirmation for an order. Returns
+ * the updated order, or null when nothing was stored.
+ */
+export async function sendConfirmation(db: DB, order: Row, s: CodSettings, opts: { reminder?: boolean } = {}): Promise<Row | null> {
+  const instance = await pickInstance(db, order.user_id, order.instance_id || s.instance_id)
+  const now = new Date().toISOString()
+  if (!instance) {
+    const { data } = await db.from('crm_orders').update({ status: 'failed', send_error: 'no_number', updated_at: now }).eq('id', order.id).select('*').maybeSingle()
+    await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: 'send_failed', detail: { error: 'no_number' } })
+    return data
+  }
+  const lang = await accountLang(db, order.user_id, s, order)
+  const vars = {
+    name: order.customer_name || '', order_number: order.order_number || '', total: formatMoney(order.total, order.currency),
+    items: itemsBlock(order.items, order.currency), store: await storeName(db, order.user_id),
+  }
+  const base = renderTemplate(s.message[lang] || COD_TEXTS.confirm_request[lang], vars)
+  const waWeb = resolveProvider(instance) === 'wa_web'
+  const options = s.allow_reschedule ? COD_TEXTS.options_numbered[lang] : COD_TEXTS.options_numbered_no_reschedule[lang]
+  const body = [opts.reminder ? COD_TEXTS.reminder_prefix[lang] : '', base, waWeb ? options : ''].filter(Boolean).join('\n\n')
+  const actions: CodAction[] = s.allow_reschedule ? ['confirm', 'cancel', 'reschedule'] : ['confirm', 'cancel']
+  const titles = { confirm: COD_TEXTS.btn_confirm[lang], cancel: COD_TEXTS.btn_cancel[lang], reschedule: COD_TEXTS.btn_reschedule[lang] }
+  const r = await sendBotMessage({
+    db, userId: order.user_id, instance, to: order.phone, text: body, contactId: order.contact_id,
+    buttons: actions.map(a => ({ id: codPayload(order.id, a), title: titles[a] })),
+    template: s.template_name ? {
+      name: s.template_name, language: s.template_language || null,
+      bodyParams: [vars.name || '-', vars.order_number || '-', vars.total],
+      buttonPayloads: actions.map(a => codPayload(order.id, a)),
+    } : undefined,
+    source: 'cod_confirmation',
+  })
+  const patch: Row = { updated_at: now, instance_id: instance.id }
+  if (r.messageId) {
+    patch.wa_message_id = r.messageId
+    patch.send_error = null
+    if (opts.reminder) patch.reminder_sent_at = now
+    else { patch.status = 'awaiting_reply'; patch.sent_at = now }
+  } else if (!opts.reminder) {
+    patch.status = 'failed'
+    patch.send_error = r.error === 'outside_window' ? 'outside_window' : (r.error || 'send_failed').slice(0, 300)
+  } else {
+    patch.reminder_sent_at = now // do not retry the reminder every minute
+  }
+  const { data } = await db.from('crm_orders').update(patch).eq('id', order.id).select('*').maybeSingle()
+  await audit(db, {
+    userId: order.user_id, entity: 'order', entityId: order.id,
+    action: r.messageId ? (opts.reminder ? 'reminder_sent' : 'confirmation_sent') : 'send_failed',
+    detail: { method: r.method || null, error: r.messageId ? null : patch.send_error || r.error || null },
+  })
+  return data
+}
+
+async function replyToCustomer(db: DB, order: Row, s: CodSettings, key: 'ack_confirmed' | 'ack_cancelled' | 'ask_date' | 'ack_rescheduled', date?: string) {
+  const instance = await pickInstance(db, order.user_id, order.instance_id)
+  if (!instance) return
+  const lang = await accountLang(db, order.user_id, s, order)
+  const text = renderTemplate(COD_TEXTS[key][lang], { order_number: order.order_number || '', date: date || '' })
+  await sendBotMessage({ db, userId: order.user_id, instance, to: order.phone, text, contactId: order.contact_id, source: 'cod_confirmation' })
+}
+
+export type OrderTransition = 'confirm' | 'cancel' | 'reschedule_request' | 'rescheduled' | 'no_answer' | 'flag' | 'mark_paid' | 'mark_unpaid'
+
+/**
+ * Applies a decision to an order (customer reply, team action, timeout),
+ * writes the audit entry, answers the customer and queues the store update.
+ */
+export async function applyOrderAction(db: DB, order: Row, t: OrderTransition, ctx: {
+  settings: CodSettings; actorType: 'customer' | 'user' | 'system' | 'api'; actorId?: string | null
+  notifyCustomer?: boolean; replyText?: string | null; date?: string | null; reason?: string | null
+}): Promise<Row> {
+  const now = new Date().toISOString()
+  const patch: Row = { updated_at: now }
+  switch (t) {
+    case 'confirm': patch.status = 'confirmed'; break
+    case 'cancel': patch.status = 'cancelled'; break
+    case 'reschedule_request': patch.status = 'reschedule_requested'; break
+    case 'rescheduled': patch.status = 'rescheduled'; patch.rescheduled_to = (ctx.date || '').slice(0, 200); break
+    case 'no_answer': patch.status = 'no_answer'; break
+    case 'flag': patch.status = 'flagged'; break
+    case 'mark_paid': patch.payment_status = 'paid'; patch.paid_at = now; break
+    case 'mark_unpaid': patch.payment_status = 'unpaid'; patch.paid_at = null; break
+  }
+  if (ctx.reason !== undefined) patch.status_reason = ctx.reason ? ctx.reason.slice(0, 300) : null
+  if (ctx.actorType === 'customer') { patch.replied_at = now; if (ctx.replyText) patch.reply_text = ctx.replyText.slice(0, 500) }
+  const storeRelevant = ['confirm', 'cancel', 'rescheduled', 'no_answer', 'mark_paid'].includes(t)
+  if (storeRelevant && ctx.settings.push_to_store && (order.source === 'woocommerce' || order.source === 'wix') && order.external_id) {
+    patch.store_sync_status = 'pending'
+    patch.store_sync_attempts = 0
+    patch.store_sync_error = null
+  }
+  const { data } = await db.from('crm_orders').update(patch).eq('id', order.id).eq('user_id', order.user_id).select('*').maybeSingle()
+  const updated = (data || { ...order, ...patch }) as Row
+  await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: t, actorType: ctx.actorType, actorId: ctx.actorId, detail: { from: order.status, to: updated.status, reply: ctx.replyText || null, date: ctx.date || null, reason: ctx.reason || null } })
+
+  if (ctx.notifyCustomer) {
+    if (t === 'confirm') await replyToCustomer(db, updated, ctx.settings, 'ack_confirmed')
+    if (t === 'cancel') await replyToCustomer(db, updated, ctx.settings, 'ack_cancelled')
+    if (t === 'reschedule_request') await replyToCustomer(db, updated, ctx.settings, 'ask_date')
+    if (t === 'rescheduled') await replyToCustomer(db, updated, ctx.settings, 'ack_rescheduled', ctx.date || '')
+  }
+  // CRM growth: a paid COD order counts as a purchase (points, referrals, review request, cart recovery).
+  if (t === 'mark_paid') try { await (await import('@/lib/growth/purchase')).recordPurchase({ userId: String(order.user_id), phone: String(updated.phone || ''), name: (updated.customer_name as string) || null, amount: Number(updated.total) || 0, currency: (updated.currency as string) || null, orderRef: updated.external_id ? `${updated.source}:${updated.external_id}` : `cod:${updated.id}`, source: 'commerce' }) } catch (e) { console.error('[cod] growth purchase hook:', (e as Error)?.message) }
+  if (patch.store_sync_status === 'pending') {
+    try { return (await syncOrderToStore(db, updated, ctx.settings, t)) || updated } catch { return updated }
+  }
+  return updated
+}
+
+/**
+ * Inbound hook: a reply (button or text) to a pending confirmation. Returns
+ * true when the message was the answer (the bots then stay quiet).
+ */
+export async function handleCodInbound(p: {
+  userId: string; from: string; text: string | null; buttonPayload?: string | null; buttonText?: string | null
+}): Promise<boolean> {
+  const db = supabaseAdmin()
+  const payload = parseCodPayload(p.buttonPayload)
+  const phone = normalizePhone(p.from) || String(p.from || '').replace(/\D/g, '')
+  if (!phone && !payload) return false
+  let order: Row | null = null
+  if (payload) {
+    const { data } = await db.from('crm_orders').select('*').eq('id', payload.orderId).eq('user_id', p.userId).maybeSingle()
+    order = data
+  } else {
+    const since = new Date(Date.now() - 7 * 86400000).toISOString()
+    const { data, error } = await db.from('crm_orders').select('*').eq('user_id', p.userId).eq('phone', phone)
+      .in('status', ['awaiting_reply', 'reschedule_requested']).gte('sent_at', since).order('sent_at', { ascending: false }).limit(1)
+    if (error) return false // table missing → not our message
+    order = data?.[0] || null
+  }
+  if (!order) return false
+  if (!['awaiting_reply', 'reschedule_requested'].includes(order.status)) return !!payload // a late tap on an old button
+
+  const settings = (await loadSettings(db, p.userId)).cod
+  const said = p.text || p.buttonText || ''
+  if (order.status === 'reschedule_requested' && !payload) {
+    const act = parseCodReply(said, { allowReschedule: false })
+    if (act === 'cancel') { await applyOrderAction(db, order, 'cancel', { settings, actorType: 'customer', notifyCustomer: true, replyText: said }); return true }
+    const date = said.trim()
+    if (!date || date.length > 200) return false
+    await applyOrderAction(db, order, 'rescheduled', { settings, actorType: 'customer', notifyCustomer: true, replyText: said, date })
+    return true
+  }
+  const action = payload?.action || parseCodReply(said, { allowReschedule: settings.allow_reschedule }) || parseCodReply(p.buttonText || '', { allowReschedule: settings.allow_reschedule })
+  if (!action) return false
+  const t: OrderTransition = action === 'reschedule' ? 'reschedule_request' : action
+  await applyOrderAction(db, order, t, { settings, actorType: 'customer', notifyCustomer: true, replyText: said })
+  return true
+}
+
+/* ── Store sync ──────────────────────────────────────────────────────────── */
+
+const MAX_SYNC_ATTEMPTS = 6
+
+function wooStatusFor(order: Row, t: OrderTransition | null, s: CodSettings): string | null {
+  const status = t === 'confirm' || t === 'rescheduled' ? 'confirmed' : t === 'cancel' ? 'cancelled' : t === 'no_answer' ? 'no_answer' : t ? null : order.status
+  if (status === 'confirmed' || status === 'rescheduled') return s.woo_status_confirmed
+  if (status === 'cancelled') return s.woo_status_cancelled
+  if (status === 'no_answer') return s.no_answer_action === 'cancel' ? s.woo_status_cancelled : s.woo_status_no_answer
+  return null
+}
+
+function noteFor(order: Row, t: OrderTransition | null, s: CodSettings): string {
+  const kind = t === 'mark_paid' ? 'paid' : t === 'rescheduled' || order.status === 'rescheduled' ? 'rescheduled'
+    : t === 'confirm' || order.status === 'confirmed' ? 'confirmed' : t === 'cancel' || order.status === 'cancelled' ? 'cancelled' : 'no_answer'
+  return renderTemplate(STORE_NOTES[kind], { date: order.rescheduled_to || '', hours: s.auto_cancel_after_hours, total: formatMoney(order.total, order.currency), reference: '-' })
+}
+
+/** WooCommerce REST API v3: order status + private note. */
+export async function wooUpdateOrder(cfg: { url: string; key: string; secret: string }, orderId: string, status: string | null, note: string): Promise<void> {
+  const checked = checkLinkDestination(cfg.url)
+  if ('reason' in checked || !checked.url.startsWith('https://')) throw new Error('store_url_invalid')
+  const base = checked.url.replace(/\/+$/, '')
+  const client = axios.create({ baseURL: `${base}/wp-json/wc/v3`, auth: { username: cfg.key, password: cfg.secret }, timeout: 8000, maxRedirects: 0 })
+  const id = encodeURIComponent(orderId)
+  if (status) await client.put(`/orders/${id}`, { status })
+  await client.post(`/orders/${id}/notes`, { note, customer_note: false })
+}
+
+/**
+ * Wix eCom: cancel the order (Cancel Order) and leave a merchant comment
+ * (Add Activity). Endpoint shapes follow the Wix eCom Orders v1 REST API —
+ * VERIFY against dev.wix.com with a live installation before relying on it.
+ */
+export async function wixUpdateOrder(db: DB, userId: string, orderId: string, cancel: boolean, note: string): Promise<void> {
+  const { data: link } = await db.from('wix_user_links').select('wix_instance_id').eq('user_id', userId).limit(1).maybeSingle()
+  if (!link?.wix_instance_id) throw new Error('wix_not_connected')
+  const { data: install } = await db.from('wix_installations').select('*').eq('wix_instance_id', link.wix_instance_id).maybeSingle()
+  const api = createWixApiClient({ instanceId: link.wix_instance_id, storedToken: install?.access_token, metaSiteId: install?.meta_site_id })
+  if (!api.canCall()) throw new Error('wix_app_not_configured')
+  const id = encodeURIComponent(orderId)
+  if (cancel) {
+    const r = await api.post(`/ecom/v1/orders/${id}/cancel`, { sendOrderCanceledEmail: false, restockAllItems: true }, { timeoutMs: 6000 })
+    if (!r.ok) throw new Error(`wix_cancel_${r.status}`)
+  }
+  const n = await api.post(`/ecom/v1/orders/${id}/activity`, { activity: { merchantComment: { message: note } } }, { timeoutMs: 6000 })
+  if (!n.ok) throw new Error(`wix_note_${n.status}`)
+}
+
+/** Pushes the order's current state to its store. Returns the updated row. */
+export async function syncOrderToStore(db: DB, order: Row, s: CodSettings, t: OrderTransition | null = null): Promise<Row | null> {
+  const now = new Date().toISOString()
+  const done = async (patch: Row) => {
+    const { data } = await db.from('crm_orders').update({ ...patch, updated_at: now }).eq('id', order.id).select('*').maybeSingle()
+    await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: patch.store_sync_status === 'synced' ? 'store_synced' : 'store_sync_failed', detail: { error: patch.store_sync_error || null } })
+    return data
+  }
+  const attempts = (order.store_sync_attempts || 0) + 1
+  try {
+    const note = noteFor(order, t, s)
+    if (order.source === 'woocommerce') {
+      const settings = await loadSettings(db, order.user_id)
+      const secret = openSecret(order.user_id, 'woo_secret', settings.raw?.woo_consumer_secret_enc)
+      if (!settings.woo.store_url || !settings.woo.consumer_key || !secret) return done({ store_sync_status: 'failed', store_sync_error: 'woo_not_configured', store_sync_attempts: MAX_SYNC_ATTEMPTS })
+      await wooUpdateOrder({ url: settings.woo.store_url, key: settings.woo.consumer_key, secret }, order.external_id, t === 'mark_paid' ? null : wooStatusFor(order, t, s), note)
+    } else if (order.source === 'wix') {
+      const cancel = order.status === 'cancelled' || (order.status === 'no_answer' && s.no_answer_action === 'cancel')
+      await wixUpdateOrder(db, order.user_id, order.external_id, t !== 'mark_paid' && cancel, note)
+    } else {
+      return done({ store_sync_status: 'unsupported' })
+    }
+    return done({ store_sync_status: 'synced', store_sync_error: null, store_synced_at: now, store_sync_attempts: attempts })
+  } catch (e: any) {
+    const status = e?.response?.status
+    const msg = (status ? `http_${status}` : e?.message || 'sync_failed').slice(0, 200)
+    // 4xx (bad credentials, order missing) will not fix itself: stop retrying.
+    const permanent = (status >= 400 && status < 500 && status !== 429) || ['store_url_invalid', 'wix_not_connected', 'wix_app_not_configured'].includes(e?.message)
+    return done({ store_sync_status: 'failed', store_sync_error: msg, store_sync_attempts: permanent ? MAX_SYNC_ATTEMPTS : attempts })
+  }
+}
+
+/* ── Scheduled work (every few minutes) ──────────────────────────────────── */
+
+export async function runCodJobs(budgetMs = 20000): Promise<{ reminders: number; timeouts: number; synced: number }> {
+  const db = supabaseAdmin()
+  const started = Date.now()
+  const out = { reminders: 0, timeouts: 0, synced: 0 }
+  const settingsCache = new Map<string, CodSettings>()
+  const settingsOf = async (userId: string) => {
+    if (!settingsCache.has(userId)) settingsCache.set(userId, (await loadSettings(db, userId)).cod)
+    return settingsCache.get(userId)!
+  }
+
+  const { data: waiting, error } = await db.from('crm_orders').select('*').in('status', ['awaiting_reply', 'reschedule_requested'])
+    .order('sent_at', { ascending: true }).limit(200)
+  if (error) return out
+  for (const o of waiting || []) {
+    if (Date.now() - started > budgetMs) break
+    const s = await settingsOf(o.user_id)
+    const age = Date.now() - Date.parse(o.sent_at || o.created_at)
+    if (s.auto_cancel_after_hours > 0 && age >= s.auto_cancel_after_hours * 3600000) {
+      // 'cancel' cancels the store order; 'flag' only puts it on hold with a note.
+      await applyOrderAction(db, o, 'no_answer', { settings: s, actorType: 'system', reason: s.no_answer_action === 'cancel' ? 'no_answer_cancelled' : 'no_answer_flagged' })
+      out.timeouts++
+      continue
+    }
+    if (o.status === 'awaiting_reply' && s.reminder_after_minutes > 0 && !o.reminder_sent_at && age >= s.reminder_after_minutes * 60000) {
+      await sendConfirmation(db, o, s, { reminder: true })
+      out.reminders++
+    }
+  }
+
+  const { data: toSync } = await db.from('crm_orders').select('*').in('store_sync_status', ['pending', 'failed'])
+    .lt('store_sync_attempts', MAX_SYNC_ATTEMPTS).order('updated_at', { ascending: true }).limit(50)
+  for (const o of toSync || []) {
+    if (Date.now() - started > budgetMs) break
+    // back-off: wait 2^attempts minutes between retries
+    if (o.store_sync_status === 'failed' && Date.now() - Date.parse(o.updated_at) < Math.pow(2, o.store_sync_attempts || 0) * 60000) continue
+    const r = await syncOrderToStore(db, o, await settingsOf(o.user_id))
+    if (r?.store_sync_status === 'synced') out.synced++
+  }
+  return out
+}

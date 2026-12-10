@@ -12,24 +12,24 @@ slug: api/crm
 
 | النقطة | صلاحية المفتاح | الميزة في الباقة |
 |---|---|---|
-| `POST /api/v1/orders` | `contacts:write` | الولاء أو الإحالات أو تقييمات Google أو استرجاع السلال |
-| `POST /api/v1/carts` | `contacts:write` | استرجاع السلال |
-| `GET /api/v1/loyalty` | `contacts:read` | الولاء والقسائم |
-| `POST /api/v1/loyalty` | `contacts:write` | الولاء والقسائم |
-| `POST /api/v1/coupons/validate` | `contacts:read` | الولاء والقسائم |
-| `GET /api/v1/referrals` | `contacts:read` | برنامج الإحالة |
-| `POST /api/v1/referrals` | `contacts:write` | برنامج الإحالة |
-| `POST /api/v1/reviews` | `send` | طلبات تقييم Google |
-| `GET /api/v1/quotes` | `contacts:read` | عروض الأسعار |
+| `POST /api/v1/growth/purchases` | `contacts:write` | الولاء أو الإحالات أو تقييمات Google أو استرجاع السلال |
+| `POST /api/v1/growth/carts` | `contacts:write` | استرجاع السلال |
+| `GET /api/v1/growth/loyalty` | `contacts:read` | الولاء والقسائم |
+| `POST /api/v1/growth/loyalty` | `contacts:write` | الولاء والقسائم |
+| `POST /api/v1/growth/coupons/validate` | `contacts:read` | الولاء والقسائم |
+| `GET /api/v1/growth/referrals` | `contacts:read` | برنامج الإحالة |
+| `POST /api/v1/growth/referrals` | `contacts:write` | برنامج الإحالة |
+| `POST /api/v1/growth/reviews` | `send` | طلبات تقييم Google |
+| `GET /api/v1/growth/quotes` | `contacts:read` | عروض الأسعار |
 
 إذا لم تتضمن باقتك الميزة يكون الرد `403` مع `"code": "plan_feature"`. تُكتب أرقام الهواتف أرقامًا فقط مع رمز الدولة (مثل `966500000000`).
 
-> **ملاحظة:** تستدعي إضافة WABEK WhatsApp لـ WooCommerce (الإصدار 1.2.0 أو أحدث) النقطتين `/api/v1/carts` و`/api/v1/orders` نيابةً عنك عند تفعيل «دع WABEK يرسل التذكيرات» و«إرسال الطلبات المدفوعة إلى إدارة العملاء في WABEK». أما متاجر Wix فتُربط تلقائيًا عبر تطبيق WABEK.
+> **ملاحظة:** تستدعي إضافة WABEK WhatsApp لـ WooCommerce (الإصدار 1.2.0 أو أحدث) النقطتين `/api/v1/growth/carts` و`/api/v1/growth/purchases` نيابةً عنك عند تفعيل «دع WABEK يرسل التذكيرات» و«إرسال الطلبات المدفوعة إلى إدارة العملاء في WABEK». أما متاجر Wix فتُربط تلقائيًا عبر تطبيق WABEK.
 
 ## تسجيل طلب
 
 ```
-POST /api/v1/orders
+POST /api/v1/growth/purchases
 ```
 
 استدعِها عند دفع الطلب. بحسب باقتك وإعدادات إدارة العملاء، يسجّل WABEK استخدام القسيمة، ويضيف نقاط الولاء (ويرسل للعميل رصيده الجديد)، ويكافئ صاحب الإحالة عند أول شراء لصديقه، ويغلق السلال المتروكة للعميل (وتُحتسب إيرادات مسترجعة إذا أُرسل تذكير)، ويجدول طلب تقييم على Google. تُنفَّذ كل خطوة مرة واحدة لكل `order_id`، لذا فإعادة المحاولة آمنة.
@@ -42,7 +42,7 @@ POST /api/v1/orders
 | `currency` | string | لا | رمز ISO مثل `SAR` |
 | `name` | string | لا | اسم العميل |
 | `coupon_code` | string | لا | رمز القسيمة المستخدمة في الطلب |
-| `cart_id` | string | لا | السلة التي يُكملها هذا الطلب (كما أُرسلت إلى `/api/v1/carts`) |
+| `cart_id` | string | لا | السلة التي يُكملها هذا الطلب (كما أُرسلت إلى `/api/v1/growth/carts`) |
 | `status` | string | لا | `paid` (الافتراضي) أو `placed`: طلب لم يُدفع بعد، يوقف تذكيرات السلة فقط |
 | `review_request` | boolean | لا | `false` = عدم طلب تقييم من العميل لهذا الطلب |
 
@@ -61,7 +61,7 @@ POST /api/v1/orders
 ## إرسال سلة متروكة
 
 ```
-POST /api/v1/carts
+POST /api/v1/growth/carts
 ```
 
 أرسل السلة عندما يكتب المتسوق رقم هاتفه عند الدفع ولا يُتم الطلب. يرسل WABEK تسلسل التذكيرات المحدد في إدارة العملاء ← استرجاع السلال (حتى ثلاث رسائل) إلى أن يصل طلب بالرقم نفسه أو بقيمة `cart_id` نفسها. إرسال `cart_id` نفسه مرة أخرى يحدّث السلة.
@@ -87,8 +87,8 @@ POST /api/v1/carts
 ## نقاط الولاء
 
 ```
-GET /api/v1/loyalty?phone=966500000000
-POST /api/v1/loyalty
+GET /api/v1/growth/loyalty?phone=966500000000
+POST /api/v1/growth/loyalty
 ```
 
 يعيد `GET` الرصيد والمكافآت التي يمكن للعميل استبدالها. ويضيف `POST` نقاطًا أو يخصمها: `{ "phone", "points", "note" }` (قيمة `points` عدد صحيح غير صفري، وسالب للخصم). خصم نقاط أكثر من الرصيد يعيد `400` مع `"code": "insufficient"`.
@@ -108,10 +108,10 @@ POST /api/v1/loyalty
 ## التحقق من قسيمة
 
 ```
-POST /api/v1/coupons/validate
+POST /api/v1/growth/coupons/validate
 ```
 
-الجسم: `{ "code", "amount", "phone" }`. يتحقق من الرمز عند الدفع دون استخدامه؛ سجّل الاستخدام بإرسال `coupon_code` مع `POST /api/v1/orders`.
+الجسم: `{ "code", "amount", "phone" }`. يتحقق من الرمز عند الدفع دون استخدامه؛ سجّل الاستخدام بإرسال `coupon_code` مع `POST /api/v1/growth/purchases`.
 
 ```json
 { "valid": true, "code": "SUMMER20", "discount": 72, "discount_type": "percent", "discount_value": 20, "expires_at": "2026-12-31T23:59:00.000Z" }
@@ -122,8 +122,8 @@ POST /api/v1/coupons/validate
 ## الإحالات
 
 ```
-GET /api/v1/referrals?phone=966500000000&name=Sara
-POST /api/v1/referrals
+GET /api/v1/growth/referrals?phone=966500000000&name=Sara
+POST /api/v1/growth/referrals
 ```
 
 يعيد `GET` رمز الإحالة الخاص بالعميل ورابطه (يُنشأ في أول استدعاء) مع عدد الزيارات والانضمامات والمكافآت. ويسجّل `POST` صديقًا سجّل في موقعك باستخدام رمز: `{ "code", "phone", "name" }`. ويعيد `422` مع `reason` عند عدم قبول الإحالة: `disabled` و`unknown_code` و`self_referral` و`existing_customer` و`already_referred` و`invalid_phone`.
@@ -131,7 +131,7 @@ POST /api/v1/referrals
 ## طلب تقييم على Google
 
 ```
-POST /api/v1/reviews
+POST /api/v1/growth/reviews
 ```
 
 الجسم: `{ "phone", "name", "order_id", "delay_hours" }`. يجدول طلب تقييم (مدة الانتظار والرسالة الافتراضيتان من إدارة العملاء ← تقييمات Google). يُطلب من العميل مرة واحدة على الأكثر خلال فترة الانتظار المحددة، وإلا يكون الرد `422` مع `"reason": "cooldown"`.
@@ -139,7 +139,7 @@ POST /api/v1/reviews
 ## عرض عروض الأسعار
 
 ```
-GET /api/v1/quotes?status=accepted&phone=966500000000&limit=50
+GET /api/v1/growth/quotes?status=accepted&phone=966500000000&limit=50
 ```
 
 يعيد عروض الأسعار مع حالتها (`draft` و`sent` و`viewed` و`accepted` و`declined` و`expired`) وبنودها ورابط العميل وبيانات التتبع: `sent_at` و`first_viewed_at` و`last_viewed_at` و`views` و`seconds_viewed`.
@@ -147,14 +147,14 @@ GET /api/v1/quotes?status=accepted&phone=966500000000&limit=50
 ## أمثلة
 
 ```bash
-curl -X POST https://waabek.com/api/v1/orders \
+curl -X POST https://waabek.com/api/v1/growth/purchases \
   -H "X-API-Key: wbk_your_key" \
   -H "Content-Type: application/json" \
   -d '{"order_id":"10234","phone":"966500000000","name":"Sara Ali","amount":360,"currency":"SAR","coupon_code":"SUMMER20"}'
 ```
 
 ```javascript
-await fetch('https://waabek.com/api/v1/carts', {
+await fetch('https://waabek.com/api/v1/growth/carts', {
   method: 'POST',
   headers: { 'X-API-Key': 'wbk_your_key', 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -170,7 +170,7 @@ await fetch('https://waabek.com/api/v1/carts', {
 ```
 
 ```php
-$ch = curl_init('https://waabek.com/api/v1/coupons/validate');
+$ch = curl_init('https://waabek.com/api/v1/growth/coupons/validate');
 curl_setopt_array($ch, [
   CURLOPT_POST => true,
   CURLOPT_RETURNTRANSFER => true,
@@ -184,7 +184,7 @@ $result = json_decode(curl_exec($ch), true);
 import requests
 
 r = requests.get(
-    "https://waabek.com/api/v1/loyalty",
+    "https://waabek.com/api/v1/growth/loyalty",
     params={"phone": "966500000000"},
     headers={"X-API-Key": "wbk_your_key"},
 )

@@ -1,4 +1,4 @@
-// Auth for the CRM growth endpoints of the public REST API (/api/v1/orders,
+// Auth for the CRM growth endpoints of the public REST API (/api/v1/growth/purchases,
 // /carts, /loyalty, /coupons/validate, /referrals, /reviews, /quotes).
 // Same rules as pages/api/v1/[action].ts: X-API-Key (or a dashboard session),
 // per-IP then per-key rate limits, the API plan gate, the key's permission,

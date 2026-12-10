@@ -320,6 +320,7 @@ final class Admin {
 			$values['admin_phone'] = '';
 		}
 		$values['admin_alert']   = ! empty( $_POST['admin_alert'] ) ? 'yes' : 'no';
+		$values['cod_confirm']   = ! empty( $_POST['cod_confirm'] ) ? 'yes' : 'no';
 		$values['admin_message'] = isset( $_POST['admin_message'] ) ? sanitize_textarea_field( wp_unslash( $_POST['admin_message'] ) ) : '';
 		// phpcs:enable
 

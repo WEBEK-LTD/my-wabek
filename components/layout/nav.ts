@@ -5,7 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
-  RocketLaunchIcon,
+  BriefcaseIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -51,9 +51,22 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     ],
   },
   {
-    // CRM — growth: quotes, loyalty, word of mouth (lib/growth)
-    id: 'crm', labelKey: 'nav_crm', icon: RocketLaunchIcon,
+    // CRM group: other CRM features append their items here.
+    id: 'crm', labelKey: 'nav_crm', icon: BriefcaseIcon,
     items: [
+      { href: '/dashboard/crm/deals', labelKey: 'sub_crm_deals', feature: 'allow_crm' },
+      { href: '/dashboard/crm/pipelines', labelKey: 'sub_crm_pipelines', feature: 'allow_crm' },
+      { href: '/dashboard/crm/cod', labelKey: 'sub_crm_cod', feature: 'allow_cod_confirm' },
+      { href: '/dashboard/crm/receipts', labelKey: 'sub_crm_receipts', feature: 'allow_receipt_ai' },
+      { href: '/dashboard/crm/ads', labelKey: 'sub_crm_ads', feature: 'allow_ads_attribution' },
+      { href: '/dashboard/crm/wa-links', labelKey: 'sub_crm_wa_links', feature: 'allow_wa_links' },
+      { href: '/dashboard/commerce/orders', labelKey: 'sub_commerce_orders', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/products', labelKey: 'sub_commerce_products', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/subscriptions', labelKey: 'sub_commerce_subscriptions', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/delivery', labelKey: 'sub_commerce_delivery', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/price-lists', labelKey: 'sub_commerce_price_lists', feature: 'allow_price_lists' },
+      { href: '/dashboard/commerce/reports', labelKey: 'sub_commerce_reports', feature: 'allow_commerce' },
+      { href: '/dashboard/commerce/settings', labelKey: 'sub_commerce_settings', feature: 'allow_commerce' },
       { href: '/dashboard/quotes', labelKey: 'sub_quotes', feature: 'allow_quotes' },
       { href: '/dashboard/loyalty', labelKey: 'sub_loyalty', feature: 'allow_loyalty' },
       { href: '/dashboard/referrals', labelKey: 'sub_referrals', feature: 'allow_referrals' },

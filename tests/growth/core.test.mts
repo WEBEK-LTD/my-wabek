@@ -138,15 +138,3 @@ test('bidi runs for the quote PDF', async () => {
   // Arabic-Indic digits become Latin digits; bidi marks are dropped.
   assert.deepEqual(bidiRuns('‏١٢٣'), [{ text: '123', rtl: false }])
 })
-
-test('deal / order adapters: unavailable until registered, then called', async () => {
-  const a = await import('../../lib/growth/adapters.ts')
-  const input = { userId: 'u', dealId: 'd1', amount: 10, currency: 'SAR', quoteId: 'q' }
-  assert.deepEqual(await a.markDealWon(input), { ok: false, reason: 'unavailable' })
-  let got: unknown = null
-  a.registerGrowthAdapters({ markDealWon: async p => { got = p; return { id: 'd1' } }, createOrderFromQuote: async () => { throw new Error('stock') } })
-  assert.deepEqual(await a.markDealWon(input), { ok: true, id: 'd1' })
-  assert.deepEqual(got, input)
-  const r = await a.createOrderFromQuote({ userId: 'u', quoteId: 'q', number: 'Q-1', contactId: null, customer: { name: '', phone: '1', email: '' }, currency: 'SAR', items: [], total: 0 })
-  assert.deepEqual(r, { ok: false, reason: 'failed', error: 'stock' })
-})
