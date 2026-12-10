@@ -23,6 +23,10 @@ slug: api/outgoing-webhooks
 | `opt_in` | عندما يعيد جهة اتصال اشتراكه (الكلمة `START` أو زر لوحة التحكم أو API) |
 | `chatbot_triggered` | عند بدء مسار روبوت محادثة لجهة اتصال |
 | `link_clicked` | عند فتح رابط مختصر مُتتبَّع |
+| `deal.created` | عند إنشاء صفقة في إدارة المبيعات (باقة Pro، راجع [واجهة إدارة المبيعات](/docs/api/crm-deals)) |
+| `deal.stage_changed` | عند نقل صفقة إلى مرحلة أخرى في مسار المبيعات (باقة Pro) |
+| `deal.won` | عند تحديد صفقة كرابحة (باقة Pro) |
+| `deal.lost` | عند تحديد صفقة كخاسرة (باقة Pro) |
 
 ## الطلب
 
@@ -75,6 +79,9 @@ X-WABEK-Signature: sha256=3f6c…e91b
 | `opt_out` / `opt_in` | `phone`، `contact_id`، `opted_out`، `source` (`keyword` / `dashboard` / `api`)، `instance_id` |
 | `chatbot_triggered` | `flow_id`، `flow_name`، `trigger_type`، `from`، `message`، `instance_id` |
 | `link_clicked` | `link_id`، `short_code`، `url`، `clicked_at` |
+| `deal.created` / `deal.won` | `deal` ([كائن الصفقة](/docs/api/crm-deals)) |
+| `deal.stage_changed` | `deal`، `from_stage` `{id, name}`، `to_stage` `{id, name}` |
+| `deal.lost` | `deal`، `lost_reason` |
 
 للإرسال التجريبي (زر **Test**) الترويسات والغلاف نفسها مع الحقل `"test": true`.
 

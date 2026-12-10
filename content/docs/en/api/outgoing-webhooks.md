@@ -23,6 +23,10 @@ WABEK sends a signed `POST` request to an HTTPS URL you register when an event h
 | `opt_in` | A contact re-subscribes (`START` keyword, dashboard toggle or API) |
 | `chatbot_triggered` | A chatbot flow starts for a contact |
 | `link_clicked` | A tracked short link is opened |
+| `deal.created` | A CRM deal is created (Pro plan, see [CRM API](/docs/api/crm-deals)) |
+| `deal.stage_changed` | A deal moves to another pipeline stage (Pro plan) |
+| `deal.won` | A deal is marked as won (Pro plan) |
+| `deal.lost` | A deal is marked as lost (Pro plan) |
 
 ## The request
 
@@ -75,6 +79,9 @@ Every body has the same envelope:
 | `opt_out` / `opt_in` | `phone`, `contact_id`, `opted_out`, `source` (`keyword` / `dashboard` / `api`), `instance_id` |
 | `chatbot_triggered` | `flow_id`, `flow_name`, `trigger_type`, `from`, `message`, `instance_id` |
 | `link_clicked` | `link_id`, `short_code`, `url`, `clicked_at` |
+| `deal.created` / `deal.won` | `deal` (the [deal object](/docs/api/crm-deals)) |
+| `deal.stage_changed` | `deal`, `from_stage` `{id, name}`, `to_stage` `{id, name}` |
+| `deal.lost` | `deal`, `lost_reason` |
 
 A test delivery (the **Test** button) has the same headers and envelope with `"test": true`.
 
