@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-10T14:32:49.643Z",
+  "generatedAt": "2026-12-10T14:57:07.209Z",
   "addons": [
     {
       "id": "wordpress",
       "name": "WABEK WhatsApp for WooCommerce",
       "version": "1.2.0",
       "download": "/downloads/wabek-wordpress-plugin.zip",
-      "size": 151179,
-      "sha256": "5291279fcc9231553efa120812ea74d426b64d2340dc3480e9ba3e3604bca31d",
+      "size": 153708,
+      "sha256": "6cd6110c93a27e54cf8cb87a91dd31a47bec3fd99e249fc7eeedee024b948147",
       "changelog": [
         {
           "version": "1.2.0",
@@ -17,8 +17,9 @@
             {
               "title": "Added",
               "items": [
-                "**Let WABEK send the reminders** (Consent & carts): abandoned carts are sent to the WABEK CRM (`POST /api/v1/carts`), which sends up to three timed reminders with the cart link and reports recovered revenue. The plugin's own single reminder is not used while this is on.",
-                "**Send paid orders to WABEK CRM**: processing / completed orders go to `POST /api/v1/orders` (loyalty points, coupon use, referral rewards, Google review requests). A placed order also stops the cart reminders."
+                "**Let WABEK send the reminders** (Consent & carts): abandoned carts are sent to the WABEK CRM (`POST /api/v1/growth/carts`), which sends up to three timed reminders with the cart link and reports recovered revenue. The plugin's own single reminder is not used while this is on.",
+                "**Send paid orders to WABEK CRM**: processing / completed orders go to `POST /api/v1/growth/purchases` (loyalty points, coupon use, referral rewards, Google review requests). A placed order also stops the cart reminders.",
+                "Cash-on-delivery confirmation (setting \"Ask customers to confirm cash-on-delivery orders on WhatsApp\"): new COD orders are sent in the background to WABEK (`POST /api/v1/orders`), which messages the customer with Confirm / Cancel / Another date instead of the \"new order\" message. With WooCommerce REST API keys saved in WABEK, the order status and a private note are updated automatically."
               ]
             }
           ]
