@@ -55,7 +55,7 @@ export default function OrdersPage() {
             <PageHeader eyebrow={tc('eyebrow')} title={t('title')} description={t('description')}
               actions={canEdit ? <Button icon={PlusIcon} onClick={() => setShowNew(true)}>{t('new_order')}</Button> : <Badge>{tc('view_only')}</Badge>} />
 
-            <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
+            <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4">
               <StatCard loading={isLoading} label={t('stat_open')} value={fmtNumber(open)} icon={ShoppingBagIcon} />
               <StatCard loading={!unpaidData} label={t('stat_unpaid')} value={fmtNumber(unpaidData?.total ?? 0)} icon={ClockIcon} subTone="warning" />
               <StatCard loading={!todayData} label={t('stat_today')} value={fmtNumber(todayData?.total ?? 0)} icon={CalendarDaysIcon} />
