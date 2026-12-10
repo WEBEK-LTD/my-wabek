@@ -20,7 +20,7 @@ interface Zone {
 const KIND_ICON = { radius: ViewfinderCircleIcon, polygon: MapIcon, city: BuildingOffice2Icon }
 
 export default function DeliveryPage() {
-  const { t, fmtNumber } = useT(messages)
+  const { t, fmtNumber, lang } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const qc = useQueryClient()
@@ -42,7 +42,7 @@ export default function DeliveryPage() {
 
   const zones = data?.zones || []
   const noStore = data && (data.store.lat === null || data.store.lng === null) && zones.some(z => z.kind === 'radius' && z.center_lat === null)
-  const detail = (z: Zone) => z.kind === 'radius' ? t('dz_radius_n', { n: fmtNumber(Number(z.radius_km)) }) : z.kind === 'polygon' ? t('dz_points_n', { n: fmtNumber(z.polygon?.length || 0) }) : z.cities.slice(0, 4).join('، ') + (z.cities.length > 4 ? ` +${fmtNumber(z.cities.length - 4)}` : '')
+  const detail = (z: Zone) => z.kind === 'radius' ? t('dz_radius_n', { n: fmtNumber(Number(z.radius_km)) }) : z.kind === 'polygon' ? t('dz_points_n', { n: fmtNumber(z.polygon?.length || 0) }) : z.cities.slice(0, 4).join(lang === 'ar' ? '، ' : ', ') + (z.cities.length > 4 ? ` +${fmtNumber(z.cities.length - 4)}` : '')
 
   return (
     <DashboardLayout>
@@ -87,9 +87,10 @@ export default function DeliveryPage() {
                 )}
               </div>
               <Card>
-                <CardHeader title={t('dz_test')} subtitle={t('dz_test_desc')} icon={MapPinIcon} />
+                <CardHeader title={t('dz_test')} icon={MapPinIcon} />
+                <p className="mt-2 text-sm text-muted">{t('dz_test_desc')}</p>
                 <form className="mt-4 flex flex-col gap-3" onSubmit={e => { e.preventDefault(); if (testQ.trim()) test.mutate() }}>
-                  <Field label={t('dz_test_city')} hint="30.0444, 31.2357"><Input value={testQ} onChange={e => { setTestQ(e.target.value); setTestR(null) }} /></Field>
+                  <Field label={t('dz_test_city')}><Input placeholder="Giza · 30.0444, 31.2357" value={testQ} onChange={e => { setTestQ(e.target.value); setTestR(null) }} /></Field>
                   <Button type="submit" variant="secondary" loading={test.isLoading} disabled={!testQ.trim()}>{t('dz_test_btn')}</Button>
                   {testR && <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm font-medium text-ink" role="status">{testR}</p>}
                 </form>

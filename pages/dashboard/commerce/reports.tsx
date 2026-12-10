@@ -62,7 +62,7 @@ export default function ReportsPage() {
                   <>
                     <Card>
                       <CardHeader title={t('rp_daily')} icon={ChartBarIcon} />
-                      <div className="mt-4">{isLoading || !data ? <Skeleton className="h-56" /> : <AreaChart height={220} labels={labels} series={[{ name: `${t('rp_sales')} (${base})`, data: data.daily.map(d => d.sales_base) }, { name: t('rp_orders'), data: data.daily.map(d => d.orders), color: CHART_COLORS[1], fill: false }]} ariaLabel={t('rp_daily_aria', { base })} formatValue={v => fmtNumber(v)} />}</div>
+                      <div className="mt-4">{isLoading || !data ? <Skeleton className="h-56" /> : <AreaChart height={220} labels={labels} series={[{ name: `${t('rp_sales')} (${base})`, data: data.daily.map(d => d.sales_base) }]} showLegend={false} ariaLabel={t('rp_daily_aria', { base })} formatValue={v => fmtNumber(v)} />}</div>
                     </Card>
                     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                       <Card padding="none">

@@ -75,7 +75,7 @@ export default function SubscriptionsPage() {
                       key: 'items', header: t('sb_items'),
                       cell: s => <div className="flex items-center gap-2"><div className="flex -space-x-2 rtl:space-x-reverse">{s.items.slice(0, 3).map(i => <ProductThumb key={i.product_id} src={names.get(i.product_id)?.image_url} alt="" className="h-8 w-8 ring-2 ring-surface" />)}</div><span className="truncate text-[13px] text-body">{s.items.map(i => `${fmtNumber(i.quantity)}× ${names.get(i.product_id)?.name || '—'}`).join(', ')}</span></div>,
                     },
-                    { key: 'every', header: t('sb_every'), hideBelow: 'md', cell: s => <span className="text-[13px] text-body">{tc('every_n', { n: fmtNumber(s.interval_count), unit: tc(`unit_${s.interval_unit}` as 'unit_month') })}</span> },
+                    { key: 'every', header: t('sb_every'), hideBelow: 'md', cell: s => <span className="text-[13px] text-body">{s.interval_count === 1 ? tc(`every_1_${s.interval_unit}` as 'every_1_month') : tc('every_n', { n: fmtNumber(s.interval_count), unit: tc(`unit_${s.interval_unit}` as 'unit_month') })}</span> },
                     { key: 'next', header: t('sb_next_col'), cell: s => <div><p className="tabular text-sm font-medium text-ink">{fmtDate(`${s.next_run_on}T12:00:00`)}</p><p className="text-xs text-muted">{t('sb_cycles', { n: fmtNumber(s.cycles_done) })}</p></div> },
                     { key: 'status', header: t('sb_status'), hideBelow: 'sm', cell: s => <Badge size="sm" dot tone={s.status === 'active' ? 'success' : s.status === 'paused' ? 'warning' : 'neutral'}>{t(`sb_${s.status}` as 'sb_active')}</Badge> },
                     ...(canEdit ? [{
