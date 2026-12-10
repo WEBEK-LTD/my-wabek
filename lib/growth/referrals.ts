@@ -51,7 +51,7 @@ export async function getOrCreateCode(userId: string, phone: string, extra: { na
 export async function findCodeByCode(code: string): Promise<ReferralCode | null> {
   const c = String(code || '').trim().toUpperCase()
   if (!/^[A-Z0-9]{4,12}$/.test(c)) return null
-  const { data } = await db().from('referral_codes').select('*').ilike('code', c).limit(1)
+  const { data } = await db().from('referral_codes').select('*').eq('code', c).limit(1)
   return (data?.[0] as ReferralCode) || null
 }
 

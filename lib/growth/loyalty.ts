@@ -94,7 +94,7 @@ export async function earnForPurchase(p: {
 export async function findCoupon(userId: string, code: string): Promise<CouponRow | null> {
   const c = normalizeCode(code)
   if (!c) return null
-  const { data } = await db().from('coupons').select('*').eq('user_id', userId).ilike('code', c).limit(1)
+  const { data } = await db().from('coupons').select('*').eq('user_id', userId).eq('code', c).limit(1)
   return (data?.[0] as CouponRow) || null
 }
 
