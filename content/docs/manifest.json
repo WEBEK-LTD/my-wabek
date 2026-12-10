@@ -281,6 +281,20 @@
           "title_en": "Outgoing webhooks",
           "file_ar": "ar/api/outgoing-webhooks.md",
           "file_en": "en/api/outgoing-webhooks.md"
+        },
+        {
+          "slug": "api/number-health",
+          "title_ar": "صحة الأرقام",
+          "title_en": "Number health",
+          "file_ar": "ar/api/number-health.md",
+          "file_en": "en/api/number-health.md"
+        },
+        {
+          "slug": "api/messaging-costs",
+          "title_ar": "تكاليف المراسلة",
+          "title_en": "Messaging costs",
+          "file_ar": "ar/api/messaging-costs.md",
+          "file_en": "en/api/messaging-costs.md"
         }
       ]
     },
