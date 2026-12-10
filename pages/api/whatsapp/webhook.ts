@@ -7,10 +7,10 @@ import { notifyNewMessage } from '@/lib/notifications'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { handleNumberHealthWebhook } from '@/lib/number-health/server/webhook'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { v4 as uuidv4 } from 'uuid'
-import { handleNumberHealthWebhook } from '@/lib/number-health/server/webhook'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
