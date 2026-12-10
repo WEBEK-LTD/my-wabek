@@ -10,6 +10,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
+import ConversationTickets from '@/components/crm-support/tickets/ConversationTickets'
 
 export interface CustomerPanelProps {
   conv: any
@@ -208,6 +209,9 @@ export function CustomerPanel(p: CustomerPanelProps) {
             ))}
           </ol>
         </Section>
+
+        <ConversationTickets conversationId={p.conv.id} instanceId={p.conv.instance_id}
+          contact={p.conv.contact_id ? { id: p.conv.contact_id, name: p.contact?.name ?? p.conv.contacts?.name ?? null, phone: p.contact?.phone ?? p.conv.contacts?.phone ?? '' } : null} />
 
         {!ro && (
           <div className="flex flex-col gap-2 px-5 py-4">
