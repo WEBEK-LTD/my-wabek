@@ -23,7 +23,7 @@ export function SettingsTab({ data, def, canEdit, onSaved }: { data: DetailRespo
   useEffect(() => {
     setForm({
       display_name: c.display_name || '', sync_contacts: s.sync_contacts !== false, two_way: s.two_way !== false,
-      auto_invoice_on: s.auto_invoice_on || 'off', einvoice: s.einvoice === true, deal_won: s.deal_won || 'off',
+      cod_handoff: s.cod_handoff !== false, auto_invoice_on: s.auto_invoice_on || 'off', einvoice: s.einvoice === true, deal_won: s.deal_won || 'off',
       default_weight_kg: String(s.default_weight_kg || 1), advanced: { ...(s.advanced || {}) },
     })
   }, [c.id, c.settings]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -34,6 +34,7 @@ export function SettingsTab({ data, def, canEdit, onSaved }: { data: DetailRespo
     setSaving(true)
     try {
       const body: Record<string, unknown> = { display_name: form.display_name, sync_contacts: form.sync_contacts }
+      if (def.capabilities.includes('cod_confirmation')) body.cod_handoff = form.cod_handoff
       if (def.category === 'crm') { body.two_way = form.two_way; body.deal_won = form.deal_won }
       if (def.category === 'accounting') { body.auto_invoice_on = form.auto_invoice_on; body.einvoice = form.einvoice; body.deal_won = form.deal_won }
       if (def.category === 'shipping') body.default_weight_kg = form.default_weight_kg
@@ -58,6 +59,13 @@ export function SettingsTab({ data, def, canEdit, onSaved }: { data: DetailRespo
           {def.category !== 'shipping' && (
             <Switch checked={!!form.sync_contacts} onChange={v => set('sync_contacts', v)} disabled={ro}
               label={t('s_sync_contacts')} description={t('s_sync_contacts_desc', { name: def.name })} />
+          )}
+          {def.capabilities.includes('cod_confirmation') && (
+            <div>
+              <Switch checked={!!form.cod_handoff} onChange={v => set('cod_handoff', v)} disabled={ro}
+                label={t('s_cod_handoff')} description={t('s_cod_handoff_desc')} />
+              <a href="/dashboard/crm/cod" className="ms-14 mt-1 inline-block text-sm text-link hover:text-link-hover">{t('s_cod_open')}</a>
+            </div>
           )}
           {def.category === 'shipping' && (
             <Field label={t('s_weight')}><Input dir="ltr" type="number" min={0.1} step={0.1} value={form.default_weight_kg || ''} onChange={e => set('default_weight_kg', e.target.value)} disabled={ro} /></Field>

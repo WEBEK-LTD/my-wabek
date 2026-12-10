@@ -13,7 +13,7 @@ export type MsgLang = 'en' | 'ar' | 'fr' | 'tr'
 export const MSG_LANGS: MsgLang[] = ['ar', 'en', 'fr', 'tr']
 
 export type NotifyKey =
-  | 'order_created' | 'cod_confirm' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
+  | 'order_created' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
   | 'abandoned_cart' | 'shipment_update'
 
 export interface NotifyDef {
@@ -34,16 +34,6 @@ export const NOTIFY_DEFS: NotifyDef[] = [
       ar: 'مرحباً {{customer_name}} 👋\nشكراً لطلبك {{order_number}} من {{store_name}}.\nالإجمالي: {{total}}\nسنبلغك فور شحن طلبك.\n{{order_url}}',
       fr: 'Bonjour {{customer_name}} 👋\nMerci pour votre commande {{order_number}} chez {{store_name}}.\nTotal : {{total}}\nNous vous préviendrons dès son expédition.\n{{order_url}}',
       tr: 'Merhaba {{customer_name}} 👋\n{{store_name}} mağazasındaki {{order_number}} numaralı siparişiniz için teşekkürler.\nToplam: {{total}}\nKargoya verildiğinde size haber vereceğiz.\n{{order_url}}',
-    },
-  },
-  {
-    key: 'cod_confirm', scope: 'store', defaultOn: true,
-    placeholders: ['customer_name', 'order_number', 'total', 'store_name', 'confirm_url'],
-    defaults: {
-      en: 'Hi {{customer_name}},\nYou placed order {{order_number}} at {{store_name}} with cash on delivery ({{total}}).\nPlease confirm or cancel it here so we can ship it:\n{{confirm_url}}',
-      ar: 'مرحباً {{customer_name}}،\nطلبك {{order_number}} من {{store_name}} بالدفع عند الاستلام ({{total}}).\nفضلاً أكّد الطلب أو ألغِه من هنا لنبدأ الشحن:\n{{confirm_url}}',
-      fr: 'Bonjour {{customer_name}},\nVous avez passé la commande {{order_number}} chez {{store_name}} en paiement à la livraison ({{total}}).\nMerci de la confirmer ou de l’annuler ici :\n{{confirm_url}}',
-      tr: 'Merhaba {{customer_name}},\n{{store_name}} mağazasından {{order_number}} numaralı kapıda ödemeli sipariş verdiniz ({{total}}).\nKargoya verebilmemiz için lütfen buradan onaylayın veya iptal edin:\n{{confirm_url}}',
     },
   },
   {

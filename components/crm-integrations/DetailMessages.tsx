@@ -17,7 +17,6 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
   const { t, lang: uiLang } = useT(messages)
   const s = data.connection.settings || {}
   const defs = NOTIFY_DEFS.filter(d => d.scope === (def.category === 'shipping' ? 'shipping' : 'store'))
-    .filter(d => d.key !== 'cod_confirm' || def.capabilities.includes('cod_confirmation'))
     .filter(d => d.key !== 'abandoned_cart' || def.capabilities.includes('abandoned_cart'))
   const [notify, setNotify] = useState<Record<string, boolean>>({})
   const [templates, setTemplates] = useState<Record<string, string>>({})

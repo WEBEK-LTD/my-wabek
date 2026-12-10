@@ -83,6 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (b.cart_delay_minutes !== undefined) next.cart_delay_minutes = Math.min(1440, Math.max(15, parseInt(String(b.cart_delay_minutes), 10) || 60))
     if (typeof b.sync_contacts === 'boolean') next.sync_contacts = b.sync_contacts
     if (typeof b.two_way === 'boolean') next.two_way = b.two_way
+    if (typeof b.cod_handoff === 'boolean') next.cod_handoff = b.cod_handoff
     if (typeof b.einvoice === 'boolean') next.einvoice = b.einvoice
     if (typeof b.auto_invoice_on === 'string' && ['off', 'confirmed', 'delivered'].includes(b.auto_invoice_on)) next.auto_invoice_on = b.auto_invoice_on
     if (typeof b.deal_won === 'string' && ['off', 'sale_order', 'invoice'].includes(b.deal_won)) next.deal_won = b.deal_won

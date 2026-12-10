@@ -182,3 +182,15 @@ BEGIN
       WHERE name ILIKE 'business';
   END IF;
 END $$;
+
+-- ── COD orders from the store connectors (crm/quick-wins, migration 120) ──
+-- crm_orders.source gains the connector stores, so Salla / Zid / Shopify / ikas
+-- COD orders go through the COD confirmation bot (lib/crm-qw/cod.ts createOrder).
+DO $$
+BEGIN
+  IF to_regclass('public.crm_orders') IS NOT NULL THEN
+    ALTER TABLE public.crm_orders DROP CONSTRAINT IF EXISTS crm_orders_source_check;
+    ALTER TABLE public.crm_orders ADD CONSTRAINT crm_orders_source_check
+      CHECK (source IN ('woocommerce', 'wix', 'api', 'manual', 'salla', 'zid', 'shopify', 'ikas'));
+  END IF;
+END $$;

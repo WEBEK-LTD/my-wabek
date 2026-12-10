@@ -131,8 +131,8 @@ test('custom text wins; default customer name per language', () => {
   assert.equal(M.buildMessage('order_delivered', 'ar', {}, { order_delivered: 'Hi {{customer_name}}' }), 'Hi عميلنا العزيز')
 })
 test('notify defaults and switches', () => {
-  assert.equal(M.isNotifyOn({}, 'cod_confirm'), true)
-  assert.equal(M.isNotifyOn({ notify: { cod_confirm: false } }, 'cod_confirm'), false)
+  assert.equal(M.isNotifyOn({}, 'order_created'), true)
+  assert.equal(M.isNotifyOn({ notify: { order_created: false } }, 'order_created'), false)
 })
 test('pickLang', () => {
   assert.equal(M.pickLang('ar-SA'), 'ar'); assert.equal(M.pickLang('de', 'en'), 'en'); assert.equal(M.pickLang(null), 'ar')

@@ -1,12 +1,9 @@
 // Connector runtime (server-only): inbound webhook events, initial import,
 // WhatsApp notifications, COD confirmation, carts, shipment tracking,
 // invoices and CRM sync. Called by the API routes and the cron runner.
-import { createHmac } from 'crypto'
 import { supabaseAdmin } from '../supabase'
 import { checkPlanLimit } from '../middleware'
 import { smartSend, smartSendWAWeb, resolveProvider } from '../wa-smart-send'
-import { secretsKey } from '../secret-box'
-import { safeEqual } from '../security'
 import { getProvider } from './registry'
 import {
   ACCOUNTING_CONNECTORS, CRM_CONNECTORS, SHIPPING_CONNECTORS, STORE_CONNECTORS,
@@ -84,20 +81,6 @@ async function notify(db: Db, row: ConnectionRow, key: NotifyKey, phone: string,
   return true
 }
 
-// ── COD confirmation links ──────────────────────────────────────────────────
-function codSig(recordId: string): string {
-  const key = secretsKey()
-  if (!key) throw new Error('No signing key')
-  return createHmac('sha256', key).update(`cod:${recordId}`).digest('base64url').slice(0, 16)
-}
-export const codToken = (recordId: string) => `${recordId}-${codSig(recordId)}`
-export function parseCodToken(token: string): string | null {
-  const m = /^([0-9a-f-]{36})-([A-Za-z0-9_-]{16})$/i.exec(String(token || ''))
-  if (!m) return null
-  try { return safeEqual(m[2], codSig(m[1])) ? m[1] : null } catch { return null }
-}
-export const codUrl = (recordId: string) => `${appBaseUrl()}/o/${codToken(recordId)}`
-
 // ── Orders ──────────────────────────────────────────────────────────────────
 function orderVars(row: ConnectionRow, o: NormalizedOrder, lang: MsgLang): Record<string, string> {
   return {
@@ -153,11 +136,10 @@ export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrde
   const created = o.createdAt ? Date.parse(o.createdAt) : NaN
   const isNew = !prev && (!Number.isFinite(created) || Date.now() - created < 48 * 3600_000)
   if (isNew && (o.stage === 'pending' || o.stage === 'confirmed' || o.stage === 'processing' || o.stage === 'unknown')) {
-    if (o.isCod && !o.paid && isNotifyOn(row.settings, 'cod_confirm') && STORE_CONNECTORS[row.provider]?.pushOrderStatus) {
-      await notify(db, row, 'cod_confirm', phone, { ...vars, confirm_url: codUrl(rec.id) }, o.externalId, o.externalId)
-    } else {
-      await notify(db, row, 'order_created', phone, vars, o.externalId, o.externalId)
-    }
+    // Unpaid COD orders go to the COD confirmation bot (lib/crm-qw/cod.ts); when it
+    // takes the order (confirmation sent, or flagged for review) we stay quiet.
+    const handled = o.isCod && !o.paid && row.settings?.cod_handoff !== false ? await handOffCod(db, row, o) : false
+    if (!handled) await notify(db, row, 'order_created', phone, vars, o.externalId, o.externalId)
   }
   if (prev?.stage !== o.stage) {
     if (o.stage === 'shipped') await notify(db, row, 'order_shipped', phone, vars, o.externalId, o.externalId)
@@ -285,32 +267,47 @@ export async function processDueCarts(db: Db, budgetMs = 8000): Promise<number> 
   return sent
 }
 
-// ── COD confirm / cancel ────────────────────────────────────────────────────
+// ── COD: hand-off to the confirmation bot (crm/quick-wins) ─────────────────
+const COD_SOURCES = ['salla', 'zid', 'shopify', 'ikas']
+
+/**
+ * Gives a new unpaid COD order to lib/crm-qw/cod.ts createOrder. Returns true
+ * when the bot took it (confirmation sent or order flagged), false when the
+ * bot is off, not in the plan, or not available — the caller then sends the
+ * plain "Order received" message.
+ */
+async function handOffCod(db: Db, row: ConnectionRow, o: NormalizedOrder): Promise<boolean> {
+  if (!COD_SOURCES.includes(row.provider) || !o.customer.phone) return false
+  try {
+    const cod = await import('../crm-qw/cod')
+    const addr = o.shippingAddress
+    const r = await cod.createOrder(row.user_id, {
+      source: row.provider as 'salla' | 'zid' | 'shopify' | 'ikas', external_id: o.externalId, order_number: o.number,
+      customer_name: o.customer.name || null, phone: o.customer.phone, currency: o.total.currency || null, total: o.total.amount,
+      items: (o.items || []).slice(0, 50).map(i => ({ name: i.name, quantity: i.quantity, price: i.unitPrice })),
+      shipping_address: addr ? [addr.line1, addr.line2, addr.district, addr.city, addr.country].filter(Boolean).join(', ') : null,
+      payment_method: 'cod', instance_id: row.settings?.instance_id || null,
+    }, { type: 'store', id: row.id })
+    if (!r.ok) {
+      await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'cod.handoff', status: 'skipped', externalId: o.externalId, detail: r.code })
+      return false
+    }
+    const status = String(r.order?.status || '')
+    const taken = status === 'pending' || status === 'flagged' || !!r.order?.sent_at || !r.created
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'cod.handoff', status: taken ? 'ok' : 'skipped', externalId: o.externalId, detail: status })
+    return taken
+  } catch (e) {
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'cod.handoff', status: 'error', externalId: o.externalId, detail: errorText(e) })
+    return false
+  }
+}
+
+/** Order record + its store connection (used by the shipment flow). */
 export async function codOrder(db: Db, recordId: string) {
   const { data: rec } = await db.from('integration_records').select('id, connection_id, external_id, data, stage, user_id').eq('id', recordId).eq('kind', 'order').maybeSingle()
   if (!rec) return null
   const { data: row } = await db.from('integration_connections').select('*').eq('id', rec.connection_id).maybeSingle()
   return row ? { rec, row: row as ConnectionRow } : null
-}
-
-export async function applyCodDecision(db: Db, recordId: string, decision: 'confirm' | 'cancel'): Promise<{ ok: boolean; stage?: string; error?: string }> {
-  const found = await codOrder(db, recordId)
-  if (!found) return { ok: false, error: 'not_found' }
-  const { rec, row } = found
-  const answered = (rec.data as any)?.codDecision
-  if (answered) return { ok: true, stage: answered === 'confirm' ? 'confirmed' : 'cancelled' }
-  const stage: OrderStage = decision === 'confirm' ? 'confirmed' : 'cancelled'
-  const conn = STORE_CONNECTORS[row.provider]
-  try {
-    if (conn?.pushOrderStatus) await conn.pushOrderStatus(contextFor(row, db), rec.external_id, stage, { note: decision === 'confirm' ? 'COD confirmed by the customer on WhatsApp (WABEK)' : 'Cancelled by the customer on WhatsApp (WABEK)' })
-  } catch (e) {
-    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: `cod.${decision}`, status: 'error', externalId: rec.external_id, detail: errorText(e) })
-    await markError(db, row, e)
-    // The customer's answer is still recorded so the merchant can act on it.
-  }
-  await db.from('integration_records').update({ data: { ...(rec.data as object), codDecision: decision, codDecidedAt: new Date().toISOString() }, stage }).eq('id', rec.id)
-  await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: `cod.${decision}`, externalId: rec.external_id })
-  return { ok: true, stage }
 }
 
 // ── Initial import / polling ────────────────────────────────────────────────
