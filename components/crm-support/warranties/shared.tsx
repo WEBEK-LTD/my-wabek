@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
-import { CalendarDaysIcon, MagnifyingGlassIcon, ShieldCheckIcon, UserIcon, WrenchScrewdriverIcon, QrCodeIcon } from '@heroicons/react/24/outline'
+import { MagnifyingGlassIcon, ShieldCheckIcon, UserIcon, WrenchScrewdriverIcon, QrCodeIcon } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, Checkbox, Field, Input, Modal, Select, Switch, Textarea, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-support/warranties'
@@ -210,17 +210,17 @@ export function WarrantyFormModal({ open, initial, fixedContact, today, saving, 
           <Input value={v.serial_number} maxLength={120} onChange={e => set('serial_number', e.target.value)} dir="ltr" />
         </Field>
         <Field label={t('f_purchase')}>
-          <Input type="date" value={v.purchase_date} max={addDays(today, 1)} icon={CalendarDaysIcon}
+          <Input type="date" value={v.purchase_date} max={addDays(today, 1)}
             onChange={e => setV(s => ({ ...s, purchase_date: e.target.value, starts_on: !initial && e.target.value ? e.target.value : s.starts_on }))} />
         </Field>
         <Field label={t('f_starts')} required>
-          <Input type="date" value={v.starts_on} icon={CalendarDaysIcon} onChange={e => set('starts_on', e.target.value)} />
+          <Input type="date" value={v.starts_on} onChange={e => set('starts_on', e.target.value)} />
         </Field>
         <div className="sm:col-span-2">
           <Field label={t('f_length')}>
             <div className="flex flex-col gap-2">
               <Tabs variant="segmented" size="sm" value={v.mode} onChange={id => set('mode', id as 'months' | 'date')} idPrefix="w-len" aria-label={t('f_length')}
-                tabs={[{ id: 'months', label: t('f_length') }, { id: 'date', label: t('f_custom_end') }]} />
+                tabs={[{ id: 'months', label: t('f_preset') }, { id: 'date', label: t('f_custom_end') }]} />
               {v.mode === 'months' ? (
                 <div className="flex flex-wrap gap-1.5">
                   {LENGTHS.map(m => (
@@ -231,7 +231,7 @@ export function WarrantyFormModal({ open, initial, fixedContact, today, saving, 
                   ))}
                 </div>
               ) : (
-                <Input type="date" value={v.expires_on} min={v.starts_on} icon={CalendarDaysIcon} onChange={e => set('expires_on', e.target.value)} aria-label={t('f_expires')} />
+                <Input type="date" value={v.expires_on} min={v.starts_on} onChange={e => set('expires_on', e.target.value)} aria-label={t('f_expires')} />
               )}
               {end && <p className="text-xs text-muted">{t('f_expires')}: <span className="font-medium text-ink">{fmtDate(dateOnly(end))}</span></p>}
             </div>
@@ -320,10 +320,10 @@ export function MaintenanceFormModal({ open, initial, fixedContact, warranties, 
             options={[1, 2, 3, 4, 6, 12, 24].map(n => ({ value: n, label: t('f_months', { n: fmtNumber(n) }) }))} />
         </Field>
         <Field label={t('f_next_due')} required>
-          <Input type="date" value={v.next_due_on} icon={CalendarDaysIcon} onChange={e => set('next_due_on', e.target.value)} />
+          <Input type="date" value={v.next_due_on} onChange={e => set('next_due_on', e.target.value)} />
         </Field>
         <Field label={t('f_ends')}>
-          <Input type="date" value={v.ends_on} min={v.next_due_on} icon={CalendarDaysIcon} onChange={e => set('ends_on', e.target.value)} />
+          <Input type="date" value={v.ends_on} min={v.next_due_on} onChange={e => set('ends_on', e.target.value)} />
         </Field>
         <Field label={t('f_remind')} hint={t('f_m_remind_hint')}>
           <Select value={v.remind_days_before} onChange={e => set('remind_days_before', Number(e.target.value))}

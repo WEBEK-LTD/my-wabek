@@ -27,7 +27,6 @@ export default defineMessages({
     months: '{n}-month warranty',
     secure: 'Your details are only shared with {name}.',
     language: 'Language',
-    powered: 'Powered by WABEK',
   },
   ar: {
     meta_title: 'سجّل ضمانك',
@@ -54,7 +53,6 @@ export default defineMessages({
     months: 'ضمان {n} شهرًا',
     secure: 'لا تُشارك بياناتك إلا مع {name}.',
     language: 'اللغة',
-    powered: 'مدعوم من WABEK',
   },
   fr: {
     meta_title: 'Enregistrez votre garantie',
@@ -81,7 +79,6 @@ export default defineMessages({
     months: 'Garantie de {n} mois',
     secure: 'Vos informations ne sont partagées qu’avec {name}.',
     language: 'Langue',
-    powered: 'Propulsé par WABEK',
   },
   tr: {
     meta_title: 'Garantinizi kaydedin',
@@ -108,6 +105,5 @@ export default defineMessages({
     months: '{n} ay garanti',
     secure: 'Bilgileriniz yalnızca {name} ile paylaşılır.',
     language: 'Dil',
-    powered: 'WABEK altyapısıyla',
   },
 })

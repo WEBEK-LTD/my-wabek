@@ -22,7 +22,7 @@ export function WarrantyRow({ w, today, canEdit, showContact, onEdit, onDelete }
   const coverage = useCoverageText()
   const c = contactOf(w)
   return (
-    <li className="flex items-start gap-3 px-5 py-3.5 transition hover:bg-surface-2/60 sm:px-6">
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-2 px-5 py-3.5 transition hover:bg-surface-2/60 sm:flex-nowrap sm:px-6">
       <span className={cn('mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
         w.state === 'expired' ? 'bg-danger-bg text-danger' : w.state === 'expiring' ? 'bg-warning-bg text-warning' : w.state === 'void' ? 'bg-surface-3 text-muted' : 'bg-success-bg text-success')}>
         <ShieldCheckIcon className="h-5 w-5" aria-hidden="true" />
@@ -37,11 +37,11 @@ export function WarrantyRow({ w, today, canEdit, showContact, onEdit, onDelete }
           {showContact && c && (
             <Link href={`/dashboard/contacts/${c.id}`} className="hover:text-link"><ContactLine c={c} /></Link>
           )}
-          {w.serial_number && <span dir="ltr" className="font-mono">{t('serial', { serial: w.serial_number })}</span>}
+          {w.serial_number && <span>{t('serial_short')} <bdi dir="ltr" className="font-mono">{w.serial_number}</bdi></span>}
           <span className="tabular">{t('from_to', { from: fmtDate(dateOnly(w.starts_on)), to: fmtDate(dateOnly(w.expires_on)) })}</span>
         </div>
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-1 text-end">
+      <div className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 ps-[52px] sm:order-none sm:w-auto sm:shrink-0 sm:flex-col sm:items-end sm:ps-0 sm:text-end">
         <span className={cn('text-xs font-medium tabular', w.state === 'expired' ? 'text-danger' : w.state === 'expiring' ? 'text-warning' : 'text-body')}>{coverage(w, today)}</span>
         <span className="inline-flex items-center gap-1 text-[11px] text-muted">
           <BellAlertIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -83,8 +83,8 @@ export function MaintenanceRow({ p, canEdit, showContact, onEdit, onDelete, onDo
           {p.ends_on && <span>{t('contract_until', { date: fmtDate(dateOnly(p.ends_on)) })}</span>}
         </div>
       </div>
-      <div className="ms-auto flex shrink-0 items-center gap-2">
-        <span className={cn('text-xs font-medium tabular', p.state === 'overdue' ? 'text-danger' : p.state === 'due_soon' ? 'text-warning' : 'text-body')}>
+      <div className="flex w-full items-center gap-2 ps-[52px] sm:ms-auto sm:w-auto sm:shrink-0 sm:ps-0">
+        <span className={cn('me-auto text-xs font-medium tabular sm:me-0', p.state === 'overdue' ? 'text-danger' : p.state === 'due_soon' ? 'text-warning' : 'text-body')}>
           {t('next_due', { date: fmtDate(dateOnly(p.next_due_on)) })}
         </span>
         {canEdit && p.is_active && p.state !== 'ended' && (
