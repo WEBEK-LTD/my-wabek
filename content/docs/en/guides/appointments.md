@@ -38,7 +38,7 @@ Open **CRM → Appointments → Settings** first.
 Each service has a name, description, **duration**, price, optional **buffer** time before and after (the staff member stays busy), a colour and an optional deposit amount.
 
 - **Staff:** choose who performs the service. With no one chosen, every active staff member can.
-- **Show on booking page:** hidden services can still be booked from the dashboard, WhatsApp is limited to visible ones.
+- **Bookable online (booking page and WhatsApp):** hidden services can still be booked from the dashboard, WhatsApp is limited to visible ones.
 - Deleting a service that already has appointments archives it instead.
 
 ## 3. Staff, working hours and time off
@@ -66,7 +66,7 @@ You can also book from the dashboard. Staff may book outside working hours when 
 
 Share `https://waabek.com/book/<link>` (in your WhatsApp profile, Instagram bio, website). Customers choose a service, a staff member (or anyone), a day and a time, then enter their name and WhatsApp number. They receive the confirmation on WhatsApp with a link to **view, move or cancel** their appointment.
 
-Customers can cancel or move only while **Customers can cancel** is on and the appointment is further away than the cancellation notice (default 2 hours).
+Customers can cancel or move only while **Customers can cancel or reschedule themselves** is on and the appointment is further away than the cancellation notice (default 2 hours).
 
 ## 6. Booking on WhatsApp
 
@@ -87,7 +87,7 @@ These replies are handled before your automations, chatbot and AI assistant, so 
 
 Every booking gets a WhatsApp confirmation. Reminders go out before the appointment — by default **24 hours** and **2 hours** before (up to four, configurable). A reminder that was already due when the customer booked is skipped.
 
-With **Ask to confirm** on, the reminder asks the customer to reply:
+With **Ask customers to confirm** on, the reminder asks the customer to reply:
 
 ```
 1 — Confirm
@@ -105,7 +105,7 @@ Ask for a deposit to confirm a booking, paid with **your own Stripe account**:
 
 1. In Settings → **Deposits**, paste your Stripe secret key (`sk_…` or a restricted `rk_…` key). WABEK checks it with Stripe before saving.
 2. In Stripe → Developers → Webhooks, add the **webhook URL** shown in Settings (`https://waabek.com/api/appointments/stripe-webhook/…`) with the events `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.expired`, then paste its signing secret (`whsec_…`).
-3. Turn on **Require a deposit**: a fixed amount or a percentage of the service price. A service can have its own amount.
+3. Turn on **Require a deposit for online bookings**: a fixed amount or a percentage of the service price. A service can have its own amount.
 
 The booking is then **Awaiting deposit** and the time is held (default 30 minutes; Stripe payment links last at least 30 minutes). The customer receives the payment link on WhatsApp. When the payment arrives the appointment is confirmed; if it is not paid in time, WABEK checks the payment once more, then releases the time, tells the customer and offers the time to the waitlist.
 

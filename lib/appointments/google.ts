@@ -17,7 +17,6 @@ import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
-import { wallToUtc } from './core'
 
 type DB = ReturnType<typeof supabaseAdmin>
 interface SettingsLike { timezone: string; max_advance_days: number; business_name?: string | null }
@@ -160,37 +159,8 @@ export async function removeFromGoogle(db: DB, a: Appt): Promise<void> {
   await db.from('appointments').update({ google_event_id: null }).eq('id', a.id)
 }
 
-interface GEvent {
-  id: string; status?: string; transparency?: string; summary?: string
-  start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }
-  extendedProperties?: { private?: Record<string, string> }
-}
-
-/** Pure: Google events → busy blocks + changes to WABEK appointments. Unit-tested. */
-export function planGoogleSync(events: GEvent[], tz: string): {
-  busy: { start: string; end: string; external_id: string }[]
-  moved: { appointmentId: string; start: string; end: string }[]
-  deleted: string[]
-} {
-  const busy: { start: string; end: string; external_id: string }[] = []
-  const moved: { appointmentId: string; start: string; end: string }[] = []
-  const deleted: string[] = []
-  for (const ev of events) {
-    const ours = ev.extendedProperties?.private?.wabek_appointment_id
-    if (ours) {
-      if (ev.status === 'cancelled') deleted.push(ours)
-      else if (ev.start?.dateTime && ev.end?.dateTime) moved.push({ appointmentId: ours, start: new Date(ev.start.dateTime).toISOString(), end: new Date(ev.end.dateTime).toISOString() })
-      continue
-    }
-    if (ev.status === 'cancelled' || ev.transparency === 'transparent') continue
-    let s: number | null = null, e: number | null = null
-    if (ev.start?.dateTime && ev.end?.dateTime) { s = Date.parse(ev.start.dateTime); e = Date.parse(ev.end.dateTime) }
-    else if (ev.start?.date && ev.end?.date) { s = wallToUtc(ev.start.date, 0, tz); e = wallToUtc(ev.end.date, 0, tz) }
-    if (s === null || e === null || !Number.isFinite(s) || !Number.isFinite(e) || e <= s) continue
-    busy.push({ start: new Date(s).toISOString(), end: new Date(e).toISOString(), external_id: ev.id })
-  }
-  return { busy, moved, deleted }
-}
+import { planGoogleSync, type GEvent } from './core'
+export { planGoogleSync }
 
 /** Google → WABEK for one staff member (cron). */
 export async function pullFromGoogle(db: DB, settings: SettingsLike & { user_id: string }, staff: StaffG): Promise<{ busy: number; moved: number; deleted: number }> {

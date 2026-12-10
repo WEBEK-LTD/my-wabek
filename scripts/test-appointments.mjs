@@ -129,3 +129,21 @@ test('reserved slugs', () => {
   assert.ok(!SLUG_RE.test('manage'))
   assert.ok(SLUG_RE.test('manager'))
 })
+
+test('planGoogleSync: busy blocks, our events moved / deleted', async () => {
+  const { planGoogleSync } = await import('../lib/appointments/core.ts')
+  const plan = planGoogleSync([
+    { id: 'a', start: { dateTime: '2026-12-14T10:00:00+03:00' }, end: { dateTime: '2026-12-14T11:00:00+03:00' } },
+    { id: 'b', transparency: 'transparent', start: { dateTime: '2026-12-14T12:00:00Z' }, end: { dateTime: '2026-12-14T13:00:00Z' } },
+    { id: 'c', start: { date: '2026-12-15' }, end: { date: '2026-12-16' } },
+    { id: 'd', status: 'cancelled', start: { dateTime: '2026-12-14T12:00:00Z' }, end: { dateTime: '2026-12-14T13:00:00Z' } },
+    { id: 'e', extendedProperties: { private: { wabek_appointment_id: 'A1' } }, start: { dateTime: '2026-12-14T15:00:00Z' }, end: { dateTime: '2026-12-14T15:30:00Z' } },
+    { id: 'f', status: 'cancelled', extendedProperties: { private: { wabek_appointment_id: 'A2' } } },
+  ], 'Asia/Riyadh')
+  assert.deepEqual(plan.busy, [
+    { start: '2026-12-14T07:00:00.000Z', end: '2026-12-14T08:00:00.000Z', external_id: 'a' },
+    { start: '2026-12-14T21:00:00.000Z', end: '2026-12-15T21:00:00.000Z', external_id: 'c' },
+  ])
+  assert.deepEqual(plan.moved, [{ appointmentId: 'A1', start: '2026-12-14T15:00:00.000Z', end: '2026-12-14T15:30:00.000Z' }])
+  assert.deepEqual(plan.deleted, ['A2'])
+})

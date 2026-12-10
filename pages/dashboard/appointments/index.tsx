@@ -25,7 +25,7 @@ import type { Appt, Service, Staff } from '@/components/appointments/types'
 type View = 'day' | 'week' | 'month'
 
 function Calendar({ o }: { o: SchedulingOverview }) {
-  const { t, locale, lang } = useT(messages)
+  const { t, locale, lang, dir } = useT(messages)
   const { t: tc } = useT(common)
   const canEdit = usePermissions().can('appointments', 'edit')
   const tz: string = o.settings?.timezone || 'UTC'
@@ -138,11 +138,11 @@ function Calendar({ o }: { o: SchedulingOverview }) {
       <Card padding="none" className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-4 py-3 sm:px-5">
           <div className="flex items-center gap-1">
-            <Button size="icon-sm" variant="ghost" icon={ChevronLeftIcon} className="rtl:rotate-180" aria-label={t('prev')} onClick={() => step(-1)} />
+            <Button size="icon-sm" variant="ghost" icon={dir === 'rtl' ? ChevronRightIcon : ChevronLeftIcon} aria-label={t('prev')} onClick={() => step(-1)} />
             <Button size="sm" variant="secondary" onClick={() => setAnchor(today)}>{tc('today')}</Button>
-            <Button size="icon-sm" variant="ghost" icon={ChevronRightIcon} className="rtl:rotate-180" aria-label={t('next')} onClick={() => step(1)} />
+            <Button size="icon-sm" variant="ghost" icon={dir === 'rtl' ? ChevronLeftIcon : ChevronRightIcon} aria-label={t('next')} onClick={() => step(1)} />
           </div>
-          <h2 className="min-w-0 flex-1 truncate text-base font-semibold text-ink" aria-live="polite">{label}</h2>
+          <h2 className="min-w-0 flex-1 text-sm font-semibold text-ink sm:text-base" aria-live="polite">{label}</h2>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {staffList.length > 1 && (
               <Select size="sm" value={staffFilter} onChange={e => setStaffFilter(e.target.value)} aria-label={t('staff_filter')} className="min-w-[150px]"

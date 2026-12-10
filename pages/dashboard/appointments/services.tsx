@@ -133,7 +133,7 @@ function Services({ o }: { o: SchedulingOverview }) {
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <Badge size="sm" tone="brand" icon={ClockIcon}>{tc('min', { n: s.duration_min })}</Badge>
-                    {(s.buffer_before_min > 0 || s.buffer_after_min > 0) && <Badge size="sm" tone="neutral">+{s.buffer_before_min + s.buffer_after_min} {tc('min', { n: '' }).trim()}</Badge>}
+                    {(s.buffer_before_min > 0 || s.buffer_after_min > 0) && <Badge size="sm" tone="neutral">{tc('min', { n: `+${s.buffer_before_min + s.buffer_after_min}` })}</Badge>}
                     {s.deposit_override !== null && s.deposit_override > 0 && <Badge size="sm" tone="warning">{tcal('deposit')} {money(s.deposit_override, currency, locale)}</Badge>}
                     {!s.is_public && <Badge size="sm" tone="neutral">{t('hidden')}</Badge>}
                     {!s.is_active && <Badge size="sm" tone="neutral">{t('inactive')}</Badge>}

@@ -293,3 +293,37 @@ export function slugify(s: string): string {
 export const SLUG_RE = /^(?!(?:manage|t)$)[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/ // 'manage' / 't' are routes (/book/manage, /e/t)
 
 export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+
+// ── Google Calendar pull (pure part, used by ./google.ts) ─────────────────────
+
+export interface GEvent {
+  id: string; status?: string; transparency?: string; summary?: string
+  start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }
+  extendedProperties?: { private?: Record<string, string> }
+}
+
+/** Pure: Google events → busy blocks + changes to WABEK appointments. Unit-tested. */
+export function planGoogleSync(events: GEvent[], tz: string): {
+  busy: { start: string; end: string; external_id: string }[]
+  moved: { appointmentId: string; start: string; end: string }[]
+  deleted: string[]
+} {
+  const busy: { start: string; end: string; external_id: string }[] = []
+  const moved: { appointmentId: string; start: string; end: string }[] = []
+  const deleted: string[] = []
+  for (const ev of events) {
+    const ours = ev.extendedProperties?.private?.wabek_appointment_id
+    if (ours) {
+      if (ev.status === 'cancelled') deleted.push(ours)
+      else if (ev.start?.dateTime && ev.end?.dateTime) moved.push({ appointmentId: ours, start: new Date(ev.start.dateTime).toISOString(), end: new Date(ev.end.dateTime).toISOString() })
+      continue
+    }
+    if (ev.status === 'cancelled' || ev.transparency === 'transparent') continue
+    let s: number | null = null, e: number | null = null
+    if (ev.start?.dateTime && ev.end?.dateTime) { s = Date.parse(ev.start.dateTime); e = Date.parse(ev.end.dateTime) }
+    else if (ev.start?.date && ev.end?.date) { s = wallToUtc(ev.start.date, 0, tz); e = wallToUtc(ev.end.date, 0, tz) }
+    if (s === null || e === null || !Number.isFinite(s) || !Number.isFinite(e) || e <= s) continue
+    busy.push({ start: new Date(s).toISOString(), end: new Date(e).toISOString(), external_id: ev.id })
+  }
+  return { busy, moved, deleted }
+}
