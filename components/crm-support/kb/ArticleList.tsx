@@ -68,7 +68,7 @@ export function ArticleList({ articles, categories, limit, canEdit, onNew, onEdi
         <div className="flex flex-col gap-3 border-b border-line-soft px-4 py-4 sm:px-6">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
             <SearchInput value={search} onChange={setSearch} placeholder={t('search_ph')} aria-label={t('search_aria')} size="sm" wrapperClassName="w-full lg:max-w-sm" />
-            <div className="grid grid-cols-3 gap-2 lg:flex lg:flex-1 lg:justify-end">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex lg:flex-1 lg:justify-end [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
               <Select size="sm" aria-label={t('f_category')} value={category} onChange={e => setCategory(e.target.value)}
                 options={[{ value: '', label: t('f_all_categories') }, ...categories.map(c => ({ value: c.id, label: c.name })), { value: 'none', label: t('uncategorised') }]} />
               <Select size="sm" aria-label={t('f_status')} value={status} onChange={e => setStatus(e.target.value)}

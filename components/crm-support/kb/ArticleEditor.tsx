@@ -10,7 +10,6 @@ import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import { slugify } from '@/lib/crm-support/kb-search'
 import messages from '@/locales/dashboard/crm-support/kb'
-import crm from '@/locales/dashboard/crm-support/common'
 import common from '@/locales/dashboard/common-a'
 import { KbArticleBody } from './KbArticleBody'
 import { KB_LANGS, langDir, type KbArticle, type KbCategory, type KbLang } from './types'
@@ -49,7 +48,6 @@ export function ArticleEditor({ article, categories, canEdit, onDone, onDelete }
   onDelete: (a: KbArticle) => void
 }) {
   const { t, fmtNumber, lang } = useT(messages)
-  const { t: tx } = useT(crm)
   const { t: tc } = useT(common)
   const qc = useQueryClient()
   const initial = useMemo(() => toForm(article, (KB_LANGS as string[]).includes(lang) ? lang as KbLang : 'en'), [article, lang])
@@ -124,7 +122,6 @@ export function ArticleEditor({ article, categories, canEdit, onDone, onDelete }
     <div className="flex flex-col gap-6">
       <PageHeader
         back={{ href: '/dashboard/knowledge-base', label: t('back') }}
-        eyebrow={tx('eyebrow')}
         title={article ? t('editor_edit') : t('editor_new')}
         actions={canEdit && (
           <>
@@ -143,9 +140,9 @@ export function ArticleEditor({ article, categories, canEdit, onDone, onDelete }
               onChange={e => set('title', e.target.value)} autoFocus={!article} />
           </Field>
           <Field label={t('f_slug')} hint={t('f_slug_hint')}>
-            <Input value={form.slug} maxLength={80} placeholder={slugify(form.title) || 'delivery-times'} readOnly={readOnly} dir="ltr"
+            <div dir="ltr"><Input value={form.slug} maxLength={80} placeholder={slugify(form.title) || 'delivery-times'} readOnly={readOnly} dir="ltr"
               className="font-mono text-[13px]" startAdornment={<span className="font-mono text-xs text-muted">/</span>}
-              onChange={e => set('slug', e.target.value.replace(/\s+/g, '-'))} />
+              onChange={e => set('slug', e.target.value.replace(/\s+/g, '-'))} /></div>
           </Field>
 
           <div className="flex flex-col gap-2">

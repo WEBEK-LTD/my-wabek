@@ -35,7 +35,7 @@ export function HelpLayout({ slug, title, pageTitle, description, initialQuery =
             <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-brand-gradient text-[#04282C]"><LifebuoyIcon className="h-5 w-5" aria-hidden="true" /></span>
             {title}
           </Link>
-          {!compact && <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{t('help_search_ph')}</h1>}
+          {!compact && <h1 className="text-2xl font-bold leading-tight text-deep-ink sm:text-3xl">{t('help_search_ph')}</h1>}
           <form role="search" className="flex gap-2" onSubmit={e => { e.preventDefault(); router.push(q.trim() ? `${home}?q=${encodeURIComponent(q.trim())}` : home) }}>
             <label className="relative flex-1">
               <span className="sr-only">{t('help_search_ph')}</span>

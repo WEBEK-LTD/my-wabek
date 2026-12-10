@@ -24,8 +24,8 @@ export function TestPanel() {
     <Card padding="none">
       <CardHeader className="px-5 pt-5 sm:px-6" icon={BeakerIcon} title={t('test_title')} subtitle={t('test_desc')} />
       <form className="flex flex-col gap-3 px-5 pt-4 sm:flex-row sm:items-end sm:px-6" onSubmit={e => { e.preventDefault(); if (q.trim()) run.mutate(q.trim()) }}>
-        <Textarea rows={2} dir="auto" value={q} maxLength={1000} placeholder={t('test_ph')} aria-label={t('test_title')} onChange={e => setQ(e.target.value)} className="flex-1"
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (q.trim()) run.mutate(q.trim()) } }} />
+        <div className="min-w-0 flex-1"><Textarea rows={2} dir="auto" value={q} maxLength={1000} placeholder={t('test_ph')} aria-label={t('test_title')} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (q.trim()) run.mutate(q.trim()) } }} /></div>
         <Button type="submit" icon={MagnifyingGlassIcon} loading={run.isLoading} disabled={!q.trim()} className="sm:mb-0.5">{t('test_run')}</Button>
       </form>
       <div className="px-5 pb-5 pt-4 sm:px-6">

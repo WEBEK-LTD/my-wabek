@@ -59,9 +59,9 @@ export function SettingsPanel({ canEdit }: { canEdit: boolean }) {
             label={t('set_public_label')} description={t('set_public_desc')} />
           <form className="grid gap-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save.mutate({ kb_public_slug: slug || null, kb_public_title: title || null }) }}>
             <Field label={t('set_slug')} hint={t('set_slug_hint')} error={slugError || undefined}>
-              <div dir="ltr">
-                <Input value={slug} maxLength={40} readOnly={!canEdit} placeholder="acme" className="font-mono text-[13px]"
-                  startAdornment={<span className="whitespace-nowrap font-mono text-xs text-muted">/help/</span>}
+              <div dir="ltr" className="flex items-center gap-2">
+                <span className="shrink-0 font-mono text-[13px] text-muted">/help/</span>
+                <Input value={slug} maxLength={40} readOnly={!canEdit} placeholder="acme" className="font-mono text-[13px]" wrapperClassName="flex-1"
                   onChange={e => { setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setSlugError(null) }} />
               </div>
             </Field>
