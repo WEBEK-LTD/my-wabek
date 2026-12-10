@@ -10,6 +10,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { v4 as uuidv4 } from 'uuid'
+import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -193,6 +194,13 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
+
+  // CRM: ad / link attribution, COD order answers (no bot reply), payment receipts
+  if (await handleQuickWinsInbound({
+    userId: instance.user_id, instanceId: instance.id, provider: 'cloud_api', from: msg.from, contactId,
+    waMessageId: msg.messageId, messageRowId: inserted.id || null, type: resolvedType, text: msg.text || null,
+    mediaUrl, mimeType: mediaMimeType, referral: msg.referral, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
+  })) return
 
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.
