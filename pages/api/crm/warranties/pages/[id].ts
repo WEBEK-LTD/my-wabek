@@ -1,0 +1,37 @@
+// One QR registration page: PATCH (partial) · DELETE (registered warranties stay).
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { supabaseAdmin } from '@/lib/supabase'
+import { requireCrm, dbFail, isUuid } from '@/lib/crm-support/server'
+import { PAGE_COLUMNS, parsePageInput } from '@/lib/crm-support/warranties'
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'PATCH' && req.method !== 'DELETE') return res.status(405).json({ error: 'Method not allowed' })
+  const caller = await requireCrm(req, res, 'allow_warranties')
+  if (!caller) return
+  const { id } = req.query
+  if (!isUuid(id)) return res.status(400).json({ error: 'Invalid id' })
+  const db = supabaseAdmin()
+
+  if (req.method === 'DELETE') {
+    const { error, count } = await db.from('warranty_registration_pages').delete({ count: 'exact' }).eq('id', id).eq('user_id', caller.ownerId)
+    if (error) return dbFail(res, 'wpages.delete', error)
+    if (!count) return res.status(404).json({ error: 'Page not found' })
+    return res.status(200).json({ ok: true })
+  }
+
+  const parsed = parsePageInput((req.body || {}) as Record<string, unknown>, { partial: true })
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error, field: parsed.field })
+  if (!Object.keys(parsed.value).length) return res.status(400).json({ error: 'Nothing to update' })
+  if (parsed.value.instance_id) {
+    const { data: inst } = await db.from('whatsapp_instances').select('id').eq('id', parsed.value.instance_id as string).eq('user_id', caller.ownerId).maybeSingle()
+    if (!inst) parsed.value.instance_id = null
+  }
+  const { data, error } = await db.from('warranty_registration_pages').update({ ...parsed.value, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('user_id', caller.ownerId).select(PAGE_COLUMNS).maybeSingle()
+  if (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'This link is already taken. Choose another.', field: 'slug', code: 'slug_taken' })
+    return dbFail(res, 'wpages.update', error)
+  }
+  if (!data) return res.status(404).json({ error: 'Page not found' })
+  return res.status(200).json({ page: data })
+}
