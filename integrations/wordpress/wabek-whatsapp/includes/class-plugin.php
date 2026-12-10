@@ -56,7 +56,9 @@ final class Plugin {
 		( new Queue() )->register();
 		( new Consent() )->register();
 		( new Notifications() )->register();
+		( new Cod() )->register();
 		( new Abandoned_Cart() )->register();
+		( new Crm_Sync() )->register();
 		( new Otp() )->register();
 
 		add_action( Installer::DAILY_HOOK, array( 'Wabek\\WhatsApp\\Abandoned_Cart', 'prune' ) );

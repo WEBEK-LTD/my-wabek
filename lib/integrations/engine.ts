@@ -1,0 +1,720 @@
+// Connector runtime (server-only): inbound webhook events, initial import,
+// WhatsApp notifications, COD confirmation, carts, shipment tracking,
+// invoices and CRM sync. Called by the API routes and the cron runner.
+import { supabaseAdmin } from '../supabase'
+import { checkPlanLimit } from '../middleware'
+import { smartSend, smartSendWAWeb, resolveProvider } from '../wa-smart-send'
+import { getProvider } from './registry'
+import {
+  ACCOUNTING_CONNECTORS, CRM_CONNECTORS, SHIPPING_CONNECTORS, STORE_CONNECTORS,
+} from './providers'
+import {
+  type ConnectionRow, type Db, categoryAllowed, contextFor, encryptCredentials, errorText, integrationGate, logEvent, markError, releaseDedupe,
+  upsertContactFromCustomer, upsertRecord,
+} from './server'
+import {
+  type MsgLang, type NotifyKey, NOTIFY_SHIPMENT_STAGES, SHIPMENT_STATUS_TEXT, buildMessage, formatMoney, isNotifyOn, pickLang,
+} from './messages'
+import type {
+  InboundEvent, InvoiceRequest, InvoiceResult, NormalizedCart, NormalizedCustomer, NormalizedDeal, NormalizedOrder,
+  OrderStage, ShipmentRequest, TrackingResult,
+} from './types'
+import { ConnectorError } from './types'
+import { isoDate } from './util'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')
+
+// ── Plan check for background work (cached briefly per account) ──────────
+const gateCache = new Map<string, { at: number; gate: Awaited<ReturnType<typeof integrationGate>> }>()
+/** Whether the account's plan still includes this connection's category (downgrades stop background work). */
+export async function planAllows(db: Db, row: Pick<ConnectionRow, 'user_id' | 'category' | 'import_only'>): Promise<boolean> {
+  let hit = gateCache.get(row.user_id)
+  if (!hit || Date.now() - hit.at > 60_000) {
+    try { hit = { at: Date.now(), gate: await integrationGate(row.user_id, db) } } catch { return false }
+    gateCache.set(row.user_id, hit)
+    if (gateCache.size > 500) gateCache.clear()
+  }
+  if (row.import_only) return false
+  return categoryAllowed(hit.gate, row.category)
+}
+
+// ── WhatsApp send ───────────────────────────────────────────────────────────
+export async function sendWhatsApp(db: Db, userId: string, phone: string, text: string, instanceId?: string | null): Promise<{ ok: boolean; error?: string }> {
+  const to = String(phone || '').replace(/\D/g, '')
+  if (to.length < 8) return { ok: false, error: 'no_phone' }
+  const { data: instances } = await db.from('whatsapp_instances').select('*').eq('user_id', userId).order('created_at', { ascending: true })
+  const instance = (instanceId && instances?.find(i => i.id === instanceId && i.status === 'connected'))
+    || instances?.find(i => i.status === 'connected' && i.is_default)
+    || instances?.find(i => i.status === 'connected')
+  if (!instance) return { ok: false, error: 'no_connected_number' }
+  const r = resolveProvider(instance) === 'wa_web'
+    ? await smartSendWAWeb({ userId, instanceId: instance.id, to, text, source: 'notification' })
+    : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to, text, forceTemplate: false, source: 'notification' })
+  return r.error ? { ok: false, error: String(r.error) } : { ok: true }
+}
+
+async function accountLang(db: Db, row: ConnectionRow): Promise<MsgLang> {
+  if (row.settings?.language && row.settings.language !== 'auto') return pickLang(row.settings.language)
+  const { data } = await db.from('users').select('language').eq('id', row.user_id).maybeSingle()
+  return pickLang((data as any)?.language, 'ar')
+}
+
+/** Send one notification once (dedupe key), logging the outcome. */
+async function notify(db: Db, row: ConnectionRow, key: NotifyKey, phone: string, vars: Record<string, string>, dedupe: string, externalId?: string): Promise<boolean> {
+  if (!isNotifyOn(row.settings, key)) return false
+  if (!phone) {
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'notify', event: key, status: 'skipped', externalId, detail: 'no_phone' })
+    return false
+  }
+  const dedupeKey = `${row.id}:${dedupe}:${key}`
+  const claimed = await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'notify', event: key, externalId, detail: `to ${phone}`, dedupeKey })
+  if (!claimed) return false
+  const lang = await accountLang(db, row)
+  const text = buildMessage(key, lang, vars, row.settings?.templates)
+  const r = await sendWhatsApp(db, row.user_id, phone, text, row.settings?.instance_id)
+  if (!r.ok) {
+    await releaseDedupe(db, dedupeKey)
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'notify', event: key, status: 'error', externalId, detail: r.error })
+    return false
+  }
+  return true
+}
+
+// ── Orders ──────────────────────────────────────────────────────────────────
+function orderVars(row: ConnectionRow, o: NormalizedOrder, lang: MsgLang): Record<string, string> {
+  return {
+    customer_name: (o.customer.firstName || o.customer.name || '').split(' ')[0],
+    order_number: o.number ? (o.number.startsWith('#') ? o.number : `#${o.number}`) : '',
+    total: o.total?.amount ? formatMoney(o.total.amount, o.total.currency, lang) : '',
+    store_name: row.display_name || getProvider(row.provider)?.name || '',
+    order_url: o.orderUrl || '',
+    tracking_number: o.trackingNumber || '',
+    tracking_url: o.trackingUrl || '',
+    carrier: o.carrier || '',
+  }
+}
+
+const contactLimitChecker = (userId: string) => {
+  let allowed: boolean | null = null
+  return async () => {
+    if (allowed === false) return false
+    const r = await checkPlanLimit(userId, 'contacts')
+    allowed = r.allowed
+    return r.allowed
+  }
+}
+
+async function contactFor(db: Db, row: ConnectionRow, c: NormalizedCustomer, checkLimit: () => Promise<boolean>): Promise<string | null> {
+  if (row.settings?.sync_contacts === false || !c.phone) return null
+  try {
+    return await upsertContactFromCustomer(db, row.user_id, { phone: c.phone, name: c.name, email: c.email }, { tag: getProvider(row.provider)?.name, checkLimit })
+  } catch (e) {
+    console.warn('[integrations] contact upsert failed:', (e as Error).message)
+    return null
+  }
+}
+
+/** Store an order and send the notifications its new stage calls for. */
+export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrder, opts: { notify: boolean; isNew?: boolean; checkLimit?: () => Promise<boolean> }) {
+  const { data: prev } = await db.from('integration_records').select('id, stage').eq('connection_id', row.id).eq('kind', 'order').eq('external_id', o.externalId).maybeSingle()
+  const checkLimit = opts.checkLimit || contactLimitChecker(row.user_id)
+  const contactId = await contactFor(db, row, o.customer, checkLimit)
+  const rec = await upsertRecord(db, row, 'order', o.externalId, o, { stage: o.stage, phone: o.customer.phone, contactId })
+  if (o.customer.phone) {
+    await db.from('integration_records').update({ stage: 'converted' })
+      .eq('connection_id', row.id).eq('kind', 'cart').eq('phone', o.customer.phone).eq('stage', 'open')
+  }
+  // Trendyol forbids contacting buyers off-platform (and hides their phone); Foodics
+  // orders are point-of-sale tickets — neither gets customer messages.
+  if (!opts.notify || row.provider === 'trendyol' || row.provider === 'foodics') return rec
+  const lang = await accountLang(db, row)
+  const vars = orderVars(row, o, lang)
+  const phone = o.customer.phone
+  // "New" = first time we see it AND created recently (an update to an old order
+  // that predates the connection must not send "Order received").
+  const created = o.createdAt ? Date.parse(o.createdAt) : NaN
+  const isNew = !prev && (!Number.isFinite(created) || Date.now() - created < 48 * 3600_000)
+  if (isNew && (o.stage === 'pending' || o.stage === 'confirmed' || o.stage === 'processing' || o.stage === 'unknown')) {
+    // Unpaid COD orders go to the COD confirmation bot (lib/crm-qw/cod.ts); when it
+    // takes the order (confirmation sent, or flagged for review) we stay quiet.
+    const handled = o.isCod && !o.paid && row.settings?.cod_handoff !== false ? await handOffCod(db, row, o) : false
+    if (!handled) await notify(db, row, 'order_created', phone, vars, o.externalId, o.externalId)
+  }
+  if (prev?.stage !== o.stage) {
+    if (o.stage === 'shipped') await notify(db, row, 'order_shipped', phone, vars, o.externalId, o.externalId)
+    if (o.stage === 'delivered') await notify(db, row, 'order_delivered', phone, vars, o.externalId, o.externalId)
+    if (o.stage === 'cancelled' && prev) await notify(db, row, 'order_cancelled', phone, vars, o.externalId, o.externalId)
+    if (o.trackingNumber && o.stage === 'shipped') await registerShipmentFromOrder(db, row, rec.id, o)
+    await afterOrderStage(db, row, rec.id, o)
+  }
+  return rec
+}
+
+/** A store order that shipped with a known carrier → tracked shipment (when that carrier is connected). */
+async function registerShipmentFromOrder(db: Db, row: ConnectionRow, recordId: string, o: NormalizedOrder) {
+  const carrier = String(o.carrier || '').toLowerCase()
+  const match = (['aramex', 'smsa', 'bosta', 'yurtici', 'mng'] as const).find(id => carrier.replace(/[^a-z]/g, '').includes(id === 'yurtici' ? 'yurt' : id))
+  if (!match || !o.trackingNumber) return
+  const { data: carrierConn } = await db.from('integration_connections').select('id').eq('user_id', row.user_id).eq('provider', match).eq('status', 'connected').limit(1).maybeSingle()
+  if (!carrierConn) return
+  await db.from('integration_shipments').upsert({
+    user_id: row.user_id, connection_id: carrierConn.id, order_record_id: recordId, order_reference: o.number,
+    tracking_number: o.trackingNumber, tracking_url: o.trackingUrl || SHIPPING_CONNECTORS[match]?.trackingUrl(o.trackingNumber),
+    recipient_phone: o.customer.phone || null, recipient_name: o.customer.name || null,
+    // The store already sent "shipped" — carrier updates continue from here.
+    last_notified_stage: 'created',
+  }, { onConflict: 'connection_id,tracking_number', ignoreDuplicates: true })
+}
+
+/** Accounting: auto-invoice orders when they reach the configured stage (Business plan). */
+async function afterOrderStage(db: Db, store: ConnectionRow, recordId: string, o: NormalizedOrder) {
+  const { data: accts } = await db.from('integration_connections').select('*').eq('user_id', store.user_id).eq('category', 'accounting').eq('status', 'connected')
+  for (const acct of (accts || []) as ConnectionRow[]) {
+    const when = acct.settings?.auto_invoice_on as string | undefined // 'confirmed' | 'delivered'
+    if (!when || when === 'off') continue
+    const reached = when === 'delivered' ? o.stage === 'delivered' : (o.stage === 'confirmed' || o.paid)
+    if (!reached) continue
+    const gate = await integrationGate(store.user_id, db)
+    if (!gate.features.allow_accounting_connectors) return
+    try { await createInvoiceForOrder(db, acct, recordId, o, { eInvoice: gate.features.allow_einvoicing && acct.settings?.einvoice === true }) }
+    catch (e) { await logEvent(db, { userId: store.user_id, connectionId: acct.id, direction: 'out', event: 'invoice.create', status: 'error', externalId: o.externalId, detail: errorText(e) }) }
+  }
+}
+
+// ── Inbound events (webhooks) ───────────────────────────────────────────────
+export async function handleInbound(db: Db, row: ConnectionRow, events: InboundEvent[]): Promise<{ handled: number }> {
+  let handled = 0
+  const checkLimit = contactLimitChecker(row.user_id)
+  for (const ev of events) {
+    try {
+      switch (ev.kind) {
+        case 'order.created':
+        case 'order.updated':
+          await processOrder(db, row, ev.order, { notify: row.status === 'connected', checkLimit })
+          await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: ev.kind, externalId: ev.order.externalId, detail: ev.order.stage })
+          break
+        case 'customer.upsert': {
+          const contactId = await contactFor(db, row, ev.customer, checkLimit)
+          await upsertRecord(db, row, 'customer', ev.customer.externalId, ev.customer, { phone: ev.customer.phone, contactId })
+          await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: ev.kind, externalId: ev.customer.externalId })
+          break
+        }
+        case 'cart.abandoned':
+          await storeCart(db, row, ev.cart)
+          await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: ev.kind, externalId: ev.cart.externalId })
+          break
+        case 'shipment.update':
+          await applyTracking(db, row, ev.tracking)
+          break
+        case 'app.authorized': {
+          await db.from('integration_connections').update({
+            credentials: encryptCredentials(row.id, { ...ev.credentials }), status: 'connected', last_error: null, updated_at: new Date().toISOString(),
+          }).eq('id', row.id)
+          break
+        }
+        case 'app.uninstalled':
+          await db.from('integration_connections').update({ status: 'disconnected', updated_at: new Date().toISOString() }).eq('id', row.id)
+          await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: 'app.uninstalled' })
+          break
+        default:
+          continue
+      }
+      handled++
+    } catch (e) {
+      await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: ev.kind, status: 'error', detail: errorText(e) })
+    }
+  }
+  await db.from('integration_connections').update({ last_webhook_at: new Date().toISOString() }).eq('id', row.id)
+  return { handled }
+}
+
+async function storeCart(db: Db, row: ConnectionRow, cart: NormalizedCart) {
+  const { data: prev } = await db.from('integration_records').select('stage').eq('connection_id', row.id).eq('kind', 'cart').eq('external_id', cart.externalId).maybeSingle()
+  const keep = prev?.stage && prev.stage !== 'open' ? prev.stage : 'open'
+  await upsertRecord(db, row, 'cart', cart.externalId, cart, { stage: keep, phone: cart.customer.phone })
+}
+
+/** Carts left `cart_delay_minutes` (default 60) without an order → one reminder. */
+export async function processDueCarts(db: Db, budgetMs = 8000): Promise<number> {
+  const started = Date.now()
+  const { data: carts } = await db.from('integration_records').select('id, connection_id, external_id, data, phone, synced_at')
+    .eq('kind', 'cart').eq('stage', 'open').lt('synced_at', new Date(Date.now() - 15 * 60_000).toISOString())
+    .order('synced_at', { ascending: true }).limit(50)
+  let sent = 0
+  const conns = new Map<string, ConnectionRow | null>()
+  for (const c of carts || []) {
+    if (Date.now() - started > budgetMs) break
+    if (!conns.has(c.connection_id)) {
+      const { data } = await db.from('integration_connections').select('*').eq('id', c.connection_id).maybeSingle()
+      conns.set(c.connection_id, (data as ConnectionRow) || null)
+    }
+    const row = conns.get(c.connection_id)
+    if (!row || row.status !== 'connected' || !(await planAllows(db, row))) { await db.from('integration_records').update({ stage: 'expired' }).eq('id', c.id); continue }
+    const delay = Math.max(15, Number(row.settings?.cart_delay_minutes) || 60)
+    if (Date.parse(c.synced_at) > Date.now() - delay * 60_000) continue
+    const cart = c.data as NormalizedCart
+    const lang = await accountLang(db, row)
+    const ok = cart.checkoutUrl ? await notify(db, row, 'abandoned_cart', c.phone || '', {
+      customer_name: (cart.customer?.firstName || cart.customer?.name || '').split(' ')[0],
+      total: cart.total?.amount ? formatMoney(cart.total.amount, cart.total.currency, lang) : '',
+      store_name: row.display_name || getProvider(row.provider)?.name || '',
+      checkout_url: cart.checkoutUrl,
+    }, c.external_id, c.external_id) : false
+    await db.from('integration_records').update({ stage: ok ? 'notified' : 'skipped' }).eq('id', c.id)
+    if (ok) sent++
+  }
+  return sent
+}
+
+// ── COD: hand-off to the confirmation bot (crm/quick-wins) ─────────────────
+const COD_SOURCES = ['salla', 'zid', 'shopify', 'ikas']
+
+/**
+ * Gives a new unpaid COD order to lib/crm-qw/cod.ts createOrder. Returns true
+ * when the bot took it (confirmation sent or order flagged), false when the
+ * bot is off, not in the plan, or not available — the caller then sends the
+ * plain "Order received" message.
+ */
+async function handOffCod(db: Db, row: ConnectionRow, o: NormalizedOrder): Promise<boolean> {
+  if (!COD_SOURCES.includes(row.provider) || !o.customer.phone) return false
+  try {
+    const cod = await import('../crm-qw/cod')
+    const addr = o.shippingAddress
+    const r = await cod.createOrder(row.user_id, {
+      source: row.provider as 'salla' | 'zid' | 'shopify' | 'ikas', external_id: o.externalId, order_number: o.number,
+      customer_name: o.customer.name || null, phone: o.customer.phone, currency: o.total.currency || null, total: o.total.amount,
+      items: (o.items || []).slice(0, 50).map(i => ({ name: i.name, quantity: i.quantity, price: i.unitPrice })),
+      shipping_address: addr ? [addr.line1, addr.line2, addr.district, addr.city, addr.country].filter(Boolean).join(', ') : null,
+      payment_method: 'cod', instance_id: row.settings?.instance_id || null,
+    }, { type: 'store', id: row.id })
+    if (!r.ok) {
+      await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'cod.handoff', status: 'skipped', externalId: o.externalId, detail: r.code })
+      return false
+    }
+    const status = String(r.order?.status || '')
+    const taken = status === 'pending' || status === 'flagged' || !!r.order?.sent_at || !r.created
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'cod.handoff', status: taken ? 'ok' : 'skipped', externalId: o.externalId, detail: status })
+    return taken
+  } catch (e) {
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'cod.handoff', status: 'error', externalId: o.externalId, detail: errorText(e) })
+    return false
+  }
+}
+
+/** Order record + its store connection (used by the shipment flow). */
+export async function codOrder(db: Db, recordId: string) {
+  const { data: rec } = await db.from('integration_records').select('id, connection_id, external_id, data, stage, user_id').eq('id', recordId).eq('kind', 'order').maybeSingle()
+  if (!rec) return null
+  const { data: row } = await db.from('integration_connections').select('*').eq('id', rec.connection_id).maybeSingle()
+  return row ? { rec, row: row as ConnectionRow } : null
+}
+
+// ── Initial import / polling ────────────────────────────────────────────────
+type Phase = 'customers' | 'orders' | 'products' | 'contacts' | 'done'
+
+/**
+ * One bounded step of the initial import (the dashboard calls it in a loop
+ * until `done`). Imported orders never send WhatsApp messages.
+ */
+export async function runImportStep(db: Db, row: ConnectionRow, budgetMs = 8000): Promise<{ phase: Phase; imported: number; done: boolean }> {
+  const started = Date.now()
+  const ctx = contextFor(row, db)
+  const cur = (row.sync_cursor?.import || { phase: null, cursor: null }) as { phase: Phase | null; cursor: string | null }
+  const phases: Phase[] = row.category === 'store' ? ['customers', 'orders', 'products']
+    : row.category === 'crm' || row.category === 'accounting' ? ['contacts', ...(row.provider === 'foodics' ? ['orders' as Phase] : [])]
+    : []
+  let phase: Phase = cur.phase && phases.includes(cur.phase) ? cur.phase : (phases[0] || 'done')
+  let cursor = cur.cursor
+  let imported = 0
+  const checkLimit = contactLimitChecker(row.user_id)
+  try {
+    while (phase !== 'done' && Date.now() - started < budgetMs) {
+      let next: string | null | undefined = null
+      if (row.category === 'store') {
+        const sc = STORE_CONNECTORS[row.provider]!
+        if (phase === 'customers') {
+          const page = await sc.listCustomers(ctx, cursor)
+          for (const c of page.items) {
+            const contactId = await contactFor(db, row, c, checkLimit)
+            await upsertRecord(db, row, 'customer', c.externalId, c, { phone: c.phone, contactId })
+          }
+          imported += page.items.length; next = page.next
+        } else if (phase === 'orders') {
+          const page = await sc.listOrders(ctx, cursor, null)
+          for (const o of page.items) await processOrder(db, row, o, { notify: false, checkLimit })
+          imported += page.items.length; next = page.next
+        } else if (phase === 'products' && sc.listProducts) {
+          const page = await sc.listProducts(ctx, cursor)
+          for (const p of page.items) await upsertRecord(db, row, 'product', p.externalId, p, {})
+          imported += page.items.length; next = page.next
+        }
+      } else if (phase === 'contacts') {
+        const page = row.category === 'crm'
+          ? await CRM_CONNECTORS[row.provider]!.listContacts(ctx, cursor, null)
+          : await (ACCOUNTING_CONNECTORS[row.provider]?.listCustomers?.(ctx, cursor) ?? Promise.resolve({ items: [], next: null }))
+        for (const c of page.items) {
+          const contactId = await contactFor(db, row, c, checkLimit)
+          await upsertRecord(db, row, row.category === 'crm' ? 'contact' : 'customer', c.externalId, c, { phone: c.phone, contactId })
+        }
+        imported += page.items.length; next = page.next
+      } else if (phase === 'orders' && row.provider === 'foodics') {
+        const page = await ACCOUNTING_CONNECTORS.foodics!.listOrders!(ctx, cursor, null)
+        for (const o of page.items) await processOrder(db, row, o, { notify: false, checkLimit })
+        imported += page.items.length; next = page.next
+      }
+      if (next) { cursor = next } else {
+        const i = phases.indexOf(phase)
+        phase = phases[i + 1] || 'done'
+        cursor = null
+      }
+    }
+  } catch (e) {
+    await markError(db, row, e)
+    await saveCursor(db, row, { import: { phase, cursor } })
+    throw e
+  }
+  await saveCursor(db, row, { import: { phase, cursor }, ...(phase === 'done' ? { import_done_at: new Date().toISOString() } : {}) })
+  await db.from('integration_connections').update({ last_sync_at: new Date().toISOString(), last_error: phase === 'done' ? null : row.last_error }).eq('id', row.id)
+  if (imported) await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'sync', event: `import.${phase === 'done' ? 'done' : 'step'}`, detail: String(imported) })
+  return { phase, imported, done: phase === 'done' }
+}
+
+async function saveCursor(db: Db, row: ConnectionRow, patch: Record<string, unknown>) {
+  row.sync_cursor = { ...(row.sync_cursor || {}), ...patch }
+  await db.from('integration_connections').update({ sync_cursor: row.sync_cursor }).eq('id', row.id)
+}
+
+/** Stores without webhooks (Trendyol) and Foodics: fetch orders changed since the last poll. */
+export async function pollOrders(db: Db, row: ConnectionRow): Promise<number> {
+  const since = row.sync_cursor?.poll_since || new Date(Date.now() - 24 * 3600_000).toISOString()
+  const ctx = contextFor(row, db)
+  const list = row.category === 'store' ? STORE_CONNECTORS[row.provider]!.listOrders : ACCOUNTING_CONNECTORS[row.provider]?.listOrders
+  if (!list) return 0
+  const startedAt = new Date().toISOString()
+  let cursor: string | null | undefined = null
+  let n = 0
+  for (let i = 0; i < 5; i++) {
+    const page = await list(ctx, cursor, since)
+    for (const o of page.items) { await processOrder(db, row, o, { notify: true }); n++ }
+    cursor = page.next
+    if (!cursor) break
+  }
+  await saveCursor(db, row, { poll_since: startedAt })
+  await db.from('integration_connections').update({ last_sync_at: startedAt }).eq('id', row.id)
+  return n
+}
+
+// ── Shipping ────────────────────────────────────────────────────────────────
+export async function createShipment(db: Db, row: ConnectionRow, req: ShipmentRequest, opts: { orderRecordId?: string | null; notify?: boolean }) {
+  const conn = SHIPPING_CONNECTORS[row.provider]
+  if (!conn?.createShipment) throw new ConnectorError('not_supported', 'This carrier does not support creating shipments through its API')
+  const ctx = contextFor(row, db)
+  const r = await conn.createShipment(ctx, req)
+  const { data, error } = await db.from('integration_shipments').insert({
+    user_id: row.user_id, connection_id: row.id, order_record_id: opts.orderRecordId || null, order_reference: req.reference,
+    tracking_number: r.trackingNumber, tracking_url: r.trackingUrl, label_url: r.labelUrl || null,
+    recipient_phone: req.receiver.phone || null, recipient_name: req.receiver.name || null, notify_whatsapp: opts.notify !== false,
+  }).select('*').single()
+  if (error) throw error
+  await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'shipment.create', externalId: r.trackingNumber, detail: req.reference })
+  if (opts.orderRecordId) await markOrderShipped(db, opts.orderRecordId, r.trackingNumber, r.trackingUrl, getProvider(row.provider)?.name || row.provider)
+  return data
+}
+
+/** Order record → shipped with tracking: push back to the store and tell the customer. */
+async function markOrderShipped(db: Db, orderRecordId: string, trackingNumber: string, trackingUrl: string, carrier: string) {
+  const found = await codOrder(db, orderRecordId)
+  if (!found) return
+  const { rec, row } = found
+  const o = { ...(rec.data as NormalizedOrder), stage: 'shipped' as OrderStage, trackingNumber, trackingUrl, carrier }
+  try { await STORE_CONNECTORS[row.provider]?.pushOrderStatus?.(contextFor(row, db), rec.external_id, 'shipped', { trackingNumber, trackingUrl, carrier }) }
+  catch (e) { await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'order.status', status: 'error', externalId: rec.external_id, detail: errorText(e) }) }
+  await processOrder(db, row, o, { notify: true })
+}
+
+/** Apply a tracking result to a stored shipment and send the WhatsApp update when the stage changed. */
+export async function applyTracking(db: Db, carrierRow: ConnectionRow, t: TrackingResult) {
+  const { data: s } = await db.from('integration_shipments').select('*').eq('connection_id', carrierRow.id).eq('tracking_number', t.trackingNumber).maybeSingle()
+  if (!s) return
+  const changed = s.stage !== t.stage && t.stage !== 'unknown'
+  await db.from('integration_shipments').update({
+    stage: t.stage === 'unknown' ? s.stage : t.stage, status_text: t.description?.slice(0, 300) || s.status_text,
+    events: (t.events || []).slice(0, 50), last_checked_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    ...(t.stage === 'delivered' ? { delivered_at: t.deliveredAt || new Date().toISOString() } : {}),
+  }).eq('id', s.id)
+  if (!changed || !s.notify_whatsapp || !NOTIFY_SHIPMENT_STAGES.includes(t.stage) || s.last_notified_stage === t.stage) return
+  const lang = await accountLang(db, carrierRow)
+  const ok = await notify(db, carrierRow, 'shipment_update', s.recipient_phone || '', {
+    customer_name: String(s.recipient_name || '').split(' ')[0],
+    order_number: s.order_reference || '', status: SHIPMENT_STATUS_TEXT[t.stage]?.[lang] || t.stage,
+    carrier: getProvider(carrierRow.provider)?.name || '', tracking_number: s.tracking_number, tracking_url: s.tracking_url || '',
+  }, `${s.tracking_number}:${t.stage}`, s.tracking_number)
+  if (ok) await db.from('integration_shipments').update({ last_notified_stage: t.stage }).eq('id', s.id)
+  if (t.stage === 'delivered' && s.order_record_id) {
+    const found = await codOrder(db, s.order_record_id)
+    if (found) {
+      try { await STORE_CONNECTORS[found.row.provider]?.pushOrderStatus?.(contextFor(found.row, db), found.rec.external_id, 'delivered') } catch { /* logged by the store side */ }
+      await db.from('integration_records').update({ stage: 'delivered' }).eq('id', found.rec.id)
+    }
+  }
+}
+
+/** Poll carriers for open shipments (oldest-checked first). */
+export async function pollShipments(db: Db, budgetMs = 8000): Promise<number> {
+  const started = Date.now()
+  const { data: rows } = await db.from('integration_shipments').select('id, connection_id, tracking_number, last_checked_at')
+    .not('stage', 'in', '(delivered,returned,cancelled)')
+    .or(`last_checked_at.is.null,last_checked_at.lt.${new Date(Date.now() - 55 * 60_000).toISOString()}`)
+    .order('last_checked_at', { ascending: true, nullsFirst: true }).limit(100)
+  const byConn = new Map<string, string[]>()
+  for (const r of rows || []) byConn.set(r.connection_id, [...(byConn.get(r.connection_id) || []), r.tracking_number])
+  let n = 0
+  for (const [connId, numbers] of Array.from(byConn.entries())) {
+    if (Date.now() - started > budgetMs) break
+    const { data: row } = await db.from('integration_connections').select('*').eq('id', connId).maybeSingle()
+    if (!row || row.status === 'disconnected' || !(await planAllows(db, row as ConnectionRow))) {
+      await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', numbers)
+      continue
+    }
+    const conn = SHIPPING_CONNECTORS[(row as ConnectionRow).provider]
+    if (!conn) continue
+    try {
+      const results = await conn.track(contextFor(row as ConnectionRow, db), numbers.slice(0, 25))
+      for (const t of results) { await applyTracking(db, row as ConnectionRow, t); n++ }
+      const seen = new Set(results.map(r => r.trackingNumber))
+      const missing = numbers.slice(0, 25).filter(x => !seen.has(x))
+      if (missing.length) await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', missing)
+    } catch (e) {
+      await markError(db, row as ConnectionRow, e)
+      await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', numbers.slice(0, 25))
+    }
+  }
+  return n
+}
+
+// ── Accounting ──────────────────────────────────────────────────────────────
+function invoiceFromOrder(o: NormalizedOrder, eInvoice: boolean): InvoiceRequest {
+  const lines = (o.items || []).filter(i => i.quantity > 0).map(i => ({
+    description: i.name || 'Item', quantity: i.quantity, sku: i.sku,
+    unitPrice: i.unitPrice ?? (i.total !== undefined ? i.total / Math.max(1, i.quantity) : 0),
+  }))
+  return {
+    reference: o.number || o.externalId, customer: o.customer, currency: o.total.currency || 'SAR',
+    issueDate: isoDate(), lines: lines.length ? lines : [{ description: `Order ${o.number}`, quantity: 1, unitPrice: o.total.amount }],
+    notes: `Order ${o.number}`, eInvoice,
+  }
+}
+
+export async function createInvoiceForOrder(db: Db, acct: ConnectionRow, orderRecordId: string, o: NormalizedOrder, opts: { eInvoice: boolean }): Promise<InvoiceResult | null> {
+  const conn = ACCOUNTING_CONNECTORS[acct.provider]
+  if (!conn?.createInvoice) throw new ConnectorError('not_supported', 'This provider does not create invoices')
+  const { data: existing } = await db.from('integration_records').select('id').eq('connection_id', acct.id).eq('kind', 'invoice').eq('local_ref', orderRecordId).maybeSingle()
+  if (existing) return null
+  const ctx = contextFor(acct, db)
+  const inv = await conn.createInvoice(ctx, invoiceFromOrder(o, opts.eInvoice))
+  await upsertRecord(db, acct, 'invoice', inv.externalId, { ...inv, reference: o.number, total: o.total, customer: o.customer, source: 'order' }, { stage: inv.status, phone: o.customer.phone, localRef: orderRecordId })
+  await logEvent(db, { userId: acct.user_id, connectionId: acct.id, direction: 'out', event: 'invoice.create', externalId: inv.externalId, detail: o.number })
+  return inv
+}
+
+export async function createInvoiceForDeal(db: Db, acct: ConnectionRow, deal: NormalizedDeal, opts: { eInvoice: boolean }): Promise<InvoiceResult> {
+  const conn = ACCOUNTING_CONNECTORS[acct.provider]
+  if (!conn?.createInvoice) throw new ConnectorError('not_supported', 'This provider does not create invoices')
+  const amount = deal.amount?.amount || 0
+  const inv = await conn.createInvoice(contextFor(acct, db), {
+    reference: deal.externalId, customer: deal.contact || { externalId: '', name: deal.title, phone: '' },
+    currency: deal.amount?.currency || 'SAR', issueDate: isoDate(), lines: [{ description: deal.title, quantity: 1, unitPrice: amount }],
+    notes: deal.title, eInvoice: opts.eInvoice,
+  })
+  await upsertRecord(db, acct, 'invoice', inv.externalId, { ...inv, reference: deal.title, total: deal.amount, customer: deal.contact, source: 'deal' }, { stage: inv.status, phone: deal.contact?.phone, localRef: `deal:${deal.externalId}` })
+  await logEvent(db, { userId: acct.user_id, connectionId: acct.id, direction: 'out', event: 'invoice.create', externalId: inv.externalId, detail: deal.title })
+  return inv
+}
+
+/** Payment status back: refresh open invoices (oldest first). */
+export async function refreshInvoices(db: Db, budgetMs = 6000): Promise<number> {
+  const started = Date.now()
+  const { data: recs } = await db.from('integration_records').select('id, connection_id, external_id, stage, data, user_id')
+    .eq('kind', 'invoice').in('stage', ['draft', 'unpaid', 'partial', 'unknown'])
+    .lt('synced_at', new Date(Date.now() - 50 * 60_000).toISOString()).order('synced_at', { ascending: true }).limit(40)
+  let n = 0
+  for (const r of recs || []) {
+    if (Date.now() - started > budgetMs) break
+    const { data: acct } = await db.from('integration_connections').select('*').eq('id', r.connection_id).maybeSingle()
+    if (!acct || acct.status === 'disconnected' || !(await planAllows(db, acct as ConnectionRow))) {
+      await db.from('integration_records').update({ synced_at: new Date().toISOString() }).eq('id', r.id)
+      continue
+    }
+    const conn = ACCOUNTING_CONNECTORS[(acct as ConnectionRow).provider]
+    if (!conn?.getInvoice) continue
+    try {
+      const inv = await conn.getInvoice(contextFor(acct as ConnectionRow, db), r.external_id)
+      await db.from('integration_records').update({ stage: inv.status, data: { ...(r.data as object), status: inv.status, eInvoiceStatus: inv.eInvoiceStatus ?? (r.data as any)?.eInvoiceStatus }, synced_at: new Date().toISOString() }).eq('id', r.id)
+      if (inv.status !== r.stage) await logEvent(db, { userId: r.user_id, connectionId: r.connection_id, direction: 'in', event: 'invoice.status', externalId: r.external_id, detail: inv.status })
+      n++
+    } catch (e) {
+      await db.from('integration_records').update({ synced_at: new Date().toISOString() }).eq('id', r.id)
+      await markError(db, acct as ConnectionRow, e)
+    }
+  }
+  return n
+}
+
+// ── CRM / ERP (#49) ─────────────────────────────────────────────────────────
+/** WABEK → CRM: push contacts changed since the last push. */
+export async function pushContactsToCrm(db: Db, row: ConnectionRow, limit = 100): Promise<number> {
+  const conn = CRM_CONNECTORS[row.provider]
+  if (!conn) return 0
+  const since = row.sync_cursor?.push_since || '1970-01-01T00:00:00Z'
+  const { data: contacts } = await db.from('contacts').select('id, phone, name, email, tags, updated_at')
+    .eq('user_id', row.user_id).gt('updated_at', since).order('updated_at', { ascending: true }).limit(limit)
+  const ctx = contextFor(row, db)
+  let n = 0
+  let last = since
+  for (const c of contacts || []) {
+    const { data: link } = await db.from('integration_records').select('external_id').eq('connection_id', row.id).eq('kind', 'contact').eq('contact_id', c.id).maybeSingle()
+    const r = await conn.upsertContact(ctx, { externalId: link?.external_id || '', name: c.name || '', phone: c.phone, email: c.email || undefined, tags: c.tags || [] })
+    await upsertRecord(db, row, 'contact', r.externalId, { externalId: r.externalId, name: c.name, phone: c.phone, email: c.email }, { phone: c.phone, contactId: c.id })
+    last = c.updated_at
+    n++
+  }
+  await saveCursor(db, row, { push_since: last })
+  if (n) await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'contacts.push', detail: String(n) })
+  return n
+}
+
+/** CRM → WABEK: pull contacts changed since the last pull. */
+export async function pullContactsFromCrm(db: Db, row: ConnectionRow): Promise<number> {
+  const conn = CRM_CONNECTORS[row.provider]
+  if (!conn) return 0
+  const since = row.sync_cursor?.pull_since || null
+  const ctx = contextFor(row, db)
+  const startedAt = new Date().toISOString()
+  const checkLimit = contactLimitChecker(row.user_id)
+  let cursor: string | null | undefined = null
+  let n = 0
+  for (let i = 0; i < 5; i++) {
+    const page = await conn.listContacts(ctx, cursor, since)
+    for (const c of page.items) {
+      const contactId = await contactFor(db, row, c, checkLimit)
+      await upsertRecord(db, row, 'contact', c.externalId, c, { phone: c.phone, contactId })
+      n++
+    }
+    cursor = page.next
+    if (!cursor) break
+  }
+  await saveCursor(db, row, { pull_since: startedAt })
+  return n
+}
+
+/**
+ * Deal adapter: a deal was won in WABEK's CRM (lib/crm/deals.ts, crm/deals)
+ * or pulled from Zoho. Creates the sale order / invoice each connected
+ * CRM / accounting system is set up for (`settings.deal_won` = 'sale_order' |
+ * 'invoice' | 'off'). Returns what was created.
+ */
+export async function onDealWon(userId: string, deal: NormalizedDeal, db: Db = supabaseAdmin(), opts: { excludeProvider?: string | null } = {}): Promise<Array<{ connectionId: string; provider: string; externalId?: string; error?: string }>> {
+  const gate = await integrationGate(userId, db)
+  const out: Array<{ connectionId: string; provider: string; externalId?: string; error?: string }> = []
+  const { data: rows } = await db.from('integration_connections').select('*').eq('user_id', userId).eq('status', 'connected').in('category', ['crm', 'accounting'])
+  for (const row of (rows || []) as ConnectionRow[]) {
+    const action = row.settings?.deal_won as string | undefined
+    if (!action || action === 'off' || row.import_only) continue
+    // A deal that came from this CRM is not sent back to it.
+    if (opts.excludeProvider && opts.excludeProvider === row.provider) continue
+    if (row.category === 'crm' && !gate.features.allow_crm_connectors) continue
+    if (row.category === 'accounting' && !gate.features.allow_accounting_connectors) continue
+    const dedupeKey = `${row.id}:deal:${deal.externalId}:${action}`
+    if (!(await logEvent(db, { userId, connectionId: row.id, direction: 'out', event: `deal.${action}`, externalId: deal.externalId, detail: deal.title, dedupeKey }))) continue
+    try {
+      if (row.category === 'crm') {
+        const conn = CRM_CONNECTORS[row.provider]
+        if (!conn?.createSaleOrder) continue
+        const r = await conn.createSaleOrder(contextFor(row, db), deal, [{ description: deal.title, quantity: 1, unitPrice: deal.amount?.amount || 0 }])
+        await upsertRecord(db, row, 'deal', deal.externalId, { ...deal, saleOrderId: r.externalId, saleOrderNumber: r.number }, { stage: 'won' })
+        out.push({ connectionId: row.id, provider: row.provider, externalId: r.externalId })
+      } else {
+        const inv = await createInvoiceForDeal(db, row, deal, { eInvoice: gate.features.allow_einvoicing && row.settings?.einvoice === true })
+        out.push({ connectionId: row.id, provider: row.provider, externalId: inv.externalId })
+      }
+    } catch (e) {
+      await releaseDedupe(db, dedupeKey)
+      await logEvent(db, { userId, connectionId: row.id, direction: 'out', event: `deal.${action}`, status: 'error', externalId: deal.externalId, detail: errorText(e) })
+      out.push({ connectionId: row.id, provider: row.provider, error: errorText(e) })
+    }
+  }
+  return out
+}
+
+/** Zoho/Odoo won deals → WABEK (until lib/crm/deals.ts exists they go straight to onDealWon's accounting targets). */
+export async function pullWonDeals(db: Db, row: ConnectionRow): Promise<number> {
+  const conn = CRM_CONNECTORS[row.provider]
+  if (!conn?.listWonDeals) return 0
+  const since = row.sync_cursor?.deals_since || new Date(Date.now() - 7 * 86400_000).toISOString()
+  const startedAt = new Date().toISOString()
+  const deals = await conn.listWonDeals(contextFor(row, db), since)
+  for (const d of deals) {
+    const { data: prev } = await db.from('integration_records').select('id, local_ref').eq('connection_id', row.id).eq('kind', 'deal').eq('external_id', d.externalId).maybeSingle()
+    const localRef = prev?.local_ref || await recordWonDealInCrm(db, row, d)
+    await upsertRecord(db, row, 'deal', d.externalId, d, { stage: 'won', phone: d.contact?.phone, localRef })
+  }
+  await saveCursor(db, row, { deals_since: startedAt })
+  return deals.length
+}
+
+/**
+ * A deal won in Zoho / Odoo → a won deal in WABEK's CRM (lib/crm/deals.ts),
+ * when the plan includes the CRM. Returns the WABEK deal id, or null.
+ */
+async function recordWonDealInCrm(db: Db, row: ConnectionRow, d: NormalizedDeal): Promise<string | null> {
+  try {
+    const crm = await import('../crm/deals')
+    let contactId: string | undefined
+    if (d.contact?.phone) contactId = (await upsertContactFromCustomer(db, row.user_id, { phone: d.contact.phone, name: d.contact.name, email: d.contact.email }, { tag: getProvider(row.provider)?.name })) || undefined
+    const created = await crm.createDeal(row.user_id, null, {
+      title: d.title.slice(0, 200), value: d.amount?.amount ?? 0, ...(d.amount?.currency ? { currency: d.amount.currency } : {}),
+      ...(contactId ? { contact_id: contactId } : {}),
+    }, { source: row.provider })
+    await crm.updateDeal(row.user_id, null, created.id, { status: 'won' })
+    return created.id
+  } catch (e) {
+    // No CRM in the plan, open-deal limit, or CRM tables not migrated: the deal stays in the sync store.
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: 'deal.won', status: 'skipped', externalId: d.externalId, detail: errorText(e) })
+    return null
+  }
+}
+
+// ── Cron entry ──────────────────────────────────────────────────────────────
+export async function runIntegrationsCron(budgetMs = 20000): Promise<Record<string, number>> {
+  const db = supabaseAdmin()
+  const started = Date.now()
+  const left = () => budgetMs - (Date.now() - started)
+  const out: Record<string, number> = { carts: 0, shipments: 0, invoices: 0, polled_orders: 0, crm: 0 }
+  out.carts = await processDueCarts(db, Math.min(5000, left()))
+  out.shipments = await pollShipments(db, Math.min(6000, left()))
+  out.invoices = await refreshInvoices(db, Math.min(4000, left()))
+  // Order polling (no webhooks) and CRM sync: least recently synced first.
+  const { data: rows } = await db.from('integration_connections').select('*').eq('status', 'connected')
+    .in('provider', ['trendyol', 'foodics', 'odoo', 'zoho_crm']).eq('import_only', false)
+    .order('last_sync_at', { ascending: true, nullsFirst: true }).limit(10)
+  for (const row of (rows || []) as ConnectionRow[]) {
+    if (left() < 2000) break
+    if (row.last_sync_at && Date.parse(row.last_sync_at) > Date.now() - 10 * 60_000) continue
+    if (!(await planAllows(db, row))) { await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id); continue }
+    try {
+      if (row.category === 'crm') {
+        if (row.settings?.two_way !== false) out.crm += await pushContactsToCrm(db, row, 50)
+        out.crm += await pullContactsFromCrm(db, row)
+        await pullWonDeals(db, row)
+        await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
+      } else {
+        out.polled_orders += await pollOrders(db, row)
+      }
+    } catch (e) {
+      await markError(db, row, e)
+      await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
+    }
+  }
+  return out
+}

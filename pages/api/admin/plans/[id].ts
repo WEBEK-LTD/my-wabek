@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/auth'
 import { pick } from '@/lib/security'
 import { logAction, getClientIp } from '@/lib/middleware'
+import { GROWTH_FEATURES, GROWTH_LIMITS, GROWTH_PLAN_FIELDS } from '@/lib/growth/plan-fields'
 
 // Columns an admin may edit through this endpoint.
 export const PLAN_EDITABLE_FIELDS = [
@@ -15,14 +16,16 @@ export const PLAN_EDITABLE_FIELDS = [
   'invite_credits', 'features', 'is_active', 'sort_order',
   'stripe_price_id_monthly', 'stripe_price_id_yearly',
   'max_pipelines', 'max_open_deals', 'allow_crm', 'allow_crm_api', // CRM (migration 100)
+  'allow_commerce', 'allow_price_lists', 'max_products', 'max_orders_month',
+  ...GROWTH_PLAN_FIELDS,
   'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', 'max_crm_custom_fields', 'max_crm_saved_views', // CRM (migration 110)
 ] as const
 
 const NUMERIC = new Set(['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns',
   'max_team_members', 'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts',
-  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_crm_custom_fields', 'max_crm_saved_views'])
+  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', ...GROWTH_LIMITS, 'max_crm_custom_fields', 'max_crm_saved_views'])
 const BOOLEAN = new Set(['allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
-  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring'])
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', ...GROWTH_FEATURES, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring'])
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res)

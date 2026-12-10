@@ -3,6 +3,7 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
+import { growthPlanFrom } from '@/lib/growth/plan'
 import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -30,6 +31,9 @@ const NO_PLAN_FEATURES: Features = {
   allow_crm_api: false,
   max_pipelines: 1,
   max_open_deals: 10,
+  allow_commerce: false,
+  allow_price_lists: false,
+  ...growthPlanFrom(null).features,
   allow_crm_customers: false,
   allow_crm_dedupe: false,
   allow_lead_scoring: false,
@@ -39,6 +43,8 @@ const NO_PLAN_FEATURES: Features = {
 
 function planFeatures(plan: Record<string, any>): Features {
   return {
+    // Every other allow_* / max_* column as stored (newer features, e.g. CRM); the explicit defaults below win.
+    ...Object.fromEntries(Object.entries(plan).filter(([k]) => k.startsWith('allow_') || k.startsWith('max_'))),
     allow_api_access: plan.allow_api_access ?? false,
     allow_chatbot: plan.allow_chatbot ?? true,
     allow_automation: plan.allow_automation ?? true,
@@ -63,6 +69,9 @@ function planFeatures(plan: Record<string, any>): Features {
     allow_crm_api: plan.allow_crm_api ?? false,
     max_pipelines: plan.max_pipelines ?? 2,
     max_open_deals: plan.max_open_deals ?? 250,
+    // CRM growth flags (migration 186): explicit true only.
+    ...growthPlanFrom(plan).features,
+    ...growthPlanFrom(plan).limits,
     ...crmPlanFeatures(plan),
   }
 }

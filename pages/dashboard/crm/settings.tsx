@@ -99,7 +99,7 @@ function ScoringCard({ enabled, canEdit }: { enabled: boolean; canEdit: boolean 
   const { t } = useT(dict)
   const { t: ts } = useT(scoreDict)
   const { t: tc } = useCrmT()
-  const q = useQuery<{ scoring: ScoreRules }>('crm-settings', () => axios.get('/api/crm/settings').then(r => r.data), { retry: false })
+  const q = useQuery<{ scoring: ScoreRules }>('crm-settings', () => axios.get('/api/crm/customers/settings').then(r => r.data), { retry: false })
   const [rules, setRules] = useState<ScoreRules>(DEFAULT_SCORE_RULES)
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (q.data?.scoring) setRules(q.data.scoring) }, [q.data])
@@ -107,7 +107,7 @@ function ScoringCard({ enabled, canEdit }: { enabled: boolean; canEdit: boolean 
   const set = (k: keyof ScoreRules, patch: Partial<ScoreRules[keyof ScoreRules]>) => setRules(r => ({ ...r, [k]: { ...r[k], ...patch } }))
   const save = async () => {
     setBusy(true)
-    try { await axios.put('/api/crm/settings', { scoring: rules }); toast.success(t('scoring_saved')) } catch (e) { toast.error(crmErrorText(e, tc)) } finally { setBusy(false) }
+    try { await axios.put('/api/crm/customers/settings', { scoring: rules }); toast.success(t('scoring_saved')) } catch (e) { toast.error(crmErrorText(e, tc)) } finally { setBusy(false) }
   }
   return (
     <Card padding="none" id="scoring">
@@ -135,14 +135,15 @@ function ScoringCard({ enabled, canEdit }: { enabled: boolean; canEdit: boolean 
                     <p className="text-xs text-muted">{ts(`rule_${k}_desc` as SKey)}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Input size="sm" type="number" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
-                      onChange={e => set(k, { points: Math.max(-100, Math.min(100, Math.round(Number(e.target.value) || 0))) })} wrapperClassName="w-20" className="tabular" dir="ltr" />
+                    <div className="w-20 shrink-0"><Input size="sm" type="number" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
+                      onChange={e => set(k, { points: Math.max(-100, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="tabular" dir="ltr" />
+                    </div>
                     <span className="w-12 text-xs text-muted">{per ? t('per_item') : ''}</span>
-                    <span className={cn('flex items-center gap-2', !per && 'invisible')} aria-hidden={!per || undefined}>
+                    <div className={cn('flex items-center gap-2', !per && 'invisible')} aria-hidden={!per || undefined}>
                       <span className="whitespace-nowrap text-xs text-muted">{t('col_cap')}</span>
-                      <Input size="sm" type="number" min={0} max={100} value={r.cap} tabIndex={per ? undefined : -1} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
-                        onChange={e => set(k, { cap: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} wrapperClassName="w-20" className="tabular" dir="ltr" />
-                    </span>
+                      <div className="w-20 shrink-0"><Input size="sm" type="number" min={0} max={100} value={r.cap} tabIndex={per ? undefined : -1} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
+                        onChange={e => set(k, { cap: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="tabular" dir="ltr" /></div>
+                    </div>
                   </div>
                   <Switch size="sm" checked={r.enabled} onChange={v => set(k, { enabled: v })} label={<span className="sr-only">{t('col_on')}</span>} />
                 </li>

@@ -2,7 +2,7 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
-    title: 'CRM settings',
+    title: 'Fields & scoring',
     eyebrow: 'CRM',
     desc: 'Custom fields for your customers and the rules behind the lead score.',
     fields_title: 'Custom fields',
@@ -56,7 +56,7 @@ export default defineMessages({
     cap_aria: 'Maximum points for {rule}',
   },
   ar: {
-    title: 'إعدادات إدارة العملاء',
+    title: 'الحقول والدرجات',
     eyebrow: 'إدارة العملاء',
     desc: 'الحقول المخصصة لعملائك والقواعد التي تُحسب بها درجة الاهتمام.',
     fields_title: 'الحقول المخصصة',
@@ -110,7 +110,7 @@ export default defineMessages({
     cap_aria: 'الحد الأقصى لنقاط {rule}',
   },
   fr: {
-    title: 'Paramètres CRM',
+    title: 'Champs et score',
     eyebrow: 'CRM',
     desc: 'Les champs personnalisés de vos clients et les règles du score.',
     fields_title: 'Champs personnalisés',
@@ -164,7 +164,7 @@ export default defineMessages({
     cap_aria: 'Points maximum pour {rule}',
   },
   tr: {
-    title: 'CRM ayarları',
+    title: 'Alanlar ve puanlama',
     eyebrow: 'CRM',
     desc: 'Müşterileriniz için özel alanlar ve puanın arkasındaki kurallar.',
     fields_title: 'Özel alanlar',

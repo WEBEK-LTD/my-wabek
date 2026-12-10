@@ -11,6 +11,7 @@ import {
   planOrderFromPayload, buildSitePlanNotice,
   type WixEnvelope, type WixLang, type WixParse, type WixRoute,
 } from '@/lib/wix-events'
+import { startWixCodOrder } from '@/lib/crm-qw/wix'
 import { createWixApiClient, fetchWixContact, fetchWixMemberContact, fetchWixEventInfo, fetchWixSiteLanguage, type WixApiClient } from '@/lib/wix-api'
 
 export const config = { api: { bodyParser: false } }
@@ -117,7 +118,8 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
 
   // Early exit for a switched-off event (avoids API calls). order_updated is
   // remapped later, so it is checked after its real event is known.
-  if (route.event !== 'order_updated' && route.event !== 'booking_created' && !isOn(route.event)) {
+  // (CRM growth events still go through: cart recovery and purchases don't depend on these notifications.)
+  if (route.event !== 'order_updated' && route.event !== 'booking_created' && !['abandoned_cart', 'order_placed', 'order_paid'].includes(route.event) && !isOn(route.event)) {
     console.log('[wix webhook] event disabled by user — skip', route.event)
     return
   }
@@ -125,6 +127,13 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
   const parsed = await parseRoute(route, queryEvent, ctx)
   if (!parsed.ok) { console.log('[wix webhook] skip:', route.event, '—', parsed.skip); return }
   const n = parsed.notice
+
+  // CRM growth: cart recovery sequence, purchases → points / referrals / review requests (lib/growth/wix-bridge).
+  // When the growth sequence owns an abandoned cart, the single built-in reminder below is not sent.
+  const growth = await (await import('@/lib/growth/wix-bridge')).onWixNotice({ userId, notice: n, env, api })
+  if (growth.handledCart) { console.log('[wix webhook] abandoned cart handed to CRM cart recovery', n.dedupeId); return }
+  // CRM: cash-on-delivery orders get the confirmation bot (Confirm / Cancel) instead of the plain notice.
+  if (n.event === 'order_placed' && await startWixCodOrder(userId, env, api, n)) { console.log('[wix webhook] COD confirmation bot took the order'); return }
 
   // Turned off in the dashboard → no message (missing flag = on).
   if (!isOn(n.event)) { console.log('[wix webhook] event disabled by user — skip', n.event); return }

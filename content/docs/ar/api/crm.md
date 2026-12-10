@@ -1,156 +1,192 @@
 ---
-title: "إدارة العملاء: العملاء والمهام والملاحظات"
-description: "/api/v1/crm — قراءة مرحلة العميل ومصدره ودرجة اهتمامه وحقوله المخصصة وتحديثها، وإدارة المهام والملاحظات."
+title: "نمو المبيعات: المشتريات والسلال والولاء والإحالات والتقييمات"
+description: "نقاط نهاية REST لأدوات نمو المبيعات — الطلبات والسلال المتروكة ونقاط الولاء والقسائم والإحالات وطلبات التقييم وعروض الأسعار."
 section: api
 order: 14
 slug: api/crm
 ---
 
-# إدارة العملاء: العملاء والمهام والملاحظات
+# نمو المبيعات: المشتريات والسلال والولاء والإحالات والتقييمات
 
-تتيح نقاط CRM للأنظمة الأخرى (متجرك، نماذج موقعك، أدواتك الداخلية) العمل على بيانات العملاء نفسها التي يراها فريقك في **إدارة العملاء ← العملاء**.
+تربط هذه النقاط متجرك أو تطبيقك بأدوات نمو المبيعات في لوحة التحكم (قائمة «إدارة العملاء»). تستخدم المصادقة نفسها المستخدمة في بقية واجهة API ([المصادقة](/docs/api/authentication)) والحد نفسه البالغ 100 طلب في الدقيقة لكل مفتاح ([حدود الطلبات](/docs/api/rate-limits)).
 
-- المصادقة: مفتاح API في الترويسة `X-API-Key` (أو `Authorization: Bearer <key>`) كما في كل نقاط `/api/v1`.
-- صلاحيات المفتاح: `contacts:read` لطلبات `GET`، و`contacts:write` لطلبات `POST` و`PATCH` و`DELETE`.
-- الباقة: إدارة العملاء متاحة ابتداءً من باقة **Starter**. بدونها تعيد كل النقاط `403` مع `code: "plan_feature"`.
-- حد الطلبات: 100 طلب في الدقيقة لكل مفتاح (مشترك مع بقية `/api/v1`).
+| النقطة | صلاحية المفتاح | الميزة في الباقة |
+|---|---|---|
+| `POST /api/v1/growth/purchases` | `contacts:write` | الولاء أو الإحالات أو تقييمات Google أو استرجاع السلال |
+| `POST /api/v1/growth/carts` | `contacts:write` | استرجاع السلال |
+| `GET /api/v1/growth/loyalty` | `contacts:read` | الولاء والقسائم |
+| `POST /api/v1/growth/loyalty` | `contacts:write` | الولاء والقسائم |
+| `POST /api/v1/growth/coupons/validate` | `contacts:read` | الولاء والقسائم |
+| `GET /api/v1/growth/referrals` | `contacts:read` | برنامج الإحالة |
+| `POST /api/v1/growth/referrals` | `contacts:write` | برنامج الإحالة |
+| `POST /api/v1/growth/reviews` | `send` | طلبات تقييم Google |
+| `GET /api/v1/growth/quotes` | `contacts:read` | عروض الأسعار |
 
-## ملف العميل
+إذا لم تتضمن باقتك الميزة يكون الرد `403` مع `"code": "plan_feature"`. تُكتب أرقام الهواتف أرقامًا فقط مع رمز الدولة (مثل `966500000000`).
+
+> **ملاحظة:** تستدعي إضافة WABEK WhatsApp لـ WooCommerce (الإصدار 1.2.0 أو أحدث) النقطتين `/api/v1/growth/carts` و`/api/v1/growth/purchases` نيابةً عنك عند تفعيل «دع WABEK يرسل التذكيرات» و«إرسال الطلبات المدفوعة إلى إدارة العملاء في WABEK». أما متاجر Wix فتُربط تلقائيًا عبر تطبيق WABEK.
+
+## تسجيل عملية شراء
 
 ```
-GET   /api/v1/crm/contacts/{id_or_phone}
-PATCH /api/v1/crm/contacts/{id_or_phone}
+POST /api/v1/growth/purchases
 ```
 
-`{id_or_phone}` هو معرّف جهة الاتصال، أو رقم الهاتف بالصيغة الدولية (أرقام فقط، مثل `966500000000`).
+استدعِها عند دفع الطلب. بحسب باقتك وإعدادات إدارة العملاء، يسجّل WABEK استخدام القسيمة، ويضيف نقاط الولاء (ويرسل للعميل رصيده الجديد)، ويكافئ صاحب الإحالة عند أول شراء لصديقه، ويغلق السلال المتروكة للعميل (وتُحتسب إيرادات مسترجعة إذا أُرسل تذكير)، ويجدول طلب تقييم على Google. تُنفَّذ كل خطوة مرة واحدة لكل `order_id`، لذا فإعادة المحاولة آمنة.
 
-### الاستجابة
+| الحقل | النوع | مطلوب | الوصف |
+|---|---|---|---|
+| `order_id` | string | نعم | رقم الطلب لديك |
+| `phone` | string | نعم | هاتف العميل |
+| `amount` | number | نعم | إجمالي الطلب |
+| `currency` | string | لا | رمز ISO مثل `SAR` |
+| `name` | string | لا | اسم العميل |
+| `coupon_code` | string | لا | رمز القسيمة المستخدمة في الطلب |
+| `cart_id` | string | لا | السلة التي يُكملها هذا الطلب (كما أُرسلت إلى `/api/v1/growth/carts`) |
+| `status` | string | لا | `paid` (الافتراضي) أو `placed`: طلب لم يُدفع بعد، يوقف تذكيرات السلة فقط |
+| `review_request` | boolean | لا | `false` = عدم طلب تقييم من العميل لهذا الطلب |
 
 ```json
 {
-  "contact": {
-    "id": "b6d8f0c2-1a2b-4c3d-9e8f-0a1b2c3d4e5f",
-    "phone": "966500000000",
-    "name": "سارة",
-    "email": "sara@example.com",
-    "tags": ["vip"],
-    "lifecycle_stage": "customer",
-    "lifecycle_changed_at": "2026-12-01T10:00:00.000Z",
-    "source": "store",
-    "source_detail": { "store": "wix", "order_id": "1042" },
-    "lead_score": 72,
-    "lead_score_updated_at": "2026-12-10T08:00:00.000Z",
-    "owner_id": null,
-    "fields": { "tier": "Gold", "renewal_date": "2027-01-15" },
-    "opted_out": false,
-    "is_blocked": false,
-    "created_at": "2026-10-01T12:00:00.000Z",
-    "updated_at": "2026-12-10T08:00:00.000Z"
-  },
-  "fields": [
-    { "key": "tier", "label": "الفئة", "type": "select", "options": ["Gold", "Silver"], "currency": null },
-    { "key": "renewal_date", "label": "تاريخ التجديد", "type": "date", "options": [], "currency": null }
+  "ok": true,
+  "points_earned": 360,
+  "points_balance": 1240,
+  "coupon_discount": 72,
+  "coupon_error": null,
+  "carts_recovered": 1,
+  "review_scheduled": true
+}
+```
+
+## إرسال سلة متروكة
+
+```
+POST /api/v1/growth/carts
+```
+
+أرسل السلة عندما يكتب المتسوق رقم هاتفه عند الدفع ولا يُتم الطلب. يرسل WABEK تسلسل التذكيرات المحدد في إدارة العملاء ← استرجاع السلال (حتى ثلاث رسائل) إلى أن يصل طلب بالرقم نفسه أو بقيمة `cart_id` نفسها. إرسال `cart_id` نفسه مرة أخرى يحدّث السلة.
+
+| الحقل | النوع | مطلوب | الوصف |
+|---|---|---|---|
+| `cart_id` | string | نعم | معرّف السلة لديك |
+| `phone` | string | نعم | هاتف المتسوق |
+| `name` | string | لا | الاسم الأول |
+| `email` | string | لا | البريد الإلكتروني |
+| `total` | number | لا | إجمالي السلة |
+| `currency` | string | لا | رمز ISO |
+| `items` | array | لا | `[{ "name", "qty", "price" }]` |
+| `cart_url` | string | لا | رابط يستعيد السلة (يُستخدم في الرسائل) |
+| `language` | string | لا | `ar` أو `en` أو `fr` أو `tr` |
+| `abandoned_at` | string | لا | تاريخ بصيغة ISO، والافتراضي الآن |
+| `source` | string | لا | `woocommerce` أو `api` (الافتراضي) |
+
+```json
+{ "ok": true, "id": "3f6c…", "status": "open", "reminders": true }
+```
+
+## نقاط الولاء
+
+```
+GET /api/v1/growth/loyalty?phone=966500000000
+POST /api/v1/growth/loyalty
+```
+
+يعيد `GET` الرصيد والمكافآت التي يمكن للعميل استبدالها. ويضيف `POST` نقاطًا أو يخصمها: `{ "phone", "points", "note" }` (قيمة `points` عدد صحيح غير صفري، وسالب للخصم). خصم نقاط أكثر من الرصيد يعيد `400` مع `"code": "insufficient"`.
+
+```json
+{
+  "phone": "966500000000",
+  "points": 1240,
+  "lifetime_points": 3100,
+  "orders": 7,
+  "rewards": [
+    { "id": "…", "name": "10% off", "points_cost": 500, "discount_type": "percent", "discount_value": 10, "available": true }
   ]
 }
 ```
 
-| الحقل | الوصف |
-|---|---|
-| `lifecycle_stage` | `lead` (عميل محتمل)، `qualified` (مؤهَّل)، `customer` (عميل)، `repeat` (عميل متكرر)، `vip` أو `at_risk` (معرّض للفقد) |
-| `source` | من أين جاء العميل أول مرة: `manual` أو `import` أو `campaign_link` أو `ad` أو `form` أو `store` أو `whatsapp` أو `api` أو `other` (‏`null` إن لم يُعرف) |
-| `lead_score` | من `0` إلى `100` حسب تفاعل العميل (باقة Pro). القواعد معروضة في *إدارة العملاء ← الإعدادات* |
-| `fields` | قيم الحقول المخصصة (وهي نفسها متغيرات الرسائل `{key}`) |
-| `fields[]` (في المستوى الأعلى) | تعريفات الحقول المخصصة ذات الأنواع |
+## التحقق من قسيمة
 
-### التحديث
+```
+POST /api/v1/growth/coupons/validate
+```
+
+الجسم: `{ "code", "amount", "phone" }`. يتحقق من الرمز عند الدفع دون استخدامه؛ سجّل الاستخدام بإرسال `coupon_code` مع `POST /api/v1/growth/purchases`.
 
 ```json
-PATCH /api/v1/crm/contacts/966500000000
-{
-  "lifecycle_stage": "vip",
-  "fields": { "tier": "Gold", "renewal_date": "2027-01-15", "old_field": null },
-  "source": "form",
-  "source_detail": { "form": "نموذج التواصل في الموقع" }
-}
+{ "valid": true, "code": "SUMMER20", "discount": 72, "discount_type": "percent", "discount_value": 20, "expires_at": "2026-12-31T23:59:00.000Z" }
 ```
 
-| الحقل | النوع | الوصف |
-|---|---|---|
-| `lifecycle_stage` | نص | المرحلة الجديدة، وتُسجَّل في سجل العميل |
-| `owner_id` | نص أو null | مستخدم من حسابك (المالك أو عضو في الفريق) مسؤول عن العميل |
-| `fields` | كائن | القيم المطلوب تعيينها؛ `null` أو `""` يحذف القيمة. تُتحقق الحقول ذات الأنواع: الأرقام، والتواريخ بصيغة `YYYY-MM-DD`، وأحد الخيارات في حقل الاختيار، ورابط `https://` للملفات |
-| `source` و`source_detail` | نص وكائن | يُحفظان فقط إن لم يكن للعميل مصدر بعد (المصدر الأول هو المعتمد) |
+عندما لا يمكن استخدام الرمز: `{ "valid": false, "reason": "expired" }`. الأسباب: `not_found` و`inactive` و`not_started` و`expired` و`used_up` و`customer_limit` و`min_order` و`not_yours`.
 
-الأخطاء: `400 invalid_fields` مع كائن `fields` يحدد كل مفتاح خاطئ (`not_a_number` أو `not_a_date` أو `not_an_option` أو `not_a_url`)، و`404 not_found`.
-
-## المهام
+## الإحالات
 
 ```
-GET    /api/v1/crm/tasks
-POST   /api/v1/crm/tasks
-GET    /api/v1/crm/tasks/{id}
-PATCH  /api/v1/crm/tasks/{id}
-DELETE /api/v1/crm/tasks/{id}
+GET /api/v1/growth/referrals?phone=966500000000&name=Sara
+POST /api/v1/growth/referrals
 ```
 
-مرشحات `GET /api/v1/crm/tasks`: ‏`status` (`open` أو `done` أو `cancelled`)، و`assignee_id`، و`contact_id`، و`deal_id`، و`due_before` (تاريخ ووقت ISO)، و`limit` (من 1 إلى 200، الافتراضي 100). تأتي المهام المفتوحة الأقرب استحقاقًا أولًا.
+يعيد `GET` رمز الإحالة الخاص بالعميل ورابطه (يُنشأ في أول استدعاء) مع عدد الزيارات والانضمامات والمكافآت. ويسجّل `POST` صديقًا سجّل في موقعك باستخدام رمز: `{ "code", "phone", "name" }`. ويعيد `422` مع `reason` عند عدم قبول الإحالة: `disabled` و`unknown_code` و`self_referral` و`existing_customer` و`already_referred` و`invalid_phone`.
 
-```json
-POST /api/v1/crm/tasks
-{
-  "title": "الاتصال بسارة بخصوص التجديد",
-  "description": "طلبت السعر السنوي.",
-  "priority": "high",
-  "due_at": "2026-12-12T10:00:00Z",
-  "remind_at": "2026-12-12T09:30:00Z",
-  "contact_id": "b6d8f0c2-1a2b-4c3d-9e8f-0a1b2c3d4e5f"
-}
-```
-
-| الحقل | النوع | الوصف |
-|---|---|---|
-| `title` | نص | مطلوب، حتى 200 حرف |
-| `priority` | نص | `low` أو `normal` (الافتراضي) أو `high` أو `urgent` |
-| `due_at` | تاريخ ووقت ISO | موعد الاستحقاق |
-| `remind_at` | تاريخ ووقت ISO | وقت تذكير المسؤول (في لوحة التحكم وبإشعار على الجوال وبالبريد). الافتراضي هو `due_at` |
-| `assignee_id` | نص | مستخدم من حسابك. الافتراضي: مالك الحساب |
-| `contact_id` و`deal_id` | نص | العميل أو الصفقة المرتبطة |
-
-يقبل `PATCH` الحقول نفسها إضافةً إلى `status`. تعيين `remind_at` جديد يعيد إرسال التذكير في ذلك الوقت.
-
-الاستجابة (`201` عند الإنشاء و`200` في غير ذلك):
-
-```json
-{
-  "task": {
-    "id": "5f3c…",
-    "title": "الاتصال بسارة بخصوص التجديد",
-    "description": "طلبت السعر السنوي.",
-    "status": "open",
-    "priority": "high",
-    "due_at": "2026-12-12T10:00:00.000Z",
-    "remind_at": "2026-12-12T09:30:00.000Z",
-    "assignee_id": "0f9e8d7c-…",
-    "contact_id": "b6d8f0c2-…",
-    "deal_id": null,
-    "conversation_id": null,
-    "completed_at": null,
-    "created_at": "2026-12-10T08:00:00.000Z",
-    "updated_at": "2026-12-10T08:00:00.000Z"
-  }
-}
-```
-
-## الملاحظات
+## طلب تقييم على Google
 
 ```
-GET  /api/v1/crm/notes?contact_id={id}      (أو ?deal_id={id})
-POST /api/v1/crm/notes
+POST /api/v1/growth/reviews
 ```
 
-```json
-POST /api/v1/crm/notes
-{ "contact_id": "b6d8f0c2-…", "body": "يفضّل واتساب بعد السادسة مساءً." }
+الجسم: `{ "phone", "name", "order_id", "delay_hours" }`. يجدول طلب تقييم (مدة الانتظار والرسالة الافتراضيتان من إدارة العملاء ← تقييمات Google). يُطلب من العميل مرة واحدة على الأكثر خلال فترة الانتظار المحددة، وإلا يكون الرد `422` مع `"reason": "cooldown"`.
+
+## عرض عروض الأسعار
+
+```
+GET /api/v1/growth/quotes?status=accepted&phone=966500000000&limit=50
 ```
 
-الملاحظات داخلية ولا يراها العملاء. للإشارة إلى عضو في الفريق اكتب `@[الاسم](user-id)`؛ وسيصله إشعار في لوحة التحكم وعلى جواله. يعيد `GET` أحدث 100 ملاحظة.
+يعيد عروض الأسعار مع حالتها (`draft` و`sent` و`viewed` و`accepted` و`declined` و`expired`) وبنودها ورابط العميل وبيانات التتبع: `sent_at` و`first_viewed_at` و`last_viewed_at` و`views` و`seconds_viewed`.
+
+## أمثلة
+
+```bash
+curl -X POST https://waabek.com/api/v1/growth/purchases \
+  -H "X-API-Key: wbk_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{"order_id":"10234","phone":"966500000000","name":"Sara Ali","amount":360,"currency":"SAR","coupon_code":"SUMMER20"}'
+```
+
+```javascript
+await fetch('https://waabek.com/api/v1/growth/carts', {
+  method: 'POST',
+  headers: { 'X-API-Key': 'wbk_your_key', 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    cart_id: 'cart-8812',
+    phone: '966500000000',
+    name: 'Sara',
+    total: 489,
+    currency: 'SAR',
+    items: [{ name: 'Leather wallet', qty: 1, price: 289 }],
+    cart_url: 'https://shop.example.com/cart?restore=8812'
+  })
+})
+```
+
+```php
+$ch = curl_init('https://waabek.com/api/v1/growth/coupons/validate');
+curl_setopt_array($ch, [
+  CURLOPT_POST => true,
+  CURLOPT_RETURNTRANSFER => true,
+  CURLOPT_HTTPHEADER => ['X-API-Key: wbk_your_key', 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode(['code' => 'SUMMER20', 'amount' => 360, 'phone' => '966500000000']),
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+```python
+import requests
+
+r = requests.get(
+    "https://waabek.com/api/v1/growth/loyalty",
+    params={"phone": "966500000000"},
+    headers={"X-API-Key": "wbk_your_key"},
+)
+print(r.json()["points"])
+```
