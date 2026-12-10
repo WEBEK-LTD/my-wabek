@@ -85,9 +85,8 @@ function SettingsForm({ o }: { o: SchedulingOverview }) {
         aside={bookUrl && <Button size="sm" variant="secondary" href={bookUrl} target="_blank" rel="noopener noreferrer">{t('preview')}</Button>}>
         <Switch checked={!!f.booking_enabled} onChange={v => set('booking_enabled', v)} label={t('booking_enabled')} disabled={ro} />
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label={t('slug')} hint={t('slug_hint')}>
-            <div dir="ltr"><Input value={f.slug || ''} disabled={ro} maxLength={40} startAdornment={<span className="whitespace-nowrap text-xs text-muted">/book/</span>}
-              onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} /></div>
+          <Field label={t('slug')} hint={<span>{t('slug_hint')} <span className="font-mono" dir="ltr">/book/{f.slug || '…'}</span></span>}>
+            <Input value={f.slug || ''} dir="ltr" disabled={ro} maxLength={40} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} />
           </Field>
           <Field label={t('business_name')}><Input value={f.business_name || ''} maxLength={120} disabled={ro} onChange={e => set('business_name', e.target.value)} /></Field>
           <Field label={t('logo_url')}><Input value={f.logo_url || ''} dir="ltr" disabled={ro} placeholder="https://" onChange={e => set('logo_url', e.target.value)} /></Field>
@@ -97,7 +96,7 @@ function SettingsForm({ o }: { o: SchedulingOverview }) {
         <Field label={t('brand_color')}>
           <div className="flex flex-wrap items-center gap-3">
             <ColorPicker value={f.brand_color} onChange={c => !ro && set('brand_color', c)} label={t('brand_color')} />
-            <Input value={f.brand_color} dir="ltr" disabled={ro} className="w-28 font-mono" maxLength={7} onChange={e => set('brand_color', e.target.value)} aria-label={t('brand_color')} />
+            <Input value={f.brand_color} dir="ltr" disabled={ro} wrapperClassName="w-32" className="font-mono" maxLength={7} onChange={e => set('brand_color', e.target.value)} aria-label={t('brand_color')} />
           </div>
         </Field>
       </Section>
