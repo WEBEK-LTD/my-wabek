@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { RemindMeButton } from '@/components/crm/RemindMe'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import { useRouter } from 'next/router'
@@ -324,6 +325,7 @@ export default function ContactDetailPage() {
           actions={
             <>
               <Button icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${id}`}>{t('open_chat')}</Button>
+              <RemindMeButton contactId={String(id)} contactLabel={displayName} variant="button" showProfileLink />
               {canEdit && <Button variant="secondary" icon={PencilIcon} onClick={() => setEditing(true)}>{tc('edit')}</Button>}
               {canEdit && (
                 <Dropdown label={t('more_actions')} align="end"
