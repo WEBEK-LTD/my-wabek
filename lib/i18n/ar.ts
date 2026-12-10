@@ -381,6 +381,10 @@ const ar: Record<string, string> = {
   sub_flows: 'مسارات الأتمتة',
   sub_ai: 'الرد الذكي',
   sub_quick_replies: 'الردود السريعة',
+  nav_crm: 'المبيعات',
+  sub_crm_deals: 'الصفقات',
+  sub_crm_pipelines: 'مسارات المبيعات',
+  feature_allow_crm: 'إدارة المبيعات (CRM)',
   sub_analytics: 'التحليلات',
   sub_numbers: 'أرقام واتساب',
   sub_webhooks: 'التطبيقات وWebhooks',
@@ -483,7 +487,6 @@ const ar: Record<string, string> = {
   feature_allow_sub_accounts: 'الحسابات الفرعية',
   feature_allow_reseller: 'برنامج الموزّعين',
   // CRM support desk (crm/support)
-  nav_crm: 'إدارة العملاء',
   sub_crm_tickets: 'التذاكر',
   sub_crm_csat: 'رضا العملاء',
   sub_crm_kb: 'قاعدة المعرفة',

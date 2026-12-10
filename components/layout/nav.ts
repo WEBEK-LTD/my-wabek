@@ -5,6 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  BriefcaseIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -50,6 +51,20 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     ],
   },
   {
+    // CRM group: other CRM features append their items here.
+    id: 'crm', labelKey: 'nav_crm', icon: BriefcaseIcon,
+    items: [
+      { href: '/dashboard/crm/deals', labelKey: 'sub_crm_deals', feature: 'allow_crm' },
+      { href: '/dashboard/crm/pipelines', labelKey: 'sub_crm_pipelines', feature: 'allow_crm' },
+      // crm/support
+      { href: '/dashboard/tickets', labelKey: 'sub_crm_tickets', feature: 'allow_helpdesk' },
+      { href: '/dashboard/csat', labelKey: 'sub_crm_csat', feature: 'allow_csat' },
+      { href: '/dashboard/knowledge-base', labelKey: 'sub_crm_kb', feature: 'allow_knowledge_base' },
+      { href: '/dashboard/contracts', labelKey: 'sub_crm_contracts', feature: 'allow_esign' },
+      { href: '/dashboard/warranties', labelKey: 'sub_crm_warranties', feature: 'allow_warranties' },
+    ],
+  },
+  {
     id: 'campaigns', labelKey: 'nav_campaigns', icon: PaperAirplaneIcon,
     items: [
       { href: '/dashboard/campaigns', labelKey: 'sub_campaigns' },
@@ -68,16 +83,6 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
   {
     id: 'reports', labelKey: 'nav_reports', icon: ChartBarIcon,
     items: [{ href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' }],
-  },
-  {
-    id: 'crm', labelKey: 'nav_crm', icon: LifebuoyIcon,
-    items: [
-      { href: '/dashboard/tickets', labelKey: 'sub_crm_tickets', feature: 'allow_helpdesk' },
-      { href: '/dashboard/csat', labelKey: 'sub_crm_csat', feature: 'allow_csat' },
-      { href: '/dashboard/knowledge-base', labelKey: 'sub_crm_kb', feature: 'allow_knowledge_base' },
-      { href: '/dashboard/contracts', labelKey: 'sub_crm_contracts', feature: 'allow_esign' },
-      { href: '/dashboard/warranties', labelKey: 'sub_crm_warranties', feature: 'allow_warranties' },
-    ],
   },
   {
     id: 'integrations', labelKey: 'nav_integrations', icon: PuzzlePieceIcon,
