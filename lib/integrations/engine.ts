@@ -617,13 +617,15 @@ export async function pullContactsFromCrm(db: Db, row: ConnectionRow): Promise<n
  * CRM / accounting system is set up for (`settings.deal_won` = 'sale_order' |
  * 'invoice' | 'off'). Returns what was created.
  */
-export async function onDealWon(userId: string, deal: NormalizedDeal, db: Db = supabaseAdmin()): Promise<Array<{ connectionId: string; provider: string; externalId?: string; error?: string }>> {
+export async function onDealWon(userId: string, deal: NormalizedDeal, db: Db = supabaseAdmin(), opts: { excludeProvider?: string | null } = {}): Promise<Array<{ connectionId: string; provider: string; externalId?: string; error?: string }>> {
   const gate = await integrationGate(userId, db)
   const out: Array<{ connectionId: string; provider: string; externalId?: string; error?: string }> = []
   const { data: rows } = await db.from('integration_connections').select('*').eq('user_id', userId).eq('status', 'connected').in('category', ['crm', 'accounting'])
   for (const row of (rows || []) as ConnectionRow[]) {
     const action = row.settings?.deal_won as string | undefined
     if (!action || action === 'off' || row.import_only) continue
+    // A deal that came from this CRM is not sent back to it.
+    if (opts.excludeProvider && opts.excludeProvider === row.provider) continue
     if (row.category === 'crm' && !gate.features.allow_crm_connectors) continue
     if (row.category === 'accounting' && !gate.features.allow_accounting_connectors) continue
     const dedupeKey = `${row.id}:deal:${deal.externalId}:${action}`
@@ -655,9 +657,35 @@ export async function pullWonDeals(db: Db, row: ConnectionRow): Promise<number> 
   const since = row.sync_cursor?.deals_since || new Date(Date.now() - 7 * 86400_000).toISOString()
   const startedAt = new Date().toISOString()
   const deals = await conn.listWonDeals(contextFor(row, db), since)
-  for (const d of deals) await upsertRecord(db, row, 'deal', d.externalId, d, { stage: 'won', phone: d.contact?.phone })
+  for (const d of deals) {
+    const { data: prev } = await db.from('integration_records').select('id, local_ref').eq('connection_id', row.id).eq('kind', 'deal').eq('external_id', d.externalId).maybeSingle()
+    const localRef = prev?.local_ref || await recordWonDealInCrm(db, row, d)
+    await upsertRecord(db, row, 'deal', d.externalId, d, { stage: 'won', phone: d.contact?.phone, localRef })
+  }
   await saveCursor(db, row, { deals_since: startedAt })
   return deals.length
+}
+
+/**
+ * A deal won in Zoho / Odoo → a won deal in WABEK's CRM (lib/crm/deals.ts),
+ * when the plan includes the CRM. Returns the WABEK deal id, or null.
+ */
+async function recordWonDealInCrm(db: Db, row: ConnectionRow, d: NormalizedDeal): Promise<string | null> {
+  try {
+    const crm = await import('../crm/deals')
+    let contactId: string | undefined
+    if (d.contact?.phone) contactId = (await upsertContactFromCustomer(db, row.user_id, { phone: d.contact.phone, name: d.contact.name, email: d.contact.email }, { tag: getProvider(row.provider)?.name })) || undefined
+    const created = await crm.createDeal(row.user_id, null, {
+      title: d.title.slice(0, 200), value: d.amount?.amount ?? 0, ...(d.amount?.currency ? { currency: d.amount.currency } : {}),
+      ...(contactId ? { contact_id: contactId } : {}),
+    }, { source: row.provider })
+    await crm.updateDeal(row.user_id, null, created.id, { status: 'won' })
+    return created.id
+  } catch (e) {
+    // No CRM in the plan, open-deal limit, or CRM tables not migrated: the deal stays in the sync store.
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: 'deal.won', status: 'skipped', externalId: d.externalId, detail: errorText(e) })
+    return null
+  }
 }
 
 // ── Cron entry ──────────────────────────────────────────────────────────────
