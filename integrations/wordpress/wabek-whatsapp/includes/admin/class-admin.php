@@ -320,6 +320,7 @@ final class Admin {
 			$values['admin_phone'] = '';
 		}
 		$values['admin_alert']   = ! empty( $_POST['admin_alert'] ) ? 'yes' : 'no';
+		$values['cod_confirm']   = ! empty( $_POST['cod_confirm'] ) ? 'yes' : 'no';
 		$values['admin_message'] = isset( $_POST['admin_message'] ) ? sanitize_textarea_field( wp_unslash( $_POST['admin_message'] ) ) : '';
 		// phpcs:enable
 
@@ -376,6 +377,8 @@ final class Admin {
 				'cart_message'         => isset( $_POST['cart_message'] ) ? sanitize_textarea_field( wp_unslash( $_POST['cart_message'] ) ) : '',
 				'cart_template'        => isset( $_POST['cart_template'] ) ? self::template_name( sanitize_text_field( wp_unslash( $_POST['cart_template'] ) ) ) : '',
 				'cart_template_params' => isset( $_POST['cart_template_params'] ) ? implode( ', ', Settings::parse_param_names( sanitize_text_field( wp_unslash( $_POST['cart_template_params'] ) ) ) ) : '',
+				'cart_wabek'           => ! empty( $_POST['cart_wabek'] ) ? 'yes' : 'no',
+				'crm_orders'           => ! empty( $_POST['crm_orders'] ) ? 'yes' : 'no',
 			)
 		);
 		// phpcs:enable

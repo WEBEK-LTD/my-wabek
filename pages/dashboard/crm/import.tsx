@@ -1,0 +1,385 @@
+import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/router'
+import axios from 'axios'
+import Papa from 'papaparse'
+import toast from 'react-hot-toast'
+import { useQuery } from 'react-query'
+import {
+  ArrowPathIcon, ArrowUpTrayIcon, CheckCircleIcon, DocumentArrowUpIcon, ExclamationTriangleIcon, LockClosedIcon, SparklesIcon, TableCellsIcon,
+  UserGroupIcon, ArrowTopRightOnSquareIcon, ClockIcon,
+} from '@heroicons/react/24/outline'
+import DashboardLayout from '@/components/layout/DashboardLayout'
+import {
+  Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, Select, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, cn,
+} from '@/components/ui'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { errMessage, type PublicConnection } from '@/components/crm-integrations/shared'
+import { useT } from '@/lib/i18n-local'
+import messages from '@/locales/dashboard/crm-integrations/import'
+import { CORE_TARGETS, MAX_IMPORT_ROWS, customKey, guessMapping, type ImportTarget, type Strategy } from '@/lib/integrations/import'
+
+type Key = keyof typeof messages.en
+type Source = 'file' | 'hubspot' | 'zoho_crm'
+type Step = 'source' | 'map' | 'preview' | 'done'
+interface Loaded { source: 'csv' | 'xlsx' | 'hubspot' | 'zoho_crm'; name: string; headers: string[]; rows: Record<string, string>[]; truncated?: boolean }
+interface Preview { total: number; counts: Record<string, number>; samples: Record<string, Array<{ row: number; phone: string; name: string; email: string; error?: string; existing_name?: string | null }>> }
+interface Job { id: string; source: string; file_name: string | null; status: string; total_rows: number; created_count: number; updated_count: number; skipped_count: number; invalid_count: number; created_at: string }
+
+const MAX_BYTES = 5 * 1024 * 1024
+const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid'] as const
+const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger' } as const
+const COUNTRY_CODES = ['', '966', '971', '20', '965', '974', '973', '968', '962', '90', '212', '213', '216', '33', '44', '1']
+
+export default function ImportContactsPage() {
+  const { t, fmtNumber, fmtRelative } = useT(messages)
+  const router = useRouter()
+  const perms = usePermissions()
+  const canEdit = perms.can('contacts', 'edit')
+  const { data: info, isLoading, error: loadError, refetch } = useQuery('crm-import-info', () => axios.get('/api/integrations/import/jobs').then(r => r.data as { allowed: boolean; zoho: PublicConnection[]; zoho_oauth_ready: boolean; jobs: Job[] }), { retry: 1 })
+
+  const [step, setStep] = useState<Step>('source')
+  const [source, setSource] = useState<Source>('file')
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [mapping, setMapping] = useState<Record<string, ImportTarget>>({})
+  const [defaultCc, setDefaultCc] = useState('')
+  const [tag, setTag] = useState('')
+  const [strategy, setStrategy] = useState<Strategy>('merge')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [result, setResult] = useState<{ created: number; updated: number; skipped: number; invalid: number; limited: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+  const [hubToken, setHubToken] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (router.query.connected && router.query.source === 'zoho') { setSource('zoho_crm'); refetch() }
+    if (router.query.oauth_error) toast.error(t('err_oauth'))
+    if (router.query.connected || router.query.oauth_error) router.replace({ pathname: router.pathname }, undefined, { shallow: true })
+  }, [router.query.connected, router.query.oauth_error]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reset = () => { setStep('source'); setLoaded(null); setPreview(null); setResult(null); setError(null); setMapping({}); setProgress(0); if (fileRef.current) fileRef.current.value = '' }
+
+  const acceptRows = (l: Loaded) => {
+    if (!l.rows.length) { setError(t('err_empty')); return }
+    setLoaded(l)
+    setMapping(guessMapping(l.headers))
+    setStep('map')
+  }
+
+  const readFile = async (file: File) => {
+    setError(null)
+    if (file.size > MAX_BYTES) { setError(t('err_too_big')); return }
+    if (/\.xlsx$/i.test(file.name)) {
+      setBusy(true)
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer())
+        let bin = ''
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, Array.from(buf.subarray(i, i + 0x8000)))
+        const r = await axios.post('/api/integrations/import/parse', { file_base64: btoa(bin) })
+        acceptRows({ source: 'xlsx', name: file.name, headers: r.data.headers, rows: r.data.rows, truncated: r.data.truncated })
+      } catch (e) { setError(errMessage(e, t as never)) }
+      finally { setBusy(false) }
+      return
+    }
+    if (!/\.(csv|txt)$/i.test(file.name) && file.type !== 'text/csv') { setError(t('err_type')); return }
+    Papa.parse<Record<string, string>>(file, {
+      header: true, skipEmptyLines: true, transformHeader: h => h.trim(),
+      complete: res => {
+        const headers = (res.meta.fields || []).filter(Boolean)
+        if (!headers.length) { setError(t('err_empty')); return }
+        acceptRows({ source: 'csv', name: file.name, headers, rows: res.data.slice(0, MAX_IMPORT_ROWS), truncated: res.data.length > MAX_IMPORT_ROWS })
+      },
+      error: () => setError(t('err_read')),
+    })
+  }
+
+  const fetchSource = async (src: 'hubspot' | 'zoho_crm', connectionId?: string) => {
+    setBusy(true); setError(null); setProgress(0)
+    try {
+      const rows: Record<string, string>[] = []
+      let headers: string[] = []
+      let cursor: string | null = null
+      do {
+        const r: { data: { headers: string[]; rows: Record<string, string>[]; next: string | null } } = await axios.post('/api/integrations/import/source', { source: src, token: src === 'hubspot' ? hubToken.trim() : undefined, connection_id: connectionId, cursor })
+        headers = r.data.headers
+        rows.push(...r.data.rows)
+        cursor = r.data.next
+        setProgress(rows.length)
+      } while (cursor && rows.length < MAX_IMPORT_ROWS)
+      acceptRows({ source: src, name: src === 'hubspot' ? 'HubSpot' : 'Zoho CRM', headers, rows: rows.slice(0, MAX_IMPORT_ROWS), truncated: !!cursor })
+    } catch (e) { setError(errMessage(e, t as never)) }
+    finally { setBusy(false) }
+  }
+
+  const connectZoho = async () => {
+    setBusy(true)
+    try {
+      const r = await axios.post('/api/integrations/oauth/start', { provider: 'zoho_crm', import_only: true, return_to: '/dashboard/crm/import?source=zoho' })
+      window.location.href = r.data.url
+    } catch (e) { setError(errMessage(e, t as never)); setBusy(false) }
+  }
+
+  const runPreview = async () => {
+    if (!loaded) return
+    setBusy(true); setError(null)
+    try {
+      const r = await axios.post('/api/integrations/import/preview', { rows: loaded.rows, mapping, default_cc: defaultCc })
+      setPreview(r.data); setStep('preview')
+    } catch (e) { setError(errMessage(e, t as never)) }
+    finally { setBusy(false) }
+  }
+
+  const commit = async () => {
+    if (!loaded) return
+    setBusy(true); setError(null)
+    try {
+      const r = await axios.post('/api/integrations/import/commit', { rows: loaded.rows, mapping, strategy, source: loaded.source, file_name: loaded.name, default_cc: defaultCc, tag })
+      setResult(r.data); setStep('done'); refetch()
+    } catch (e) { setError(errMessage(e, t as never)) }
+    finally { setBusy(false) }
+  }
+
+  const hasPhone = Object.values(mapping).includes('phone')
+  const zoho = info?.zoho?.[0]
+  const targetOptions = (h: string) => [
+    { value: 'ignore', label: t('t_ignore') },
+    ...CORE_TARGETS.map(tg => ({ value: tg, label: t(`t_${tg}` as Key) })),
+    ...(customKey(h) ? [{ value: `var:${h}`, label: t('t_custom', { key: customKey(h) }) }] : []),
+  ]
+
+  return (
+    <DashboardLayout title={t('page_title')}>
+      <div className="space-y-6">
+        <PageHeader eyebrow={t('eyebrow')} title={t('title')} description={t('description')}
+          actions={step !== 'source' && !busy ? <Button variant="secondary" icon={ArrowPathIcon} onClick={reset}>{t('start_over')}</Button> : undefined} />
+
+        {isLoading ? <Skeleton className="h-72 w-full rounded-card" /> : loadError ? (
+          <EmptyState variant="card" icon={ExclamationTriangleIcon} title={t('load_error')} action={<Button variant="secondary" onClick={() => refetch()}>{t('retry')}</Button>} />
+        ) : !info?.allowed ? (
+          <EmptyState variant="card" icon={LockClosedIcon} title={t('locked_title')} description={t('locked_desc')}
+            action={<Button variant="dark" icon={SparklesIcon} href="/dashboard/billing">{t('upgrade')}</Button>} />
+        ) : !canEdit ? (
+          <EmptyState variant="card" icon={LockClosedIcon} title={t('no_permission')} />
+        ) : (
+          <>
+            <ol className="flex flex-wrap items-center gap-x-6 gap-y-2" aria-label={t('steps_aria')}>
+              {(['source', 'map', 'preview', 'done'] as Step[]).map((s, i) => {
+                const idx = ['source', 'map', 'preview', 'done'].indexOf(step)
+                const done = i < idx
+                const active = i === idx
+                return (
+                  <li key={s} className="flex items-center gap-2" aria-current={active ? 'step' : undefined}>
+                    <span className={cn('flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold tabular',
+                      done ? 'bg-brand-gradient text-[#04282C]' : active ? 'bg-ink text-canvas' : 'bg-surface-3 text-muted')}>{i + 1}</span>
+                    <span className={cn('text-sm', active || done ? 'font-medium text-ink' : 'text-muted')}>{t(`step_${s}` as Key)}</span>
+                  </li>
+                )
+              })}
+            </ol>
+
+            {error && <p role="alert" className="rounded-card bg-danger-bg p-3 text-sm text-danger">{error}</p>}
+
+            {step === 'source' && (
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                {/* File */}
+                <Card className={cn('flex flex-col', source === 'file' && 'ring-2 ring-brand-teal/50')}>
+                  <CardHeader icon={TableCellsIcon} title={t('src_file')} subtitle={t('src_file_desc')} />
+                  <label onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)}
+                    onDrop={e => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files?.[0]; if (f) { setSource('file'); readFile(f) } }}
+                    className={cn('mt-4 flex flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed p-6 text-center transition',
+                      dragging ? 'border-brand-teal bg-chip' : 'border-line-strong hover:border-brand-teal hover:bg-surface-2')}>
+                    <DocumentArrowUpIcon className="h-9 w-9 text-brand-ink" aria-hidden="true" />
+                    <span className="text-sm font-medium text-ink">{busy && source === 'file' ? t('reading') : t('drop')}</span>
+                    <span className="text-xs text-muted">{t('file_limits', { rows: fmtNumber(MAX_IMPORT_ROWS) })}</span>
+                    <input ref={fileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only"
+                      onChange={e => { const f = e.target.files?.[0]; if (f) { setSource('file'); readFile(f) } }} />
+                  </label>
+                </Card>
+
+                {/* HubSpot */}
+                <Card className={cn('flex flex-col', source === 'hubspot' && 'ring-2 ring-brand-teal/50')}>
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-2 shadow-card ring-1 ring-black/5" aria-hidden="true">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src="/brand/integrations/hubspot.svg" alt="" className="h-full w-full object-contain" />
+                    </span>
+                    <div className="min-w-0"><h2 className="font-semibold text-ink" dir="ltr">HubSpot</h2><p className="text-sm text-muted">{t('src_hubspot_desc')}</p></div>
+                  </div>
+                  <div className="mt-4 flex flex-1 flex-col gap-3">
+                    <Field label={t('hubspot_token')} hint={t('hubspot_token_hint')}>
+                      <Input dir="ltr" type="password" autoComplete="off" value={hubToken} onChange={e => { setHubToken(e.target.value); setSource('hubspot') }} placeholder="pat-…" />
+                    </Field>
+                    <div className="mt-auto">
+                      <Button fullWidth variant="dark" loading={busy && source === 'hubspot'} disabled={!hubToken.trim() || busy} onClick={() => { setSource('hubspot'); fetchSource('hubspot') }}>
+                        {busy && source === 'hubspot' && progress ? t('fetching', { n: fmtNumber(progress) }) : t('fetch_contacts')}
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+
+                {/* Zoho */}
+                <Card className={cn('flex flex-col', source === 'zoho_crm' && 'ring-2 ring-brand-teal/50')}>
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-2 shadow-card ring-1 ring-black/5" aria-hidden="true">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src="/brand/integrations/zoho.svg" alt="" className="h-full w-full object-contain" />
+                    </span>
+                    <div className="min-w-0"><h2 className="font-semibold text-ink" dir="ltr">Zoho CRM</h2><p className="text-sm text-muted">{t('src_zoho_desc')}</p></div>
+                  </div>
+                  <div className="mt-4 flex flex-1 flex-col gap-3">
+                    {zoho ? (
+                      <p className="flex items-center gap-2 text-sm text-success"><CheckCircleIcon className="h-5 w-5" aria-hidden="true" />{t('zoho_connected', { name: zoho.display_name || 'Zoho CRM' })}</p>
+                    ) : !info.zoho_oauth_ready ? (
+                      <p className="rounded-card bg-warning-bg p-3 text-sm text-warning">{t('zoho_unavailable')}</p>
+                    ) : <p className="text-sm text-muted">{t('zoho_connect_hint')}</p>}
+                    <div className="mt-auto">
+                      {zoho ? (
+                        <Button fullWidth variant="dark" loading={busy && source === 'zoho_crm'} disabled={busy} onClick={() => { setSource('zoho_crm'); fetchSource('zoho_crm', zoho.id) }}>
+                          {busy && source === 'zoho_crm' && progress ? t('fetching', { n: fmtNumber(progress) }) : t('fetch_contacts')}
+                        </Button>
+                      ) : (
+                        <Button fullWidth variant="secondary" iconEnd={ArrowTopRightOnSquareIcon} disabled={!info.zoho_oauth_ready || busy} onClick={connectZoho}>{t('zoho_connect')}</Button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              </div>
+            )}
+
+            {step === 'map' && loaded && (
+              <Card padding="none">
+                <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
+                  <CardHeader icon={TableCellsIcon} title={t('map_title')} subtitle={t('map_desc', { name: loaded.name, n: fmtNumber(loaded.rows.length) })} />
+                  <div className="grid gap-3 sm:grid-cols-2 lg:w-[420px]">
+                    <Field label={t('default_cc')} hint={t('default_cc_hint')}>
+                      <Select value={defaultCc} onChange={e => setDefaultCc(e.target.value)} options={COUNTRY_CODES.map(c => ({ value: c, label: c ? `+${c}` : t('cc_none') }))} />
+                    </Field>
+                    <Field label={t('tag_label')} hint={t('tag_hint')}><Input value={tag} maxLength={50} onChange={e => setTag(e.target.value)} placeholder={loaded.source === 'hubspot' ? 'HubSpot' : loaded.source === 'zoho_crm' ? 'Zoho' : ''} /></Field>
+                  </div>
+                </div>
+                {loaded.truncated && <p className="mx-5 mb-4 rounded-card bg-warning-bg p-3 text-sm text-warning sm:mx-6">{t('truncated', { n: fmtNumber(MAX_IMPORT_ROWS) })}</p>}
+                <Table minWidth={640} dense>
+                  <THead><TR><TH>{t('col_column')}</TH><TH>{t('col_sample')}</TH><TH>{t('col_target')}</TH></TR></THead>
+                  <TBody>
+                    {loaded.headers.map(h => (
+                      <TR key={h}>
+                        <TD><span className="font-medium text-ink" dir="auto">{h}</span></TD>
+                        <TD className="max-w-[260px]"><span className="block truncate text-muted" dir="auto">{loaded.rows.slice(0, 3).map(r => r[h]).filter(Boolean).join(' · ') || '—'}</span></TD>
+                        <TD className="w-[240px]">
+                          <Select size="sm" aria-label={t('col_target_for', { col: h })} value={mapping[h] || 'ignore'}
+                            onChange={e => {
+                              const v = e.target.value as ImportTarget
+                              setMapping(m => {
+                                const next = { ...m }
+                                // A core field maps from one column only.
+                                if ((CORE_TARGETS as string[]).includes(v)) for (const k of Object.keys(next)) if (next[k] === v) next[k] = 'ignore'
+                                next[h] = v
+                                return next
+                              })
+                            }}
+                            options={targetOptions(h)} />
+                        </TD>
+                      </TR>
+                    ))}
+                  </TBody>
+                </Table>
+                <div className="flex flex-col-reverse gap-3 border-t border-line-soft p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                  {!hasPhone ? <p className="text-sm text-danger">{t('err_missing_phone_column')}</p> : <span className="text-sm text-muted">{t('map_note')}</span>}
+                  <Button onClick={runPreview} loading={busy} disabled={!hasPhone}>{t('check_duplicates')}</Button>
+                </div>
+              </Card>
+            )}
+
+            {step === 'preview' && preview && loaded && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+                  {VERDICTS.map(v => <StatCard key={v} label={t(`v_${v}` as Key)} value={fmtNumber(preview.counts[v] || 0)} />)}
+                </div>
+                <Card>
+                  <CardHeader title={t('strategy_title')} subtitle={t('strategy_desc', { n: fmtNumber(preview.counts.update || 0) })} />
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label={t('strategy_title')}>
+                    {(['merge', 'update', 'skip'] as Strategy[]).map(s => (
+                      <button key={s} type="button" role="radio" aria-checked={strategy === s} onClick={() => setStrategy(s)}
+                        className={cn('rounded-card border p-4 text-start transition', strategy === s ? 'border-brand-teal bg-chip' : 'border-line hover:border-line-strong hover:bg-surface-2')}>
+                        <p className="font-medium text-ink">{t(`strat_${s}` as Key)}</p>
+                        <p className="mt-1 text-xs text-muted">{t(`strat_${s}_desc` as Key)}</p>
+                      </button>
+                    ))}
+                  </div>
+                </Card>
+                <Card padding="none">
+                  <div className="p-5 sm:p-6"><CardHeader title={t('samples_title')} subtitle={t('samples_desc')} /></div>
+                  <Table minWidth={680} dense>
+                    <THead><TR><TH>{t('col_row')}</TH><TH>{t('col_result')}</TH><TH>{t('col_name')}</TH><TH>{t('col_phone')}</TH><TH>{t('col_note')}</TH></TR></THead>
+                    <TBody>
+                      {VERDICTS.flatMap(v => (preview.samples[v] || []).slice(0, v === 'new' ? 4 : 5).map(s => (
+                        <TR key={`${v}-${s.row}`}>
+                          <TD className="tabular text-muted">{s.row}</TD>
+                          <TD><Badge size="sm" tone={VERDICT_TONE[v]} dot>{t(`v_${v}` as Key)}</Badge></TD>
+                          <TD>{s.name || '—'}</TD>
+                          <TD><span dir="ltr">{s.phone ? `+${s.phone}` : '—'}</span></TD>
+                          <TD className="text-muted">{s.error ? t(`e_${s.error}` as Key) : s.existing_name ? t('existing', { name: s.existing_name }) : v === 'email_match' ? t('email_match_note') : ''}</TD>
+                        </TR>
+                      )))}
+                    </TBody>
+                  </Table>
+                  <div className="flex flex-col-reverse gap-3 border-t border-line-soft p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                    <Button variant="secondary" onClick={() => setStep('map')} disabled={busy}>{t('back_to_mapping')}</Button>
+                    <Button icon={ArrowUpTrayIcon} onClick={commit} loading={busy}
+                      disabled={!(preview.counts.new || (strategy !== 'skip' && preview.counts.update))}>
+                      {t('import_n', { n: fmtNumber((preview.counts.new || 0) + (strategy !== 'skip' ? preview.counts.update || 0 : 0)) })}
+                    </Button>
+                  </div>
+                </Card>
+              </div>
+            )}
+
+            {step === 'done' && result && (
+              <Card className="text-center">
+                <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-success-bg text-success"><CheckCircleIcon className="h-8 w-8" aria-hidden="true" /></span>
+                <h2 className="mt-4 text-xl font-bold text-ink">{t('done_title')}</h2>
+                <div className="mx-auto mt-5 grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[['r_created', result.created], ['r_updated', result.updated], ['r_skipped', result.skipped + result.limited], ['r_invalid', result.invalid]].map(([k, n]) => (
+                    <div key={k as string} className="rounded-card bg-surface-2 p-3"><p className="text-2xl font-bold text-ink tabular">{fmtNumber(n as number)}</p><p className="text-xs text-muted">{t(k as Key)}</p></div>
+                  ))}
+                </div>
+                {result.limited > 0 && <p className="mx-auto mt-4 max-w-xl rounded-card bg-warning-bg p-3 text-sm text-warning">{t('limited', { n: fmtNumber(result.limited) })}</p>}
+                <div className="mt-6 flex flex-wrap justify-center gap-2">
+                  <Button variant="dark" icon={UserGroupIcon} href="/dashboard/contacts">{t('view_contacts')}</Button>
+                  <Button variant="secondary" onClick={reset}>{t('import_more')}</Button>
+                </div>
+              </Card>
+            )}
+
+            {step === 'source' && (
+              <Card padding="none">
+                <div className="p-5 sm:p-6"><CardHeader icon={ClockIcon} title={t('history_title')} /></div>
+                {!info.jobs.length ? (
+                  <div className="px-5 pb-6 sm:px-6"><EmptyState size="sm" icon={ClockIcon} title={t('history_empty')} /></div>
+                ) : (
+                  <Table minWidth={620} dense>
+                    <THead><TR><TH>{t('col_when')}</TH><TH>{t('col_source')}</TH><TH align="end">{t('r_created')}</TH><TH align="end">{t('r_updated')}</TH><TH align="end">{t('r_skipped')}</TH><TH>{t('col_status')}</TH></TR></THead>
+                    <TBody>
+                      {info.jobs.map(j => (
+                        <TR key={j.id}>
+                          <TD className="whitespace-nowrap text-muted">{fmtRelative(j.created_at)}</TD>
+                          <TD sub={j.file_name ? <span dir="auto">{j.file_name}</span> : undefined}>{t(`s_${j.source}` as Key)}</TD>
+                          <TD align="end" className="tabular">{fmtNumber(j.created_count)}</TD>
+                          <TD align="end" className="tabular">{fmtNumber(j.updated_count)}</TD>
+                          <TD align="end" className="tabular">{fmtNumber(j.skipped_count + j.invalid_count)}</TD>
+                          <TD><Badge size="sm" tone={j.status === 'done' ? 'success' : j.status === 'failed' ? 'danger' : 'warning'}>{t(`js_${j.status}` as Key)}</Badge></TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </Table>
+                )}
+              </Card>
+            )}
+          </>
+        )}
+      </div>
+    </DashboardLayout>
+  )
+}

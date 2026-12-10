@@ -1,0 +1,71 @@
+// GET  /api/v1/commerce/orders?status=&phone=&from=&to=&page=&limit=
+// POST /api/v1/commerce/orders   create an order (or upsert a store order with source + external_id)
+// Docs: /docs/api/commerce
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { supabaseAdmin } from '@/lib/supabase'
+import { v1Commerce, publicOrder } from '@/lib/commerce/v1'
+import { createOrder, upsertExternalOrder, sendOrderSummary, getOrder } from '@/lib/commerce/orders'
+import { orderLimitReached, ORDER_LIMIT_ERROR } from '@/lib/commerce/access'
+import { ORDER_STATUSES, SOURCE_RE } from '@/lib/commerce/constants'
+import { body as readBody, page, q, isUuid, sendError } from '@/lib/commerce/api'
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') return res.status(405).json({ error: 'Method not allowed' })
+  const c = await v1Commerce(req, res, { write: req.method === 'POST' })
+  if (!c) return
+  const db = supabaseAdmin()
+  try {
+    if (req.method === 'GET') {
+      const pg = page(req, 50)
+      let query = db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.userId)
+      if ((ORDER_STATUSES as readonly string[]).includes(q(req, 'status'))) query = query.eq('status', q(req, 'status'))
+      const phone = q(req, 'phone').replace(/\D/g, '')
+      if (phone.length >= 7) query = query.eq('customer_phone', phone)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(q(req, 'from'))) query = query.gte('created_at', `${q(req, 'from')}T00:00:00Z`)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(q(req, 'to'))) query = query.lte('created_at', `${q(req, 'to')}T23:59:59Z`)
+      const { data, count, error } = await query.order('created_at', { ascending: false }).range(pg.from, pg.to)
+      if (error) throw error
+      return res.status(200).json({ orders: (data || []).map(o => publicOrder(o)), total: count || 0, page: pg.page, limit: pg.limit })
+    }
+
+    const b = readBody(req)
+    if (await orderLimitReached(c.userId, c.access)) return res.status(403).json(ORDER_LIMIT_ERROR(c.access.maxOrdersMonth))
+    const items = Array.isArray(b.items) ? b.items : []
+    // Store orders (connectors): idempotent on source + external_id.
+    if (b.external_id) {
+      const source = String(b.source || '').toLowerCase()
+      if (!SOURCE_RE.test(source) || ['manual', 'chat', 'api'].includes(source)) return res.status(400).json({ error: 'source required with external_id (your store name, e.g. "salla")', code: 'invalid_source' })
+      const r = await upsertExternalOrder(c.userId, source, {
+        external_id: String(b.external_id), customer_phone: String(b.customer_phone || ''), customer_name: b.customer_name || null,
+        currency: b.currency, status: b.status, payment_status: b.payment_status, delivery_fee: b.delivery_fee, discount_total: b.discount_total,
+        address: b.address || null, notes: b.notes || null,
+        items: items.map((i: any) => ({ external_product_id: i.external_product_id ? String(i.external_product_id) : undefined, name: String(i.name || ''), sku: i.sku || null, unit_price: Number(i.unit_price) || 0, quantity: Number(i.quantity) || 1 })),
+      })
+      const full = await getOrder(db, c.userId, r.order.id)
+      return res.status(r.created ? 201 : 200).json({ order: publicOrder(r.order, full?.items), created: r.created })
+    }
+    // Catalog items by product id, SKU or external id.
+    const skus = items.filter((i: any) => !i.product_id && (i.sku || i.external_id)).map((i: any) => String(i.sku || i.external_id))
+    const bySku = new Map<string, string>()
+    if (skus.length) {
+      const [{ data: s1 }, { data: s2 }] = await Promise.all([
+        db.from('commerce_products').select('id, sku').eq('user_id', c.userId).in('sku', skus),
+        db.from('commerce_products').select('id, external_id').eq('user_id', c.userId).in('external_id', skus),
+      ])
+      for (const p of s1 || []) bySku.set(String(p.sku), String(p.id))
+      for (const p of s2 || []) if (!bySku.has(String(p.external_id))) bySku.set(String(p.external_id), String(p.id))
+    }
+    const mapped = items.map((i: any) => {
+      const pid = isUuid(i.product_id) ? i.product_id : bySku.get(String(i.sku || i.external_id || ''))
+      return pid ? { product_id: pid, quantity: i.quantity } : { name: i.name, unit_price: i.unit_price, quantity: i.quantity, sku: i.sku || null }
+    })
+    const r = await createOrder({
+      userId: c.userId, actorId: c.actorId, customerPhone: String(b.customer_phone || ''), customerName: b.customer_name || null,
+      language: b.language, items: mapped, currency: b.currency, discountPct: b.discount_pct, notes: b.notes || null,
+      address: b.address && typeof b.address === 'object' ? b.address : null, deliveryFee: b.delivery_fee ?? null,
+      source: 'api', priceListsAllowed: c.access.priceLists, canApprove: false, awaitAddress: b.ask_location === true,
+    })
+    if (b.send_summary === true) await sendOrderSummary(c.userId, r.order.id)
+    return res.status(201).json({ order: publicOrder(r.order, r.items), warnings: r.warnings })
+  } catch (e) { return sendError(res, e, 'v1 orders') }
+}

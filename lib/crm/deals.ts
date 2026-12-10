@@ -584,6 +584,8 @@ export async function updateDeal(ownerId: string, actorId: string | null, id: st
     })
   }
   if (before.status !== after.status && after.status === 'won') await emitDeal(ownerId, 'deal.won', full)
+  // CRM connectors (crm/integrations): sale order / invoice in Odoo, Zoho, Daftra, Qoyod… Never throws.
+  if (before.status !== after.status && after.status === 'won') await import('@/lib/integrations/deals-bridge').then(m => m.crmDealWon(ownerId, full)).catch(() => {})
   if (before.status !== after.status && after.status === 'lost') await emitDeal(ownerId, 'deal.lost', full, { lost_reason: after.lost_reason })
   return full
 }

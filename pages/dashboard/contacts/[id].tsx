@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { RemindMeButton } from '@/components/crm/RemindMe'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import { useRouter } from 'next/router'
@@ -26,6 +27,7 @@ import { useT } from '@/lib/i18n-local'
 import { useAuthStore } from '@/lib/store'
 import dict from '@/locales/dashboard/contact-detail'
 import common from '@/locales/dashboard/common-a'
+import ContactCrmSection from '@/components/crm-support/ContactCrmSection'
 
 type Key = keyof typeof dict.en
 const TYPE_LABELS: Record<string, Key> = {
@@ -324,6 +326,7 @@ export default function ContactDetailPage() {
           actions={
             <>
               <Button icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${id}`}>{t('open_chat')}</Button>
+              <RemindMeButton contactId={String(id)} contactLabel={displayName} variant="button" showProfileLink />
               {canEdit && <Button variant="secondary" icon={PencilIcon} onClick={() => setEditing(true)}>{tc('edit')}</Button>}
               {canEdit && (
                 <Dropdown label={t('more_actions')} align="end"
@@ -560,6 +563,8 @@ export default function ContactDetailPage() {
                 )}
               </div>
             </Card>
+
+            <ContactCrmSection contactId={String(id)} contactName={contact?.name} contactPhone={contact?.phone} />
           </div>
         </div>
       </div>

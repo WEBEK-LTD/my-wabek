@@ -9,6 +9,7 @@ import messages from '@/locales/public/integrations'
 import { PageSeo } from '@/components/seo/PageSeo'
 import { withSeo } from '@/lib/seo/server'
 import { YallappPartner } from '@/components/marketing/YallappPartner'
+import { PublicConnectorsSection } from '@/components/crm-integrations/PublicConnectors'
 
 type Key = keyof typeof messages.en
 
@@ -85,6 +86,8 @@ export default function IntegrationsPage() {
             ))}
           </ul>
         </Section>
+
+        <PublicConnectorsSection />
 
         {/* Official partner: Yallapp */}
         <YallappPartner className="pt-0" />

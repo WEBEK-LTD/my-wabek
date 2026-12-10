@@ -1,0 +1,62 @@
+---
+title: "Selling on WhatsApp"
+description: "Catalog, orders from the chat, payment links, delivery zones, recurring orders and stock alerts."
+section: guides
+order: 14
+slug: guides/commerce
+---
+
+# Selling on WhatsApp
+
+**CRM → Orders, Products, Recurring orders, Delivery zones, Price lists, Sales reports and Store settings** turn your WhatsApp number into a store. Commerce is included in the Pro and Business plans; price lists and discount approval in Business.
+
+## 1. Set up the store
+
+Open **Store settings**:
+
+- **Store & tax** — store name (used in messages), base currency, default customer language, VAT rate and whether prices include VAT, store location (centre of distance-based delivery zones), low-stock threshold and payment reminders.
+- **Currencies** — exchange rates against your base currency, typed by hand or fetched with **Fetch today's rates**. Each order keeps the rate of the day it was placed, so reports stay correct.
+- **Payments** — connect your own merchant accounts: Stripe (cards, Apple Pay), Paymob (Egypt, KSA, UAE, Oman), iyzico (Turkey), Fawry reference codes (Egypt), Moyasar (mada, STC Pay), Tabby and Tamara (buy now, pay later). Copy each provider's **webhook URL** into its dashboard so payments are confirmed automatically. Turn on manual methods — InstaPay, Vodafone Cash, bank transfer, cash on delivery — with your instructions.
+- **Messages** — the WhatsApp message the customer gets for each status (confirmed, paid, shipped, delivered, cancelled, returned), payment links and reminders, in Arabic, English, French and Turkish. Leave a text empty to use the default.
+- **Connections** — WooCommerce REST keys, your Meta catalog ID (Cloud API numbers).
+
+> **Note:** Cloud API numbers can only message a customer who has not written in 24 hours with an approved template. For each message you can name an approved template; its body variables are `{{1}}` customer name, `{{2}}` order number, `{{3}}` amount and `{{4}}` link or date. See [the 24-hour window](/docs/getting-started/messaging-window).
+
+## 2. Add products
+
+In **Products** add products by hand, or **Sync store** to import from WooCommerce or the Wix site linked to WABEK. Turn on **Track stock** to reserve stock with each order and get a notification at the low-stock threshold. Other systems can push products with the [Commerce API](/docs/api/commerce).
+
+To send products in a chat, open the conversation and use **Send products** in the customer panel. With a Cloud API number and a Meta catalog (each product has its **Meta catalog retailer ID**), WhatsApp shows a native product message and the customer can add to cart and order. Otherwise WABEK sends a card with the image, price, description and link.
+
+## 3. Orders
+
+Orders come from:
+
+- **The WhatsApp cart** — the customer orders from your catalog; WABEK creates the order, sends the summary and asks for their location.
+- **The inbox** — **New order** in the customer panel: pick products, quantities, discount, address.
+- **The dashboard** — **Orders → New order**.
+- **Your stores and other systems** — the [Commerce API](/docs/api/commerce).
+
+When the customer shares a location in WhatsApp, it becomes the delivery address of their latest order and the matching **delivery zone** sets the fee. Zones are a distance from the store, a drawn area (polygon), or a list of cities; the first matching zone wins and can be free above an amount.
+
+Move an order through **new → confirmed → paid → shipped → delivered** (or cancelled / returned) from the order page; the customer gets the message for each status. Cancelling or returning puts reserved stock back.
+
+## 4. Getting paid
+
+On the order page, **Request payment** sends a payment link, a Fawry code or transfer instructions on WhatsApp. Each order has a **payment reference** (like `WB1048K7`) the customer writes in manual transfers, so receipts can be matched to the order. Provider webhooks mark the order paid automatically; manual payments are confirmed with **Mark as received**.
+
+**Installments** split what is left to pay into dates; the customer is reminded before each date and when one is late (with a fresh payment link when a card provider is connected).
+
+## 5. Recurring orders and alerts
+
+**Recurring orders** repeat a delivery every few days, weeks or months. The customer gets a reminder before each delivery and the order is created on the day. They can reply **PAUSE** or **RESUME** (also إيقاف / استئناف).
+
+Customers can reply **NOTIFY &lt;code&gt;** when a product is out of stock, or **PRICE &lt;code&gt;** to hear about a price drop; they get a WhatsApp message when it happens. Waiting customers are listed in **Products → Customer alerts**.
+
+## 6. Price lists (Business)
+
+**Price lists** give wholesale, retail or VIP customers a percentage off or fixed prices per product, from a minimum quantity. Customers on a list get its prices on every order. In **Store settings** you can require a manager's approval for discounts above a percentage; owners and team admins approve on the order page.
+
+## Team access
+
+Team members need the **Commerce** section in their permissions (Team → member). Only the owner or a team admin can change store settings and payment keys.

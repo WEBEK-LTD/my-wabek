@@ -76,6 +76,36 @@ final class Api_Client {
 	}
 
 	/**
+	 * Abandoned cart for WABEK CRM cart recovery: POST /api/v1/growth/carts.
+	 *
+	 * @param array $body cart_id, phone, name, total, currency, items, cart_url, language.
+	 * @return array
+	 */
+	public function crm_cart( array $body ) {
+		return $this->request( 'POST', '/api/v1/growth/carts', $body );
+	}
+
+	/**
+	 * Order for WABEK CRM (points, coupons, referrals, reviews, recovered carts): POST /api/v1/growth/purchases.
+	 *
+	 * @param array $body order_id, status (placed|paid), phone, name, amount, currency, coupon_code.
+	 * @return array
+	 */
+	public function crm_order( array $body ) {
+		return $this->request( 'POST', '/api/v1/growth/purchases', $body );
+	}
+
+	/**
+	 * Sends an order to the COD confirmation bot: POST /api/v1/orders.
+	 *
+	 * @param array $body Order fields (see the WABEK API docs).
+	 * @return array Result; data.order on success.
+	 */
+	public function create_order( array $body ) {
+		return $this->request( 'POST', '/api/v1/orders', $body );
+	}
+
+	/**
 	 * Delivery status of a sent message: GET /api/v1/message-status?id=…
 	 *
 	 * @param string $message_id Platform message id.

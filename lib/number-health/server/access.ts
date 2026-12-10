@@ -3,11 +3,9 @@
 // migration 130; before it runs every feature reads as "not on this plan".
 import type { NextApiResponse } from 'next'
 import { getUserPlanOrThrow } from '@/lib/middleware'
+import { NH_PLAN_FEATURES } from '../plan-fields'
 
-export const NH_FEATURES = [
-  'allow_number_health', 'allow_warmup', 'allow_send_rules',
-  'allow_template_assistant', 'allow_messaging_cost', 'allow_best_send_time', 'allow_ab_tests',
-] as const
+export const NH_FEATURES = NH_PLAN_FEATURES
 export type NhFeature = (typeof NH_FEATURES)[number]
 
 /** Lowest plan tier that has each feature (shown on the upgrade card). */

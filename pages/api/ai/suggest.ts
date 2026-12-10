@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { clampMaxTokens, clampTemperature, consumeAiQuota, getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { finishKbAnswer, kbForMessage } from '@/lib/crm-support/kb'
 
 /**
  * POST /api/ai/suggest { conversation_id } | { contact_id, instance_id? }
@@ -109,8 +110,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const company = String(cfg.company_name || 'our company').slice(0, 200)
   const base = (cfg.system_prompt && String(cfg.system_prompt).slice(0, 8000)) ||
     `You are a helpful customer support assistant for ${company}. Be friendly and concise.`
+  // Knowledge base articles relevant to the customer's last message (CRM support).
+  const lastInbound = [...history].reverse().find(m => m.direction === 'inbound')?.content || ''
+  const kb = await kbForMessage(ownerId, lastInbound).catch(() => null)
   const systemPrompt = `${base}\n\nYou are drafting the next reply a human support agent will send on WhatsApp. ` +
-    'Reply in the language the customer uses. Output only the message text — no quotes, labels or explanations.'
+    'Reply in the language the customer uses. Output only the message text — no quotes, labels or explanations.' +
+    (kb?.context ? `\n\n${kb.context}` : '')
   const transcript = history
     .map(m => `${m.direction === 'inbound' ? 'Customer' : 'Agent'}: ${m.content}`)
     .join('\n')
@@ -127,8 +132,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         { role: 'user', content: `${contact.name ? `Customer name: ${String(contact.name).slice(0, 100)}\n\n` : ''}${transcript}\n\nWrite the agent's next reply.` },
       ],
     })
-    const reply = completion.choices?.[0]?.message?.content?.trim()
-    if (!reply) return res.status(502).json({ error: 'AI returned no suggestion' })
+    const raw = completion.choices?.[0]?.message?.content?.trim()
+    if (!raw) return res.status(502).json({ error: 'AI returned no suggestion' })
+    const reply = finishKbAnswer(raw, kb)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json({ suggestion: reply, reply })
   } catch (e: any) {
