@@ -482,6 +482,13 @@ const fr: Record<string, string> = {
   feature_allow_white_label: 'Marque blanche',
   feature_allow_sub_accounts: 'Sous-comptes',
   feature_allow_reseller: 'Programme revendeur',
+  // CRM support desk (crm/support)
+  nav_crm: 'CRM',
+  sub_crm_tickets: 'Tickets',
+  sub_crm_csat: 'Satisfaction (CSAT)',
+  sub_crm_kb: 'Base de connaissances',
+  sub_crm_contracts: 'Contrats',
+  sub_crm_warranties: 'Garanties',
 }
 
 export default fr

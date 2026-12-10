@@ -482,6 +482,13 @@ const ar: Record<string, string> = {
   feature_allow_white_label: 'العلامة البيضاء',
   feature_allow_sub_accounts: 'الحسابات الفرعية',
   feature_allow_reseller: 'برنامج الموزّعين',
+  // CRM support desk (crm/support)
+  nav_crm: 'إدارة العملاء',
+  sub_crm_tickets: 'التذاكر',
+  sub_crm_csat: 'رضا العملاء',
+  sub_crm_kb: 'قاعدة المعرفة',
+  sub_crm_contracts: 'العقود',
+  sub_crm_warranties: 'الضمانات',
 }
 
 export default ar

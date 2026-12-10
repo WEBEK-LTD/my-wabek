@@ -482,6 +482,13 @@ const tr: Record<string, string> = {
   feature_allow_white_label: 'Beyaz etiket',
   feature_allow_sub_accounts: 'Alt hesaplar',
   feature_allow_reseller: 'Bayilik programı',
+  // CRM support desk (crm/support)
+  nav_crm: 'CRM',
+  sub_crm_tickets: 'Talepler',
+  sub_crm_csat: 'Memnuniyet (CSAT)',
+  sub_crm_kb: 'Bilgi bankası',
+  sub_crm_contracts: 'Sözleşmeler',
+  sub_crm_warranties: 'Garantiler',
 }
 
 export default tr

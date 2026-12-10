@@ -26,6 +26,7 @@ import { useT } from '@/lib/i18n-local'
 import { useAuthStore } from '@/lib/store'
 import dict from '@/locales/dashboard/contact-detail'
 import common from '@/locales/dashboard/common-a'
+import ContactCrmSection from '@/components/crm-support/ContactCrmSection'
 
 type Key = keyof typeof dict.en
 const TYPE_LABELS: Record<string, Key> = {
@@ -560,6 +561,8 @@ export default function ContactDetailPage() {
                 )}
               </div>
             </Card>
+
+            <ContactCrmSection contactId={String(id)} contactName={contact?.name} contactPhone={contact?.phone} />
           </div>
         </div>
       </div>

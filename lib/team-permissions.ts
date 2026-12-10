@@ -17,6 +17,7 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
+  'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -140,3 +141,13 @@ export function canOpenPath(path: string, perms: PermissionMap | null | undefine
   const g = groupForPath(path)
   return !g || perms[g] !== 'none'
 }
+
+// ── CRM support desk (tickets, CSAT, knowledge base, contracts, files, warranties) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/tickets': 'support',
+  '/dashboard/csat': 'support',
+  '/dashboard/knowledge-base': 'support',
+  '/dashboard/contracts': 'support',
+  '/dashboard/warranties': 'support',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.support = 'edit'

@@ -70,6 +70,16 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     items: [{ href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' }],
   },
   {
+    id: 'crm', labelKey: 'nav_crm', icon: LifebuoyIcon,
+    items: [
+      { href: '/dashboard/tickets', labelKey: 'sub_crm_tickets', feature: 'allow_helpdesk' },
+      { href: '/dashboard/csat', labelKey: 'sub_crm_csat', feature: 'allow_csat' },
+      { href: '/dashboard/knowledge-base', labelKey: 'sub_crm_kb', feature: 'allow_knowledge_base' },
+      { href: '/dashboard/contracts', labelKey: 'sub_crm_contracts', feature: 'allow_esign' },
+      { href: '/dashboard/warranties', labelKey: 'sub_crm_warranties', feature: 'allow_warranties' },
+    ],
+  },
+  {
     id: 'integrations', labelKey: 'nav_integrations', icon: PuzzlePieceIcon,
     items: [
       { href: '/dashboard/instances', labelKey: 'sub_numbers' },
