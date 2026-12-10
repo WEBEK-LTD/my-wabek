@@ -1,0 +1,172 @@
+// Knowledge base retrieval (pure). Articles are few per account (hundreds at
+// most), so ranking happens in memory with a small BM25 over title, tags and
+// body. Works for Arabic, French, Turkish and English without a stemmer:
+// text is normalised (case, diacritics, Arabic letter variants) and matched on
+// whole tokens plus prefixes (so "invoices" finds "invoice").
+
+export interface KbDoc {
+  id: string
+  title: string
+  body: string
+  tags?: string[] | null
+  language?: string | null
+  slug?: string | null
+  category_name?: string | null
+}
+
+export interface KbHit<D extends KbDoc = KbDoc> { doc: D; score: number; snippet: string }
+
+const STOP = new Set([
+  // en
+  'a', 'an', 'the', 'is', 'are', 'was', 'be', 'to', 'of', 'in', 'on', 'for', 'and', 'or', 'it', 'i', 'you', 'we', 'my', 'your',
+  'do', 'does', 'can', 'how', 'what', 'when', 'where', 'why', 'with', 'this', 'that', 'me', 'please', 'hi', 'hello', 'thanks',
+  // fr
+  'le', 'la', 'les', 'un', 'une', 'des', 'de', 'du', 'et', 'ou', 'est', 'je', 'vous', 'nous', 'mon', 'ma', 'mes', 'pour', 'avec', 'comment', 'bonjour', 'merci',
+  // tr
+  've', 'bir', 'bu', 'da', 'de', 'mi', 'mı', 'ne', 'nasıl', 'için', 'ile', 'ben', 'siz', 'merhaba', 'teşekkürler',
+  // ar (normalised forms)
+  'في', 'من', 'على', 'الى', 'عن', 'ان', 'هل', 'ما', 'ماذا', 'كيف', 'متى', 'اين', 'لماذا', 'هذا', 'هذه', 'انا', 'انت', 'نحن', 'مع', 'او', 'و', 'يا', 'مرحبا', 'شكرا', 'السلام', 'عليكم',
+])
+
+/** Lower-case, strip Latin/Arabic diacritics and tatweel, unify Arabic letter variants. */
+export function normalizeText(s: string): string {
+  return (s || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')            // Latin accents
+    .replace(/[ً-ٰٟـ]/g, '') // Arabic harakat, dagger alef, tatweel
+    .replace(/[إأآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/ı/g, 'i')
+}
+
+/** Tokens of a text (letters/digits runs, ≥2 chars, minus stop words; Arabic "ال" prefix dropped). */
+export function tokenize(s: string): string[] {
+  const out: string[] = []
+  for (const raw of normalizeText(s).split(/[^\p{L}\p{N}]+/u)) {
+    let w = raw
+    if (/^[؀-ۿ]/.test(w)) {
+      if (w.length > 4 && (w.startsWith('ال') || w.startsWith('وال') || w.startsWith('بال') || w.startsWith('لل'))) w = w.replace(/^(و?ال|بال|لل)/, '')
+    }
+    if (w.length < 2 || STOP.has(w)) continue
+    out.push(w)
+  }
+  return out
+}
+
+/** Markdown/HTML to plain text for indexing, snippets and AI prompts. */
+export function plainText(body: string): string {
+  return (body || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_`~|-]{1,}/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const termMatch = (q: string, t: string) => t === q || (q.length >= 4 && t.startsWith(q) && t.length - q.length <= 3) || (t.length >= 4 && q.startsWith(t) && q.length - t.length <= 3)
+
+/**
+ * Rank documents for a query. `minScore` drops weak matches (used when the
+ * answer is sent automatically, so the AI isn't fed unrelated articles).
+ */
+export function rankArticles<D extends KbDoc>(docs: D[], query: string, opts: { limit?: number; minScore?: number; language?: string | null } = {}): KbHit<D>[] {
+  const qTerms = Array.from(new Set(tokenize(query))).slice(0, 24)
+  if (!qTerms.length || !docs.length) return []
+  const indexed = docs.map(doc => {
+    const title = tokenize(doc.title)
+    const tags = (doc.tags || []).flatMap(t => tokenize(t))
+    const body = tokenize(plainText(doc.body))
+    return { doc, title, tags, body, len: title.length * 3 + tags.length * 2 + body.length }
+  })
+  const avgLen = indexed.reduce((s, d) => s + d.len, 0) / indexed.length || 1
+  const N = indexed.length
+  const df = new Map<string, number>()
+  for (const q of qTerms) df.set(q, indexed.filter(d => d.title.some(t => termMatch(q, t)) || d.tags.some(t => termMatch(q, t)) || d.body.some(t => termMatch(q, t))).length)
+
+  const k1 = 1.2, b = 0.75
+  const hits: KbHit<D>[] = []
+  for (const d of indexed) {
+    let score = 0, matched = 0
+    for (const q of qTerms) {
+      const tf = d.title.filter(t => termMatch(q, t)).length * 3 + d.tags.filter(t => termMatch(q, t)).length * 2 + d.body.filter(t => termMatch(q, t)).length
+      if (!tf) continue
+      matched++
+      const n = df.get(q) || 0
+      const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5))
+      score += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (d.len / avgLen))))
+    }
+    if (!matched) continue
+    score *= 0.5 + 0.5 * (matched / qTerms.length) // coverage of the question
+    if (opts.language && d.doc.language && d.doc.language === opts.language) score *= 1.15
+    hits.push({ doc: d.doc, score: Math.round(score * 1000) / 1000, snippet: snippetFor(d.doc.body, qTerms) })
+  }
+  return hits
+    .filter(h => h.score >= (opts.minScore ?? 0))
+    .sort((a, b2) => b2.score - a.score)
+    .slice(0, opts.limit ?? 5)
+}
+
+/** ~240 chars of the body around the first matching term. */
+export function snippetFor(body: string, qTerms: string[], size = 240): string {
+  const text = plainText(body)
+  if (text.length <= size) return text
+  const norm = normalizeText(text)
+  let at = -1
+  for (const q of qTerms) { const i = norm.indexOf(q); if (i >= 0 && (at < 0 || i < at)) at = i }
+  const start = Math.max(0, at < 0 ? 0 : at - Math.floor(size / 3))
+  const piece = text.slice(start, start + size).trim()
+  return `${start > 0 ? '… ' : ''}${piece}${start + size < text.length ? ' …' : ''}`
+}
+
+/**
+ * Knowledge-base block for an AI system prompt. Each article is numbered so
+ * the model can cite it as [KB1], [KB2]…; bodies are clipped to keep the
+ * prompt small.
+ */
+export function kbPromptContext(hits: KbHit[], opts: { maxCharsPerDoc?: number; publicUrl?: (d: KbDoc) => string | null } = {}): string {
+  if (!hits.length) return ''
+  const max = opts.maxCharsPerDoc ?? 1500
+  const blocks = hits.map((h, i) => {
+    const url = opts.publicUrl?.(h.doc)
+    const body = plainText(h.doc.body)
+    return `[KB${i + 1}] ${h.doc.title}${url ? ` (${url})` : ''}\n${body.length > max ? body.slice(0, max) + ' …' : body}`
+  })
+  return [
+    'KNOWLEDGE BASE — answer from these articles when they cover the question. Cite the article you used as [KB1], [KB2]… at the end of the sentence (the customer sees the citation). If they do not cover the question, do not invent an answer: say a team member will follow up.',
+    ...blocks,
+  ].join('\n\n')
+}
+
+/** Article ids cited in an AI answer ("[KB2]" → hits[1]). */
+export function citedArticles<D extends KbDoc>(answer: string, hits: KbHit<D>[]): D[] {
+  const ids = new Set<number>()
+  for (const m of (answer || '').matchAll(/\[KB(\d{1,2})\]/g)) ids.add(Number(m[1]) - 1)
+  return Array.from(ids).filter(i => i >= 0 && i < hits.length).map(i => hits[i].doc)
+}
+
+/** Replace [KBn] markers with the article title (and link) before the text goes to WhatsApp. */
+export function renderCitations<D extends KbDoc>(answer: string, hits: KbHit<D>[], publicUrl?: (d: D) => string | null): string {
+  const cited = new Set<number>()
+  const text = (answer || '').replace(/\s*\[KB(\d{1,2})\]/g, (_m, n: string) => { const i = Number(n) - 1; if (hits[i]) cited.add(i); return '' }).trim()
+  if (!cited.size) return text
+  const refs = Array.from(cited).sort().map(i => {
+    const url = publicUrl?.(hits[i].doc)
+    return `📄 ${hits[i].doc.title}${url ? `\n${url}` : ''}`
+  })
+  return `${text}\n\n${refs.join('\n')}`
+}
+
+/** URL-friendly slug (keeps Arabic letters; falls back to a short id). */
+export function slugify(s: string, fallback = ''): string {
+  const slug = normalizeText(s)
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+  return slug || fallback
+}
