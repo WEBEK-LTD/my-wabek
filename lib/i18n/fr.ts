@@ -487,6 +487,8 @@ const fr: Record<string, string> = {
   feature_allow_white_label: 'Marque blanche',
   feature_allow_sub_accounts: 'Sous-comptes',
   feature_allow_reseller: 'Programme revendeur',
+  feature_allow_crm: 'CRM',
+  feature_allow_crm_dedupe: 'Détection et fusion des doublons',
 }
 
 export default fr

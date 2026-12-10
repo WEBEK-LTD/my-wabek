@@ -497,6 +497,8 @@ const en: Record<string, string> = {
   feature_allow_white_label: 'White label',
   feature_allow_sub_accounts: 'Sub-accounts',
   feature_allow_reseller: 'Reseller program',
+  feature_allow_crm: 'CRM',
+  feature_allow_crm_dedupe: 'Duplicate detection and merge',
 }
 
 export default en

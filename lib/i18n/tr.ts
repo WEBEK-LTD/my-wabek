@@ -487,6 +487,8 @@ const tr: Record<string, string> = {
   feature_allow_white_label: 'Beyaz etiket',
   feature_allow_sub_accounts: 'Alt hesaplar',
   feature_allow_reseller: 'Bayilik programı',
+  feature_allow_crm: 'CRM',
+  feature_allow_crm_dedupe: 'Yinelenenleri bulma ve birleştirme',
 }
 
 export default tr

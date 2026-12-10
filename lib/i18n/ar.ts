@@ -487,6 +487,8 @@ const ar: Record<string, string> = {
   feature_allow_white_label: 'العلامة البيضاء',
   feature_allow_sub_accounts: 'الحسابات الفرعية',
   feature_allow_reseller: 'برنامج الموزّعين',
+  feature_allow_crm: 'إدارة العملاء',
+  feature_allow_crm_dedupe: 'اكتشاف المكررات ودمجها',
 }
 
 export default ar
