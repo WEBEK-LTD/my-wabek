@@ -87,6 +87,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[inbox] update error:', error.message)
       return res.status(500).json({ error: 'Failed to update conversation' })
     }
+    // CRM growth: optional review request after a closed conversation (lib/growth).
+    if (status === 'resolved' && data?.contact_id) await (await import('@/lib/growth/inbound')).onConversationClosed({ userId: ownerId, contactId: data.contact_id })
     return res.status(200).json({ conversation: data })
   }
 

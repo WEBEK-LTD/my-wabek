@@ -122,3 +122,8 @@ test('template rendering', () => {
   assert.equal(renderTemplate('Hi {{name}}!\n\n{{missing}}\n\nYou have {{ points }} points', { name: 'Sara', points: 120 }), 'Hi Sara!\n\nYou have 120 points')
   assert.equal(firstName('  Sara Ali '), 'Sara')
 })
+
+test('random codes use the safe alphabet', async () => {
+  const { randomCode } = await import('../../lib/growth/core/loyalty-core.ts')
+  for (let i = 0; i < 50; i++) assert.match(randomCode(7), /^[A-HJ-NP-Z2-9]{7}$/)
+})

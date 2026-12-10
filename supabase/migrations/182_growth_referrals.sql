@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS public.referral_codes (
   revenue        numeric(14,2) NOT NULL DEFAULT 0,
   created_at     timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS referral_codes_user_code_key ON public.referral_codes (user_id, upper(code));
+-- Codes are unique across accounts: the public link is /ref/<code>.
+CREATE UNIQUE INDEX IF NOT EXISTS referral_codes_code_key ON public.referral_codes (upper(code));
 CREATE UNIQUE INDEX IF NOT EXISTS referral_codes_user_phone_key ON public.referral_codes (user_id, phone);
 CREATE INDEX IF NOT EXISTS referral_codes_leaderboard_idx ON public.referral_codes (user_id, conversions DESC, signups DESC);
 

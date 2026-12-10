@@ -224,6 +224,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
+        // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
+        if (data.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break
 
         // Bot replies — automation → chatbot → AI, at most one of them
         // answers. Long delays and AI replies that do not fit in the time

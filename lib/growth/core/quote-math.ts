@@ -100,3 +100,9 @@ export function isExpired(validUntil: string | null | undefined, now = new Date(
   const end = new Date(`${validUntil.slice(0, 10)}T23:59:59.999Z`)
   return end.getTime() < now.getTime()
 }
+
+/** Money in the quote's language (Arabic keeps Latin digits, like the dashboard). */
+export function formatMoney(n: number, currency: string, lang: string): string {
+  const locale = lang === 'ar' ? 'ar-u-nu-latn' : lang === 'en' ? 'en-GB' : lang
+  try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(n) } catch { return `${n.toFixed(2)} ${currency}` }
+}
