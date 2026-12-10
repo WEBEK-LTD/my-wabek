@@ -130,7 +130,7 @@ Marking appointments **No-show** in the calendar keeps the score accurate.
 
 ## 11. Queue with QR
 
-In **CRM → Queue**, create a line (for example "Reception") with a ticket prefix, an average service time and when to warn customers (default: 3 people ahead). Print or show its **QR code**; it opens `https://waabek.com/q/…`.
+In **CRM → Queue**, create a line (for example "Reception") with a ticket prefix, an average service time and when to warn customers (default: 3 people ahead). Print or show its **QR code**; it opens `https://waabek.com/queue/…`.
 
 1. The customer scans, enters a name and WhatsApp number and gets a number such as `A-007`, plus a WhatsApp message with their place and a live page.
 2. They receive "3 ahead of you", "you're next" and "it's your turn" as the line moves.

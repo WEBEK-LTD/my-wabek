@@ -3,8 +3,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { rateLimitAsync } from '@/lib/middleware'
 import { SLUG_RE, depositFor } from './core'
-import { paymentsConfigured } from './payments'
 import { NotMigrated, planAccess, withDefaults, type Access, type Settings, type ServiceRow } from './server'
+export { paymentsConfigured } from './payments'
 
 export const publicReadLimit = rateLimitAsync({ maxRequests: 120, windowMs: 60_000 })
 export const publicWriteLimit = rateLimitAsync({ maxRequests: 10, windowMs: 60_000 })
@@ -30,8 +30,8 @@ export function businessOut(s: Settings) {
   }
 }
 
-export function serviceOut(s: ServiceRow & { staff_ids: string[] }, settings: Settings, access: Access) {
-  const deposits = access.deposits && paymentsConfigured(settings.user_id, settings)
+/** `deposits` = the plan allows deposits and a payment provider is set up (paymentsConfigured). */
+export function serviceOut(s: ServiceRow & { staff_ids: string[] }, settings: Settings, deposits: boolean) {
   return {
     id: s.id, name: s.name, description: s.description, duration_min: s.duration_min, price: Number(s.price) || 0,
     color: s.color, staff_ids: s.staff_ids, deposit: deposits ? depositFor(settings, s) : 0,

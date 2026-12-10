@@ -18,6 +18,7 @@ import {
 } from '@/lib/campaign-throughput'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
+import { createCampaignGate, type GateDecision, type SendOverride } from '@/lib/number-health/server/campaign-gate'
 
 export const config = {
   api: {
@@ -314,7 +315,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // contact that already got an outbound message on this instance since the
     // campaign started; after this batch the keyset cursor takes over.
     let legacySkip: Set<string> | null = null
-    if (!isFreshStart && !meta.last_contact_id && Number(meta.offset) > 0) {
+    if (!isFreshStart && !meta.last_contact_id && Number(meta.offset) > 0 && !meta.deferred_phase) {
       legacySkip = new Set<string>()
       const since = campaign.started_at || campaign.created_at
       for (let from = 0; ; from += 1000) {
@@ -418,27 +419,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // template" setting, else MARKETING (marketing_offer, renamable). Resolved
     // at send time and never saved onto the campaign, so changing the setting
     // applies to campaigns that did not pick a template.
-    const campaignTemplate: string | null = isWAWeb ? null : (campaign.template_name || await getTemplateName('MARKETING', 'campaign'))
-    if (campaignTemplate && runMeta.template_used !== campaignTemplate) runMeta = { ...runMeta, template_used: campaignTemplate }
+    const campaignTemplateBase: string | null = isWAWeb ? null : (campaign.template_name || await getTemplateName('MARKETING', 'campaign'))
+    if (campaignTemplateBase && runMeta.template_used !== campaignTemplateBase) runMeta = { ...runMeta, template_used: campaignTemplateBase }
 
     const delayMs = Math.max(0, Number(campaign.delay_seconds) || 3) * 1000
     // Deadline counted from the start of this request (the function limit is too).
     const elapsed = () => Date.now() - handlerStartedAt
     let processedInBatch = 0
-    let stopReason: 'exhausted' | 'status' | 'lost_lease' | 'budget' | 'plan_limit' = 'budget'
+    let stopReason: 'exhausted' | 'status' | 'lost_lease' | 'budget' | 'plan_limit' | 'gate' = 'budget'
     let externalStatus: string | null = null
 
+    // Warm-up cap, budget, quiet hours / Ramadan, best send time, A/B test (lib/number-health).
+    const gate = await createCampaignGate({ db, userId, campaign, instance, isWAWeb, totalContacts })
+    let gateStop: Extract<GateDecision, { kind: 'stop' }> | null = null
+
     const fetchPage = async (after: string | null): Promise<CampaignContact[]> => {
+      if (gate.deferredPhase) return gate.fetchDeferredPage(after, CONTACT_PAGE_SIZE)
       let q = applyCampaignFilter(db.from('contacts').select('id, phone, name, variables')
         .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false), filter)
       if (after) q = q.gt('id', after)
       const { data, error } = await q.order('id', { ascending: true }).limit(CONTACT_PAGE_SIZE)
       if (error) throw new Error(`contacts query failed: ${error.message}`)
+      await gate.prepare((data || []) as CampaignContact[])
       return (data || []) as CampaignContact[]
     }
 
-    const templateLang: string | null = campaign.template_language || meta.template_language || null
-    const templateVars: string[] = Array.isArray(campaign.template_variables) ? campaign.template_variables.map(String) : []
+    const templateLangBase: string | null = campaign.template_language || meta.template_language || null
+    const templateVarsBase: string[] = Array.isArray(campaign.template_variables) ? campaign.template_variables.map(String) : []
     const paramNames: string[] | null = Array.isArray(meta.template_param_names) ? meta.template_param_names : null
     const explicitVars = meta.template_variables_explicit === true
     const headerFormat: string | null = typeof meta.template_header_format === 'string' ? meta.template_header_format : null
@@ -460,7 +467,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     /** Send to one contact. Returns 'plan_limit' when the plan's monthly limit stops the campaign (nothing recorded). */
-    const sendOne = async (contact: CampaignContact): Promise<'sent' | 'failed' | 'plan_limit'> => {
+    const sendOne = async (contact: CampaignContact, ov: SendOverride = {}): Promise<'sent' | 'failed' | 'plan_limit' | 'budget_cap'> => {
+      // A/B variant B overrides the message / template (same header and buttons).
+      const campaignTemplate = ov.templateName || campaignTemplateBase
+      const templateLang = ov.templateLanguage || templateLangBase
+      const templateVars = ov.templateVariables || templateVarsBase
       const rawPhone = contact.phone || ''
       if (rawPhone.includes('@lid') || rawPhone.includes('@newsletter') || rawPhone.includes('@broadcast')) {
         await recordFailure(contact, 'Invalid phone number', 'text', { code: 'invalid_phone' })
@@ -477,7 +488,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       try {
         // Build personalized message ({{name}}, {{phone}}, {{<variable>}})
         const vars = { name: contact.name, phone: cleanPhone, variables: contact.variables }
-        const msg = personalize(campaign.message || '', vars).trim()
+        const msg = personalize(ov.message ?? campaign.message ?? '', vars).trim()
         let r: { messageId: string | null; error?: string; blocked?: string }
 
         if (isWAWeb) {
@@ -534,6 +545,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // The plan's monthly message limit: pause the campaign instead of
         // failing every remaining contact (MESSAGE_LIMIT_MODE=enforce only).
         if (r.blocked === 'plan_limit') return 'plan_limit'
+        if (r.blocked === 'budget_cap') return 'budget_cap'
         // smartSend reports failures via `error` instead of throwing
         if (r.error && !r.messageId) {
           await recordFailure(contact, r.error, payloadType, r.blocked ? { code: r.blocked } : {})
@@ -585,8 +597,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           if (!st.ours) { stopReason = 'lost_lease'; break outer }
           if (st.status !== 'running') { stopReason = 'status'; externalStatus = st.status; break outer }
 
-          const outcome = await sendOne(contact)
+          const decision = gate.active ? await gate.beforeSend(contact) : { kind: 'send' as const }
+          if (decision.kind === 'stop') { stopReason = 'gate'; gateStop = decision; break outer }
+          if (decision.kind === 'defer') {
+            // Not now for this recipient (quiet hours / Ramadan / best time): parked, sent in a later pass.
+            await gate.defer(contact, decision)
+            cursor = contact.id
+            processedInBatch++
+            if (!(await writeMeta({ last_progress_at: new Date().toISOString() }))) { stopReason = 'lost_lease'; break outer }
+            continue
+          }
+          const outcome = await sendOne(contact, gate.overrides(decision.variant))
           if (outcome === 'plan_limit') { stopReason = 'plan_limit'; break outer }
+          if (outcome === 'budget_cap') { stopReason = 'gate'; gateStop = { kind: 'stop', reason: 'budget_cap' }; break outer }
+          if (gate.active) await gate.afterSend(contact, outcome, decision.variant)
           cursor = contact.id
           processedTotal++
           processedInBatch++
@@ -616,6 +640,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const counters = async () => {
         const { data } = await db.from('campaigns').select('sent_count, failed_count').eq('id', id).maybeSingle()
         return { sent: Number(data?.sent_count) || 0, failed: Number(data?.failed_count) || 0 }
+      }
+
+      // Recipients parked for later (quiet hours / best time): reschedule instead of completing.
+      if (stopReason === 'exhausted' && gate.active) {
+        const next = await gate.onExhausted()
+        if (next) { cursor = null; stopReason = 'gate'; gateStop = { kind: 'stop', reason: 'deferred', resumeAt: next.resumeAt } }
+      }
+
+      if (stopReason === 'gate' && gateStop) {
+        const resumeAt = gateStop.resumeAt ? gateStop.resumeAt.toISOString() : null
+        await writeMeta(
+          { lock_until: null, run_id: null, continuation: false, paused_reason: gateStop.reason, resume_at: resumeAt, deferred_phase: gate.deferredPhase || undefined },
+          resumeAt ? { status: 'scheduled', scheduled_at: resumeAt } : { status: 'paused' }, ['running'])
+        const { sent, failed } = await counters()
+        console.log(`[Campaign] ${resumeAt ? 'RESCHEDULED' : 'PAUSED'} (${gateStop.reason}) id=${id} at ${processedTotal}/${totalContacts}${resumeAt ? ` until ${resumeAt}` : ''}`)
+        return res.status(200).json({
+          success: true, sent, failed, done: false, status: resumeAt ? 'scheduled' : 'paused', code: gateStop.reason,
+          resume_at: resumeAt, offset: processedTotal, total: totalContacts,
+        })
       }
 
       if (stopReason === 'exhausted') {

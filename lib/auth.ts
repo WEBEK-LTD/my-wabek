@@ -304,6 +304,10 @@ export type MemberArea =
   | 'campaigns' | 'automation' | 'chatbot' | 'ai' | 'segments' | 'links'
   | 'instances' | 'settings' | 'integrations' | 'team' | 'billing'
   | 'crm'
+  | 'commerce'
+  | 'connectors'
+  | 'growth'
+  | 'send_quality'
   | 'appointments'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
@@ -315,6 +319,10 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   instances: 'numbers',
   integrations: 'integrations',
   crm: 'crm',
+  commerce: 'commerce',
+  connectors: 'connectors',
+  growth: 'growth',
+  send_quality: 'send_quality',
   appointments: 'appointments',
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])

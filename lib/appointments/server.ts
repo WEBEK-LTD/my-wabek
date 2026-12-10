@@ -451,7 +451,7 @@ export async function bookAppointment(db: DB, userId: string, settings: Settings
   const highRisk = settings.no_show_protection && input.source !== 'dashboard' && risk.score >= settings.no_show_threshold
 
   // Deposit: settings / service override, or forced for high-risk customers (#108).
-  const canCharge = access.deposits && paymentsConfigured(userId, settings) && input.source !== 'api'
+  const canCharge = access.deposits && await paymentsConfigured(db, userId, settings) && input.source !== 'api'
   let deposit = 0
   if (canCharge) {
     if (input.source === 'dashboard') deposit = input.requestDeposit ? depositFor(settings, service, { force: true }) : 0

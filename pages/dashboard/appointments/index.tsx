@@ -194,7 +194,7 @@ function Calendar({ o }: { o: SchedulingOverview }) {
 
       {canEdit && (
         <NewAppointmentModal open={!!creating} onClose={() => setCreating(null)} initial={creating} services={services.data?.services || []} staff={staffQ.data?.staff || []}
-          tz={tz} currency={o.settings?.currency || 'USD'} depositsReady={!!o.access.deposits && !!o.settings?.stripe_configured}
+          tz={tz} currency={o.settings?.currency || 'USD'} depositsReady={!!o.access.deposits && !!o.settings?.payments_ready}
           depositSettings={{ deposit_type: o.settings?.deposit_type, deposit_value: Number(o.settings?.deposit_value) || 0 }} />
       )}
       <AppointmentPanel id={selected} onClose={() => setSelected(null)} services={serviceMap} staff={staffQ.data?.staff || []} tz={tz} canEdit={canEdit} />

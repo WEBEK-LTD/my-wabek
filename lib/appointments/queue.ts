@@ -1,6 +1,6 @@
 // CRM scheduling — queue / turn system with QR (roadmap #76). Server-side.
 //
-// A customer scans the line's QR code (/q/<line token>), leaves a name and
+// A customer scans the line's QR code (/queue/<line token>), leaves a name and
 // WhatsApp number and gets today's next number. They become a contact, get
 // their number on WhatsApp, then "N ahead of you" (line.notify_ahead), "you
 // are next" and "it is your turn" as staff call tickets from the dashboard.
@@ -19,8 +19,8 @@ export interface TicketRow {
   notified_ahead: boolean; notified_next: boolean; called_at: string | null; finished_at: string | null; created_at: string
 }
 
-export const ticketUrl = (t: Pick<TicketRow, 'public_token'>) => publicUrl(`/q/t/${t.public_token}`)
-export const lineUrl = (l: Pick<LineRow, 'token'>) => publicUrl(`/q/${l.token}`)
+export const ticketUrl = (t: Pick<TicketRow, 'public_token'>) => publicUrl(`/queue/t/${t.public_token}`)
+export const lineUrl = (l: Pick<LineRow, 'token'>) => publicUrl(`/queue/${l.token}`)
 
 export async function todaysTickets(db: DB, line: LineRow, tz: string): Promise<TicketRow[]> {
   const day = dateKeyIn(Date.now(), tz)

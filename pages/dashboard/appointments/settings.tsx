@@ -175,7 +175,7 @@ function SettingsForm({ o }: { o: SchedulingOverview }) {
           <div className="rounded-2xl border border-line-soft p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-ink">{t('stripe')}</p>
-              <Badge tone={f.stripe_configured ? 'success' : 'neutral'} dot>{f.stripe_configured ? t('stripe_connected', { last4: f.stripe_key_last4 || '' }) : t('stripe_not_connected')}</Badge>
+              <Badge tone={f.stripe_configured || f.payments_ready ? 'success' : 'neutral'} dot>{f.stripe_configured ? t('stripe_connected', { last4: f.stripe_key_last4 || '' }) : f.payments_ready ? t('stripe_from_commerce') : t('stripe_not_connected')}</Badge>
             </div>
             {canEdit && (
               <div className="grid gap-3 md:grid-cols-2">
@@ -200,7 +200,7 @@ function SettingsForm({ o }: { o: SchedulingOverview }) {
               </div>
             )}
           </div>
-          <Switch checked={!!f.deposit_required} onChange={v => set('deposit_required', v)} label={t('deposit_required')} disabled={ro || !f.stripe_configured} />
+          <Switch checked={!!f.deposit_required} onChange={v => set('deposit_required', v)} label={t('deposit_required')} disabled={ro || !(f.stripe_configured || f.payments_ready)} />
           <div className="grid gap-4 md:grid-cols-3">
             <Field label={t('deposit_type')}>
               <Select value={f.deposit_type} disabled={ro} onChange={e => set('deposit_type', e.target.value)} options={[{ value: 'fixed', label: t('deposit_fixed') }, { value: 'percent', label: t('deposit_percent') }]} />
@@ -226,7 +226,7 @@ function SettingsForm({ o }: { o: SchedulingOverview }) {
             </Field>
             <Field label={t('noshow_action')}>
               <Select value={f.no_show_action} disabled={ro} onChange={e => set('no_show_action', e.target.value)}
-                options={[{ value: 'confirm', label: t('noshow_confirm') }, { value: 'deposit', label: t('noshow_deposit'), disabled: !o.access.deposits || !f.stripe_configured }]} />
+                options={[{ value: 'confirm', label: t('noshow_confirm') }, { value: 'deposit', label: t('noshow_deposit'), disabled: !o.access.deposits || !(f.stripe_configured || f.payments_ready) }]} />
             </Field>
           </div>
         )}

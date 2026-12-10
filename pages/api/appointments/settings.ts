@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { HEX_COLOR_RE, SLUG_RE, validTz } from '@/lib/appointments/core'
 import {
-  STRIPE_SECRET_RE, STRIPE_WEBHOOK_RE, encryptSettingSecret, newWebhookToken, stripeWebhookUrl, testStripeKey,
+  paymentsConfigured, STRIPE_SECRET_RE, STRIPE_WEBHOOK_RE, encryptSettingSecret, newWebhookToken, stripeWebhookUrl, testStripeKey,
 } from '@/lib/appointments/payments'
 import { check, ensureSettings, publicSettings, requireScheduling, sendError, str } from '@/lib/appointments/server'
 
@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const current = await ensureSettings(db, userId)
     if (req.method === 'GET') {
-      return res.status(200).json({ settings: publicSettings(current), stripe_webhook_url: current.stripe_webhook_token ? stripeWebhookUrl(current.stripe_webhook_token) : null })
+      return res.status(200).json({ settings: { ...publicSettings(current), payments_ready: await paymentsConfigured(db, userId, current) }, stripe_webhook_url: current.stripe_webhook_token ? stripeWebhookUrl(current.stripe_webhook_token) : null })
     }
 
     if (req.method === 'PUT') {

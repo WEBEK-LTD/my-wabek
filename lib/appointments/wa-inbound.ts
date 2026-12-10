@@ -275,3 +275,26 @@ async function continueSession(c: Ctx, s: Session): Promise<boolean> {
   return false
 }
 
+
+const RECENT_MS = 30 * 60_000
+
+/**
+ * Early claim, called by the inbound webhooks right after the opt-out check
+ * (before support surveys, COD confirmations, growth and commerce keywords):
+ * a reply to a scheduling prompt sent in the last 30 minutes, or a tap on one
+ * of our list rows ("appt:<n>"), belongs to scheduling — so "1", "YES" or a
+ * list title is never taken as a survey score or a COD answer. Older
+ * scheduling sessions (e.g. a reminder from yesterday) keep their normal
+ * place in runInboundBots, after the other flows.
+ */
+export async function handleRecentSchedulingReply(p: Parameters<typeof handleSchedulingReply>[0]): Promise<boolean> {
+  const userId = String(p.instance?.user_id || '')
+  const phone = cleanPhone(p.from)
+  if (!userId || phone.length < 7) return false
+  if (!(p.replyId && /^appt:\d{1,2}$/.test(p.replyId))) {
+    const { data, error } = await supabaseAdmin().from('appointment_wa_sessions').select('updated_at, expires_at').eq('user_id', userId).eq('phone', phone).maybeSingle()
+    const s = data as { updated_at: string; expires_at: string } | null
+    if (error || !s || Date.parse(s.expires_at) <= Date.now() || Date.now() - Date.parse(s.updated_at) > RECENT_MS) return false
+  }
+  return handleSchedulingReply(p)
+}

@@ -31,7 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           title: ev.title, description: ev.description, venue: ev.venue, cover_url: ev.cover_url, starts_at: ev.starts_at, ends_at: ev.ends_at,
           price: Number(ev.price) || 0, currency: ev.currency, capacity: ev.capacity, seats_left: ev.capacity ? Math.max(0, ev.capacity - taken) : null,
           open: ev.registration_open && !past && (!ev.capacity || taken < ev.capacity), past,
-          payments_ready: Number(ev.price) <= 0 || (access.deposits && paymentsConfigured(ev.user_id, settings)),
+          payments_ready: Number(ev.price) <= 0 || (access.deposits && await paymentsConfigured(db, ev.user_id, settings)),
         },
         business: { name: settings.business_name || '', logo_url: settings.logo_url, brand_color: settings.brand_color, timezone: settings.timezone },
       })

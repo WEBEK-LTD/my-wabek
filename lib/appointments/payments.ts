@@ -5,13 +5,17 @@
 //   checkPayment()      → 'paid' | 'pending' | 'expired'
 // The built-in provider is Stripe Checkout on the ACCOUNT'S OWN Stripe keys
 // (Settings → Appointments → Deposits; secrets encrypted with lib/secret-box
-// like reseller own-keys). When lib/commerce payment links land, add a
+// like reseller own-keys). When the account set Stripe up in Commerce only
+// (commerce_payment_accounts), that key is reused; deposit sessions are then
+// confirmed by polling (cron / return page) since Stripe sends their events
+// to the Commerce webhook, which ignores them. When lib/commerce payment links land, add a
 // provider here that calls it and pick it in `providerFor()`.
 import Stripe from 'stripe'
 import { randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
+import { decryptAccountSecrets } from '@/lib/commerce/payments'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -96,18 +100,31 @@ function stripeProvider(secretKey: string): PaymentProvider {
 
 export interface PaymentSettings { stripe_secret_key?: string | null }
 
-/** The provider for an account, or null when it has no payment method set up. */
-export function providerFor(userId: string, settings: PaymentSettings | null): PaymentProvider | null {
-  const key = decryptSettingSecret(userId, 'stripe_secret_key', settings?.stripe_secret_key)
-  if (key && STRIPE_SECRET_RE.test(key)) return stripeProvider(key)
-  return null
+/** Stripe secret key: the one saved in Appointments settings, else the Commerce Stripe account's. */
+async function stripeKeyFor(db: DB, userId: string, settings: PaymentSettings | null): Promise<string | null> {
+  const own = decryptSettingSecret(userId, 'stripe_secret_key', settings?.stripe_secret_key)
+  if (own && STRIPE_SECRET_RE.test(own)) return own
+  try {
+    const { data } = await db.from('commerce_payment_accounts').select('user_id, provider, secrets').eq('user_id', userId).eq('provider', 'stripe').eq('is_active', true).maybeSingle()
+    const row = data as { user_id: string; provider: string; secrets: unknown } | null
+    const key = row ? decryptAccountSecrets(row.user_id, row.provider, row.secrets).secret_key : null
+    return key && STRIPE_SECRET_RE.test(key) ? key : null
+  } catch {
+    return null // commerce tables not migrated
+  }
 }
 
-export const paymentsConfigured = (userId: string, settings: PaymentSettings | null) => !!providerFor(userId, settings)
+/** The provider for an account, or null when it has no payment method set up. */
+export async function providerFor(db: DB, userId: string, settings: PaymentSettings | null): Promise<PaymentProvider | null> {
+  const key = await stripeKeyFor(db, userId, settings)
+  return key ? stripeProvider(key) : null
+}
+
+export const paymentsConfigured = async (db: DB, userId: string, settings: PaymentSettings | null) => !!(await providerFor(db, userId, settings))
 
 /** Creates the payment row + provider link. Throws on provider errors. */
 export async function createPaymentLink(db: DB, settings: PaymentSettings | null, req: PaymentRequest): Promise<PaymentLink> {
-  const provider = providerFor(req.userId, settings)
+  const provider = await providerFor(db, req.userId, settings)
   if (!provider) throw new Error('payments_not_configured')
   const { data: row, error } = await db.from('appointment_payments').insert({
     user_id: req.userId, kind: req.kind, ref_id: req.refId, provider: provider.name,
@@ -127,7 +144,7 @@ export async function createPaymentLink(db: DB, settings: PaymentSettings | null
 /** Re-checks a pending payment with its provider (return page, cron). */
 export async function refreshPayment(db: DB, settings: PaymentSettings | null, payment: { id: string; user_id: string; external_id?: string | null; status: string }): Promise<'paid' | 'pending' | 'expired' | 'failed'> {
   if (payment.status !== 'pending' || !payment.external_id) return payment.status as 'paid'
-  const provider = providerFor(payment.user_id, settings)
+  const provider = await providerFor(db, payment.user_id, settings)
   if (!provider) return 'pending'
   try {
     return await provider.check(payment.external_id)

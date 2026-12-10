@@ -11,6 +11,8 @@ import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
 import { ConversationDeals } from '@/components/crm/ConversationDeals'
+import ConversationTickets from '@/components/crm-support/tickets/ConversationTickets'
+import { InboxCommercePanel } from '@/components/commerce/InboxCommercePanel'
 
 export interface CustomerPanelProps {
   conv: any
@@ -210,6 +212,11 @@ export function CustomerPanel(p: CustomerPanelProps) {
             ))}
           </ol>
         </Section>
+
+        <ConversationTickets conversationId={p.conv.id} instanceId={p.conv.instance_id}
+          contact={p.conv.contact_id ? { id: p.conv.contact_id, name: p.contact?.name ?? p.conv.contacts?.name ?? null, phone: p.contact?.phone ?? p.conv.contacts?.phone ?? '' } : null} />
+        {/* Commerce (CRM): orders, new order, send products */}
+        <InboxCommercePanel contactId={contact.id} phone={contact.phone} name={contact.name} instanceId={p.conv.instance_id} readOnly={ro} />
 
         {!ro && (
           <div className="flex flex-col gap-2 px-5 py-4">

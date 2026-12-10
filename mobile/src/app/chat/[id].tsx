@@ -15,6 +15,7 @@ import { cachedConversation, noteConversationRead } from '@/lib/convCache'
 import { C, F, shadow } from '@/lib/theme'
 import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected } from '@/lib/types'
 import { Avatar, Btn, Empty, Field, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
+import { useRemindMe } from '@/components/Crm'
 import { Icon, Ticks } from '@/components/Icon'
 import { mediaLabel } from '@/components/ConversationRow'
 
@@ -27,6 +28,7 @@ export default function Chat() {
   const toast = useToast()
   const errText = useErrorText()
   const [conv, setConv] = useState<Conversation | null>(() => cachedConversation(String(id)))
+  const remindMe = useRemindMe()
   const [instance, setInstance] = useState<Instance | null>(null)
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
@@ -237,6 +239,9 @@ export default function Chat() {
     if (!conv) return
     const mine = conv.assigned_to === me?.id
     const items: { label: string; run: () => void; destructive?: boolean }[] = [
+      { label: t('remind_me'), run: () => remindMe({ contactId: conv.contact_id, contactName, conversationId: conv.id }) },
+      { label: t('task_new'), run: () => router.push({ pathname: '/task-new', params: { contact_id: conv.contact_id, contact_name: contactName, conversation_id: conv.id } }) },
+      { label: t('customer_profile'), run: () => router.push(`/contact/${conv.contact_id}`) },
       conv.status === 'resolved' ? { label: t('reopen'), run: () => void update({ status: 'open' }) } : { label: t('mark_resolved'), run: () => void update({ status: 'resolved' }) },
       mine ? { label: t('unassign'), run: () => void update({ assigned_to: null }) } : { label: t('assign_to_me'), run: () => void update({ assigned_to: me?.id }) },
       ...(blocked

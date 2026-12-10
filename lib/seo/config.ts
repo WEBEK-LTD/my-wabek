@@ -58,6 +58,7 @@ export function defaultRobotsTxt(siteUrl: string): string {
     'Disallow: /auth/',
     'Disallow: /l/',
     'Disallow: /wix-setup',
+    'Disallow: /sign/',
     '',
     `Sitemap: ${base}/sitemap.xml`,
     '',

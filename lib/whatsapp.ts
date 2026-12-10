@@ -276,15 +276,19 @@ export function parseWebhookPayload(body: unknown): {
           messageId: msg.id,
           timestamp: msg.timestamp,
           type: msg.type,
-          // Interactive list / button replies carry their row title as text (crm/appointments).
-          text: msg.text?.body ?? msg.interactive?.list_reply?.title ?? msg.interactive?.button_reply?.title ?? msg.button?.text,
-          replyId: msg.interactive?.list_reply?.id ?? msg.interactive?.button_reply?.id ?? msg.button?.payload,
+          // Button replies carry their title as the visible text.
+          text: msg.text?.body ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? msg.button?.text,
           image: msg.image,
           document: msg.document,
           audio: msg.audio,
           video: msg.video,
           sticker: msg.sticker,
           contactName: value?.contacts?.[0]?.profile?.name,
+          referral: msg.referral,
+          buttonPayload: msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload,
+          // Commerce (lib/commerce/chat.ts): shared location and catalog cart.
+          location: msg.location,
+          order: msg.order,
         })
       }
 
@@ -312,14 +316,18 @@ export interface WebhookMessage {
   timestamp: string
   type: string
   text?: string
-  /** id of the interactive list row / button the customer picked */
-  replyId?: string
   image?: unknown
   document?: unknown
   audio?: unknown
   video?: unknown
   sticker?: unknown
   contactName?: string
+  /** Click-to-WhatsApp ad / post the customer came from. */
+  referral?: unknown
+  /** Interactive reply id or template quick-reply payload. */
+  buttonPayload?: string
+  location?: { latitude?: number; longitude?: number; name?: string; address?: string }
+  order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number; item_price?: number; currency?: string }[] }
 }
 
 export interface WebhookStatus {

@@ -2,7 +2,7 @@
 # This file is distributed under the WABEK proprietary license.
 msgid ""
 msgstr ""
-"Project-Id-Version: WABEK WhatsApp for WooCommerce 1.1.0\n"
+"Project-Id-Version: WABEK WhatsApp for WooCommerce 1.2.0\n"
 "Report-Msgid-Bugs-To: https://waabek.com\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -124,7 +124,7 @@ msgstr ""
 msgid "Sent"
 msgstr ""
 
-#: includes/admin/class-admin.php:217 includes/class-settings.php:204
+#: includes/admin/class-admin.php:217 includes/class-settings.php:207
 msgid "Failed"
 msgstr ""
 
@@ -140,103 +140,103 @@ msgstr ""
 msgid "You do not have permission to change these settings."
 msgstr ""
 
-#: includes/admin/class-admin.php:421 includes/admin/class-admin.php:465 includes/admin/class-admin.php:505 includes/admin/class-admin.php:554 includes/admin/class-admin.php:578
+#: includes/admin/class-admin.php:424 includes/admin/class-admin.php:468 includes/admin/class-admin.php:508 includes/admin/class-admin.php:557 includes/admin/class-admin.php:581
 msgid "You do not have permission to do this."
 msgstr ""
 
-#: includes/admin/class-admin.php:424
+#: includes/admin/class-admin.php:427
 msgid "Save your API key first."
 msgstr ""
 
-#: includes/admin/class-admin.php:435
+#: includes/admin/class-admin.php:438
 msgid "The API key was rejected. Check that you copied the full key from your WABEK dashboard."
 msgstr ""
 
 #. translators: %d: number of WhatsApp numbers
-#: includes/admin/class-admin.php:445
+#: includes/admin/class-admin.php:448
 #, php-format
 msgid "Connected. %d WhatsApp number found."
 msgid_plural "Connected. %d WhatsApp numbers found."
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/admin/class-admin.php:450
+#: includes/admin/class-admin.php:453
 msgid "Connected. Your API key is valid, but this WABEK server cannot list numbers yet; enter the instance ID under “Advanced” or leave it empty to use your account’s default number."
 msgstr ""
 
-#: includes/admin/class-admin.php:470 includes/class-otp.php:167
+#: includes/admin/class-admin.php:473 includes/class-otp.php:167
 msgid "Enter a valid WhatsApp number, including the country code."
 msgstr ""
 
 #. translators: %s: store name
-#: includes/admin/class-admin.php:477
+#: includes/admin/class-admin.php:480
 #, php-format
 msgid "✅ Test message from %s. WhatsApp notifications are working."
 msgstr ""
 
-#: includes/admin/class-admin.php:483
+#: includes/admin/class-admin.php:486
 msgid "Could not write to the send log."
 msgstr ""
 
-#: includes/admin/class-admin.php:491
+#: includes/admin/class-admin.php:494
 msgid "Test message sent."
 msgstr ""
 
 #. translators: %s: error message
-#: includes/admin/class-admin.php:494
+#: includes/admin/class-admin.php:497
 #, php-format
 msgid "Sending failed: %s"
 msgstr ""
 
-#: includes/admin/class-admin.php:510
+#: includes/admin/class-admin.php:513
 msgid "This message has no delivery status."
 msgstr ""
 
-#: includes/admin/class-admin.php:514
+#: includes/admin/class-admin.php:517
 msgid "Delivery status is not available."
 msgstr ""
 
-#: includes/admin/class-admin.php:538
+#: includes/admin/class-admin.php:541
 msgid "Sent to WhatsApp"
 msgstr ""
 
-#: includes/admin/class-admin.php:539
+#: includes/admin/class-admin.php:542
 msgid "Delivered"
 msgstr ""
 
-#: includes/admin/class-admin.php:540
+#: includes/admin/class-admin.php:543
 msgid "Read"
 msgstr ""
 
-#: includes/admin/class-admin.php:541
+#: includes/admin/class-admin.php:544
 msgid "Not delivered"
 msgstr ""
 
-#: includes/admin/class-admin.php:542
+#: includes/admin/class-admin.php:545
 msgid "Pending"
 msgstr ""
 
-#: includes/admin/class-admin.php:601
+#: includes/admin/class-admin.php:604
 msgid "Settings saved."
 msgstr ""
 
-#: includes/admin/class-admin.php:602
+#: includes/admin/class-admin.php:605
 msgid "The API URL must start with https://. The previous URL was kept."
 msgstr ""
 
-#: includes/admin/class-admin.php:603
+#: includes/admin/class-admin.php:606
 msgid "The admin WhatsApp number is not valid. Use the international format, e.g. +9665XXXXXXXX."
 msgstr ""
 
-#: includes/admin/class-admin.php:604
+#: includes/admin/class-admin.php:607
 msgid "The message was queued again."
 msgstr ""
 
-#: includes/admin/class-admin.php:605
+#: includes/admin/class-admin.php:608
 msgid "This entry cannot be resent."
 msgstr ""
 
-#: includes/admin/class-admin.php:606
+#: includes/admin/class-admin.php:609
 msgid "The send log was cleared."
 msgstr ""
 
@@ -352,7 +352,7 @@ msgstr ""
 msgid "Checkbox text"
 msgstr ""
 
-#: includes/admin/views/tab-checkout.php:29 includes/class-settings.php:188
+#: includes/admin/views/tab-checkout.php:29 includes/class-settings.php:191
 msgid "I agree to receive order notifications via WhatsApp"
 msgstr ""
 
@@ -372,27 +372,39 @@ msgstr ""
 msgid "Send abandoned cart reminders"
 msgstr ""
 
+#: includes/admin/views/tab-checkout.php:38
+msgid "Let WABEK send the reminders (CRM → Cart recovery: up to 3 timed messages and a recovered-revenue report)"
+msgstr ""
+
+#: includes/admin/views/tab-checkout.php:38
+msgid "The message and delay below are then set in your WABEK dashboard."
+msgstr ""
+
 #: includes/admin/views/tab-checkout.php:39
+msgid "Send paid orders to WABEK CRM (loyalty points, coupons, referrals, Google review requests)"
+msgstr ""
+
+#: includes/admin/views/tab-checkout.php:41
 msgid "Delay (minutes)"
 msgstr ""
 
-#: includes/admin/views/tab-checkout.php:43
+#: includes/admin/views/tab-checkout.php:45
 msgid "Reminder message"
 msgstr ""
 
-#: includes/admin/views/tab-checkout.php:49 includes/admin/views/tab-notifications.php:62
+#: includes/admin/views/tab-checkout.php:51 includes/admin/views/tab-notifications.php:62
 msgid "Approved template (outside 24 hours)"
 msgstr ""
 
-#: includes/admin/views/tab-checkout.php:53 includes/admin/views/tab-notifications.php:66
+#: includes/admin/views/tab-checkout.php:55 includes/admin/views/tab-notifications.php:66
 msgid "Template variables"
 msgstr ""
 
-#: includes/admin/views/tab-checkout.php:57
+#: includes/admin/views/tab-checkout.php:59
 msgid "Shoppers who did not consent (when consent is required) or who opted out are never reminded. On the block checkout, carts are only captured when consent is not required."
 msgstr ""
 
-#: includes/admin/views/tab-checkout.php:60 includes/admin/views/tab-connection.php:111 includes/admin/views/tab-notifications.php:74 includes/admin/views/tab-otp.php:43
+#: includes/admin/views/tab-checkout.php:62 includes/admin/views/tab-connection.php:117 includes/admin/views/tab-notifications.php:74 includes/admin/views/tab-otp.php:43
 msgid "Save changes"
 msgstr ""
 
@@ -465,34 +477,46 @@ msgid "Numbers typed without a country code use the billing country, then this c
 msgstr ""
 
 #: includes/admin/views/tab-connection.php:98
-msgid "Store owner alerts"
+msgid "Cash-on-delivery confirmation"
 msgstr ""
 
 #: includes/admin/views/tab-connection.php:99
-msgid "Send me a WhatsApp alert for every new order"
+msgid "Ask customers to confirm cash-on-delivery orders on WhatsApp"
 msgstr ""
 
-#: includes/admin/views/tab-connection.php:101
-msgid "Admin WhatsApp number"
+#: includes/admin/views/tab-connection.php:100
+msgid "New COD orders are sent to WABEK, which messages the customer with Confirm and Cancel instead of the \"new order\" message. Turn the bot on in WABEK (CRM, COD confirmation) and add WooCommerce REST API keys there to update the order status automatically."
+msgstr ""
+
+#: includes/admin/views/tab-connection.php:104
+msgid "Store owner alerts"
 msgstr ""
 
 #: includes/admin/views/tab-connection.php:105
+msgid "Send me a WhatsApp alert for every new order"
+msgstr ""
+
+#: includes/admin/views/tab-connection.php:107
+msgid "Admin WhatsApp number"
+msgstr ""
+
+#: includes/admin/views/tab-connection.php:111
 msgid "Alert message"
 msgstr ""
 
-#: includes/admin/views/tab-connection.php:115
+#: includes/admin/views/tab-connection.php:121
 msgid "Send a test message"
 msgstr ""
 
-#: includes/admin/views/tab-connection.php:117 includes/class-otp.php:129
+#: includes/admin/views/tab-connection.php:123 includes/class-otp.php:129
 msgid "WhatsApp number"
 msgstr ""
 
-#: includes/admin/views/tab-connection.php:119
+#: includes/admin/views/tab-connection.php:125
 msgid "Send test"
 msgstr ""
 
-#: includes/admin/views/tab-connection.php:122
+#: includes/admin/views/tab-connection.php:128
 msgid "Outside the 24-hour WhatsApp window, plain text needs an approved template. Message the business number from this phone first to open the window."
 msgstr ""
 
@@ -588,32 +612,38 @@ msgstr ""
 msgid "A number can request one code per minute, and each code allows 5 attempts and expires after 10 minutes."
 msgstr ""
 
-#: includes/class-abandoned-cart.php:232 includes/class-message-builder.php:66
+#: includes/class-abandoned-cart.php:236 includes/class-message-builder.php:66
 msgid "Customer"
 msgstr ""
 
-#: includes/class-api-client.php:179
+#: includes/class-api-client.php:219
 msgid "The API key is not configured."
 msgstr ""
 
-#: includes/class-api-client.php:183
+#: includes/class-api-client.php:223
 msgid "The API URL must use HTTPS."
 msgstr ""
 
 #. translators: %s: network error message
-#: includes/class-api-client.php:207
+#: includes/class-api-client.php:253
 #, php-format
 msgid "Could not reach the WABEK API: %s"
 msgstr ""
 
-#: includes/class-api-client.php:218
+#: includes/class-api-client.php:264
 msgid "The API URL redirects to another address. Enter the final URL in the settings."
 msgstr ""
 
 #. translators: %d: HTTP status code
-#: includes/class-api-client.php:227
+#: includes/class-api-client.php:273
 #, php-format
 msgid "HTTP error %d"
+msgstr ""
+
+#. translators: %s: order status in WABEK, e.g. awaiting_reply
+#: includes/class-cod.php:105
+#, php-format
+msgid "WABEK: WhatsApp confirmation requested (%s)."
 msgstr ""
 
 #: includes/class-consent.php:276
@@ -676,7 +706,7 @@ msgstr ""
 msgid "Payment link"
 msgstr ""
 
-#: includes/class-message-builder.php:33 includes/class-settings.php:205
+#: includes/class-message-builder.php:33 includes/class-settings.php:208
 msgid "Note to customer"
 msgstr ""
 
@@ -692,11 +722,11 @@ msgstr ""
 msgid "Cart recovery link"
 msgstr ""
 
-#: includes/class-notifications.php:160
+#: includes/class-notifications.php:165
 msgid "No WhatsApp consent, or the customer opted out."
 msgstr ""
 
-#: includes/class-notifications.php:164
+#: includes/class-notifications.php:169
 msgid "Missing or invalid phone number."
 msgstr ""
 
@@ -798,48 +828,48 @@ msgstr ""
 msgid "Please verify your WhatsApp number with the code we send you."
 msgstr ""
 
-#: includes/class-plugin.php:83
+#: includes/class-plugin.php:85
 msgid "WABEK WhatsApp requires WooCommerce to be installed and active."
 msgstr ""
 
-#: includes/class-settings.php:198
+#: includes/class-settings.php:201
 msgid "New order"
 msgstr ""
 
-#: includes/class-settings.php:199
+#: includes/class-settings.php:202
 msgid "Processing"
 msgstr ""
 
-#: includes/class-settings.php:200
+#: includes/class-settings.php:203
 msgid "Completed"
 msgstr ""
 
-#: includes/class-settings.php:201
+#: includes/class-settings.php:204
 msgid "Cancelled"
 msgstr ""
 
-#: includes/class-settings.php:202
+#: includes/class-settings.php:205
 msgid "Refunded"
 msgstr ""
 
-#: includes/class-settings.php:203
+#: includes/class-settings.php:206
 msgid "On hold"
 msgstr ""
 
-#: includes/class-settings.php:216
+#: includes/class-settings.php:219
 msgid "Admin alert: new order"
 msgstr ""
 
-#: includes/class-settings.php:217
+#: includes/class-settings.php:220
 msgid "Abandoned cart"
 msgstr ""
 
-#: includes/class-settings.php:218
+#: includes/class-settings.php:221
 msgid "Test message"
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:300
+#: includes/class-settings.php:303
 msgid ""
 "Hello {customer_name} 👋\n"
 "Thank you for your order *#{order_id}* from {site_name}.\n"
@@ -852,7 +882,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:302
+#: includes/class-settings.php:305
 msgid ""
 "Hello {customer_name},\n"
 "Your order *#{order_id}* is now being processed. We will notify you when it ships.\n"
@@ -860,7 +890,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:304
+#: includes/class-settings.php:307
 msgid ""
 "Hello {customer_name} 🎉\n"
 "Your order *#{order_id}* has been completed.\n"
@@ -869,7 +899,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:306
+#: includes/class-settings.php:309
 msgid ""
 "Hello {customer_name},\n"
 "Your order *#{order_id}* has been cancelled. If this is unexpected, please reply to this message.\n"
@@ -877,7 +907,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:308
+#: includes/class-settings.php:311
 msgid ""
 "Hello {customer_name},\n"
 "Your order *#{order_id}* has been refunded ({order_total}).\n"
@@ -885,7 +915,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:310
+#: includes/class-settings.php:313
 msgid ""
 "Hello {customer_name},\n"
 "Your order *#{order_id}* is on hold until we confirm your payment.\n"
@@ -893,7 +923,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:312
+#: includes/class-settings.php:315
 msgid ""
 "Hello {customer_name},\n"
 "The payment for your order *#{order_id}* did not go through. You can try again here:\n"
@@ -902,7 +932,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:314
+#: includes/class-settings.php:317
 msgid ""
 "Hello {customer_name},\n"
 "A new note was added to your order *#{order_id}*:\n"
@@ -913,7 +943,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:325
+#: includes/class-settings.php:328
 msgid ""
 "🛒 New order *#{order_id}* on {site_name}\n"
 "Customer: {customer_name} ({customer_phone})\n"
@@ -923,7 +953,7 @@ msgid ""
 msgstr ""
 
 #. translators: Default WhatsApp message. Keep the {placeholders} unchanged.
-#: includes/class-settings.php:335
+#: includes/class-settings.php:338
 msgid ""
 "Hello {customer_name} 👋\n"
 "You left some items in your cart at {site_name}:\n"

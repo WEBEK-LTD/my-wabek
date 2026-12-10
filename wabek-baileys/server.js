@@ -484,13 +484,19 @@ async function createSession(instanceId) {
       const m = msg.message || {}, isPtt = !!m.audioMessage?.ptt
       const msgType = m.imageMessage ? 'image' : m.videoMessage ? 'video'
         : m.audioMessage && isPtt ? 'ptt' : m.audioMessage ? 'audio'
-        : m.documentMessage ? 'document' : m.stickerMessage ? 'sticker' : 'text'
+        : m.documentMessage ? 'document' : m.stickerMessage ? 'sticker'
+        : m.locationMessage ? 'location' : 'text'
+      // Shared location (commerce: delivery address of an order).
+      const location = m.locationMessage ? {
+        latitude: m.locationMessage.degreesLatitude, longitude: m.locationMessage.degreesLongitude,
+        name: m.locationMessage.name || '', address: m.locationMessage.address || '',
+      } : null
 
       const text = m.conversation || m.extendedTextMessage?.text
         || m.imageMessage?.caption || m.videoMessage?.caption || m.documentMessage?.caption || ''
 
       let mediaUrl = null, mimeType = null, filename = null
-      if (msgType !== 'text') {
+      if (msgType !== 'text' && msgType !== 'location') {
         try {
           const media = await downloadInboundMedia(msg, msgType)
           if (media) {
@@ -504,7 +510,7 @@ async function createSession(instanceId) {
 
       await notifyWabek('message_received', instanceId, {
         messageId: msg.key.id, from, pushName: msg.pushName || '',
-        type: msgType, text, mediaUrl, mimeType, filename,
+        type: msgType, text, mediaUrl, mimeType, filename, location,
         timestamp: msg.messageTimestamp,
       })
     }

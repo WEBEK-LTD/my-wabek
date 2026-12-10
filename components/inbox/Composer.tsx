@@ -48,6 +48,8 @@ export interface ComposerProps {
   onSuggest: () => void
   onUseSuggestion: () => void
   onDismissSuggestion: () => void
+  /** Optional strip above the AI suggestion (knowledge base answers). */
+  kbSuggestions?: React.ReactNode
 }
 
 export function Composer(p: ComposerProps) {
@@ -103,6 +105,9 @@ export function Composer(p: ComposerProps) {
           <Button size="xs" variant="secondary" icon={DocumentDuplicateIcon} onClick={p.onOpenTemplates}>{t('templates')}</Button>
         </div>
       )}
+
+      {/* Knowledge base answers */}
+      {p.mode === 'reply' && p.kbSuggestions}
 
       {/* AI suggestion */}
       {p.mode === 'reply' && (p.aiSuggestion || p.aiLoading) && (

@@ -3,6 +3,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { googleConfig } from '@/lib/appointments/google'
 import { dateKeyIn, addDays, wallToUtc } from '@/lib/appointments/core'
+import { paymentsConfigured } from '@/lib/appointments/payments'
 import { bookUrl, check, loadSettings, NotMigrated, planAccess, publicSettings, sendError } from '@/lib/appointments/server'
 
 // GET /api/appointments/overview — plan access, settings, setup checklist and
@@ -41,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const active = rows.filter(r => r.status !== 'cancelled')
     return res.status(200).json({
       access, migrated: true,
-      settings: publicSettings(settings),
+      settings: { ...publicSettings(settings), payments_ready: await paymentsConfigured(db, uid, settings) },
       booking_url: settings.slug ? bookUrl(settings) : null,
       google_available: !!googleConfig(),
       instances: instances.data || [],

@@ -86,7 +86,10 @@ export async function pushPermission(): Promise<'granted' | 'denied' | 'undeterm
 export function routeForNotification(data: Record<string, unknown> | undefined): string | null {
   const route = typeof data?.route === 'string' ? data.route : ''
   const ticket = typeof data?.ticket_id === 'string' ? data.ticket_id : ''
+  const contact = typeof data?.contact_id === 'string' ? data.contact_id : ''
   switch (route) {
+    case 'tasks': return '/tasks'
+    case 'contact': return contact ? `/contact/${contact}` : '/tasks'
     case 'inbox': return '/inbox'
     case 'numbers': return '/numbers'
     case 'analytics': return '/analytics'
