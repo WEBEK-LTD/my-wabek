@@ -5,6 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  HeartIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -70,6 +71,16 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     items: [{ href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' }],
   },
   {
+    id: 'crm', labelKey: 'nav_crm', icon: HeartIcon,
+    items: [
+      // Number health, warm-up, send rules, messaging cost, template assistant (crm/number-health)
+      { href: '/dashboard/number-health', labelKey: 'sub_number_health' },
+      { href: '/dashboard/send-rules', labelKey: 'sub_send_rules' },
+      { href: '/dashboard/messaging-costs', labelKey: 'sub_messaging_costs' },
+      { href: '/dashboard/template-assistant', labelKey: 'sub_template_assistant' },
+    ],
+  },
+  {
     id: 'integrations', labelKey: 'nav_integrations', icon: PuzzlePieceIcon,
     items: [
       { href: '/dashboard/instances', labelKey: 'sub_numbers' },
@@ -125,6 +136,7 @@ export const ADMIN_SECTIONS: NavSection[] = [
   { id: 'support', labelKey: 'admin_support', icon: LifebuoyIcon, items: [{ href: '/admin/support', labelKey: 'admin_tickets' }] },
   { id: 'addons', labelKey: 'admin_addons', icon: CubeIcon, items: [{ href: '/admin/addons', labelKey: 'admin_addons' }] },
   { id: 'wa-templates', labelKey: 'admin_wa_templates', icon: DocumentDuplicateIcon, items: [{ href: '/admin/wa-templates', labelKey: 'admin_wa_templates' }] },
+  { id: 'messaging-rates', labelKey: 'admin_messaging_rates', icon: BanknotesIcon, items: [{ href: '/admin/messaging-rates', labelKey: 'admin_messaging_rates' }] },
   {
     id: 'email', labelKey: 'admin_email', icon: EnvelopeIcon,
     items: [
