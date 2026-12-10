@@ -17,6 +17,7 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
+  'crm',          // CRM: deals, pipelines (lib/crm)
   'commerce',     // Products, orders, payments, delivery (CRM commerce)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
@@ -36,6 +37,9 @@ export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> =
   support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view', commerce: 'edit' },
   viewer: { ...all('view'), integrations: 'none' },
 }
+// CRM (appended): sales work sits with support agents; marketing can follow the pipeline.
+PRESET_MAPS.marketing.crm = 'view'
+PRESET_MAPS.support.crm = 'edit'
 
 /** Stored team role for a preset: admin keeps full rights; read-only presets map to viewer. */
 export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRoleName {
@@ -117,6 +121,7 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/wix': 'integrations',
   '/dashboard/whmcs': 'integrations',
   '/dashboard/links': 'links',
+  '/dashboard/crm': 'crm',
   '/dashboard/commerce': 'commerce',
 }
 

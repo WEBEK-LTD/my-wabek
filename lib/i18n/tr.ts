@@ -381,6 +381,10 @@ const tr: Record<string, string> = {
   sub_flows: 'Otomasyon akışları',
   sub_ai: 'Yapay zekâ yanıtı',
   sub_quick_replies: 'Hızlı yanıtlar',
+  nav_crm: 'CRM',
+  sub_crm_deals: 'Fırsatlar',
+  sub_crm_pipelines: 'Satış hatları',
+  feature_allow_crm: 'CRM',
   sub_analytics: 'Analitik',
   sub_numbers: 'WhatsApp numaraları',
   sub_webhooks: "Uygulamalar ve webhook'lar",
@@ -483,7 +487,6 @@ const tr: Record<string, string> = {
   feature_allow_sub_accounts: 'Alt hesaplar',
   feature_allow_reseller: 'Bayilik programı',
   // CRM · commerce (crm/commerce)
-  nav_crm: 'CRM',
   sub_commerce_orders: 'Siparişler',
   sub_commerce_products: 'Ürünler',
   sub_commerce_subscriptions: 'Düzenli siparişler',

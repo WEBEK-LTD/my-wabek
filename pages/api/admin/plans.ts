@@ -37,6 +37,11 @@ const planSchema = z.object({
   max_products: z.number().min(-1).optional(),
   max_orders_month: z.number().min(-1).optional(),
   invite_credits: z.number().min(0).optional(),
+  // CRM (migration 100)
+  max_pipelines: z.number().min(-1).optional(),
+  max_open_deals: z.number().min(-1).optional(),
+  allow_crm: z.boolean().optional(),
+  allow_crm_api: z.boolean().optional(),
   // Display
   features: z.array(z.string()).default([]),
   is_active: z.boolean().default(true),

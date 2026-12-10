@@ -34,6 +34,7 @@ Each named key carries a list of permissions. New keys get all of them; an exist
 | `contacts:read` | `GET /api/v1/contacts` |
 | `contacts:write` | `POST /api/v1/contacts`, `POST /api/v1/contacts-opt-out` (includes `contacts:read`) |
 | `otp` | `POST /api/v1/otp`, `POST /api/v1/otp-verify` |
+| `crm:read` / `crm:write` | `GET` / other methods on `/api/v1/crm/*` ([CRM API](/docs/api/crm-deals)); `crm:write` includes `crm:read` |
 
 The older value `contacts` grants both `contacts:read` and `contacts:write`. A request whose key lacks the permission gets `403`:
 

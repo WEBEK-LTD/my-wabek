@@ -10,6 +10,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
+import { ConversationDeals } from '@/components/crm/ConversationDeals'
 import { InboxCommercePanel } from '@/components/commerce/InboxCommercePanel'
 
 export interface CustomerPanelProps {
@@ -117,6 +118,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
           )}
         </Section>
 
+        <ConversationDeals contact={contact.id ? contact : null} conversationId={p.conv.id || null} />
 
         <Section title={t('conversation')}>
           <Field label={t('status')}>

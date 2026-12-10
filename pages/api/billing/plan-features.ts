@@ -24,6 +24,11 @@ const NO_PLAN_FEATURES: Features = {
   max_team_members: 1,
   max_chatbot_flows: 2,
   max_ai_replies: 0,
+  // CRM (lib/crm/plan.ts): Free-plan values
+  allow_crm: true,
+  allow_crm_api: false,
+  max_pipelines: 1,
+  max_open_deals: 10,
   allow_commerce: false,
   allow_price_lists: false,
 }
@@ -49,6 +54,11 @@ function planFeatures(plan: Record<string, any>): Features {
     max_sub_accounts: plan.max_sub_accounts ?? 0,
     invite_credits: plan.invite_credits ?? 0,
     max_ai_replies: plan.max_ai_replies ?? 0,
+    // CRM (lib/crm/plan.ts; Starter values until migration 100 has run)
+    allow_crm: plan.allow_crm ?? true,
+    allow_crm_api: plan.allow_crm_api ?? false,
+    max_pipelines: plan.max_pipelines ?? 2,
+    max_open_deals: plan.max_open_deals ?? 250,
     allow_commerce: plan.allow_commerce === true,
     allow_price_lists: plan.allow_commerce === true && plan.allow_price_lists === true,
     max_products: plan.max_products ?? 0,
