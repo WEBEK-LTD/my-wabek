@@ -73,7 +73,7 @@ const DOCS = '/docs/integrations/connectors'
 export const PROVIDERS: ProviderDef[] = [
   // ── Stores (#64) ──────────────────────────────────────────────────────
   {
-    id: 'salla', category: 'store', name: 'Salla', logo: null, color: '#004956', regions: ['SA'],
+    id: 'salla', category: 'store', name: 'Salla', logo: 'salla', color: '#004956', regions: ['SA'],
     auth: 'oauth', oauthEnv: ['SALLA_CLIENT_ID', 'SALLA_CLIENT_SECRET'],
     fields: [],
     capabilities: ['oauth', 'order_webhooks', 'customer_webhooks', 'abandoned_cart', 'initial_import', 'status_pushback', 'cod_confirmation'],

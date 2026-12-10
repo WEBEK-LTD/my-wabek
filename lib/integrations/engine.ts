@@ -12,7 +12,7 @@ import {
   ACCOUNTING_CONNECTORS, CRM_CONNECTORS, SHIPPING_CONNECTORS, STORE_CONNECTORS,
 } from './providers'
 import {
-  type ConnectionRow, type Db, contextFor, errorText, integrationGate, logEvent, markError, releaseDedupe,
+  type ConnectionRow, type Db, categoryAllowed, contextFor, encryptCredentials, errorText, integrationGate, logEvent, markError, releaseDedupe,
   upsertContactFromCustomer, upsertRecord,
 } from './server'
 import {
@@ -27,6 +27,20 @@ import { isoDate } from './util'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')
+
+// ── Plan check for background work (cached briefly per account) ──────────
+const gateCache = new Map<string, { at: number; gate: Awaited<ReturnType<typeof integrationGate>> }>()
+/** Whether the account's plan still includes this connection's category (downgrades stop background work). */
+export async function planAllows(db: Db, row: Pick<ConnectionRow, 'user_id' | 'category' | 'import_only'>): Promise<boolean> {
+  let hit = gateCache.get(row.user_id)
+  if (!hit || Date.now() - hit.at > 60_000) {
+    try { hit = { at: Date.now(), gate: await integrationGate(row.user_id, db) } } catch { return false }
+    gateCache.set(row.user_id, hit)
+    if (gateCache.size > 500) gateCache.clear()
+  }
+  if (row.import_only) return false
+  return categoryAllowed(hit.gate, row.category)
+}
 
 // ── WhatsApp send ───────────────────────────────────────────────────────────
 export async function sendWhatsApp(db: Db, userId: string, phone: string, text: string, instanceId?: string | null): Promise<{ ok: boolean; error?: string }> {
@@ -128,11 +142,16 @@ export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrde
     await db.from('integration_records').update({ stage: 'converted' })
       .eq('connection_id', row.id).eq('kind', 'cart').eq('phone', o.customer.phone).eq('stage', 'open')
   }
-  if (!opts.notify) return rec
+  // Trendyol forbids contacting buyers off-platform (and hides their phone); Foodics
+  // orders are point-of-sale tickets — neither gets customer messages.
+  if (!opts.notify || row.provider === 'trendyol' || row.provider === 'foodics') return rec
   const lang = await accountLang(db, row)
   const vars = orderVars(row, o, lang)
   const phone = o.customer.phone
-  const isNew = !prev
+  // "New" = first time we see it AND created recently (an update to an old order
+  // that predates the connection must not send "Order received").
+  const created = o.createdAt ? Date.parse(o.createdAt) : NaN
+  const isNew = !prev && (!Number.isFinite(created) || Date.now() - created < 48 * 3600_000)
   if (isNew && (o.stage === 'pending' || o.stage === 'confirmed' || o.stage === 'processing' || o.stage === 'unknown')) {
     if (o.isCod && !o.paid && isNotifyOn(row.settings, 'cod_confirm') && STORE_CONNECTORS[row.provider]?.pushOrderStatus) {
       await notify(db, row, 'cod_confirm', phone, { ...vars, confirm_url: codUrl(rec.id) }, o.externalId, o.externalId)
@@ -207,7 +226,6 @@ export async function handleInbound(db: Db, row: ConnectionRow, events: InboundE
           await applyTracking(db, row, ev.tracking)
           break
         case 'app.authorized': {
-          const { encryptCredentials } = await import('./server')
           await db.from('integration_connections').update({
             credentials: encryptCredentials(row.id, { ...ev.credentials }), status: 'connected', last_error: null, updated_at: new Date().toISOString(),
           }).eq('id', row.id)
@@ -250,7 +268,7 @@ export async function processDueCarts(db: Db, budgetMs = 8000): Promise<number> 
       conns.set(c.connection_id, (data as ConnectionRow) || null)
     }
     const row = conns.get(c.connection_id)
-    if (!row || row.status !== 'connected') { await db.from('integration_records').update({ stage: 'expired' }).eq('id', c.id); continue }
+    if (!row || row.status !== 'connected' || !(await planAllows(db, row))) { await db.from('integration_records').update({ stage: 'expired' }).eq('id', c.id); continue }
     const delay = Math.max(15, Number(row.settings?.cart_delay_minutes) || 60)
     if (Date.parse(c.synced_at) > Date.now() - delay * 60_000) continue
     const cart = c.data as NormalizedCart
@@ -458,7 +476,10 @@ export async function pollShipments(db: Db, budgetMs = 8000): Promise<number> {
   for (const [connId, numbers] of Array.from(byConn.entries())) {
     if (Date.now() - started > budgetMs) break
     const { data: row } = await db.from('integration_connections').select('*').eq('id', connId).maybeSingle()
-    if (!row || row.status === 'disconnected') continue
+    if (!row || row.status === 'disconnected' || !(await planAllows(db, row as ConnectionRow))) {
+      await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', numbers)
+      continue
+    }
     const conn = SHIPPING_CONNECTORS[(row as ConnectionRow).provider]
     if (!conn) continue
     try {
@@ -524,7 +545,10 @@ export async function refreshInvoices(db: Db, budgetMs = 6000): Promise<number> 
   for (const r of recs || []) {
     if (Date.now() - started > budgetMs) break
     const { data: acct } = await db.from('integration_connections').select('*').eq('id', r.connection_id).maybeSingle()
-    if (!acct || acct.status === 'disconnected') continue
+    if (!acct || acct.status === 'disconnected' || !(await planAllows(db, acct as ConnectionRow))) {
+      await db.from('integration_records').update({ synced_at: new Date().toISOString() }).eq('id', r.id)
+      continue
+    }
     const conn = ACCOUNTING_CONNECTORS[(acct as ConnectionRow).provider]
     if (!conn?.getInvoice) continue
     try {
@@ -652,6 +676,7 @@ export async function runIntegrationsCron(budgetMs = 20000): Promise<Record<stri
   for (const row of (rows || []) as ConnectionRow[]) {
     if (left() < 2000) break
     if (row.last_sync_at && Date.parse(row.last_sync_at) > Date.now() - 10 * 60_000) continue
+    if (!(await planAllows(db, row))) { await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id); continue }
     try {
       if (row.category === 'crm') {
         if (row.settings?.two_way !== false) out.crm += await pushContactsToCrm(db, row, 50)
