@@ -6,6 +6,7 @@ import {
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
 } from '@heroicons/react/24/outline'
+import { IdentificationIcon } from '@heroicons/react/24/outline'
 
 export interface NavItem {
   href: string
@@ -47,6 +48,15 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     items: [
       { href: '/dashboard/contacts', labelKey: 'sub_all_contacts' },
       { href: '/dashboard/segments', labelKey: 'sub_segments' },
+    ],
+  },
+  {
+    id: 'crm', labelKey: 'nav_crm', icon: IdentificationIcon,
+    items: [
+      { href: '/dashboard/crm/contacts', labelKey: 'sub_crm_contacts', feature: 'allow_crm' },
+      { href: '/dashboard/crm/tasks', labelKey: 'sub_crm_tasks', feature: 'allow_crm' },
+      { href: '/dashboard/crm/duplicates', labelKey: 'sub_crm_duplicates', feature: 'allow_crm_dedupe' },
+      { href: '/dashboard/crm/settings', labelKey: 'sub_crm_settings', feature: 'allow_crm' },
     ],
   },
   {

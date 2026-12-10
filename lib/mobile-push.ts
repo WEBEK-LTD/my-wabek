@@ -22,6 +22,8 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'support_ticket' | 'support_reply' | 'deletion_request'
   // the customer: support answered their ticket
   | 'support_answered'
+  // CRM (one person: the assignee / the mentioned member — opts.onlyUserId)
+  | 'task_reminder' | 'task_assigned' | 'crm_mention'
 
 type Vars = Record<string, string | number>
 
@@ -38,6 +40,9 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'Customer replied on #{number}', body: '{from}: {preview}' },
     deletion_request: { title: 'Account deletion requested', body: '{email} asked to delete their account.' },
     support_answered: { title: 'Support replied to #{number}', body: '{preview}' },
+    task_reminder: { title: 'Reminder: {title}', body: '{detail}' },
+    task_assigned: { title: '{by} assigned you a task', body: '{title}' },
+    crm_mention: { title: '{by} mentioned you', body: '{preview}' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -48,6 +53,9 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'رد العميل على #{number}', body: '{from}: {preview}' },
     deletion_request: { title: 'طلب حذف حساب', body: '{email} طلب حذف حسابه.' },
     support_answered: { title: 'الدعم رد على #{number}', body: '{preview}' },
+    task_reminder: { title: 'تذكير: {title}', body: '{detail}' },
+    task_assigned: { title: 'أسند إليك {by} مهمة', body: '{title}' },
+    crm_mention: { title: 'أشار إليك {by}', body: '{preview}' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -58,6 +66,9 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'Réponse du client sur #{number}', body: '{from} : {preview}' },
     deletion_request: { title: 'Suppression de compte demandée', body: '{email} a demandé la suppression de son compte.' },
     support_answered: { title: 'Le support a répondu à #{number}', body: '{preview}' },
+    task_reminder: { title: 'Rappel : {title}', body: '{detail}' },
+    task_assigned: { title: '{by} vous a attribué une tâche', body: '{title}' },
+    crm_mention: { title: '{by} vous a mentionné', body: '{preview}' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -68,6 +79,9 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'Müşteri #{number} talebine yanıt verdi', body: '{from}: {preview}' },
     deletion_request: { title: 'Hesap silme talebi', body: '{email} hesabının silinmesini istedi.' },
     support_answered: { title: 'Destek #{number} talebine yanıt verdi', body: '{preview}' },
+    task_reminder: { title: 'Hatırlatma: {title}', body: '{detail}' },
+    task_assigned: { title: '{by} size bir görev atadı', body: '{title}' },
+    crm_mention: { title: '{by} sizden bahsetti', body: '{preview}' },
   },
 }
 
@@ -82,6 +96,9 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   support_ticket: 'never',
   support_reply: 'never',
   deletion_request: 'never',
+  task_reminder: 'crm',
+  task_assigned: 'crm',
+  crm_mention: 'crm',
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -94,6 +111,9 @@ const ROUTE: Record<MobilePushKind, string> = {
   support_reply: 'admin_support',
   deletion_request: 'admin_users',
   support_answered: 'support',
+  task_reminder: 'tasks',
+  task_assigned: 'tasks',
+  crm_mention: 'contact',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -105,6 +125,9 @@ const PREF: Record<MobilePushKind, string> = {
   support_reply: 'admin',
   deletion_request: 'admin',
   support_answered: 'messages',
+  task_reminder: 'tasks',
+  task_assigned: 'tasks',
+  crm_mention: 'tasks',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))
@@ -244,7 +267,7 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]>
  */
 export async function sendMobilePush(
   userId: string, kind: MobilePushKind, vars: Vars, extra: Record<string, string> = {},
-  opts: { instanceId?: string | null } = {},
+  opts: { instanceId?: string | null; onlyUserId?: string | null } = {},
 ): Promise<void> {
   try {
     const db = supabaseAdmin()
@@ -254,6 +277,8 @@ export async function sendMobilePush(
       return
     }
     let rows = ((data || []) as TokenRow[]).filter(r => isDevicePushToken(r.token, r.provider) && r.prefs?.[PREF[kind]] !== false)
+    // One person only (e.g. a task's assignee): the owner's installs have no actual_user_id.
+    if (opts.onlyUserId) rows = rows.filter(r => (r.actual_user_id || userId) === opts.onlyUserId)
     if (!rows.length) return
 
     const memberIds = Array.from(new Set(rows.map(r => r.actual_user_id).filter((x): x is string => !!x && x !== userId)))

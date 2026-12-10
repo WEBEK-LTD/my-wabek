@@ -13,7 +13,7 @@ export interface NotificationLike {
   params?: Record<string, unknown> | null
 }
 
-const CODES = ['login_verified', 'gift_redeemed', 'payment_failed', 'reseller_client_payment_failed'] as const
+const CODES = ['login_verified', 'gift_redeemed', 'payment_failed', 'reseller_client_payment_failed', 'crm_task_reminder', 'crm_task_assigned', 'crm_mention'] as const
 type Code = typeof CODES[number]
 
 function legacy(n: NotificationLike): { code: Code; params: Record<string, string> } | null {
