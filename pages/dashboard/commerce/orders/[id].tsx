@@ -142,13 +142,13 @@ export default function OrderDetailPage() {
                 </Card>
 
                 <Card padding="none">
-                  <CardHeader title={t('payments_title')} icon={CreditCardIcon} divider
-                    action={canEdit && order.payment_status !== 'paid' && !['cancelled', 'returned'].includes(order.status) ? (
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="secondary" icon={BanknotesIcon} onClick={() => setRecordOpen(true)}>{t('record_payment')}</Button>
-                        <Button size="sm" icon={CreditCardIcon} onClick={() => setPayOpen({})}>{t('request_payment')}</Button>
-                      </div>
-                    ) : undefined} />
+                  <CardHeader title={t('payments_title')} icon={CreditCardIcon} divider />
+                  {canEdit && order.payment_status !== 'paid' && !['cancelled', 'returned'].includes(order.status) && (
+                    <div className="flex flex-wrap gap-2 border-b border-line-soft px-5 py-3">
+                      <Button size="sm" icon={CreditCardIcon} onClick={() => setPayOpen({})}>{t('request_payment')}</Button>
+                      <Button size="sm" variant="secondary" icon={BanknotesIcon} onClick={() => setRecordOpen(true)}>{t('record_payment')}</Button>
+                    </div>
+                  )}
                   {data.payments.length === 0 ? <p className="px-5 py-6 text-sm text-muted">{t('no_payments')}</p> : (
                     <ul className="divide-y divide-line-soft">
                       {data.payments.map(p => (

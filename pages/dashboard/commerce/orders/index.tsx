@@ -76,7 +76,7 @@ export default function OrdersPage() {
               <div className="mt-3">
                 {isError ? <LoadError onRetry={() => refetch()} /> : (
                   <DataTable<OrderListRow>
-                    rows={data?.orders} loading={isLoading} rowKey={o => o.id} minWidth={760} caption={t('title')}
+                    rows={data?.orders} loading={isLoading} rowKey={o => o.id} minWidth={560} caption={t('title')}
                     onRowClick={o => router.push(`/dashboard/commerce/orders/${o.id}`)}
                     empty={debounced || (tab !== 'open' && tab !== 'all') ? (
                       <EmptyState size="sm" icon={ShoppingBagIcon} title={t('empty_filtered')} description={t('empty_filtered_desc')} />
