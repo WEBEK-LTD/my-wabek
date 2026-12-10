@@ -316,6 +316,20 @@
           "title_en": "Get a contract",
           "file_ar": "ar/api/contracts-get.md",
           "file_en": "en/api/contracts-get.md"
+        },
+        {
+          "slug": "api/warranties",
+          "title_ar": "الضمانات",
+          "title_en": "Warranties",
+          "file_ar": "ar/api/warranties.md",
+          "file_en": "en/api/warranties.md"
+        },
+        {
+          "slug": "api/files",
+          "title_ar": "ملفات العميل",
+          "title_en": "Customer files",
+          "file_ar": "ar/api/files.md",
+          "file_en": "en/api/files.md"
         }
       ]
     },

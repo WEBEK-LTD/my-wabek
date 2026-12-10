@@ -30,6 +30,7 @@ export default function ContactCrmSection({ contactId, contactName, contactPhone
     <Card padding="none">
       <div className="px-5 pt-4 sm:px-6">
         <h2 className="mb-2 text-[15px] font-semibold text-ink">{t('section_title')}</h2>
+        <div className="-mx-5 overflow-x-auto px-5 sm:-mx-6 sm:px-6">
         <Tabs idPrefix="contact-crm" value={tab} onChange={id => setTab(id as TabId)} aria-label={t('section_title')} size="sm"
           tabs={[
             { id: 'files', label: t('tab_files'), icon: FolderIcon },
@@ -37,6 +38,7 @@ export default function ContactCrmSection({ contactId, contactName, contactPhone
             { id: 'warranties', label: t('tab_warranties'), icon: ShieldCheckIcon },
             { id: 'contracts', label: t('tab_contracts'), icon: DocumentTextIcon },
           ]} />
+        </div>
       </div>
       <div id={`contact-crm-panel-${tab}`} role="tabpanel" aria-labelledby={`contact-crm-tab-${tab}`}>
         {tab === 'files' && <ContactFilesPanel {...props} />}
