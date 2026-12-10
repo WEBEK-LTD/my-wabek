@@ -5,8 +5,8 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  BriefcaseIcon,
 } from '@heroicons/react/24/outline'
-import { CalendarDaysIcon } from '@heroicons/react/24/outline'
 
 export interface NavItem {
   href: string
@@ -51,6 +51,18 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
     ],
   },
   {
+    // CRM group: other CRM features append their items here.
+    id: 'crm', labelKey: 'nav_crm', icon: BriefcaseIcon,
+    items: [
+      { href: '/dashboard/crm/deals', labelKey: 'sub_crm_deals', feature: 'allow_crm' },
+      { href: '/dashboard/crm/pipelines', labelKey: 'sub_crm_pipelines', feature: 'allow_crm' },
+      // Scheduling (crm/appointments)
+      { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
+      { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
+      { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+    ],
+  },
+  {
     id: 'campaigns', labelKey: 'nav_campaigns', icon: PaperAirplaneIcon,
     items: [
       { href: '/dashboard/campaigns', labelKey: 'sub_campaigns' },
@@ -64,15 +76,6 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/automation', labelKey: 'sub_flows', feature: 'allow_automation' },
       { href: '/dashboard/ai', labelKey: 'sub_ai' },
       { href: '/dashboard/quick-replies', labelKey: 'sub_quick_replies' },
-    ],
-  },
-  {
-    // CRM group. Scheduling (crm/appointments): calendar, queue, events.
-    id: 'crm', labelKey: 'nav_crm', icon: CalendarDaysIcon,
-    items: [
-      { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
-      { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
-      { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
     ],
   },
   {

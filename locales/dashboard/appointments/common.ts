@@ -65,7 +65,7 @@ export default defineMessages({
     of_limit: '{n} of {max}',
   },
   ar: {
-    eyebrow: 'إدارة العملاء',
+    eyebrow: 'المبيعات',
     upgrade_title: '{feature} متاحة في باقة Pro',
     upgrade_desc: 'رقِّ باقتك لتستقبل الحجوزات عبر واتساب ومن صفحة الحجز الخاصة بك، وتدير طابورًا بتذاكر QR، وتبيع تذاكر الفعاليات.',
     upgrade_cta: 'عرض الباقات',

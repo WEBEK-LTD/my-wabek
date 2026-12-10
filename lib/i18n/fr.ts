@@ -381,6 +381,10 @@ const fr: Record<string, string> = {
   sub_flows: "Flux d'automatisation",
   sub_ai: 'Réponse IA',
   sub_quick_replies: 'Réponses rapides',
+  nav_crm: 'CRM',
+  sub_crm_deals: 'Affaires',
+  sub_crm_pipelines: 'Pipelines',
+  feature_allow_crm: 'CRM',
   sub_analytics: 'Analyses',
   sub_numbers: 'Numéros WhatsApp',
   sub_webhooks: 'Applications et webhooks',
@@ -483,7 +487,6 @@ const fr: Record<string, string> = {
   feature_allow_sub_accounts: 'Sous-comptes',
   feature_allow_reseller: 'Programme revendeur',
   // CRM: scheduling (crm/appointments)
-  nav_crm: 'CRM',
   sub_appointments: 'Rendez-vous',
   sub_queue: "File d'attente",
   sub_events: 'Événements',

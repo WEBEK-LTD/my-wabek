@@ -62,7 +62,9 @@ export function hashApiKey(key: string): string {
 // ── API key permissions ───────────────────────────────────────────────────────
 // Names stored in api_keys.permissions. 'contacts' (the old default) grants
 // both contacts:read and contacts:write; contacts:write implies read.
-export const API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp'] as const
+export const API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write'] as const
+/** Scopes that existed before the CRM: a key holding all of these keeps counting as full-scope. */
+const CORE_API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp'] as const
 export type ApiKeyPermission = typeof API_KEY_PERMISSIONS[number]
 export const LEGACY_API_KEY_PERMISSIONS = ['contacts'] as const
 
@@ -78,6 +80,7 @@ export function apiKeyHasPermission(auth: Pick<ApiKeyAuth, 'permissions'>, neede
   if (perms.includes('*') || perms.includes(needed)) return true
   if (needed.startsWith('contacts:') && perms.includes('contacts')) return true
   if (needed === 'contacts:read' && perms.includes('contacts:write')) return true
+  if (needed === 'crm:read' && perms.includes('crm:write')) return true
   return false
 }
 
@@ -90,7 +93,7 @@ export function apiKeyIsFullScope(auth: Pick<ApiKeyAuth, 'via' | 'permissions'>)
   if (auth.via !== 'api_key') return false
   const perms = Array.isArray(auth.permissions) ? auth.permissions.map(String) : []
   if (!perms.length || perms.includes('*')) return true
-  return API_KEY_PERMISSIONS.every(p => apiKeyHasPermission(auth, p))
+  return CORE_API_KEY_PERMISSIONS.every(p => apiKeyHasPermission(auth, p))
 }
 
 /**

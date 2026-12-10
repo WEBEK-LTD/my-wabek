@@ -391,6 +391,10 @@ const en: Record<string, string> = {
   sub_flows: 'Automation flows',
   sub_ai: 'AI auto-reply',
   sub_quick_replies: 'Quick replies',
+  nav_crm: 'CRM',
+  sub_crm_deals: 'Deals',
+  sub_crm_pipelines: 'Pipelines',
+  feature_allow_crm: 'CRM',
   sub_analytics: 'Analytics',
   sub_numbers: 'WhatsApp numbers',
   sub_webhooks: 'Apps & webhooks',
@@ -493,7 +497,6 @@ const en: Record<string, string> = {
   feature_allow_sub_accounts: 'Sub-accounts',
   feature_allow_reseller: 'Reseller program',
   // CRM: scheduling (crm/appointments)
-  nav_crm: 'CRM',
   sub_appointments: 'Appointments',
   sub_queue: 'Queue',
   sub_events: 'Events',
