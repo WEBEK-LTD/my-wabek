@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ExclamationTriangleIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
+import { StarIcon as StarSolid } from '@heroicons/react/20/solid'
 import UpgradeWall from '@/components/UpgradeWall'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
@@ -174,5 +175,14 @@ export function SectionHeader({ title, subtitle, icon: Icon, action, tone = 'bra
       </div>
       {action && <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">{action}</div>}
     </div>
+  )
+}
+
+/** 1–5 star rating (read-only). */
+export function Stars({ value, size = 'sm' }: { value: number; size?: 'sm' | 'md' }) {
+  return (
+    <span className="inline-flex" aria-label={`${value}/5`}>
+      {[1, 2, 3, 4, 5].map(i => <StarSolid key={i} className={cn(size === 'sm' ? 'h-4 w-4' : 'h-5 w-5', i <= value ? 'text-[#F5B83D]' : 'text-line-strong')} aria-hidden="true" />)}
+    </span>
   )
 }

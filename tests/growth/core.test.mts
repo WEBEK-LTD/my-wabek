@@ -127,3 +127,14 @@ test('random codes use the safe alphabet', async () => {
   const { randomCode } = await import('../../lib/growth/core/loyalty-core.ts')
   for (let i = 0; i < 50; i++) assert.match(randomCode(7), /^[A-HJ-NP-Z2-9]{7}$/)
 })
+
+test('bidi runs for the quote PDF', async () => {
+  const { bidiRuns } = await import('../../lib/growth/core/bidi.ts')
+  assert.deepEqual(bidiRuns('Total 120 SAR'), [{ text: 'Total 120 SAR', rtl: false }])
+  assert.deepEqual(bidiRuns('الإجمالي 120 ريال', true), [{ text: 'الإجمالي ', rtl: true }, { text: '120', rtl: false }, { text: ' ريال', rtl: true }])
+  // Brackets in RTL runs are mirrored; a sign before digits stays with the number.
+  assert.deepEqual(bidiRuns('الخصم (5%)', true), [{ text: 'الخصم )', rtl: true }, { text: '5%', rtl: false }, { text: '(', rtl: true }])
+  assert.deepEqual(bidiRuns('-166.73', true), [{ text: '-166.73', rtl: false }])
+  // Arabic-Indic digits become Latin digits; bidi marks are dropped.
+  assert.deepEqual(bidiRuns('‏١٢٣'), [{ text: '123', rtl: false }])
+})

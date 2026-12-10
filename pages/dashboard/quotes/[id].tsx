@@ -321,7 +321,7 @@ export default function QuoteEditorPage() {
                 <div className="h-1.5 bg-brand-gradient-x" />
                 <dl className="flex flex-col gap-2.5 p-5 text-sm">
                   <div className="flex justify-between gap-3"><dt className="text-muted">{t('subtotal')}</dt><dd className="tabular text-ink">{money(totals.subtotal, cur)}</dd></div>
-                  {totals.discount_total > 0 && <div className="flex justify-between gap-3"><dt className="text-muted">{t('discount')}</dt><dd className="tabular text-success" dir="ltr">-{money(totals.discount_total, cur)}</dd></div>}
+                  {totals.discount_total > 0 && <div className="flex justify-between gap-3"><dt className="text-muted">{t('discount')}</dt><dd className="tabular text-success">{money(-totals.discount_total, cur)}</dd></div>}
                   <div className="flex justify-between gap-3"><dt className="text-muted">{t('tax')}</dt><dd className="tabular text-ink">{money(totals.tax_total, cur)}</dd></div>
                   <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-line-soft pt-3"><dt className="font-semibold text-ink">{t('total')}</dt><dd className="tabular text-2xl font-bold text-ink">{money(totals.total, cur)}</dd></div>
                 </dl>

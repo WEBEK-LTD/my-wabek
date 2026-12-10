@@ -46,48 +46,8 @@ async function fontBytes(key: FontKey): Promise<Uint8Array> {
 
 interface Fonts { latin: PDFFont; latinBold: PDFFont; arabic: PDFFont; arabicBold: PDFFont }
 
-// ── Bidi runs ─────────────────────────────────────────────────────────────
-const isArabicChar = (c: string) => /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/.test(c)
-const isStrongLatin = (c: string) => /[A-Za-z0-9À-ɏ€£$¥₺₹%]/.test(c)
-const AR_DIGITS = /[٠-٩۰-۹]/g
-
-export interface Run { text: string; rtl: boolean }
-
-const MIRROR: Record<string, string> = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«' }
-
-/**
- * Split text into directional runs (logical order) — a small subset of the
- * Unicode bidi algorithm: strong Arabic (R) and Latin letters / digits (L);
- * neutrals between two runs of the same direction join them, otherwise they
- * take the paragraph direction. Brackets in R runs are mirrored.
- */
-export function bidiRuns(input: string, paragraphRtl = false): Run[] {
-  // Bidi control marks (Intl adds RLM to Arabic currency) are dropped: the runs carry the direction.
-  const chars = Array.from(input.replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '').replace(AR_DIGITS, d => String(d.charCodeAt(0) & 0xf)))
-  // A sign right before a digit belongs to the number ("-12.50", "+966…").
-  const cls: Array<'L' | 'R' | 'N'> = chars.map((ch, i) => (isArabicChar(ch) ? 'R' : isStrongLatin(ch) || (/[-+]/.test(ch) && /[0-9]/.test(chars[i + 1] || '')) ? 'L' : 'N'))
-  // Resolve neutral sequences.
-  for (let i = 0; i < cls.length; i++) {
-    if (cls[i] !== 'N') continue
-    let j = i
-    while (j < cls.length && cls[j] === 'N') j++
-    const before = i > 0 ? cls[i - 1] : null
-    const after = j < cls.length ? cls[j] : null
-    const para = paragraphRtl ? 'R' : 'L'
-    const dir = before && after && before === after ? before : (before && !after && before === para) || (!before && after && after === para) ? para : para
-    for (let k = i; k < j; k++) cls[k] = dir
-    i = j - 1
-  }
-  const runs: Run[] = []
-  chars.forEach((ch, i) => {
-    const rtl = cls[i] === 'R'
-    const c = rtl && MIRROR[ch] ? MIRROR[ch] : ch
-    const last = runs[runs.length - 1]
-    if (last && last.rtl === rtl) last.text += c
-    else runs.push({ text: c, rtl })
-  })
-  return runs
-}
+import { bidiRuns } from './core/bidi'
+export { bidiRuns }
 
 class Writer {
   private fonts: Fonts
