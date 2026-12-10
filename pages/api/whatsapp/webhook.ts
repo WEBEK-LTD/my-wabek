@@ -10,6 +10,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { v4 as uuidv4 } from 'uuid'
+import { handleNumberHealthWebhook } from '@/lib/number-health/server/webhook'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -314,6 +315,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         } catch (err) { console.error('[WEBHOOK] status error:', err) }
       }
       await Promise.allSettled(statusEvents)
+      // Number health (quality / limit / account updates) and per-message cost (statuses[].pricing).
+      await handleNumberHealthWebhook(body)
     } catch (err) {
       console.error('Webhook error:', err)
     }

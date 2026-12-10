@@ -8,6 +8,7 @@
  * reset, welcome) skip it, with `bypassLimits: true`.
  */
 import { supabaseAdmin } from '@/lib/supabase'
+import { budgetBlocks } from './number-health/server/costs'
 import { sendTextMessage, sendTemplateMessage, sendMediaMessage } from '@/lib/whatsapp'
 import { sendWAWebMessage, sendWAWebMedia } from '@/lib/wa-web'
 import { insertMessage } from '@/lib/message-insert'
@@ -135,7 +136,7 @@ export type TemplateKey = keyof typeof TEMPLATES
 
 export interface SendGuardResult {
   allowed: boolean
-  code?: 'plan_limit' | 'opted_out' | 'blocked'
+  code?: 'plan_limit' | 'opted_out' | 'blocked' | 'budget_cap'
   error?: string
 }
 
@@ -458,6 +459,11 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
       if (!templateKey && !templateNameOverride && !windowDefault) {
         console.log(`[smart-send] OUTSIDE WINDOW and no template given → not sending (outside_window) to ${cleanPhone}`)
         return { messageId: null, method: 'template', inWindow: false, error: 'outside_window' }
+      }
+      // Monthly messaging budget (Pro+, lib/number-health): template sends are billed by Meta.
+      if (!bypassLimits && templateKey !== 'OTP' && await budgetBlocks(userId, cleanPhone, 'marketing')) {
+        console.log(`[SEND] blocked source=${source} instance_id=${instanceId} reason=budget_cap`)
+        return { messageId: null, method: 'template', inWindow: false, error: 'Monthly messaging budget reached', blocked: 'budget_cap' }
       }
       templateUsed = templateName
 

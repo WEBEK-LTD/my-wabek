@@ -17,6 +17,7 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
+  'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -116,6 +117,10 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/wix': 'integrations',
   '/dashboard/whmcs': 'integrations',
   '/dashboard/links': 'links',
+  '/dashboard/number-health': 'send_quality',
+  '/dashboard/send-rules': 'send_quality',
+  '/dashboard/messaging-costs': 'send_quality',
+  '/dashboard/template-assistant': 'send_quality',
 }
 
 /** Owner-only pages (never shown to team members). */

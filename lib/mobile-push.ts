@@ -22,6 +22,8 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'support_ticket' | 'support_reply' | 'deletion_request'
   // the customer: support answered their ticket
   | 'support_answered'
+  // number health / budget alerts (lib/number-health/server/alerts.ts) — text in vars per locale
+  | 'number_health'
 
 type Vars = Record<string, string | number>
 
@@ -38,6 +40,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'Customer replied on #{number}', body: '{from}: {preview}' },
     deletion_request: { title: 'Account deletion requested', body: '{email} asked to delete their account.' },
     support_answered: { title: 'Support replied to #{number}', body: '{preview}' },
+    number_health: { title: '{title_en}', body: '{body_en}' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -48,6 +51,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'رد العميل على #{number}', body: '{from}: {preview}' },
     deletion_request: { title: 'طلب حذف حساب', body: '{email} طلب حذف حسابه.' },
     support_answered: { title: 'الدعم رد على #{number}', body: '{preview}' },
+    number_health: { title: '{title_ar}', body: '{body_ar}' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -58,6 +62,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'Réponse du client sur #{number}', body: '{from} : {preview}' },
     deletion_request: { title: 'Suppression de compte demandée', body: '{email} a demandé la suppression de son compte.' },
     support_answered: { title: 'Le support a répondu à #{number}', body: '{preview}' },
+    number_health: { title: '{title_fr}', body: '{body_fr}' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -68,6 +73,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     support_reply: { title: 'Müşteri #{number} talebine yanıt verdi', body: '{from}: {preview}' },
     deletion_request: { title: 'Hesap silme talebi', body: '{email} hesabının silinmesini istedi.' },
     support_answered: { title: 'Destek #{number} talebine yanıt verdi', body: '{preview}' },
+    number_health: { title: '{title_tr}', body: '{body_tr}' },
   },
 }
 
@@ -78,6 +84,7 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   number_connected: 'numbers',
   campaign_done: 'campaigns',
   support_answered: null,
+  number_health: 'send_quality',
   // Platform-admin alerts never go to team members' phones.
   support_ticket: 'never',
   support_reply: 'never',
@@ -94,6 +101,7 @@ const ROUTE: Record<MobilePushKind, string> = {
   support_reply: 'admin_support',
   deletion_request: 'admin_users',
   support_answered: 'support',
+  number_health: 'numbers',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -105,6 +113,7 @@ const PREF: Record<MobilePushKind, string> = {
   support_reply: 'admin',
   deletion_request: 'admin',
   support_answered: 'messages',
+  number_health: 'numbers',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))
