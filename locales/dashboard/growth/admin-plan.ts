@@ -1,0 +1,48 @@
+import { defineMessages } from '@/lib/i18n-local'
+
+export default defineMessages({
+  en: {
+    section: 'CRM growth',
+    allow_quotes: 'Quotes', allow_quotes_desc: 'Branded PDF quotes with tracking and online acceptance',
+    allow_loyalty: 'Loyalty & coupons', allow_loyalty_desc: 'Points, rewards and coupon codes',
+    allow_referrals: 'Referral program', allow_referrals_desc: 'Bring-a-friend links and leaderboard',
+    allow_review_requests: 'Google review requests', allow_review_requests_desc: 'With private feedback for unhappy customers',
+    allow_auto_campaigns: 'Automatic campaigns', allow_auto_campaigns_desc: 'Birthday, renewal and win-back',
+    allow_cart_recovery: 'Cart recovery', allow_cart_recovery_desc: 'WooCommerce and Wix reminders',
+    max_quotes_month: 'Quotes per month', max_coupons: 'Active coupon codes', max_cart_reminders: 'Reminders per cart (0–3)',
+    unlimited: 'Unlimited',
+  },
+  ar: {
+    section: 'أدوات نمو المبيعات',
+    allow_quotes: 'عروض الأسعار', allow_quotes_desc: 'عروض أسعار PDF بهوية العلامة مع التتبع والقبول عبر الإنترنت',
+    allow_loyalty: 'الولاء والقسائم', allow_loyalty_desc: 'النقاط والمكافآت ورموز الخصم',
+    allow_referrals: 'برنامج الإحالة', allow_referrals_desc: 'روابط «ادعُ صديقًا» ولوحة الصدارة',
+    allow_review_requests: 'طلبات تقييم Google', allow_review_requests_desc: 'مع ملاحظات خاصة من العملاء غير الراضين',
+    allow_auto_campaigns: 'الحملات التلقائية', allow_auto_campaigns_desc: 'أعياد الميلاد والتجديد واستعادة العملاء',
+    allow_cart_recovery: 'استرجاع السلال', allow_cart_recovery_desc: 'تذكيرات WooCommerce وWix',
+    max_quotes_month: 'عروض الأسعار شهريًا', max_coupons: 'رموز الخصم الفعّالة', max_cart_reminders: 'التذكيرات لكل سلة (0–3)',
+    unlimited: 'غير محدود',
+  },
+  fr: {
+    section: 'Croissance CRM',
+    allow_quotes: 'Devis', allow_quotes_desc: 'Devis PDF à la marque, suivi et acceptation en ligne',
+    allow_loyalty: 'Fidélité et coupons', allow_loyalty_desc: 'Points, récompenses et codes promo',
+    allow_referrals: 'Parrainage', allow_referrals_desc: 'Liens « invitez un ami » et classement',
+    allow_review_requests: 'Demandes d’avis Google', allow_review_requests_desc: 'Avec retour privé pour les clients mécontents',
+    allow_auto_campaigns: 'Campagnes automatiques', allow_auto_campaigns_desc: 'Anniversaire, renouvellement et reconquête',
+    allow_cart_recovery: 'Paniers abandonnés', allow_cart_recovery_desc: 'Relances WooCommerce et Wix',
+    max_quotes_month: 'Devis par mois', max_coupons: 'Codes promo actifs', max_cart_reminders: 'Rappels par panier (0–3)',
+    unlimited: 'Illimité',
+  },
+  tr: {
+    section: 'CRM büyüme',
+    allow_quotes: 'Teklifler', allow_quotes_desc: 'Markalı PDF teklifler, takip ve çevrimiçi onay',
+    allow_loyalty: 'Sadakat ve kuponlar', allow_loyalty_desc: 'Puanlar, ödüller ve kupon kodları',
+    allow_referrals: 'Tavsiye programı', allow_referrals_desc: 'Arkadaşını getir bağlantıları ve liderlik tablosu',
+    allow_review_requests: 'Google yorum talepleri', allow_review_requests_desc: 'Memnun olmayan müşterilerden özel geri bildirimle',
+    allow_auto_campaigns: 'Otomatik kampanyalar', allow_auto_campaigns_desc: 'Doğum günü, yenileme ve geri kazanma',
+    allow_cart_recovery: 'Sepet kurtarma', allow_cart_recovery_desc: 'WooCommerce ve Wix hatırlatmaları',
+    max_quotes_month: 'Aylık teklif', max_coupons: 'Aktif kupon kodu', max_cart_reminders: 'Sepet başına hatırlatma (0–3)',
+    unlimited: 'Sınırsız',
+  },
+})
