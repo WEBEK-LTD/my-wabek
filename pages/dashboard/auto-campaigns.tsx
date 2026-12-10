@@ -117,7 +117,7 @@ function EditModal({ camp, defaults, onClose }: { camp: Camp | null; defaults: R
   const [f, setF] = useState<AutoCampaignConfig | null>(null)
   const [days, setDays] = useState('')
   useEffect(() => { if (camp) { setF(camp.config); setDays(camp.config.days_before.join(', ')) } }, [camp])
-  const m = useMutation(() => axios.put(`/api/growth/auto-campaigns/${camp!.kind}`, { config: { ...f, days_before: days.split(/[,،\s]+/).map(Number).filter(n => Number.isFinite(n)) } }), {
+  const m = useMutation(() => axios.put(`/api/growth/auto-campaigns/${camp!.kind}`, { config: { ...f, days_before: days.split(/[,\u060C\s]+/).map(Number).filter(n => Number.isFinite(n)) } }), {
     onSuccess: () => { qc.invalidateQueries('growth-auto'); toast.success(t('saved')); onClose() },
     onError: (e: unknown) => void toast.error(growthError(e)),
   })

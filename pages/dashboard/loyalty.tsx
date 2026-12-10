@@ -286,7 +286,7 @@ function LoyaltySettingsForm({ value, canEdit, saving, onSave }: { value: Growth
   const dirty = JSON.stringify(f) !== JSON.stringify(value) || extra !== value.extra_keywords.join(', ')
   return (
     <Card padding="none">
-      <SectionHeader title={t('s_program')} icon={StarIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => onSave({ ...f, extra_keywords: extra.split(/[,،]/).map(s => s.trim()).filter(Boolean) })}>{tc('save')}</Button> : undefined} />
+      <SectionHeader title={t('s_program')} icon={StarIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => onSave({ ...f, extra_keywords: extra.split(/[,\u060C]/).map(s => s.trim()).filter(Boolean) })}>{tc('save')}</Button> : undefined} />
       <fieldset disabled={!canEdit} className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
         <div className="sm:col-span-2"><Switch checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} label={t('s_enabled')} /></div>
         <Field label={t('s_rate')} hint={t('s_rate_hint')}><Input type="number" dir="ltr" min={0} step="any" value={f.points_per_unit} onChange={e => setF({ ...f, points_per_unit: Number(e.target.value) || 0 })} /></Field>

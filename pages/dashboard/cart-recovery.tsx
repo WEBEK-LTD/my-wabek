@@ -136,7 +136,7 @@ export default function CartRecoveryPage() {
                     <li>{t('setup_wix')}</li>
                     <li>{t('setup_woo')}</li>
                   </ul>
-                  <div className="border-t border-line-soft px-5 py-3"><Button size="sm" variant="ghost" href="/docs/api#crm-carts" iconEnd={ArrowTopRightOnSquareIcon}>{t('api_docs')}</Button></div>
+                  <div className="border-t border-line-soft px-5 py-3"><Button size="sm" variant="ghost" href="/docs/api/crm" iconEnd={ArrowTopRightOnSquareIcon}>{t('api_docs')}</Button></div>
                 </Card>
               </div>
             </div>
