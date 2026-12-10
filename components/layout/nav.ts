@@ -5,6 +5,7 @@ import {
   UsersIcon, CreditCardIcon, BuildingStorefrontIcon, LifebuoyIcon,
   DocumentDuplicateIcon, Cog6ToothIcon, SparklesIcon, MagnifyingGlassCircleIcon,
   ClipboardDocumentListIcon, SignalIcon, CubeIcon, BanknotesIcon, EnvelopeIcon,
+  BriefcaseIcon,
 } from '@heroicons/react/24/outline'
 
 export interface NavItem {
@@ -63,6 +64,15 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/automation', labelKey: 'sub_flows', feature: 'allow_automation' },
       { href: '/dashboard/ai', labelKey: 'sub_ai' },
       { href: '/dashboard/quick-replies', labelKey: 'sub_quick_replies' },
+    ],
+  },
+  {
+    id: 'crm', labelKey: 'nav_crm', icon: BriefcaseIcon,
+    items: [
+      { href: '/dashboard/crm/cod', labelKey: 'sub_crm_cod', feature: 'allow_cod_confirm' },
+      { href: '/dashboard/crm/receipts', labelKey: 'sub_crm_receipts', feature: 'allow_receipt_ai' },
+      { href: '/dashboard/crm/ads', labelKey: 'sub_crm_ads', feature: 'allow_ads_attribution' },
+      { href: '/dashboard/crm/wa-links', labelKey: 'sub_crm_wa_links', feature: 'allow_wa_links' },
     ],
   },
   {

@@ -95,6 +95,12 @@ $wabek_wa_base      = function_exists( 'WC' ) && WC()->countries ? WC()->countri
 	</section>
 
 	<section class="wabek-card">
+		<h2 class="wabek-card__title"><?php esc_html_e( 'Cash-on-delivery confirmation', 'wabek-whatsapp' ); ?></h2>
+		<?php Admin::toggle( 'cod_confirm', 'yes' === $settings['cod_confirm'], __( 'Ask customers to confirm cash-on-delivery orders on WhatsApp', 'wabek-whatsapp' ) ); ?>
+		<p class="wabek-help"><?php esc_html_e( 'New COD orders are sent to WABEK, which messages the customer with Confirm and Cancel instead of the "new order" message. Turn the bot on in WABEK (CRM, COD confirmation) and add WooCommerce REST API keys there to update the order status automatically.', 'wabek-whatsapp' ); ?></p>
+	</section>
+
+	<section class="wabek-card">
 		<h2 class="wabek-card__title"><?php esc_html_e( 'Store owner alerts', 'wabek-whatsapp' ); ?></h2>
 		<?php Admin::toggle( 'admin_alert', 'yes' === $settings['admin_alert'], __( 'Send me a WhatsApp alert for every new order', 'wabek-whatsapp' ) ); ?>
 		<div class="wabek-field">
