@@ -68,7 +68,7 @@ export default function OrderConfirmPage() {
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-gradient text-[#04282C]"><ShoppingBagIcon className="h-6 w-6" aria-hidden="true" /></span>
               <div className="min-w-0">
                 <p className="text-xs text-deep-muted">{t('eyebrow')}</p>
-                <h1 className="truncate text-lg font-bold" dir="auto">{info?.store || (state === 'loading' ? '' : t('title'))}</h1>
+                <h1 className="truncate text-lg font-bold text-deep-ink" dir="auto">{info?.store || (state === 'loading' ? '' : t('title'))}</h1>
               </div>
             </div>
           </div>
