@@ -19,6 +19,8 @@ export const PERM_GROUPS = [
   'links',        // Short links
   'crm',          // CRM: deals, pipelines (lib/crm)
   'commerce',     // Products, orders, payments, delivery (CRM commerce)
+  'orders',       // CRM: COD order confirmation, payment receipts
+  'ads',          // CRM: ads attribution, tracked WhatsApp links, ROI
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -123,6 +125,10 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/links': 'links',
   '/dashboard/crm': 'crm',
   '/dashboard/commerce': 'commerce',
+  '/dashboard/crm/cod': 'orders',
+  '/dashboard/crm/receipts': 'orders',
+  '/dashboard/crm/ads': 'ads',
+  '/dashboard/crm/wa-links': 'ads',
 }
 
 /** Owner-only pages (never shown to team members). */
@@ -147,3 +153,8 @@ export function canOpenPath(path: string, perms: PermissionMap | null | undefine
   const g = groupForPath(path)
   return !g || perms[g] !== 'none'
 }
+
+// CRM quick wins: the new sections in the existing templates (marketing runs
+// ads and links; support confirms orders and reviews receipts).
+PRESET_MAPS.marketing.ads = 'edit'
+PRESET_MAPS.support.orders = 'edit'

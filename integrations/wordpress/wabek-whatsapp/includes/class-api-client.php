@@ -76,6 +76,16 @@ final class Api_Client {
 	}
 
 	/**
+	 * Sends an order to the COD confirmation bot: POST /api/v1/orders.
+	 *
+	 * @param array $body Order fields (see the WABEK API docs).
+	 * @return array Result; data.order on success.
+	 */
+	public function create_order( array $body ) {
+		return $this->request( 'POST', '/api/v1/orders', $body );
+	}
+
+	/**
 	 * Delivery status of a sent message: GET /api/v1/message-status?id=…
 	 *
 	 * @param string $message_id Platform message id.

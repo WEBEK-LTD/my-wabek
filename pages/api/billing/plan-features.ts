@@ -35,6 +35,8 @@ const NO_PLAN_FEATURES: Features = {
 
 function planFeatures(plan: Record<string, any>): Features {
   return {
+    // Every other allow_* / max_* column as stored (newer features, e.g. CRM); the explicit defaults below win.
+    ...Object.fromEntries(Object.entries(plan).filter(([k]) => k.startsWith('allow_') || k.startsWith('max_'))),
     allow_api_access: plan.allow_api_access ?? false,
     allow_chatbot: plan.allow_chatbot ?? true,
     allow_automation: plan.allow_automation ?? true,
@@ -59,10 +61,6 @@ function planFeatures(plan: Record<string, any>): Features {
     allow_crm_api: plan.allow_crm_api ?? false,
     max_pipelines: plan.max_pipelines ?? 2,
     max_open_deals: plan.max_open_deals ?? 250,
-    allow_commerce: plan.allow_commerce === true,
-    allow_price_lists: plan.allow_commerce === true && plan.allow_price_lists === true,
-    max_products: plan.max_products ?? 0,
-    max_orders_month: plan.max_orders_month ?? 0,
   }
 }
 

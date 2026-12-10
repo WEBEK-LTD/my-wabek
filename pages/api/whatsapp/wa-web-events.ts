@@ -11,6 +11,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
+import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -225,6 +226,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
+
+        // CRM: tracked-link attribution, COD order answers (no bot reply), payment receipts
+        if (await handleQuickWinsInbound({
+          userId: instance.user_id, instanceId, provider: 'wa_web', from: data.from, contactId,
+          waMessageId: data.messageId || null, messageRowId: msgErr ? null : savedId, type: data.type || 'text',
+          text: data.text || data.caption || null, mediaUrl, mimeType: data.mimeType || data.mimetype || null,
+        })) break
 
         // Commerce: shared location → delivery address, NOTIFY / PRICE / PAUSE keywords.
         const commerceMsg = { type: data.type || 'text', text: data.text || null, location: data.location || null, order: null, replyId: null }

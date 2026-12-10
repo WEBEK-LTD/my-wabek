@@ -2,6 +2,11 @@
 
 All notable changes to the WABEK WhatsApp for WooCommerce plugin.
 
+## Unreleased
+
+### Added
+- Cash-on-delivery confirmation (setting "Ask customers to confirm cash-on-delivery orders on WhatsApp"): new COD orders are sent in the background to WABEK (`POST /api/v1/orders`), which messages the customer with Confirm / Cancel / Another date instead of the "new order" message. With WooCommerce REST API keys saved in WABEK, the order status and a private note are updated automatically.
+
 ## 1.1.1 — 2026-11-16
 
 ### Added

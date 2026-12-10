@@ -47,6 +47,7 @@ final class Settings {
 			'default_country'      => '',
 			'admin_phone'          => '',
 			'admin_alert'          => 'yes',
+			'cod_confirm'          => 'no',
 			'admin_message'        => self::default_admin_message(),
 			'consent_enabled'      => 'yes',
 			'consent_required'     => 'yes',
