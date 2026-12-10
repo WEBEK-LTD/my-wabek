@@ -7,7 +7,7 @@ Requires PHP: 7.4
 Requires Plugins: woocommerce
 WC requires at least: 7.0
 WC tested up to: 10.3
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: Proprietary
 License URI: https://waabek.com/legal/terms
 
@@ -85,6 +85,10 @@ The recipient's phone number, the rendered message and, when configured, the tem
 The plugin ships with English and Arabic. Default messages follow the site language; once you save a message it is used as written.
 
 == Changelog ==
+
+= 1.2.0 =
+* New: let WABEK send the abandoned-cart reminders (up to 3 timed messages, recovered-revenue report in WABEK CRM).
+* New: send paid orders to WABEK CRM for loyalty points, coupons, referral rewards and Google review requests.
 
 = 1.1.1 =
 * API calls identify the plugin version (`X-WABEK-Client`) and the store host (`X-WABEK-Site`).

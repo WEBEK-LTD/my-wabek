@@ -1,14 +1,28 @@
 {
-  "generatedAt": "2026-11-16T14:37:39.242Z",
+  "generatedAt": "2026-12-10T14:32:49.643Z",
   "addons": [
     {
       "id": "wordpress",
       "name": "WABEK WhatsApp for WooCommerce",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "download": "/downloads/wabek-wordpress-plugin.zip",
-      "size": 147696,
-      "sha256": "894d5ce331ddee4b751e120bc8c00e3ee828fca10e05a573d0a336a94448e913",
+      "size": 151179,
+      "sha256": "5291279fcc9231553efa120812ea74d426b64d2340dc3480e9ba3e3604bca31d",
       "changelog": [
+        {
+          "version": "1.2.0",
+          "date": "2026-12-10",
+          "notes": null,
+          "sections": [
+            {
+              "title": "Added",
+              "items": [
+                "**Let WABEK send the reminders** (Consent & carts): abandoned carts are sent to the WABEK CRM (`POST /api/v1/carts`), which sends up to three timed reminders with the cart link and reports recovered revenue. The plugin's own single reminder is not used while this is on.",
+                "**Send paid orders to WABEK CRM**: processing / completed orders go to `POST /api/v1/orders` (loyalty points, coupon use, referral rewards, Google review requests). A placed order also stops the cart reminders."
+              ]
+            }
+          ]
+        },
         {
           "version": "1.1.1",
           "date": "2026-11-16",

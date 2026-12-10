@@ -6,6 +6,8 @@ import {
 import { Badge, Button, Field, Input, Modal, Switch, Textarea } from '@/components/ui'
 import { useAdminT } from '../i18n'
 import messages from '@/locales/admin/plan-editor'
+import { GROWTH_PLAN_FIELDS } from '@/lib/growth/plan-fields'
+import { AdminPlanGrowthFields } from '@/components/growth/AdminPlanFields'
 
 export interface Plan {
   id: string
@@ -33,6 +35,16 @@ export interface Plan {
   allow_reseller?: boolean
   allow_gift_invites?: boolean
   allow_ai?: boolean
+  // CRM growth (migration 186)
+  allow_quotes?: boolean
+  allow_loyalty?: boolean
+  allow_referrals?: boolean
+  allow_review_requests?: boolean
+  allow_auto_campaigns?: boolean
+  allow_cart_recovery?: boolean
+  max_quotes_month?: number | null
+  max_coupons?: number | null
+  max_cart_reminders?: number | null
   invite_credits?: number | null
   features?: string[] | null
   is_active?: boolean
@@ -53,7 +65,7 @@ export const EMPTY_PLAN: Form = {
 const NUM_KEYS = ['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns', 'max_team_members',
   'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts', 'max_ai_replies', 'invite_credits', 'sort_order'] as const
 const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
-  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active'] as const
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', ...GROWTH_PLAN_FIELDS] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -191,6 +203,8 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
             ))}
           </div>
         </section>
+
+        <AdminPlanGrowthFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <section className="space-y-3">
           <h3 className="eyebrow">{t('featureBullets')}</h3>

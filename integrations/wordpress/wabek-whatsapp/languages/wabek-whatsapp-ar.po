@@ -984,3 +984,12 @@ msgstr ""
 "\n"
 "أكمل طلبك من هنا:\n"
 "{cart_url}"
+
+msgid "Let WABEK send the reminders (CRM → Cart recovery: up to 3 timed messages and a recovered-revenue report)"
+msgstr "دع WABEK يرسل التذكيرات (إدارة العملاء ← استرجاع السلال: حتى 3 رسائل في أوقات محددة وتقرير بالإيرادات المسترجعة)"
+
+msgid "The message and delay below are then set in your WABEK dashboard."
+msgstr "عندها تُضبط الرسالة ومدة الانتظار من لوحة تحكم WABEK بدلًا من الإعدادات أدناه."
+
+msgid "Send paid orders to WABEK CRM (loyalty points, coupons, referrals, Google review requests)"
+msgstr "إرسال الطلبات المدفوعة إلى إدارة العملاء في WABEK (نقاط الولاء والقسائم والإحالات وطلبات تقييم Google)"

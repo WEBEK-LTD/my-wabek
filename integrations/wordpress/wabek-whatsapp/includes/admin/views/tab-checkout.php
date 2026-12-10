@@ -35,6 +35,8 @@ defined( 'ABSPATH' ) || exit;
 		<h2 class="wabek-card__title"><?php esc_html_e( 'Abandoned cart reminder', 'wabek-whatsapp' ); ?></h2>
 		<p class="wabek-card__intro"><?php esc_html_e( 'When a shopper types a phone number at checkout but does not order, one WhatsApp reminder is sent after the delay below. Placing an order cancels it.', 'wabek-whatsapp' ); ?></p>
 		<?php Admin::toggle( 'cart_enabled', 'yes' === $settings['cart_enabled'], __( 'Send abandoned cart reminders', 'wabek-whatsapp' ) ); ?>
+		<?php Admin::toggle( 'cart_wabek', 'yes' === $settings['cart_wabek'], __( 'Let WABEK send the reminders (CRM → Cart recovery: up to 3 timed messages and a recovered-revenue report)', 'wabek-whatsapp' ), __( 'The message and delay below are then set in your WABEK dashboard.', 'wabek-whatsapp' ) ); ?>
+		<?php Admin::toggle( 'crm_orders', 'yes' === $settings['crm_orders'], __( 'Send paid orders to WABEK CRM (loyalty points, coupons, referrals, Google review requests)', 'wabek-whatsapp' ) ); ?>
 		<div class="wabek-field">
 			<label for="wabek-cart-delay"><?php esc_html_e( 'Delay (minutes)', 'wabek-whatsapp' ); ?></label>
 			<input type="number" id="wabek-cart-delay" name="cart_delay" min="15" max="10080" step="1" class="small-text" value="<?php echo esc_attr( (string) $settings['cart_delay'] ); ?>" />

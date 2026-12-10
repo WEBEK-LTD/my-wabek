@@ -5,12 +5,9 @@
 import type { NextApiResponse } from 'next'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 
-export const GROWTH_FEATURES = [
-  'allow_quotes', 'allow_loyalty', 'allow_referrals', 'allow_review_requests', 'allow_auto_campaigns', 'allow_cart_recovery',
-] as const
-export type GrowthFeature = (typeof GROWTH_FEATURES)[number]
-export const GROWTH_LIMITS = ['max_quotes_month', 'max_coupons', 'max_cart_reminders'] as const
-export type GrowthLimit = (typeof GROWTH_LIMITS)[number]
+import { GROWTH_FEATURES, GROWTH_LIMITS, type GrowthFeature, type GrowthLimit } from './plan-fields'
+export { GROWTH_FEATURES, GROWTH_LIMITS }
+export type { GrowthFeature, GrowthLimit }
 
 export interface GrowthPlan {
   features: Record<GrowthFeature, boolean>

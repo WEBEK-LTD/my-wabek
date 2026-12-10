@@ -2,6 +2,12 @@
 
 All notable changes to the WABEK WhatsApp for WooCommerce plugin.
 
+## 1.2.0 — 2026-12-10
+
+### Added
+- **Let WABEK send the reminders** (Consent & carts): abandoned carts are sent to the WABEK CRM (`POST /api/v1/carts`), which sends up to three timed reminders with the cart link and reports recovered revenue. The plugin's own single reminder is not used while this is on.
+- **Send paid orders to WABEK CRM**: processing / completed orders go to `POST /api/v1/orders` (loyalty points, coupon use, referral rewards, Google review requests). A placed order also stops the cart reminders.
+
 ## 1.1.1 — 2026-11-16
 
 ### Added

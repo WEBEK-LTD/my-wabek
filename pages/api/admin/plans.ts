@@ -32,6 +32,16 @@ const planSchema = z.object({
   allow_reseller: z.boolean().optional(),
   allow_gift_invites: z.boolean().optional(),
   allow_ai: z.boolean().optional(),
+  // CRM growth (migration 186)
+  allow_quotes: z.boolean().optional(),
+  allow_loyalty: z.boolean().optional(),
+  allow_referrals: z.boolean().optional(),
+  allow_review_requests: z.boolean().optional(),
+  allow_auto_campaigns: z.boolean().optional(),
+  allow_cart_recovery: z.boolean().optional(),
+  max_quotes_month: z.number().min(-1).optional(),
+  max_coupons: z.number().min(-1).optional(),
+  max_cart_reminders: z.number().min(0).max(3).optional(),
   invite_credits: z.number().min(0).optional(),
   // Display
   features: z.array(z.string()).default([]),

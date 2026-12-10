@@ -176,7 +176,11 @@ final class Abandoned_Cart {
 				$id = (int) $wpdb->insert_id;
 			}
 			if ( $id ) {
-				self::reschedule( $id );
+				if ( Settings::is_on( 'cart_wabek' ) ) {
+					Crm_Sync::push_cart( $id );
+				} else {
+					self::reschedule( $id );
+				}
 			}
 		} catch ( \Throwable $e ) {
 			Logger::diagnostic( 'error', 'Abandoned cart capture failed: ' . $e->getMessage() );
@@ -214,7 +218,7 @@ final class Abandoned_Cart {
 		if ( ! $row || 'pending' !== $row['status'] ) {
 			return;
 		}
-		if ( ! Settings::is_on( 'cart_enabled' ) || ! Settings::has_api_key() ) {
+		if ( ! Settings::is_on( 'cart_enabled' ) || ! Settings::has_api_key() || Settings::is_on( 'cart_wabek' ) ) {
 			self::set_status( (int) $id, 'cancelled' );
 			return;
 		}
