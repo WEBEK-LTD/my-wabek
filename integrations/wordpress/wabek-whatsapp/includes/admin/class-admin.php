@@ -68,6 +68,7 @@ final class Admin {
 			'notifications' => array( __( 'Order notifications', 'wabek-whatsapp' ), 'manage_woocommerce' ),
 			'checkout'      => array( __( 'Consent & carts', 'wabek-whatsapp' ), 'manage_woocommerce' ),
 			'otp'           => array( __( 'OTP login', 'wabek-whatsapp' ), 'manage_options' ),
+			'widgets'       => array( __( 'Website widgets', 'wabek-whatsapp' ), 'manage_options' ),
 		);
 	}
 
@@ -250,6 +251,9 @@ final class Admin {
 			case 'otp':
 				$this->save_otp();
 				break;
+			case 'widgets':
+				$this->save_widgets();
+				break;
 		}
 
 		wp_safe_redirect(
@@ -400,6 +404,18 @@ final class Admin {
 			)
 		);
 		// phpcs:enable
+	}
+
+	/**
+	 * Saves the Website widgets tab. Nonce verified in save().
+	 *
+	 * @return void
+	 */
+	private function save_widgets() {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing
+		$key = isset( $_POST['site_key'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['site_key'] ) ) ) : '';
+		// phpcs:enable
+		Settings::update( array( 'site_key' => preg_match( '/^[A-Za-z0-9]{16,40}$/', $key ) ? $key : '' ) );
 	}
 
 	/**

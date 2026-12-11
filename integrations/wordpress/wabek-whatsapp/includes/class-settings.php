@@ -66,6 +66,7 @@ final class Settings {
 			'otp_register'         => 'no',
 			'otp_phone_limit'      => 3,
 			'otp_ip_limit'         => 10,
+			'site_key'             => '',
 		);
 	}
 
