@@ -91,16 +91,16 @@ export function templateGraph(t: JourneyTemplate | 'blank', lang: string): JGrap
   seq = 0
   const L: Lang = (['en', 'ar', 'fr', 'tr'] as const).includes(lang as Lang) ? (lang as Lang) : 'en'
   const c = COPY[L]
-  const X = 260, dy = 150
+  const X = 320, dy = 220
   if (t === 'welcome') {
     const tr = node('trigger.tag_added', X, 0, { tag: 'new-subscriber' })
     const m1 = node('act.wa_text', X, dy, { text: c.welcome1 })
     const w = node('wait.event', X, dy * 2, { event: 'reply', timeout_amount: 2, timeout_unit: 'days' })
-    const cond = node('cond.reply', 80, dy * 3, { op: 'any_keyword', value: KEYWORDS[L] })
-    const yes = node('act.wa_text', -60, dy * 4, { text: c.welcome2 })
-    const tag = node('act.add_tag', -60, dy * 5, { tag: 'subscribed' })
-    const no = node('act.wa_text', 220, dy * 4, { text: c.welcome3 })
-    const nudge = node('act.wa_text', 480, dy * 3, { text: c.welcome_nudge })
+    const cond = node('cond.reply', X, dy * 3, { op: 'any_keyword', value: KEYWORDS[L] })
+    const yes = node('act.wa_text', 0, dy * 4, { text: c.welcome2 })
+    const tag = node('act.add_tag', 0, dy * 5, { tag: 'subscribed' })
+    const no = node('act.wa_text', X, dy * 4, { text: c.welcome3 })
+    const nudge = node('act.wa_text', X * 2, dy * 3, { text: c.welcome_nudge })
     return { nodes: [tr, m1, w, cond, yes, tag, no, nudge], edges: [link(tr, m1), link(m1, w), link(w, cond, 'event'), link(w, nudge, 'timeout'), link(cond, yes, 'yes'), link(yes, tag), link(cond, no, 'no')] }
   }
   if (t === 'lead_nurture') {
@@ -111,7 +111,7 @@ export function templateGraph(t: JourneyTemplate | 'blank', lang: string): JGrap
     const w = node('wait.duration', X, dy * 4, { amount: 2, unit: 'days' })
     const win = node('wait.window', X, dy * 5, { days: [0, 1, 2, 3, 4, 6], start: '10:00', end: '19:00' })
     const m2 = node('act.wa_text', X, dy * 6, { text: c.lead2 })
-    const goal = node('goal', 620, dy * 2, { goal: 'deal_won', exit: true })
+    const goal = node('goal', X * 2, dy * 2, { goal: 'deal_won', exit: true })
     return { nodes: [tr, m1, deal, task, w, win, m2, goal], edges: [link(tr, m1), link(m1, deal), link(deal, task), link(task, w), link(w, win), link(win, m2)] }
   }
   if (t === 'post_purchase') {
@@ -121,26 +121,26 @@ export function templateGraph(t: JourneyTemplate | 'blank', lang: string): JGrap
     const m2 = node('act.wa_text', X, dy * 3, { text: c.pp2 })
     const wr = node('wait.event', X, dy * 4, { event: 'reply', timeout_amount: 3, timeout_unit: 'days' })
     const cond = node('cond.reply', X, dy * 5, { op: 'any_keyword', value: '4, 5, ٤, ٥' })
-    const happy = node('act.wa_text', 60, dy * 6, { text: c.pp3 })
-    const sad = node('act.create_task', 460, dy * 6, { title: c.pp_task, due_in_hours: 4, priority: 'urgent' })
-    const sadMsg = node('act.wa_text', 460, dy * 7, { text: c.pp4 })
+    const happy = node('act.wa_text', 0, dy * 6, { text: c.pp3 })
+    const sad = node('act.create_task', X * 2, dy * 6, { title: c.pp_task, due_in_hours: 4, priority: 'urgent' })
+    const sadMsg = node('act.wa_text', X * 2, dy * 7, { text: c.pp4 })
     return { nodes: [tr, m1, w, m2, wr, cond, happy, sad, sadMsg], edges: [link(tr, m1), link(m1, w), link(w, m2), link(m2, wr), link(wr, cond, 'event'), link(cond, happy, 'yes'), link(cond, sad, 'no'), link(sad, sadMsg)] }
   }
   if (t === 'birthday') {
     const tr = node('trigger.date_field', X, 0, { field: 'birthday', offset_days: 0, time: '09:00', yearly: true })
     const m1 = node('act.wa_text', X, dy, { text: c.bd1 })
-    const goal = node('goal', 560, dy, { goal: 'order_paid', exit: true })
+    const goal = node('goal', X * 2, dy, { goal: 'order_paid', exit: true })
     return { nodes: [tr, m1, goal], edges: [link(tr, m1)] }
   }
   if (t === 'win_back') {
     const tr = node('trigger.segment_entered', X, 0)
     const ab = node('cond.ab_split', X, dy, { variants: [{ key: 'a', weight: 50 }, { key: 'b', weight: 50 }] })
-    const a = node('act.wa_text', 60, dy * 2, { text: c.wb1 })
-    const b = node('wait.window', 460, dy * 2, { days: [4, 5, 6], start: '18:00', end: '21:00' })
-    const b2 = node('act.wa_text', 460, dy * 3, { text: c.wb1 })
+    const a = node('act.wa_text', 0, dy * 2, { text: c.wb1 })
+    const b = node('wait.window', X * 2, dy * 2, { days: [4, 5, 6], start: '18:00', end: '21:00' })
+    const b2 = node('act.wa_text', X * 2, dy * 3, { text: c.wb1 })
     const w = node('wait.duration', X, dy * 4, { amount: 3, unit: 'days' })
     const m2 = node('act.wa_text', X, dy * 5, { text: c.wb2 })
-    const goal = node('goal', 700, dy, { goal: 'order_paid', exit: true })
+    const goal = node('goal', X * 3, dy, { goal: 'order_paid', exit: true })
     return { nodes: [tr, ab, a, b, b2, w, m2, goal], edges: [link(tr, ab), link(ab, a, 'a'), link(ab, b, 'b'), link(b, b2), link(a, w), link(b2, w), link(w, m2)] }
   }
   const tr = node('trigger.manual', X, 0)

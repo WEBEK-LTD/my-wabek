@@ -1,7 +1,7 @@
 // The journey canvas (React Flow): pan / zoom (mouse, trackpad, touch), minimap,
 // snap-to-grid, drag from the palette, keyboard (arrows move, Delete removes).
 // The journey graph stays the source of truth; React Flow only renders it.
-import React, { memo, useCallback, useMemo } from 'react'
+import React, { memo, useCallback, useMemo, useRef, useState } from 'react'
 import {
   Background, BackgroundVariant, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useReactFlow,
   type Connection, type Edge, type EdgeChange, type Node, type NodeChange, type NodeProps,
@@ -116,12 +116,15 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
   const { isDark } = useTheme()
   const { isRTL } = useT(messages)
   const rf = useReactFlow()
+  const wrap = useRef<HTMLDivElement>(null)
+  // Controlled flow: keep React Flow's measured sizes (minimap, fit view).
+  const [dims, setDims] = useState<Record<string, { width: number; height: number }>>({})
 
   const nodes: CardNode[] = useMemo(() => graph.nodes.map(n => ({
-    id: n.id, type: 'journey', position: n.position, selected: n.id === selectedId,
+    id: n.id, type: 'journey', position: n.position, selected: n.id === selectedId, ...(dims[n.id] ? { measured: dims[n.id] } : {}),
     deletable: !readOnly, draggable: !readOnly,
     data: { node: n, lists, stats: stats ? stats[n.id] || { entered: 0, waiting: 0, converted: 0, exited: 0, failed: 0 } : null, issue: issues[n.id] || null, highlight: highlight === n.id },
-  })), [graph.nodes, selectedId, readOnly, lists, stats, issues, highlight])
+  })), [graph.nodes, selectedId, readOnly, lists, stats, issues, highlight, dims])
 
   const edges: Edge[] = useMemo(() => graph.edges.map(e => ({
     id: e.id, source: e.source, target: e.target, sourceHandle: edgeHandle(e), type: 'smoothstep', deletable: !readOnly,
@@ -132,7 +135,9 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
   const onNodesChange = useCallback((changes: NodeChange<CardNode>[]) => {
     let moved = false, removed = false, endDrag = false
     let next = graph
+    const sized: Record<string, { width: number; height: number }> = {}
     for (const c of changes) {
+      if (c.type === 'dimensions' && c.dimensions) { sized[c.id] = { width: c.dimensions.width, height: c.dimensions.height }; continue }
       if (c.type === 'position' && c.position) {
         moved = true
         if (c.dragging === false) endDrag = true
@@ -143,6 +148,7 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
         next = { nodes: next.nodes.filter(n => n.id !== c.id), edges: next.edges.filter(e => e.source !== c.id && e.target !== c.id) }
       } else if (c.type === 'select' && c.selected) onSelect(c.id)
     }
+    if (Object.keys(sized).length) setDims(d => ({ ...d, ...sized }))
     if (removed) { onSelect(null); onChange(next, { history: true }) }
     else if (moved || endDrag) onChange(next, { history: endDrag })
   }, [graph, onChange, onSelect, readOnly])
@@ -167,6 +173,19 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
     return !!target && getNodeType(target.type)?.kind !== 'trigger'
   }, [graph.nodes])
 
+  // Open tall journeys at a readable zoom with the start step at the top (instead of a tiny fit).
+  const onInit = useCallback(() => {
+    const el = wrap.current
+    if (!el || !graph.nodes.length) return
+    const xs = graph.nodes.map(n => n.position.x), ys = graph.nodes.map(n => n.position.y)
+    const minX = Math.min(...xs), maxX = Math.max(...xs) + NODE_W, minY = Math.min(...ys), maxY = Math.max(...ys) + 160
+    const W = el.clientWidth, H = el.clientHeight
+    const fit = Math.min(W / (maxX - minX + 120), H / (maxY - minY + 120), 1)
+    const zoom = Math.max(fit, W < 600 ? 0.55 : 0.75)
+    if (zoom === fit) { rf.fitView({ padding: 0.15, maxZoom: 1 }); return }
+    rf.setViewport({ zoom, x: W / 2 - ((minX + maxX) / 2) * zoom, y: 40 - minY * zoom })
+  }, [graph.nodes, rf])
+
   const onDrop = useCallback((ev: React.DragEvent) => {
     const type = ev.dataTransfer.getData(DRAG_MIME)
     if (!type || readOnly) return
@@ -177,13 +196,13 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
 
   return (
     // React Flow geometry stays LTR; node cards and panels follow the UI direction.
-    <div dir="ltr" className="journey-canvas h-full w-full" onDragOver={e => { if (!readOnly) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }} onDrop={onDrop}>
+    <div ref={wrap} dir="ltr" className="journey-canvas h-full w-full" onDragOver={e => { if (!readOnly) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }} onDrop={onDrop}>
       <ReactFlow<CardNode, Edge>
         nodes={nodes} edges={edges} nodeTypes={nodeTypes}
         onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={isValidConnection}
         onPaneClick={() => onSelect(null)}
         colorMode={isDark ? 'dark' : 'light'}
-        snapToGrid snapGrid={[20, 20]} fitView fitViewOptions={{ padding: 0.25, maxZoom: 1 }} minZoom={0.2} maxZoom={1.75}
+        snapToGrid snapGrid={[20, 20]} onInit={onInit} minZoom={0.2} maxZoom={1.75}
         nodesConnectable={!readOnly} elementsSelectable deleteKeyCode={readOnly ? null : ['Delete', 'Backspace']}
         multiSelectionKeyCode={null} selectionKeyCode={null} panOnScroll={false} zoomOnDoubleClick={false}
         defaultEdgeOptions={{ type: 'smoothstep' }} proOptions={{ hideAttribution: false }}>

@@ -10,9 +10,9 @@ import {
   ArrowPathIcon, BoltIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ForwardIcon, PaperAirplaneIcon, PlayIcon, PlusIcon,
   TrashIcon, XCircleIcon, BookmarkIcon, UserCircleIcon, ListBulletIcon, VariableIcon, ClipboardDocumentCheckIcon, InformationCircleIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Dropdown, EmptyState, Field, Input, Modal, Select, Skeleton, Spinner, Switch, Tabs, cn } from '@/components/ui'
+import { Badge, Button, buttonClasses, Dropdown, EmptyState, Field, Input, Modal, Select, Skeleton, Spinner, Switch, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
-import { DEFAULT_SIM_CONTACT, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimResult, type SimStep } from '@/lib/journeys/sandbox'
+import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimResult, type SimStep } from '@/lib/journeys/sandbox-types'
 import messages from '@/locales/dashboard/journeys/sandbox'
 import nodeMsgs from '@/locales/dashboard/journeys/nodes'
 import { typeLabel } from '../nodeMeta'
@@ -22,7 +22,7 @@ export interface SandboxTarget { type: 'journey' | 'automation' | 'chatbot'; id:
 interface RunResponse { result: SimResult; checks: Array<{ assertion: Assertion; passed: boolean; actual?: string }>; passed: boolean; nodes: Array<{ id: string; type: string; label: string }> }
 interface TestCase { id: string; name: string; contact: SimContact; script: ScriptStep[]; assertions: Assertion[]; last_run_at: string | null; last_passed: boolean | null }
 
-const ASSERTION_TYPES: Assertion['type'][] = ['message_contains', 'no_message_contains', 'reached_node', 'not_reached_node', 'status', 'has_tag', 'not_tag', 'field_equals', 'messages_at_least', 'messages_at_most']
+
 
 export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocusNode, segments = [] }: {
   target: SandboxTarget
@@ -157,14 +157,14 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
 
   const controls = (
     <div className="flex flex-wrap items-center gap-2">
-      <Dropdown align="start" label={t('fast_forward')} trigger={<Button size="sm" variant="secondary" icon={ForwardIcon}>{t('fast_forward')}</Button>}
+      <Dropdown align="start" label={t('fast_forward')} trigger={<><ForwardIcon className="h-4 w-4 shrink-0" aria-hidden="true" />{t('fast_forward')}</>} triggerClassName={buttonClasses({ size: 'sm', variant: 'secondary' })}
         items={[
           { label: t('ff_next'), icon: ForwardIcon, onClick: () => push({ kind: 'skip_wait' }), disabled: !waiting },
           { label: t('ff_hour'), onClick: () => push({ kind: 'wait', minutes: 60 }) },
           { label: t('ff_day'), onClick: () => push({ kind: 'wait', minutes: 1440 }) },
           { label: t('ff_week'), onClick: () => push({ kind: 'wait', minutes: 10080 }) },
         ]} />
-      <Dropdown align="start" label={t('events')} trigger={<Button size="sm" variant="secondary" icon={BoltIcon}>{t('events')}</Button>}
+      <Dropdown align="start" label={t('events')} trigger={<><BoltIcon className="h-4 w-4 shrink-0" aria-hidden="true" />{t('events')}</>} triggerClassName={buttonClasses({ size: 'sm', variant: 'secondary' })}
         items={[
           { label: t('ev_order_paid'), onClick: () => push({ kind: 'event', event: 'order_paid' }) },
           { label: t('ev_deal_won'), onClick: () => push({ kind: 'event', event: 'deal_won' }) },
@@ -348,7 +348,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
         <span>{t('sent_count', { n: outCount })}</span>
         {run.isFetching && <Spinner className="h-3.5 w-3.5" />}
         {sendable.length > 0 && canSave && (
-          <Dropdown align="end" label={t('test_send')} trigger={<Button size="xs" variant="ghost" icon={PaperAirplaneIcon}>{t('test_send')}</Button>}
+          <Dropdown align="end" label={t('test_send')} trigger={<><PaperAirplaneIcon className="h-4 w-4 shrink-0" aria-hidden="true" />{t('test_send')}</>} triggerClassName={buttonClasses({ size: 'xs', variant: 'ghost' })}
             items={sendable.map(n => ({ label: nodeName(n.id), onClick: () => setTestSendStep(n.id) }))} className="ms-auto" />
         )}
       </div>

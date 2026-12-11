@@ -228,7 +228,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
         <Button size="sm" variant={panel === 'test' ? 'dark' : 'secondary'} icon={BeakerIcon} className="hidden lg:inline-flex" onClick={() => setPanel(p => (p === 'test' ? 'palette' : 'test'))}>{t('test')}</Button>
         <Button size="sm" variant="secondary" icon={BeakerIcon} className="lg:hidden" onClick={() => setSheet('test')} aria-label={t('test')} />
         {canEdit && journey.status !== 'archived' && <Button size="sm" icon={RocketLaunchIcon} onClick={() => setPublishOpen(true)}>{journey.published_version ? t('publish_changes') : t('publish')}</Button>}
-        <Dropdown align="end" label={t('more')} trigger={<Button size="icon-sm" variant="ghost" icon={EllipsisHorizontalIcon} aria-label={t('more')} />}
+        <Dropdown align="end" label={t('more')} trigger={<EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />} triggerClassName="h-8 w-8 justify-center text-muted hover:bg-surface-3 hover:text-ink"
           items={[
             { label: t('undo'), icon: ArrowUturnLeftIcon, onClick: undo, disabled: !past.length || readOnly },
             { label: t('redo'), icon: ArrowUturnRightIcon, onClick: redo, disabled: !future.length || readOnly },
@@ -256,7 +256,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
 
       {readOnly && <p className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">{journey.status === 'archived' ? t('archived_hint') : tc('view_only')}</p>}
 
-      <div className="relative flex h-[calc(100dvh-230px)] min-h-[520px] overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+      <div className={cn("relative flex min-h-[520px] overflow-hidden rounded-2xl border border-line bg-surface shadow-card", showStats && journey.published_version > 0 ? "h-[calc(100dvh-300px)]" : "h-[calc(100dvh-220px)]")}>
         {/* Start side: palette (desktop) */}
         {!readOnly && panel === 'palette' && (
           <aside className="hidden w-60 shrink-0 border-e border-line-soft bg-surface lg:block" aria-label={t('palette')}>

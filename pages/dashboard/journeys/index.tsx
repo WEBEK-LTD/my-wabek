@@ -111,7 +111,7 @@ export default function JourneysPage() {
                       </button>
                       {canEdit && (
                         <div className="flex justify-end border-t border-line-soft px-3 py-1.5">
-                          <Dropdown align="end" label={t('more')} trigger={<Button size="icon-sm" variant="ghost" icon={EllipsisHorizontalIcon} aria-label={t('more')} />}
+                          <Dropdown align="end" label={t('more')} trigger={<EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />} triggerClassName="h-8 w-8 justify-center text-muted hover:bg-surface-3 hover:text-ink"
                             items={[{ label: r.enrolled_total > 0 ? t('archive') : tc('delete'), icon: TrashIcon, danger: true, onClick: () => setToDelete(r) }]} />
                         </div>
                       )}

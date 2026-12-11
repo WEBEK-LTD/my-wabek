@@ -113,7 +113,7 @@ function hasLoopWithoutWait(g: JGraph): string | null {
  * Errors block publishing; warnings are shown on the canvas.
  *   errors: no_trigger, many_triggers, unknown_type, config (per node: <code>),
  *           bad_handle, duplicate_output, loop_without_wait, trigger_has_input, empty
- *   warnings: unreachable, open_output (an output with no next step ends the journey),
+ *   warnings: unreachable, open_output (a branch output with no next step ends the journey there),
  *             adapter (node implemented by another area, skipped until it is connected)
  */
 export function validateGraph(g: JGraph, opts: { availableAdapters?: ReadonlySet<string> } = {}): GraphCheck {
@@ -137,9 +137,8 @@ export function validateGraph(g: JGraph, opts: { availableAdapters?: ReadonlySet
       else if (used.has(h)) errors.push({ code: 'duplicate_output', nodeId: nd.id, edgeId: e.id })
       used.add(h)
     }
-    if (def.kind !== 'trigger' || triggers[0]?.id === nd.id) {
-      for (const h of outs) if (!used.has(h) && def.kind !== 'trigger') warnings.push({ code: 'open_output', nodeId: nd.id })
-    }
+    // A branch with an unconnected path is worth a look; a last step simply ends the journey.
+    if (outs.length > 1 && outs.some(h => !used.has(h))) warnings.push({ code: 'open_output', nodeId: nd.id })
     if (def.kind === 'trigger' && g.edges.some(e => e.target === nd.id)) errors.push({ code: 'trigger_has_input', nodeId: nd.id })
   }
   if (triggers[0]) {

@@ -42,10 +42,12 @@ const welcome: JGraph = {
   edges: [E('t', 'm1'), E('m1', 'w'), E('w', 'c', 'event'), E('w', 'nudge', 'timeout'), E('c', 'm2', 'yes'), E('c', 'm3', 'no')],
 }
 
-test('graph validation: valid journey, open outputs are warnings', () => {
+test('graph validation: valid journey; an open branch is a warning, a last step is not', () => {
   const r = validateGraph(welcome)
   assert.deepEqual(r.errors, [])
-  assert.ok(r.warnings.some(w => w.code === 'open_output' && w.nodeId === 'm2'))
+  assert.ok(!r.warnings.some(w => w.nodeId === 'm2'))
+  const open = validateGraph({ ...welcome, edges: welcome.edges.filter(e => e.sourceHandle !== 'no') })
+  assert.ok(open.warnings.some(w => w.code === 'open_output' && w.nodeId === 'c'))
 })
 
 test('graph validation: errors', () => {
