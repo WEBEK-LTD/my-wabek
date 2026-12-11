@@ -15,6 +15,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { NotReadyGate, UpgradeGate } from '@/components/portal/Gate'
 import { useT } from '@/lib/i18n-local'
+import { LANGUAGES } from '@/lib/i18n'
 import messages from '@/locales/dashboard/extension-portal/portal'
 import common from '@/locales/dashboard/extension-portal/common'
 import { inkOn, PORTAL_SECTIONS, type PortalSection } from '@/lib/portal/core'
@@ -36,7 +37,7 @@ interface Activity {
 
 const FIELDS: (keyof Settings)[] = ['enabled', 'slug', 'business_name', 'logo_url', 'brand_color', 'welcome_text', 'support_phone', 'support_email', 'sections',
   'allow_ticket_create', 'instance_id', 'session_days', 'custom_domain', 'default_language']
-const LANGS = [{ value: 'en', label: 'English' }, { value: 'ar', label: 'العربية' }, { value: 'fr', label: 'Français' }, { value: 'tr', label: 'Türkçe' }]
+const LANGS = LANGUAGES.map(l => ({ value: l.code, label: l.name }))
 const appHost = () => (typeof window !== 'undefined' ? window.location.host : 'waabek.com')
 
 function Section({ icon, title, desc, children }: { icon: React.ElementType; title: string; desc?: string; children: React.ReactNode }) {
