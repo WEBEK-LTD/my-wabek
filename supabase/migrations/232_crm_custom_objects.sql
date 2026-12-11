@@ -56,8 +56,9 @@ CREATE INDEX IF NOT EXISTS idx_crm_object_records_contact ON public.crm_object_r
 CREATE INDEX IF NOT EXISTS idx_crm_object_records_company ON public.crm_object_records (company_id) WHERE company_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_crm_object_records_deal ON public.crm_object_records (deal_id) WHERE deal_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_crm_object_records_created_by ON public.crm_object_records (created_by) WHERE created_by IS NOT NULL;
--- Upsert by external id (API / import).
-CREATE UNIQUE INDEX IF NOT EXISTS uq_crm_object_records_external ON public.crm_object_records (type_id, external_id) WHERE external_id IS NOT NULL;
+-- Upsert by external id (API / import). Not partial, so ON CONFLICT (type_id,
+-- external_id) can infer it; NULL external ids never conflict.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_crm_object_records_external_id ON public.crm_object_records (type_id, external_id);
 
 ALTER TABLE public.crm_object_types   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.crm_object_records ENABLE ROW LEVEL SECURITY;
