@@ -22,6 +22,7 @@ import { useOpsT } from '@/i18n/ops'
 import { useFeatures } from '@/lib/features'
 import { useManager } from '@/lib/ops/useManager'
 import { MenuSection } from '@/components/ops/MenuSection'
+import type { WorkspacesAnswer } from '@/lib/ops/types'
 
 const PREFS_KEY = 'wabek_push_prefs'
 
@@ -35,6 +36,10 @@ export default function Account() {
   const o = useOpsT()
   const { can } = useFeatures()
   const { isOwner, isManager } = useManager()
+  // Agency mode: inside a client workspace the plan flags are the client's, so also keep the
+  // switcher while away from home or when client workspaces are linked (owners only).
+  const ws = useApi<WorkspacesAnswer>(isOwner ? '/api/governance/workspaces' : null)
+  const showWorkspaces = isOwner && !ws.data?.member && (can({ feature: 'allow_agency_mode' }) || (!!ws.data?.current && ws.data.current !== ws.data.home?.id) || (ws.data?.clients || []).some(c => c.status === 'active'))
   const plan = useApi<PlanFeatures>('/api/billing/plan-features')
   const stats = useApi<DashboardStats>('/api/dashboard/stats')
   const [bio, setBio] = useState<Biometric>({ available: false, kind: 'face' })
@@ -195,7 +200,7 @@ export default function Account() {
             { key: 'lock', show: Platform.OS !== 'web', icon: 'face', tone: 'violet', title: t('app_lock', { method }), subtitle: t('app_lock_sub', { method }), right: <Toggle value={lock} onChange={v => void toggleLock(v)} label={t('app_lock', { method })} /> },
             { key: 'sessions', icon: 'key', tone: 'warning', title: o('ss_title'), subtitle: o('ss_menu_sub'), onPress: () => router.push('/security/sessions') },
             { key: 'devices', icon: 'devices', tone: 'blue', title: t('devices'), onPress: () => router.push('/settings/devices') },
-            { key: 'workspaces', show: isOwner && can({ feature: 'allow_agency_mode' }), icon: 'swap', tone: 'violet', title: o('ws_title'), subtitle: o('ws_menu_sub'), onPress: () => router.push('/security/workspaces') },
+            { key: 'workspaces', show: showWorkspaces, icon: 'swap', tone: 'violet', title: o('ws_title'), subtitle: o('ws_menu_sub'), onPress: () => router.push('/security/workspaces') },
           ]} />
 
           {/* Governance (crm/governance): read-only audit trail and privacy; backups and recycle bin for owner / team admins */}

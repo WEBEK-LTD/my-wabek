@@ -28,7 +28,7 @@ export default function Kiosks() {
 
 function Body() {
   const o = useOpsT()
-  const { fmtRelative, fmtNumber } = useI18n()
+  const { fmtRelative, fmtNumber, fmtTime } = useI18n()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
   const { allowed } = useFeatures()
@@ -62,7 +62,7 @@ function Body() {
                 <View style={{ padding: 12, borderRadius: 14, backgroundColor: C.chip, alignItems: 'center', gap: 2 }}>
                   <T size={12} color={C.chipInk}>{o('ks_code')}</T>
                   <Ltr w="bold" size={26} color={C.chipInk} selectable style={{ letterSpacing: 4 }}>{d.pair_code}</Ltr>
-                  {d.pair_expires_at ? <T size={11.5} color={C.chipInk}>{o('ks_code_until', { when: fmtRelative(d.pair_expires_at) })}</T> : null}
+                  {d.pair_expires_at ? <T size={11.5} color={C.chipInk}>{o('ks_code_until', { when: fmtTime(d.pair_expires_at) })}</T> : null}
                 </View>
               ) : canEdit ? (
                 <Btn title={o('ks_new_code')} icon="key" variant="outline" size="sm" loading={busy === d.id}
