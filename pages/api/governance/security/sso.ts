@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { bodyOf, govFail, requireGov, str } from '@/lib/governance/server'
 import { loadGov, saveGov, publicSettings } from '@/lib/governance/settings'
 import { SSO_PROVIDERS, issuerFor, normalizeDomains, tenantFromIssuer, type SsoProvider } from '@/lib/governance/oidc-logic'
-import { SsoError, discover, sealClientSecret, ssoRedirectUri } from '@/lib/governance/sso'
+import { SsoError, canonicalIssuer, discover, sealClientSecret, ssoRedirectUri } from '@/lib/governance/sso'
 import { auditChange } from '@/lib/governance/audit'
 
 /**
@@ -37,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!provider) return res.status(400).json({ error: 'Choose a provider', code: 'invalid_provider' })
       const issuer = issuerFor(provider, { issuer: str(b.issuer, 300), tenant: str(b.tenant, 100) })
       if (!issuer) return res.status(400).json({ error: provider === 'microsoft' ? 'Enter your directory (tenant) ID or domain' : 'Enter the issuer URL (https://…)', code: 'invalid_issuer' })
-      patch.sso_issuer = issuer
+      patch.sso_issuer = await canonicalIssuer(provider, issuer)
     }
     if (b.sso_client_id !== undefined) {
       const id = str(b.sso_client_id, 300)

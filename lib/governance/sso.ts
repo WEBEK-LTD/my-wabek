@@ -30,8 +30,9 @@ const discoveryCache = new Map<string, { v: Discovery; exp: number }>()
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>()
 
 /** The issuer's OpenID configuration (https only, public hosts only, cached an hour). */
-export async function discover(issuer: string): Promise<Discovery> {
-  const hit = discoveryCache.get(issuer)
+export async function discover(issuer: string, opts: { strict?: boolean } = {}): Promise<Discovery> {
+  const strict = opts.strict !== false
+  const hit = strict ? discoveryCache.get(issuer) : undefined
   if (hit && hit.exp > Date.now()) return hit.v
   let r
   try {
@@ -45,10 +46,26 @@ export async function discover(issuer: string): Promise<Discovery> {
   const https = (u: unknown) => typeof u === 'string' && /^https:\/\//i.test(u)
   if (!https(d.authorization_endpoint) || !https(d.token_endpoint) || !https(d.jwks_uri) || typeof d.issuer !== 'string') throw new SsoError('sso_discovery')
   // Microsoft's metadata uses a {tenantid} template only on the multi-tenant endpoints, which are refused.
-  if (d.issuer.replace(/\/+$/, '') !== issuer.replace(/\/+$/, '')) throw new SsoError('sso_issuer')
+  if (strict && d.issuer.replace(/\/+$/, '') !== issuer.replace(/\/+$/, '')) throw new SsoError('sso_issuer')
   const v = d as Discovery
-  discoveryCache.set(issuer, { v, exp: Date.now() + 3600_000 })
+  if (strict) discoveryCache.set(issuer, { v, exp: Date.now() + 3600_000 })
   return v
+}
+
+/**
+ * Microsoft Entra: a tenant entered as a domain (contoso.com) is served under
+ * an issuer with the tenant id (…/<guid>/v2.0). Resolve it once when the
+ * settings are saved so sign-ins validate against the exact issuer.
+ * verify: Entra discovery `issuer` for a domain-named tenant is the GUID form.
+ */
+export async function canonicalIssuer(provider: SsoProvider, issuer: string): Promise<string> {
+  if (provider !== 'microsoft') return issuer
+  try {
+    const d = await discover(issuer, { strict: false })
+    return /^https:\/\/login\.microsoftonline\.com\/[0-9a-f-]{36}\/v2\.0$/i.test(d.issuer) ? d.issuer : issuer
+  } catch {
+    return issuer
+  }
 }
 
 /** Finds who is signing in and the account whose IdP to use. */
