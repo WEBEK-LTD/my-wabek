@@ -544,6 +544,11 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // CRM AI (crm/ai)
+  sub_ai_agent: 'وكيل المبيعات الذكي',
+  sub_ai_coaching: 'تدريب الفريق بالذكاء الاصطناعي',
+  feature_allow_ai_agent: 'وكيل المبيعات الذكي',
+  feature_allow_ai_coaching: 'تقييم جودة الردود',
 }
 
 export default ar

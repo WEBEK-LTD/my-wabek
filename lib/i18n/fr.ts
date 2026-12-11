@@ -544,6 +544,11 @@ const fr: Record<string, string> = {
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',
+  // CRM AI (crm/ai)
+  sub_ai_agent: 'Agent commercial IA',
+  sub_ai_coaching: 'Coaching IA',
+  feature_allow_ai_agent: 'Agent commercial IA',
+  feature_allow_ai_coaching: 'Coaching des réponses',
 }
 
 export default fr

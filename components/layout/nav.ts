@@ -95,6 +95,9 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // AI sales agent, review queue, AI settings, tone; reply coaching (crm/ai)
+      { href: '/dashboard/ai-agent', labelKey: 'sub_ai_agent' },
+      { href: '/dashboard/ai-coaching', labelKey: 'sub_ai_coaching', feature: 'allow_ai_coaching' },
     ],
   },
   {
