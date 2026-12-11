@@ -15,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const [devices, { data: lines }, { data: numbers }, { data: cats }, branches] = await Promise.all([
         db.from('kiosk_devices').select(DEVICE_COLUMNS).eq('user_id', ownerId).order('created_at'),
         db.from('queue_lines').select('id, name, is_open').eq('user_id', ownerId).order('created_at'),
-        db.from('whatsapp_instances').select('id, name, display_name, phone_number, status').eq('user_id', ownerId).order('created_at'),
+        db.from('whatsapp_instances').select('id, display_name, phone_number, status').eq('user_id', ownerId).order('created_at'),
         db.from('commerce_products').select('category').eq('user_id', ownerId).eq('is_active', true).not('category', 'is', null).limit(2000),
         listBranches(db, ownerId),
       ])

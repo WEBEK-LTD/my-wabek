@@ -21,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
       const [accRes, instRes, aiRes, agentRes, plan] = await Promise.all([
         db.from('channel_accounts').select('id, channel, name, status, bot_settings').eq('user_id', ownerId).order('created_at'),
-        db.from('whatsapp_instances').select('id, name, display_name, phone_number').eq('user_id', ownerId).order('created_at'),
+        db.from('whatsapp_instances').select('id, display_name, phone_number').eq('user_id', ownerId).order('created_at'),
         db.from('ai_settings').select('instance_id, is_enabled').eq('user_id', ownerId),
         db.from('ai_agent_configs').select('instance_id, enabled').eq('user_id', ownerId),
         getUserPlan(ownerId),
@@ -33,8 +33,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({
         accounts: ((accRes.data || []) as { id: string; channel: string; name: string; status: string; bot_settings: unknown }[])
           .map(a => ({ id: a.id, channel: a.channel, name: a.name, status: a.status, settings: normalizeBotSettings(a.bot_settings) })),
-        numbers: ((instRes.data || []) as { id: string; name: string | null; display_name: string | null; phone_number: string | null }[])
-          .map(i => ({ id: i.id, name: i.display_name || i.name || i.phone_number || i.id.slice(0, 8), ai_enabled: ai.get(i.id) === true, agent_enabled: agent.get(i.id) === true })),
+        numbers: ((instRes.data || []) as { id: string; display_name: string | null; phone_number: string | null }[])
+          .map(i => ({ id: i.id, name: i.display_name || i.phone_number || i.id.slice(0, 8), ai_enabled: ai.get(i.id) === true, agent_enabled: agent.get(i.id) === true })),
         plan: { chatbot: has('allow_chatbot'), ai: has('allow_ai'), ai_agent: has('allow_ai_agent'), automation: has('allow_crm'), ai_insights: has('allow_ai') },
       })
     }

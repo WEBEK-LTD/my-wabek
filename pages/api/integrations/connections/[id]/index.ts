@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       counts.notified = sent || 0
       const { data: events } = await db.from('integration_events').select('id, direction, event, status, external_id, detail, created_at')
         .eq('connection_id', row.id).order('created_at', { ascending: false }).limit(40)
-      const { data: instances } = await db.from('whatsapp_instances').select('id, name, phone_number, status').eq('user_id', ownerId).order('created_at', { ascending: true })
+      const { data: instances } = await db.from('whatsapp_instances').select('id, name:display_name, phone_number, status').eq('user_id', ownerId).order('created_at', { ascending: true })
       const gate = await integrationGate(ownerId, db)
       return res.status(200).json({
         connection: publicConnection(row),

@@ -18,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const [settings, inst] = await Promise.all([
       getSettings(ctx.db, ctx.ownerId),
-      ctx.db.from('whatsapp_instances').select('id, name, phone_number, status').eq('user_id', ctx.ownerId).order('created_at'),
+      ctx.db.from('whatsapp_instances').select('id, name:display_name, phone_number, status').eq('user_id', ctx.ownerId).order('created_at'),
     ])
     const defaults = Object.fromEntries(EDITABLE_TEXTS.map(k => [k, DEFAULT_TEXTS[k]]))
     return res.status(200).json({ settings, defaults, instances: inst.data || [], access: ctx.access, can_manage: isManager(ctx.user) })
