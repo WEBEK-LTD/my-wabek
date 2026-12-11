@@ -41,8 +41,12 @@ export default function Chat() {
   const [blocked, setBlocked] = useState(false)
   const listRef = useRef<FlatList<Message>>(null)
 
-  const contactName = conv?.contacts?.name || conv?.contacts?.phone || ''
-  const phone = conv?.contacts?.phone || ''
+  // Channel conversations (Instagram / Messenger / Telegram / SMS / email) have no WhatsApp number;
+  // contacts first met there carry a placeholder phone ("x-…") that is never shown or dialled.
+  const channelConv = !!conv?.channel_account_id
+  const rawPhone = conv?.contacts?.phone || ''
+  const phone = /^x-[a-z]{2,3}-/.test(rawPhone) ? '' : rawPhone
+  const contactName = conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '') || phone || ''
 
   // Blocked contacts: their messages are dropped by the server and sending is refused.
   useEffect(() => {
@@ -87,7 +91,7 @@ export default function Chat() {
   const load = useCallback(async () => {
     if (!conv) return
     try {
-      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, instance_id: conv.instance_id || undefined, limit } })
+      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : { instance_id: conv.instance_id || undefined }), limit } })
       setMessages(prev => {
         const pending = (prev || []).filter(m => m.local)
         return [...(r.messages || []), ...pending.filter(p => !(r.messages || []).some(m => m.content === p.content && m.direction === 'outbound' && Math.abs(new Date(m.created_at).getTime() - new Date(p.created_at).getTime()) < 120000))]
@@ -133,6 +137,7 @@ export default function Chat() {
   const numberDown = !!instance && !isConnected(instance.status)
 
   const send = async (payload: Record<string, unknown>, optimistic?: string) => {
+    if (channelConv && conv) return sendOnChannel(payload, optimistic)
     if (!conv?.instance_id || !phone) return
     const temp: Message | null = optimistic
       ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: conv.instance_id, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
@@ -147,6 +152,28 @@ export default function Chat() {
     } catch (e) {
       if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
       toast(e instanceof ApiError && e.code === 'templates_cloud_only' ? t('error_generic') : errText(e), 'error')
+      return false
+    } finally {
+      setSending(false)
+    }
+  }
+
+  /** Channel conversations reply through /api/channels/send (text and media URLs). */
+  const sendOnChannel = async (payload: Record<string, unknown>, optimistic?: string) => {
+    if (!conv) return false
+    const temp: Message | null = optimistic
+      ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: null, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
+      : null
+    if (temp) setMessages(m => [...(m || []), temp])
+    setSending(true)
+    try {
+      await api('/api/channels/send', { method: 'POST', body: { conversation_id: conv.id, text: payload.text, ...(payload.media_url ? { media_url: payload.media_url, media_type: payload.media_type, media_mime_type: payload.media_mime_type, media_filename: payload.media_filename } : {}) } })
+      if (temp) setMessages(m => (m || []).filter(x => x.id !== temp.id))
+      await load()
+      return true
+    } catch (e) {
+      if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
+      toast(errText(e), 'error')
       return false
     } finally {
       setSending(false)

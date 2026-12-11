@@ -1,0 +1,50 @@
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { supabaseAdmin } from '@/lib/supabase'
+import { v1Channels } from '@/lib/channels/v1'
+import { sendOnChannel, upsertChannelConversation, type ChannelAccount } from '@/lib/channels/server'
+import { isPlaceholderPhone } from '@/lib/channels/types'
+
+// POST /api/v1/channels/messages — send on a non-WhatsApp channel. Permission: send.
+//   { conversation_id, text }                       reply in an existing channel conversation
+//   { channel_account_id, contact_id, text }        SMS / email: start or continue the contact's thread
+//   optional media: { media_url (https), media_type: image|video|audio|document }
+// The same rules as the inbox apply (Meta 24 h / 7-day window, text limits, SMS opt-out).
+const UUID = /^[0-9a-f-]{36}$/i
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const g = await v1Channels(req, res, { permission: 'send', methods: ['POST'] })
+  if (!g) return
+  const b = g.body
+  const db = supabaseAdmin()
+  let conversationId = typeof b.conversation_id === 'string' && UUID.test(b.conversation_id) ? b.conversation_id : ''
+  if (!conversationId) {
+    const accId = String(b.channel_account_id || ''), contactId = String(b.contact_id || '')
+    if (!UUID.test(accId) || !UUID.test(contactId)) return res.status(400).json({ error: 'conversation_id, or channel_account_id and contact_id, required', code: 'invalid_target' })
+    const [{ data: acc }, { data: contact }] = await Promise.all([
+      db.from('channel_accounts').select('*').eq('id', accId).eq('user_id', g.auth.userId).maybeSingle(),
+      db.from('contacts').select('id, phone, email, name').eq('id', contactId).eq('user_id', g.auth.userId).maybeSingle(),
+    ])
+    if (!acc || !contact) return res.status(404).json({ error: 'Not found' })
+    const a = acc as ChannelAccount
+    const { data: ident } = await db.from('channel_identities').select('id').eq('channel_account_id', a.id).eq('contact_id', contact.id).limit(1)
+    if (!ident?.length) {
+      // Only SMS and email can start a conversation; Meta and Telegram need the customer to write first.
+      const ext = a.channel === 'sms' && !isPlaceholderPhone(contact.phone) ? String(contact.phone).replace(/\D/g, '')
+        : a.channel === 'email' && contact.email ? String(contact.email).toLowerCase() : null
+      if (!ext) return res.status(400).json({ error: 'The contact cannot be reached on this channel', code: 'no_identity' })
+      await db.from('channel_identities').upsert({ user_id: g.auth.userId, contact_id: contact.id, channel: a.channel, channel_account_id: a.id, external_id: ext, display_name: contact.name || null }, { onConflict: 'channel_account_id,external_id', ignoreDuplicates: true })
+    }
+    conversationId = (await upsertChannelConversation(db, a, contact.id, { reopen: true })) || ''
+    if (!conversationId) return res.status(500).json({ error: 'Failed to open the conversation' })
+  }
+  let media: Parameters<typeof sendOnChannel>[0]['media']
+  if (b.media_url !== undefined) {
+    const url = String(b.media_url || '')
+    if (!/^https:\/\/\S+$/i.test(url) || !['image', 'video', 'audio', 'document'].includes(String(b.media_type))) return res.status(400).json({ error: 'Invalid media', code: 'invalid_media' })
+    media = { url, type: b.media_type as 'image' }
+  }
+  const r = await sendOnChannel({ ownerId: g.auth.userId, actorId: g.auth.actualUserId || g.auth.userId, conversationId, text: typeof b.text === 'string' ? b.text : '', media })
+  if (r.ok) return res.status(200).json({ success: true, id: r.id, conversation_id: conversationId })
+  const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : ['outside_window', 'opted_out', 'account_disabled'].includes(r.code) ? 403 : 400
+  return res.status(status).json({ success: false, error: r.code, code: r.code, detail: r.error || null, conversation_id: conversationId })
+}
