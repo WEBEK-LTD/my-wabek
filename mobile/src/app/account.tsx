@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import * as WebBrowser from 'expo-web-browser'
 import Constants from 'expo-constants'
+import { useFieldT } from '@/i18n/field'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { API_URL } from '@/lib/api'
@@ -23,6 +24,7 @@ const PREFS_KEY = 'wabek_push_prefs'
 type PlanFeatures = { plan: { id: string; name: string } | null; features: { max_messages_month?: number | null } }
 
 export default function Account() {
+  const ft = useFieldT()
   const { t, lang, setLang, fmtDate, fmtNumber } = useI18n()
   const { me, isAdmin, signOut } = useAuth()
   const toast = useToast()
@@ -154,6 +156,13 @@ export default function Account() {
             <ListRow icon="user" title={t('profile')} onPress={() => router.push('/settings/profile')} />
             <ListRow icon="users" iconBg={C.violetBg} iconColor={C.violet} title={t('team')} onPress={web('/dashboard/team')} />
             <ListRow icon="globe" iconBg={C.warningBg} iconColor={C.warning} title={t('language')} value={t('switch_language')} onPress={switchLang} last />
+          </Card>
+
+          {/* Field team (crm/field-team): visits that work offline, team challenges */}
+          <SectionTitle>{ft('field_menu')}</SectionTitle>
+          <Card padded={false} style={{ overflow: 'hidden' }}>
+            <ListRow icon="flag" iconBg={C.chip} iconColor={C.chipInk} title={ft('field_menu')} subtitle={ft('field_menu_sub')} onPress={() => router.push('/visits')} />
+            <ListRow icon="star" iconBg={C.warningBg} iconColor={C.warning} title={ft('challenges_menu')} onPress={() => router.push('/challenges')} last />
           </Card>
 
           <SectionTitle>{t('section_security')}</SectionTitle>
