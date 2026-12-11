@@ -7,7 +7,7 @@ import toast from 'react-hot-toast'
 import {
   ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, LockClosedIcon, PlusIcon, TrashIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, Field, Input, Select, Switch, Tabs, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, Field, Input, Select, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/lead-capture/forms'
 import common from '@/locales/dashboard/lead-capture/common'
@@ -15,7 +15,7 @@ import {
   DEFAULT_STYLE, FORM_FIELD_TYPES, MAP_TYPES, defaultFields, embedLang, keyFromLabel,
   type EmbedLang, type FieldMap, type FormField, type FormFieldType, type FormStyle,
 } from '@/lib/lead-capture/core'
-import { CodeBlock, ColorField, OVERVIEW_KEY, SaveBar, formCode, isConnected, useErrText, useNumberLabel, type LeadForm, type Overview } from './shared'
+import { CodeBlock, ColorField, OVERVIEW_KEY, SaveBar, formCode, isConnected, useErrText, useNumberLabel, type LeadForm, type Overview, SectionTitle } from './shared'
 import { FORMS_KEY } from './FormsTab'
 import FormPreview from './FormPreview'
 
@@ -150,17 +150,17 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
       <div className="flex min-w-0 flex-col gap-5">
         <Card>
-          <CardHeader title={t('sec_basics')} as="h3" />
+          <SectionTitle title={t('sec_basics')} as="h3" />
           <div className="mt-4 grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
             <Field label={t('name')} hint={t('name_hint')} required>
-              <Input value={d.name} maxLength={120} onChange={e => set('name', e.target.value)} placeholder={t('name_ph')} disabled={ro} />
+              <Input dir="auto" value={d.name} maxLength={120} onChange={e => set('name', e.target.value)} placeholder={t('name_ph')} disabled={ro} />
             </Field>
             <div className="sm:pb-7"><Switch checked={d.is_active} onChange={v => set('is_active', v)} disabled={ro} label={t('is_active')} /></div>
           </div>
         </Card>
 
         <Card>
-          <CardHeader title={t('sec_fields')} subtitle={t('fields_desc')} as="h3"
+          <SectionTitle title={t('sec_fields')} subtitle={t('fields_desc')} as="h3"
             action={canEdit && d.fields.length < 25 ? <Button size="sm" variant="secondary" icon={PlusIcon} onClick={addField}>{t('add_field')}</Button> : undefined} />
           <ol className="mt-4 flex flex-col gap-2">
             {d.fields.map((f, i) => {
@@ -192,7 +192,7 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
                   {expanded && (
                     <div id={panelId} className="grid gap-4 border-t border-line-soft px-3 pb-4 pt-3 sm:grid-cols-2">
                       <Field label={t('label')}>
-                        <Input value={f.label} maxLength={120} onChange={e => updateField(i, { label: e.target.value })} disabled={ro} />
+                        <Input dir="auto" value={f.label} maxLength={120} onChange={e => updateField(i, { label: e.target.value })} disabled={ro} />
                       </Field>
                       <Field label={t('type')}>
                         <Select value={f.type} onChange={e => updateField(i, { type: e.target.value as FormFieldType })} disabled={ro || isPhone}
@@ -200,17 +200,17 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
                       </Field>
                       <Field label={t('maps_to')} hint={isPhone ? t('phone_locked') : undefined}>
                         {isPhone
-                          ? <Input value={t('map_phone')} readOnly disabled />
+                          ? <Input dir="auto" value={t('map_phone')} readOnly disabled />
                           : <Select value={f.map} onChange={e => updateField(i, { map: e.target.value as FieldMap })} disabled={ro}>{mapOptions(f)}</Select>}
                       </Field>
                       {f.type !== 'checkbox' && (
                         <Field label={t('placeholder')}>
-                          <Input value={f.placeholder} maxLength={120} onChange={e => updateField(i, { placeholder: e.target.value })} disabled={ro} />
+                          <Input dir="auto" value={f.placeholder} maxLength={120} onChange={e => updateField(i, { placeholder: e.target.value })} disabled={ro} />
                         </Field>
                       )}
                       {f.type === 'select' && (
                         <Field label={t('options')} hint={t('options_hint')} className="sm:col-span-2">
-                          <Textarea rows={4} value={f.options.join('\n')} disabled={ro}
+                          <Textarea dir="auto" rows={4} value={f.options.join('\n')} disabled={ro}
                             onChange={e => updateField(i, { options: e.target.value.split('\n').map(o => o.slice(0, 80)) })}
                             onBlur={e => updateField(i, { options: Array.from(new Set(e.target.value.split('\n').map(o => o.trim()).filter(Boolean))).slice(0, 50) })} />
                         </Field>
@@ -227,10 +227,10 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
         </Card>
 
         <Card>
-          <CardHeader title={t('sec_crm')} subtitle={t('crm_desc')} as="h3" />
+          <SectionTitle title={t('sec_crm')} subtitle={t('crm_desc')} as="h3" />
           <div className="mt-4 grid gap-5">
             <Field label={t('tags')} hint={t('tags_hint')}>
-              <Input value={d.tags} onChange={e => set('tags', e.target.value)} placeholder={t('tags_ph')} disabled={ro} />
+              <Input dir="auto" value={d.tags} onChange={e => set('tags', e.target.value)} placeholder={t('tags_ph')} disabled={ro} />
             </Field>
             {pipelines.length ? (
               <>
@@ -248,7 +248,7 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
                       </Select>
                     </Field>
                     <Field label={t('deal_title')} hint={t('deal_title_hint')} className="sm:col-span-2">
-                      <Input value={d.deal_title} maxLength={200} onChange={e => set('deal_title', e.target.value)} placeholder="{name} · {form}" disabled={ro} />
+                      <Input dir="auto" value={d.deal_title} maxLength={200} onChange={e => set('deal_title', e.target.value)} placeholder="{name} · {form}" disabled={ro} />
                     </Field>
                   </div>
                 )}
@@ -258,7 +258,7 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
         </Card>
 
         <Card>
-          <CardHeader title={t('sec_welcome')} subtitle={t('welcome_desc')} as="h3" />
+          <SectionTitle title={t('sec_welcome')} subtitle={t('welcome_desc')} as="h3" />
           <div className="mt-4 grid gap-5">
             {numbers.length ? (
               <>
@@ -270,10 +270,10 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
                         options={numbers.map(n => ({ value: n.id, label: numberLabel(n) }))} />
                     </Field>
                     <Field label={t('welcome_text')} hint={t('welcome_hint')} required>
-                      <Textarea rows={3} value={d.welcome_text} maxLength={1000} showCount onChange={e => set('welcome_text', e.target.value)} placeholder={t('welcome_ph')} disabled={ro} />
+                      <Textarea dir="auto" rows={3} value={d.welcome_text} maxLength={1000} showCount onChange={e => set('welcome_text', e.target.value)} placeholder={t('welcome_ph')} disabled={ro} />
                     </Field>
                     <Field label={t('consent_text')} hint={t('consent_hint')}>
-                      <Input value={d.consent_text} maxLength={500} onChange={e => set('consent_text', e.target.value)} disabled={ro} />
+                      <Input dir="auto" value={d.consent_text} maxLength={500} onChange={e => set('consent_text', e.target.value)} disabled={ro} />
                     </Field>
                   </>
                 )}
@@ -283,20 +283,20 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
         </Card>
 
         <Card>
-          <CardHeader title={t('sec_after')} as="h3" />
+          <SectionTitle title={t('sec_after')} as="h3" />
           <div className="mt-4 grid gap-5 sm:grid-cols-2">
-            <Field label={t('submit_label')}><Input value={d.submit_label} maxLength={60} onChange={e => set('submit_label', e.target.value)} disabled={ro} /></Field>
+            <Field label={t('submit_label')}><Input dir="auto" value={d.submit_label} maxLength={60} onChange={e => set('submit_label', e.target.value)} disabled={ro} /></Field>
             <Field label={t('redirect_url')} hint={t('redirect_hint')}>
               <Input dir="ltr" type="url" value={d.redirect_url} maxLength={1000} onChange={e => set('redirect_url', e.target.value)} placeholder="https://" disabled={ro} />
             </Field>
             <Field label={t('success_message')} className="sm:col-span-2">
-              <Textarea rows={2} value={d.success_message} maxLength={500} onChange={e => set('success_message', e.target.value)} disabled={ro} />
+              <Textarea dir="auto" rows={2} value={d.success_message} maxLength={500} onChange={e => set('success_message', e.target.value)} disabled={ro} />
             </Field>
           </div>
         </Card>
 
         <Card>
-          <CardHeader title={t('sec_style')} as="h3" />
+          <SectionTitle title={t('sec_style')} as="h3" />
           <div className="mt-4 grid gap-5 sm:grid-cols-2">
             <Field label={t('color')} className="sm:col-span-2"><ColorField value={d.style.color} onChange={c => setStyle('color', c)} label={t('color')} swatches={COLORS} disabled={ro} /></Field>
             <Field label={t('radius')}>
@@ -307,7 +307,7 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
               </div>
             </Field>
             <Field label={t('theme')}>
-              <Tabs variant="segmented" size="sm" idPrefix="form-theme" value={d.style.theme} onChange={v => !ro && setStyle('theme', v as FormStyle['theme'])} aria-label={t('theme')}
+              <Tabs variant="segmented" size="sm" idPrefix="form-theme" className="self-start" value={d.style.theme} onChange={v => !ro && setStyle('theme', v as FormStyle['theme'])} aria-label={t('theme')}
                 tabs={[{ id: 'light', label: t('theme_light') }, { id: 'dark', label: t('theme_dark') }, { id: 'auto', label: t('theme_auto') }]} />
             </Field>
             <Field label={t('language')} hint={t('language_hint')} className="sm:col-span-2">
@@ -319,7 +319,7 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
 
         {form && (
           <Card>
-            <CardHeader title={t('embed_title')} subtitle={t('embed_desc')} as="h3" />
+            <SectionTitle title={t('embed_title')} subtitle={t('embed_desc')} as="h3" />
             <CodeBlock code={formCode(form.public_id)} className="mt-4" copiedMessage={t('code_copied')} />
           </Card>
         )}

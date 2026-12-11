@@ -247,8 +247,8 @@
     root.appendChild(panel); root.appendChild(fab)
     fab.addEventListener('click', toggle)
 
-    function bot(nodes) { var m = el('div', { class: 'msg bot' }, nodes); body.appendChild(m); body.scrollTop = body.scrollHeight; return m }
-    function me(text) { body.appendChild(el('div', { class: 'msg me', text: text })); body.scrollTop = body.scrollHeight }
+    function bot(nodes) { var m = el('div', { class: 'msg bot', dir: 'auto' }, nodes); body.appendChild(m); body.scrollTop = body.scrollHeight; return m }
+    function me(text) { body.appendChild(el('div', { class: 'msg me', dir: 'auto', text: text })); body.scrollTop = body.scrollHeight }
     function toggle() {
       var show = panel.hidden
       panel.hidden = !show
@@ -399,7 +399,7 @@
       else {
         var type = { email: 'email', phone: 'tel', number: 'text', date: 'date', text: 'text' }[fd.type] || 'text'
         inp = el('input', Object.assign({ type: type, maxlength: fd.type === 'phone' ? '32' : '200', placeholder: fd.placeholder || (fd.type === 'phone' ? t('phone_hint') : null),
-          inputmode: fd.type === 'number' ? 'decimal' : fd.type === 'phone' ? 'tel' : null, dir: fd.type === 'phone' || fd.type === 'email' ? 'ltr' : null,
+          inputmode: fd.type === 'number' ? 'decimal' : fd.type === 'phone' ? 'tel' : null, dir: fd.type === 'email' ? 'ltr' : null,
           autocomplete: fd.type === 'phone' ? 'tel' : fd.type === 'email' ? 'email' : fd.key === 'name' ? 'name' : null }, common))
       }
       var e = el('div', { class: 'err', id: eid, role: 'alert' })

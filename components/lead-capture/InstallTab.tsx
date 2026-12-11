@@ -4,12 +4,12 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ArrowDownTrayIcon, ArrowPathIcon, BookOpenIcon, CodeBracketIcon, PhoneIcon, PlusIcon } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, ConfirmDialog, Field, Input, Select, Textarea } from '@/components/ui'
+import { Badge, Button, Card, ConfirmDialog, Field, Input, Select, Textarea } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/lead-capture/install'
 import common from '@/locales/dashboard/lead-capture/common'
 import { FORMS_KEY } from './FormsTab'
-import { CodeBlock, OVERVIEW_KEY, SaveBar, ViewOnlyNotice, formCode, snippetFor, useErrText, useNumberLabel, type LeadForm, type Overview } from './shared'
+import { CodeBlock, OVERVIEW_KEY, SaveBar, ViewOnlyNotice, formCode, snippetFor, useErrText, useNumberLabel, type LeadForm, type Overview, SectionTitle } from './shared'
 import type { EmbedSettings } from './shared'
 
 export default function InstallTab({ overview, embed, canEdit }: { overview: Overview; embed: EmbedSettings; canEdit: boolean }) {
@@ -55,7 +55,7 @@ export default function InstallTab({ overview, embed, canEdit }: { overview: Ove
       {ro && <ViewOnlyNotice />}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
-          <CardHeader icon={CodeBracketIcon} title={t('snippet_title')} subtitle={t('snippet_desc')} />
+          <SectionTitle icon={CodeBracketIcon} title={t('snippet_title')} subtitle={t('snippet_desc')} />
           <div className="mt-5 flex flex-col gap-4">
             <CodeBlock code={snippet} copiedMessage={t('snippet_copied')} />
             <p className="text-[13px] text-muted">{t('snippet_hint')}</p>
@@ -70,7 +70,7 @@ export default function InstallTab({ overview, embed, canEdit }: { overview: Ove
           </div>
         </Card>
         <Card>
-          <CardHeader title={t('status_title')} as="h3" />
+          <SectionTitle title={t('status_title')} as="h3" />
           <ul className="mt-4 flex flex-col gap-3 text-sm">
             <li className="flex items-center justify-between gap-3"><span className="text-muted">{t('status_button')}</span>
               <Badge tone={embed.button_enabled ? 'success' : 'neutral'} dot>{embed.button_enabled ? tc('on') : tc('off')}</Badge></li>
@@ -84,7 +84,7 @@ export default function InstallTab({ overview, embed, canEdit }: { overview: Ove
       </div>
 
       <Card>
-        <CardHeader icon={PhoneIcon} title={t('site_title')} subtitle={t('site_desc')} />
+        <SectionTitle icon={PhoneIcon} title={t('site_title')} subtitle={t('site_desc')} />
         <div className="mt-5 grid gap-5 md:grid-cols-2">
           <div className="flex flex-col gap-5">
             {instances.length ? (
@@ -112,7 +112,7 @@ export default function InstallTab({ overview, embed, canEdit }: { overview: Ove
       <div className="grid gap-5 lg:grid-cols-2">
         {formsAllowed && (
           <Card>
-            <CardHeader title={t('forms_title')} subtitle={t('forms_desc')} as="h3" />
+            <SectionTitle title={t('forms_title')} subtitle={t('forms_desc')} as="h3" />
             <div className="mt-4 flex flex-col gap-3">
               {forms.isLoading ? <div className="h-16 animate-pulse rounded-field bg-surface-2" />
                 : !activeForms.length ? (
@@ -130,7 +130,7 @@ export default function InstallTab({ overview, embed, canEdit }: { overview: Ove
           </Card>
         )}
         <Card>
-          <CardHeader title={t('wp_title')} subtitle={t('wp_desc')} as="h3" />
+          <SectionTitle title={t('wp_title')} subtitle={t('wp_desc')} as="h3" />
           <div className="mt-4 flex flex-col gap-3">
             <span className="text-[13px] font-semibold text-ink">{t('wp_shortcode')}</span>
             <CodeBlock code={`[wabek_form id="${activeForms[0]?.public_id || 'FORM_ID'}"]`} />

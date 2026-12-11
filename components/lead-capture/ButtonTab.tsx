@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ComputerDesktopIcon, DevicePhoneMobileIcon, XMarkIcon } from '@heroicons/react/24/outline'
-import { Card, CardHeader, Field, Input, Select, Switch, Tabs, Textarea, cn } from '@/components/ui'
+import { Card, Field, Input, Select, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/lead-capture/widgets'
 import common from '@/locales/dashboard/lead-capture/common'
@@ -12,7 +12,7 @@ import visitor from '@/locales/dashboard/lead-capture/visitor'
 import { translate } from '@/lib/i18n-local'
 import { buildPrefill, waMeLink, type ButtonConfig } from '@/lib/lead-capture/core'
 import {
-  BrowserFrame, ColorField, NoNumberNotice, OVERVIEW_KEY, PageSkeleton, SaveBar, ViewOnlyNotice, WaGlyph, useErrText, type EmbedSettings,
+  BrowserFrame, ColorField, NoNumberNotice, OVERVIEW_KEY, PageSkeleton, SaveBar, ViewOnlyNotice, WaGlyph, useErrText, type EmbedSettings, SectionTitle,
 } from './shared'
 
 const BG = ['#25D366', '#128C7E', '#12B5BE', '#0B1F24', '#6B9BF2', '#F28B9B']
@@ -50,17 +50,17 @@ export default function ButtonTab({ embed, canEdit, onGoInstall }: { embed: Embe
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Card>
-            <CardHeader title={t('button_title')} subtitle={t('button_desc')} />
+            <SectionTitle title={t('button_title')} subtitle={t('button_desc')} />
             <div className="mt-4">
               <Switch checked={enabled} onChange={setEnabled} disabled={ro || (!embed.wa_phone && !enabled)} label={t('button_enabled')} />
             </div>
           </Card>
 
           <Card>
-            <CardHeader title={t('appearance')} as="h3" />
+            <SectionTitle title={t('appearance')} as="h3" />
             <div className="mt-4 grid gap-5">
               <Field label={tc('position')}>
-                <Tabs variant="segmented" size="sm" idPrefix="btn-pos" value={cfg.position} onChange={v => !ro && set('position', v as ButtonConfig['position'])}
+                <Tabs variant="segmented" size="sm" idPrefix="btn-pos" className="self-start" value={cfg.position} onChange={v => !ro && set('position', v as ButtonConfig['position'])}
                   tabs={[{ id: 'left', label: tc('position_left') }, { id: 'right', label: tc('position_right') }]} aria-label={tc('position')} />
               </Field>
               <div className="grid gap-5 sm:grid-cols-2">
@@ -68,19 +68,19 @@ export default function ButtonTab({ embed, canEdit, onGoInstall }: { embed: Embe
                 <Field label={t('text_color')}><ColorField value={cfg.text_color} onChange={c => set('text_color', c)} label={t('text_color')} swatches={INK} disabled={ro} /></Field>
               </div>
               <Field label={t('label')} hint={t('label_hint')}>
-                <Input value={cfg.label} maxLength={40} onChange={e => set('label', e.target.value)} placeholder={t('label_ph')} disabled={ro} />
+                <Input dir="auto" value={cfg.label} maxLength={40} onChange={e => set('label', e.target.value)} placeholder={t('label_ph')} disabled={ro} />
               </Field>
               <Field label={t('greeting')} hint={t('greeting_hint')}>
-                <Input value={cfg.greeting} maxLength={160} onChange={e => set('greeting', e.target.value)} placeholder={t('greeting_ph')} disabled={ro} />
+                <Input dir="auto" value={cfg.greeting} maxLength={160} onChange={e => set('greeting', e.target.value)} placeholder={t('greeting_ph')} disabled={ro} />
               </Field>
             </div>
           </Card>
 
           <Card>
-            <CardHeader title={t('behaviour')} as="h3" />
+            <SectionTitle title={t('behaviour')} as="h3" />
             <div className="mt-4 grid gap-5">
               <Field label={t('prefill')} hint={t('prefill_hint')}>
-                <Textarea rows={3} value={cfg.prefill} maxLength={500} onChange={e => set('prefill', e.target.value)} placeholder={t('prefill_ph')} disabled={ro} />
+                <Textarea dir="auto" rows={3} value={cfg.prefill} maxLength={500} onChange={e => set('prefill', e.target.value)} placeholder={t('prefill_ph')} disabled={ro} />
               </Field>
               <Field label={t('delay')}>
                 <Select value={String(cfg.delay_s)} onChange={e => set('delay_s', Number(e.target.value))} disabled={ro}
@@ -95,7 +95,7 @@ export default function ButtonTab({ embed, canEdit, onGoInstall }: { embed: Embe
           </Card>
 
           <Card>
-            <CardHeader title={t('rules')} as="h3" />
+            <SectionTitle title={t('rules')} as="h3" />
             <div className="mt-4 grid gap-5 sm:grid-cols-2">
               <Field label={t('show_on')} hint={t('show_on_hint')}>
                 <Textarea rows={4} dir="ltr" className="font-mono text-[13px]" value={showOn} onChange={e => setShowOn(e.target.value)} placeholder="/pricing" disabled={ro} />

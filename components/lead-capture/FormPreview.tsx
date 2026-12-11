@@ -50,9 +50,9 @@ export default function FormPreview({ form, lang }: { form: PreviewForm; lang: s
                 {f.options.map(o => <option key={o}>{o}</option>)}
               </select>
             ) : (
-              <input tabIndex={-1} readOnly dir={f.type === 'phone' || f.type === 'email' ? 'ltr' : undefined}
+              <input tabIndex={-1} readOnly dir={f.type === 'email' ? 'ltr' : undefined}
                 placeholder={f.placeholder || (f.type === 'phone' ? v('phone_hint') : '')}
-                className={`${ctl} h-11 placeholder:opacity-60`} style={{ ...control, textAlign: f.type === 'phone' && lang === 'ar' ? 'right' : undefined }}
+                className={`${ctl} h-11 placeholder:opacity-60`} style={{ ...control }}
                 type={f.type === 'date' ? 'date' : 'text'} />
             )}
           </label>

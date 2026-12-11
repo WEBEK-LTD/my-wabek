@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ArrowTopRightOnSquareIcon, ChatBubbleLeftRightIcon, PaperAirplaneIcon, XMarkIcon } from '@heroicons/react/24/outline'
-import { Avatar, Badge, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
+import { Avatar, Badge, Card, EmptyState, Field, Input, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { translate, useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/lead-capture/widgets'
@@ -13,7 +13,7 @@ import common from '@/locales/dashboard/lead-capture/common'
 import visitor from '@/locales/dashboard/lead-capture/visitor'
 import { embedLang, type ChatConfig, type EmbedLang } from '@/lib/lead-capture/core'
 import {
-  BrowserFrame, ColorField, NoNumberNotice, OVERVIEW_KEY, PageSkeleton, SaveBar, ViewOnlyNotice, WaGlyph, readableOn, useErrText, type EmbedSettings,
+  BrowserFrame, ColorField, NoNumberNotice, OVERVIEW_KEY, PageSkeleton, SaveBar, ViewOnlyNotice, WaGlyph, readableOn, useErrText, type EmbedSettings, SectionTitle,
 } from './shared'
 
 const COLORS = ['#12B5BE', '#25D366', '#0B1F24', '#6B9BF2', '#B59CF5', '#F28B9B']
@@ -50,40 +50,40 @@ export default function ChatTab({ embed, canEdit, kbAllowed, onGoInstall }: { em
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Card>
-            <CardHeader title={t('chat_title')} subtitle={t('chat_desc')} />
+            <SectionTitle title={t('chat_title')} subtitle={t('chat_desc')} />
             <div className="mt-4">
               <Switch checked={enabled} onChange={setEnabled} disabled={ro || (!embed.wa_phone && !enabled)} label={t('chat_enabled')} />
             </div>
           </Card>
           <Card>
-            <CardHeader title={t('appearance')} as="h3" />
+            <SectionTitle title={t('appearance')} as="h3" />
             <div className="mt-4 grid gap-5">
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field label={t('title')}><Input value={cfg.title} maxLength={60} onChange={e => set('title', e.target.value)} placeholder={t('title_ph')} disabled={ro} /></Field>
+                <Field label={t('title')}><Input dir="auto" value={cfg.title} maxLength={60} onChange={e => set('title', e.target.value)} placeholder={t('title_ph')} disabled={ro} /></Field>
                 <Field label={t('language')}>
                   <Select value={cfg.language} onChange={e => set('language', e.target.value as EmbedLang)} disabled={ro}
                     options={LANGS.map(l => ({ value: l, label: tc(`lang_${l}` as 'lang_auto') }))} />
                 </Field>
               </div>
               <Field label={t('welcome')}>
-                <Textarea rows={2} value={cfg.greeting} maxLength={300} onChange={e => set('greeting', e.target.value)} placeholder={t('welcome_ph')} disabled={ro} />
+                <Textarea dir="auto" rows={2} value={cfg.greeting} maxLength={300} onChange={e => set('greeting', e.target.value)} placeholder={t('welcome_ph')} disabled={ro} />
               </Field>
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field label={t('color')}><ColorField value={cfg.color} onChange={c => set('color', c)} label={t('color')} swatches={COLORS} disabled={ro} /></Field>
                 <Field label={tc('position')}>
-                  <Tabs variant="segmented" size="sm" idPrefix="chat-pos" value={cfg.position} onChange={v => !ro && set('position', v as ChatConfig['position'])}
+                  <Tabs variant="segmented" size="sm" idPrefix="chat-pos" className="self-start" value={cfg.position} onChange={v => !ro && set('position', v as ChatConfig['position'])}
                     tabs={[{ id: 'left', label: tc('position_left') }, { id: 'right', label: tc('position_right') }]} aria-label={tc('position')} />
                 </Field>
               </div>
             </div>
           </Card>
           <Card>
-            <CardHeader title={t('behaviour')} as="h3" />
+            <SectionTitle title={t('behaviour')} as="h3" />
             <div className="mt-4 grid gap-5">
               <Switch checked={kbAllowed && cfg.kb_answers} onChange={v => set('kb_answers', v)} disabled={ro || !kbAllowed} label={t('kb')}
                 description={kbAllowed ? t('kb_hint') : t('kb_locked')} />
               <Field label={t('offline')} hint={t('offline_hint')}>
-                <Textarea rows={2} value={cfg.offline_text} maxLength={300} onChange={e => set('offline_text', e.target.value)} placeholder={t('offline_ph')} disabled={ro} />
+                <Textarea dir="auto" rows={2} value={cfg.offline_text} maxLength={300} onChange={e => set('offline_text', e.target.value)} placeholder={t('offline_ph')} disabled={ro} />
               </Field>
               <Switch checked={cfg.ask_email} onChange={v => set('ask_email', v)} disabled={ro} label={t('ask_email')} />
             </div>
@@ -116,8 +116,8 @@ function ChatPreview({ cfg, lang, pageLabel }: { cfg: ChatConfig; lang: string; 
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20"><XMarkIcon className="h-4 w-4" aria-hidden="true" /></span>
           </div>
           <div className="flex h-[250px] flex-col gap-2 bg-[#f5f8f9] p-3 text-[13px]">
-            <div className="max-w-[85%] self-start whitespace-pre-wrap rounded-2xl rounded-ss-md border border-[#e3eaec] bg-white px-3 py-2">{cfg.greeting || v('greeting')}</div>
-            {cfg.offline_text && <div className="max-w-[85%] self-start whitespace-pre-wrap rounded-2xl rounded-ss-md border border-[#e3eaec] bg-white px-3 py-2">{cfg.offline_text}</div>}
+            <div dir="auto" className="max-w-[85%] self-start whitespace-pre-wrap rounded-2xl rounded-ss-md border border-[#e3eaec] bg-white px-3 py-2">{cfg.greeting || v('greeting')}</div>
+            {cfg.offline_text && <div dir="auto" className="max-w-[85%] self-start whitespace-pre-wrap rounded-2xl rounded-ss-md border border-[#e3eaec] bg-white px-3 py-2">{cfg.offline_text}</div>}
             <div className="mt-auto flex h-10 items-center justify-center gap-2 rounded-xl bg-[#25D366] font-bold text-white"><WaGlyph className="h-5 w-5" />{v('continue_wa')}</div>
           </div>
           <div className="flex gap-2 border-t border-[#e3eaec] bg-white p-2.5">
@@ -174,7 +174,7 @@ function Conversations() {
                           <Badge size="sm" tone={s.status === 'handed_off' ? 'success' : 'neutral'}>{t(`status_${s.status}` as 'status_open')}</Badge>
                           {s.handoff_code && <Badge size="sm" tone="info"><span dir="ltr">{t('ref', { code: s.handoff_code })}</span></Badge>}
                         </div>
-                        <p className="mt-1 line-clamp-2 text-[13.5px] text-ink/90">{s.question || t('no_question')}</p>
+                        <p dir="auto" className="mt-1 line-clamp-2 text-[13.5px] text-ink/90">{s.question || t('no_question')}</p>
                         <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted">
                           <span>{fmtRelative(s.handed_off_at || s.created_at)}</span>
                           {page && <span dir="ltr" className="truncate">{t('from_page', { page })}</span>}

@@ -91,7 +91,7 @@ export function CodeBlock({ code, copiedMessage, className }: { code: string; co
   const [done, setDone] = useState(false)
   return (
     <div className={cn('flex items-stretch overflow-hidden rounded-field border border-line bg-surface-2', className)}>
-      <pre dir="ltr" className="min-w-0 flex-1 overflow-x-auto whitespace-pre px-3.5 py-3 text-start font-mono text-[12.5px] leading-relaxed text-ink">{code}</pre>
+      <pre dir="ltr" className="min-w-0 flex-1 whitespace-pre-wrap break-all px-3.5 py-3 text-start font-mono text-[12.5px] leading-relaxed text-ink">{code}</pre>
       <button type="button" onClick={async () => {
         if (await copyText(code)) { setDone(true); toast.success(copiedMessage || t('copied')); setTimeout(() => setDone(false), 1800) } else toast.error(t('copy_failed'))
       }} className="flex shrink-0 items-center gap-1.5 border-s border-line px-3 text-xs font-semibold text-muted transition hover:bg-surface hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-teal">
@@ -249,6 +249,26 @@ export function PageSkeleton() {
       </div>
       <div className="h-3 w-4/5 rounded bg-black/[0.05] dark:bg-white/[0.06]" />
       <div className="h-3 w-2/3 rounded bg-black/[0.05] dark:bg-white/[0.06]" />
+    </div>
+  )
+}
+
+/** Section heading inside a padded Card (title + wrapping description + action). */
+export function SectionTitle({ title, subtitle, icon: Icon, action, as: H = 'h2' }: { title: React.ReactNode; subtitle?: React.ReactNode; icon?: React.ElementType; action?: React.ReactNode; as?: 'h2' | 'h3' }) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex min-w-0 gap-3">
+        {Icon && (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink">
+            <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <H className="text-[16px] font-semibold leading-snug text-ink">{title}</H>
+          {subtitle && <p className="mt-1 text-[13px] leading-relaxed text-muted">{subtitle}</p>}
+        </div>
+      </div>
+      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
     </div>
   )
 }

@@ -59,7 +59,7 @@ export default function Submissions({ form }: { form: LeadForm }) {
                 {answers.map(([k, v]) => (
                   <div key={k} className="min-w-0">
                     <dt className="text-xs text-muted">{label(k)}</dt>
-                    <dd className="whitespace-pre-wrap break-words text-ink">{valueText(v)}</dd>
+                    <dd dir="auto" className="whitespace-pre-wrap break-words text-ink">{valueText(v)}</dd>
                   </div>
                 ))}
                 <div className="min-w-0">
