@@ -1,0 +1,254 @@
+// CRM → Landing pages → editor (#115): blocks, design, link & SEO, analytics, with a live phone preview.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/router'
+import { useMutation, useQuery, useQueryClient } from 'react-query'
+import axios from 'axios'
+import toast from 'react-hot-toast'
+import {
+  ArrowTopRightOnSquareIcon, ChartBarIcon, CheckIcon, ChevronLeftIcon, ClipboardDocumentIcon, CursorArrowRaysIcon, DevicePhoneMobileIcon, EyeIcon,
+  GlobeAltIcon, PaintBrushIcon, PlusIcon, RocketLaunchIcon, Squares2X2Icon, UserPlusIcon, EyeSlashIcon, ArrowTrendingUpIcon,
+} from '@heroicons/react/24/outline'
+import DashboardLayout from '@/components/layout/DashboardLayout'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { AreaChart, Badge, Button, Card, Dropdown, EmptyState, Field, Input, Modal, Select, Skeleton, Spinner, StatCard, Switch, Tabs, Textarea, buttonClasses, cn } from '@/components/ui'
+import { GateFor, useJourneyError } from '@/components/journeys/Gate'
+import { BlockEditor, type Sources } from '@/components/journeys/landing/BlockEditor'
+import { BLOCK_ICON } from '@/components/journeys/landing/blockMeta'
+import { PageView, type ViewPage } from '@/components/journeys/landing/PageView'
+import { useT } from '@/lib/i18n-local'
+import { BLOCK_TYPES, DEFAULT_SEO, DEFAULT_THEME, SLUG_RE, type Block, type BlockType, type PageSeo, type PageTheme } from '@/lib/journeys/landing-blocks'
+import messages from '@/locales/dashboard/journeys/landing'
+import common from '@/locales/dashboard/journeys/common'
+
+interface PageRow {
+  id: string; kind: 'landing' | 'bio'; slug: string; title: string; status: 'draft' | 'published' | 'unpublished'; language: string
+  theme: PageTheme; seo: PageSeo; blocks: Block[]; published_at: string | null; updated_at: string; views: number; clicks: number; leads: number
+  published_blocks: Block[] | null
+}
+interface Analytics { days: number; totals: { views: number; clicks: number; leads: number }; conversion: number; series: Array<{ day: string; views: number; clicks: number; leads: number }>; top_blocks: Array<{ key: string; n: number }>; sources: Array<{ source: string; n: number }> }
+const SWATCHES = ['#12B5BE', '#25D366', '#0F766E', '#2563EB', '#7C3AED', '#DB2777', '#EA580C', '#CA8A04', '#111827']
+const NEW_BLOCK: Record<BlockType, () => Record<string, unknown>> = {
+  profile: () => ({ name: '', bio: '', avatar_url: '' }), hero: () => ({ title: '', subtitle: '', image_url: '', cta_label: '', cta_target: 'whatsapp', cta_url: '' }),
+  text: () => ({ heading: '', body: '' }), image: () => ({ image_url: '', alt: '', link: '' }), products: () => ({ title: '', product_ids: [], button: 'whatsapp' }),
+  booking: () => ({ title: '', label: '' }), whatsapp: () => ({ label: '', message: '', number: '' }), testimonials: () => ({ title: '', review_ids: [] }),
+  links: () => ({ items: [] }), social: () => ({ items: [] }),
+  form: () => ({ title: '', fields: [{ key: 'name', label: 'Name', type: 'text', required: true }, { key: 'phone', label: 'WhatsApp', type: 'tel', required: true }], submit_label: '', success_message: '', consent_text: '', tag: 'landing-lead', create_deal: false, pipeline_id: '', stage_id: '' }),
+}
+
+export default function LandingEditorPage() {
+  const { t, fmtNumber, fmtDate, dir } = useT(messages)
+  const { t: tc } = useT(common)
+  const errText = useJourneyError()
+  const router = useRouter()
+  const qc = useQueryClient()
+  const id = typeof router.query.id === 'string' ? router.query.id : ''
+  const canEdit = usePermissions().can('journeys', 'edit')
+  const q = useQuery<{ page: PageRow }>(['landing-page', id], () => axios.get(`/api/landing-pages/${id}`).then(r => r.data), { enabled: !!id, retry: false, refetchOnWindowFocus: false })
+  const src = useQuery<{ sources: Sources; base_url: string }>('landing-sources', () => axios.get('/api/landing-pages', { params: { sources: 1 } }).then(r => r.data), { retry: false, staleTime: 60_000 })
+  const [draft, setDraft] = useState<PageRow | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [tab, setTab] = useState<'content' | 'design' | 'seo' | 'analytics'>('content')
+  const [openBlock, setOpenBlock] = useState<string | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [days, setDays] = useState(30)
+  const [slugInput, setSlugInput] = useState('')
+  const loaded = useRef(false)
+  useEffect(() => {
+    if (q.data && !loaded.current) { loaded.current = true; setDraft(q.data.page); setSlugInput(q.data.page.slug); setOpenBlock(q.data.page.blocks[0]?.id || null) }
+  }, [q.data])
+  const readOnly = !canEdit
+
+  const save = useMutation((body: Partial<PageRow>) => axios.put(`/api/landing-pages/${id}`, body).then(r => r.data as { page: PageRow }), {
+    onSuccess: d => { setDirty(false); qc.setQueryData(['landing-page', id], d); qc.invalidateQueries('landing-pages') },
+    onError: (e: unknown) => { toast.error(errText(e, t('save_failed'))) },
+  })
+  const publish = useMutation((action: 'publish' | 'unpublish') => axios.post(`/api/landing-pages/${id}`, { action }).then(r => r.data as { page: PageRow }), {
+    onSuccess: (d, a) => { qc.setQueryData(['landing-page', id], d); setDraft(x => (x ? { ...x, status: d.page.status, published_at: d.page.published_at } : x)); qc.invalidateQueries('landing-pages'); toast.success(a === 'publish' ? t('published_ok') : t('unpublished_ok')) },
+    onError: (e: unknown) => { toast.error(errText(e)) },
+  })
+  const analytics = useQuery<Analytics>(['landing-analytics', id, days], () => axios.get(`/api/landing-pages/${id}/analytics`, { params: { days } }).then(r => r.data), { enabled: tab === 'analytics' && !!id, retry: false })
+
+  // Autosave the draft 1.2 s after the last change.
+  useEffect(() => {
+    if (!dirty || !draft || readOnly) return
+    const h = window.setTimeout(() => save.mutate({ title: draft.title, blocks: draft.blocks, theme: draft.theme, seo: draft.seo, language: draft.language, kind: draft.kind }), 1200)
+    return () => window.clearTimeout(h)
+  }, [draft, dirty]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const update = (patch: Partial<PageRow>) => { setDraft(d => (d ? { ...d, ...patch } : d)); setDirty(true) }
+  const setBlocks = (blocks: Block[]) => update({ blocks })
+  const sources: Sources = src.data?.sources || { products: [], reviews: [], numbers: [], booking_path: null, pipelines: [] }
+  const base = src.data?.base_url || ''
+  const publicUrl = draft ? `${base}/${draft.kind === 'bio' ? 'bio' : 'p'}/${draft.slug}` : ''
+
+  const view: ViewPage | null = useMemo(() => {
+    if (!draft) return null
+    const products: ViewPage['products'] = {}
+    for (const p of sources.products) products[p.id] = { id: p.id, name: p.name, price: Number(p.price), currency: p.currency, image_url: p.image_url, product_url: null }
+    const reviews: ViewPage['reviews'] = {}
+    for (const r of sources.reviews) { const parts = String(r.name || '').trim().split(/\s+/).filter(Boolean); reviews[r.id] = { id: r.id, author: parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0] || '', rating: r.rating, text: r.feedback } }
+    const def = sources.numbers.find(n => n.is_default && n.connected) || sources.numbers.find(n => n.connected) || sources.numbers[0]
+    return { kind: draft.kind, title: draft.title, language: draft.language, theme: { ...DEFAULT_THEME, ...draft.theme }, blocks: draft.blocks, products, reviews, booking_path: sources.booking_path, wa_number: def?.phone || null }
+  }, [draft, sources])
+
+  if (!id || q.isLoading || (!draft && !q.isError)) {
+    return <DashboardLayout title={t('page_title')} hideSubnav><div className="flex flex-col gap-3" aria-busy="true"><Skeleton className="h-14 w-full" /><Card><Skeleton lines={10} /></Card></div></DashboardLayout>
+  }
+  if (q.isError || !draft || !view) return <DashboardLayout title={t('page_title')} hideSubnav><GateFor error={q.error} feature="landing" onRetry={() => q.refetch()} /></DashboardLayout>
+
+  const published = draft.status === 'published'
+  const liveDiffers = published && JSON.stringify(q.data?.page.published_blocks || []) !== JSON.stringify(draft.blocks)
+  const addBlock = (type: BlockType) => {
+    const b = { id: `b${Math.random().toString(36).slice(2, 9)}`, type, ...NEW_BLOCK[type]() } as Block
+    setBlocks([...draft.blocks, b]); setOpenBlock(b.id)
+  }
+  const move = (i: number, d: -1 | 1) => { const arr = [...draft.blocks]; const [x] = arr.splice(i, 1); arr.splice(i + d, 0, x); setBlocks(arr) }
+  const saveSlug = () => {
+    const sl = slugInput.trim().toLowerCase()
+    if (sl === draft.slug) return
+    if (!SLUG_RE.test(sl)) { toast.error(t('slug_invalid')); return }
+    save.mutate({ slug: sl }, { onSuccess: d => { setDraft(x => (x ? { ...x, slug: d.page.slug } : x)); toast.success(t('slug_saved')) } })
+  }
+  const phone = (
+    <div className="mx-auto w-full max-w-[360px] overflow-hidden rounded-[30px] border-[7px] border-[#0B2B2E] bg-[#0B2B2E] shadow-card">
+      <div className="flex items-center gap-1.5 bg-[#0B2B2E] px-3 pb-1.5 text-2xs text-white/70" dir="ltr"><GlobeAltIcon className="h-3 w-3" aria-hidden="true" /><span className="truncate">{publicUrl.replace(/^https?:\/\//, '')}</span></div>
+      <div className="h-[640px] overflow-y-auto rounded-[22px] bg-white"><PageView page={view} mode="preview" /></div>
+    </div>
+  )
+
+  return (
+    <DashboardLayout title={draft.title} hideSubnav>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-card sm:p-2.5">
+          <Button href="/dashboard/landing-pages" size="icon-sm" variant="ghost" icon={ChevronLeftIcon} aria-label={t('back_to_list')} className="rtl:rotate-180" />
+          <div className="min-w-0 flex-1">
+            <input value={draft.title} disabled={readOnly} aria-label={t('page_name')} dir="auto" maxLength={120} onChange={e => update({ title: e.target.value })}
+              className="w-full truncate rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-brand-teal focus:outline-none" />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 text-2xs text-muted">
+              <Badge size="sm" dot tone={published ? 'success' : 'neutral'}>{tc(`status_${published ? 'published' : draft.status === 'unpublished' ? 'unpublished' : 'draft'}`)}</Badge>
+              <a href={published ? publicUrl : undefined} target="_blank" rel="noopener noreferrer" className={cn('truncate', published && 'text-link hover:underline')} dir="ltr">{publicUrl.replace(/^https?:\/\//, '')}</a>
+              <span aria-live="polite" className="inline-flex items-center gap-1">{save.isLoading ? <Spinner className="h-3 w-3" /> : !dirty && <CheckIcon className="h-3 w-3" aria-hidden="true" />}{save.isLoading ? t('saving') : dirty ? t('unsaved') : t('saved')}</span>
+              {liveDiffers && <span className="text-warning">{t('live_differs')}</span>}
+            </div>
+          </div>
+          <Button size="sm" variant="secondary" icon={DevicePhoneMobileIcon} className="xl:hidden" onClick={() => setPreviewOpen(true)}>{t('preview')}</Button>
+          {published && <Button size="icon-sm" variant="ghost" icon={ClipboardDocumentIcon} aria-label={tc('copy')} onClick={() => { navigator.clipboard?.writeText(publicUrl); toast.success(tc('copied')) }} />}
+          {published && <Button size="icon-sm" variant="ghost" icon={ArrowTopRightOnSquareIcon} aria-label={t('open_page')} href={publicUrl} external />}
+          {canEdit && published && <Button size="sm" variant="ghost" icon={EyeSlashIcon} loading={publish.isLoading && publish.variables === 'unpublish'} onClick={() => publish.mutate('unpublish')}>{t('unpublish')}</Button>}
+          {canEdit && <Button size="sm" icon={RocketLaunchIcon} loading={publish.isLoading && publish.variables === 'publish'} disabled={published && !liveDiffers && !dirty}
+            onClick={async () => { if (dirty) await save.mutateAsync({ title: draft.title, blocks: draft.blocks, theme: draft.theme, seo: draft.seo, language: draft.language, kind: draft.kind }).catch(() => null); publish.mutate('publish') }}>
+            {published ? t('update_live') : t('publish')}</Button>}
+        </div>
+
+        <Tabs value={tab} onChange={v => setTab(v as typeof tab)} idPrefix="lp" aria-label={t('page_title')} className="overflow-x-auto"
+          tabs={[{ id: 'content', label: t('tab_content'), icon: Squares2X2Icon }, { id: 'design', label: t('tab_design'), icon: PaintBrushIcon }, { id: 'seo', label: t('tab_seo'), icon: GlobeAltIcon }, { id: 'analytics', label: t('tab_analytics'), icon: ChartBarIcon }]} />
+
+        {tab === 'analytics' ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex justify-end"><Tabs variant="segmented" size="sm" value={String(days)} onChange={v => setDays(Number(v))} idPrefix="lp-days" aria-label={t('period')} tabs={[7, 30, 90].map(d => ({ id: String(d), label: t('last_days', { n: d }) }))} /></div>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatCard label={t('views')} value={fmtNumber(analytics.data?.totals.views ?? 0)} icon={EyeIcon} loading={analytics.isLoading} />
+              <StatCard label={t('clicks')} value={fmtNumber(analytics.data?.totals.clicks ?? 0)} icon={CursorArrowRaysIcon} loading={analytics.isLoading} />
+              <StatCard label={t('leads')} value={fmtNumber(analytics.data?.totals.leads ?? 0)} icon={UserPlusIcon} loading={analytics.isLoading} />
+              <StatCard label={t('conversion')} value={`${fmtNumber(analytics.data?.conversion ?? 0)}%`} icon={ArrowTrendingUpIcon} loading={analytics.isLoading} />
+            </div>
+            {analytics.isError ? <Card><GateFor error={analytics.error} feature="landing" onRetry={() => analytics.refetch()} /></Card> : (
+              <Card>
+                <h2 className="mb-3 text-sm font-semibold text-ink">{t('chart_title')}</h2>
+                {analytics.isLoading ? <Skeleton className="h-56 w-full" /> : !(analytics.data?.totals.views || analytics.data?.totals.leads) ? (
+                  <EmptyState size="sm" icon={ChartBarIcon} title={t('no_data')} description={published ? t('no_data_desc') : t('no_data_unpublished')} />
+                ) : (
+                  <AreaChart height={240} showLegend ariaLabel={t('chart_title')} labels={analytics.data!.series.map(s => fmtDate(s.day))}
+                    series={[{ name: t('views'), data: analytics.data!.series.map(s => s.views) }, { name: t('clicks'), data: analytics.data!.series.map(s => s.clicks) }, { name: t('leads'), data: analytics.data!.series.map(s => s.leads) }]} />
+                )}
+              </Card>
+            )}
+            {!!analytics.data && (analytics.data.sources.length > 0 || analytics.data.top_blocks.length > 0) && (
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Card><h2 className="mb-3 text-sm font-semibold text-ink">{t('top_sources')}</h2>
+                  <ul className="space-y-2">{analytics.data.sources.map(s => <li key={s.source} className="flex justify-between text-sm"><span className="truncate text-body" dir="ltr">{s.source === 'direct' ? t('direct') : s.source}</span><span className="tabular-nums text-ink">{fmtNumber(s.n)}</span></li>)}</ul>
+                </Card>
+                <Card><h2 className="mb-3 text-sm font-semibold text-ink">{t('top_clicks')}</h2>
+                  <ul className="space-y-2">{analytics.data.top_blocks.map(b => {
+                    const [bid, target] = b.key.split(':'); const blk = draft.blocks.find(x => x.id === bid)
+                    return <li key={b.key} className="flex justify-between gap-3 text-sm"><span className="truncate text-body">{blk ? t(`block_${blk.type}`) : bid}{target ? ` · ${target}` : ''}</span><span className="tabular-nums text-ink">{fmtNumber(b.n)}</span></li>
+                  })}</ul>
+                </Card>
+              </div>
+            )}
+            <p className="text-xs text-muted">{t('source_note')}</p>
+          </div>
+        ) : (
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="min-w-0">
+              {tab === 'content' && (
+                <div className="space-y-3">
+                  {!draft.blocks.length && <EmptyState variant="card" icon={Squares2X2Icon} title={t('no_blocks')} description={t('no_blocks_desc')} />}
+                  <ul className="space-y-3">
+                    {draft.blocks.map((b, i) => (
+                      <BlockEditor key={b.id} block={b} open={openBlock === b.id} onToggle={() => setOpenBlock(o => (o === b.id ? null : b.id))} readOnly={readOnly} sources={sources}
+                        onChange={nb => setBlocks(draft.blocks.map(x => (x.id === b.id ? nb : x)))} onMove={d => move(i, d)} first={i === 0} last={i === draft.blocks.length - 1}
+                        onDuplicate={() => { const copy = { ...JSON.parse(JSON.stringify(b)), id: `b${Math.random().toString(36).slice(2, 9)}` }; const arr = [...draft.blocks]; arr.splice(i + 1, 0, copy); setBlocks(arr); setOpenBlock(copy.id) }}
+                        onDelete={() => setBlocks(draft.blocks.filter(x => x.id !== b.id))} />
+                    ))}
+                  </ul>
+                  {canEdit && draft.blocks.length < 40 && (
+                    <Dropdown align="start" width="w-64" label={t('add_block')} trigger={<><PlusIcon className="h-4 w-4" aria-hidden="true" />{t('add_block')}</>} triggerClassName={buttonClasses({ variant: 'secondary', size: 'md' })}
+                      items={BLOCK_TYPES.filter(bt => bt !== 'profile' || draft.kind === 'bio').map(bt => ({ label: t(`block_${bt}`), icon: BLOCK_ICON[bt], hint: t(`block_${bt}_hint`), onClick: () => addBlock(bt) }))} />
+                  )}
+                </div>
+              )}
+              {tab === 'design' && (
+                <Card className="space-y-5">
+                  <Field label={t('accent')}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {SWATCHES.map(c => <button key={c} type="button" disabled={readOnly} aria-label={c} aria-pressed={draft.theme.color === c} onClick={() => update({ theme: { ...draft.theme, color: c } })}
+                        className={cn('h-9 w-9 rounded-full border-2 transition', draft.theme.color === c ? 'border-ink ring-2 ring-brand-teal/30' : 'border-transparent')} style={{ background: c }} />)}
+                      <Input className="w-32" dir="ltr" value={draft.theme.color} disabled={readOnly} aria-label={t('accent_hex')} maxLength={7} onChange={e => update({ theme: { ...draft.theme, color: e.target.value } })} />
+                    </div>
+                  </Field>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <Field label={t('background')}><Select value={draft.theme.background} disabled={readOnly} onChange={e => update({ theme: { ...draft.theme, background: e.target.value as PageTheme['background'] } })} options={['light', 'tint', 'dark'].map(v => ({ value: v, label: t(`bg_${v}` as 'bg_light') }))} /></Field>
+                    <Field label={t('corners')}><Select value={draft.theme.radius} disabled={readOnly} onChange={e => update({ theme: { ...draft.theme, radius: e.target.value as PageTheme['radius'] } })} options={['soft', 'round', 'square'].map(v => ({ value: v, label: t(`radius_${v}` as 'radius_soft') }))} /></Field>
+                    <Field label={t('buttons')}><Select value={draft.theme.button} disabled={readOnly} onChange={e => update({ theme: { ...draft.theme, button: e.target.value as PageTheme['button'] } })} options={['solid', 'outline'].map(v => ({ value: v, label: t(`button_${v}` as 'button_solid') }))} /></Field>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label={t('kind')} hint={t('kind_hint')}><Select value={draft.kind} disabled={readOnly} onChange={e => update({ kind: e.target.value as PageRow['kind'] })} options={[{ value: 'landing', label: t('kind_landing') }, { value: 'bio', label: t('kind_bio') }]} /></Field>
+                    <Field label={t('page_language')} hint={t('page_language_hint')}><Select value={draft.language} disabled={readOnly} onChange={e => update({ language: e.target.value })} options={['en', 'ar', 'fr', 'tr'].map(l => ({ value: l, label: t(`lang_${l}` as 'lang_en') }))} /></Field>
+                  </div>
+                </Card>
+              )}
+              {tab === 'seo' && (
+                <Card className="space-y-5">
+                  <Field label={t('slug')} hint={t('slug_hint')}>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <Input dir="ltr" value={slugInput} disabled={readOnly} maxLength={48} onChange={e => setSlugInput(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                        startAdornment={<span className="text-xs text-muted" dir="ltr">/{draft.kind === 'bio' ? 'bio' : 'p'}/</span>} />
+                      {canEdit && <Button variant="secondary" onClick={saveSlug} disabled={slugInput === draft.slug} loading={save.isLoading}>{t('save_slug')}</Button>}
+                    </div>
+                  </Field>
+                  <Field label={t('seo_title')} hint={t('chars', { n: (draft.seo.title || '').length, max: 70 })}><Input value={draft.seo.title} disabled={readOnly} dir="auto" maxLength={70} onChange={e => update({ seo: { ...DEFAULT_SEO, ...draft.seo, title: e.target.value } })} placeholder={draft.title} /></Field>
+                  <Field label={t('seo_description')} hint={t('chars', { n: (draft.seo.description || '').length, max: 170 })}><Textarea value={draft.seo.description} disabled={readOnly} rows={3} dir="auto" maxLength={170} onChange={e => update({ seo: { ...DEFAULT_SEO, ...draft.seo, description: e.target.value } })} /></Field>
+                  <Field label={t('seo_image')} hint={t('seo_image_hint')}><Input value={draft.seo.image_url} disabled={readOnly} dir="ltr" placeholder="https://" onChange={e => update({ seo: { ...DEFAULT_SEO, ...draft.seo, image_url: e.target.value } })} /></Field>
+                  <Switch checked={draft.seo.noindex} disabled={readOnly} onChange={v => update({ seo: { ...DEFAULT_SEO, ...draft.seo, noindex: v } })} label={t('seo_noindex')} description={t('seo_noindex_hint')} />
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-muted">{t('search_preview')}</p>
+                    <div className="rounded-xl border border-line bg-surface-2 p-4" dir={draft.language === 'ar' ? 'rtl' : 'ltr'}>
+                      <p className="truncate text-xs text-success" dir="ltr">{publicUrl.replace(/^https?:\/\//, '')}</p>
+                      <p className="truncate text-[17px] text-link">{draft.seo.title || draft.title}</p>
+                      <p className="line-clamp-2 text-[13px] text-body">{draft.seo.description || t('no_description')}</p>
+                    </div>
+                  </div>
+                </Card>
+              )}
+            </div>
+            <aside className="hidden xl:block" aria-label={t('preview')}>
+              <div className="sticky top-4">{phone}<p className="mt-2 text-center text-2xs text-muted">{t('preview_note')}</p></div>
+            </aside>
+          </div>
+        )}
+      </div>
+      <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} size="md" title={t('preview')}><div dir={dir}>{phone}</div></Modal>
+    </DashboardLayout>
+  )
+}
