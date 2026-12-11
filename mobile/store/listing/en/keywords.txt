@@ -1,1 +1,1 @@
-business inbox,customer chat,ai reply,crm,customer support,campaigns,analytics,team inbox
+team inbox,crm,sales pipeline,deals,orders,helpdesk,tickets,appointments,business chat,customer

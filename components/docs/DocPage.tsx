@@ -60,6 +60,7 @@ export default function DocPage({ lang, nav, search, page, prev, next }: DocPage
         slug={page.slug}
         title={page.title}
         description={page.description}
+        modified={page.modified}
         trail={[{ name: page.sectionTitle, slug: sectionFirst }, { name: page.title, slug: page.slug }]}
       />
       <DocsShell lang={lang} nav={nav} search={search} slug={page.slug} barTitle={page.title}>

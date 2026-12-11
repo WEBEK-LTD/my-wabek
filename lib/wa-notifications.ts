@@ -201,7 +201,7 @@ export async function sendNotification(p: NotifyParams): Promise<{ success: bool
   if (provider === 'wa_web') {
     const r = await smartSendWAWeb({
       userId: p.userId, instanceId: inst.id,
-      to: cleanPhone, text: p.fallbackText, contactId: p.contactId, bypassLimits,
+      to: cleanPhone, text: p.fallbackText, contactId: p.contactId, bypassLimits, source: 'notification',
     })
     console.log(`[notify] result instance_id=${inst.id} provider=WA_WEB method=text message_id=${r.messageId || 'null'} error=${r.error || 'none'}`)
     return { success: !r.error, messageId: r.messageId, method: 'wa_web', error: r.error }

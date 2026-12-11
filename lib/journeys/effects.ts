@@ -95,6 +95,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
     if (!inst) return { status: 'failed', reason: 'no_instance' }
     const gate = await sendGate(contact, !!tpl || resolveProvider(inst) === 'cloud_api')
     if (gate) return gate
+    // journey_id: the message logs show these 'automation' rows as Journey sends.
     const meta = { journey_id: ctx.journeyId, journey_node: nodeId }
     if (resolveProvider(inst) === 'wa_web') {
       const r = await smartSendWAWeb({ userId, instanceId: inst.id, to: contact.phone, text, contactId: contact.id, source: 'automation', extraMeta: meta })
@@ -104,7 +105,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
     }
     const r = await smartSend({
       userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id || '', accessToken: inst.access_token || '',
-      to: contact.phone, text, contactId: contact.id, source: 'automation',
+      to: contact.phone, text, contactId: contact.id, source: 'automation', extraMeta: meta,
       ...(tpl ? {
         templateNameOverride: tpl.name, templateLanguage: tpl.language, forceTemplate: true,
         templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(p => ({ type: 'text', text: (p || '-').replace(/[\r\n\t]+/g, ' ').slice(0, 1000) })) }] : [],
@@ -199,10 +200,10 @@ export function liveEffects(ctx: LiveCtx): Effects {
           for (const p of products.slice(0, 5)) {
             const caption = [p.name, `${Number(p.price).toFixed(2)} ${p.currency}`, p.product_url].filter(Boolean).join('\n')
             const r = p.image_url
-              ? await smartSendMedia({ userId, instance: inst, to: contact.phone, mediaUrl: p.image_url as string, mediaType: 'image', caption, contactId: contact.id, source: 'automation' })
+              ? await smartSendMedia({ userId, instance: inst, to: contact.phone, mediaUrl: p.image_url as string, mediaType: 'image', caption, contactId: contact.id, source: 'automation', extraMeta: { journey_id: ctx.journeyId } })
               : await (resolveProvider(inst) === 'wa_web'
                 ? smartSendWAWeb({ userId, instanceId: inst.id, to: contact.phone, text: caption, contactId: contact.id, source: 'automation', extraMeta: { journey_id: ctx.journeyId } })
-                : smartSend({ userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id || '', accessToken: inst.access_token || '', to: contact.phone, text: caption, contactId: contact.id, source: 'automation' }))
+                : smartSend({ userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id || '', accessToken: inst.access_token || '', to: contact.phone, text: caption, contactId: contact.id, source: 'automation', extraMeta: { journey_id: ctx.journeyId } }))
             if (!r.error) sent++
             else if (r.error === 'outside_window') return { status: 'failed', reason: 'outside_window' }
           }

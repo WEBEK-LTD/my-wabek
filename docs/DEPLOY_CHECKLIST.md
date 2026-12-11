@@ -43,6 +43,8 @@
 
 ### ٢.٢ Netlify — اختيارية (Optional)
 
+> مفاتيح مزوّدي الطرف الثالث (Meta وGoogle Business/Calendar/Sheets وOpenAI وAnthropic وDeepSeek وتحويل الكلام إلى نص وخدمة الصوت وتطبيقات المتاجر/المحاسبة) يمكن ضبطها أيضًا من **لوحة الإدارة ← الإعدادات ← مفاتيح المنصّة** (`/admin/platform-keys`). القيمة المحفوظة هناك تتقدّم على متغيّر Netlify، وتُحفظ مشفّرة بـ `RESELLER_SECRETS_KEY`. القائمة الكاملة في `lib/platform-keys-registry.ts`.
+
 | Variable | الافتراضي / ملاحظات |
 |---|---|
 | `META_APP_SECRETS` | قائمة مفصولة بفواصل لأسرار تطبيقات Meta الخاصة ببعض المستأجرين (tenants لهم Meta App خاص). **إن وُجد مستأجر بتطبيق خاص ولم تُضف سرّه هنا ستُرفض webhooks الخاصة به.** |

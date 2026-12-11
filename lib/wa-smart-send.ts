@@ -12,6 +12,8 @@ import { budgetBlocks } from './number-health/server/costs'
 import { sendTextMessage, sendTemplateMessage, sendMediaMessage } from '@/lib/whatsapp'
 import { sendWAWebMessage, sendWAWebMedia } from '@/lib/wa-web'
 import { insertMessage } from '@/lib/message-insert'
+import { logSendFailure } from '@/lib/message-logs/record'
+import { metaErrorCode, waWebErrorCode } from '@/lib/message-logs/reasons'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { checkPlanLimit } from '@/lib/middleware'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
@@ -254,6 +256,12 @@ interface SmartSendParams {
   flowId?: string
   sentBy?: string  // actualUserId of the team member who sent (for performance tracking)
   bypassLimits?: boolean  // platform system messages only (OTP etc.)
+  /** Merged into messages.meta (journey_id, sequence_id, growth …); `source` here overrides the stored source only. */
+  extraMeta?: Record<string, unknown>
+  /** API key of an API send (stored as meta.api_key_id). */
+  apiKeyId?: string | null
+  /** false = the caller records the failure itself (campaign worker, API endpoints). */
+  logFailure?: boolean
 }
 
 export interface SmartSendResult {
@@ -263,6 +271,25 @@ export interface SmartSendResult {
   inWindow: boolean
   error?: string
   blocked?: SendGuardResult['code']
+  /** Provider / guard code of a failure (Meta code, wa_web_*, plan_limit …) for the message logs. */
+  errorCode?: string
+}
+
+/**
+ * Message logs: a send that failed before a messages row existed. API sends
+ * are recorded by their endpoint (withApiSendLog), so only system sends here.
+ */
+async function noteFailure(p: { userId: string; source: string; extraMeta?: Record<string, unknown>; logFailure?: boolean; instanceId?: string | null; to: string; campaignId?: string | null; content?: string | null; result: SmartSendResult }): Promise<SmartSendResult> {
+  const r = p.result
+  if (!r.error || r.messageId || p.logFailure === false) return r
+  const stored = typeof p.extraMeta?.source === 'string' ? p.extraMeta.source : p.source
+  if (stored === 'api') return r
+  await logSendFailure({
+    userId: p.userId, source: stored, sourceMeta: p.extraMeta || null, to: p.to, instanceId: p.instanceId || null,
+    campaignId: p.campaignId || null, content: p.content || null,
+    errorCode: r.errorCode || r.blocked || (r.error === 'outside_window' ? 'outside_window' : null), errorMessage: r.error,
+  })
+  return r
 }
 
 /**
@@ -394,7 +421,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
   const {
     userId, instanceId, phoneNumberId, accessToken, to, text,
     contactId, templateKey, templateNameOverride, templateComponents: templateComponentsInput = [], templateLanguage,
-    forceTemplate = false, messageType = 'text', sentBy, bypassLimits,
+    forceTemplate = false, messageType = 'text', sentBy, bypassLimits, extraMeta, apiKeyId,
   } = params
   const templateComponents: unknown[] = templateComponentsInput
 
@@ -407,11 +434,13 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
     ticketId = null,
   } = params
 
+  const fail = (result: SmartSendResult) => noteFailure({ userId, source, extraMeta, logFailure: params.logFailure, instanceId, to: cleanPhone, campaignId, content: templateKey === 'OTP' ? null : text, result })
+
   // Plan limit / opt-out (OTP codes are platform system messages)
   const guard = await checkSendAllowed(userId, cleanPhone, { bypassLimits: bypassLimits || templateKey === 'OTP' })
   if (!guard.allowed) {
     console.log(`[SEND] blocked source=${source} instance_id=${instanceId} reason=${guard.code}`)
-    return { messageId: null, method: 'text', inWindow: false, error: guard.error, blocked: guard.code }
+    return fail({ messageId: null, method: 'text', inWindow: false, error: guard.error, blocked: guard.code, errorCode: guard.code })
   }
 
   // Check 24h window — per recipient: only THIS number's last inbound
@@ -434,6 +463,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
   let templateUsed: string | undefined
   let templateLanguageUsed: string | undefined
   let error: string | undefined
+  let errorCode: string | undefined
 
   try {
     if (inWindow && !forceTemplate) {
@@ -458,12 +488,12 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
       // counts as the caller's choice when it is set.
       if (!templateKey && !templateNameOverride && !windowDefault) {
         console.log(`[smart-send] OUTSIDE WINDOW and no template given → not sending (outside_window) to ${cleanPhone}`)
-        return { messageId: null, method: 'template', inWindow: false, error: 'outside_window' }
+        return fail({ messageId: null, method: 'template', inWindow: false, error: 'outside_window', errorCode: 'outside_window' })
       }
       // Monthly messaging budget (Pro+, lib/number-health): template sends are billed by Meta.
       if (!bypassLimits && templateKey !== 'OTP' && await budgetBlocks(userId, cleanPhone, 'marketing')) {
         console.log(`[SEND] blocked source=${source} instance_id=${instanceId} reason=budget_cap`)
-        return { messageId: null, method: 'template', inWindow: false, error: 'Monthly messaging budget reached', blocked: 'budget_cap' }
+        return fail({ messageId: null, method: 'template', inWindow: false, error: 'Monthly messaging budget reached', blocked: 'budget_cap', errorCode: 'budget_cap' })
       }
       templateUsed = templateName
 
@@ -496,6 +526,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
   } catch (e: any) {
     // Meta's own error message is actionable for the tenant; internal errors are not exposed.
     error = e?.response?.data?.error?.message || 'Send failed'
+    errorCode = metaErrorCode(e) || undefined
     console.error(`[smart-send] ❌ FAILED: ${e?.response?.data?.error?.message || e?.message}`)
     // Expired / revoked access token: the number can no longer send.
     if (isMetaAuthError(e)) await markCloudInstanceAuthFailed(instanceId, userId, e?.response?.data?.error?.message)
@@ -524,7 +555,8 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
         content: text,
         status: 'sent',
         campaign_id: campaignId || null,
-        meta: { method, source, ...(templateUsed ? { template: templateUsed } : {}), ...(templateLanguageUsed ? { template_language: templateLanguageUsed } : {}), ...(sentBy ? { sent_by: sentBy } : {}) },
+        to_phone: cleanPhone,
+        meta: { method, source, ...(extraMeta || {}), ...(templateUsed ? { template: templateUsed } : {}), ...(templateLanguageUsed ? { template_language: templateLanguageUsed } : {}), ...(sentBy ? { sent_by: sentBy } : {}), ...(apiKeyId ? { api_key_id: apiKeyId } : {}) },
       })
       if (insertErr) {
         console.error(`[smart-send] DB insert error: ${insertErr.message}`)
@@ -536,7 +568,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
     }
   }
 
-  return { messageId, method, templateUsed, inWindow, error }
+  return fail({ messageId, method, templateUsed, inWindow, error, errorCode })
 }
 
 /** Send via WA Web (Baileys) — no window check needed, Baileys handles it */
@@ -551,9 +583,13 @@ export async function smartSendWAWeb(params: {
   bypassLimits?: boolean  // platform system messages only (OTP etc.)
   campaignId?: string | null  // stored on the messages row (campaign stats)
   messageType?: string        // messages.type (default 'text')
-  extraMeta?: Record<string, unknown> // merged into messages.meta (e.g. flow_id)
+  extraMeta?: Record<string, unknown> // merged into messages.meta (e.g. flow_id; `source` overrides the stored source)
   /** false = do not store the message (OTP codes must never land in an inbox). */
   persist?: boolean
+  /** API key of an API send (stored as meta.api_key_id). */
+  apiKeyId?: string | null
+  /** false = the caller records the failure itself (campaign worker, API endpoints). */
+  logFailure?: boolean
 }): Promise<SmartSendResult> {
   // WA Web — no templates, no 24h window restriction
   const db = supabaseAdmin()
@@ -563,11 +599,12 @@ export async function smartSendWAWeb(params: {
   // to the WRONG (non-existent) JID for @lid contacts, causing send errors.
   const isJid = /@(lid|g\.us|s\.whatsapp\.net|broadcast)$/.test(to)
   const cleanPhone = isJid ? to : to.replace(/[^0-9]/g, '')
+  const fail = (result: SmartSendResult) => noteFailure({ userId, source, extraMeta, logFailure: params.logFailure, instanceId, to: cleanPhone, campaignId, content: persist ? text : null, result })
 
   const guard = await checkSendAllowed(userId, cleanPhone, { bypassLimits: params.bypassLimits })
   if (!guard.allowed) {
     console.log(`[SEND] blocked source=${source} instance_id=${instanceId} provider=WA_WEB reason=${guard.code}`)
-    return { messageId: null, method: 'wa_web', inWindow: true, error: guard.error, blocked: guard.code }
+    return fail({ messageId: null, method: 'wa_web', inWindow: true, error: guard.error, blocked: guard.code, errorCode: guard.code })
   }
 
   console.log(`[smart-send] START instance_id=${instanceId} instance_type=wa_web provider=WA_WEB phone=${cleanPhone} method=text`)
@@ -598,8 +635,9 @@ export async function smartSendWAWeb(params: {
         type: messageType,
         content: text,
         status: 'sent',
+        to_phone: isJid ? null : cleanPhone,
         ...(campaignId ? { campaign_id: campaignId } : {}),
-        meta: { method: 'text', source, ...(extraMeta || {}), ...(sentBy ? { sent_by: sentBy } : {}) },
+        meta: { method: 'text', source, ...(extraMeta || {}), ...(sentBy ? { sent_by: sentBy } : {}), ...(params.apiKeyId ? { api_key_id: params.apiKeyId } : {}) },
       })
       if (insertErr) {
         console.error(`[smart-send] DB insert error:`, insertErr)
@@ -612,7 +650,7 @@ export async function smartSendWAWeb(params: {
     return { messageId, method: 'wa_web', inWindow: true }
   } catch (e: any) {
     console.error(`[smart-send] WA Web error:`, e?.message)
-    return { messageId: null, method: 'wa_web', inWindow: true, error: 'Send failed (WhatsApp Web)' }
+    return fail({ messageId: null, method: 'wa_web', inWindow: true, error: 'Send failed (WhatsApp Web)', errorCode: waWebErrorCode(e?.message) })
   }
 }
 
@@ -636,23 +674,30 @@ export async function smartSendMedia(params: {
   sentBy?: string
   /** Stored on the messages row (campaign stats). */
   campaignId?: string | null
+  /** Merged into messages.meta (`source` here overrides the stored source only). */
+  extraMeta?: Record<string, unknown>
+  /** API key of an API send (stored as meta.api_key_id). */
+  apiKeyId?: string | null
+  /** false = the caller records the failure itself (campaign worker, API endpoints). */
+  logFailure?: boolean
 }): Promise<SmartSendResult> {
-  const { userId, instance, to, caption, contactId, source = 'api', sentBy, campaignId = null } = params
+  const { userId, instance, to, caption, contactId, source = 'api', sentBy, campaignId = null, extraMeta } = params
   const provider = resolveProvider(instance)
   const isJid = /@(lid|g\.us|s\.whatsapp\.net|broadcast)$/.test(to)
   const cleanPhone = isJid ? to : to.replace(/[^0-9]/g, '')
   const mediaType = params.mediaType || 'document'
+  const fail = (result: SmartSendResult) => noteFailure({ userId, source, extraMeta, logFailure: params.logFailure, instanceId: instance.id, to: cleanPhone, campaignId, content: caption ? `[${mediaType}] ${caption}` : `[${mediaType}]`, result })
 
   let mediaUrl: string
   try {
     mediaUrl = await assertSafeMediaUrl(params.mediaUrl)
   } catch {
-    return { messageId: null, method: 'media', inWindow: false, error: 'Media URL not allowed' }
+    return fail({ messageId: null, method: 'media', inWindow: false, error: 'Media URL not allowed', errorCode: 'validation' })
   }
 
   const guard = await checkSendAllowed(userId, cleanPhone)
   if (!guard.allowed) {
-    return { messageId: null, method: 'media', inWindow: false, error: guard.error, blocked: guard.code }
+    return fail({ messageId: null, method: 'media', inWindow: false, error: guard.error, blocked: guard.code, errorCode: guard.code })
   }
 
   let messageId: string | null = null
@@ -666,7 +711,7 @@ export async function smartSendMedia(params: {
       messageId = r.messageId || null
     } else {
       inWindow = await isInWindow(userId, cleanPhone, instance.id)
-      if (!inWindow) return { messageId: null, method: 'media', inWindow: false, error: 'outside_window' }
+      if (!inWindow) return fail({ messageId: null, method: 'media', inWindow: false, error: 'outside_window', errorCode: 'outside_window' })
       // Cloud API has no "ptt" send type — voice notes go as regular audio.
       const sendType = (mediaType === 'ptt' ? 'audio' : mediaType) as 'image' | 'document' | 'audio' | 'video' | 'sticker'
       const result = await sendMediaMessage({
@@ -683,7 +728,7 @@ export async function smartSendMedia(params: {
   } catch (e: any) {
     console.error(`[smart-send] media send failed provider=${provider}:`, e?.response?.data || e?.message)
     if (provider === 'cloud_api' && isMetaAuthError(e)) await markCloudInstanceAuthFailed(instance.id, userId, e?.response?.data?.error?.message)
-    return { messageId: null, method: 'media', inWindow, error: e?.response?.data?.error?.message || 'Media send failed' }
+    return fail({ messageId: null, method: 'media', inWindow, error: e?.response?.data?.error?.message || 'Media send failed', errorCode: provider === 'wa_web' ? waWebErrorCode(e?.message) : (metaErrorCode(e) || undefined) })
   }
 
   const { error: insertErr } = await insertMessage({
@@ -692,7 +737,8 @@ export async function smartSendMedia(params: {
     type: mediaType, content: caption || '',
     media_url: mediaUrl, media_mime_type: params.mimeType || null, media_filename: params.filename || null,
     ...(campaignId ? { campaign_id: campaignId } : {}),
-    status: 'sent', meta: { method: 'media', source, ...(sentBy ? { sent_by: sentBy } : {}) },
+    to_phone: isJid ? null : cleanPhone,
+    status: 'sent', meta: { method: 'media', source, ...(extraMeta || {}), ...(sentBy ? { sent_by: sentBy } : {}), ...(params.apiKeyId ? { api_key_id: params.apiKeyId } : {}) },
   })
   if (insertErr) console.error('[smart-send] media DB insert error:', insertErr)
   else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId, type: mediaType, content: caption || '', source, method: 'media', campaignId })

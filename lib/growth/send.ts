@@ -57,7 +57,7 @@ export async function sendGrowthMessage(p: {
     const tpl = p.reply ? '' : p.settings.messaging.template_name
     const r = await smartSend({
       userId: p.userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id || '', accessToken: inst.access_token || '',
-      to: phone, text: p.text, contactId, source: 'automation',
+      to: phone, text: p.text, contactId, source: 'automation', extraMeta: { growth: p.kind },
       ...(tpl ? {
         templateNameOverride: tpl,
         templateLanguage: p.settings.messaging.template_language || undefined,

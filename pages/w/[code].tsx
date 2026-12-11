@@ -8,10 +8,13 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
 import { hashClickIp, isBotClick } from '@/lib/link-safety'
 import { prefilledWithTag, waMeUrl } from '@/lib/crm-qw/logic'
+import { isPreviewCrawler, shareCard, shareCardHtml, waPhoneDigits } from '@/lib/crm-qw/share-card'
 
 // Tracked WhatsApp link (CRM #25): /w/<code> counts the click and opens
 // wa.me with the link's text + "(ref CODE)", so the first message tells us
 // which ad / post / branch / salesperson the customer came from.
+// Link-preview crawlers (WhatsApp, Facebook, Telegram, X, Slack…) get a 200
+// HTML page with the link's share card (Open Graph) instead, and are not counted.
 export default function WaLinkRedirect() {
   const { t, lang, dir } = useT(messages)
   return (
@@ -53,13 +56,52 @@ function refererHost(raw: unknown): string | null {
 
 const HOME = { redirect: { destination: '/', permanent: false } } as const
 
+/** https://<host> the link was opened on (custom domains included), else the app URL. */
+function originOf(context: GetServerSidePropsContext): string {
+  const fwd = context.req.headers['x-forwarded-host']
+  const host = String((typeof fwd === 'string' && fwd.split(',')[0].trim()) || context.req.headers.host || '').toLowerCase()
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?$/.test(host)) return `https://${host}`
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return `http://${host}`
+  return (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')
+}
+
+async function sendShareCard(context: GetServerSidePropsContext, link: Record<string, unknown>, code: string, waUrl: string) {
+  const db = supabaseAdmin()
+  const [{ data: wl }, { data: inst }] = await Promise.all([
+    db.from('white_label_settings').select('brand_name, brand_logo').eq('user_id', String(link.user_id)).maybeSingle(),
+    link.instance_id ? db.from('whatsapp_instances').select('display_name').eq('id', String(link.instance_id)).maybeSingle() : Promise.resolve({ data: null }),
+  ])
+  const card = shareCard({
+    code, origin: originOf(context),
+    link: link as unknown as Parameters<typeof shareCard>[0]['link'],
+    businessName: (wl as { brand_name?: string | null } | null)?.brand_name || (inst as { display_name?: string | null } | null)?.display_name || null,
+    logoUrl: (wl as { brand_logo?: string | null } | null)?.brand_logo || null,
+  })
+  const res = context.res
+  res.statusCode = 200
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  res.setHeader('Cache-Control', 'public, max-age=300')
+  res.setHeader('X-Robots-Tag', 'noindex')
+  res.end(context.req.method === 'HEAD' ? undefined : shareCardHtml(card, waUrl))
+}
+
 async function resolve(context: GetServerSidePropsContext) {
   const code = String((context.params as { code?: string })?.code || '').toUpperCase()
   if (!/^[A-Z2-9]{6,8}$/.test(code)) return HOME
   const db = supabaseAdmin()
-  const { data: link } = await db.from('crm_wa_links').select('id, user_id, phone, prefilled_text, is_active').eq('code', code).maybeSingle()
-  if (!link || !link.is_active || !link.phone) return HOME
+  const { data: link } = await db.from('crm_wa_links').select('*').eq('code', code).maybeSingle()
+  const phone = waPhoneDigits(link?.phone)
+  if (!link || !link.is_active || !phone) return HOME
+  const waUrl = waMeUrl(phone, prefilledWithTag(link.prefilled_text, code))
   const ua = String(context.req.headers['user-agent'] || '')
+  if (isPreviewCrawler(ua)) {
+    try {
+      await sendShareCard(context, link, code, waUrl)
+      return { props: {} }
+    } catch (e) {
+      console.error('[w/code] share card failed:', e instanceof Error ? e.message : e)
+    }
+  }
   if (!isBotClick(context.req.method, ua)) {
     try {
       const nfIp = context.req.headers['x-nf-client-connection-ip']
@@ -73,7 +115,7 @@ async function resolve(context: GetServerSidePropsContext) {
       ])
     } catch { /* the click record never blocks the redirect */ }
   }
-  return { redirect: { destination: waMeUrl(link.phone, prefilledWithTag(link.prefilled_text, code)), permanent: false } }
+  return { redirect: { destination: waUrl, permanent: false } }
 }
 
 export const getServerSideProps: GetServerSideProps = async (context) => {

@@ -174,7 +174,11 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
   },
   {
     id: 'reports', labelKey: 'nav_reports', icon: ChartBarIcon,
-    items: [{ href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' }],
+    items: [
+      { href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' },
+      // API / system send logs with failure reasons (logs/message-logs)
+      { href: '/dashboard/logs', labelKey: 'sub_message_logs', feature: 'allow_message_logs' },
+    ],
   },
   {
     id: 'integrations', labelKey: 'nav_integrations', icon: PuzzlePieceIcon,
@@ -269,6 +273,7 @@ export const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/settings', labelKey: 'admin_platform' },
       { href: '/admin/whatsapp', labelKey: 'admin_system_whatsapp' },
+      { href: '/admin/platform-keys', labelKey: 'admin_platform_keys' },
     ],
   },
   { id: 'ai', labelKey: 'admin_ai', icon: SparklesIcon, items: [{ href: '/admin/ai-settings', labelKey: 'admin_ai' }] },

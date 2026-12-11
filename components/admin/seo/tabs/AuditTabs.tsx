@@ -14,6 +14,14 @@ import messages from '@/locales/admin/seo/audit'
 
 const CONTENT_PAGES = PUBLIC_PAGES.filter(p => p.kind !== 'legal')
 
+/** True when a parsed link points at `path` (same path, ignoring query, hash, origin and a trailing slash). */
+function linksTo(href: unknown, path: string): boolean {
+  if (typeof href !== 'string' || !href) return false
+  let p = href
+  try { p = new URL(href, 'https://x.invalid').pathname } catch { /* keep the raw value */ }
+  return (p.replace(/\/+$/, '') || '/') === path
+}
+
 /** Language + target (live site / this deployment) for the audits. */
 export function AuditToolbar({ s, langs = true }: { s: SeoState; langs?: boolean }) {
   const { t } = useAdminT(messages)
@@ -178,7 +186,7 @@ export function ContentTab({ s }: { s: SeoState }) {
                 )}
                 {(d.title || d.metaDescription) && (
                   <div className="space-y-1.5">
-                    <SerpPreview title={d.title} url={`waabek.com${page.path}`} description={d.metaDescription} />
+                    <SerpPreview title={d.title} url={s.siteUrl.replace(/^https?:\/\//, '') + page.path} description={d.metaDescription} />
                     <div className="flex gap-3 text-2xs">
                       <span className={d.titleLen >= 30 && d.titleLen <= 60 ? 'text-success' : 'text-danger'}>{t('title2')} {d.titleLen}</span>
                       <span className={d.metaLen >= 120 && d.metaLen <= 160 ? 'text-success' : 'text-danger'}>{t('meta')} {d.metaLen}</span>
@@ -234,7 +242,7 @@ export function CrawlTab({ s }: { s: SeoState }) {
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-muted">{t('mostCommonIssues')}</p>
             <div className="flex flex-wrap gap-1.5">
-              {top.map(([code, n]) => <Badge key={code} size="sm" tone="warning">{issueText({ code, params: { n: '#', ms: '#', kb: '#', status: '#', tags: 'og', url: '…', actual: '?', expected: '?' } })} · {fmtNumber(n)}</Badge>)}
+              {top.map(([code, n]) => <Badge key={code} size="sm" tone="warning">{issueText({ code, params: { n: '…', ms: '…', kb: '…', status: '…', tags: 'og', url: '…', actual: '…', expected: '…' } })} · {fmtNumber(n)}</Badge>)}
             </div>
           </div>
         )}
@@ -349,7 +357,7 @@ export function LinksTab({ s }: { s: SeoState }) {
     if (!fromData) return
     pages.forEach(toPage => {
       if (fromPage.path === toPage.path) return
-      const linked = fromData.links?.some((l: any) => l.href === toPage.path || l.href?.includes(toPage.path))
+      const linked = fromData.links?.some((l: any) => linksTo(l.href, toPage.path))
       if (linked) return
       const fromKws = Object.keys(fromData.keywords || {}).slice(0, 10)
       const toLabel = toPage.label.toLowerCase()
@@ -381,7 +389,7 @@ export function LinksTab({ s }: { s: SeoState }) {
                 )
                 const internal = (d.links || []).filter((l: any) => l.isInternal)
                 const external = (d.links || []).filter((l: any) => l.isExternal)
-                const inbound = pages.filter(p => { const pd = parsed[p.path]; return pd && p.path !== page.path && pd.links?.some((l: any) => l.href === page.path || l.href?.includes(page.path)) })
+                const inbound = pages.filter(p => { const pd = parsed[p.path]; return pd && p.path !== page.path && pd.links?.some((l: any) => l.isInternal !== false && linksTo(l.href, page.path)) })
                 const orphan = inbound.length === 0
                 return (
                   <li key={page.path} className={cn('space-y-2 rounded-xl border p-3', orphan ? 'border-danger/25 bg-danger-bg/50' : 'border-line-soft bg-surface-2')}>

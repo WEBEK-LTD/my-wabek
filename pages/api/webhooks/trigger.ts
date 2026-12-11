@@ -6,6 +6,7 @@ import {
   lookupApiKey, apiKeyHasPermission, permissionDeniedError, apiPlanAllowed, PLAN_NO_API_ERROR,
 } from '@/lib/api-key-auth'
 import { personalize } from '@/lib/campaign-templates'
+import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
 
 // POST /api/webhooks/trigger — "send a WhatsApp message" action for Zapier /
 // Make / n8n (Integrations → Automation tools).
@@ -18,7 +19,7 @@ import { personalize } from '@/lib/campaign-templates'
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await ipLimiter(req, res))) return
 
@@ -28,16 +29,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Keys are stored hashed (sha256) like everywhere else
   const auth = await lookupApiKey(apiKey.trim())
   if (!auth) return res.status(401).json({ error: 'Invalid API key' })
+  // Message logs: failed requests are recorded with this key (withApiSendLog below).
+  const logCtx = apiSendContext(req)
+  logCtx.userId = auth.userId
+  logCtx.apiKeyId = auth.keyId || null
   if (!(await rateLimitByKey(res, `v1:${auth.keyId || auth.userId}`, KEY_LIMIT))) return
-  if (!(await apiPlanAllowed(auth))) return res.status(403).json(PLAN_NO_API_ERROR)
+  if (!(await apiPlanAllowed(auth))) { logCtx.errorCode = 'plan_no_api'; return res.status(403).json(PLAN_NO_API_ERROR) }
   if (!apiKeyHasPermission(auth, 'send')) {
+    logCtx.errorCode = 'permission_denied'
     return res.status(403).json(permissionDeniedError('send'))
   }
   const userId = auth.userId
 
   const { to, message, instance_id, variables } = req.body || {}
-  if (!to || !message || typeof to !== 'string' || typeof message !== 'string') return res.status(400).json({ error: 'to and message required' })
-  if (message.length > 4096) return res.status(400).json({ error: 'message is too long (max 4096 characters)' })
+  if (!to || !message || typeof to !== 'string' || typeof message !== 'string') { logCtx.errorCode = 'validation'; return res.status(400).json({ error: 'to and message required' }) }
+  if (message.length > 4096) { logCtx.errorCode = 'validation'; return res.status(400).json({ error: 'message is too long (max 4096 characters)' }) }
 
   const db = supabaseAdmin()
   let q = db.from('whatsapp_instances')
@@ -49,7 +55,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // The account's default number first (Numbers → Set as default), then the oldest connected one.
   const instance = rows?.find(r => r.is_default) || rows?.[0]
 
-  if (!instance) return res.status(404).json({ error: 'No connected WhatsApp instance' })
+  if (!instance) { logCtx.errorCode = 'no_instance'; return res.status(404).json({ error: 'No connected WhatsApp instance' }) }
+  logCtx.instanceId = instance.id
 
   // Placeholders: the contact's name / phone / saved variables, plus body.variables.
   const { data: contacts } = await db.from('contacts').select('id, name, phone, variables')
@@ -67,21 +74,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     phone: to,
     variables: { ...saved, ...extra },
   }).trim()
+  if (!text) logCtx.errorCode = 'validation'
   if (!text) return res.status(400).json({ error: 'message is empty after filling in the placeholders' })
 
   // source 'api' (not 'automation'): these sends are the caller's own and
   // must not count against the automation anti-loop limit.
   const r = resolveProvider(instance) === 'wa_web'
-    ? await smartSendWAWeb({ userId, instanceId: instance.id, to, text, contactId: contact?.id || null, source: 'api', extraMeta: { via: 'webhook_trigger' } })
-    : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to, text, contactId: contact?.id || null, source: 'api' })
+    ? await smartSendWAWeb({ userId, instanceId: instance.id, to, text, contactId: contact?.id || null, source: 'api', apiKeyId: auth.keyId, extraMeta: { via: 'webhook_trigger' } })
+    : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to, text, contactId: contact?.id || null, source: 'api', apiKeyId: auth.keyId, extraMeta: { via: 'webhook_trigger' } })
   if (r.error === 'outside_window') {
     return res.status(422).json({
       error: 'Recipient is outside the 24-hour messaging window; plain text cannot be delivered. Send an approved template via POST /api/v1/send (template + template_params).',
       code: 'outside_window',
     })
   }
+  if (r.error) logCtx.errorCode = r.errorCode || r.blocked || null
   if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, ...(r.blocked ? { code: r.blocked } : {}) })
 
   // The `message_sent` outgoing webhook is fired by smartSend itself.
   return res.status(200).json({ success: true, message_id: r.messageId, instance_id: instance.id })
 }
+
+// Message logs (Dashboard → Logs): failed requests of an authenticated caller.
+export default withApiSendLog('/api/webhooks/trigger', handler)

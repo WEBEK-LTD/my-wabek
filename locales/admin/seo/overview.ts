@@ -4,6 +4,7 @@ import common from '../common'
 export default defineMessages({
   en: {
     ...common.en,
+    runSeoDoctor: "Run the SEO Doctor and fix what it finds",
     completeOrganization: "Complete the organization details (social profiles)",
     setDefaultsPerLanguage: "Set a default description for each language",
     verifySearchEngines: "Verify the site in Google and Bing",
@@ -37,6 +38,7 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
+    runSeoDoctor: "شغّل طبيب SEO وأصلح ما يجده",
     completeOrganization: "أكمل بيانات المؤسسة (الحسابات الاجتماعية)",
     setDefaultsPerLanguage: "اضبط وصفًا افتراضيًا لكل لغة",
     verifySearchEngines: "تحقق من الموقع في Google وBing",
@@ -70,6 +72,7 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
+    runSeoDoctor: "Lancer le Docteur SEO et corriger ce qu’il trouve",
     completeOrganization: "Compléter l’organisation (profils sociaux)",
     setDefaultsPerLanguage: "Définir une description par défaut pour chaque langue",
     verifySearchEngines: "Vérifier le site dans Google et Bing",
@@ -103,6 +106,7 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
+    runSeoDoctor: "SEO Doktorunu çalıştırın ve bulduklarını düzeltin",
     completeOrganization: "Kuruluş bilgilerini tamamlayın (sosyal profiller)",
     setDefaultsPerLanguage: "Her dil için varsayılan açıklama belirleyin",
     verifySearchEngines: "Siteyi Google ve Bing’de doğrulayın",

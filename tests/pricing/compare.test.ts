@@ -1,6 +1,8 @@
 // Run: node scripts/run-ts-tests.mjs tests/pricing
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { buildCompare, cellFor, formatCell, planHighlights, COMPARE_GROUPS, type PlanRow } from '../../lib/pricing/compare'
 
 // Column values as seeded by migrations 100 / 110 / 166 for the standard tiers.
@@ -74,4 +76,20 @@ test('highlights: what each plan adds over the previous one', () => {
   // Newly unlocked features first, then one item per group, capped.
   assert.deepEqual(planHighlights(groups, 3, 3).map(h => h.rowId), ['helpdesk', 'pipelines', 'custom_fields'])
   assert.equal(planHighlights(groups, 1, 1)[0].rowId, 'customers')
+})
+
+test('every comparison group and row has a label in en, ar, fr and tr', () => {
+  const src = readFileSync(join(__dirname, '../../locales/public/pricing-crm.ts'), 'utf8')
+  const blocks: Record<string, string> = {}
+  for (const lang of ['en', 'ar', 'fr', 'tr']) {
+    const start = src.indexOf(`\n  ${lang}: {`)
+    assert.ok(start >= 0, `missing ${lang} block`)
+    const end = src.indexOf('\n  },', start)
+    blocks[lang] = src.slice(start, end)
+  }
+  const keys = ['per_day', ...COMPARE_GROUPS.flatMap(g => [`group_${g.id}`, ...g.rows.map(r => `row_${r.id}`)])]
+  for (const [lang, block] of Object.entries(blocks)) {
+    const missing = keys.filter(k => !new RegExp(`\\n\\s+${k}:`).test(block))
+    assert.deepEqual(missing, [], `${lang} is missing labels`)
+  }
 })

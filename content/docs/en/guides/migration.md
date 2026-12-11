@@ -54,4 +54,4 @@ Open **CRM → Migration service**, tell us your current tool, roughly how many 
 2. A checklist (kick-off call, access, export, field mapping, dry run, import, counts verified, your sign-off)
 3. Messages from the team and the imports made for the project
 
-You can cancel a request until the work starts. The service is **free on annual plans**; on monthly plans the price is shown before you send the request. Not signed up yet? Use the public page [waabek.com/migrate](/migrate).
+You can cancel a request until the work starts. The service is **free on annual plans**. On monthly plans the price depends on how much data you move — under 1,000, 1,000–10,000 or 10,000–50,000 records — and is shown before you send the request. Projects with more than 50,000 records always get a custom quote from the WABEK team. Not signed up yet? Use the public page [waabek.com/migrate](/migrate).

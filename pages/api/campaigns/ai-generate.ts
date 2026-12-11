@@ -1,4 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
+import { platformKey } from '@/lib/platform-keys'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanFeature } from '@/lib/middleware'
 import { consumeAiQuota, AI_MAX_TOKENS_CAP } from '@/lib/ai-engine'
@@ -24,7 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY
+  const apiKey = await platformKey('ANTHROPIC_API_KEY')
   if (!apiKey) return res.status(500).json({ error: 'AI is not configured' })
 
   if (!(await consumeAiQuota(user.userId))) {

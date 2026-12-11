@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/addons-manifest.mjs",
+    "prebuild": "node scripts/addons-manifest.mjs && node scripts/seo/lastmod.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -16,7 +16,10 @@
     "test:channels-ai": "node --experimental-transform-types --no-warnings --import ./scripts/ts-test-loader.mjs --import ./tests/governance/next-stub.mjs --test tests/channels/bot-routing.test.ts tests/channels/email-attachments.test.ts tests/channels/phone-display.test.ts tests/api-v1/email-wa-groups.test.ts",
     "test:voice-video": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/voice-video/*.test.ts",
     "test:crm-gaps": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/crm-gaps/*.test.ts",
-    "test:mobile-growth": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/mobile-growth/*.test.ts"
+    "test:message-logs": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/message-logs/*.test.ts",
+    "test:mobile-growth": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/mobile-growth/*.test.ts",
+    "test:platform-keys": "node --experimental-transform-types --no-warnings --import ./scripts/ts-test-loader.mjs --import ./tests/governance/next-stub.mjs --test tests/platform-keys/*.test.ts",
+    "test:seo": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/seo/*.test.ts"
   },
   "dependencies": {
     "@headlessui/react": "^1.7.17",

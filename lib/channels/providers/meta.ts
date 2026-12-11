@@ -9,7 +9,7 @@
 // /api/channels/webhooks/meta. Outbound: POST /{page-id}/messages with the page
 // token (Messenger PSID or Instagram IGSID as recipient).
 //
-// Platform env: META_APP_ID, META_APP_SECRET (same app as WhatsApp Embedded
+// Platform keys (lib/platform-keys: /admin/platform-keys, else env): META_APP_ID, META_APP_SECRET (same app as WhatsApp Embedded
 // Signup, or META_CHANNELS_APP_ID / META_CHANNELS_APP_SECRET for a separate
 // app), META_CHANNELS_VERIFY_TOKEN (webhook verify token; falls back to
 // WHATSAPP_WEBHOOK_VERIFY_TOKEN). App review: pages_messaging,
@@ -20,21 +20,23 @@ import axios from 'axios'
 import { WA_API_VERSION } from '@/lib/whatsapp'
 import { appBaseUrl } from '@/lib/email'
 import { metaSendBody } from '../core'
+import { platformKeys } from '@/lib/platform-keys'
 
 export const META_SCOPES = [
   'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'instagram_basic', 'instagram_manage_messages', 'business_management',
 ]
 const GRAPH = () => `https://graph.facebook.com/${process.env.META_CHANNELS_API_VERSION || WA_API_VERSION}`
 
-export function metaAppConfig(): { appId: string; appSecret: string } | null {
-  const appId = process.env.META_CHANNELS_APP_ID || process.env.META_APP_ID || ''
-  const appSecret = process.env.META_CHANNELS_APP_SECRET || process.env.META_APP_SECRET || ''
+export async function metaAppConfig(): Promise<{ appId: string; appSecret: string } | null> {
+  const k = await platformKeys(['META_CHANNELS_APP_ID', 'META_APP_ID', 'META_CHANNELS_APP_SECRET', 'META_APP_SECRET'] as const)
+  const appId = k.META_CHANNELS_APP_ID || k.META_APP_ID
+  const appSecret = k.META_CHANNELS_APP_SECRET || k.META_APP_SECRET
   return appId && appSecret ? { appId, appSecret } : null
 }
 export const metaRedirectUri = () => `${appBaseUrl()}/api/channels/meta/callback`
 
-export function metaAuthUrl(state: string): string | null {
-  const cfg = metaAppConfig()
+export async function metaAuthUrl(state: string): Promise<string | null> {
+  const cfg = await metaAppConfig()
   if (!cfg) return null
   const q = new URLSearchParams({ client_id: cfg.appId, redirect_uri: metaRedirectUri(), state, scope: META_SCOPES.join(','), response_type: 'code' })
   return `https://www.facebook.com/${process.env.META_CHANNELS_API_VERSION || WA_API_VERSION}/dialog/oauth?${q.toString()}`
@@ -42,7 +44,7 @@ export function metaAuthUrl(state: string): string | null {
 
 /** Authorization code → long-lived user access token. */
 export async function exchangeMetaCode(code: string): Promise<string> {
-  const cfg = metaAppConfig()
+  const cfg = await metaAppConfig()
   if (!cfg) throw new Error('meta_not_configured')
   const { data: short } = await axios.get(`${GRAPH()}/oauth/access_token`, {
     params: { client_id: cfg.appId, client_secret: cfg.appSecret, redirect_uri: metaRedirectUri(), code }, timeout: 15000,

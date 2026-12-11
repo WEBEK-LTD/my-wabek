@@ -1,3 +1,6 @@
+import { settingsObject } from '@/lib/seo/settings-repair'
+import { imageSize } from '@/lib/seo/doctor/checks'
+import { invalidateSeoCache } from '@/lib/seo/server'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -35,7 +38,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!admin) return
 
   const { imageBase64, field } = req.body || {}
-  const allowed = ['logo_url', 'favicon_url']
+  // og_image: the default share image of the public site (seo_settings.og_image, 1200×630 recommended).
+  const allowed = ['logo_url', 'favicon_url', 'og_image']
   if (!field || !allowed.includes(field)) return res.status(400).json({ error: 'Invalid field' })
   if (typeof imageBase64 !== 'string' || !imageBase64) return res.status(400).json({ error: 'imageBase64 required' })
 
@@ -47,6 +51,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (buf.length > MAX_BYTES) return res.status(413).json({ error: 'Image must be 512KB or smaller' })
   const kind = sniffImage(buf)
   if (!kind) return res.status(400).json({ error: 'Only PNG, JPEG, WebP, GIF or ICO images are allowed' })
+  if (field === 'og_image') {
+    const size = imageSize(buf)
+    if (!size || size.width < 600 || size.height < 315) return res.status(400).json({ error: 'The share image must be at least 600×315 (1200×630 recommended)', code: 'og_too_small' })
+  }
 
   const db = supabaseAdmin()
 
@@ -59,8 +67,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (upErr) throw new Error(upErr.message)
     url = db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl
   } catch (e) {
+    // A share image must be a real URL (crawlers do not read data: URLs).
+    if (field === 'og_image') {
+      console.error('[upload-logo] og image upload failed:', (e as Error)?.message)
+      return res.status(500).json({ error: 'Failed to save image' })
+    }
     console.error('[upload-logo] storage upload failed, storing inline:', (e as Error)?.message)
     url = `data:${kind.mime};base64,${buf.toString('base64')}`
+  }
+
+  if (field === 'og_image') {
+    const { data: seoRow } = await db.from('system_settings').select('value').eq('key', 'seo_settings').maybeSingle()
+    const seo = { ...settingsObject(seoRow?.value), og_image: url }
+    const { error: seoErr } = await db.from('system_settings').upsert({ key: 'seo_settings', value: seo, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+    if (seoErr) {
+      console.error('[upload-logo] og image save failed:', seoErr.message)
+      return res.status(500).json({ error: 'Failed to save image' })
+    }
+    invalidateSeoCache()
+    await logAction({ userId: admin.userId, action: 'admin_settings_update', resource: 'system_settings', details: { keys: ['seo_settings'], field }, ipAddress: getClientIp(req) })
+    return res.status(200).json({ success: true, url })
   }
 
   const { data: row } = await db
@@ -69,7 +95,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq('key', 'brand_settings')
     .maybeSingle()
 
-  const brand: Record<string, any> = row?.value && typeof row.value === 'object' ? { ...(row.value as object) } : {}
+  // Repaired read: a value stored as JSON text must not lose (or spread) the other fields.
+  const brand: Record<string, any> = { ...settingsObject(row?.value) }
   brand[field] = url
 
   const { error } = await db.from('system_settings').upsert(

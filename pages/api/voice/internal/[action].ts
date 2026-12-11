@@ -11,7 +11,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).end()
   const action = String(req.query.action || '') as StreamAction
   if (!(STREAM_ACTIONS as readonly string[]).includes(action)) return res.status(404).end()
-  const svc = voiceServiceConfig()
+  const svc = await voiceServiceConfig()
   if (!svc) return res.status(503).json({ error: 'voice service not configured' })
   const raw = (await readRawBody(req, 64 * 1024)).toString('utf-8')
   if (!verifyBody(svc.secret, req.headers[TS_HEADER], raw, req.headers[SIG_HEADER])) return res.status(401).json({ error: 'bad signature' })

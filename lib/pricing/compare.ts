@@ -15,7 +15,7 @@
 export type PlanRow = { id: string; name: string; [column: string]: unknown }
 
 /** How a limit is expressed. */
-export type LimitUnit = 'count' | 'month' | 'mb' | 'per_cart'
+export type LimitUnit = 'count' | 'month' | 'day' | 'mb' | 'per_cart'
 
 export interface RowDef {
   /** Dictionary key suffix (locales/public/pricing-crm.ts → `row_<id>`). */
@@ -150,6 +150,118 @@ export const COMPARE_GROUPS: GroupDef[] = [
     ],
   },
   {
+    // 190_crm_automation (lib/crm-automation/plan-fields.ts)
+    id: 'automation',
+    rows: [
+      { id: 'deal_automation', gate: 'allow_deal_automation', limit: 'max_automation_rules' },
+      { id: 'lead_assignment', gate: 'allow_lead_assignment' },
+      { id: 'routing_rules', gate: 'allow_routing_rules' },
+      { id: 'shifts', gate: 'allow_shifts' },
+      { id: 'noreply_alerts', gate: 'allow_noreply_alerts' },
+      { id: 'sequences', gate: 'allow_sequences', limit: 'max_sequences' },
+      { id: 'team_chat', gate: 'allow_team_chat' },
+    ],
+  },
+  {
+    // 282 journeys, sandbox, landing pages (lib/journeys/plan-fields.ts)
+    id: 'journeys',
+    rows: [
+      { id: 'journeys', gate: 'allow_journeys', limit: 'max_journeys' },
+      { id: 'journey_enrolments', gate: 'allow_journeys', limit: 'max_journey_enrolments_month', unit: 'month' },
+      { id: 'flow_sandbox', gate: 'allow_flow_sandbox', limit: 'max_test_sends_day', unit: 'day' },
+      { id: 'landing_pages', gate: 'allow_landing_pages', limit: 'max_landing_pages' },
+    ],
+  },
+  {
+    // 259 channels (lib/channels/plan-fields.ts)
+    id: 'channels',
+    rows: [
+      { id: 'omnichannel', gate: 'allow_omnichannel', limit: 'max_channel_accounts' },
+      { id: 'email_marketing', gate: 'allow_email_marketing', limit: 'max_email_sends_month', unit: 'month' },
+      { id: 'wa_groups', gate: 'allow_wa_groups' },
+      { id: 'wa_newsletters', gate: 'allow_wa_newsletters' },
+      { id: 'google_reviews', gate: 'allow_google_reviews' },
+    ],
+  },
+  {
+    // 220 CRM AI (lib/ai-crm/plan-fields.ts), 310 voice & video (lib/voice-video/plan-fields.ts)
+    id: 'ai',
+    rows: [
+      { id: 'ai_agent', gate: 'allow_ai_agent', limit: 'max_ai_agent_actions_month', unit: 'month' },
+      { id: 'ai_summary', gate: 'allow_ai_summary', limit: 'max_ai_summaries_month', unit: 'month' },
+      { id: 'ai_auto_summary', gate: 'allow_ai_auto_summary' },
+      { id: 'ai_extraction', gate: 'allow_ai_extraction', limit: 'max_ai_extractions_month', unit: 'month' },
+      { id: 'ai_sentiment', gate: 'allow_ai_sentiment', limit: 'max_ai_sentiment_month', unit: 'month' },
+      { id: 'ai_transcription', gate: 'allow_ai_transcription', limit: 'max_ai_transcriptions_month', unit: 'month' },
+      { id: 'ai_translation', gate: 'allow_ai_translation', limit: 'max_ai_translations_month', unit: 'month' },
+      { id: 'ai_tone', gate: 'allow_ai_tone', limit: 'max_ai_tone_builds_month', unit: 'month' },
+      { id: 'ai_coaching', gate: 'allow_ai_coaching', limit: 'max_ai_coaching_month', unit: 'month' },
+      { id: 'voice_bot', gate: 'allow_voice_bot', limit: 'max_voice_numbers' },
+      { id: 'voice_minutes', gate: 'allow_voice_bot', limit: 'max_voice_minutes_month', unit: 'month' },
+      { id: 'ai_videos', gate: 'allow_ai_videos', limit: 'max_ai_videos_month', unit: 'month' },
+    ],
+  },
+  {
+    // 203 CRM reports (lib/reports/plan-fields.ts)
+    id: 'reports',
+    rows: [
+      { id: 'sales_reports', gate: 'allow_sales_reports' },
+      { id: 'advanced_reports', gate: 'allow_advanced_reports' },
+      { id: 'custom_dashboards', gate: 'allow_custom_dashboards', limit: 'max_dashboards' },
+      { id: 'sales_goals', gate: 'allow_sales_goals' },
+      { id: 'morning_brief', gate: 'allow_morning_brief' },
+      { id: 'weekly_report', gate: 'allow_weekly_report' },
+      { id: 'bi_connectors', gate: 'allow_bi_connectors' },
+    ],
+  },
+  {
+    // 239 insights & B2B (lib/insights/plan-fields.ts)
+    id: 'b2b',
+    rows: [
+      { id: 'companies', gate: 'allow_companies', limit: 'max_companies' },
+      { id: 'branches', gate: 'allow_branches', limit: 'max_branches' },
+      { id: 'custom_objects', gate: 'allow_custom_objects', limit: 'max_custom_objects' },
+      { id: 'churn_forecast', gate: 'allow_churn_forecast' },
+      { id: 'rfm', gate: 'allow_rfm' },
+      { id: 'photo_reco', gate: 'allow_photo_reco', limit: 'max_photo_reco_month', unit: 'month' },
+    ],
+  },
+  {
+    // 260 delivery, 305 field team (lib/delivery, lib/field-team plan-fields)
+    id: 'field',
+    rows: [
+      { id: 'delivery', gate: 'allow_delivery', limit: 'max_couriers' },
+      { id: 'kiosk', gate: 'allow_kiosk', limit: 'max_kiosk_devices' },
+      { id: 'warranty_labels', gate: 'allow_warranty_labels', limit: 'max_warranty_serials_month', unit: 'month' },
+      { id: 'business_cards', gate: 'allow_business_cards', limit: 'max_business_cards' },
+      { id: 'field_map', gate: 'allow_field_map', limit: 'max_geocodes_month', unit: 'month' },
+      { id: 'team_challenges', gate: 'allow_team_challenges', limit: 'max_active_challenges' },
+    ],
+  },
+  {
+    // 270 Chrome extension + customer portal (lib/portal/plan-fields.ts)
+    id: 'portal',
+    rows: [
+      { id: 'chrome_extension', gate: 'allow_chrome_extension', limit: 'max_extension_devices' },
+      { id: 'customer_portal', gate: 'allow_customer_portal' },
+    ],
+  },
+  {
+    // 241 governance & security (lib/governance/plan-fields.ts)
+    id: 'governance',
+    rows: [
+      { id: 'record_scopes', gate: 'allow_record_scopes' },
+      { id: 'audit_log', gate: 'allow_audit_log' },
+      { id: 'audit_export', gate: 'allow_audit_export' },
+      { id: 'privacy_center', gate: 'allow_privacy_center' },
+      { id: 'login_security', gate: 'allow_login_security' },
+      { id: 'sso', gate: 'allow_sso' },
+      { id: 'backups', gate: 'allow_backups' },
+      { id: 'retention', gate: 'allow_retention_policies' },
+      { id: 'agency_mode', gate: 'allow_agency_mode', limit: 'max_linked_workspaces' },
+    ],
+  },
+  {
     // 150_crm_integrations
     id: 'integrations',
     rows: [
@@ -159,6 +271,18 @@ export const COMPARE_GROUPS: GroupDef[] = [
       { id: 'accounting_connectors', gate: 'allow_accounting_connectors' },
       { id: 'einvoicing', gate: 'allow_einvoicing' },
       { id: 'crm_connectors', gate: 'allow_crm_connectors' },
+      { id: 'zapier_make', gate: 'allow_zapier_make' },
+      { id: 'google_sheets', gate: 'allow_google_sheets', limit: 'max_sheets_syncs' },
+      { id: 'marketplace', gate: 'allow_marketplace', limit: 'max_marketplace_installs' },
+    ],
+  },
+  {
+    // 295 platform growth (lib/platform-growth/plan-fields.ts), 321 migration service (lib/migration/plan-fields.ts)
+    id: 'platform',
+    rows: [
+      { id: 'migration_service', gate: 'allow_migration_service', limit: 'max_migration_projects' },
+      { id: 'academy', gate: 'allow_academy' },
+      { id: 'savings_widget', gate: 'allow_savings_widget' },
     ],
   },
 ]
@@ -249,7 +373,7 @@ export function planHighlights(groups: CompareGroup[], planIndex: number, max = 
   return [...firsts, ...rest].slice(0, max).map(({ groupId, rowId, cell }) => ({ groupId, rowId, cell }))
 }
 
-export interface CellText { unlimited: string; perMonth: string; perCart: string; gb: string; mb: string }
+export interface CellText { unlimited: string; perMonth: string; perDay?: string; perCart: string; gb: string; mb: string }
 
 /** Text of a limit / unlimited cell (yes / no cells are icons → ''). `fmt` formats numbers for the locale. */
 export function formatCell(c: Cell, text: CellText, fmt: (n: number) => string = n => n.toLocaleString('en-US')): string {
@@ -261,6 +385,7 @@ export function formatCell(c: Cell, text: CellText, fmt: (n: number) => string =
   }
   const n = fmt(c.value)
   if (c.unit === 'month') return text.perMonth.replace('{n}', n)
+  if (c.unit === 'day') return (text.perDay || '{n}').replace('{n}', n)
   if (c.unit === 'per_cart') return text.perCart.replace('{n}', n)
   return n
 }

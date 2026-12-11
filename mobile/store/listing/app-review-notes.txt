@@ -13,19 +13,20 @@ WABEK is the mobile companion to waabek.com, a customer messaging platform for s
 - Account: profile, password, Face ID lock, notifications, language (English/Arabic), Contact support (in-app ticket chat), Delete account.
 - New accounts can be created in the app (Create free account). Account deletion is in Account > Delete account.
 
-There are no in-app purchases. A business that already has a paid plan on the website can use it in the app (multiplatform service). Plans raise usage limits such as numbers and monthly messages. The app shows the current plan but has no purchase links or calls to action. The demo account has the features needed for review.
+4. IN-APP PURCHASE
+Plans (Starter, Pro, Business) are offered as auto-renewable subscriptions with In-App Purchase: Account > Upgrade opens the Plans screen. Every plan starts with a 3-day free trial. The screen includes Restore Purchases, Manage Subscription, the subscription terms, and links to the Terms of Use (EULA) and Privacy Policy. Purchases are verified on our server and the plan is activated on the signed-in account immediately (sandbox purchases work the same way). Customers who bought a plan on our website can also use it in the app, as allowed by guideline 3.1.3(b); the same plans are available to buy in the app.
 
-4. EXTERNAL SERVICES
+5. EXTERNAL SERVICES
 - Meta WhatsApp Business Platform (Cloud API): sending and receiving WhatsApp messages for numbers connected with the official API.
 - WhatsApp linked devices: a business can link its own WhatsApp number with WhatsApp's standard "Link a device" flow (code or QR), started by the number's owner.
 - Supabase: database, file storage and authentication (email and password).
 - OpenAI and DeepSeek: optional AI-suggested replies and AI auto-replies set up by the business.
 - Apple Push Notification service and Firebase Cloud Messaging: notifications.
-- Stripe: subscription payments on the website only, not in the app.
+- Apple In-App Purchase: plan subscriptions in the app. Stripe: plan payments on the website only.
 - Optional store integrations the business connects with its own accounts: Wix, WooCommerce, WHMCS.
 
-5. REGIONS
+6. REGIONS
 The app works the same in every region where it is available. There are no regional differences in features or content.
 
-6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
+7. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
 WABEK is not in a regulated industry. All messages and contacts belong to the business using the app. Each business connects its own WhatsApp number or its own Meta WhatsApp Business account and its own store accounts, and must follow Meta's WhatsApp Business policies (in our Terms of Service). We don't provide or resell WhatsApp content or accounts. Brand names of connected services identify those integrations only.

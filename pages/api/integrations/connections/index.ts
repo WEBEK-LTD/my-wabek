@@ -24,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'GET') {
       const [rows, gate] = await Promise.all([listConnections(ownerId, db), integrationGate(ownerId, db)])
-      const oauthReady = Object.fromEntries(PROVIDERS.filter(p => p.auth === 'oauth').map(p => [p.id, !!oauthClientFor(p)]))
+      const oauthReady = Object.fromEntries(await Promise.all(PROVIDERS.filter(p => p.auth === 'oauth').map(async p => [p.id, !!(await oauthClientFor(p))] as const)))
       return res.status(200).json({ connections: rows.map(publicConnection), gate, oauth_ready: oauthReady })
     }
 
@@ -72,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     try {
       const connector = anyConnector(def.id)
       if (!connector) throw new ConnectorError('not_supported', 'Provider not available')
-      verified = await connector.verify(contextFor(conn, db))
+      verified = await connector.verify(await contextFor(conn, db))
     } catch (e) {
       await db.from('integration_connections').delete().eq('id', id)
       return sendError(res, e instanceof ConnectorError ? e : new ConnectorError('auth_failed', errorText(e)), 'connect.verify')
@@ -95,7 +95,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let webhooks: string[] = []
     if (sc?.registerWebhooks && def.webhooks === 'auto') {
       try {
-        const ctx = contextFor(updated as ConnectionRow, db)
+        const ctx = await contextFor(updated as ConnectionRow, db)
         webhooks = (await sc.registerWebhooks(ctx, `${appBaseUrl()}/api/integrations/hooks/${def.id}/${conn.webhook_token}`)).registered
         await logEvent(db, { userId: ownerId, connectionId: id, direction: 'out', event: 'webhooks.register', detail: webhooks.join(', ') })
       } catch (e) {

@@ -144,6 +144,8 @@ export function GlobalSeo() {
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <link key="favicon" rel="icon" href={favicon} />
         <link key="apple-touch-icon" rel="apple-touch-icon" href={brandOverride(config.favicon) || BRAND_ASSETS.appleTouch} />
+        {/* Web app manifest (the kiosk page links its own). */}
+        {router.pathname !== '/kiosk' && <link key="manifest" rel="manifest" href="/site.webmanifest" />}
         {!isShell && fallbackDesc && <meta key="description" name="description" content={fallbackDesc} />}
         {!isShell && <meta key="robots" name="robots" content={noindex ? 'noindex, follow' : 'index, follow'} />}
         {!isShell && !noindex && <link key="canonical" rel="canonical" href={config.siteUrl + (path === '/' ? '' : path)} />}

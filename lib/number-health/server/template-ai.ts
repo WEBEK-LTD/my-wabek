@@ -2,6 +2,7 @@
 // platform's AI provider (admin AI settings / DEEPSEEK_API_KEY, OpenAI-
 // compatible); falls back to ANTHROPIC_API_KEY when that is the only key.
 import { getAIConfig, getAIClient } from '@/lib/ai-engine'
+import { platformKey } from '@/lib/platform-keys'
 import type { TemplateCategory, TemplateDraft, TemplateButton } from '../template-lint'
 
 const LANG_NAMES: Record<string, string> = { en: 'English', en_US: 'English (US)', en_GB: 'English (UK)', ar: 'Arabic', fr: 'French', tr: 'Turkish', es: 'Spanish', de: 'German', pt_BR: 'Portuguese (Brazil)', id: 'Indonesian', ur: 'Urdu', hi: 'Hindi' }
@@ -55,6 +56,7 @@ Write the template itself in ${lang}. Write "explanation" in ${explainLang}: 2-4
     : `Write a ${p.category} template for: ${String(p.brief || '').slice(0, 1500)}`
 
   let text = ''
+  let anthropicKey = ''
   const cfg = await getAIConfig()
   if (cfg) {
     const { client, model } = await getAIClient({ timeoutMs: 25000 })
@@ -63,10 +65,10 @@ Write the template itself in ${lang}. Write "explanation" in ${explainLang}: 2-4
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     })
     text = r.choices?.[0]?.message?.content || ''
-  } else if (process.env.ANTHROPIC_API_KEY) {
+  } else if ((anthropicKey = await platformKey('ANTHROPIC_API_KEY'))) {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: AbortSignal.timeout(25000),
-      headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+      headers: { 'Content-Type': 'application/json', 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({ model: process.env.TEMPLATE_ASSISTANT_MODEL || 'claude-sonnet-4-20250514', max_tokens: 900, system, messages: [{ role: 'user', content: user }] }),
     })
     if (!r.ok) throw new Error(`AI provider returned ${r.status}`)

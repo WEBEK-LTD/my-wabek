@@ -5,7 +5,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import { AtSymbolIcon, EllipsisHorizontalIcon, LockClosedIcon, PencilIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { BookmarkIcon } from '@heroicons/react/24/outline'
-import { Avatar, Button, ConfirmDialog, Dropdown, Textarea, cn } from '@/components/ui'
+import { Avatar, Button, ConfirmDialog, Dropdown, Textarea, cn, Floating } from '@/components/ui'
 import { splitMentions } from '@/lib/crm/core'
 import { crmErrorText, useCrmT, type Person } from './shared'
 
@@ -33,6 +33,7 @@ export function NoteComposer({ people, me, onSubmit, initial = '', submitLabel, 
 }) {
   const { t } = useCrmT()
   const ref = useRef<HTMLTextAreaElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const [text, setText] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState<{ start: number; q: string } | null>(null)
@@ -74,6 +75,7 @@ export function NoteComposer({ people, me, onSubmit, initial = '', submitLabel, 
 
   return (
     <div className="relative">
+      <div ref={box}>
       <Textarea ref={ref} rows={3} value={text} placeholder={t('note_ph')} aria-label={t('notes')} autoFocus={autoFocus}
         className="w-full resize-y" maxLength={5000} dir="auto"
         onChange={e => { setText(e.target.value); detect(e.target.value, e.target.selectionStart) }}
@@ -86,8 +88,9 @@ export function NoteComposer({ people, me, onSubmit, initial = '', submitLabel, 
           if (e.key === 'Escape') setQuery(null)
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit() }
         }} />
+      </div>
       {query && (
-        <div role="listbox" aria-label={t('mention_list')} className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-card border border-line bg-surface shadow-dropdown">
+        <Floating open anchor={box} matchWidth gap={4} role="listbox" aria-label={t('mention_list')} className="overflow-hidden rounded-card border border-line bg-surface shadow-dropdown">
           {matches.length === 0 ? (
             <p className="px-3 py-2.5 text-sm text-muted">{t('mention_none')}</p>
           ) : matches.map((p, i) => (
@@ -98,7 +101,7 @@ export function NoteComposer({ people, me, onSubmit, initial = '', submitLabel, 
               <span className="truncate text-xs text-muted" dir="ltr">{p.email}</span>
             </button>
           ))}
-        </div>
+        </Floating>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 text-xs text-muted"><LockClosedIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('note_internal')}</span>

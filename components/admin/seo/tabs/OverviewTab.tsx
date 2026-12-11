@@ -8,6 +8,7 @@ import { PUBLIC_PAGES } from '../data'
 import { scoreKey } from '../useSeoAdmin'
 import type { SeoState } from '../useSeoAdmin'
 import { PriorityBadge, ScoreBadge, SeoCard, usePageLabel } from '../ui'
+import { BROKEN_OG_IMAGES } from '@/lib/seo/config'
 import messages from '@/locales/admin/seo/overview'
 
 export function OverviewTab({ s }: { s: SeoState }) {
@@ -17,14 +18,18 @@ export function OverviewTab({ s }: { s: SeoState }) {
   const web = s.webmaster || {}
   const i18n = (f.i18n || {}) as Record<string, { title?: string; description?: string }>
   const scores = Object.values(s.pageScores) as { imgWithoutAlt?: number; error?: boolean }[]
+  const og = String(f.og_image || '')
   const actions: { p: string; t: string; go?: string; url?: string; done: boolean }[] = [
+    { p: 'HIGH', t: t('runSeoDoctor'), go: 'doctor', done: false },
     { p: 'HIGH', t: t('connectGoogleSearchConsole'), go: 'gsc', done: !!s.gscStatus?.connected },
     { p: 'HIGH', t: t('submitSitemapGoogleSearch'), go: 'sitemap', done: (s.gscSitemaps || []).some(m => String(m.path).endsWith('/sitemap.xml')) },
     { p: 'HIGH', t: t('verifySearchEngines'), go: 'analytics', done: !!(web.google_site_verification || f.gsc_verify || s.gscStatus?.connected) && !!web.bing_site_verification },
     { p: 'HIGH', t: t('addGoogleAnalytics4'), go: 'analytics', done: !!(f.ga_id || f.gtm_id) },
-    { p: 'HIGH', t: t('setDefaultsPerLanguage'), go: 'meta', done: ['ar', 'en', 'fr', 'tr'].every(l => i18n[l]?.description) },
+    // Every language has built-in defaults; saved ones are optional.
+    { p: 'MEDIUM', t: t('setDefaultsPerLanguage'), go: 'meta', done: ['ar', 'en', 'fr', 'tr'].every(l => i18n[l]?.description) },
     { p: 'MEDIUM', t: t('addCanonicalDomainPrevent'), go: 'meta', done: !!f.canonical },
-    { p: 'MEDIUM', t: t('createOgImage1200x630px'), go: 'og', done: !!f.og_image },
+    // Built-in 1200×630 images are used when none is set; only the old 404 default is a problem.
+    { p: 'MEDIUM', t: t('createOgImage1200x630px'), go: 'og', done: !BROKEN_OG_IMAGES.includes(og) },
     { p: 'MEDIUM', t: t('completeOrganization'), go: 'schema', done: !!(f.org_same_as && String(f.org_same_as).trim()) },
     { p: 'MEDIUM', t: t('runFullPageAnalysis'), go: 'pages', done: s.analyzed >= 5 },
     { p: 'MEDIUM', t: t('runSiteCrawlFind'), go: 'crawl', done: s.crawlResults.length > 0 },

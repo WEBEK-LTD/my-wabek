@@ -3,7 +3,7 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
-    title: 'Shop tablet', pair_title: 'Connect this tablet', pair_desc: 'In WABEK, open Field team → Shop tablets, add a tablet and type its 6-digit code here.', pair_go: 'Connect', pair_bad: 'This code is not valid or has expired.', pair_rate: 'Too many attempts. Wait a few minutes.',
+    title: 'Shop tablet', pair_title: 'Connect this tablet', pair_desc: 'In WABEK, open CRM → Shop tablets, add a tablet and type its 6-digit code here.', pair_go: 'Connect', pair_bad: 'This code is not valid or has expired.', pair_rate: 'Too many attempts. Wait a few minutes.',
     start: 'Tap to start', welcome: 'Welcome', choose: 'How can we help you?', language: 'Language',
     mode_checkin: 'Check in', mode_checkin_sub: 'Take your turn in the queue', mode_loyalty: 'Join our rewards', mode_loyalty_sub: 'Collect points with every visit',
     mode_feedback: 'Rate your visit', mode_feedback_sub: 'Tell us how we did', mode_catalog: 'Browse products', mode_catalog_sub: 'Get any product on WhatsApp',
@@ -24,7 +24,7 @@ export default defineMessages({
     reset_soon: 'Starting over in {n} s',
   },
   ar: {
-    title: 'جهاز المتجر', pair_title: 'ربط هذا الجهاز', pair_desc: 'في WABEK افتح الفريق الميداني ← أجهزة المتجر، وأضف جهازًا، ثم اكتب رمزه المكوّن من 6 أرقام هنا.', pair_go: 'ربط', pair_bad: 'هذا الرمز غير صالح أو انتهت صلاحيته.', pair_rate: 'محاولات كثيرة. انتظر بضع دقائق.',
+    title: 'جهاز المتجر', pair_title: 'ربط هذا الجهاز', pair_desc: 'في WABEK افتح المبيعات ← أجهزة المتجر، وأضف جهازًا، ثم اكتب رمزه المكوّن من 6 أرقام هنا.', pair_go: 'ربط', pair_bad: 'هذا الرمز غير صالح أو انتهت صلاحيته.', pair_rate: 'محاولات كثيرة. انتظر بضع دقائق.',
     start: 'اضغط للبدء', welcome: 'أهلًا بك', choose: 'كيف نقدر نخدمك؟', language: 'اللغة',
     mode_checkin: 'تسجيل الحضور', mode_checkin_sub: 'خذ دورك في الطابور', mode_loyalty: 'انضم لبرنامج المكافآت', mode_loyalty_sub: 'اجمع النقاط مع كل زيارة',
     mode_feedback: 'قيّم زيارتك', mode_feedback_sub: 'أخبرنا عن تجربتك', mode_catalog: 'تصفّح المنتجات', mode_catalog_sub: 'استلم أي منتج على واتساب',
@@ -45,7 +45,7 @@ export default defineMessages({
     reset_soon: 'البدء من جديد خلال {n} ث',
   },
   fr: {
-    title: 'Tablette boutique', pair_title: 'Connecter cette tablette', pair_desc: 'Dans WABEK, ouvrez Équipe terrain → Tablettes boutique, ajoutez une tablette et saisissez son code à 6 chiffres ici.', pair_go: 'Connecter', pair_bad: 'Ce code n’est pas valide ou a expiré.', pair_rate: 'Trop de tentatives. Patientez quelques minutes.',
+    title: 'Tablette boutique', pair_title: 'Connecter cette tablette', pair_desc: 'Dans WABEK, ouvrez CRM → Tablettes boutique, ajoutez une tablette et saisissez son code à 6 chiffres ici.', pair_go: 'Connecter', pair_bad: 'Ce code n’est pas valide ou a expiré.', pair_rate: 'Trop de tentatives. Patientez quelques minutes.',
     start: 'Touchez pour commencer', welcome: 'Bienvenue', choose: 'Comment pouvons-nous vous aider ?', language: 'Langue',
     mode_checkin: 'Je suis arrivé(e)', mode_checkin_sub: 'Prenez votre tour', mode_loyalty: 'Rejoindre la fidélité', mode_loyalty_sub: 'Cumulez des points à chaque visite',
     mode_feedback: 'Notez votre visite', mode_feedback_sub: 'Dites-nous ce que vous en pensez', mode_catalog: 'Voir les produits', mode_catalog_sub: 'Recevez un produit sur WhatsApp',
@@ -66,7 +66,7 @@ export default defineMessages({
     reset_soon: 'Retour à l’accueil dans {n} s',
   },
   tr: {
-    title: 'Mağaza tableti', pair_title: 'Bu tableti bağlayın', pair_desc: 'WABEK’te Saha ekibi → Mağaza tabletleri’ni açın, bir tablet ekleyin ve 6 haneli kodunu buraya yazın.', pair_go: 'Bağla', pair_bad: 'Bu kod geçersiz veya süresi dolmuş.', pair_rate: 'Çok fazla deneme. Birkaç dakika bekleyin.',
+    title: 'Mağaza tableti', pair_title: 'Bu tableti bağlayın', pair_desc: 'WABEK’te CRM → Mağaza tabletleri’ni açın, bir tablet ekleyin ve 6 haneli kodunu buraya yazın.', pair_go: 'Bağla', pair_bad: 'Bu kod geçersiz veya süresi dolmuş.', pair_rate: 'Çok fazla deneme. Birkaç dakika bekleyin.',
     start: 'Başlamak için dokunun', welcome: 'Hoş geldiniz', choose: 'Size nasıl yardımcı olabiliriz?', language: 'Dil',
     mode_checkin: 'Giriş yap', mode_checkin_sub: 'Sıra numaranızı alın', mode_loyalty: 'Ödüllere katılın', mode_loyalty_sub: 'Her ziyarette puan toplayın',
     mode_feedback: 'Ziyaretinizi puanlayın', mode_feedback_sub: 'Nasıl olduğunu söyleyin', mode_catalog: 'Ürünlere göz atın', mode_catalog_sub: 'Ürünü WhatsApp’tan alın',

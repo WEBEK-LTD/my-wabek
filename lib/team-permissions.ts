@@ -42,6 +42,7 @@ export const PERM_GROUPS = [
   'field_team',   // Field team: kiosk tablets, warranty labels, business cards, map & visits, challenges
   'voice_video',  // CRM voice & video: AI phone bot, call logs, personalised AI videos
   'migration',    // CRM migration: "we migrate you" projects with the WABEK team (#130)
+  'message_logs', // Message logs: API / system sends, delivery status and failure reasons (read-only)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -304,3 +305,8 @@ PRESET_MAPS.marketing.voice_video = 'edit'
 PRESET_MAPS.support.voice_video = 'view'
 // ── CRM migration service (#130) ──
 HREF_GROUPS['/dashboard/crm/migration'] = 'migration'
+// ── Message logs (Dashboard → Logs, read-only) ──
+HREF_GROUPS['/dashboard/logs'] = 'message_logs'
+// Developers debug API sends; marketing follows campaign delivery. Support does not need it.
+PRESET_MAPS.developer.message_logs = 'view'
+PRESET_MAPS.marketing.message_logs = 'view'

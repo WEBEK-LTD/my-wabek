@@ -66,5 +66,5 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   // Public pages only: not the app shells, API, Next assets or files served from /public.
-  matcher: ['/((?!api/|_next/|dashboard|admin|brand/|downloads/|favicon|sw\\.js|robots\\.txt|sitemap\\.xml).*)'],
+  matcher: ['/((?!api/|_next/|dashboard|admin|brand/|downloads/|og/|favicon|site\\.webmanifest|sw\\.js|robots\\.txt|sitemap\\.xml).*)'],
 }

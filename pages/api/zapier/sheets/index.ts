@@ -18,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({
       connections: ((conns.data || []) as ConnectionRow[]).map(publicConnection),
       jobs: jobs.data || [],
-      oauth_available: !!sheetsOAuthConfig(),
+      oauth_available: !!(await sheetsOAuthConfig()),
       max_jobs: ctx.plan.limits.max_sheets_syncs,
     })
   } catch (e) {

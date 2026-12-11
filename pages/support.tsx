@@ -19,7 +19,15 @@ type Key = keyof typeof messages.en
 /** Support address of the platform (also shown on /about). */
 const PLATFORM_SUPPORT_EMAIL = 'support@waabek.com'
 
-const FAQS = [1, 2, 3, 4, 5, 6] as const
+const FAQS = [1, 2, 3, 4, 5, 6, 7, 8] as const
+
+/** Short cross-links under the FAQ (the answers are plain text for the FAQ JSON-LD). */
+const LINKS: { k: Key; href: string }[] = [
+  { k: 'link_connect', href: '/docs/getting-started/connect-number' },
+  { k: 'link_mobile', href: '/docs/guides/mobile-app' },
+  { k: 'link_migrate', href: '/migrate' },
+  { k: 'link_status', href: '/status' },
+]
 
 const ERROR_KEYS: Record<string, Key> = {
   missing_fields: 'required',
@@ -109,6 +117,12 @@ export default function SupportPage() {
 
         <Section title={t('support_faq_title')} narrow>
           <FaqList items={faqs} />
+          <nav aria-label={t('links_title')} className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <span className="text-sm font-semibold text-muted">{t('links_title')}</span>
+            {LINKS.map(l => (
+              <Button key={l.href} href={l.href} variant="secondary" size="sm">{t(l.k)}</Button>
+            ))}
+          </nav>
         </Section>
 
         {/* Contact form */}

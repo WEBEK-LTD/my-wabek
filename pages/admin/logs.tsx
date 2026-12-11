@@ -7,8 +7,7 @@ import {
   ArrowDownTrayIcon, ClipboardDocumentListIcon, CodeBracketIcon, ComputerDesktopIcon, MagnifyingGlassIcon, UserIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import {
-  Avatar, Badge, Button, Card, DataTable, EmptyState, Input, PageHeader, SearchInput, Select, Tabs, cn,
-} from '@/components/ui'
+  Avatar, Badge, Button, Card, DataTable, EmptyState, Input, PageHeader, SearchInput, Select, Tabs, cn, Floating } from '@/components/ui'
 import type { Column, Tone } from '@/components/ui'
 import { useAdminT, useApiError, useEnumLabel } from '@/components/admin/i18n'
 import { Drawer, ErrorState, InfoTile, JsonViewer, Pagination } from '@/components/admin/shared'
@@ -40,6 +39,7 @@ export default function AdminLogsPage() {
   const [showSuggest, setShowSuggest] = useState(false)
   const [detail, setDetail] = useState<AdminLog | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
+  const suggestBox = useRef<HTMLDivElement>(null)
   const apiError = useApiError()
   const [exporting, setExporting] = useState(false)
 
@@ -123,7 +123,7 @@ export default function AdminLogsPage() {
 
       <Card padding="none">
         <div className="flex flex-col gap-3 border-b border-line-soft p-4 xl:flex-row xl:items-center">
-          <div className="relative xl:w-80">
+          <div ref={suggestBox} className="relative xl:w-80">
             {mode === 'system' ? (
               <SearchInput size="sm" value={search} onChange={handleSearch} placeholder={t('searchActionIpResource')} />
             ) : selectedUser ? (
@@ -138,7 +138,7 @@ export default function AdminLogsPage() {
                   onChange={e => { handleSearch(e.target.value); setShowSuggest(true) }} onFocus={() => setShowSuggest(true)} onBlur={() => setTimeout(() => setShowSuggest(false), 150)}
                   placeholder={t('findUserNameEmail')} aria-label={t('findUser')} />
                 {showSuggest && suggestions.length > 0 && (
-                  <ul id="log-user-suggest" role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-line bg-surface shadow-dropdown">
+                  <Floating open anchor={suggestBox} matchWidth gap={4} as="ul" id="log-user-suggest" role="listbox" className="overflow-hidden rounded-xl border border-line bg-surface shadow-dropdown">
                     {suggestions.map(u => (
                       <li key={u.id} role="option" aria-selected={false}>
                         <button type="button" className="flex w-full items-center gap-2.5 px-3 py-2.5 text-start hover:bg-surface-2"
@@ -148,7 +148,7 @@ export default function AdminLogsPage() {
                         </button>
                       </li>
                     ))}
-                  </ul>
+                  </Floating>
                 )}
               </>
             )}

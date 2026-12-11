@@ -3,7 +3,7 @@ import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { useT } from '@/lib/i18n-local'
 import { DEFAULT_SEO_LANG, isSeoLang, urlQueryLang, type SeoLang } from '@/lib/seo/config'
-import { buildPageHead, jsonLdText, type ArticleInput, type Breadcrumb, type FaqItem, type JsonLd, type OfferInput } from '@/lib/seo/head'
+import { buildPageHead, jsonLdText, type ArticleInput, type Breadcrumb, type FaqItem, type JsonLd, type MobileAppInput, type OfferInput } from '@/lib/seo/head'
 import messages from '@/locales/public/seo'
 import { useSeo } from './SeoContext'
 
@@ -23,6 +23,8 @@ export interface PageSeoProps {
   article?: ArticleInput
   offers?: OfferInput[]
   home?: boolean
+  /** Store listings of the mobile app (MobileApplication JSON-LD). */
+  mobileApps?: MobileAppInput[]
   jsonLd?: JsonLd[]
   /** hreflang alternates: false = none, or only these languages (default: all). */
   alternates?: boolean | SeoLang[]

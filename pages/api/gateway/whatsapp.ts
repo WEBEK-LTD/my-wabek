@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import { authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, PLAN_NO_API_ERROR, permissionDeniedError } from '@/lib/api-key-auth'
 import { insertMessage } from '@/lib/message-insert'
+import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
@@ -17,15 +18,19 @@ const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
 // (?api_key= / ?key= / body api_key still work for existing installs but are
 // deprecated — see lib/api-key-auth.)
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (handleCors(req, res)) return
   if (!(await ipLimiter(req, res))) return
 
   const auth = await authenticateApiKey(req, { allowBody: true, route: '/api/gateway/whatsapp' })
   if (!auth) return res.status(401).json({ error: 'Invalid API key', code: 'UNAUTHORIZED' })
+  // Message logs: failed requests are recorded with this key (withApiSendLog below).
+  const logCtx = apiSendContext(req)
+  logCtx.userId = auth.userId
+  logCtx.apiKeyId = auth.keyId || null
   if (!(await rateLimitByKey(res, `gw:${auth.keyId || auth.userId}`, KEY_LIMIT))) return
-  if (!(await apiPlanAllowed(auth))) return res.status(403).json(PLAN_NO_API_ERROR)
-  if (!apiKeyHasPermission(auth, 'send')) return res.status(403).json(permissionDeniedError('send'))
+  if (!(await apiPlanAllowed(auth))) { logCtx.errorCode = 'plan_no_api'; return res.status(403).json(PLAN_NO_API_ERROR) }
+  if (!apiKeyHasPermission(auth, 'send')) { logCtx.errorCode = 'permission_denied'; return res.status(403).json(permissionDeniedError('send')) }
   const userId = auth.userId
 
   // Support both GET and POST (Digits uses both)
@@ -39,6 +44,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const to = pickStr('to', 'phone', 'mobile')
   const message = pickStr('message', 'text', 'msg')
   const instanceId = pickStr('instance_id', 'sender_id', 'sender')
+  logCtx.to = to || null
+  logCtx.content = message || null
 
   if (!to) return res.status(400).json({ error: 'Phone number required (to)', code: 'MISSING_TO' })
   if (!message) return res.status(400).json({ error: 'Message required (message)', code: 'MISSING_MESSAGE' })
@@ -56,6 +63,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .order('created_at', { ascending: true })
     .limit(1)
   const instance = instances?.[0]
+  if (instance) logCtx.instanceId = instance.id
 
   if (!instance) {
     return res.status(404).json({ error: 'No connected WhatsApp instance found', code: 'NO_INSTANCE' })
@@ -64,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Clean phone number
   const cleanPhone = to.replace(/[^0-9]/g, '')
 
-  let result: { messageId?: string | null; error?: string; blocked?: string }
+  let result: { messageId?: string | null; error?: string; blocked?: string; errorCode?: string }
   const otpMatch = message.length <= 300 && /code|otp|verif|رمز|كود|تحقق/i.test(message) ? message.match(/\b(\d{4,8})\b/) : null
   if (resolveProvider(instance) !== 'wa_web' && otpMatch && !(await isInWindow(userId, cleanPhone, instance.id))) {
     // Digits / OTP plugins send the code as plain text. Outside the 24h
@@ -78,15 +86,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const otp = await sendOtpTemplate({ phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: cleanPhone, templateName: otpTemplateName, code: otpMatch[1] })
     if (otp.sent) {
       // Store without the code itself
-      await insertMessage({ user_id: userId, instance_id: instance.id, contact_id: null, direction: 'outbound', type: 'text', content: '[OTP]', wa_message_id: otp.messageId || null, status: 'sent', meta: { source: 'api', method: 'template', template: otp.usedTemplateName } })
+      await insertMessage({ user_id: userId, instance_id: instance.id, contact_id: null, direction: 'outbound', type: 'text', content: '[OTP]', wa_message_id: otp.messageId || null, status: 'sent', to_phone: cleanPhone, meta: { source: 'api', method: 'template', template: otp.usedTemplateName, ...(auth.keyId ? { api_key_id: auth.keyId } : {}) } })
       result = { messageId: otp.messageId || null }
     } else {
       result = { error: 'outside_window' }
     }
   } else {
     result = resolveProvider(instance) === 'wa_web'
-      ? await smartSendWAWeb({ userId, instanceId: instance.id, to: cleanPhone, text: message, source: 'api' })
-      : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: cleanPhone, text: message, source: 'api' })
+      ? await smartSendWAWeb({ userId, instanceId: instance.id, to: cleanPhone, text: message, source: 'api', apiKeyId: auth.keyId })
+      : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: cleanPhone, text: message, source: 'api', apiKeyId: auth.keyId })
   }
 
   if (result.error === 'outside_window') {
@@ -96,6 +104,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
   }
   if (result.error) {
+    logCtx.errorCode = result.errorCode || result.blocked || null
     return res.status(result.blocked ? 403 : 502).json({ error: result.error, code: result.blocked ? result.blocked.toUpperCase() : 'SEND_FAILED' })
   }
   const messageId = result.messageId || ''
@@ -110,3 +119,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     data: { message_id: messageId },
   })
 }
+
+// Message logs (Dashboard → Logs): every failed request of an authenticated caller.
+export default withApiSendLog('/api/gateway/whatsapp', handler)

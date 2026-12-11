@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (source === 'zoho_crm') {
       const row = await getConnection(user.userId, str(req.body?.connection_id, 40), db)
       if (!row || row.provider !== 'zoho_crm' || row.status === 'disconnected') return res.status(404).json({ error: 'Connect Zoho CRM first', code: 'not_found' })
-      const ctx = contextFor(row, db)
+      const ctx = await contextFor(row, db)
       const rows: Record<string, string>[] = []
       let next: string | null = cursor
       for (let i = 0; i < 5; i++) { // ≤ 1,000 per call

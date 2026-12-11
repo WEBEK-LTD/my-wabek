@@ -319,7 +319,7 @@ type Phase = 'customers' | 'orders' | 'products' | 'contacts' | 'done'
  */
 export async function runImportStep(db: Db, row: ConnectionRow, budgetMs = 8000): Promise<{ phase: Phase; imported: number; done: boolean }> {
   const started = Date.now()
-  const ctx = contextFor(row, db)
+  const ctx = await contextFor(row, db)
   const cur = (row.sync_cursor?.import || { phase: null, cursor: null }) as { phase: Phase | null; cursor: string | null }
   const phases: Phase[] = row.category === 'store' ? ['customers', 'orders', 'products']
     : row.category === 'crm' || row.category === 'accounting' ? ['contacts', ...(row.provider === 'foodics' ? ['orders' as Phase] : [])]
@@ -388,7 +388,7 @@ async function saveCursor(db: Db, row: ConnectionRow, patch: Record<string, unkn
 /** Stores without webhooks (Trendyol) and Foodics: fetch orders changed since the last poll. */
 export async function pollOrders(db: Db, row: ConnectionRow): Promise<number> {
   const since = row.sync_cursor?.poll_since || new Date(Date.now() - 24 * 3600_000).toISOString()
-  const ctx = contextFor(row, db)
+  const ctx = await contextFor(row, db)
   const list = row.category === 'store' ? STORE_CONNECTORS[row.provider]!.listOrders : ACCOUNTING_CONNECTORS[row.provider]?.listOrders
   if (!list) return 0
   const startedAt = new Date().toISOString()
@@ -409,7 +409,7 @@ export async function pollOrders(db: Db, row: ConnectionRow): Promise<number> {
 export async function createShipment(db: Db, row: ConnectionRow, req: ShipmentRequest, opts: { orderRecordId?: string | null; notify?: boolean }) {
   const conn = SHIPPING_CONNECTORS[row.provider]
   if (!conn?.createShipment) throw new ConnectorError('not_supported', 'This carrier does not support creating shipments through its API')
-  const ctx = contextFor(row, db)
+  const ctx = await contextFor(row, db)
   const r = await conn.createShipment(ctx, req)
   const { data, error } = await db.from('integration_shipments').insert({
     user_id: row.user_id, connection_id: row.id, order_record_id: opts.orderRecordId || null, order_reference: req.reference,
@@ -428,7 +428,7 @@ async function markOrderShipped(db: Db, orderRecordId: string, trackingNumber: s
   if (!found) return
   const { rec, row } = found
   const o = { ...(rec.data as NormalizedOrder), stage: 'shipped' as OrderStage, trackingNumber, trackingUrl, carrier }
-  try { await STORE_CONNECTORS[row.provider]?.pushOrderStatus?.(contextFor(row, db), rec.external_id, 'shipped', { trackingNumber, trackingUrl, carrier }) }
+  try { await STORE_CONNECTORS[row.provider]?.pushOrderStatus?.(await contextFor(row, db), rec.external_id, 'shipped', { trackingNumber, trackingUrl, carrier }) }
   catch (e) { await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'order.status', status: 'error', externalId: rec.external_id, detail: errorText(e) }) }
   await processOrder(db, row, o, { notify: true })
 }
@@ -454,7 +454,7 @@ export async function applyTracking(db: Db, carrierRow: ConnectionRow, t: Tracki
   if (t.stage === 'delivered' && s.order_record_id) {
     const found = await codOrder(db, s.order_record_id)
     if (found) {
-      try { await STORE_CONNECTORS[found.row.provider]?.pushOrderStatus?.(contextFor(found.row, db), found.rec.external_id, 'delivered') } catch { /* logged by the store side */ }
+      try { await STORE_CONNECTORS[found.row.provider]?.pushOrderStatus?.(await contextFor(found.row, db), found.rec.external_id, 'delivered') } catch { /* logged by the store side */ }
       await db.from('integration_records').update({ stage: 'delivered' }).eq('id', found.rec.id)
     }
   }
@@ -480,7 +480,7 @@ export async function pollShipments(db: Db, budgetMs = 8000): Promise<number> {
     const conn = SHIPPING_CONNECTORS[(row as ConnectionRow).provider]
     if (!conn) continue
     try {
-      const results = await conn.track(contextFor(row as ConnectionRow, db), numbers.slice(0, 25))
+      const results = await conn.track(await contextFor(row as ConnectionRow, db), numbers.slice(0, 25))
       for (const t of results) { await applyTracking(db, row as ConnectionRow, t); n++ }
       const seen = new Set(results.map(r => r.trackingNumber))
       const missing = numbers.slice(0, 25).filter(x => !seen.has(x))
@@ -511,7 +511,7 @@ export async function createInvoiceForOrder(db: Db, acct: ConnectionRow, orderRe
   if (!conn?.createInvoice) throw new ConnectorError('not_supported', 'This provider does not create invoices')
   const { data: existing } = await db.from('integration_records').select('id').eq('connection_id', acct.id).eq('kind', 'invoice').eq('local_ref', orderRecordId).maybeSingle()
   if (existing) return null
-  const ctx = contextFor(acct, db)
+  const ctx = await contextFor(acct, db)
   const inv = await conn.createInvoice(ctx, invoiceFromOrder(o, opts.eInvoice))
   await upsertRecord(db, acct, 'invoice', inv.externalId, { ...inv, reference: o.number, total: o.total, customer: o.customer, source: 'order' }, { stage: inv.status, phone: o.customer.phone, localRef: orderRecordId })
   await logEvent(db, { userId: acct.user_id, connectionId: acct.id, direction: 'out', event: 'invoice.create', externalId: inv.externalId, detail: o.number })
@@ -522,7 +522,7 @@ export async function createInvoiceForDeal(db: Db, acct: ConnectionRow, deal: No
   const conn = ACCOUNTING_CONNECTORS[acct.provider]
   if (!conn?.createInvoice) throw new ConnectorError('not_supported', 'This provider does not create invoices')
   const amount = deal.amount?.amount || 0
-  const inv = await conn.createInvoice(contextFor(acct, db), {
+  const inv = await conn.createInvoice(await contextFor(acct, db), {
     reference: deal.externalId, customer: deal.contact || { externalId: '', name: deal.title, phone: '' },
     currency: deal.amount?.currency || 'SAR', issueDate: isoDate(), lines: [{ description: deal.title, quantity: 1, unitPrice: amount }],
     notes: deal.title, eInvoice: opts.eInvoice,
@@ -549,7 +549,7 @@ export async function refreshInvoices(db: Db, budgetMs = 6000): Promise<number> 
     const conn = ACCOUNTING_CONNECTORS[(acct as ConnectionRow).provider]
     if (!conn?.getInvoice) continue
     try {
-      const inv = await conn.getInvoice(contextFor(acct as ConnectionRow, db), r.external_id)
+      const inv = await conn.getInvoice(await contextFor(acct as ConnectionRow, db), r.external_id)
       await db.from('integration_records').update({ stage: inv.status, data: { ...(r.data as object), status: inv.status, eInvoiceStatus: inv.eInvoiceStatus ?? (r.data as any)?.eInvoiceStatus }, synced_at: new Date().toISOString() }).eq('id', r.id)
       if (inv.status !== r.stage) await logEvent(db, { userId: r.user_id, connectionId: r.connection_id, direction: 'in', event: 'invoice.status', externalId: r.external_id, detail: inv.status })
       n++
@@ -569,7 +569,7 @@ export async function pushContactsToCrm(db: Db, row: ConnectionRow, limit = 100)
   const since = row.sync_cursor?.push_since || '1970-01-01T00:00:00Z'
   const { data: contacts } = await db.from('contacts').select('id, phone, name, email, tags, updated_at')
     .eq('user_id', row.user_id).gt('updated_at', since).order('updated_at', { ascending: true }).limit(limit)
-  const ctx = contextFor(row, db)
+  const ctx = await contextFor(row, db)
   let n = 0
   let last = since
   for (const c of contacts || []) {
@@ -589,7 +589,7 @@ export async function pullContactsFromCrm(db: Db, row: ConnectionRow): Promise<n
   const conn = CRM_CONNECTORS[row.provider]
   if (!conn) return 0
   const since = row.sync_cursor?.pull_since || null
-  const ctx = contextFor(row, db)
+  const ctx = await contextFor(row, db)
   const startedAt = new Date().toISOString()
   const checkLimit = contactLimitChecker(row.user_id)
   let cursor: string | null | undefined = null
@@ -631,7 +631,7 @@ export async function onDealWon(userId: string, deal: NormalizedDeal, db: Db = s
       if (row.category === 'crm') {
         const conn = CRM_CONNECTORS[row.provider]
         if (!conn?.createSaleOrder) continue
-        const r = await conn.createSaleOrder(contextFor(row, db), deal, [{ description: deal.title, quantity: 1, unitPrice: deal.amount?.amount || 0 }])
+        const r = await conn.createSaleOrder(await contextFor(row, db), deal, [{ description: deal.title, quantity: 1, unitPrice: deal.amount?.amount || 0 }])
         await upsertRecord(db, row, 'deal', deal.externalId, { ...deal, saleOrderId: r.externalId, saleOrderNumber: r.number }, { stage: 'won' })
         out.push({ connectionId: row.id, provider: row.provider, externalId: r.externalId })
       } else {
@@ -653,7 +653,7 @@ export async function pullWonDeals(db: Db, row: ConnectionRow): Promise<number> 
   if (!conn?.listWonDeals) return 0
   const since = row.sync_cursor?.deals_since || new Date(Date.now() - 7 * 86400_000).toISOString()
   const startedAt = new Date().toISOString()
-  const deals = await conn.listWonDeals(contextFor(row, db), since)
+  const deals = await conn.listWonDeals(await contextFor(row, db), since)
   for (const d of deals) {
     const { data: prev } = await db.from('integration_records').select('id, local_ref').eq('connection_id', row.id).eq('kind', 'deal').eq('external_id', d.externalId).maybeSingle()
     const localRef = prev?.local_ref || await recordWonDealInCrm(db, row, d)

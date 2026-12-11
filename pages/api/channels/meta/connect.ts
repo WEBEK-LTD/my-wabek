@@ -14,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try { state = signState({ u: ctx.ownerId, a: ctx.actorId, n: randomBytes(8).toString('hex') }, 30 * 60) } catch {
     return res.redirect(302, '/dashboard/channels?meta_error=unconfigured')
   }
-  const url = metaAuthUrl(state)
+  const url = await metaAuthUrl(state)
   if (!url) return res.redirect(302, '/dashboard/channels?meta_error=unconfigured')
   return res.redirect(302, url)
 }

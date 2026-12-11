@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ArrowPathIcon, ArrowTopRightOnSquareIcon, BellAlertIcon, ChartBarIcon, CheckCircleIcon, ExclamationTriangleIcon, GlobeAltIcon, SparklesIcon,
+  ArrowPathIcon, ArrowTopRightOnSquareIcon, BellAlertIcon, ChartBarIcon, CheckCircleIcon, ExclamationTriangleIcon, GlobeAltIcon, KeyIcon, SparklesIcon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, CardHeader, Field, Input, Switch, Textarea } from '@/components/ui'
 import { useApiError, useAdminT } from '../i18n'
@@ -153,6 +153,15 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
           <p className="text-xs text-muted">{t('apiKeyUsageLimits')}</p>
         </div>
         <Button size="sm" variant="secondary" href="/admin/ai-settings">{t('open')}</Button>
+      </Card>
+
+      <Card variant="muted" className="flex flex-wrap items-center gap-4">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-chip text-brand-ink"><KeyIcon className="h-5 w-5" aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-ink">{t('platformKeysTitle')}</p>
+          <p className="text-xs text-muted">{t('platformKeysDesc')}</p>
+        </div>
+        <Button size="sm" variant="secondary" href="/admin/platform-keys">{t('open')}</Button>
       </Card>
     </div>
   )

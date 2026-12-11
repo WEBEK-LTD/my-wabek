@@ -11,6 +11,7 @@ import { insertMessage } from '@/lib/message-insert'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { recordContactSource } from '@/lib/crm/source'
+import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
 
 // Per-IP ceiling before authentication (slows key guessing), then the
 // per-API-key limit. Both are shared across serverless instances and answer
@@ -60,22 +61,27 @@ function otpCode(body: Record<string, any>): string | null {
   return null
 }
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (handleCors(req, res)) return
   if (!(await ipLimiter(req, res))) return
 
   const auth = await authenticateApiKey(req, { allowJwt: true, route: '/api/v1' })
   if (!auth) return res.status(401).json({ error: 'Invalid API key' })
+  // Message logs: failed send / otp requests are recorded with this key (withApiSendLog below).
+  const logCtx = apiSendContext(req)
+  logCtx.userId = auth.userId
+  logCtx.apiKeyId = auth.keyId || null
+  if (req.query.action === 'otp') logCtx.content = '' // never log the code request body
 
   if (!(await rateLimitByKey(res, `v1:${auth.keyId || auth.userId}`, KEY_LIMIT))) return
 
   const { action } = req.query
   const db = supabaseAdmin()
 
-  if (!(await apiPlanAllowed(auth))) return res.status(403).json(PLAN_NO_API_ERROR)
+  if (!(await apiPlanAllowed(auth))) { logCtx.errorCode = 'plan_no_api'; return res.status(403).json(PLAN_NO_API_ERROR) }
 
   const needed = requiredPermission(req.method, String(action || ''))
-  if (needed && !apiKeyHasPermission(auth, needed)) return res.status(403).json(permissionDeniedError(needed))
+  if (needed && !apiKeyHasPermission(auth, needed)) { logCtx.errorCode = 'permission_denied'; return res.status(403).json(permissionDeniedError(needed)) }
   // Team members using their dashboard session: same limits as in the dashboard.
   const area = memberArea(String(action || ''))
   if (area && !(await apiAuthMemberCan(auth, area, String(req.method || 'GET')))) {
@@ -106,7 +112,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // POST /api/v1/send - Send a message
   if (req.method === 'POST' && action === 'send') {
     const { to, message, instance_id } = req.body
-    if (!to || !message || typeof to !== 'string' || typeof message !== 'string') return res.status(400).json({ error: 'to and message required' })
+    if (!to || !message || typeof to !== 'string' || typeof message !== 'string') { logCtx.errorCode = 'validation'; return res.status(400).json({ error: 'to and message required' }) }
 
     // Get instance — specific or first available (any status)
     let instanceQuery = db.from('whatsapp_instances').select('*')
@@ -121,8 +127,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       || instances?.[0] || null
 
     if (!instance) {
+      logCtx.errorCode = 'no_instance'
       return res.status(404).json({ error: 'No connected WhatsApp instance' })
     }
+    logCtx.instanceId = instance.id
 
     // Plan limit + opt-out, checked once here because some paths below send
     // templates directly (the inner smartSend calls are told it is done).
@@ -168,11 +176,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     try {
-      let result: { messageId?: string | null; error?: string } | undefined
+      let result: { messageId?: string | null; error?: string; errorCode?: string } | undefined
       // true when smartSend / smartSendWAWeb already stored the message row
       let saved = false
       if (resolveProvider(instance) === 'wa_web') {
-        result = await smartSendWAWeb({ userId: auth.userId, instanceId: instance.id, to, text: message, source: 'api', bypassLimits: true /* checked above */ })
+        result = await smartSendWAWeb({ userId: auth.userId, instanceId: instance.id, to, text: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
         saved = true
       } else if (otpCode(body)) {
         // A sign-in code (`type: "otp"` or a `code` field): always through the
@@ -203,7 +211,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             })
           }
           console.error('[v1/send] OTP template failed, sending text inside the 24h window:', JSON.stringify(otpResult.attempts))
-          result = await smartSend({ userId: auth.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: to, text: message, source: 'api', bypassLimits: true /* checked above */ })
+          result = await smartSend({ userId: auth.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: to, text: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
           saved = true
         }
       } else {
@@ -344,14 +352,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
           }
         } else {
-          result = await smartSend({ userId: auth.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: to, text: message, source: 'api', bypassLimits: true /* checked above */ })
+          result = await smartSend({ userId: auth.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: to, text: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
           saved = true
         }
       }
-      if (result?.error) { await releaseIdem(); return res.status(502).json({ error: 'Failed to send message', detail: result.error }) }
+      if (result?.error) { logCtx.errorCode = result.errorCode || null; await releaseIdem(); return res.status(502).json({ error: 'Failed to send message', detail: result.error }) }
       // Template paths above send directly — store their row once here
       if (!saved) {
-        const row = await insertMessage({ user_id: auth.userId, instance_id: instance.id, contact_id: null, direction: 'outbound', type: 'text', content: message, wa_message_id: result?.messageId || null, status: 'sent', meta: { source: 'api' } })
+        const row = await insertMessage({ user_id: auth.userId, instance_id: instance.id, contact_id: null, direction: 'outbound', type: 'text', content: message, wa_message_id: result?.messageId || null, status: 'sent', to_phone: String(to).replace(/[^0-9]/g, '') || null, meta: { source: 'api', ...(auth.keyId ? { api_key_id: auth.keyId } : {}) } })
         if (!row.error) {
           await emitWebhookEvent(auth.userId, 'message_sent', {
             message_id: result?.messageId || null, id: row.id, to: String(to).replace(/[^0-9]/g, ''), instance_id: instance.id,
@@ -573,3 +581,6 @@ function contactsPage(rows: Record<string, any>[], limit: number, page: number |
     pagination: { limit, ...(page ? { page } : {}), has_more: hasMore, next_cursor: nextCursor },
   }
 }
+
+// Message logs (Dashboard → Logs): failed send / otp requests of an authenticated caller.
+export default withApiSendLog(req => `/api/v1/${String(req.query.action || '')}`, handler, req => req.method === 'POST' && ['send', 'otp'].includes(String(req.query.action || '')))

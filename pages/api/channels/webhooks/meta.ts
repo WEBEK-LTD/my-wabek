@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { safeEqual } from '@/lib/security'
 import { verifyMetaSignature } from '@/lib/whatsapp'
+import { platformKey, platformKeys } from '@/lib/platform-keys'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { parseMetaWebhook } from '@/lib/channels/core'
 import { applyMetaReceipt, handleChannelInbound, metaAccounts } from '@/lib/channels/server'
@@ -18,7 +19,8 @@ const BUDGET_MS = 8000
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'GET') {
-    const verify = process.env.META_CHANNELS_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || ''
+    const k = await platformKeys(['META_CHANNELS_VERIFY_TOKEN', 'WHATSAPP_WEBHOOK_VERIFY_TOKEN'] as const)
+    const verify = k.META_CHANNELS_VERIFY_TOKEN || k.WHATSAPP_WEBHOOK_VERIFY_TOKEN
     const q = req.query
     if (q['hub.mode'] === 'subscribe' && verify && safeEqual(String(q['hub.verify_token'] || ''), verify)) {
       return res.status(200).send(String(q['hub.challenge'] || ''))
@@ -30,8 +32,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let raw: Buffer
   try { raw = await readRawBody(req, 5 * 1024 * 1024) } catch { return res.status(413).json({ error: 'Payload too large' }) }
   // A separate channels app signs with its own secret; the shared one with META_APP_SECRET(S).
-  const own = process.env.META_CHANNELS_APP_SECRET
-  let sig: 'valid' | 'invalid' | 'unconfigured' = verifyMetaSignature(raw, req.headers['x-hub-signature-256'])
+  const own = await platformKey('META_CHANNELS_APP_SECRET')
+  let sig: 'valid' | 'invalid' | 'unconfigured' = await verifyMetaSignature(raw, req.headers['x-hub-signature-256'])
   if (sig !== 'valid' && own) {
     const { createHmac } = await import('crypto')
     const header = String(req.headers['x-hub-signature-256'] || '')

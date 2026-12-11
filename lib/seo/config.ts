@@ -7,6 +7,9 @@
  * normalised by `normalizeSeoConfig` into a PublicSeoConfig that only holds
  * non-secret values, so it can be passed to the browser.
  */
+import { settingsObject } from './settings-repair'
+import { DEFAULT_TITLE_TEMPLATE, SITE_DEFAULTS, type PageMeta } from './site-defaults'
+
 export const SEO_LANGS = ['ar', 'en', 'fr', 'tr'] as const
 export type SeoLang = typeof SEO_LANGS[number]
 /** Public pages are rendered in Arabic when the URL names no language. */
@@ -14,6 +17,15 @@ export const DEFAULT_SEO_LANG: SeoLang = 'ar'
 export const OG_LOCALE: Record<SeoLang, string> = { ar: 'ar_AR', en: 'en_US', fr: 'fr_FR', tr: 'tr_TR' }
 export const DEFAULT_SITE_URL = 'https://waabek.com'
 export const DEFAULT_SITE_NAME = 'WABEK'
+export const DEFAULT_LEGAL_NAME = 'WEBEK LTD'
+export const DEFAULT_ORG_EMAIL = 'support@waabek.com'
+
+/** Built-in 1200×630 share image per language (public/og, made by scripts/seo/og-image.mjs). */
+export const DEFAULT_OG_IMAGE: Record<SeoLang, string> = {
+  ar: '/og/wabek-og-ar.jpg', en: '/og/wabek-og-en.jpg', fr: '/og/wabek-og-fr.jpg', tr: '/og/wabek-og-tr.jpg',
+}
+/** The old default that never existed on the site (404): treated as "not set". */
+export const BROKEN_OG_IMAGES = ['https://waabek.com/og-image.jpg', 'https://waabek.com/og-image.png', '/og-image.jpg', '/og-image.png']
 
 export const isSeoLang = (v: unknown): v is SeoLang => typeof v === 'string' && (SEO_LANGS as readonly string[]).includes(v)
 
@@ -45,13 +57,17 @@ export function langUrl(siteUrl: string, path: string, lang: SeoLang | null): st
 
 /** Never indexed and never a redirect source (also disallowed in the default robots.txt). */
 const PRIVATE_RE = /^\/(dashboard|admin|api|auth|_next|l|wix-setup)(\/|$)/
+/** Sent with `X-Robots-Tag: noindex` (next.config.js headers): app shells, API and sign-in screens. */
+export const NOINDEX_PATH_PREFIXES = ['/dashboard', '/admin', '/api', '/auth'] as const
 export const isPrivatePath = (path: string) => PRIVATE_RE.test(path)
 
 export function defaultRobotsTxt(siteUrl: string): string {
   const base = (siteUrl || DEFAULT_SITE_URL).replace(/\/+$/, '')
   return [
+    '# WABEK robots.txt: public pages, docs and assets are open; the app, API and sign-in are not.',
     'User-agent: *',
     'Allow: /',
+    'Allow: /_next/static/',
     'Disallow: /dashboard/',
     'Disallow: /admin/',
     'Disallow: /api/',
@@ -102,6 +118,13 @@ export interface PublicSeoConfig {
   siteUrl: string
   siteName: string
   titleTemplate: string
+  /**
+   * Code defaults (lib/seo/page-meta.ts) of the pages this config is used for: set by withSeo
+   * for the rendered page only, so the browser never downloads the whole table.
+   */
+  pageDefaults?: Record<string, PageMeta>
+  /** Title template per language (falls back to `titleTemplate`). */
+  titleTemplates: Partial<Record<SeoLang, string>>
   /** Default title/description per language (fallbacks for pages that set none). */
   defaults: Record<SeoLang, { title: string; description: string }>
   ogImage: string
@@ -112,7 +135,7 @@ export interface PublicSeoConfig {
   analytics: { ga4: string; gtm: string; metaPixel: string; hotjar: string; clarity: string }
   /** 'banner': analytics load only after the visitor accepts the cookie banner. */
   consent: 'none' | 'banner'
-  organization: { name: string; logo: string; sameAs: string[]; email: string; phone: string }
+  organization: { name: string; legalName: string; logo: string; sameAs: string[]; email: string; phone: string }
   /** Custom JSON-LD saved in the admin (homepage), validated JSON strings. */
   schemas: Record<string, string>
   customHead: CustomHeadTag[]
@@ -240,20 +263,30 @@ export function normalizePages(v: unknown): Record<string, PageOverride> {
 export interface RawSeoSettings { seo?: unknown; webmaster?: unknown; brand?: unknown; pages?: unknown }
 
 export function normalizeSeoConfig(raw: RawSeoSettings, envSiteUrl?: string): PublicSeoConfig {
-  const seo = isObj(raw.seo) ? raw.seo : {}
-  const web = isObj(raw.webmaster) ? raw.webmaster : {}
-  const brand = isObj(raw.brand) ? raw.brand : {}
+  // Stored values may be JSON text or carry character keys (see settings-repair.ts).
+  const seo = settingsObject(raw.seo)
+  const web = settingsObject(raw.webmaster)
+  const brand = settingsObject(raw.brand)
 
   const siteUrl = cleanOrigin(seo.canonical) || cleanOrigin(envSiteUrl) || DEFAULT_SITE_URL
   const siteName = str(seo.site_name, 80) || str(brand.app_name, 80) || DEFAULT_SITE_NAME
 
+  // Per-language defaults saved in the admin, else the code defaults of that language. The
+  // single-language legacy fields (site_title / site_description) are a last resort only: they
+  // were one English text served to every language.
   const legacyTitle = str(seo.site_title, 200) || str(seo.meta_title, 200)
   const legacyDesc = str(seo.site_description, 400) || str(seo.meta_description, 400)
   const i18n = isObj(seo.i18n) ? seo.i18n : {}
   const defaults = {} as PublicSeoConfig['defaults']
+  const titleTemplates: PublicSeoConfig['titleTemplates'] = {}
   for (const l of SEO_LANGS) {
     const d = isObj(i18n[l]) ? (i18n[l] as Obj) : {}
-    defaults[l] = { title: str(d.title, 200) || legacyTitle, description: str(d.description, 400) || legacyDesc }
+    defaults[l] = {
+      title: str(d.title, 200) || SITE_DEFAULTS[l].title || legacyTitle,
+      description: str(d.description, 400) || SITE_DEFAULTS[l].description || legacyDesc,
+    }
+    const tl = str(d.template, 120)
+    if (tl.includes('%page%')) titleTemplates[l] = tl
   }
 
   const schemas: Record<string, string> = {}
@@ -269,9 +302,10 @@ export function normalizeSeoConfig(raw: RawSeoSettings, envSiteUrl?: string): Pu
   return {
     siteUrl,
     siteName,
-    titleTemplate: tpl.includes('%page%') ? tpl : '%page% | %site%',
+    titleTemplate: tpl.includes('%page%') ? tpl : DEFAULT_TITLE_TEMPLATE,
+    titleTemplates,
     defaults,
-    ogImage: cleanUrl(seo.og_image, true),
+    ogImage: BROKEN_OG_IMAGES.includes(str(seo.og_image, 2000)) ? '' : cleanUrl(seo.og_image, true),
     twitterHandle: /^@?[A-Za-z0-9_]{1,15}$/.test(str(seo.twitter_handle, 20)) ? '@' + str(seo.twitter_handle, 20).replace(/^@/, '') : '',
     twitterCard: seo.twitter_card === 'summary' ? 'summary' : 'summary_large_image',
     indexSite: seo.index_site !== false,
@@ -292,14 +326,15 @@ export function normalizeSeoConfig(raw: RawSeoSettings, envSiteUrl?: string): Pu
     consent: seo.consent_mode === 'banner' ? 'banner' : 'none',
     organization: {
       name: str(seo.org_name, 120) || siteName,
+      legalName: str(seo.org_legal_name, 160) || DEFAULT_LEGAL_NAME,
       logo: cleanUrl(seo.org_logo, true) || cleanUrl(brand.logo_url) || '/brand/logo-mark-512.png',
       sameAs,
-      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str(seo.org_email, 200)) ? str(seo.org_email, 200) : '',
+      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str(seo.org_email, 200)) ? str(seo.org_email, 200) : DEFAULT_ORG_EMAIL,
       phone: /^\+?[0-9 ()-]{6,24}$/.test(str(seo.org_phone, 30)) ? str(seo.org_phone, 30) : '',
     },
     schemas,
     customHead: parseCustomHead(str(seo.custom_head, 10000) || str(seo.custom_head_code, 10000)),
-    pages: normalizePages(raw.pages),
+    pages: normalizePages(settingsObject(raw.pages)),
     logo: cleanUrl(brand.logo_url) || '',
     favicon: cleanUrl(brand.favicon_url) || smallDataImage(brand.favicon_url),
   }
@@ -311,6 +346,9 @@ export function absUrl(siteUrl: string, u: string): string {
   if (/^https?:\/\//i.test(u)) return u
   return siteUrl.replace(/\/+$/, '') + (u.startsWith('/') ? u : '/' + u)
 }
+
+/** Title template for a language. */
+export const titleTemplateFor = (c: PublicSeoConfig, lang: SeoLang) => (c.titleTemplates && c.titleTemplates[lang]) || c.titleTemplate
 
 /** `%page% | %site%` → "Pricing | WABEK". */
 export function applyTitleTemplate(template: string, page: string, site: string): string {

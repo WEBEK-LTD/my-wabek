@@ -21,10 +21,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const [settings, plan, inst] = await Promise.all([
       loadSettings(ctx.ownerId),
       getGrowthPlan(ctx.ownerId),
-      supabaseAdmin().from('whatsapp_instances').select('id, name, phone_number, status, is_default, instance_type, type').eq('user_id', ctx.ownerId).order('created_at'),
+      supabaseAdmin().from('whatsapp_instances').select('id, display_name, phone_number, status, is_default, instance_type, type').eq('user_id', ctx.ownerId).order('created_at'),
     ])
     const instances = (inst.data || []).map(i => ({
-      id: i.id, name: i.name || null, phone: i.phone_number || null, connected: i.status === 'connected', is_default: !!i.is_default,
+      id: i.id, name: i.display_name || null, phone: i.phone_number || null, connected: i.status === 'connected', is_default: !!i.is_default,
       provider: resolveProvider(i),
     }))
     return res.status(200).json({ settings, plan, defaults: DEFAULT_TEXTS, instances, company: await companyName(ctx.ownerId, settings) })

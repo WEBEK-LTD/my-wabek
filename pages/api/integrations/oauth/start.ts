@@ -17,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const def = getProvider(req.body?.provider)
     const spec = def ? OAUTH_SPECS[def.id] : undefined
     if (!def || def.auth !== 'oauth' || !spec) return res.status(400).json({ error: 'Unknown provider', code: 'invalid_input' })
-    const client = oauthClientFor(def)
+    const client = await oauthClientFor(def)
     if (!client) return res.status(400).json({ error: `${def.name} is not configured on this server yet`, code: 'oauth_not_configured' })
     const importOnly = req.body?.import_only === true && def.id === 'zoho_crm'
     const gate = await integrationGate(user.userId, supabaseAdmin())

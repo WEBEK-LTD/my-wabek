@@ -13,7 +13,7 @@ import type { DB } from './server'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
-export async function flowsV1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string; actorId: string | null } | null> {
+export async function flowsV1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string; actorId: string | null; apiKeyId: string | null } | null> {
   if (handleCors(req, res)) return null
   if (!(await ipLimiter(req, res))) return null
   const auth = await authenticateApiKey(req, { allowJwt: true, route: '/api/v1/whatsapp-flows' })
@@ -25,7 +25,7 @@ export async function flowsV1Auth(req: NextApiRequest, res: NextApiResponse): Pr
   if (!apiKeyHasPermission(auth, perm)) { res.status(403).json(permissionDeniedError(perm)); return null }
   if (!(await apiAuthMemberCan(auth, 'lead_capture', String(req.method || 'GET')))) { res.status(403).json(MEMBER_FORBIDDEN_ERROR); return null }
   if (!(await hasOnboardingFeature(auth.userId, 'allow_wa_flows'))) { res.status(403).json(PLAN_FEATURE_ERROR('allow_wa_flows')); return null }
-  return { db: supabaseAdmin(), userId: auth.userId, actorId: auth.actualUserId || auth.createdBy || null }
+  return { db: supabaseAdmin(), userId: auth.userId, actorId: auth.actualUserId || auth.createdBy || null, apiKeyId: auth.keyId || null }
 }
 
 /** Public shape of a flow (no builder internals). */

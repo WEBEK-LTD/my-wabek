@@ -1,4 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
+import { platformKeys } from '@/lib/platform-keys'
 import { verifyWixInstance, getWixInstanceParam, getLinkedUserId, wixAppConfigured } from '@/lib/wix-auth'
 import { createMetaOAuthState } from '@/lib/meta-oauth'
 import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
@@ -17,8 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const userId = await getLinkedUserId(wix.instanceId)
   if (!userId) return res.status(401).json({ error: 'Store not connected' })
 
-  const appId    = process.env.META_APP_ID
-  const configId = process.env.META_CONFIG_ID || ''
+  const { META_APP_ID: appId, META_CONFIG_ID: configId } = await platformKeys(['META_APP_ID', 'META_CONFIG_ID'] as const)
   if (!appId) return res.status(500).json({ error: 'META_APP_ID not configured' })
 
   const limit = await checkInstanceCreateAllowed(userId)

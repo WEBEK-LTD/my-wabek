@@ -33,7 +33,7 @@ export async function pushCodOrderToStore(db: Db, order: any, t: OrderTransition
   const stage = stageForCodOrder(String(order.status), t, order.status_reason === 'no_answer_cancelled' ? 'cancel' : undefined)
   if (!stage) return
   try {
-    await connector.pushOrderStatus(contextFor(row, db), rec.external_id, stage, { note })
+    await connector.pushOrderStatus(await contextFor(row, db), rec.external_id, stage, { note })
   } catch (e) {
     await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'order.status', status: 'error', externalId: rec.external_id, detail: errorText(e) })
     throw e

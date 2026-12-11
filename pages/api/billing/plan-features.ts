@@ -79,6 +79,8 @@ const NO_PLAN_FEATURES: Features = {
   allow_ai_videos: false,
   // Migration service (migration 321)
   allow_migration_service: false,
+  // Message logs (migration 377): the account's own sends
+  allow_message_logs: true,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -146,6 +148,8 @@ function planFeatures(plan: Record<string, any>): Features {
     // CRM voice & video (migration 310): explicit true only
     allow_voice_bot: plan.allow_voice_bot === true,
     allow_ai_videos: plan.allow_ai_videos === true,
+    // Message logs (migration 377); shown before the column exists (lib/message-logs/server.ts)
+    allow_message_logs: plan.allow_message_logs ?? true,
   }
 }
 

@@ -1,12 +1,13 @@
 // Governance sweep — called hourly by netlify/functions/governance-runner.mts
 // (x-cron-secret): scheduled backups, retention policies, expired recycle-bin
-// copies and SSO sign-in states.
+// copies, SSO sign-in states and message-log rows older than 90 days.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireCron } from '@/lib/security'
 import { runScheduledBackups } from '@/lib/governance/backup'
 import { runRetention } from '@/lib/governance/retention'
 import { purgeExpiredBin } from '@/lib/governance/recycle'
 import { purgeSsoStates } from '@/lib/governance/sso'
+import { purgeSendFailures } from '@/lib/message-logs/record'
 
 export const config = { maxDuration: 26 }
 
@@ -25,6 +26,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     step('retention', () => runRetention(now)),
     step('recycle-bin', () => purgeExpiredBin(now)),
     step('sso-states', () => purgeSsoStates(now)),
+    // Message logs: rejected sends are kept 90 days (migration 375).
+    step('message-send-failures', () => purgeSendFailures()),
   ])
   const backups = await step('backups', () => runScheduledBackups(now))
   return res.status(200).json({ ok: true, backups, retention, recycle_bin: bin })

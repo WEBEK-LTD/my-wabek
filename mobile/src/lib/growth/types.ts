@@ -30,8 +30,8 @@ export interface LeadForm { id: string; name: string; is_active: boolean; submis
 export interface LeadSubmission { id: string; contact_id: string | null; deal_id: string | null; data: Record<string, unknown>; page_url: string | null; utm: Record<string, string>; created_at: string; contact?: { id: string; name: string | null; phone: string } | null }
 export interface ChatSession { id: string; name: string | null; phone: string | null; email: string | null; question: string | null; status: string; page_url: string | null; created_at: string; handed_off_at: string | null; contact: { id: string; name: string | null; phone: string } | null }
 
-export interface WaLink { id: string; name: string; channel: string; code: string; source_label: string | null; prefilled_text: string | null; is_active: boolean; clicks?: number; clicks_count?: number; leads: number; messages: number; conversions: number; created_at: string }
-export interface WaNumber { id: string; name: string | null; display_name: string | null; phone_number: string | null; status: string; is_default: boolean }
+export interface WaLink { id: string; name: string; channel: string; code: string; source_label: string | null; prefilled_text: string | null; share_title?: string | null; share_description?: string | null; share_image_url?: string | null; is_active: boolean; clicks?: number; clicks_count?: number; leads: number; messages: number; conversions: number; created_at: string }
+export interface WaNumber { id: string; name: string | null; display_name: string | null; phone_number: string | null; status: string; is_default: boolean; channel?: string }
 
 export interface PortalSettings { enabled: boolean; slug: string | null; business_name: string | null; sections?: Record<string, boolean> | null }
 export interface PortalActivity { id: string; kind: string; created_at: string; contact: { name: string | null; phone: string } | null }

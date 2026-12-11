@@ -26,7 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       accounts: accounts.map(publicAccount),
       usage: { used: accounts.length, max },
       platform: {
-        meta: !!metaAppConfig(),
+        meta: !!(await metaAppConfig()),
         meta_webhook_url: `${appBaseUrl()}/api/channels/webhooks/meta`,
         meta_redirect_uri: metaRedirectUri(),
       },

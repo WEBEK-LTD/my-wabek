@@ -81,7 +81,7 @@ export async function runSchedulingJobs(db: DB, now = Date.now()): Promise<Recor
 
   await step('waitlist', () => expireOffers(db, settingsOf))
 
-  if (googleConfig() && new Date(now).getUTCMinutes() % 10 === 3) {
+  if ((await googleConfig()) && new Date(now).getUTCMinutes() % 10 === 3) {
     await step('google', async () => {
       const { data, error } = await db.from('appointment_staff').select('id, user_id, google_refresh_token, google_calendar_id, google_synced_at')
         .not('google_refresh_token', 'is', null).eq('is_active', true).order('google_synced_at', { ascending: true, nullsFirst: true }).limit(30)
