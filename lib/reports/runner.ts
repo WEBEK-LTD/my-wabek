@@ -133,7 +133,7 @@ export async function deliverBrief(db: DB, ownerId: string, s: SubRow, person: P
     appointments: fmtNum(src.appointments_today, lang), hot: fmtNum(src.hot_leads, lang), unanswered: fmtNum(src.unanswered, lang),
   }
   const actions = manager ? day.suggestions.map(x => suggestionText(x, lang)) : []
-  const link = '/dashboard/reports/my-day'
+  const link = '/dashboard/my-day'
   const url = `${appBaseUrl()}${link}`
   const out: Partial<Record<Channel, ChannelResult>> = {}
   if (want(s, 'in_app')) {

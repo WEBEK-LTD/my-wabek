@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from 'react-query'
 import axios from 'axios'
@@ -10,6 +10,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Avatar, Button, Card, CardHeader, EmptyState, PageHeader, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
 import { ErrorCard, useFmt } from '@/components/reports/shared'
+import { SubscriptionForm, type Sub } from '@/components/reports/SubscriptionForm'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/reports/myday'
 import common from '@/locales/dashboard/reports/common'
@@ -21,7 +22,7 @@ interface Resp {
   team: { totals: Omit<PersonDay, 'member_id' | 'name'> & { unanswered_unassigned: number }; people: (PersonDay & { role: string })[]; suggestions: Suggestion[] } | null
   settings: { unanswered_after_min: number; hot_lead_score: number }
 }
-interface Subs { brief: { enabled: boolean; hour: number; channels: string[] } }
+interface Subs { brief: Sub; plan: { brief: boolean }; profile: { phone: string | null } }
 
 export default function MyDayPage() {
   const { t, fmtDate } = useT(messages)
@@ -40,6 +41,7 @@ export default function MyDayPage() {
   const greeting = t(h < 12 ? 'greeting_morning' : h < 18 ? 'greeting_afternoon' : 'greeting_evening', { name })
   const nothing = m && !m.tasks_today && !m.tasks_overdue && !m.appointments_today && !m.unanswered && !m.hot_leads
   const brief = subs.data?.brief
+  const [editSub, setEditSub] = useState(false)
 
   return (
     <DashboardLayout title={t('page_title')}>
@@ -115,7 +117,12 @@ export default function MyDayPage() {
                     {brief?.enabled ? t('subscribe_on', { hour: String(brief.hour).padStart(2, '0'), channels: brief.channels.map(c => t(`ch_${c}` as 'ch_push')).join(t('list_sep')) }) : t('subscribe_desc')}
                   </p>
                 </div>
-                <Button href="/dashboard/reports/settings#brief" variant="secondary" size="sm" icon={brief?.enabled ? undefined : BellAlertIcon}>{t('subscribe_cta')}</Button>
+                {subs.data?.plan.brief && <Button variant="secondary" size="sm" aria-expanded={editSub} onClick={() => setEditSub(v => !v)}>{t('subscribe_cta')}</Button>}
+              </Card>
+            )}
+            {!q.isLoading && editSub && subs.data && (
+              <Card id="brief">
+                <SubscriptionForm kind="brief" sub={subs.data.brief} profile={subs.data.profile} onSaved={() => { void subs.refetch(); setEditSub(false) }} />
               </Card>
             )}
             {q.isLoading && <Skeleton className="h-40 rounded-panel" />}
