@@ -1,7 +1,7 @@
 // Setup-guide data (GET /api/onboarding) + its mutations, shared by the wizard and the home widget.
 import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
-import type { OnboardingOverview, WizardStep } from '@/lib/onboarding/state'
+import type { OnboardingOverview, WizardStep } from '@/lib/onboarding/steps'
 import type { PackId } from '@/lib/onboarding/packs/types'
 
 export function useOnboarding(enabled = true) {

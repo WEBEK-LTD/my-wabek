@@ -32,7 +32,7 @@ const LANGS: PackLang[] = ['en', 'ar', 'fr', 'tr']
 export function PackPreview({ packId, open, onClose, canManage, defaultLang }: {
   packId: PackId | null; open: boolean; onClose: () => void; canManage: boolean; defaultLang: PackLang
 }) {
-  const { t, fmtNumber } = useT(messages)
+  const { t, fmtNumber, isRTL } = useT(messages)
   const qc = useQueryClient()
   const [lang, setLang] = useState<PackLang>(defaultLang)
   const [busy, setBusy] = useState<'apply' | 'uninstall' | null>(null)
@@ -92,6 +92,8 @@ export function PackPreview({ packId, open, onClose, canManage, defaultLang }: {
   const detailFor = (i: PlannedItem) => {
     if (i.kind === 'lifecycle') return i.action === 'adopt' ? t('lifecycle_kept', { label: i.detail || '' }) : t('lifecycle_from', { label: i.label })
     if (i.kind === 'appointment_service') return t('minutes', { n: fmtNumber(Number(i.detail) || 0) })
+    if (i.kind === 'field' && i.detail && ['text', 'number', 'date', 'currency'].includes(i.detail)) return t(`ft_${i.detail}` as Key)
+    if (i.kind === 'pipeline' && isRTL) return i.detail?.replace(/→/g, '←')
     return i.detail
   }
 
@@ -159,7 +161,7 @@ export function PackPreview({ packId, open, onClose, canManage, defaultLang }: {
                   <section key={g.kind} className="flex flex-col gap-2">
                     <h3 className="eyebrow">{t(`k_${g.kind}` as Key)}</h3>
                     {g.kind === 'message_template' && <p className="text-[12.5px] text-muted">{t('tpl_hint')}</p>}
-                    <ul className={cn('grid gap-2', g.kind === 'tag' ? 'flex flex-wrap' : 'sm:grid-cols-2')}>
+                    <ul className={g.kind === 'tag' ? 'flex flex-wrap gap-2' : 'grid gap-2 sm:grid-cols-2'}>
                       {g.items.map(i => g.kind === 'tag' ? (
                         <li key={i.key}><span className="inline-flex items-center rounded-full border border-line bg-surface-2 px-2.5 py-1 text-[12.5px] text-body" dir="auto">#{i.label}</span></li>
                       ) : (

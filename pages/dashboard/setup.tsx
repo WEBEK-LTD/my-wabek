@@ -19,7 +19,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/onboarding/setup'
 import { PACK_LIST, PACKS } from '@/lib/onboarding/packs'
 import type { PackId, PackLang } from '@/lib/onboarding/packs/types'
-import { WIZARD_STEPS, type WizardStep } from '@/lib/onboarding/state'
+import { WIZARD_STEPS, type WizardStep } from '@/lib/onboarding/steps'
 
 type Key = keyof typeof messages.en
 type Step = WizardStep | 'done'
@@ -129,7 +129,7 @@ export default function SetupGuidePage() {
                   const it = s !== 'done' ? item(s) : null
                   const active = s === step
                   return (
-                    <li key={s} className="shrink-0 lg:shrink">
+                    <li key={s} className="shrink-0 lg:shrink" ref={el => { if (active && el && typeof window !== 'undefined' && window.innerWidth < 1024) el.scrollIntoView({ block: 'nearest', inline: 'center' }) }}>
                       <button type="button" onClick={() => go(s)} aria-current={active ? 'step' : undefined}
                         className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start transition', active ? 'bg-chip text-ink' : 'text-body hover:bg-surface-2')}>
                         <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold',

@@ -3,6 +3,12 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    ft_text: 'Text', ft_number: 'Number', ft_date: 'Date', ft_currency: 'Amount', ft_select: 'Choice',
+    lw_title: 'Lifecycle wording',
+    lw_desc: 'Your own words for the six customer stages. Leave a field empty to use the default. Templates fill only empty ones.',
+    lw_save: 'Save wording',
+    lw_saved: 'Lifecycle wording saved.',
+    lw_error: 'Could not save. Try again.',
     eyebrow: 'CRM',
     title: 'Industry templates',
     description: 'Start from a ready-made setup for your business: pipeline and stages, contact fields, lifecycle wording, quick replies, message templates, automations, services and help articles. Preview everything before you apply it.',
@@ -56,6 +62,12 @@ export default defineMessages({
     lifecycle_kept: 'You already call it “{label}”',
   },
   ar: {
+    ft_text: 'نص', ft_number: 'رقم', ft_date: 'تاريخ', ft_currency: 'مبلغ', ft_select: 'اختيار',
+    lw_title: 'تسميات مراحل العميل',
+    lw_desc: 'كلماتك الخاصة لمراحل العميل الست. اترك الحقل فارغًا لاستخدام التسمية الافتراضية. لا تملأ القوالب إلا الحقول الفارغة.',
+    lw_save: 'حفظ التسميات',
+    lw_saved: 'تم حفظ التسميات.',
+    lw_error: 'تعذّر الحفظ. حاول مرة أخرى.',
     eyebrow: 'إدارة العملاء',
     title: 'قوالب القطاعات',
     description: 'ابدأ بإعداد جاهز لنشاطك: مسار المبيعات ومراحله، حقول جهات الاتصال، تسميات مراحل العميل، الردود السريعة، قوالب الرسائل، الأتمتة، الخدمات ومقالات المساعدة. اطّلع على كل شيء قبل التطبيق.',
@@ -109,6 +121,12 @@ export default defineMessages({
     lifecycle_kept: 'تسميها بالفعل «{label}»',
   },
   fr: {
+    ft_text: 'Texte', ft_number: 'Nombre', ft_date: 'Date', ft_currency: 'Montant', ft_select: 'Choix',
+    lw_title: 'Libellés du cycle de vie',
+    lw_desc: 'Vos propres mots pour les six étapes client. Laissez vide pour le libellé par défaut. Les modèles ne remplissent que les champs vides.',
+    lw_save: 'Enregistrer',
+    lw_saved: 'Libellés enregistrés.',
+    lw_error: 'Enregistrement impossible. Réessayez.',
     eyebrow: 'CRM',
     title: 'Modèles par secteur',
     description: 'Partez d’une configuration prête pour votre activité : pipeline et étapes, champs de contact, libellés du cycle de vie, réponses rapides, modèles de messages, automatisations, services et articles d’aide. Prévisualisez tout avant d’appliquer.',
@@ -162,6 +180,12 @@ export default defineMessages({
     lifecycle_kept: 'Vous l’appelez déjà « {label} »',
   },
   tr: {
+    ft_text: 'Metin', ft_number: 'Sayı', ft_date: 'Tarih', ft_currency: 'Tutar', ft_select: 'Seçim',
+    lw_title: 'Yaşam döngüsü adları',
+    lw_desc: 'Altı müşteri aşaması için kendi kelimeleriniz. Varsayılanı kullanmak için boş bırakın. Şablonlar yalnızca boş olanları doldurur.',
+    lw_save: 'Kaydet',
+    lw_saved: 'Adlar kaydedildi.',
+    lw_error: 'Kaydedilemedi. Tekrar deneyin.',
     eyebrow: 'CRM',
     title: 'Sektör şablonları',
     description: 'İşletmeniz için hazır bir kurulumla başlayın: satış süreci ve aşamaları, kişi alanları, yaşam döngüsü adları, hızlı yanıtlar, mesaj şablonları, otomasyonlar, hizmetler ve yardım makaleleri. Uygulamadan önce hepsini önizleyin.',

@@ -8,6 +8,7 @@ import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@/components/ui'
 import { PackIcon } from '@/components/onboarding/PackIcon'
 import { PackPreview } from '@/components/onboarding/PackPreview'
+import { LifecycleWording } from '@/components/onboarding/LifecycleWording'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/onboarding/templates'
 import type { PackSummary } from '@/lib/onboarding/packs'
@@ -20,7 +21,7 @@ const COUNT_KEYS = ['pipelines', 'stages', 'fields', 'quick_replies', 'message_t
 
 export default function IndustryTemplatesPage() {
   const { t, lang, fmtNumber } = useT(messages)
-  const { me, isOwner } = usePermissions()
+  const { me, isOwner, can } = usePermissions()
   const canManage = isOwner || (me as { member_role?: string } | null)?.member_role === 'admin'
   const uiLang: PackLang = lang === 'ar' || lang === 'fr' || lang === 'tr' ? lang : 'en'
   const [open, setOpen] = useState<PackId | null>(null)
@@ -71,6 +72,7 @@ export default function IndustryTemplatesPage() {
             })}
           </ul>
         )}
+        {q.data?.migrated && <LifecycleWording canEdit={can('crm', 'edit')} />}
       </div>
       <PackPreview packId={open} open={!!open} onClose={() => setOpen(null)} canManage={canManage} defaultLang={uiLang} />
     </DashboardLayout>

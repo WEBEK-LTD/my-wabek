@@ -9,7 +9,7 @@ import { BeakerIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { ProgressBar, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/onboarding/setup'
-import type { OnboardingOverview } from '@/lib/onboarding/state'
+import type { OnboardingOverview } from '@/lib/onboarding/steps'
 import { useOnboarding } from './useOnboarding'
 
 type Key = keyof typeof messages.en
@@ -69,7 +69,7 @@ export function OnboardingChecklist({ data, brand, canManage }: { data: Onboardi
       {hasSample && (
         <div className="flex flex-wrap items-center gap-3 rounded-panel border border-dashed border-amber-400/60 bg-amber-50/70 px-4 py-3 text-[13px] dark:border-amber-400/30 dark:bg-amber-400/[0.06]">
           <BeakerIcon className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden="true" />
-          <span className="min-w-0 flex-1 text-body">{t('w_sample')} {t('sample_has', { contacts: data.sample.contacts, deals: data.sample.deals })}</span>
+          <span className="min-w-0 flex-1 text-body">{t('sample_has', { contacts: data.sample.contacts, deals: data.sample.deals })}</span>
           {canManage && <button type="button" onClick={removeSample} disabled={busy} className="font-semibold text-amber-700 hover:underline disabled:opacity-60 dark:text-amber-300">{t('w_sample_remove')}</button>}
         </div>
       )}
