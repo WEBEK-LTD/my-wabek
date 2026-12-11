@@ -26,6 +26,8 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'insights',     // CRM insights: churn, forecast, RFM segments, CLV, photo product match
+  'b2b',          // CRM B2B: companies, custom objects, branches & regions
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -191,3 +193,13 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── CRM insights & B2B (crm/insights-b2b) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/crm/insights': 'insights',
+  '/dashboard/crm/companies': 'b2b',
+  '/dashboard/crm/objects': 'b2b',
+  '/dashboard/crm/branches': 'b2b',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.insights = 'view'
+PRESET_MAPS.support.b2b = 'edit'
+PRESET_MAPS.support.insights = 'view'

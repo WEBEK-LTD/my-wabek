@@ -544,6 +544,17 @@ const tr: Record<string, string> = {
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
+  // CRM insights & B2B (crm/insights-b2b)
+  sub_crm_insights: 'Müşteri analizleri',
+  sub_crm_companies: 'Şirketler',
+  sub_crm_objects: 'Özel nesneler',
+  sub_crm_branches: 'Şubeler',
+  feature_allow_churn_forecast: 'Kayıp tahmini ve gelir öngörüsü',
+  feature_allow_rfm: 'RFM segmentleri ve müşteri yaşam boyu değeri',
+  feature_allow_photo_reco: 'Müşteri fotoğrafından ürün önerisi',
+  feature_allow_companies: 'Şirketler (B2B)',
+  feature_allow_custom_objects: 'Özel nesneler',
+  feature_allow_branches: 'Şubeler ve bölgeler',
 }
 
 export default tr

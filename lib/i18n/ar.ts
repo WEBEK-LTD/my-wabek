@@ -544,6 +544,17 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // CRM insights & B2B (crm/insights-b2b)
+  sub_crm_insights: 'تحليلات العملاء',
+  sub_crm_companies: 'الشركات',
+  sub_crm_objects: 'الكائنات المخصّصة',
+  sub_crm_branches: 'الفروع',
+  feature_allow_churn_forecast: 'توقّع فقد العملاء والإيرادات',
+  feature_allow_rfm: 'شرائح RFM والقيمة الدائمة للعميل',
+  feature_allow_photo_reco: 'اقتراح المنتجات من صورة العميل',
+  feature_allow_companies: 'الشركات (B2B)',
+  feature_allow_custom_objects: 'الكائنات المخصّصة',
+  feature_allow_branches: 'الفروع والمناطق',
 }
 
 export default ar

@@ -554,6 +554,17 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  // CRM insights & B2B (crm/insights-b2b)
+  sub_crm_insights: 'Customer insights',
+  sub_crm_companies: 'Companies',
+  sub_crm_objects: 'Custom objects',
+  sub_crm_branches: 'Branches',
+  feature_allow_churn_forecast: 'Churn prediction and revenue forecast',
+  feature_allow_rfm: 'RFM segments and customer lifetime value',
+  feature_allow_photo_reco: 'Product match from a customer photo',
+  feature_allow_companies: 'Companies (B2B)',
+  feature_allow_custom_objects: 'Custom objects',
+  feature_allow_branches: 'Branches and regions',
 }
 
 export default en
