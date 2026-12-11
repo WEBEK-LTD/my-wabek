@@ -42,7 +42,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[admin seo-data] load failed:', error.message)
       return res.status(500).json({ error: 'Failed to load' })
     }
-    return res.status(200).json({ data: data?.value || null })
+    // Older saves may hold JSON text: return the parsed value.
+    let value: unknown = data?.value ?? null
+    if (typeof value === 'string') { try { value = JSON.parse(value) } catch { /* keep the text */ } }
+    return res.status(200).json({ data: value || null })
   }
 
   if (req.method === 'POST') {
@@ -51,6 +54,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!key) return res.status(400).json({ error: 'Invalid type' })
     if (data === undefined || data === null) return res.status(400).json({ error: 'data is required' })
     // Redirects are live (middleware.ts): only valid rules are stored.
+    // Only JSON objects/arrays are stored (a string here would be read back as text).
+    if (typeof data !== 'object') return res.status(400).json({ error: 'data must be an object or array' })
     const value = type === 'redirects' ? normalizeRedirects(data) : data
     const { error } = await db.from('system_settings').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' })
     if (error) {

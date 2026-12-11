@@ -3,15 +3,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useAdminT, useApiError } from '../i18n'
-import { DEFAULT_COMPETITORS, DEFAULT_FORM, DEFAULT_TRACKING, PUBLIC_PAGES, SCHEMA_TEMPLATES } from './data'
+import { DEFAULT_FORM, PUBLIC_PAGES, SCHEMA_TEMPLATES } from './data'
+import { trackedKeywordDefaults } from '@/lib/seo/keywords'
+import { SETTING_FIELD_RE } from '@/lib/seo/settings-repair'
 import { DEFAULT_SITE_URL, cleanOrigin, type PageOverride, type SeoLang } from '@/lib/seo/config'
 import type { RedirectRule } from '@/lib/seo/redirects'
 import messages from '@/locales/admin/seo/actions'
 
 export type SeoForm = typeof DEFAULT_FORM & Record<string, any>
 export type Redirect = RedirectRule
-export interface TrackedKw { kw: string; target: string; tracked?: boolean }
-export interface Competitor { domain: string; name: string; da: number; traffic: number; keywords: number; backlinks: number }
+export interface TrackedKw { kw: string; target: string; tracked?: boolean; lang?: SeoLang; focus?: boolean }
+/** Competitor row: every figure is typed in by an admin from a third-party tool (never measured here). */
+export interface Competitor { domain: string; name: string; da: number; traffic: number; keywords: number; backlinks: number; source?: string; noted?: string }
 export type Webmaster = Record<string, string>
 /** Where audits fetch pages from: the configured site URL, or this deployment (preview / staging). */
 export type AuditBase = 'site' | 'current'
@@ -21,13 +24,16 @@ export const scoreKey = (path: string, lang: SeoLang | null) => (lang && lang !=
 
 const BATCH = 6
 
+/** Only real field names are kept and sent (never "0", "1"… from a value spread as a string). */
+const cleanFields = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => SETTING_FIELD_RE.test(k)))
+
 /**
  * All state and server calls of the SEO manager. Tabs receive the returned object.
  */
 export function useSeoAdmin() {
   const { t, tn } = useAdminT(messages)
   const apiError = useApiError()
-  const [tab, setTabState] = useState('overview')
+  const [tab, setTabState] = useState('doctor')
   const [pageScores, setPageScores] = useState<Record<string, any>>({})
   const [analyzing, setAnalyzing] = useState<string | null>(null)
   const [analyzeAll, setAnalyzeAll] = useState(false)
@@ -254,9 +260,10 @@ export function useSeoAdmin() {
 
   /* ── Rank tracking / competitors / redirects ── */
   const [rankHistory, setRankHistory] = useState<Record<string, Record<string, number>>>({})
-  const [trackingKws, setTrackingKws] = useState<TrackedKw[]>(DEFAULT_TRACKING)
+  const [trackingKws, setTrackingKws] = useState<TrackedKw[]>(() => trackedKeywordDefaults())
   const [newKw, setNewKw] = useState('')
-  const [competitors, setCompetitors] = useState<Competitor[]>(DEFAULT_COMPETITORS)
+  // No seed rows: competitor figures are only what an admin enters by hand.
+  const [competitors, setCompetitors] = useState<Competitor[]>([])
   const [newCompetitor, setNewCompetitor] = useState('')
   const [redirects, setRedirects] = useState<Redirect[]>([])
   const [savedRedirects, setSavedRedirects] = useState<Redirect[]>([])
@@ -340,18 +347,26 @@ export function useSeoAdmin() {
     setSpeedLoading(null)
   }
 
+  /** Settings from the server (also after a Doctor fix changed them). */
+  const loadSettings = () => axios.get('/api/admin/seo').then(r => {
+    const seo = r.data?.seo && typeof r.data.seo === 'object' && !Array.isArray(r.data.seo) ? r.data.seo : {}
+    setForm({ ...(DEFAULT_FORM as SeoForm), ...cleanFields(seo) })
+    setWebmaster(r.data?.webmaster || {})
+    setPages(r.data?.pages || {})
+    setRedirects(r.data?.redirects || [])
+    setSavedRedirects(r.data?.redirects || [])
+    setEnv(r.data?.env || {})
+    setFormLoaded(true)
+  })
+  const reload = () => {
+    loadSettings().catch(() => { /* the toast on first load covers errors */ })
+    loadSeoData('keywords').then(d => { if (Array.isArray(d)) setTrackingKws(d) })
+  }
+
   /* ── Initial load ── */
   useEffect(() => {
     const tasks: Promise<unknown>[] = [
-      axios.get('/api/admin/seo').then(r => {
-        if (r.data?.seo) setForm(f => ({ ...f, ...r.data.seo }))
-        setWebmaster(r.data?.webmaster || {})
-        setPages(r.data?.pages || {})
-        setRedirects(r.data?.redirects || [])
-        setSavedRedirects(r.data?.redirects || [])
-        setEnv(r.data?.env || {})
-        setFormLoaded(true)
-      }).catch(e => { setLoadError(true); toast.error(apiError(e, t('loadFailed'))) }),
+      loadSettings().catch(e => { setLoadError(true); toast.error(apiError(e, t('loadFailed'))) }),
       loadSeoData('page_scores').then(d => { if (d && typeof d === 'object') setPageScores(d) }),
       loadSeoData('crawl').then(d => {
         if (!d) return
@@ -403,7 +418,7 @@ export function useSeoAdmin() {
   const save = async (next?: SeoForm) => {
     setSaving(true)
     try {
-      await axios.put('/api/admin/seo', { seo: next || form })
+      await axios.put('/api/admin/seo', { seo: cleanFields(next || form) })
       toast.success(t('seoSettingsSaved'))
       return true
     } catch (e) { toast.error(apiError(e, t('saveFailed'))); return false }
@@ -533,7 +548,7 @@ export function useSeoAdmin() {
     setAiLoading(null)
   }
 
-  const trackKeyword = (kw: string, target = '/') => setTrackingKws(prev => (prev.some(t => t.kw === kw) ? prev : [...prev, { kw, target, tracked: true }]))
+  const trackKeyword = (kw: string, target = '/', lang?: SeoLang) => setTrackingKws(prev => (prev.some(t => t.kw === kw && (t.lang || null) === (lang || null)) ? prev : [...prev, { kw, target, tracked: true, ...(lang ? { lang } : {}) }]))
 
   /* ── Derived (for the selected audit language) ── */
   const analyzedEntries = useMemo(() => PUBLIC_PAGES
@@ -565,7 +580,7 @@ export function useSeoAdmin() {
   }
 
   return {
-    tab, setTab, form, setForm, formLoaded, loadError, saving, save, applyAndSave, siteUrl, env,
+    tab, setTab, form, setForm, formLoaded, loadError, saving, save, applyAndSave, siteUrl, env, reload,
     webmaster, setWebmaster, saveWebmaster, pages, setPages, savePages,
     auditLang, setAuditLang, auditBase, setAuditBase,
     pageScores, analyzing, analyzeAll, analyzePage, runAnalyzeAll, analyzed, avgScore, indexed, issues,

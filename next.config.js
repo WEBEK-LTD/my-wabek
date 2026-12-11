@@ -56,9 +56,16 @@ const nextConfig = {
       { key: 'Access-Control-Allow-Methods', value: 'GET,POST,PUT,DELETE,OPTIONS' },
       { key: 'Access-Control-Allow-Headers', value: 'Authorization, Content-Type, X-API-Key' },
     ]
+    // App shells, API and sign-in screens are never indexed (lib/seo/config NOINDEX_PATH_PREFIXES).
+    // /sitemap.xml and /robots.txt are rewrites to /api/…: headers match the requested path, so they keep theirs.
+    const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }]
     return [
       { source: '/api/v1/:path*', headers: publicCors },
       { source: '/api/gateway/:path*', headers: publicCors },
+      ...['/dashboard', '/admin', '/api', '/auth'].flatMap(p => [
+        { source: p, headers: noindex },
+        { source: `${p}/:path*`, headers: noindex },
+      ]),
     ]
   },
 }

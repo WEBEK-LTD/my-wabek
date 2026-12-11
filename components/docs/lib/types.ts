@@ -44,6 +44,8 @@ export interface DocPageData {
   sectionTitle: string
   html: string
   toc: TocItem[]
+  /** Last content change (git date, lib/seo/lastmod), for sitemap/TechArticle. */
+  modified?: string | null
 }
 
 export interface DocsCommonProps {

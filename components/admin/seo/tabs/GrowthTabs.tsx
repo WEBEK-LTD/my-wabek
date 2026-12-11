@@ -7,43 +7,65 @@ import { CheckCircleIcon } from '@heroicons/react/20/solid'
 import { Badge, Button, Input, Select, StatCard, Switch, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
 import { useAdminT } from '../../i18n'
 import { CopyButton, Notice } from '../../shared'
-import { KEYWORD_DATA, LONGTAIL } from '../data'
-import type { Redirect, SeoState } from '../useSeoAdmin'
+import { KEYWORD_MAP } from '@/lib/seo/keywords'
+import { SEO_LANGS, type SeoLang } from '@/lib/seo/config'
+import type { Competitor, Redirect, SeoState } from '../useSeoAdmin'
 import { matchRedirect, normalizeRedirect, redirectIssues } from '@/lib/seo/redirects'
-import { ListRow, SeoCard } from '../ui'
+import { LangPills, ListRow, SeoCard, usePageLabel } from '../ui'
 import messages from '@/locales/admin/seo/growth'
 
 const rankTone = (r: number | null) => (r == null ? 'text-muted' : r <= 10 ? 'text-success' : r <= 20 ? 'text-warning' : 'text-danger')
 
-/* ── Keywords ── */
+/* ── Keywords (the site's keyword map, real GSC data when connected) ── */
 export function KeywordsTab({ s }: { s: SeoState }) {
   const { t, fmtNumber } = useAdminT(messages)
+  const pageLabel = usePageLabel()
+  const [lang, setLang] = useState<SeoLang>('ar')
+  const gsc = (kw: string) => {
+    if (!s.gscData) return null
+    const k = kw.toLowerCase().trim()
+    return s.gscData.find((r: { query?: string }) => String(r.query).toLowerCase() === k) as { impressions?: number; position?: number } | undefined || null
+  }
+  const rows = Object.entries(KEYWORD_MAP).map(([path, byLang]) => ({ path, kws: byLang[lang] || [] })).filter(r => r.kws.length)
+  const trackAll = () => {
+    for (const r of rows) r.kws.forEach(kw => s.trackKeyword(kw, r.path, lang))
+    toast.success(t('addedRankTracker'))
+  }
   return (
-    <div className="grid gap-5 xl:grid-cols-5">
-      <SeoCard className="xl:col-span-3" padding="none" headerClassName="px-5 pt-5 sm:px-6" icon={KeyIcon} title={t('targetKeywordsPage')}
-        subtitle={t('volumeDifficultyManualEstimates')}>
-        <Table minWidth={520} dense caption={t('targetKeywords')}>
-          <THead><TR><TH>{t('keyword')}</TH><TH align="end">{t('monthlyVolumeEst')}</TH><TH align="end">{t('difficulty')}</TH><TH>{t('targetPage')}</TH><TH><span className="sr-only">{t('track')}</span></TH></TR></THead>
-          <TBody>
-            {KEYWORD_DATA.map(k => (
-              <TR key={k.kw}>
-                <TD><span dir="ltr" lang="en" className="text-ink">{k.kw}</span></TD>
-                <TD align="end"><span className="tabular font-mono text-xs text-success">{fmtNumber(k.vol)}</span></TD>
-                <TD align="end"><Badge size="sm" tone={k.diff < 25 ? 'success' : k.diff < 40 ? 'warning' : 'danger'}>{k.diff}</Badge></TD>
-                <TD><span dir="ltr" className="font-mono text-xs text-muted">{k.page}</span></TD>
-                <TD align="end"><Button size="xs" variant="ghost" icon={PlusIcon} disabled={s.trackingKws.some(t => t.kw === k.kw)} onClick={() => { s.trackKeyword(k.kw, k.page); toast.success(t('addedRankTracker')) }}>{t('track')}</Button></TD>
+    <SeoCard padding="none" headerClassName="px-5 pt-5 sm:px-6" icon={KeyIcon} title={t('kwMapTitle')} subtitle={t('kwMapHint')}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 sm:px-6">
+        <LangPills value={lang} onChange={setLang} langs={SEO_LANGS} label={t('language')} />
+        <Button size="sm" variant="secondary" icon={PlusIcon} onClick={trackAll}>{t('trackAllMap')}</Button>
+      </div>
+      <Table minWidth={640} dense caption={t('kwMapTitle')}>
+        <THead><TR><TH>{t('page')}</TH><TH>{t('keywords')}</TH><TH align="end">{t('impressions')}</TH><TH align="end">{t('position')}</TH></TR></THead>
+        <TBody>
+          {rows.map(r => {
+            const focus = gsc(r.kws[0])
+            return (
+              <TR key={r.path}>
+                <TD><p className="text-sm text-ink">{pageLabel({ path: r.path, label: r.path })}</p><p dir="ltr" className="text-start font-mono text-2xs text-muted">{r.path}</p></TD>
+                <TD>
+                  <div className="flex flex-wrap gap-1.5" lang={lang}>
+                    {r.kws.map((kw, i) => (
+                      <button key={kw} type="button" onClick={() => { s.trackKeyword(kw, r.path, lang); toast.success(t('addedRankTracker')) }}
+                        disabled={s.trackingKws.some(k => k.kw === kw && (k.lang || lang) === lang)}
+                        className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors disabled:cursor-default',
+                          i === 0 ? 'border-brand-teal bg-chip text-chip-ink' : 'border-line text-body hover:text-ink')}>
+                        <span dir="auto">{kw}</span>{i === 0 && <span className="text-2xs opacity-70">· {t('focus')}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </TD>
+                <TD align="end"><span className="tabular font-mono text-xs text-body">{focus?.impressions != null ? fmtNumber(focus.impressions) : '—'}</span></TD>
+                <TD align="end"><span className={cn('tabular font-mono text-xs', rankTone(focus?.position != null ? Math.round(focus.position) : null))}>{focus?.position != null ? '#' + Math.round(focus.position) : '—'}</span></TD>
               </TR>
-            ))}
-          </TBody>
-        </Table>
-        <p className="px-5 pb-5 text-xs text-muted sm:px-6">{t('difficulty25Easy25')}</p>
-      </SeoCard>
-      <SeoCard className="xl:col-span-2" icon={LightBulbIcon} title={t('longTailOpportunities')}>
-        <ul className="space-y-1.5">
-          {LONGTAIL.map(kw => <li key={kw}><ListRow end={<CopyButton text={kw} />}><span dir="ltr" lang="en" className="block text-start text-xs text-ink">{kw}</span></ListRow></li>)}
-        </ul>
-      </SeoCard>
-    </div>
+            )
+          })}
+        </TBody>
+      </Table>
+      <p className="px-5 pb-5 text-xs text-muted sm:px-6">{s.gscData ? t('realPositionsSearchConsole') : t('connectSearchConsoleLoad')}</p>
+    </SeoCard>
   )
 }
 
@@ -78,15 +100,15 @@ export function RankTab({ s }: { s: SeoState }) {
             {s.trackingKws.map((k, i) => {
               const r = ranks[i]
               return (
-                <li key={k.kw + i}>
+                <li key={k.kw + (k.lang || '') + i}>
                   <ListRow end={
                     <div className="flex items-center gap-3">
                       {r ? <span className={cn('tabular text-lg font-bold', rankTone(r))} dir="ltr">#{r}</span> : <span className="text-xs text-muted">{s.gscData ? t('notRanking') : '—'}</span>}
                       <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('remove', { kw: k.kw })} onClick={() => s.setTrackingKws(prev => prev.filter((_, j) => j !== i))} />
                     </div>
                   }>
-                    <p dir="ltr" lang="en" className="text-start text-sm text-ink">{k.kw}</p>
-                    <p dir="ltr" className="text-start font-mono text-2xs text-muted">{k.target}</p>
+                    <p dir="auto" lang={k.lang} className="text-start text-sm text-ink">{k.kw}</p>
+                    <p dir="ltr" className="text-start font-mono text-2xs text-muted">{k.target}{k.lang ? ` · ${k.lang}` : ''}</p>
                   </ListRow>
                 </li>
               )
@@ -113,8 +135,8 @@ export function RankTab({ s }: { s: SeoState }) {
                     const last = [...rs].reverse().find(r => r !== null)
                     const trend = first && last ? first - last : 0
                     return (
-                      <TR key={k.kw}>
-                        <TD><span dir="ltr" lang="en" className="block max-w-[160px] truncate text-xs text-ink">{k.kw}</span></TD>
+                      <TR key={k.kw + (k.lang || '')}>
+                        <TD><span dir="auto" lang={k.lang} className="block max-w-[160px] truncate text-xs text-ink">{k.kw}</span></TD>
                         {rs.map((r, i) => <TD key={i} align="end"><span className={cn('tabular font-mono text-xs', rankTone(r))} dir="ltr">{r ? '#' + r : '—'}</span></TD>)}
                         <TD align="end"><span className={cn('tabular font-mono text-xs', trend > 0 ? 'text-success' : trend < 0 ? 'text-danger' : 'text-muted')} dir="ltr">{trend === 0 ? '—' : (trend > 0 ? '▲' : '▼') + Math.abs(trend)}</span></TD>
                       </TR>
@@ -131,67 +153,45 @@ export function RankTab({ s }: { s: SeoState }) {
   )
 }
 
-/* ── Competitors ── */
+/* ── Competitors (internal; every figure typed in by an admin) ── */
 export function CompetitorsTab({ s }: { s: SeoState }) {
-  const { t, fmtNumber } = useAdminT(messages)
-  const best = useMemo(() => ({
-    da: Math.max(0, ...s.competitors.map(c => c.da || 0)),
-    traffic: Math.max(0, ...s.competitors.map(c => c.traffic || 0)),
-    keywords: Math.max(0, ...s.competitors.map(c => c.keywords || 0)),
-    backlinks: Math.max(0, ...s.competitors.map(c => c.backlinks || 0)),
-  }), [s.competitors])
-  const gaps = [
-    { label: t('domainAuthority'), v: best.da, tip: t('buildBacklinksHighDa') },
-    { label: t('estimatedMonthlyTraffic'), v: best.traffic, tip: t('targetLongTailKeywords') },
-    { label: t('rankingKeywords'), v: best.keywords, tip: t('publishPostsTargetingSpecific') },
-    { label: t('backlinks'), v: best.backlinks, tip: t('guestPostsDirectoryListings') },
-  ]
+  const { t } = useAdminT(messages)
+  const host = s.siteUrl.replace(/^https?:\/\//, '')
   const add = () => {
-    const d = s.newCompetitor.trim()
-    if (!d) return
-    s.setCompetitors(prev => [...prev, { domain: d, name: d.split('.')[0], da: 0, traffic: 0, keywords: 0, backlinks: 0 }])
+    const d = s.newCompetitor.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+    if (!d || s.competitors.some(c => c.domain === d)) return
+    s.setCompetitors(prev => [...prev, { domain: d, name: d.split('.')[0], da: 0, traffic: 0, keywords: 0, backlinks: 0, source: '', noted: new Date().toISOString().slice(0, 10) }])
     s.setNewCompetitor('')
     toast.success(t('competitorAdded'))
   }
+  const update = (i: number, patch: Partial<Competitor>) => s.setCompetitors(prev => prev.map((c, j) => (j === i ? { ...c, ...patch } : c)))
+  const num = (v: string) => Math.max(0, Math.min(1e10, Math.round(Number(v) || 0)))
   return (
     <div className="space-y-5">
-      <Notice tone="warning" icon={ExclamationTriangleIcon}>
-        {t('competitorFiguresManuallyEntered')}
-      </Notice>
+      <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('manualFigures')}>{t('competitorManualNote')}</Notice>
       <SeoCard padding="none" headerClassName="px-5 pt-5 sm:px-6" icon={TrophyIcon} title={t('competitorAnalysis')}>
-        <Table minWidth={640} dense caption={t('competitors')}>
-          <THead><TR><TH>{t('domain')}</TH><TH align="end">DA</TH><TH align="end">{t('trafficEst')}</TH><TH align="end">{t('keywords')}</TH><TH align="end">{t('backlinks2')}</TH><TH><span className="sr-only">{t('actions')}</span></TH></TR></THead>
-          <TBody>
-            <TR selected>
-              <TD><div className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-gradient text-2xs font-bold text-[#04282C]">W</span><div><p dir="ltr" className="text-start font-medium text-ink">waabek.com</p><p className="text-2xs text-link">{t('you')}</p></div></div></TD>
-              <TD align="end" className="text-muted">—</TD><TD align="end" className="text-muted">—</TD><TD align="end" className="text-muted">—</TD><TD align="end" className="text-muted">—</TD><TD />
-            </TR>
-            {s.competitors.map((c, i) => (
-              <TR key={c.domain + i}>
-                <TD><div className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface-3 text-2xs font-bold text-muted">{c.name?.[0]?.toUpperCase()}</span><div><p className="text-ink">{c.name}</p><p dir="ltr" className="text-start text-2xs text-muted">{c.domain}</p></div></div></TD>
-                <TD align="end"><span className={cn('tabular font-mono', c.da > 60 ? 'text-danger' : c.da > 30 ? 'text-warning' : 'text-success')}>{c.da || '—'}</span></TD>
-                <TD align="end" className="tabular font-mono text-body">{c.traffic ? fmtNumber(c.traffic) : '—'}</TD>
-                <TD align="end" className="tabular font-mono text-body">{c.keywords ? fmtNumber(c.keywords) : '—'}</TD>
-                <TD align="end" className="tabular font-mono text-body">{c.backlinks ? fmtNumber(c.backlinks) : '—'}</TD>
-                <TD align="end"><Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('remove2', { domain: c.domain })} onClick={() => s.setCompetitors(prev => prev.filter((_, j) => j !== i))} /></TD>
-              </TR>
-            ))}
-          </TBody>
-        </Table>
-        <form className="flex gap-2 px-5 pb-5 sm:px-6" onSubmit={e => { e.preventDefault(); add() }}>
-          <Input dir="ltr" wrapperClassName="flex-1" value={s.newCompetitor} onChange={e => s.setNewCompetitor(e.target.value)} placeholder="domain.com" aria-label={t('competitorDomain')} />
-          <Button type="submit" icon={PlusIcon} disabled={!s.newCompetitor.trim()}>{t('addCompetitor')}</Button>
+        {s.competitors.length === 0 ? <p className="px-5 text-sm text-muted sm:px-6">{t('noCompetitors')}</p> : (
+          <Table minWidth={880} dense caption={t('competitors')}>
+            <THead><TR><TH>{t('domain')}</TH><TH align="end">DA</TH><TH align="end">{t('trafficEst')}</TH><TH align="end">{t('keywords')}</TH><TH align="end">{t('backlinks2')}</TH><TH>{t('source')}</TH><TH>{t('noted')}</TH><TH><span className="sr-only">{t('actions')}</span></TH></TR></THead>
+            <TBody>
+              {s.competitors.map((c, i) => (
+                <TR key={c.domain + i}>
+                  <TD><p className="text-ink">{c.name}</p><p dir="ltr" className="text-start text-2xs text-muted">{c.domain}</p></TD>
+                  {(['da', 'traffic', 'keywords', 'backlinks'] as const).map(k => (
+                    <TD key={k} align="end"><Input size="sm" type="number" min={0} dir="ltr" className="w-24 text-end font-mono" value={c[k] ? String(c[k]) : ''} placeholder="—" onChange={e => update(i, { [k]: num(e.target.value) })} aria-label={`${c.domain} ${k}`} /></TD>
+                  ))}
+                  <TD><Input size="sm" className="w-36" value={c.source || ''} placeholder={t('sourcePlaceholder')} onChange={e => update(i, { source: e.target.value.slice(0, 80) })} aria-label={t('source')} /></TD>
+                  <TD><Input size="sm" type="date" dir="ltr" className="w-36" value={c.noted || ''} onChange={e => update(i, { noted: e.target.value })} aria-label={t('noted')} /></TD>
+                  <TD align="end"><Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('remove2', { domain: c.domain })} onClick={() => s.setCompetitors(prev => prev.filter((_, j) => j !== i))} /></TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+        <form className="flex flex-wrap gap-2 px-5 pb-5 sm:px-6" onSubmit={e => { e.preventDefault(); add() }}>
+          <Input dir="ltr" wrapperClassName="min-w-[180px] flex-1" value={s.newCompetitor} onChange={e => s.setNewCompetitor(e.target.value)} placeholder="domain.com" aria-label={t('competitorDomain')} />
+          <Button type="submit" icon={PlusIcon} disabled={!s.newCompetitor.trim() || s.newCompetitor.trim() === host}>{t('addCompetitor')}</Button>
         </form>
-      </SeoCard>
-      <SeoCard title={t('closingGap')} subtitle={t('highestValueAmongListed')}>
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {gaps.map(g => (
-            <div key={g.label} className="rounded-xl bg-surface-2 p-3.5">
-              <div className="flex items-baseline justify-between gap-2"><span className="text-sm text-ink">{g.label}</span><span className="tabular text-xs text-muted">{t('best')} {fmtNumber(g.v)}</span></div>
-              <p className="mt-1.5 text-xs text-muted">{g.tip}</p>
-            </div>
-          ))}
-        </div>
       </SeoCard>
     </div>
   )
@@ -202,22 +202,22 @@ export function BacklinksTab() {
   const { t } = useAdminT(messages)
   const groups = [
     { cat: t('directories'), items: [
-      { name: 'Product Hunt', url: 'https://producthunt.com', desc: t('submitAsWhatsappAutomation'), da: 91 },
-      { name: 'G2', url: 'https://g2.com', desc: t('companyProfileWhatsappMarketing'), da: 88 },
-      { name: 'Capterra', url: 'https://capterra.com', desc: t('chatbotSoftwareWhatsappMarketing'), da: 87 },
-      { name: 'AlternativeTo', url: 'https://alternativeto.net', desc: t('addAsAlternativeTwilio'), da: 81 },
-      { name: 'BetaList', url: 'https://betalist.com', desc: t('startupLaunchCoverage'), da: 68 },
+      { name: 'Product Hunt', url: 'https://producthunt.com', desc: t('submitAsWhatsappAutomation') },
+      { name: 'G2', url: 'https://g2.com', desc: t('companyProfileWhatsappMarketing') },
+      { name: 'Capterra', url: 'https://capterra.com', desc: t('chatbotSoftwareWhatsappMarketing') },
+      { name: 'AlternativeTo', url: 'https://alternativeto.net', desc: t('addAsAlternativeTwilio') },
+      { name: 'BetaList', url: 'https://betalist.com', desc: t('startupLaunchCoverage') },
     ] },
     { cat: t('guestPostsPr'), items: [
-      { name: 'WHMCS Marketplace Blog', url: 'https://marketplace.whmcs.com', desc: t('tutorialHowAddWhatsapp'), da: 72 },
-      { name: 'Wix Blog', url: 'https://support.wix.com', desc: t('pitchArticleWhatsappWix'), da: 95 },
-      { name: 'WordPress.org', url: 'https://wordpress.org', desc: t('publishPluginDetailedDocs'), da: 99 },
-      { name: 'DEV', url: 'https://dev.to', desc: t('whatsappApiTutorialsCode'), da: 82 },
+      { name: 'WHMCS Marketplace Blog', url: 'https://marketplace.whmcs.com', desc: t('tutorialHowAddWhatsapp') },
+      { name: 'Wix Blog', url: 'https://support.wix.com', desc: t('pitchArticleWhatsappWix') },
+      { name: 'WordPress.org', url: 'https://wordpress.org', desc: t('publishPluginDetailedDocs') },
+      { name: 'DEV', url: 'https://dev.to', desc: t('whatsappApiTutorialsCode') },
     ] },
     { cat: t('community'), items: [
-      { name: 'Reddit r/Entrepreneur', url: 'https://reddit.com/r/Entrepreneur', desc: t('shareCaseStudies'), da: 96 },
-      { name: 'Indie Hackers', url: 'https://indiehackers.com', desc: t('postGrowthMilestones'), da: 78 },
-      { name: 'WHMCS Forums', url: 'https://whmcs.community', desc: t('helpUsersIncludeTool'), da: 65 },
+      { name: 'Reddit r/Entrepreneur', url: 'https://reddit.com/r/Entrepreneur', desc: t('shareCaseStudies') },
+      { name: 'Indie Hackers', url: 'https://indiehackers.com', desc: t('postGrowthMilestones') },
+      { name: 'WHMCS Forums', url: 'https://whmcs.community', desc: t('helpUsersIncludeTool') },
     ] },
   ]
   const ideas = [
@@ -231,13 +231,13 @@ export function BacklinksTab() {
   return (
     <div className="grid gap-5 xl:grid-cols-5">
       <SeoCard className="xl:col-span-3" icon={LinkIcon} title={t('backlinkStrategy')}>
-        <Notice tone="info">{t('curatedListLinkOpportunities')}</Notice>
+        <Notice tone="info">{t('linkIdeasNote')}</Notice>
         {groups.map(g => (
           <div key={g.cat} className="space-y-2">
             <p className="eyebrow">{g.cat}</p>
             {g.items.map(it => (
               <ListRow key={it.name} end={<Button size="xs" variant="ghost" href={it.url} external iconEnd={ArrowTopRightOnSquareIcon}>{t('visit')}</Button>}>
-                <div className="flex items-center gap-2"><p className="text-sm font-medium text-ink">{it.name}</p><Badge size="sm" tone="brand">DA ~{it.da}</Badge></div>
+                <p className="text-sm font-medium text-ink">{it.name}</p>
                 <p className="text-xs text-muted">{it.desc}</p>
               </ListRow>
             ))}

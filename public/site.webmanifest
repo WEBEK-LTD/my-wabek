@@ -1,0 +1,15 @@
+{
+  "name": "WABEK",
+  "short_name": "WABEK",
+  "description": "The WhatsApp-first CRM for sales, commerce and support.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "browser",
+  "background_color": "#F3F7F6",
+  "theme_color": "#12B5BE",
+  "icons": [
+    { "src": "/brand/logo-mark-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/brand/favicon-32.png", "sizes": "32x32", "type": "image/png" }
+  ]
+}

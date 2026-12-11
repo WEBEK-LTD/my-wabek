@@ -8,26 +8,29 @@ import { assertPublicUrl } from '@/lib/security'
 import { langUrl, type SeoLang } from './config'
 import { analyzeHtml, failedResult, type AuditResult } from './audit'
 
-export interface FetchedPage { status: number; headers: Record<string, string>; html: string; finalUrl: string; redirects: number; ms: number }
+export interface FetchedPage { status: number; headers: Record<string, string>; html: string; finalUrl: string; redirects: number; ms: number; chain: string[] }
 
 const UA = 'Mozilla/5.0 (compatible; WABEK-SEO-Audit/2.0; +https://waabek.com)'
 
+/** localhost is reachable while developing, or with SEO_AUDIT_ALLOW_LOCAL=1 (Doctor run against `next start`). */
 function devLocal(u: URL): boolean {
-  return process.env.NODE_ENV !== 'production' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1'
+  return local && (process.env.NODE_ENV !== 'production' || process.env.SEO_AUDIT_ALLOW_LOCAL === '1')
 }
 
-export async function fetchPage(url: string, { timeoutMs = 10000, maxBytes = 3 * 1024 * 1024, maxRedirects = 5 } = {}): Promise<FetchedPage> {
+export async function fetchPage(url: string, { timeoutMs = 10000, maxBytes = 3 * 1024 * 1024, maxRedirects = 5, method = 'GET', accept = 'text/html,application/xhtml+xml' } = {}): Promise<FetchedPage> {
   const started = Date.now()
   let current = url
+  const chain: string[] = []
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const u = new URL(current)
     if (!devLocal(u)) await assertPublicUrl(current)
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), timeoutMs)
     try {
-      const r = await fetch(current, { redirect: 'manual', signal: ctrl.signal, headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml' } })
+      const r = await fetch(current, { method, redirect: 'manual', signal: ctrl.signal, headers: { 'User-Agent': UA, Accept: accept } })
       const loc = r.headers.get('location')
-      if (r.status >= 300 && r.status < 400 && loc) { current = new URL(loc, current).toString(); continue }
+      if (r.status >= 300 && r.status < 400 && loc) { chain.push(`${r.status} ${current}`); current = new URL(loc, current).toString(); continue }
       const chunks: Buffer[] = []
       let size = 0
       const reader = r.body?.getReader()
@@ -42,7 +45,7 @@ export async function fetchPage(url: string, { timeoutMs = 10000, maxBytes = 3 *
       }
       const headers: Record<string, string> = {}
       r.headers.forEach((v, k) => { headers[k.toLowerCase()] = v })
-      return { status: r.status, headers, html: Buffer.concat(chunks).toString('utf8'), finalUrl: current, redirects: hop, ms: Date.now() - started }
+      return { status: r.status, headers, html: method === 'HEAD' ? '' : Buffer.concat(chunks).toString('utf8'), finalUrl: current, redirects: hop, ms: Date.now() - started, chain }
     } finally {
       clearTimeout(timer)
     }

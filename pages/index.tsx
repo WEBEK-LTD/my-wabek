@@ -1,7 +1,7 @@
 import React from 'react'
 import Link from 'next/link'
 import Head from 'next/head'
-import { APP_STORE_ID } from '@/lib/app-stores'
+import { APP_STORE_ID, APP_STORE_URL, PLAY_STORE_URL } from '@/lib/app-stores'
 import type { GetServerSideProps } from 'next'
 import {
   ArrowLeftIcon, ArrowsRightLeftIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, ClipboardDocumentCheckIcon,
@@ -170,6 +170,7 @@ export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
         description={t('meta_description')}
         faq={faq}
         offers={plans.loading ? undefined : offersFromPlans(plans.plans)}
+        mobileApps={brandName ? undefined : [{ os: 'iOS', url: APP_STORE_URL }, { os: 'Android', url: PLAY_STORE_URL }]}
       />
 
       {/* Safari on iPhone shows its "Open in the App Store" banner. */}

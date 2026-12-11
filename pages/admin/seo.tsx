@@ -2,7 +2,7 @@ import React from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import {
   ArrowTrendingUpIcon, ClipboardDocumentCheckIcon, DocumentMagnifyingGlassIcon, ExclamationTriangleIcon, GlobeAltIcon,
-  MagnifyingGlassIcon, PresentationChartLineIcon, SparklesIcon, TagIcon,
+  MagnifyingGlassIcon, PresentationChartLineIcon, SparklesIcon, TagIcon, WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline'
 import { Button, PageHeader, StatCard, Tabs } from '@/components/ui'
 import { useAdminT } from '@/components/admin/i18n'
@@ -10,6 +10,7 @@ import { Notice, ScoreRing } from '@/components/admin/shared'
 import { PUBLIC_PAGES } from '@/components/admin/seo/data'
 import { useSeoAdmin } from '@/components/admin/seo/useSeoAdmin'
 import { OverviewTab } from '@/components/admin/seo/tabs/OverviewTab'
+import { DoctorTab } from '@/components/admin/seo/tabs/DoctorTab'
 import { ContentTab, CrawlTab, LinksTab, PagesTab, SpeedTab } from '@/components/admin/seo/tabs/AuditTabs'
 import { AnalyticsTab, MetaTab, OgTab, OverridesTab, SchemaTab, SitemapTab, TechnicalTab } from '@/components/admin/seo/tabs/OnPageTabs'
 import { BacklinksTab, CompetitorsTab, KeywordsTab, RankTab, RedirectsTab } from '@/components/admin/seo/tabs/GrowthTabs'
@@ -23,8 +24,9 @@ export default function SeoAdminPage() {
   const { t, fmtNumber } = useAdminT(messages)
   const s = useSeoAdmin()
 
-  // 19 tools grouped in five areas; `s.tab` stays the leaf id so deep jumps (e.g. to "gsc") keep working.
+  // 20 tools grouped in six areas (SEO Doctor first); `s.tab` stays the leaf id so deep jumps (e.g. to "gsc") keep working.
   const groups: Group[] = [
+    { id: 'doctor', label: t('doctor'), icon: WrenchScrewdriverIcon, tabs: [{ id: 'doctor', label: t('doctor') }] },
     { id: 'overview', label: t('overview'), icon: PresentationChartLineIcon, tabs: [{ id: 'overview', label: t('overview') }] },
     {
       id: 'audit', label: t('audit'), icon: DocumentMagnifyingGlassIcon, tabs: [
@@ -51,7 +53,7 @@ export default function SeoAdminPage() {
   const pickGroup = (id: string) => { const g = groups.find(x => x.id === id); if (g) s.setTab(g.tabs[0].id) }
 
   const panels: Record<string, React.ReactNode> = {
-    overview: <OverviewTab s={s} />, pages: <PagesTab s={s} />, content: <ContentTab s={s} />, crawl: <CrawlTab s={s} />, speed: <SpeedTab s={s} />, links: <LinksTab s={s} />,
+    doctor: <DoctorTab s={s} />, overview: <OverviewTab s={s} />, pages: <PagesTab s={s} />, content: <ContentTab s={s} />, crawl: <CrawlTab s={s} />, speed: <SpeedTab s={s} />, links: <LinksTab s={s} />,
     meta: <MetaTab s={s} />, overrides: <OverridesTab s={s} />, og: <OgTab s={s} />, schema: <SchemaTab s={s} />, sitemap: <SitemapTab s={s} />, technical: <TechnicalTab s={s} />, analytics: <AnalyticsTab s={s} />,
     gsc: <GscTab s={s} />, keywords: <KeywordsTab s={s} />, rank: <RankTab s={s} />, competitors: <CompetitorsTab s={s} />, backlinks: <BacklinksTab />, redirects: <RedirectsTab s={s} />,
     ai: <AiTab s={s} />,
@@ -74,7 +76,8 @@ export default function SeoAdminPage() {
         </div>
       </PageHeader>
 
-      <div className="mb-5 grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
+      {/* Page-analyzer summary (the Doctor tab has its own). */}
+      {s.tab !== 'doctor' && <div className="mb-5 grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
         <div className="flex items-center gap-4 rounded-card border border-line bg-surface p-5 shadow-card">
           <ScoreRing value={s.avgScore} size={64} label={t('seoScore')} />
           <div>
@@ -86,7 +89,7 @@ export default function SeoAdminPage() {
           progress={s.analyzed} progressMax={PUBLIC_PAGES.length} />
         <StatCard icon={GlobeAltIcon} label={t('pagesIndexable')} value={s.analyzed ? fmtNumber(s.indexed) : '—'} sub={t('readyGoogle')} subTone="success" />
         <StatCard icon={ExclamationTriangleIcon} label={t('issuesFound')} value={s.analyzed ? fmtNumber(s.issues) : '—'} sub={t('needFixing')} subTone={s.issues > 10 ? 'danger' : 'warning'} />
-      </div>
+      </div>}
 
       {s.loadError && <Notice tone="danger" className="mb-5">{t('loadError')}</Notice>}
 
@@ -97,7 +100,7 @@ export default function SeoAdminPage() {
       )}
 
       <div role="tabpanel" id={group.tabs.length > 1 ? `seo-panel-${s.tab}` : `seo-group-panel-${group.id}`} aria-labelledby={group.tabs.length > 1 ? `seo-tab-${s.tab}` : `seo-group-tab-${group.id}`} className="animate-fade-in" key={s.tab}>
-        {panels[s.tab] || panels.overview}
+        {panels[s.tab] || panels.doctor}
       </div>
     </AdminLayout>
   )

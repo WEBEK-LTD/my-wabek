@@ -1,19 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import axios from 'axios'
+import toast from 'react-hot-toast'
 import {
   ArrowPathIcon, ArrowTopRightOnSquareIcon, BeakerIcon, BuildingOffice2Icon, ChartBarIcon, CodeBracketIcon, Cog6ToothIcon, DocumentDuplicateIcon,
-  DocumentTextIcon, GlobeAltIcon, MapIcon, PaperAirplaneIcon, PhotoIcon, ShieldCheckIcon, TagIcon, TrashIcon,
+  ArrowUpTrayIcon, DocumentTextIcon, GlobeAltIcon, MapIcon, PaperAirplaneIcon, PhotoIcon, ShieldCheckIcon, TagIcon, TrashIcon,
 } from '@heroicons/react/24/outline'
 import { CheckCircleIcon, XCircleIcon } from '@heroicons/react/20/solid'
 import { Badge, Button, Field, Input, Select, Switch, Textarea, cn } from '@/components/ui'
-import { useAdminT } from '../../i18n'
+import { useAdminT, useApiError } from '../../i18n'
 import { CopyButton, JsonViewer, Notice } from '../../shared'
 import { PUBLIC_PAGES, SCHEMA_TEMPLATES } from '../data'
 import type { SeoState } from '../useSeoAdmin'
 import { CharCount, LangPills, ListRow, SeoCard, SerpPreview, usePageLabel } from '../ui'
 import {
-  SEO_LANGS, analyticsId, defaultRobotsTxt, langUrl, normalizeSeoConfig, parseCustomHead, verificationToken,
+  BROKEN_OG_IMAGES, DEFAULT_OG_IMAGE, SEO_LANGS, analyticsId, defaultRobotsTxt, langUrl, normalizeSeoConfig, parseCustomHead, verificationToken,
   type PageOverride, type SeoLang,
 } from '@/lib/seo/config'
+import { SITE_DEFAULTS } from '@/lib/seo/site-defaults'
+import { PAGE_META } from '@/lib/seo/page-meta'
 import { buildPageHead } from '@/lib/seo/head'
 import messages from '@/locales/admin/seo/onpage'
 
@@ -23,7 +27,7 @@ const SaveBar = ({ s, label, onSave }: { s: SeoState; label: string; onSave?: ()
 const str = (s: SeoState, k: string) => String((s.form as Record<string, unknown>)[k] ?? '')
 const i18nOf = (s: SeoState) => (s.form.i18n || {}) as Record<string, { title?: string; description?: string }>
 /** The public-site config the current (unsaved) form would produce. */
-const previewConfig = (s: SeoState) => normalizeSeoConfig({ seo: s.form, webmaster: s.webmaster, pages: s.pages }, s.siteUrl)
+const previewConfig = (s: SeoState) => ({ ...normalizeSeoConfig({ seo: s.form, webmaster: s.webmaster, pages: s.pages }, s.siteUrl), pageDefaults: PAGE_META })
 
 /* ── Meta tags (global defaults per language) ── */
 export function MetaTab({ s }: { s: SeoState }) {
@@ -36,19 +40,25 @@ export function MetaTab({ s }: { s: SeoState }) {
     s.setForm(f => ({ ...f, i18n: { ...(f.i18n || {}), [lang]: { ...((f.i18n || {})[lang] || {}), [k]: v } } }))
   const custom = parseCustomHead(str(s, 'custom_head'))
   const rawTags = (str(s, 'custom_head').match(/<[a-z]/gi) || []).length
-  const title = cur.title || str(s, 'site_title')
-  const description = cur.description || str(s, 'site_description')
+  const title = cur.title || SITE_DEFAULTS[lang].title
+  const description = cur.description || SITE_DEFAULTS[lang].description
+  const setTemplate = (v: string) => s.setForm(f => ({ ...f, i18n: { ...(f.i18n || {}), [lang]: { ...((f.i18n || {})[lang] || {}), template: v } } }))
+  const tplLang = String((cur as { template?: string }).template || '')
   return (
     <div className="grid gap-5 xl:grid-cols-5">
       <div className="space-y-5 xl:col-span-3">
         <SeoCard icon={TagIcon} title={t('defaultsPerLanguage')} subtitle={t('defaultsPerLanguageHint')}>
           <LangPills value={lang} onChange={setLang} langs={SEO_LANGS} label={t('language')} filled={l => !!(i18n[l]?.title || i18n[l]?.description)} />
-          <Field label={t('defaultTitle')} hint={t('defaultTitleHint')} labelAction={<CharCount n={(cur.title || '').length} max={60} />}>
-            <Input dir="auto" lang={lang} value={cur.title || ''} onChange={e => setLangField('title', e.target.value)} placeholder={str(s, 'site_title') || t('siteTitlePlaceholder')} />
+          <Field label={t('defaultTitle')} hint={t('codeDefaultHint')} labelAction={<CharCount n={(cur.title || '').length} max={60} />}>
+            <Input dir="auto" lang={lang} value={cur.title || ''} onChange={e => setLangField('title', e.target.value)} placeholder={SITE_DEFAULTS[lang].title} />
           </Field>
           <Field label={t('metaDescription')} hint={t('googleSnippetText150')} labelAction={<CharCount n={(cur.description || '').length} max={160} />}>
-            <Textarea rows={3} dir="auto" lang={lang} value={cur.description || ''} onChange={e => setLangField('description', e.target.value)} placeholder={str(s, 'site_description') || t('describePlatform')} />
+            <Textarea rows={3} dir="auto" lang={lang} value={cur.description || ''} onChange={e => setLangField('description', e.target.value)} placeholder={SITE_DEFAULTS[lang].description} />
           </Field>
+          <Field label={t('titleTemplateLang')} hint={t('titleTemplateLangHint')} error={tplLang && !tplLang.includes('%page%') ? t('templateNeedsPage') : undefined}>
+            <Input dir="ltr" value={tplLang} onChange={e => setTemplate(e.target.value)} placeholder={str(s, 'title_template') || '%page% | %site%'} />
+          </Field>
+          <SaveBar s={s} label={t('save')} />
         </SeoCard>
         <SeoCard icon={Cog6ToothIcon} title={t('globalMetaTags')}>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -173,18 +183,51 @@ export function OverridesTab({ s }: { s: SeoState }) {
 /* ── Open Graph ── */
 export function OgTab({ s }: { s: SeoState }) {
   const { t } = useAdminT(messages)
-  const og = str(s, 'og_image')
+  const apiError = useApiError()
+  const [lang, setLang] = useState<SeoLang>('ar')
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const raw = str(s, 'og_image')
+  const og = BROKEN_OG_IMAGES.includes(raw) ? '' : raw
+  const shown = og || DEFAULT_OG_IMAGE[lang]
   const host = s.siteUrl.replace(/^https?:\/\//, '')
-  const title = (i18nOf(s).ar?.title) || str(s, 'site_title')
-  const desc = (i18nOf(s).ar?.description) || str(s, 'site_description')
+  const i18n = i18nOf(s)
+  const title = i18n[lang]?.title || SITE_DEFAULTS[lang].title
+  const desc = i18n[lang]?.description || SITE_DEFAULTS[lang].description
   const handle = str(s, 'twitter_handle')
   const handleOk = !handle || /^@?[A-Za-z0-9_]{1,15}$/.test(handle)
+  const ratioOff = !!size && (size.w < 600 || size.h < 315 || size.w / size.h < 1.6 || size.w / size.h > 2.2)
+  useEffect(() => setSize(null), [shown])
+  const upload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = async ev => {
+      setUploading(true)
+      try {
+        const { data } = await axios.post('/api/admin/upload-logo', { imageBase64: ev.target?.result, field: 'og_image' })
+        s.setForm(f => ({ ...f, og_image: data.url }))
+        toast.success(t('ogUploaded'))
+      } catch (err) { toast.error(apiError(err, t('ogUploadFailed'))) }
+      setUploading(false)
+    }
+    reader.readAsDataURL(file)
+  }
   return (
     <div className="grid gap-5 xl:grid-cols-2">
       <SeoCard icon={PhotoIcon} title={t('openGraphSocialCards')} subtitle={t('howPagesLookWhen')}>
         <Field label={t('globalOgImageUrl')} hint={t('defaultImageAllPages')}>
-          <Input dir="ltr" value={og} onChange={e => s.setForm(f => ({ ...f, og_image: e.target.value }))} placeholder="https://waabek.com/og-image.png" />
+          <Input dir="ltr" value={raw} onChange={e => s.setForm(f => ({ ...f, og_image: e.target.value }))} placeholder={s.siteUrl + DEFAULT_OG_IMAGE.ar} />
         </Field>
+        <div className="flex flex-wrap gap-2">
+          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={upload} aria-label={t('uploadOgImage')} />
+          <Button size="sm" variant="secondary" icon={ArrowUpTrayIcon} loading={uploading} onClick={() => fileRef.current?.click()}>{t('uploadOgImage')}</Button>
+          {raw && <Button size="sm" variant="ghost" icon={ArrowPathIcon} onClick={() => s.setForm(f => ({ ...f, og_image: '' }))}>{t('useBuiltInOg')}</Button>}
+        </div>
+        {!og && <Notice tone="success">{t('ogBuiltInNote')}</Notice>}
+        {ratioOff && size && <Notice tone="warning">{t('ogSizeWarning', { w: size.w, h: size.h })}</Notice>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('xTwitterHandle')} error={handleOk ? undefined : t('invalidHandle')}>
             <Input dir="ltr" value={handle} onChange={e => s.setForm(f => ({ ...f, twitter_handle: e.target.value }))} placeholder="@waabek" />
@@ -198,21 +241,20 @@ export function OgTab({ s }: { s: SeoState }) {
         <SaveBar s={s} label={t('saveOgSettings')} />
       </SeoCard>
       <SeoCard title={t('whatsappFacebookPreview')}>
+        <LangPills value={lang} onChange={setLang} langs={SEO_LANGS} label={t('language')} />
         <div className="max-w-sm overflow-hidden rounded-xl border border-line bg-white" dir="ltr">
-          <div className="flex h-40 items-center justify-center bg-[#f0f2f5]">
-            {og
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={og} alt="" className="h-full w-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
-              // eslint-disable-next-line @next/next/no-img-element
-              : <img src="/brand/logo-mark-512.png" alt="" className="h-20 w-20 object-contain" />}
+          <div className="aspect-[1200/630] bg-[#f0f2f5]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={shown} alt="" width={1200} height={630} className="h-full w-full object-cover"
+              onLoad={e => { const im = e.target as HTMLImageElement; setSize({ w: im.naturalWidth, h: im.naturalHeight }) }}
+              onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden' }} />
           </div>
           <div className="border-t border-[#e4e6eb] p-3 text-start">
             <p className="text-2xs uppercase text-[#65676b]">{host}</p>
-            <p dir="auto" className="mt-0.5 text-sm font-semibold text-[#050505]">{title || '—'}</p>
+            <p dir="auto" className="mt-0.5 text-sm font-semibold text-[#050505]">{title}</p>
             <p dir="auto" className="mt-0.5 line-clamp-2 text-xs text-[#65676b]">{desc}</p>
           </div>
         </div>
-        {!og && <p className="text-xs text-warning">{t('noOgImageWarning')}</p>}
       </SeoCard>
     </div>
   )
@@ -225,9 +267,11 @@ export function SchemaTab({ s }: { s: SeoState }) {
   const set = (k: string, v: string) => s.setForm(f => ({ ...f, [k]: v }))
   const sameAs = Array.isArray(s.form.org_same_as) ? (s.form.org_same_as as string[]).join('\n') : str(s, 'org_same_as')
   const auto = [
-    { page: t('homepage'), schemas: ['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage'] },
+    { page: t('homepage'), schemas: ['Organization', 'WebSite', 'SoftwareApplication + Offer', 'FAQPage'] },
+    { page: t('mobileAppSchema'), schemas: ['MobileApplication (iOS, Android)'] },
     { page: t('pricingPricing'), schemas: ['SoftwareApplication + Offer', 'FAQPage', 'BreadcrumbList'] },
     { page: t('blogPosts'), schemas: ['BlogPosting', 'BreadcrumbList'] },
+    { page: t('docsPages'), schemas: ['TechArticle', 'BreadcrumbList'] },
     { page: t('supportSupport'), schemas: ['FAQPage', 'BreadcrumbList'] },
     { page: t('otherPages'), schemas: ['BreadcrumbList'] },
   ]
@@ -239,6 +283,7 @@ export function SchemaTab({ s }: { s: SeoState }) {
         <SeoCard className="xl:col-span-3" icon={BuildingOffice2Icon} title={t('organizationDetails')} subtitle={t('organizationHint')}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('orgName')}><Input value={str(s, 'org_name')} onChange={e => set('org_name', e.target.value)} placeholder="WABEK" /></Field>
+            <Field label={t('orgLegalName')}><Input value={str(s, 'org_legal_name')} onChange={e => set('org_legal_name', e.target.value)} placeholder="WEBEK LTD" /></Field>
             <Field label={t('orgLogo')}><Input dir="ltr" value={str(s, 'org_logo')} onChange={e => set('org_logo', e.target.value)} placeholder="/brand/logo-mark-512.png" /></Field>
             <Field label={t('orgEmail')}><Input dir="ltr" type="email" value={str(s, 'org_email')} onChange={e => set('org_email', e.target.value)} placeholder="support@waabek.com" /></Field>
             <Field label={t('orgPhone')}><Input dir="ltr" value={str(s, 'org_phone')} onChange={e => set('org_phone', e.target.value)} placeholder="+44 …" /></Field>
@@ -306,7 +351,7 @@ export function SitemapTab({ s }: { s: SeoState }) {
   return (
     <div className="grid gap-5 xl:grid-cols-2">
       <SeoCard icon={MapIcon} title={t('xmlSitemap')}
-        subtitle={indexOff ? t('sitemapEmptyNoindex') : t('sitemapCount', { pages: fmtNumber(included.length), urls: fmtNumber(included.length * SEO_LANGS.length) })}
+        subtitle={indexOff ? t('sitemapEmptyNoindex') : t('sitemapCount', { pages: fmtNumber(included.length), urls: fmtNumber(included.reduce((n, p) => n + (p.langs && p.langs.length ? p.langs.length : SEO_LANGS.length), 0)) })}
         action={<div className="flex gap-1.5"><Button size="xs" variant="secondary" href="/sitemap.xml" external iconEnd={ArrowTopRightOnSquareIcon}>{t('view')}</Button><CopyButton size="xs" text={sitemapUrl} label={t('copyUrl')} /></div>}>
         <ul className="max-h-[360px] space-y-1.5 overflow-y-auto pe-1">
           {PUBLIC_PAGES.map(p => {
@@ -471,7 +516,7 @@ export function AnalyticsTab({ s }: { s: SeoState }) {
           <Switch checked={str(s, 'consent_mode') === 'banner'} onChange={v => s.setForm(p => ({ ...p, consent_mode: v ? 'banner' : 'none' }))}
             label={t('consentBanner')} description={t('consentBannerHint')} />
         </div>
-        <SaveBar s={s} label={t('saveAnalytics')} onSave={() => { if (invalid.length) return; s.save() }} />
+        <SaveBar s={s} label={t('saveAnalytics')} onSave={() => { if (invalid.length) { toast.error(t('invalidIdsNotSaved')); return } s.save() }} />
       </SeoCard>
       <SeoCard icon={ShieldCheckIcon} title={t('siteVerification')} subtitle={t('siteVerificationHint')}>
         {verify.map(v => {
