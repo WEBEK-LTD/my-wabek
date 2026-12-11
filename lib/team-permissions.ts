@@ -32,6 +32,7 @@ export const PERM_GROUPS = [
   'lead_capture', // Website lead forms, WhatsApp button, chat widget, WhatsApp Flows
   'ai_agent',     // CRM AI: sales agent, review queue, AI settings, tone, coaching (lib/ai-crm)
   'governance',   // Audit trail, consent log and data requests (lib/governance); security settings stay owner/admin-only
+  'crm_automation', // CRM automation: rules, lead assignment, routing, no-reply alerts, sequences, shifts
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -238,3 +239,12 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/privacy': 'governance',
 } satisfies Record<string, PermGroup>)
 OWNER_ONLY_HREFS.push('/dashboard/security', '/dashboard/backups', '/dashboard/workspaces', '/dashboard/record-access')
+// ── CRM automation (rules, lead assignment, routing, no-reply alerts, sequences, shifts) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/crm/automations': 'crm_automation',
+  '/dashboard/crm/sequences': 'crm_automation',
+  '/dashboard/crm/assignment': 'crm_automation',
+  '/dashboard/crm/shifts': 'crm_automation',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.crm_automation = 'view'
+PRESET_MAPS.marketing.crm_automation = 'edit'

@@ -540,6 +540,11 @@ const ar: Record<string, string> = {
   // CRM: scheduling (crm/appointments)
   sub_appointments: 'المواعيد',
   sub_queue: 'الطابور',
+  sub_crm_automations: 'الأتمتة',
+  sub_crm_sequences: 'تسلسلات المتابعة',
+  sub_crm_assignment: 'التوزيع والتنبيهات',
+  sub_crm_shifts: 'الورديات والتوفر',
+  sub_team_chat: 'دردشة الفريق',
   sub_events: 'الفعاليات',
   sub_record_access: 'الوصول إلى السجلات',
   sub_audit_log: 'سجل التدقيق',
@@ -591,6 +596,13 @@ const ar: Record<string, string> = {
   sub_ai_coaching: 'تدريب الفريق بالذكاء الاصطناعي',
   feature_allow_ai_agent: 'وكيل المبيعات الذكي',
   feature_allow_ai_coaching: 'تقييم جودة الردود',
+  feature_allow_deal_automation: 'أتمتة الصفقات',
+  feature_allow_lead_assignment: 'توزيع العملاء المحتملين',
+  feature_allow_noreply_alerts: 'تنبيهات عدم الرد',
+  feature_allow_sequences: 'تسلسلات المتابعة',
+  feature_allow_routing_rules: 'قواعد التوجيه',
+  feature_allow_shifts: 'الورديات',
+  feature_allow_team_chat: 'دردشة الفريق',
 }
 
 export default ar

@@ -550,6 +550,11 @@ const en: Record<string, string> = {
   // CRM: scheduling (crm/appointments)
   sub_appointments: 'Appointments',
   sub_queue: 'Queue',
+  sub_crm_automations: 'Automations',
+  sub_crm_sequences: 'Follow-up sequences',
+  sub_crm_assignment: 'Assignment & alerts',
+  sub_crm_shifts: 'Shifts & availability',
+  sub_team_chat: 'Team chat',
   sub_events: 'Events',
   sub_record_access: 'Record access',
   sub_audit_log: 'Audit trail',
@@ -601,6 +606,13 @@ const en: Record<string, string> = {
   sub_ai_coaching: 'AI coaching',
   feature_allow_ai_agent: 'AI sales agent',
   feature_allow_ai_coaching: 'Reply quality coaching',
+  feature_allow_deal_automation: 'Deal automation',
+  feature_allow_lead_assignment: 'Lead assignment',
+  feature_allow_noreply_alerts: 'No-reply alerts',
+  feature_allow_sequences: 'Follow-up sequences',
+  feature_allow_routing_rules: 'Routing rules',
+  feature_allow_shifts: 'Shifts',
+  feature_allow_team_chat: 'Team chat',
 }
 
 export default en

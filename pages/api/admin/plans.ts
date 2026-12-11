@@ -76,6 +76,16 @@ const planSchema = z.object({
   max_dashboards: z.number().min(-1).optional(),
   allow_sales_goals: z.boolean().optional(),
   allow_bi_connectors: z.boolean().optional(),
+  // CRM automation (migration 190)
+  allow_deal_automation: z.boolean().optional(),
+  allow_lead_assignment: z.boolean().optional(),
+  allow_noreply_alerts: z.boolean().optional(),
+  allow_sequences: z.boolean().optional(),
+  allow_routing_rules: z.boolean().optional(),
+  allow_shifts: z.boolean().optional(),
+  allow_team_chat: z.boolean().optional(),
+  max_automation_rules: z.number().min(-1).optional(),
+  max_sequences: z.number().min(-1).optional(),
   // Display
   features: z.array(z.string()).default([]),
   is_active: z.boolean().default(true),

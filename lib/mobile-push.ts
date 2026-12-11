@@ -28,6 +28,9 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'number_health'
   // CRM reports (lib/reports/runner.ts): one person (opts.onlyUserId)
   | 'morning_brief' | 'weekly_report'
+  // CRM automation (one person — opts.onlyUserId): no-reply alerts, auto-assigned conversations,
+  // "notify" rule actions (text in vars per locale), team chat mentions / direct messages
+  | 'no_reply' | 'lead_assigned' | 'automation_notify' | 'team_chat'
 
 type Vars = Record<string, string | number>
 
@@ -50,6 +53,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     number_health: { title: '{title_en}', body: '{body_en}' },
     morning_brief: { title: "Your day: {tasks} tasks, {appointments} appointments", body: "{overdue} overdue · {hot} hot leads · {unanswered} waiting" },
     weekly_report: { title: "Weekly report: {period}", body: "{leads} new leads · {won} won · {revenue}" },
+    no_reply: { title: '{contact} is waiting for a reply', body: 'No answer for {minutes} min.' },
+    lead_assigned: { title: 'New conversation assigned to you', body: '{contact}' },
+    automation_notify: { title: '{title_en}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -66,6 +73,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     number_health: { title: '{title_ar}', body: '{body_ar}' },
     morning_brief: { title: "يومك: {tasks} مهام و{appointments} مواعيد", body: "{overdue} متأخرة · {hot} مهتمون جدًا · {unanswered} بانتظار الرد" },
     weekly_report: { title: "التقرير الأسبوعي: {period}", body: "{leads} عملاء محتملون · {won} صفقات مربوحة · {revenue}" },
+    no_reply: { title: '{contact} ينتظر الرد', body: 'لا رد منذ {minutes} دقيقة.' },
+    lead_assigned: { title: 'أُسندت إليك محادثة جديدة', body: '{contact}' },
+    automation_notify: { title: '{title_ar}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -82,6 +93,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     number_health: { title: '{title_fr}', body: '{body_fr}' },
     morning_brief: { title: "Votre journée : {tasks} tâches, {appointments} rendez-vous", body: "{overdue} en retard · {hot} prospects chauds · {unanswered} en attente" },
     weekly_report: { title: "Rapport hebdomadaire : {period}", body: "{leads} prospects · {won} gagnées · {revenue}" },
+    no_reply: { title: '{contact} attend une réponse', body: 'Sans réponse depuis {minutes} min.' },
+    lead_assigned: { title: 'Nouvelle conversation attribuée', body: '{contact}' },
+    automation_notify: { title: '{title_fr}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -98,6 +113,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     number_health: { title: '{title_tr}', body: '{body_tr}' },
     morning_brief: { title: "Gününüz: {tasks} görev, {appointments} randevu", body: "{overdue} gecikmiş · {hot} sıcak aday · {unanswered} bekliyor" },
     weekly_report: { title: "Haftalık rapor: {period}", body: "{leads} yeni aday · {won} kazanılan · {revenue}" },
+    no_reply: { title: '{contact} yanıt bekliyor', body: '{minutes} dakikadır yanıt yok.' },
+    lead_assigned: { title: 'Size yeni bir sohbet atandı', body: '{contact}' },
+    automation_notify: { title: '{title_tr}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
 }
 
@@ -119,6 +138,10 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   // Personal (sent with onlyUserId to the subscriber).
   morning_brief: null,
   weekly_report: null,
+  no_reply: 'inbox',
+  lead_assigned: 'inbox',
+  automation_notify: null,
+  team_chat: null,
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -137,6 +160,10 @@ const ROUTE: Record<MobilePushKind, string> = {
   number_health: 'numbers',
   morning_brief: 'tasks',
   weekly_report: 'analytics',
+  no_reply: 'inbox',
+  lead_assigned: 'inbox',
+  automation_notify: 'tasks',
+  team_chat: 'inbox',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -154,6 +181,10 @@ const PREF: Record<MobilePushKind, string> = {
   number_health: 'numbers',
   morning_brief: 'tasks',
   weekly_report: 'tasks',
+  no_reply: 'messages',
+  lead_assigned: 'messages',
+  automation_notify: 'tasks',
+  team_chat: 'messages',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))

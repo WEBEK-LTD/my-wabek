@@ -112,6 +112,7 @@ export const EMAIL_VARS: Record<string, VarDef> = {
     },
   },
   original_subject: { kind: 'plain', sample: { en: 'Messages delayed', ar: 'تأخر الرسائل', fr: 'Messages retardés', tr: 'Mesajlar gecikiyor' } },
+  alert_title: { kind: 'plain', sample: { en: 'Sara Ali is waiting for a reply', ar: 'سارة علي تنتظر الرد', fr: 'Camille Martin attend une réponse', tr: 'Elif Yılmaz yanıt bekliyor' } },
   task_title: { kind: 'plain', sample: { en: 'Call Sara about the renewal', ar: 'الاتصال بسارة بخصوص التجديد', fr: 'Appeler Camille pour le renouvellement', tr: 'Yenileme için Elif’i ara' } },
   due: { kind: 'plain', sample: { en: '12 Dec 2026, 10:00', ar: '12 ديسمبر 2026، 10:00', fr: '12 déc. 2026, 10:00', tr: '12 Ara 2026, 10:00' } },
   contact: { kind: 'plain', sample: { en: 'Sara Ali', ar: 'سارة علي', fr: 'Camille Martin', tr: 'Elif Yılmaz' } },
@@ -936,6 +937,33 @@ const T: EmailTemplateDef[] = [
           '{{issues}}',
         ),
         button_label: 'Satış raporlarını aç',
+    key: 'crm_alert', group: 'team', audience: 'customer', button: true,
+    description: 'CRM automation alert to one person: a "notify" action of an automation rule, a no-reply alert or its escalation (CRM → Automations, Assignment & alerts).',
+    vars: ['name', 'alert_title', 'message', 'url'],
+    defaults: {
+      en: {
+        subject: '{{alert_title}}',
+        heading: '{{alert_title}}',
+        body: p('Hi {{name}},', '{{message}}'),
+        button_label: 'Open in WABEK',
+      },
+      ar: {
+        subject: '{{alert_title}}',
+        heading: '{{alert_title}}',
+        body: p('مرحبًا {{name}}،', '{{message}}'),
+        button_label: 'فتح في WABEK',
+      },
+      fr: {
+        subject: '{{alert_title}}',
+        heading: '{{alert_title}}',
+        body: p('Bonjour {{name}},', '{{message}}'),
+        button_label: 'Ouvrir dans WABEK',
+      },
+      tr: {
+        subject: '{{alert_title}}',
+        heading: '{{alert_title}}',
+        body: p('Merhaba {{name}},', '{{message}}'),
+        button_label: "WABEK'te aç",
       },
     },
   },
@@ -949,6 +977,7 @@ export type EmailTemplateKey =
   | 'incident_created' | 'incident_updated' | 'contact_reply' | 'contact_admin_alert' | 'smtp_test'
   | 'task_reminder'
   | 'weekly_report'
+  | 'crm_alert'
 
 /* ── Localised values for variables ───────────────────────────────────────── */
 

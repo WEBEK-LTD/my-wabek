@@ -540,6 +540,11 @@ const tr: Record<string, string> = {
   // CRM: scheduling (crm/appointments)
   sub_appointments: 'Randevular',
   sub_queue: 'Sıra',
+  sub_crm_automations: 'Otomasyonlar',
+  sub_crm_sequences: 'Takip dizileri',
+  sub_crm_assignment: 'Atama ve uyarılar',
+  sub_crm_shifts: 'Vardiyalar ve uygunluk',
+  sub_team_chat: 'Ekip sohbeti',
   sub_events: 'Etkinlikler',
   sub_record_access: 'Kayıt erişimi',
   sub_audit_log: 'Denetim kaydı',
@@ -591,6 +596,13 @@ const tr: Record<string, string> = {
   sub_ai_coaching: 'Yapay zekâ koçluğu',
   feature_allow_ai_agent: 'Yapay zekâ satış asistanı',
   feature_allow_ai_coaching: 'Yanıt kalitesi koçluğu',
+  feature_allow_deal_automation: 'Fırsat otomasyonu',
+  feature_allow_lead_assignment: 'Müşteri adayı atama',
+  feature_allow_noreply_alerts: 'Yanıtsız uyarıları',
+  feature_allow_sequences: 'Takip dizileri',
+  feature_allow_routing_rules: 'Yönlendirme kuralları',
+  feature_allow_shifts: 'Vardiyalar',
+  feature_allow_team_chat: 'Ekip sohbeti',
 }
 
 export default tr

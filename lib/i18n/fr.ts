@@ -540,6 +540,11 @@ const fr: Record<string, string> = {
   // CRM: scheduling (crm/appointments)
   sub_appointments: 'Rendez-vous',
   sub_queue: "File d'attente",
+  sub_crm_automations: 'Automatisations',
+  sub_crm_sequences: 'Séquences de relance',
+  sub_crm_assignment: 'Attribution et alertes',
+  sub_crm_shifts: 'Équipes et disponibilité',
+  sub_team_chat: 'Chat d’équipe',
   sub_events: 'Événements',
   sub_record_access: 'Accès aux dossiers',
   sub_audit_log: 'Journal d’audit',
@@ -591,6 +596,13 @@ const fr: Record<string, string> = {
   sub_ai_coaching: 'Coaching IA',
   feature_allow_ai_agent: 'Agent commercial IA',
   feature_allow_ai_coaching: 'Coaching des réponses',
+  feature_allow_deal_automation: 'Automatisation des affaires',
+  feature_allow_lead_assignment: 'Attribution des leads',
+  feature_allow_noreply_alerts: 'Alertes sans réponse',
+  feature_allow_sequences: 'Séquences de relance',
+  feature_allow_routing_rules: 'Règles de routage',
+  feature_allow_shifts: 'Plannings d’équipe',
+  feature_allow_team_chat: 'Chat d’équipe',
 }
 
 export default fr

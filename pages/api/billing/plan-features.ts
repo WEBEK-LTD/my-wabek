@@ -8,6 +8,7 @@ import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
 import { REPORT_NO_PLAN, REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
 import { chPlanFrom } from '@/lib/channels/plan'
 import { onboardingPlanFrom } from '@/lib/onboarding/plan'
+import { automationPlanFrom } from '@/lib/crm-automation/plan-fields'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -54,6 +55,8 @@ const NO_PLAN_FEATURES: Features = {
   // Onboarding / lead capture / chat widget / WhatsApp Flows (migration 213)
   ...onboardingPlanFrom(null).features,
   ...onboardingPlanFrom(null).limits,
+  // CRM automation (migration 190): off without a plan
+  ...automationPlanFrom(null),
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -102,6 +105,8 @@ function planFeatures(plan: Record<string, any>): Features {
     // Onboarding / lead capture / chat widget / WhatsApp Flows (migration 213): explicit true only
     ...onboardingPlanFrom(plan).features,
     ...onboardingPlanFrom(plan).limits,
+    // CRM automation (migration 190); unknown before it is applied → locked
+    ...automationPlanFrom(plan),
   }
 }
 
