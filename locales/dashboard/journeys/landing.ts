@@ -51,7 +51,7 @@ export default defineMessages({
     seo_title: 'Title in search results', seo_description: 'Description', seo_image: 'Share image URL', seo_image_hint: 'Shown when the link is shared (1200×630 works best).',
     seo_noindex: 'Hide from search engines', seo_noindex_hint: 'The page still works for anyone with the link.', search_preview: 'Search preview', no_description: 'Add a description to show it here.', chars: '{n}/{max}',
     period: 'Period', last_days: '{n} days', chart_title: 'Visits, clicks and leads', no_data: 'No visits in this period', no_data_desc: 'Share your link to start getting visits.', no_data_unpublished: 'Publish the page to start collecting visits.',
-    top_sources: 'Where visitors come from', direct: 'Direct', top_clicks: 'Most clicked',
+    top_sources: 'Where visitors come from', direct: 'Direct', top_clicks: 'Most clicked', removed_block: 'Removed block',
     source_note: 'Leads are saved as contacts with the source “Form” and this page, so they show in CRM reports and can start journeys (“Submits a form”).',
   },
   ar: {
@@ -103,7 +103,7 @@ export default defineMessages({
     seo_title: 'العنوان في نتائج البحث', seo_description: 'الوصف', seo_image: 'رابط صورة المشاركة', seo_image_hint: 'تظهر عند مشاركة الرابط (الأفضل 1200×630).',
     seo_noindex: 'إخفاء عن محركات البحث', seo_noindex_hint: 'تبقى الصفحة متاحة لكل من لديه الرابط.', search_preview: 'معاينة نتيجة البحث', no_description: 'أضف وصفًا لعرضه هنا.', chars: '{n}/{max}',
     period: 'الفترة', last_days: '{n} يومًا', chart_title: 'الزيارات والنقرات والعملاء المحتملون', no_data: 'لا زيارات في هذه الفترة', no_data_desc: 'شارك رابطك لتبدأ الزيارات.', no_data_unpublished: 'انشر الصفحة لبدء تسجيل الزيارات.',
-    top_sources: 'من أين يأتي الزوار', direct: 'مباشر', top_clicks: 'الأكثر نقرًا',
+    top_sources: 'من أين يأتي الزوار', direct: 'مباشر', top_clicks: 'الأكثر نقرًا', removed_block: 'كتلة محذوفة',
     source_note: 'يُحفظ العملاء المحتملون كجهات اتصال بمصدر «نموذج» وهذه الصفحة، فيظهرون في تقارير إدارة العملاء ويمكنهم بدء رحلات («يرسل نموذجًا»).',
   },
   fr: {
@@ -155,7 +155,7 @@ export default defineMessages({
     seo_title: 'Titre dans les résultats', seo_description: 'Description', seo_image: 'URL de l’image de partage', seo_image_hint: 'Affichée au partage du lien (idéalement 1200×630).',
     seo_noindex: 'Masquer des moteurs de recherche', seo_noindex_hint: 'La page reste accessible avec le lien.', search_preview: 'Aperçu dans les résultats', no_description: 'Ajoutez une description pour l’afficher ici.', chars: '{n}/{max}',
     period: 'Période', last_days: '{n} jours', chart_title: 'Visites, clics et prospects', no_data: 'Aucune visite sur la période', no_data_desc: 'Partagez votre lien pour recevoir des visites.', no_data_unpublished: 'Publiez la page pour mesurer les visites.',
-    top_sources: 'Provenance des visiteurs', direct: 'Direct', top_clicks: 'Les plus cliqués',
+    top_sources: 'Provenance des visiteurs', direct: 'Direct', top_clicks: 'Les plus cliqués', removed_block: 'Bloc supprimé',
     source_note: 'Les prospects sont enregistrés comme contacts avec la source « Formulaire » et cette page : ils apparaissent dans les rapports CRM et peuvent démarrer des parcours.',
   },
   tr: {
@@ -207,7 +207,7 @@ export default defineMessages({
     seo_title: 'Arama sonucundaki başlık', seo_description: 'Açıklama', seo_image: 'Paylaşım görseli URL’si', seo_image_hint: 'Bağlantı paylaşıldığında gösterilir (1200×630 idealdir).',
     seo_noindex: 'Arama motorlarından gizle', seo_noindex_hint: 'Bağlantıya sahip herkes sayfayı açabilir.', search_preview: 'Arama önizlemesi', no_description: 'Burada göstermek için açıklama ekleyin.', chars: '{n}/{max}',
     period: 'Dönem', last_days: '{n} gün', chart_title: 'Ziyaret, tıklama ve adaylar', no_data: 'Bu dönemde ziyaret yok', no_data_desc: 'Ziyaret almak için bağlantınızı paylaşın.', no_data_unpublished: 'Ziyaretleri ölçmek için sayfayı yayınlayın.',
-    top_sources: 'Ziyaretçiler nereden geliyor', direct: 'Doğrudan', top_clicks: 'En çok tıklanan',
+    top_sources: 'Ziyaretçiler nereden geliyor', direct: 'Doğrudan', top_clicks: 'En çok tıklanan', removed_block: 'Silinmiş blok',
     source_note: 'Adaylar “Form” kaynağı ve bu sayfayla kişi olarak kaydedilir; CRM raporlarında görünür ve yolculuk başlatabilir (“Form gönderir”).',
   },
 })

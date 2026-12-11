@@ -171,7 +171,11 @@ export default function LandingEditorPage() {
                 <Card><h2 className="mb-3 text-sm font-semibold text-ink">{t('top_clicks')}</h2>
                   <ul className="space-y-2">{analytics.data.top_blocks.map(b => {
                     const [bid, target] = b.key.split(':'); const blk = draft.blocks.find(x => x.id === bid)
-                    return <li key={b.key} className="flex justify-between gap-3 text-sm"><span className="truncate text-body">{blk ? t(`block_${blk.type}`) : bid}{target ? ` · ${target}` : ''}</span><span className="tabular-nums text-ink">{fmtNumber(b.n)}</span></li>
+                    const what = !target ? '' : blk?.type === 'products' ? sources.products.find(p => p.id === target)?.name || ''
+                      : blk?.type === 'links' ? ((blk.items as Array<{ id: string; label: string }>) || []).find(i => i.id === target)?.label || ''
+                      : blk?.type === 'social' ? t(`net_${target}` as 'net_instagram')
+                      : ['whatsapp', 'booking', 'form', 'url'].includes(target) ? t(`cta_${target}` as 'cta_whatsapp') : ''
+                    return <li key={b.key} className="flex justify-between gap-3 text-sm"><span className="truncate text-body" dir="auto">{blk ? t(`block_${blk.type}`) : t('removed_block')}{what ? ` · ${what}` : ''}</span><span className="tabular-nums text-ink">{fmtNumber(b.n)}</span></li>
                   })}</ul>
                 </Card>
               </div>
