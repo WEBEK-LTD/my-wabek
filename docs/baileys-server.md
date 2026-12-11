@@ -57,9 +57,23 @@ every redirect hop re-checked, private/loopback/link-local addresses refused,
 | POST | `/instance/:id/disconnect` | Disconnect and logout |
 | DELETE | `/instance/:id` | Delete instance |
 | GET | `/instances` | List all instances |
+| GET | `/instance/:id/groups` | Groups the number is in (subject, size, admin, announce) — WABEK #109 |
+| GET | `/instance/:id/groups/:jid` | One group's metadata and participants (`phoneJid`, `lid`, `admin`) |
+| POST | `/instance/:id/newsletter/metadata` | WhatsApp Channel metadata by `{ jid }` or `{ invite }` |
 
 Session storage (`sessions/<id>/` on disk, mirrored to `wa_sessions.creds`)
 is unchanged: existing sessions restore without a new QR scan.
+
+## Groups and Channels (WABEK #109)
+
+- `message_received` events from a group (`from` ends with `@g.us`) also carry
+  `isGroup: true`, `participant` (the sender's JID, possibly a `…@lid`) and
+  `participantPn` (the sender's phone JID when WhatsApp shares it). Other
+  events are unchanged.
+- Sending to a group or a Channel uses `/instance/:id/send` with `to` set to
+  the `…@g.us` / `…@newsletter` JID (no new route).
+- These additions are backward compatible: a WABEK build without the groups
+  feature ignores the extra fields.
 
 ## Media Types
 
