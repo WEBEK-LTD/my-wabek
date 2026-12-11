@@ -34,7 +34,7 @@ slug: security/api-keys
 | `contacts:read` | `GET /api/v1/contacts` |
 | `contacts:write` | `POST /api/v1/contacts`، و`POST /api/v1/contacts-opt-out` (وتشمل `contacts:read`) |
 | `otp` | `POST /api/v1/otp`، و`POST /api/v1/otp-verify` |
-| `crm:read` / `crm:write` | طلبات `GET` / بقية الطلبات على `/api/v1/crm/*` ([واجهة إدارة المبيعات](/docs/api/crm-deals))؛ و`crm:write` تشمل `crm:read` |
+| `crm:read` / `crm:write` | طلبات `GET` / بقية الطلبات على `/api/v1/crm/*` ([واجهة إدارة المبيعات](/docs/api/crm-deals))؛ و`crm:write` تشمل `crm:read`؛ وتفتح `crm:read` أيضًا موجزات ذكاء الأعمال للقراءة فقط `/api/v1/reports/*` ([واجهة التقارير](/docs/api/reports)) |
 
 القيمة القديمة `contacts` تمنح `contacts:read` و`contacts:write` معًا. والطلب بمفتاح لا يملك الصلاحية يُرفض بالحالة `403`:
 

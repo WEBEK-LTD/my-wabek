@@ -160,6 +160,13 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/reports",
+          "title_ar": "التقارير ولوحات المؤشرات والأهداف",
+          "title_en": "Reports, dashboards and goals",
+          "file_ar": "ar/guides/reports.md",
+          "file_en": "en/guides/reports.md"
         }
       ]
     },
@@ -421,6 +428,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/reports",
+          "title_ar": "تقارير لأدوات ذكاء الأعمال (BI)",
+          "title_en": "Reports for BI tools",
+          "file_ar": "ar/api/reports.md",
+          "file_en": "en/api/reports.md"
         }
       ]
     },
