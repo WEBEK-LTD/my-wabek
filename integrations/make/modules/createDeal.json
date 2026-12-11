@@ -1,0 +1,65 @@
+{
+  "name": "createDeal",
+  "type": "action",
+  "label": "Create a deal",
+  "description": "In the default pipeline or the one given.",
+  "connection": "wabek",
+  "communication": {
+    "url": "/api/v1/crm/deals",
+    "method": "POST",
+    "body": "{{omit(parameters, '__IMTCONN__')}}",
+    "response": {
+      "output": "{{body}}"
+    }
+  },
+  "mappableParameters": [
+    {
+      "name": "title",
+      "type": "text",
+      "label": "Title",
+      "required": true
+    },
+    {
+      "name": "value",
+      "type": "number",
+      "label": "Value"
+    },
+    {
+      "name": "currency",
+      "type": "text",
+      "label": "Currency (ISO)"
+    },
+    {
+      "name": "pipeline_id",
+      "type": "text",
+      "label": "Pipeline ID"
+    },
+    {
+      "name": "stage_id",
+      "type": "text",
+      "label": "Stage ID"
+    },
+    {
+      "name": "contact_id",
+      "type": "text",
+      "label": "Contact ID"
+    },
+    {
+      "name": "expected_close_date",
+      "type": "date",
+      "label": "Expected close"
+    },
+    {
+      "name": "notes",
+      "type": "text",
+      "label": "Notes"
+    }
+  ],
+  "interface": [
+    {
+      "name": "deal",
+      "type": "collection",
+      "label": "Deal"
+    }
+  ]
+}

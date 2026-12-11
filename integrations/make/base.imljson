@@ -1,0 +1,18 @@
+{
+  "baseUrl": "{{connection.baseUrl}}",
+  "headers": {
+    "X-API-Key": "{{connection.apiKey}}",
+    "Accept": "application/json"
+  },
+  "response": {
+    "error": {
+      "message": "[{{statusCode}}] {{body.error}}",
+      "type": "{{if(statusCode == 401, 'InvalidAccessTokenError', if(statusCode == 429, 'RateLimitError', 'RuntimeError'))}}"
+    }
+  },
+  "log": {
+    "sanitize": [
+      "request.headers.X-API-Key"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "url": "/api/v1/hooks",
+  "method": "POST",
+  "body": {
+    "event": "{{parameters.event}}",
+    "target_url": "{{webhook.url}}",
+    "source": "make"
+  },
+  "response": {
+    "data": {
+      "externalHookId": "{{body.id}}"
+    }
+  }
+}
