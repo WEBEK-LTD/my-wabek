@@ -1,0 +1,118 @@
+---
+title: "Customer journeys"
+description: "Design journeys on a visual canvas: start steps, waits, branches, messages on WhatsApp and other channels, CRM actions, goals, versions and live stats."
+section: guides
+order: 15
+slug: guides/journeys
+---
+
+# Customer journeys
+
+**CRM → Journeys** lets you draw what happens to a customer over days or weeks — a welcome series, a lead follow-up, a review request after a purchase, a birthday greeting or a win-back campaign — on a visual canvas.
+
+> **Note:** Journeys are included in the **Business** plan (all active journeys; up to 50,000 enrolments a month). Other plans see an upgrade screen. Team members need the **Journeys, sandbox and landing pages** section (view or edit).
+
+Journeys run on top of the same sending rules as your automation flows: plan message limits, opt-out (STOP), blocked contacts, and — on top of that — frequency caps, quiet hours and your monthly messaging budget.
+
+## 1. Start from a template
+
+Click **New journey** and pick a starting point:
+
+| Template | What it does |
+|---|---|
+| Welcome series | Greets new subscribers (tag `new-subscriber`), asks for consent, follows up when they do not reply |
+| Lead follow-up | A form lead gets a message, a deal and a task for your team, then a reminder in business hours |
+| After purchase | Thanks buyers, asks for a 1–5 rating two days later and sends unhappy customers to a person |
+| Birthday | A yearly greeting on the contact's `birthday` custom field |
+| Win-back | An A/B test of two offers for a segment of inactive customers |
+| Blank canvas | Only a start step |
+
+Messages are written in your interface language; change everything before you publish.
+
+## 2. The canvas
+
+- **Add a step:** drag it from the panel onto the canvas, or select a step and tap a step in the panel — it is added below and connected to the first free output. On phones and tablets use **Add step**.
+- **Connect steps:** drag from the dot under a card to the next card. Each output leads to one step; a new connection replaces the old one.
+- **Move around:** drag the background to pan; scroll, pinch or use the + / − buttons to zoom. The minimap shows where you are.
+- **Keyboard:** arrows move the selected step, **Delete** removes it, **Ctrl/⌘ + D** duplicates, **Ctrl/⌘ + Z** undo, **Ctrl/⌘ + Shift + Z** redo, **Ctrl/⌘ + S** saves.
+
+The draft saves itself a moment after each change. Steps that need fixing are outlined in red; a branch whose path is not connected shows a warning.
+
+## 3. Steps
+
+### Start (one per journey)
+
+| Step | Starts when |
+|---|---|
+| Enters a segment | A contact matches one of your segments (Contacts → Segments). Optionally include contacts who already match when you publish |
+| Submits a form | A landing-page form (or any form) is sent. Form answers are available as `{{trigger.<field>}}` |
+| Deal reaches a stage | A deal linked to a contact is created in, or moved to, a pipeline stage |
+| Order paid | A commerce order is paid (optionally above a minimum total) |
+| Tag added | A contact gets a tag |
+| Date (birthday…) | A date custom field (format `YYYY-MM-DD`) matches today, every year or once, with an offset in days |
+| API event | Your system calls `POST /api/v1/journeys/events` with this event name — see [Journeys API](/docs/api/journeys) |
+| Added by hand | You enrol contacts from the journey or through the API |
+
+### Timing
+
+| Step | Behaviour |
+|---|---|
+| Wait | A fixed time: minutes, hours or days (up to 365 days) |
+| Wait for a time window | Until the next moment inside chosen days and hours, in the contact's time zone (from their phone number) |
+| Wait for an event | Until the contact replies, an order is paid, a deal is won, a tag is added, a form is sent or an API event arrives — or until the timeout. **Happened** and **Timed out** are two separate paths |
+
+### Branches
+
+| Step | Paths |
+|---|---|
+| If contact field | Yes / No on name, phone, email, tags, lifecycle stage, lead score, a custom field or a trigger value |
+| If in segment | Yes / No |
+| If the reply… | Yes / No on the latest reply: contains, equals, has any keyword, is a number, anything. Place it after **Wait for an event → reply** |
+| A/B split | 2–4 variants with shares adding up to 100%. Each contact always gets the same variant |
+
+### Messages
+
+| Step | Notes |
+|---|---|
+| WhatsApp message | Free text with placeholders. On the WhatsApp Cloud API, free text is only delivered inside the 24-hour window |
+| WhatsApp template | An approved template with body variables — use it for messages outside the 24-hour window |
+| Send products | Up to 10 products from your catalog (Commerce → Products), with image, price and link |
+| Email, SMS, Instagram | Run once those channels are connected to your account. Until then the step is skipped and logged |
+
+Placeholders: `{{name}}`, `{{phone}}`, `{{email}}`, any custom field such as `{{city}}`, trigger values such as `{{trigger.order_total}}`, and `{{last_reply}}`.
+
+### CRM and integrations
+
+Create task · Create deal · Update field · Add / remove tag · Set lifecycle stage · Hand over to a person (opens the conversation for your team) or to the AI sales agent · Call webhook · Enroll in a sequence · Run an existing automation flow.
+
+**Call webhook** sends a `POST` with JSON (`event: "journey.step"`, the contact and the trigger data) to an `https://` URL, signed with `X-Wabek-Signature = HMAC-SHA256(secret, timestamp + "." + body)` and `X-Wabek-Timestamp`. The secret is in **Journeys → Settings → All journeys**.
+
+### Goals and exit
+
+A **Goal** (order paid, deal won, contact replied, has a tag, lifecycle stage, field value) is checked on every step — it needs no arrow. As soon as a contact reaches it, they move to the goal, count as **converted** and leave the journey (or continue from the goal if you turn off *Leave the journey*). **Exit** ends the journey on that path.
+
+## 4. Publish and versions
+
+Click **Publish**. Publishing is blocked while a step needs fixing; the dialog lists each problem and jumps to the step. Every publish creates a new **version**:
+
+- New contacts enter the latest version.
+- Contacts already in the journey finish on the version they started — editing never breaks a running enrolment.
+- **Pause** keeps contacts where they are (replies are not claimed while paused); **Resume** continues. **Archive** stops everyone and keeps the history.
+
+## 5. Limits, re-entry and sending rules
+
+**Settings → This journey**: whether a contact can go through the journey again (never, after finishing, or even while still in it), days before re-entry, a maximum number of contacts in total and at the same time, a per-journey daily message cap, and whether to skip opted-out contacts.
+
+**Settings → All journeys**: messages per contact per day and per week across all journeys, quiet hours and Ramadan windows (your **Send rules** in the contact's time zone), the monthly messaging budget (paid template messages are skipped once it is reached), and the number to send from. A message that would break a cap or quiet hours waits until it is allowed.
+
+## 6. Live stats and contacts
+
+Turn on **Live stats** to see on each step how many contacts **entered**, are **waiting** there now and later **converted**, for any version. **More → Contacts in this journey** lists enrolments with their current step, the step-by-step trace of each, a button to stop one, and a box to enrol a contact by hand.
+
+## 7. Replies and other bots
+
+When a journey is waiting for a contact's reply, that reply goes to the journey only — your automation flows, chatbot and AI assistant do not also answer it. Other replies follow the usual order (STOP/START, scheduling, support, orders, then bots).
+
+## Test before you publish
+
+Use **Test** in the builder (or **CRM → Test sandbox**) to run the draft against a simulated contact. See [Test sandbox](/docs/guides/sandbox).
