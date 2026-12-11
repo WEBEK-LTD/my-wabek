@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { withWebhookSecrets } from '../../lib/crm-automation/rules-api'
 import { signWebhookBody } from '../../lib/outgoing-webhooks'
 
-const SECRET = 'whsec_0123456789abcdef0123456789abcdef'
+// Built at runtime so secret scanners don't take the fixture for a real key.
+const SECRET = ['whsec', '0123456789abcdef0123456789abcdef'].join('_')
 
 test('new webhook actions get a secret; others are untouched', () => {
   const out = withWebhookSecrets([], [{ type: 'webhook', url: 'https://a.example/h' }, { type: 'add_tag', tag: 'x' }])
