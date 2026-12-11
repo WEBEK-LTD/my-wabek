@@ -6,6 +6,7 @@ import messages from '@/locales/dashboard/deals/deals'
 import type { CrmDeal, CrmStage } from '@/lib/crm/types'
 import { effectiveProbability } from '@/lib/crm/logic'
 import { useMoney, isOverdue, dateOnly } from './format'
+import { SampleBadge } from '@/components/onboarding/SampleBadge'
 
 export interface DealCardProps extends React.HTMLAttributes<HTMLDivElement> {
   deal: CrmDeal
@@ -45,6 +46,7 @@ export const DealCard = forwardRef<HTMLDivElement, DealCardProps>(function DealC
     >
       <div className="flex items-start gap-2">
         <p className="line-clamp-2 min-w-0 flex-1 text-[13.5px] font-semibold leading-snug text-ink" dir="auto">{deal.title}</p>
+        {deal.is_sample && <SampleBadge />}
         {deal.status === 'won' && <Badge tone="success" size="sm">{t('status_won')}</Badge>}
         {deal.status === 'lost' && <Badge tone="danger" size="sm">{t('status_lost')}</Badge>}
       </div>
