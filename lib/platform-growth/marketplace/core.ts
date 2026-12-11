@@ -11,7 +11,7 @@ export type LangText = Partial<Record<MktLang, string>>
 // Same names as API_KEY_PERMISSIONS in lib/api-key-auth.ts (kept here so this
 // module stays import-free; tests/platform-growth/marketplace.test.ts checks
 // that both lists agree).
-export const MKT_SCOPES = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write'] as const
+export const MKT_SCOPES = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write', 'hooks'] as const
 export type MktScope = (typeof MKT_SCOPES)[number]
 
 export const MKT_KINDS = ['integration', 'template', 'automation'] as const
