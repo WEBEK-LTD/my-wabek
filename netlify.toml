@@ -7,6 +7,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # The type check of the whole app needs more than Node's default ~2 GB heap.
+  NODE_OPTIONS = "--max-old-space-size=6144"
   SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES = "true"
   NPM_FLAGS = "--ignore-optional --fetch-retries=5 --fetch-retry-factor=2 --fetch-timeout=120000"
 
