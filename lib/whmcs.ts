@@ -87,7 +87,7 @@ export interface WHMCSSendResult {
   error?: string
   blocked?: string
   /** 'ignored' = nothing to send for this webhook (no phone / unsupported action) */
-  reason?: 'ignored' | 'no_instance' | 'outside_window' | 'send_failed' | 'opted_out' | 'blocked' | 'plan_limit'
+  reason?: 'ignored' | 'no_instance' | 'outside_window' | 'send_failed' | 'opted_out' | 'blocked' | 'plan_limit' | 'budget_cap'
   detail?: string
 }
 

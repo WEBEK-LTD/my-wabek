@@ -7,6 +7,7 @@ import {
   WEBHOOK_EVENTS, isWebhookEvent, generateWebhookSecret, invalidateWebhookCache, sendTestWebhook,
 } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
+import { crmApiAllowed } from '@/lib/crm/plan'
 
 // Outgoing webhook subscriptions (Integrations page).
 //   GET                         → list (never includes the secret)
@@ -90,6 +91,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (!isWebhookEvent(event)) {
       return res.status(400).json({ error: `Unknown event. Supported: ${WEBHOOK_EVENTS.join(', ')}` })
+    }
+    // CRM deal events need the CRM API on the plan (Pro+; lib/crm/plan.ts).
+    if (event.startsWith('deal.') && !(await crmApiAllowed(user.userId))) {
+      return res.status(403).json({ error: 'Your plan does not include CRM webhooks. Upgrade to Pro to use them.', code: 'crm_api_disabled', upgrade_required: true })
     }
     // SSRF guard: public https endpoints only (re-checked on every delivery)
     try {

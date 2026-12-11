@@ -1,0 +1,26 @@
+// POST /api/commerce/orders/:id/pay { provider, method?, amount?, installment_id?, send? }
+// → payment link / Fawry reference / manual instructions, sent on WhatsApp.
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { requireCommerce } from '@/lib/commerce/access'
+import { createPayment } from '@/lib/commerce/payments'
+import { isPaymentProvider } from '@/lib/commerce/constants'
+import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (!allow(req, res, ['POST'])) return
+  const c = await requireCommerce(req, res)
+  if (!c) return
+  const id = q(req, 'id')
+  if (!isUuid(id)) return res.status(404).json({ error: 'Order not found' })
+  const b = body(req)
+  const provider = b.provider === 'manual' ? 'manual' : isPaymentProvider(b.provider) ? b.provider : null
+  if (!provider) return res.status(400).json({ error: 'Choose a payment method', code: 'invalid_provider' })
+  try {
+    const r = await createPayment({
+      userId: c.ownerId, orderId: id, provider, method: b.method || null, actorId: c.actorId,
+      amount: b.amount === undefined || b.amount === '' ? null : Number(b.amount),
+      installmentId: isUuid(b.installment_id) ? b.installment_id : null, send: b.send !== false,
+    })
+    return res.status(200).json({ payment: r.payment, url: r.url, reference_code: r.referenceCode, sent: r.sent })
+  } catch (e) { return sendError(res, e, 'pay') }
+}

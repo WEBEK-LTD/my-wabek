@@ -16,6 +16,7 @@ import { InfoRow, Notice } from '@/components/settings/Shared'
 import { LoadError } from '@/components/analytics/LoadError'
 import { DeliveryBar, funnel } from '@/components/campaigns/DeliveryBar'
 import { Funnel } from '@/components/campaigns/Funnel'
+import { CampaignSendOptions } from '@/components/number-health/CampaignSendOptions'
 import { WhatsAppPreview } from '@/components/campaigns/WhatsAppPreview'
 import {
   DELIVERY_COLORS, campaignStatusOf, errorStatus, friendlyError, isCampaignActive, isMemberForbidden, messageStatus, pct,
@@ -481,6 +482,9 @@ export default function CampaignDetailPage() {
             <WhatsAppPreview className="mt-4" message={campaign.message || ''} contactName={tcomp('preview_contact')} />
           </Card>
         </div>
+
+        {/* Smart sending: send rules, best time, A/B test, cost (CRM number health) */}
+        <CampaignSendOptions campaignId={campaign.id} usesTemplate={!!campaign.template_name} />
       </div>
 
       <ConfirmDialog

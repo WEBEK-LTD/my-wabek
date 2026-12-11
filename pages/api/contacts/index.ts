@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from 'uuid'
 import Papa from 'papaparse'
 import { applyContactFilter, orderContacts, parseContactFilter, scanContacts } from '@/lib/contacts-query'
 import { VAR_PREFIX, unescapeFormula } from '@/lib/contacts-export'
+import { recordContactSource } from '@/lib/crm/source'
 
 const createSchema = z.object({
   phone: z.string().min(5).max(64),
@@ -76,6 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         contact_id: data.id, phone: data.phone, name: data.name || null, email: data.email || null,
         tags: data.tags || [], source: 'dashboard',
       })
+      await recordContactSource(db, user.userId, [data.id], 'manual')
       return res.status(201).json({ contact: data })
     } catch (err) {
       if (err instanceof z.ZodError) return res.status(400).json({ error: 'Invalid data', details: err.errors })
@@ -182,12 +184,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     for (let i = 0; i < payload.length; i += 1000) {
       const { data, error } = await db.from('contacts')
         .upsert(payload.slice(i, i + 1000), { onConflict: 'user_id,phone', ignoreDuplicates: false })
-        .select('id')
+        .select('id, phone')
       if (error) {
         console.error('[contacts] import error:', error.message)
         return res.status(500).json({ error: 'Import failed', imported })
       }
       imported += data?.length || 0
+      // Source of the NEW contacts only (existing ones keep theirs).
+      await recordContactSource(db, user.userId, (data || []).filter(r => !existing.has(r.phone)).map(r => r.id), 'import')
     }
     return res.status(200).json({
       imported,

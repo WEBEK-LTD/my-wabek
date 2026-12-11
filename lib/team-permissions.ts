@@ -17,6 +17,15 @@ export const PERM_GROUPS = [
   'numbers',      // WhatsApp numbers
   'integrations', // Webhooks, API keys, Wix, WHMCS
   'links',        // Short links
+  'crm',          // CRM: deals, pipelines, customers, tasks, notes (lib/crm)
+  'commerce',     // Products, orders, payments, delivery (CRM commerce)
+  'orders',       // CRM: COD order confirmation, payment receipts
+  'ads',          // CRM: ads attribution, tracked WhatsApp links, ROI
+  'connectors',   // CRM connectors: stores, carriers, accounting, CRM/ERP
+  'growth',       // CRM growth: quotes, loyalty, referrals, reviews, auto campaigns, cart recovery
+  'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
+  'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
+  'appointments', // CRM scheduling: calendar, services, staff, queue, events
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -30,11 +39,17 @@ const all = (l: PermLevel): PermissionMap =>
 
 export const PRESET_MAPS: Record<Exclude<PermPreset, 'custom'>, PermissionMap> = {
   admin: all('edit'),
-  developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view' },
+  developer: { ...all('none'), integrations: 'edit', numbers: 'edit', links: 'edit', analytics: 'view', automation: 'view', connectors: 'edit' },
   marketing: { ...all('none'), campaigns: 'edit', contacts: 'edit', links: 'edit', automation: 'edit', analytics: 'view', inbox: 'view', numbers: 'view' },
-  support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view' },
+  support: { ...all('none'), inbox: 'edit', contacts: 'edit', numbers: 'view', commerce: 'edit', appointments: 'edit' },
   viewer: { ...all('view'), integrations: 'none' },
 }
+// CRM (appended): sales work sits with support agents; marketing can follow the pipeline.
+PRESET_MAPS.marketing.crm = 'view'
+PRESET_MAPS.support.crm = 'edit'
+// CRM growth: marketing members run loyalty / campaigns; support can send quotes.
+PRESET_MAPS.marketing.growth = 'edit'
+PRESET_MAPS.support.growth = 'view'
 
 /** Stored team role for a preset: admin keeps full rights; read-only presets map to viewer. */
 export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRoleName {
@@ -116,6 +131,28 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/wix': 'integrations',
   '/dashboard/whmcs': 'integrations',
   '/dashboard/links': 'links',
+  '/dashboard/crm': 'crm',
+  '/dashboard/commerce': 'commerce',
+  '/dashboard/crm/connectors': 'connectors',
+  '/dashboard/crm/import': 'contacts',
+  '/dashboard/crm/cod': 'orders',
+  '/dashboard/crm/receipts': 'orders',
+  '/dashboard/crm/ads': 'ads',
+  '/dashboard/crm/wa-links': 'ads',
+  '/dashboard/quotes': 'growth',
+  '/dashboard/loyalty': 'growth',
+  '/dashboard/referrals': 'growth',
+  '/dashboard/reviews': 'growth',
+  '/dashboard/auto-campaigns': 'growth',
+  '/dashboard/cart-recovery': 'growth',
+  '/dashboard/growth-settings': 'growth',
+  '/dashboard/number-health': 'send_quality',
+  '/dashboard/send-rules': 'send_quality',
+  '/dashboard/messaging-costs': 'send_quality',
+  '/dashboard/template-assistant': 'send_quality',
+  '/dashboard/appointments': 'appointments',
+  '/dashboard/queue': 'appointments',
+  '/dashboard/events': 'appointments',
 }
 
 /** Owner-only pages (never shown to team members). */
@@ -140,3 +177,17 @@ export function canOpenPath(path: string, perms: PermissionMap | null | undefine
   const g = groupForPath(path)
   return !g || perms[g] !== 'none'
 }
+
+// CRM quick wins: the new sections in the existing templates (marketing runs
+// ads and links; support confirms orders and reviews receipts).
+PRESET_MAPS.marketing.ads = 'edit'
+PRESET_MAPS.support.orders = 'edit'
+// ── CRM support desk (tickets, CSAT, knowledge base, contracts, files, warranties) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/tickets': 'support',
+  '/dashboard/csat': 'support',
+  '/dashboard/knowledge-base': 'support',
+  '/dashboard/contracts': 'support',
+  '/dashboard/warranties': 'support',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.support = 'edit'

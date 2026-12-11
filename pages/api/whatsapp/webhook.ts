@@ -7,9 +7,15 @@ import { notifyNewMessage } from '@/lib/notifications'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { handleNumberHealthWebhook } from '@/lib/number-health/server/webhook'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
+import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { v4 as uuidv4 } from 'uuid'
+import { crmInbound } from '@/lib/crm-support/inbound'
+import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
+import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
+import { recordContactSource } from '@/lib/crm/source'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -113,6 +119,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
         contact_id: newContact.id, phone: newContact.phone, name: newContact.name || null, source: 'inbound_message',
         instance_id: instance.id,
       })
+      await recordContactSource(db, instance.user_id, [newContact.id], 'whatsapp', { instance_id: instance.id })
     }
   }
 
@@ -194,11 +201,31 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
 
+  // CRM: chat media → contact files; a CSAT / NPS answer is recorded and ends here.
+  // Replies to a scheduling prompt sent in the last 30 min (crm/appointments) win over other pending flows.
+  if (await handleRecentSchedulingReply({ instance, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, contactName: msg.contactName })) return
+  if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
+  // CRM: ad / link attribution, COD order answers (no bot reply), payment receipts
+  if (await handleQuickWinsInbound({
+    userId: instance.user_id, instanceId: instance.id, provider: 'cloud_api', from: msg.from, contactId,
+    waMessageId: msg.messageId, messageRowId: inserted.id || null, type: resolvedType, text: msg.text || null,
+    mediaUrl, mimeType: mediaMimeType, referral: msg.referral, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
+  })) return
+
+  // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
+  if (msg.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId, contactName: msg.contactName })) return
+
+  // Commerce: catalog cart → order, shared location → delivery address, NOTIFY / PRICE / PAUSE keywords.
+  if (mightBeCommerce(msg) && await handleCommerceInbound({
+    userId: instance.user_id, instanceId: instance.id, from: msg.from, contactId, contactName: msg.contactName,
+    type: msg.type, text: msg.text, location: msg.location, order: msg.order, replyId: msg.buttonPayload || null,
+  })) return
+
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.
   await runInboundBots({
     instance, from: msg.from, message: content, contactId,
-    contactName: msg.contactName, deadline, emit,
+    contactName: msg.contactName, deadline, emit, replyId: msg.buttonPayload,
   })
 }
 
@@ -314,6 +341,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         } catch (err) { console.error('[WEBHOOK] status error:', err) }
       }
       await Promise.allSettled(statusEvents)
+      // Number health (quality / limit / account updates) and per-message cost (statuses[].pricing).
+      await handleNumberHealthWebhook(body)
     } catch (err) {
       console.error('Webhook error:', err)
     }

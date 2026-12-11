@@ -1,0 +1,34 @@
+// Shared guard for the /api/growth/* dashboard routes: signed-in owner or a
+// team member with the "growth" section (view for reads, edit for writes),
+// plus the plan feature of the route.
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
+import { requireGrowthFeature, type GrowthFeature, type GrowthPlan } from './plan'
+import { isMissingDbObject } from '@/lib/db-compat'
+
+export interface GrowthCtx { user: JWTPayload; ownerId: string; actorId: string; plan: GrowthPlan | null }
+
+export async function growthGuard(req: NextApiRequest, res: NextApiResponse, opts: { feature?: GrowthFeature; write?: boolean } = {}): Promise<GrowthCtx | null> {
+  const user = await requireMemberAccess(req, res, 'growth', opts.write === undefined ? {} : { write: opts.write })
+  if (!user) return null
+  let plan: GrowthPlan | null = null
+  if (opts.feature) {
+    plan = await requireGrowthFeature(res, user.userId, opts.feature)
+    if (!plan) return null
+  }
+  return { user, ownerId: user.userId, actorId: user.actualUserId || user.userId, plan }
+}
+
+/** 500 with a stable shape; a missing table (migration not applied yet) is reported as such. */
+export function dbFail(res: NextApiResponse, err: unknown, what: string) {
+  if (isMissingDbObject(err)) return res.status(503).json({ error: 'This feature is being set up. Please try again shortly.', code: 'not_migrated' })
+  console.error(`[growth] ${what}:`, (err as { message?: string })?.message || err)
+  return res.status(500).json({ error: `Failed to ${what}` })
+}
+
+export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const idParam = (req: NextApiRequest) => {
+  const v = String(req.query.id || '')
+  return UUID_RE.test(v) ? v : null
+}

@@ -3,6 +3,8 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
+import { growthPlanFrom } from '@/lib/growth/plan'
+import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -24,10 +26,29 @@ const NO_PLAN_FEATURES: Features = {
   max_team_members: 1,
   max_chatbot_flows: 2,
   max_ai_replies: 0,
+  // CRM (lib/crm/plan.ts): Free-plan values
+  allow_crm: true,
+  allow_crm_api: false,
+  max_pipelines: 1,
+  max_open_deals: 10,
+  allow_commerce: false,
+  allow_price_lists: false,
+  ...growthPlanFrom(null).features,
+  allow_crm_customers: false,
+  allow_crm_dedupe: false,
+  allow_lead_scoring: false,
+  max_crm_custom_fields: 0,
+  max_crm_saved_views: 0,
+  // CRM scheduling (migration 170)
+  allow_appointments: false,
+  allow_queue: false,
+  allow_events: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
   return {
+    // Every other allow_* / max_* column as stored (newer features, e.g. CRM); the explicit defaults below win.
+    ...Object.fromEntries(Object.entries(plan).filter(([k]) => k.startsWith('allow_') || k.startsWith('max_'))),
     allow_api_access: plan.allow_api_access ?? false,
     allow_chatbot: plan.allow_chatbot ?? true,
     allow_automation: plan.allow_automation ?? true,
@@ -47,6 +68,24 @@ function planFeatures(plan: Record<string, any>): Features {
     max_sub_accounts: plan.max_sub_accounts ?? 0,
     invite_credits: plan.invite_credits ?? 0,
     max_ai_replies: plan.max_ai_replies ?? 0,
+    // CRM (lib/crm/plan.ts; Starter values until migration 100 has run)
+    allow_crm: plan.allow_crm ?? true,
+    allow_crm_api: plan.allow_crm_api ?? false,
+    max_pipelines: plan.max_pipelines ?? 2,
+    max_open_deals: plan.max_open_deals ?? 250,
+    // CRM growth flags (migration 186): explicit true only.
+    ...growthPlanFrom(plan).features,
+    ...growthPlanFrom(plan).limits,
+    ...crmPlanFeatures(plan),
+    // CRM scheduling (migration 170); unknown before it is applied → locked
+    allow_appointments: plan.allow_appointments ?? false,
+    allow_booking_deposits: plan.allow_booking_deposits ?? false,
+    allow_queue: plan.allow_queue ?? false,
+    allow_events: plan.allow_events ?? false,
+    allow_google_calendar_sync: plan.allow_google_calendar_sync ?? false,
+    max_booking_staff: plan.max_booking_staff ?? 0,
+    max_queue_lines: plan.max_queue_lines ?? 0,
+    max_events_month: plan.max_events_month ?? 0,
   }
 }
 

@@ -55,6 +55,10 @@ const P: Record<string, { d?: string[]; circles?: [number, number, number][]; re
   sun: { circles: [[12, 12, 4]], d: ['M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'] },
   alert: { d: ['M12 3l10 18H2z', 'M12 10v4M12 17v.01'] },
   clock: { circles: [[12, 12, 9]], d: ['M12 7v5l3 2'] },
+  tasks: { rects: [[4, 3, 16, 18, 3]], d: ['M8 9l1.6 1.6L12.5 7.8', 'M8 15.5l1.6 1.6 2.9-2.8', 'M14.5 9h2M14.5 16h2'] },
+  alarm: { circles: [[12, 13, 7]], d: ['M12 10v3l2 1.5', 'M4 5l3-2.5M20 5l-3-2.5'] },
+  flag: { d: ['M5 21V4', 'M5 4h11l-2 4 2 4H5'] },
+  note: { d: ['M5 4h14v11l-5 5H5z', 'M14 20v-5h5', 'M8 9h8M8 13h5'] },
 }
 
 export type IconName = keyof typeof P

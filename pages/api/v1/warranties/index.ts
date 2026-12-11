@@ -1,0 +1,83 @@
+// Public API — warranties (#80). Auth like /api/v1/*: X-API-Key or Bearer.
+//   GET  /api/v1/warranties?phone=&contact_id=&status=active|expiring|expired|void&limit=   (contacts:read)
+//   POST /api/v1/warranties { phone | contact_id, name?, product_name, serial_number?, purchase_date?, starts_on?, expires_on? | months, remind_days_before?, notes? }  (contacts:write)
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { supabaseAdmin } from '@/lib/supabase'
+import { getUserPlan, handleCors, rateLimitAsync, rateLimitByKey, contactLimitError } from '@/lib/middleware'
+import { authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, PLAN_NO_API_ERROR, permissionDeniedError, MEMBER_FORBIDDEN_ERROR } from '@/lib/api-key-auth'
+import { planAllows, PLAN_FEATURE_ERROR, isUuid } from '@/lib/crm-support/server'
+import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
+import { accountToday, normalizePhone, parseWarrantyInput, upsertContactForRegistration } from '@/lib/crm-support/warranties'
+import { warrantyState } from '@/lib/crm-support/warranty-dates'
+import { phoneVariants } from '@/lib/wa-smart-send'
+
+const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
+const COLUMNS = 'id, contact_id, product_name, serial_number, purchase_date, starts_on, expires_on, status, source, remind_days_before, reminder_sent_at, notes, created_at, updated_at, contacts(name, phone)'
+
+function out(r: Record<string, any>, today: string) {
+  const c = Array.isArray(r.contacts) ? r.contacts[0] : r.contacts
+  const { contacts: _c, ...rest } = r
+  return { ...rest, state: warrantyState(r as never, today), contact: c ? { id: r.contact_id, name: c.name, phone: c.phone } : null }
+}
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (handleCors(req, res)) return
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  if (!(await ipLimiter(req, res))) return
+  const auth = await authenticateApiKey(req, { allowJwt: true, route: '/api/v1/warranties' })
+  if (!auth) return res.status(401).json({ error: 'Invalid API key' })
+  if (!(await rateLimitByKey(res, `v1:${auth.keyId || auth.userId}`, { maxRequests: 100, windowMs: 60 * 1000 }))) return
+  if (!(await apiPlanAllowed(auth))) return res.status(403).json(PLAN_NO_API_ERROR)
+  const write = req.method === 'POST'
+  const perm = write ? 'contacts:write' : 'contacts:read'
+  if (!apiKeyHasPermission(auth, perm)) return res.status(403).json(permissionDeniedError(perm))
+  if (auth.actualUserId && auth.memberRole !== 'admin') {
+    const perms = auth.memberPermissions || effectivePermissions(auth.memberRole || 'viewer', null)
+    if (!levelAllows(perms.support, write ? 'edit' : 'view')) return res.status(403).json({ ...MEMBER_FORBIDDEN_ERROR, role: auth.memberRole || 'viewer' })
+  }
+  if (!planAllows(await getUserPlan(auth.userId), 'allow_warranties')) return res.status(403).json(PLAN_FEATURE_ERROR('allow_warranties'))
+
+  const db = supabaseAdmin()
+  const ownerId = auth.userId
+  const today = await accountToday(ownerId)
+  const q = { ...req.query, ...(typeof req.body === 'object' && req.body ? req.body : {}) } as Record<string, unknown>
+
+  // Resolve the contact from contact_id or phone.
+  let contactId: string | null = null
+  if (q.contact_id !== undefined) {
+    if (!isUuid(q.contact_id)) return res.status(400).json({ error: 'Invalid contact_id' })
+    const { data } = await db.from('contacts').select('id').eq('id', q.contact_id).eq('user_id', ownerId).maybeSingle()
+    if (!data) return res.status(404).json({ error: 'Contact not found', code: 'contact_not_found' })
+    contactId = data.id
+  } else if (q.phone !== undefined) {
+    const phone = normalizePhone(String(q.phone))
+    if (!phone) return res.status(400).json({ error: 'Invalid phone (international format, digits only)' })
+    if (write) {
+      const c = await upsertContactForRegistration(ownerId, phone, typeof q.name === 'string' ? q.name.trim().slice(0, 120) : '', null)
+      if (!c) return res.status(403).json(contactLimitError(0))
+      contactId = c.id
+    } else {
+      const { data } = await db.from('contacts').select('id').eq('user_id', ownerId).in('phone', phoneVariants(phone)).limit(1)
+      if (!data?.[0]) return res.status(200).json({ warranties: [] })
+      contactId = data[0].id
+    }
+  }
+
+  if (req.method === 'GET') {
+    const limit = Math.min(Math.max(parseInt(String(q.limit || '100'), 10) || 100, 1), 500)
+    let query = db.from('warranties').select(COLUMNS).eq('user_id', ownerId).order('expires_on', { ascending: true }).limit(limit)
+    if (contactId) query = query.eq('contact_id', contactId)
+    const { data, error } = await query
+    if (error) return res.status(500).json({ error: 'Could not load warranties' })
+    const status = typeof q.status === 'string' ? q.status : null
+    const rows = (data || []).map(r => out(r as Record<string, any>, today)).filter(r => !status || r.state === status || (status === 'active' && r.state === 'expiring'))
+    return res.status(200).json({ warranties: rows })
+  }
+
+  if (!contactId) return res.status(400).json({ error: 'phone or contact_id required' })
+  const parsed = parseWarrantyInput({ ...q, contact_id: contactId }, { partial: false, today })
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error, field: parsed.field })
+  const { data, error } = await db.from('warranties').insert({ ...parsed.value, user_id: ownerId, source: 'api' }).select(COLUMNS).single()
+  if (error) return res.status(500).json({ error: 'Could not create the warranty' })
+  return res.status(201).json({ warranty: out(data as Record<string, any>, today) })
+}

@@ -146,6 +146,20 @@
           "title_en": "Billing",
           "file_ar": "ar/guides/billing.md",
           "file_en": "en/guides/billing.md"
+        },
+        {
+          "slug": "guides/commerce",
+          "title_ar": "البيع عبر واتساب",
+          "title_en": "Selling on WhatsApp",
+          "file_ar": "ar/guides/commerce.md",
+          "file_en": "en/guides/commerce.md"
+        },
+        {
+          "slug": "guides/appointments",
+          "title_ar": "المواعيد والطابور والفعاليات",
+          "title_en": "Appointments, queue and events",
+          "file_ar": "ar/guides/appointments.md",
+          "file_en": "en/guides/appointments.md"
         }
       ]
     },
@@ -182,6 +196,13 @@
           "title_en": "Zapier, Make and webhooks",
           "file_ar": "ar/integrations/zapier-webhooks.md",
           "file_en": "en/integrations/zapier-webhooks.md"
+        },
+        {
+          "slug": "integrations/connectors",
+          "title_ar": "موصّلات CRM: المتاجر والشحن والمحاسبة",
+          "title_en": "CRM connectors: stores, shipping, accounting and CRM",
+          "file_ar": "ar/integrations/connectors.md",
+          "file_en": "en/integrations/connectors.md"
         }
       ]
     },
@@ -281,6 +302,125 @@
           "title_en": "Outgoing webhooks",
           "file_ar": "ar/api/outgoing-webhooks.md",
           "file_en": "en/api/outgoing-webhooks.md"
+        },
+        {
+          "slug": "api/crm-deals",
+          "title_ar": "إدارة المبيعات: الصفقات ومسارات المبيعات",
+          "title_en": "CRM: deals and pipelines",
+          "file_ar": "ar/api/crm-deals.md",
+          "file_en": "en/api/crm-deals.md"
+        },
+        {
+          "slug": "api/commerce",
+          "title_ar": "واجهة التجارة البرمجية",
+          "title_en": "Commerce API",
+          "file_ar": "ar/api/commerce.md",
+          "file_en": "en/api/commerce.md"
+        },
+        {
+          "slug": "api/integrations",
+          "title_ar": "واجهة برمجة موصّلات CRM",
+          "title_en": "CRM connectors API",
+          "file_ar": "ar/api/integrations.md",
+          "file_en": "en/api/integrations.md"
+        },
+        {
+          "slug": "api/orders",
+          "title_ar": "الطلبات وتأكيد الدفع عند الاستلام",
+          "title_en": "Orders and COD confirmation",
+          "file_ar": "ar/api/orders.md",
+          "file_en": "en/api/orders.md"
+        },
+        {
+          "slug": "api/attribution",
+          "title_ar": "مصدر العميل (الإسناد)",
+          "title_en": "Lead source (attribution)",
+          "file_ar": "ar/api/attribution.md",
+          "file_en": "en/api/attribution.md"
+        },
+        {
+          "slug": "api/crm",
+          "title_ar": "نمو المبيعات: المشتريات والسلال والولاء",
+          "title_en": "CRM growth: purchases, carts, loyalty",
+          "file_ar": "ar/api/crm.md",
+          "file_en": "en/api/crm.md"
+        },
+        {
+          "slug": "api/crm-customers",
+          "title_ar": "إدارة العملاء: العملاء والمهام والملاحظات",
+          "title_en": "CRM: customers, tasks and notes",
+          "file_ar": "ar/api/crm-customers.md",
+          "file_en": "en/api/crm-customers.md"
+        },
+        {
+          "slug": "api/tickets",
+          "title_ar": "تذاكر الدعم",
+          "title_en": "Support tickets",
+          "file_ar": "ar/api/tickets.md",
+          "file_en": "en/api/tickets.md"
+        },
+        {
+          "slug": "api/kb-articles",
+          "title_ar": "مقالات قاعدة المعرفة",
+          "title_en": "Knowledge base articles",
+          "file_ar": "ar/api/kb-articles.md",
+          "file_en": "en/api/kb-articles.md"
+        },
+        {
+          "slug": "api/kb-search",
+          "title_ar": "البحث في قاعدة المعرفة",
+          "title_en": "Search the knowledge base",
+          "file_ar": "ar/api/kb-search.md",
+          "file_en": "en/api/kb-search.md"
+        },
+        {
+          "slug": "api/contracts-create",
+          "title_ar": "إرسال عقد للتوقيع الإلكتروني",
+          "title_en": "Send a contract for e-signature",
+          "file_ar": "ar/api/contracts-create.md",
+          "file_en": "en/api/contracts-create.md"
+        },
+        {
+          "slug": "api/contracts-get",
+          "title_ar": "جلب عقد",
+          "title_en": "Get a contract",
+          "file_ar": "ar/api/contracts-get.md",
+          "file_en": "en/api/contracts-get.md"
+        },
+        {
+          "slug": "api/warranties",
+          "title_ar": "الضمانات",
+          "title_en": "Warranties",
+          "file_ar": "ar/api/warranties.md",
+          "file_en": "en/api/warranties.md"
+        },
+        {
+          "slug": "api/files",
+          "title_ar": "ملفات العميل",
+          "title_en": "Customer files",
+          "file_ar": "ar/api/files.md",
+          "file_en": "en/api/files.md"
+        },
+        {
+          "slug": "api/number-health",
+          "title_ar": "صحة الأرقام",
+          "title_en": "Number health",
+          "file_ar": "ar/api/number-health.md",
+          "file_en": "en/api/number-health.md"
+        },
+        {
+          "slug": "api/messaging-costs",
+          "title_ar": "تكاليف المراسلة",
+          "title_en": "Messaging costs",
+          "file_ar": "ar/api/messaging-costs.md",
+          "file_en": "en/api/messaging-costs.md"
+        },
+        {
+          "slug": "api/appointments",
+          "title_ar": "المواعيد",
+          "title_en": "Appointments",
+          "file_ar": "ar/api/appointments.md",
+          "file_en": "en/api/appointments.md"
         }
       ]
     },

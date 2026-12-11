@@ -17,7 +17,7 @@ import { C } from '@/lib/theme'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
-const TAB_SCREENS = ['home', 'inbox', 'analytics', 'numbers', 'account']
+const TAB_SCREENS = ['home', 'inbox', 'tasks', 'analytics', 'numbers', 'account']
 
 function Navigator() {
   const { ready, isRTL } = useI18n()

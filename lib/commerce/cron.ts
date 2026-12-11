@@ -1,0 +1,133 @@
+// Hourly commerce jobs (netlify/functions/commerce-runner.mts → /api/commerce/cron):
+//   1. installment reminders (before the due date, then overdue every N days)   #68
+//   2. recurring orders: reminder before each cycle, then the order itself       #81
+//   3. payment links past their expiry → expired
+// Each job is bounded per run; rows are claimed with compare-and-set updates so
+// overlapping runs never send twice.
+import { supabaseAdmin } from '@/lib/supabase'
+import { getCommerceAccess } from './access'
+import { getCommerceSettings, type CommerceSettings } from './settings'
+import { installmentReminder, subscriptionAction, nextCycle, isoDay } from './schedule'
+import { messageText, normLang, renderText } from './status'
+import { formatMoney, toNumber } from './money'
+import { sendText } from './messaging'
+import { createOrder, sendOrderSummary, logEvent, type OrderRow } from './orders'
+import { createPayment } from './payments'
+import type { IntervalUnit } from './constants'
+
+const BATCH = 100
+
+export async function runCommerceCron(now = new Date()) {
+  const today = isoDay(now)
+  const out = { installments: 0, subscriptions_reminded: 0, subscriptions_ordered: 0, payments_expired: 0, errors: 0 }
+  const settingsCache = new Map<string, CommerceSettings>()
+  const accessCache = new Map<string, boolean>()
+  const db = supabaseAdmin()
+  const allowed = async (userId: string) => {
+    if (!accessCache.has(userId)) accessCache.set(userId, (await getCommerceAccess(userId)).commerce)
+    return accessCache.get(userId)!
+  }
+  const settings = async (userId: string) => {
+    if (!settingsCache.has(userId)) settingsCache.set(userId, await getCommerceSettings(userId, db))
+    return settingsCache.get(userId)!
+  }
+
+  // ── 1. Installments ────────────────────────────────────────────────────────
+  const horizon = isoDay(new Date(now.getTime() + 31 * 86400000))
+  const { data: insts } = await db.from('commerce_installments').select('*').eq('status', 'due').lte('due_date', horizon).order('due_date').limit(BATCH * 3)
+  for (const inst of insts || []) {
+    try {
+      if (!(await allowed(inst.user_id))) continue
+      const s = await settings(inst.user_id)
+      const kind = installmentReminder(inst, today, s.installment_reminder_days, s.overdue_reminder_every_days)
+      if (!kind) continue
+      // Claim: only the run that bumps the counter sends.
+      const { data: claimed } = await db.from('commerce_installments')
+        .update({ last_reminder_at: now.toISOString(), reminder_count: (inst.reminder_count || 0) + 1, updated_at: now.toISOString() })
+        .eq('id', inst.id).eq('reminder_count', inst.reminder_count || 0).select('id').maybeSingle()
+      if (!claimed) continue
+      const { data: order } = await db.from('commerce_orders').select('*').eq('id', inst.order_id).maybeSingle()
+      if (!order || ['cancelled', 'returned'].includes(order.status)) continue
+      const lang = normLang(order.language)
+      // Overdue: attach a fresh payment link when the account has a card provider.
+      let link = ''
+      if (kind === 'overdue') {
+        const { data: provs } = await db.from('commerce_payment_accounts').select('provider').eq('user_id', inst.user_id).eq('is_active', true)
+        const provider = (provs || []).map(p => p.provider).find(p => ['stripe', 'paymob', 'iyzico', 'moyasar'].includes(p))
+        if (provider) {
+          try { link = (await createPayment({ userId: inst.user_id, orderId: order.id, provider, installmentId: inst.id, send: false })).url || '' } catch { link = '' }
+        }
+      }
+      const text = renderText(messageText(kind === 'due' ? 'installment_due' : 'installment_overdue', lang), {
+        seq: inst.seq, number: order.number, amount: formatMoney(toNumber(inst.amount), inst.currency, lang), date: inst.due_date, link,
+      })
+      const tplCfg = s.status_notifications[kind === 'due' ? 'installment_due' : 'installment_overdue']
+      const r = await sendText({
+        userId: inst.user_id, phone: order.customer_phone, text, instanceId: order.instance_id, contactId: order.contact_id,
+        template: tplCfg?.meta_template ? { name: String(tplCfg.meta_template), language: lang, params: [order.customer_name || '-', String(order.number), formatMoney(toNumber(inst.amount), inst.currency, lang), inst.due_date] } : null,
+      })
+      await logEvent(db, order as OrderRow, 'notification', { to: `installment_${kind}`, details: { seq: inst.seq, ok: r.ok, error: r.error || null } })
+      out.installments++
+    } catch (e) { out.errors++; console.error('[commerce cron] installment', inst.id, (e as Error)?.message) }
+  }
+
+  // ── 2. Recurring orders ────────────────────────────────────────────────────
+  const soon = isoDay(new Date(now.getTime() + 31 * 86400000))
+  const { data: subs } = await db.from('commerce_subscriptions').select('*').eq('status', 'active').lte('next_run_on', soon).order('next_run_on').limit(BATCH * 3)
+  for (const sub of subs || []) {
+    try {
+      const action = subscriptionAction(sub, today)
+      if (!action || !(await allowed(sub.user_id))) continue
+      const s = await settings(sub.user_id)
+      const lang = normLang(sub.language)
+      const items = Array.isArray(sub.items) ? sub.items as { product_id: string; quantity: number }[] : []
+      if (action === 'remind') {
+        const { data: claimed } = await db.from('commerce_subscriptions').update({ last_reminded_for: sub.next_run_on, updated_at: now.toISOString() })
+          .eq('id', sub.id).eq('next_run_on', sub.next_run_on).or(`last_reminded_for.is.null,last_reminded_for.neq.${sub.next_run_on}`).select('id').maybeSingle()
+        if (!claimed) continue
+        const names = await productNames(items.map(i => i.product_id))
+        const text = renderText(messageText('subscription_reminder', lang), {
+          name: sub.customer_name || '', store: s.store_name || '', date: sub.next_run_on,
+          items: items.map(i => `${i.quantity} × ${names.get(i.product_id) || '—'}`).join(', '),
+        })
+        const tplCfg = s.status_notifications.subscription_reminder
+        await sendText({ userId: sub.user_id, phone: sub.customer_phone, text, contactId: sub.contact_id,
+          template: tplCfg?.meta_template ? { name: String(tplCfg.meta_template), language: lang, params: [sub.customer_name || '-', s.store_name || '-', sub.next_run_on] } : null })
+        out.subscriptions_reminded++
+        continue
+      }
+      // Run: move the schedule first (claim), then create the order.
+      const next = nextCycle(sub.next_run_on, sub.interval_unit as IntervalUnit, sub.interval_count, today)
+      const { data: claimed } = await db.from('commerce_subscriptions').update({ next_run_on: next, cycles_done: (sub.cycles_done || 0) + 1, updated_at: now.toISOString() })
+        .eq('id', sub.id).eq('next_run_on', sub.next_run_on).select('id').maybeSingle()
+      if (!claimed || !sub.auto_create_order || !items.length) continue
+      try {
+        const { order } = await createOrder({
+          userId: sub.user_id, contactId: sub.contact_id, customerName: sub.customer_name, customerPhone: sub.customer_phone,
+          language: lang, items: items.map(i => ({ product_id: i.product_id, quantity: i.quantity })), address: sub.address || null,
+          notes: sub.notes, source: 'subscription', subscriptionId: sub.id, priceListsAllowed: true,
+        })
+        await db.from('commerce_subscriptions').update({ last_order_id: order.id }).eq('id', sub.id)
+        await sendOrderSummary(sub.user_id, order.id)
+        out.subscriptions_ordered++
+      } catch (e) {
+        out.errors++
+        console.warn('[commerce cron] recurring order not created', sub.id, (e as Error)?.message)
+      }
+    } catch (e) { out.errors++; console.error('[commerce cron] subscription', sub.id, (e as Error)?.message) }
+  }
+
+  // ── 3. Expired payment links ───────────────────────────────────────────────
+  const { data: expired } = await db.from('commerce_payments').update({ status: 'expired', updated_at: now.toISOString() })
+    .eq('status', 'pending').not('expires_at', 'is', null).lt('expires_at', now.toISOString()).select('id')
+  out.payments_expired = (expired || []).length
+
+  return out
+}
+
+async function productNames(ids: string[]): Promise<Map<string, string>> {
+  const clean = ids.filter(id => /^[0-9a-f-]{36}$/i.test(String(id)))
+  if (!clean.length) return new Map()
+  const { data } = await supabaseAdmin().from('commerce_products').select('id, name').in('id', clean)
+  return new Map((data || []).map(p => [String(p.id), String(p.name)]))
+}

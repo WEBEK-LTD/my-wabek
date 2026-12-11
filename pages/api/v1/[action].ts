@@ -10,6 +10,7 @@ import type { MemberArea } from '@/lib/auth'
 import { insertMessage } from '@/lib/message-insert'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
+import { recordContactSource } from '@/lib/crm/source'
 
 // Per-IP ceiling before authentication (slows key guessing), then the
 // per-API-key limit. Both are shared across serverless instances and answer
@@ -415,6 +416,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         contact_id: data.id, phone: data.phone, name: data.name || null, email: data.email || null,
         tags: data.tags || [], source: 'api',
       })
+      await recordContactSource(db, auth.userId, [data.id], 'api')
     }
     return res.status(200).json({ contact: data, created: isNew })
   }
@@ -443,6 +445,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       contactId = created?.id || null
       changed = true
       if (created) await emitWebhookEvent(auth.userId, 'contact_created', { contact_id: created.id, phone: created.phone, name: null, source: 'api' })
+      if (created) await recordContactSource(db, auth.userId, [created.id], 'api')
     }
     // Opt-out / opt-in recorded by a plugin (e.g. a checkout checkbox):
     // opt_out / opt_in webhook, and `opt_in` automations on (re)subscribe.

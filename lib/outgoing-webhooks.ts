@@ -36,6 +36,11 @@ export const WEBHOOK_EVENTS = [
   'opt_in',
   'chatbot_triggered',
   'link_clicked',
+  // CRM (lib/crm): sent only while the plan has allow_crm_api
+  'deal.created',
+  'deal.stage_changed',
+  'deal.won',
+  'deal.lost',
 ] as const
 
 export type WebhookEvent = typeof WEBHOOK_EVENTS[number]

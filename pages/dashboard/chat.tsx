@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon, UserCircleIcon, ChatBubbleLeftRightIcon, ClockIcon, CheckBadgeIcon, InformationCircleIcon, EyeIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { RemindMeButton } from '@/components/crm/RemindMe'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Avatar, Button, Select, Skeleton, Tooltip } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
@@ -18,6 +19,7 @@ import { ConversationList, STATUS_KEYS } from '@/components/inbox/ConversationLi
 import type { AssignFilter } from '@/components/inbox/ConversationList'
 import { MessageBubble } from '@/components/inbox/MessageBubble'
 import { Composer } from '@/components/inbox/Composer'
+import KbSuggestions from '@/components/crm-support/kb/KbSuggestions'
 import { CustomerPanel } from '@/components/inbox/CustomerPanel'
 import { TemplatesModal, type InboxTemplate, type TemplateParams } from '@/components/inbox/TemplatesModal'
 import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/inbox/utils'
@@ -850,6 +852,7 @@ export default function ChatPage() {
                     <Button size="icon-sm" variant="ghost" icon={CheckBadgeIcon} aria-label={t('mark_resolved')} onClick={() => updateConversation({ status: 'resolved' })} className="hidden sm:inline-flex" />
                   </Tooltip>
                 )}
+                <RemindMeButton contactId={activeConv.contact_id} conversationId={activeConv.id || null} contactLabel={activeConv.contacts?.name || (activeConv.contacts?.phone ? `+${activeConv.contacts.phone}` : '')} showProfileLink />
                 <Tooltip content={t('details')}>
                   <Button size="icon-sm" variant={showDetails ? 'secondary' : 'ghost'} icon={isWide ? InformationCircleIcon : UserCircleIcon} aria-label={t('details')} aria-pressed={showDetails} onClick={() => setShowDetails(v => !v)} />
                 </Tooltip>
@@ -924,6 +927,7 @@ export default function ChatPage() {
                   onSuggest={suggestReply}
                   onUseSuggestion={() => { if (aiSuggestion) setText(aiSuggestion); setAiSuggestion(null); textareaRef.current?.focus() }}
                   onDismissSuggestion={() => setAiSuggestion(null)}
+                  kbSuggestions={<KbSuggestions thread={messages} onInsert={v => { setText(v); textareaRef.current?.focus() }} />}
                 />
               ) : (
                 <div className="flex items-center gap-2.5 border-t border-line-soft bg-surface px-4 py-3 text-[13px] text-muted" role="status">
