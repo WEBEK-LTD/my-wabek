@@ -13,16 +13,14 @@ export interface NotificationLike {
   params?: Record<string, unknown> | null
 }
 
-const CODES = ['login_verified', 'gift_redeemed', 'payment_failed', 'reseller_client_payment_failed',
-  'commerce_low_stock', 'commerce_out_of_stock', 'commerce_order_new', 'commerce_order_paid', 'commerce_discount_approval',
-  'crm_task_reminder', 'crm_task_assigned', 'crm_mention',
-  'reports_weekly', 'reports_brief', 'reports_team_brief'] as const
-  'google_review_new', 'google_review_negative'] as const
-  'ai_handoff', 'ai_review_pending'] as const
-  'crm_no_reply', 'crm_no_reply_escalated', 'crm_lead_assigned', 'crm_automation_notify', 'team_chat_mention', 'team_chat_dm'] as const
-  'delivery_assigned', 'delivery_failed'] as const
-  'field_challenge_started', 'field_challenge_lead', 'field_challenge_ended', 'field_reward_pending', 'field_reward_approved', 'field_reward_rejected'] as const
-  'vv_voice_usage', 'vv_video_usage'] as const
+const CODES = [
+  'login_verified', 'gift_redeemed', 'payment_failed', 'reseller_client_payment_failed', 'commerce_low_stock',
+  'commerce_out_of_stock', 'commerce_order_new', 'commerce_order_paid', 'commerce_discount_approval',
+  'crm_task_reminder', 'crm_task_assigned', 'crm_mention', 'reports_weekly', 'reports_brief', 'reports_team_brief',
+  'google_review_new', 'google_review_negative', 'ai_handoff', 'ai_review_pending', 'crm_no_reply',
+  'crm_no_reply_escalated', 'crm_lead_assigned', 'crm_automation_notify', 'team_chat_mention', 'team_chat_dm',
+  'delivery_assigned', 'delivery_failed', 'field_challenge_started', 'field_challenge_lead', 'field_challenge_ended',
+  'field_reward_pending', 'field_reward_approved', 'field_reward_rejected', 'vv_voice_usage', 'vv_video_usage'] as const
 type Code = typeof CODES[number]
 
 function legacy(n: NotificationLike): { code: Code; params: Record<string, string> } | null {

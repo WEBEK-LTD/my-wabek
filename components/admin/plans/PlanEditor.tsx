@@ -128,20 +128,8 @@ const NUM_KEYS = ['price_monthly', 'price_yearly', 'max_messages_month', 'max_co
   'max_products', 'max_orders_month', 'max_crm_custom_fields', 'max_crm_saved_views'] as const
 const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
   'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api',
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...REPORT_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...CH_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...ONBOARDING_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...AI_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...GOV_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...AUTO_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...IB_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...DELIVERY_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...EXT_PORTAL_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...JOURNEY_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...PG_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...FIELD_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...VV_PLAN_FIELDS] as const
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...BRAND_APP_PLAN_FIELDS, ...MIGRATION_PLAN_FIELDS] as const
+  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS,
+  ...REPORT_PLAN_FIELDS, ...CH_PLAN_FIELDS, ...ONBOARDING_PLAN_FIELDS, ...AI_PLAN_FIELDS, ...GOV_PLAN_FIELDS, ...AUTO_PLAN_FIELDS, ...IB_PLAN_FIELDS, ...DELIVERY_PLAN_FIELDS, ...EXT_PORTAL_PLAN_FIELDS, ...JOURNEY_PLAN_FIELDS, ...PG_PLAN_FIELDS, ...FIELD_PLAN_FIELDS, ...VV_PLAN_FIELDS, ...BRAND_APP_PLAN_FIELDS, ...MIGRATION_PLAN_FIELDS] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>

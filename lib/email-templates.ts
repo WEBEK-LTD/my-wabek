@@ -939,6 +939,10 @@ const T: EmailTemplateDef[] = [
           '{{issues}}',
         ),
         button_label: 'Satış raporlarını aç',
+      },
+    },
+  },
+  {
     key: 'crm_alert', group: 'team', audience: 'customer', button: true,
     description: 'CRM automation alert to one person: a "notify" action of an automation rule, a no-reply alert or its escalation (CRM → Automations, Assignment & alerts).',
     vars: ['name', 'alert_title', 'message', 'url'],
@@ -966,6 +970,9 @@ const T: EmailTemplateDef[] = [
         heading: '{{alert_title}}',
         body: p('Merhaba {{name}},', '{{message}}'),
         button_label: "WABEK'te aç",
+      },
+    },
+  },
 
   /* ── Platform growth: full-plan trial (crm/platform-growth) ── */
   {
