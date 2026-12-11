@@ -204,6 +204,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // CRM: chat media → contact files; a CSAT / NPS answer is recorded and ends here.
   // Replies to a scheduling prompt sent in the last 30 min (crm/appointments) win over other pending flows.
   if (await handleRecentSchedulingReply({ instance, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, contactName: msg.contactName })) return
+  if (msg.flowReply && await (await import('@/lib/wa-flows/inbound')).handleFlowReply({ instance, from: msg.from, flowReply: msg.flowReply, contactId, contactName: msg.contactName })) return
   if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
   // CRM: ad / link attribution, COD order answers (no bot reply), payment receipts
   if (await handleQuickWinsInbound({
