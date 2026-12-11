@@ -9,7 +9,7 @@ import {
   CheckCircleIcon, UserPlusIcon, StopCircleIcon, LockClosedIcon, XMarkIcon, UsersIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
+import { Avatar, Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import type { Tone } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { Notice } from '@/components/settings/Shared'
@@ -20,7 +20,7 @@ import type { BusinessHours, StepKind } from '@/lib/crm-automation/logic'
 import type { CrmContactRef } from '@/lib/crm/types'
 import {
   autoErrorText, autoRetry, defaultHours, DelayInput, errFields, fmtDelay, HoursEditor, PlanLocked, personTargetOptions,
-  useAutoCanEdit, useAutomationMeta, useAutoT, type AutomationMeta,
+  useAutoCanEdit, useAutomationMeta, useAutoT, SectionHead, type AutomationMeta,
 } from '@/components/crm-automation/shared'
 
 type K = keyof typeof dict.en
@@ -339,7 +339,7 @@ export default function SequenceEditorPage() {
 
             <aside className="flex flex-col gap-5">
               <Card padding="none">
-                <CardHeader className="px-5 pt-5" title={t('tab_settings')} icon={QueueListIcon} />
+                <SectionHead icon={QueueListIcon} title={t('tab_settings')} />
                 <fieldset disabled={!canEdit || locked} className="flex flex-col gap-4 px-5 pb-5 pt-4">
                   <Field label={t('name')} required><Input dir="auto" maxLength={120} placeholder={t('name_ph')} value={seq.name} invalid={bad.has('name')} onChange={e => upd({ name: e.target.value })} /></Field>
                   <Field label={t('description')}><Textarea rows={2} dir="auto" maxLength={500} value={seq.description || ''} onChange={e => upd({ description: e.target.value })} /></Field>
@@ -352,7 +352,7 @@ export default function SequenceEditorPage() {
                 </fieldset>
               </Card>
               <Card padding="none">
-                <CardHeader className="px-5 pt-5" title={t('stop_title')} icon={StopCircleIcon} />
+                <SectionHead icon={StopCircleIcon} title={t('stop_title')} />
                 <fieldset disabled={!canEdit || locked} className="flex flex-col gap-3 px-5 pb-5 pt-4">
                   <Switch size="sm" checked={seq.stop_on_reply} onChange={v => upd({ stop_on_reply: v })} label={t('stop_reply')} />
                   <Switch size="sm" checked={seq.stop_on_booking} onChange={v => upd({ stop_on_booking: v })} label={t('stop_booking')} />
@@ -361,7 +361,7 @@ export default function SequenceEditorPage() {
                 </fieldset>
               </Card>
               <Card padding="none">
-                <CardHeader className="px-5 pt-5" title={t('window_title')} subtitle={t('window_desc')} icon={ClockIcon} />
+                <SectionHead icon={ClockIcon} title={t('window_title')} desc={t('window_desc')} />
                 <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
                   <Switch size="sm" disabled={!canEdit || locked} checked={!!seq.send_window} onChange={v => upd({ send_window: v ? defaultHours() : null })} label={t('window_on')} />
                   {seq.send_window && <HoursEditor idPrefix="seq-window" value={seq.send_window} disabled={!canEdit || locked} onChange={h => upd({ send_window: h })} />}

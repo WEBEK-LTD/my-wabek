@@ -228,4 +228,18 @@ export function PersonName({ id, people, me }: { id: string | null | undefined; 
   )
 }
 
+/** Card section header that wraps (long descriptions, actions under the title on phones). */
+export function SectionHead({ icon: Icon, title, desc, action }: { icon: React.ElementType; title: React.ReactNode; desc?: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start gap-x-4 gap-y-3 px-5 pt-5 sm:px-6">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-chip text-chip-ink"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+      <div className="min-w-0 flex-1 basis-56">
+        <h2 className="text-base font-semibold text-ink">{title}</h2>
+        {desc && <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{desc}</p>}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  )
+}
+
 export const STATUS_TONE = { success: 'success', partial: 'warning', failed: 'danger', skipped: 'neutral' } as const
