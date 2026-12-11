@@ -1,0 +1,453 @@
+{
+ "routes": [
+  "/dashboard/email-marketing",
+  "/dashboard/email-marketing?tab=audiences",
+  "/dashboard/email-marketing?tab=suppression",
+  "/dashboard/email-marketing?tab=settings",
+  "/dashboard/email-marketing/3f0c7a52-1b9e-4c1d-9a4f-0d2b6c8e1a01",
+  "/dashboard/email-marketing/7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a02",
+  "/email/unsubscribe?t=demo"
+ ],
+ "notes": "Match longest path first (the /recipients path before its campaign path). 'POST <path>' keys are POST responses. /email/unsubscribe is public (no auth needed); its language follows the API response (set language to 'ar' for the Arabic shot).",
+ "mocks": {
+  "/api/email-marketing/campaigns": {
+   "campaigns": [
+    {
+     "id": "3f0c7a52-1b9e-4c1d-9a4f-0d2b6c8e1a01",
+     "name": "Winter sale",
+     "subject": "Winter sale: 20% off, {{first_name|there}}",
+     "status": "draft",
+     "scheduled_at": null,
+     "started_at": null,
+     "completed_at": null,
+     "total": 0,
+     "last_error": null,
+     "language": "en",
+     "created_at": "2026-12-01T09:00:00Z",
+     "updated_at": "2026-12-09T09:00:00Z",
+     "stats": {
+      "total": 0,
+      "queued": 0,
+      "sent": 0,
+      "failed": 0,
+      "bounced": 0,
+      "complained": 0,
+      "unsubscribed": 0,
+      "opened": 0,
+      "clicked": 0
+     }
+    },
+    {
+     "id": "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c03",
+     "name": "Ramadan offers",
+     "subject": "Ramadan Kareem — offers for you",
+     "language": "en",
+     "status": "scheduled",
+     "scheduled_at": "2026-12-15T17:00:00Z",
+     "started_at": null,
+     "completed_at": null,
+     "total": 0,
+     "last_error": null,
+     "created_at": "2026-12-01T09:00:00Z",
+     "updated_at": "2026-12-09T09:00:00Z",
+     "stats": {
+      "total": 0,
+      "queued": 0,
+      "sent": 0,
+      "failed": 0,
+      "bounced": 0,
+      "complained": 0,
+      "unsubscribed": 0,
+      "opened": 0,
+      "clicked": 0
+     }
+    },
+    {
+     "id": "7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a02",
+     "name": "November newsletter",
+     "subject": "New arrivals and our Black Friday picks",
+     "status": "sent",
+     "scheduled_at": null,
+     "started_at": "2026-11-20T08:00:00Z",
+     "completed_at": "2026-11-20T08:41:00Z",
+     "total": 1840,
+     "last_error": null,
+     "language": "en",
+     "created_at": "2026-12-01T09:00:00Z",
+     "updated_at": "2026-12-09T09:00:00Z",
+     "stats": {
+      "total": 1840,
+      "queued": 0,
+      "sent": 1822,
+      "failed": 18,
+      "bounced": 21,
+      "complained": 2,
+      "unsubscribed": 9,
+      "opened": 741,
+      "clicked": 163
+     }
+    }
+   ],
+   "usage": {
+    "sent_this_month": 3420,
+    "limit": 10000
+   },
+   "ready": true,
+   "provider_set": true,
+   "suppressed": 47
+  },
+  "/api/email-marketing/campaigns/3f0c7a52-1b9e-4c1d-9a4f-0d2b6c8e1a01": {
+   "campaign": {
+    "id": "3f0c7a52-1b9e-4c1d-9a4f-0d2b6c8e1a01",
+    "name": "Winter sale",
+    "subject": "Winter sale: 20% off, {{first_name|there}}",
+    "preheader": "One week only — free delivery over 300 EGP",
+    "from_name": null,
+    "language": "en",
+    "blocks": [
+     {
+      "id": "b1",
+      "type": "heading",
+      "text": "Winter sale: 20% off, {{first_name|there}}",
+      "level": 1,
+      "align": "start"
+     },
+     {
+      "id": "b2",
+      "type": "text",
+      "text": "Our winter collection is here. For one week, everything in the shop is 20% off with the code WINTER20.\n\nFree delivery on orders over 300 EGP.",
+      "align": "start"
+     },
+     {
+      "id": "b3",
+      "type": "button",
+      "label": "Shop the sale",
+      "url": "https://shop.example.com/sale",
+      "align": "start",
+      "color": "#0B8A92"
+     },
+     {
+      "id": "b4",
+      "type": "divider"
+     },
+     {
+      "id": "b5",
+      "type": "text",
+      "text": "Questions? Just reply to this email or message us on WhatsApp.",
+      "align": "start"
+     }
+    ],
+    "audience": {
+     "type": "rfm",
+     "rfm": [
+      "champions",
+      "loyal"
+     ]
+    },
+    "status": "draft",
+    "scheduled_at": null,
+    "started_at": null,
+    "completed_at": null,
+    "link_urls": [],
+    "total": 0,
+    "last_error": null,
+    "created_at": "2026-12-01T09:00:00Z",
+    "updated_at": "2026-12-09T09:00:00Z"
+   },
+   "stats": {
+    "total": 0,
+    "queued": 0,
+    "sent": 0,
+    "failed": 0,
+    "bounced": 0,
+    "complained": 0,
+    "unsubscribed": 0,
+    "opened": 0,
+    "clicked": 0
+   }
+  },
+  "/api/email-marketing/campaigns/7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a02/recipients": {
+   "recipients": [
+    {
+     "id": "r0",
+     "email": "sara.ahmed@example.com",
+     "name": "Sara Ahmed",
+     "status": "sent",
+     "sent_at": "2026-11-20T08:05:00Z",
+     "opened_at": "2026-11-20T09:00:00Z",
+     "open_count": 3,
+     "clicked_at": "2026-11-20T09:01:00Z",
+     "click_count": 1,
+     "unsubscribed_at": null,
+     "bounced_at": null,
+     "error": null,
+     "contact_id": null
+    },
+    {
+     "id": "r1",
+     "email": "omar.k@example.com",
+     "name": "Omar Khaled",
+     "status": "sent",
+     "sent_at": "2026-11-20T08:05:00Z",
+     "opened_at": "2026-11-20T09:00:00Z",
+     "open_count": 1,
+     "clicked_at": null,
+     "click_count": 0,
+     "unsubscribed_at": null,
+     "bounced_at": null,
+     "error": null,
+     "contact_id": null
+    },
+    {
+     "id": "r2",
+     "email": "layla@example.org",
+     "name": "Layla Hassan",
+     "status": "sent",
+     "sent_at": "2026-11-20T08:05:00Z",
+     "opened_at": null,
+     "open_count": 0,
+     "clicked_at": null,
+     "click_count": 0,
+     "unsubscribed_at": null,
+     "bounced_at": null,
+     "error": null,
+     "contact_id": null
+    },
+    {
+     "id": "r3",
+     "email": "old.address@example.net",
+     "name": null,
+     "status": "bounced",
+     "sent_at": "2026-11-20T08:05:00Z",
+     "opened_at": null,
+     "open_count": 0,
+     "clicked_at": null,
+     "click_count": 0,
+     "unsubscribed_at": null,
+     "bounced_at": null,
+     "error": "550 5.1.1 user unknown",
+     "contact_id": null
+    },
+    {
+     "id": "r4",
+     "email": "mona.y@example.com",
+     "name": "Mona Youssef",
+     "status": "unsubscribed",
+     "sent_at": "2026-11-20T08:05:00Z",
+     "opened_at": "2026-11-20T09:00:00Z",
+     "open_count": 2,
+     "clicked_at": "2026-11-20T09:01:00Z",
+     "click_count": 1,
+     "unsubscribed_at": null,
+     "bounced_at": null,
+     "error": null,
+     "contact_id": null
+    }
+   ],
+   "total": 5,
+   "page": 1,
+   "has_more": false
+  },
+  "/api/email-marketing/campaigns/7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a02": {
+   "campaign": {
+    "id": "7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a02",
+    "name": "November newsletter",
+    "subject": "New arrivals and our Black Friday picks",
+    "preheader": "One week only — free delivery over 300 EGP",
+    "from_name": null,
+    "language": "en",
+    "blocks": [
+     {
+      "id": "b1",
+      "type": "heading",
+      "text": "Winter sale: 20% off, {{first_name|there}}",
+      "level": 1,
+      "align": "start"
+     },
+     {
+      "id": "b2",
+      "type": "text",
+      "text": "Our winter collection is here. For one week, everything in the shop is 20% off with the code WINTER20.\n\nFree delivery on orders over 300 EGP.",
+      "align": "start"
+     },
+     {
+      "id": "b3",
+      "type": "button",
+      "label": "Shop the sale",
+      "url": "https://shop.example.com/sale",
+      "align": "start",
+      "color": "#0B8A92"
+     },
+     {
+      "id": "b4",
+      "type": "divider"
+     },
+     {
+      "id": "b5",
+      "type": "text",
+      "text": "Questions? Just reply to this email or message us on WhatsApp.",
+      "align": "start"
+     }
+    ],
+    "audience": {
+     "type": "rfm",
+     "rfm": [
+      "champions",
+      "loyal"
+     ]
+    },
+    "status": "sent",
+    "scheduled_at": null,
+    "started_at": "2026-11-20T08:00:00Z",
+    "completed_at": "2026-11-20T08:41:00Z",
+    "link_urls": [
+     "https://shop.example.com/sale"
+    ],
+    "total": 1840,
+    "last_error": null,
+    "created_at": "2026-12-01T09:00:00Z",
+    "updated_at": "2026-12-09T09:00:00Z"
+   },
+   "stats": {
+    "total": 1840,
+    "queued": 0,
+    "sent": 1822,
+    "failed": 18,
+    "bounced": 21,
+    "complained": 2,
+    "unsubscribed": 9,
+    "opened": 741,
+    "clicked": 163
+   }
+  },
+  "/api/email-marketing/audience": {
+   "segments": [
+    {
+     "id": "s1",
+     "name": "Cairo customers",
+     "contact_count": 812
+    },
+    {
+     "id": "s2",
+     "name": "Newsletter sign-ups",
+     "contact_count": 1204
+    }
+   ],
+   "tags": [
+    {
+     "tag": "vip",
+     "count": 96
+    },
+    {
+     "tag": "wholesale",
+     "count": 41
+    },
+    {
+     "tag": "newsletter",
+     "count": 1204
+    }
+   ],
+   "stages": [
+    "lead",
+    "qualified",
+    "customer",
+    "repeat",
+    "vip",
+    "at_risk"
+   ],
+   "rfm": {
+    "champions": 64,
+    "loyal": 118,
+    "potential": 203,
+    "new": 151,
+    "at_risk": 87,
+    "hibernating": 240,
+    "lost": 132
+   },
+   "with_email": 2310
+  },
+  "POST /api/email-marketing/audience": {
+   "count": 182,
+   "sample": [
+    {
+     "name": "Sara Ahmed",
+     "email": "sara.ahmed@example.com"
+    },
+    {
+     "name": "Omar Khaled",
+     "email": "omar.k@example.com"
+    }
+   ]
+  },
+  "/api/email-marketing/settings": {
+   "settings": {
+    "provider_config": {
+     "provider": "sendgrid",
+     "from_email": "news@shop.example.com",
+     "from_name": "Nour Boutique",
+     "reply_to": "hello@shop.example.com",
+     "sendgrid": {
+      "api_key": "••••••••"
+     }
+    },
+    "company_name": "Nour Boutique",
+    "physical_address": "12 Tahrir St, Cairo, Egypt",
+    "brand_color": "#0B8A92",
+    "default_language": "en",
+    "webhook_signing_key_set": false,
+    "last_test_at": "2026-12-10T10:00:00Z",
+    "last_test_ok": true
+   },
+   "webhooks": {
+    "sendgrid": "https://waabek.com/api/public/email/events/4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d?provider=sendgrid",
+    "mailgun": "https://waabek.com/api/public/email/events/4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d?provider=mailgun",
+    "ses": "https://waabek.com/api/public/email/events/4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d?provider=ses"
+   },
+   "ready": true,
+   "providers": [
+    "smtp",
+    "sendgrid",
+    "mailgun",
+    "ses"
+   ]
+  },
+  "/api/email-marketing/suppressions": {
+   "suppressions": [
+    {
+     "id": "x1",
+     "email": "old.address@example.net",
+     "reason": "bounced",
+     "note": "550 5.1.1 user unknown",
+     "campaign_id": "7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a02",
+     "created_at": "2026-11-20T08:20:00Z"
+    },
+    {
+     "id": "x2",
+     "email": "mona.y@example.com",
+     "reason": "unsubscribed",
+     "note": null,
+     "campaign_id": "7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a02",
+     "created_at": "2026-11-21T12:00:00Z"
+    },
+    {
+     "id": "x3",
+     "email": "no-mail@example.org",
+     "reason": "manual",
+     "note": "Asked by phone",
+     "campaign_id": null,
+     "created_at": "2026-12-02T15:30:00Z"
+    }
+   ],
+   "total": 3,
+   "page": 1,
+   "has_more": false
+  },
+  "/api/public/email/unsubscribe": {
+   "company": "Nour Boutique",
+   "color": "#0B8A92",
+   "language": "en",
+   "email": "sa••••@example.com",
+   "suppressed": false
+  }
+ }
+}
