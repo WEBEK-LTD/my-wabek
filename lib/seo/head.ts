@@ -5,7 +5,7 @@
  * unit-checked and reused (e.g. by the admin preview API).
  */
 import {
-  DEFAULT_SEO_LANG, OG_LOCALE, SEO_LANGS, absUrl, applyTitleTemplate, langUrl,
+  DEFAULT_OG_IMAGE, DEFAULT_SEO_LANG, OG_LOCALE, SEO_LANGS, absUrl, applyTitleTemplate, langUrl, titleTemplateFor,
   type PublicSeoConfig, type SeoLang,
 } from './config'
 
@@ -15,6 +15,7 @@ export interface Breadcrumb { name: string; path: string }
 export interface FaqItem { q: string; a: string }
 export interface OfferInput { name: string; price: number; currency?: string; description?: string; yearly?: boolean }
 export interface ArticleInput { published?: string; modified?: string; section?: string; image?: string }
+export interface MobileAppInput { os: 'iOS' | 'Android'; url: string }
 
 export interface PageHeadInput {
   config: PublicSeoConfig
@@ -45,6 +46,8 @@ export interface PageHeadInput {
   offers?: OfferInput[]
   /** Homepage: Organization + WebSite + custom admin schemas. */
   home?: boolean
+  /** Store links of the mobile app (MobileApplication schema, WABEK's own site only). */
+  mobileApps?: MobileAppInput[]
   jsonLd?: JsonLd[]
 }
 
@@ -61,6 +64,16 @@ export interface HeadModel {
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s)
 const plain = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 
+/** Share-size (1200×630) version of an image URL when the host can resize it (Unsplash covers of blog posts). */
+export function shareImageUrl(u: string): string {
+  if (!/^https:\/\/images\.unsplash\.com\//.test(u)) return u
+  try {
+    const x = new URL(u)
+    x.searchParams.set('w', '1200'); x.searchParams.set('h', '630'); x.searchParams.set('fit', 'crop'); x.searchParams.set('q', '80')
+    return x.toString()
+  } catch { return u }
+}
+
 export function organizationLd(c: PublicSeoConfig): JsonLd {
   const o = c.organization
   return {
@@ -68,6 +81,7 @@ export function organizationLd(c: PublicSeoConfig): JsonLd {
     '@type': 'Organization',
     '@id': c.siteUrl + '/#organization',
     name: o.name,
+    ...(o.legalName && o.legalName !== o.name ? { legalName: o.legalName } : {}),
     url: c.siteUrl,
     logo: absUrl(c.siteUrl, o.logo),
     ...(o.sameAs.length ? { sameAs: o.sameAs } : {}),
@@ -130,6 +144,42 @@ export function softwareLd(c: PublicSeoConfig, url: string, description: string,
     }))
   }
   return ld
+}
+
+/** One MobileApplication per store listing (free download; no ratings). */
+export function mobileAppLd(c: PublicSeoConfig, apps: MobileAppInput[], description: string): JsonLd[] {
+  return apps.map(a => ({
+    '@context': 'https://schema.org',
+    '@type': 'MobileApplication',
+    name: c.siteName,
+    operatingSystem: a.os,
+    applicationCategory: 'BusinessApplication',
+    url: a.url,
+    installUrl: a.url,
+    ...(description ? { description } : {}),
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    publisher: { '@id': c.siteUrl + '/#organization' },
+  }))
+}
+
+/** Documentation page (docs site). */
+export function techArticleLd(c: PublicSeoConfig, url: string, lang: string, title: string, description: string, modified?: string, section?: string): JsonLd {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'TechArticle',
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+    headline: clip(title, 110),
+    ...(description ? { description } : {}),
+    inLanguage: lang,
+    ...(modified ? { dateModified: modified } : {}),
+    ...(section ? { articleSection: section } : {}),
+    author: { '@type': 'Organization', name: c.organization.name, url: c.siteUrl },
+    publisher: {
+      '@type': 'Organization',
+      name: c.organization.name,
+      logo: { '@type': 'ImageObject', url: absUrl(c.siteUrl, c.organization.logo) },
+    },
+  }
 }
 
 export function breadcrumbLd(c: PublicSeoConfig, items: Breadcrumb[], urlLang: SeoLang | null): JsonLd {
@@ -209,12 +259,15 @@ export function buildPageHead(i: PageHeadInput): HeadModel {
   const lang = i.lang
   const fallback = c.defaults[lang]
 
+  // Admin override → code default for this page (lib/seo/page-meta.ts) → what the page passes → site default.
+  const defaults = i.noindex ? null : c.pageDefaults?.[i.path]?.[lang] || null
   const title = override.title?.[lang]
+    || defaults?.title
     || i.absoluteTitle
-    || (i.title ? applyTitleTemplate(c.titleTemplate, i.title, c.siteName) : '')
+    || (i.title ? applyTitleTemplate(titleTemplateFor(c, lang), i.title, c.siteName) : '')
     || fallback.title
     || c.siteName
-  const description = clip(override.description?.[lang] || i.description || fallback.description || '', 300)
+  const description = clip(override.description?.[lang] || defaults?.description || i.description || fallback.description || '', 300)
 
   const selfUrl = langUrl(c.siteUrl, i.path, i.urlLang)
   const canonical = override.canonical || selfUrl
@@ -229,9 +282,9 @@ export function buildPageHead(i: PageHeadInput): HeadModel {
     { hrefLang: 'x-default', href: langUrl(c.siteUrl, i.path, xDefault) },
   ]
 
-  const explicitImage = override.og_image || i.image || c.ogImage
-  // Without a share image the logo is used, with the small card.
-  const image = absUrl(c.siteUrl, explicitImage || c.organization.logo)
+  // Share image: page override → page image (blog cover) → admin default → built-in 1200×630 image.
+  const builtIn = !(override.og_image || i.image || c.ogImage)
+  const image = absUrl(c.siteUrl, override.og_image || (i.image ? shareImageUrl(i.image) : '') || c.ogImage || DEFAULT_OG_IMAGE[lang])
   const meta: HeadModel['meta'] = [
     { key: 'og:type', property: 'og:type', content: i.type || 'website' },
     { key: 'og:site_name', property: 'og:site_name', content: c.siteName },
@@ -242,9 +295,14 @@ export function buildPageHead(i: PageHeadInput): HeadModel {
     ...altLangs.filter(l => l !== lang && altLangs.length > 1).map(l => ({ key: 'og:locale:alternate:' + l, property: 'og:locale:alternate', content: OG_LOCALE[l] })),
     ...(image ? [
       { key: 'og:image', property: 'og:image', content: image },
+      ...(builtIn ? [
+        { key: 'og:image:type', property: 'og:image:type', content: 'image/jpeg' },
+        { key: 'og:image:width', property: 'og:image:width', content: '1200' },
+        { key: 'og:image:height', property: 'og:image:height', content: '630' },
+      ] : []),
       { key: 'og:image:alt', property: 'og:image:alt', content: i.imageAlt || title },
     ] : []),
-    { key: 'twitter:card', name: 'twitter:card', content: explicitImage ? c.twitterCard : 'summary' },
+    { key: 'twitter:card', name: 'twitter:card', content: c.twitterCard },
     { key: 'twitter:title', name: 'twitter:title', content: title },
     ...(description ? [{ key: 'twitter:description', name: 'twitter:description', content: description }] : []),
     ...(image ? [{ key: 'twitter:image', name: 'twitter:image', content: image }] : []),
@@ -263,6 +321,7 @@ export function buildPageHead(i: PageHeadInput): HeadModel {
   if (i.type === 'article' && i.article) jsonLd.push(articleLd(c, canonical, lang, override.title?.[lang] || i.title || title, description, { ...i.article, image: i.article.image || override.og_image }))
   if (i.breadcrumbs && i.breadcrumbs.length > 1) jsonLd.push(breadcrumbLd(c, i.breadcrumbs, i.urlLang))
   if (i.faq && i.faq.length && !(i.home && custom.has('FAQPage'))) jsonLd.push(faqLd(i.faq))
+  if (i.mobileApps && i.mobileApps.length && !custom.has('MobileApplication')) jsonLd.push(...mobileAppLd(c, i.mobileApps, description))
   if (i.jsonLd) jsonLd.push(...i.jsonLd)
   if (i.home) {
     for (const v of Object.values(c.schemas)) {

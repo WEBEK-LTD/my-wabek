@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { isReservedSettingKey, redactSecrets, restoreRedacted } from '@/lib/settings'
+import { SEO_OBJECT_KEYS, settingsObject } from '@/lib/seo/settings-repair'
 
 const KEY_RE = /^[a-z0-9_]{1,64}$/
 
@@ -55,7 +56,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Keep the storage style already used for this key: raw JSON for keys
       // stored as objects/flags by dedicated endpoints, JSON-encoded string
       // otherwise (what getSetting() expects for legacy keys).
-      const stored = existing.has(key) && typeof prevRaw !== 'string' ? value : JSON.stringify(value)
+      // SEO objects are always stored as objects: a JSON string here was later spread
+      // character by character into seo_settings by the SEO manager.
+      const seoObject = (SEO_OBJECT_KEYS as readonly string[]).includes(key)
+      const stored = seoObject ? settingsObject(value) : existing.has(key) && typeof prevRaw !== 'string' ? value : JSON.stringify(value)
 
       const row = { key, value: stored, updated_at: new Date().toISOString() }
       let { error } = await db.from('system_settings').upsert({ ...row, updated_by: user.userId }, { onConflict: 'key' })

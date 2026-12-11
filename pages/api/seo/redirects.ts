@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { loadSeo } from '@/lib/seo/server'
+import { settingsObject } from '@/lib/seo/settings-repair'
 
 /**
  * GET /api/seo/redirects — active redirect rules and canonical-host settings
@@ -11,7 +12,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Method not allowed' })
   }
   const { config, redirects, raw } = await loadSeo()
-  const seo = (raw.seo_settings && typeof raw.seo_settings === 'object' ? raw.seo_settings : {}) as Record<string, unknown>
+  const seo = settingsObject(raw.seo_settings)
   let canonicalHost = ''
   try { canonicalHost = new URL(config.siteUrl).host } catch { /* none */ }
   res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300')

@@ -1,3 +1,4 @@
+import { settingsObject } from '@/lib/seo/settings-repair'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -35,7 +36,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const db = supabaseAdmin()
   const { data: row } = await db.from('system_settings').select('value').eq('key', 'brand_settings').maybeSingle()
-  const brand: Record<string, any> = row?.value && typeof row.value === 'object' ? { ...(row.value as object) } : {}
+  // Repaired read (JSON text / character keys): never drop or spread the other fields.
+  const brand: Record<string, any> = { ...settingsObject(row?.value) }
   brand[field] = value
 
   const { error } = await db.from('system_settings').upsert(

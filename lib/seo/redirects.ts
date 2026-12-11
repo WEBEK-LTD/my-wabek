@@ -1,8 +1,10 @@
 /**
  * Redirect rules managed in /admin/seo (system_settings key `seo_redirects`)
- * and applied at runtime by middleware.ts. Self-contained (no other imports)
- * because it is bundled into the edge middleware.
+ * and applied at runtime by middleware.ts. Imports only pure modules
+ * because it is bundled into the edge middleware (settings-repair.ts is pure too).
  */
+
+import { settingsArray } from './settings-repair'
 
 export type RedirectStatus = 301 | 302 | 307 | 308
 
@@ -59,8 +61,9 @@ export function normalizeRedirect(v: unknown): RedirectRule | null {
   return { from, to, status, active: r.active !== false }
 }
 
-export function normalizeRedirects(v: unknown): RedirectRule[] {
-  if (!Array.isArray(v)) return []
+export function normalizeRedirects(raw: unknown): RedirectRule[] {
+  // Stored as JSON text by older saves: parse it instead of dropping every rule.
+  const v = settingsArray(raw)
   const seen = new Set<string>()
   const out: RedirectRule[] = []
   for (const raw of v) {

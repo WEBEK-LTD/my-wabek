@@ -90,8 +90,8 @@ export function SerpPreview({ title, url, description }: { title?: string; url: 
   return (
     <div className="rounded-xl border border-line bg-white p-4 text-start" dir="ltr">
       <p className="text-[11px] text-[#1e6b3a]">{url}</p>
-      <p className="truncate text-[15px] font-medium text-[#1a0dab]">{title || t('noTitle')}</p>
-      <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-[#4d5156]">{description || t('metaDescriptionWillAppear')}</p>
+      <p dir="auto" className="truncate text-start text-[15px] font-medium text-[#1a0dab]">{title || t('noTitle')}</p>
+      <p dir="auto" className="mt-0.5 line-clamp-2 text-start text-[12.5px] leading-snug text-[#4d5156]">{description || t('metaDescriptionWillAppear')}</p>
     </div>
   )
 }

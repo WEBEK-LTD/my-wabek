@@ -6,6 +6,8 @@ import { redactSecrets, restoreRedacted } from '@/lib/settings'
 import { normalizePages } from '@/lib/seo/config'
 import { normalizeRedirects } from '@/lib/seo/redirects'
 import { invalidateSeoCache } from '@/lib/seo/server'
+import { settingsObject } from '@/lib/seo/settings-repair'
+import { cleanSeo } from '@/lib/seo/save'
 
 export const config = { api: { bodyParser: { sizeLimit: '6mb' } } }
 
@@ -22,7 +24,7 @@ const WEBMASTER_FIELDS = ['google_site_verification', 'bing_site_verification', 
 function cleanWebmaster(v: Record<string, unknown>, prev: unknown): Record<string, string> {
   // Fields not sent keep their stored value (the two admin forms each send their own subset).
   const out: Record<string, string> = {}
-  const old = isObj(prev) ? prev : {}
+  const old = settingsObject(prev)
   for (const f of WEBMASTER_FIELDS) {
     const raw = f in v ? v[f] : old[f]
     if (typeof raw !== 'string') continue
@@ -33,33 +35,6 @@ function cleanWebmaster(v: Record<string, unknown>, prev: unknown): Record<strin
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
-/** Caps and checks for the SEO settings object (stored as sent, merged over the saved one). */
-function cleanSeo(incoming: Record<string, unknown>, prev: unknown): { value: Record<string, unknown>; error?: string } {
-  const out: Record<string, unknown> = { ...(isObj(prev) ? prev : {}) }
-  for (const [k, v] of Object.entries(incoming)) {
-    if (!/^[a-z0-9_]{1,60}$/.test(k)) continue
-    if (typeof v === 'string') {
-      const max = k === 'robots_txt' || k === 'custom_head' || k === 'custom_head_code' ? 10000 : k.startsWith('schema_') ? 20000 : 2000
-      if (k.startsWith('schema_') && v.trim()) {
-        try { JSON.parse(v) } catch { return { value: out, error: `Invalid JSON in ${k}` } }
-      }
-      out[k] = v.slice(0, max)
-    } else if (typeof v === 'boolean' || typeof v === 'number' || v === null) {
-      out[k] = v
-    } else if (k === 'i18n' && isObj(v)) {
-      const i18n: Record<string, { title: string; description: string }> = {}
-      for (const l of ['ar', 'en', 'fr', 'tr']) {
-        const d = isObj(v[l]) ? v[l] as Record<string, unknown> : {}
-        i18n[l] = { title: String(d.title ?? '').slice(0, 200), description: String(d.description ?? '').slice(0, 400) }
-      }
-      out.i18n = i18n
-    } else if (k === 'org_same_as' && Array.isArray(v)) {
-      out[k] = v.filter(x => typeof x === 'string').slice(0, 20).map(x => (x as string).slice(0, 300))
-    }
-  }
-  return { value: out }
-}
-
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res)
   if (!admin) return
@@ -69,7 +44,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const load = async () => {
     const { data: rows, error } = await db.from('system_settings').select('key, value').in('key', keys)
     if (error) throw new Error(error.message)
-    return Object.fromEntries((rows || []).map(r => [r.key, r.value])) as Record<string, unknown>
+    const map = Object.fromEntries((rows || []).map(r => [r.key, r.value])) as Record<string, unknown>
+    // Objects stored as JSON text or with character keys are repaired on read (never spread as strings).
+    for (const k of [SEO_KEY, BRAND_KEY, WEBMASTER_KEY, PAGES_KEY]) if (k in map) map[k] = settingsObject(map[k])
+    return map
   }
 
   if (req.method === 'GET') {

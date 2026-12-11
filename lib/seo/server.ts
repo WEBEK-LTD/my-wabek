@@ -7,6 +7,7 @@
 import type { GetServerSideProps, GetServerSidePropsContext } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { posts } from '@/lib/blog-posts'
+import { PAGE_META } from './page-meta'
 import {
   DEFAULT_SEO_LANG, normalizeSeoConfig, queryLang,
   type PublicSeoConfig, type SeoLang,
@@ -118,7 +119,8 @@ export interface SeoPageProps {
 /** Only the current page's override travels to the browser. */
 function configFor(config: PublicSeoConfig, path: string): PublicSeoConfig {
   const page = config.pages[path]
-  return { ...config, pages: page ? { [path]: page } : {} }
+  const defaults = PAGE_META[path]
+  return { ...config, pages: page ? { [path]: page } : {}, ...(defaults ? { pageDefaults: { [path]: defaults } } : {}) }
 }
 
 export interface WithSeoOptions {

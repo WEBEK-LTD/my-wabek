@@ -4,8 +4,11 @@
  * post dates as lastmod, cover images, and the bilingual docs.
  */
 import { allDocSlugs, docsHref } from '@/components/docs/lib/manifest'
-import { DEFAULT_SEO_LANG, SEO_LANGS, absUrl, langUrl, type PublicSeoConfig, type SeoLang } from './config'
+import { DEFAULT_OG_IMAGE, DEFAULT_SEO_LANG, SEO_LANGS, absUrl, langUrl, type PublicSeoConfig, type SeoLang } from './config'
 import { SEO_ROUTES } from './routes'
+import { shareImageUrl } from './head'
+import { docsLastmod, routeLastmod } from './lastmod'
+export { docsLastmod, routeLastmod }
 
 export interface SitemapEntry {
   loc: string
@@ -33,11 +36,12 @@ export function sitemapEntries(config: PublicSeoConfig): SitemapEntry[] {
       ...langs.map(l => ({ hreflang: l, href: langUrl(config.siteUrl, route.path, l) })),
       { hreflang: 'x-default', href: langUrl(config.siteUrl, route.path, langs.includes(DEFAULT_SEO_LANG) ? null : langs[0]) },
     ]
-    const image = o?.og_image || route.image
     for (const lang of langs) {
+      // The page's share image: override → blog cover → admin default → built-in image of the language.
+      const image = o?.og_image || (route.image ? shareImageUrl(route.image) : '') || config.ogImage || DEFAULT_OG_IMAGE[lang]
       out.push({
         loc: langUrl(config.siteUrl, route.path, lang),
-        lastmod: route.lastmod || SITE_LASTMOD,
+        lastmod: route.lastmod || routeLastmod(route.path) || SITE_LASTMOD,
         changefreq: route.changefreq,
         priority: route.priority,
         alternates,
@@ -50,8 +54,8 @@ export function sitemapEntries(config: PublicSeoConfig): SitemapEntry[] {
     const ar = config.siteUrl + docsHref('ar', slug)
     const en = config.siteUrl + docsHref('en', slug)
     const alternates = [{ hreflang: 'ar', href: ar }, { hreflang: 'en', href: en }, { hreflang: 'x-default', href: ar }]
-    for (const loc of [ar, en]) {
-      out.push({ loc, lastmod: SITE_LASTMOD, changefreq: slug ? 'monthly' : 'weekly', priority: slug ? '0.6' : '0.8', alternates })
+    for (const [lang, loc] of [['ar', ar], ['en', en]] as const) {
+      out.push({ loc, lastmod: docsLastmod(lang, slug) || SITE_LASTMOD, changefreq: slug ? 'monthly' : 'weekly', priority: slug ? '0.6' : '0.8', alternates })
     }
   }
   return out

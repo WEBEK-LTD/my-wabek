@@ -13,6 +13,7 @@ import rehypeSlug from 'rehype-slug'
 import rehypeStringify from 'rehype-stringify'
 import { toString as hastToString } from 'hast-util-to-string'
 import type { Root, Element, ElementContent, RootContent, Text } from 'hast'
+import { docsLastmod } from '@/lib/seo/lastmod'
 import {
   manifest, allDocSlugs, docsHref, sectionTitle, pageTitle,
   type DocsLang, type ManifestPage, type ManifestSection,
@@ -381,7 +382,7 @@ export function getDocPageProps(lang: DocsLang, slug: string): DocPageProps | nu
     lang,
     nav: getDocsNav(lang),
     search: getSearchIndex(lang),
-    page,
+    page: { ...page, modified: docsLastmod(lang, slug) || null },
     prev: pagerLink(found.index - 1, lang),
     next: pagerLink(found.index + 1, lang),
   }

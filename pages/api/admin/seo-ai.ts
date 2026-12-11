@@ -1,7 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { platformKey } from '@/lib/platform-keys'
 import { requireAdmin } from '@/lib/auth'
-import { getAIConfig, getAIClient } from '@/lib/ai-engine'
+import { PRODUCT_BRIEF, aiComplete as complete, parseAiJson as parseJson } from '@/lib/seo/ai'
 import { isSeoLang, type SeoLang } from '@/lib/seo/config'
 import { issueText, type AuditIssue } from '@/lib/seo/audit'
 import { loadSeoConfig } from '@/lib/seo/server'
@@ -19,39 +18,6 @@ const LANG_NAME: Record<SeoLang, string> = { ar: 'Arabic', en: 'English', fr: 'F
 const SCHEMA_TYPES = ['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage', 'Article', 'BreadcrumbList', 'Product', 'HowTo', 'LocalBusiness', 'WebPage']
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
-async function complete(system: string, prompt: string, maxTokens: number): Promise<string> {
-  if (await getAIConfig()) {
-    const ai = await getAIClient()
-    const r = await ai.client.chat.completions.create({
-      model: ai.model,
-      max_tokens: maxTokens,
-      temperature: 0.4,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
-    })
-    return r.choices[0]?.message?.content?.trim() || ''
-  }
-  const apiKey = await platformKey('ANTHROPIC_API_KEY')
-  if (!apiKey) throw Object.assign(new Error('AI is not configured'), { code: 'ai_not_configured' })
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }] }),
-  })
-  if (!r.ok) throw new Error('AI API error: ' + r.status)
-  const d = await r.json()
-  return d.content?.[0]?.text || ''
-}
-
-/** First JSON value in a model answer (tolerates ``` fences and surrounding text). */
-function parseJson(raw: string): unknown {
-  const s = raw.replace(/```(?:json)?/gi, '').trim()
-  try { return JSON.parse(s) } catch { /* fall through */ }
-  const start = s.search(/[[{]/)
-  if (start < 0) throw new Error('Invalid AI response')
-  const end = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'))
-  return JSON.parse(s.slice(start, end + 1))
-}
-
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res)
   if (!admin) return
@@ -66,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const config = await loadSeoConfig()
   const site = config.siteName
   const domain = config.siteUrl.replace(/^https?:\/\//, '')
-  const system = `You are a senior technical SEO consultant for ${site} (${domain}), a WhatsApp Business automation SaaS (bulk campaigns, AI auto-replies, chatbots, team inbox, integrations with Wix, WordPress, WHMCS). Answer precisely and only in the requested format.`
+  const system = `You are a senior technical SEO consultant for ${site} (${domain}), ${PRODUCT_BRIEF}. Describe only these real features; never invent numbers, ratings, reviews or customer names. Answer precisely and only in the requested format.`
 
   try {
     switch (b.action) {
@@ -78,7 +44,7 @@ Page: ${str(b.path, 200) || '(not specified)'}
 Content / description:
 ${content}
 
-Rules: title 30–60 characters, compelling, includes the main keyword, no brand suffix (the site appends "| ${site}"); meta description 120–160 characters with a call to action; 5–7 focus keywords in ${out}.
+Rules: the title is used as is (no template is applied): 30–60 characters in total, compelling, the main keyword first, ending with " | ${site}"; meta description 140–160 characters with a call to action; 5–7 focus keywords in ${out}. Describe only real features, no numbers or claims you cannot verify.
 Respond ONLY with JSON: {"title":"…","description":"…","keywords":"kw1, kw2, …"}`, 500)
         const j = parseJson(raw) as { title?: unknown; description?: unknown; keywords?: unknown }
         return res.status(200).json({ result: { title: str(j.title, 200), description: str(j.description, 400), keywords: str(j.keywords, 500) } })
@@ -137,7 +103,7 @@ Respond ONLY with JSON: {"fixes":[{"issue":"…","fix":"…","example":"…","pr
         const business = str(b.business, 3000)
         if (!business) return res.status(400).json({ error: 'description is required' })
         const raw = await complete(system, `Keyword strategy in ${out} for: ${business}
-At least 20 keywords across: primary, longtail, question, competitor, niche. Suggest the target page among: / /features /pricing /integrations /blog /support.
+At least 20 keywords across: primary, longtail, question, competitor, niche. Suggest the target page among: / /features /pricing /integrations /migrate /academy /blog /support.
 Respond ONLY with a JSON array: [{"keyword":"…","category":"primary|longtail|question|competitor|niche","intent":"informational|commercial|transactional","difficulty":"easy|medium|hard","suggestion":"/page"}]`, 1800)
         const j = parseJson(raw)
         const cats = ['primary', 'longtail', 'question', 'competitor', 'niche']
