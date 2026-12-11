@@ -448,6 +448,7 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
   }
 
   // 2. Send batches of campaigns that are sending (or paused by the monthly cap).
+  const remainingBy = new Map<string, number>()
   const { data: active, error: actErr } = await db.from('email_mkt_campaigns').select('*')
     .in('status', ['sending', 'paused_limit']).order('started_at').limit(20)
   if (actErr) throw actErr
@@ -459,7 +460,9 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
       const s = await loadSettings(db, c.user_id)
       const provider = providerOf(s)
       if (!s || !provider) { await failCampaign(db, c.id, 'not_configured'); continue }
-      const remaining = remainingThisMonth(plan.limits.max_email_sends_month, await sentThisMonth(db, c.user_id))
+      // One allowance per account for the whole run (several campaigns may share it).
+      if (!remainingBy.has(c.user_id)) remainingBy.set(c.user_id, remainingThisMonth(plan.limits.max_email_sends_month, await sentThisMonth(db, c.user_id)))
+      const remaining = remainingBy.get(c.user_id)!
       const n = batchSize(remaining, PER_RUN)
       if (n === 0) {
         if (c.status !== 'paused_limit') { await db.from('email_mkt_campaigns').update({ status: 'paused_limit', updated_at: nowIso() }).eq('id', c.id); out.paused++ }
@@ -489,6 +492,7 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
         if (res.ok) {
           await db.from('email_mkt_recipients').update({ status: 'sent', sent_at: nowIso(), provider_message_id: res.providerMessageId, error: null, updated_at: nowIso() }).eq('id', r.id)
           out.sent++
+          remainingBy.set(c.user_id, (remainingBy.get(c.user_id) ?? Infinity) - 1)
         } else {
           const retryAt = res.permanent ? null : nextRetry(r.attempts)
           await db.from('email_mkt_recipients').update(retryAt
