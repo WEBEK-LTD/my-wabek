@@ -43,6 +43,10 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // Chrome extension + customer portal (migration 270)
+  allow_chrome_extension: false,
+  allow_customer_portal: false,
+  max_extension_devices: 0,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -86,6 +90,10 @@ function planFeatures(plan: Record<string, any>): Features {
     max_booking_staff: plan.max_booking_staff ?? 0,
     max_queue_lines: plan.max_queue_lines ?? 0,
     max_events_month: plan.max_events_month ?? 0,
+    // Chrome extension + customer portal (migration 270); unknown before it is applied → locked
+    allow_chrome_extension: plan.allow_chrome_extension ?? false,
+    allow_customer_portal: plan.allow_customer_portal ?? false,
+    max_extension_devices: plan.max_extension_devices ?? 0,
   }
 }
 
