@@ -14,10 +14,12 @@ export interface KioskSettings {
   signup_points: number
   catalog_category: string | null
   language: 'auto' | 'en' | 'ar' | 'fr' | 'tr'
+  /** Calling code used to complete local numbers typed with a leading 0 (e.g. "966"). */
+  country_code: string | null
 }
 
 export const KIOSK_DEFAULTS: KioskSettings = {
-  brand_color: '#12B5BE', logo_url: null, welcome: null, idle_seconds: 60, consent_text: null, signup_points: 0, catalog_category: null, language: 'auto',
+  brand_color: '#12B5BE', logo_url: null, welcome: null, idle_seconds: 60, consent_text: null, signup_points: 0, catalog_category: null, language: 'auto', country_code: null,
 }
 
 const hex = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null)
@@ -41,6 +43,7 @@ export function sanitizeKioskSettings(raw: unknown, base: KioskSettings = KIOSK_
     signup_points: has('signup_points') ? int(r.signup_points, 0, 100000, base.signup_points) : base.signup_points,
     catalog_category: has('catalog_category') ? str(r.catalog_category, 80) : base.catalog_category,
     language: has('language') && ['auto', 'en', 'ar', 'fr', 'tr'].includes(String(r.language)) ? r.language as KioskSettings['language'] : base.language,
+    country_code: has('country_code') ? (typeof r.country_code === 'string' && /^\d{1,4}$/.test(r.country_code.replace(/\D/g, '')) ? r.country_code.replace(/\D/g, '') : null) : base.country_code,
   }
 }
 
