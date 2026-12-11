@@ -6,24 +6,30 @@ import toast from 'react-hot-toast'
 import { useQuery } from 'react-query'
 import {
   ArrowPathIcon, ArrowUpTrayIcon, CheckCircleIcon, DocumentArrowUpIcon, ExclamationTriangleIcon, LockClosedIcon, SparklesIcon, TableCellsIcon,
-  UserGroupIcon, ArrowTopRightOnSquareIcon, ClockIcon,
+  UserGroupIcon, ArrowTopRightOnSquareIcon, ClockIcon, ArrowUturnLeftIcon, BeakerIcon, ArrowsRightLeftIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import {
-  Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, Select, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, cn,
+  Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, StatCard, Table, TBody, TD, TH, THead, TR, cn,
 } from '@/components/ui'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { errMessage, type PublicConnection } from '@/components/crm-integrations/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-integrations/import'
 import { CORE_TARGETS, MAX_IMPORT_ROWS, customKey, guessMapping, type ImportTarget, type Strategy } from '@/lib/integrations/import'
+import importerMessages from '@/locales/dashboard/whitelabel-migrate/importers'
+import { ImportMoreSources, type LoadedRows } from '@/components/whitelabel-migrate/ImportMoreSources'
+import { WhatsAppChatImport } from '@/components/whitelabel-migrate/WhatsAppChatImport'
+import { DryRunPanel, type DryRunResult } from '@/components/whitelabel-migrate/DryRunPanel'
+import type { ParsedChat } from '@/lib/integrations/importers/whatsapp-chat'
 
 type Key = keyof typeof messages.en
+type IKey = keyof typeof importerMessages.en
 type Source = 'file' | 'hubspot' | 'zoho_crm'
-type Step = 'source' | 'map' | 'preview' | 'done'
-interface Loaded { source: 'csv' | 'xlsx' | 'hubspot' | 'zoho_crm'; name: string; headers: string[]; rows: Record<string, string>[]; truncated?: boolean }
+type Step = 'source' | 'map' | 'preview' | 'done' | 'chat'
+type Loaded = LoadedRows
 interface Preview { total: number; counts: Record<string, number>; samples: Record<string, Array<{ row: number; phone: string; name: string; email: string; error?: string; existing_name?: string | null }>> }
-interface Job { id: string; source: string; file_name: string | null; status: string; total_rows: number; created_count: number; updated_count: number; skipped_count: number; invalid_count: number; created_at: string }
+interface Job { id: string; source: string; file_name: string | null; status: string; total_rows: number; created_count: number; updated_count: number; skipped_count: number; invalid_count: number; notes_count?: number; created_at: string; can_rollback?: boolean }
 
 const MAX_BYTES = 5 * 1024 * 1024
 const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid'] as const
@@ -32,10 +38,11 @@ const COUNTRY_CODES = ['', '966', '971', '20', '965', '974', '973', '968', '962'
 
 export default function ImportContactsPage() {
   const { t, fmtNumber, fmtRelative } = useT(messages)
+  const { t: ti } = useT(importerMessages)
   const router = useRouter()
   const perms = usePermissions()
   const canEdit = perms.can('contacts', 'edit')
-  const { data: info, isLoading, error: loadError, refetch } = useQuery('crm-import-info', () => axios.get('/api/integrations/import/jobs').then(r => r.data as { allowed: boolean; zoho: PublicConnection[]; zoho_oauth_ready: boolean; jobs: Job[] }), { retry: 1 })
+  const { data: info, isLoading, error: loadError, refetch } = useQuery('crm-import-info', () => axios.get('/api/integrations/import/jobs').then(r => r.data as { allowed: boolean; zoho: PublicConnection[]; zoho_oauth_ready: boolean; jobs: Job[]; rollback_days?: number }), { retry: 1 })
 
   const [step, setStep] = useState<Step>('source')
   const [source, setSource] = useState<Source>('file')
@@ -52,6 +59,28 @@ export default function ImportContactsPage() {
   const [hubToken, setHubToken] = useState('')
   const [dragging, setDragging] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [chat, setChat] = useState<{ chat: ParsedChat; name: string } | null>(null)
+  const [dry, setDry] = useState<DryRunResult | null>(null)
+  const [rollbackJob, setRollbackJob] = useState<Job | null>(null)
+  const projectId = typeof router.query.project === 'string' && /^[0-9a-f-]{36}$/i.test(router.query.project) ? router.query.project : null
+  // Errors from the extra sources: their own codes first (rollback, chat), then the import page's.
+  const showError = (msg: string | null, e?: unknown) => {
+    if (msg !== null || !e) { setError(msg); return }
+    const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+    const k = code ? (`err_${code}` as IKey) : null
+    setError(k && k in importerMessages.en ? ti(k) : errMessage(e, t as never))
+  }
+  const sourceLabel = (src: string) => (`s_${src}` in messages.en ? t(`s_${src}` as Key) : `s_${src}` in importerMessages.en ? ti(`s_${src}` as IKey) : src)
+  const rollback = async () => {
+    if (!rollbackJob) return
+    setBusy(true); setError(null)
+    try {
+      const r = await axios.post('/api/integrations/import/rollback', { job_id: rollbackJob.id })
+      toast.success(ti('rollback_done', { deleted: fmtNumber(r.data.deleted), restored: fmtNumber(r.data.restored), notes: fmtNumber(r.data.notes), kept: fmtNumber(r.data.kept) }))
+      refetch()
+    } catch (e) { showError(null, e) }
+    finally { setBusy(false); setRollbackJob(null) }
+  }
 
   useEffect(() => {
     if (router.query.connected && router.query.source === 'zoho') { setSource('zoho_crm'); refetch() }
@@ -59,7 +88,7 @@ export default function ImportContactsPage() {
     if (router.query.connected || router.query.oauth_error) router.replace({ pathname: router.pathname }, undefined, { shallow: true })
   }, [router.query.connected, router.query.oauth_error]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reset = () => { setStep('source'); setLoaded(null); setPreview(null); setResult(null); setError(null); setMapping({}); setProgress(0); if (fileRef.current) fileRef.current.value = '' }
+  const reset = () => { setStep('source'); setLoaded(null); setPreview(null); setResult(null); setError(null); setMapping({}); setProgress(0); setChat(null); setDry(null); if (fileRef.current) fileRef.current.value = '' }
 
   const acceptRows = (l: Loaded) => {
     if (!l.rows.length) { setError(t('err_empty')); return }
@@ -126,7 +155,17 @@ export default function ImportContactsPage() {
     setBusy(true); setError(null)
     try {
       const r = await axios.post('/api/integrations/import/preview', { rows: loaded.rows, mapping, default_cc: defaultCc })
-      setPreview(r.data); setStep('preview')
+      setPreview(r.data); setDry(null); setStep('preview')
+    } catch (e) { setError(errMessage(e, t as never)) }
+    finally { setBusy(false) }
+  }
+
+  const dryRun = async () => {
+    if (!loaded) return
+    setBusy(true); setError(null)
+    try {
+      const r = await axios.post('/api/integrations/import/commit', { rows: loaded.rows, mapping, strategy, source: loaded.source, file_name: loaded.name, default_cc: defaultCc, tag, dry_run: true })
+      setDry(r.data)
     } catch (e) { setError(errMessage(e, t as never)) }
     finally { setBusy(false) }
   }
@@ -135,7 +174,7 @@ export default function ImportContactsPage() {
     if (!loaded) return
     setBusy(true); setError(null)
     try {
-      const r = await axios.post('/api/integrations/import/commit', { rows: loaded.rows, mapping, strategy, source: loaded.source, file_name: loaded.name, default_cc: defaultCc, tag })
+      const r = await axios.post('/api/integrations/import/commit', { rows: loaded.rows, mapping, strategy, source: loaded.source, file_name: loaded.name, default_cc: defaultCc, tag, project_id: projectId || undefined })
       setResult(r.data); setStep('done'); refetch()
     } catch (e) { setError(errMessage(e, t as never)) }
     finally { setBusy(false) }
@@ -166,7 +205,7 @@ export default function ImportContactsPage() {
           <>
             <ol className="flex flex-wrap items-center gap-x-6 gap-y-2" aria-label={t('steps_aria')}>
               {(['source', 'map', 'preview', 'done'] as Step[]).map((s, i) => {
-                const idx = ['source', 'map', 'preview', 'done'].indexOf(step)
+                const idx = ['source', 'map', 'preview', 'done'].indexOf(step === 'chat' ? 'map' : step)
                 const done = i < idx
                 const active = i === idx
                 return (
@@ -248,6 +287,23 @@ export default function ImportContactsPage() {
               </div>
             )}
 
+            {step === 'source' && (
+              <ImportMoreSources disabled={busy} onError={showError}
+                onRows={l => { setTag(t => t || (l.source !== 'vcard' && l.source !== 'google_contacts' ? l.name.split(' ')[0] : '')); acceptRows(l) }}
+                onChat={(c, name) => { setChat({ chat: c, name }); setStep('chat') }} />
+            )}
+
+            {step === 'source' && !projectId && (
+              <div className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="flex items-center gap-2 text-sm text-body"><ArrowsRightLeftIcon className="h-5 w-5 shrink-0 text-brand-ink" aria-hidden="true" />{ti('migration_hint')}</p>
+                <Button variant="secondary" size="sm" href="/dashboard/crm/migration">{ti('migration_cta')}</Button>
+              </div>
+            )}
+
+            {step === 'chat' && chat && (
+              <WhatsAppChatImport chat={chat.chat} fileName={chat.name} projectId={projectId} onError={showError} onDone={() => refetch()} />
+            )}
+
             {step === 'map' && loaded && (
               <Card padding="none">
                 <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
@@ -301,7 +357,7 @@ export default function ImportContactsPage() {
                   <CardHeader title={t('strategy_title')} subtitle={t('strategy_desc', { n: fmtNumber(preview.counts.update || 0) })} />
                   <div className="mt-4 grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label={t('strategy_title')}>
                     {(['merge', 'update', 'skip'] as Strategy[]).map(s => (
-                      <button key={s} type="button" role="radio" aria-checked={strategy === s} onClick={() => setStrategy(s)}
+                      <button key={s} type="button" role="radio" aria-checked={strategy === s} onClick={() => { setStrategy(s); setDry(null) }}
                         className={cn('rounded-card border p-4 text-start transition', strategy === s ? 'border-brand-teal bg-chip' : 'border-line hover:border-line-strong hover:bg-surface-2')}>
                         <p className="font-medium text-ink">{t(`strat_${s}` as Key)}</p>
                         <p className="mt-1 text-xs text-muted">{t(`strat_${s}_desc` as Key)}</p>
@@ -325,12 +381,16 @@ export default function ImportContactsPage() {
                       )))}
                     </TBody>
                   </Table>
+                  {dry && <div className="border-t border-line-soft p-5 sm:px-6"><DryRunPanel result={dry} /></div>}
                   <div className="flex flex-col-reverse gap-3 border-t border-line-soft p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <Button variant="secondary" onClick={() => setStep('map')} disabled={busy}>{t('back_to_mapping')}</Button>
+                    <div className="flex flex-col-reverse gap-3 sm:flex-row">
+                    <Button variant="secondary" icon={BeakerIcon} onClick={dryRun} disabled={busy}>{ti('dry_run')}</Button>
                     <Button icon={ArrowUpTrayIcon} onClick={commit} loading={busy}
                       disabled={!(preview.counts.new || (strategy !== 'skip' && preview.counts.update))}>
                       {t('import_n', { n: fmtNumber((preview.counts.new || 0) + (strategy !== 'skip' ? preview.counts.update || 0 : 0)) })}
                     </Button>
+                    </div>
                   </div>
                 </Card>
               </div>
@@ -359,17 +419,19 @@ export default function ImportContactsPage() {
                 {!info.jobs.length ? (
                   <div className="px-5 pb-6 sm:px-6"><EmptyState size="sm" icon={ClockIcon} title={t('history_empty')} /></div>
                 ) : (
-                  <Table minWidth={620} dense>
-                    <THead><TR><TH>{t('col_when')}</TH><TH>{t('col_source')}</TH><TH align="end">{t('r_created')}</TH><TH align="end">{t('r_updated')}</TH><TH align="end">{t('r_skipped')}</TH><TH>{t('col_status')}</TH></TR></THead>
+                  <Table minWidth={760} dense>
+                    <THead><TR><TH>{t('col_when')}</TH><TH>{t('col_source')}</TH><TH align="end">{t('r_created')}</TH><TH align="end">{t('r_updated')}</TH><TH align="end">{t('r_skipped')}</TH><TH align="end">{ti('col_notes')}</TH><TH>{t('col_status')}</TH><TH align="end"><span className="sr-only">{ti('col_actions')}</span></TH></TR></THead>
                     <TBody>
                       {info.jobs.map(j => (
                         <TR key={j.id}>
                           <TD className="whitespace-nowrap text-muted">{fmtRelative(j.created_at)}</TD>
-                          <TD sub={j.file_name ? <span dir="auto">{j.file_name}</span> : undefined}>{t(`s_${j.source}` as Key)}</TD>
+                          <TD sub={j.file_name ? <span dir="auto">{j.file_name}</span> : undefined}>{sourceLabel(j.source)}</TD>
                           <TD align="end" className="tabular">{fmtNumber(j.created_count)}</TD>
                           <TD align="end" className="tabular">{fmtNumber(j.updated_count)}</TD>
                           <TD align="end" className="tabular">{fmtNumber(j.skipped_count + j.invalid_count)}</TD>
-                          <TD><Badge size="sm" tone={j.status === 'done' ? 'success' : j.status === 'failed' ? 'danger' : 'warning'}>{t(`js_${j.status}` as Key)}</Badge></TD>
+                          <TD align="end" className="tabular">{fmtNumber(j.notes_count || 0)}</TD>
+                          <TD><Badge size="sm" tone={j.status === 'done' ? 'success' : j.status === 'failed' ? 'danger' : j.status === 'rolled_back' ? 'neutral' : 'warning'}>{j.status === 'rolled_back' ? ti('js_rolled_back') : t(`js_${j.status}` as Key)}</Badge></TD>
+                          <TD align="end">{j.can_rollback && canEdit && <Button size="sm" variant="ghost" icon={ArrowUturnLeftIcon} onClick={() => setRollbackJob(j)}>{ti('rollback')}</Button>}</TD>
                         </TR>
                       ))}
                     </TBody>
@@ -377,6 +439,8 @@ export default function ImportContactsPage() {
                 )}
               </Card>
             )}
+            <ConfirmDialog open={!!rollbackJob} onClose={() => setRollbackJob(null)} onConfirm={rollback} loading={busy} destructive
+              title={ti('rollback_title')} description={ti('rollback_body', { days: info.rollback_days || 30 })} confirmLabel={ti('rollback_confirm')} />
           </>
         )}
       </div>

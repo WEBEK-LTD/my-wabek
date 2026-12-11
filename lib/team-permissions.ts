@@ -26,6 +26,7 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'migration',    // CRM migration: "we migrate you" projects with the WABEK team (#130)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -191,3 +192,6 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── CRM migration service (#130) and the branded mobile app (#124, owner-only) ──
+HREF_GROUPS['/dashboard/crm/migration'] = 'migration'
+OWNER_ONLY_HREFS.push('/dashboard/brand-app')

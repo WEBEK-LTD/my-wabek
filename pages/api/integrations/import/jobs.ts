@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { sendError } from '@/lib/integrations/api'
 import { integrationGate, listConnections, publicConnection } from '@/lib/integrations/server'
+import { ROLLBACK_DAYS, rollbackAllowed } from '@/lib/integrations/importers'
 
 // GET /api/integrations/import/jobs — recent imports + whether the plan allows imports + Zoho connections usable as a source.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -14,15 +15,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const [gate, conns, jobs] = await Promise.all([
       integrationGate(user.userId, db),
       listConnections(user.userId, db),
-      db.from('contact_import_jobs').select('id, source, file_name, status, strategy, total_rows, created_count, updated_count, skipped_count, invalid_count, created_at, finished_at')
-        .eq('user_id', user.userId).order('created_at', { ascending: false }).limit(10),
+      db.from('contact_import_jobs').select('*')
+        .eq('user_id', user.userId).order('created_at', { ascending: false }).limit(20),
     ])
     if (jobs.error) throw jobs.error
     return res.status(200).json({
       allowed: gate.features.allow_contact_import,
       zoho: conns.filter(c => c.provider === 'zoho_crm').map(publicConnection),
       zoho_oauth_ready: !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET),
-      jobs: jobs.data || [],
+      // Older rows (before migration 321) have no dry_run / rollback columns.
+      jobs: (jobs.data || []).map((j: Record<string, unknown>) => ({
+        id: j.id, source: j.source, file_name: j.file_name, status: j.status, strategy: j.strategy, total_rows: j.total_rows,
+        created_count: j.created_count, updated_count: j.updated_count, skipped_count: j.skipped_count, invalid_count: j.invalid_count,
+        notes_count: j.notes_count ?? 0, created_at: j.created_at, finished_at: j.finished_at,
+        rolled_back_at: j.rolled_back_at ?? null, rollback_result: j.rollback_result ?? null,
+        can_rollback: rollbackAllowed(j as never).ok && 'rolled_back_at' in j,
+      })),
+      rollback_days: ROLLBACK_DAYS,
     })
   } catch (e) {
     return sendError(res, e, 'import.jobs')

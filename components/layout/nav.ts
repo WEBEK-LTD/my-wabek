@@ -95,6 +95,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // Migration service (crm/whitelabel-migrate)
+      { href: '/dashboard/crm/migration', labelKey: 'sub_migration', feature: 'allow_migration_service' },
     ],
   },
   {
@@ -137,6 +139,7 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/billing', labelKey: 'sub_billing', hideForWix: true },
       { href: '/dashboard/white-label', labelKey: 'sub_white_label', feature: 'allow_white_label' },
       { href: '/dashboard/reseller', labelKey: 'sub_reseller', feature: 'allow_reseller' },
+      { href: '/dashboard/brand-app', labelKey: 'sub_brand_app', feature: 'allow_branded_app' },
       { href: '/dashboard/notifications', labelKey: 'sub_notifications' },
       { href: '/dashboard/support', labelKey: 'sub_support' },
       // Public developer docs; the legacy in-app page still belongs to this section.
@@ -168,9 +171,10 @@ export const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/resellers', labelKey: 'admin_resellers' },
       { href: '/admin/payouts', labelKey: 'admin_payouts' },
+      { href: '/admin/brand-apps', labelKey: 'admin_brand_apps' },
     ],
   },
-  { id: 'support', labelKey: 'admin_support', icon: LifebuoyIcon, items: [{ href: '/admin/support', labelKey: 'admin_tickets' }] },
+  { id: 'support', labelKey: 'admin_support', icon: LifebuoyIcon, items: [{ href: '/admin/support', labelKey: 'admin_tickets' }, { href: '/admin/migrations', labelKey: 'admin_migrations' }] },
   { id: 'addons', labelKey: 'admin_addons', icon: CubeIcon, items: [{ href: '/admin/addons', labelKey: 'admin_addons' }] },
   { id: 'wa-templates', labelKey: 'admin_wa_templates', icon: DocumentDuplicateIcon, items: [{ href: '/admin/wa-templates', labelKey: 'admin_wa_templates' }] },
   { id: 'messaging-rates', labelKey: 'admin_messaging_rates', icon: BanknotesIcon, items: [{ href: '/admin/messaging-rates', labelKey: 'admin_messaging_rates' }] },

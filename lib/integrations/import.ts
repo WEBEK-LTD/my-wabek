@@ -24,12 +24,23 @@ const GUESS: Array<[ImportTarget, RegExp]> = [
 ]
 
 /** Best-guess target for each column (each core target used once; the rest ignored). */
+// Other CRMs' export headers (#130): "Person - Phone" (Pipedrive), "Phone 1 - Value" /
+// "Phone 1 - Label" (Google Contacts), "Work phone" (Kommo / Bitrix24), "Account Name" (Salesforce).
+const EXPORT_PREFIX = /^(person|contact|lead|organization|organisation|deal)\s*-\s*/i
+const SKIP = /-\s*(label|type)$|^(phone|e-?mail)\s*\d*\s*-\s*(label|type)/i
+const EXTRA: Array<[ImportTarget, RegExp]> = [
+  ['phone', /^((work|home|other|private|business|mobile|direct)\s*(phone|tel)|cell ?phone)/i],
+  ['email', /^((work|home|other|private|business)\s*e-?mail)/i],
+  ['company', /^(account ?name|organization ?\d* ?- ?name|org(anization)? name)/i],
+]
+
 export function guessMapping(headers: string[]): Record<string, ImportTarget> {
   const used = new Set<ImportTarget>()
   const out: Record<string, ImportTarget> = {}
   for (const h of headers) {
-    const clean = String(h || '').trim()
-    const hit = GUESS.find(([t, re]) => !used.has(t) && re.test(clean))
+    const clean = String(h || '').trim().replace(EXPORT_PREFIX, '')
+    if (SKIP.test(clean)) { out[h] = 'ignore'; continue }
+    const hit = GUESS.find(([t, re]) => !used.has(t) && re.test(clean)) || EXTRA.find(([t, re]) => !used.has(t) && re.test(clean))
     if (hit) { out[h] = hit[0]; used.add(hit[0]) } else out[h] = 'ignore'
   }
   // A "Mobile" column next to a "Phone" one: keep the first, but prefer one whose header mentions WhatsApp.
