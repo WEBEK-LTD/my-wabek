@@ -548,7 +548,7 @@ const fr: Record<string, string> = {
   sub_channels: 'Canaux',
   sub_email_marketing: 'E-mail marketing',
   sub_wa_groups: 'Groupes WhatsApp',
-  sub_google_reviews: 'Avis Google',
+  sub_google_reviews: 'Suivi des avis Google',
   sub_zapier: 'Zapier, Make et Sheets',
   feature_allow_omnichannel: 'Boîte Instagram, Messenger, Telegram, SMS et e-mail',
   feature_allow_email_marketing: 'E-mail marketing',

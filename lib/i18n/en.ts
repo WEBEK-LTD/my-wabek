@@ -558,7 +558,7 @@ const en: Record<string, string> = {
   sub_channels: 'Channels',
   sub_email_marketing: 'Email marketing',
   sub_wa_groups: 'WhatsApp groups',
-  sub_google_reviews: 'Google reviews',
+  sub_google_reviews: 'Google review monitoring',
   sub_zapier: 'Zapier, Make & Sheets',
   feature_allow_omnichannel: 'Instagram, Messenger, Telegram, SMS and email inbox',
   feature_allow_email_marketing: 'Email marketing',

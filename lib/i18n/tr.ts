@@ -548,7 +548,7 @@ const tr: Record<string, string> = {
   sub_channels: 'Kanallar',
   sub_email_marketing: 'E-posta pazarlama',
   sub_wa_groups: 'WhatsApp grupları',
-  sub_google_reviews: 'Google yorumları',
+  sub_google_reviews: 'Google yorum takibi',
   sub_zapier: 'Zapier, Make ve Sheets',
   feature_allow_omnichannel: 'Instagram, Messenger, Telegram, SMS ve e-posta gelen kutusu',
   feature_allow_email_marketing: 'E-posta pazarlama',
