@@ -160,6 +160,20 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/customer-portal",
+          "title_ar": "بوابة العملاء",
+          "title_en": "Customer portal",
+          "file_ar": "ar/guides/customer-portal.md",
+          "file_en": "en/guides/customer-portal.md"
+        },
+        {
+          "slug": "guides/chrome-extension",
+          "title_ar": "إضافة Chrome لواتساب ويب",
+          "title_en": "Chrome extension for WhatsApp Web",
+          "file_ar": "ar/guides/chrome-extension.md",
+          "file_en": "en/guides/chrome-extension.md"
         }
       ]
     },
@@ -421,6 +435,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/portal",
+          "title_ar": "بوابة العملاء",
+          "title_en": "Customer portal",
+          "file_ar": "ar/api/portal.md",
+          "file_en": "en/api/portal.md"
         }
       ]
     },
