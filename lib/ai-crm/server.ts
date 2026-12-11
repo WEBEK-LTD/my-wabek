@@ -3,7 +3,7 @@
 // ./core.ts, customer-text safety in ./safety.ts, model calls in ./provider.ts.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { requireMemberAccess, type JWTPayload, type MemberArea } from '@/lib/auth'
+import { memberCan, requireAuth, type JWTPayload, type MemberArea } from '@/lib/auth'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { AI_FEATURES, FEATURE_PLAN, monthStart, underLimit, type AiFeature, type ExtractMode } from './core'
@@ -165,12 +165,18 @@ export { underLimit }
 export interface Ctx { user: JWTPayload; db: DB; ownerId: string; actorId: string; access: Access; settings: AiSettings }
 
 /**
- * requireMemberAccess(area) + plan + settings. `feature` (optional) must be on
+ * Team permission on `area` (any of them) + plan + settings. `feature` (optional) must be on
  * for this account. Writes the 401/403 itself and returns null when refused.
  */
-export async function requireAi(req: NextApiRequest, res: NextApiResponse, area: MemberArea, opts: { write?: boolean; feature?: AiFeature } = {}): Promise<Ctx | null> {
-  const user = await requireMemberAccess(req, res, area, { write: opts.write })
+export async function requireAi(req: NextApiRequest, res: NextApiResponse, area: MemberArea | MemberArea[], opts: { write?: boolean; feature?: AiFeature } = {}): Promise<Ctx | null> {
+  const user = await requireAuth(req, res)
   if (!user) return null
+  const method = opts.write === undefined ? String(req.method || 'GET') : (opts.write ? 'POST' : 'GET')
+  // Any of the areas is enough (e.g. a summary is read from the inbox or the CRM profile).
+  if (!(Array.isArray(area) ? area : [area]).some(a => memberCan(user, a, method))) {
+    res.status(403).json({ error: 'Your team role does not allow this action', code: 'member_forbidden', role: user.memberRole || 'viewer' })
+    return null
+  }
   const db = supabaseAdmin()
   let access: Access, settings: AiSettings
   try {

@@ -19,7 +19,7 @@ export async function engagementSignals(db: DB, ownerId: string, c: ContactRow, 
   const d30 = new Date(now.getTime() - 30 * DAY).toISOString()
   const d90 = new Date(now.getTime() - 90 * DAY).toISOString()
   const msgs = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('contact_id', c.id)
-  const [inbound, last, reads, orders, clicks] = await Promise.all([
+  const [inbound, last, reads, orders, clicks, ai] = await Promise.all([
     msgs().eq('direction', 'inbound').gte('created_at', d30),
     db.from('messages').select('created_at').eq('user_id', ownerId).eq('contact_id', c.id).eq('direction', 'inbound')
       .order('created_at', { ascending: false }).limit(1),
@@ -27,6 +27,8 @@ export async function engagementSignals(db: DB, ownerId: string, c: ContactRow, 
     msgs().eq('direction', 'outbound').eq('meta->>source', 'notification').gte('created_at', d90),
     db.from('link_clicks').select('id, tracked_links!inner(user_id)', { count: 'exact', head: true })
       .eq('tracked_links.user_id', ownerId).eq('contact_phone', c.phone).gte('clicked_at', d30),
+    // CRM AI buying intent (migration 222); missing table → no signal.
+    db.from('ai_conversation_insights').select('intent').eq('user_id', ownerId).eq('contact_id', c.id).maybeSingle(),
   ])
   return {
     inbound30d: inbound.count || 0,
@@ -38,6 +40,7 @@ export async function engagementSignals(db: DB, ownerId: string, c: ContactRow, 
     lifecycle: c.lifecycle_stage || 'lead',
     optedOut: !!c.opted_out,
     blocked: !!c.is_blocked,
+    aiIntent: ai.error ? null : ((ai.data as { intent?: EngagementSignals['aiIntent'] } | null)?.intent ?? null),
   }
 }
 

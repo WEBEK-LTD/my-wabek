@@ -119,6 +119,7 @@ export function normalizeFieldValue(def: Pick<FieldDefinition, 'type' | 'options
 
 export const SCORE_RULE_KEYS = [
   'inbound_message', 'recent_reply', 'campaign_read', 'link_click', 'store_order', 'has_email', 'customer_stage', 'opted_out',
+  'ai_buying_intent', // CRM AI (lib/ai-crm): buying intent of the latest conversation — high = full points, medium = half
 ] as const
 export type ScoreRuleKey = (typeof SCORE_RULE_KEYS)[number]
 
@@ -137,6 +138,7 @@ export const DEFAULT_SCORE_RULES: ScoreRules = {
   has_email:       { points: 5, cap: 5, enabled: true },
   customer_stage:  { points: 10, cap: 10, enabled: true },  // lifecycle is customer / repeat / VIP
   opted_out:       { points: -40, cap: 40, enabled: true }, // unsubscribed from messages
+  ai_buying_intent: { points: 15, cap: 15, enabled: true }, // AI: high buying intent (medium = half)
 }
 
 const clampInt = (v: unknown, min: number, max: number, def: number) => {
@@ -169,6 +171,8 @@ export interface EngagementSignals {
   lifecycle: string | null
   optedOut: boolean
   blocked: boolean
+  /** Buying intent of the latest AI conversation analysis (lib/ai-crm), when any. */
+  aiIntent?: 'none' | 'low' | 'medium' | 'high' | null
 }
 
 export interface ScoreLine { rule: ScoreRuleKey; count: number; points: number }
@@ -186,6 +190,7 @@ export function computeLeadScore(s: EngagementSignals, rules: ScoreRules = DEFAU
     has_email: s.hasEmail ? 1 : 0,
     customer_stage: s.lifecycle === 'customer' || s.lifecycle === 'repeat' || s.lifecycle === 'vip' ? 1 : 0,
     opted_out: s.optedOut ? 1 : 0,
+    ai_buying_intent: s.aiIntent === 'high' || s.aiIntent === 'medium' ? 1 : 0,
   }
   let total = 0
   for (const k of SCORE_RULE_KEYS) {
@@ -196,7 +201,7 @@ export function computeLeadScore(s: EngagementSignals, rules: ScoreRules = DEFAU
       const raw = counts[k] * r.points
       pts = r.points >= 0 ? Math.min(raw, r.cap) : Math.max(raw, -r.cap)
     } else {
-      pts = r.points
+      pts = k === 'ai_buying_intent' && s.aiIntent === 'medium' ? Math.round(r.points / 2) : r.points
     }
     if (pts === 0) continue
     breakdown.push({ rule: k, count: counts[k], points: pts })
