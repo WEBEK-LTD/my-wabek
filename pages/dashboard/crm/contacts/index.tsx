@@ -28,6 +28,7 @@ import {
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/contacts'
 import { InsightsFilterFields, useInsightsFilterChips } from '@/components/insights/ContactFilterExtras'
+import { BranchBulkMenu } from '@/components/insights/branches/BranchBulkMenu'
 
 type Key = keyof typeof dict.en
 
@@ -407,6 +408,7 @@ export default function CrmContactsPage() {
             <Dropdown label={t('bulk_owner')} align="start"
               trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-btn border border-line px-3 text-[13px] font-medium text-ink hover:border-line-strong"><UserPlusIcon className="h-4 w-4" aria-hidden="true" />{t('bulk_owner')}</span>}
               items={[{ label: tc('unassigned'), onClick: () => runBulk({ action: 'set_owner', owner_id: null }) }, ...people.map(p => ({ label: p.id === me ? tc('me_suffix', { name: p.name }) : p.name, onClick: () => runBulk({ action: 'set_owner', owner_id: p.id }), disabled: busy }))]} />
+            {!allMatching && <BranchBulkMenu ids={Array.from(selected)} disabled={busy} onDone={clearSel} />}
             <Dropdown label={t('bulk_field')} align="start"
               trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-btn border border-line px-3 text-[13px] font-medium text-ink hover:border-line-strong"><EllipsisHorizontalIcon className="h-4 w-4" aria-hidden="true" /></span>}
               items={[
