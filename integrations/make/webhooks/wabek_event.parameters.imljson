@@ -1,0 +1,58 @@
+[
+  {
+    "name": "event",
+    "type": "select",
+    "label": "Event",
+    "required": true,
+    "options": [
+      {
+        "label": "New contact",
+        "value": "contact_created"
+      },
+      {
+        "label": "Message received",
+        "value": "message_received"
+      },
+      {
+        "label": "Message sent",
+        "value": "message_sent"
+      },
+      {
+        "label": "Contact unsubscribed",
+        "value": "opt_out"
+      },
+      {
+        "label": "Contact subscribed again",
+        "value": "opt_in"
+      },
+      {
+        "label": "New deal",
+        "value": "deal.created"
+      },
+      {
+        "label": "Deal stage changed",
+        "value": "deal.stage_changed"
+      },
+      {
+        "label": "Deal won",
+        "value": "deal.won"
+      },
+      {
+        "label": "Deal lost",
+        "value": "deal.lost"
+      },
+      {
+        "label": "Order paid",
+        "value": "order.paid"
+      },
+      {
+        "label": "Ticket created",
+        "value": "ticket.created"
+      },
+      {
+        "label": "Appointment booked",
+        "value": "appointment.booked"
+      }
+    ]
+  }
+]

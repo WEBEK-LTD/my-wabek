@@ -10,6 +10,8 @@ import { levelAllows, type PermLevel } from '@/lib/team-permissions'
 import { friendlyError, errorBody } from '@/components/campaigns/shared'
 import { scoreBand, type LifecycleStage, type TaskPriority } from '@/lib/crm/core'
 import dict from '@/locales/dashboard/crm/common'
+import { contactLabel } from '@/lib/channels/phone-display'
+import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
 
 export type CrmKey = keyof typeof dict.en
 export const useCrmT = () => useT(dict)
@@ -77,7 +79,8 @@ export const STAGE_TONE: Record<LifecycleStage, Tone> = {
 export function StageBadge({ stage, size }: { stage: string | null | undefined; size?: 'sm' | 'md' }) {
   const { t } = useCrmT()
   const s = (stage || 'lead') as LifecycleStage
-  return <Badge tone={STAGE_TONE[s] || 'neutral'} dot size={size}>{t(`stage_${s}` as CrmKey)}</Badge>
+  const { label } = useLifecycleLabels()
+  return <Badge tone={STAGE_TONE[s] || 'neutral'} dot size={size}>{label(s, t(`stage_${s}` as CrmKey))}</Badge>
 }
 
 export function SourceLabel({ source }: { source: string | null | undefined }) {
@@ -147,6 +150,6 @@ export function fromLocalInput(v: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
-/** Contact display name: name, else +phone. */
+/** Contact display name: name, else +phone ('' for a channel placeholder phone). */
 export const contactName = (c: { name?: string | null; phone?: string | null } | null | undefined) =>
-  c ? c.name || (c.phone ? `+${c.phone}` : '') : ''
+  contactLabel(c)

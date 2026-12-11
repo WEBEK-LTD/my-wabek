@@ -21,6 +21,9 @@ export function describeAuthError(err: any): AuthErrorView {
   const status: number = err.response.status
   const msg: string = String(err.response.data?.error || err.response.data?.details || '')
   if (err.response.data?.code === 'otp_resend_expired') return { body: 'err_otp_resend_expired', tone: 'warning' }
+  // Account governance (IP allow-list, SSO required).
+  if (err.response.data?.code === 'ip_not_allowed') return { body: 'err_ip_blocked', tone: 'warning' }
+  if (err.response.data?.code === 'sso_required') return { body: 'err_sso_required', tone: 'warning' }
   if (/suspended/i.test(msg)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
   const locked = msg.match(/locked\. Try again in (\d+)/i)
   if (locked) return { title: 'err_locked_t', body: 'err_locked_d', vars: { mins: Number(locked[1]) }, tone: 'warning' }
@@ -49,6 +52,15 @@ const QUERY_ERRORS: Record<string, AuthErrorView> = {
   oauth_provider: { body: 'err_oauth_provider', tone: 'danger' },
   otp_rate_limited: { title: 'err_rate_t', body: 'err_rate_d', tone: 'warning' },
   otp_unavailable: { body: 'err_otp_unavailable', tone: 'danger' },
+  // Account governance: IP allow-list, single sign-on (lib/governance).
+  ip_not_allowed: { body: 'err_ip_blocked', tone: 'warning' },
+  sso_required: { body: 'err_sso_required', tone: 'warning' },
+  sso_no_member: { body: 'err_sso_no_member', tone: 'danger' },
+  sso_domain: { body: 'err_sso_domain', tone: 'danger' },
+  sso_unverified: { body: 'err_sso_domain', tone: 'danger' },
+  sso_cancelled: { body: 'err_oauth_cancelled', tone: 'warning' },
+  sso_state: { body: 'err_oauth_state', tone: 'warning' },
+  ip_recovery_invalid: { body: 'err_ip_recovery_invalid', tone: 'warning' },
 }
 
 /** Messages for `?error=` on the login page (OAuth / magic link failures). */
@@ -56,5 +68,6 @@ export function describeQueryError(code: unknown): AuthErrorView | null {
   if (typeof code !== 'string' || !code) return null
   if (QUERY_ERRORS[code]) return QUERY_ERRORS[code]
   if (/suspended/i.test(code)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
+  if (/^sso_/.test(code)) return { body: 'err_sso_failed', tone: 'danger' }
   return { body: 'err_oauth', tone: 'danger' }
 }

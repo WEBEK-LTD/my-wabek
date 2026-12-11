@@ -9,6 +9,7 @@ import { STAGES, crmErrorKey, noteText, scoreBand, type CrmPerson, type CrmTask 
 import { Avatar, Badge, Btn, Card, Empty, ErrorView, IconBtn, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon, type IconName } from '@/components/Icon'
 import { TaskItem, showOptions, useRemindMe } from '@/components/Crm'
+import { ContactSalesBlock } from '@/components/ContactSalesBlock' // track M2
 
 interface Profile {
   contact: { id: string; name: string | null; phone: string; email: string | null; lifecycle_stage: string; source: string | null; owner_id: string | null; lead_score: number; variables: Record<string, string> | null; opted_out: boolean; is_blocked: boolean; created_at: string }
@@ -169,6 +170,10 @@ export default function ContactProfile() {
             <Row label={t('crm_owner')} value={owner ? (owner.id === d.me ? t('you') : owner.name) : t('unassigned')} />
           </View>
         </Card>
+
+        {/* ── Track M2 (sales): company, branch, RFM / churn, score details, sequence, journey, AI summary ── */}
+        <ContactSalesBlock contact={c as unknown as Parameters<typeof ContactSalesBlock>[0]['contact']} canEdit={d.can.edit} />
+        {/* ── end track M2 ── */}
 
         {fieldRows.length > 0 ? (
           <Card>

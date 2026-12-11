@@ -33,6 +33,13 @@ export function applyCrmExtras<T extends Q>(query: T, f: CrmFilter): T {
       case 'not_set': q = q.is(col, null); break
     }
   }
+  // CRM insights & B2B (crm/insights-b2b)
+  if (f.rfm?.length) q = q.in('rfm_segment', f.rfm)
+  if (f.churnMin !== null && f.churnMin !== undefined) q = q.gte('churn_risk', f.churnMin)
+  if (f.company === 'none') q = q.is('company_id', null)
+  else if (f.company) q = q.eq('company_id', f.company)
+  if (f.branch === 'none') q = q.is('branch_id', null)
+  else if (f.branch) q = q.eq('branch_id', f.branch)
   return q as T
 }
 

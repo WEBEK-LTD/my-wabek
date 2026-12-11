@@ -5,7 +5,8 @@ import { Button } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, PageHero, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList } from '@/components/marketing/Blocks'
-import { Cycle, PlanCards, PlanComparison, hasYearly, maxYearlySaving, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
+import { CompareError, CompareGroups, CompareSkeleton, PlanHighlights } from '@/components/pricing/CompareGroups'
+import { Cycle, PlanCards, hasYearly, maxYearlySaving, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
 import { useSeo } from '@/components/seo/SeoContext'
 import { offersFromPlans } from '@/lib/seo/head'
 import { useT } from '@/lib/i18n-local'
@@ -69,7 +70,14 @@ export default function PricingPage() {
       >
         <section aria-labelledby="plans-heading" className="relative mx-auto -mt-20 max-w-[1280px] px-4 sm:px-8">
           <h2 id="plans-heading" className="sr-only">{T('plans_heading')}</h2>
-          <PlanCards {...plans} onRetry={plans.reload} cycle={cycle} notes labels={{ ctaFree: T('get_started') }} />
+          <PlanCards
+            {...plans}
+            onRetry={plans.reload}
+            cycle={cycle}
+            notes
+            labels={{ ctaFree: T('get_started') }}
+            extra={plans.isFallback ? undefined : (_p, i, featured) => <PlanHighlights plans={plans.plans} index={i} featured={featured} />}
+          />
           <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-muted">
             <li className="inline-flex items-center gap-2"><ShieldCheckIcon className="h-5 w-5 text-brand-ink" aria-hidden="true" />{T('free_plan')}</li>
             <li className="inline-flex items-center gap-2"><CreditCardIcon className="h-5 w-5 text-brand-ink" aria-hidden="true" />{T('no_card')}</li>
@@ -77,10 +85,12 @@ export default function PricingPage() {
           </ul>
         </section>
 
-        {/* Limits and features from the live plan data */}
-        {!plans.loading && !plans.isFallback && plans.plans.length > 0 && (
-          <Section title={T('compare_plans')} subtitle={T('compare_sub')}>
-            <PlanComparison plans={plans.plans} caption={T('compare_plans')} />
+        {/* Limits and features from the live plan columns (lib/pricing/compare.ts) */}
+        {(plans.loading || plans.loadFailed || (!plans.isFallback && plans.plans.length > 0)) && (
+          <Section id="compare" title={T('compare_plans')} subtitle={T('compare_sub')} className="scroll-mt-20">
+            {plans.loading ? <CompareSkeleton />
+              : plans.loadFailed ? <CompareError onRetry={plans.reload} />
+              : <CompareGroups plans={plans.plans} caption={T('compare_plans')} />}
           </Section>
         )}
 

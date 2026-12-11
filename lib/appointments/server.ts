@@ -502,6 +502,7 @@ export async function bookAppointment(db: DB, userId: string, settings: Settings
     await notifyCustomer(db, settings, appt, kind, { payUrl, instance: input.instance })
   }
   await pushToGoogle(db, settings, appt).catch(() => {})
+  await import('@/lib/automation-hooks/emit').then(m => m.emitAppointmentBooked(userId, appt)).catch(() => {}) // Zapier / Make: appointment.booked
   return { ok: true, appointment: appt, payUrl, risk: { score: risk.score, level, reasons: risk.reasons } }
 }
 

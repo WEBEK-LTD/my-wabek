@@ -9,14 +9,20 @@ import { useT } from '@/lib/i18n-local'
 import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/warranty-register'
 import { loadRegistrationPage, type PublicRegistrationPage } from '@/lib/crm-support/warranties'
+import serialMessages from '@/locales/public/field-warranty-serial'
+import { findSerial, recordScan } from '@/lib/field-team/serials'
+import { normalizeSerial } from '@/lib/field-team/core/serials'
 
-interface Props { page: PublicRegistrationPage | null }
+// serial: printed label scanned (field-team #118) — prefilled and locked when it is valid.
+interface Props { page: PublicRegistrationPage | null; serial?: { value: string; state: 'ok' | 'used' | 'unknown' | 'void' } | null }
 
 const dateOnly = (iso: string) => new Date(`${iso}T12:00:00`)
 
-export default function WarrantyRegisterPage({ page }: Props) {
+export default function WarrantyRegisterPage({ page, serial }: Props) {
   const { t, lang, dir, fmtDate, fmtNumber } = useT(messages)
-  const [form, setForm] = useState({ name: '', phone: '', serial: '', purchase: '', consent: false })
+  const { t: ts } = useT(serialMessages)
+  const lockedSerial = serial?.state === 'ok' ? serial.value : null
+  const [form, setForm] = useState({ name: '', phone: '', serial: lockedSerial || '', purchase: '', consent: false })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -48,8 +54,9 @@ export default function WarrantyRegisterPage({ page }: Props) {
       })
       setDone({ product_name: data.product_name, expires_on: data.expires_on, already: !!data.already })
     } catch (err) {
-      const r = (err as { response?: { status?: number; data?: { field?: string } } }).response
+      const r = (err as { response?: { status?: number; data?: { field?: string; code?: string } } }).response
       if (r?.status === 429) setFormError(t('err_rate'))
+      else if (r?.data?.code === 'serial_unknown' || r?.data?.code === 'serial_used' || r?.data?.code === 'serial_void') setErrors({ serial_number: ts(`err_${r.data.code}`) })
       else if (r?.data?.field === 'phone') setErrors({ phone: t('f_phone_hint') })
       else if (r?.data?.field === 'serial_number') setErrors({ serial_number: t('f_serial_hint') })
       else if (r?.data?.field === 'purchase_date') setErrors({ purchase_date: t('f_purchase') })
@@ -110,9 +117,14 @@ export default function WarrantyRegisterPage({ page }: Props) {
                   <Input type="tel" inputMode="tel" autoComplete="tel" dir="ltr" placeholder="+" value={form.phone} maxLength={24}
                     onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
                 </Field>
-                {page.ask_serial && (
-                  <Field label={t('f_serial')} required hint={errors.serial_number ? undefined : t('f_serial_hint')} error={errors.serial_number}>
-                    <Input value={form.serial} maxLength={120} dir="ltr" className="font-mono" autoCapitalize="characters"
+                {serial && serial.state !== 'ok' && (
+                  <p role="alert" className="flex items-start gap-2 rounded-card bg-warning-bg px-3 py-2 text-sm text-warning">
+                    <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{serial.state === 'used' ? ts('notice_used') : ts('notice_unknown')}
+                  </p>
+                )}
+                {(page.ask_serial || lockedSerial) && (
+                  <Field label={lockedSerial ? ts('serial_scanned') : t('f_serial')} required hint={errors.serial_number || lockedSerial ? undefined : t('f_serial_hint')} error={errors.serial_number}>
+                    <Input value={form.serial} maxLength={120} dir="ltr" className="font-mono" autoCapitalize="characters" readOnly={!!lockedSerial}
                       onChange={e => setForm(f => ({ ...f, serial: e.target.value }))} />
                   </Field>
                 )}
@@ -138,16 +150,26 @@ export default function WarrantyRegisterPage({ page }: Props) {
   )
 }
 
-export const getServerSideProps: GetServerSideProps<Props> = async ({ params, res }) => {
+export const getServerSideProps: GetServerSideProps<Props> = async ({ params, res, req, query }) => {
   const page = await loadRegistrationPage(String(params?.slug || '')).catch(() => null)
   if (!page) res.statusCode = 404
   res.setHeader('Cache-Control', 'private, no-store')
+  // A printed label's QR (?s=<serial>): count the scan, prefill the serial when it is valid.
+  let serial: Props['serial'] = null
+  const scanned = page && typeof query.s === 'string' ? normalizeSerial(query.s) : null
+  if (page && scanned) {
+    const found = await findSerial(page, scanned).catch(() => null)
+    const state = !found ? 'unknown' : found.status === 'registered' ? 'used' : found.status === 'void' ? 'void' : 'ok'
+    await recordScan(page, { serial: found, text: scanned, outcome: state === 'ok' || state === 'used' ? 'view' : state === 'void' ? 'void' : 'unknown', headers: req.headers, remote: req.socket?.remoteAddress })
+    serial = { value: found?.serial || scanned, state }
+  }
   return {
     props: {
       page: page ? {
         slug: page.slug, title: page.title, product_name: page.product_name, warranty_months: page.warranty_months,
         ask_serial: page.ask_serial, business_name: page.business_name,
       } : null,
+      serial,
     },
   }
 }

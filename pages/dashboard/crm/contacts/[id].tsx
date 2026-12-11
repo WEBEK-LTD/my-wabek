@@ -21,13 +21,16 @@ import { RemindMeButton } from '@/components/crm/RemindMe'
 import { TaskModal } from '@/components/crm/TaskModal'
 import { TaskRow, type TaskRowData } from '@/components/crm/TaskRow'
 import { Timeline } from '@/components/crm/Timeline'
+import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import {
   ScoreRing, SourceLabel, StageBadge, contactName, crmErrorText, useCrmT, type CrmKey, type CrmPlan, type Person,
 } from '@/components/crm/shared'
 import { LIFECYCLE_STAGES, PER_OCCURRENCE_RULES, scoreBand, type ScoreLine, type ScoreRules } from '@/lib/crm/core'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/profile'
+import { phoneText } from '@/lib/channels/phone-display'
 import scoreDict from '@/locales/dashboard/crm/score'
+import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
 
 type Key = keyof typeof dict.en
 type SKey = keyof typeof scoreDict.en
@@ -203,6 +206,7 @@ function ScoreCard({ contactId, score, enabled, onUpdated }: { contactId: string
 export default function CrmContactPage() {
   const { t, fmtNumber, fmtDate, fmtDateTime, fmtRelative } = useT(dict)
   const { t: tc } = useCrmT()
+  const { label: lcl } = useLifecycleLabels()
   const router = useRouter()
   const id = typeof router.query.id === 'string' ? router.query.id : ''
   const qc = useQueryClient()
@@ -257,14 +261,14 @@ export default function CrmContactPage() {
     </DashboardLayout>
   )
 
-  const name = contactName(c)
+  const name = contactName(c) || tc('no_name')
   const state = c.is_blocked ? { label: t('st_blocked'), tone: 'danger' as const } : c.opted_out ? { label: t('st_opted_out'), tone: 'warning' as const } : { label: t('st_active'), tone: 'success' as const }
 
   return (
     <DashboardLayout title={name}>
       <div className="space-y-6">
         <PageHeader back={{ href: '/dashboard/crm/contacts', label: t('back') }} eyebrow={t('eyebrow')}
-          title={c.name || <bdi dir="ltr">+{c.phone}</bdi>}
+          title={c.name || (phoneText(c.phone) ? <bdi dir="ltr">{phoneText(c.phone)}</bdi> : tc('no_name'))}
           actions={<>
             {d.can.inbox && <Button icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${id}`}>{t('open_chat')}</Button>}
             {canEdit && <RemindMeButton contactId={id} contactLabel={name} variant="button" />}
@@ -291,7 +295,7 @@ export default function CrmContactPage() {
                 </div>
 
                 <dl className="mt-4 space-y-2.5 text-sm">
-                  <div className="flex items-center gap-2.5"><PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dt className="sr-only">{t('phone')}</dt><dd dir="ltr" className="min-w-0 truncate text-start font-mono text-[13px] text-ink">+{c.phone}</dd></div>
+                  {phoneText(c.phone) && <div className="flex items-center gap-2.5"><PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dt className="sr-only">{t('phone')}</dt><dd dir="ltr" className="min-w-0 truncate text-start font-mono text-[13px] text-ink">{phoneText(c.phone)}</dd></div>}
                   <div className="flex items-center gap-2.5"><EnvelopeIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dt className="sr-only">{t('email')}</dt><dd dir="ltr" className={cn('min-w-0 truncate text-start text-[13px]', c.email ? 'text-ink' : 'text-muted')}>{c.email || '—'}</dd></div>
                   <div className="flex items-center gap-2.5"><CalendarDaysIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dt className="sr-only">{t('added', { date: '' })}</dt><dd className="text-[13px] text-muted">{t('added', { date: fmtDate(c.created_at) })}{d.stats.last_activity ? ` · ${t('last_activity', { when: fmtRelative(d.stats.last_activity) })}` : ''}</dd></div>
                   <div className="flex items-start gap-2.5"><GlobeAltIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dt className="sr-only">{t('source')}</dt>
@@ -306,10 +310,10 @@ export default function CrmContactPage() {
                   <Field label={t('stage')}>
                     {canEdit ? (
                       <Dropdown label={t('stage_change')} align="start" width="w-52" triggerClassName="w-full"
-                        trigger={<span className="flex h-9 w-full items-center justify-between gap-2 rounded-btn border border-line bg-surface px-2.5 text-[13px] text-ink hover:border-line-strong"><span className="truncate">{tc(`stage_${c.lifecycle_stage || 'lead'}` as CrmKey)}</span><ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /></span>}
+                        trigger={<span className="flex h-9 w-full items-center justify-between gap-2 rounded-btn border border-line bg-surface px-2.5 text-[13px] text-ink hover:border-line-strong"><span className="truncate">{lcl(c.lifecycle_stage || 'lead', tc(`stage_${c.lifecycle_stage || 'lead'}` as CrmKey))}</span><ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /></span>}
                         items={LIFECYCLE_STAGES.map(s => ({
-                          label: tc(`stage_${s}` as CrmKey), icon: s === c.lifecycle_stage ? CheckIcon : FlagIcon, selected: s === c.lifecycle_stage,
-                          onClick: () => s !== c.lifecycle_stage && patch({ lifecycle_stage: s }, t('stage_changed', { stage: tc(`stage_${s}` as CrmKey) })),
+                          label: lcl(s, tc(`stage_${s}` as CrmKey)), icon: s === c.lifecycle_stage ? CheckIcon : FlagIcon, selected: s === c.lifecycle_stage,
+                          onClick: () => s !== c.lifecycle_stage && patch({ lifecycle_stage: s }, t('stage_changed', { stage: lcl(s, tc(`stage_${s}` as CrmKey)) })),
                         }))} />
                     ) : <StageBadge stage={c.lifecycle_stage} />}
                   </Field>
@@ -366,6 +370,8 @@ export default function CrmContactPage() {
 
           {/* ── Right column ── */}
           <div className="min-w-0 space-y-4">
+            <ContactAiCard contactId={id} canEdit={canEdit} />
+
             <Card padding="none">
               <CardHeader className="px-5 pt-5 sm:px-6" title={t('tasks_title')} icon={ClipboardDocumentCheckIcon}
                 action={canEdit ? <Button size="xs" variant="ghost" icon={PlusIcon} onClick={() => setTaskOpen(true)}>{t('new_task')}</Button> : undefined} />

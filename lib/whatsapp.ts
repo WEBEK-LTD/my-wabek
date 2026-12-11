@@ -289,6 +289,8 @@ export function parseWebhookPayload(body: unknown): {
           // Commerce (lib/commerce/chat.ts): shared location and catalog cart.
           location: msg.location,
           order: msg.order,
+          // WhatsApp Flows (lib/wa-flows/inbound.ts): the submitted flow answer.
+          flowReply: msg.interactive?.type === 'nfm_reply' && msg.interactive?.nfm_reply ? { responseJson: String(msg.interactive.nfm_reply.response_json ?? ''), body: msg.interactive.nfm_reply.body, name: msg.interactive.nfm_reply.name, contextId: msg.context?.id } : undefined,
         })
       }
 
@@ -328,6 +330,8 @@ export interface WebhookMessage {
   buttonPayload?: string
   location?: { latitude?: number; longitude?: number; name?: string; address?: string }
   order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number; item_price?: number; currency?: string }[] }
+  /** WhatsApp Flows: interactive.nfm_reply (response_json is the answer, contextId the flow message it answers). */
+  flowReply?: { responseJson: string; body?: string; name?: string; contextId?: string }
 }
 
 export interface WebhookStatus {

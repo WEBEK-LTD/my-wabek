@@ -8,6 +8,7 @@ import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
 import { MEDIA_PLACEHOLDER, clockTime, isAiMessage } from './utils'
+import { attachmentsOf } from '@/lib/channels/email-attachments'
 
 function docIconFor(mime?: string, filename?: string): React.ElementType {
   const ext = (filename || '').split('.').pop()?.toLowerCase() || ''
@@ -100,6 +101,52 @@ export function MediaBubbleContent({ msg }: { msg: any }) {
   }
 }
 
+/**
+ * Email messages carry every file in meta.attachments (the first one is also
+ * media_url, shown above): the others render here — images inline, other
+ * files as download links — plus a note for files that were not kept.
+ */
+export function ExtraAttachments({ msg }: { msg: any }) {
+  const { t } = useT(messages)
+  const files = attachmentsOf(msg.meta)
+  const rest = msg.media_url ? files.filter(f => f.url !== msg.media_url) : files
+  const skipped: { filename?: string | null }[] = Array.isArray(msg.meta?.attachments_skipped) ? msg.meta.attachments_skipped : []
+  if (!rest.length && !skipped.length) return null
+  const images = rest.filter(f => f.mime.startsWith('image/'))
+  const others = rest.filter(f => !f.mime.startsWith('image/'))
+  return (
+    <div className="mb-1 flex flex-col gap-1.5">
+      {images.length > 0 && (
+        <div className="grid max-w-[280px] grid-cols-2 gap-1.5">
+          {images.map(f => (
+            <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={f.url} alt={f.filename || t('image_alt')} className="h-28 w-full object-cover" loading="lazy" />
+            </a>
+          ))}
+        </div>
+      )}
+      {others.map(f => {
+        const Icon = docIconFor(f.mime, f.filename || undefined)
+        return (
+          <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" download={f.filename || undefined}
+            className="flex min-h-[44px] w-full min-w-[220px] items-center gap-3 rounded-xl border border-line bg-surface/70 px-3 py-2 text-start transition hover:border-line-strong">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-chip text-chip-ink"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink" dir="auto">{f.filename || t('document')}</span>
+            <ArrowDownTrayIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+          </a>
+        )
+      })}
+      {skipped.length > 0 && (
+        <p className="flex items-start gap-1 text-[11px] text-warning">
+          <ExclamationCircleIcon className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span dir="auto">{t('attachments_skipped', { count: skipped.length, names: skipped.map(x => x.filename || '—').slice(0, 5).join(', ') })}</span>
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function DeliveryTicks({ status, windowWarning }: { status?: string; windowWarning?: boolean }) {
   const { t } = useT(messages)
   if (windowWarning) return <ExclamationCircleIcon className="h-3.5 w-3.5 text-warning" aria-label={t('not_delivered_window')} />
@@ -121,7 +168,8 @@ export function DeliveryTicks({ status, windowWarning }: { status?: string; wind
   }
 }
 
-export function MessageBubble({ msg, grouped }: { msg: any; grouped?: boolean }) {
+/** `extra`: rendered under the text inside the bubble (CRM AI transcript / translation). */
+export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boolean; extra?: React.ReactNode }) {
   const { t, lang } = useT(messages)
   const isOut = msg.direction === 'outbound'
   const isMediaOnly = msg.media_url && MEDIA_PLACEHOLDER.test(msg.content || '')
@@ -143,7 +191,9 @@ export function MessageBubble({ msg, grouped }: { msg: any; grouped?: boolean })
           )}
         >
           <MediaBubbleContent msg={msg} />
+          <ExtraAttachments msg={msg} />
           {hasText && <p className="whitespace-pre-wrap break-words leading-relaxed" dir="auto">{msg.content}</p>}
+          {extra}
           <div className={cn('mt-1 flex items-center gap-1.5 text-[10.5px] text-muted', isOut ? 'justify-end' : 'justify-start')}>
             {ai && (
               <span className="inline-flex items-center gap-1 rounded-full bg-violet/10 px-1.5 py-0.5 font-medium text-violet">

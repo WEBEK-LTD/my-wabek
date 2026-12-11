@@ -10,7 +10,13 @@
     "lint": "next lint",
     "db:migrate": "node scripts/migrate.js",
     "postinstall": "node scripts/fix-baileys.js",
-    "test:commerce": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test lib/commerce/__tests__/*.test.mjs"
+    "test:commerce": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test lib/commerce/__tests__/*.test.mjs",
+    "test:reports": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/reports/*.test.ts",
+    "test:governance": "node --experimental-transform-types --no-warnings --import ./scripts/ts-test-loader.mjs --import ./tests/governance/next-stub.mjs --test tests/governance/*.test.ts",
+    "test:channels-ai": "node --experimental-transform-types --no-warnings --import ./scripts/ts-test-loader.mjs --import ./tests/governance/next-stub.mjs --test tests/channels/bot-routing.test.ts tests/channels/email-attachments.test.ts tests/channels/phone-display.test.ts tests/api-v1/email-wa-groups.test.ts",
+    "test:voice-video": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/voice-video/*.test.ts",
+    "test:crm-gaps": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/crm-gaps/*.test.ts",
+    "test:mobile-growth": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/mobile-growth/*.test.ts"
   },
   "dependencies": {
     "@headlessui/react": "^1.7.17",
@@ -22,6 +28,7 @@
     "@supabase/supabase-js": "^2.39.3",
     "@types/nodemailer": "^8.0.0",
     "@types/web-push": "^3.6.4",
+    "@xyflow/react": "12.12.1",
     "axios": "^1.6.5",
     "bcryptjs": "^2.4.3",
     "busboy": "^1.6.0",
@@ -36,6 +43,7 @@
     "jose": "^5.2.2",
     "jsonwebtoken": "^9.0.2",
     "jsqr": "^1.4.0",
+    "leaflet": "^1.9.4",
     "next": "14.1.0",
     "nodemailer": "^8.0.5",
     "openai": "^6.34.0",
@@ -68,6 +76,7 @@
     "@netlify/plugin-nextjs": "^5.15.11",
     "@types/bcryptjs": "^2.4.6",
     "@types/jsonwebtoken": "^9.0.5",
+    "@types/leaflet": "^1.9.12",
     "@types/node": "20.19.42",
     "@types/papaparse": "^5.3.14",
     "@types/react": "18.3.31",

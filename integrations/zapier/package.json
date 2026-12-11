@@ -1,0 +1,16 @@
+{
+  "name": "wabek-zapier",
+  "version": "1.0.0",
+  "description": "WABEK app for Zapier (Zapier Platform CLI). Not published — see README.md.",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/flatten.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "zapier-platform-core": "15.5.1"
+  }
+}

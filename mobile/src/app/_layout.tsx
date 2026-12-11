@@ -10,6 +10,7 @@ import {
 } from '@expo-google-fonts/readex-pro'
 import { I18nProvider, useI18n } from '@/i18n'
 import { AuthProvider, useAuth } from '@/lib/auth'
+import { FeaturesProvider } from '@/lib/features'
 import { ToastProvider } from '@/components/ui'
 import { routeForNotification } from '@/lib/push'
 import { lockGate, isLockEnabled, biometricInfo } from '@/lib/lock'
@@ -80,10 +81,12 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <I18nProvider>
         <AuthProvider>
+          <FeaturesProvider>
           <ToastProvider>
             <StatusBar style="light" />
             <Navigator />
           </ToastProvider>
+          </FeaturesProvider>
         </AuthProvider>
       </I18nProvider>
     </SafeAreaProvider>

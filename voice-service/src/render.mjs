@@ -1,0 +1,113 @@
+// Personalised video overlay render with ffmpeg (drawtext, HarfBuzz/FriBidi
+// shaping for Arabic). Output: H.264/AAC MP4, ≤ 720 px wide, fast-start, sized
+// for WhatsApp (16 MB) when the source allows.
+import { spawn } from 'node:child_process'
+import { mkdtemp, writeFile, readFile, rm, stat } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+export const FONTS = {
+  // Ubuntu packages fonts-noto-core / fonts-dejavu-core (see the Dockerfile). Overridable with env.
+  latin: process.env.FONT_LATIN || '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
+  arabic: process.env.FONT_ARABIC || '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf',
+  fallback: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+}
+
+const RTL_RE = /[֐-ࣿיִ-﷿ﹰ-﻿]/
+const HEX = /^#[0-9a-fA-F]{6}$/
+
+/** ffmpeg -vf value for the overlay (pure; text comes from files so nothing needs escaping). */
+export function overlayFilter(o, p) {
+  const width = Math.max(240, Math.min(720, p.width || 720))
+  const scale = width / 1080
+  const head = Math.round(Math.max(18, Math.min(140, Number(o.size) || 64)) * scale)
+  const sub = Math.round(head * 0.6)
+  const color = HEX.test(o.color || '') ? `0x${o.color.slice(1)}` : 'white'
+  const start = Math.max(0, Number(o.start) || 0)
+  const end = Number(o.end) > start ? Number(o.end) : 0
+  const enable = end ? `between(t\\,${start}\\,${end})` : `gte(t\\,${start})`
+  const box = o.box !== false ? `:box=1:boxcolor=black@0.45:boxborderw=${Math.round(head * 0.35)}` : ':shadowcolor=black@0.7:shadowx=2:shadowy=2'
+  const gap = Math.round(head * 0.5)
+  const total = head + (p.hasSub ? gap + sub : 0)
+  const top = o.position === 'top' ? `h*0.08` : o.position === 'center' ? `(h-${total})/2` : `h*0.86-${total}`
+  const parts = [`scale=${width}:-2`]
+  parts.push(`drawtext=fontfile='${p.headFont}':textfile='${p.headFile}':expansion=none:fontsize=${head}:fontcolor=${color}:x=(w-text_w)/2:y=${top}${box}:enable='${enable}'`)
+  if (p.hasSub) parts.push(`drawtext=fontfile='${p.subFont}':textfile='${p.subFile}':expansion=none:fontsize=${sub}:fontcolor=${color}:x=(w-text_w)/2:y=${top}+${head + gap}${box}:enable='${enable}'`)
+  return parts.join(',')
+}
+
+/** RTL lines are wrapped in RLE…PDF so drawtext (LTR base direction) lays them out right-to-left, mixed Latin words included. */
+export const bidiText = text => (RTL_RE.test(text) ? `\u202B${text}\u202C` : text)
+
+// Glyphs Noto Sans Arabic has: Arabic, digits, space and . , ! : - (no Latin letters).
+const ARABIC_FONT_OK = /^[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF\u200F\u200E\u202B\u202C0-9 .,!:\-]*$/
+
+/** Arabic-only lines use Arabic punctuation forms (٪ ؟ ؛) so one font draws everything. */
+export const arabicPunctuation = text => (RTL_RE.test(text) ? text.replace(/%/g, '٪').replace(/\?/g, '؟').replace(/;/g, '؛') : text)
+
+/** Latin → Noto Sans; Arabic only → Noto Sans Arabic; mixed scripts → DejaVu Sans (covers both). */
+export const fontFor = (text, exists = () => true) => {
+  const f = !RTL_RE.test(text) ? FONTS.latin : ARABIC_FONT_OK.test(text) ? FONTS.arabic : FONTS.fallback
+  return exists(f) ? f : FONTS.fallback
+}
+
+function run(cmd, args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = '', err = ''
+    p.stdout.on('data', d => { out += d })
+    p.stderr.on('data', d => { err = (err + d).slice(-4000) })
+    const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('ffmpeg timeout')) }, timeoutMs)
+    p.on('close', code => { clearTimeout(t); code === 0 ? resolve(out) : reject(new Error(`${cmd} exited ${code}: ${err.slice(-400)}`)) })
+    p.on('error', e => { clearTimeout(t); reject(e) })
+  })
+}
+
+async function probe(file) {
+  const out = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', file], 30000)
+  const j = JSON.parse(out)
+  return { width: Number(j.streams?.[0]?.width) || 720, height: Number(j.streams?.[0]?.height) || 1280, duration: Number(j.format?.duration) || 30 }
+}
+
+/** Video bitrate that keeps the file under ~15 MB for WhatsApp (bounded 400 k – 2.5 M). */
+export function targetBitrate(durationSec) {
+  const bits = 15 * 1024 * 1024 * 8 * 0.92 - 96000 * durationSec
+  return Math.max(400_000, Math.min(2_500_000, Math.floor(bits / Math.max(1, durationSec))))
+}
+
+/** Downloads the source, renders the overlay, returns the output file path (caller removes `dir`). */
+export async function renderOverlay(job, { fetchImpl = fetch, fontExists } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'vv-'))
+  const src = join(dir, 'in.mp4'), out = join(dir, 'out.mp4')
+  const r = await fetchImpl(job.sourceUrl, { signal: AbortSignal.timeout(120000) })
+  if (!r.ok || !r.body) throw new Error(`source download ${r.status}`)
+  await pipeline(Readable.fromWeb(r.body), createWriteStream(src))
+  const info = await probe(src)
+  const headFile = join(dir, 'h.txt'), subFile = join(dir, 's.txt')
+  const headline = arabicPunctuation(String(job.overlay?.headline || '').slice(0, 80))
+  const subline = arabicPunctuation(String(job.overlay?.subline || '').slice(0, 120))
+  await writeFile(headFile, bidiText(headline) || ' ')
+  await writeFile(subFile, bidiText(subline) || ' ')
+  const exists = fontExists || (() => true)
+  const vf = overlayFilter(job.overlay || {}, {
+    width: info.width, hasSub: !!subline, headFile, subFile, headFont: fontFor(headline, exists), subFont: fontFor(subline, exists),
+  })
+  const rate = targetBitrate(info.duration)
+  await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-i', src, '-vf', vf,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', String(rate), '-maxrate', String(Math.round(rate * 1.2)), '-bufsize', String(rate * 2),
+    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out], 15 * 60 * 1000)
+  const size = (await stat(out)).size
+  return { dir, out, size, duration: info.duration }
+}
+
+/** PUT the result to the Supabase signed upload URL. verify: signed upload accepts a raw body + content-type. */
+export async function uploadResult(uploadUrl, file, fetchImpl = fetch) {
+  const body = await readFile(file)
+  const r = await fetchImpl(uploadUrl, { method: 'PUT', headers: { 'content-type': 'video/mp4', 'x-upsert': 'true' }, body, signal: AbortSignal.timeout(180000) })
+  if (!r.ok) throw new Error(`upload ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`)
+}
+
+export async function cleanup(dir) { await rm(dir, { recursive: true, force: true }).catch(() => {}) }

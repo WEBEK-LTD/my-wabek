@@ -962,3 +962,34 @@ msgid ""
 "Complete your order here:\n"
 "{cart_url}"
 msgstr ""
+
+msgid "Website widgets"
+msgstr ""
+
+msgid "WhatsApp button, chat widget and forms"
+msgstr ""
+
+msgid "Shows the floating WhatsApp button, the chat widget and your WABEK forms on this website. Set them up in WABEK under CRM → Website lead capture, then paste the site key from its Install tab."
+msgstr ""
+
+msgid "Site key"
+msgstr ""
+
+msgid "Leave empty to remove the WABEK script from your website."
+msgstr ""
+
+msgid "Forms"
+msgstr ""
+
+msgid "Place a form in any page or post with this shortcode. The form ID is shown in WABEK next to each form."
+msgstr ""
+
+#, php-format
+msgid "Script loaded from %s"
+msgstr ""
+
+msgid "WABEK form: the form ID is missing or invalid."
+msgstr ""
+
+msgid "WABEK form: save your site key in WABEK → Website widgets so the form can load."
+msgstr ""

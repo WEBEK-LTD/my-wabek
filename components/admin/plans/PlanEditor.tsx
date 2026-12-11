@@ -14,7 +14,35 @@ import { AdminPlanSupportFields } from '@/components/crm-support/AdminPlanFields
 import { NH_PLAN_FIELDS } from '@/lib/number-health/plan-fields'
 import { AdminPlanNumberHealthFields } from '@/components/number-health/AdminPlanFields'
 import { APPT_PLAN_FIELDS } from '@/lib/appointments/plan-fields'
+import { JOURNEY_PLAN_FIELDS } from '@/lib/journeys/plan-fields'
 import { AdminPlanAppointmentsFields } from '@/components/appointments/AdminPlanFields'
+import { REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
+import { AdminPlanReportsFields } from '@/components/reports/AdminPlanFields'
+import { CH_PLAN_FIELDS } from '@/lib/channels/plan-fields'
+import { AdminPlanChannelsFields } from '@/components/channels/AdminPlanFields'
+import { ONBOARDING_PLAN_FIELDS } from '@/lib/onboarding/plan-fields'
+import { AdminPlanOnboardingFields } from '@/components/onboarding/AdminPlanFields'
+import { AI_PLAN_FIELDS } from '@/lib/ai-crm/plan-fields'
+import { AdminPlanAiFields } from '@/components/ai-crm/AdminPlanFields'
+import { GOV_PLAN_FIELDS } from '@/lib/governance/plan-fields'
+import { AdminPlanGovernanceFields } from '@/components/governance/AdminPlanFields'
+import { AUTO_PLAN_FIELDS } from '@/lib/crm-automation/plan-fields'
+import { AdminPlanAutomationFields } from '@/components/crm-automation/AdminPlanFields'
+import { IB_PLAN_FIELDS } from '@/lib/insights/plan-fields'
+import { AdminPlanInsightsFields } from '@/components/insights/AdminPlanFields'
+import { DELIVERY_PLAN_FIELDS } from '@/lib/delivery/plan-fields'
+import { AdminPlanDeliveryFields } from '@/components/delivery/AdminPlanFields'
+import { EXT_PORTAL_PLAN_FIELDS } from '@/lib/portal/plan-fields'
+import { AdminPlanExtensionPortalFields } from '@/components/portal/AdminPlanFields'
+import { AdminPlanJourneysFields } from '@/components/journeys/AdminPlanFields'
+import { PG_PLAN_FIELDS } from '@/lib/platform-growth/plan-fields'
+import { AdminPlanPlatformGrowthFields } from '@/components/platform-growth/AdminPlanFields'
+import { FIELD_PLAN_FIELDS } from '@/lib/field-team/plan-fields'
+import { AdminPlanFieldTeamFields } from '@/components/field-team/AdminPlanFields'
+import { VV_PLAN_FIELDS } from '@/lib/voice-video/plan-fields'
+import { AdminPlanVoiceVideoFields } from '@/components/voice-video/AdminPlanFields'
+import { MIGRATION_PLAN_FIELDS } from '@/lib/migration/plan-fields'
+import { AdminPlanWhitelabelMigrateFields } from '@/components/whitelabel-migrate/AdminPlanFields'
 
 export interface Plan {
   id: string
@@ -99,7 +127,8 @@ const NUM_KEYS = ['price_monthly', 'price_yearly', 'max_messages_month', 'max_co
   'max_products', 'max_orders_month', 'max_crm_custom_fields', 'max_crm_saved_views'] as const
 const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
   'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api',
-  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS] as const
+  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS,
+  ...REPORT_PLAN_FIELDS, ...CH_PLAN_FIELDS, ...ONBOARDING_PLAN_FIELDS, ...AI_PLAN_FIELDS, ...GOV_PLAN_FIELDS, ...AUTO_PLAN_FIELDS, ...IB_PLAN_FIELDS, ...DELIVERY_PLAN_FIELDS, ...EXT_PORTAL_PLAN_FIELDS, ...JOURNEY_PLAN_FIELDS, ...PG_PLAN_FIELDS, ...FIELD_PLAN_FIELDS, ...VV_PLAN_FIELDS, ...MIGRATION_PLAN_FIELDS] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -258,6 +287,22 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
         <AdminPlanNumberHealthFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <AdminPlanAppointmentsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanVoiceVideoFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+
+        <AdminPlanReportsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanChannelsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanOnboardingFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanAiFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanGovernanceFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanAutomationFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanInsightsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanDeliveryFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanExtensionPortalFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanJourneysFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanPlatformGrowthFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanFieldTeamFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+
+        <AdminPlanWhitelabelMigrateFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <section className="space-y-3">
           <h3 className="eyebrow">{t('featureBullets')}</h3>

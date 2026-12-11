@@ -1,0 +1,68 @@
+// Email marketing (dashboard): shared types, status tones, error text and the
+// plan / load error state.
+import UpgradeWall from '@/components/UpgradeWall'
+import { LoadError } from '@/components/analytics/LoadError'
+import type { Tone } from '@/components/ui'
+import type { Block } from '@/lib/email-marketing/blocks'
+import type { AudienceSpec } from '@/lib/email-marketing/core'
+
+export type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'paused_limit' | 'sent' | 'cancelled' | 'failed'
+export type Lang = 'en' | 'ar' | 'fr' | 'tr'
+export const LANGS: Lang[] = ['en', 'ar', 'fr', 'tr']
+
+export interface Stats { total: number; queued: number; sent: number; failed: number; bounced: number; complained: number; unsubscribed: number; opened: number; clicked: number }
+
+export interface CampaignListItem {
+  id: string; name: string; subject: string; status: CampaignStatus; scheduled_at: string | null; started_at: string | null
+  completed_at: string | null; total: number; last_error: string | null; language: Lang; created_at: string; updated_at: string; stats: Stats
+}
+
+export interface Campaign {
+  id: string; name: string; subject: string; preheader: string | null; from_name: string | null; language: Lang
+  blocks: Block[]; audience: AudienceSpec; status: CampaignStatus; scheduled_at: string | null; started_at: string | null
+  completed_at: string | null; link_urls: string[]; total: number; last_error: string | null; created_at: string; updated_at: string
+}
+
+export interface CampaignsResponse {
+  campaigns: CampaignListItem[]
+  usage: { sent_this_month: number; limit: number }
+  ready: boolean
+  provider_set: boolean
+  suppressed: number
+}
+
+export const STATUS_TONE: Record<CampaignStatus, Tone> = {
+  draft: 'neutral', scheduled: 'info', sending: 'violet', paused_limit: 'warning', sent: 'success', cancelled: 'neutral', failed: 'danger',
+}
+
+export const RECIPIENT_TONE: Record<string, Tone> = {
+  queued: 'neutral', sending: 'violet', sent: 'info', failed: 'danger', bounced: 'danger', complained: 'danger', unsubscribed: 'warning', skipped: 'neutral',
+}
+
+export const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 1000) / 10 : 0)
+
+type ErrBody = { code?: string; error?: string; field?: string } | undefined
+export const errBody = (e: unknown): ErrBody => (e as { response?: { data?: ErrBody } })?.response?.data
+export const errStatus = (e: unknown): number | undefined => (e as { response?: { status?: number } })?.response?.status
+export const isPlanError = (e: unknown) => errStatus(e) === 403 && errBody(e)?.code === 'plan_feature'
+
+/** Translated message for a known API error code (dictionary key `err_<code>`), else the generic one. */
+export function errText<K extends string>(e: unknown, t: (k: K, v?: Record<string, string>) => string, has: (k: string) => boolean): string {
+  const b = errBody(e)
+  const key = b?.code ? `err_${b.code}` : ''
+  if (key && has(key)) return t(key as K, { field: b?.field || '', error: b?.error || '' })
+  return t('err_generic' as K)
+}
+
+/** Upgrade wall for a plan error, a retryable error otherwise. */
+export function EmailLoadState({ error, onRetry, notMigrated }: { error: unknown; onRetry: () => void; notMigrated: string }) {
+  if (isPlanError(error)) return <UpgradeWall feature="allow_email_marketing" requiredPlan="Pro" />
+  return <LoadError onRetry={onRetry} description={errBody(error)?.code === 'not_migrated' ? notMigrated : undefined} />
+}
+
+/** Local date-time value for <input type="datetime-local"> from an ISO string. */
+export function toLocalInput(iso: string | null | undefined): string {
+  const d = iso ? new Date(iso) : new Date(Date.now() + 3600000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}

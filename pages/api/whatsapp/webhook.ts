@@ -4,6 +4,7 @@ import { verifyWebhook, verifyMetaSignature, parseWebhookPayload, fetchInboundMe
 import { uploadMediaBuffer } from '@/lib/media-storage'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage } from '@/lib/notifications'
+import { crmAutomationInbound } from '@/lib/crm-automation/inbound'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
@@ -13,8 +14,11 @@ import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { v4 as uuidv4 } from 'uuid'
 import { crmInbound } from '@/lib/crm-support/inbound'
+import { aiInboundObserve } from '@/lib/ai-crm/inbound'
+import { captureSharedLocation } from '@/lib/field-team/geo'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
+import { queuePhoto } from '@/lib/insights/photo'
 import { recordContactSource } from '@/lib/crm/source'
 
 // Raw body is required to verify X-Hub-Signature-256.
@@ -198,12 +202,20 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     }, { onConflict: 'owner_id,contact_id,instance_id', ignoreDuplicates: false })
   } catch {}
 
+  // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
+  await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: inserted.id, type: resolvedType, mediaUrl })
+  // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
+  await crmAutomationInbound({ ownerId: instance.user_id, instanceId: instance.id, contactId, text: msg.text, fromAd: !!msg.referral })
+  // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
+  if (msg.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: msg.location })
+
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
 
   // CRM: chat media → contact files; a CSAT / NPS answer is recorded and ends here.
   // Replies to a scheduling prompt sent in the last 30 min (crm/appointments) win over other pending flows.
   if (await handleRecentSchedulingReply({ instance, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, contactName: msg.contactName })) return
+  if (msg.flowReply && await (await import('@/lib/wa-flows/inbound')).handleFlowReply({ instance, from: msg.from, flowReply: msg.flowReply, contactId, contactName: msg.contactName })) return
   if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
   // CRM: ad / link attribution, COD order answers (no bot reply), payment receipts
   if (await handleQuickWinsInbound({
@@ -211,6 +223,8 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     waMessageId: msg.messageId, messageRowId: inserted.id || null, type: resolvedType, text: msg.text || null,
     mediaUrl, mimeType: mediaMimeType, referral: msg.referral, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
   })) return
+  // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
+  if (await queuePhoto({ userId: instance.user_id, instanceId: instance.id, contactId, from: msg.from, messageRowId: inserted.id || null, type: resolvedType, mediaUrl, mimeType: mediaMimeType })) return
 
   // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
   if (msg.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId, contactName: msg.contactName })) return
@@ -220,6 +234,9 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     userId: instance.user_id, instanceId: instance.id, from: msg.from, contactId, contactName: msg.contactName,
     type: msg.type, text: msg.text, location: msg.location, order: msg.order, replyId: msg.buttonPayload || null,
   })) return
+
+  // CRM journeys: a reply a running journey waits for ("wait for reply") goes to that journey only.
+  if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: msg.from, text: msg.text, contactId })) return
 
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.

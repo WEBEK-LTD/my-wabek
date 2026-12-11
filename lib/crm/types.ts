@@ -68,6 +68,8 @@ export interface CrmDeal {
   created_by: string | null
   stage_changed_at: string
   closed_at: string | null
+  /** Setup-guide sample deal (migration 210). */
+  is_sample?: boolean
   created_at: string
   updated_at: string
   // Joined for display (list / detail endpoints)

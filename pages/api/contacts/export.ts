@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { applyContactFilter, decodeCursor, encodeCursor, isUuid, parseContactFilter, scanContacts } from '@/lib/contacts-query'
 import { EXPORT_SELECT, ExportContact, ExportSheet, exportFilename } from '@/lib/contacts-export'
+import { audit } from '@/lib/governance/audit'
 
 /**
  * GET /api/contacts/export?format=csv|xlsx&search=&tags=a,b&status=active|blocked|opted_out&ids=uuid,uuid
@@ -70,6 +71,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (counted?.error) throw new Error(counted.error.message)
 
     const rows = sheet.rows.length
+    if (!cursor) await audit(req, user, { action: 'export', entity_type: 'export', summary: `contacts (${format}, ${rows} rows)` })
     const hasMore = !!scan.next && done + rows < MAX_TOTAL
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Export-Rows', String(rows))

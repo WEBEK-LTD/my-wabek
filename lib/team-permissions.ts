@@ -26,6 +26,22 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'reports',      // CRM reports: sales reports, dashboards, goals & commissions, report settings
+  'channels',     // CRM channels: Instagram/Messenger/Telegram/SMS/email inbox setup, WhatsApp groups & Channels, Google reviews
+  'email_marketing', // CRM email marketing: campaigns, audiences, suppression list
+  'lead_capture', // Website lead forms, WhatsApp button, chat widget, WhatsApp Flows
+  'ai_agent',     // CRM AI: sales agent, review queue, AI settings, tone, coaching (lib/ai-crm)
+  'governance',   // Audit trail, consent log and data requests (lib/governance); security settings stay owner/admin-only
+  'crm_automation', // CRM automation: rules, lead assignment, routing, no-reply alerts, sequences, shifts
+  'insights',     // CRM insights: churn, forecast, RFM segments, CLV, photo product match
+  'b2b',          // CRM B2B: companies, custom objects, branches & regions
+  'delivery',     // Own delivery: couriers, routes, proof of delivery, COD cash reconciliation
+  'portal',       // Customer portal settings, Chrome extension devices
+  'journeys',     // CRM journeys: journey builder, sandbox / test mode, landing pages & link-in-bio
+  'apps',         // Apps marketplace installs + the "WABEK saved you" report (crm/platform-growth)
+  'field_team',   // Field team: kiosk tablets, warranty labels, business cards, map & visits, challenges
+  'voice_video',  // CRM voice & video: AI phone bot, call logs, personalised AI videos
+  'migration',    // CRM migration: "we migrate you" projects with the WABEK team (#130)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -60,7 +76,8 @@ export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRol
 /** Members created before per-section permissions existed. */
 function legacyMap(role: MemberRoleName): PermissionMap {
   if (role === 'admin') return all('edit')
-  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', integrations: 'none' }
+  // Sensitive sections added later stay closed for legacy members until the owner grants them.
+  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', integrations: 'none', governance: 'none' }
   return PRESET_MAPS.viewer
 }
 
@@ -191,3 +208,99 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── CRM reports (sales reports, dashboards, goals & commissions) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/reports': 'reports',
+} satisfies Record<string, PermGroup>)
+// Marketing follows the numbers; support agents see the team reports.
+PRESET_MAPS.marketing.reports = 'view'
+PRESET_MAPS.support.reports = 'view'
+// ── CRM channels wave (crm/channels) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/channels': 'channels',
+  '/dashboard/wa-groups': 'channels',
+  '/dashboard/google-reviews': 'channels',
+  '/dashboard/email-marketing': 'email_marketing',
+  '/dashboard/zapier': 'integrations',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.channels = 'edit'
+PRESET_MAPS.marketing.channels = 'view'
+PRESET_MAPS.marketing.email_marketing = 'edit'
+// ── Lead capture: website forms, WhatsApp button, chat widget, WhatsApp Flows (crm/onboarding) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/lead-capture': 'lead_capture',
+  '/dashboard/wa-flows': 'lead_capture',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.lead_capture = 'edit'
+PRESET_MAPS.developer.lead_capture = 'edit'
+// ── CRM AI (sales agent, review queue, insights settings, tone, coaching) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/ai-agent': 'ai_agent',
+  '/dashboard/ai-coaching': 'ai_agent',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.ai_agent = 'view'
+PRESET_MAPS.marketing.ai_agent = 'view'
+// ── Governance (audit trail, consent log, data requests) ──
+// Read-only templates do not see the audit trail; nobody but the owner and
+// team admins changes security settings (enforced server-side).
+PRESET_MAPS.viewer.governance = 'none'
+Object.assign(HREF_GROUPS, {
+  '/dashboard/audit-log': 'governance',
+  '/dashboard/privacy': 'governance',
+} satisfies Record<string, PermGroup>)
+OWNER_ONLY_HREFS.push('/dashboard/security', '/dashboard/backups', '/dashboard/workspaces', '/dashboard/record-access')
+// ── CRM automation (rules, lead assignment, routing, no-reply alerts, sequences, shifts) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/crm/automations': 'crm_automation',
+  '/dashboard/crm/sequences': 'crm_automation',
+  '/dashboard/crm/assignment': 'crm_automation',
+  '/dashboard/crm/shifts': 'crm_automation',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.crm_automation = 'view'
+PRESET_MAPS.marketing.crm_automation = 'edit'
+// ── CRM insights & B2B (crm/insights-b2b) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/crm/insights': 'insights',
+  '/dashboard/crm/companies': 'b2b',
+  '/dashboard/crm/objects': 'b2b',
+  '/dashboard/crm/branches': 'b2b',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.insights = 'view'
+PRESET_MAPS.support.b2b = 'edit'
+PRESET_MAPS.support.insights = 'view'
+// ── Own delivery (couriers, routes, cash reconciliation) ──
+Object.assign(HREF_GROUPS, { '/dashboard/delivery': 'delivery' } satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.delivery = 'edit'
+// ── Customer portal + Chrome extension (crm/extension-portal) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/crm/portal': 'portal',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.portal = 'view'
+// ── CRM journeys (journey builder, sandbox, landing pages & link-in-bio) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/journeys': 'journeys',
+  '/dashboard/sandbox': 'journeys',
+  '/dashboard/landing-pages': 'journeys',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.journeys = 'edit'
+// ── Platform growth: apps marketplace (crm/platform-growth) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/marketplace': 'apps',
+} satisfies Record<string, PermGroup>)
+// The affiliate program pays the account owner personally.
+OWNER_ONLY_HREFS.push('/dashboard/affiliate')
+// ── Field team (kiosk, warranty labels, business cards, map & visits, challenges) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/field': 'field_team',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.field_team = 'edit'
+PRESET_MAPS.marketing.field_team = 'view'
+// ── CRM voice & video (AI phone bot, personalised AI videos) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/voice-bot': 'voice_video',
+  '/dashboard/ai-videos': 'voice_video',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.voice_video = 'edit'
+PRESET_MAPS.support.voice_video = 'view'
+// ── CRM migration service (#130) ──
+HREF_GROUPS['/dashboard/crm/migration'] = 'migration'

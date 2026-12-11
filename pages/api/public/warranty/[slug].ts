@@ -7,6 +7,7 @@ import { getClientIp, hitRateLimit } from '@/lib/middleware'
 import { loadRegistrationPage, normalizePhone, upsertContactForRegistration } from '@/lib/crm-support/warranties'
 import { daysBetween, expiryFromMonths, fillReminder, isIsoDate, todayIn } from '@/lib/crm-support/warranty-dates'
 import { sendCrmText } from '@/lib/crm-support/messaging'
+import { checkSerialForRegistration, claimSerial, recordScan } from '@/lib/field-team/serials'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -38,6 +39,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ipThrottleOk = await hitRateLimit(`warranty-register:${page.id}:${phone}`, 5, 3600)
   if (!ipThrottleOk) return res.status(429).json({ error: 'Too many attempts. Try again later.', code: 'rate_limited' })
 
+  // Printed serial labels (field-team #118): unknown / void serials are refused before anything is stored.
+  const serialCheck = await checkSerialForRegistration(page, serial)
+  const serialError = (code: string) => {
+    void recordScan(page, { serial: serialCheck.serial, text: serial, outcome: code === 'serial_used' ? 'duplicate' : code === 'serial_void' ? 'void' : 'unknown', headers: req.headers, remote: req.socket?.remoteAddress })
+    return res.status(400).json({ error: 'Invalid serial number', field: 'serial_number', code })
+  }
+  if (!serialCheck.ok && serialCheck.code !== 'serial_used') return serialError(serialCheck.code)
+
   try {
     const contact = await upsertContactForRegistration(page.user_id, phone, name, page.tag)
     if (!contact) return res.status(503).json({ error: 'Registration is temporarily unavailable. Please contact the seller.', code: 'unavailable' })
@@ -49,12 +58,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('contact_id', contact.id).eq('serial_number', serial).eq('product_name', page.product_name).limit(1)
       if (dup?.[0]) return res.status(200).json({ ok: true, already: true, product_name: page.product_name, starts_on: dup[0].starts_on, expires_on: dup[0].expires_on })
     }
-    const { error } = await db.from('warranties').insert({
-      user_id: page.user_id, contact_id: contact.id, product_name: page.product_name, serial_number: serial || null,
+    if (!serialCheck.ok) return serialError(serialCheck.code)
+    const { data: created, error } = await db.from('warranties').insert({
+      user_id: page.user_id, contact_id: contact.id, product_name: page.product_name, serial_number: serialCheck.serial?.serial || serial || null,
       purchase_date: purchase, starts_on: starts, expires_on: expires, source: 'qr', registration_page_id: page.id,
       instance_id: page.instance_id,
-    })
+    }).select('id').single()
     if (error) throw error
+    if (!(await claimSerial(serialCheck.serial, created.id))) {
+      await db.from('warranties').delete().eq('id', created.id)
+      return serialError('serial_used')
+    }
+    if (serialCheck.serial) void recordScan(page, { serial: serialCheck.serial, text: serial, outcome: 'registered', headers: req.headers, remote: req.socket?.remoteAddress })
     const { data: pg } = await db.from('warranty_registration_pages').select('registrations').eq('id', page.id).maybeSingle()
     await db.from('warranty_registration_pages').update({ registrations: ((pg as { registrations?: number } | null)?.registrations || 0) + 1 }).eq('id', page.id)
 

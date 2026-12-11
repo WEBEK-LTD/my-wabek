@@ -3,6 +3,7 @@ import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
 import { api } from './api'
 import { getItem, setItem, removeItem, KEYS } from './storage'
+import { inboxPushRoute } from './inbox/logic'
 
 export type PushPrefs = { messages: boolean; numbers: boolean; campaigns: boolean }
 
@@ -87,6 +88,11 @@ export function routeForNotification(data: Record<string, unknown> | undefined):
   const route = typeof data?.route === 'string' ? data.route : ''
   const ticket = typeof data?.ticket_id === 'string' ? data.ticket_id : ''
   const contact = typeof data?.contact_id === 'string' ? data.contact_id : ''
+  // Inbox, CRM AI, team chat and kinds whose screen lives elsewhere (lib/inbox/logic.ts).
+  const inbox = inboxPushRoute(data)
+  if (inbox) return inbox
+  const crm = crmRoute(data)
+  if (crm) return crm
   switch (route) {
     case 'tasks': return '/tasks'
     case 'contact': return contact ? `/contact/${contact}` : '/tasks'
@@ -96,6 +102,34 @@ export function routeForNotification(data: Record<string, unknown> | undefined):
     case 'support': return ticket ? `/support/${ticket}` : '/support'
     case 'admin_support': return ticket ? `/admin/ticket/${ticket}` : '/admin'
     case 'admin_users': return '/admin'
+    case 'challenges': return '/challenges'
+    case 'delivery_job': return '/courier'
+    // A route this build has no screen for (a newer server): the CRM hub, never a dead end.
+    default: return route ? '/crm' : null
+  }
+}
+
+// CRM parity (mobile): the server may send these as `route` or as `kind`.
+const ID_RE = /^[0-9a-f-]{8,64}$/i
+const idOf = (data: Record<string, unknown> | undefined, key: string) => {
+  const v = data?.[key]
+  return typeof v === 'string' && ID_RE.test(v) ? v : ''
+}
+
+/** Routes for the CRM kinds: crm_ticket, commerce_order, cod_order, appointment, delivery_job. */
+export function crmRoute(data: Record<string, unknown> | undefined): string | null {
+  const route = typeof data?.route === 'string' ? data.route : ''
+  const kind = typeof data?.kind === 'string' ? data.kind : ''
+  const key = ['crm_ticket', 'commerce_order', 'cod_order', 'appointment', 'delivery_job', 'delivery_failed'].includes(route) ? route : kind
+  switch (key) {
+    case 'crm_ticket': { const id = idOf(data, 'ticket_id'); return id ? `/tickets/${id}` : '/tickets' }
+    case 'commerce_order': { const id = idOf(data, 'order_id'); return id ? `/orders/${id}` : '/orders' }
+    case 'cod_order': return '/cod'
+    case 'appointment': return '/appointments'
+    case 'delivery_job':
+    case 'delivery_assigned': { const id = idOf(data, 'job_id'); return id ? `/courier/${id}` : '/courier' }
+    // A failed delivery (owner / delivery team): the CRM hub; the board itself is on the web.
+    case 'delivery_failed': return '/crm'
     default: return null
   }
 }

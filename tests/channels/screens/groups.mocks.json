@@ -1,0 +1,1134 @@
+{
+ "routes": [
+  "/dashboard/wa-groups",
+  "/dashboard/wa-groups#groups",
+  "/dashboard/wa-groups#sends",
+  "/dashboard/wa-groups#channels"
+ ],
+ "notes": "Tabs are client-side: click the tab buttons \"Groups\", \"Sends\", \"Channels\" (role=tab) after load. Open a thread by clicking the first group in the inbox list. Empty-state variants: return instances:[] for the no-number state; return 403 {code:\"plan_feature\"} for the upgrade wall.",
+ "mocks": {
+  "/api/wa-groups": {
+   "instances": [
+    {
+     "id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "phone_number": "966501234567",
+     "display_name": "Lagoon Store",
+     "status": "connected"
+    }
+   ],
+   "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+   "server_configured": true,
+   "features": {
+    "groups": true,
+    "channels": true
+   },
+   "groups": [
+    {
+     "id": "9a1e0c00-2222-4b3c-8d4e-000000000001",
+     "user_id": "u",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "jid": "120363042345678901@g.us",
+     "subject": "Riyadh VIP customers",
+     "description": "Offers and early access for our VIP members",
+     "size": 184,
+     "is_admin": true,
+     "announce": false,
+     "inbox_enabled": true,
+     "unread": 3,
+     "last_message_at": "2026-12-11T09:42:00.000Z",
+     "last_message_preview": "Sara: Is the new collection in store yet?",
+     "synced_at": "2026-12-11T08:00:00.000Z",
+     "left_at": null
+    },
+    {
+     "id": "9a1e0c00-2222-4b3c-8d4e-000000000002",
+     "user_id": "u",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "jid": "120363042345678902@g.us",
+     "subject": "Wholesale partners",
+     "description": "",
+     "size": 42,
+     "is_admin": true,
+     "announce": true,
+     "inbox_enabled": true,
+     "unread": 0,
+     "last_message_at": "2026-12-11T08:15:00.000Z",
+     "last_message_preview": "You: Price list for January attached",
+     "synced_at": "2026-12-11T08:00:00.000Z",
+     "left_at": null
+    },
+    {
+     "id": "9a1e0c00-2222-4b3c-8d4e-000000000003",
+     "user_id": "u",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "jid": "120363042345678903@g.us",
+     "subject": "Jeddah branch team",
+     "description": "Shift changes and stock questions",
+     "size": 17,
+     "is_admin": false,
+     "announce": false,
+     "inbox_enabled": true,
+     "unread": 1,
+     "last_message_at": "2026-12-11T07:05:00.000Z",
+     "last_message_preview": "Omar: Delivery arrived 👍",
+     "synced_at": "2026-12-11T08:00:00.000Z",
+     "left_at": null
+    },
+    {
+     "id": "9a1e0c00-2222-4b3c-8d4e-000000000004",
+     "user_id": "u",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "jid": "120363042345678904@g.us",
+     "subject": "Neighbourhood market",
+     "description": "",
+     "size": 256,
+     "is_admin": false,
+     "announce": true,
+     "inbox_enabled": false,
+     "unread": 0,
+     "last_message_at": null,
+     "last_message_preview": null,
+     "synced_at": "2026-12-11T08:00:00.000Z",
+     "left_at": null
+    }
+   ],
+   "stats": {
+    "groups": 4,
+    "unread": 4,
+    "used_today": 37,
+    "daily_cap": 200
+   }
+  },
+  "/api/wa-groups/9a1e0c00-2222-4b3c-8d4e-000000000001/messages": {
+   "group": {
+    "id": "9a1e0c00-2222-4b3c-8d4e-000000000001",
+    "user_id": "u",
+    "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+    "jid": "120363042345678901@g.us",
+    "subject": "Riyadh VIP customers",
+    "description": "Offers and early access for our VIP members",
+    "size": 184,
+    "is_admin": true,
+    "announce": false,
+    "inbox_enabled": true,
+    "unread": 3,
+    "last_message_at": "2026-12-11T09:42:00.000Z",
+    "last_message_preview": "Sara: Is the new collection in store yet?",
+    "synced_at": "2026-12-11T08:00:00.000Z",
+    "left_at": null
+   },
+   "has_more": false,
+   "messages": [
+    {
+     "id": "m1",
+     "wa_message_id": "A1",
+     "direction": "inbound",
+     "sender_phone": "966551112233",
+     "sender_name": "Sara",
+     "type": "text",
+     "content": "Good morning! Is the new collection in store yet?",
+     "media_url": null,
+     "media_mime_type": null,
+     "media_filename": null,
+     "status": "delivered",
+     "created_at": "2026-12-11T09:30:00.000Z"
+    },
+    {
+     "id": "m2",
+     "wa_message_id": "A2",
+     "direction": "inbound",
+     "sender_phone": "966559998877",
+     "sender_name": "Faisal",
+     "type": "text",
+     "content": "Same question 😊",
+     "media_url": null,
+     "media_mime_type": null,
+     "media_filename": null,
+     "status": "delivered",
+     "created_at": "2026-12-11T09:33:00.000Z"
+    },
+    {
+     "id": "m3",
+     "wa_message_id": "A3",
+     "direction": "outbound",
+     "sender_phone": null,
+     "sender_name": null,
+     "type": "text",
+     "content": "It arrives Thursday — VIP members get first access from 10:00.",
+     "media_url": null,
+     "media_mime_type": null,
+     "media_filename": null,
+     "status": "sent",
+     "created_at": "2026-12-11T09:40:00.000Z"
+    },
+    {
+     "id": "m4",
+     "wa_message_id": "A4",
+     "direction": "inbound",
+     "sender_phone": "966551112233",
+     "sender_name": "Sara",
+     "type": "text",
+     "content": "Perfect, thank you!",
+     "media_url": null,
+     "media_mime_type": null,
+     "media_filename": null,
+     "status": "delivered",
+     "created_at": "2026-12-11T09:42:00.000Z"
+    }
+   ]
+  },
+  "/api/wa-groups/9a1e0c00-2222-4b3c-8d4e-000000000001/members": {
+   "total": 184,
+   "hidden": 21,
+   "members": [
+    {
+     "phone": "966551110000",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110001",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110002",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110003",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110004",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110005",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110006",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110007",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110008",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110009",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110010",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110011",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110012",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110013",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110014",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110015",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110016",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110017",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110018",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110019",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110020",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110021",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110022",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110023",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110024",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110025",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110026",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110027",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110028",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110029",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110030",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110031",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110032",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110033",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110034",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110035",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110036",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110037",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110038",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110039",
+     "admin": null,
+     "contact_id": "x"
+    },
+    {
+     "phone": "966551110040",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110041",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110042",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110043",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110044",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110045",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110046",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110047",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110048",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110049",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110050",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110051",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110052",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110053",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110054",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110055",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110056",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110057",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110058",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110059",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110060",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110061",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110062",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110063",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110064",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110065",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110066",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110067",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110068",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110069",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110070",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110071",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110072",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110073",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110074",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110075",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110076",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110077",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110078",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110079",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110080",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110081",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110082",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110083",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110084",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110085",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110086",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110087",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110088",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110089",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110090",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110091",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110092",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110093",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110094",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110095",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110096",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110097",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110098",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "966551110099",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100100",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100101",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100102",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100103",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100104",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100105",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100106",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100107",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100108",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100109",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100110",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100111",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100112",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100113",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100114",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100115",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100116",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100117",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100118",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100119",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100120",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100121",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100122",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100123",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100124",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100125",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100126",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100127",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100128",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100129",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100130",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100131",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100132",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100133",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100134",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100135",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100136",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100137",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100138",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100139",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100140",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100141",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100142",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100143",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100144",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100145",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100146",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100147",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100148",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100149",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100150",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100151",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100152",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100153",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100154",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100155",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100156",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100157",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100158",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100159",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100160",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100161",
+     "admin": null,
+     "contact_id": null
+    },
+    {
+     "phone": "9665511100162",
+     "admin": null,
+     "contact_id": null
+    }
+   ]
+  },
+  "/api/wa-groups/sends": {
+   "sends": [
+    {
+     "id": "s1",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "created_by": "u",
+     "text": "Our winter sale starts tomorrow: 20% off everything in store and online.",
+     "media_url": null,
+     "media_type": null,
+     "group_ids": [
+      "9a1e0c00-2222-4b3c-8d4e-000000000001",
+      "9a1e0c00-2222-4b3c-8d4e-000000000003"
+     ],
+     "results": [],
+     "status": "sending",
+     "total": 12,
+     "sent_count": 7,
+     "failed_count": 0,
+     "next_at": "2026-12-11T09:50:00.000Z",
+     "error": null,
+     "finished_at": null,
+     "created_at": "2026-12-11T09:30:00.000Z"
+    },
+    {
+     "id": "s2",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "created_by": "u",
+     "text": "New price list for January is attached.",
+     "media_url": "https://example.supabase.co/storage/v1/object/public/wa-media/u/price-list.pdf",
+     "media_type": "document",
+     "group_ids": [
+      "9a1e0c00-2222-4b3c-8d4e-000000000002"
+     ],
+     "results": [],
+     "status": "done",
+     "total": 3,
+     "sent_count": 3,
+     "failed_count": 0,
+     "next_at": "2026-12-11T08:15:00.000Z",
+     "error": null,
+     "finished_at": "2026-12-11T08:16:00.000Z",
+     "created_at": "2026-12-11T08:14:00.000Z"
+    },
+    {
+     "id": "s3",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "created_by": "u",
+     "text": "Reminder: store closes early on Friday.",
+     "media_url": null,
+     "media_type": null,
+     "group_ids": [
+      "9a1e0c00-2222-4b3c-8d4e-000000000001"
+     ],
+     "results": [],
+     "status": "failed",
+     "total": 2,
+     "sent_count": 1,
+     "failed_count": 1,
+     "next_at": "2026-12-11T07:00:00.000Z",
+     "error": null,
+     "finished_at": "2026-12-11T07:01:00.000Z",
+     "created_at": "2026-12-10T07:00:00.000Z"
+    }
+   ]
+  },
+  "/api/wa-groups/newsletters": {
+   "channels": [
+    {
+     "id": "c1",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "jid": "120363144038483540@newsletter",
+     "name": "Lagoon Store news",
+     "description": "New arrivals, offers and store hours.",
+     "invite": "0029VaABCDEFGHIJKLMN12345",
+     "subscribers": 1520,
+     "role": "OWNER",
+     "last_posted_at": "2026-12-11T08:00:00.000Z",
+     "created_at": "2026-12-11T07:00:00.000Z",
+     "posts": [
+      {
+       "id": "p1",
+       "newsletter_id": "c1",
+       "text": "This week only: free delivery on orders over 200 SAR.",
+       "media_url": null,
+       "status": "sent",
+       "error": null,
+       "created_at": "2026-12-11T08:00:00.000Z"
+      },
+      {
+       "id": "p2",
+       "newsletter_id": "c1",
+       "text": "Store hours during the holidays: 10:00–23:00.",
+       "media_url": null,
+       "status": "sent",
+       "error": null,
+       "created_at": "2026-12-09T15:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "id": "c2",
+     "instance_id": "7d4c2b1a-1111-4a2b-9c3d-000000000001",
+     "jid": "120363144038483541@newsletter",
+     "name": "Riyadh fashion week",
+     "description": null,
+     "invite": null,
+     "subscribers": 48210,
+     "role": "SUBSCRIBER",
+     "last_posted_at": null,
+     "created_at": "2026-12-11T07:00:00.000Z",
+     "posts": []
+    }
+   ]
+  }
+ },
+ "empty_mocks": {
+  "/api/wa-groups": {
+   "instances": [],
+   "instance_id": null,
+   "server_configured": true,
+   "features": {
+    "groups": true,
+    "channels": true
+   },
+   "groups": [],
+   "stats": {
+    "groups": 0,
+    "unread": 0,
+    "used_today": 0,
+    "daily_cap": 200
+   }
+  }
+ }
+}

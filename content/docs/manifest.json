@@ -86,8 +86,8 @@
         },
         {
           "slug": "guides/automation",
-          "title_ar": "الأتمتة",
-          "title_en": "Automation",
+          "title_ar": "الأتمتة والتوزيع ودردشة الفريق",
+          "title_en": "Automation, assignment and team chat",
           "file_ar": "ar/guides/automation.md",
           "file_en": "en/guides/automation.md"
         },
@@ -160,6 +160,146 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/migration",
+          "title_ar": "انقل بياناتك إلى WABEK",
+          "title_en": "Move your data to WABEK",
+          "file_ar": "ar/guides/migration.md",
+          "file_en": "en/guides/migration.md"
+        },
+        {
+          "slug": "guides/voice-video",
+          "title_ar": "المساعد الهاتفي والفيديوهات المخصّصة",
+          "title_en": "AI phone bot and personalised videos",
+          "file_ar": "ar/guides/voice-video.md",
+          "file_en": "en/guides/voice-video.md"
+        },
+        {
+          "slug": "guides/field-team",
+          "title_ar": "الفريق الميداني",
+          "title_en": "Field team",
+          "file_ar": "ar/guides/field-team.md",
+          "file_en": "en/guides/field-team.md"
+        },
+        {
+          "slug": "guides/journeys",
+          "title_ar": "رحلات العملاء",
+          "title_en": "Customer journeys",
+          "file_ar": "ar/guides/journeys.md",
+          "file_en": "en/guides/journeys.md"
+        },
+        {
+          "slug": "guides/sandbox",
+          "title_ar": "بيئة الاختبار",
+          "title_en": "Test sandbox",
+          "file_ar": "ar/guides/sandbox.md",
+          "file_en": "en/guides/sandbox.md"
+        },
+        {
+          "slug": "guides/landing-pages",
+          "title_ar": "صفحات الهبوط ورابط البايو",
+          "title_en": "Landing pages and link-in-bio",
+          "file_ar": "ar/guides/landing-pages.md",
+          "file_en": "en/guides/landing-pages.md"
+        },
+        {
+          "slug": "guides/customer-portal",
+          "title_ar": "بوابة العملاء",
+          "title_en": "Customer portal",
+          "file_ar": "ar/guides/customer-portal.md",
+          "file_en": "en/guides/customer-portal.md"
+        },
+        {
+          "slug": "guides/chrome-extension",
+          "title_ar": "إضافة Chrome لواتساب ويب",
+          "title_en": "Chrome extension for WhatsApp Web",
+          "file_ar": "ar/guides/chrome-extension.md",
+          "file_en": "en/guides/chrome-extension.md"
+        },
+        {
+          "slug": "guides/delivery",
+          "title_ar": "التوصيل الذاتي",
+          "title_en": "Own delivery",
+          "file_ar": "ar/guides/delivery.md",
+          "file_en": "en/guides/delivery.md"
+        },
+        {
+          "slug": "guides/governance",
+          "title_ar": "الحوكمة والخصوصية والأمان",
+          "title_en": "Governance, privacy and security",
+          "file_ar": "ar/guides/governance.md",
+          "file_en": "en/guides/governance.md"
+        },
+        {
+          "slug": "guides/ai-agent",
+          "title_ar": "وكيل المبيعات الذكي ورؤى الذكاء الاصطناعي",
+          "title_en": "AI sales agent and AI insights",
+          "file_ar": "ar/guides/ai-agent.md",
+          "file_en": "en/guides/ai-agent.md"
+        },
+        {
+          "slug": "guides/setup-and-templates",
+          "title_ar": "الإعداد السريع وقوالب القطاعات",
+          "title_en": "Quick setup and industry templates",
+          "file_ar": "ar/guides/setup-and-templates.md",
+          "file_en": "en/guides/setup-and-templates.md"
+        },
+        {
+          "slug": "guides/lead-capture",
+          "title_ar": "جذب العملاء من موقعك",
+          "title_en": "Website lead capture and chat widget",
+          "file_ar": "ar/guides/lead-capture.md",
+          "file_en": "en/guides/lead-capture.md"
+        },
+        {
+          "slug": "guides/whatsapp-flows",
+          "title_ar": "نماذج واتساب التفاعلية",
+          "title_en": "WhatsApp Flows",
+          "file_ar": "ar/guides/whatsapp-flows.md",
+          "file_en": "en/guides/whatsapp-flows.md"
+        },
+        {
+          "slug": "guides/channels",
+          "title_ar": "إنستغرام وماسنجر وتيليجرام وSMS والبريد في صندوق المحادثات",
+          "title_en": "Instagram, Messenger, Telegram, SMS and email in the inbox",
+          "file_ar": "ar/guides/channels.md",
+          "file_en": "en/guides/channels.md"
+        },
+        {
+          "slug": "guides/email-marketing",
+          "title_ar": "التسويق بالبريد الإلكتروني",
+          "title_en": "Email marketing",
+          "file_ar": "ar/guides/email-marketing.md",
+          "file_en": "en/guides/email-marketing.md"
+        },
+        {
+          "slug": "guides/whatsapp-groups",
+          "title_ar": "مجموعات وقنوات واتساب",
+          "title_en": "WhatsApp groups and Channels",
+          "file_ar": "ar/guides/whatsapp-groups.md",
+          "file_en": "en/guides/whatsapp-groups.md"
+        },
+        {
+          "slug": "guides/google-reviews",
+          "title_ar": "متابعة مراجعات Google",
+          "title_en": "Google review monitoring",
+          "file_ar": "ar/guides/google-reviews.md",
+          "file_en": "en/guides/google-reviews.md"
+        },
+        {
+          "slug": "guides/google-sheets",
+          "title_ar": "مزامنة جداول Google",
+          "title_en": "Google Sheets sync",
+          "file_ar": "ar/guides/google-sheets.md",
+          "file_en": "en/guides/google-sheets.md"
+        },
+        {
+          "slug": "guides/reports",
+          "title_ar": "التقارير ولوحات المؤشرات والأهداف",
+          "title_en": "Reports, dashboards and goals",
+          "file_ar": "ar/guides/reports.md",
+          "file_en": "en/guides/reports.md"
         }
       ]
     },
@@ -203,6 +343,13 @@
           "title_en": "CRM connectors: stores, shipping, accounting and CRM",
           "file_ar": "ar/integrations/connectors.md",
           "file_en": "en/integrations/connectors.md"
+        },
+        {
+          "slug": "integrations/zapier-make",
+          "title_ar": "تطبيقا Zapier وMake",
+          "title_en": "Zapier and Make apps",
+          "file_ar": "ar/integrations/zapier-make.md",
+          "file_en": "en/integrations/zapier-make.md"
         }
       ]
     },
@@ -421,6 +568,153 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/imports",
+          "title_ar": "الاستيراد ونقل البيانات",
+          "title_en": "Imports and migrations",
+          "file_ar": "ar/api/imports.md",
+          "file_en": "en/api/imports.md"
+        },
+        {
+          "slug": "api/voice-video",
+          "title_ar": "المكالمات وفيديوهات الذكاء الاصطناعي",
+          "title_en": "Phone calls and AI videos",
+          "file_ar": "ar/api/voice-video.md",
+          "file_en": "en/api/voice-video.md"
+        },
+        {
+          "slug": "api/field-team",
+          "title_ar": "الفريق الميداني",
+          "title_en": "Field team",
+          "file_ar": "ar/api/field-team.md",
+          "file_en": "en/api/field-team.md"
+        },
+        {
+          "slug": "api/marketplace",
+          "title_ar": "تطبيقات المتجر (للشركاء)",
+          "title_en": "Marketplace apps (partners)",
+          "file_ar": "ar/api/marketplace.md",
+          "file_en": "en/api/marketplace.md"
+        },
+        {
+          "slug": "api/journeys",
+          "title_ar": "الرحلات",
+          "title_en": "Journeys",
+          "file_ar": "ar/api/journeys.md",
+          "file_en": "en/api/journeys.md"
+        },
+        {
+          "slug": "api/landing-pages",
+          "title_ar": "صفحات الهبوط",
+          "title_en": "Landing pages",
+          "file_ar": "ar/api/landing-pages.md",
+          "file_en": "en/api/landing-pages.md"
+        },
+        {
+          "slug": "api/portal",
+          "title_ar": "بوابة العملاء",
+          "title_en": "Customer portal",
+          "file_ar": "ar/api/portal.md",
+          "file_en": "en/api/portal.md"
+        },
+        {
+          "slug": "api/delivery",
+          "title_ar": "التوصيل",
+          "title_en": "Delivery",
+          "file_ar": "ar/api/delivery.md",
+          "file_en": "en/api/delivery.md"
+        },
+        {
+          "slug": "api/crm-companies",
+          "title_ar": "المبيعات: الشركات",
+          "title_en": "CRM: companies",
+          "file_ar": "ar/api/crm-companies.md",
+          "file_en": "en/api/crm-companies.md"
+        },
+        {
+          "slug": "api/crm-objects-branches",
+          "title_ar": "المبيعات: الكائنات المخصّصة والفروع",
+          "title_en": "CRM: custom objects and branches",
+          "file_ar": "ar/api/crm-objects-branches.md",
+          "file_en": "en/api/crm-objects-branches.md"
+        },
+        {
+          "slug": "api/crm-insights",
+          "title_ar": "المبيعات: تحليلات العملاء",
+          "title_en": "CRM: customer insights",
+          "file_ar": "ar/api/crm-insights.md",
+          "file_en": "en/api/crm-insights.md"
+        },
+        {
+          "slug": "api/automation",
+          "title_ar": "تسلسلات المتابعة",
+          "title_en": "Follow-up sequences",
+          "file_ar": "ar/api/automation.md",
+          "file_en": "en/api/automation.md"
+        },
+        {
+          "slug": "api/governance",
+          "title_ar": "الحوكمة: الموافقات والتدقيق",
+          "title_en": "Governance: consent and audit",
+          "file_ar": "ar/api/governance.md",
+          "file_en": "en/api/governance.md"
+        },
+        {
+          "slug": "api/ai",
+          "title_ar": "رؤى الذكاء الاصطناعي",
+          "title_en": "AI insights",
+          "file_ar": "ar/api/ai.md",
+          "file_en": "en/api/ai.md"
+        },
+        {
+          "slug": "api/lead-forms",
+          "title_ar": "نماذج الموقع",
+          "title_en": "Lead forms",
+          "file_ar": "ar/api/lead-forms.md",
+          "file_en": "en/api/lead-forms.md"
+        },
+        {
+          "slug": "api/whatsapp-flows",
+          "title_ar": "نماذج واتساب التفاعلية",
+          "title_en": "WhatsApp Flows",
+          "file_ar": "ar/api/whatsapp-flows.md",
+          "file_en": "en/api/whatsapp-flows.md"
+        },
+        {
+          "slug": "api/templates",
+          "title_ar": "قوالب القطاعات",
+          "title_en": "Industry templates",
+          "file_ar": "ar/api/templates.md",
+          "file_en": "en/api/templates.md"
+        },
+        {
+          "slug": "api/channels",
+          "title_ar": "القنوات",
+          "title_en": "Channels",
+          "file_ar": "ar/api/channels.md",
+          "file_en": "en/api/channels.md"
+        },
+        {
+          "slug": "api/reports",
+          "title_ar": "تقارير لأدوات ذكاء الأعمال (BI)",
+          "title_en": "Reports for BI tools",
+          "file_ar": "ar/api/reports.md",
+          "file_en": "en/api/reports.md"
+        },
+        {
+          "slug": "api/email-marketing",
+          "title_ar": "التسويق بالبريد الإلكتروني",
+          "title_en": "Email marketing",
+          "file_ar": "ar/api/email-marketing.md",
+          "file_en": "en/api/email-marketing.md"
+        },
+        {
+          "slug": "api/wa-groups",
+          "title_ar": "مجموعات واتساب",
+          "title_en": "WhatsApp groups",
+          "file_ar": "ar/api/wa-groups.md",
+          "file_en": "en/api/wa-groups.md"
         }
       ]
     },

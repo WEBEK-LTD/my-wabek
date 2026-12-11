@@ -1,0 +1,24 @@
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { requireArea, ibDbError, bodyOf, uuidList } from '@/lib/insights/server'
+import { sendWinBack } from '@/lib/insights/winback'
+import { getGrowthPlan } from '@/lib/growth/plan'
+
+/**
+ * POST /api/crm/insights/winback { contact_ids: [] (≤ 50) }
+ * Sends the growth win-back message (and its coupon when enabled) now —
+ * one per customer per day. → { results: [{ contact_id, status, code? }], sent }
+ */
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const ctx = await requireArea(req, res, 'insights', { feature: 'allow_churn_forecast', methods: ['POST'] })
+  if (!ctx) return
+  const ids = uuidList(bodyOf(req).contact_ids, 50)
+  if (!ids.length) return res.status(400).json({ error: 'Choose at least one customer', code: 'no_contacts' })
+  try {
+    const growth = await getGrowthPlan(ctx.ownerId)
+    if (!growth.features.allow_auto_campaigns) {
+      return res.status(403).json({ error: 'Win-back messages need the automatic campaigns feature.', code: 'plan_feature', feature: 'allow_auto_campaigns', upgrade_required: true })
+    }
+    const results = await sendWinBack(ctx.ownerId, ids)
+    return res.status(200).json({ results, sent: results.filter(r => r.status === 'sent').length })
+  } catch (e) { return ibDbError(res, e, 'insights win-back') }
+}

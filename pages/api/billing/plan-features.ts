@@ -5,6 +5,13 @@ import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
 import { growthPlanFrom } from '@/lib/growth/plan'
 import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
+import { REPORT_NO_PLAN, REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
+import { chPlanFrom } from '@/lib/channels/plan'
+import { onboardingPlanFrom } from '@/lib/onboarding/plan'
+import { automationPlanFrom } from '@/lib/crm-automation/plan-fields'
+import { ibPlanFrom } from '@/lib/insights/plan'
+import { journeyPlanFeatures } from '@/lib/journeys/plan'
+import { FIELD_PLAN_FIELDS } from '@/lib/field-team/plan-fields'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -43,6 +50,35 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // CRM reports (migration 203)
+  ...REPORT_NO_PLAN,
+  // CRM channels wave (migration 259)
+  ...chPlanFrom({}).features,
+  ...chPlanFrom({}).limits,
+  // Onboarding / lead capture / chat widget / WhatsApp Flows (migration 213)
+  ...onboardingPlanFrom(null).features,
+  ...onboardingPlanFrom(null).limits,
+  // CRM automation (migration 190): off without a plan
+  ...automationPlanFrom(null),
+  // CRM insights & B2B (migration 239)
+  ...ibPlanFrom(null).features,
+  ...ibPlanFrom(null).limits,
+  // Own delivery (migration 260)
+  allow_delivery: false,
+  max_couriers: 0,
+  // Chrome extension + customer portal (migration 270)
+  allow_chrome_extension: false,
+  allow_customer_portal: false,
+  max_extension_devices: 0,
+  // CRM journeys / sandbox / landing pages (migration 282)
+  ...journeyPlanFeatures(null),
+  // Field team (migration 305)
+  ...Object.fromEntries(FIELD_PLAN_FIELDS.map(k => [k, k.startsWith('allow_') ? false : 0])),
+  // CRM voice & video (migration 310)
+  allow_voice_bot: false,
+  allow_ai_videos: false,
+  // Migration service (migration 321)
+  allow_migration_service: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -86,6 +122,30 @@ function planFeatures(plan: Record<string, any>): Features {
     max_booking_staff: plan.max_booking_staff ?? 0,
     max_queue_lines: plan.max_queue_lines ?? 0,
     max_events_month: plan.max_events_month ?? 0,
+    // CRM reports (migration 203); unknown before it is applied → locked
+    ...Object.fromEntries(REPORT_PLAN_FIELDS.map(k => [k, plan[k] ?? REPORT_NO_PLAN[k]])),
+    // Onboarding / lead capture / chat widget / WhatsApp Flows (migration 213): explicit true only
+    ...onboardingPlanFrom(plan).features,
+    ...onboardingPlanFrom(plan).limits,
+    // CRM automation (migration 190); unknown before it is applied → locked
+    ...automationPlanFrom(plan),
+    // CRM insights & B2B (migration 239): explicit true only; unknown before it is applied → locked
+    ...ibPlanFrom(plan).features,
+    ...ibPlanFrom(plan).limits,
+    // Own delivery (migration 260): explicit true only
+    allow_delivery: plan.allow_delivery === true,
+    max_couriers: plan.max_couriers ?? 0,
+    // Chrome extension + customer portal (migration 270); unknown before it is applied → locked
+    allow_chrome_extension: plan.allow_chrome_extension ?? false,
+    allow_customer_portal: plan.allow_customer_portal ?? false,
+    max_extension_devices: plan.max_extension_devices ?? 0,
+    // CRM journeys / sandbox / landing pages (migration 282); unknown before it → locked
+    ...journeyPlanFeatures(plan),
+    // Field team (migration 305); unknown before it is applied → locked
+    ...Object.fromEntries(FIELD_PLAN_FIELDS.map(k => [k, plan[k] ?? (k.startsWith('allow_') ? false : 0)])),
+    // CRM voice & video (migration 310): explicit true only
+    allow_voice_bot: plan.allow_voice_bot === true,
+    allow_ai_videos: plan.allow_ai_videos === true,
   }
 }
 

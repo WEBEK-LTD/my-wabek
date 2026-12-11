@@ -27,6 +27,10 @@ import {
 } from '@/lib/crm/core'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/contacts'
+import { phoneText } from '@/lib/channels/phone-display'
+import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
+import { InsightsFilterFields, useInsightsFilterChips } from '@/components/insights/ContactFilterExtras'
+import { BranchBulkMenu } from '@/components/insights/branches/BranchBulkMenu'
 
 type Key = keyof typeof dict.en
 
@@ -55,6 +59,7 @@ function FiltersModal({ open, onClose, value, onApply, fields, people, me }: {
 }) {
   const { t } = useT(dict)
   const { t: tc } = useCrmT()
+  const { label: lcl } = useLifecycleLabels()
   const [f, setF] = useState<CrmFilter>(value)
   const [tags, setTags] = useState('')
   useEffect(() => { if (open) { setF(value); setTags(value.tags.join(', ')) } }, [open, value])
@@ -79,7 +84,7 @@ function FiltersModal({ open, onClose, value, onApply, fields, people, me }: {
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-ink">{t('f_stage')}</legend>
           <div className="flex flex-wrap gap-2">
-            {LIFECYCLE_STAGES.map(s => <button key={s} type="button" aria-pressed={f.lifecycle.includes(s)} onClick={() => toggle('lifecycle', s)} className={chipBtn(f.lifecycle.includes(s))}>{tc(`stage_${s}` as CrmKey)}</button>)}
+            {LIFECYCLE_STAGES.map(s => <button key={s} type="button" aria-pressed={f.lifecycle.includes(s)} onClick={() => toggle('lifecycle', s)} className={chipBtn(f.lifecycle.includes(s))}>{lcl(s, tc(`stage_${s}` as CrmKey))}</button>)}
           </div>
         </fieldset>
         <fieldset>
@@ -129,6 +134,7 @@ function FiltersModal({ open, onClose, value, onApply, fields, people, me }: {
             </div>
           </Field>
         )}
+        <InsightsFilterFields value={f} onChange={setF} />
       </div>
     </Modal>
   )
@@ -139,6 +145,7 @@ function FiltersModal({ open, onClose, value, onApply, fields, people, me }: {
 export default function CrmContactsPage() {
   const { t, fmtNumber, fmtDate } = useT(dict)
   const { t: tc } = useCrmT()
+  const { label: lcl } = useLifecycleLabels()
   const router = useRouter()
   const qc = useQueryClient()
   const access = useCrmAccess()
@@ -148,6 +155,7 @@ export default function CrmContactsPage() {
   const [search, setSearch] = useState('')
   const debounced = useDebounced(search.trim())
   const [filter, setFilter] = useState<CrmFilter>(EMPTY_FILTER)
+  const insightChips = useInsightsFilterChips(filter, setFilter)
   const [sort, setSort] = useState<ViewSort>('created_desc')
   const [viewId, setViewId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
@@ -174,6 +182,11 @@ export default function CrmContactsPage() {
     const st = router.query.stage
     if (typeof st === 'string' && st) setFilter(f => ({ ...f, lifecycle: parseCrmFilter({ lifecycle: st }).lifecycle }))
   }, [router.query.stage])
+  // ?rfm=champions / ?company=<id> / ?branch=<id> deep links (crm/insights-b2b)
+  useEffect(() => {
+    const { rfm, company, branch } = router.query
+    if (rfm || company || branch) setFilter(f => { const x = parseCrmFilter({ rfm, company, branch }); return { ...f, rfm: x.rfm, company: x.company, branch: x.branch } })
+  }, [router.query.rfm, router.query.company, router.query.branch]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useQuery<{ contacts: Row[]; total: number }>(['crm-contacts', params, sort, page],
     () => axios.get(`/api/crm/customers?${new URLSearchParams({ ...params, sort, page: String(page), limit: String(PAGE_SIZE) })}`).then(r => r.data),
@@ -263,7 +276,7 @@ export default function CrmContactsPage() {
   // Active-filter chips
   const nameOf = (id: string | null) => (id === 'none' ? t('f_owner_none') : people.find(p => p.id === id)?.name || '—')
   const chips: Array<{ id: string; label: string; clear: () => void }> = []
-  if (filter.lifecycle.length) chips.push({ id: 'stage', label: t('chip_stage', { v: filter.lifecycle.map(s => tc(`stage_${s}` as CrmKey)).join(', ') }), clear: () => setFilter(f => ({ ...f, lifecycle: [] })) })
+  if (filter.lifecycle.length) chips.push({ id: 'stage', label: t('chip_stage', { v: filter.lifecycle.map(s => lcl(s, tc(`stage_${s}` as CrmKey))).join(', ') }), clear: () => setFilter(f => ({ ...f, lifecycle: [] })) })
   if (filter.source.length) chips.push({ id: 'source', label: t('chip_source', { v: filter.source.map(s => tc(`src_${s}` as CrmKey)).join(', ') }), clear: () => setFilter(f => ({ ...f, source: [] })) })
   if (filter.owner) chips.push({ id: 'owner', label: t('chip_owner', { v: filter.owner === me ? tc('you') : nameOf(filter.owner) }), clear: () => setFilter(f => ({ ...f, owner: null })) })
   if (filter.scoreMin !== null || filter.scoreMax !== null) chips.push({ id: 'score', label: t('chip_score', { min: filter.scoreMin ?? 0, max: filter.scoreMax ?? 100 }), clear: () => setFilter(f => ({ ...f, scoreMin: null, scoreMax: null })) })
@@ -273,6 +286,7 @@ export default function CrmContactsPage() {
     const d = fields.find(x => x.key === filter.field!.key)
     chips.push({ id: 'field', label: t('chip_field', { field: d?.label || filter.field.key, op: t(`f_op_${filter.field.op}` as Key), v: filter.field.op === 'set' || filter.field.op === 'not_set' ? '' : filter.field.value }).trim(), clear: () => setFilter(f => ({ ...f, field: null })) })
   }
+  chips.push(...insightChips)
 
   const columns: Column<Row>[] = [
     ...(access.canEdit ? [{
@@ -292,10 +306,10 @@ export default function CrmContactsPage() {
       key: 'customer', header: t('col_customer'),
       cell: r => (
         <Link href={`/dashboard/crm/contacts/${r.id}`} onClick={e => e.stopPropagation()} className="flex min-w-0 items-center gap-3" aria-label={t('open', { name: contactName(r) })}>
-          <Avatar name={r.name || r.phone} size="sm" />
+          <Avatar name={contactName(r)} size="sm" />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium text-ink" dir="auto">{r.name || tc('no_name')}</span>
-            <span className="block truncate text-xs text-muted tabular" dir="ltr">+{r.phone}</span>
+            {phoneText(r.phone) && <span className="block truncate text-xs text-muted tabular" dir="ltr">{phoneText(r.phone)}</span>}
             <span className="mt-1 flex items-center gap-1.5 sm:hidden"><StageBadge stage={r.lifecycle_stage} size="sm" />{plan.allowScoring && <ScorePill score={r.lead_score || 0} />}</span>
           </span>
         </Link>
@@ -394,10 +408,11 @@ export default function CrmContactsPage() {
             <span className="px-1 text-sm font-semibold text-ink tabular">{t('n_selected', { n: fmtNumber(selCount) })}</span>
             <Dropdown label={t('bulk_stage')} align="start"
               trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-btn border border-line px-3 text-[13px] font-medium text-ink hover:border-line-strong"><FlagIcon className="h-4 w-4" aria-hidden="true" />{t('bulk_stage')}</span>}
-              items={LIFECYCLE_STAGES.map(s => ({ label: tc(`stage_${s}` as CrmKey), onClick: () => runBulk({ action: 'set_lifecycle', stage: s }), disabled: busy }))} />
+              items={LIFECYCLE_STAGES.map(s => ({ label: lcl(s, tc(`stage_${s}` as CrmKey)), onClick: () => runBulk({ action: 'set_lifecycle', stage: s }), disabled: busy }))} />
             <Dropdown label={t('bulk_owner')} align="start"
               trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-btn border border-line px-3 text-[13px] font-medium text-ink hover:border-line-strong"><UserPlusIcon className="h-4 w-4" aria-hidden="true" />{t('bulk_owner')}</span>}
               items={[{ label: tc('unassigned'), onClick: () => runBulk({ action: 'set_owner', owner_id: null }) }, ...people.map(p => ({ label: p.id === me ? tc('me_suffix', { name: p.name }) : p.name, onClick: () => runBulk({ action: 'set_owner', owner_id: p.id }), disabled: busy }))]} />
+            {!allMatching && <BranchBulkMenu ids={Array.from(selected)} disabled={busy} onDone={clearSel} />}
             <Dropdown label={t('bulk_field')} align="start"
               trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-btn border border-line px-3 text-[13px] font-medium text-ink hover:border-line-strong"><EllipsisHorizontalIcon className="h-4 w-4" aria-hidden="true" /></span>}
               items={[

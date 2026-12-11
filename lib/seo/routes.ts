@@ -30,6 +30,7 @@ const STATIC_ROUTES: SeoRoute[] = [
   { path: '/features', label: 'Features', priority: '0.9', changefreq: 'weekly', kind: 'page' },
   { path: '/pricing', label: 'Pricing', priority: '0.9', changefreq: 'weekly', kind: 'page' },
   { path: '/integrations', label: 'Integrations', priority: '0.9', changefreq: 'weekly', kind: 'page' },
+  { path: '/migrate', label: 'Migration service', priority: '0.7', changefreq: 'monthly', kind: 'page' },
   { path: '/about', label: 'About Us', priority: '0.7', changefreq: 'monthly', kind: 'page' },
   { path: '/support', label: 'Support', priority: '0.7', changefreq: 'monthly', kind: 'page' },
   { path: '/blog', label: 'Blog Index', priority: '0.8', changefreq: 'weekly', kind: 'page' },
@@ -44,13 +45,13 @@ const STATIC_ROUTES: SeoRoute[] = [
 
 /** Every indexable public page of the marketing site (docs excluded: they have their own URLs per language). */
 export const SEO_ROUTES: SeoRoute[] = [
-  ...STATIC_ROUTES.slice(0, 7),
+  ...STATIC_ROUTES.slice(0, 8),
   ...posts.map(p => ({
     path: '/blog/' + p.slug, label: 'Blog: ' + p.title, priority: '0.8', changefreq: 'monthly' as const,
     lastmod: isoDate(p.date), image: p.image, kind: 'post' as const,
     langs: SEO_LANGS.filter(l => isFullTranslation(p.slug, l, p.content)),
   })),
-  ...STATIC_ROUTES.slice(7),
+  ...STATIC_ROUTES.slice(8),
 ]
 
 export const isSeoRoutePath = (path: string) => SEO_ROUTES.some(r => r.path === path)

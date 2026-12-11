@@ -62,7 +62,8 @@ export function hashApiKey(key: string): string {
 // ── API key permissions ───────────────────────────────────────────────────────
 // Names stored in api_keys.permissions. 'contacts' (the old default) grants
 // both contacts:read and contacts:write; contacts:write implies read.
-export const API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write'] as const
+// 'hooks' (crm/channels #103): manage Zapier / Make REST-hook subscriptions and read trigger samples.
+export const API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write', 'hooks'] as const
 /** Scopes that existed before the CRM: a key holding all of these keeps counting as full-scope. */
 const CORE_API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp'] as const
 export type ApiKeyPermission = typeof API_KEY_PERMISSIONS[number]
@@ -261,7 +262,7 @@ export async function authenticateApiKey(
   }
 
   const headerCandidate = key || bearer
-  if (headerCandidate) return withAddonUsage(req, await lookupApiKey(headerCandidate))
+  if (headerCandidate) return withAddonUsage(req, await apiKeyIpGate(req, await lookupApiKey(headerCandidate)))
 
   const legacy = legacyKey(req, !!opts.allowBody)
   if (!legacy) {
@@ -275,7 +276,22 @@ export async function authenticateApiKey(
   }
   if (!queryApiKeyAllowed()) return null
   console.warn(`[api-key] DEPRECATED: API key sent in the query string/body on ${opts.route || req.url?.split('?')[0]} — send it in the X-API-Key header instead`)
-  return withAddonUsage(req, await lookupApiKey(legacy))
+  return withAddonUsage(req, await apiKeyIpGate(req, await lookupApiKey(legacy)))
+}
+
+/**
+ * Account IP allow-list applied to API keys (governance #101): only when the
+ * owner turned the list on AND chose to apply it to the API. Otherwise (the
+ * default) the key works from anywhere, as before.
+ */
+async function apiKeyIpGate(req: NextApiRequest, auth: ApiKeyAuth | null): Promise<ApiKeyAuth | null> {
+  if (!auth) return null
+  try {
+    const { apiIpAllowed } = await import('./governance/guard')
+    return (await apiIpAllowed(req, auth.userId)) ? auth : null
+  } catch {
+    return auth
+  }
 }
 
 /** Records X-WABEK-Client (WordPress / WHMCS add-on version) for key-authenticated calls. */

@@ -3,7 +3,7 @@
     "name": "WABEK",
     "slug": "wabek",
     "scheme": "wabek",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -17,7 +17,9 @@
         "ITSAppUsesNonExemptEncryption": false,
         "LSApplicationQueriesSchemes": [
           "whatsapp"
-        ]
+        ],
+        "NSLocationWhenInUseUsageDescription": "WABEK uses your location to check in at customer visits and plan your route.",
+        "NSCameraUsageDescription": "WABEK uses the camera to take photos during customer visits and to scan warranty serial numbers and QR codes."
       },
       "entitlements": {}
     },
@@ -32,7 +34,10 @@
       "permissions": [
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -64,7 +69,21 @@
           "mode": "production"
         }
       ],
-      "expo-iap"
+      "expo-iap",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "WABEK uses your location to check in at customer visits and plan your route."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "WABEK uses the camera to take photos during customer visits and to scan warranty serial numbers and QR codes.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "extra": {
       "apiUrl": "https://waabek.com",

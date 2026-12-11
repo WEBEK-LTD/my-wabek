@@ -1,0 +1,10 @@
+{
+  "verification": {
+    "condition": "{{false}}"
+  },
+  "respond": {
+    "status": 200,
+    "body": "{\"ok\":true}"
+  },
+  "output": "{{body}}"
+}

@@ -41,6 +41,11 @@ export interface Conversation {
   assigned_user: { id: string; name: string | null; email: string } | null
   last_message: LastMessage | null
   whatsapp_instances: Pick<Instance, 'id' | 'phone_number' | 'display_name' | 'instance_type' | 'type'> | null
+  /** Unified inbox (server migration 250): 'whatsapp' or instagram / messenger / telegram / sms / email. */
+  channel?: string | null
+  channel_account_id?: string | null
+  channel_account?: { id: string; channel: string; name: string } | null
+  channel_identity?: { display_name: string | null; username: string | null; external_id: string } | null
 }
 
 export interface Message {
@@ -55,6 +60,8 @@ export interface Message {
   media_url?: string | null
   media_mime_type?: string | null
   media_filename?: string | null
+  /** Channel extras, e.g. the email subject (meta.subject). */
+  meta?: Record<string, unknown> | null
   /** client-only: optimistic message still sending / failed */
   local?: 'sending' | 'failed'
 }

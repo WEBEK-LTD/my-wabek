@@ -119,6 +119,7 @@ export function normalizeFieldValue(def: Pick<FieldDefinition, 'type' | 'options
 
 export const SCORE_RULE_KEYS = [
   'inbound_message', 'recent_reply', 'campaign_read', 'link_click', 'store_order', 'has_email', 'customer_stage', 'opted_out',
+  'ai_buying_intent', // CRM AI (lib/ai-crm): buying intent of the latest conversation — high = full points, medium = half
 ] as const
 export type ScoreRuleKey = (typeof SCORE_RULE_KEYS)[number]
 
@@ -137,6 +138,7 @@ export const DEFAULT_SCORE_RULES: ScoreRules = {
   has_email:       { points: 5, cap: 5, enabled: true },
   customer_stage:  { points: 10, cap: 10, enabled: true },  // lifecycle is customer / repeat / VIP
   opted_out:       { points: -40, cap: 40, enabled: true }, // unsubscribed from messages
+  ai_buying_intent: { points: 15, cap: 15, enabled: true }, // AI: high buying intent (medium = half)
 }
 
 const clampInt = (v: unknown, min: number, max: number, def: number) => {
@@ -169,6 +171,8 @@ export interface EngagementSignals {
   lifecycle: string | null
   optedOut: boolean
   blocked: boolean
+  /** Buying intent of the latest AI conversation analysis (lib/ai-crm), when any. */
+  aiIntent?: 'none' | 'low' | 'medium' | 'high' | null
 }
 
 export interface ScoreLine { rule: ScoreRuleKey; count: number; points: number }
@@ -186,6 +190,7 @@ export function computeLeadScore(s: EngagementSignals, rules: ScoreRules = DEFAU
     has_email: s.hasEmail ? 1 : 0,
     customer_stage: s.lifecycle === 'customer' || s.lifecycle === 'repeat' || s.lifecycle === 'vip' ? 1 : 0,
     opted_out: s.optedOut ? 1 : 0,
+    ai_buying_intent: s.aiIntent === 'high' || s.aiIntent === 'medium' ? 1 : 0,
   }
   let total = 0
   for (const k of SCORE_RULE_KEYS) {
@@ -196,7 +201,7 @@ export function computeLeadScore(s: EngagementSignals, rules: ScoreRules = DEFAU
       const raw = counts[k] * r.points
       pts = r.points >= 0 ? Math.min(raw, r.cap) : Math.max(raw, -r.cap)
     } else {
-      pts = r.points
+      pts = k === 'ai_buying_intent' && s.aiIntent === 'medium' ? Math.round(r.points / 2) : r.points
     }
     if (pts === 0) continue
     breakdown.push({ rule: k, count: counts[k], points: pts })
@@ -427,11 +432,24 @@ export interface CrmFilter {
   scoreMin: number | null
   scoreMax: number | null
   field: { key: string; op: FieldOp; value: string } | null
+  // CRM insights & B2B (crm/insights-b2b; migrations 230, 231, 233)
+  /** RFM segments (any of). */
+  rfm: string[]
+  /** Churn risk at least (0–100). */
+  churnMin: number | null
+  /** Company id or 'none'. */
+  company: string | null
+  /** Branch id or 'none'. */
+  branch: string | null
 }
 
 export const EMPTY_FILTER: CrmFilter = {
   search: '', tags: [], status: null, lifecycle: [], source: [], owner: null, scoreMin: null, scoreMax: null, field: null,
+  rfm: [], churnMin: null, company: null, branch: null,
 }
+
+const RFM_IDS: readonly string[] = ['champions', 'loyal', 'potential_loyalists', 'new_customers', 'promising', 'need_attention',
+  'about_to_sleep', 'at_risk', 'cant_lose', 'hibernating', 'lost']
 
 const strOf = (v: unknown): string => (Array.isArray(v) ? strOf(v[0]) : typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
 const listOf = (v: unknown): string[] =>
@@ -466,6 +484,10 @@ export function parseCrmFilter(src: Record<string, unknown> | null | undefined):
     scoreMin: num(s.scoreMin ?? s.score_min),
     scoreMax: num(s.scoreMax ?? s.score_max),
     field,
+    rfm: Array.from(new Set(listOf(s.rfm).filter(x => RFM_IDS.includes(x)))),
+    churnMin: num(s.churnMin ?? s.churn_min),
+    company: strOf(s.company) === 'none' || isUuidLike(strOf(s.company)) ? strOf(s.company) : null,
+    branch: strOf(s.branch) === 'none' || isUuidLike(strOf(s.branch)) ? strOf(s.branch) : null,
   }
 }
 
@@ -481,10 +503,15 @@ export function crmFilterParams(f: CrmFilter): Record<string, string> {
   if (f.scoreMin !== null) p.score_min = String(f.scoreMin)
   if (f.scoreMax !== null) p.score_max = String(f.scoreMax)
   if (f.field) { p.field_key = f.field.key; p.field_op = f.field.op; p.field_value = f.field.value }
+  if (f.rfm?.length) p.rfm = f.rfm.join(',')
+  if (f.churnMin !== null && f.churnMin !== undefined) p.churn_min = String(f.churnMin)
+  if (f.company) p.company = f.company
+  if (f.branch) p.branch = f.branch
   return p
 }
 
 export function countActiveFilters(f: CrmFilter): number {
   return (f.search ? 1 : 0) + (f.tags.length ? 1 : 0) + (f.status ? 1 : 0) + (f.lifecycle.length ? 1 : 0)
     + (f.source.length ? 1 : 0) + (f.owner ? 1 : 0) + (f.scoreMin !== null || f.scoreMax !== null ? 1 : 0) + (f.field ? 1 : 0)
+    + (f.rfm?.length ? 1 : 0) + (f.churnMin !== null && f.churnMin !== undefined ? 1 : 0) + (f.company ? 1 : 0) + (f.branch ? 1 : 0)
 }

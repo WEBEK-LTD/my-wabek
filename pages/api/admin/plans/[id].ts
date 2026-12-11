@@ -7,6 +7,20 @@ import { GROWTH_FEATURES, GROWTH_LIMITS, GROWTH_PLAN_FIELDS } from '@/lib/growth
 import { SUPPORT_FEATURES, SUPPORT_LIMITS, SUPPORT_PLAN_FIELDS } from '@/lib/crm-support/plan-fields'
 import { NH_PLAN_FEATURES, NH_PLAN_LIMITS, NH_PLAN_FIELDS } from '@/lib/number-health/plan-fields'
 import { APPT_PLAN_FEATURES, APPT_PLAN_LIMITS, APPT_PLAN_FIELDS } from '@/lib/appointments/plan-fields'
+import { REPORT_PLAN_FEATURES, REPORT_PLAN_LIMITS, REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
+import { CH_PLAN_FEATURES, CH_PLAN_LIMITS, CH_PLAN_FIELDS } from '@/lib/channels/plan-fields'
+import { ONBOARDING_PLAN_FEATURES, ONBOARDING_PLAN_LIMITS, ONBOARDING_PLAN_FIELDS } from '@/lib/onboarding/plan-fields'
+import { AI_PLAN_FEATURES, AI_PLAN_LIMITS, AI_PLAN_FIELDS } from '@/lib/ai-crm/plan-fields'
+import { GOV_PLAN_FEATURES, GOV_PLAN_LIMITS, GOV_PLAN_FIELDS } from '@/lib/governance/plan-fields'
+import { AUTO_PLAN_FEATURES, AUTO_PLAN_LIMITS, AUTO_PLAN_FIELDS } from '@/lib/crm-automation/plan-fields'
+import { IB_PLAN_FEATURES, IB_PLAN_LIMITS, IB_PLAN_FIELDS } from '@/lib/insights/plan-fields'
+import { DELIVERY_PLAN_FEATURES, DELIVERY_PLAN_LIMITS, DELIVERY_PLAN_FIELDS } from '@/lib/delivery/plan-fields'
+import { EXT_PORTAL_PLAN_FEATURES, EXT_PORTAL_PLAN_LIMITS, EXT_PORTAL_PLAN_FIELDS } from '@/lib/portal/plan-fields'
+import { JOURNEY_PLAN_FEATURES, JOURNEY_PLAN_LIMITS, JOURNEY_PLAN_FIELDS } from '@/lib/journeys/plan-fields'
+import { PG_PLAN_FEATURES, PG_PLAN_LIMITS, PG_PLAN_FIELDS } from '@/lib/platform-growth/plan-fields'
+import { FIELD_PLAN_FEATURES, FIELD_PLAN_LIMITS, FIELD_PLAN_FIELDS } from '@/lib/field-team/plan-fields'
+import { VV_PLAN_FEATURES, VV_PLAN_LIMITS, VV_PLAN_FIELDS } from '@/lib/voice-video/plan-fields'
+import { MIGRATION_PLAN_FEATURES, MIGRATION_PLAN_LIMITS, MIGRATION_PLAN_FIELDS } from '@/lib/migration/plan-fields'
 
 // Columns an admin may edit through this endpoint.
 export const PLAN_EDITABLE_FIELDS = [
@@ -25,13 +39,29 @@ export const PLAN_EDITABLE_FIELDS = [
   ...SUPPORT_PLAN_FIELDS, // CRM support & documents (migration 166)
   ...NH_PLAN_FIELDS, // Number health & send quality (migration 130)
   ...APPT_PLAN_FIELDS, // CRM scheduling (migration 170)
+  ...REPORT_PLAN_FIELDS, // CRM reports (migration 203)
+  ...CH_PLAN_FIELDS, // CRM channels wave (migration 259)
+  ...ONBOARDING_PLAN_FIELDS, // Onboarding, lead capture, chat widget, WhatsApp Flows (migration 213)
+  ...AI_PLAN_FIELDS, // CRM AI (migration 220)
+  ...GOV_PLAN_FIELDS, // Governance & security (migration 241)
+  ...AUTO_PLAN_FIELDS, // CRM automation (migration 190)
+  ...IB_PLAN_FIELDS, // CRM insights & B2B (migration 239)
+  ...DELIVERY_PLAN_FIELDS, // Own delivery (migration 260)
+  ...EXT_PORTAL_PLAN_FIELDS, // Chrome extension + customer portal (migration 270)
+  ...JOURNEY_PLAN_FIELDS, // CRM journeys, sandbox, landing pages (migration 282)
+  ...PG_PLAN_FIELDS, // Platform growth (migration 295)
+  ...FIELD_PLAN_FIELDS, // Field team (migration 305)
+  ...VV_PLAN_FIELDS, // CRM voice & video (migration 310)
+  ...MIGRATION_PLAN_FIELDS, // migration service (321)
 ] as const
 
 const NUMERIC = new Set(['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns',
   'max_team_members', 'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts',
-  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', ...GROWTH_LIMITS, 'max_crm_custom_fields', 'max_crm_saved_views', ...SUPPORT_LIMITS, ...NH_PLAN_LIMITS, ...APPT_PLAN_LIMITS])
+  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', 'max_crm_custom_fields', 'max_crm_saved_views',
+  ...GROWTH_LIMITS, ...SUPPORT_LIMITS, ...NH_PLAN_LIMITS, ...APPT_PLAN_LIMITS, ...REPORT_PLAN_LIMITS, ...CH_PLAN_LIMITS, ...ONBOARDING_PLAN_LIMITS, ...AI_PLAN_LIMITS, ...GOV_PLAN_LIMITS, ...AUTO_PLAN_LIMITS, ...IB_PLAN_LIMITS, ...DELIVERY_PLAN_LIMITS, ...EXT_PORTAL_PLAN_LIMITS, ...JOURNEY_PLAN_LIMITS, ...PG_PLAN_LIMITS, ...FIELD_PLAN_LIMITS, ...VV_PLAN_LIMITS, ...MIGRATION_PLAN_LIMITS])
 const BOOLEAN = new Set(['allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
-  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', ...GROWTH_FEATURES, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_FEATURES, ...NH_PLAN_FEATURES, ...APPT_PLAN_FEATURES])
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring',
+  ...GROWTH_FEATURES, ...SUPPORT_FEATURES, ...NH_PLAN_FEATURES, ...APPT_PLAN_FEATURES, ...REPORT_PLAN_FEATURES, ...CH_PLAN_FEATURES, ...ONBOARDING_PLAN_FEATURES, ...AI_PLAN_FEATURES, ...GOV_PLAN_FEATURES, ...AUTO_PLAN_FEATURES, ...IB_PLAN_FEATURES, ...DELIVERY_PLAN_FEATURES, ...EXT_PORTAL_PLAN_FEATURES, ...JOURNEY_PLAN_FEATURES, ...PG_PLAN_FEATURES, ...FIELD_PLAN_FEATURES, ...VV_PLAN_FEATURES, ...MIGRATION_PLAN_FEATURES])
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res)

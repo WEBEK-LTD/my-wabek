@@ -7,6 +7,8 @@ import { C } from '@/lib/theme'
 import { type Conversation, isCloud } from '@/lib/types'
 import { rememberConversation, unreadCount } from '@/lib/convCache'
 import { Avatar, T } from './ui'
+import { channelOf, type Insight } from '@/lib/inbox/logic'
+import { ChannelBadge, InsightBadges } from './inbox/Bits'
 
 export function mediaLabel(type: string | null | undefined): Key | null {
   switch (type) {
@@ -19,10 +21,13 @@ export function mediaLabel(type: string | null | undefined): Key | null {
   }
 }
 
-export function ConversationRow({ c, last, compact }: { c: Conversation; last?: boolean; compact?: boolean }) {
+export function ConversationRow({ c, last, compact, insight }: { c: Conversation; last?: boolean; compact?: boolean; insight?: Insight | null }) {
   const { t, fmtRelative } = useI18n()
   const { me } = useAuth()
-  const name = c.contacts?.name || c.contacts?.phone || '—'
+  const channel = channelOf(c)
+  // Contacts first met on Instagram / Messenger / Telegram / email carry a placeholder phone ("x-ig-…").
+  const phone = /^x-[a-z]{2,3}-/.test(c.contacts?.phone || '') ? '' : c.contacts?.phone || ''
+  const name = c.contacts?.name || c.channel_identity?.display_name || (c.channel_identity?.username ? `@${c.channel_identity.username}` : '') || phone || '—'
   const lm = c.last_message
   const ml = mediaLabel(lm?.type)
   const preview = (lm?.direction === 'outbound' ? t('you_prefix') : '') + (lm?.content?.trim() || (ml ? t(ml) : ''))
@@ -42,7 +47,7 @@ export function ConversationRow({ c, last, compact }: { c: Conversation; last?: 
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <T w="semibold" size={14.5} numberOfLines={1} style={{ flexShrink: 1 }}>{name}</T>
-          {inst && !compact ? (
+          {channel !== 'whatsapp' && !compact ? <ChannelBadge channel={channel} small /> : inst && !compact ? (
             <View style={{ height: 18, paddingHorizontal: 6, borderRadius: 6, justifyContent: 'center', backgroundColor: isCloud(inst) ? C.blueBg : C.chip }}>
               <T w="bold" size={10} color={isCloud(inst) ? C.blue : C.chipInk} style={{ lineHeight: 14 }} numberOfLines={1}>{inst.display_name || inst.phone_number || ''}</T>
             </View>
@@ -58,8 +63,9 @@ export function ConversationRow({ c, last, compact }: { c: Conversation; last?: 
             </View>
           ) : null}
         </View>
-        {!compact && (c.assigned_user || (c.contacts?.tags || []).length) ? (
+        {!compact && (c.assigned_user || (c.contacts?.tags || []).length || insight?.sentiment || insight?.intent) ? (
           <View style={{ flexDirection: 'row', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
+            <InsightBadges insight={insight} />
             {(c.contacts?.tags || []).slice(0, 2).map(tag => (
               <View key={tag} style={{ height: 20, paddingHorizontal: 8, borderRadius: 10, backgroundColor: C.warningBg, justifyContent: 'center' }}>
                 <T w="semibold" size={11} color={C.warning} style={{ lineHeight: 15 }}>{tag}</T>

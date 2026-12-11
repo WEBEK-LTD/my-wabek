@@ -11,8 +11,11 @@ import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
 import { ConversationDeals } from '@/components/crm/ConversationDeals'
+import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import ConversationTickets from '@/components/crm-support/tickets/ConversationTickets'
 import { InboxCommercePanel } from '@/components/commerce/InboxCommercePanel'
+import { ContactChannels } from '@/components/channels/ContactChannels'
+import { displayPhone } from '@/lib/channels/types'
 
 export interface CustomerPanelProps {
   conv: any
@@ -27,6 +30,8 @@ export interface CustomerPanelProps {
   readOnly?: boolean
   onUpdate: (updates: Record<string, unknown>) => void
   onClose: () => void
+  /** Unified inbox: open (or load) another conversation of this contact, e.g. one started on SMS / email. */
+  onOpenConversation?: (conversationId: string, contactId: string) => void
   className?: string
 }
 
@@ -93,9 +98,9 @@ export function CustomerPanel(p: CustomerPanelProps) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Contact */}
         <div className="flex flex-col items-center gap-2 border-b border-line-soft bg-deep-hero px-5 pb-5 pt-6 text-center">
-          <Avatar name={contact.name || contact.phone} size="xl" />
+          <Avatar name={contact.name || displayPhone(contact.phone) || contact.email} size="xl" />
           <p className="mt-1 text-base font-semibold text-deep-ink" dir="auto">{contact.name || t('unknown')}</p>
-          {contact.phone && <p className="tabular text-sm text-deep-muted" dir="ltr">{contact.phone}</p>}
+          {displayPhone(contact.phone) && <p className="tabular text-sm text-deep-muted" dir="ltr">{displayPhone(contact.phone)}</p>}
           <div className="flex flex-wrap justify-center gap-1.5">
             {contact.opted_out && <Badge tone="warning" size="sm">{t('opted_out')}</Badge>}
             {contact.is_blocked && <Badge tone="danger" size="sm">{t('blocked')}</Badge>}
@@ -110,7 +115,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
         <Section title={t('contact')}>
           {p.contactLoading ? <Skeleton lines={2} /> : (
             <ul className="flex flex-col gap-2.5 text-sm">
-              <li className="flex items-center gap-2.5"><PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="tabular truncate text-ink" dir="ltr">{contact.phone || '—'}</span></li>
+              <li className="flex items-center gap-2.5"><PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="tabular truncate text-ink" dir="ltr">{displayPhone(contact.phone) || '—'}</span></li>
               <li className="flex items-center gap-2.5"><EnvelopeIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="truncate text-ink" dir="ltr">{contact.email || '—'}</span></li>
               {inbox && (
                 <li className="flex items-center gap-2.5"><InboxIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="truncate text-ink">{inbox.display_name || <bdi dir="ltr">{inbox.phone_number}</bdi>}</span></li>
@@ -119,7 +124,11 @@ export function CustomerPanel(p: CustomerPanelProps) {
           )}
         </Section>
 
+        {contact.id && <ContactChannels contactId={contact.id} activeAccountId={p.conv.channel_account_id || null} readOnly={ro} onOpenConversation={p.onOpenConversation} />}
+
         <ConversationDeals contact={contact.id ? contact : null} conversationId={p.conv.id || null} />
+        {/* CRM AI: mood, buying intent, summary + next step, values found in the chat (crm/ai) */}
+        {contact.id && <ContactAiCard bare compact contactId={contact.id} instanceId={p.conv.instance_id} canEdit={!ro} />}
 
         <Section title={t('conversation')}>
           <Field label={t('status')}>

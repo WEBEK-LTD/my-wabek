@@ -4,6 +4,7 @@ import { FIELD_KEY_RE, isContactSource, isLifecycleStage, isUuidLike, normalizeF
 import { recordContactSource } from '@/lib/crm/source'
 import { crmDbError, isAccountPerson, setLifecycle, str } from '@/lib/crm/server'
 import { publicContact, v1Crm } from '@/lib/crm/v1'
+import { apiRecordScope, rowInScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 /**
  * GET   /api/v1/crm/contacts/:idOrPhone → { contact, fields }
@@ -31,6 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { data: contact, error } = await q.maybeSingle()
   if (error) return crmDbError(res, error, 'v1 contact')
   if (!contact) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
+  if (!rowInScope(await apiRecordScope(ctx.auth), contact, SCOPE_COLUMNS.contact)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
 
   const { data: defs, error: dErr } = await db.from('crm_field_definitions').select('key, label, type, options, currency').eq('user_id', ownerId).order('position')
   if (dErr) return crmDbError(res, dErr, 'v1 fields')

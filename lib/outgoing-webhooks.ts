@@ -41,6 +41,10 @@ export const WEBHOOK_EVENTS = [
   'deal.stage_changed',
   'deal.won',
   'deal.lost',
+  // Zapier / Make triggers (crm/channels #103) — emitted by commerce, support desk and scheduling
+  'order.paid',
+  'ticket.created',
+  'appointment.booked',
 ] as const
 
 export type WebhookEvent = typeof WEBHOOK_EVENTS[number]

@@ -3,18 +3,22 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { safeEqual } from '@/lib/security'
 import { uploadMediaBuffer, parseDataUrl } from '@/lib/media-storage'
 import { isValidInstanceId } from '@/lib/wa-web'
+import { crmAutomationInbound } from '@/lib/crm-automation/inbound'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected } from '@/lib/notifications'
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
+import { captureSharedLocation } from '@/lib/field-team/geo'
 import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { crmInbound } from '@/lib/crm-support/inbound'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
+import { queuePhoto } from '@/lib/insights/photo'
 import { recordContactSource } from '@/lib/crm/source'
+import { aiInboundObserve } from '@/lib/ai-crm/inbound'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -125,6 +129,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           console.log(`[wa-web-events] skip newsletter/broadcast from=${data.from}`)
           break
         }
+        // WhatsApp groups (#109): '…@g.us' messages go to the group inbox when the plan has it (lib/wa-groups).
+        if (typeof data.from === 'string' && data.from.endsWith('@g.us') && await (await import('@/lib/wa-groups/inbound')).handleWaGroupInbound(instanceId, data)) break
 
         const { data: instance, error: instErr } = await db.from('whatsapp_instances').select('*').eq('id', instanceId).maybeSingle()
         if (!instance) {
@@ -228,6 +234,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           console.error('[wa-web-events] conversation upsert error:', e?.message)
         }
 
+        // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
+        await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: msgErr ? null : savedId, type: data.type || 'text', mediaUrl })
+        // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
+        await crmAutomationInbound({ ownerId: instance.user_id, instanceId, contactId, text: data.text || data.caption || null })
+        // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
+        if (data.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: data.location })
+
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
 
@@ -241,6 +254,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           waMessageId: data.messageId || null, messageRowId: msgErr ? null : savedId, type: data.type || 'text',
           text: data.text || data.caption || null, mediaUrl, mimeType: data.mimeType || data.mimetype || null,
         })) break
+        // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
+        if (await queuePhoto({ userId: instance.user_id, instanceId, contactId, from: data.from, messageRowId: msgErr ? null : savedId, type: data.type || 'text', mediaUrl, mimeType: data.mimeType || data.mimetype || null })) break
 
         // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
         if (data.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break
@@ -250,6 +265,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (mightBeCommerce(commerceMsg) && await handleCommerceInbound({
           ...commerceMsg, userId: instance.user_id, instanceId, from: data.from, contactId, contactName: data.pushName || null,
         })) break
+
+        // CRM journeys: a reply a running journey waits for ("wait for reply") goes to that journey only.
+        if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: data.from, text: data.text, contactId })) break
 
         // Bot replies — automation → chatbot → AI, at most one of them
         // answers. Long delays and AI replies that do not fit in the time

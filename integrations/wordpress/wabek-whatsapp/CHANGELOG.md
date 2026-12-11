@@ -2,6 +2,12 @@
 
 All notable changes to the WABEK WhatsApp for WooCommerce plugin.
 
+## 1.3.0 — 2026-12-11
+
+### Added
+- **Website widgets** tab: save the WABEK site key (CRM → Website lead capture → Install) and the plugin loads `https://waabek.com/embed/wabek.js` on every front-end page — floating WhatsApp button, chat widget with WhatsApp hand-off, and lead forms. Works without WooCommerce.
+- `[wabek_form id="FORM_ID"]` shortcode for WABEK lead forms.
+
 ## 1.2.0 — 2026-12-10
 
 ### Added

@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import * as WebBrowser from 'expo-web-browser'
 import Constants from 'expo-constants'
+import { useFieldT } from '@/i18n/field'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { API_URL } from '@/lib/api'
@@ -17,15 +18,28 @@ import type { DashboardStats } from '@/lib/types'
 import { Avatar, Btn, Card, DeepBg, ListRow, Ltr, SectionTitle, T, Toggle, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
+import { useOpsT } from '@/i18n/ops'
+import { useFeatures } from '@/lib/features'
+import { useManager } from '@/lib/ops/useManager'
+import { MenuSection } from '@/components/ops/MenuSection'
+import type { WorkspacesAnswer } from '@/lib/ops/types'
 
 const PREFS_KEY = 'wabek_push_prefs'
 
 type PlanFeatures = { plan: { id: string; name: string } | null; features: { max_messages_month?: number | null } }
 
 export default function Account() {
+  const ft = useFieldT()
   const { t, lang, setLang, fmtDate, fmtNumber } = useI18n()
   const { me, isAdmin, signOut } = useAuth()
   const toast = useToast()
+  const o = useOpsT()
+  const { can } = useFeatures()
+  const { isOwner, isManager } = useManager()
+  // Agency mode: inside a client workspace the plan flags are the client's, so also keep the
+  // switcher while away from home or when client workspaces are linked (owners only).
+  const ws = useApi<WorkspacesAnswer>(isOwner ? '/api/governance/workspaces' : null)
+  const showWorkspaces = isOwner && !ws.data?.member && (can({ feature: 'allow_agency_mode' }) || (!!ws.data?.current && ws.data.current !== ws.data.home?.id) || (ws.data?.clients || []).some(c => c.status === 'active'))
   const plan = useApi<PlanFeatures>('/api/billing/plan-features')
   const stats = useApi<DashboardStats>('/api/dashboard/stats')
   const [bio, setBio] = useState<Biometric>({ available: false, kind: 'face' })
@@ -149,22 +163,53 @@ export default function Account() {
             </LinearGradient>
           </Pressable>
 
-          <SectionTitle>{t('section_account')}</SectionTitle>
-          <Card padded={false} style={{ overflow: 'hidden' }}>
-            <ListRow icon="user" title={t('profile')} onPress={() => router.push('/settings/profile')} />
-            <ListRow icon="users" iconBg={C.violetBg} iconColor={C.violet} title={t('team')} onPress={web('/dashboard/team')} />
-            <ListRow icon="globe" iconBg={C.warningBg} iconColor={C.warning} title={t('language')} value={t('switch_language')} onPress={switchLang} last />
-          </Card>
+          <MenuSection title={t('section_account')} items={[
+            { key: 'profile', icon: 'user', title: t('profile'), onPress: () => router.push('/settings/profile') },
+            { key: 'crm', icon: 'grid', tone: 'blue', title: t('home_crm_title'), subtitle: t('account_crm_sub'), onPress: () => router.push('/crm') },
+            { key: 'team', icon: 'users', tone: 'violet', title: t('team'), onPress: web('/dashboard/team') },
+            { key: 'lang', icon: 'globe', tone: 'warning', title: t('language'), value: t('switch_language'), onPress: switchLang },
+          ]} />
 
-          <SectionTitle>{t('section_security')}</SectionTitle>
-          <Card padded={false} style={{ overflow: 'hidden' }}>
-            <ListRow icon="lock" title={t('change_password')} onPress={() => router.push('/settings/password')} />
-            <ListRow icon="shieldCheck" iconBg={C.successBg} iconColor={C.success} title={t('two_step')} value={twoStep} onPress={() => router.push('/settings/two-step')} />
-            {Platform.OS !== 'web' ? (
-              <ListRow icon="face" iconBg={C.violetBg} iconColor={C.violet} title={t('app_lock', { method })} subtitle={t('app_lock_sub', { method })} right={<Toggle value={lock} onChange={v => void toggleLock(v)} label={t('app_lock', { method })} />} />
-            ) : null}
-            <ListRow icon="devices" iconBg={C.warningBg} iconColor={C.warning} title={t('devices')} onPress={() => router.push('/settings/devices')} last />
-          </Card>
+          {/* Plans & setup (track M4): plan comparison from the real plan columns, setup wizard, industry templates */}
+          <MenuSection title={o('acc_plan_setup')} items={[
+            { key: 'plans', icon: 'card', tone: 'success', title: o('pc_title'), subtitle: plan.data?.plan?.name || t('plan_free'), onPress: () => router.push('/setup/plans') },
+            { key: 'setup', show: isManager, icon: 'flag', title: o('st_title'), subtitle: o('st_sub'), onPress: () => router.push('/setup') },
+            { key: 'templates', show: can({ feature: 'allow_industry_templates' }), icon: 'template', tone: 'violet', title: o('tp_title'), subtitle: o('tp_sub'), onPress: () => router.push('/templates') },
+          ]} />
+
+          {/* Field team (crm/field-team): visits that work offline, challenges, business card, warranty, kiosks */}
+          <MenuSection title={ft('field_menu')} items={[
+            { key: 'visits', show: can({ feature: 'allow_field_map', perm: 'field_team' }), icon: 'flag', title: ft('field_menu'), subtitle: ft('field_menu_sub'), onPress: () => router.push('/visits') },
+            { key: 'challenges', show: can({ feature: 'allow_team_challenges', perm: 'field_team' }), icon: 'star', tone: 'warning', title: ft('challenges_menu'), onPress: () => router.push('/challenges') },
+            { key: 'card', show: can({ feature: 'allow_business_cards', perm: 'field_team' }), icon: 'card', tone: 'blue', title: o('bc_title'), subtitle: o('bc_menu_sub'), onPress: () => router.push('/card') },
+            { key: 'warranty', show: can({ feature: 'allow_warranty_labels', perm: 'field_team' }), icon: 'scan', tone: 'success', title: o('wr_title'), subtitle: o('wr_menu_sub'), onPress: () => router.push('/warranty') },
+            { key: 'kiosk', show: can({ feature: 'allow_kiosk', perm: 'field_team' }), icon: 'tablet', tone: 'violet', title: o('ks_title'), onPress: () => router.push('/kiosk') },
+          ]} />
+
+          {/* Voice & video, sending quality, support desk results (track M4) */}
+          <MenuSection title={o('acc_channels')} items={[
+            { key: 'calls', show: can({ feature: 'allow_voice_bot', perm: 'voice_video' }), icon: 'call', tone: 'blue', title: o('calls_title'), subtitle: o('calls_menu_sub'), onPress: () => router.push('/calls') },
+            { key: 'videos', show: can({ feature: 'allow_ai_videos', perm: 'voice_video' }), icon: 'video', tone: 'violet', title: o('videos_title'), onPress: () => router.push('/videos') },
+            { key: 'health', show: can({ feature: 'allow_number_health', perm: 'send_quality' }), icon: 'pulse', tone: 'success', title: o('nh_title'), subtitle: o('nh_sub'), onPress: () => router.push('/number-health') },
+            { key: 'csat', show: can({ feature: 'allow_csat', perm: 'support' }), icon: 'smile', tone: 'warning', title: o('cs_title'), onPress: () => router.push('/support-desk/csat') },
+          ]} />
+
+          <MenuSection title={t('section_security')} items={[
+            { key: 'password', icon: 'lock', title: t('change_password'), onPress: () => router.push('/settings/password') },
+            { key: 'two-step', icon: 'shieldCheck', tone: 'success', title: t('two_step'), value: twoStep, onPress: () => router.push('/settings/two-step') },
+            { key: 'lock', show: Platform.OS !== 'web', icon: 'face', tone: 'violet', title: t('app_lock', { method }), subtitle: t('app_lock_sub', { method }), right: <Toggle value={lock} onChange={v => void toggleLock(v)} label={t('app_lock', { method })} /> },
+            { key: 'sessions', icon: 'key', tone: 'warning', title: o('ss_title'), subtitle: o('ss_menu_sub'), onPress: () => router.push('/security/sessions') },
+            { key: 'devices', icon: 'devices', tone: 'blue', title: t('devices'), onPress: () => router.push('/settings/devices') },
+            { key: 'workspaces', show: showWorkspaces, icon: 'swap', tone: 'violet', title: o('ws_title'), subtitle: o('ws_menu_sub'), onPress: () => router.push('/security/workspaces') },
+          ]} />
+
+          {/* Governance (crm/governance): read-only audit trail and privacy; backups and recycle bin for owner / team admins */}
+          <MenuSection title={o('acc_governance')} items={[
+            { key: 'audit', show: can({ feature: 'allow_audit_log', perm: 'governance' }), icon: 'list', tone: 'violet', title: o('au_title'), subtitle: o('au_sub'), onPress: () => router.push('/audit') },
+            { key: 'privacy', show: can({ feature: 'allow_privacy_center', perm: 'governance' }), icon: 'shield', tone: 'success', title: o('pv_title'), subtitle: o('pv_menu_sub'), onPress: () => router.push('/privacy') },
+            { key: 'backups', show: isManager && can({ feature: 'allow_backups' }), icon: 'database', tone: 'blue', title: o('bk_title'), onPress: () => router.push('/security/backups') },
+            { key: 'bin', show: isManager && can({ feature: 'allow_backups' }), icon: 'restore', tone: 'warning', title: o('rb_title'), subtitle: o('rb_menu_sub'), onPress: () => router.push('/security/recycle-bin') },
+          ]} />
 
           <SectionTitle>{t('section_notifications')}</SectionTitle>
           <Card padded={false} style={{ overflow: 'hidden' }}>

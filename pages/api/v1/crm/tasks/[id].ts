@@ -3,6 +3,7 @@ import { isUuidLike } from '@/lib/crm/core'
 import { accountPeople, crmDbError, str } from '@/lib/crm/server'
 import { checkTaskLinks, taskPatchSchema } from '@/lib/crm/tasks'
 import { publicTask, v1Crm } from '@/lib/crm/v1'
+import { apiOutOfScope } from '@/lib/governance/scope'
 
 /** GET / PATCH / DELETE /api/v1/crm/tasks/:id — PATCH takes any task field and status (open|done|cancelled). */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -10,6 +11,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   const id = str(req.query.id)
+  if (isUuidLike(id) && await apiOutOfScope(ctx.auth, 'task', id)) return res.status(404).json({ error: 'Task not found', code: 'not_found' })
   if (!isUuidLike(id)) return res.status(404).json({ error: 'Task not found', code: 'not_found' })
   const { data: task, error } = await db.from('crm_tasks').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (error) return crmDbError(res, error, 'v1 task')

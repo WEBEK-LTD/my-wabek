@@ -993,3 +993,34 @@ msgstr "عندها تُضبط الرسالة ومدة الانتظار من لو
 
 msgid "Send paid orders to WABEK CRM (loyalty points, coupons, referrals, Google review requests)"
 msgstr "إرسال الطلبات المدفوعة إلى إدارة العملاء في WABEK (نقاط الولاء والقسائم والإحالات وطلبات تقييم Google)"
+
+msgid "Website widgets"
+msgstr "أدوات الموقع"
+
+msgid "WhatsApp button, chat widget and forms"
+msgstr "زر واتساب ونافذة الدردشة والنماذج"
+
+msgid "Shows the floating WhatsApp button, the chat widget and your WABEK forms on this website. Set them up in WABEK under CRM → Website lead capture, then paste the site key from its Install tab."
+msgstr "يعرض زر واتساب العائم ونافذة الدردشة ونماذج WABEK على هذا الموقع. اضبطها في WABEK من إدارة العملاء ← التقاط العملاء من الموقع، ثم الصق مفتاح الموقع من تبويب التثبيت."
+
+msgid "Site key"
+msgstr "مفتاح الموقع"
+
+msgid "Leave empty to remove the WABEK script from your website."
+msgstr "اتركه فارغًا لإزالة سكربت WABEK من موقعك."
+
+msgid "Forms"
+msgstr "النماذج"
+
+msgid "Place a form in any page or post with this shortcode. The form ID is shown in WABEK next to each form."
+msgstr "ضع نموذجًا في أي صفحة أو مقالة بهذا الكود المختصر. يظهر معرّف النموذج في WABEK بجانب كل نموذج."
+
+#, php-format
+msgid "Script loaded from %s"
+msgstr "يُحمَّل السكربت من %s"
+
+msgid "WABEK form: the form ID is missing or invalid."
+msgstr "نموذج WABEK: معرّف النموذج مفقود أو غير صالح."
+
+msgid "WABEK form: save your site key in WABEK → Website widgets so the form can load."
+msgstr "نموذج WABEK: احفظ مفتاح الموقع في WABEK ← أدوات الموقع ليظهر النموذج."

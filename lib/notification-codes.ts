@@ -11,6 +11,16 @@ import { isMissingDbObject, warnMissingOnce } from './db-compat'
 export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_failed' | 'reseller_client_payment_failed'
   | 'commerce_low_stock' | 'commerce_out_of_stock' | 'commerce_order_new' | 'commerce_order_paid' | 'commerce_discount_approval'
   | 'crm_task_reminder' | 'crm_task_assigned' | 'crm_mention'
+  | 'reports_weekly' | 'reports_brief' | 'reports_team_brief'
+  | 'google_review_new' | 'google_review_negative'
+  | 'ai_handoff' | 'ai_review_pending'
+  | 'crm_no_reply' | 'crm_no_reply_escalated' | 'crm_lead_assigned' | 'crm_automation_notify' | 'team_chat_mention' | 'team_chat_dm'
+  | 'delivery_assigned' | 'delivery_failed'
+  // field team challenges (lib/field-team/challenges.ts)
+  | 'field_challenge_started' | 'field_challenge_lead' | 'field_challenge_ended' | 'field_reward_pending' | 'field_reward_approved' | 'field_reward_rejected'
+  | 'vv_voice_usage' | 'vv_video_usage'
+  // crm/gaps: customer reply on a portal ticket; delivery job cancelled with its order
+  | 'ticket_customer_reply' | 'delivery_cancelled' | 'migration_request_new'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

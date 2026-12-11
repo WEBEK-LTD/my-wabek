@@ -26,10 +26,12 @@ import { cn } from '@/components/ui/utils'
 import { DASHBOARD_SECTIONS, findActive, isItemLocked } from './nav'
 import { canOpenPath, levelAllows, type PermissionMap } from '@/lib/team-permissions'
 import { NoSymbolIcon } from '@heroicons/react/24/outline'
+import { TrialBanner } from '@/components/platform-growth/trial/TrialBanner'
 import {
   AccountCard, CommandPalette, LanguageMenu, ShellFrame, Sidebar, SubNav,
   ThemeToggle, Topbar, sectionHref, useCommandShortcut,
 } from './AppShell'
+import { WorkspaceSwitcher } from '@/components/governance/WorkspaceSwitcher'
 
 export interface DashboardLayoutProps {
   children: React.ReactNode
@@ -300,7 +302,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
         bleed={isBleed}
         sidebar={sidebar}
         subnav={!hideSubnav && !isBleed ? <SubNav section={(activeSection && sections.find(x => x.id === activeSection.id)) || activeSection} activeItem={activeItem} features={features} isWix={isWix} t={t} /> : null}
-        banner={banner}
+        banner={<TrialBanner fallback={banner} />}
         topbar={(openMenu) => (
           <Topbar
             t={t}
@@ -308,6 +310,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
             onOpenSearch={openSearch}
             crumbs={crumbs.length ? crumbs : [{ label: title }]}
           >
+            <WorkspaceSwitcher />
             <LanguageMenu t={t} lang={lang} onChange={changeLang} className="hidden sm:inline-block" />
             <ThemeToggle t={t} />
             <NotificationsMenu

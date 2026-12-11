@@ -4,6 +4,7 @@ import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, str } from '@/lib/crm/server'
 import { checkTaskLinks, taskCreateSchema } from '@/lib/crm/tasks'
 import { publicTask, v1Crm } from '@/lib/crm/v1'
+import { apiRecordScope, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 /**
  * GET  /api/v1/crm/tasks?status=open|done|cancelled&assignee_id&contact_id&deal_id&due_before&limit (≤ 200)
@@ -17,6 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, ownerId } = ctx
   if (req.method === 'GET') {
     let q = db.from('crm_tasks').select('*').eq('user_id', ownerId)
+    q = applyScope(q, await apiRecordScope(ctx.auth), SCOPE_COLUMNS.task) // governance #99
     const status = str(req.query.status)
     if (isTaskStatus(status)) q = q.eq('status', status)
     for (const k of ['assignee_id', 'contact_id', 'deal_id'] as const) {

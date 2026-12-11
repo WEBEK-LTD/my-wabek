@@ -13,8 +13,13 @@ import { Icon, type IconName } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
 import { ConversationRow } from '@/components/ConversationRow'
+import { SavingsWidget } from '@/components/SavingsWidget' // M3 growth
+import { SetupHomeCard } from '@/components/ops/SetupHomeCard' // track M4
 
 type Period = 'today' | '7d' | '30d'
+
+/** Areas previewed on the CRM card (app/crm.tsx lists them all). */
+const CRM_ICONS: IconName[] = ['trend', 'bag', 'cash', 'ticket', 'calendar', 'tasks']
 
 function sumChart(chart: DashboardStats['daily_chart'], days: number, offset = 0) {
   const slice = chart.slice(Math.max(0, chart.length - days - offset), chart.length - offset)
@@ -167,6 +172,33 @@ export default function Home() {
             </Pressable>
           ))}
         </View>
+
+        {/* ── track M4: setup wizard progress (crm/onboarding) ── */}
+        <SetupHomeCard tick={stats.refreshing ? 1 : 0} />
+        {/* ── end track M4 ── */}
+
+        <Pressable accessibilityRole="button" accessibilityLabel={t('home_crm_title')} onPress={() => router.push('/crm')}
+          style={({ pressed }) => [{ marginTop: 12, marginHorizontal: 16, borderRadius: 22, overflow: 'hidden' }, shadow.card, pressed && { transform: [{ scale: 0.99 }] }]}>
+          <DeepBg style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T w="bold" size={15.5} color={C.onDeep}>{t('home_crm_title')}</T>
+              <T size={12.5} color={C.onDeepMuted} numberOfLines={2}>{t('home_crm_sub')}</T>
+              <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
+                {CRM_ICONS.map(i => (
+                  <View key={i} style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: C.glass, borderWidth: 1, borderColor: C.glassBorder, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name={i} size={15} color={C.green} />
+                  </View>
+                ))}
+              </View>
+            </View>
+            <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="forward" size={18} color={C.deep} />
+            </View>
+          </DeepBg>
+        </Pressable>
+
+        {/* M3 growth: "WABEK saved you" — renders only with plan allow_savings_widget + member section apps */}
+        <SavingsWidget />
 
         <View style={{ marginHorizontal: 16 }}>
           <SectionTitle action={{ label: inbox.data?.total ? `${t('see_all')} (${inbox.data.total})` : t('see_all'), onPress: () => router.replace('/inbox') }}>{t('waiting_reply')}</SectionTitle>

@@ -12,6 +12,7 @@ import { ProductPicker, type PickedProduct } from '@/components/commerce/Product
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/commerce/misc'
 import common from '@/locales/dashboard/commerce/common'
+import { phoneText } from '@/lib/channels/phone-display'
 
 interface PriceList { id: string; name: string; customer_type: string; discount_pct: number; min_quantity: number; is_active: boolean; customers: number; items: number }
 interface Detail { price_list: PriceList; items: { product_id: string; price: number }[]; customers: { id: string; name: string | null; phone: string }[] }
@@ -139,7 +140,7 @@ function ListModal({ list, onClose, onDelete }: { list: PriceList | 'new' | null
               <ul className="flex flex-wrap gap-2">
                 {detail!.customers.map(c => (
                   <li key={c.id} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 py-1 pe-1 ps-3 text-sm">
-                    <span className="text-ink">{c.name || <span dir="ltr">+{c.phone}</span>}</span>
+                    <span className="text-ink">{c.name || <span dir="ltr">{phoneText(c.phone) || '—'}</span>}</span>
                     <button type="button" className="rounded-full p-1 text-muted hover:bg-surface-3 hover:text-ink" aria-label={tc('remove')} onClick={() => assign.mutate({ action: 'unassign', ids: [c.id] })}><XMarkIcon className="h-3.5 w-3.5" /></button>
                   </li>
                 ))}

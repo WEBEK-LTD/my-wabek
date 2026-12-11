@@ -46,5 +46,7 @@ export async function recordLinkRef(db: DB, p: { userId: string; contactId: stri
     kind: 'wa_link', link_id: link.id, channel: link.channel, source_label: link.source_label || link.name,
   })
   if (touch?.firstTouch) await setContactSource(db, p.contactId, `wa_link:${link.channel}`, link.source_label || link.name)
+  // A rep's business card link (channel 'salesperson'): the new lead goes to that rep (field team, crm/gaps).
+  if (touch?.firstTouch && link.channel === 'salesperson') await (await import('@/lib/field-team/adapters')).cardLinkLead(db, { ownerId: p.userId, linkId: link.id, contactId: p.contactId })
   return link.id
 }

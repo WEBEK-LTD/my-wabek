@@ -4,6 +4,7 @@ import { isUuidLike } from '@/lib/crm/core'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
 import { checkTaskLinks, enrichTasks, taskCreateSchema } from '@/lib/crm/tasks'
+import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 /**
  * GET  /api/crm/tasks
@@ -25,6 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') {
     const status = str(req.query.status) || 'open'
     let q = db.from('crm_tasks').select('*').eq('user_id', ownerId)
+    q = applyScope(q, await recordScopeFor(ctx.user), SCOPE_COLUMNS.task) // governance #99
     const contactId = str(req.query.contact_id), dealId = str(req.query.deal_id), convId = str(req.query.conversation_id)
     const linked = isUuidLike(contactId) || isUuidLike(dealId) || isUuidLike(convId)
     if (isUuidLike(contactId)) q = q.eq('contact_id', contactId)

@@ -7,6 +7,7 @@
 // Errors are thrown as CrmError { status, code, message, field? } — API routes
 // answer them with sendCrmError(). Plan limits: lib/crm/plan.ts.
 // Pure rules (validation, ordering, totals, diffs): lib/crm/logic.ts.
+import { applyBranch } from '@/lib/crm-branches/scope'
 import type { NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
@@ -17,6 +18,7 @@ import {
   defaultPipelineTemplate, cleanText, parseCurrency, parseColor, parseProbability, isUuid, type FieldError,
 } from './logic'
 import { getCrmLimits, getCrmUsage, crmApiAllowed } from './plan'
+import { applyScope, SCOPE_COLUMNS, type RecordScope } from '@/lib/governance/scope-logic'
 import {
   MAX_STAGES_PER_PIPELINE, DEAL_STATUSES,
   type CrmDeal, type CrmPipeline, type CrmStage, type CrmDealActivity, type CrmErrorCode, type DealStatus,
@@ -350,6 +352,10 @@ export interface DealFilters {
   offset?: number
   sort?: 'position' | 'created_at' | 'updated_at' | 'value' | 'expected_close_date'
   order?: 'asc' | 'desc'
+  // crm/insights-b2b: company, branch filter ('none' = no branch) and the caller's branch scope (null = all)
+  company_id?: string
+  branch?: string
+  branch_scope?: string[] | null
 }
 
 /** Parses list filters from a query string (unknown / invalid values ignored). */
@@ -370,12 +376,15 @@ export function parseDealFilters(q: Record<string, unknown>): DealFilters {
   if (Number.isFinite(offset) && offset >= 0) f.offset = offset
   if (['position', 'created_at', 'updated_at', 'value', 'expected_close_date'].includes(s('sort'))) f.sort = s('sort') as DealFilters['sort']
   if (s('order') === 'asc' || s('order') === 'desc') f.order = s('order') as 'asc' | 'desc'
+  if (isUuid(s('company_id'))) f.company_id = s('company_id')
+  if (isUuid(s('branch')) || s('branch') === 'none') f.branch = s('branch')
   return f
 }
 
-export async function listDeals(ownerId: string, f: DealFilters): Promise<{ deals: CrmDeal[]; total: number }> {
+export async function listDeals(ownerId: string, f: DealFilters, scope?: RecordScope | null): Promise<{ deals: CrmDeal[]; total: number }> {
   const db = supabaseAdmin()
   let q = db.from('crm_deals').select('*', { count: 'exact' }).eq('user_id', ownerId)
+  q = applyScope(q, scope, SCOPE_COLUMNS.deal) // governance #99 (no-op unless record scopes are on)
   if (f.pipeline_id) q = q.eq('pipeline_id', f.pipeline_id)
   if (f.stage_id) q = q.eq('stage_id', f.stage_id)
   if (f.status && f.status !== 'all') q = q.eq('status', f.status)
@@ -388,6 +397,8 @@ export async function listDeals(ownerId: string, f: DealFilters): Promise<{ deal
   if (f.created_to) q = q.lte('created_at', `${f.created_to}T23:59:59.999Z`)
   if (f.close_from) q = q.gte('expected_close_date', f.close_from)
   if (f.close_to) q = q.lte('expected_close_date', f.close_to)
+  if (f.company_id) q = q.eq('company_id', f.company_id)
+  q = applyBranch(q, f.branch_scope ?? null, f.branch ?? null)
   const sort = f.sort || 'position'
   q = q.order(sort, { ascending: (f.order || (sort === 'position' || sort === 'expected_close_date' ? 'asc' : 'desc')) === 'asc', nullsFirst: false })
   if (sort !== 'created_at') q = q.order('created_at', { ascending: false })
@@ -627,11 +638,13 @@ export async function dealsForContact(ownerId: string, contactId: string): Promi
 }
 
 /** Number of deals (any status) per stage of the account, keyed by stage id (pipeline settings page). */
-export async function stageDealCounts(ownerId: string, stageIds: string[]): Promise<Record<string, number>> {
+export async function stageDealCounts(ownerId: string, stageIds: string[], opts: { scope?: RecordScope | null; branchScope?: string[] | null } = {}): Promise<Record<string, number>> {
   const db = supabaseAdmin()
   const out: Record<string, number> = {}
   await Promise.all(stageIds.slice(0, 200).map(async id => {
-    const { count, error } = await db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('stage_id', id)
+    let q = db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('stage_id', id)
+    q = applyBranch(applyScope(q, opts.scope, SCOPE_COLUMNS.deal), opts.branchScope ?? null, null)
+    const { count, error } = await q
     if (error) dbFail(error, 'count deals')
     out[id] = count || 0
   }))
