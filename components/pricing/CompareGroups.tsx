@@ -15,7 +15,7 @@ const OPEN_BY_DEFAULT = 3
 function usePricingT() {
   const { t: tk, fmtNumber } = useT(messages)
   const t = (k: string, vars?: Record<string, string | number>) => tk(k as Key, vars)
-  const text = { unlimited: t('unlimited'), perMonth: t('per_month'), perCart: t('per_cart'), gb: t('gb'), mb: t('mb') }
+  const text = { unlimited: t('unlimited'), perMonth: t('per_month'), perDay: t('per_day'), perCart: t('per_cart'), gb: t('gb'), mb: t('mb') }
   const cellText = (c: Cell) => formatCell(c, text, n => fmtNumber(n))
   return { t, cellText }
 }

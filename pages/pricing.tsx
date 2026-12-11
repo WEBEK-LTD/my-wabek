@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import type { GetServerSideProps } from 'next'
 import { CreditCardIcon, LockClosedIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button } from '@/components/ui'
@@ -16,17 +17,45 @@ import { withSeo } from '@/lib/seo/server'
 
 type Key = keyof typeof messages.en
 
-const FAQS = [1, 2, 3, 4, 5, 6] as const
+/** FAQ order: plans and trial, then what the plans cover, then billing and safety. */
+const FAQS = [1, 4, 7, 8, 9, 10, 5, 2, 3, 6] as const
 
-export default function PricingPage() {
+/** Trial and migration-service settings read on the server (null = unknown → generic answer). */
+interface TrialInfo { enabled: boolean; days: number; plan: string | null }
+interface MigrationInfo { enabled: boolean; free_for_annual: boolean; prices: Record<string, number>; currency: string }
+interface Props { trial?: TrialInfo | null; migration?: MigrationInfo | null }
+
+const PRICED_SIZES = ['lt_1k', '1k_10k', '10k_50k'] as const
+
+export default function PricingPage({ trial = null, migration = null }: Props) {
   const { brandName } = useWhiteLabel()
   const name = brandName || 'WABEK'
-  const { t, lang, dir, fmtNumber } = useT(messages)
+  const { t, lang, dir, fmtNumber, locale } = useT(messages)
   const [cycle, setCycle] = useState<Cycle>('monthly')
   const plans = usePublicPlans(useSeo().page?.plans as PublicPlan[] | null | undefined)
   const T = (key: Key) => t(key, { name })
   const yearly = hasYearly(plans.plans)
   const saving = maxYearlySaving(plans.plans)
+
+  const money = (n: number, currency: string) => {
+    try { return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n) } catch { return `${n} ${currency}` }
+  }
+  const faqA = (n: (typeof FAQS)[number]): string => {
+    // Trial: from the platform trial settings (lib/platform-growth/trial).
+    if (n === 4 && trial?.enabled && trial.plan) return t('faq4_trial_a', { days: fmtNumber(trial.days), plan: trial.plan })
+    // Migration service: prices by data size from its settings (lib/migration/service.ts).
+    if (n === 9) {
+      if (!migration) return T('faq9_a_generic')
+      if (!migration.enabled) return T('faq9_a_paused')
+      const prices = PRICED_SIZES.map(sz => t(`size_${sz}` as Key, { price: money(migration.prices[sz] ?? 0, migration.currency) }))
+      let list = prices.join(', ')
+      try { list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(prices) } catch { /* keep commas */ }
+      const a = t('faq9_a', { prices: list })
+      return migration.free_for_annual ? `${a} ${T('faq9_free_annual')}` : a
+    }
+    return T(`faq${n}_a` as Key)
+  }
+  const faqs = FAQS.map(n => ({ q: T(`faq${n}_q` as Key), a: faqA(n) }))
 
   const toggle = yearly && (
     <div role="radiogroup" aria-label={T('billing')} className="mt-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] p-1">
@@ -59,7 +88,7 @@ export default function PricingPage() {
         title={T('title')}
         description={T('subtitle')}
         crumbs={[{ name: T('pricing'), path: '/pricing' }]}
-        faq={FAQS.map(n => ({ q: T(`faq${n}_q`), a: T(`faq${n}_a`) }))}
+        faq={faqs}
         offers={plans.loading ? undefined : offersFromPlans(plans.plans)}
       />
       <MarketingPage
@@ -95,7 +124,7 @@ export default function PricingPage() {
         )}
 
         <Section title={T('faq_title')} subtitle={T('faq_sub')} narrow>
-          <FaqList items={FAQS.map(n => ({ q: T(`faq${n}_q`), a: T(`faq${n}_a`) }))} />
+          <FaqList items={faqs} />
         </Section>
 
         <CtaBand
@@ -114,4 +143,26 @@ export default function PricingPage() {
   )
 }
 
-export const getServerSideProps = withSeo({ plans: true })
+const seo = withSeo({ plans: true })
+
+export const getServerSideProps: GetServerSideProps = async ctx => {
+  const base = await seo(ctx)
+  if (!('props' in base)) return base
+  const props = await base.props
+  let trial: TrialInfo | null = null
+  let migration: MigrationInfo | null = null
+  try {
+    const { loadTrialSettings } = await import('@/lib/platform-growth/trial/server')
+    const { pickTrialPlan } = await import('@/lib/platform-growth/trial/core')
+    const s = await loadTrialSettings()
+    const seoPlans = ((props as { __seo?: { plans?: unknown } }).__seo?.plans || []) as { id: string; name?: unknown; price_monthly?: unknown; is_active?: unknown }[]
+    const plan = s.enabled ? pickTrialPlan(seoPlans, s.plan_id) : null
+    trial = { enabled: s.enabled, days: s.days, plan: plan ? String(plan.name || '') || null : null }
+  } catch { /* settings unavailable: generic trial answer */ }
+  try {
+    const { loadSettings } = await import('@/lib/migration/server')
+    const s = await loadSettings()
+    migration = { enabled: s.enabled, free_for_annual: s.free_for_annual, prices: { ...s.prices }, currency: s.currency }
+  } catch { /* settings unavailable: answer without prices */ }
+  return { props: { ...props, trial, migration } }
+}
