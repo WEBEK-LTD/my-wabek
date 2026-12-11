@@ -18,6 +18,7 @@ import {
   describeAuthError, describeQueryError, safeRedirect, validateEmail,
 } from '@/components/auth/session'
 import type { AuthErrorView } from '@/components/auth/session'
+import { LoginSso } from '@/components/governance/LoginSso'
 
 type Step = 'form' | 'otp'
 type Purpose = 'login' | 'registration'
@@ -239,6 +240,8 @@ export default function LoginPage() {
               {loading ? t('signing_in') : t('sign_in')}
             </Button>
           </form>
+
+          <LoginSso redirect={redirectTo} ipBlocked={error?.body === 'err_ip_blocked'} />
 
           <p className="mt-7 text-center text-sm text-muted">
             {t('no_account', { brand })}{' '}

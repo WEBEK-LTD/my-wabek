@@ -128,10 +128,24 @@ export async function inviteByToken(token: string): Promise<{ row: Record<string
   return { row, link: shape(row, await usersById([String(row.agency_id)])) }
 }
 
-/** The client (an account owner whose email the invitation names) accepts it. */
-export async function acceptInvite(clientId: string, token: string, role: WsRole): Promise<LinkOut> {
+/** A pending invitation by id (listed to the invited account by its email). */
+export async function inviteById(id: string): Promise<{ row: Record<string, unknown>; link: LinkOut } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null
+  const { data } = await supabaseAdmin().from('workspace_links').select('*').eq('id', id).eq('status', 'pending').maybeSingle()
+  if (!data) return null
+  const row = data as Record<string, unknown>
+  if (row.expires_at && new Date(String(row.expires_at)) < new Date()) return null
+  return { row, link: shape(row, await usersById([String(row.agency_id)])) }
+}
+
+/**
+ * The client (an account owner whose email the invitation names) accepts it,
+ * by the emailed token or — from their own "Invitations for you" list — by id.
+ * Either way the invitation's email must be the signed-in account's.
+ */
+export async function acceptInvite(clientId: string, ref: { token?: string; id?: string }, role: WsRole): Promise<LinkOut> {
   const db = supabaseAdmin()
-  const found = await inviteByToken(token)
+  const found = ref.token ? await inviteByToken(ref.token) : ref.id ? await inviteById(ref.id) : null
   if (!found) throw new WsError(404, 'invite_invalid', 'This invitation is invalid or has expired')
   const { data: me } = await db.from('users').select('id, email, sub_account_of').eq('id', clientId).maybeSingle()
   if (!me || me.sub_account_of) throw new WsError(403, 'owner_only', 'Only an account owner can accept')

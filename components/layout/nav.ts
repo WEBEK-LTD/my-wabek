@@ -95,6 +95,10 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // Governance (crm/governance): record access, audit trail, privacy & consent
+      { href: '/dashboard/record-access', labelKey: 'sub_record_access', feature: 'allow_record_scopes' },
+      { href: '/dashboard/audit-log', labelKey: 'sub_audit_log', feature: 'allow_audit_log' },
+      { href: '/dashboard/privacy', labelKey: 'sub_privacy', feature: 'allow_privacy_center' },
     ],
   },
   {
@@ -137,6 +141,10 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/billing', labelKey: 'sub_billing', hideForWix: true },
       { href: '/dashboard/white-label', labelKey: 'sub_white_label', feature: 'allow_white_label' },
       { href: '/dashboard/reseller', labelKey: 'sub_reseller', feature: 'allow_reseller' },
+      // Governance (crm/governance): login security, backups & retention, agency workspaces
+      { href: '/dashboard/security', labelKey: 'sub_login_security' },
+      { href: '/dashboard/backups', labelKey: 'sub_backups', feature: 'allow_backups' },
+      { href: '/dashboard/workspaces', labelKey: 'sub_workspaces' },
       { href: '/dashboard/notifications', labelKey: 'sub_notifications' },
       { href: '/dashboard/support', labelKey: 'sub_support' },
       // Public developer docs; the legacy in-app page still belongs to this section.

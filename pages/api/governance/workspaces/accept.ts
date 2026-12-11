@@ -7,7 +7,7 @@ import { audit } from '@/lib/governance/audit'
 
 /**
  * GET  /api/governance/workspaces/accept?token → { invitation: { agency, invite_email, expires_at } }
- * POST /api/governance/workspaces/accept { token, role: admin|agent|viewer } → { link }
+ * POST /api/governance/workspaces/accept { token | id, role: admin|agent|viewer } → { link }
  * The signed-in account owner whose email the invitation names gives the agency access.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,7 +24,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!found) return res.status(404).json({ error: 'This invitation is invalid or has expired', code: 'invite_invalid' })
       return res.status(200).json({ invitation: { id: found.link.id, agency: found.link.agency, invite_email: found.link.invite_email, expires_at: found.link.expires_at } })
     }
-    const link = await acceptInvite(home, token, String(bodyOf(req).role || 'viewer') as WsRole)
+    const b = bodyOf(req)
+    const link = await acceptInvite(home, typeof b.id === 'string' && !token ? { id: b.id } : { token }, String(b.role || 'viewer') as WsRole)
     await audit(req, user, { action: 'accept', entity_type: 'workspace', entity_id: link.id, summary: `agency ${link.agency?.email || ''}: ${link.role}` })
     if (link.agency) await audit(req, user, link.agency.id, { action: 'accept', entity_type: 'workspace', entity_id: link.id, summary: `client ${link.client?.email || ''} accepted` })
     return res.status(200).json({ link })
