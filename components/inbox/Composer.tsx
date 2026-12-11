@@ -50,6 +50,15 @@ export interface ComposerProps {
   onDismissSuggestion: () => void
   /** Optional strip above the AI suggestion (knowledge base answers). */
   kbSuggestions?: React.ReactNode
+  // Unified inbox (lib/channels): channel rules for this conversation.
+  /** Notice above the input (reply window, channel rules). */
+  channelNote?: React.ReactNode
+  /** Line under the input (characters left, SMS parts). */
+  channelCounter?: React.ReactNode
+  /** Over the channel's text limit / reply not allowed: send is disabled. */
+  sendBlocked?: boolean
+  /** The channel takes no attachments (SMS). */
+  noAttachments?: boolean
 }
 
 export function Composer(p: ComposerProps) {
@@ -105,6 +114,9 @@ export function Composer(p: ComposerProps) {
           <Button size="xs" variant="secondary" icon={DocumentDuplicateIcon} onClick={p.onOpenTemplates}>{t('templates')}</Button>
         </div>
       )}
+
+      {/* Channel rules (Instagram / Messenger window, SMS, email) */}
+      {p.mode === 'reply' && p.channelNote}
 
       {/* Knowledge base answers */}
       {p.mode === 'reply' && p.kbSuggestions}
@@ -236,9 +248,11 @@ export function Composer(p: ComposerProps) {
           <>
             <input ref={p.fileInputRef} type="file" className="hidden" onChange={p.onPickAttachment} tabIndex={-1}
               accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.ppt,.pptx" />
-            <Tooltip content={t('attach')}>
-              <Button size="icon-sm" variant="ghost" icon={PaperClipIcon} aria-label={t('attach')} onClick={() => p.fileInputRef.current?.click()} />
-            </Tooltip>
+            {!p.noAttachments && (
+              <Tooltip content={t('attach')}>
+                <Button size="icon-sm" variant="ghost" icon={PaperClipIcon} aria-label={t('attach')} onClick={() => p.fileInputRef.current?.click()} />
+              </Tooltip>
+            )}
             <Tooltip content={t('emoji')}>
               <Button size="icon-sm" variant="ghost" icon={FaceSmileIcon} aria-label={t('emoji')} aria-pressed={p.showEmoji}
                 onClick={() => { p.onShowEmoji(v => !v); p.onShowQuickReplies(false) }} />
@@ -271,11 +285,18 @@ export function Composer(p: ComposerProps) {
             {t('add_note')}
           </Button>
         ) : (
-          <Button size="icon" icon={PaperAirplaneIcon} aria-label={t('send')} disabled={!p.text.trim() || p.sending} onClick={p.onSend}
+          <Button size="icon" icon={PaperAirplaneIcon} aria-label={t('send')} disabled={!p.text.trim() || p.sending || !!p.sendBlocked} onClick={p.onSend}
             className="h-9 w-9 shrink-0 rounded-full rtl:[&_svg]:-scale-x-100" />
         )}
       </div>
-      <p className="mt-1 hidden px-2 text-[11px] text-muted sm:block">{t('enter_hint')}</p>
+      {p.mode === 'reply' && p.channelCounter ? (
+        <div className="mt-1 flex items-center justify-between gap-2 px-2 text-[11px] text-muted">
+          <span className="hidden sm:inline">{t('enter_hint')}</span>
+          {p.channelCounter}
+        </div>
+      ) : (
+        <p className="mt-1 hidden px-2 text-[11px] text-muted sm:block">{t('enter_hint')}</p>
+      )}
     </div>
   )
 }
