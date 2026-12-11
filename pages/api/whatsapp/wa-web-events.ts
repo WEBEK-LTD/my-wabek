@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { safeEqual } from '@/lib/security'
 import { uploadMediaBuffer, parseDataUrl } from '@/lib/media-storage'
 import { isValidInstanceId } from '@/lib/wa-web'
+import { crmAutomationInbound } from '@/lib/crm-automation/inbound'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected } from '@/lib/notifications'
@@ -227,6 +228,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         } catch (e: any) {
           console.error('[wa-web-events] conversation upsert error:', e?.message)
         }
+
+        // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
+        await crmAutomationInbound({ ownerId: instance.user_id, instanceId, contactId, text: data.text || data.caption || null })
 
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break

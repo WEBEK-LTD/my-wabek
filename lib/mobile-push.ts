@@ -26,6 +26,9 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'task_reminder' | 'task_assigned' | 'crm_mention'
   // number health / budget alerts (lib/number-health/server/alerts.ts) — text in vars per locale
   | 'number_health'
+  // CRM automation (one person — opts.onlyUserId): no-reply alerts, auto-assigned conversations,
+  // "notify" rule actions (text in vars per locale), team chat mentions / direct messages
+  | 'no_reply' | 'lead_assigned' | 'automation_notify' | 'team_chat'
 
 type Vars = Record<string, string | number>
 
@@ -46,6 +49,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} assigned you a task', body: '{title}' },
     crm_mention: { title: '{by} mentioned you', body: '{preview}' },
     number_health: { title: '{title_en}', body: '{body_en}' },
+    no_reply: { title: '{contact} is waiting for a reply', body: 'No answer for {minutes} min.' },
+    lead_assigned: { title: 'New conversation assigned to you', body: '{contact}' },
+    automation_notify: { title: '{title_en}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -60,6 +67,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: 'أسند إليك {by} مهمة', body: '{title}' },
     crm_mention: { title: 'أشار إليك {by}', body: '{preview}' },
     number_health: { title: '{title_ar}', body: '{body_ar}' },
+    no_reply: { title: '{contact} ينتظر الرد', body: 'لا رد منذ {minutes} دقيقة.' },
+    lead_assigned: { title: 'أُسندت إليك محادثة جديدة', body: '{contact}' },
+    automation_notify: { title: '{title_ar}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -74,6 +85,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} vous a attribué une tâche', body: '{title}' },
     crm_mention: { title: '{by} vous a mentionné', body: '{preview}' },
     number_health: { title: '{title_fr}', body: '{body_fr}' },
+    no_reply: { title: '{contact} attend une réponse', body: 'Sans réponse depuis {minutes} min.' },
+    lead_assigned: { title: 'Nouvelle conversation attribuée', body: '{contact}' },
+    automation_notify: { title: '{title_fr}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -88,6 +103,10 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} size bir görev atadı', body: '{title}' },
     crm_mention: { title: '{by} sizden bahsetti', body: '{preview}' },
     number_health: { title: '{title_tr}', body: '{body_tr}' },
+    no_reply: { title: '{contact} yanıt bekliyor', body: '{minutes} dakikadır yanıt yok.' },
+    lead_assigned: { title: 'Size yeni bir sohbet atandı', body: '{contact}' },
+    automation_notify: { title: '{title_tr}', body: '{body}' },
+    team_chat: { title: '{by}', body: '{preview}' },
   },
 }
 
@@ -106,6 +125,10 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   task_reminder: 'crm',
   task_assigned: 'crm',
   crm_mention: 'crm',
+  no_reply: 'inbox',
+  lead_assigned: 'inbox',
+  automation_notify: null,
+  team_chat: null,
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -122,6 +145,10 @@ const ROUTE: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'contact',
   number_health: 'numbers',
+  no_reply: 'inbox',
+  lead_assigned: 'inbox',
+  automation_notify: 'tasks',
+  team_chat: 'inbox',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -137,6 +164,10 @@ const PREF: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'tasks',
   number_health: 'numbers',
+  no_reply: 'messages',
+  lead_assigned: 'messages',
+  automation_notify: 'tasks',
+  team_chat: 'messages',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))

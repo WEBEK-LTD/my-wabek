@@ -4,6 +4,7 @@ import { verifyWebhook, verifyMetaSignature, parseWebhookPayload, fetchInboundMe
 import { uploadMediaBuffer } from '@/lib/media-storage'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage } from '@/lib/notifications'
+import { crmAutomationInbound } from '@/lib/crm-automation/inbound'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
@@ -197,6 +198,9 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
       review_status:   'active',
     }, { onConflict: 'owner_id,contact_id,instance_id', ignoreDuplicates: false })
   } catch {}
+
+  // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
+  await crmAutomationInbound({ ownerId: instance.user_id, instanceId: instance.id, contactId, text: msg.text, fromAd: !!msg.referral })
 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
