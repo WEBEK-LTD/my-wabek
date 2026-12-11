@@ -1,0 +1,121 @@
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { chDbError, requireChannels } from '@/lib/channels/plan'
+import { isEmail } from '@/lib/channels/email-transport'
+import { cleanBlocks, hasContent } from '@/lib/email-marketing/blocks'
+import { audienceComplete, cleanAudience } from '@/lib/email-marketing/core'
+import { RFM_BUCKETS } from '@/lib/email-marketing/rfm'
+import {
+  buildMessage, campaignStats, EMPTY_STATS, LANGS, LIFECYCLE_STAGES, loadSettings, providerOf, readyToSend, sendOne,
+  type CampaignRow, type Lang,
+} from '@/lib/email-marketing/server'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const EDITABLE = new Set(['draft', 'scheduled'])
+
+/**
+ * GET    → { campaign, stats }
+ * PUT    { name?, subject?, preheader?, from_name?, language?, blocks?, audience? } (draft / scheduled)
+ * DELETE (not while sending)
+ * POST   { action: 'schedule', scheduled_at } | { action: 'send_now' } | { action: 'cancel' }
+ *        | { action: 'duplicate' } | { action: 'test', email }
+ */
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (!['GET', 'PUT', 'DELETE', 'POST'].includes(String(req.method))) return res.status(405).json({ error: 'Method not allowed' })
+  const id = String(req.query.id || '')
+  if (!UUID.test(id)) return res.status(400).json({ error: 'Invalid id', code: 'invalid_id' })
+  const ctx = await requireChannels(req, res, { area: 'email_marketing', feature: 'allow_email_marketing' })
+  if (!ctx) return
+  const { db, ownerId } = ctx
+  try {
+    const { data: c, error } = await db.from('email_mkt_campaigns').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
+    if (error) throw error
+    if (!c) return res.status(404).json({ error: 'Campaign not found', code: 'not_found' })
+    const campaign = c as CampaignRow
+    const now = new Date().toISOString()
+
+    if (req.method === 'GET') {
+      const stats = (await campaignStats(db, ownerId, [id])).get(id) || EMPTY_STATS
+      return res.status(200).json({ campaign, stats })
+    }
+
+    if (req.method === 'DELETE') {
+      if (campaign.status === 'sending') return res.status(409).json({ error: 'Cancel the campaign first', code: 'campaign_sending' })
+      const { error: dErr } = await db.from('email_mkt_campaigns').delete().eq('id', id).eq('user_id', ownerId)
+      if (dErr) throw dErr
+      return res.status(200).json({ ok: true })
+    }
+
+    const b = (req.body || {}) as Record<string, unknown>
+
+    if (req.method === 'PUT') {
+      if (!EDITABLE.has(campaign.status)) return res.status(409).json({ error: 'This campaign can no longer be edited', code: 'not_editable' })
+      const patch: Record<string, unknown> = { updated_at: now }
+      if (typeof b.name === 'string') patch.name = b.name.trim().slice(0, 120) || campaign.name
+      if (typeof b.subject === 'string') patch.subject = b.subject.replace(/[\r\n]+/g, ' ').slice(0, 200)
+      if (typeof b.preheader === 'string' || b.preheader === null) patch.preheader = b.preheader ? String(b.preheader).slice(0, 200) : null
+      if (typeof b.from_name === 'string' || b.from_name === null) patch.from_name = b.from_name ? String(b.from_name).replace(/[\r\n"<>]/g, '').slice(0, 120) : null
+      if (typeof b.language === 'string' && LANGS.includes(b.language as Lang)) patch.language = b.language
+      if (b.blocks !== undefined) patch.blocks = cleanBlocks(b.blocks)
+      if (b.audience !== undefined) patch.audience = cleanAudience(b.audience, LIFECYCLE_STAGES, RFM_BUCKETS)
+      const { data, error: uErr } = await db.from('email_mkt_campaigns').update(patch).eq('id', id).eq('user_id', ownerId).select('*').single()
+      if (uErr) throw uErr
+      return res.status(200).json({ campaign: data })
+    }
+
+    // POST actions
+    const action = String(b.action || '')
+    if (action === 'duplicate') {
+      const { data, error: iErr } = await db.from('email_mkt_campaigns').insert({
+        user_id: ownerId, name: `${campaign.name} (copy)`.slice(0, 120), subject: campaign.subject, preheader: campaign.preheader,
+        from_name: campaign.from_name, language: campaign.language, blocks: campaign.blocks, audience: campaign.audience, created_by: ctx.actorId,
+      }).select('*').single()
+      if (iErr) throw iErr
+      return res.status(201).json({ campaign: data })
+    }
+
+    if (action === 'cancel') {
+      if (!['scheduled', 'sending', 'paused_limit'].includes(campaign.status)) return res.status(409).json({ error: 'Nothing to cancel', code: 'not_cancellable' })
+      // A scheduled campaign goes back to draft; one that started stops (rows already sent stay sent).
+      const next = campaign.status === 'scheduled' ? { status: 'draft', scheduled_at: null } : { status: 'cancelled', completed_at: now }
+      const { data, error: uErr } = await db.from('email_mkt_campaigns').update({ ...next, updated_at: now }).eq('id', id).eq('user_id', ownerId).eq('status', campaign.status).select('*').maybeSingle()
+      if (uErr) throw uErr
+      if (campaign.status !== 'scheduled') {
+        await db.from('email_mkt_recipients').update({ status: 'skipped', error: 'cancelled', updated_at: now }).eq('campaign_id', id).eq('status', 'queued')
+      }
+      return res.status(200).json({ campaign: data || campaign })
+    }
+
+    const settings = await loadSettings(db, ownerId)
+
+    if (action === 'test') {
+      const email = typeof b.email === 'string' ? b.email.trim() : ''
+      if (!isEmail(email)) return res.status(400).json({ error: 'A valid email address is required', code: 'invalid_email' })
+      const provider = providerOf(settings)
+      if (!settings || !provider) return res.status(409).json({ error: 'Set up your email provider first', code: 'not_configured' })
+      const mail = buildMessage(campaign, settings, { id: null, email, name: null })
+      const r = await sendOne(provider, { ...mail, subject: `[Test] ${mail.subject || campaign.name}` })
+      if (!r.ok) return res.status(502).json({ error: r.error, code: 'send_failed' })
+      return res.status(200).json({ ok: true })
+    }
+
+    if (action === 'schedule' || action === 'send_now') {
+      if (campaign.status !== 'draft' && campaign.status !== 'scheduled') return res.status(409).json({ error: 'This campaign was already sent', code: 'not_editable' })
+      if (!readyToSend(settings)) return res.status(409).json({ error: 'Finish the sending settings first', code: 'not_configured' })
+      if (!campaign.subject.trim()) return res.status(400).json({ error: 'Add a subject', code: 'no_subject' })
+      if (!hasContent(cleanBlocks(campaign.blocks))) return res.status(400).json({ error: 'Add some content', code: 'no_content' })
+      if (!audienceComplete(campaign.audience)) return res.status(400).json({ error: 'Choose who receives it', code: 'no_audience' })
+      let when = now
+      if (action === 'schedule') {
+        const t = Date.parse(String(b.scheduled_at || ''))
+        if (!Number.isFinite(t) || t < Date.now() - 60000 || t > Date.now() + 365 * 86400000) return res.status(400).json({ error: 'Pick a time in the future', code: 'invalid_time' })
+        when = new Date(t).toISOString()
+      }
+      const { data, error: uErr } = await db.from('email_mkt_campaigns')
+        .update({ status: 'scheduled', scheduled_at: when, last_error: null, updated_at: now }).eq('id', id).eq('user_id', ownerId).select('*').single()
+      if (uErr) throw uErr
+      return res.status(200).json({ campaign: data })
+    }
+
+    return res.status(400).json({ error: 'Unknown action', code: 'invalid_action' })
+  } catch (e) { return chDbError(res, e, 'campaign') }
+}
