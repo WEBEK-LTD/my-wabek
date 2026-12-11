@@ -16,7 +16,13 @@ interface Summary { id: string; summary: string; next_step: string | null; key_p
 interface Insight { sentiment: string | null; intent: string | null; intent_score: number | null; reasons: string[]; analyzed_at: string }
 interface Suggestion { id: string; field_key: string; field_label: string | null; value: string; previous_value: string | null; confidence: number; evidence: string | null; status: string; created_at: string }
 
-export function ContactAiCard({ contactId, instanceId, canEdit, compact, className }: { contactId: string; instanceId?: string | null; canEdit: boolean; compact?: boolean; className?: string }) {
+function Shell({ bare, compact, className, children }: { bare?: boolean; compact?: boolean; className?: string; children: React.ReactNode }) {
+  if (bare) return <section className={cn('border-b border-line-soft px-5 py-4', className)}>{children}</section>
+  return <Card className={className} padding={compact ? 'sm' : 'md'}>{children}</Card>
+}
+
+/** `bare` renders it as a plain section (inbox customer panel). */
+export function ContactAiCard({ contactId, instanceId, canEdit, compact, bare, className }: { contactId: string; instanceId?: string | null; canEdit: boolean; compact?: boolean; bare?: boolean; className?: string }) {
   const { t, fmtDateTime, fmtRelative } = useT(common)
   const { lang } = useTranslation()
   const errText = useAiErrorText()
@@ -50,7 +56,7 @@ export function ContactAiCard({ contactId, instanceId, canEdit, compact, classNa
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
 
-  if (settings.isLoading) return <Card className={className}><Skeleton lines={4} /></Card>
+  if (settings.isLoading) return <Shell bare={bare} className={className}><Skeleton lines={4} /></Shell>
   if (!d) return null
   const anyPlan = d.access.features.summary || d.access.features.sentiment || d.access.features.extraction
   if (!anyPlan) return compact ? null : <AiPlanLock compact title={t('upgrade_summary')} className={className} />
@@ -63,7 +69,7 @@ export function ContactAiCard({ contactId, instanceId, canEdit, compact, classNa
   const fieldLabel = (s: Suggestion) => s.field_key === 'email' ? t('field_email') : s.field_key === 'name' ? t('field_name') : s.field_label || s.field_key
 
   return (
-    <Card className={className} padding={compact ? 'sm' : 'md'}>
+    <Shell bare={bare} compact={compact} className={className}>
       <CardHeader title={t('card_title')} subtitle={compact ? undefined : t('card_sub')} icon={SparklesIcon}
         action={canEdit && (insightsOn || extractOn) ? (
           <Button size="xs" variant="ghost" icon={ArrowPathIcon} loading={analyse.isLoading} onClick={() => analyse.mutate()}>{analyse.isLoading ? t('analysing') : t('analyse')}</Button>
@@ -187,6 +193,6 @@ export function ContactAiCard({ contactId, instanceId, canEdit, compact, classNa
       {!compact && !d.access.features.sentiment && d.access.features.summary && (
         <p className="mt-4 border-t border-line-soft pt-3 text-xs text-muted">{t('upgrade_insights')} <a href="/dashboard/billing" className="font-medium text-link hover:underline">{t('upgrade')}</a></p>
       )}
-    </Card>
+    </Shell>
   )
 }

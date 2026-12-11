@@ -23,6 +23,7 @@ import KbSuggestions from '@/components/crm-support/kb/KbSuggestions'
 import { CustomerPanel } from '@/components/inbox/CustomerPanel'
 import { TemplatesModal, type InboxTemplate, type TemplateParams } from '@/components/inbox/TemplatesModal'
 import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/inbox/utils'
+import { ConversationAiBadges, MessageAiExtra, TranslateToggle, useAiInboxFilters, useInboxAi } from '@/components/ai-crm/inbox'
 
 /** ≥1280px: the customer panel sits beside the thread instead of over it. */
 function useIsWide() {
@@ -500,8 +501,12 @@ export default function ChatPage() {
     // No number to reply from: keep the text, no bubble.
     if (!instance) { toast.error(t('no_instance')); return }
     setSending(true)
-    const msgText = text.trim()
+    const typed = text.trim()
     const conv = activeConv
+    // CRM AI live translation: the reply goes out in the customer's language (original kept).
+    const prepared = await ai.prepareOutgoing(typed)
+    if (!prepared) { setSending(false); return }
+    const msgText = prepared.text
     setText('')
     setAiSuggestion(null)
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
@@ -521,6 +526,7 @@ export default function ChatPage() {
       // Replace temp message with sent status + real wa_message_id
       const waId = sendResp.data?.wa_message_id
       setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, status: 'sent', wa_message_id: waId } : m))
+      ai.recordOriginal(waId, prepared)
       if (conv.id) {
         setUnreadCounts(prev => ({ ...prev, [conv.id]: 0 }))
         setConversations(prev => prev.map(c =>
@@ -536,7 +542,7 @@ export default function ChatPage() {
       } else {
         setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, status: 'failed' } : m))
         toast.error(apiErrorText(e, t, lang, 'send_failed'))
-        setText(prev => prev || msgText)
+        setText(prev => prev || typed)
       }
     } finally { setSending(false) }
   }
@@ -698,6 +704,10 @@ export default function ChatPage() {
     setSavingNote(false)
   }
 
+  // ── CRM AI: transcripts, live translation, sentiment / intent badges and filters ─
+  const ai = useInboxAi({ contactId: activeConv?.contact_id, messages, conversations, canEdit })
+  const aiFilters = useAiInboxFilters(ai)
+
   // ── AI reply suggestion (on demand; server builds it from the conversation) ─
   const lastInbound = useMemo(() => [...messages].reverse().find(m => m.direction === 'inbound' && m.content), [messages])
   const suggestReply = async () => {
@@ -733,6 +743,7 @@ export default function ChatPage() {
   const filteredConvs = conversations.filter(c => {
     if (assignFilter === 'ai' && !isAiMessage(c.last_message)) return false
     if (assignFilter === 'waiting' && c.last_message?.direction !== 'inbound') return false
+    if (!aiFilters.matches(c.contact_id)) return false
     return true
   })
 
@@ -806,6 +817,8 @@ export default function ChatPage() {
           hasMore={hasMore}
           loadingMore={loadingMore}
           onLoadMore={() => loadConversations({ append: true })}
+          extraFilters={aiFilters.chips}
+          itemExtra={c => <ConversationAiBadges ai={ai} contactId={c.contact_id} />}
         />
 
         {/* Thread */}
@@ -852,6 +865,7 @@ export default function ChatPage() {
                     <Button size="icon-sm" variant="ghost" icon={CheckBadgeIcon} aria-label={t('mark_resolved')} onClick={() => updateConversation({ status: 'resolved' })} className="hidden sm:inline-flex" />
                   </Tooltip>
                 )}
+                <TranslateToggle ai={ai} />
                 <RemindMeButton contactId={activeConv.contact_id} conversationId={activeConv.id || null} contactLabel={activeConv.contacts?.name || (activeConv.contacts?.phone ? `+${activeConv.contacts.phone}` : '')} showProfileLink />
                 <Tooltip content={t('details')}>
                   <Button size="icon-sm" variant={showDetails ? 'secondary' : 'ghost'} icon={isWide ? InformationCircleIcon : UserCircleIcon} aria-label={t('details')} aria-pressed={showDetails} onClick={() => setShowDetails(v => !v)} />
@@ -890,7 +904,7 @@ export default function ChatPage() {
                         <span className="rounded-full border border-line bg-surface/95 px-3 py-1 text-[11.5px] font-medium text-muted shadow-sm backdrop-blur">{item.label}</span>
                       </div>
                     ) : (
-                      <MessageBubble key={item.msg.id} msg={item.msg} grouped={item.grouped} />
+                      <MessageBubble key={item.msg.id} msg={item.msg} grouped={item.grouped} extra={<MessageAiExtra msg={item.msg} ai={ai} />} />
                     ))}
                   </>
                 )}

@@ -121,7 +121,8 @@ export function DeliveryTicks({ status, windowWarning }: { status?: string; wind
   }
 }
 
-export function MessageBubble({ msg, grouped }: { msg: any; grouped?: boolean }) {
+/** `extra`: rendered under the text inside the bubble (CRM AI transcript / translation). */
+export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boolean; extra?: React.ReactNode }) {
   const { t, lang } = useT(messages)
   const isOut = msg.direction === 'outbound'
   const isMediaOnly = msg.media_url && MEDIA_PLACEHOLDER.test(msg.content || '')
@@ -144,6 +145,7 @@ export function MessageBubble({ msg, grouped }: { msg: any; grouped?: boolean })
         >
           <MediaBubbleContent msg={msg} />
           {hasText && <p className="whitespace-pre-wrap break-words leading-relaxed" dir="auto">{msg.content}</p>}
+          {extra}
           <div className={cn('mt-1 flex items-center gap-1.5 text-[10.5px] text-muted', isOut ? 'justify-end' : 'justify-start')}>
             {ai && (
               <span className="inline-flex items-center gap-1 rounded-full bg-violet/10 px-1.5 py-0.5 font-medium text-violet">
