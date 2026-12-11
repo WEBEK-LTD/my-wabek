@@ -11,6 +11,7 @@ import { isMissingDbObject, warnMissingOnce } from './db-compat'
 export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_failed' | 'reseller_client_payment_failed'
   | 'commerce_low_stock' | 'commerce_out_of_stock' | 'commerce_order_new' | 'commerce_order_paid' | 'commerce_discount_approval'
   | 'crm_task_reminder' | 'crm_task_assigned' | 'crm_mention'
+  | 'ai_handoff' | 'ai_review_pending'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

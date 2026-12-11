@@ -26,6 +26,7 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'ai_agent',     // CRM AI: sales agent, review queue, AI settings, tone, coaching (lib/ai-crm)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -191,3 +192,10 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── CRM AI (sales agent, review queue, insights settings, tone, coaching) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/ai-agent': 'ai_agent',
+  '/dashboard/ai-coaching': 'ai_agent',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.ai_agent = 'view'
+PRESET_MAPS.marketing.ai_agent = 'view'
