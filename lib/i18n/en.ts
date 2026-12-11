@@ -551,6 +551,7 @@ const en: Record<string, string> = {
   sub_appointments: 'Appointments',
   sub_queue: 'Queue',
   sub_events: 'Events',
+  sub_delivery: 'Couriers & routes',
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',

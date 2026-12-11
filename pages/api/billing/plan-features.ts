@@ -43,6 +43,9 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // Own delivery (migration 260)
+  allow_delivery: false,
+  max_couriers: 0,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -86,6 +89,9 @@ function planFeatures(plan: Record<string, any>): Features {
     max_booking_staff: plan.max_booking_staff ?? 0,
     max_queue_lines: plan.max_queue_lines ?? 0,
     max_events_month: plan.max_events_month ?? 0,
+    // Own delivery (migration 260): explicit true only
+    allow_delivery: plan.allow_delivery === true,
+    max_couriers: plan.max_couriers ?? 0,
   }
 }
 

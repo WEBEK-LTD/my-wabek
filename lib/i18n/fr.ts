@@ -541,6 +541,7 @@ const fr: Record<string, string> = {
   sub_appointments: 'Rendez-vous',
   sub_queue: "File d'attente",
   sub_events: 'Événements',
+  sub_delivery: 'Livreurs et tournées',
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',

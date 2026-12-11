@@ -95,6 +95,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // Own delivery (crm/delivery-mobile)
+      { href: '/dashboard/delivery', labelKey: 'sub_delivery', feature: 'allow_delivery' },
     ],
   },
   {

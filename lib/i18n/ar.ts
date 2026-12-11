@@ -541,6 +541,7 @@ const ar: Record<string, string> = {
   sub_appointments: 'المواعيد',
   sub_queue: 'الطابور',
   sub_events: 'الفعاليات',
+  sub_delivery: 'المندوبون والمسارات',
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',

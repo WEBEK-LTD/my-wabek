@@ -541,6 +541,7 @@ const tr: Record<string, string> = {
   sub_appointments: 'Randevular',
   sub_queue: 'Sıra',
   sub_events: 'Etkinlikler',
+  sub_delivery: 'Kuryeler ve rotalar',
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
