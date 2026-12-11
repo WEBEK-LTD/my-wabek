@@ -58,7 +58,7 @@ function TopicInput({ label, hint, placeholder, value, onChange, disabled }: { l
   const { t } = useT(messages)
   const [draft, setDraft] = useState('')
   const add = () => {
-    const parts = draft.split(/[,،]/).map(x => x.trim().toLowerCase()).filter(Boolean)
+    const parts = draft.split(/[,\u060C]/).map(x => x.trim().toLowerCase()).filter(Boolean)
     if (parts.length) onChange(Array.from(new Set([...value, ...parts])).slice(0, 30))
     setDraft('')
   }

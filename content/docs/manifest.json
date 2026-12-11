@@ -160,6 +160,13 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/ai-agent",
+          "title_ar": "وكيل المبيعات الذكي ورؤى الذكاء الاصطناعي",
+          "title_en": "AI sales agent and AI insights",
+          "file_ar": "ar/guides/ai-agent.md",
+          "file_en": "en/guides/ai-agent.md"
         }
       ]
     },
@@ -421,6 +428,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/ai",
+          "title_ar": "رؤى الذكاء الاصطناعي",
+          "title_en": "AI insights",
+          "file_ar": "ar/api/ai.md",
+          "file_en": "en/api/ai.md"
         }
       ]
     },
