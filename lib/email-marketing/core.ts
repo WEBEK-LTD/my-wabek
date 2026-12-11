@@ -81,6 +81,29 @@ export function batchSize(remaining: number, perRun: number): number {
   return Math.max(0, Math.min(perRun, remaining === Infinity ? perRun : remaining))
 }
 
+// ── One email outside a campaign (CRM journeys) ─────────────────────────────
+
+export type SingleSendBlock = 'plan_feature' | 'not_configured' | 'invalid_email' | 'empty' | 'suppressed' | 'limit'
+
+/**
+ * Why one marketing email outside a campaign may not go out (null = send).
+ * The same rules as campaigns: plan (allow_email_marketing), compliance
+ * settings (provider, company, postal address), suppression list and the
+ * monthly max_email_sends_month allowance.
+ */
+export function singleSendBlock(p: {
+  planAllows: boolean; ready: boolean; email: string | null; subject: string; body: string
+  suppressed: boolean; limit: number; usedThisMonth: number
+}): SingleSendBlock | null {
+  if (!p.planAllows) return 'plan_feature'
+  if (!p.ready) return 'not_configured'
+  if (!p.email) return 'invalid_email'
+  if (!p.subject.trim() || !p.body.trim()) return 'empty'
+  if (p.suppressed) return 'suppressed'
+  if (remainingThisMonth(p.limit, p.usedThisMonth) < 1) return 'limit'
+  return null
+}
+
 /** Delay before the next try after `attempts` failed tries: 5, 15, 60 min; null = give up. */
 export const RETRY_MINUTES = [5, 15, 60]
 export const MAX_ATTEMPTS = 3

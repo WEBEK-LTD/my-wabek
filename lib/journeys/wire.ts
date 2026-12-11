@@ -3,12 +3,19 @@
 // lib/journeys/server.ts, which every journeys API route and the runtime load,
 // so availableAdapters() and runAdapter() see the same set everywhere.
 //
-//   channel.email / channel.sms / channel.instagram → lib/channels/server.ts sendOnChannel
+// Before any channel step runs, lib/journeys/effects.ts applies the same
+// pre-send gate as WhatsApp steps (frequency caps across journeys and
+// channels, opt-out, quiet hours / Ramadan windows).
+//
+//   channel.email → lib/email-marketing/server.ts sendMarketingEmail: the
+//     step's subject, branded layout with footer + unsubscribe link and
+//     List-Unsubscribe headers, suppression list, plan allow_email_marketing,
+//     the monthly max_email_sends_month allowance shared with campaigns.
+//   channel.sms / channel.instagram → lib/channels/server.ts sendOnChannel
 //     (plan allow_omnichannel; same rules as the inbox: Meta 24 h window, text
-//     limits, SMS opt-out). Opted-out contacts and suppressed email addresses
-//     are skipped. SMS / email may start a thread with the account's first
-//     active account of that channel, as the public API does; Instagram needs
-//     the customer to have written first.
+//     limits, SMS opt-out). SMS may start a thread with the account's first
+//     active SMS account, as the public API does; Instagram needs the customer
+//     to have written first.
 //   automation.sequence → lib/crm-automation/sequences.ts enroll (plan allow_sequences)
 //
 // Not connected (stays 'unavailable'): ai.agent — lib/ai-crm exports no hand-off
@@ -18,40 +25,61 @@
 // The other areas' modules are loaded lazily, inside the adapters.
 import { setJourneyAdapter, type AdapterCall, type AdapterResult } from './adapters'
 
-type Channel = 'email' | 'sms' | 'instagram'
+type Channel = 'sms' | 'instagram'
 
 const str = (v: unknown, max = 4096) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const fail = (error: string): AdapterResult => ({ ok: false, reason: 'failed', error })
 
+/** Contact row for a send; null reason when it may not receive marketing. */
+async function sendableContact(userId: string, contactId: string | null) {
+  if (!contactId) return { error: 'no_contact' } as const
+  const { supabaseAdmin } = await import('@/lib/supabase')
+  const db = supabaseAdmin()
+  const { data: c } = await db.from('contacts').select('id, phone, email, name, opted_out, is_blocked').eq('id', contactId).eq('user_id', userId).maybeSingle()
+  if (!c) return { error: 'contact_not_found' } as const
+  if (c.opted_out || c.is_blocked) return { error: 'opted_out' } as const
+  return { db, c: c as { id: string; phone: string; email: string | null; name: string | null } }
+}
+
+async function sendEmailStep(call: AdapterCall): Promise<AdapterResult> {
+  try {
+    const subject = str(call.config.subject, 300)
+    const body = str(call.config.body, 5000)
+    if (!subject || !body) return fail('empty')
+    const got = await sendableContact(call.userId, call.contact.id)
+    if ('error' in got) return fail(got.error as string)
+    if (!got.c.email) return fail('no_email')
+    const { sendMarketingEmail } = await import('@/lib/email-marketing/server')
+    const r = await sendMarketingEmail(got.db, { ownerId: call.userId, email: got.c.email, name: got.c.name, subject, body })
+    if (r.ok) return { ok: true, detail: { channel: 'email', provider_message_id: r.providerMessageId } }
+    return fail(r.error ? `${r.code}: ${r.error}`.slice(0, 300) : r.code)
+  } catch (e) {
+    console.warn('[journeys] email adapter failed:', (e as Error)?.message)
+    return fail((e as Error)?.message || 'error')
+  }
+}
+
 async function sendOn(channel: Channel, call: AdapterCall): Promise<AdapterResult> {
   try {
-    const { contact, userId, config } = call
-    if (!contact.id) return fail('no_contact')
-    const text = channel === 'email' ? str(config.body, 20000) : str(config.text)
+    const { userId, config } = call
+    const text = str(config.text)
     if (!text) return fail('empty')
     const { hasChFeature } = await import('@/lib/channels/plan')
     if (!(await hasChFeature(userId, 'allow_omnichannel'))) return { ok: false, reason: 'unavailable' }
+    const got = await sendableContact(userId, call.contact.id)
+    if ('error' in got) return fail(got.error as string)
+    const { db, c } = got
 
-    const { supabaseAdmin } = await import('@/lib/supabase')
     const { sendOnChannel, upsertChannelConversation } = await import('@/lib/channels/server')
     const { isPlaceholderPhone } = await import('@/lib/channels/types')
-    const db = supabaseAdmin()
-    const { data: c } = await db.from('contacts').select('id, phone, email, name, opted_out, is_blocked').eq('id', contact.id).eq('user_id', userId).maybeSingle()
-    if (!c) return fail('contact_not_found')
-    if (c.opted_out || c.is_blocked) return fail('opted_out')
-    if (channel === 'email' && c.email) {
-      const { data: sup, error: supErr } = await db.from('email_mkt_suppressions').select('email').eq('user_id', userId).eq('email', String(c.email).trim().toLowerCase()).limit(1)
-      if (!supErr && sup?.length) return fail('suppressed')
-    }
-
-    // The contact's thread on this channel (most recent), else start one (SMS / email only).
+    // The contact's thread on this channel (most recent), else start one (SMS only).
     const { data: convs } = await db.from('conversation_assignments').select('id, channel_account_id, last_message_at')
       .eq('owner_id', userId).eq('contact_id', c.id).eq('channel', channel).not('channel_account_id', 'is', null)
       .order('last_message_at', { ascending: false, nullsFirst: false }).limit(1)
     let conversationId = (convs?.[0] as { id: string } | undefined)?.id || ''
     if (!conversationId) {
       if (channel === 'instagram') return fail('no_identity')
-      const ext = channel === 'sms' ? (!isPlaceholderPhone(c.phone) && c.phone ? String(c.phone).replace(/\D/g, '') : '') : (c.email ? String(c.email).trim().toLowerCase() : '')
+      const ext = !isPlaceholderPhone(c.phone) && c.phone ? String(c.phone).replace(/\D/g, '') : ''
       if (!ext) return fail('no_identity')
       const { data: accs } = await db.from('channel_accounts').select('*').eq('user_id', userId).eq('channel', channel).neq('status', 'disabled').order('created_at').limit(1)
       const acc = accs?.[0] as Parameters<typeof upsertChannelConversation>[1] | undefined
@@ -93,7 +121,7 @@ async function enrollInSequence(call: AdapterCall): Promise<AdapterResult> {
   }
 }
 
-setJourneyAdapter('channel.email', call => sendOn('email', call))
+setJourneyAdapter('channel.email', sendEmailStep)
 setJourneyAdapter('channel.sms', call => sendOn('sms', call))
 setJourneyAdapter('channel.instagram', call => sendOn('instagram', call))
 setJourneyAdapter('automation.sequence', enrollInSequence)

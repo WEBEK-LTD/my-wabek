@@ -21,7 +21,7 @@ import { resumeAutomationFlow } from '@/lib/automation-engine'
 import { capDecision, DAY_MS } from './caps'
 import { compareField, fieldValue, type ActionOutcome, type Effects } from './interpreter'
 import { getNodeType } from './registry'
-import { runAdapter } from './adapters'
+import { availableAdapters, runAdapter } from './adapters'
 import type { DB } from './server'
 import type { ContactSnap, JourneyAccountSettings, JourneySettings, NodeConfig } from './types'
 
@@ -157,6 +157,13 @@ export function liveEffects(ctx: LiveCtx): Effects {
       const def = getNodeType(node.type)
       // Steps implemented by another area (channels, sequences, AI, plugins).
       if (def?.adapter) {
+        // Channel steps (email / SMS / Instagram) pass the same pre-send gate as WhatsApp steps:
+        // frequency caps (per contact, across journeys and channels), opt-out, quiet hours / Ramadan.
+        // The number-health budget only counts paid WhatsApp conversations, so it is not applied here.
+        if (def.sends && availableAdapters().has(def.adapter)) {
+          const gate = await sendGate(contact, false)
+          if (gate) return gate
+        }
         const r = await runAdapter(def.adapter, { userId, journeyId: ctx.journeyId, enrolmentId: ctx.enrolmentId, contact, config })
         if (r.ok) {
           if (def.sends) await recordSend(contact, node.id, { channel: def.sends })

@@ -75,6 +75,12 @@ export function cleanBlocks(raw: unknown): Block[] {
   return out
 }
 
+/** A plain-text message (CRM journey email step) as one text block: blank line = paragraph. */
+export function textEmailBlocks(body: string): Block[] {
+  const text = str(body, 5000).trim()
+  return text ? [{ id: 'body', type: 'text', text, align: 'start' }] : []
+}
+
 /** Blocks with something to send (empty text / buttons without a URL are not "content"). */
 export function hasContent(blocks: Block[]): boolean {
   return blocks.some(b => (b.type === 'heading' || b.type === 'text') ? !!b.text.trim()

@@ -10,15 +10,16 @@ import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { translate } from '@/lib/i18n-local'
 import { LIFECYCLE_STAGES } from '@/lib/crm/core'
 import { getChPlan } from '@/lib/channels/plan'
+import { isMissingDbObject } from '@/lib/db-compat'
 import {
   normEmail, openConfig, sendEmail, type EmailProviderConfig, type OutgoingEmail, type SendResult,
 } from '@/lib/channels/email-transport'
 import footerMessages from '@/locales/dashboard/channels/email-footer'
-import { cleanBlocks, extractLinks, renderEmail, type Block } from './blocks'
+import { cleanBlocks, extractLinks, renderEmail, textEmailBlocks, type Block } from './blocks'
 import { computeRfm, countBuckets, RFM_BUCKETS, type RfmBucket } from './rfm'
 import {
-  audienceComplete, batchSize, listUnsubscribeHeaders, monthStart, nextRetry, remainingThisMonth, signToken,
-  type AudienceSpec, type ProviderEvent, type TrackToken,
+  audienceComplete, batchSize, listUnsubscribeHeaders, monthStart, nextRetry, remainingThisMonth, signToken, singleSendBlock,
+  type AudienceSpec, type ProviderEvent, type SingleSendBlock, type TrackToken,
 } from './core'
 
 export type DB = ReturnType<typeof supabaseAdmin>
@@ -234,11 +235,61 @@ export async function resolveAudience(db: DB, ownerId: string, spec: AudienceSpe
 
 // ── Monthly cap ──────────────────────────────────────────────────────────────
 
+/** Marketing emails sent this month: campaign recipients + CRM journey email steps (one shared allowance). */
 export async function sentThisMonth(db: DB, ownerId: string): Promise<number> {
   const { count, error } = await db.from('email_mkt_recipients').select('id', { count: 'exact', head: true })
     .eq('user_id', ownerId).gte('sent_at', monthStart().toISOString())
   if (error) throw error
+  return (count || 0) + await journeyEmailsThisMonth(db, ownerId)
+}
+
+/** Journey email steps sent this month (journey_events 'send' rows of the email channel; journeys not migrated → 0). */
+async function journeyEmailsThisMonth(db: DB, ownerId: string): Promise<number> {
+  const { count, error } = await db.from('journey_events').select('id', { count: 'exact', head: true })
+    .eq('user_id', ownerId).eq('kind', 'send').eq('detail->>channel', 'email').gte('created_at', monthStart().toISOString())
+  if (error) {
+    if (isMissingDbObject(error)) return 0
+    throw error
+  }
   return count || 0
+}
+
+// ── One email outside a campaign (CRM journeys) ──────────────────────────────
+
+export type SingleSendOutcome =
+  | { ok: true; providerMessageId: string | null }
+  | { ok: false; code: SingleSendBlock | 'provider_error'; error?: string }
+
+/**
+ * One marketing email to one address, outside a campaign (the CRM journey
+ * email step). Same path as a campaign recipient: plan allow_email_marketing,
+ * compliance settings, suppression list, the monthly max_email_sends_month
+ * allowance (shared with campaigns, see sentThisMonth), the account's
+ * provider, branded layout with the footer, unsubscribe link and one-click
+ * List-Unsubscribe headers. Not open / click tracked: tracking is per
+ * campaign recipient row. The caller records the send (journey_events), which
+ * is what counts it toward the allowance.
+ */
+export async function sendMarketingEmail(db: DB, p: {
+  ownerId: string; email: string; name: string | null; subject: string; body: string; language?: Lang | null
+}): Promise<SingleSendOutcome> {
+  const plan = await getChPlan(p.ownerId)
+  const s = plan.features.allow_email_marketing ? await loadSettings(db, p.ownerId) : null
+  const email = normEmail(p.email)
+  const base = { planAllows: plan.features.allow_email_marketing, ready: readyToSend(s), email, subject: p.subject, body: p.body, suppressed: false, limit: plan.limits.max_email_sends_month, usedThisMonth: 0 }
+  const early = singleSendBlock({ ...base, limit: -1 })
+  if (early) return { ok: false, code: early }
+  const { data: sup, error: supErr } = await db.from('email_mkt_suppressions').select('id').eq('user_id', p.ownerId).eq('email', email!).limit(1)
+  if (supErr) throw supErr
+  const block = singleSendBlock({ ...base, suppressed: !!sup?.length, usedThisMonth: await sentThisMonth(db, p.ownerId) })
+  if (block) return { ok: false, code: block }
+  const lang = p.language && LANGS.includes(p.language) ? p.language : s!.default_language
+  const mail = buildMessage(
+    { id: 'journey', subject: p.subject.slice(0, 300), preheader: null, from_name: null, language: lang, blocks: textEmailBlocks(p.body), link_urls: [] },
+    s!, { id: null, email: email!, name: p.name },
+  )
+  const r = await sendOne(providerOf(s)!, mail)
+  return r.ok ? { ok: true, providerMessageId: r.providerMessageId } : { ok: false, code: 'provider_error', error: r.error }
 }
 
 // ── Stats ────────────────────────────────────────────────────────────────────
