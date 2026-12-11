@@ -66,7 +66,7 @@ function FlowCard({ f, numberName, canEdit, busy, onSend, onAction }: {
         <div className="flex items-start gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-chip text-brand-ink"><Icon className="h-6 w-6" aria-hidden="true" /></span>
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-base font-semibold text-ink" dir="auto">{f.name}</h3>
+            <h3 className="line-clamp-2 break-words text-base font-semibold text-ink" dir="auto">{f.name}</h3>
             <p className="mt-0.5 truncate text-xs text-muted">{t(f.kind === 'booking' ? 'kind_booking' : 'kind_quote')} · {LANG_NAMES[f.language]} · <bdi dir="auto">{numberName}</bdi></p>
           </div>
           <Badge size="sm" tone={STATUS_TONE[f.status]} dot>{t(`status_${f.status}` as 'status_draft')}</Badge>
@@ -110,7 +110,7 @@ function FlowCard({ f, numberName, canEdit, busy, onSend, onAction }: {
 }
 
 function Responses({ flows }: { flows: FlowItem[] }) {
-  const { t, fmtRelative } = useT(messages)
+  const { t, fmtRelative, fmtDateTime, fmtDate, fmtNumber } = useT(messages)
   const [flowId, setFlowId] = useState('')
   const q = useQuery<{ sends: FlowSend[] }>(['wa-flow-sends', flowId], () => axios.get('/api/wa-flows/sends', { params: { flow_id: flowId || undefined, limit: 100 } }).then(r => r.data), { keepPreviousData: true })
   const columns: Column<FlowSend>[] = [
@@ -136,8 +136,10 @@ function Responses({ flows }: { flows: FlowItem[] }) {
     },
     {
       key: 'answers', header: t('answers'), hideBelow: 'lg', cell: s => {
-        const vals = Object.entries(s.response || {}).filter(([k, v]) => k !== 'kind' && v && !/^\$\{/.test(v)).slice(0, 3)
-        return vals.length ? <span className="line-clamp-2 max-w-[260px] text-xs text-muted" dir="auto">{vals.map(([, v]) => v).join(' · ')}</span> : <span className="text-muted">—</span>
+        const r = s.response || {}
+        const vals = [r.starts_at ? fmtDateTime(r.starts_at) : null, r.product, r.quantity != null ? `× ${r.quantity}` : null, r.budget != null ? fmtNumber(r.budget) : null, r.deadline ? fmtDate(r.deadline) : null, r.email, r.notes]
+          .filter((v): v is string => typeof v === 'string' && !!v).slice(0, 4)
+        return vals.length ? <span className="line-clamp-2 max-w-[260px] text-xs text-muted" dir="auto">{vals.join(' · ')}</span> : <span className="text-muted">—</span>
       },
     },
     { key: 'sent', header: t('col_sent'), align: 'end', cell: s => <span className="whitespace-nowrap text-xs text-muted">{fmtRelative(s.created_at)}</span> },

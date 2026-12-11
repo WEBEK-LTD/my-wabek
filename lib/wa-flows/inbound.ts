@@ -77,7 +77,19 @@ export async function handleFlowReply(p: FlowReplyInput): Promise<boolean> {
     result = { error: 'failed' }
   }
 
-  await db.from('wa_flow_sends').update({ result, ...(contactId && !send.contact_id ? { contact_id: contactId } : {}) }).eq('id', send.id)
+  // Readable answers for the dashboard / API (the raw payload stays under `raw`).
+  const readable: Record<string, unknown> = {
+    ...(answers.name ? { name: answers.name } : {}), ...(answers.email ? { email: answers.email } : {}),
+    ...(answers.booking ? { starts_at: answers.booking.startsAt } : {}),
+    ...(answers.quote?.productTitle ? { product: answers.quote.productTitle } : {}),
+    ...(answers.quote?.quantity != null ? { quantity: answers.quote.quantity } : {}),
+    ...(answers.quote?.budget != null ? { budget: answers.quote.budget } : {}),
+    ...(answers.quote?.deadline ? { deadline: answers.quote.deadline } : {}),
+    ...(answers.notes ? { notes: answers.notes } : {}),
+    ...(Object.keys(answers.custom).length ? { custom: answers.custom } : {}),
+    raw: parsed.values,
+  }
+  await db.from('wa_flow_sends').update({ result, response: readable, ...(contactId && !send.contact_id ? { contact_id: contactId } : {}) }).eq('id', send.id)
   const { data: cur } = await db.from('wa_flows').select('responses_count').eq('id', flow.id).maybeSingle()
   await db.from('wa_flows').update({ responses_count: ((cur as { responses_count?: number } | null)?.responses_count || 0) + 1 }).eq('id', flow.id)
   return true

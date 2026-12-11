@@ -38,7 +38,7 @@ export interface FlowItem {
 
 export interface FlowSend {
   id: string; flow_id: string; contact_id: string | null; phone: string; status: 'sent' | 'failed' | 'responded'
-  error: string | null; response: Record<string, string> | null; result: { appointment_id?: string; deal_id?: string; error?: string; alternatives?: string[] }
+  error: string | null; response: Record<string, any> | null; result: { appointment_id?: string; deal_id?: string; error?: string; alternatives?: string[] }
   responded_at: string | null; created_at: string
   flow?: { id: string; name: string; kind: FlowKind } | null
   contact?: { id: string; name: string | null; phone: string } | null

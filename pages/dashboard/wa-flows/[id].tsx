@@ -44,8 +44,11 @@ function defaultSettings(kind: FlowKind, o: FlowsOverview): Record<string, any> 
 function Section({ icon, title, hint, children }: { icon: React.ElementType; title: string; hint?: string; children: React.ReactNode }) {
   return (
     <Card padding="none">
-      <CardHeader icon={icon} title={title} subtitle={hint} divider />
-      <div className="flex flex-col gap-4 p-5">{children}</div>
+      <CardHeader icon={icon} title={title} divider />
+      <div className="flex flex-col gap-4 p-5">
+        {hint && <p className="-mt-1 text-sm leading-relaxed text-muted">{hint}</p>}
+        {children}
+      </div>
     </Card>
   )
 }
@@ -166,8 +169,10 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
           <div className="flex flex-wrap items-center gap-2">
             {flow && <Badge tone={STATUS_TONE[flow.status]} dot>{tc(`status_${flow.status}` as 'status_draft')}</Badge>}
             {dirty && <span className="text-xs text-muted">{t('unsaved')}</span>}
-            <Button variant="secondary" onClick={() => save.mutate(false)} loading={save.isLoading && save.variables === false} disabled={!valid || (!dirty && !!flow)}>{t('save')}</Button>
-            <Button icon={RocketLaunchIcon} onClick={() => save.mutate(true)} loading={save.isLoading && save.variables === true} disabled={!valid || (flow?.status === 'deprecated' && !dirty)}>{t('save_publish')}</Button>
+            <div className="hidden gap-2 lg:flex">
+              <Button variant="secondary" onClick={() => save.mutate(false)} loading={save.isLoading && save.variables === false} disabled={!valid || (!dirty && !!flow)}>{t('save')}</Button>
+              <Button icon={RocketLaunchIcon} onClick={() => save.mutate(true)} loading={save.isLoading && save.variables === true} disabled={!valid}>{t('save_publish')}</Button>
+            </div>
           </div>
         )} />
 
