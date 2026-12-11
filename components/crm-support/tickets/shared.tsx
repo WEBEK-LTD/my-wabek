@@ -11,6 +11,7 @@ import { slaState, TICKET_PRIORITIES, type TicketPriority, type TicketStatus } f
 import messages from '@/locales/dashboard/crm-support/tickets'
 import common from '@/locales/dashboard/crm-support/common'
 import commonA from '@/locales/dashboard/common-a'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 export interface Person { id: string; name: string; email: string | null; role: string }
 export interface Category { id: string; name: string; color: string }
@@ -119,10 +120,10 @@ export function ContactPicker({ value, onChange }: { value: ContactHit | null; o
   if (value) {
     return (
       <div className="flex items-center gap-3 rounded-card border border-line bg-surface-2 px-3 py-2.5">
-        <Avatar name={value.name || value.phone} size="sm" />
+        <Avatar name={contactLabel(value)} size="sm" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-ink">{value.name || value.phone}</p>
-          <p className="truncate text-xs text-muted" dir="ltr">+{value.phone.replace(/^\+/, '')}</p>
+          <p className="truncate text-sm font-medium text-ink">{contactLabel(value, '—')}</p>
+          <p className="truncate text-xs text-muted" dir="ltr">{phoneText(value.phone)}</p>
         </div>
         <Button type="button" size="xs" variant="ghost" icon={XMarkIcon} onClick={() => onChange(null)}>{t('change_customer')}</Button>
       </div>
@@ -138,9 +139,9 @@ export function ContactPicker({ value, onChange }: { value: ContactHit | null; o
           {hits.map(c => (
             <li key={c.id}>
               <button type="button" onClick={() => { onChange(c); setQ('') }} className="flex w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-2">
-                <Avatar name={c.name || c.phone} size="xs" />
-                <span className="min-w-0 flex-1 truncate text-sm text-ink">{c.name || c.phone}</span>
-                <span className="shrink-0 text-xs text-muted" dir="ltr">+{c.phone.replace(/^\+/, '')}</span>
+                <Avatar name={contactLabel(c)} size="xs" />
+                <span className="min-w-0 flex-1 truncate text-sm text-ink">{contactLabel(c, '—')}</span>
+                <span className="shrink-0 text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
               </button>
             </li>
           ))}

@@ -9,6 +9,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { SourceLabel, StageBadge, contactName, crmErrorText, useCrmAccess, useCrmT } from '@/components/crm/shared'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/duplicates'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 type Key = keyof typeof dict.en
 interface Dup { id: string; phone: string; name: string | null; email: string | null; tags: string[] | null; created_at: string; lifecycle_stage: string; lead_score: number; source: string | null; opted_out: boolean; is_blocked: boolean }
@@ -58,10 +59,10 @@ function GroupCard({ g, canEdit, onDone }: { g: Group; canEdit: boolean; onDone:
             <button key={c.id} type="button" role="radio" aria-checked={on} disabled={!canEdit} onClick={() => setKeep(c.id)}
               className={cn('relative -mb-px flex flex-col gap-2 bg-surface p-4 text-start transition', on ? 'ring-2 ring-inset ring-brand-teal' : 'hover:bg-surface-2', !canEdit && 'cursor-default')}>
               <span className="flex items-center gap-3">
-                <Avatar name={c.name || c.phone} size="md" />
+                <Avatar name={contactLabel(c)} size="md" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-ink" dir="auto">{c.name || tc('no_name')}</span>
-                  <span className="block truncate text-xs text-muted" dir="ltr">+{c.phone}</span>
+                  <span className="block truncate text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
                 </span>
                 {on && <CheckBadgeIcon className="h-5 w-5 shrink-0 text-brand-teal" aria-hidden="true" />}
               </span>

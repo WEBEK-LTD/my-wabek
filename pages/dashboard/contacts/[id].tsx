@@ -28,6 +28,7 @@ import { useAuthStore } from '@/lib/store'
 import dict from '@/locales/dashboard/contact-detail'
 import common from '@/locales/dashboard/common-a'
 import ContactCrmSection from '@/components/crm-support/ContactCrmSection'
+import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
 
 type Key = keyof typeof dict.en
 const TYPE_LABELS: Record<string, Key> = {
@@ -312,7 +313,9 @@ export default function ContactDetailPage() {
     </DashboardLayout>
   )
 
-  const displayName = contact.name || contact.phone
+  const displayName = contact.name || phoneText(contact.phone) || t('no_name')
+  const shownPhone = phoneText(contact.phone)
+  const waOk = canUseWhatsApp(contact.phone)
   const state = contact.is_blocked ? { label: t('st_blocked'), tone: 'danger' as const } : contact.opted_out ? { label: t('st_opted_out'), tone: 'warning' as const } : { label: t('st_active'), tone: 'success' as const }
   const lastActivity = data?.stats?.last_activity || messages[0]?.created_at
 
@@ -322,7 +325,7 @@ export default function ContactDetailPage() {
         <PageHeader
           back={{ href: '/dashboard/contacts', label: t('back') }}
           eyebrow={t('eyebrow')}
-          title={contact.name || <span dir="ltr">{contact.phone}</span>}
+          title={contact.name || (shownPhone ? <span dir="ltr">{shownPhone}</span> : t('no_name'))}
           actions={
             <>
               <Button icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${id}`}>{t('open_chat')}</Button>
@@ -367,12 +370,14 @@ export default function ContactDetailPage() {
                   {contact.ai_opted_out && <Badge tone="violet" icon={SparklesIcon}>{t('ai_paused')}</Badge>}
                 </div>
                 <dl className="mt-4 space-y-2.5 text-sm">
+                  {shownPhone && (
                   <div className="flex items-center gap-2.5">
                     <PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                     <dt className="sr-only">{t('phone')}</dt>
-                    <dd dir="ltr" className="min-w-0 flex-1 truncate text-start font-mono text-[13px] text-ink">{contact.phone}</dd>
-                    <CopyButton text={contact.phone} label={t('copy_number')} />
+                    <dd dir="ltr" className="min-w-0 flex-1 truncate text-start font-mono text-[13px] text-ink">{shownPhone}</dd>
+                    <CopyButton text={shownPhone} label={t('copy_number')} />
                   </div>
+                  )}
                   <div className="flex items-center gap-2.5">
                     <EnvelopeIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                     <dt className="sr-only">{t('email')}</dt>
@@ -442,7 +447,7 @@ export default function ContactDetailPage() {
 
           {/* ── Activity column ────────────────────────── */}
           <div className="min-w-0 space-y-4">
-            {canSend && (
+            {canSend && waOk && (
             <Card>
               <CardHeader title={t('quick_title')} icon={PaperAirplaneIcon}
                 subtitle={connectedInstance ? t('quick_from', { name: connectedInstance.display_name || connectedInstance.phone_number }) : undefined} />
@@ -564,7 +569,7 @@ export default function ContactDetailPage() {
               </div>
             </Card>
 
-            <ContactCrmSection contactId={String(id)} contactName={contact?.name} contactPhone={contact?.phone} />
+            <ContactCrmSection contactId={String(id)} contactName={contact?.name} contactPhone={canUseWhatsApp(contact?.phone) ? contact?.phone : undefined} />
           </div>
         </div>
       </div>

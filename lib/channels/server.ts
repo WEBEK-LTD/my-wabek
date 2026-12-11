@@ -5,9 +5,12 @@
 // identity (SMS → phone, email → address, Telegram shared contact → phone;
 // otherwise a contact with a placeholder phone, see ./types) → host media →
 // messages row (channel, channel_account_id, instance_id NULL) → conversation
-// (one per contact per channel account) → notification + outgoing webhook.
-// No WhatsApp bot / flow runs on these channels. SMS: a STOP / START keyword
-// also updates the contact's subscription and is confirmed once (./sms-compliance).
+// (one per contact per channel account) → notification + outgoing webhook →
+// the account's bots / AI (./bots.ts; all off unless the account turns them on
+// in channel_accounts.bot_settings). SMS: a STOP / START keyword also updates
+// the contact's subscription and is confirmed once (./sms-compliance).
+// Email: every kept attachment is re-hosted (./email-attachments limits) and
+// listed in messages.meta.attachments; the first one is also media_url.
 import { randomBytes } from 'crypto'
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -18,7 +21,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { mergePlan, type MergeableContact } from '@/lib/crm/core'
 import { markConversationRead } from '@/lib/inbox-unread'
-import { uploadMediaBuffer } from '@/lib/media-storage'
+import { contentMatchesMime, sanitizeDisplayFilename, uploadMediaBuffer } from '@/lib/media-storage'
 import { safeFetch } from '@/lib/security'
 import { appBaseUrl } from '@/lib/email'
 import { isMissingDbObject } from '@/lib/db-compat'
@@ -28,6 +31,8 @@ import { metaWindow, previewOf, replySubject, storedMessageId, storedType, type 
 import { metaErrorText, metaProfile, metaSend } from './providers/meta'
 import { tgDownload, tgErrorText, tgSend } from './providers/telegram'
 import { infobipSend, smsErrorText, twilioSend, type InfobipCreds, type TwilioCreds } from './providers/sms'
+import { attachmentKind, type StoredAttachment } from './email-attachments'
+import { quoteHeader, quotePlain } from './bot-routing'
 import { keywordLang, matchSmsOptKeyword, pickSmsLang, shouldSendSmsOptConfirmation, smsOptConfirmation, withSmsOptOutLine } from './sms-compliance'
 
 export type DB = ReturnType<typeof supabaseAdmin>
@@ -46,6 +51,8 @@ export interface ChannelAccount {
   last_error: string | null
   last_inbound_at: string | null
   created_at: string
+  /** Bots / AI on this account (migration 330; ./bot-routing normalizeBotSettings). */
+  bot_settings?: unknown
 }
 
 /** Columns safe for the dashboard (no secrets). */
@@ -231,6 +238,25 @@ async function hostAttachment(acc: ChannelAccount, msg: InboundMessage): Promise
   }
 }
 
+/**
+ * Email: every attachment received with the webhook (bytes already in hand,
+ * selected by ./email-attachments) → media storage, strict allowlist + magic
+ * bytes. A file whose content does not match its type is dropped.
+ */
+async function hostEmailAttachments(acc: ChannelAccount, msg: InboundMessage): Promise<{ stored: StoredAttachment[]; rejected: { filename: string | null; reason: string }[] }> {
+  const stored: StoredAttachment[] = []
+  const rejected: { filename: string | null; reason: string }[] = []
+  for (const a of msg.attachments) {
+    if (!a.data?.length || !a.mime) continue
+    const filename = a.filename ? sanitizeDisplayFilename(a.filename) : null
+    if (!contentMatchesMime(a.data, a.mime)) { rejected.push({ filename, reason: 'content' }); continue }
+    const up = await uploadMediaBuffer(a.data, { userId: acc.user_id, mimeType: a.mime, filename: filename || undefined, strict: true })
+    if (up) stored.push({ url: up.url, mime: up.mimeType, filename, size: a.data.length })
+    else rejected.push({ filename, reason: 'storage' })
+  }
+  return { stored, rejected }
+}
+
 // ── Conversations ────────────────────────────────────────────────────────────
 
 export async function upsertChannelConversation(db: DB, acc: ChannelAccount, contactId: string, opts: { reopen: boolean }): Promise<string | null> {
@@ -260,7 +286,11 @@ export async function upsertChannelConversation(db: DB, acc: ChannelAccount, con
 
 export type InboundOutcome = 'stored' | 'duplicate' | 'blocked' | 'failed' | 'ignored'
 
-export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMessage): Promise<InboundOutcome> {
+/** Time an inbound webhook may spend on one message before it must answer (bots queue what does not fit). */
+const INBOUND_BUDGET_MS = 7000
+
+export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMessage, opts: { deadline?: number } = {}): Promise<InboundOutcome> {
+  const deadline = opts.deadline || Date.now() + INBOUND_BUDGET_MS
   const db = supabaseAdmin()
   if (acc.status === 'disabled') return 'ignored'
   const storedId = storedMessageId(acc.id, msg.messageId)
@@ -274,12 +304,23 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
   if ('blocked' in resolved) return 'blocked'
   const { contact } = resolved
 
-  const media = msg.attachments.length ? await hostAttachment(acc, msg) : null
+  let media: { url: string; mime: string; filename: string | null } | null = null
+  let files: StoredAttachment[] = []
+  const skippedFiles = [...(msg.skippedAttachments || [])]
+  if (acc.channel === 'email' && msg.attachments.some(a => a.data)) {
+    const hosted = await hostEmailAttachments(acc, msg)
+    files = hosted.stored
+    skippedFiles.push(...hosted.rejected)
+    if (files[0]) media = { url: files[0].url, mime: files[0].mime, filename: files[0].filename }
+  } else if (msg.attachments.length) {
+    media = await hostAttachment(acc, msg)
+  }
+  const mediaType = media ? (acc.channel === 'email' ? attachmentKind(media.mime) : storedType(msg.type)) : null
   const content = msg.text || (media ? '' : `[${msg.type}]`)
   const { id, error, duplicate } = await insertMessage({
     user_id: acc.user_id, instance_id: null, contact_id: contact.id,
     wa_message_id: storedId, direction: msg.echo ? 'outbound' : 'inbound',
-    type: media ? storedType(msg.type) : 'text', content: content || `[${msg.type}]`,
+    type: mediaType || 'text', content: content || `[${mediaType || msg.type}]`,
     status: msg.echo ? 'sent' : 'delivered',
     media_url: media?.url || null, media_mime_type: media?.mime || null, media_filename: media?.filename || null,
     meta: {
@@ -289,17 +330,19 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
       ...(msg.inReplyTo ? { in_reply_to: msg.inReplyTo } : {}),
       ...(msg.references ? { references: msg.references } : {}),
       ...(acc.channel === 'email' ? { email_message_id: msg.messageId } : {}),
+      ...(msg.automated ? { automated: true } : {}),
+      ...(files.length ? { attachments: files } : {}),
+      ...(skippedFiles.length ? { attachments_skipped: skippedFiles.slice(0, 25) } : {}),
     },
     channel: acc.channel, channel_account_id: acc.id,
   })
   if (duplicate) return 'duplicate'
   if (error) { console.error(`[channels] ${acc.channel} message save failed:`, error); return 'failed' }
 
-  await upsertChannelConversation(db, acc, contact.id, { reopen: !msg.echo })
+  const conversationId = await upsertChannelConversation(db, acc, contact.id, { reopen: !msg.echo })
   // SMS STOP / START: stored like any message above, then the subscription
-  // change + one confirmation. Nothing else answers it (no bot / AI / journey
-  // runs on channel messages).
-  if (!msg.echo && acc.channel === 'sms') await handleSmsOptKeyword(db, acc, contact, msg)
+  // change + one confirmation. Nothing else answers it.
+  const smsKeyword = !msg.echo && acc.channel === 'sms' ? await handleSmsOptKeyword(db, acc, contact, msg) : null
   if (!msg.echo) {
     await markAccount(db, acc.id, { last_inbound_at: new Date().toISOString(), ...(acc.status === 'error' ? { status: 'active', last_error: null } : {}) })
     const who = contact.name || msg.name || msg.username || msg.senderId
@@ -307,7 +350,18 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
     await emitWebhookEvent(acc.user_id, 'message_received', {
       id, message_id: msg.messageId, channel: acc.channel, channel_account_id: acc.id, from: msg.senderId,
       name: contact.name || msg.name || null, message: content, type: msg.type, media_url: media?.url || null, contact_id: contact.id,
+      ...(files.length > 1 ? { attachments: files.map(f => ({ url: f.url, mime: f.mime, filename: f.filename })) } : {}),
     })
+    // Customer files library (crm-support): the first file of the message.
+    if (media && id) await (await import('@/lib/crm-support/files')).recordChatMedia({ ownerId: acc.user_id, contactId: contact.id, messageId: id, url: media.url, mimeType: media.mime, filename: media.filename })
+    // Bots / AI chosen for this account (./bots.ts). Never throws.
+    if (conversationId && id) {
+      const { runChannelBots } = await import('./bots')
+      await runChannelBots({
+        acc, contact: { id: contact.id, phone: contact.phone, name: contact.name || msg.name || null, opted_out: contact.opted_out === true || smsKeyword === 'opt_out' },
+        msg, messageRowId: id, conversationId, content: content || '', mediaType, mediaUrl: media?.url || null, deadline, smsKeywordHandled: !!smsKeyword,
+      })
+    }
   }
   return 'stored'
 }
@@ -409,10 +463,39 @@ export interface SendInput {
   marketing?: boolean
   /** Language of the opt-out line (default: contact's language → account default → en). */
   lang?: string | null
+  /**
+   * Automated reply (chatbot / AI / AI agent, ./bots.ts): stored with this
+   * meta.source (the inbox shows the bot / AI badge), no sender, the thread is
+   * not marked read, and on Instagram / Messenger only inside the standard 24 h
+   * window (the HUMAN_AGENT tag is for people only).
+   */
+  source?: 'chatbot' | 'ai_assistant' | 'notification'
+  extraMeta?: Record<string, unknown>
+  /** Email: quote the customer's last message under the reply ("On …, X wrote:"). */
+  quoteLast?: boolean
+  /** Email: more files (the inbox sends one per reply today; the API up to 5). */
+  attachments?: NonNullable<SendInput['media']>[]
 }
 export type SendOutcome =
   | { ok: true; id: string; status: 'sent'; mode?: string }
-  | { ok: false; code: 'not_found' | 'account_disabled' | 'no_identity' | 'outside_window' | 'too_long' | 'empty' | 'no_attachments' | 'opted_out' | 'provider_error' | 'not_migrated'; error?: string; id?: string }
+  | { ok: false; code: 'not_found' | 'account_disabled' | 'no_identity' | 'outside_window' | 'too_long' | 'empty' | 'no_attachments' | 'attachment_failed' | 'opted_out' | 'provider_error' | 'not_migrated'; error?: string; id?: string }
+
+/** Max files on one email reply. */
+export const EMAIL_REPLY_MAX_FILES = 5
+
+/** Our stored file (media storage) → bytes for an email attachment, within the channel's size cap. */
+async function fetchAttachment(m: NonNullable<SendInput['media']>, maxBytes: number): Promise<{ filename: string; contentType: string; content: Buffer } | null> {
+  try {
+    const r = await safeFetch(m.url, { timeoutMs: 20000, maxBytes, httpsOnly: true })
+    if (r.status < 200 || r.status >= 300 || !r.body?.length) return null
+    const contentType = (m.mime || r.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim()
+    const ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'bin'
+    return { filename: sanitizeDisplayFilename(m.filename, `${m.type}.${ext}`), contentType, content: r.body }
+  } catch (e) {
+    console.error('[channels/email] attachment fetch failed:', (e as Error)?.message)
+    return null
+  }
+}
 
 export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   const db = supabaseAdmin()
@@ -426,10 +509,15 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   if (acc.status === 'disabled') return { ok: false, code: 'account_disabled' }
 
   const limits = CHANNEL_LIMITS[acc.channel]
+  const automated = !!input.source
   let text = String(input.text || '').trim()
-  if (!text && !input.media) return { ok: false, code: 'empty' }
+  // Every file of this send: `media` first, then `attachments` (email only takes more than one).
+  const files = [...(input.media ? [input.media] : []), ...(input.attachments || [])]
+  if (!text && !files.length) return { ok: false, code: 'empty' }
   if (text.length > limits.maxText) return { ok: false, code: 'too_long', error: String(limits.maxText) }
-  if (input.media && !limits.attachments) return { ok: false, code: 'no_attachments' }
+  if (files.length && !limits.attachments) return { ok: false, code: 'no_attachments' }
+  if (files.length > (acc.channel === 'email' ? EMAIL_REPLY_MAX_FILES : 1)) return { ok: false, code: 'no_attachments', error: 'too_many' }
+  const media = files[0]
 
   const { data: contact } = await db.from('contacts').select('id, phone, email, name, opted_out').eq('id', conv.contact_id).eq('user_id', input.ownerId).maybeSingle()
   if (!contact) return { ok: false, code: 'not_found' }
@@ -439,34 +527,39 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   if (!to && acc.channel === 'email' && contact.email) to = String(contact.email).toLowerCase()
   if (!to) return { ok: false, code: 'no_identity' }
   if (acc.channel === 'sms' && contact.opted_out) return { ok: false, code: 'opted_out' }
-  if (input.marketing && contact.opted_out) return { ok: false, code: 'opted_out' }
+  if ((input.marketing || (automated && input.source !== 'notification')) && contact.opted_out) return { ok: false, code: 'opted_out' }
   if (input.marketing && acc.channel === 'sms') {
     text = withSmsOptOutLine(text, await contactSmsLang(db, input.ownerId, contact.id, input.lang))
     if (text.length > limits.maxText) return { ok: false, code: 'too_long', error: String(limits.maxText) }
   }
 
-  // Last inbound message of this thread: Meta window, email threading.
-  const { data: lastIn } = await db.from('messages').select('created_at, meta')
+  // Last inbound message of this thread: Meta window, email threading / quoting.
+  const { data: lastIn } = await db.from('messages').select('created_at, meta, content')
     .eq('user_id', input.ownerId).eq('contact_id', contact.id).eq('channel_account_id', acc.id).eq('direction', 'inbound')
     .order('created_at', { ascending: false }).limit(1)
-  const last = lastIn?.[0] as { created_at: string; meta: Record<string, unknown> | null } | undefined
+  const last = lastIn?.[0] as { created_at: string; meta: Record<string, unknown> | null; content: string | null } | undefined
 
   let providerId: string | null = null
   let mode: string | undefined
-  let meta: Record<string, unknown> = { source: 'live_chat', sent_by: input.actorId, ...(input.marketing ? { marketing: true } : {}) }
+  let meta: Record<string, unknown> = automated
+    ? { source: input.source, sent_by: null, ...(input.extraMeta || {}) }
+    : { source: 'live_chat', sent_by: input.actorId, ...(input.marketing ? { marketing: true } : {}), ...(input.extraMeta || {}) }
+  if (files.length > 1 || (acc.channel === 'email' && files.length)) {
+    meta = { ...meta, attachments: files.map(f => ({ url: f.url, mime: f.mime || 'application/octet-stream', filename: f.filename || null, size: 0 })) }
+  }
   try {
     switch (acc.channel) {
       case 'instagram':
       case 'messenger': {
         const w = metaWindow(last?.created_at)
-        if (w.mode === 'closed') return { ok: false, code: 'outside_window' }
+        if (w.mode === 'closed' || (automated && w.mode !== 'standard')) return { ok: false, code: 'outside_window' }
         mode = w.mode
         const token = secretOf(acc, 'page_token')
         const pageId = String(acc.config.page_id || acc.external_id)
         if (!token) return { ok: false, code: 'account_disabled' }
-        if (input.media) {
-          const t = input.media.type === 'document' ? 'file' : input.media.type
-          providerId = await metaSend(pageId, token, to, { attachment: { type: t, url: input.media.url } }, w.mode)
+        if (media) {
+          const t = media.type === 'document' ? 'file' : media.type
+          providerId = await metaSend(pageId, token, to, { attachment: { type: t, url: media.url } }, w.mode)
           if (text) providerId = (await metaSend(pageId, token, to, { text }, w.mode)) || providerId
         } else {
           providerId = await metaSend(pageId, token, to, { text }, w.mode)
@@ -477,8 +570,8 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
       case 'telegram': {
         const token = secretOf(acc, 'bot_token')
         if (!token) return { ok: false, code: 'account_disabled' }
-        providerId = input.media
-          ? await tgSend(token, to, { media: { type: input.media.type, url: input.media.url, caption: text || undefined } })
+        providerId = media
+          ? await tgSend(token, to, { media: { type: media.type, url: media.url, caption: text || undefined } })
           : await tgSend(token, to, { text })
         break
       }
@@ -495,11 +588,30 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
         const subject = replySubject((lastMeta.subject as string) || String(acc.config.default_subject || acc.name || ''))
         const parentId = String(lastMeta.email_message_id || '').replace(/^<|>$/g, '')
         const refs = [String(lastMeta.references || ''), parentId ? `<${parentId}>` : ''].filter(Boolean).join(' ').trim()
-        const body = input.media ? `${text}\n\n${input.media.filename || input.media.type}: ${input.media.url}`.trim() : text
-        const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;white-space:pre-wrap" dir="auto">${escapeHtml(body)}</div>`
+        // Real attachments (fetched from our storage), within the channel's size cap in total.
+        const attachments: { filename: string; contentType: string; content: Buffer }[] = []
+        let total = 0
+        for (const f of files) {
+          const a = await fetchAttachment(f, limits.maxBytes - total)
+          if (!a) return { ok: false, code: 'attachment_failed', error: f.filename || f.type }
+          total += a.content.length
+          attachments.push(a)
+        }
+        meta = { ...meta, ...(attachments.length ? { attachments: files.map((f, i) => ({ url: f.url, mime: attachments[i].contentType, filename: attachments[i].filename, size: attachments[i].content.length })) } : {}) }
+        const quote = input.quoteLast && last?.content && !/^\[[a-z]+\]$/.test(last.content)
+          ? quotePlain(last.content, quoteHeader({ at: last.created_at, name: contact.name, email: to }))
+          : ''
+        const body = [text, quote].filter(Boolean).join('\n\n')
+        const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;white-space:pre-wrap" dir="auto">${escapeHtml(text)}</div>`
+          + (quote ? `<br><div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#555">${escapeHtml(quote.split('\n')[0])}</div><blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex;color:#555;white-space:pre-wrap" dir="auto">${escapeHtml(String(last?.content || '').slice(0, 4000))}</blockquote>` : '')
         const r = await sendEmail(cfg, {
-          to, toName: contact.name, subject, text: body, html,
-          headers: parentId ? { 'In-Reply-To': `<${parentId}>`, References: refs } : undefined,
+          to, toName: contact.name, subject, text: body || ' ', html,
+          headers: {
+            ...(parentId ? { 'In-Reply-To': `<${parentId}>`, References: refs } : {}),
+            // RFC 3834: automatic answers say so (and other auto-responders then stay quiet).
+            ...(automated ? { 'Auto-Submitted': 'auto-replied' } : {}),
+          },
+          ...(attachments.length ? { attachments } : {}),
         })
         if (!r.ok) throw Object.assign(new Error(r.error), { permanent: r.permanent })
         providerId = r.providerMessageId
@@ -511,8 +623,8 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
     const errText = acc.provider === 'meta' ? metaErrorText(e) : acc.provider === 'telegram' ? tgErrorText(e) : acc.channel === 'sms' ? smsErrorText(e) : String((e as Error)?.message || e).slice(0, 300)
     const saved = await insertMessage({
       user_id: input.ownerId, instance_id: null, contact_id: contact.id, wa_message_id: null, direction: 'outbound',
-      type: input.media ? input.media.type : 'text', content: text, status: 'failed',
-      media_url: input.media?.url || null, media_mime_type: input.media?.mime || null, media_filename: input.media?.filename || null,
+      type: media ? media.type : 'text', content: text, status: 'failed',
+      media_url: media?.url || null, media_mime_type: media?.mime || null, media_filename: media?.filename || null,
       meta: { ...meta, error: errText }, channel: acc.channel, channel_account_id: acc.id,
     })
     console.error(`[channels] ${acc.channel} send failed:`, errText)
@@ -522,13 +634,14 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   const saved = await insertMessage({
     user_id: input.ownerId, instance_id: null, contact_id: contact.id,
     wa_message_id: providerId ? storedMessageId(acc.id, providerId) : null, direction: 'outbound',
-    type: input.media ? input.media.type : 'text', content: text, status: 'sent',
-    media_url: input.media?.url || null, media_mime_type: input.media?.mime || null, media_filename: input.media?.filename || null,
+    type: media ? media.type : 'text', content: text, status: 'sent',
+    media_url: media?.url || null, media_mime_type: media?.mime || null, media_filename: media?.filename || null,
     meta: { ...meta, ...(providerId ? { channel_message_id: providerId } : {}) }, channel: acc.channel, channel_account_id: acc.id,
   })
   await db.from('conversation_assignments').update({ last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', conv.id)
-  await markConversationRead(db, input.ownerId, { id: conv.id })
-  void emitWebhookEvent(input.ownerId, 'message_sent', { id: saved.id, channel: acc.channel, channel_account_id: acc.id, to, message: text, contact_id: contact.id, source: 'live_chat' })
+  // A bot answering does not mean a person read the thread.
+  if (!automated) await markConversationRead(db, input.ownerId, { id: conv.id })
+  void emitWebhookEvent(input.ownerId, 'message_sent', { id: saved.id, channel: acc.channel, channel_account_id: acc.id, to, message: text, contact_id: contact.id, source: automated ? input.source : 'live_chat' })
   return { ok: true, id: saved.id, status: 'sent', mode }
 }
 

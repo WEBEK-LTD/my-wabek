@@ -240,7 +240,18 @@ export async function sentThisMonth(db: DB, ownerId: string): Promise<number> {
   const { count, error } = await db.from('email_mkt_recipients').select('id', { count: 'exact', head: true })
     .eq('user_id', ownerId).gte('sent_at', monthStart().toISOString())
   if (error) throw error
-  return (count || 0) + await journeyEmailsThisMonth(db, ownerId)
+  return (count || 0) + await journeyEmailsThisMonth(db, ownerId) + await apiSendsThisMonth(db, ownerId)
+}
+
+/** Single sends of the public API this month (migration 332; not migrated → 0). */
+async function apiSendsThisMonth(db: DB, ownerId: string): Promise<number> {
+  const { count, error } = await db.from('email_mkt_single_sends').select('id', { count: 'exact', head: true })
+    .eq('user_id', ownerId).gte('sent_at', monthStart().toISOString())
+  if (error) {
+    if (isMissingDbObject(error)) return 0
+    throw error
+  }
+  return count || 0
 }
 
 /** Journey email steps sent this month (journey_events 'send' rows of the email channel; journeys not migrated → 0). */

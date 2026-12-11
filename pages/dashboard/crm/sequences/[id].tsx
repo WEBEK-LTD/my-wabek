@@ -22,6 +22,7 @@ import {
   autoErrorText, autoRetry, defaultHours, DelayInput, errFields, fmtDelay, HoursEditor, PlanLocked, personTargetOptions,
   useAutoCanEdit, useAutomationMeta, useAutoT, SectionHead, type AutomationMeta,
 } from '@/components/crm-automation/shared'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 type K = keyof typeof dict.en
 interface Step { id?: string; delay_minutes: number; kind: StepKind; config: Record<string, unknown>; stats?: Record<string, number> }
@@ -170,8 +171,8 @@ function EnrollModal({ open, onClose, seqId, firstDelay }: { open: boolean; onCl
             {picked.map(c => (
               <li key={c.id} className="flex items-center gap-2 px-3 py-2">
                 <Avatar name={c.name || c.phone || ''} size="xs" />
-                <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{c.name || `+${c.phone}`}</span>
-                {c.name && c.phone && <span className="text-xs text-muted" dir="ltr">+{c.phone}</span>}
+                <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{contactLabel(c, '—')}</span>
+                {c.name && c.phone && <span className="text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>}
                 <button type="button" aria-label={tc('remove')} onClick={() => setPicked(p => p.filter(x => x.id !== c.id))} className="rounded p-1 text-muted hover:bg-surface-3 hover:text-ink"><XMarkIcon className="h-4 w-4" /></button>
               </li>
             ))}
@@ -214,7 +215,7 @@ function Enrollments({ seqId, canEdit, firstDelay, stepCount }: { seqId: string;
                 <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
                   <Avatar name={e.contact?.name || e.contact?.phone || '?'} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <Link href={`/dashboard/crm/contacts/${e.contact_id}`} className="block truncate text-sm font-medium text-ink hover:text-link" dir="auto">{e.contact ? e.contact.name || `+${e.contact.phone}` : '—'}</Link>
+                    <Link href={`/dashboard/crm/contacts/${e.contact_id}`} className="block truncate text-sm font-medium text-ink hover:text-link" dir="auto">{e.contact ? contactLabel(e.contact, '—') : '—'}</Link>
                     <p className="text-xs text-muted">
                       {t(`by_${e.enrolled_by}` as K)} · {fmtDate(e.enrolled_at)}
                       {e.status === 'active' && e.next_run_at && e.next_step < stepCount && <> · {t('next_step', { n: e.next_step + 1, when: fmtRelative(e.next_run_at) })}</>}

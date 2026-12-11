@@ -26,7 +26,7 @@ import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/i
 // Unified inbox: Instagram / Messenger / Telegram / SMS / email (lib/channels)
 import { ChannelBadge } from '@/components/channels/ChannelBadge'
 import { ChannelComposerNote, ChannelCounter, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
-import { displayPhone, type Channel } from '@/lib/channels/types'
+import { displayPhone, isPlaceholderPhone, type Channel } from '@/lib/channels/types'
 import { ConversationAiBadges, MessageAiExtra, TranslateToggle, useAiInboxFilters, useInboxAi } from '@/components/ai-crm/inbox'
 
 /** ≥1280px: the customer panel sits beside the thread instead of over it. */
@@ -354,7 +354,8 @@ export default function ChatPage() {
         // created on the first change (status, note …) — see ensureConversation.
         const { data: cd } = await axios.get(`/api/contacts/${contactId}`)
         const contact = cd?.contact
-        if (!contact) return
+        // A channel-only contact (Instagram/Messenger/Telegram/email) has no WhatsApp number to start a thread with.
+        if (!contact || isPlaceholderPhone(contact.phone)) return
         openConversation({
           id: null, contact_id: contact.id, instance_id: selectedInbox || inboxes[0]?.id || null, status: 'open',
           contacts: { id: contact.id, name: contact.name, phone: contact.phone, tags: contact.tags },
@@ -931,7 +932,7 @@ export default function ChatPage() {
                         </span>
                       </span>
                     ) : (
-                      <bdi dir="ltr" className="tabular truncate">{activeConv.contacts?.phone}</bdi>
+                      <bdi dir="ltr" className="tabular truncate">{displayPhone(activeConv.contacts?.phone)}</bdi>
                     )}
                     {activeConv.whatsapp_instances && (
                       <span className="hidden truncate lg:inline">· {activeConv.whatsapp_instances.display_name || <bdi dir="ltr">{activeConv.whatsapp_instances.phone_number}</bdi>}</span>

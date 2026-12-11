@@ -100,7 +100,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
         <div className="flex flex-col items-center gap-2 border-b border-line-soft bg-deep-hero px-5 pb-5 pt-6 text-center">
           <Avatar name={contact.name || displayPhone(contact.phone) || contact.email} size="xl" />
           <p className="mt-1 text-base font-semibold text-deep-ink" dir="auto">{contact.name || t('unknown')}</p>
-          {displayPhone(contact.phone) && <p className="tabular text-sm text-deep-muted" dir="ltr">{contact.phone}</p>}
+          {displayPhone(contact.phone) && <p className="tabular text-sm text-deep-muted" dir="ltr">{displayPhone(contact.phone)}</p>}
           <div className="flex flex-wrap justify-center gap-1.5">
             {contact.opted_out && <Badge tone="warning" size="sm">{t('opted_out')}</Badge>}
             {contact.is_blocked && <Badge tone="danger" size="sm">{t('blocked')}</Badge>}
@@ -115,7 +115,7 @@ export function CustomerPanel(p: CustomerPanelProps) {
         <Section title={t('contact')}>
           {p.contactLoading ? <Skeleton lines={2} /> : (
             <ul className="flex flex-col gap-2.5 text-sm">
-              <li className="flex items-center gap-2.5"><PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="tabular truncate text-ink" dir="ltr">{displayPhone(contact.phone) ? contact.phone : '—'}</span></li>
+              <li className="flex items-center gap-2.5"><PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="tabular truncate text-ink" dir="ltr">{displayPhone(contact.phone) || '—'}</span></li>
               <li className="flex items-center gap-2.5"><EnvelopeIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="truncate text-ink" dir="ltr">{contact.email || '—'}</span></li>
               {inbox && (
                 <li className="flex items-center gap-2.5"><InboxIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span className="truncate text-ink">{inbox.display_name || <bdi dir="ltr">{inbox.phone_number}</bdi>}</span></li>

@@ -6,6 +6,7 @@ import { anyKeywordMatches, isMediaPlaceholder, splitList } from './bot-text'
 import { botRepliesRateLimited, createPlanCheck, isWAWebInstance, PlanCheck } from './bot-guard'
 import { enqueueBotJob } from './bot-jobs'
 import { finishKbAnswer, kbForMessage } from './crm-support/kb'
+import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
 
 // ── Cost guards ───────────────────────────────────────────────────────────────
 export const AI_MAX_TOKENS_CAP = 500
@@ -94,7 +95,7 @@ type ChatTurn = { role: 'user' | 'assistant'; content: string }
  * being answered (already stored by the webhook) is removed — the caller
  * appends it as the final user turn.
  */
-async function getHistory(userId: string, contactId: string | null, phone: string, instanceId: string, current: string): Promise<ChatTurn[]> {
+async function getHistory(userId: string, contactId: string | null, phone: string, instanceId: string, current: string, scope: 'instance_id' | 'channel_account_id' = 'instance_id'): Promise<ChatTurn[]> {
   try {
     const db = supabaseAdmin()
     let cid = contactId
@@ -104,7 +105,7 @@ async function getHistory(userId: string, contactId: string | null, phone: strin
     }
     if (!cid) return []
     const { data: msgs } = await db.from('messages').select('direction, content')
-      .eq('user_id', userId).eq('contact_id', cid).eq('instance_id', instanceId)
+      .eq('user_id', userId).eq('contact_id', cid).eq(scope, instanceId)
       .not('content', 'is', null)
       .order('created_at', { ascending: false }).limit(12)
     if (!msgs?.length) return []
@@ -138,7 +139,7 @@ export async function checkAILimit(userId: string) {
 }
 
 /** Atomic increment of the AI reply counter (migration 026). Falls back to read-modify-write if missing. */
-async function incrementAiUsage(userId: string, settingsId: string, current: number) {
+export async function incrementAiUsage(userId: string, settingsId: string, current: number) {
   const db = supabaseAdmin()
   const { error } = await db.rpc('increment_ai_usage', { p_user: userId, p_settings_id: settingsId })
   if (error) {
@@ -194,10 +195,20 @@ export async function processAIReply(params: {
   repliedSinceSkip?: string
   /** Settings already loaded by the caller. */
   settings?: Record<string, any> | null
+  /**
+   * The CRM AI sales agent step (lib/channels/bot-routing AiMode): 'default'
+   * agent when configured else the plain reply (WhatsApp); 'only' agent, never
+   * the plain reply; 'skip' plain reply only.
+   */
+  agentMode?: 'default' | 'only' | 'skip'
 }): Promise<boolean> {
   const { userId, instanceId, instance, from, message, contactName, contactId } = params
   const db = supabaseAdmin()
   const allowQueue = params.allowQueue !== false
+  const agentMode = params.agentMode || 'default'
+  // Channel conversation (lib/channels/bots.ts): its own message thread and send path.
+  const target = channelTargetOf(instance)
+  const scope = messageScopeColumn(instance)
 
   // 1. This number's own AI settings
   const settings = params.settings !== undefined ? params.settings : await loadInstanceAISettings(userId, instanceId)
@@ -229,10 +240,10 @@ export async function processAIReply(params: {
 
   // 4b. CRM AI sales agent (lib/ai-crm/agent.ts): when this number has an
   // enabled agent it REPLACES the plain reply below — one AI per message.
-  {
+  if (agentMode !== 'skip') {
     if (params.repliedSinceSkip && contactId) {
       const { count } = await db.from('messages').select('id', { count: 'exact', head: true })
-        .eq('user_id', userId).eq('instance_id', instanceId).eq('contact_id', contactId)
+        .eq('user_id', userId).eq(scope, instanceId).eq('contact_id', contactId)
         .eq('direction', 'outbound').gte('created_at', params.repliedSinceSkip)
       if ((count ?? 0) > 0) { console.log(`[AI] SKIP: conversation already answered`); return false }
     }
@@ -246,6 +257,7 @@ export async function processAIReply(params: {
       if (agent.sent) await incrementAiUsage(userId, settings.id, settings.replies_this_month)
       return agent.sent
     }
+    if (agentMode === 'only') { console.log(`[AI] SKIP: agent-only channel and no agent answered`); return false }
   }
 
   // 5. Escalation (comma or Arabic comma separated; normalised whole words)
@@ -258,7 +270,7 @@ export async function processAIReply(params: {
   }
 
   // 6. Anti ping-pong (another bot / auto-responder on the other side)
-  if (await botRepliesRateLimited(userId, instanceId, contactId, 'ai_assistant')) return false
+  if (await botRepliesRateLimited(userId, instanceId, contactId, 'ai_assistant', scope)) return false
 
   // 7. Budget: the model call must finish before the webhook answers.
   let timeoutMs = 20000
@@ -273,7 +285,7 @@ export async function processAIReply(params: {
     maxRetries = 0
   }
 
-  const history = await getHistory(userId, contactId || null, from, instanceId, message)
+  const history = await getHistory(userId, contactId || null, from, instanceId, message, scope)
   const basePrompt: string = settings.system_prompt || `You are a helpful customer support assistant for ${settings.company_name || 'our company'}. Be friendly, concise. Reply in the same language the customer uses.`
   // Knowledge base (CRM support): relevant articles with [KBn] citations.
   const kb = await kbForMessage(userId, message).catch(() => null)
@@ -313,14 +325,18 @@ export async function processAIReply(params: {
   // Scheduled run: someone answered meanwhile → do not send a stale reply.
   if (params.repliedSinceSkip && contactId) {
     const { count } = await db.from('messages').select('id', { count: 'exact', head: true })
-      .eq('user_id', userId).eq('instance_id', instanceId).eq('contact_id', contactId)
+      .eq('user_id', userId).eq(scope, instanceId).eq('contact_id', contactId)
       .eq('direction', 'outbound').gte('created_at', params.repliedSinceSkip)
     if ((count ?? 0) > 0) { console.log(`[AI] SKIP: conversation already answered`); return false }
   }
 
-  // 8. Send via WhatsApp
+  // 8. Send via WhatsApp (or the conversation's channel)
   try {
-    if (isWAWebInstance(instance)) {
+    if (target) {
+      const { sendBotTextOnChannel } = await import('./channels/bots')
+      const r = await sendBotTextOnChannel({ ownerId: userId, target, text: aiReply, source: 'ai_assistant' })
+      if (!r.ok) { console.error(`[AI] channel send failed: ${r.error}`); return false }
+    } else if (isWAWebInstance(instance)) {
       // Guarded send (plan limit / opt-out); smartSendWAWeb persists the row.
       const r = await smartSendWAWeb({ userId, instanceId, to: from, text: aiReply, contactId: contactId || null, source: 'ai_assistant' })
       if (r.error && !r.messageId) {
@@ -348,10 +364,15 @@ export async function processAIReply(params: {
 }
 
 /** Hand an AI reply to the scheduler (bot_scheduled_jobs). True when queued. */
-async function queueAIReply(p: { userId: string; instanceId: string; from: string; message: string; contactName?: string; contactId?: string | null }): Promise<boolean> {
+async function queueAIReply(p: { userId: string; instanceId: string; instance?: Record<string, unknown>; from: string; message: string; contactName?: string; contactId?: string | null; agentMode?: string }): Promise<boolean> {
+  // Channel conversation: no WhatsApp number on the job; the runner rebuilds the target from the conversation.
+  const target = channelTargetOf(p.instance)
   const id = await enqueueBotJob({
-    userId: p.userId, instanceId: p.instanceId, kind: 'ai_reply',
-    payload: { from: p.from, message: p.message.slice(0, 4000), contact_id: p.contactId || null, contact_name: p.contactName || null, queued_at: new Date().toISOString() },
+    userId: p.userId, instanceId: target ? null : p.instanceId, kind: 'ai_reply',
+    payload: {
+      from: p.from, message: p.message.slice(0, 4000), contact_id: p.contactId || null, contact_name: p.contactName || null, queued_at: new Date().toISOString(),
+      ...(target ? { channel_conversation_id: target.conversationId, agent_mode: p.agentMode || 'default' } : {}),
+    },
     runAt: new Date(),
   })
   if (id) console.log(`[AI] reply queued for the scheduler (out of webhook time)`)

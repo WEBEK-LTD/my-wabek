@@ -7,6 +7,7 @@ import { CheckCircleIcon, UserIcon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui'
 import { TASK_PRIORITIES, remindPresetTime } from '@/lib/crm/core'
 import { crmErrorText, fromLocalInput, toLocalInput, usePeople, useCrmT, type CrmKey } from './shared'
+import { contactLabel as contactText } from '@/lib/channels/phone-display'
 
 export interface TaskLike {
   id: string
@@ -141,7 +142,7 @@ export function TaskModal({ open, onClose, task, defaults, contactLabel }: {
           <p className="flex items-center gap-2 rounded-card bg-surface-2 px-3 py-2 text-sm text-body">
             <UserIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
             <span className="text-muted">{t('task_customer')}:</span>
-            <bdi className="truncate font-medium text-ink">{contactLabel || linked?.name || `+${linked?.phone}`}</bdi>
+            <bdi className="truncate font-medium text-ink">{contactLabel || contactText(linked, '—')}</bdi>
           </p>
         )}
         <Field label={t('task_title')} required error={err && !title.trim() ? err : undefined}>

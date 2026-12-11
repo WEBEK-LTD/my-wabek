@@ -11,6 +11,7 @@ import { Avatar, Badge, Button, Card, EmptyState, Select, Skeleton, Textarea, cn
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/ai-crm/agent'
+import { contactLabel as contactText } from '@/lib/channels/phone-display'
 
 type Key = keyof typeof messages.en
 export interface ActionRow {
@@ -54,7 +55,7 @@ function useDescribe() {
 }
 
 function contactLabel(c: { name: string | null; phone: string } | undefined) {
-  return c ? c.name || `+${c.phone}` : '—'
+  return c ? contactText(c, '—') : '—'
 }
 
 // ── Review ────────────────────────────────────────────────────────────────────

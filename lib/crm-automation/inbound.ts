@@ -15,7 +15,10 @@ import { stopOnReply } from './sequences'
 
 export async function crmAutomationInbound(p: {
   ownerId: string
-  instanceId: string
+  /** WhatsApp number of the conversation; null for the other channels (then channelAccountId). */
+  instanceId: string | null
+  /** Instagram / Messenger / Telegram / SMS / email conversation (lib/channels/bots.ts). */
+  channelAccountId?: string | null
   contactId: string | null
   /** The message text (media: caption or empty). */
   text: string | null | undefined
@@ -34,8 +37,9 @@ export async function crmAutomationInbound(p: {
     if (!wantsRouting && !settings.noreply_enabled) return
 
     const plan = await automationPlanFor(p.ownerId)
-    const { data: conv } = await db.from('conversation_assignments').select('id, assigned_to, priority, status')
-      .eq('owner_id', p.ownerId).eq('contact_id', p.contactId).eq('instance_id', p.instanceId).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+    let convQ = db.from('conversation_assignments').select('id, assigned_to, priority, status').eq('owner_id', p.ownerId).eq('contact_id', p.contactId)
+    convQ = p.channelAccountId ? convQ.eq('channel_account_id', p.channelAccountId) : p.instanceId ? convQ.eq('instance_id', p.instanceId) : convQ.is('instance_id', null)
+    const { data: conv } = await convQ.order('updated_at', { ascending: false }).limit(1).maybeSingle()
     if (!conv || conv.status === 'spam') return
 
     if (wantsRouting) {

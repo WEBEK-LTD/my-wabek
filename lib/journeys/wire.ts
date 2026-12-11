@@ -20,9 +20,12 @@
 //     to have written first.
 //   automation.sequence → lib/crm-automation/sequences.ts enroll (plan allow_sequences)
 //
-// Not connected (stays 'unavailable'): ai.agent — lib/ai-crm exports no hand-off
-// entry; runAgentTurn() answers an inbound message, so the journey's hand-off
-// step keeps falling back to a person.
+//   ai.agent → lib/ai-crm/agent.ts startAgentForContact: the AI sales agent
+//     writes the first message towards the step's instruction (config.note) on
+//     config.ai_channel (default WhatsApp) and keeps it as its goal for the
+//     customer's replies — plan allow_ai_agent, AI quotas, the contact's AI /
+//     marketing opt-out, working hours, daily cap, review mode and guardrails
+//     all apply. When it cannot, the step falls back to a person (effects.ts).
 //
 // The other areas' modules are loaded lazily, inside the adapters.
 import { setJourneyAdapter, type AdapterCall, type AdapterResult } from './adapters'
@@ -104,6 +107,28 @@ async function sendOn(channel: Channel, call: AdapterCall): Promise<AdapterResul
   }
 }
 
+async function handToAgent(call: AdapterCall): Promise<AdapterResult> {
+  try {
+    if (!call.contact.id) return fail('no_contact')
+    const { isChannel } = await import('@/lib/channels/types')
+    const channel = isChannel(call.config.ai_channel) ? call.config.ai_channel : 'whatsapp'
+    if (channel !== 'whatsapp') {
+      const { hasChFeature } = await import('@/lib/channels/plan')
+      if (!(await hasChFeature(call.userId, 'allow_omnichannel'))) return { ok: false, reason: 'unavailable' }
+    }
+    const { startAgentForContact } = await import('@/lib/ai-crm/agent')
+    const r = await startAgentForContact({
+      ownerId: call.userId, contactId: call.contact.id, goal: str(call.config.note, 1000), channel,
+      journeyId: call.journeyId, enrolmentId: call.enrolmentId,
+    })
+    if (r.ok) return { ok: true, detail: { channel: r.channel, run_id: r.runId, sent: r.sent, pending_review: r.pendingReview, message_id: r.messageId } }
+    return r.reason === 'plan' ? { ok: false, reason: 'unavailable' } : fail(r.error ? `${r.reason}: ${r.error}`.slice(0, 300) : r.reason)
+  } catch (e) {
+    console.warn('[journeys] ai.agent adapter failed:', (e as Error)?.message)
+    return fail((e as Error)?.message || 'error')
+  }
+}
+
 async function enrollInSequence(call: AdapterCall): Promise<AdapterResult> {
   try {
     const sequenceId = str(call.config.sequence_id, 100)
@@ -128,3 +153,4 @@ setJourneyAdapter('channel.email', sendEmailStep)
 setJourneyAdapter('channel.sms', call => sendOn('sms', call))
 setJourneyAdapter('channel.instagram', call => sendOn('instagram', call))
 setJourneyAdapter('automation.sequence', enrollInSequence)
+setJourneyAdapter('ai.agent', handToAgent)

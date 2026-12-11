@@ -179,8 +179,8 @@ const CORE: NodeTypeDef[] = [
   { type: 'act.set_lifecycle', kind: 'action', group: 'crm', outputs: NEXT,
     defaults: () => ({ stage: 'qualified' }), validate: c => req((LIFECYCLE as readonly string[]).includes(s(c.stage)), 'stage_required') },
   { type: 'act.handoff', kind: 'action', group: 'crm', outputs: NEXT,
-    defaults: () => ({ to: 'human', assignee_id: '', note: '' }),
-    validate: c => req(['human', 'ai'].includes(s(c.to)), 'handoff_invalid') },
+    defaults: () => ({ to: 'human', assignee_id: '', note: '', ai_channel: 'whatsapp' }),
+    validate: c => req(['human', 'ai'].includes(s(c.to)) && (!s(c.ai_channel) || ['whatsapp', 'instagram', 'messenger', 'telegram', 'sms', 'email'].includes(s(c.ai_channel))), 'handoff_invalid') },
 
   // ── Integrations ──────────────────────────────────────────────────────────
   { type: 'act.webhook', kind: 'action', group: 'integrations', outputs: NEXT,

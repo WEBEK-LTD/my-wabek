@@ -10,6 +10,7 @@ import { levelAllows, type PermLevel } from '@/lib/team-permissions'
 import { friendlyError, errorBody } from '@/components/campaigns/shared'
 import { scoreBand, type LifecycleStage, type TaskPriority } from '@/lib/crm/core'
 import dict from '@/locales/dashboard/crm/common'
+import { contactLabel } from '@/lib/channels/phone-display'
 import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
 
 export type CrmKey = keyof typeof dict.en
@@ -149,6 +150,6 @@ export function fromLocalInput(v: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
-/** Contact display name: name, else +phone. */
+/** Contact display name: name, else +phone ('' for a channel placeholder phone). */
 export const contactName = (c: { name?: string | null; phone?: string | null } | null | undefined) =>
-  c ? c.name || (c.phone ? `+${c.phone}` : '') : ''
+  contactLabel(c)

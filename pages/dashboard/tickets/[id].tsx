@@ -21,6 +21,7 @@ import { TICKET_PRIORITIES, slaState, type TicketPriority, type TicketStatus } f
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/crm-support/common'
 import commonA from '@/locales/dashboard/common-a'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 interface TicketEvent { id: string; type: string; body: string | null; data: Record<string, unknown> | null; actor_id: string | null; created_at: string }
 interface Survey { id: string; kind: 'csat' | 'nps'; status: string; score: number | null; comment: string | null; sent_at: string; answered_at: string | null }
@@ -257,10 +258,10 @@ export default function TicketDetailPage() {
                 {ticket.contact ? (
                   <>
                     <div className="flex items-center gap-3">
-                      <Avatar name={ticket.contact.name || ticket.contact.phone} size="md" />
+                      <Avatar name={contactLabel(ticket.contact)} size="md" />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{ticket.contact.name || `+${ticket.contact.phone}`}</p>
-                        <p className="truncate text-xs text-muted" dir="ltr">+{ticket.contact.phone.replace(/^\+/, '')}</p>
+                        <p className="truncate text-sm font-semibold text-ink">{contactLabel(ticket.contact, '—')}</p>
+                        <p className="truncate text-xs text-muted" dir="ltr">{phoneText(ticket.contact.phone)}</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">

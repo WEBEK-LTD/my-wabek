@@ -31,6 +31,10 @@ import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, type 
 import { executeAction, type ExecCtx } from './agent-tools'
 import { sendAiText } from './send'
 import { customerText } from './texts'
+import { channelTargetOf, CHANNEL_AGENT_ACTIONS, messageScopeColumn } from '@/lib/channels/bot-target'
+import { activeGoal, clearGoal, cleanGoal, setGoal } from './goals'
+import { channelInstance, type ChannelBotTarget } from '@/lib/channels/bot-target'
+import { isPlaceholderPhone, type Channel } from '@/lib/channels/types'
 
 export interface AgentConfig {
   id: string; user_id: string; instance_id: string; enabled: boolean; review_mode: ReviewMode
@@ -71,7 +75,11 @@ export async function runAgentTurn(p: {
   aiSettings: Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 }): Promise<AgentTurnResult | null> {
   const db = supabaseAdmin()
-  const cfg = await loadAgentConfig(db, p.userId, p.instanceId)
+  // Channel conversation (lib/channels/bots.ts): the agent configured on the chosen WhatsApp number.
+  const target = channelTargetOf(p.instance)
+  const cfgInstanceId = target ? target.configInstanceId : p.instanceId
+  if (!cfgInstanceId) return null
+  const cfg = await loadAgentConfig(db, p.userId, cfgInstanceId)
   if (!cfg?.enabled) return null
 
   let plan: Record<string, unknown> | null
@@ -86,7 +94,9 @@ export async function runAgentTurn(p: {
 
   const runId = randomUUID()
   const excerpt = p.message.slice(0, 500)
-  const base = { user_id: p.userId, instance_id: p.instanceId, contact_id: p.contactId, run_id: runId, inbound_excerpt: excerpt }
+  const base = { user_id: p.userId, instance_id: cfgInstanceId, contact_id: p.contactId, run_id: runId, inbound_excerpt: excerpt }
+  // Where the reply goes (review approvals send it there too).
+  const via = target ? { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } : {}
   const today = new Date(); today.setUTCHours(0, 0, 0, 0)
 
   const [{ data: contact }, insightRes, turnsRes] = await Promise.all([
@@ -118,8 +128,14 @@ export async function runAgentTurn(p: {
 
   // 3. Context
   const ctxData = await buildContext(db, p, cfg, plan, c, access, settings)
+  if (target) {
+    // Product cards, quotes, payment links and bookings message the customer on WhatsApp: CRM-only actions here.
+    for (const k of Object.keys(ctxData.capabilities) as (keyof typeof ctxData.capabilities)[]) if (k !== 'can_manage_deals') ctxData.capabilities[k] = false
+  }
+  // A journey handed this customer to the agent with an instruction (startAgentForContact).
+  const goal = await activeGoal(db, p.userId, p.contactId)
   const prompt = buildAgentPrompt({
-    company: String(p.aiSettings.company_name || ''), brief: cfg.business_brief, language: guessLanguage(p.message),
+    company: String(p.aiSettings.company_name || ''), brief: withGoal(cfg.business_brief, goal), language: guessLanguage(p.message),
     maxDiscountPct: cfg.max_discount_pct, allowedTopics: cfg.allowed_topics || [], blockedTopics: cfg.blocked_topics || [],
     capabilities: ctxData.capabilities, qualify: cfg.qualify_enabled, kbContext: ctxData.kb?.context || '',
     products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: ctxData.stages,
@@ -145,6 +161,7 @@ export async function runAgentTurn(p: {
     return { handled: true, sent: false }
   }
 
+  if (target) decision.actions = decision.actions.filter(a => (CHANNEL_AGENT_ACTIONS as readonly string[]).includes(a.type))
   if (decision.rejected.length) {
     await log(db, decision.rejected.map(r => ({ ...base, kind: 'blocked', status: 'skipped', payload: r.action, reason: r.reason, confidence: decision.confidence })))
   }
@@ -156,7 +173,7 @@ export async function runAgentTurn(p: {
   }
 
   const reply = finishKbAnswer(decision.reply, ctxData.kb)
-  const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags }
+  const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, ...via, ...(goal ? { journey_goal: true } : {}) }
 
   // 5b. Human review: nothing is sent until approved in the dashboard.
   if (needsReview(cfg.review_mode, decision.actions)) {
@@ -165,8 +182,8 @@ export async function runAgentTurn(p: {
       ...decision.actions.map(a => ({ ...base, kind: a.type, status: 'pending_review', payload: a, confidence: decision.confidence })),
     ])
     await insertCodedNotification({
-      userId: p.userId, type: 'info', code: 'ai_review_pending', params: { name: c.name || p.contactName || `+${p.from}` },
-      title: 'AI reply waiting for review', body: `${c.name || p.contactName || p.from}: ${excerpt.slice(0, 120)}`, link: '/dashboard/ai-agent?tab=review',
+      userId: p.userId, type: 'info', code: 'ai_review_pending', params: { name: c.name || p.contactName || (target ? 'Customer' : `+${p.from}`) },
+      title: 'AI reply waiting for review', body: `${c.name || p.contactName || (target ? 'Customer' : p.from)}: ${excerpt.slice(0, 120)}`, link: '/dashboard/ai-agent?tab=review',
     })
     return { handled: true, sent: false }
   }
@@ -176,7 +193,7 @@ export async function runAgentTurn(p: {
   await log(db, [{ ...base, kind: 'reply', status: sent.ok ? 'done' : 'failed', reply_text: reply, payload: meta, result: { message_id: sent.messageId }, confidence: decision.confidence, error: sent.error || null }])
   if (sent.ok) {
     await runActions(db, decision.actions, base, {
-      ownerId: p.userId, instanceId: p.instanceId, contactId: p.contactId, phone: p.from, name: c.name || p.contactName || null,
+      ownerId: p.userId, instanceId: cfgInstanceId, contactId: p.contactId, phone: p.from, name: c.name || p.contactName || null,
       lang: decision.language || guessLanguage(p.message), pipelineId: cfg.pipeline_id, actorId: null,
     }, access.limits.agent, decision.confidence)
   }
@@ -202,8 +219,12 @@ async function handoff(
   if (!p.contactId) return
   // Pause the AI for this customer (same switch as the inbox "AI off" toggle) and raise the conversation.
   await db.from('contacts').update({ ai_opted_out: true }).eq('id', p.contactId).eq('user_id', p.userId)
+  await clearGoal(db, p.userId, p.contactId) // a journey's goal ends with the hand-off
   const patch: Record<string, unknown> = { priority: reason === 'angry' ? 'urgent' : 'high', status: 'open', updated_at: new Date().toISOString() }
-  const { data: conv } = await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('contact_id', p.contactId).eq('instance_id', cfg.instance_id).maybeSingle()
+  const target = channelTargetOf(p.instance)
+  const { data: conv } = target
+    ? await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('id', target.conversationId).maybeSingle()
+    : await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('contact_id', p.contactId).eq('instance_id', cfg.instance_id).maybeSingle()
   if (conv) {
     if (cfg.handoff_assign_to && !(conv as { assigned_to?: string | null }).assigned_to) patch.assigned_to = cfg.handoff_assign_to
     await db.from('conversation_assignments').update(patch).eq('id', (conv as { id: string }).id)
@@ -215,17 +236,18 @@ async function handoff(
     await sendAiText({ userId: p.userId, instance: p.instance, to: p.from, text: ack, contactId: p.contactId })
   }
   await log(db, [{ ...base, kind: 'handoff', status: 'done', reason, payload: { note, draft: decision?.reply || null, flags: decision?.flags || [] }, confidence: decision?.confidence ?? null, reply_text: ack }])
-  const who = p.contactName || `+${p.from}`
+  const who = p.contactName || (target ? 'Customer' : `+${p.from}`)
   await insertCodedNotification({
     userId: p.userId, type: 'warning', code: 'ai_handoff', params: { name: who, reason },
-    title: '👤 AI agent handed a conversation to your team', body: `${who}: ${p.message.slice(0, 120)}`, link: `/dashboard/chat?contact=${p.contactId}`,
+    title: '👤 AI agent handed a conversation to your team', body: `${who}: ${p.message.slice(0, 120)}`,
+    link: target ? `/dashboard/chat?conversation=${target.conversationId}` : `/dashboard/chat?contact=${p.contactId}`,
   })
 }
 
 // ── Context ───────────────────────────────────────────────────────────────────
 
 async function buildContext(
-  db: DB, p: { userId: string; instanceId: string; contactId: string | null; message: string },
+  db: DB, p: { userId: string; instanceId: string; instance?: unknown; contactId: string | null; message: string },
   cfg: AgentConfig, plan: Record<string, unknown> | null, c: { variables?: Record<string, string> | null },
   access: ReturnType<typeof accessFromPlan>, settings: Awaited<ReturnType<typeof loadSettings>>,
 ) {
@@ -240,7 +262,7 @@ async function buildContext(
   const contactId = p.contactId as string
 
   const [history, kb, products, services, fields, deal, tone] = await Promise.all([
-    loadHistory(db, p.userId, contactId, p.instanceId, p.message),
+    loadHistory(db, p.userId, contactId, p.instanceId, p.message, messageScopeColumn((p as { instance?: unknown }).instance)),
     kbForMessage(p.userId, p.message).catch(() => null),
     capabilities.can_send_products || capabilities.can_send_quotes || capabilities.can_payment_links ? loadProducts(db, p.userId, p.message) : Promise.resolve([] as PromptProduct[]),
     capabilities.can_book ? loadServices(db, p.userId, p.message) : Promise.resolve({ services: [] as PromptService[], tz: cfg.timezone || 'UTC' }),
@@ -258,9 +280,9 @@ async function buildContext(
   return { capabilities, history, kb, products, services: services.services, tz: services.tz, fields, stages: deal.stages, hasOpenDeal: deal.hasOpenDeal, tone, grounding }
 }
 
-async function loadHistory(db: DB, userId: string, contactId: string, instanceId: string, current: string): Promise<Turn[]> {
+async function loadHistory(db: DB, userId: string, contactId: string, instanceId: string, current: string, scope: 'instance_id' | 'channel_account_id' = 'instance_id'): Promise<Turn[]> {
   const { data } = await db.from('messages').select('id, direction, content, type, meta, created_at')
-    .eq('user_id', userId).eq('contact_id', contactId).eq('instance_id', instanceId).order('created_at', { ascending: false }).limit(16)
+    .eq('user_id', userId).eq('contact_id', contactId).eq(scope, instanceId).order('created_at', { ascending: false }).limit(16)
   const rows = ((data || []) as { id: string; direction: string; content: string | null; type: string; meta: Record<string, unknown> | null }[]).reverse()
   // Voice notes: use their transcript when there is one.
   const audioIds = rows.filter(r => r.type === 'audio' || r.type === 'ptt').map(r => r.id)
@@ -365,4 +387,165 @@ export async function toneForAccount(userId: string, message: string): Promise<s
     const settings = await loadSettings(db, userId)
     return featureOn(access, settings, 'tone') ? await loadTone(db, userId, message) : ''
   } catch { return '' }
+}
+
+/** Owner's brief + the instruction of the journey that handed the customer over. */
+export function withGoal(brief: string | null, goal: string | null): string | null {
+  if (!goal) return brief
+  return [brief || '', `CURRENT GOAL FOR THIS CUSTOMER (set by an automated journey; follow it within all rules above):\n${goal.slice(0, 1000)}`].filter(Boolean).join('\n\n')
+}
+
+// ── Journey hand-over ─────────────────────────────────────────────────────────
+
+export type StartAgentResult =
+  | { ok: true; sent: boolean; pendingReview: boolean; channel: Channel; runId: string; messageId: string | null }
+  | { ok: false; reason: 'plan' | 'ai_off' | 'not_configured' | 'no_contact' | 'opted_out' | 'ai_opted_out' | 'no_conversation'
+      | 'outside_hours' | 'daily_cap' | 'quota' | 'handoff' | 'send_failed' | 'error'; error?: string }
+
+/**
+ * Hands a customer to the AI sales agent with an instruction (journey step
+ * "Hand over → AI", lib/journeys/wire.ts). The agent writes the first message
+ * towards `goal` and keeps the goal in its brief for the customer's next
+ * messages (ai_agent_goals, 7 days). Every agent rule applies:
+ *   plan allow_ai_agent + the account's AI switch, the AI reply allowance
+ *   (ai_settings) and the agent action quota, the contact's AI opt-out and
+ *   marketing opt-out, working hours, the daily turn cap, review mode (the
+ *   message waits for approval), guardrails (a reply the checks reject is not
+ *   sent — the journey then falls back to a person).
+ * WhatsApp: the number of the customer's latest WhatsApp conversation that has
+ * an enabled agent, else the account's first one (24 h window: the AI_FOLLOWUP
+ * template path of sendAiText). Other channels: the customer's latest thread
+ * on that channel when the account turned the AI agent on there (Meta: only
+ * inside the 24 h window).
+ */
+export async function startAgentForContact(p: {
+  ownerId: string; contactId: string; goal: string; channel?: Channel
+  journeyId?: string | null; enrolmentId?: string | null
+}): Promise<StartAgentResult> {
+  const channel: Channel = p.channel || 'whatsapp'
+  const goal = cleanGoal(p.goal)
+  try {
+    const db = supabaseAdmin()
+    let plan: Record<string, unknown> | null
+    try { plan = await getUserPlanOrThrow(p.ownerId) } catch { return { ok: false, reason: 'error', error: 'plan_unavailable' } }
+    const access = accessFromPlan(plan)
+    const settings = await loadSettings(db, p.ownerId)
+    if (!access.features.agent) return { ok: false, reason: 'plan' }
+    if (!settings.enabled) return { ok: false, reason: 'ai_off' }
+
+    const { data: contactRow } = await db.from('contacts').select('id, name, phone, email, variables, lifecycle_stage, tags, ai_opted_out, opted_out, is_blocked')
+      .eq('id', p.contactId).eq('user_id', p.ownerId).maybeSingle()
+    const c = contactRow as { id: string; name: string | null; phone: string; email: string | null; variables: Record<string, string> | null; lifecycle_stage: string | null; tags: unknown; ai_opted_out: boolean | null; opted_out: boolean | null; is_blocked: boolean | null } | null
+    if (!c) return { ok: false, reason: 'no_contact' }
+    if (c.opted_out || c.is_blocked) return { ok: false, reason: 'opted_out' }
+    if (c.ai_opted_out) return { ok: false, reason: 'ai_opted_out' }
+
+    // Where the conversation happens.
+    let instance: Record<string, unknown> | null = null
+    let instanceId: string | null = null // the virtual id for channels, the number otherwise
+    let cfgInstanceId: string | null = null
+    let target: ChannelBotTarget | null = null
+    if (channel === 'whatsapp') {
+      if (isPlaceholderPhone(c.phone)) return { ok: false, reason: 'no_conversation' }
+      const { data: cfgs } = await db.from('ai_agent_configs').select('instance_id').eq('user_id', p.ownerId).eq('enabled', true)
+      const enabled = new Set(((cfgs || []) as { instance_id: string }[]).map(r => r.instance_id))
+      if (!enabled.size) return { ok: false, reason: 'not_configured' }
+      const { data: convs } = await db.from('conversation_assignments').select('instance_id').eq('owner_id', p.ownerId).eq('contact_id', c.id)
+        .not('instance_id', 'is', null).order('last_message_at', { ascending: false, nullsFirst: false }).limit(10)
+      cfgInstanceId = ((convs || []) as { instance_id: string }[]).map(r => r.instance_id).find(id => enabled.has(id)) || Array.from(enabled)[0]
+      const { loadInstance } = await import('./send')
+      instance = await loadInstance(p.ownerId, cfgInstanceId)
+      if (!instance) return { ok: false, reason: 'not_configured' }
+      instanceId = cfgInstanceId
+    } else {
+      const { data: convs } = await db.from('conversation_assignments').select('id').eq('owner_id', p.ownerId).eq('contact_id', c.id).eq('channel', channel)
+        .not('channel_account_id', 'is', null).order('last_message_at', { ascending: false, nullsFirst: false }).limit(1)
+      const convId = (convs?.[0] as { id: string } | undefined)?.id
+      if (!convId) return { ok: false, reason: 'no_conversation' }
+      const { channelBotTarget } = await import('@/lib/channels/bots')
+      const { data: accRow } = await db.from('conversation_assignments').select('channel_account_id').eq('id', convId).maybeSingle()
+      const { data: acc } = await db.from('channel_accounts').select('bot_settings').eq('id', (accRow as { channel_account_id: string } | null)?.channel_account_id || '').eq('user_id', p.ownerId).maybeSingle()
+      const { normalizeBotSettings } = await import('@/lib/channels/bot-routing')
+      if (!normalizeBotSettings((acc as { bot_settings?: unknown } | null)?.bot_settings).ai_agent) return { ok: false, reason: 'not_configured' }
+      target = await channelBotTarget(p.ownerId, convId)
+      if (!target?.configInstanceId) return { ok: false, reason: 'not_configured' }
+      cfgInstanceId = target.configInstanceId
+      instance = channelInstance(p.ownerId, target)
+      instanceId = target.accountId
+    }
+
+    const cfg = await loadAgentConfig(db, p.ownerId, cfgInstanceId)
+    if (!cfg?.enabled) return { ok: false, reason: 'not_configured' }
+    if (!agentActiveNow(cfg.hours_mode, cfg.working_hours, cfg.timezone)) return { ok: false, reason: 'outside_hours' }
+    const { checkAILimit, incrementAiUsage, loadInstanceAISettings } = await import('@/lib/ai-engine')
+    const aiSettings = await loadInstanceAISettings(p.ownerId, cfgInstanceId)
+    if (!aiSettings?.is_enabled) return { ok: false, reason: 'ai_off' }
+    if (!(await aiConfigured())) return { ok: false, reason: 'ai_off' }
+    if (!(await checkAILimit(p.ownerId)).allowed) return { ok: false, reason: 'quota' }
+    const today = new Date(); today.setUTCHours(0, 0, 0, 0)
+    const { count: turnsToday } = await db.from('ai_agent_actions').select('id', { count: 'exact', head: true })
+      .eq('user_id', p.ownerId).eq('contact_id', c.id).eq('kind', 'reply').gte('created_at', today.toISOString())
+    if ((turnsToday || 0) >= cfg.max_turns_per_day) return { ok: false, reason: 'daily_cap' }
+    if (!(await consumeQuota(p.ownerId, 'agent', access.limits.agent))) return { ok: false, reason: 'quota' }
+
+    // The goal is kept for the customer's next messages (agent turns read it).
+    if (goal) await setGoal(db, { ownerId: p.ownerId, contactId: c.id, goal, channel, instanceId: cfgInstanceId, conversationId: target?.conversationId || null, journeyId: p.journeyId, enrolmentId: p.enrolmentId })
+
+    const runId = randomUUID()
+    const excerpt = goal ? `[journey] ${goal.slice(0, 480)}` : '[journey]'
+    const base = { user_id: p.ownerId, instance_id: cfgInstanceId, contact_id: c.id, run_id: runId, inbound_excerpt: excerpt }
+    const via = target ? { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } : {}
+    const turn = { userId: p.ownerId, instanceId: instanceId as string, instance, contactId: c.id, message: goal || 'follow up' }
+    const ctxData = await buildContext(db, turn, cfg, plan, c, access, settings)
+    // An opening message proposes no actions.
+    for (const k of Object.keys(ctxData.capabilities) as (keyof typeof ctxData.capabilities)[]) ctxData.capabilities[k] = false
+    const prompt = buildAgentPrompt({
+      company: String(aiSettings.company_name || ''), brief: withGoal(cfg.business_brief, goal || null), language: null,
+      maxDiscountPct: cfg.max_discount_pct, allowedTopics: cfg.allowed_topics || [], blockedTopics: cfg.blocked_topics || [],
+      capabilities: ctxData.capabilities, qualify: false, kbContext: ctxData.kb?.context || '',
+      products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: [],
+      hasOpenDeal: ctxData.hasOpenDeal, customerName: c.name || null, timezone: ctxData.tz,
+      nowIso: new Date().toISOString(), tone: ctxData.tone, history: ctxData.history, message: '', opening: true,
+    })
+    let decision: AgentDecision
+    try {
+      const out = await aiComplete({ system: prompt.system, user: prompt.user, json: true, maxTokens: 500, temperature: 0.4, timeoutMs: 25000 })
+      await addTokens(p.ownerId, 'agent', out)
+      decision = parseAgentDecision(out.text, {
+        capabilities: ctxData.capabilities, maxDiscountPct: cfg.max_discount_pct, confidenceThreshold: cfg.confidence_threshold,
+        handoffLowConfidence: cfg.handoff_low_confidence, allowedTopics: cfg.allowed_topics || [], blockedTopics: cfg.blocked_topics || [],
+        products: new Map(), slots: new Set(), fieldKeys: new Set(), stageIds: new Set(), hasOpenDeal: ctxData.hasOpenDeal,
+        groundingText: ctxData.grounding,
+      })
+    } catch (e) {
+      const msg = (e as Error)?.message || 'ai_error'
+      await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200), payload: { journey: true, ...via } }])
+      return { ok: false, reason: 'error', error: msg.slice(0, 200) }
+    }
+    const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, journey: true, journey_id: p.journeyId || null, ...via }
+    if (decision.handoff) {
+      // The checks rejected the opening: nothing is sent, a person takes over (the journey assigns the conversation).
+      await log(db, [{ ...base, kind: 'blocked', status: 'skipped', reason: decision.handoff, payload: { ...meta, draft: decision.reply || null }, confidence: decision.confidence }])
+      await clearGoal(db, p.ownerId, c.id)
+      return { ok: false, reason: 'handoff' }
+    }
+    const reply = finishKbAnswer(decision.reply, ctxData.kb)
+    const ch: Channel = target ? target.channel : 'whatsapp'
+    if (needsReview(cfg.review_mode, [])) {
+      await log(db, [{ ...base, kind: 'reply', status: 'pending_review', reply_text: reply, payload: meta, confidence: decision.confidence }])
+      await insertCodedNotification({
+        userId: p.ownerId, type: 'info', code: 'ai_review_pending', params: { name: c.name || 'Customer' },
+        title: 'AI reply waiting for review', body: `${c.name || 'Customer'}: ${excerpt.slice(0, 120)}`, link: '/dashboard/ai-agent?tab=review',
+      })
+      return { ok: true, sent: false, pendingReview: true, channel: ch, runId, messageId: null }
+    }
+    const sent = await sendAiText({ userId: p.ownerId, instance, to: String(c.phone).replace(/\D/g, ''), text: reply, contactId: c.id })
+    await log(db, [{ ...base, kind: 'reply', status: sent.ok ? 'done' : 'failed', reply_text: reply, payload: meta, result: { message_id: sent.messageId }, confidence: decision.confidence, error: sent.error || null }])
+    if (!sent.ok) return { ok: false, reason: 'send_failed', error: sent.error }
+    await incrementAiUsage(p.ownerId, aiSettings.id, aiSettings.replies_this_month)
+    return { ok: true, sent: true, pendingReview: false, channel: ch, runId, messageId: sent.messageId }
+  } catch (e) {
+    console.error('[ai-agent] journey hand-over failed:', (e as Error)?.message)
+    return { ok: false, reason: 'error', error: (e as Error)?.message }
+  }
 }

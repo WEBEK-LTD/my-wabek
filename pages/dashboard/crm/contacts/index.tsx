@@ -27,6 +27,7 @@ import {
 } from '@/lib/crm/core'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/contacts'
+import { phoneText } from '@/lib/channels/phone-display'
 import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
 import { InsightsFilterFields, useInsightsFilterChips } from '@/components/insights/ContactFilterExtras'
 import { BranchBulkMenu } from '@/components/insights/branches/BranchBulkMenu'
@@ -305,10 +306,10 @@ export default function CrmContactsPage() {
       key: 'customer', header: t('col_customer'),
       cell: r => (
         <Link href={`/dashboard/crm/contacts/${r.id}`} onClick={e => e.stopPropagation()} className="flex min-w-0 items-center gap-3" aria-label={t('open', { name: contactName(r) })}>
-          <Avatar name={r.name || r.phone} size="sm" />
+          <Avatar name={contactName(r)} size="sm" />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium text-ink" dir="auto">{r.name || tc('no_name')}</span>
-            <span className="block truncate text-xs text-muted tabular" dir="ltr">+{r.phone}</span>
+            {phoneText(r.phone) && <span className="block truncate text-xs text-muted tabular" dir="ltr">{phoneText(r.phone)}</span>}
             <span className="mt-1 flex items-center gap-1.5 sm:hidden"><StageBadge stage={r.lifecycle_stage} size="sm" />{plan.allowScoring && <ScorePill score={r.lead_score || 0} />}</span>
           </span>
         </Link>
