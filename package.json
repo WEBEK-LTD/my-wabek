@@ -10,7 +10,8 @@
     "lint": "next lint",
     "db:migrate": "node scripts/migrate.js",
     "postinstall": "node scripts/fix-baileys.js",
-    "test:commerce": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test lib/commerce/__tests__/*.test.mjs"
+    "test:commerce": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test lib/commerce/__tests__/*.test.mjs",
+    "test:governance": "node --experimental-transform-types --no-warnings --import ./scripts/ts-test-loader.mjs --import ./tests/governance/next-stub.mjs --test tests/governance/*.test.ts"
   },
   "dependencies": {
     "@headlessui/react": "^1.7.17",
