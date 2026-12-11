@@ -13,6 +13,7 @@ import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { v4 as uuidv4 } from 'uuid'
 import { crmInbound } from '@/lib/crm-support/inbound'
+import { captureSharedLocation } from '@/lib/field-team/geo'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 import { recordContactSource } from '@/lib/crm/source'
@@ -197,6 +198,9 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
       review_status:   'active',
     }, { onConflict: 'owner_id,contact_id,instance_id', ignoreDuplicates: false })
   } catch {}
+
+  // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
+  if (msg.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: msg.location })
 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
