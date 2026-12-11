@@ -18,6 +18,8 @@ export interface Me {
   plan_expires_at?: string | null
   is_team_member?: boolean
   team_role?: string | null
+  member_role?: string | null
+  member_permissions?: Record<string, 'none' | 'view' | 'edit'> | null
 }
 
 type Status = 'loading' | 'signedOut' | 'signedIn'

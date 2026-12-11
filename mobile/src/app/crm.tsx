@@ -6,6 +6,7 @@ import { useI18n } from '@/i18n'
 import { useApi } from '@/lib/useApi'
 import { gateOf } from '@/lib/gate'
 import { CRM_HUB_ITEMS, type HubItem, type HubTone } from '@/lib/hub'
+import { useFeatures } from '@/lib/features'
 import { C, shadow } from '@/lib/theme'
 import { DeepBg, IconBtn, T } from '@/components/ui'
 import { Icon } from '@/components/Icon'
@@ -18,6 +19,8 @@ const TONES: Record<HubTone, [string, string]> = {
 export default function CrmHub() {
   const { t } = useI18n()
   const [tick, setTick] = useState(0)
+  const { can } = useFeatures()
+  const items = CRM_HUB_ITEMS.filter(i => can({ feature: i.feature, perm: i.perm }))
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}
@@ -34,7 +37,7 @@ export default function CrmHub() {
           </SafeAreaView>
         </DeepBg>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16, marginTop: 18 }}>
-          {CRM_HUB_ITEMS.map(item => <HubCard key={`${item.key}:${tick}`} item={item} />)}
+          {items.map(item => <HubCard key={`${item.key}:${tick}`} item={item} />)}
         </View>
       </ScrollView>
     </View>
