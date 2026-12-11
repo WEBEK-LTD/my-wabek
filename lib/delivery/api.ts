@@ -29,5 +29,3 @@ export const dateParam = (v: unknown, tz: string) => (isDateKey(v) ? (v as strin
 /** Public token endpoints (courier link, tracking page). */
 export const publicLimiter = rateLimitAsync({ maxRequests: 120, windowMs: 60_000 })
 
-/** Proof photos come as base64 JSON. */
-export const PROOF_BODY = { api: { bodyParser: { sizeLimit: '9mb' } } }

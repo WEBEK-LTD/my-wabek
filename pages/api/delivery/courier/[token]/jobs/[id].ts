@@ -2,9 +2,9 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { courierByToken, courierAction, sendError, planAccess } from '@/lib/delivery/server'
 import { LINK_TOKEN_RE } from '@/lib/delivery/core'
 import { supabaseAdmin } from '@/lib/supabase'
-import { allow, body, publicLimiter, q, PROOF_BODY } from '@/lib/delivery/api'
+import { allow, body, publicLimiter, q } from '@/lib/delivery/api'
 
-export const config = PROOF_BODY
+export const config = { api: { bodyParser: { sizeLimit: '9mb' } } }
 
 /**
  * POST /api/delivery/courier/:token/jobs/:id

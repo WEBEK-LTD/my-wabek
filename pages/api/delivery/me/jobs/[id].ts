@@ -1,8 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireCourierUser, courierAction, sendError } from '@/lib/delivery/server'
-import { allow, body, q, PROOF_BODY } from '@/lib/delivery/api'
+import { allow, body, q } from '@/lib/delivery/api'
 
-export const config = PROOF_BODY
+export const config = { api: { bodyParser: { sizeLimit: '9mb' } } }
 
 /** POST /api/delivery/me/jobs/:id — same actions as the courier link (see /api/delivery/courier/:token/jobs/:id). */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
