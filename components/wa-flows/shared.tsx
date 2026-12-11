@@ -47,8 +47,7 @@ export interface FlowSend {
 export const STATUS_TONE: Record<FlowStatus, Tone> = { draft: 'neutral', uploaded: 'info', published: 'success', deprecated: 'neutral', error: 'danger' }
 export const SEND_TONE: Record<FlowSend['status'], Tone> = { sent: 'info', responded: 'success', failed: 'danger' }
 
-/** Language names in their own language (the flow language, not the UI one). */
-export const LANG_NAMES: Record<string, string> = { en: 'English', ar: 'العربية', fr: 'Français', tr: 'Türkçe' }
+export { FLOW_LANG_NAMES as LANG_NAMES } from '@/lib/wa-flows/texts'
 
 export function useFlowsOverview() {
   return useQuery<FlowsOverview>('wa-flows-overview', () => axios.get('/api/wa-flows/overview').then(r => r.data), { staleTime: 30_000, retry: 1 })

@@ -186,3 +186,6 @@ export function defaultMessage(kind: 'booking' | 'quote', lang: FlowLang) {
     cta_text: flowText(lang, `${p}_cta` as FlowTextKey),
   }
 }
+
+/** Language names in their own language (the flow language, not the UI one). */
+export const FLOW_LANG_NAMES: Record<string, string> = { en: 'English', ar: 'العربية', fr: 'Français', tr: 'Türkçe' }

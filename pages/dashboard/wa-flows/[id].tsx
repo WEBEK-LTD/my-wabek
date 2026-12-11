@@ -228,7 +228,7 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
                     <div className="grid gap-2 sm:grid-cols-2">
                       {(o.services || []).map(s => (
                         <Checkbox key={s.id} disabled={ro} checked={(f.settings.service_ids || []).includes(s.id)}
-                          label={<span dir="auto">{s.name}</span>} description={`${s.duration_min} min`}
+                          label={<span dir="auto">{s.name}</span>} description={t('minutes', { n: s.duration_min })}
                           onChange={e => setS('service_ids', e.target.checked ? [...(f.settings.service_ids || []), s.id] : (f.settings.service_ids || []).filter((x: string) => x !== s.id))} />
                       ))}
                     </div>
