@@ -148,7 +148,7 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="space-y-4">
           <Card>
-            <CardHeader title={t('agent_on')} icon={BoltIcon} action={<Switch checked={cfg.enabled} disabled={ro} onChange={v => set({ enabled: v })} aria-label={t('agent_on')} />} />
+            <CardHeader className="!p-0" title={t('agent_on')} icon={BoltIcon} action={<Switch checked={cfg.enabled} disabled={ro} onChange={v => set({ enabled: v })} aria-label={t('agent_on')} />} />
             <p className="mt-1 text-sm text-muted">{t('agent_on_desc')}</p>
             <Field label={t('review_mode')} className="mt-4">
               <Select disabled={ro} value={cfg.review_mode} onChange={e => set({ review_mode: e.target.value as Config['review_mode'] })}
@@ -160,7 +160,7 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
           </Card>
 
           <Card>
-            <CardHeader title={t('guardrails')} icon={ShieldCheckIcon} />
+            <CardHeader className="!p-0" title={t('guardrails')} icon={ShieldCheckIcon} />
             <div className="mt-4 space-y-4">
               <TopicInput label={t('allowed_topics')} hint={t('allowed_hint')} placeholder={t('allowed_ph')} value={cfg.allowed_topics} onChange={v => set({ allowed_topics: v })} disabled={ro} />
               <TopicInput label={t('blocked_topics')} placeholder={t('blocked_ph')} value={cfg.blocked_topics} onChange={v => set({ blocked_topics: v })} disabled={ro} />
@@ -177,7 +177,7 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
           </Card>
 
           <Card>
-            <CardHeader title={t('qualify')} icon={AdjustmentsHorizontalIcon} action={<Switch checked={cfg.qualify_enabled} disabled={ro} onChange={v => set({ qualify_enabled: v })} aria-label={t('qualify')} />} />
+            <CardHeader className="!p-0" title={t('qualify')} icon={AdjustmentsHorizontalIcon} action={<Switch checked={cfg.qualify_enabled} disabled={ro} onChange={v => set({ qualify_enabled: v })} aria-label={t('qualify')} />} />
             <p className="mt-1 text-sm text-muted">{t('qualify_desc')}</p>
             <div className={cn('mt-4 grid gap-3 sm:grid-cols-3', !cfg.qualify_enabled && 'opacity-50')}>
               {(['budget', 'need', 'timeline'] as const).map(r => (
@@ -192,7 +192,7 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
 
         <div className="space-y-4">
           <Card>
-            <CardHeader title={t('capabilities')} icon={WrenchScrewdriverIcon} />
+            <CardHeader className="!p-0" title={t('capabilities')} icon={WrenchScrewdriverIcon} />
             <ul className="mt-3 divide-y divide-line-soft">
               {caps.map(c => {
                 const available = d.modules[c.mod]
@@ -216,7 +216,7 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
           </Card>
 
           <Card>
-            <CardHeader title={t('handoff')} icon={HandRaisedIcon} />
+            <CardHeader className="!p-0" title={t('handoff')} icon={HandRaisedIcon} />
             <div className="mt-4 space-y-3">
               <Switch size="sm" checked={cfg.handoff_vip} disabled={ro} onChange={v => set({ handoff_vip: v })} label={t('h_vip')} />
               <Switch size="sm" checked={cfg.handoff_negative} disabled={ro} onChange={v => set({ handoff_negative: v })} label={t('h_negative')} />
@@ -235,7 +235,7 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
           </Card>
 
           <Card>
-            <CardHeader title={t('hours')} icon={ClockIcon} />
+            <CardHeader className="!p-0" title={t('hours')} icon={ClockIcon} />
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <Field label={t('hours_mode')}>
                 <Select size="sm" disabled={ro} value={cfg.hours_mode} onChange={e => set({ hours_mode: e.target.value as Config['hours_mode'] })}

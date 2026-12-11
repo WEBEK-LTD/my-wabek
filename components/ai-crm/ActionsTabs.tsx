@@ -39,7 +39,7 @@ function useDescribe() {
     const p = a.payload || {}
     switch (a.kind) {
       case 'set_field': return t('field_set', { field: String(p.field || ''), value: String(p.value || '') })
-      case 'book': return `${t('k_book')} ${t('at_time', { time: fmtDateTime(String(p.start || '')) })}`
+      case 'book': return t('at_time', { time: fmtDateTime(String(p.start || '')) })
       case 'send_quote': {
         const n = Array.isArray(p.items) ? p.items.length : 0
         return [t('items_n', { n }), Number(p.discount_pct) > 0 ? t('discount_n', { n: Number(p.discount_pct) }) : ''].filter(Boolean).join(' · ')
@@ -70,7 +70,7 @@ export function ReviewTab({ canEdit, onCount }: { canEdit: boolean; onCount?: (n
   const runs = useMemo(() => {
     const m = new Map<string, ActionRow[]>()
     for (const a of q.data?.actions || []) m.set(a.run_id, [...(m.get(a.run_id) || []), a])
-    return Array.from(m.entries()).map(([id, rows]) => ({ id, reply: rows.find(r => r.kind === 'reply') || null, actions: rows.filter(r => r.kind !== 'reply'), first: rows[rows.length - 1] }))
+    return Array.from(m.entries()).map(([id, rows]) => ({ id, reply: rows.find(r => r.kind === 'reply') || null, actions: rows.filter(r => r.kind !== 'reply'), first: rows[rows.length - 1], excerpt: rows.find(r => r.inbound_excerpt)?.inbound_excerpt || null }))
   }, [q.data])
 
   const review = useMutation((p: { run_id: string; decision: 'approve' | 'reject'; reply?: string }) => axios.post('/api/ai-crm/actions/review', p), {
@@ -108,7 +108,7 @@ export function ReviewTab({ canEdit, onCount }: { canEdit: boolean; onCount?: (n
               <div className="grid gap-4 p-5 lg:grid-cols-2">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('customer_wrote')}</p>
-                  <p className="mt-2 rounded-[18px] rounded-ss-md border border-line bg-surface px-3.5 py-2 text-sm text-ink" dir="auto">{run.first.inbound_excerpt || '—'}</p>
+                  <p className="mt-2 rounded-[18px] rounded-ss-md border border-line bg-surface px-3.5 py-2 text-sm text-ink" dir="auto">{run.excerpt || '—'}</p>
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('proposed_reply')}</p>
@@ -187,6 +187,7 @@ export function ActivityTab() {
                         <Badge size="sm" tone={STATUS_TONE[a.status] || 'neutral'}>{t(`st_${a.status}` as Key)}</Badge>
                         {a.contact_id && <a href={`/dashboard/crm/contacts/${a.contact_id}`} className="min-w-0 truncate text-xs font-medium text-link hover:underline" dir="auto">{contactLabel(c)}</a>}
                       </div>
+                      <time dateTime={a.created_at} className="block text-2xs text-muted tabular sm:hidden">{fmtDateTime(a.created_at)}</time>
                       {detail && <p className="mt-0.5 text-sm text-body" dir="auto">{detail}</p>}
                       {a.reply_text && <p className="mt-1 line-clamp-2 rounded-xl bg-surface-2 px-3 py-1.5 text-sm text-body" dir="auto">{a.reply_text}</p>}
                       {a.kind === 'handoff' && typeof a.payload?.draft === 'string' && a.payload.draft && (
@@ -194,7 +195,7 @@ export function ActivityTab() {
                       )}
                       {a.error && <p className="mt-0.5 text-xs text-danger">{`r_${a.error}` in messages.en ? t(`r_${a.error}` as Key) : a.error}</p>}
                     </div>
-                    <time dateTime={a.created_at} className="shrink-0 text-xs text-muted tabular">{fmtDateTime(a.created_at)}</time>
+                    <time dateTime={a.created_at} className="hidden shrink-0 text-xs text-muted tabular sm:block">{fmtDateTime(a.created_at)}</time>
                   </li>
                 )
               })}

@@ -52,8 +52,9 @@ export function VoiceTab({ settings }: { settings: AiSettingsResp }) {
                         {x.transcript_lang && <Badge size="sm" tone="neutral">{x.transcript_lang.toUpperCase()}</Badge>}
                       </div>
                       <p className="mt-1 text-sm text-body" dir="auto">{x.transcript}</p>
+                      <time dateTime={x.created_at} className="mt-1 block text-2xs text-muted tabular sm:hidden">{fmtDateTime(x.created_at)}</time>
                     </div>
-                    <time dateTime={x.created_at} className="shrink-0 text-xs text-muted tabular">{fmtDateTime(x.created_at)}</time>
+                    <time dateTime={x.created_at} className="hidden shrink-0 text-xs text-muted tabular sm:block">{fmtDateTime(x.created_at)}</time>
                   </li>
                 )
               })}
@@ -93,7 +94,7 @@ export function ToneTab({ settings, canEdit }: { settings: AiSettingsResp; canEd
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
       <Card>
-        <CardHeader title={t('tone_title')} icon={ChatBubbleBottomCenterTextIcon}
+        <CardHeader className="!p-0" title={t('tone_title')} icon={ChatBubbleBottomCenterTextIcon}
           action={<Badge tone={status === 'ready' ? 'success' : status === 'error' ? 'danger' : status === 'building' ? 'warning' : 'neutral'} dot pulse={status === 'building'}>{t(`tone_${status === 'building' ? 'building' : status}` as Key)}</Badge>} />
         <p className="mt-2 text-sm text-muted">{t('tone_desc')}</p>
         {!on && <p className="mt-4 rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">{t('tone_optin')}</p>}

@@ -70,7 +70,7 @@ export function ContactAiCard({ contactId, instanceId, canEdit, compact, bare, c
 
   return (
     <Shell bare={bare} compact={compact} className={className}>
-      <CardHeader title={t('card_title')} subtitle={compact ? undefined : t('card_sub')} icon={SparklesIcon}
+      <CardHeader className="!p-0" title={t('card_title')} subtitle={compact ? undefined : t('card_sub')} icon={SparklesIcon}
         action={canEdit && (insightsOn || extractOn) ? (
           <Button size="xs" variant="ghost" icon={ArrowPathIcon} loading={analyse.isLoading} onClick={() => analyse.mutate()}>{analyse.isLoading ? t('analysing') : t('analyse')}</Button>
         ) : undefined} />
