@@ -36,6 +36,8 @@ export interface JWTPayload {
   memberRole?: MemberRole // team_members.role when the caller is a team member
   memberPermissions?: PermissionMap // effective per-section levels (team members only)
   tv?: number             // token_version at issue time (missing = 0)
+  sid?: string            // auth_sessions.id (migration 240); missing on older tokens
+  ws?: string             // agency mode: the client workspace (account owner id) this session works in
   iat?: number
   exp?: number
 }
@@ -49,6 +51,9 @@ export async function signToken(payload: JWTPayload): Promise<string> {
     role: payload.role,
     tv: typeof payload.tv === 'number' ? payload.tv : 0,
   }
+  // Governance (#101 / #105): only present when set, so older tokens are unchanged.
+  if (typeof payload.sid === 'string' && payload.sid) claims.sid = payload.sid
+  if (typeof payload.ws === 'string' && payload.ws) claims.ws = payload.ws
   return new SignJWT(claims)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -113,16 +118,29 @@ export function appendSetCookie(res: NextApiResponse, cookie: string): void {
   res.setHeader('Set-Cookie', [...list.filter(c => c.split('=')[0] !== name), cookie])
 }
 
-/** Sign a token for a DB user row, set the httpOnly cookie, and return the token. */
+/**
+ * Sign a token for a DB user row, set the httpOnly cookie, and return the token.
+ * `opts.req` / `opts.method` describe the sign-in for the session list
+ * (Settings → Security); `opts.ws` starts the session in a client workspace
+ * (agency mode, lib/governance/workspaces.ts).
+ */
 export async function issueSession(
   res: NextApiResponse,
-  user: { id: string; email: string; role: string; token_version?: number | null }
+  user: { id: string; email: string; role: string; token_version?: number | null; sub_account_of?: string | null },
+  opts: { req?: NextApiRequest; method?: string; ws?: string | null } = {}
 ): Promise<string> {
+  let sid: string | null = null
+  try {
+    const { createSession } = await import('./governance/sessions')
+    sid = await createSession({ userId: user.id, accountId: user.sub_account_of || opts.ws || user.id, method: opts.method, req: opts.req })
+  } catch { /* no session row → a token without sid (previous behaviour) */ }
   const token = await signToken({
     userId: user.id,
     email: user.email,
     role: user.role === 'admin' ? 'admin' : 'user',
     tv: typeof user.token_version === 'number' ? user.token_version : 0,
+    ...(sid ? { sid } : {}),
+    ...(opts.ws ? { ws: opts.ws } : {}),
   })
   appendSetCookie(res, sessionCookie(token))
   // Lets the SPA swap its stored bearer token when a session is rotated.
@@ -134,6 +152,11 @@ export async function issueSession(
 export async function bumpTokenVersion(userId: string): Promise<number | null> {
   const { supabaseAdmin } = await import('./supabase')
   const db = supabaseAdmin()
+  // Every listed session (Settings → Security) ends with the version bump.
+  try {
+    const { revokeAllSessionsQuietly } = await import('./governance/sessions')
+    await revokeAllSessionsQuietly(userId, userId)
+  } catch { /* best effort */ }
   try {
     const { data, error } = await db.rpc('bump_token_version', { p_user_id: userId })
     if (!error && typeof data === 'number') return data
@@ -158,7 +181,7 @@ export async function bumpTokenVersion(userId: string): Promise<number | null> {
 // ── Per-request authentication ────────────────────────────────────────────────
 type AuthResult =
   | { ok: true; payload: JWTPayload }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; code?: string }
 
 interface UserRow {
   id: string
@@ -205,6 +228,16 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
   if (!claims) return { ok: false, status: 401, error: 'Invalid or expired token' }
 
   let loaded: { row: UserRow | null; failed: boolean }
+  // A token naming a session (sid, migration 240) stops working once that
+  // session is revoked. Looked up in parallel with the user row; tokens
+  // without a sid and unavailable lookups behave as before.
+  let sessionRevoked: Promise<boolean> = Promise.resolve(false)
+  if (typeof claims.sid === 'string' && claims.sid) {
+    const sid = claims.sid
+    sessionRevoked = import('./governance/sessions')
+      .then(m => m.isSessionRevoked(sid, claims.userId, req))
+      .catch(() => false)
+  }
   try {
     loaded = await loadUserRow(claims.userId)
   } catch (e) {
@@ -219,16 +252,31 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
   const tokenTv = typeof claims.tv === 'number' ? claims.tv : 0
   const dbTv = typeof u.token_version === 'number' ? u.token_version : 0
   if (tokenTv < dbTv) return { ok: false, status: 401, error: 'Session expired. Please log in again.' }
+  if (await sessionRevoked) return { ok: false, status: 401, error: 'Session expired. Please log in again.', code: 'session_revoked' }
 
   const base: JWTPayload = {
     userId: u.id,
     email: u.email,
     role: u.role === 'admin' ? 'admin' : 'user',
     tv: tokenTv,
+    ...(typeof claims.sid === 'string' && claims.sid ? { sid: claims.sid } : {}),
     iat: claims.iat,
     exp: claims.exp,
   }
+  const r = await resolveAccount(u, base, typeof claims.ws === 'string' ? claims.ws : null)
+  if (!r.ok) return r
+  // Account IP allow-list (#101): off unless the owner turned it on.
+  try {
+    const { sessionIpAllowed, IP_BLOCKED_ERROR } = await import('./governance/guard')
+    if (!(await sessionIpAllowed(req, r.payload.userId, !r.payload.actualUserId))) {
+      return { ok: false, status: 401, error: IP_BLOCKED_ERROR.error, code: IP_BLOCKED_ERROR.code }
+    }
+  } catch { /* governance unavailable → previous behaviour */ }
+  return r
+}
 
+/** The account a signed-in person acts for: their own, the owner's (team member) or a client workspace (agency). */
+async function resolveAccount(u: UserRow, base: JWTPayload, ws: string | null): Promise<AuthResult> {
   // Sub-account (team member): all data calls run against the owner's ID,
   // but only while the membership is active.
   if (u.sub_account_of) {
@@ -255,6 +303,19 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
     }
   }
 
+  // Agency mode (#105): an account owner working in a client workspace acts
+  // like a team member of the client with the role the client granted. Link
+  // ended / client suspended → the session simply stays in their own account.
+  if (ws) {
+    try {
+      const { workspaceAccess } = await import('./governance/guard')
+      const access = await workspaceAccess(u.id, ws)
+      if (access) {
+        return { ok: true, payload: { ...base, userId: ws, actualUserId: u.id, memberRole: access.role, memberPermissions: effectivePermissions(access.role, access.permissions), ws } }
+      }
+    } catch { /* fall back to the own account */ }
+  }
+
   return { ok: true, payload: base }
 }
 
@@ -264,7 +325,7 @@ export async function requireAuth(
 ): Promise<JWTPayload | null> {
   const r = await getAuthUser(req)
   if (!r.ok) {
-    res.status(r.status).json({ error: r.error })
+    res.status(r.status).json(r.code ? { error: r.error, code: r.code } : { error: r.error })
     return null
   }
   return r.payload
@@ -315,6 +376,7 @@ export type MemberArea =
   | 'lead_capture'
   | 'onboarding'
   | 'ai_agent'
+  | 'governance'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   inbox: 'inbox', quick_replies: 'inbox',
@@ -336,6 +398,7 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   lead_capture: 'lead_capture',
   // onboarding (setup wizard, template packs): no group → read-only for non-admin members
   ai_agent: 'ai_agent',
+  governance: 'governance',
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

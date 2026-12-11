@@ -103,7 +103,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // The magic-link "resend code" permit is no longer needed.
     if (purpose === 'login') clearSecondFactorTicket(res)
 
-    const token = await issueSession(res, user)
+    const token = await issueSession(res, user, { req, method: 'otp' })
     return res.status(200).json({
       success: true,
       user: { id: user.id, email: user.email, name: user.name, role: user.role, plan_id: user.plan_id, sub_account_of: user.sub_account_of || null },

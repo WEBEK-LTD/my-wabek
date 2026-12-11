@@ -4,6 +4,8 @@ import { isUuidLike } from '@/lib/crm/core'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
 import { checkTaskLinks, enrichTasks, taskPatchSchema } from '@/lib/crm/tasks'
+import { outOfScope } from '@/lib/governance/scope'
+import { auditChange, governDelete } from '@/lib/governance/audit'
 
 /**
  * GET    /api/crm/tasks/:id → { task }
@@ -19,6 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, ownerId } = ctx
   const id = str(req.query.id)
   if (!isUuidLike(id)) return res.status(404).json({ error: 'Task not found' })
+  if (await outOfScope(ctx.user, 'task', id)) return res.status(404).json({ error: 'Task not found', code: 'not_found' })
   const { data: task, error } = await db.from('crm_tasks').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (error) return crmDbError(res, error, 'task load')
   if (!task) return res.status(404).json({ error: 'Task not found' })
@@ -33,6 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (req.method === 'DELETE') {
       if (!canEdit) return forbidden()
+      await governDelete(req, ctx.user, 'task', id, task) // recycle bin + audit (governance)
       const { error: delErr } = await db.from('crm_tasks').delete().eq('id', id).eq('user_id', ownerId)
       if (delErr) return crmDbError(res, delErr, 'task delete')
       return res.status(200).json({ success: true })
@@ -62,6 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const { data: updated, error: upErr } = await db.from('crm_tasks').update(patch).eq('id', id).eq('user_id', ownerId).select().single()
     if (upErr) return crmDbError(res, upErr, 'task update')
+    await auditChange(req, ctx.user, 'task', id, task, updated)
     if (p.assignee_id && p.assignee_id !== task.assignee_id && p.assignee_id !== ctx.actorId) {
       const by = people.find(x => x.id === ctx.actorId)?.name || ''
       await notifyTaskAssigned({ ownerId, assigneeId: p.assignee_id, byName: by, taskId: id, title: updated.title })

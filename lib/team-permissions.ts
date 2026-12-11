@@ -31,6 +31,7 @@ export const PERM_GROUPS = [
   'email_marketing', // CRM email marketing: campaigns, audiences, suppression list
   'lead_capture', // Website lead forms, WhatsApp button, chat widget, WhatsApp Flows
   'ai_agent',     // CRM AI: sales agent, review queue, AI settings, tone, coaching (lib/ai-crm)
+  'governance',   // Audit trail, consent log and data requests (lib/governance); security settings stay owner/admin-only
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -228,3 +229,12 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.ai_agent = 'view'
 PRESET_MAPS.marketing.ai_agent = 'view'
+// ── Governance (audit trail, consent log, data requests) ──
+// Read-only templates do not see the audit trail; nobody but the owner and
+// team admins changes security settings (enforced server-side).
+PRESET_MAPS.viewer.governance = 'none'
+Object.assign(HREF_GROUPS, {
+  '/dashboard/audit-log': 'governance',
+  '/dashboard/privacy': 'governance',
+} satisfies Record<string, PermGroup>)
+OWNER_ONLY_HREFS.push('/dashboard/security', '/dashboard/backups', '/dashboard/workspaces', '/dashboard/record-access')

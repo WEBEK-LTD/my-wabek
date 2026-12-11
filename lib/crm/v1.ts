@@ -6,7 +6,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import {
   authenticateApiKey, apiAuthMemberCan, apiKeyHasPermission, apiPlanAllowed,
-  MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError,
+  MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError, type ApiKeyAuth,
 } from '@/lib/api-key-auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { crmPlanFor, type DB } from './server'
@@ -15,7 +15,7 @@ import type { CrmPlanFeatures } from './contacts-plan'
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
 
-export interface V1Ctx { ownerId: string; actorId: string | null; plan: CrmPlanFeatures; db: DB }
+export interface V1Ctx { ownerId: string; actorId: string | null; plan: CrmPlanFeatures; db: DB; auth: ApiKeyAuth }
 
 export async function v1Crm(req: NextApiRequest, res: NextApiResponse, methods: string[]): Promise<V1Ctx | null> {
   if (handleCors(req, res)) return null
@@ -38,7 +38,7 @@ export async function v1Crm(req: NextApiRequest, res: NextApiResponse, methods: 
     return null
   }
   if (req.body && typeof req.body === 'string') { try { req.body = JSON.parse(req.body) } catch { req.body = {} } }
-  return { ownerId: auth.userId, actorId: auth.via === 'jwt' ? auth.actualUserId || auth.userId : null, plan, db: supabaseAdmin() }
+  return { ownerId: auth.userId, actorId: auth.via === 'jwt' ? auth.actualUserId || auth.userId : null, plan, db: supabaseAdmin(), auth }
 }
 
 /** Public shape of a contact in the CRM API. */

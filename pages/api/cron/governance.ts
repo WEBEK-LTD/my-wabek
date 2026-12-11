@@ -1,0 +1,31 @@
+// Governance sweep — called hourly by netlify/functions/governance-runner.mts
+// (x-cron-secret): scheduled backups, retention policies, expired recycle-bin
+// copies and SSO sign-in states.
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { requireCron } from '@/lib/security'
+import { runScheduledBackups } from '@/lib/governance/backup'
+import { runRetention } from '@/lib/governance/retention'
+import { purgeExpiredBin } from '@/lib/governance/recycle'
+import { purgeSsoStates } from '@/lib/governance/sso'
+
+export const config = { maxDuration: 26 }
+
+async function step<T>(name: string, fn: () => Promise<T>): Promise<T | { error: string }> {
+  try { return await fn() } catch (e) {
+    console.error(`[cron:governance] ${name} failed:`, e)
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  if (!requireCron(req, res)) return
+  const now = new Date()
+  const [retention, bin] = await Promise.all([
+    step('retention', () => runRetention(now)),
+    step('recycle-bin', () => purgeExpiredBin(now)),
+    step('sso-states', () => purgeSsoStates(now)),
+  ])
+  const backups = await step('backups', () => runScheduledBackups(now))
+  return res.status(200).json({ ok: true, backups, retention, recycle_bin: bin })
+}

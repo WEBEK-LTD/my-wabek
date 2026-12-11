@@ -30,6 +30,7 @@ import {
   AccountCard, CommandPalette, LanguageMenu, ShellFrame, Sidebar, SubNav,
   ThemeToggle, Topbar, sectionHref, useCommandShortcut,
 } from './AppShell'
+import { WorkspaceSwitcher } from '@/components/governance/WorkspaceSwitcher'
 
 export interface DashboardLayoutProps {
   children: React.ReactNode
@@ -308,6 +309,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
             onOpenSearch={openSearch}
             crumbs={crumbs.length ? crumbs : [{ label: title }]}
           >
+            <WorkspaceSwitcher />
             <LanguageMenu t={t} lang={lang} onChange={changeLang} className="hidden sm:inline-block" />
             <ThemeToggle t={t} />
             <NotificationsMenu

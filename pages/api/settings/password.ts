@@ -100,6 +100,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Sign out every other session, then give this one a fresh token.
   const tv = await bumpTokenVersion(selfId)
-  await issueSession(res, { ...dbUser, token_version: tv ?? 0 })
+  await issueSession(res, { ...dbUser, token_version: tv ?? 0 }, { req, method: 'password_change' })
   return res.status(200).json({ success: true, password_set: !hasPassword })
 }

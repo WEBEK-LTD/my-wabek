@@ -114,6 +114,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   await db.from('team_members').update({ user_id: user.id }).eq('id', invite.id)
   await applyInviteNumbers(user.id)
 
-  const jwtToken = await issueSession(res, user)
+  const jwtToken = await issueSession(res, user, { req, method: 'invite' })
   return res.status(200).json({ success: true, user: { id: user.id, email: user.email, name: user.name, role: user.role, sub_account_of: invite.owner_id }, token: jwtToken })
 }

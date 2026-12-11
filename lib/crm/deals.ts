@@ -17,6 +17,7 @@ import {
   defaultPipelineTemplate, cleanText, parseCurrency, parseColor, parseProbability, isUuid, type FieldError,
 } from './logic'
 import { getCrmLimits, getCrmUsage, crmApiAllowed } from './plan'
+import { applyScope, SCOPE_COLUMNS, type RecordScope } from '@/lib/governance/scope-logic'
 import {
   MAX_STAGES_PER_PIPELINE, DEAL_STATUSES,
   type CrmDeal, type CrmPipeline, type CrmStage, type CrmDealActivity, type CrmErrorCode, type DealStatus,
@@ -373,9 +374,10 @@ export function parseDealFilters(q: Record<string, unknown>): DealFilters {
   return f
 }
 
-export async function listDeals(ownerId: string, f: DealFilters): Promise<{ deals: CrmDeal[]; total: number }> {
+export async function listDeals(ownerId: string, f: DealFilters, scope?: RecordScope | null): Promise<{ deals: CrmDeal[]; total: number }> {
   const db = supabaseAdmin()
   let q = db.from('crm_deals').select('*', { count: 'exact' }).eq('user_id', ownerId)
+  q = applyScope(q, scope, SCOPE_COLUMNS.deal) // governance #99 (no-op unless record scopes are on)
   if (f.pipeline_id) q = q.eq('pipeline_id', f.pipeline_id)
   if (f.stage_id) q = q.eq('stage_id', f.stage_id)
   if (f.status && f.status !== 'all') q = q.eq('status', f.status)

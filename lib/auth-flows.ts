@@ -19,6 +19,7 @@ export interface FlowUser {
   role: string
   phone?: string | null
   otp_mode?: string | null
+  sub_account_of?: string | null
   language?: string | null
   token_version?: number | null
 }
@@ -143,7 +144,12 @@ export type FlowResponse = { status: number; body: Record<string, unknown> }
  * is sent and the response to return is described; null → no code needed.
  */
 export async function requireSecondFactor(req: NextApiRequest, user: FlowUser, opts: { appDeviceId?: unknown } = {}): Promise<FlowResponse | null> {
-  const otpMode = user.otp_mode || 'disabled'
+  // Account governance (IP allow-list, SSO required, 2FA enforced for team
+  // members) — all off unless the account owner turned them on.
+  const { signInGuard, effectiveOtpMode } = await import('./governance/login-guard')
+  const blocked = await signInGuard(req, user)
+  if (blocked) return blocked
+  const otpMode = await effectiveOtpMode(user)
   if (otpMode !== 'always' && otpMode !== 'new_device') return null
   if (otpMode === 'new_device' && await isTrustedDevice(user.id, req, opts.appDeviceId)) return null
   return sendLoginCode(req, user)
@@ -253,7 +259,7 @@ export function placeholderUserId(email: string, password: string): string {
 /** Issue the session and record the sign-in. Returns the session token. */
 export async function completeSignIn(req: NextApiRequest, res: NextApiResponse, user: FlowUser, action = 'login'): Promise<string> {
   const ip = getClientIp(req)
-  const token = await issueSession(res, user)
+  const token = await issueSession(res, user, { req, method: action.replace(/^login_?/, '') || 'password' })
   await logAction({ userId: user.id, action, ipAddress: ip })
   await supabaseAdmin().from('users').update({
     last_login_at: new Date().toISOString(),

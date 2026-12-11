@@ -162,6 +162,13 @@
           "file_en": "en/guides/appointments.md"
         },
         {
+          "slug": "guides/governance",
+          "title_ar": "الحوكمة والخصوصية والأمان",
+          "title_en": "Governance, privacy and security",
+          "file_ar": "ar/guides/governance.md",
+          "file_en": "en/guides/governance.md"
+        },
+        {
           "slug": "guides/ai-agent",
           "title_ar": "وكيل المبيعات الذكي ورؤى الذكاء الاصطناعي",
           "title_en": "AI sales agent and AI insights",
@@ -498,6 +505,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/governance",
+          "title_ar": "الحوكمة: الموافقات والتدقيق",
+          "title_en": "Governance: consent and audit",
+          "file_ar": "ar/api/governance.md",
+          "file_en": "en/api/governance.md"
         },
         {
           "slug": "api/ai",

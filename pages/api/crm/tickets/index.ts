@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { accountPeople, dbFail, isUuid, requireCrm, str } from '@/lib/crm-support/server'
 import { TICKET_SELECT, createTicket, parsePriority, parseStatus } from '@/lib/crm-support/tickets'
 import { TICKET_STATUSES } from '@/lib/crm-support/sla'
+import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 const parseTags = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map(x => x.trim().slice(0, 40)).filter(Boolean).slice(0, 20) : undefined)
 
@@ -18,7 +19,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const q = req.query
     const limit = Math.min(Math.max(parseInt(String(q.limit || '50'), 10) || 50, 1), 200)
     const offset = Math.max(parseInt(String(q.offset || '0'), 10) || 0, 0)
-    let query = db.from('helpdesk_tickets').select(TICKET_SELECT, { count: 'exact' }).eq('user_id', ownerId)
+    const scope = await recordScopeFor(caller.user) // governance #99
+    let query = applyScope(db.from('helpdesk_tickets').select(TICKET_SELECT, { count: 'exact' }).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket)
     const status = String(q.status || '')
     if (status === 'active') query = query.not('status', 'in', '(resolved,closed)')
     else if (parseStatus(status)) query = query.eq('status', status)
@@ -42,7 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return dbFail(res, 'tickets.list', error)
 
     // Counts per status (one small query; the list is the bigger one).
-    const { data: all, error: cErr } = await db.from('helpdesk_tickets').select('status, sla_breached').eq('user_id', ownerId).limit(10000)
+    const { data: all, error: cErr } = await applyScope(db.from('helpdesk_tickets').select('status, sla_breached').eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket).limit(10000)
     if (cErr) return dbFail(res, 'tickets.counts', cErr)
     const counts: Record<string, number> = Object.fromEntries(TICKET_STATUSES.map(s => [s, 0]))
     let breached = 0
