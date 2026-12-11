@@ -391,6 +391,7 @@ const tr: Record<string, string> = {
   sub_wix: 'Wix',
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'API anahtarları',
+  sub_message_logs: 'Mesaj kayıtları',
   sub_links: 'Bağlantı takibi',
   sub_crm_contacts: 'Müşteriler',
   sub_crm_tasks: 'Görevlerim',

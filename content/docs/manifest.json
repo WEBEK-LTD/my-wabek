@@ -300,6 +300,13 @@
           "title_en": "Reports, dashboards and goals",
           "file_ar": "ar/guides/reports.md",
           "file_en": "en/guides/reports.md"
+        },
+        {
+          "slug": "guides/message-logs",
+          "title_ar": "سجل الرسائل",
+          "title_en": "Message logs",
+          "file_ar": "ar/guides/message-logs.md",
+          "file_en": "en/guides/message-logs.md"
         }
       ]
     },

@@ -184,7 +184,7 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
 
   if (isWAWeb) {
     // OTP is a system message (bypassLimits) and is never stored in the inbox.
-    const r = await smartSendWAWeb({ userId: instance.user_id || params.userId, instanceId: instance.id, to: params.phone, text: message, source: 'notification', bypassLimits: true, persist: false })
+    const r = await smartSendWAWeb({ userId: instance.user_id || params.userId, instanceId: instance.id, to: params.phone, text: message, source: 'notification', bypassLimits: true, persist: false, logFailure: false /* the caller gets OtpSendError */ })
     if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed')
   } else {
     // Cloud API — try template first, then text
@@ -217,7 +217,7 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
       if (!inWindow) {
         throw new OtpSendError('No OTP Template Name configured (Settings → Security & OTP) and the recipient is outside the 24h messaging window. Configure an Authentication template (e.g. "digits") to send OTP codes reliably.', 'outside_window')
       }
-      const r = await smartSend({ userId: (instance as any)?.user_id || (instance as any)?.userId || '', instanceId: (instance as any)?.id || '', phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: params.phone, text: message, source: 'notification', forceTemplate: false, bypassLimits: true })
+      const r = await smartSend({ userId: (instance as any)?.user_id || (instance as any)?.userId || '', instanceId: (instance as any)?.id || '', phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: params.phone, text: message, source: 'notification', forceTemplate: false, bypassLimits: true, logFailure: false /* the caller gets OtpSendError */ })
       if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed')
     }
   }

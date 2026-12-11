@@ -97,7 +97,7 @@ export async function sendCustomerText(p: {
     const tpl = p.template?.name ? p.template : null
     const r = await smartSend({
       userId: p.userId, instanceId: inst.id, phoneNumberId: String(inst.phone_number_id || ''), accessToken: String(inst.access_token || ''),
-      to, text: p.text, contactId: p.contactId, source: 'automation',
+      to, text: p.text, contactId: p.contactId, source: 'automation', extraMeta: { source: 'appointments' },
       ...(tpl ? {
         templateNameOverride: tpl.name as string,
         templateLanguage: tpl.lang || 'en',

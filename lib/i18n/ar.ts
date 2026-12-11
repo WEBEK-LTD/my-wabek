@@ -391,6 +391,7 @@ const ar: Record<string, string> = {
   sub_wix: 'Wix',
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'مفاتيح API',
+  sub_message_logs: 'سجل الرسائل',
   sub_links: 'تتبّع الروابط',
   sub_crm_contacts: 'العملاء',
   sub_crm_tasks: 'مهامي',

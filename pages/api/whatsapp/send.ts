@@ -53,13 +53,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!body.text) return res.status(400).json({ error: 'text required for text messages' })
       // smartSend / smartSendWAWeb insert the message row themselves
       result = resolveProvider(instance) === 'wa_web'
-        ? await smartSendWAWeb({ userId: user.userId, instanceId: instance.id, to: body.to, text: body.text, contactId, source: 'api', sentBy })
-        : await smartSend({ userId: user.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: body.to, text: body.text, contactId, source: 'api', sentBy })
+        ? await smartSendWAWeb({ userId: user.userId, instanceId: instance.id, to: body.to, text: body.text, contactId, source: 'live_chat', sentBy })
+        : await smartSend({ userId: user.userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: body.to, text: body.text, contactId, source: 'live_chat', sentBy })
     } else {
       if (!body.media_url) return res.status(400).json({ error: 'media_url required for media messages' })
       result = await smartSendMedia({
         userId: user.userId, instance, to: body.to, mediaUrl: body.media_url, mediaType: body.type,
-        caption: body.caption || body.text, contactId, source: 'api', sentBy,
+        caption: body.caption || body.text, contactId, source: 'live_chat', sentBy,
       })
     }
 

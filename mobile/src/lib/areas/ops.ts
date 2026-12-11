@@ -3,9 +3,11 @@
 // Titles live in i18n/ops.ts (`m4_hub_*`), which registers them with the main dictionary.
 import type { Key } from '@/i18n'
 import { registerOpsHubStrings } from '@/i18n/ops'
+import { registerLogsHubStrings } from '@/i18n/logs'
 import type { HubItem } from '../hub'
 
 registerOpsHubStrings()
+registerLogsHubStrings()
 const k = (s: string) => s as Key
 
 export const OPS_HUB: HubItem[] = [
@@ -28,6 +30,8 @@ export const OPS_HUB: HubItem[] = [
     key: 'kiosk', feature: 'allow_kiosk', perm: 'field_team', route: '/kiosk', icon: 'tablet', title: k('m4_hub_kiosk'), subtitle: k('m4_hub_kiosk_sub'), tone: 'blue',
     count: { path: '/api/field/kiosks', pick: d => (Array.isArray(d.devices) ? (d.devices as { online: boolean }[]).filter(x => x.online).length : 0), label: k('m4_hub_n_online') },
   },
+  // Message logs (logs/message-logs): API vs system sends, failures and reasons.
+  { key: 'message-logs', feature: 'allow_message_logs', perm: 'message_logs', route: '/logs', icon: 'list', title: k('logs_hub'), subtitle: k('logs_hub_sub'), tone: 'blue' },
   { key: 'audit', feature: 'allow_audit_log', perm: 'governance', route: '/audit', icon: 'list', title: k('m4_hub_audit'), subtitle: k('m4_hub_audit_sub'), tone: 'violet' },
   { key: 'privacy', feature: 'allow_privacy_center', perm: 'governance', route: '/privacy', icon: 'shield', title: k('m4_hub_privacy'), subtitle: k('m4_hub_privacy_sub'), tone: 'success' },
 ]
