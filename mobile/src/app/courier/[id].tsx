@@ -1,6 +1,6 @@
 // Courier mode: one stop — navigate / call / WhatsApp, status, proof, cash.
 import React, { useEffect, useState } from 'react'
-import { Linking, ScrollView, TextInput, View } from 'react-native'
+import { Linking, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { useI18n, type Key } from '@/i18n'
@@ -75,16 +75,20 @@ export default function StopScreen() {
             <T size={14} style={{ flex: 1 }}>{[stop.address_text, stop.city].filter(Boolean).join(', ') || t('courier_no_address')}</T>
           </View>
           {stop.notes ? <View style={{ padding: 10, borderRadius: 12, backgroundColor: C.surface2 }}><T size={13.5}>{stop.notes}</T></View> : null}
-          <View>{stop.cod_amount > 0 ? <Badge label={t('courier_collect', { amount: money(stop.cod_amount, stop.currency) })} tone="warning" /> : <Badge label={t('courier_prepaid')} tone="success" />}</View>
+          <View>{stop.cod_amount > 0 ? (stop.cash_collected !== null && !live
+            ? <Badge label={t('courier_collected', { amount: money(stop.cash_collected, stop.currency) })} tone="success" />
+            : <Badge label={t('courier_collect', { amount: money(stop.cod_amount, stop.currency) })} tone="warning" />) : <Badge label={t('courier_prepaid')} tone="success" />}</View>
           {stop.failure_reason ? <T size={13} color={C.danger}>{t(`courier_r_${stop.failure_reason}` as Key)}</T> : null}
         </Card>
 
         {live ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {quick.map(x => (
-              <View key={x.label} style={{ flex: 1 }}>
-                <Btn title={x.label} icon={x.icon} variant="outline" size="md" disabled={!x.url} onPress={() => open(x.url)} />
-              </View>
+              <Pressable key={x.label} accessibilityRole="button" accessibilityLabel={x.label} disabled={!x.url} onPress={() => open(x.url)}
+                style={({ pressed }) => [{ flex: 1, minWidth: 0, height: 64, borderRadius: 18, borderWidth: 1.5, borderColor: C.lineStrong, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: x.url ? 1 : 0.45 }, pressed && { backgroundColor: C.surface2 }]}>
+                <Icon name={x.icon} size={20} color={x.icon === 'whatsapp' ? C.success : C.chipInk} />
+                <T w="semibold" size={12.5} numberOfLines={1}>{x.label}</T>
+              </Pressable>
             ))}
           </View>
         ) : null}

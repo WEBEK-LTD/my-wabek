@@ -75,7 +75,9 @@ function StopRow({ stop: s, n }: { stop: Stop; n: number }) {
         <T size={13} color={C.muted} numberOfLines={2}>{[s.address_text, s.city].filter(Boolean).join(', ') || t('courier_no_address')}</T>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4, alignItems: 'center' }}>
           <Badge label={t(`courier_st_${s.status}` as Key)} tone={STOP_TONE[s.status]} dot />
-          {s.cod_amount > 0 ? <Badge label={t('courier_collect', { amount: money(s.cod_amount, s.currency) })} tone="warning" /> : null}
+          {s.cod_amount > 0 ? (s.cash_collected !== null && !open
+            ? <Badge label={t('courier_collected', { amount: money(s.cash_collected, s.currency) })} tone="success" />
+            : <Badge label={t('courier_collect', { amount: money(s.cod_amount, s.currency) })} tone="warning" />) : null}
           {s.carried ? <Badge label={t('courier_earlier')} tone="neutral" /> : null}
           {s.status === 'on_the_way' && s.eta_at ? <T size={12} color={C.brandInk}>{t('courier_eta', { time: fmtTime(s.eta_at) })}</T> : null}
         </View>

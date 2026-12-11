@@ -850,6 +850,7 @@ const ar: { [K in keyof typeof en]: string } = {
   courier_customer: 'عميل',
   courier_no_address: 'بدون عنوان',
   courier_collect: 'حصّل {amount}',
+  courier_collected: 'تم تحصيل {amount}',
   courier_prepaid: 'مدفوع مسبقًا',
   courier_earlier: 'من يوم سابق',
   courier_eta: 'الوصول {time}',

@@ -865,6 +865,7 @@ const en = {
   courier_customer: 'Customer',
   courier_no_address: 'No address',
   courier_collect: 'Collect {amount}',
+  courier_collected: 'Collected {amount}',
   courier_prepaid: 'Prepaid',
   courier_earlier: 'From an earlier day',
   courier_eta: 'ETA {time}',
