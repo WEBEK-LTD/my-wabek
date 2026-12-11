@@ -7,7 +7,7 @@ Requires PHP: 7.4
 Requires Plugins: woocommerce
 WC requires at least: 7.0
 WC tested up to: 10.3
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: Proprietary
 License URI: https://waabek.com/legal/terms
 
@@ -85,6 +85,10 @@ The recipient's phone number, the rendered message and, when configured, the tem
 The plugin ships with English and Arabic. Default messages follow the site language; once you save a message it is used as written.
 
 == Changelog ==
+
+= 1.3.0 =
+* New: Website widgets — paste your WABEK site key to show the floating WhatsApp button, the chat widget and WABEK lead forms on your site (works without WooCommerce too).
+* New: [wabek_form id="…"] shortcode to place a WABEK lead form in any page or post.
 
 = 1.2.0 =
 * New: let WABEK send the abandoned-cart reminders (up to 3 timed messages, recovered-revenue report in WABEK CRM).
