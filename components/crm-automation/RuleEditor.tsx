@@ -198,15 +198,9 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
         <section aria-labelledby="sec-when" className="rounded-card border border-line-soft bg-surface-2 p-4">
           <h3 id="sec-when" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink"><Badge tone="brand" size="sm">1</Badge>{t('when')}</h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('when')} className="sm:col-span-2">
-              <select aria-label={t('when')} value={r.trigger} onChange={e => setR(x => ({ ...x, trigger: e.target.value as RuleTrigger, trigger_config: e.target.value === 'deal_idle' ? { days: 7 } : e.target.value === 'customer_no_reply' ? { days: 3, scope: 'quote' } : {} }))}
-                className="h-11 w-full rounded-btn border border-line bg-surface px-3.5 text-sm text-ink focus:border-brand-teal focus:outline-none">
-                {TRIGGER_GROUPS.map(g => (
-                  <optgroup key={g.key} label={t(g.key)}>
-                    {g.triggers.filter(x => (RULE_TRIGGERS as readonly string[]).includes(x)).map(x => <option key={x} value={x}>{t(`trigger_${x}` as K)}</option>)}
-                  </optgroup>
-                ))}
-              </select>
+            <Field label={t('when')} srOnlyLabel className="sm:col-span-2">
+              <Select value={r.trigger} onChange={e => setR(x => ({ ...x, trigger: e.target.value as RuleTrigger, trigger_config: e.target.value === 'deal_idle' ? { days: 7 } : e.target.value === 'customer_no_reply' ? { days: 3, scope: 'quote' } : {} }))}
+                options={TRIGGER_GROUPS.flatMap(g => g.triggers.filter(x => (RULE_TRIGGERS as readonly string[]).includes(x)).map(x => ({ value: x, label: `${t(g.key)} · ${t(`trigger_${x}` as K)}` })))} />
             </Field>
             {isDeal && (
               <Field label={t('pipeline')}>
