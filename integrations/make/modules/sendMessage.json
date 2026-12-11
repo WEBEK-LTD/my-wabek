@@ -1,0 +1,41 @@
+{
+  "name": "sendMessage",
+  "type": "action",
+  "label": "Send a WhatsApp message",
+  "description": "From your default number; opt-outs and plan limits apply.",
+  "connection": "wabek",
+  "communication": {
+    "url": "/api/v1/send",
+    "method": "POST",
+    "body": "{{omit(parameters, '__IMTCONN__')}}",
+    "response": {
+      "output": "{{body}}"
+    }
+  },
+  "mappableParameters": [
+    {
+      "name": "to",
+      "type": "text",
+      "label": "To (international digits)",
+      "required": true
+    },
+    {
+      "name": "message",
+      "type": "text",
+      "label": "Message",
+      "required": true
+    },
+    {
+      "name": "instance_id",
+      "type": "text",
+      "label": "Number ID (optional)"
+    }
+  ],
+  "interface": [
+    {
+      "name": "result",
+      "type": "collection",
+      "label": "Result"
+    }
+  ]
+}

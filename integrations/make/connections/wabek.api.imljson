@@ -1,0 +1,21 @@
+{
+  "url": "{{parameters.baseUrl}}/api/v1/hooks/me",
+  "method": "GET",
+  "headers": {
+    "X-API-Key": "{{parameters.apiKey}}"
+  },
+  "response": {
+    "metadata": {
+      "type": "text",
+      "value": "{{body.name}}"
+    },
+    "error": {
+      "message": "[{{statusCode}}] {{body.error}}"
+    }
+  },
+  "log": {
+    "sanitize": [
+      "request.headers.X-API-Key"
+    ]
+  }
+}

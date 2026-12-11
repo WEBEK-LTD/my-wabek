@@ -467,6 +467,7 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
     if (order.status === 'new' || order.status === 'confirmed') {
       try { order = await updateOrderStatus(userId, order.id, { to: 'paid', actorId: p.actorId }) } catch { /* e.g. approval pending: the payment is recorded, the status stays */ }
     }
+    await import('@/lib/automation-hooks/emit').then(m => m.emitOrderPaid(userId, order)).catch(() => {}) // Zapier / Make: order.paid
   }
   return { order, counted: true }
 }

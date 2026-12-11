@@ -18,6 +18,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     const { contact_id, instance_id, page = '1', limit = '50', before } = req.query
+    // Unified inbox (migration 250): a channel conversation's thread.
+    const channelAccountId = typeof req.query.channel_account_id === 'string' && UUID_RE.test(req.query.channel_account_id) ? req.query.channel_account_id : null
     const pageNum = Math.max(1, parseInt(page as string) || 1)
     const limitNum = Math.min(Math.max(1, parseInt(limit as string) || 50), 100)
     const offset = (pageNum - 1) * limitNum
@@ -37,7 +39,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (contact_id) query = query.eq('contact_id', contact_id as string)
-    if (instance_id) query = query.eq('instance_id', instance_id as string)
+    // (Members limited to some numbers see no channel threads: instance_id is NULL there.)
+    if (channelAccountId) query = allowed ? query.in('instance_id', allowed).eq('channel_account_id', channelAccountId) : query.eq('channel_account_id', channelAccountId)
+    else if (instance_id) query = query.eq('instance_id', instance_id as string)
     else if (allowed) query = query.in('instance_id', allowed)
 
     const { data, error, count } = await query

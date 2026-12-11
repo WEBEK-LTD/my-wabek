@@ -557,6 +557,19 @@ const tr: Record<string, string> = {
   feature_allow_custom_dashboards: "Özel panolar",
   feature_allow_sales_goals: "Satış hedefleri ve komisyonlar",
   feature_allow_bi_connectors: "BI bağlayıcıları (Looker Studio, Power BI)",
+  // CRM channels wave (crm/channels)
+  sub_channels: 'Kanallar',
+  sub_email_marketing: 'E-posta pazarlama',
+  sub_wa_groups: 'WhatsApp grupları',
+  sub_google_reviews: 'Google yorum takibi',
+  sub_zapier: 'Zapier, Make ve Sheets',
+  feature_allow_omnichannel: 'Instagram, Messenger, Telegram, SMS ve e-posta gelen kutusu',
+  feature_allow_email_marketing: 'E-posta pazarlama',
+  feature_allow_wa_groups: 'WhatsApp grupları',
+  feature_allow_wa_newsletters: 'WhatsApp Kanalları',
+  feature_allow_google_reviews: 'Google yorum takibi',
+  feature_allow_zapier_make: 'Zapier ve Make',
+  feature_allow_google_sheets: 'Google Sheets senkronizasyonu',
 }
 
 export default tr

@@ -1,0 +1,73 @@
+{
+  "name": "createTask",
+  "type": "action",
+  "label": "Create a task",
+  "description": "Optionally linked to a contact or a deal.",
+  "connection": "wabek",
+  "communication": {
+    "url": "/api/v1/crm/tasks",
+    "method": "POST",
+    "body": "{{omit(parameters, '__IMTCONN__')}}",
+    "response": {
+      "output": "{{body}}"
+    }
+  },
+  "mappableParameters": [
+    {
+      "name": "title",
+      "type": "text",
+      "label": "Title",
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "text",
+      "label": "Description"
+    },
+    {
+      "name": "priority",
+      "type": "select",
+      "label": "Priority",
+      "options": [
+        {
+          "label": "Low",
+          "value": "low"
+        },
+        {
+          "label": "Normal",
+          "value": "normal"
+        },
+        {
+          "label": "High",
+          "value": "high"
+        },
+        {
+          "label": "Urgent",
+          "value": "urgent"
+        }
+      ]
+    },
+    {
+      "name": "due_at",
+      "type": "date",
+      "label": "Due"
+    },
+    {
+      "name": "contact_id",
+      "type": "text",
+      "label": "Contact ID"
+    },
+    {
+      "name": "deal_id",
+      "type": "text",
+      "label": "Deal ID"
+    }
+  ],
+  "interface": [
+    {
+      "name": "task",
+      "type": "collection",
+      "label": "Task"
+    }
+  ]
+}

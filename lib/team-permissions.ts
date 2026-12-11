@@ -27,6 +27,8 @@ export const PERM_GROUPS = [
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
   'reports',      // CRM reports: sales reports, dashboards, goals & commissions, report settings
+  'channels',     // CRM channels: Instagram/Messenger/Telegram/SMS/email inbox setup, WhatsApp groups & Channels, Google reviews
+  'email_marketing', // CRM email marketing: campaigns, audiences, suppression list
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -199,3 +201,14 @@ Object.assign(HREF_GROUPS, {
 // Marketing follows the numbers; support agents see the team reports.
 PRESET_MAPS.marketing.reports = 'view'
 PRESET_MAPS.support.reports = 'view'
+// ── CRM channels wave (crm/channels) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/channels': 'channels',
+  '/dashboard/wa-groups': 'channels',
+  '/dashboard/google-reviews': 'channels',
+  '/dashboard/email-marketing': 'email_marketing',
+  '/dashboard/zapier': 'integrations',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.channels = 'edit'
+PRESET_MAPS.marketing.channels = 'view'
+PRESET_MAPS.marketing.email_marketing = 'edit'

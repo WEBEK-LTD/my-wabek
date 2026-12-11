@@ -101,6 +101,11 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/reports/goals', labelKey: 'sub_sales_goals', feature: 'allow_sales_goals' },
       { href: '/dashboard/my-day', labelKey: 'sub_my_day', feature: 'allow_morning_brief' },
       { href: '/dashboard/reports/settings', labelKey: 'sub_report_settings', feature: 'allow_weekly_report' },
+      // Channels, email marketing, WhatsApp groups, Google reviews (crm/channels)
+      { href: '/dashboard/channels', labelKey: 'sub_channels', feature: 'allow_omnichannel' },
+      { href: '/dashboard/email-marketing', labelKey: 'sub_email_marketing', feature: 'allow_email_marketing' },
+      { href: '/dashboard/wa-groups', labelKey: 'sub_wa_groups', feature: 'allow_wa_groups' },
+      { href: '/dashboard/google-reviews', labelKey: 'sub_google_reviews', feature: 'allow_google_reviews' },
     ],
   },
   {
@@ -132,6 +137,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/whmcs', labelKey: 'sub_whmcs' },
       { href: '/dashboard/api-keys', labelKey: 'sub_api_keys', feature: 'allow_api_access' },
       { href: '/dashboard/links', labelKey: 'sub_links' },
+      // Zapier / Make REST hooks + Google Sheets sync (crm/channels)
+      { href: '/dashboard/zapier', labelKey: 'sub_zapier', feature: 'allow_zapier_make' },
     ],
   },
   {

@@ -6,6 +6,7 @@ import { LIVE_SUB_STATUSES } from '@/lib/stripe'
 import { growthPlanFrom } from '@/lib/growth/plan'
 import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
 import { REPORT_NO_PLAN, REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
+import { chPlanFrom } from '@/lib/channels/plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -46,6 +47,9 @@ const NO_PLAN_FEATURES: Features = {
   allow_events: false,
   // CRM reports (migration 203)
   ...REPORT_NO_PLAN,
+  // CRM channels wave (migration 259)
+  ...chPlanFrom({}).features,
+  ...chPlanFrom({}).limits,
 }
 
 function planFeatures(plan: Record<string, any>): Features {

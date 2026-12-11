@@ -567,6 +567,19 @@ const en: Record<string, string> = {
   feature_allow_custom_dashboards: "Custom dashboards",
   feature_allow_sales_goals: "Sales goals & commissions",
   feature_allow_bi_connectors: "BI connectors (Looker Studio, Power BI)",
+  // CRM channels wave (crm/channels)
+  sub_channels: 'Channels',
+  sub_email_marketing: 'Email marketing',
+  sub_wa_groups: 'WhatsApp groups',
+  sub_google_reviews: 'Google review monitoring',
+  sub_zapier: 'Zapier, Make & Sheets',
+  feature_allow_omnichannel: 'Instagram, Messenger, Telegram, SMS and email inbox',
+  feature_allow_email_marketing: 'Email marketing',
+  feature_allow_wa_groups: 'WhatsApp groups',
+  feature_allow_wa_newsletters: 'WhatsApp Channels',
+  feature_allow_google_reviews: 'Google reviews monitoring',
+  feature_allow_zapier_make: 'Zapier and Make',
+  feature_allow_google_sheets: 'Google Sheets sync',
 }
 
 export default en

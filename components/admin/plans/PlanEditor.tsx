@@ -17,6 +17,8 @@ import { APPT_PLAN_FIELDS } from '@/lib/appointments/plan-fields'
 import { AdminPlanAppointmentsFields } from '@/components/appointments/AdminPlanFields'
 import { REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
 import { AdminPlanReportsFields } from '@/components/reports/AdminPlanFields'
+import { CH_PLAN_FIELDS } from '@/lib/channels/plan-fields'
+import { AdminPlanChannelsFields } from '@/components/channels/AdminPlanFields'
 
 export interface Plan {
   id: string
@@ -102,6 +104,7 @@ const NUM_KEYS = ['price_monthly', 'price_yearly', 'max_messages_month', 'max_co
 const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
   'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api',
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...REPORT_PLAN_FIELDS] as const
+  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...CH_PLAN_FIELDS] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -262,6 +265,7 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
         <AdminPlanAppointmentsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <AdminPlanReportsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanChannelsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <section className="space-y-3">
           <h3 className="eyebrow">{t('featureBullets')}</h3>

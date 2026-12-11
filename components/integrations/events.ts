@@ -2,6 +2,7 @@ import type React from 'react'
 import {
   InboxArrowDownIcon, PaperAirplaneIcon, CheckCircleIcon, UserPlusIcon, MegaphoneIcon, BellSlashIcon, BellAlertIcon,
   CpuChipIcon, CursorArrowRaysIcon, BriefcaseIcon, ArrowsRightLeftIcon, TrophyIcon, XCircleIcon,
+  BanknotesIcon, LifebuoyIcon, CalendarDaysIcon,
 } from '@heroicons/react/24/outline'
 import type messages from '@/locales/dashboard/integrations'
 
@@ -25,6 +26,9 @@ export const EVENTS: Array<{ value: string; labelKey: Key; descKey: Key; icon: R
   { value: 'deal.stage_changed', labelKey: 'ev_deal_stage_changed', descKey: 'ev_deal_stage_changed_desc', icon: ArrowsRightLeftIcon },
   { value: 'deal.won', labelKey: 'ev_deal_won', descKey: 'ev_deal_won_desc', icon: TrophyIcon },
   { value: 'deal.lost', labelKey: 'ev_deal_lost', descKey: 'ev_deal_lost_desc', icon: XCircleIcon },
+  { value: 'order.paid', labelKey: 'ev_order_paid', descKey: 'ev_order_paid_desc', icon: BanknotesIcon },
+  { value: 'ticket.created', labelKey: 'ev_ticket_created', descKey: 'ev_ticket_created_desc', icon: LifebuoyIcon },
+  { value: 'appointment.booked', labelKey: 'ev_appointment_booked', descKey: 'ev_appointment_booked_desc', icon: CalendarDaysIcon },
 ]
 
 export const eventMeta = (v: string) => EVENTS.find(e => e.value === v)

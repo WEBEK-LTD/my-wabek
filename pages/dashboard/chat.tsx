@@ -23,6 +23,10 @@ import KbSuggestions from '@/components/crm-support/kb/KbSuggestions'
 import { CustomerPanel } from '@/components/inbox/CustomerPanel'
 import { TemplatesModal, type InboxTemplate, type TemplateParams } from '@/components/inbox/TemplatesModal'
 import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/inbox/utils'
+// Unified inbox: Instagram / Messenger / Telegram / SMS / email (lib/channels)
+import { ChannelBadge } from '@/components/channels/ChannelBadge'
+import { ChannelComposerNote, ChannelCounter, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
+import { displayPhone, type Channel } from '@/lib/channels/types'
 
 /** ≥1280px: the customer panel sits beside the thread instead of over it. */
 function useIsWide() {
@@ -40,13 +44,21 @@ function useIsWide() {
 const PENDING_STATUSES = new Set(['pending', 'sending', 'waiting', 'sent'])
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** Channel conversations (lib/channels) only take their own account's messages; WhatsApp ones never take channel messages. */
+const sameChannel = (conv: any, m: any) => (conv.channel_account_id || null) === (m.channel_account_id || null)
+
 /** Same thread = same contact on the same number (a conversation without a number matches any). */
 const sameThread = (conv: any, m: any) =>
-  !!conv && m.contact_id === conv.contact_id && (!conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id)
+  !!conv && m.contact_id === conv.contact_id && sameChannel(conv, m) && (!conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id)
 
 /** The listed conversation a message belongs to. */
 const convMatches = (c: any, m: any) =>
-  c.contact_id === m.contact_id && (!m.instance_id || !c.instance_id || c.instance_id === m.instance_id)
+  c.contact_id === m.contact_id && sameChannel(c, m) && (!m.instance_id || !c.instance_id || c.instance_id === m.instance_id)
+
+/** Header / list title: name, the channel handle, the phone — never a placeholder phone. */
+const convTitle = (conv: any): string =>
+  conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '')
+  || displayPhone(conv?.contacts?.phone) || conv?.channel_identity?.external_id || ''
 
 const byLastMessage = (a: any, b: any) => new Date(b.last_message_at || 0).getTime() - new Date(a.last_message_at || 0).getTime()
 
@@ -71,6 +83,8 @@ export default function ChatPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('open')
   const [assignFilter, setAssignFilter] = useState<AssignFilter>('all')
+  const [channelFilter, setChannelFilter] = useState<Channel | null>(null)
+  const channelInbox = useChannelInbox()
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({}) // conversation id → unread
 
   // Inboxes = the connected numbers this person may use (also the reply numbers)
@@ -81,8 +95,8 @@ export default function ChatPage() {
 
   // Current selection for async code (polling, late responses): always the
   // latest values, never a stale closure.
-  const selRef = useRef({ inbox: null as string | null, status: 'open', assign: 'all' as AssignFilter, search: '', canSeeAll: true })
-  selRef.current = { inbox: selectedInbox, status: statusFilter, assign: assignFilter, search: debouncedSearch.trim(), canSeeAll }
+  const selRef = useRef({ inbox: null as string | null, status: 'open', assign: 'all' as AssignFilter, search: '', canSeeAll: true, channel: null as Channel | null })
+  selRef.current = { inbox: selectedInbox, status: statusFilter, assign: assignFilter, search: debouncedSearch.trim(), canSeeAll, channel: channelFilter }
 
   // ── Thread ──────────────────────────────────────────────────
   const [activeConv, setActiveConv] = useState<any>(null)
@@ -134,6 +148,7 @@ export default function ChatPage() {
     if (sel.inbox) params.instance_id = sel.inbox
     else if (sel.canSeeAll) params.instance_id = 'all'
     if (sel.search) params.search = sel.search
+    if (sel.channel) params.channel = sel.channel
     if (sel.assign === 'mine') params.assigned_to = 'me'
     else if (sel.assign === 'unassigned') params.assigned_to = 'none'
     if (opts.append) setLoadingMore(true)
@@ -206,7 +221,7 @@ export default function ChatPage() {
   }, [searchQ])
 
   // Filters changed → first page again (selRef already holds the new values).
-  const filtersKey = `${statusFilter}|${assignFilter === 'mine' || assignFilter === 'unassigned' ? assignFilter : ''}|${debouncedSearch.trim()}`
+  const filtersKey = `${statusFilter}|${assignFilter === 'mine' || assignFilter === 'unassigned' ? assignFilter : ''}|${debouncedSearch.trim()}|${channelFilter || ''}`
   const firstFilters = useRef(true)
   useEffect(() => {
     if (firstFilters.current) { firstFilters.current = false; return }
@@ -257,7 +272,8 @@ export default function ChatPage() {
     setLoadingMessages(true)
     try {
       const params: Record<string, string | number> = { contact_id: conv.contact_id, limit: 50, _t: Date.now() }
-      if (conv.instance_id) params.instance_id = conv.instance_id
+      if (conv.channel_account_id) params.channel_account_id = conv.channel_account_id
+      else if (conv.instance_id) params.instance_id = conv.instance_id
       const { data } = await axios.get('/api/whatsapp/messages', { params })
       if (seq !== openSeqRef.current) return // another conversation was opened meanwhile
       setMessages(data.messages || [])
@@ -279,7 +295,8 @@ export default function ChatPage() {
     setLoadingOlder(true)
     try {
       const params: Record<string, string | number> = { contact_id: conv.contact_id, limit: 50, before: first.created_at }
-      if (conv.instance_id) params.instance_id = conv.instance_id
+      if (conv.channel_account_id) params.channel_account_id = conv.channel_account_id
+      else if (conv.instance_id) params.instance_id = conv.instance_id
       const { data } = await axios.get('/api/whatsapp/messages', { params })
       if (seq !== openSeqRef.current) return
       const older: any[] = data.messages || []
@@ -496,6 +513,7 @@ export default function ChatPage() {
 
   const sendMessage = async () => {
     if (!text.trim() || !activeConv || sending || !canEdit) return
+    if (isChannelConv(activeConv)) { await sendChannelMessage(); return }
     const instance = sendingInstance()
     // No number to reply from: keep the text, no bubble.
     if (!instance) { toast.error(t('no_instance')); return }
@@ -538,6 +556,40 @@ export default function ChatPage() {
         toast.error(apiErrorText(e, t, lang, 'send_failed'))
         setText(prev => prev || msgText)
       }
+    } finally { setSending(false) }
+  }
+
+  // ── Channel conversations (Instagram / Messenger / Telegram / SMS / email) ──
+  const sendChannelMessage = async (media?: { url: string; type: string; mime?: string; filename?: string; caption?: string }) => {
+    const conv = activeConvRef.current
+    if (!conv?.id) return
+    const msgText = media ? (media.caption || '') : text.trim()
+    if (!media && channelState.blocked) return
+    setSending(true)
+    if (!media) {
+      setText('')
+      setAiSuggestion(null)
+      if (textareaRef.current) textareaRef.current.style.height = 'auto'
+    }
+    const tempMsg = {
+      id: 'temp-' + Date.now(), direction: 'outbound', content: msgText, status: 'sending', created_at: new Date().toISOString(),
+      type: media ? media.type : 'text', media_url: media?.url, media_mime_type: media?.mime, media_filename: media?.filename,
+      contact_id: conv.contact_id, instance_id: null, channel: conv.channel, channel_account_id: conv.channel_account_id,
+    }
+    setMessages(prev => [...prev, tempMsg])
+    try {
+      const { data } = await axios.post('/api/channels/send', {
+        conversation_id: conv.id, text: msgText,
+        ...(media ? { media_url: media.url, media_type: media.type, media_mime_type: media.mime, media_filename: media.filename } : {}),
+      })
+      setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, id: data?.id || m.id, status: 'sent' } : m))
+      setUnreadCounts(prev => ({ ...prev, [conv.id]: 0 }))
+      setConversations(prev => prev.map(c => c.id === conv.id
+        ? { ...c, last_message: { content: msgText || `[${tempMsg.type}]`, direction: 'outbound', created_at: new Date().toISOString(), type: tempMsg.type } } : c))
+    } catch (e: any) {
+      setMessages(prev => prev.map(m => m.id === tempMsg.id ? { ...m, status: 'failed' } : m))
+      toast.error(channelInbox.sendError(e))
+      if (!media) setText(prev => prev || msgText)
     } finally { setSending(false) }
   }
 
@@ -596,6 +648,21 @@ export default function ChatPage() {
 
   const sendAttachment = async () => {
     if (!attachment || !activeConv || uploadingAttachment || !canEdit) return
+    if (isChannelConv(activeConv)) {
+      const att = attachment
+      setUploadingAttachment(true)
+      try {
+        const formData = new FormData()
+        formData.append('file', att.file)
+        const { data: up } = await axios.post('/api/whatsapp/chat-upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
+        cancelAttachment()
+        const type = att.type === 'ptt' || att.type === 'audio' ? 'audio' : att.type === 'image' || att.type === 'video' ? att.type : 'document'
+        await sendChannelMessage({ url: up.url, type, mime: up.mimeType, filename: up.filename, caption: att.caption })
+      } catch (e: any) {
+        toast.error(apiErrorText(e, t, lang, 'attachment_failed'))
+      } finally { setUploadingAttachment(false) }
+      return
+    }
     const instance = sendingInstance()
     if (!instance) { toast.error(t('no_instance')); return }
     const conv = activeConv
@@ -673,6 +740,19 @@ export default function ChatPage() {
     }
   }
 
+  /** Opens a listed conversation, or loads it (e.g. one just started on SMS / email from the customer panel). */
+  const openConversationById = async (conversationId: string, contactId: string) => {
+    const known = conversationsRef.current.find(c => c.id === conversationId)
+    if (known) { openConversation(known); return }
+    try {
+      const { data } = await axios.get('/api/inbox', { params: { status: 'all', contact_id: contactId, ...(canSeeAll ? { instance_id: 'all' } : {}) } })
+      const found = (data?.conversations || []).find((c: any) => c.id === conversationId)
+      if (!found) return
+      setConversations(prev => (prev.some(cv => cv.id === found.id) ? prev : [found, ...prev]))
+      openConversation(found)
+    } catch { toast.error(t('load_failed')) }
+  }
+
   const updateConversation = async (updates: Record<string, unknown>, successMsg?: string) => {
     if (!activeConv || !canEdit) return false
     const conv = await ensureConversation()
@@ -736,8 +816,11 @@ export default function ChatPage() {
     return true
   })
 
+  // Channel conversations: their own reply rules (Meta 24 h / 7 days, text limits); no WhatsApp window.
+  const channelState = channelThreadState(activeConv, messages, text, channelInbox.limits)
+
   // 24-hour window of the conversation's number
-  const win = activeConv ? windowState(messages, activeConv.whatsapp_instances || (activeConv.instance_id ? { id: activeConv.instance_id } : null)) : { kind: 'na' as const }
+  const win = activeConv && !isChannelConv(activeConv) ? windowState(messages, activeConv.whatsapp_instances || (activeConv.instance_id ? { id: activeConv.instance_id } : null)) : { kind: 'na' as const }
   const effectiveWin = windowWarning === 'outside' && win.kind !== 'na' ? { kind: 'closed' as const, lastInbound: null } : win
 
   // Thread with day separators
@@ -775,6 +858,7 @@ export default function ChatPage() {
       readOnly={!canEdit}
       onUpdate={updates => updateConversation(updates)}
       onClose={() => setShowDetails(false)}
+      onOpenConversation={openConversationById}
       className={isWide ? 'w-[320px] shrink-0 border-s border-line-soft' : 'h-full w-full'}
     />
   ) : null
@@ -806,20 +890,25 @@ export default function ChatPage() {
           hasMore={hasMore}
           loadingMore={loadingMore}
           onLoadMore={() => loadConversations({ append: true })}
+          channels={channelInbox.channels}
+          channelFilter={channelFilter}
+          onChannelFilter={c => { setChannelFilter(c); selRef.current = { ...selRef.current, channel: c } }}
         />
 
         {/* Thread */}
         {activeConv ? (
           <div className="flex min-w-0 flex-1">
-            <section aria-label={activeConv.contacts?.name || activeConv.contacts?.phone} className="flex min-w-0 flex-1 flex-col">
+            <section aria-label={convTitle(activeConv)} className="flex min-w-0 flex-1 flex-col">
               {/* Header */}
               <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line-soft px-3 sm:px-4">
                 <Button size="icon-sm" variant="ghost" icon={ArrowLeftIcon} aria-label={t('back')} onClick={() => setActiveConv(null)} className="md:hidden rtl:[&_svg]:rotate-180" />
-                <Avatar name={activeConv.contacts?.name || activeConv.contacts?.phone} size="sm" />
+                <Avatar name={convTitle(activeConv)} size="sm" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-ink" dir="auto">{activeConv.contacts?.name || activeConv.contacts?.phone}</p>
+                  <p className="truncate text-sm font-semibold text-ink" dir="auto">{convTitle(activeConv)}</p>
                   <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                    {!loadingMessages && effectiveWin.kind !== 'na' ? (
+                    {isChannelConv(activeConv) ? (
+                      <ChannelBadge channel={activeConv.channel} account={activeConv.channel_account?.name || null} size="xs" />
+                    ) : !loadingMessages && effectiveWin.kind !== 'na' ? (
                       <span title={t('window_hint')} className={cn('inline-flex min-w-0 items-center gap-1 font-medium', effectiveWin.kind === 'open' ? 'text-success' : 'text-warning')}>
                         <ClockIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="truncate">
@@ -852,7 +941,7 @@ export default function ChatPage() {
                     <Button size="icon-sm" variant="ghost" icon={CheckBadgeIcon} aria-label={t('mark_resolved')} onClick={() => updateConversation({ status: 'resolved' })} className="hidden sm:inline-flex" />
                   </Tooltip>
                 )}
-                <RemindMeButton contactId={activeConv.contact_id} conversationId={activeConv.id || null} contactLabel={activeConv.contacts?.name || (activeConv.contacts?.phone ? `+${activeConv.contacts.phone}` : '')} showProfileLink />
+                <RemindMeButton contactId={activeConv.contact_id} conversationId={activeConv.id || null} contactLabel={activeConv.contacts?.name || displayPhone(activeConv.contacts?.phone) || ''} showProfileLink />
                 <Tooltip content={t('details')}>
                   <Button size="icon-sm" variant={showDetails ? 'secondary' : 'ghost'} icon={isWide ? InformationCircleIcon : UserCircleIcon} aria-label={t('details')} aria-pressed={showDetails} onClick={() => setShowDetails(v => !v)} />
                 </Tooltip>
@@ -928,6 +1017,10 @@ export default function ChatPage() {
                   onUseSuggestion={() => { if (aiSuggestion) setText(aiSuggestion); setAiSuggestion(null); textareaRef.current?.focus() }}
                   onDismissSuggestion={() => setAiSuggestion(null)}
                   kbSuggestions={<KbSuggestions thread={messages} onInsert={v => { setText(v); textareaRef.current?.focus() }} />}
+                  channelNote={isChannelConv(activeConv) && !loadingMessages ? <ChannelComposerNote state={channelState} conv={activeConv} /> : undefined}
+                  channelCounter={isChannelConv(activeConv) ? <ChannelCounter state={channelState} /> : undefined}
+                  sendBlocked={channelState.blocked}
+                  noAttachments={channelState.noAttachments}
                 />
               ) : (
                 <div className="flex items-center gap-2.5 border-t border-line-soft bg-surface px-4 py-3 text-[13px] text-muted" role="status">

@@ -162,6 +162,41 @@
           "file_en": "en/guides/appointments.md"
         },
         {
+          "slug": "guides/channels",
+          "title_ar": "إنستغرام وماسنجر وتيليجرام وSMS والبريد في صندوق المحادثات",
+          "title_en": "Instagram, Messenger, Telegram, SMS and email in the inbox",
+          "file_ar": "ar/guides/channels.md",
+          "file_en": "en/guides/channels.md"
+        },
+        {
+          "slug": "guides/email-marketing",
+          "title_ar": "التسويق بالبريد الإلكتروني",
+          "title_en": "Email marketing",
+          "file_ar": "ar/guides/email-marketing.md",
+          "file_en": "en/guides/email-marketing.md"
+        },
+        {
+          "slug": "guides/whatsapp-groups",
+          "title_ar": "مجموعات وقنوات واتساب",
+          "title_en": "WhatsApp groups and Channels",
+          "file_ar": "ar/guides/whatsapp-groups.md",
+          "file_en": "en/guides/whatsapp-groups.md"
+        },
+        {
+          "slug": "guides/google-reviews",
+          "title_ar": "متابعة مراجعات Google",
+          "title_en": "Google review monitoring",
+          "file_ar": "ar/guides/google-reviews.md",
+          "file_en": "en/guides/google-reviews.md"
+        },
+        {
+          "slug": "guides/google-sheets",
+          "title_ar": "مزامنة جداول Google",
+          "title_en": "Google Sheets sync",
+          "file_ar": "ar/guides/google-sheets.md",
+          "file_en": "en/guides/google-sheets.md"
+        },
+        {
           "slug": "guides/reports",
           "title_ar": "التقارير ولوحات المؤشرات والأهداف",
           "title_en": "Reports, dashboards and goals",
@@ -210,6 +245,13 @@
           "title_en": "CRM connectors: stores, shipping, accounting and CRM",
           "file_ar": "ar/integrations/connectors.md",
           "file_en": "en/integrations/connectors.md"
+        },
+        {
+          "slug": "integrations/zapier-make",
+          "title_ar": "تطبيقا Zapier وMake",
+          "title_en": "Zapier and Make apps",
+          "file_ar": "ar/integrations/zapier-make.md",
+          "file_en": "en/integrations/zapier-make.md"
         }
       ]
     },
@@ -428,6 +470,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/channels",
+          "title_ar": "القنوات",
+          "title_en": "Channels",
+          "file_ar": "ar/api/channels.md",
+          "file_en": "en/api/channels.md"
         },
         {
           "slug": "api/reports",
