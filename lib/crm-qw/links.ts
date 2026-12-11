@@ -1,4 +1,6 @@
 // Tracked WhatsApp links: field validation shared by the create / update APIs.
+import { shareFields } from './share-card'
+
 export const CHANNELS = ['ad', 'post', 'branch', 'salesperson', 'print', 'other'] as const
 
 export function linkFields(b: Record<string, unknown>): { error: string } | Record<string, unknown> {
@@ -15,5 +17,7 @@ export function linkFields(b: Record<string, unknown>): { error: string } | Reco
   if (b.source_label !== undefined) out.source_label = typeof b.source_label === 'string' && b.source_label.trim() ? b.source_label.trim().slice(0, 120) : null
   if (b.prefilled_text !== undefined) out.prefilled_text = typeof b.prefilled_text === 'string' && b.prefilled_text.trim() ? b.prefilled_text.trim().slice(0, 500) : null
   if (b.is_active !== undefined) out.is_active = b.is_active === true
-  return out
+  const share = shareFields(b)
+  if ('error' in share) return share
+  return { ...out, ...share }
 }

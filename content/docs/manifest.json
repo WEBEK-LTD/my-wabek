@@ -300,6 +300,13 @@
           "title_en": "Reports, dashboards and goals",
           "file_ar": "ar/guides/reports.md",
           "file_en": "en/guides/reports.md"
+        },
+        {
+          "slug": "guides/whatsapp-links",
+          "title_ar": "روابط واتساب ورموز QR",
+          "title_en": "WhatsApp links & QR codes",
+          "file_ar": "ar/guides/whatsapp-links.md",
+          "file_en": "en/guides/whatsapp-links.md"
         }
       ]
     },

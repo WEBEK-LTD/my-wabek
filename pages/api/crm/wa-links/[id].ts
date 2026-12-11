@@ -2,9 +2,12 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { actorOf, audit, dbError, requireQwAccess } from '@/lib/crm-qw/server'
 import { linkFields } from '@/lib/crm-qw/links'
+import { waPhoneDigits } from '@/lib/crm-qw/share-card'
 
 // GET    /api/crm/wa-links/:id → link + clicks per day (last 30 days) + latest leads
-// PATCH  /api/crm/wa-links/:id { name?, channel?, source_label?, prefilled_text?, is_active? }
+// PATCH  /api/crm/wa-links/:id { name?, channel?, source_label?, prefilled_text?, is_active?, instance_id?,
+//                               share_title?, share_description?, share_image_url?, share_image_width?, share_image_height? }
+//        instance_id moves the link to another number (the code and QR stay the same).
 // DELETE /api/crm/wa-links/:id
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireQwAccess(req, res, 'ads')
@@ -43,6 +46,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'PATCH') {
       const fields = linkFields(req.body || {})
       if ('error' in fields) return res.status(400).json({ error: fields.error, code: 'invalid_link' })
+      const b = (req.body || {}) as Record<string, unknown>
+      if (b.instance_id !== undefined && b.instance_id !== link.instance_id) {
+        const { data: inst } = await db.from('whatsapp_instances').select('id, phone_number').eq('id', String(b.instance_id || '')).eq('user_id', user.userId).maybeSingle()
+        const phone = waPhoneDigits(inst?.phone_number)
+        if (!inst || !phone) return res.status(400).json({ error: 'Choose a WhatsApp number with a phone number', code: 'invalid_number' })
+        fields.instance_id = inst.id
+        fields.phone = phone
+      }
       const { data, error: uErr } = await db.from('crm_wa_links').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', user.userId).select('*').single()
       if (uErr) throw uErr
       await audit(db, { userId: user.userId, entity: 'link', entityId: id, action: 'updated', detail: fields, ...actorOf(user) })
