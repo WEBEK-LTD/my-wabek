@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractLinks, linkifyText, renderEmail, textEmailBlocks, textUrls } from '../../lib/email-marketing/blocks.ts'
-import { signToken, verifyToken } from '../../lib/email-marketing/core.ts'
+import { extractLinks, linkifyText, renderEmail, textEmailBlocks, textUrls } from '../../lib/email-marketing/blocks'
+import { signToken, verifyToken } from '../../lib/email-marketing/core'
 
 const KEY = Buffer.from('test-key-test-key-test-key-12345')
 const ID = '7d3c8c38-9a37-4a0e-9a1f-3c1f6f1b2a10'
