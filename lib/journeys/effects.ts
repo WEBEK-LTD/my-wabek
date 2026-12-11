@@ -104,7 +104,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
     }
     const r = await smartSend({
       userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id || '', accessToken: inst.access_token || '',
-      to: contact.phone, text, contactId: contact.id, source: 'automation', flowId: ctx.journeyId,
+      to: contact.phone, text, contactId: contact.id, source: 'automation',
       ...(tpl ? {
         templateNameOverride: tpl.name, templateLanguage: tpl.language, forceTemplate: true,
         templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(p => ({ type: 'text', text: (p || '-').replace(/[\r\n\t]+/g, ' ').slice(0, 1000) })) }] : [],
@@ -195,7 +195,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
               ? await smartSendMedia({ userId, instance: inst, to: contact.phone, mediaUrl: p.image_url as string, mediaType: 'image', caption, contactId: contact.id, source: 'automation' })
               : await (resolveProvider(inst) === 'wa_web'
                 ? smartSendWAWeb({ userId, instanceId: inst.id, to: contact.phone, text: caption, contactId: contact.id, source: 'automation', extraMeta: { journey_id: ctx.journeyId } })
-                : smartSend({ userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id || '', accessToken: inst.access_token || '', to: contact.phone, text: caption, contactId: contact.id, source: 'automation', flowId: ctx.journeyId }))
+                : smartSend({ userId, instanceId: inst.id, phoneNumberId: inst.phone_number_id || '', accessToken: inst.access_token || '', to: contact.phone, text: caption, contactId: contact.id, source: 'automation' }))
             if (!r.error) sent++
             else if (r.error === 'outside_window') return { status: 'failed', reason: 'outside_window' }
           }
