@@ -1,7 +1,7 @@
 import React from 'react'
 import Link from 'next/link'
 import {
-  ArrowRightIcon, ArrowTopRightOnSquareIcon, AtSymbolIcon, BookOpenIcon, BuildingOffice2Icon, ChatBubbleLeftRightIcon, CpuChipIcon,
+  ArrowRightIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, BriefcaseIcon, AtSymbolIcon, BookOpenIcon, BuildingOffice2Icon, CpuChipIcon,
   CreditCardIcon, DevicePhoneMobileIcon, EnvelopeIcon, EyeIcon, GlobeAltIcon, GlobeEuropeAfricaIcon, HashtagIcon, InboxStackIcon,
   LightBulbIcon, LockClosedIcon, MapPinIcon, MegaphoneIcon, PhoneIcon, PuzzlePieceIcon, ShieldCheckIcon, Squares2X2Icon, WindowIcon,
 } from '@heroicons/react/24/outline'
@@ -31,7 +31,7 @@ const VALUES = [
   { icon: ShieldCheckIcon, n: 1 }, { icon: LightBulbIcon, n: 2 }, { icon: GlobeEuropeAfricaIcon, n: 3 }, { icon: EyeIcon, n: 4 },
 ] as const
 const WABEK_POINTS = [
-  { icon: InboxStackIcon, n: 1 }, { icon: MegaphoneIcon, n: 2 }, { icon: ChatBubbleLeftRightIcon, n: 3 }, { icon: DevicePhoneMobileIcon, n: 4 },
+  { icon: InboxStackIcon, n: 1 }, { icon: MegaphoneIcon, n: 2 }, { icon: BriefcaseIcon, n: 3 }, { icon: DevicePhoneMobileIcon, n: 4 },
 ] as const
 // Product languages: own-script name (shown big) + the name in the page language.
 const LANGS = [
@@ -45,6 +45,8 @@ const EXPLORE = [
   { icon: PuzzlePieceIcon, k: 'ex_integrations', href: '/integrations' },
   { icon: CreditCardIcon, k: 'ex_pricing', href: '/pricing' },
   { icon: BookOpenIcon, k: 'ex_docs', href: '/docs' },
+  { icon: ArrowsRightLeftIcon, k: 'ex_migrate', href: '/migrate' },
+  { icon: DevicePhoneMobileIcon, k: 'ex_mobile', href: '/docs/guides/mobile-app' },
 ] as const
 const REGIONS = [1, 2, 3, 4] as const
 

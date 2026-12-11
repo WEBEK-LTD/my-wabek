@@ -13,11 +13,11 @@ import { useT } from '@/lib/i18n-local'
 import { withSeo } from '@/lib/seo/server'
 import messages from '@/locales/dashboard/whitelabel-migrate/migrate-public'
 import formMessages from '@/locales/dashboard/whitelabel-migrate/migration-form'
-import { RECORD_TYPES, SOURCE_CRMS, type ServiceSettings } from '@/lib/migration/service'
+import { DATA_SIZES, PRICED_SIZES, RECORD_TYPES, SOURCE_CRMS, type PricedSize, type ServiceSettings } from '@/lib/migration/service'
 
 type Key = keyof typeof messages.en
 type FKey = keyof typeof formMessages.en
-interface Props { service: Pick<ServiceSettings, 'enabled' | 'free_for_annual' | 'price' | 'currency'> | null }
+interface Props { service: Pick<ServiceSettings, 'enabled' | 'free_for_annual' | 'price' | 'prices' | 'currency'> | null }
 
 const STEPS: { icon: React.ElementType; t: Key; d: Key }[] = [
   { icon: ClipboardDocumentListIcon, t: 'how_1_t', d: 'how_1_d' },
@@ -64,6 +64,39 @@ export default function MigratePage({ service }: Props) {
             {priceLine && <p className="mt-6 text-sm font-medium text-[#B5D3D0]">{priceLine}</p>}
           </PageHero>
         }>
+        {service && enabled && (
+          <Section id="pricing" title={t('price_title')} subtitle={t('price_sub')} narrow>
+            <div className="mx-auto max-w-2xl overflow-hidden rounded-card border border-line bg-surface shadow-card">
+              <table className="w-full text-start text-sm">
+                <thead className="bg-surface-2 text-muted">
+                  <tr>
+                    <th scope="col" className="px-5 py-3 text-start font-semibold">{t('price_size')}</th>
+                    <th scope="col" className="px-5 py-3 text-end font-semibold">{t('price_price')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line-soft">
+                  {DATA_SIZES.map(size => {
+                    const priced = (PRICED_SIZES as readonly string[]).includes(size)
+                    const amount = priced ? service.prices[size as PricedSize] : null
+                    return (
+                      <tr key={size}>
+                        <th scope="row" className="px-5 py-3.5 text-start font-medium text-ink"><bdi>{tf(`size_${size}` as FKey)}</bdi></th>
+                        <td className="px-5 py-3.5 text-end font-semibold text-ink tabular">
+                          {amount === null ? t('price_quote') : amount <= 0 ? t('price_free') : <bdi dir="ltr">{money(amount, service.currency)}</bdi>}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <ul className="mx-auto mt-5 grid max-w-2xl gap-2 text-start">
+              {service.free_for_annual && <CheckItem>{t('price_annual_note')}</CheckItem>}
+              <CheckItem>{t('price_diy_note')}</CheckItem>
+            </ul>
+          </Section>
+        )}
+
         <Section title={t('sources_title')} subtitle={t('sources_note')}>
           <ul className="mx-auto flex max-w-4xl flex-wrap justify-center gap-2.5">
             {SOURCE_CRMS.filter(s => s !== 'other').map(s => (
@@ -132,7 +165,7 @@ export const getServerSideProps: GetServerSideProps = async ctx => {
   try {
     const { loadSettings } = await import('@/lib/migration/server')
     const s = await loadSettings()
-    service = { enabled: s.enabled, free_for_annual: s.free_for_annual, price: s.price, currency: s.currency }
+    service = { enabled: s.enabled, free_for_annual: s.free_for_annual, price: s.price, prices: s.prices, currency: s.currency }
   } catch { /* settings unavailable: the page renders without a price line */ }
   return { props: { ...(await base.props), service } }
 }

@@ -47,6 +47,10 @@ export default defineMessages({
     title_500: "500 – Server Error | {name}",
     mk_redirecting: "Redirecting...",
     mk_redirect_note: "You are being taken to the link destination.",
+    // Footer: more public pages (wave E4)
+    footer_migrate: "Migration service",
+    footer_affiliates: "Affiliate program",
+    footer_academy: "Academy",
   },
   ar: {
     skip_to_content: "انتقل إلى المحتوى",
@@ -93,6 +97,10 @@ export default defineMessages({
     title_500: "500 – خطأ في الخادم | {name}",
     mk_redirecting: "جارٍ التحويل…",
     mk_redirect_note: "يجري نقلك إلى وجهة الرابط.",
+    // Footer: more public pages (wave E4)
+    footer_migrate: "خدمة نقل البيانات",
+    footer_affiliates: "برنامج التسويق بالعمولة",
+    footer_academy: "الأكاديمية",
   },
   fr: {
     skip_to_content: "Aller au contenu",
@@ -139,6 +147,10 @@ export default defineMessages({
     title_500: "500 – Erreur serveur | {name}",
     mk_redirecting: "Redirection…",
     mk_redirect_note: "Vous êtes redirigé vers la destination du lien.",
+    // Footer: more public pages (wave E4)
+    footer_migrate: "Service de migration",
+    footer_affiliates: "Programme d’affiliation",
+    footer_academy: "Académie",
   },
   tr: {
     skip_to_content: "İçeriğe geç",
@@ -185,5 +197,9 @@ export default defineMessages({
     title_500: "500 – Sunucu Hatası | {name}",
     mk_redirecting: "Yönlendiriliyor…",
     mk_redirect_note: "Bağlantının hedefine yönlendiriliyorsunuz.",
+    // Footer: more public pages (wave E4)
+    footer_migrate: "Taşıma hizmeti",
+    footer_affiliates: "Satış ortaklığı programı",
+    footer_academy: "Akademi",
   },
 })

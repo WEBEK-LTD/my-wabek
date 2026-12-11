@@ -33,6 +33,8 @@ const STATIC_ROUTES: SeoRoute[] = [
   { path: '/migrate', label: 'Migration service', priority: '0.7', changefreq: 'monthly', kind: 'page' },
   { path: '/about', label: 'About Us', priority: '0.7', changefreq: 'monthly', kind: 'page' },
   { path: '/support', label: 'Support', priority: '0.7', changefreq: 'monthly', kind: 'page' },
+  { path: '/affiliates', label: 'Affiliate program', priority: '0.6', changefreq: 'monthly', kind: 'page' },
+  { path: '/academy', label: 'Academy', priority: '0.5', changefreq: 'monthly', kind: 'page' },
   { path: '/blog', label: 'Blog Index', priority: '0.8', changefreq: 'weekly', kind: 'page' },
   { path: '/status', label: 'Status', priority: '0.4', changefreq: 'daily', kind: 'page' },
   { path: '/legal', label: 'Legal', priority: '0.3', changefreq: 'yearly', kind: 'legal' },
@@ -43,15 +45,18 @@ const STATIC_ROUTES: SeoRoute[] = [
   { path: '/legal/accessibility', label: 'Accessibility', priority: '0.2', changefreq: 'yearly', kind: 'legal' },
 ]
 
+/** Blog posts are listed right after the blog index. */
+const BLOG_AFTER = STATIC_ROUTES.findIndex(r => r.path === '/blog') + 1
+
 /** Every indexable public page of the marketing site (docs excluded: they have their own URLs per language). */
 export const SEO_ROUTES: SeoRoute[] = [
-  ...STATIC_ROUTES.slice(0, 8),
+  ...STATIC_ROUTES.slice(0, BLOG_AFTER),
   ...posts.map(p => ({
     path: '/blog/' + p.slug, label: 'Blog: ' + p.title, priority: '0.8', changefreq: 'monthly' as const,
     lastmod: isoDate(p.date), image: p.image, kind: 'post' as const,
     langs: SEO_LANGS.filter(l => isFullTranslation(p.slug, l, p.content)),
   })),
-  ...STATIC_ROUTES.slice(8),
+  ...STATIC_ROUTES.slice(BLOG_AFTER),
 ]
 
 export const isSeoRoutePath = (path: string) => SEO_ROUTES.some(r => r.path === path)

@@ -29,6 +29,7 @@ WABEK is a platform for running WhatsApp Business messaging. You connect one or 
 - **Automated replies:** a visual chatbot, keyword automations and an AI assistant. See [Chatbot](/docs/guides/chatbot).
 - **Integrations:** WordPress/WooCommerce, WHMCS, Wix and Zapier, or the API directly. See [Integrations](/docs/integrations/wordpress).
 - **Reselling:** white label, sub-accounts and a reseller program.
+- **On your phone:** the WABEK app for iPhone and Android, with the inbox, the CRM hub and notifications. See [Mobile app](/docs/guides/mobile-app).
 
 ## Base URL
 

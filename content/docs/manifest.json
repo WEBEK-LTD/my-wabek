@@ -300,6 +300,13 @@
           "title_en": "Reports, dashboards and goals",
           "file_ar": "ar/guides/reports.md",
           "file_en": "en/guides/reports.md"
+        },
+        {
+          "slug": "guides/mobile-app",
+          "title_ar": "تطبيق الجوال",
+          "title_en": "Mobile app",
+          "file_ar": "ar/guides/mobile-app.md",
+          "file_en": "en/guides/mobile-app.md"
         }
       ]
     },

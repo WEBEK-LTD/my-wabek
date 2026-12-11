@@ -1,40 +1,67 @@
-WABEK puts your business conversations in your pocket. Every customer chat, every number and every result — live, in one place.
+WABEK brings your business conversations and your CRM together on your phone. Answer customers, follow deals and orders, and see how your team is doing, wherever you are.
 
-ONE INBOX FOR YOUR TEAM
-• All conversations from all your numbers in one list
-• Filter by open, assigned to you, pending or resolved
-• Assign chats, close them, and see who is handling what
-• Orders from Wix and WooCommerce and invoices from WHMCS show up next to the chat
+The app uses the same account as the WABEK web dashboard. What you see depends on your plan and, for team members, on the permissions their role gives them.
 
-REPLY FASTER
-• AI-suggested replies you can edit before sending
-• Send photos, videos and documents
-• Approved message templates when the 24-hour window is closed (official Cloud API numbers)
-• Quick replies for the answers you give every day
+TEAM INBOX
+• Every conversation from all your numbers and connected channels in one list
+• Filter by status, assign chats, resolve or reopen them
+• Send photos, videos, documents, quick replies and approved templates
+• AI tools suggest a reply, transcribe voice notes and translate messages
+• Review AI-written replies before they are sent
+• Team chat with channels, direct messages and mentions
+• WhatsApp groups and Channel updates
 
-LIVE ANALYTICS
-• Messages sent, delivered and read — today, 7 or 30 days
-• Delivery and read rates, link clicks and campaign results
-• AI replies vs. team replies
-• Export a report in one tap
+CRM AND SALES
+• Deals with pipelines and stages, tasks and reminders
+• Customer profiles with notes, deals, tasks and lead score
+• Companies, branches and your own custom record types
+• Sales reports, dashboards, goals, a morning brief, a weekly report and your commission
 
-CONNECT A NUMBER IN SECONDS
-• Link a number with an 8-character code, right from the phone that has it — no QR needed
-• Or scan a QR code, or connect the official Cloud API
-• Get notified the moment a number disconnects, and reconnect in one tap
+COMMERCE AND SUPPORT
+• Orders with status, payment links and delivery
+• Confirm or cancel cash-on-delivery orders before shipping
+• Support tickets with SLAs and customer satisfaction scores
+• Appointments: confirm bookings and check customers in
+• A delivery route for your couriers, with proof of delivery
 
-SECURE BY DESIGN
+GROWTH
+• Quotes, loyalty points and referrals
+• Automatic campaigns and email campaign results
+• Google reviews: reply and get alerts
+• Lead capture, tracked links and ad results
+• Customer portal, landing pages and link in bio
+
+AUTOMATION AND INSIGHTS
+• Switch automation rules on or off and see their run log
+• Follow sequences and journeys, enrol customers, pause or resume
+• Customer insights: at-risk customers, segments, forecasts and no-shows
+• Number health: quality, tier, warm-up and budget alerts
+
+FIELD TEAM
+• Today's visits with GPS check-in, notes and photos, even with no signal
+• Team challenges, a digital business card, warranty label scanning and kiosk tablets
+
+VOICE AND VIDEO
+• AI phone bot call log, recordings and summaries
+• Personal AI video campaigns and their results
+
+NUMBERS
+• Link a number with an 8-character pairing code, a QR code, or the official Cloud API
+• Get alerted when a number disconnects and reconnect it from the app
+
+SECURITY AND CONTROL
 • Lock the app with Face ID or your fingerprint
-• Two-step verification and signed-in devices
+• Two-step verification, sign-in sessions and signed-in devices
+• Audit trail, privacy requests, backups and recycle bin for admins
 • Delete your account at any time from the app
 
-SUPPORT THAT ANSWERS
-• Open a ticket and chat with our team inside the app
+NOTIFICATIONS
+Get notified about new messages, chats waiting for a reply, disconnected numbers, finished campaigns, tasks, reviews and more. Each notification opens the right screen.
 
-Notifications for new messages, disconnected numbers and finished campaigns keep you on top of things.
+Rules, sequences, journeys, emails and other settings are built on the web dashboard; the app is for following up and acting quickly.
 
 The app is available in English and Arabic.
 
-A WABEK account is required. Plans are managed on waabek.com.
+A WABEK account is required. Features depend on your plan. Plans are managed on waabek.com, or on iPhone with an in-app subscription.
 
 WABEK is an independent product by WEBEK LTD and is not affiliated with WhatsApp or Meta.
