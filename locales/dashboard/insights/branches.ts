@@ -3,6 +3,7 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    assigned: 'Branch set for {n} contacts',
     eyebrow: 'CRM',
     title: 'Branches',
     desc: 'Your shops, offices or clinics: their hours, WhatsApp number and team, and how each one is doing.',
@@ -82,6 +83,7 @@ export default defineMessages({
     err_generic: 'Something went wrong. Please try again.',
   },
   ar: {
+    assigned: 'تم تعيين الفرع لـ {n} جهة اتصال',
     eyebrow: 'المبيعات',
     title: 'الفروع',
     desc: 'متاجرك أو مكاتبك أو عياداتك: أوقات العمل ورقم واتساب والفريق، وأداء كل فرع.',
@@ -160,6 +162,7 @@ export default defineMessages({
     err_generic: 'حدث خطأ. حاول مرة أخرى.',
   },
   fr: {
+    assigned: 'Agence définie pour {n} contacts',
     eyebrow: 'CRM',
     title: 'Agences',
     desc: 'Vos boutiques, bureaux ou cliniques : horaires, numéro WhatsApp, équipe, et les résultats de chacune.',
@@ -238,6 +241,7 @@ export default defineMessages({
     err_generic: 'Une erreur est survenue. Réessayez.',
   },
   tr: {
+    assigned: '{n} kişinin şubesi ayarlandı',
     eyebrow: 'CRM',
     title: 'Şubeler',
     desc: 'Mağazalarınız, ofisleriniz veya klinikleriniz: çalışma saatleri, WhatsApp numarası, ekip ve her birinin performansı.',

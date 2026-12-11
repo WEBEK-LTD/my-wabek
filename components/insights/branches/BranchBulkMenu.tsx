@@ -22,7 +22,7 @@ export function BranchBulkMenu({ ids, disabled, onDone }: { ids: string[]; disab
   const assign = async (branchId: string | null) => {
     try {
       const r = await axios.post('/api/crm/branches/assign', { entity: 'contacts', ids, branch_id: branchId })
-      toast.success(ti('marked', { n: r.data.changed }))
+      toast.success(t('assigned', { n: r.data.changed }))
       qc.invalidateQueries('crm-contacts')
       onDone?.()
     } catch (e) { toast.error(insErrorText(e, ti)) }
