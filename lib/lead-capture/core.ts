@@ -354,6 +354,7 @@ export function normalizeDomain(raw: unknown): string | null {
   let s = clip(raw, 260).toLowerCase()
   if (!s) return null
   s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/\.$/, '')
+  if (!s.includes('.') && s !== 'localhost') return null
   return HOST_RE.test(s) && s.length <= 253 ? s : null
 }
 
