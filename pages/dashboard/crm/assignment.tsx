@@ -38,7 +38,7 @@ const MATCH_ICON: Record<RoutingMatchType, React.ElementType> = {
 }
 const LANGS = ['ar', 'en', 'fr', 'tr'] as const
 const listText = (v: unknown) => (Array.isArray(v) ? (v as string[]).join(', ') : '')
-const splitList = (s: string) => s.split(/[,،\n]/).map(x => x.trim()).filter(Boolean)
+const splitList = (s: string) => s.split(/[,\u060C\n]/).map(x => x.trim()).filter(Boolean)
 
 function useSettings() {
   return useQuery<{ settings: Settings }>(['crm-automation', 'settings'], () => axios.get('/api/crm/automation/settings').then(r => r.data), { retry: autoRetry })
