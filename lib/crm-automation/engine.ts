@@ -337,13 +337,15 @@ async function alreadyRan(db: DB, ruleId: string, keys: string[]): Promise<Set<s
 export async function scanTimeTriggers(db: DB, planOf: (ownerId: string) => Promise<AutomationPlan>, until: number): Promise<{ checked: number; runs: number }> {
   const out = { checked: 0, runs: 0 }
   const { data: rules, error } = await db.from('crm_automation_rules').select('*')
-    .eq('is_active', true).in('trigger', ['deal_idle', 'task_overdue', 'customer_no_reply']).order('last_run_at', { ascending: true, nullsFirst: true }).limit(100)
+    .eq('is_active', true).in('trigger', ['deal_idle', 'task_overdue', 'customer_no_reply']).order('scanned_at', { ascending: true, nullsFirst: true }).limit(50)
   if (error) {
     if (isMissingDbObject(error)) return out
     throw error
   }
   for (const rule of (rules || []) as RuleRow[]) {
     if (Date.now() > until) break
+    // Mark first, so rules of accounts without the feature do not hold the head of the queue.
+    await db.from('crm_automation_rules').update({ scanned_at: new Date().toISOString() }).eq('id', rule.id)
     const plan = await planOf(rule.user_id)
     if (!plan.allow_deal_automation) continue
     out.checked++

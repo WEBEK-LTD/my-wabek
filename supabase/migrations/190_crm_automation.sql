@@ -135,6 +135,10 @@ CREATE TABLE IF NOT EXISTS public.crm_automation_rules (
 );
 CREATE INDEX IF NOT EXISTS idx_crm_automation_rules_user ON public.crm_automation_rules (user_id, is_active, trigger);
 CREATE INDEX IF NOT EXISTS idx_crm_automation_rules_created_by ON public.crm_automation_rules (created_by) WHERE created_by IS NOT NULL;
+-- Time triggers (deal idle, task overdue, no reply) are scanned oldest-scanned first.
+ALTER TABLE public.crm_automation_rules ADD COLUMN IF NOT EXISTS scanned_at timestamptz;
+CREATE INDEX IF NOT EXISTS idx_crm_automation_rules_scan ON public.crm_automation_rules (scanned_at NULLS FIRST)
+  WHERE is_active AND trigger IN ('deal_idle', 'task_overdue', 'customer_no_reply');
 
 -- ── Execution log (one row per rule run) ─────────────────────────────────────
 -- detail: [{ type, ok, code?, info? }] one per action. dedupe_key stops a
