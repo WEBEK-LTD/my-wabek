@@ -13,7 +13,7 @@ GET   /api/v1/channels/accounts
 POST  /api/v1/channels/messages
 ```
 
-Send on the channels connected in **CRM → Channels** (Instagram, Messenger, Telegram, SMS, email) with the same rules as the inbox. WhatsApp messages keep using [`/api/v1/send`](/docs/api/messages).
+Send on the channels connected in **CRM → Channels** (Instagram, Messenger, Telegram, SMS, email) with the same rules as the inbox. WhatsApp messages keep using [`/api/v1/send`](/docs/api/send-message).
 
 > **Note:** Channels are available on the **Pro** and **Business** plans. Other plans get `403` `plan_feature`. Setup: [Instagram, Messenger, Telegram, SMS and email in the inbox](/docs/guides/channels).
 

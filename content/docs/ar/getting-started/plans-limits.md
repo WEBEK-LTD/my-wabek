@@ -1,6 +1,6 @@
 ---
 title: "الباقات والحدود"
-description: "أنواع الحدود في باقات WABEK، وكيف تُحسب، وما يحدث عند بلوغها أو انتهاء الاشتراك."
+description: "كل ميزات باقات WABEK وحدودها، وكيف تُحسب الحدود، وما يحدث عند بلوغها أو انتهاء الاشتراك أو الفترة التجريبية."
 section: getting-started
 order: 5
 slug: getting-started/plans-limits
@@ -8,7 +8,18 @@ slug: getting-started/plans-limits
 
 # الباقات والحدود
 
-تختلف الأسعار والحدود من باقة إلى أخرى، وتظهر تفاصيل باقتك الحالية في صفحة **Billing**. هذه الصفحة تشرح **كيف** تعمل الحدود، لا قيمها.
+تختلف الأسعار والحدود من باقة إلى أخرى. القيم الحالية لكل باقة معروضة في صفحة **الأسعار** العامة (`/pricing`)، وهي تقرأ الباقات الحالية مباشرة، وتفاصيل باقتك أنت في صفحة **Billing**. تسرد هذه الصفحة **كل** ميزة وحد في الباقات وتشرح طريقة عملها، دون أن تكرر قيمها لأنها قد تتغير.
+
+## كيف تقرأ الباقة
+
+كل باقة مجموعة من المفاتيح والأرقام:
+
+- **ميزة الباقة** (`allow_…`) — تشغّل الميزة أو توقفها. عندما تكون متوقفة تعرض صفحات الميزة شاشة **الترقية**، ويخفي تطبيق الجوال شاشاتها، وتُرفض طلبات الـ API الخاصة بها.
+- **الحد** (`max_…`) — العدد المسموح لك امتلاكه أو استخدامه شهريًا. القيمة `-1` تعني بلا حد. وفي الحدود المرتبطة بميزة باقة، القيمة `0` تعني أن الميزة غير مشمولة.
+- الحدود الموصوفة بأنها *شهرية* تُحسب من بداية الشهر الميلادي وتُصفَّر في اليوم الأول منه.
+- إذا فقدت الباقة ميزةً ما فلا يُحذف شيء مما أنشأته: تبقى إعداداتها محفوظة وتعود للعمل عند عودة الميزة.
+
+وتعمل ميزات الباقة مع صلاحيات الفريق معًا: لا يرى العضو ميزةً إلا إذا كانت في الباقة **و**سمح دوره بقسمها. راجع [الفريق والصلاحيات](/docs/guides/team-roles).
 
 ## الحدود الكمّية
 
@@ -40,9 +51,305 @@ slug: getting-started/plans-limits
 
 إذا فتحت صفحة غير متاحة في باقتك تظهر شاشة **Upgrade**.
 
+## كل ميزات الباقات وحدودها
+
+تسرد الجداول التالية كل ميزة وحد في الباقات، مجمّعة كما في صفحة **الأسعار**، مع الدليل الذي يشرح كل مجال. أما هل تشمل باقتك صفًّا ما، وما قيمته، فتجده في صفحتي **الأسعار** و**Billing**.
+
+### الرسائل والفريق
+
+الدليل: [صندوق الوارد والفريق](/docs/guides/inbox)، [الحملات](/docs/guides/campaigns)، [الشات بوت](/docs/guides/chatbot)، [الحسابات الفرعية](/docs/guides/sub-accounts)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| الرسائل شهريًا | — | `max_messages_month` |
+| جهات الاتصال | — | `max_contacts` |
+| أرقام واتساب | — | `max_instances` |
+| أعضاء الفريق | — | `max_team_members` |
+| الحملات شهريًا | — | `max_campaigns` |
+| الشرائح | — | `max_segments` |
+| الردود السريعة | — | `max_quick_replies` |
+| الروابط المختصرة المتتبَّعة | — | `max_links` |
+| منشئ روبوت المحادثة | `allow_chatbot` | `max_chatbot_flows` (مسارات روبوت المحادثة) |
+| ردود مساعد الذكاء الاصطناعي | `allow_ai` | `max_ai_replies` (ردود الذكاء الاصطناعي شهريًا) |
+| الأتمتة | `allow_automation` | — |
+| التحليلات المتقدمة | `allow_analytics` | — |
+| الوصول إلى API | `allow_api_access` | — |
+| العلامة البيضاء | `allow_white_label` | — |
+| الحسابات الفرعية | `allow_sub_accounts` | `max_sub_accounts` (الحسابات الفرعية) |
+| برنامج الموزّعين | `allow_reseller` | — |
+
+### CRM والعملاء والبيانات
+
+الدليل: [الصفقات ومسارات المبيعات والمهام](/docs/guides/crm-sales)، [جهات الاتصال والشرائح والاستيراد](/docs/guides/contacts)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| إدارة المبيعات (CRM) | `allow_crm` | `max_pipelines` (مسارات المبيعات) |
+| الصفقات المفتوحة | — | `max_open_deals` |
+| واجهة CRM البرمجية والـ Webhooks | `allow_crm_api` | — |
+| العملاء والمهام والملاحظات | `allow_crm_customers` | — |
+| الحقول المخصّصة | — | `max_crm_custom_fields` |
+| طرق العرض المحفوظة | — | `max_crm_saved_views` |
+| اكتشاف المكررات ودمجها | `allow_crm_dedupe` | — |
+| تقييم العملاء المحتملين | `allow_lead_scoring` | — |
+| استيراد جهات الاتصال (أداة الاستيراد في CRM) | `allow_contact_import` | — |
+| ملفات العملاء | `allow_contact_files` | `max_file_storage_mb` (مساحة الملفات (MB)) |
+
+### المبيعات والتجارة
+
+الدليل: [البيع عبر واتساب](/docs/guides/commerce)، [النمو: عروض الأسعار والولاء والإحالات واستعادة العملاء](/docs/guides/growth)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| التجارة عبر واتساب | `allow_commerce` | `max_products` (المنتجات) |
+| الطلبات شهريًا | — | `max_orders_month` |
+| قوائم الأسعار واعتماد الخصومات | `allow_price_lists` | — |
+| عروض الأسعار | `allow_quotes` | `max_quotes_month` (عروض الأسعار شهريًا) |
+| تأكيد طلبات الدفع عند الاستلام | `allow_cod_confirm` | `max_cod_orders_month` (تأكيدات الدفع عند الاستلام شهريًا) |
+| قراءة إيصالات الدفع بالذكاء الاصطناعي | `allow_receipt_ai` | `max_receipt_scans_month` (قراءات الإيصالات شهريًا) |
+
+### النمو
+
+الدليل: [النمو: عروض الأسعار والولاء والإحالات واستعادة العملاء](/docs/guides/growth)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| نقاط الولاء والقسائم | `allow_loyalty` | `max_coupons` (رموز الخصم الفعّالة) |
+| برنامج الإحالة | `allow_referrals` | — |
+| طلبات تقييم Google | `allow_review_requests` | — |
+| الحملات التلقائية | `allow_auto_campaigns` | — |
+| استرجاع السلال المتروكة | `allow_cart_recovery` | `max_cart_reminders` (التذكيرات لكل سلة (0–3)) |
+| تتبّع مصدر الإعلانات والعائد | `allow_ads_attribution` | — |
+| روابط واتساب المتتبَّعة | `allow_wa_links` | `max_wa_links` (روابط واتساب المتتبَّعة) |
+
+### مكتب الدعم
+
+الدليل: [مكتب الدعم: التذاكر وقاعدة المعرفة والعقود](/docs/guides/support-desk)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| تذاكر الدعم | `allow_helpdesk` | — |
+| استبيانات الرضا | `allow_csat` | — |
+| قاعدة المعرفة | `allow_knowledge_base` | `max_kb_articles` (مقالات قاعدة المعرفة) |
+| العقود والتوقيع الإلكتروني | `allow_esign` | — |
+| الضمانات والصيانة | `allow_warranties` | — |
+
+### المواعيد
+
+الدليل: [المواعيد والطابور والفعاليات](/docs/guides/appointments)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| المواعيد | `allow_appointments` | `max_booking_staff` (الموظفون القابلون للحجز) |
+| العربون والتذاكر المدفوعة | `allow_booking_deposits` | — |
+| نظام الدور | `allow_queue` | `max_queue_lines` (الطوابير) |
+| الفعاليات وتذاكر QR | `allow_events` | `max_events_month` (الفعاليات شهريًا) |
+| مزامنة تقويم Google | `allow_google_calendar_sync` | — |
+
+### صحة الأرقام وجودة الإرسال
+
+الدليل: [صحة الأرقام والإرسال الآمن](/docs/guides/number-health)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| صحة الأرقام | `allow_number_health` | — |
+| خطط الإحماء | `allow_warmup` | `max_warmup_numbers` (أرقام عليها خطة إحماء) |
+| قواعد الإرسال | `allow_send_rules` | — |
+| مساعد القوالب | `allow_template_assistant` | `max_template_assists_month` (مسودات القوالب بالذكاء الاصطناعي شهرياً) |
+| تكلفة المراسلة | `allow_messaging_cost` | — |
+| أفضل وقت للإرسال | `allow_best_send_time` | — |
+| اختبارات A/B | `allow_ab_tests` | — |
+
+### الإعداد وجمع العملاء المحتملين
+
+الدليل: [الإعداد السريع وقوالب القطاعات](/docs/guides/setup-and-templates)، [جذب العملاء من موقعك](/docs/guides/lead-capture)، [نماذج واتساب التفاعلية](/docs/guides/whatsapp-flows)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| قوالب القطاعات | `allow_industry_templates` | — |
+| نماذج الموقع | `allow_lead_forms` | `max_lead_forms` (نماذج الموقع النشطة) |
+| زر واتساب العائم | `allow_wa_button` | — |
+| دردشة الموقع | `allow_chat_widget` | — |
+| نماذج واتساب التفاعلية (Flows) | `allow_wa_flows` | `max_wa_flows` (نماذج واتساب التفاعلية) |
+
+### التكاملات
+
+الدليل: [موصّلات CRM: المتاجر والشحن والمحاسبة](/docs/integrations/connectors)، [تطبيقا Zapier وMake](/docs/integrations/zapier-make)، [مزامنة جداول Google](/docs/guides/google-sheets)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| التكاملات المتصلة | — | `max_integration_connections` |
+| ربط المتاجر | `allow_store_connectors` | — |
+| ربط شركات الشحن | `allow_shipping_connectors` | — |
+| ربط أنظمة المحاسبة | `allow_accounting_connectors` | — |
+| الفوترة الإلكترونية | `allow_einvoicing` | — |
+| مزامنة مع CRM خارجي | `allow_crm_connectors` | — |
+| Zapier وMake | `allow_zapier_make` | — |
+| مزامنة جداول Google | `allow_google_sheets` | `max_sheets_syncs` (مزامنات الجداول) |
+
+### التقارير
+
+الدليل: [التقارير ولوحات المؤشرات والأهداف](/docs/guides/reports)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| تقارير المبيعات | `allow_sales_reports` | — |
+| تقارير المبيعات المتقدمة | `allow_advanced_reports` | — |
+| التقرير الأسبوعي | `allow_weekly_report` | — |
+| الموجز الصباحي | `allow_morning_brief` | — |
+| لوحات مؤشرات مخصصة | `allow_custom_dashboards` | `max_dashboards` (عدد اللوحات لكل حساب) |
+| أهداف المبيعات والعمولات | `allow_sales_goals` | — |
+| موصلات ذكاء الأعمال (Looker Studio وPower BI) | `allow_bi_connectors` | — |
+
+### القنوات
+
+الدليل: [إنستغرام وماسنجر وتيليجرام وSMS والبريد في صندوق المحادثات](/docs/guides/channels)، [التسويق بالبريد الإلكتروني](/docs/guides/email-marketing)، [مجموعات وقنوات واتساب](/docs/guides/whatsapp-groups)، [متابعة مراجعات Google](/docs/guides/google-reviews)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| صندوق إنستغرام وماسنجر وتيليجرام وSMS والبريد | `allow_omnichannel` | `max_channel_accounts` (حسابات القنوات) |
+| التسويق بالبريد الإلكتروني | `allow_email_marketing` | `max_email_sends_month` (رسائل تسويقية / شهر) |
+| مجموعات واتساب | `allow_wa_groups` | — |
+| قنوات واتساب | `allow_wa_newsletters` | — |
+| متابعة مراجعات Google | `allow_google_reviews` | — |
+
+### الذكاء الاصطناعي
+
+الدليل: [وكيل المبيعات الذكي ورؤى الذكاء الاصطناعي](/docs/guides/ai-agent)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| وكيل المبيعات الذكي | `allow_ai_agent` | `max_ai_agent_actions_month` (إجراءات الوكيل شهريًا) |
+| ملخصات المحادثات | `allow_ai_summary` | `max_ai_summaries_month` (الملخصات شهريًا) |
+| ملخصات تلقائية | `allow_ai_auto_summary` | — |
+| من المحادثة إلى الحقول | `allow_ai_extraction` | `max_ai_extractions_month` (استخراج الحقول شهريًا) |
+| المشاعر ونية الشراء | `allow_ai_sentiment` | `max_ai_sentiment_month` (تحليلات المشاعر شهريًا) |
+| تفريغ الرسائل الصوتية | `allow_ai_transcription` | `max_ai_transcriptions_month` (الرسائل الصوتية شهريًا) |
+| الترجمة الفورية | `allow_ai_translation` | `max_ai_translations_month` (الرسائل المترجمة شهريًا) |
+| «بأسلوب صاحب النشاط» | `allow_ai_tone` | `max_ai_tone_builds_month` (إعادة تعلّم الأسلوب شهريًا) |
+| تقييم جودة الردود | `allow_ai_coaching` | `max_ai_coaching_month` (الردود المُقيَّمة شهريًا) |
+
+### الأتمتة
+
+الدليل: [الأتمتة والتوزيع ودردشة الفريق](/docs/guides/automation)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| أتمتة الصفقات | `allow_deal_automation` | `max_automation_rules` (قواعد الأتمتة) |
+| توزيع العملاء المحتملين | `allow_lead_assignment` | — |
+| تنبيهات عدم الرد | `allow_noreply_alerts` | — |
+| تسلسلات المتابعة | `allow_sequences` | `max_sequences` (التسلسلات) |
+| قواعد التوجيه | `allow_routing_rules` | — |
+| الورديات | `allow_shifts` | — |
+| دردشة الفريق | `allow_team_chat` | — |
+
+### التحليلات وB2B
+
+الدليل: [الشركات والفروع والكائنات المخصّصة والتحليلات](/docs/guides/b2b-insights)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| توقّع فقد العملاء والإيرادات | `allow_churn_forecast` | — |
+| شرائح RFM والقيمة الدائمة للعميل | `allow_rfm` | — |
+| اقتراح المنتجات من صورة العميل | `allow_photo_reco` | `max_photo_reco_month` (الصور المقروءة شهريًا) |
+| الشركات (B2B) | `allow_companies` | `max_companies` (الشركات) |
+| الفروع والمناطق | `allow_branches` | `max_branches` (الفروع) |
+| الكائنات المخصّصة | `allow_custom_objects` | `max_custom_objects` (أنواع الكائنات المخصّصة) |
+
+### الحوكمة والأمان
+
+الدليل: [الحوكمة والخصوصية والأمان](/docs/guides/governance)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| الوصول إلى السجلات | `allow_record_scopes` | — |
+| سجل التدقيق | `allow_audit_log` | — |
+| تصدير التدقيق والموافقات | `allow_audit_export` | — |
+| الخصوصية والموافقات | `allow_privacy_center` | — |
+| أمان تسجيل الدخول | `allow_login_security` | — |
+| الدخول الموحّد | `allow_sso` | — |
+| النسخ الاحتياطي وسلة المحذوفات | `allow_backups` | — |
+| سياسات الاحتفاظ | `allow_retention_policies` | — |
+| وضع الوكالة | `allow_agency_mode` | `max_linked_workspaces` (مساحات العملاء) |
+
+### التوصيل
+
+الدليل: [التوصيل الذاتي](/docs/guides/delivery)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| إدارة التوصيل | `allow_delivery` | `max_couriers` (المندوبون النشطون) |
+
+### إضافة Chrome وبوابة العملاء
+
+الدليل: [إضافة Chrome لواتساب ويب](/docs/guides/chrome-extension)، [بوابة العملاء](/docs/guides/customer-portal)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| إضافة Chrome لواتساب ويب | `allow_chrome_extension` | `max_extension_devices` (المتصفحات المرتبطة) |
+| بوابة العملاء | `allow_customer_portal` | — |
+
+### الرحلات وبيئة الاختبار وصفحات الهبوط
+
+الدليل: [رحلات العملاء](/docs/guides/journeys)، [بيئة الاختبار](/docs/guides/sandbox)، [صفحات الهبوط ورابط البايو](/docs/guides/landing-pages)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| رحلات العملاء | `allow_journeys` | `max_journeys` (الرحلات النشطة) |
+| التسجيلات في الرحلات شهريًا | — | `max_journey_enrolments_month` |
+| بيئة الاختبار | `allow_flow_sandbox` | `max_test_sends_day` (رسائل الاختبار يوميًا) |
+| صفحات الهبوط ورابط البايو | `allow_landing_pages` | `max_landing_pages` (صفحات الهبوط) |
+
+### الفريق الميداني
+
+الدليل: [الفريق الميداني](/docs/guides/field-team)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| وضع جهاز المتجر (الكشك) | `allow_kiosk` | `max_kiosk_devices` (الأجهزة المقترنة) |
+| ملصقات ضمان QR | `allow_warranty_labels` | `max_warranty_serials_month` (أرقام الملصقات شهريًا) |
+| بطاقات عمل رقمية | `allow_business_cards` | `max_business_cards` (بطاقات العمل) |
+| خريطة العملاء والمسارات والزيارات | `allow_field_map` | `max_geocodes_month` (عمليات البحث عن العناوين شهريًا) |
+| تحديات الفريق والمكافآت | `allow_team_challenges` | `max_active_challenges` (التحديات الجارية) |
+
+### الصوت والفيديو
+
+الدليل: [المساعد الهاتفي والفيديوهات المخصّصة](/docs/guides/voice-video)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| المساعد الهاتفي الذكي | `allow_voice_bot` | `max_voice_numbers` (أرقام الهاتف) |
+| دقائق المساعد شهريًا | — | `max_voice_minutes_month` |
+| فيديوهات مخصّصة بالذكاء الاصطناعي | `allow_ai_videos` | `max_ai_videos_month` (الفيديوهات شهريًا) |
+
+### التطبيقات والأكاديمية وتقرير التوفير
+
+الدليل: [التسويق بالعمولة ومتجر التطبيقات والأكاديمية والتجربة المجانية](/docs/guides/platform-programmes)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| متجر التطبيقات | `allow_marketplace` | `max_marketplace_installs` (الإضافات المثبتة) |
+| الأكاديمية | `allow_academy` | — |
+| تقرير «وفّر لك WABEK» | `allow_savings_widget` | — |
+
+### خدمة نقل البيانات
+
+الدليل: [انقل بياناتك إلى WABEK](/docs/guides/migration)
+
+| الميزة | ميزة الباقة | الحد |
+|---|---|---|
+| خدمة نقل البيانات | `allow_migration_service` | `max_migration_projects` (مشاريع النقل المفتوحة) |
+
+> **ملاحظة:** دعوات الهدايا (`allow_gift_invites` و`invite_credits`) تضبطها المنصة عند إصدار أكواد الهدايا، وليست ميزة تفعّلها من لوحة التحكم. راجع [الفوترة](/docs/guides/billing) لاستخدام كود.
+
 ## انتهاء الباقة أو الفترة التجريبية
 
-عند انتهاء الاشتراك أو الفترة التجريبية **لا يُغلق الحساب**، بل تُطبّق عليه حدود الباقة المجانية وميزاتها تلقائيًا إلى أن تجدّد.
+عند انتهاء الاشتراك أو الفترة التجريبية المجانية **لا يُغلق الحساب ولا يُحذف شيء**، بل تُطبّق عليه حدود الباقة المجانية وميزاتها تلقائيًا إلى أن تجدّد:
+
+- الميزات غير المشمولة في الباقة المجانية تعرض شاشة **الترقية**، وتبقى إعداداتها محفوظة.
+- إذا كان لديك سجلات أكثر مما تسمح به الباقة المجانية (مثل جهات الاتصال أو مسارات الشات بوت أو الردود السريعة)، تبقى الأقدم منها حتى الحد قابلة للتعديل وتصبح الأحدث للقراءة فقط. ويمكنك حذفها دائمًا، كما يمكن إلغاء اشتراك جهات الاتصال أو حظرها.
+
+عندما تتيح المنصة تجربة مجانية لباقة كاملة للحسابات الجديدة، يعرض شريطٌ الأيام المتبقية وتصلك رسائل تذكير بالبريد قبل انتهائها. راجع [التسويق بالعمولة ومتجر التطبيقات والأكاديمية والتجربة المجانية](/docs/guides/platform-programmes).
 
 ## الترقية
 
