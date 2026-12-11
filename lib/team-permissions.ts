@@ -41,6 +41,7 @@ export const PERM_GROUPS = [
   'apps',         // Apps marketplace installs + the "WABEK saved you" report (crm/platform-growth)
   'field_team',   // Field team: kiosk tablets, warranty labels, business cards, map & visits, challenges
   'voice_video',  // CRM voice & video: AI phone bot, call logs, personalised AI videos
+  'migration',    // CRM migration: "we migrate you" projects with the WABEK team (#130)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -300,3 +301,6 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.marketing.voice_video = 'edit'
 PRESET_MAPS.support.voice_video = 'view'
+// ── CRM migration service (#130) and the branded mobile app (#124, owner-only) ──
+HREF_GROUPS['/dashboard/crm/migration'] = 'migration'
+OWNER_ONLY_HREFS.push('/dashboard/brand-app')

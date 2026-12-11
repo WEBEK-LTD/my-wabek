@@ -1,0 +1,284 @@
+# Builds a reseller's branded (white-label) copy of the WABEK app (#124).
+# Started from WABEK admin → Branded apps → Build (workflow_dispatch through the
+# GitHub API), or by hand: Actions → "Mobile app — branded build" → Run workflow
+# with the branded app request id. The default WABEK app is built by
+# mobile-release.yml and is never affected: this workflow only sets WABEK_BRAND.
+#
+# Repository secrets
+#   BRAND_BUILD_SECRET                    shared with the WABEK server (env BRAND_BUILD_SECRET) —
+#                                          fetches the brand JSON + assets and reports the run
+#   Per brand (KEY = the request's brand key, shown in the admin page):
+#   BRAND_<KEY>_ANDROID_KEYSTORE_BASE64, BRAND_<KEY>_ANDROID_STORE_PASSWORD,
+#   BRAND_<KEY>_ANDROID_KEY_ALIAS, BRAND_<KEY>_ANDROID_KEY_PASSWORD   upload key of this app
+#   BRAND_<KEY>_GOOGLE_SERVICES_JSON      Firebase config of this package (push; optional)
+#   Reseller's own store accounts only:
+#   BRAND_<KEY>_ASC_KEY_ID, BRAND_<KEY>_ASC_ISSUER_ID, BRAND_<KEY>_ASC_KEY_P8   App Store Connect API key
+#   BRAND_<KEY>_PLAY_SERVICE_ACCOUNT_JSON  Google Play upload
+#   Published under WABEK: the platform's ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8 / APPLE_TEAM_ID /
+#   PLAY_SERVICE_ACCOUNT_JSON (as mobile-release.yml).
+# Repository variable (optional): WABEK_API_URL (default https://waabek.com).
+#
+# Google Play cannot create a new app through the API: the first release of a
+# new package is uploaded by hand in Play Console (download the AAB artifact).
+name: Mobile app — branded build
+
+on:
+  workflow_dispatch:
+    inputs:
+      brand_id:
+        description: Branded app request id (uuid)
+        type: string
+        required: true
+      platform:
+        description: Platform
+        type: choice
+        options: [both, android, ios]
+        default: both
+      upload:
+        description: Upload to Google Play (internal testing) / TestFlight
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-brand-${{ inputs.brand_id }}
+  cancel-in-progress: false
+
+env:
+  BUILD_NUMBER: ${{ github.run_number }}
+  WABEK_API_URL: ${{ vars.WABEK_API_URL || 'https://waabek.com' }}
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      key: ${{ steps.brand.outputs.key }}
+      android_package: ${{ steps.brand.outputs.android_package }}
+      store_option: ${{ steps.brand.outputs.store_option }}
+      apple_team_id: ${{ steps.brand.outputs.apple_team_id }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Fetch the brand JSON and assets
+        id: brand
+        env:
+          BRAND_BUILD_SECRET: ${{ secrets.BRAND_BUILD_SECRET }}
+          BRAND_ID: ${{ inputs.brand_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BRAND_BUILD_SECRET" ]; then echo "::error::Missing secret BRAND_BUILD_SECRET."; exit 1; fi
+          if ! [[ "$BRAND_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then echo "::error::brand_id must be the request uuid."; exit 1; fi
+          curl -fsS -H "Authorization: Bearer $BRAND_BUILD_SECRET" "$WABEK_API_URL/api/brand-apps/build-config?id=$BRAND_ID" -o "$RUNNER_TEMP/config.json"
+          KEY=$(node -e "const c=require(process.argv[1]);const e=require('./brand/schema').validateBrand(c.brand);if(e.length){console.error('Invalid brand:',e.join(', '));process.exit(1)}process.stdout.write(c.brand.key)" "$RUNNER_TEMP/config.json")
+          mkdir -p "brands/$KEY"
+          node -e "const c=require(process.argv[1]);require('fs').writeFileSync(process.argv[2],JSON.stringify(c.brand,null,2))" "$RUNNER_TEMP/config.json" "brands/$KEY/brand.json"
+          curl -fsS "$(node -p "require(process.argv[1]).assets.icon" "$RUNNER_TEMP/config.json")" -o "brands/$KEY/icon.png"
+          curl -fsS "$(node -p "require(process.argv[1]).assets.splash" "$RUNNER_TEMP/config.json")" -o "brands/$KEY/splash.png"
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+          echo "android_package=$(node -p "require('./brands/$KEY/brand.json').android.package")" >> "$GITHUB_OUTPUT"
+          echo "store_option=$(node -p "require('./brands/$KEY/brand.json').store.option")" >> "$GITHUB_OUTPUT"
+          echo "apple_team_id=$(node -p "require('./brands/$KEY/brand.json').ios.appleTeamId || ''")" >> "$GITHUB_OUTPUT"
+      - name: Check the branded config resolves (and the default one is unchanged)
+        run: |
+          node scripts/brand-check.mjs
+          WABEK_BRAND="${{ steps.brand.outputs.key }}" node -e "const c=require('./app.config.js')({config:require('./app.json').expo});console.log(c.name, c.ios.bundleIdentifier, c.android.package)"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: brand-${{ inputs.brand_id }}
+          path: mobile/brands/
+          retention-days: 3
+      - name: Report the build start to WABEK
+        env:
+          BRAND_BUILD_SECRET: ${{ secrets.BRAND_BUILD_SECRET }}
+        run: |
+          curl -fsS -X POST -H "Authorization: Bearer $BRAND_BUILD_SECRET" -H 'Content-Type: application/json' \
+            -d "{\"id\":\"${{ inputs.brand_id }}\",\"result\":\"started\",\"platform\":\"${{ inputs.platform }}\",\"run_url\":\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
+            "$WABEK_API_URL/api/brand-apps/build-callback" || echo "::warning::Could not report the build start."
+
+  android:
+    needs: config
+    if: inputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      WABEK_BRAND: ${{ needs.config.outputs.key }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: brand-${{ inputs.brand_id }}
+          path: mobile/brands/
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+      - run: npm ci
+      - run: npm run typecheck && npm run i18n:check
+      - name: Brand logo inside the app
+        run: cp "brands/$WABEK_BRAND/splash.png" assets/brand/logo.png
+      - name: Signing key and Firebase config
+        env:
+          # verify: dynamic secret names (secrets[format(...)]) — supported by GitHub expressions.
+          KEYSTORE_B64: ${{ secrets[format('BRAND_{0}_ANDROID_KEYSTORE_BASE64', needs.config.outputs.key)] }}
+          GOOGLE_SERVICES: ${{ secrets[format('BRAND_{0}_GOOGLE_SERVICES_JSON', needs.config.outputs.key)] }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::Missing BRAND_${WABEK_BRAND}_ANDROID_KEYSTORE_BASE64."; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          echo "WABEK_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
+          if [ -n "$GOOGLE_SERVICES" ]; then
+            printf '%s' "$GOOGLE_SERVICES" > google-services.json
+          else
+            echo "::warning::BRAND_${WABEK_BRAND}_GOOGLE_SERVICES_JSON is not set — the app will build without push notifications."
+          fi
+      - name: Generate the native Android project
+        run: npx expo prebuild --platform android --clean --no-install
+      - name: Build (AAB for Play, APK for direct install)
+        working-directory: mobile/android
+        env:
+          WABEK_UPLOAD_STORE_PASSWORD: ${{ secrets[format('BRAND_{0}_ANDROID_STORE_PASSWORD', needs.config.outputs.key)] }}
+          WABEK_UPLOAD_KEY_ALIAS: ${{ secrets[format('BRAND_{0}_ANDROID_KEY_ALIAS', needs.config.outputs.key)] }}
+          WABEK_UPLOAD_KEY_PASSWORD: ${{ secrets[format('BRAND_{0}_ANDROID_KEY_PASSWORD', needs.config.outputs.key)] }}
+        run: ./gradlew bundleRelease assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ needs.config.outputs.key }}-android-${{ github.run_number }}
+          path: |
+            mobile/android/app/build/outputs/bundle/release/app-release.aab
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+      - name: Upload to Google Play (internal testing)
+        if: inputs.upload
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ needs.config.outputs.store_option == 'own' && secrets[format('BRAND_{0}_PLAY_SERVICE_ACCOUNT_JSON', needs.config.outputs.key)] || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ needs.config.outputs.android_package }}
+          releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: completed
+
+  ios:
+    needs: config
+    if: inputs.platform != 'android'
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      WABEK_BRAND: ${{ needs.config.outputs.key }}
+      ASC_KEY_ID: ${{ needs.config.outputs.store_option == 'own' && secrets[format('BRAND_{0}_ASC_KEY_ID', needs.config.outputs.key)] || secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ needs.config.outputs.store_option == 'own' && secrets[format('BRAND_{0}_ASC_ISSUER_ID', needs.config.outputs.key)] || secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ needs.config.outputs.apple_team_id || secrets.APPLE_TEAM_ID }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: brand-${{ inputs.brand_id }}
+          path: mobile/brands/
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck && npm run i18n:check
+      - name: Brand logo inside the app
+        run: cp "brands/$WABEK_BRAND/splash.png" assets/brand/logo.png
+      - name: Use the newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_[0-9]*.app 2>/dev/null | grep -v -i -E 'beta|_rc|release_candidate' | sort -V | tail -n 1)
+          [ -n "$X" ] || X=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+      - name: App Store Connect key
+        env:
+          ASC_KEY_P8: ${{ needs.config.outputs.store_option == 'own' && secrets[format('BRAND_{0}_ASC_KEY_P8', needs.config.outputs.key)] || secrets.ASC_KEY_P8 }}
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID; do
+            if [ -z "${!v}" ]; then echo "::error::Missing $v for brand $WABEK_BRAND."; exit 1; fi
+          done
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+      - name: Generate the native iOS project
+        run: npx expo prebuild --platform ios --clean
+      - name: Archive (no certificate needed)
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          WS=$(ls -d *.xcworkspace | head -n 1); SCHEME="${WS%.xcworkspace}"
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER="" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive > "$RUNNER_TEMP/archive.log" 2>&1 || {
+              grep -n -B2 -A12 -E "error:|requires a provisioning|Signing for" "$RUNNER_TEMP/archive.log" | head -n 200
+              tail -n 30 "$RUNNER_TEMP/archive.log"; exit 1; }
+      - name: Export the IPA (Apple cloud signing)
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>destination</key><string>export</string>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/export.log" 2>&1 || {
+              grep -E "error|Error" "$RUNNER_TEMP/export.log" | sort -u | head -n 40
+              tail -n 30 "$RUNNER_TEMP/export.log"; exit 1; }
+      - name: Keep the build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ needs.config.outputs.key }}-ios-log-${{ github.run_number }}
+          path: ${{ runner.temp }}/*.log
+          retention-days: 7
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ needs.config.outputs.key }}-ios-${{ github.run_number }}
+          path: ${{ runner.temp }}/export/*.ipa
+          retention-days: 30
+      - name: Upload to TestFlight
+        if: inputs.upload
+        run: xcrun altool --upload-app --type ios --file "$(ls "$RUNNER_TEMP"/export/*.ipa)" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+  report:
+    needs: [config, android, ios]
+    if: always() && needs.config.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the result to WABEK
+        env:
+          BRAND_BUILD_SECRET: ${{ secrets.BRAND_BUILD_SECRET }}
+          RESULT: ${{ (needs.android.result == 'failure' || needs.ios.result == 'failure' || needs.android.result == 'cancelled' || needs.ios.result == 'cancelled') && 'failed' || 'succeeded' }}
+        run: |
+          curl -fsS -X POST -H "Authorization: Bearer $BRAND_BUILD_SECRET" -H 'Content-Type: application/json' \
+            -d "{\"id\":\"${{ inputs.brand_id }}\",\"result\":\"$RESULT\",\"platform\":\"${{ inputs.platform }}\",\"run_url\":\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
+            "${{ vars.WABEK_API_URL || 'https://waabek.com' }}/api/brand-apps/build-callback" || echo "::warning::Could not report the result."

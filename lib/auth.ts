@@ -386,6 +386,7 @@ export type MemberArea =
   | 'apps'
   | 'field_team'
   | 'voice_video'
+  | 'migration'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   inbox: 'inbox', quick_replies: 'inbox',
@@ -417,6 +418,7 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   apps: 'apps',
   field_team: 'field_team',
   voice_video: 'voice_video',
+  migration: 'migration',
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

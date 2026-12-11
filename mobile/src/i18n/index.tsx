@@ -4,6 +4,7 @@ import * as Updates from 'expo-updates'
 import en, { type Key } from './en'
 import ar from './ar'
 import { getItem, setItem, KEYS } from '@/lib/storage'
+import { branded } from '@/lib/brand'
 
 export type Lang = 'en' | 'ar'
 export type { Key }
@@ -12,7 +13,7 @@ type Vars = Record<string, string | number | null | undefined>
 const DICTS: Record<Lang, Record<Key, string>> = { en, ar }
 
 export function translate(lang: Lang, key: Key, vars?: Vars): string {
-  const s = DICTS[lang][key] ?? en[key] ?? String(key)
+  const s = branded(DICTS[lang][key] ?? en[key] ?? String(key))
   if (!vars) return s
   return s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined || vars[k] === null ? m : String(vars[k])))
 }

@@ -77,6 +77,9 @@ const NO_PLAN_FEATURES: Features = {
   // CRM voice & video (migration 310)
   allow_voice_bot: false,
   allow_ai_videos: false,
+  // Branded mobile app (migration 320); migration service (migration 321)
+  allow_branded_app: false,
+  allow_migration_service: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
