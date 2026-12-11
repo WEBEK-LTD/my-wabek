@@ -109,7 +109,8 @@ test('push routes', () => {
   assert.equal(inboxPushRoute({ kind: 'google_review_negative', route: 'google_reviews' }), '/crm')
   assert.equal(inboxPushRoute({ kind: 'automation_notify', route: 'tasks', deal_id: U1 }), `/deals/${U1}`)
   assert.equal(inboxPushRoute({ kind: 'crm_mention', route: 'contact', contact_id: U1 }), `/contact/${U1}`)
-  assert.equal(inboxPushRoute({ route: 'reports' }), '/crm')
+  assert.equal(inboxPushRoute({ route: 'reports' }), '/reports')
+  assert.equal(inboxPushRoute({ kind: 'morning_brief', route: 'tasks' }), '/reports/brief')
   assert.equal(inboxPushRoute({ kind: 'task_reminder', route: 'tasks' }), null)
   // Ids are validated: nothing injected into the path.
   assert.equal(inboxPushRoute({ kind: 'ai_handoff', contact_id: '../admin' }), '/inbox')

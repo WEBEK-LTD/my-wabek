@@ -194,7 +194,7 @@ export function chatHref(conversationId: string, contactId: string): string {
  * server sends (lib/mobile-push.ts ROUTE).
  */
 export const FALLBACK_ROUTES: Record<string, string> = {
-  reports: '/crm', journeys: '/crm', calls: '/crm', reviews: '/crm', google_reviews: '/crm', shifts: '/crm',
+  reports: '/reports', journeys: '/journeys', calls: '/crm', reviews: '/crm', google_reviews: '/crm', shifts: '/crm',
 }
 
 /**
@@ -219,6 +219,8 @@ export function inboxPushRoute(data: Record<string, unknown> | undefined): strin
     case 'google_review_negative': return FALLBACK_ROUTES.reviews
     case 'automation_notify': { const d = idIn(data, 'deal_id'); return d ? `/deals/${d}` : contact ? `/contact/${contact}` : '/tasks' }
     case 'crm_mention': return contact ? `/contact/${contact}` : '/tasks'
+    case 'morning_brief': return '/reports/brief'
+    case 'weekly_report': return '/reports/weekly'
     default: break
   }
   if (route && FALLBACK_ROUTES[route]) return FALLBACK_ROUTES[route]
