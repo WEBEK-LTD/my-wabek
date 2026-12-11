@@ -5,7 +5,13 @@ import { supabaseAdmin } from './supabase'
 
 export interface SegmentCondition { field: string; operator: string; value: string }
 
-export const SEGMENT_FIELDS = ['tags', 'name', 'phone', 'opted_out', 'is_blocked'] as const
+export const SEGMENT_FIELDS = ['tags', 'name', 'phone', 'opted_out', 'is_blocked', 'rfm_segment', 'churn_risk'] as const
+
+// CRM insights (lib/insights, migration 233): RFM segment and churn risk are
+// copied onto contacts, so a segment / campaign audience can use them.
+const RFM_VALUES = new Set(['champions', 'loyal', 'potential_loyalists', 'new_customers', 'promising', 'need_attention',
+  'about_to_sleep', 'at_risk', 'cant_lose', 'hibernating', 'lost'])
+const churnMin = (v: string): number | null => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null }
 
 /** Validate raw conditions from a request body. Null = invalid. */
 export function cleanSegmentConditions(raw: unknown): SegmentCondition[] | null {
@@ -31,6 +37,8 @@ function orFragment(c: SegmentCondition): string | null {
   if (c.field === 'phone' && c.operator === 'starts_with' && v) return `phone.like.${v}*`
   if (c.field === 'opted_out') return `opted_out.eq.${c.value === 'true'}`
   if (c.field === 'is_blocked') return `is_blocked.eq.${c.value === 'true'}`
+  if (c.field === 'rfm_segment' && RFM_VALUES.has(c.value)) return `rfm_segment.eq.${c.value}`
+  if (c.field === 'churn_risk' && churnMin(c.value) !== null) return `churn_risk.gte.${churnMin(c.value)}`
   return null
 }
 
@@ -57,6 +65,10 @@ export function applySegmentConditions<Q>(query: Q, conditions: SegmentCondition
       out = out.eq('opted_out', c.value === 'true')
     } else if (c.field === 'is_blocked') {
       out = out.eq('is_blocked', c.value === 'true')
+    } else if (c.field === 'rfm_segment' && RFM_VALUES.has(c.value)) {
+      out = out.eq('rfm_segment', c.value)
+    } else if (c.field === 'churn_risk' && churnMin(c.value) !== null) {
+      out = out.gte('churn_risk', churnMin(c.value))
     }
   }
   return out
