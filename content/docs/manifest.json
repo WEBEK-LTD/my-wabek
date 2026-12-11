@@ -160,6 +160,13 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/field-team",
+          "title_ar": "الفريق الميداني",
+          "title_en": "Field team",
+          "file_ar": "ar/guides/field-team.md",
+          "file_en": "en/guides/field-team.md"
         }
       ]
     },
@@ -421,6 +428,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/field-team",
+          "title_ar": "الفريق الميداني",
+          "title_en": "Field team",
+          "file_ar": "ar/api/field-team.md",
+          "file_en": "en/api/field-team.md"
         }
       ]
     },

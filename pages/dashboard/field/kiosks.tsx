@@ -16,6 +16,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { FieldGate, usageText, useFieldErrorText } from '@/components/field-team/FieldGate'
 import { QrCode } from '@/components/appointments/QrCode'
 import { useT } from '@/lib/i18n-local'
+import { LANGUAGES } from '@/lib/i18n'
 import messages from '@/locales/dashboard/field-team/kiosks'
 import common from '@/locales/dashboard/field-team/common'
 
@@ -124,7 +125,7 @@ function DeviceModal({ open, onClose, device, data, onSaved }: { open: boolean; 
           <Field label={t('f_consent')} hint={t('f_consent_hint')} className="sm:col-span-2"><Textarea rows={2} maxLength={600} showCount value={f.consent_text} onChange={e => set('consent_text', e.target.value)} dir="auto" /></Field>
           <Field label={t('f_language')}>
             <Select value={f.language} onChange={e => set('language', e.target.value)}
-              options={[{ value: 'auto', label: t('f_language_auto') }, { value: 'en', label: 'English' }, { value: 'ar', label: 'العربية' }, { value: 'fr', label: 'Français' }, { value: 'tr', label: 'Türkçe' }]} />
+              options={[{ value: 'auto', label: t('f_language_auto') }, ...LANGUAGES.map(l => ({ value: l.code, label: l.name }))]} />
           </Field>
           <Field label={t('f_idle')}><Input type="number" inputMode="numeric" min={15} max={600} value={f.idle_seconds} onChange={e => set('idle_seconds', e.target.value)} /></Field>
           <Field label={t('f_cc')} hint={t('f_cc_hint')}><Input dir="ltr" inputMode="numeric" maxLength={4} value={f.country_code} placeholder="966" onChange={e => set('country_code', e.target.value.replace(/\D/g, ''))} /></Field>
