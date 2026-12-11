@@ -10,13 +10,14 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, Skeleton, Tabs, Textarea, cn } from '@/components/ui'
 import type { Tone } from '@/components/ui'
 import { apiError } from '@/components/settings/Shared'
-import { PhoneMock } from '@/components/whitelabel-migrate/PhoneMock'
+import { PhoneMock, type MockView } from '@/components/whitelabel-migrate/PhoneMock'
 import { Stepper } from '@/components/whitelabel-migrate/Stepper'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/whitelabel-migrate/brand-app'
 import { LISTING_LANGS, LISTING_LIMITS, slugify, type Listing, type ListingLang } from '@/lib/brand-apps/brand'
 import { checkAsset, type AssetKind } from '@/lib/brand-apps/assets'
 import { MILESTONES, customerCanEdit, milestoneIndex } from '@/lib/brand-apps/status'
+import { SectionHead } from '@/components/whitelabel-migrate/SectionHead'
 
 type Key = keyof typeof messages.en
 interface Req {
@@ -73,6 +74,7 @@ export default function BrandAppPage() {
   const [assetErr, setAssetErr] = useState<Partial<Record<AssetKind, string[]>>>({})
   const [local, setLocal] = useState<Partial<Record<AssetKind, string>>>({})
   const [listingLang, setListingLang] = useState<ListingLang>('en')
+  const [view, setView] = useState<MockView>('app')
   const iconRef = useRef<HTMLInputElement>(null)
   const splashRef = useRef<HTMLInputElement>(null)
 
@@ -220,7 +222,7 @@ export default function BrandAppPage() {
             <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
               <fieldset disabled={!editable} className="min-w-0 space-y-6">
                 <Card>
-                  <CardHeader icon={IdentificationIcon} title={t('sec_identity')} subtitle={t('sec_identity_desc')} />
+                  <SectionHead icon={IdentificationIcon} title={t('sec_identity')} description={t('sec_identity_desc')} />
                   <div className="mt-5 grid gap-4 sm:grid-cols-2">
                     <Field label={t('app_name')} hint={t('app_name_hint')} error={err('app_name')} required>
                       <Input dir="auto" value={f.app_name} maxLength={30} onChange={e => set('app_name', e.target.value)} />
@@ -241,7 +243,7 @@ export default function BrandAppPage() {
                 </Card>
 
                 <Card>
-                  <CardHeader icon={SwatchIcon} title={t('sec_colors')} subtitle={t('sec_colors_desc')} />
+                  <SectionHead icon={SwatchIcon} title={t('sec_colors')} description={t('sec_colors_desc')} />
                   <div className="mt-5 grid gap-4 sm:grid-cols-3">
                     <ColorInput label={t('primary_color')} value={f.primary_color} disabled={!editable} onChange={v => set('primary_color', v)} error={err('primary_color')} />
                     <ColorInput label={t('accent_color')} value={f.accent_color} disabled={!editable} onChange={v => set('accent_color', v)} error={err('accent_color')} />
@@ -250,12 +252,12 @@ export default function BrandAppPage() {
                 </Card>
 
                 <Card>
-                  <CardHeader icon={PhotoIcon} title={t('sec_assets')} subtitle={t('sec_assets_desc')} />
+                  <SectionHead icon={PhotoIcon} title={t('sec_assets')} description={t('sec_assets_desc')} />
                   <div className="mt-5 grid gap-4 xl:grid-cols-2">{assetBox('icon')}{assetBox('splash')}</div>
                 </Card>
 
                 <Card>
-                  <CardHeader icon={ServerStackIcon} title={t('sec_server')} subtitle={t('sec_server_desc')} />
+                  <SectionHead icon={ServerStackIcon} title={t('sec_server')} description={t('sec_server_desc')} />
                   <div className="mt-5 grid gap-4 sm:grid-cols-2">
                     <Field label={t('api_base_url')} hint={t('api_base_url_hint')} error={err('api_base_url')} className="sm:col-span-2">
                       <Input dir="ltr" value={f.api_base_url} onChange={e => set('api_base_url', e.target.value.trim())} />
@@ -270,7 +272,7 @@ export default function BrandAppPage() {
                 </Card>
 
                 <Card>
-                  <CardHeader icon={BuildingStorefrontIcon} title={t('sec_store')} subtitle={t('sec_store_desc')} />
+                  <SectionHead icon={BuildingStorefrontIcon} title={t('sec_store')} description={t('sec_store_desc')} />
                   <div className="mt-5 grid gap-3 md:grid-cols-2" role="radiogroup" aria-label={t('sec_store')}>
                     {(['own', 'wabek'] as const).map(o => (
                       <button key={o} type="button" role="radio" aria-checked={f.store_option === o} onClick={() => set('store_option', o)}
@@ -302,7 +304,7 @@ export default function BrandAppPage() {
                 </Card>
 
                 <Card>
-                  <CardHeader icon={DocumentTextIcon} title={t('sec_listing')} subtitle={t('sec_listing_desc')} />
+                  <SectionHead icon={DocumentTextIcon} title={t('sec_listing')} description={t('sec_listing_desc')} />
                   <div className="mt-4">
                     <Tabs variant="segmented" value={listingLang} onChange={v => setListingLang(v as ListingLang)} tabs={LISTING_LANGS.map(l => ({ id: l, label: t(`lang_${l}` as Key) }))} />
                   </div>
@@ -322,9 +324,14 @@ export default function BrandAppPage() {
 
               <div className="space-y-6 lg:sticky lg:top-24">
                 <Card>
-                  <CardHeader icon={DevicePhoneMobileIcon} title={t('preview')} subtitle={t('preview_desc')} />
+                  <CardHeader icon={DevicePhoneMobileIcon} title={t('preview')} />
+                  <p className="mt-2 text-sm text-muted">{t('preview_desc')}</p>
+                  <div className="mt-4">
+                    <Tabs variant="segmented" fullWidth value={view} onChange={v => setView(v as MockView)}
+                      tabs={(['launch', 'home', 'app'] as const).map(v => ({ id: v, label: t(`pv_${v}` as Key) }))} />
+                  </div>
                   <div className="mt-5">
-                    <PhoneMock brand={brand} labels={{ launch: t('pv_launch'), home: t('pv_home'), app: t('pv_app'), inbox: t('pv_inbox'), sampleName: t('pv_sample_name'), sampleMsg: t('pv_sample_msg'), noIcon: t('pv_no_icon') }} />
+                    <PhoneMock view={view} brand={brand} labels={{ launch: t('pv_launch'), home: t('pv_home'), app: t('pv_app'), inbox: t('pv_inbox'), sampleName: t('pv_sample_name'), sampleMsg: t('pv_sample_msg'), noIcon: t('pv_no_icon') }} />
                   </div>
                 </Card>
                 {editable && (

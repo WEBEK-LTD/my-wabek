@@ -3,10 +3,11 @@
 import { useMemo, useState } from 'react'
 import axios from 'axios'
 import { ChatBubbleLeftRightIcon, CheckCircleIcon, UserIcon } from '@heroicons/react/24/outline'
-import { Button, Card, CardHeader, Field, Input, Select, cn } from '@/components/ui'
+import { Button, Card, Field, Input, Select, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/whitelabel-migrate/importers'
 import { phoneFromParticipant, chatToNotes, type ParsedChat } from '@/lib/integrations/importers/whatsapp-chat'
+import { SectionHead } from '@/components/whitelabel-migrate/SectionHead'
 
 const OFFSETS = Array.from({ length: 27 }, (_, i) => (i - 12) * 60).concat([210, 270, 330, 345, 570]).sort((a, b) => a - b)
 const fmtOffset = (m: number) => `UTC${m < 0 ? '−' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`
@@ -63,8 +64,7 @@ export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError 
 
   return (
     <Card>
-      <CardHeader icon={ChatBubbleLeftRightIcon} title={t('chat_title')}
-        subtitle={<span dir="auto">{t('chat_desc', { file: fileName, messages: fmtNumber(chat.messages.length), days: fmtNumber(days), from: fmtDate(first), to: fmtDate(last) })}</span>} />
+      <SectionHead icon={ChatBubbleLeftRightIcon} title={t('chat_title')} description={<span dir="auto">{t('chat_desc', { file: fileName, messages: fmtNumber(chat.messages.length), days: fmtNumber(days), from: fmtDate(first), to: fmtDate(last) })}</span>} />
       <div className="mt-5 grid gap-6 lg:grid-cols-2">
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-ink">{t('chat_participants')}</legend>

@@ -8,15 +8,16 @@ export interface MockLabels { launch: string; home: string; app: string; inbox: 
 
 function Frame({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <figure className="flex flex-col items-center gap-2">
-      <div className={cn('relative h-[300px] w-[150px] overflow-hidden rounded-[26px] border-[5px] border-[#0b1516] shadow-card dark:border-[#2a3a3c]', className)}>
-        <span className="absolute left-1/2 top-1.5 z-10 h-3 w-12 -translate-x-1/2 rounded-full bg-[#0b1516]" aria-hidden="true" />
-        {children}
+    <figure className="flex flex-col items-center gap-2" aria-label={label}>
+      <div className={cn('relative h-[400px] w-[200px] overflow-hidden rounded-[32px] border-[6px] border-[#0b1516] shadow-card dark:border-[#2a3a3c] [zoom:1]', className)}>
+        <span className="absolute left-1/2 top-2 z-10 h-4 w-16 -translate-x-1/2 rounded-full bg-[#0b1516]" aria-hidden="true" />
+        <div className="h-full w-full origin-top-left scale-[1.3333] [width:75%] [height:75%]">{children}</div>
       </div>
-      <figcaption className="text-xs font-medium text-muted">{label}</figcaption>
     </figure>
   )
 }
+
+export type MockView = 'launch' | 'home' | 'app'
 
 function Icon({ src, size, label }: { src: string | null; size: number; label: string }) {
   return src
@@ -25,18 +26,19 @@ function Icon({ src, size, label }: { src: string | null; size: number; label: s
     : <span className="flex items-center justify-center rounded-[22%] bg-white/30 text-white" style={{ width: size, height: size }} aria-label={label}><PhotoIcon className="h-1/2 w-1/2" aria-hidden="true" /></span>
 }
 
-export function PhoneMock({ brand, labels }: { brand: MockBrand; labels: MockLabels }) {
+/** One phone showing `view` (the page switches views with a segmented control). */
+export function PhoneMock({ brand, labels, view }: { brand: MockBrand; labels: MockLabels; view: MockView }) {
   return (
-    <div className="flex flex-wrap justify-center gap-5" dir="ltr">
-      <Frame label={labels.launch}>
+    <div className="flex justify-center" dir="ltr">
+      {view === 'launch' && <Frame label={labels.launch}>
         <div className="flex h-full w-full items-center justify-center" style={{ backgroundColor: brand.background }}>
           {brand.splash
             // eslint-disable-next-line @next/next/no-img-element
             ? <img src={brand.splash} alt="" className="h-14 w-14 object-contain" />
             : <PhotoIcon className="h-10 w-10 text-white/40" aria-hidden="true" />}
         </div>
-      </Frame>
-      <Frame label={labels.home}>
+      </Frame>}
+      {view === 'home' && <Frame label={labels.home}>
         <div className="grid h-full w-full grid-cols-3 content-start gap-x-2 gap-y-3 bg-gradient-to-b from-[#3c4f7a] to-[#1f2a44] px-3 pt-9">
           {Array.from({ length: 9 }).map((_, i) => i === 4 ? (
             <div key={i} className="flex flex-col items-center gap-1">
@@ -50,8 +52,8 @@ export function PhoneMock({ brand, labels }: { brand: MockBrand; labels: MockLab
             </div>
           ))}
         </div>
-      </Frame>
-      <Frame label={labels.app} className="bg-[#F2F6F5]">
+      </Frame>}
+      {view === 'app' && <Frame label={labels.app} className="bg-[#F2F6F5]">
         <div className="px-2.5 pb-2 pt-7" style={{ backgroundColor: brand.background }}>
           <div className="flex items-center gap-1.5">
             <Icon src={brand.icon} size={16} label={labels.noIcon} />
@@ -74,7 +76,7 @@ export function PhoneMock({ brand, labels }: { brand: MockBrand; labels: MockLab
         <span className="absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center rounded-full text-white shadow" style={{ backgroundColor: brand.primary }} aria-hidden="true">
           <ChatBubbleLeftRightIcon className="h-4 w-4" />
         </span>
-      </Frame>
+      </Frame>}
     </div>
   )
 }

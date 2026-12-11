@@ -20,6 +20,7 @@ import messages from '@/locales/dashboard/whitelabel-migrate/migration'
 import formMessages from '@/locales/dashboard/whitelabel-migrate/migration-form'
 import importerMessages from '@/locales/dashboard/whitelabel-migrate/importers'
 import { customerCanCancel, type ChecklistItem } from '@/lib/migration/service'
+import { SectionHead } from '@/components/whitelabel-migrate/SectionHead'
 
 type Key = keyof typeof messages.en
 type FKey = keyof typeof formMessages.en
@@ -92,6 +93,12 @@ export default function MigrationPage() {
                   </div>
                   {data.limit.max > 0 && <Badge tone="neutral">{t('open_projects', { n: fmtNumber(data.limit.open), max: fmtNumber(data.limit.max) })}</Badge>}
                 </div>
+                <p className="mt-5 text-sm font-medium text-ink">{t('included')}</p>
+                <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {(['kickoff_call', 'field_mapping', 'dry_run', 'import', 'verify_counts', 'customer_signoff'] as const).map(k => (
+                    <li key={k} className="flex items-center gap-2 text-sm text-body"><CheckSolid className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />{tf(`cl_${k}` as FKey)}</li>
+                  ))}
+                </ul>
                 {!data.enabled && <p className="mt-4 rounded-card bg-warning-bg p-3 text-sm text-warning">{t('paused')}</p>}
                 {atLimit && <p className="mt-4 rounded-card bg-surface-2 p-3 text-sm text-muted">{t('limit_reached', { n: fmtNumber(data.limit.open) })}</p>}
               </Card>
@@ -104,7 +111,7 @@ export default function MigrationPage() {
 
             {formOpen && (
               <Card>
-                <CardHeader icon={ClipboardDocumentCheckIcon} title={t('new_title')} subtitle={t('new_desc')} />
+                <SectionHead icon={ClipboardDocumentCheckIcon} title={t('new_title')} description={t('new_desc')} />
                 <div className="mt-5"><MigrationRequestForm initial={{ contact_name: user?.name, contact_email: user?.email }} onSubmit={submit} /></div>
               </Card>
             )}

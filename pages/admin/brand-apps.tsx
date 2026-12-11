@@ -13,6 +13,7 @@ import { CopyButton, ErrorState, Notice } from '@/components/admin/shared'
 import { apiError } from '@/components/settings/Shared'
 import messages from '@/locales/dashboard/whitelabel-migrate/admin-brand-apps'
 import { ADMIN_TRANSITIONS, BRAND_APP_STATUSES, type BrandAppStatus } from '@/lib/brand-apps/status'
+import { SectionHead } from '@/components/whitelabel-migrate/SectionHead'
 
 type Key = keyof typeof messages.en
 const TONE: Record<string, Tone> = { draft: 'neutral', requested: 'brand', changes_needed: 'warning', building: 'violet', in_review: 'info', live: 'success', rejected: 'danger' }
@@ -183,7 +184,7 @@ function DetailModal({ id, onClose, onChanged, fmtNumber }: { id: string | null;
               </div>
             </Card>
             <Card>
-              <CardHeader icon={CommandLineIcon} title={t('build')} subtitle={t('build_desc')} />
+              <SectionHead icon={CommandLineIcon} title={t('build')} description={t('build_desc')} />
               <div className="mt-4 space-y-4">
                 {!configured && <Notice tone="warning">{t('build_not_configured')}</Notice>}
                 {!buildable && <Notice tone="info">{t('build_needs_submit')}</Notice>}
@@ -199,7 +200,7 @@ function DetailModal({ id, onClose, onChanged, fmtNumber }: { id: string | null;
               </div>
             </Card>
             <Card>
-              <CardHeader icon={KeyIcon} title={t('secrets_title')} subtitle={t('secrets_desc')} />
+              <SectionHead icon={KeyIcon} title={t('secrets_title')} description={t('secrets_desc')} />
               <ul className="mt-3 space-y-1" dir="ltr">
                 {secrets.map(s => <li key={s} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 font-mono text-xs text-ink"><span className="truncate">{s}</span><CopyButton text={s} /></li>)}
               </ul>

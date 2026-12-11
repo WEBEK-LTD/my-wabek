@@ -87,7 +87,7 @@ export default function MigratePage({ service }: Props) {
         <Section title={t('what_title')}>
           <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-[1fr_1fr]">
             <ul className="grid gap-3 sm:grid-cols-2">
-              {RECORD_TYPES.map(r => <li key={r}><CheckItem>{tf(`rt_${r}` as FKey)}</CheckItem></li>)}
+              {RECORD_TYPES.map(r => <CheckItem key={r}>{tf(`rt_${r}` as FKey)}</CheckItem>)}
             </ul>
             <Card>
               <div className="flex items-start gap-3"><IconTile icon={ChatBubbleLeftRightIcon} size="sm" tone="violet" />

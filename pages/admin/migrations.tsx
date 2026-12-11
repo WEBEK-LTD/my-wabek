@@ -139,7 +139,7 @@ function ProjectModal({ id, onClose, onChanged }: { id: string | null; onClose: 
             <section>
               <h3 className="eyebrow mb-2">{t('request')}</h3>
               <dl className="divide-y divide-line-soft">
-                {row(t('col_contact'), <span><span dir="auto">{p.contact_name}</span> · <span dir="ltr">{p.contact_email}</span></span>)}
+                {row(t('col_contact'), <span className="block"><span className="block" dir="auto">{p.contact_name}</span><span className="block text-muted" dir="ltr">{p.contact_email}</span></span>)}
                 {row(t('phone'), p.contact_phone && <span dir="ltr">{p.contact_phone}</span>)}
                 {row(t('col_source'), p.source_crm === 'other' ? p.source_other : tf(`src_${p.source_crm}` as FKey))}
                 {row(t('col_size'), tf(`size_${p.data_size}` as FKey))}
