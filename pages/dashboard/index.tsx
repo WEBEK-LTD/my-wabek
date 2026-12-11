@@ -15,6 +15,8 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/home'
 import { SetupChecklist } from '@/components/home/SetupChecklist'
 import type { SetupStep } from '@/components/home/SetupChecklist'
+import { OnboardingChecklist } from '@/components/onboarding/OnboardingChecklist'
+import { useOnboarding } from '@/components/onboarding/useOnboarding'
 import {
   ChatbotCard, DeliveryCard, MiniStats, NumbersCard, QuickActions, RecentCampaigns, RepliesCard,
 } from '@/components/home/HomeWidgets'
@@ -40,6 +42,8 @@ export default function DashboardPage() {
   // Checklist sources (owner only): AI auto-reply settings and team members.
   const aiQ = useQuery('home-ai-settings', () => axios.get('/api/ai/settings').then(r => r.data), { enabled: isOwner, staleTime: 60000, retry: false })
   const teamQ = useQuery('home-team', () => axios.get('/api/team').then(r => r.data), { enabled: isOwner, staleTime: 60000, retry: false })
+  // Setup guide progress (crm/onboarding); the older checklist below stays as the fallback.
+  const onboardingQ = useOnboarding(isOwner)
   const perfQ = useQuery('home-team-performance', () => axios.get('/api/team/performance', { params: { range: '30d' } }).then(r => r.data), { enabled: isOwner, staleTime: 120000, retry: false })
 
   const stats = data?.stats || {}
@@ -118,7 +122,9 @@ export default function DashboardPage() {
           />
         ) : (
           <>
-            {checklistReady && <SetupChecklist steps={steps} brand={brand} />}
+            {onboardingQ.data
+              ? <OnboardingChecklist data={onboardingQ.data} brand={brand} canManage={isOwner} />
+              : checklistReady && !onboardingQ.isLoading && <SetupChecklist steps={steps} brand={brand} />}
 
             {/* KPIs */}
             <div className="grid grid-cols-2 gap-3 sm:gap-3.5 xl:grid-cols-4">
