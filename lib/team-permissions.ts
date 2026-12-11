@@ -26,6 +26,7 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'lead_capture', // Website lead forms, WhatsApp button, chat widget, WhatsApp Flows
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -191,3 +192,10 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── Lead capture: website forms, WhatsApp button, chat widget, WhatsApp Flows (crm/onboarding) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/lead-capture': 'lead_capture',
+  '/dashboard/wa-flows': 'lead_capture',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.lead_capture = 'edit'
+PRESET_MAPS.developer.lead_capture = 'edit'

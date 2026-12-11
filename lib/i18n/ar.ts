@@ -544,6 +544,16 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // Onboarding, lead capture, WhatsApp Flows (crm/onboarding)
+  sub_setup: 'دليل الإعداد',
+  sub_industry_templates: 'قوالب القطاعات',
+  sub_lead_capture: 'جذب العملاء من الموقع',
+  sub_wa_flows: 'نماذج واتساب التفاعلية',
+  feature_allow_industry_templates: 'قوالب القطاعات',
+  feature_allow_lead_forms: 'نماذج الموقع',
+  feature_allow_wa_button: 'زر واتساب العائم',
+  feature_allow_chat_widget: 'دردشة الموقع',
+  feature_allow_wa_flows: 'نماذج واتساب التفاعلية (Flows)',
 }
 
 export default ar

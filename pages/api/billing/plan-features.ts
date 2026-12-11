@@ -5,6 +5,7 @@ import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
 import { growthPlanFrom } from '@/lib/growth/plan'
 import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
+import { onboardingPlanFrom } from '@/lib/onboarding/plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -43,6 +44,9 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // Onboarding / lead capture / chat widget / WhatsApp Flows (migration 213)
+  ...onboardingPlanFrom(null).features,
+  ...onboardingPlanFrom(null).limits,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -86,6 +90,9 @@ function planFeatures(plan: Record<string, any>): Features {
     max_booking_staff: plan.max_booking_staff ?? 0,
     max_queue_lines: plan.max_queue_lines ?? 0,
     max_events_month: plan.max_events_month ?? 0,
+    // Onboarding / lead capture / chat widget / WhatsApp Flows (migration 213): explicit true only
+    ...onboardingPlanFrom(plan).features,
+    ...onboardingPlanFrom(plan).limits,
   }
 }
 

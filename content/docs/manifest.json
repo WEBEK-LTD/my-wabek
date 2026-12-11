@@ -160,6 +160,27 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/setup-and-templates",
+          "title_ar": "الإعداد السريع وقوالب القطاعات",
+          "title_en": "Quick setup and industry templates",
+          "file_ar": "ar/guides/setup-and-templates.md",
+          "file_en": "en/guides/setup-and-templates.md"
+        },
+        {
+          "slug": "guides/lead-capture",
+          "title_ar": "جذب العملاء من موقعك",
+          "title_en": "Website lead capture and chat widget",
+          "file_ar": "ar/guides/lead-capture.md",
+          "file_en": "en/guides/lead-capture.md"
+        },
+        {
+          "slug": "guides/whatsapp-flows",
+          "title_ar": "نماذج واتساب التفاعلية",
+          "title_en": "WhatsApp Flows",
+          "file_ar": "ar/guides/whatsapp-flows.md",
+          "file_en": "en/guides/whatsapp-flows.md"
         }
       ]
     },
@@ -421,6 +442,27 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/lead-forms",
+          "title_ar": "نماذج الموقع",
+          "title_en": "Lead forms",
+          "file_ar": "ar/api/lead-forms.md",
+          "file_en": "en/api/lead-forms.md"
+        },
+        {
+          "slug": "api/whatsapp-flows",
+          "title_ar": "نماذج واتساب التفاعلية",
+          "title_en": "WhatsApp Flows",
+          "file_ar": "ar/api/whatsapp-flows.md",
+          "file_en": "en/api/whatsapp-flows.md"
+        },
+        {
+          "slug": "api/templates",
+          "title_ar": "قوالب القطاعات",
+          "title_en": "Industry templates",
+          "file_ar": "ar/api/templates.md",
+          "file_en": "en/api/templates.md"
         }
       ]
     },

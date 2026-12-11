@@ -37,7 +37,11 @@ export interface NavSection {
 export const DASHBOARD_SECTIONS: NavSection[] = [
   {
     id: 'home', labelKey: 'nav_home', icon: HomeIcon,
-    items: [{ href: '/dashboard', labelKey: 'sub_overview', exact: true }],
+    items: [
+      { href: '/dashboard', labelKey: 'sub_overview', exact: true },
+      // 5-minute setup wizard (crm/onboarding)
+      { href: '/dashboard/setup', labelKey: 'sub_setup' },
+    ],
   },
   {
     id: 'inbox', labelKey: 'nav_inbox', icon: ChatBubbleLeftRightIcon, badge: 'inbox',
@@ -95,6 +99,10 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // Onboarding, website lead capture, WhatsApp Flows (crm/onboarding)
+      { href: '/dashboard/crm/templates', labelKey: 'sub_industry_templates', feature: 'allow_industry_templates' },
+      { href: '/dashboard/lead-capture', labelKey: 'sub_lead_capture', feature: 'allow_lead_forms' },
+      { href: '/dashboard/wa-flows', labelKey: 'sub_wa_flows', feature: 'allow_wa_flows' },
     ],
   },
   {
