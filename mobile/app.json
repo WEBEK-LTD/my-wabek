@@ -19,7 +19,7 @@
           "whatsapp"
         ],
         "NSLocationWhenInUseUsageDescription": "WABEK uses your location to check in at customer visits and plan your route.",
-        "NSCameraUsageDescription": "WABEK lets you take photos during customer visits."
+        "NSCameraUsageDescription": "WABEK uses the camera to take photos during customer visits and to scan warranty serial numbers and QR codes."
       },
       "entitlements": {}
     },
@@ -74,6 +74,14 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "WABEK uses your location to check in at customer visits and plan your route."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "WABEK uses the camera to take photos during customer visits and to scan warranty serial numbers and QR codes.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
         }
       ]
     ],
