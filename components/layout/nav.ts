@@ -137,6 +137,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/crm/branches', labelKey: 'sub_crm_branches', feature: 'allow_branches' },
       // Own delivery (crm/delivery-mobile)
       { href: '/dashboard/delivery', labelKey: 'sub_delivery', feature: 'allow_delivery' },
+      // Customer portal (crm/extension-portal)
+      { href: '/dashboard/crm/portal', labelKey: 'sub_customer_portal', feature: 'allow_customer_portal' },
     ],
   },
   {
@@ -186,6 +188,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/backups', labelKey: 'sub_backups', feature: 'allow_backups' },
       { href: '/dashboard/workspaces', labelKey: 'sub_workspaces' },
       { href: '/dashboard/notifications', labelKey: 'sub_notifications' },
+      // Chrome extension for WhatsApp Web (crm/extension-portal)
+      { href: '/dashboard/extension', labelKey: 'sub_chrome_extension', feature: 'allow_chrome_extension' },
       { href: '/dashboard/support', labelKey: 'sub_support' },
       // Public developer docs; the legacy in-app page still belongs to this section.
       { href: '/docs', labelKey: 'sub_docs', external: true, match: ['/dashboard/docs'] },

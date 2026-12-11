@@ -625,6 +625,11 @@ const en: Record<string, string> = {
   feature_allow_companies: 'Companies (B2B)',
   feature_allow_custom_objects: 'Custom objects',
   feature_allow_branches: 'Branches and regions',
+  // Chrome extension + customer portal (crm/extension-portal)
+  sub_customer_portal: 'Customer portal',
+  sub_chrome_extension: 'Chrome extension',
+  feature_allow_customer_portal: 'Customer portal',
+  feature_allow_chrome_extension: 'Chrome extension for WhatsApp Web',
 }
 
 export default en

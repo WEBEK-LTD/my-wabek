@@ -36,6 +36,7 @@ export const PERM_GROUPS = [
   'insights',     // CRM insights: churn, forecast, RFM segments, CLV, photo product match
   'b2b',          // CRM B2B: companies, custom objects, branches & regions
   'delivery',     // Own delivery: couriers, routes, proof of delivery, COD cash reconciliation
+  'portal',       // Customer portal settings, Chrome extension devices
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -264,3 +265,8 @@ PRESET_MAPS.support.insights = 'view'
 // ── Own delivery (couriers, routes, cash reconciliation) ──
 Object.assign(HREF_GROUPS, { '/dashboard/delivery': 'delivery' } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.delivery = 'edit'
+// ── Customer portal + Chrome extension (crm/extension-portal) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/crm/portal': 'portal',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.portal = 'view'

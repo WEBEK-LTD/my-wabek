@@ -18,6 +18,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-support/files'
 import common from '@/locales/dashboard/crm-support/common'
 import commonA from '@/locales/dashboard/common-a'
+import { usePortalFileShare } from '@/components/portal/usePortalFileShare'
 import { FILE_CATEGORIES, FILE_MIME_EXT, MAX_FILE_BYTES, previewKind, sizeParts, type FileCategory } from '@/lib/crm-support/file-types'
 
 export interface LibraryFile {
@@ -62,6 +63,7 @@ export default function ContactFilesPanel({ contactId, canEdit }: ContactPanelPr
   const [preview, setPreview] = useState<LibraryFile | null>(null)
   const [editing, setEditing] = useState<LibraryFile | null>(null)
   const [toDelete, setToDelete] = useState<LibraryFile | null>(null)
+  const portalShare = usePortalFileShare(contactId)
 
   const { data, isLoading, isError, error, refetch } = useQuery<FilesResponse>(key,
     () => axios.get('/api/crm/files', { params: { contact_id: contactId } }).then(r => r.data), { retry: false })
@@ -187,6 +189,7 @@ export default function ContactFilesPanel({ contactId, canEdit }: ContactPanelPr
                           items={[
                             { label: t('preview'), icon: EyeIcon, onClick: () => setPreview(f) },
                             { label: t('download'), icon: ArrowDownTrayIcon, href: url(f, false) },
+                            ...portalShare.menuItems(f.id),
                             ...(canEdit ? [
                               { label: t('edit'), icon: PencilSquareIcon, onClick: () => setEditing(f) },
                               { label: t('delete'), icon: TrashIcon, onClick: () => setToDelete(f), danger: true, divider: true },
@@ -197,6 +200,7 @@ export default function ContactFilesPanel({ contactId, canEdit }: ContactPanelPr
                       <div className="mt-auto flex flex-wrap gap-1 pt-1">
                         <Badge size="sm" tone="neutral">{t(`cat_${f.category}` as 'cat_image')}</Badge>
                         {f.source !== 'upload' && <Badge size="sm" tone={SOURCE_TONE[f.source]}>{t(`src_${f.source}` as 'src_chat')}</Badge>}
+                        {portalShare.available && portalShare.isShared(f.id) && <Badge size="sm" tone="brand">{portalShare.badgeLabel}</Badge>}
                       </div>
                       {f.note && <p className="line-clamp-2 text-[11px] text-body" dir="auto">{f.note}</p>}
                     </div>

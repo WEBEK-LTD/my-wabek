@@ -615,6 +615,11 @@ const ar: Record<string, string> = {
   feature_allow_companies: 'الشركات (B2B)',
   feature_allow_custom_objects: 'الكائنات المخصّصة',
   feature_allow_branches: 'الفروع والمناطق',
+  // Chrome extension + customer portal (crm/extension-portal)
+  sub_customer_portal: 'بوابة العملاء',
+  sub_chrome_extension: 'إضافة Chrome',
+  feature_allow_customer_portal: 'بوابة العملاء',
+  feature_allow_chrome_extension: 'إضافة Chrome لواتساب ويب',
 }
 
 export default ar

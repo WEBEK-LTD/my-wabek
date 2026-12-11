@@ -1,0 +1,5 @@
+{
+  "ext_name": { "message": "WABEK CRM pour WhatsApp Web" },
+  "ext_description": { "message": "Affichez le client de la discussion WhatsApp Web ouverte dans un panneau latéral : affaires, tâches, notes, commandes et réponses rapides WABEK." },
+  "action_title": { "message": "Ouvrir le panneau WABEK CRM" }
+}

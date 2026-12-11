@@ -39,6 +39,7 @@
   "exclude": [
     "node_modules",
     "mobile",
-    "wabek-baileys"
+    "wabek-baileys",
+    "integrations/chrome-extension"
   ]
 }

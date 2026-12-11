@@ -64,6 +64,10 @@ const NO_PLAN_FEATURES: Features = {
   // Own delivery (migration 260)
   allow_delivery: false,
   max_couriers: 0,
+  // Chrome extension + customer portal (migration 270)
+  allow_chrome_extension: false,
+  allow_customer_portal: false,
+  max_extension_devices: 0,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -120,6 +124,10 @@ function planFeatures(plan: Record<string, any>): Features {
     // Own delivery (migration 260): explicit true only
     allow_delivery: plan.allow_delivery === true,
     max_couriers: plan.max_couriers ?? 0,
+    // Chrome extension + customer portal (migration 270); unknown before it is applied → locked
+    allow_chrome_extension: plan.allow_chrome_extension ?? false,
+    allow_customer_portal: plan.allow_customer_portal ?? false,
+    max_extension_devices: plan.max_extension_devices ?? 0,
   }
 }
 

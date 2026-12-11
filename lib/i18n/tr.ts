@@ -615,6 +615,11 @@ const tr: Record<string, string> = {
   feature_allow_companies: 'Şirketler (B2B)',
   feature_allow_custom_objects: 'Özel nesneler',
   feature_allow_branches: 'Şubeler ve bölgeler',
+  // Chrome extension + customer portal (crm/extension-portal)
+  sub_customer_portal: 'Müşteri portalı',
+  sub_chrome_extension: 'Chrome uzantısı',
+  feature_allow_customer_portal: 'Müşteri portalı',
+  feature_allow_chrome_extension: 'WhatsApp Web için Chrome uzantısı',
 }
 
 export default tr

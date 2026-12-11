@@ -1,0 +1,5 @@
+{
+  "ext_name": { "message": "WABEK CRM for WhatsApp Web" },
+  "ext_description": { "message": "See the customer of the open WhatsApp Web chat in a side panel: deals, tasks, notes, orders and quick replies from WABEK." },
+  "action_title": { "message": "Open the WABEK CRM panel" }
+}

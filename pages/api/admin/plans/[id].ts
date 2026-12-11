@@ -15,6 +15,7 @@ import { GOV_PLAN_FEATURES, GOV_PLAN_LIMITS, GOV_PLAN_FIELDS } from '@/lib/gover
 import { AUTO_PLAN_FEATURES, AUTO_PLAN_LIMITS, AUTO_PLAN_FIELDS } from '@/lib/crm-automation/plan-fields'
 import { IB_PLAN_FEATURES, IB_PLAN_LIMITS, IB_PLAN_FIELDS } from '@/lib/insights/plan-fields'
 import { DELIVERY_PLAN_FEATURES, DELIVERY_PLAN_LIMITS, DELIVERY_PLAN_FIELDS } from '@/lib/delivery/plan-fields'
+import { EXT_PORTAL_PLAN_FEATURES, EXT_PORTAL_PLAN_LIMITS, EXT_PORTAL_PLAN_FIELDS } from '@/lib/portal/plan-fields'
 
 // Columns an admin may edit through this endpoint.
 export const PLAN_EDITABLE_FIELDS = [
@@ -41,6 +42,7 @@ export const PLAN_EDITABLE_FIELDS = [
   ...AUTO_PLAN_FIELDS, // CRM automation (migration 190)
   ...IB_PLAN_FIELDS, // CRM insights & B2B (migration 239)
   ...DELIVERY_PLAN_FIELDS, // Own delivery (migration 260)
+  ...EXT_PORTAL_PLAN_FIELDS, // Chrome extension + customer portal (migration 270)
 ] as const
 
 const NUMERIC = new Set(['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns',
@@ -69,6 +71,9 @@ const BOOLEAN = new Set(['allow_api_access', 'allow_chatbot', 'allow_automation'
   'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', ...GROWTH_LIMITS, 'max_crm_custom_fields', 'max_crm_saved_views', ...SUPPORT_LIMITS, ...NH_PLAN_LIMITS, ...APPT_PLAN_LIMITS, ...DELIVERY_PLAN_LIMITS])
 const BOOLEAN = new Set(['allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
   'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', ...GROWTH_FEATURES, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_FEATURES, ...NH_PLAN_FEATURES, ...APPT_PLAN_FEATURES, ...DELIVERY_PLAN_FEATURES])
+  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', ...GROWTH_LIMITS, 'max_crm_custom_fields', 'max_crm_saved_views', ...SUPPORT_LIMITS, ...NH_PLAN_LIMITS, ...APPT_PLAN_LIMITS, ...EXT_PORTAL_PLAN_LIMITS])
+const BOOLEAN = new Set(['allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', ...GROWTH_FEATURES, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_FEATURES, ...NH_PLAN_FEATURES, ...APPT_PLAN_FEATURES, ...EXT_PORTAL_PLAN_FEATURES])
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res)
