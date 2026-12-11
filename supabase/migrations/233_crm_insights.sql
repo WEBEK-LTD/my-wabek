@@ -206,6 +206,32 @@ AS $$
     FROM t FULL OUTER JOIN s ON s.contact_id = t.contact_id
 $$;
 
+-- Copy the latest RFM segment / churn risk onto contacts (and clear contacts
+-- that no longer have an insight row). Returns the number of contacts changed.
+CREATE OR REPLACE FUNCTION public.insights_apply_contacts(p_user uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE n1 integer; n2 integer;
+BEGIN
+  UPDATE contacts c
+     SET rfm_segment = i.rfm_segment, churn_risk = i.churn_risk
+    FROM crm_customer_insights i
+   WHERE i.contact_id = c.id AND i.user_id = p_user AND c.user_id = p_user
+     AND (c.rfm_segment IS DISTINCT FROM i.rfm_segment OR c.churn_risk IS DISTINCT FROM i.churn_risk);
+  GET DIAGNOSTICS n1 = ROW_COUNT;
+  UPDATE contacts c
+     SET rfm_segment = NULL, churn_risk = NULL
+   WHERE c.user_id = p_user AND (c.rfm_segment IS NOT NULL OR c.churn_risk IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM crm_customer_insights i WHERE i.contact_id = c.id);
+  GET DIAGNOSTICS n2 = ROW_COUNT;
+  RETURN n1 + n2;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.insights_apply_contacts(uuid)           FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.insights_apply_contacts(uuid)           TO service_role;
 REVOKE ALL ON FUNCTION public.insights_orders(uuid)                   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.insights_customer_stats(uuid)           FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.insights_monthly_revenue(uuid, integer) FROM PUBLIC, anon, authenticated;

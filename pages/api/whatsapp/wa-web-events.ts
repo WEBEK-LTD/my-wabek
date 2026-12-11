@@ -14,6 +14,7 @@ import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { crmInbound } from '@/lib/crm-support/inbound'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
+import { queuePhoto } from '@/lib/insights/photo'
 import { recordContactSource } from '@/lib/crm/source'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
@@ -241,6 +242,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           waMessageId: data.messageId || null, messageRowId: msgErr ? null : savedId, type: data.type || 'text',
           text: data.text || data.caption || null, mediaUrl, mimeType: data.mimeType || data.mimetype || null,
         })) break
+        // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
+        if (await queuePhoto({ userId: instance.user_id, instanceId, contactId, from: data.from, messageRowId: msgErr ? null : savedId, type: data.type || 'text', mediaUrl, mimeType: data.mimeType || data.mimetype || null })) break
 
         // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
         if (data.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break

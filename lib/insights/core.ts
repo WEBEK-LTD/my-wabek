@@ -264,7 +264,7 @@ export function runsInWindow(s: Pick<ForecastSubscription, 'unit' | 'count' | 'n
   let n = 0
   for (let guard = 0; guard < 400 && t < to; guard++) {
     if (t >= from) n++
-    const d = new Date(t)
+    const d: Date = new Date(t)
     if (s.unit === 'day') t += step * DAY_MS
     else if (s.unit === 'week') t += step * 7 * DAY_MS
     else t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + step, d.getUTCDate())
