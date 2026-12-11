@@ -627,6 +627,17 @@ const tr: Record<string, string> = {
   feature_allow_journeys: 'Müşteri yolculukları',
   feature_allow_flow_sandbox: 'Test alanı',
   feature_allow_landing_pages: 'Açılış sayfaları ve bio bağlantısı',
+  // Platform growth (crm/platform-growth)
+  sub_marketplace: "Uygulama pazarı",
+  sub_academy: "Akademi",
+  sub_affiliate: "Satış ortaklığı programı",
+  feature_allow_marketplace: "Uygulama pazarı",
+  feature_allow_savings_widget: "“WABEK size kazandırdı” raporu",
+  feature_allow_academy: "Akademi",
+  admin_affiliates: "Satış ortakları",
+  admin_marketplace: "Pazar incelemesi",
+  admin_academy: "Akademi",
+  admin_trial: "Ücretsiz deneme",
 }
 
 export default tr

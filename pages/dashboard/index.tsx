@@ -6,6 +6,7 @@ import {
   ArrowDownTrayIcon, LinkIcon, ChatBubbleLeftRightIcon, PlusIcon, ArrowPathIcon, ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import SavingsWidget from '@/components/platform-growth/savings/SavingsWidget'
 import {
   AreaChart, Button, Card, CardHeader, CardBody, EmptyState, PageHeader, Skeleton, StatCard, Tabs, CHART_COLORS,
 } from '@/components/ui'
@@ -179,6 +180,8 @@ export default function DashboardPage() {
                 { label: t('mini_total'), value: stats.total_messages || 0, href: '/dashboard/analytics', icon: PaperAirplaneIcon },
               ]}
             />
+
+            <SavingsWidget />
 
             {/* Chart + numbers */}
             <div className="grid gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

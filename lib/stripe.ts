@@ -2,6 +2,7 @@ import Stripe from 'stripe'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { checkPlanFeature } from './middleware'
+import * as pgHooks from './platform-growth/hooks'
 import {
   loadOwnStripeRow, ownKeysCustomer, ownStripeState, parseOwnKeysSubscriptionId, resellerOwnStripe, stripeErrorSummary,
 } from './reseller-stripe'
@@ -769,6 +770,9 @@ const HANDLED_EVENTS = new Set([
   'customer.subscription.deleted',
   'customer.subscription.paused',
   'customer.subscription.resumed',
+  // Platform growth: affiliate commission reversal / marketplace refunds (lib/platform-growth/hooks.ts)
+  'charge.refunded',
+  'charge.dispute.created',
 ])
 
 export type WebhookOutcome = 'processed' | 'duplicate' | 'ignored'
@@ -817,6 +821,7 @@ async function processEvent(db: DB, event: Stripe.Event, idempotent: boolean): P
   switch (event.type) {
     case 'checkout.session.completed': {
       const session = event.data.object as Stripe.Checkout.Session
+      if (session.mode === 'payment' && session.metadata?.kind === 'marketplace') return pgHooks.onMarketplaceCheckout(db, session)
       if (session.mode !== 'subscription' || !session.subscription) return
       const subId = typeof session.subscription === 'string' ? session.subscription : session.subscription.id
       const sub = await stripe.subscriptions.retrieve(subId, { expand: ['items.data.price'] })
@@ -851,7 +856,21 @@ async function processEvent(db: DB, event: Stripe.Event, idempotent: boolean): P
           currency: invoice.currency,
           paymentRef: invoice.id,
         })
+        await pgHooks.onPlatformInvoicePaid(db, { userId, invoice, planId: synced.planId })
       }
+      return
+    }
+
+    case 'charge.refunded':
+    case 'charge.dispute.created': {
+      // Platform growth: reverse affiliate commissions / refund marketplace revenue (never throws).
+      let charge: Stripe.Charge
+      if (event.type === 'charge.refunded') charge = event.data.object as Stripe.Charge
+      else {
+        const d = event.data.object as Stripe.Dispute
+        charge = typeof d.charge === 'string' ? await stripe.charges.retrieve(d.charge) : d.charge
+      }
+      await pgHooks.onChargeReversed(db, { kind: event.type === 'charge.refunded' ? 'refund' : 'dispute', charge })
       return
     }
 

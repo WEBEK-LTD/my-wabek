@@ -627,6 +627,17 @@ const ar: Record<string, string> = {
   feature_allow_journeys: 'رحلات العملاء',
   feature_allow_flow_sandbox: 'بيئة الاختبار',
   feature_allow_landing_pages: 'صفحات الهبوط ورابط البايو',
+  // Platform growth (crm/platform-growth)
+  sub_marketplace: "متجر التطبيقات",
+  sub_academy: "الأكاديمية",
+  sub_affiliate: "برنامج التسويق بالعمولة",
+  feature_allow_marketplace: "متجر التطبيقات",
+  feature_allow_savings_widget: "تقرير «وفّر لك WABEK»",
+  feature_allow_academy: "الأكاديمية",
+  admin_affiliates: "المسوّقون بالعمولة",
+  admin_marketplace: "مراجعة متجر التطبيقات",
+  admin_academy: "الأكاديمية",
+  admin_trial: "التجربة المجانية",
 }
 
 export default ar

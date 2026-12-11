@@ -176,6 +176,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/links', labelKey: 'sub_links' },
       // Zapier / Make REST hooks + Google Sheets sync (crm/channels)
       { href: '/dashboard/zapier', labelKey: 'sub_zapier', feature: 'allow_zapier_make' },
+      // Apps marketplace (crm/platform-growth)
+      { href: '/dashboard/marketplace', labelKey: 'sub_marketplace', feature: 'allow_marketplace' },
     ],
   },
   {
@@ -191,6 +193,9 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/security', labelKey: 'sub_login_security' },
       { href: '/dashboard/backups', labelKey: 'sub_backups', feature: 'allow_backups' },
       { href: '/dashboard/workspaces', labelKey: 'sub_workspaces' },
+      // Affiliate program + academy (crm/platform-growth)
+      { href: '/dashboard/affiliate', labelKey: 'sub_affiliate' },
+      { href: '/dashboard/academy', labelKey: 'sub_academy', feature: 'allow_academy' },
       { href: '/dashboard/notifications', labelKey: 'sub_notifications' },
       // Chrome extension for WhatsApp Web (crm/extension-portal)
       { href: '/dashboard/extension', labelKey: 'sub_chrome_extension', feature: 'allow_chrome_extension' },
@@ -211,7 +216,14 @@ export const ADMIN_SECTIONS: NavSection[] = [
     ],
   },
   { id: 'users', labelKey: 'admin_users', icon: UsersIcon, items: [{ href: '/admin/users', labelKey: 'admin_users' }] },
-  { id: 'plans', labelKey: 'admin_plans', icon: CreditCardIcon, items: [{ href: '/admin/plans', labelKey: 'admin_plans' }] },
+  {
+    id: 'plans', labelKey: 'admin_plans', icon: CreditCardIcon,
+    items: [
+      { href: '/admin/plans', labelKey: 'admin_plans' },
+      // Platform growth (crm/platform-growth)
+      { href: '/admin/trial', labelKey: 'admin_trial' },
+    ],
+  },
   {
     id: 'billing', labelKey: 'admin_billing', icon: BanknotesIcon,
     items: [
@@ -224,6 +236,10 @@ export const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/resellers', labelKey: 'admin_resellers' },
       { href: '/admin/payouts', labelKey: 'admin_payouts' },
+      // Platform growth (crm/platform-growth)
+      { href: '/admin/affiliates', labelKey: 'admin_affiliates' },
+      { href: '/admin/marketplace', labelKey: 'admin_marketplace' },
+      { href: '/admin/academy', labelKey: 'admin_academy' },
     ],
   },
   { id: 'support', labelKey: 'admin_support', icon: LifebuoyIcon, items: [{ href: '/admin/support', labelKey: 'admin_tickets' }] },

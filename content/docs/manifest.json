@@ -549,6 +549,13 @@
           "file_en": "en/api/appointments.md"
         },
         {
+          "slug": "api/marketplace",
+          "title_ar": "تطبيقات المتجر (للشركاء)",
+          "title_en": "Marketplace apps (partners)",
+          "file_ar": "ar/api/marketplace.md",
+          "file_en": "en/api/marketplace.md"
+        },
+        {
           "slug": "api/journeys",
           "title_ar": "الرحلات",
           "title_en": "Journeys",

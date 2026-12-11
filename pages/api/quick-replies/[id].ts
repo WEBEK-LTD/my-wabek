@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // POST { action: 'use' }: the reply was inserted from the inbox composer —
@@ -20,6 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'PUT') {
+    if (typeof id === 'string' && await readOnlyGuard(res, user.userId, 'quick_replies', id)) return // platform growth: over the Free limit after a trial
     const { title, message, shortcut, tags } = req.body || {}
     if (title !== undefined && (typeof title !== 'string' || !title || title.length > 200)) return res.status(400).json({ error: 'Invalid title' })
     if (message !== undefined && (typeof message !== 'string' || !message || message.length > 4096)) return res.status(400).json({ error: 'Invalid message' })

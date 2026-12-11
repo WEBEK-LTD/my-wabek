@@ -94,6 +94,8 @@ export default defineMessages({
     encryption_unavailable: 'Secure key storage isn’t configured on the server. Ask the platform admin.',
     no_secret_key: 'Save your secret key first.',
     server_error: 'Something went wrong on our side. Try again.',
+    // platform growth (crm/platform-growth)
+    over_limit_read_only: "This record is read-only on the Free plan because it is above your plan limit. Upgrade to edit it, or delete other records.",
   },
   ar: {
     invalid_input: 'بعض البيانات التي أدخلتها غير صالحة. راجع الحقول وحاول مجددًا.',
@@ -184,6 +186,8 @@ export default defineMessages({
     encryption_unavailable: 'التخزين الآمن للمفاتيح غير مُعدّ على الخادم. تواصل مع مسؤول المنصة.',
     no_secret_key: 'احفظ مفتاحك السري أولًا.',
     server_error: 'حدث خطأ من جهتنا. حاول مجددًا.',
+    // platform growth (crm/platform-growth)
+    over_limit_read_only: "هذا السجل للقراءة فقط في الخطة المجانية لأنه يتجاوز حد خطتك. رقِّ خطتك لتعديله، أو احذف سجلات أخرى.",
   },
   fr: {
     invalid_input: 'Certaines données saisies ne sont pas valides. Vérifiez les champs et réessayez.',
@@ -274,6 +278,8 @@ export default defineMessages({
     encryption_unavailable: 'Le stockage sécurisé des clés n’est pas configuré sur le serveur. Contactez l’administrateur.',
     no_secret_key: 'Enregistrez d’abord votre clé secrète.',
     server_error: 'Une erreur est survenue de notre côté. Réessayez.',
+    // platform growth (crm/platform-growth)
+    over_limit_read_only: "Cet élément est en lecture seule sur le forfait Gratuit car il dépasse la limite de votre forfait. Passez à un forfait supérieur pour le modifier, ou supprimez d’autres éléments.",
   },
   tr: {
     invalid_input: 'Girdiğiniz bazı veriler geçersiz. Alanları kontrol edip tekrar deneyin.',
@@ -364,5 +370,7 @@ export default defineMessages({
     encryption_unavailable: 'Sunucuda güvenli anahtar depolama yapılandırılmamış. Platform yöneticisine başvurun.',
     no_secret_key: 'Önce gizli anahtarınızı kaydedin.',
     server_error: 'Bizim tarafımızda bir sorun oluştu. Tekrar deneyin.',
+    // platform growth (crm/platform-growth)
+    over_limit_read_only: "Bu kayıt plan sınırınızın üzerinde olduğu için Ücretsiz planda salt okunurdur. Düzenlemek için planınızı yükseltin veya başka kayıtları silin.",
   },
 })

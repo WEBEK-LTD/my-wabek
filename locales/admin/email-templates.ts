@@ -40,6 +40,8 @@ export default defineMessages({
     tpl_task_reminder: 'Task reminder',
     tpl_weekly_report: "Weekly report",
     tpl_crm_alert: 'CRM automation alert',
+    tpl_trial_reminder: 'Trial ending soon',
+    tpl_trial_ended: 'Trial ended',
 
     tplDesc_password_reset: 'Password reset link, sent when it can’t be delivered on WhatsApp.',
     tplDesc_verification_code: 'One-time code to verify a new account, sent when WhatsApp isn’t available.',
@@ -59,6 +61,8 @@ export default defineMessages({
     tplDesc_weekly_report: "Weekly sales summary for the owner and managers who opted in.",
     tplDesc_crm_alert: 'An automation rule notification, or a no-reply alert, sent to one team member.',
     var_alert_title: 'Alert title',
+    tplDesc_trial_reminder: 'Sent 4 days and 1 day before the free full-plan trial ends.',
+    tplDesc_trial_ended: 'Sent when the free trial ends and the account moves to the Free plan.',
 
     customized: 'Customized',
     unsaved: 'Unsaved',
@@ -94,6 +98,8 @@ export default defineMessages({
     var_reply: 'Your reply',
     var_original_subject: 'Subject of their original message',
     var_original_message: 'Their original message',
+    var_plan: 'Plan name',
+    var_days_left: 'Number of days left',
 
     preview: 'Preview',
     previewDesktop: 'Desktop',
@@ -161,6 +167,8 @@ export default defineMessages({
     tpl_task_reminder: 'تذكير بمهمة',
     tpl_weekly_report: "التقرير الأسبوعي",
     tpl_crm_alert: 'تنبيه أتمتة CRM',
+    tpl_trial_reminder: 'التجربة تنتهي قريبًا',
+    tpl_trial_ended: 'انتهاء التجربة',
 
     tplDesc_password_reset: 'رابط إعادة تعيين كلمة المرور، يُرسَل عندما يتعذّر إرساله عبر واتساب.',
     tplDesc_verification_code: 'رمز لمرة واحدة لتأكيد حساب جديد، يُرسَل عندما لا يتوفر واتساب.',
@@ -180,6 +188,8 @@ export default defineMessages({
     tplDesc_weekly_report: "ملخص مبيعات أسبوعي للمالك والمديرين المشتركين.",
     tplDesc_crm_alert: 'إشعار من قاعدة أتمتة أو تنبيه عدم رد، يُرسَل إلى عضو واحد في الفريق.',
     var_alert_title: 'عنوان التنبيه',
+    tplDesc_trial_reminder: 'تُرسَل قبل انتهاء التجربة المجانية للخطة الكاملة بأربعة أيام وبيوم واحد.',
+    tplDesc_trial_ended: 'تُرسَل عند انتهاء التجربة المجانية وانتقال الحساب إلى الخطة المجانية.',
 
     customized: 'مخصّص',
     unsaved: 'غير محفوظ',
@@ -215,6 +225,8 @@ export default defineMessages({
     var_reply: 'ردّك',
     var_original_subject: 'موضوع رسالته الأصلية',
     var_original_message: 'رسالته الأصلية',
+    var_plan: 'اسم الخطة',
+    var_days_left: 'عدد الأيام المتبقية',
 
     preview: 'المعاينة',
     previewDesktop: 'سطح المكتب',
@@ -282,6 +294,8 @@ export default defineMessages({
     tpl_task_reminder: 'Rappel de tâche',
     tpl_weekly_report: "Rapport hebdomadaire",
     tpl_crm_alert: 'Alerte d’automatisation CRM',
+    tpl_trial_reminder: 'Fin d’essai proche',
+    tpl_trial_ended: 'Essai terminé',
 
     tplDesc_password_reset: 'Lien de réinitialisation, envoyé lorsqu’il ne peut pas l’être sur WhatsApp.',
     tplDesc_verification_code: 'Code à usage unique pour vérifier un nouveau compte, envoyé si WhatsApp est indisponible.',
@@ -301,6 +315,8 @@ export default defineMessages({
     tplDesc_weekly_report: "Résumé hebdomadaire des ventes pour le propriétaire et les responsables abonnés.",
     tplDesc_crm_alert: 'Notification d’une règle d’automatisation ou alerte sans réponse, envoyée à un membre de l’équipe.',
     var_alert_title: 'Titre de l’alerte',
+    tplDesc_trial_reminder: 'Envoyé 4 jours puis 1 jour avant la fin de l’essai gratuit du forfait complet.',
+    tplDesc_trial_ended: 'Envoyé à la fin de l’essai gratuit, quand le compte passe au forfait Gratuit.',
 
     customized: 'Personnalisé',
     unsaved: 'Non enregistré',
@@ -336,6 +352,8 @@ export default defineMessages({
     var_reply: 'Votre réponse',
     var_original_subject: 'Objet de son message initial',
     var_original_message: 'Son message initial',
+    var_plan: 'Nom du forfait',
+    var_days_left: 'Nombre de jours restants',
 
     preview: 'Aperçu',
     previewDesktop: 'Ordinateur',
@@ -403,6 +421,8 @@ export default defineMessages({
     tpl_task_reminder: 'Görev hatırlatması',
     tpl_weekly_report: "Haftalık rapor",
     tpl_crm_alert: 'CRM otomasyon uyarısı',
+    tpl_trial_reminder: 'Deneme yakında bitiyor',
+    tpl_trial_ended: 'Deneme sona erdi',
 
     tplDesc_password_reset: 'WhatsApp ile iletilemediğinde gönderilen şifre sıfırlama bağlantısı.',
     tplDesc_verification_code: 'WhatsApp kullanılamadığında yeni hesabı doğrulamak için gönderilen tek kullanımlık kod.',
@@ -422,6 +442,8 @@ export default defineMessages({
     tplDesc_weekly_report: "Abone olan hesap sahibi ve yöneticiler için haftalık satış özeti.",
     tplDesc_crm_alert: 'Bir otomasyon kuralı bildirimi veya yanıtsız uyarısı; tek bir ekip üyesine gönderilir.',
     var_alert_title: 'Uyarı başlığı',
+    tplDesc_trial_reminder: 'Tam plan ücretsiz denemesi bitmeden 4 gün ve 1 gün önce gönderilir.',
+    tplDesc_trial_ended: 'Ücretsiz deneme bitip hesap Ücretsiz plana geçtiğinde gönderilir.',
 
     customized: 'Özelleştirildi',
     unsaved: 'Kaydedilmedi',
@@ -457,6 +479,8 @@ export default defineMessages({
     var_reply: 'Yanıtınız',
     var_original_subject: 'Orijinal mesajının konusu',
     var_original_message: 'Orijinal mesajı',
+    var_plan: 'Plan adı',
+    var_days_left: 'Kalan gün sayısı',
 
     preview: 'Önizleme',
     previewDesktop: 'Masaüstü',

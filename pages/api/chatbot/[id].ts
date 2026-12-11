@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
+import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { chatbotFlowSchema, keywordsForTrigger } from '@/lib/chatbot-engine'
@@ -19,6 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') return res.status(200).json({ flow })
 
   if (req.method === 'PUT') {
+    if (await readOnlyGuard(res, user.userId, 'chatbot_flows', id)) return // platform growth: over the Free limit after a trial
     const parsed = updateSchema.safeParse(req.body || {})
     if (!parsed.success) return res.status(400).json({ error: 'Invalid data', details: parsed.error.errors })
     const body = parsed.data
