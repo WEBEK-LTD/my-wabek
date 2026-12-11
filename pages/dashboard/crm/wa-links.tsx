@@ -20,6 +20,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-quick-wins/links'
 import common from '@/locales/dashboard/crm-quick-wins/common'
 import { prefilledWithTag } from '@/lib/crm-qw/logic'
+import { ShareCardEditor, type ShareValue } from '@/components/crm-qw/ShareCardEditor'
 
 type M = typeof messages.en
 const CHANNELS = ['ad', 'post', 'branch', 'salesperson', 'print', 'other'] as const
@@ -29,40 +30,66 @@ const CH_ICON: Record<Channel, React.ElementType> = { ad: MegaphoneIcon, post: N
 interface WaLink {
   id: string; name: string; channel: Channel; source_label: string | null; prefilled_text: string | null; code: string; phone: string
   instance_id: string | null; is_active: boolean; clicks: number; leads: number; messages: number; conversions: number; created_at: string
+  share_title?: string | null; share_description?: string | null; share_image_url?: string | null; share_image_width?: number | null; share_image_height?: number | null
 }
-interface Num { id: string; name?: string | null; display_name?: string | null; phone_number?: string | null; is_default?: boolean }
-interface ListResponse { links: WaLink[]; numbers: Num[]; plan: { allowed: boolean; limit: number; used: number } }
+interface Num { id: string; name?: string | null; display_name?: string | null; phone_number?: string | null; status?: string; is_default?: boolean; channel?: string }
+interface ShareDefaults { business_name: string | null; logo_url: string | null }
+interface ListResponse { links: WaLink[]; numbers: Num[]; share_defaults?: ShareDefaults; plan: { allowed: boolean; limit: number; used: number } }
 
-const numLabel = (n: Num) => `${n.display_name || n.name || ''}${n.phone_number ? ` · +${String(n.phone_number).replace(/\D/g, '')}` : ''}`
+const numLabel = (n: Num, t: (k: keyof M) => string) => {
+  const name = n.display_name || n.name || ''
+  const phone = n.phone_number ? `+${String(n.phone_number).replace(/\D/g, '')}` : ''
+  const via = n.channel === 'cloud_api' ? t('num_cloud') : ''
+  const off = n.status && n.status !== 'connected' ? t('num_offline') : ''
+  return [name && name !== phone ? name : '', phone, via, off].filter(Boolean).join(' · ')
+}
+
+const shareOf = (l: WaLink | null): ShareValue => ({
+  share_title: l?.share_title || '', share_description: l?.share_description || '', share_image_url: l?.share_image_url || '',
+  share_image_width: l?.share_image_width ?? null, share_image_height: l?.share_image_height ?? null,
+})
 
 /* ── Create / edit ────────────────────────────────────────────────────────── */
 
-function LinkForm({ open, link, numbers, onClose }: { open: boolean; link: WaLink | null; numbers: Num[]; onClose: () => void }) {
+function LinkForm({ open, link, numbers, defaults, onClose }: { open: boolean; link: WaLink | null; numbers: Num[]; defaults?: ShareDefaults; onClose: () => void }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const origin = useOrigin()
   const qc = useQueryClient()
-  const blank = { name: '', channel: 'ad' as Channel, source_label: '', prefilled_text: '', instance_id: numbers.find(n => n.is_default)?.id || numbers[0]?.id || '' }
+  const blank = { name: '', channel: 'ad' as Channel, source_label: '', prefilled_text: '', instance_id: numbers.find(n => n.is_default)?.id || numbers[0]?.id || '', ...shareOf(null) }
   const [f, setF] = useState(blank)
   useEffect(() => {
     if (!open) return
-    setF(link ? { name: link.name, channel: link.channel, source_label: link.source_label || '', prefilled_text: link.prefilled_text || '', instance_id: link.instance_id || '' } : blank)
+    setF(link ? { name: link.name, channel: link.channel, source_label: link.source_label || '', prefilled_text: link.prefilled_text || '', instance_id: link.instance_id || '', ...shareOf(link) } : blank)
   }, [open, link?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const save = useMutation(() => link ? axios.patch(`/api/crm/wa-links/${link.id}`, { name: f.name, channel: f.channel, source_label: f.source_label, prefilled_text: f.prefilled_text }) : axios.post('/api/crm/wa-links', f), {
+  const share = { share_title: f.share_title, share_description: f.share_description, share_image_url: f.share_image_url || null, share_image_width: f.share_image_width, share_image_height: f.share_image_height }
+  const save = useMutation(() => link
+    ? axios.patch(`/api/crm/wa-links/${link.id}`, {
+      name: f.name, channel: f.channel, source_label: f.source_label, prefilled_text: f.prefilled_text, ...share,
+      ...(f.instance_id && f.instance_id !== link.instance_id ? { instance_id: f.instance_id } : {}),
+    })
+    : axios.post('/api/crm/wa-links', { ...f, ...share }), {
     onSuccess: () => { qc.invalidateQueries('crm-wa-links'); toast.success(link ? t('updated') : t('created')); onClose() },
     onError: (e: unknown) => void toast.error(errorText(e, { invalid_number: t('err_number'), plan_limit: t('err_limit'), invalid_link: t('err_invalid') }, tc('action_failed'))),
   })
   const code = link?.code || 'AB3XK9'
+  const shortUrl = `${origin}/w/${code}`
+  const chosen = numbers.find(n => n.id === f.instance_id)
+  // Same fallbacks as /w/<code> serves to crawlers: business name → number name → link name.
+  const fallbackTitle = defaults?.business_name || chosen?.display_name || f.name.trim() || t('f_name_ph')
+  // Numbers list: the link's current number stays visible even when it is no longer usable.
+  const options = numbers.map(n => ({ value: n.id, label: numLabel(n, t) }))
+  if (link && link.instance_id && !numbers.some(n => n.id === link.instance_id)) options.unshift({ value: link.instance_id, label: `+${link.phone} · ${t('num_unavailable')}` })
   return (
-    <Modal open={open} onClose={onClose} size="lg" icon={LinkIcon} title={link ? t('form_edit') : t('form_new')} description={t('form_desc')}
+    <Modal open={open} onClose={onClose} size="xl" icon={LinkIcon} title={link ? t('form_edit') : t('form_new')} description={t('form_desc')}
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button type="submit" form="crm-link-form" loading={save.isLoading} disabled={!f.name.trim() || (!link && !f.instance_id)}>{link ? t('save') : t('create')}</Button></>}>
       <form id="crm-link-form" className="grid gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); save.mutate() }}>
         <div className="sm:col-span-2"><Field label={t('f_name')} required><Input value={f.name} maxLength={120} placeholder={t('f_name_ph')} onChange={e => setF(s => ({ ...s, name: e.target.value }))} /></Field></div>
         <Field label={t('f_channel')}><Select value={f.channel} onChange={e => setF(s => ({ ...s, channel: e.target.value as Channel }))} options={CHANNELS.map(c => ({ value: c, label: t(`ch_${c}` as keyof M) }))} /></Field>
         <Field label={t('f_label')}><Input value={f.source_label} maxLength={120} placeholder={t('f_label_ph')} onChange={e => setF(s => ({ ...s, source_label: e.target.value }))} /></Field>
         <div className="sm:col-span-2">
-          <Field label={t('f_number')} error={!numbers.length ? t('f_no_numbers') : undefined}>
-            <Select value={f.instance_id} disabled={!!link || !numbers.length} onChange={e => setF(s => ({ ...s, instance_id: e.target.value }))} options={numbers.map(n => ({ value: n.id, label: numLabel(n) }))} />
+          <Field label={t('f_number')} error={!numbers.length ? t('f_no_numbers') : undefined} hint={numbers.length ? (link ? t('f_number_hint_edit') : t('f_number_hint')) : undefined}>
+            <Select value={f.instance_id} disabled={!options.length} onChange={e => setF(s => ({ ...s, instance_id: e.target.value }))} options={options} />
           </Field>
         </div>
         <div className="sm:col-span-2"><Field label={t('f_text')}><Textarea rows={3} maxLength={500} showCount value={f.prefilled_text} placeholder={t('f_text_ph')} onChange={e => setF(s => ({ ...s, prefilled_text: e.target.value }))} /></Field></div>
@@ -71,8 +98,14 @@ function LinkForm({ open, link, numbers, onClose }: { open: boolean; link: WaLin
           <div className="rounded-card bg-[#E5DDD5] p-3 dark:bg-[#0B141A]">
             <div className="ms-auto w-fit max-w-[85%] whitespace-pre-line rounded-xl rounded-se-sm bg-[#D9FDD3] px-3 py-2 text-sm text-[#111B21] shadow-sm dark:bg-[#005C4B] dark:text-[#E9EDEF]">{prefilledWithTag(f.prefilled_text || t('f_text_ph'), code)}</div>
           </div>
-          <p className="mt-2 text-xs text-muted">{t('preview_note', { code, url: `${origin.replace(/^https?:\/\//, '')}/w/${code}` })}</p>
+          <p className="mt-2 text-xs text-muted">{t('preview_note', { code, url: shortUrl.replace(/^https?:\/\//, '') })}</p>
         </div>
+        <section className="border-t border-line pt-4 sm:col-span-2" aria-labelledby="crm-link-share">
+          <h3 id="crm-link-share" className="text-sm font-semibold text-ink">{t('share_heading')}</h3>
+          <p className="mb-3 mt-0.5 text-xs text-muted">{t('share_desc_intro')}</p>
+          <ShareCardEditor value={f} onChange={patch => setF(s => ({ ...s, ...patch }))} url={shortUrl} fallbackTitle={fallbackTitle}
+            textSample={`${f.name} ${f.prefilled_text}`} logoUrl={defaults?.logo_url} />
+        </section>
       </form>
     </Modal>
   )
@@ -272,7 +305,7 @@ export default function WaLinksPage() {
           </>
         )}
       </div>
-      <LinkForm open={form.open} link={form.link} numbers={numbers} onClose={() => setForm({ open: false, link: null })} />
+      <LinkForm open={form.open} link={form.link} numbers={numbers} defaults={data?.share_defaults} onClose={() => setForm({ open: false, link: null })} />
       <QrModal link={qrFor} onClose={() => setQrFor(null)} />
       <StatsModal link={statsFor} onClose={() => setStatsFor(null)} />
       <ConfirmDialog destructive open={!!toDelete} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) del.mutate(toDelete.id) }}

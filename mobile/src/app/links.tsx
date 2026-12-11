@@ -96,13 +96,15 @@ function CreateSheet({ visible, numbers, onClose, onDone }: { visible: boolean; 
   const [channel, setChannel] = useState<WaLinkChannel>('ad')
   const [text, setText] = useState('')
   const [num, setNum] = useState<string | null>(null)
+  const [shareTitle, setShareTitle] = useState('')
+  const [shareDesc, setShareDesc] = useState('')
   const chosen = num || numbers.find(n => n.is_default)?.id || numbers[0]?.id || null
   const [created, setCreated] = useState<WaLink | null>(null)
   const submit = () => run('create', async () => {
-    const r = await api<{ link: WaLink }>('/api/crm/wa-links', { method: 'POST', body: { name: name.trim(), channel, prefilled_text: text.trim() || undefined, instance_id: chosen } })
+    const r = await api<{ link: WaLink }>('/api/crm/wa-links', { method: 'POST', body: { name: name.trim(), channel, prefilled_text: text.trim() || undefined, instance_id: chosen, share_title: shareTitle.trim() || undefined, share_description: shareDesc.trim() || undefined } })
     setCreated(r.link)
   }, gt('gr_k_created'), onDone)
-  const close = () => { setCreated(null); setName(''); setText(''); onClose() }
+  const close = () => { setCreated(null); setName(''); setText(''); setShareTitle(''); setShareDesc(''); onClose() }
   return (
     <Sheet visible={visible} title={created ? created.name : gt('gr_k_new')} onClose={close}>
       {created ? (
@@ -125,6 +127,10 @@ function CreateSheet({ visible, numbers, onClose, onDone }: { visible: boolean; 
             </>
           ) : null}
           <Field label={gt('gr_k_text')} value={text} onChangeText={setText} maxLength={500} multiline placeholder={gt('gr_k_text_ph')} />
+          <T w="semibold" size={13}>{gt('gr_k_share')}</T>
+          <T size={12} color={C.muted}>{gt('gr_k_share_hint')}</T>
+          <Field label={gt('gr_k_share_title')} value={shareTitle} onChangeText={setShareTitle} maxLength={100} />
+          <Field label={gt('gr_k_share_desc')} value={shareDesc} onChangeText={setShareDesc} maxLength={200} multiline placeholder={gt('gr_k_share_desc_ph')} />
           <Btn title={gt('gr_k_create')} variant="teal" size="md" disabled={!name.trim() || !chosen} loading={busy === 'create'} onPress={() => void submit()} />
         </View>
       )}

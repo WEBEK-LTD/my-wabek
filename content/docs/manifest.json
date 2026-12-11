@@ -349,6 +349,13 @@
           "title_en": "Companies, branches, custom objects and insights",
           "file_ar": "ar/guides/b2b-insights.md",
           "file_en": "en/guides/b2b-insights.md"
+        },
+        {
+          "slug": "guides/whatsapp-links",
+          "title_ar": "روابط واتساب ورموز QR",
+          "title_en": "WhatsApp links & QR codes",
+          "file_ar": "ar/guides/whatsapp-links.md",
+          "file_en": "en/guides/whatsapp-links.md"
         }
       ]
     },

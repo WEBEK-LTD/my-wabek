@@ -5,9 +5,11 @@ import { newLinkCode } from '@/lib/crm-qw/logic'
 import { actorOf, audit, dbError, qwPlan, requireQwAccess, upgradeError, withinLimit } from '@/lib/crm-qw/server'
 import { randomInt } from 'crypto'
 import { linkFields } from '@/lib/crm-qw/links'
+import { httpsUrl, linkableNumbers, waPhoneDigits } from '@/lib/crm-qw/share-card'
 
 // GET  /api/crm/wa-links → links with clicks, leads, conversions + plan usage + numbers
-// POST /api/crm/wa-links { name, channel, source_label?, prefilled_text?, instance_id }
+// POST /api/crm/wa-links { name, channel, source_label?, prefilled_text?, instance_id,
+//                          share_title?, share_description?, share_image_url?, share_image_width?, share_image_height? }
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireQwAccess(req, res, 'ads')
   if (!user) return
@@ -15,9 +17,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const plan = await qwPlan(user.userId)
     if (req.method === 'GET') {
-      const [{ data: links, error }, { data: numbers }] = await Promise.all([
+      const [{ data: links, error }, { data: numbers }, { data: wl }] = await Promise.all([
         db.from('crm_wa_links').select('*').eq('user_id', user.userId).order('created_at', { ascending: false }).limit(500),
-        db.from('whatsapp_instances').select('id, name, display_name, phone_number, status, is_default').eq('user_id', user.userId).order('created_at'),
+        // '*' on purpose: not every database has the optional `name` column, and
+        // naming a missing column makes the whole select fail (→ no numbers).
+        db.from('whatsapp_instances').select('*').eq('user_id', user.userId).order('created_at'),
+        db.from('white_label_settings').select('brand_name, brand_logo').eq('user_id', user.userId).maybeSingle(),
       ])
       if (error) throw error
       const ids = (links || []).map(l => l.id)
@@ -44,7 +49,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           const set = leads.get(l.id) || new Set<string>()
           return { ...l, leads: set.size, messages: messages.get(l.id) || 0, conversions: Array.from(set).filter(c => won.has(c)).length }
         }),
-        numbers: (numbers || []).filter(n => n.phone_number),
+        numbers: linkableNumbers(numbers),
+        // What the share card falls back to (same rules as /w/<code> for crawlers).
+        share_defaults: { business_name: wl?.brand_name || null, logo_url: httpsUrl(wl?.brand_logo) },
         plan: { allowed: plan.features.allow_wa_links, limit: plan.limits.max_wa_links, used: (links || []).length },
       })
     }
@@ -58,8 +65,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const fields = linkFields({ channel: 'other', ...b, name: b.name ?? '' })
     if ('error' in fields) return res.status(400).json({ error: fields.error, code: 'invalid_link' })
     const { data: inst } = await db.from('whatsapp_instances').select('id, phone_number').eq('id', String(b.instance_id || '')).eq('user_id', user.userId).maybeSingle()
-    const phone = String(inst?.phone_number || '').replace(/\D/g, '')
-    if (!inst || phone.length < 8) return res.status(400).json({ error: 'Choose a WhatsApp number with a phone number', code: 'invalid_number' })
+    const phone = waPhoneDigits(inst?.phone_number)
+    if (!inst || !phone) return res.status(400).json({ error: 'Choose a WhatsApp number with a phone number', code: 'invalid_number' })
     for (let attempt = 0; attempt < 6; attempt++) {
       const code = newLinkCode(() => randomInt(0, 1_000_000) / 1_000_000, attempt < 4 ? 6 : 7)
       const { data, error } = await db.from('crm_wa_links').insert({ user_id: user.userId, instance_id: inst.id, phone, code, created_by: actorOf(user).actorId, ...fields }).select('*').single()
