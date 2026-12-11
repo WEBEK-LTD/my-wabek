@@ -312,6 +312,8 @@ export type MemberArea =
   | 'reports'
   | 'channels'
   | 'email_marketing'
+  | 'lead_capture'
+  | 'onboarding'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   inbox: 'inbox', quick_replies: 'inbox',
@@ -330,6 +332,8 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   reports: 'reports',
   channels: 'channels',
   email_marketing: 'email_marketing',
+  lead_capture: 'lead_capture',
+  // onboarding (setup wizard, template packs): no group → read-only for non-admin members
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

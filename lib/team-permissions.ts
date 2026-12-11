@@ -29,6 +29,7 @@ export const PERM_GROUPS = [
   'reports',      // CRM reports: sales reports, dashboards, goals & commissions, report settings
   'channels',     // CRM channels: Instagram/Messenger/Telegram/SMS/email inbox setup, WhatsApp groups & Channels, Google reviews
   'email_marketing', // CRM email marketing: campaigns, audiences, suppression list
+  'lead_capture', // Website lead forms, WhatsApp button, chat widget, WhatsApp Flows
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -212,3 +213,10 @@ Object.assign(HREF_GROUPS, {
 PRESET_MAPS.support.channels = 'edit'
 PRESET_MAPS.marketing.channels = 'view'
 PRESET_MAPS.marketing.email_marketing = 'edit'
+// ── Lead capture: website forms, WhatsApp button, chat widget, WhatsApp Flows (crm/onboarding) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/lead-capture': 'lead_capture',
+  '/dashboard/wa-flows': 'lead_capture',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.lead_capture = 'edit'
+PRESET_MAPS.developer.lead_capture = 'edit'

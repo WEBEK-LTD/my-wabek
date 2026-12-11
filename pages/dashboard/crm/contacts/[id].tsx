@@ -28,6 +28,7 @@ import { LIFECYCLE_STAGES, PER_OCCURRENCE_RULES, scoreBand, type ScoreLine, type
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/profile'
 import scoreDict from '@/locales/dashboard/crm/score'
+import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
 
 type Key = keyof typeof dict.en
 type SKey = keyof typeof scoreDict.en
@@ -203,6 +204,7 @@ function ScoreCard({ contactId, score, enabled, onUpdated }: { contactId: string
 export default function CrmContactPage() {
   const { t, fmtNumber, fmtDate, fmtDateTime, fmtRelative } = useT(dict)
   const { t: tc } = useCrmT()
+  const { label: lcl } = useLifecycleLabels()
   const router = useRouter()
   const id = typeof router.query.id === 'string' ? router.query.id : ''
   const qc = useQueryClient()
@@ -306,10 +308,10 @@ export default function CrmContactPage() {
                   <Field label={t('stage')}>
                     {canEdit ? (
                       <Dropdown label={t('stage_change')} align="start" width="w-52" triggerClassName="w-full"
-                        trigger={<span className="flex h-9 w-full items-center justify-between gap-2 rounded-btn border border-line bg-surface px-2.5 text-[13px] text-ink hover:border-line-strong"><span className="truncate">{tc(`stage_${c.lifecycle_stage || 'lead'}` as CrmKey)}</span><ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /></span>}
+                        trigger={<span className="flex h-9 w-full items-center justify-between gap-2 rounded-btn border border-line bg-surface px-2.5 text-[13px] text-ink hover:border-line-strong"><span className="truncate">{lcl(c.lifecycle_stage || 'lead', tc(`stage_${c.lifecycle_stage || 'lead'}` as CrmKey))}</span><ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /></span>}
                         items={LIFECYCLE_STAGES.map(s => ({
-                          label: tc(`stage_${s}` as CrmKey), icon: s === c.lifecycle_stage ? CheckIcon : FlagIcon, selected: s === c.lifecycle_stage,
-                          onClick: () => s !== c.lifecycle_stage && patch({ lifecycle_stage: s }, t('stage_changed', { stage: tc(`stage_${s}` as CrmKey) })),
+                          label: lcl(s, tc(`stage_${s}` as CrmKey)), icon: s === c.lifecycle_stage ? CheckIcon : FlagIcon, selected: s === c.lifecycle_stage,
+                          onClick: () => s !== c.lifecycle_stage && patch({ lifecycle_stage: s }, t('stage_changed', { stage: lcl(s, tc(`stage_${s}` as CrmKey)) })),
                         }))} />
                     ) : <StageBadge stage={c.lifecycle_stage} />}
                   </Field>

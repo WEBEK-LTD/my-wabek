@@ -56,12 +56,14 @@ export function usePublicPlans(initial?: PublicPlan[] | null) {
   const { t, lang } = useT(messages)
   const [apiPlans, setApiPlans] = useState<PublicPlan[] | null>(initial ?? null)
   const [loading, setLoading] = useState(initial == null)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   const load = useCallback(() => {
     setLoading(true)
+    setLoadFailed(false)
     axios.get('/api/plans')
       .then(r => setApiPlans(Array.isArray(r.data?.plans) ? r.data.plans : []))
-      .catch(() => setApiPlans([]))
+      .catch(() => { setApiPlans([]); setLoadFailed(true) })
       .finally(() => setLoading(false))
   }, [])
 
@@ -71,7 +73,8 @@ export function usePublicPlans(initial?: PublicPlan[] | null) {
     () => (isFallback ? fallbackPlans(t) : (apiPlans || []).map(p => localizePlan(p, lang))),
     [isFallback, apiPlans, t, lang],
   )
-  return { plans, loading, error: false, isFallback, reload: load }
+  // loadFailed: /api/plans could not be reached (isFallback is also true when no plans are published).
+  return { plans, loading, error: false, isFallback, loadFailed, reload: load }
 }
 
 export const num = (v: unknown): number => {
@@ -138,11 +141,13 @@ export interface PlanCardsProps {
   labels?: { cta?: string; ctaFree?: string }
   /** Pricing-page notes: "Free forever" / trial / billing line, and "No credit card required" under the Free plan. */
   notes?: boolean
+  /** Extra block rendered under each card's feature list (e.g. pricing-page CRM highlights). */
+  extra?: (plan: PublicPlan, index: number, featured: boolean) => React.ReactNode
   className?: string
 }
 
 /** PlanCards — real plans as cards, with loading, empty and error states. */
-export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', maxFeatures, labels, notes, className }: PlanCardsProps) {
+export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', maxFeatures, labels, notes, extra, className }: PlanCardsProps) {
   const { t } = useT(messages)
   const isFreeCard = (p: PublicPlan) => num(p.price_monthly) === 0 && (cycle !== 'yearly' || num(p.price_yearly) === 0)
   // The Free card has a "No credit card required" line under its button; the
@@ -188,7 +193,7 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
 
   return (
     <div className={cn('grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]', className)}>
-      {plans.map(p => {
+      {plans.map((p, index) => {
         const featured = isFeatured(p)
         const monthly = num(p.price_monthly)
         const yearly = num(p.price_yearly)
@@ -247,6 +252,7 @@ export function PlanCards({ plans, loading, error, onRetry, cycle = 'monthly', m
                 ))}
               </ul>
             )}
+            {extra?.(p, index, featured)}
             <div className="mt-auto flex flex-col gap-2 pt-1">
               <Button
                 href={ctaHref}

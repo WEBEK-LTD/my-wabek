@@ -570,6 +570,16 @@ const fr: Record<string, string> = {
   feature_allow_google_reviews: 'Suivi des avis Google',
   feature_allow_zapier_make: 'Zapier et Make',
   feature_allow_google_sheets: 'Synchronisation Google Sheets',
+  // Onboarding, lead capture, WhatsApp Flows (crm/onboarding)
+  sub_setup: 'Guide de démarrage',
+  sub_industry_templates: 'Modèles par secteur',
+  sub_lead_capture: 'Capture de prospects',
+  sub_wa_flows: 'WhatsApp Flows',
+  feature_allow_industry_templates: 'Modèles par secteur',
+  feature_allow_lead_forms: 'Formulaires de site',
+  feature_allow_wa_button: 'Bouton WhatsApp flottant',
+  feature_allow_chat_widget: 'Chat du site web',
+  feature_allow_wa_flows: 'WhatsApp Flows',
 }
 
 export default fr

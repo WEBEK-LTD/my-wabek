@@ -580,6 +580,16 @@ const en: Record<string, string> = {
   feature_allow_google_reviews: 'Google reviews monitoring',
   feature_allow_zapier_make: 'Zapier and Make',
   feature_allow_google_sheets: 'Google Sheets sync',
+  // Onboarding, lead capture, WhatsApp Flows (crm/onboarding)
+  sub_setup: 'Setup guide',
+  sub_industry_templates: 'Industry templates',
+  sub_lead_capture: 'Website lead capture',
+  sub_wa_flows: 'WhatsApp Flows',
+  feature_allow_industry_templates: 'Industry templates',
+  feature_allow_lead_forms: 'Website lead forms',
+  feature_allow_wa_button: 'Floating WhatsApp button',
+  feature_allow_chat_widget: 'Website chat widget',
+  feature_allow_wa_flows: 'WhatsApp Flows',
 }
 
 export default en

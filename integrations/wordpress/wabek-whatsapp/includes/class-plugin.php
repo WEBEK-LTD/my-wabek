@@ -48,6 +48,9 @@ final class Plugin {
 			( new Admin\Admin() )->register();
 		}
 
+		// Website widgets (button, chat, forms) do not need WooCommerce.
+		( new Site_Widgets() )->register();
+
 		if ( ! class_exists( 'WooCommerce' ) ) {
 			add_action( 'admin_notices', array( $this, 'notice_missing_woocommerce' ) );
 			return;

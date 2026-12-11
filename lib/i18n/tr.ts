@@ -570,6 +570,16 @@ const tr: Record<string, string> = {
   feature_allow_google_reviews: 'Google yorum takibi',
   feature_allow_zapier_make: 'Zapier ve Make',
   feature_allow_google_sheets: 'Google Sheets senkronizasyonu',
+  // Onboarding, lead capture, WhatsApp Flows (crm/onboarding)
+  sub_setup: 'Kurulum rehberi',
+  sub_industry_templates: 'Sektör şablonları',
+  sub_lead_capture: 'Web sitesi potansiyel müşteri',
+  sub_wa_flows: 'WhatsApp Flows',
+  feature_allow_industry_templates: 'Sektör şablonları',
+  feature_allow_lead_forms: 'Web sitesi formları',
+  feature_allow_wa_button: 'Kayan WhatsApp butonu',
+  feature_allow_chat_widget: 'Web sitesi sohbeti',
+  feature_allow_wa_flows: 'WhatsApp Flows',
 }
 
 export default tr

@@ -95,7 +95,8 @@ export default function RegisterPage() {
   const finish = (data: any, welcome: string) => {
     setUser(data.user)
     setToken(data.token || null)
-    router.push(redirectTo)
+    // New accounts start in the setup guide (crm/onboarding) unless sent somewhere specific.
+    router.push(redirectTo === '/dashboard' ? '/dashboard/setup' : redirectTo)
     toast.success(welcome)
     useAuthStore.getState().fetchMe().catch(() => {})
   }
