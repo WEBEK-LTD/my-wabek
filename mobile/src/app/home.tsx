@@ -14,6 +14,7 @@ import { PulseDot } from '@/components/Floating'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
 import { ConversationRow } from '@/components/ConversationRow'
 import { SavingsWidget } from '@/components/SavingsWidget' // M3 growth
+import { SetupHomeCard } from '@/components/ops/SetupHomeCard' // track M4
 
 type Period = 'today' | '7d' | '30d'
 
@@ -171,6 +172,10 @@ export default function Home() {
             </Pressable>
           ))}
         </View>
+
+        {/* ── track M4: setup wizard progress (crm/onboarding) ── */}
+        <SetupHomeCard tick={stats.refreshing ? 1 : 0} />
+        {/* ── end track M4 ── */}
 
         <Pressable accessibilityRole="button" accessibilityLabel={t('home_crm_title')} onPress={() => router.push('/crm')}
           style={({ pressed }) => [{ marginTop: 12, marginHorizontal: 16, borderRadius: 22, overflow: 'hidden' }, shadow.card, pressed && { transform: [{ scale: 0.99 }] }]}>

@@ -12,6 +12,8 @@ import { Card, IconBtn, Loader, Ltr, Screen, T, TopBar, useToast } from '@/compo
 import { Icon } from '@/components/Icon'
 import { showOptions } from '@/components/Crm'
 import { GateView, InfoRow, PillButton, useRunner } from '@/components/CrmKit'
+import { useKbSheet } from '@/components/ops/KbSheet' // track M4: knowledge base in the reply box
+import { useOpsT } from '@/i18n/ops' // track M4
 
 type Mode = 'reply' | 'note'
 
@@ -23,6 +25,8 @@ export default function TicketScreen() {
   const d = useApi<TicketDetail>(id ? `/api/crm/tickets/${id}` : null, { pollMs: 20000 })
   const [mode, setMode] = useState<Mode>('reply')
   const [text, setText] = useState('')
+  const [kbSheet, openKb, kbOn] = useKbSheet() // track M4
+  const o = useOpsT() // track M4
 
   const x = d.data?.ticket
   if (d.loading && !x) return <Screen><TopBar title={t('tk_ticket')} /><Loader /></Screen>
@@ -153,7 +157,16 @@ export default function TicketScreen() {
                 </Pressable>
               )
             })}
+            {/* track M4: search the knowledge base and insert an article into the reply */}
+            {kbOn ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={o('kb_button')} onPress={() => void openKb(x.subject).then(a => { if (a) setText(cur => (cur.trim() ? `${cur.trim()}\n\n${a}` : a)) })}
+                style={{ marginStart: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 11, borderRadius: 10, backgroundColor: C.blueBg }}>
+                <Icon name="book" size={13} color={C.blue} />
+                <T w="medium" size={12.5} color={C.blue}>{o('kb_short')}</T>
+              </Pressable>
+            ) : null}
           </View>
+          {kbSheet}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
             <TextInput value={text} onChangeText={setText} multiline maxLength={4000}
               placeholder={mode === 'note' ? t('crm_note_ph') : sendToCustomer ? t('tk_reply_ph') : t('tk_comment_ph')} placeholderTextColor="#8AA0A2"

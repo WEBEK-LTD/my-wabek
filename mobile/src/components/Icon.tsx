@@ -1,6 +1,7 @@
 import React from 'react'
 import Svg, { Path, Circle, Rect } from 'react-native-svg'
 import { useI18n } from '@/i18n'
+import { OPS_ICONS } from './icons-ops'
 
 // Stroke icons (24×24). Directional ones (`flip`) mirror in Arabic.
 const P: Record<string, { d?: string[]; circles?: [number, number, number][]; rects?: [number, number, number, number, number][]; flip?: boolean }> = {
@@ -74,6 +75,8 @@ const P: Record<string, { d?: string[]; circles?: [number, number, number][]; re
   xCircle: { circles: [[12, 12, 9]], d: ['M9 9l6 6M15 9l-6 6'] },
   checkCircle: { circles: [[12, 12, 9]], d: ['M8 12.5l2.7 2.7L16 10'] },
   grid: { rects: [[4, 4, 7, 7, 2], [13, 4, 7, 7, 2], [4, 13, 7, 7, 2], [13, 13, 7, 7, 2]] },
+  // Ops screens (track M4): components/icons-ops.tsx
+  ...OPS_ICONS,
 }
 
 export type IconName = keyof typeof P

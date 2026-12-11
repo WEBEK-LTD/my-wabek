@@ -194,7 +194,7 @@ export function chatHref(conversationId: string, contactId: string): string {
  * server sends (lib/mobile-push.ts ROUTE).
  */
 export const FALLBACK_ROUTES: Record<string, string> = {
-  reports: '/reports', journeys: '/journeys', calls: '/crm', reviews: '/reviews', google_reviews: '/reviews', shifts: '/crm',
+  reports: '/reports', journeys: '/journeys', calls: '/calls', reviews: '/reviews', google_reviews: '/reviews', shifts: '/crm',
 }
 
 /**
