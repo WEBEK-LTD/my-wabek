@@ -9,7 +9,7 @@ import {
   ChatBubbleLeftEllipsisIcon, PencilIcon, TrashIcon, MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { Avatar, Button, Card, EmptyState, Field, Input, Modal, Skeleton, Spinner, Textarea, cn } from '@/components/ui'
+import { Avatar, Button, Card, EmptyState, Field, Input, Modal, Skeleton, Spinner, Textarea, cn, Floating } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm-automation/team-chat'
@@ -118,6 +118,7 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const composerRef = useRef<HTMLFormElement>(null)
   const byId = useMemo(() => new Map(people.map(p => [p.id, p])), [people])
   const other = channel.kind === 'dm' ? byId.get(channel.other_id || '') : null
   const title = channel.kind === 'dm' ? other?.name || '—' : `#${channel.name}`
@@ -270,15 +271,15 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
             </ol>
           )}
       </div>
-      <form className="relative border-t border-line-soft p-3" onSubmit={e => { e.preventDefault(); send() }}>
+      <form ref={composerRef} className="relative border-t border-line-soft p-3" onSubmit={e => { e.preventDefault(); send() }}>
         {suggestions.length > 0 && (
-          <ul className="absolute bottom-full start-3 mb-1 w-64 overflow-hidden rounded-card border border-line bg-surface shadow-lg" role="listbox" aria-label={t('mention_hint')}>
+          <Floating open anchor={composerRef} placement="top" gap={4} as="ul" className="ms-3 w-64 overflow-hidden rounded-card border border-line bg-surface shadow-lg" role="listbox" aria-label={t('mention_hint')}>
             {suggestions.map(p => (
               <li key={p.id}><button type="button" role="option" aria-selected="false" onMouseDown={e => { e.preventDefault(); pickMention(p) }} className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-surface-2">
                 <Avatar name={p.name} src={p.avatar_url} size="xs" /><span className="truncate" dir="auto">{p.name}</span>
               </button></li>
             ))}
-          </ul>
+          </Floating>
         )}
         {refs.length > 0 && (
           <ul className="mb-2 flex flex-wrap gap-1.5">

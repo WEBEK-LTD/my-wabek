@@ -8,7 +8,7 @@ import {
 import { StarIcon as StarSolid } from '@heroicons/react/20/solid'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Tooltip, cn } from '@/components/ui'
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Tooltip, cn, Floating } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import UpgradeWall from '@/components/UpgradeWall'
 import { useT } from '@/lib/i18n-local'
@@ -167,6 +167,7 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: Pi
 
   // Pointer drag to reorder stages (keyboard users: the up / down buttons).
   const listRef = useRef<HTMLOListElement>(null)
+  const colorAnchors = useRef(new Map<string, HTMLDivElement>())
   const [dragKey, setDragKey] = useState<string | null>(null)
   const onHandleDown = (e: React.PointerEvent, key: string) => {
     if (ro) return
@@ -222,14 +223,14 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: Pi
                 <Bars3Icon className="h-4 w-4" aria-hidden="true" />
               </button>
               <div className="flex min-w-0 items-center gap-2">
-                <div className="relative">
+                <div className="relative" ref={el => { if (el) colorAnchors.current.set(s.key, el); else colorAnchors.current.delete(s.key) }}>
                   <button type="button" disabled={ro} aria-label={t('choose_color', { name: s.name || t('stage_n', { n: i + 1 }) })} aria-expanded={colorFor === s.key}
                     onClick={() => setColorFor(c => (c === s.key ? null : s.key))}
                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-line hover:border-line-strong disabled:cursor-default">
                     <span className="h-4 w-4 rounded-full" style={{ backgroundColor: s.color }} />
                   </button>
                   {colorFor === s.key && (
-                    <div role="listbox" aria-label={t('color')} className="absolute start-0 top-full z-20 mt-1.5 grid w-[188px] grid-cols-6 gap-1.5 rounded-card border border-line bg-surface p-2.5 shadow-dropdown"
+                    <Floating open anchor={{ current: colorAnchors.current.get(s.key) || null }} gap={6} role="listbox" aria-label={t('color')} className="grid w-[188px] grid-cols-6 gap-1.5 rounded-card border border-line bg-surface p-2.5 shadow-dropdown"
                       onKeyDown={e => { if (e.key === 'Escape') setColorFor(null) }}>
                       {STAGE_COLORS.map(c => (
                         <button key={c} type="button" role="option" aria-selected={s.color === c} aria-label={c} onClick={() => { patch(s.key, { color: c }); setColorFor(null) }}
@@ -238,7 +239,7 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: Pi
                           {s.color === c && <CheckIcon className="h-3.5 w-3.5 text-white" aria-hidden="true" />}
                         </button>
                       ))}
-                    </div>
+                    </Floating>
                   )}
                 </div>
                 <Input size="sm" value={s.name} maxLength={60} readOnly={ro} placeholder={t('stage_name_ph')} aria-label={t('stage_name')}

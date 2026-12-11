@@ -9,7 +9,7 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Badge, Button, Card, ConfirmDialog, Dropdown, Field, Input, PageHeader, Select, Skeleton, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, ConfirmDialog, Dropdown, Field, Input, PageHeader, Select, Skeleton, Textarea, cn, Floating } from '@/components/ui'
 import { GrowthLoadState, SectionHeader, SendingFrom, copyToClipboard, growthError, useGrowthSettings, useMoney, LANGS } from '@/components/growth/shared'
 import { STATUS_TONE, type QuoteFull, type QuoteItemForm } from '@/components/growth/quote-types'
 import { computeQuoteTotals } from '@/lib/growth/core/quote-math'
@@ -42,13 +42,14 @@ function ContactPicker({ onPick }: { onPick: (c: { id: string; name: string | nu
   const { t } = useT(messages)
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
   const { data, isFetching } = useQuery(['growth-contact-search', q], () => axios.get('/api/contacts', { params: { search: q, limit: 6 } }).then(r => r.data.contacts as Array<{ id: string; name: string | null; phone: string; email: string | null }>), { enabled: open && q.trim().length >= 2, keepPreviousData: true })
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <Input icon={UserIcon} value={q} placeholder={t('pick_contact_ph')} aria-label={t('pick_contact')}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={e => { setQ(e.target.value); setOpen(true) }} />
       {open && q.trim().length >= 2 && (
-        <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-card border border-line bg-surface shadow-dropdown">
+        <Floating open anchor={box} matchWidth gap={4} className="max-h-72 overflow-y-auto rounded-card border border-line bg-surface shadow-dropdown">
           {(data || []).length === 0 ? <p className="px-4 py-3 text-sm text-muted">{isFetching ? '…' : t('no_contacts')}</p> : (data || []).map(c => (
             <button key={c.id} type="button" className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-start text-sm hover:bg-surface-3"
               onMouseDown={e => e.preventDefault()} onClick={() => { onPick(c); setQ(''); setOpen(false) }}>
@@ -56,7 +57,7 @@ function ContactPicker({ onPick }: { onPick: (c: { id: string; name: string | nu
               <span className="shrink-0 text-xs text-muted" dir="ltr">+{String(c.phone).replace(/\D/g, '')}</span>
             </button>
           ))}
-        </div>
+        </Floating>
       )}
     </div>
   )
