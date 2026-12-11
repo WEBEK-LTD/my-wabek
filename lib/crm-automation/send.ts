@@ -78,7 +78,7 @@ export async function sendToContact(p: {
     const forceTemplate = m.kind === 'template' || m.kind === 'media'
     const r = await smartSend({
       userId: p.ownerId, instanceId: inst.id, phoneNumberId: String(inst.phone_number_id || ''), accessToken: String(inst.access_token || ''),
-      to, text: text || tplParams.join(' '), contactId: p.contactId, source: 'automation', forceTemplate: forceTemplate && !!tpl, ...tplOpts,
+      to, text: text || tplParams.join(' '), contactId: p.contactId, source: 'automation', extraMeta: p.tag.sequence_id ? { sequence_id: p.tag.sequence_id } : undefined, forceTemplate: forceTemplate && !!tpl, ...tplOpts,
     })
     if (r.error) return { ok: false, code: r.blocked || (r.error === 'outside_window' ? 'outside_window' : 'send_failed'), error: r.error }
     return { ok: true, method: r.method, messageId: r.messageId }

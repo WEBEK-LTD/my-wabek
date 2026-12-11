@@ -3,11 +3,17 @@ import { flowsV1Auth } from '@/lib/wa-flows/api-v1'
 import { getFlow, sendFlow } from '@/lib/wa-flows/server'
 import { sendFlowError } from '@/lib/wa-flows/api'
 import { isUuid } from '@/lib/wa-flows/types'
+import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
 
 // POST /api/v1/whatsapp-flows/{id}/send — { phone } or { contact_id }. Inside the 24-hour window only.
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await flowsV1Auth(req, res)
   if (!ctx) return
+  // Message logs: failed requests are recorded with this key (withApiSendLog below).
+  const logCtx = apiSendContext(req)
+  logCtx.userId = ctx.userId
+  logCtx.apiKeyId = ctx.apiKeyId
+  logCtx.content = '[WhatsApp Flow]'
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const id = String(req.query.id || '')
   if (!isUuid(id)) return res.status(404).json({ error: 'Flow not found', code: 'not_found' })
@@ -22,3 +28,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return sendFlowError(res, e)
   }
 }
+
+// Message logs (Dashboard → Logs): failed sends of an authenticated caller.
+export default withApiSendLog('/api/v1/whatsapp-flows/send', handler, req => req.method === 'POST')

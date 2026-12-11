@@ -356,6 +356,13 @@
           "title_en": "WhatsApp links & QR codes",
           "file_ar": "ar/guides/whatsapp-links.md",
           "file_en": "en/guides/whatsapp-links.md"
+        },
+        {
+          "slug": "guides/message-logs",
+          "title_ar": "سجل الرسائل",
+          "title_en": "Message logs",
+          "file_ar": "ar/guides/message-logs.md",
+          "file_en": "en/guides/message-logs.md"
         }
       ]
     },

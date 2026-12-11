@@ -149,7 +149,16 @@ export async function applyMessageStatus(db: Db, p: {
     const campaignId = (row?.campaign_id ?? null) as string | null
     if (!canTransition(prev, p.next)) return { changed: false, prev, campaignId }
     const meta = (row?.meta && typeof row.meta === 'object' ? row.meta : {}) as Record<string, unknown>
-    let q = db.from('messages').update({ status: p.next, ...(p.extra ? p.extra({ status: prev, meta }) : {}) }).eq('id', p.rowId)
+    const extra = p.extra ? p.extra({ status: prev, meta }) : {}
+    // Message logs (migration 375 ff.): when each status arrived, in meta.status_at.
+    // Only when the current meta was read (never overwrite meta we have not seen).
+    const metaKnown = !!row && Object.prototype.hasOwnProperty.call(row, 'meta')
+    if (metaKnown) {
+      const base = (extra.meta && typeof extra.meta === 'object' ? extra.meta : meta) as Record<string, unknown>
+      const at = (base.status_at && typeof base.status_at === 'object' ? base.status_at : {}) as Record<string, unknown>
+      extra.meta = { ...base, status_at: { ...at, [p.next]: new Date().toISOString() } }
+    }
+    let q = db.from('messages').update({ status: p.next, ...extra }).eq('id', p.rowId)
     q = prev === null ? q.is('status', null) : q.eq('status', prev)
     const { data: updated, error } = await q.select('id')
     if (error) {

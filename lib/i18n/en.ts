@@ -394,6 +394,7 @@ const en: Record<string, string> = {
   sub_wix: 'Wix',
   sub_whmcs: 'WHMCS',
   sub_api_keys: 'API keys',
+  sub_message_logs: 'Message logs',
   sub_links: 'Link tracking',
   sub_crm_contacts: 'Customers',
   sub_crm_tasks: 'My tasks',

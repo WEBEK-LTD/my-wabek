@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { v1Channels } from '@/lib/channels/v1'
 import { sendOnChannel, upsertChannelConversation, type ChannelAccount } from '@/lib/channels/server'
 import { isPlaceholderPhone } from '@/lib/channels/types'
+import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
 
 // POST /api/v1/channels/messages — send on a non-WhatsApp channel. Permission: send.
 //   { conversation_id, text }                       reply in an existing channel conversation
@@ -11,10 +12,16 @@ import { isPlaceholderPhone } from '@/lib/channels/types'
 // The same rules as the inbox apply (Meta 24 h / 7-day window, text limits, SMS opt-out).
 const UUID = /^[0-9a-f-]{36}$/i
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   const g = await v1Channels(req, res, { permission: 'send', methods: ['POST'] })
   if (!g) return
   const b = g.body
+  // Message logs: failed requests are recorded with this key (withApiSendLog below).
+  const logCtx = apiSendContext(req)
+  logCtx.userId = g.auth.userId
+  logCtx.apiKeyId = g.auth.keyId || null
+  logCtx.channel = 'other' // the account's channel once known (below)
+  logCtx.content = typeof b.text === 'string' ? b.text : null
   const db = supabaseAdmin()
   let conversationId = typeof b.conversation_id === 'string' && UUID.test(b.conversation_id) ? b.conversation_id : ''
   if (!conversationId) {
@@ -26,6 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ])
     if (!acc || !contact) return res.status(404).json({ error: 'Not found' })
     const a = acc as ChannelAccount
+    logCtx.channel = a.channel
     const { data: ident } = await db.from('channel_identities').select('id').eq('channel_account_id', a.id).eq('contact_id', contact.id).limit(1)
     if (!ident?.length) {
       // Only SMS and email can start a conversation; Meta and Telegram need the customer to write first.
@@ -43,8 +51,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!/^https:\/\/\S+$/i.test(url) || !['image', 'video', 'audio', 'document'].includes(String(b.media_type))) return res.status(400).json({ error: 'Invalid media', code: 'invalid_media' })
     media = { url, type: b.media_type as 'image' }
   }
-  const r = await sendOnChannel({ ownerId: g.auth.userId, actorId: g.auth.actualUserId || g.auth.userId, conversationId, text: typeof b.text === 'string' ? b.text : '', media })
+  const r = await sendOnChannel({ ownerId: g.auth.userId, actorId: g.auth.actualUserId || g.auth.userId, conversationId, text: typeof b.text === 'string' ? b.text : '', media, extraMeta: { source: 'api', ...(g.auth.keyId ? { api_key_id: g.auth.keyId } : {}) } })
   if (r.ok) return res.status(200).json({ success: true, id: r.id, conversation_id: conversationId })
+  // A provider error is already a failed messages row (sendOnChannel): not logged twice.
+  if (r.code === 'provider_error') logCtx.record = false
   const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : ['outside_window', 'opted_out', 'account_disabled'].includes(r.code) ? 403 : 400
   return res.status(status).json({ success: false, error: r.code, code: r.code, detail: r.error || null, conversation_id: conversationId })
 }
+
+// Message logs (Dashboard → Logs): failed requests of an authenticated caller.
+export default withApiSendLog('/api/v1/channels/messages', handler)

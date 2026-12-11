@@ -174,7 +174,11 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
   },
   {
     id: 'reports', labelKey: 'nav_reports', icon: ChartBarIcon,
-    items: [{ href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' }],
+    items: [
+      { href: '/dashboard/analytics', labelKey: 'sub_analytics', feature: 'allow_analytics' },
+      // API / system send logs with failure reasons (logs/message-logs)
+      { href: '/dashboard/logs', labelKey: 'sub_message_logs', feature: 'allow_message_logs' },
+    ],
   },
   {
     id: 'integrations', labelKey: 'nav_integrations', icon: PuzzlePieceIcon,

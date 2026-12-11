@@ -458,7 +458,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { error: failInsertErr } = await db.from('messages').insert({
         id: uuidv4(), user_id: userId, instance_id: campaign.instance_id,
         contact_id: contact.id, campaign_id: id,
-        wa_message_id: uuidv4(), direction: 'outbound',
+        wa_message_id: uuidv4(), direction: 'outbound', to_phone: contact.phone || null,
         type, content: campaign.template_name || campaign.message, status: 'failed',
         meta: { error: errMsg, source: 'campaign', ...extraMeta },
       })
@@ -489,19 +489,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // Build personalized message ({{name}}, {{phone}}, {{<variable>}})
         const vars = { name: contact.name, phone: cleanPhone, variables: contact.variables }
         const msg = personalize(ov.message ?? campaign.message ?? '', vars).trim()
-        let r: { messageId: string | null; error?: string; blocked?: string }
+        let r: { messageId: string | null; error?: string; blocked?: string; errorCode?: string }
 
         if (isWAWeb) {
           r = mediaUrl
             ? await smartSendMedia({
               userId, instance, to: cleanPhone, mediaUrl, mediaType: payloadType, caption: msg || undefined,
               filename: payloadType === 'document' ? mediaFileName(mediaUrl) : undefined,
-              contactId: contact.id, source: 'campaign', campaignId: id,
+              contactId: contact.id, source: 'campaign', campaignId: id, logFailure: false,
             })
             : await smartSendWAWeb({
               userId, instanceId: instance.id,
               to: cleanPhone, text: msg, contactId: contact.id,
-              source: 'campaign', campaignId: id,
+              source: 'campaign', campaignId: id, logFailure: false,
             })
         } else {
           // Campaigns ALWAYS use templates on the Cloud API — never text, no 24h window check
@@ -537,6 +537,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             forceTemplate: true,
             source: 'campaign',
             campaignId: id,
+            // Failures become failed messages rows below (recordFailure).
+            logFailure: false,
           })
           payloadType = sr.method === 'template' ? 'template' : 'text'
           if (sr.error?.includes('131047') || sr.error?.includes('Re-engagement')) reengagementBlocked++
@@ -548,7 +550,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (r.blocked === 'budget_cap') return 'budget_cap'
         // smartSend reports failures via `error` instead of throwing
         if (r.error && !r.messageId) {
-          await recordFailure(contact, r.error, payloadType, r.blocked ? { code: r.blocked } : {})
+          await recordFailure(contact, r.error, payloadType, r.blocked || r.errorCode ? { code: r.blocked || r.errorCode } : {})
           return 'failed'
         }
         // smartSend / smartSendWAWeb / smartSendMedia already persist the outbound message

@@ -110,7 +110,7 @@ async function sendOn(channel: Channel, call: AdapterCall): Promise<AdapterResul
     }
 
     // marketing: refused for opted-out contacts; SMS gets the localized "Reply STOP to opt out" line.
-    const r = await sendOnChannel({ ownerId: userId, actorId: userId, conversationId, text, marketing: true })
+    const r = await sendOnChannel({ ownerId: userId, actorId: userId, conversationId, text, marketing: true, extraMeta: { source: 'journey' } })
     if (r.ok) return { ok: true, detail: { channel, message_id: r.id, conversation_id: conversationId } }
     return r.code === 'not_migrated' ? { ok: false, reason: 'unavailable' } : fail(r.error ? `${r.code}: ${r.error}`.slice(0, 300) : r.code)
   } catch (e) {
