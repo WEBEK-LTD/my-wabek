@@ -9,9 +9,9 @@ import {
   ArrowTopRightOnSquareIcon, BuildingOffice2Icon, ClipboardDocumentIcon, EnvelopeIcon, LockClosedIcon, PaperAirplaneIcon, PlusIcon, ShieldCheckIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton } from '@/components/ui'
+import { Avatar, Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton } from '@/components/ui'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
-import { useGovError } from '@/components/governance/shared'
+import { useGovError, SectionHead } from '@/components/governance/shared'
 import { switchWorkspace } from '@/components/governance/WorkspaceSwitcher'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/workspaces'
@@ -73,7 +73,7 @@ export default function WorkspacesPage() {
           <>
             {d.invitations.length > 0 && (
               <Card padding="none">
-                <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('invitations_title')} icon={EnvelopeIcon} /></div>
+                <SectionHead className="px-5 pt-5 sm:px-6" title={t('invitations_title')} icon={EnvelopeIcon} />
                 <ul className="mt-4 divide-y divide-line-soft border-t border-line-soft">
                   {d.invitations.map(l => (
                     <li key={l.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:px-6">
@@ -91,10 +91,8 @@ export default function WorkspacesPage() {
             {d.agency_enabled ? (
               <>
                 <Card padding="none">
-                  <div className="px-5 pt-5 sm:px-6">
-                    <CardHeader title={t('clients_title')} subtitle={t('clients_desc')} icon={BuildingOffice2Icon}
+                  <SectionHead className="px-5 pt-5 sm:px-6" title={t('clients_title')} subtitle={t('clients_desc')} icon={BuildingOffice2Icon}
                       action={d.max_workspaces >= 0 ? <Badge size="sm">{t('limit', { used: fmtNumber(d.clients.length), max: fmtNumber(d.max_workspaces) })}</Badge> : undefined} />
-                  </div>
                   {active.length === 0 ? (
                     <EmptyState size="sm" icon={BuildingOffice2Icon} title={t('clients_empty_title')} description={t('clients_empty_desc')}
                       action={<Button size="sm" icon={PlusIcon} onClick={() => setInviting(true)}>{t('invite_client')}</Button>} />
@@ -127,7 +125,7 @@ export default function WorkspacesPage() {
                   )}
                 </Card>
                 <Card padding="none">
-                  <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('pending_title')} icon={PaperAirplaneIcon} /></div>
+                  <SectionHead className="px-5 pt-5 sm:px-6" title={t('pending_title')} icon={PaperAirplaneIcon} />
                   {pending.length === 0 ? <p className="px-5 pb-5 pt-3 text-sm text-muted sm:px-6">{t('pending_empty')}</p> : (
                     <ul className="mt-4 divide-y divide-line-soft border-t border-line-soft">
                       {pending.map(l => (
@@ -151,7 +149,7 @@ export default function WorkspacesPage() {
             )}
 
             <Card padding="none">
-              <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('agencies_title')} subtitle={t('agencies_desc')} icon={ShieldCheckIcon} /></div>
+              <SectionHead className="px-5 pt-5 sm:px-6" title={t('agencies_title')} subtitle={t('agencies_desc')} icon={ShieldCheckIcon} />
               {d.agencies.length === 0 ? <p className="px-5 pb-5 pt-3 text-sm text-muted sm:px-6">{t('agencies_empty')}</p> : (
                 <ul className="mt-4 divide-y divide-line-soft border-t border-line-soft">
                   {d.agencies.map(l => (

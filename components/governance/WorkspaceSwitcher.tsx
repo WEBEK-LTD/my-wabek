@@ -39,11 +39,11 @@ export function WorkspaceSwitcher() {
     <Dropdown
       label={t('sw_label')}
       width="w-72"
-      triggerClassName={cn('h-9 max-w-[11rem] rounded-full border px-3 text-sm font-medium sm:max-w-[16rem]',
+      triggerClassName={cn('h-9 max-w-[11rem] rounded-full border px-2.5 sm:px-3 text-sm font-medium sm:max-w-[16rem]',
         inClient ? 'border-transparent bg-violet-bg text-violet' : 'border-line bg-surface text-ink hover:bg-surface-2')}
       trigger={<>
         {inClient ? <BuildingOffice2Icon className="h-4 w-4 shrink-0" aria-hidden="true" /> : <HomeIcon className="h-4 w-4 shrink-0" aria-hidden="true" />}
-        <span className="truncate">{busy ? t('sw_switching') : currentName}</span>
+        <span className={cn('truncate', !inClient && 'hidden sm:inline')}>{busy ? t('sw_switching') : currentName}</span>
         <ChevronDownIcon className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
       </>}
       header={<p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('sw_label')}</p>}

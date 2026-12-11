@@ -9,9 +9,9 @@ import {
   ArrowRightOnRectangleIcon, ClipboardDocumentIcon, InformationCircleIcon, CheckCircleIcon, ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, Skeleton, Switch, Tabs, Textarea } from '@/components/ui'
+import { Avatar, Badge, Button, Card, EmptyState, Field, Input, PageHeader, Skeleton, Switch, Tabs, Textarea } from '@/components/ui'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
-import { RoleBadge, useGovError } from '@/components/governance/shared'
+import { RoleBadge, useGovError, SectionHead } from '@/components/governance/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/security'
 import common from '@/locales/dashboard/governance/common'
@@ -96,10 +96,8 @@ function SessionsTab() {
   return (
     <>
       <Card padding="none">
-        <div className="px-5 pt-5 sm:px-6">
-          <CardHeader title={t('my_sessions')} subtitle={t('my_sessions_d')} icon={FingerPrintIcon}
+        <SectionHead className="px-5 pt-5 sm:px-6" title={t('my_sessions')} subtitle={t('my_sessions_d')} icon={FingerPrintIcon}
             action={others.length > 0 ? <Button size="sm" variant="secondary" loading={busy === 'others'} onClick={() => { setBusy('others'); end.mutate({ all_others: true }) }}>{t('end_others')}</Button> : undefined} />
-        </div>
         {q.data.mine.length === 0 ? <EmptyState size="sm" icon={ComputerDesktopIcon} title={t('no_sessions')} /> : (
           <ul className="mt-4 divide-y divide-line-soft border-t border-line-soft">
             {q.data.mine.map(s => <SessionRow key={s.id} s={s} current={s.id === q.data!.current} ending={busy === s.id} onEnd={() => { setBusy(s.id); end.mutate({ id: s.id }) }} />)}
@@ -109,7 +107,7 @@ function SessionsTab() {
       </Card>
       {q.data.team && (
         <Card padding="none">
-          <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('team_sessions')} subtitle={t('team_sessions_d')} icon={ComputerDesktopIcon} /></div>
+          <SectionHead className="px-5 pt-5 sm:px-6" title={t('team_sessions')} subtitle={t('team_sessions_d')} icon={ComputerDesktopIcon} />
           {byMember.size === 0 ? <EmptyState size="sm" icon={ComputerDesktopIcon} title={t('no_team_sessions')} /> : (
             <div className="mt-4 divide-y divide-line-soft border-t border-line-soft">
               {[...byMember.entries()].map(([memberId, list]) => (
@@ -178,7 +176,7 @@ function RulesTab() {
         )}
       </Card>
       <Card>
-        <CardHeader title={t('ip_title')} subtitle={t('ip_desc')} icon={GlobeAltIcon} />
+        <SectionHead title={t('ip_title')} subtitle={t('ip_desc')} icon={GlobeAltIcon} />
         <div className="mt-5 flex flex-col gap-5">
           <Switch checked={enabled} onChange={setEnabled} label={t('ip_enabled')} />
           <Field label={t('ip_entries')} hint={t('ip_entries_hint')}>
@@ -239,7 +237,7 @@ function SsoTab() {
   return (
     <>
       <Card>
-        <CardHeader title={t('sso_title')} subtitle={t('sso_desc')} icon={KeyIcon} />
+        <SectionHead title={t('sso_title')} subtitle={t('sso_desc')} icon={KeyIcon} />
         <div className="mt-5 flex flex-col gap-5">
           <div>
             <p className="mb-2 text-sm font-medium text-ink">{t('sso_provider')}</p>

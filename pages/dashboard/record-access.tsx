@@ -5,9 +5,9 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import { EyeSlashIcon, PencilSquareIcon, PlusIcon, TrashIcon, UserGroupIcon, UsersIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch } from '@/components/ui'
+import { Avatar, Badge, Button, Card, Checkbox, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch } from '@/components/ui'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
-import { RoleBadge, useGovError } from '@/components/governance/shared'
+import { RoleBadge, useGovError, SectionHead } from '@/components/governance/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/record-access'
 import common from '@/locales/dashboard/governance/common'
@@ -76,7 +76,7 @@ export default function RecordAccessPage() {
             </Card>
 
             <Card padding="none">
-              <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('members_title')} subtitle={t('members_desc')} icon={UsersIcon} /></div>
+              <SectionHead className="px-5 pt-5 sm:px-6" title={t('members_title')} subtitle={t('members_desc')} icon={UsersIcon} />
               {d.members.length === 0 ? (
                 <EmptyState size="sm" icon={UsersIcon} title={t('no_members_title')} description={t('no_members_desc')}
                   action={<Button size="sm" variant="secondary" href="/dashboard/team">{t('invite_team')}</Button>} />
@@ -113,10 +113,8 @@ export default function RecordAccessPage() {
             </Card>
 
             <Card padding="none">
-              <div className="px-5 pt-5 sm:px-6">
-                <CardHeader title={t('teams_title')} subtitle={t('teams_desc')} icon={UserGroupIcon}
+              <SectionHead className="px-5 pt-5 sm:px-6" title={t('teams_title')} subtitle={t('teams_desc')} icon={UserGroupIcon}
                   action={d.members.length > 0 ? <Button size="sm" icon={PlusIcon} onClick={() => setEditing('new')}>{t('new_team')}</Button> : undefined} />
-              </div>
               {d.teams.length === 0 ? (
                 <EmptyState size="sm" icon={UserGroupIcon} title={t('no_teams_title')} description={t('no_teams_desc')} />
               ) : (

@@ -9,9 +9,9 @@ import {
   ClipboardDocumentListIcon, ChatBubbleLeftRightIcon, DocumentIcon, LifebuoyIcon, TrashIcon, UserIcon, ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Tabs } from '@/components/ui'
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Tabs } from '@/components/ui'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
-import { fmtBytes, useGovError } from '@/components/governance/shared'
+import { fmtBytes, useGovError, SectionHead } from '@/components/governance/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/backups'
 import common from '@/locales/dashboard/governance/common'
@@ -78,7 +78,7 @@ function BackupsTab() {
     <>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader title={t('backup_now')} icon={ArchiveBoxIcon} />
+          <SectionHead title={t('backup_now')} icon={ArchiveBoxIcon} />
           <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end">
             <Field label={t('format')} className="flex-1">
               <Select value={format} onChange={e => setFormat(e.target.value as 'json' | 'csv')} options={[{ value: 'json', label: t('format_json') }, { value: 'csv', label: t('format_csv') }]} />
@@ -87,7 +87,7 @@ function BackupsTab() {
           </div>
         </Card>
         <Card>
-          <CardHeader title={t('schedule_title')} icon={ClockIcon} />
+          <SectionHead title={t('schedule_title')} icon={ClockIcon} />
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <Field label={t('schedule')}>
               <Select value={s.backup_schedule} disabled={sched.isLoading} onChange={e => sched.mutate({ backup_schedule: e.target.value as Schedule['backup_schedule'] })}
@@ -102,7 +102,7 @@ function BackupsTab() {
         </Card>
       </div>
       <Card padding="none">
-        <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('list_title')} icon={CircleStackIcon} /></div>
+        <SectionHead className="px-5 pt-5 sm:px-6" title={t('list_title')} icon={CircleStackIcon} />
         {q.data.backups.length === 0 ? (
           <EmptyState size="sm" icon={ArchiveBoxIcon} title={t('empty_title')} description={t('empty_desc')} />
         ) : (

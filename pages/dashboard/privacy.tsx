@@ -10,10 +10,10 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import {
-  Avatar, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Select, Skeleton, StatCard, Tabs, Textarea, Tooltip,
+  Avatar, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Select, Skeleton, StatCard, Tabs, Textarea, Tooltip,
 } from '@/components/ui'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
-import { Pager, useGovError } from '@/components/governance/shared'
+import { Pager, useGovError, SectionHead } from '@/components/governance/shared'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/privacy'
@@ -197,7 +197,7 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Card>
-        <CardHeader title={t('r_find')} icon={MagnifyingGlassIcon} />
+        <SectionHead title={t('r_find')} icon={MagnifyingGlassIcon} />
         <div className="mt-4">
           <SearchInput value={term} onChange={v => setTerm(v)} placeholder={t('r_find_ph')} aria-label={t('r_find')} />
           <p className="mt-2 text-xs text-muted">{t('r_find_hint')}</p>
@@ -267,7 +267,7 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
         )}
       </Card>
       <Card padding="none">
-        <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('r_log')} icon={InboxStackIcon} /></div>
+        <SectionHead className="px-5 pt-5 sm:px-6" title={t('r_log')} icon={InboxStackIcon} />
         {log.isError ? <CrmErrorState size="sm" error={log.error} onRetry={() => log.refetch()} />
           : log.isLoading ? <div className="p-6"><Skeleton lines={5} /></div>
           : !log.data?.requests.length ? <EmptyState size="sm" icon={InboxStackIcon} title={t('r_log_empty')} />

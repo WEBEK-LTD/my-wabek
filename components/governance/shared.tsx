@@ -56,3 +56,19 @@ export function Pager({ page, total, limit, onPage }: { page: number; total: num
     </div>
   )
 }
+
+/** Card section heading (no own padding, subtitle wraps instead of truncating). */
+export function SectionHead({ title, subtitle, icon: Icon, action, className }: { title: React.ReactNode; subtitle?: React.ReactNode; icon?: React.ElementType; action?: React.ReactNode; className?: string }) {
+  return (
+    <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${className || ''}`}>
+      <div className="flex min-w-0 items-start gap-3">
+        {Icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink"><Icon className="h-[18px] w-[18px]" aria-hidden="true" /></span>}
+        <div className="min-w-0">
+          <h2 className="text-[17px] font-semibold leading-snug text-ink">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
+        </div>
+      </div>
+      {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+    </div>
+  )
+}
