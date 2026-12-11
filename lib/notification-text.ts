@@ -18,6 +18,7 @@ const CODES = ['login_verified', 'gift_redeemed', 'payment_failed', 'reseller_cl
   'crm_task_reminder', 'crm_task_assigned', 'crm_mention',
   'reports_weekly', 'reports_brief', 'reports_team_brief'] as const
   'google_review_new', 'google_review_negative'] as const
+  'ai_handoff', 'ai_review_pending'] as const
 type Code = typeof CODES[number]
 
 function legacy(n: NotificationLike): { code: Code; params: Record<string, string> } | null {

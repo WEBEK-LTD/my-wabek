@@ -11,6 +11,7 @@ import messages from '@/locales/dashboard/inbox'
 import { STATUS_KEYS } from './ConversationList'
 import { dateTime } from './utils'
 import { ConversationDeals } from '@/components/crm/ConversationDeals'
+import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import ConversationTickets from '@/components/crm-support/tickets/ConversationTickets'
 import { InboxCommercePanel } from '@/components/commerce/InboxCommercePanel'
 import { ContactChannels } from '@/components/channels/ContactChannels'
@@ -126,6 +127,8 @@ export function CustomerPanel(p: CustomerPanelProps) {
         {contact.id && <ContactChannels contactId={contact.id} activeAccountId={p.conv.channel_account_id || null} readOnly={ro} onOpenConversation={p.onOpenConversation} />}
 
         <ConversationDeals contact={contact.id ? contact : null} conversationId={p.conv.id || null} />
+        {/* CRM AI: mood, buying intent, summary + next step, values found in the chat (crm/ai) */}
+        {contact.id && <ContactAiCard bare compact contactId={contact.id} instanceId={p.conv.instance_id} canEdit={!ro} />}
 
         <Section title={t('conversation')}>
           <Field label={t('status')}>

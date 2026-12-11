@@ -4,7 +4,8 @@
 // Priority — at most one bot answers a message:
 //   1. automation flows   (a sent / scheduled reply stops here)
 //   2. chatbot flows      (a reply, a waiting conversation or the loop guard stops here)
-//   3. AI assistant       (fallback; answers from the knowledge base with citations)
+//   3. AI assistant       (fallback; answers from the knowledge base with citations) — or the
+//                         CRM AI sales agent when the number has one (lib/ai-crm/agent.ts, same step)
 //   4. Knowledge base     (no AI: an article that clearly answers the question)
 //
 // The webhook answers within a fixed time budget (`deadline`): nothing here

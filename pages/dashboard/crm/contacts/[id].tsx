@@ -21,6 +21,7 @@ import { RemindMeButton } from '@/components/crm/RemindMe'
 import { TaskModal } from '@/components/crm/TaskModal'
 import { TaskRow, type TaskRowData } from '@/components/crm/TaskRow'
 import { Timeline } from '@/components/crm/Timeline'
+import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import {
   ScoreRing, SourceLabel, StageBadge, contactName, crmErrorText, useCrmT, type CrmKey, type CrmPlan, type Person,
 } from '@/components/crm/shared'
@@ -368,6 +369,8 @@ export default function CrmContactPage() {
 
           {/* ── Right column ── */}
           <div className="min-w-0 space-y-4">
+            <ContactAiCard contactId={id} canEdit={canEdit} />
+
             <Card padding="none">
               <CardHeader className="px-5 pt-5 sm:px-6" title={t('tasks_title')} icon={ClipboardDocumentCheckIcon}
                 action={canEdit ? <Button size="xs" variant="ghost" icon={PlusIcon} onClick={() => setTaskOpen(true)}>{t('new_task')}</Button> : undefined} />

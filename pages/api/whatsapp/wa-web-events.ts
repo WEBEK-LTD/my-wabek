@@ -15,6 +15,7 @@ import { crmInbound } from '@/lib/crm-support/inbound'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 import { recordContactSource } from '@/lib/crm/source'
+import { aiInboundObserve } from '@/lib/ai-crm/inbound'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -229,6 +230,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         } catch (e: any) {
           console.error('[wa-web-events] conversation upsert error:', e?.message)
         }
+
+        // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
+        await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: msgErr ? null : savedId, type: data.type || 'text', mediaUrl })
 
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break

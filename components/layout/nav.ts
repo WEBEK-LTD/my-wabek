@@ -114,6 +114,9 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/crm/templates', labelKey: 'sub_industry_templates', feature: 'allow_industry_templates' },
       { href: '/dashboard/lead-capture', labelKey: 'sub_lead_capture', feature: 'allow_lead_forms' },
       { href: '/dashboard/wa-flows', labelKey: 'sub_wa_flows', feature: 'allow_wa_flows' },
+      // AI sales agent, review queue, AI settings, tone; reply coaching (crm/ai)
+      { href: '/dashboard/ai-agent', labelKey: 'sub_ai_agent' },
+      { href: '/dashboard/ai-coaching', labelKey: 'sub_ai_coaching', feature: 'allow_ai_coaching' },
     ],
   },
   {

@@ -580,6 +580,11 @@ const ar: Record<string, string> = {
   feature_allow_wa_button: 'زر واتساب العائم',
   feature_allow_chat_widget: 'دردشة الموقع',
   feature_allow_wa_flows: 'نماذج واتساب التفاعلية (Flows)',
+  // CRM AI (crm/ai)
+  sub_ai_agent: 'وكيل المبيعات الذكي',
+  sub_ai_coaching: 'تدريب الفريق بالذكاء الاصطناعي',
+  feature_allow_ai_agent: 'وكيل المبيعات الذكي',
+  feature_allow_ai_coaching: 'تقييم جودة الردود',
 }
 
 export default ar

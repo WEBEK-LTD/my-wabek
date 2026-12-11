@@ -30,6 +30,7 @@ export const PERM_GROUPS = [
   'channels',     // CRM channels: Instagram/Messenger/Telegram/SMS/email inbox setup, WhatsApp groups & Channels, Google reviews
   'email_marketing', // CRM email marketing: campaigns, audiences, suppression list
   'lead_capture', // Website lead forms, WhatsApp button, chat widget, WhatsApp Flows
+  'ai_agent',     // CRM AI: sales agent, review queue, AI settings, tone, coaching (lib/ai-crm)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -220,3 +221,10 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.marketing.lead_capture = 'edit'
 PRESET_MAPS.developer.lead_capture = 'edit'
+// ── CRM AI (sales agent, review queue, insights settings, tone, coaching) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/ai-agent': 'ai_agent',
+  '/dashboard/ai-coaching': 'ai_agent',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.ai_agent = 'view'
+PRESET_MAPS.marketing.ai_agent = 'view'

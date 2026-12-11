@@ -116,6 +116,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const systemPrompt = `${base}\n\nYou are drafting the next reply a human support agent will send on WhatsApp. ` +
     'Reply in the language the customer uses. Output only the message text — no quotes, labels or explanations.' +
     (kb?.context ? `\n\n${kb.context}` : '')
+  // CRM AI "sounds like the owner" (opt-in, Business): style profile + similar past replies.
+  const tone = await (await import('@/lib/ai-crm/agent')).toneForAccount(ownerId, lastInbound)
   const transcript = history
     .map(m => `${m.direction === 'inbound' ? 'Customer' : 'Agent'}: ${m.content}`)
     .join('\n')
@@ -128,7 +130,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       max_tokens: clampMaxTokens(SUGGEST_MAX_TOKENS, SUGGEST_MAX_TOKENS),
       temperature: clampTemperature(cfg.temperature),
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: tone ? `${systemPrompt}\n\n${tone}` : systemPrompt },
         { role: 'user', content: `${contact.name ? `Customer name: ${String(contact.name).slice(0, 100)}\n\n` : ''}${transcript}\n\nWrite the agent's next reply.` },
       ],
     })

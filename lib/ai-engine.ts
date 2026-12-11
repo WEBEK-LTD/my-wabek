@@ -227,6 +227,27 @@ export async function processAIReply(params: {
     if (ct?.ai_opted_out) { console.log(`[AI] SKIP: contact opted out`); return false }
   }
 
+  // 4b. CRM AI sales agent (lib/ai-crm/agent.ts): when this number has an
+  // enabled agent it REPLACES the plain reply below — one AI per message.
+  {
+    if (params.repliedSinceSkip && contactId) {
+      const { count } = await db.from('messages').select('id', { count: 'exact', head: true })
+        .eq('user_id', userId).eq('instance_id', instanceId).eq('contact_id', contactId)
+        .eq('direction', 'outbound').gte('created_at', params.repliedSinceSkip)
+      if ((count ?? 0) > 0) { console.log(`[AI] SKIP: conversation already answered`); return false }
+    }
+    const { runAgentTurn } = await import('./ai-crm/agent')
+    const agent = await runAgentTurn({
+      userId, instanceId, instance, from, message, contactId: contactId || null, contactName,
+      deadline: params.deadline, allowQueue, aiSettings: settings,
+    })
+    if (agent) {
+      if (agent.queue) return await queueAIReply(params)
+      if (agent.sent) await incrementAiUsage(userId, settings.id, settings.replies_this_month)
+      return agent.sent
+    }
+  }
+
   // 5. Escalation (comma or Arabic comma separated; normalised whole words)
   const escWords = splitList(settings.escalation_keywords || DEFAULT_ESCALATION_KEYWORDS)
   if (anyKeywordMatches(message, escWords)) {

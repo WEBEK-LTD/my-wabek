@@ -13,6 +13,7 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'crm_task_reminder' | 'crm_task_assigned' | 'crm_mention'
   | 'reports_weekly' | 'reports_brief' | 'reports_team_brief'
   | 'google_review_new' | 'google_review_negative'
+  | 'ai_handoff' | 'ai_review_pending'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

@@ -21,6 +21,8 @@ import { CH_PLAN_FIELDS } from '@/lib/channels/plan-fields'
 import { AdminPlanChannelsFields } from '@/components/channels/AdminPlanFields'
 import { ONBOARDING_PLAN_FIELDS } from '@/lib/onboarding/plan-fields'
 import { AdminPlanOnboardingFields } from '@/components/onboarding/AdminPlanFields'
+import { AI_PLAN_FIELDS } from '@/lib/ai-crm/plan-fields'
+import { AdminPlanAiFields } from '@/components/ai-crm/AdminPlanFields'
 
 export interface Plan {
   id: string
@@ -108,6 +110,7 @@ const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...REPORT_PLAN_FIELDS] as const
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...CH_PLAN_FIELDS] as const
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...ONBOARDING_PLAN_FIELDS] as const
+  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...AI_PLAN_FIELDS] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -270,6 +273,7 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
         <AdminPlanReportsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
         <AdminPlanChannelsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
         <AdminPlanOnboardingFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanAiFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <section className="space-y-3">
           <h3 className="eyebrow">{t('featureBullets')}</h3>

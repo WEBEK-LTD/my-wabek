@@ -15,8 +15,10 @@ export type AssignFilter = 'all' | 'mine' | 'unassigned' | 'ai' | 'waiting'
 export const STATUS_KEYS: Record<string, InboxCopyKey> = { open: 'st_open', pending: 'st_pending', resolved: 'st_resolved', spam: 'st_spam', all: 'st_all' }
 const STATUS_DOT: Record<string, string> = { open: 'bg-brand-teal', pending: 'bg-[#F5A524]', resolved: 'bg-success', spam: 'bg-danger-solid' }
 
-export function ConversationItem({ conv, active, unread, showInboxBadge, onClick }: {
+export function ConversationItem({ conv, active, unread, showInboxBadge, onClick, extra }: {
   conv: any; active: boolean; unread: number; showInboxBadge: boolean; onClick: () => void
+  /** Extra badges (CRM AI sentiment / intent). */
+  extra?: React.ReactNode
 }) {
   const { t, lang } = useT(messages)
   const contact = conv.contacts
@@ -80,6 +82,7 @@ export function ConversationItem({ conv, active, unread, showInboxBadge, onClick
           ))}
           {tags.length > 2 && <span className="text-[10.5px] text-muted">+{tags.length - 2}</span>}
           {channel && <ChannelBadge channel={channel} account={conv.channel_account?.name || null} size="xs" className="max-w-[160px]" />}
+          {extra}
           {showInboxBadge && inbox && (
             <span className="inline-flex max-w-[110px] items-center gap-1 truncate rounded-full border border-line px-2 py-0.5 text-[10.5px] text-muted">
               <DevicePhoneMobileIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -120,6 +123,10 @@ export interface ConversationListProps {
   channelFilter?: Channel | null
   onChannelFilter?: (c: Channel | null) => void
   className?: string
+  /** Extra filter chips (CRM AI: unhappy / hot leads), applied by the page. */
+  extraFilters?: { id: string; label: string; active: boolean; onToggle: () => void }[]
+  /** Extra badges per conversation row. */
+  itemExtra?: (conv: any) => React.ReactNode
 }
 
 export function ConversationList(p: ConversationListProps) {
@@ -127,7 +134,7 @@ export function ConversationList(p: ConversationListProps) {
   const { t: tc } = useT(channelMessages)
   const channelChoices: Channel[] = p.channels?.length && p.onChannelFilter ? ['whatsapp', ...p.channels.filter(c => c !== 'whatsapp')] : []
   const totalUnread = p.inboxes.reduce((a: number, i: any) => a + (i.unread || 0), 0)
-  const filtersActive = !!p.searchQ || p.assignFilter !== 'all' || !!p.channelFilter
+  const filtersActive = !!p.searchQ || p.assignFilter !== 'all' || !!p.channelFilter || !!p.extraFilters?.some(f => f.active)
 
   return (
     <section aria-label={t('title')} className={cn('flex min-h-0 flex-col bg-surface', p.className)}>
@@ -220,6 +227,12 @@ export function ConversationList(p: ConversationListProps) {
               {t(({ all: 'f_all', mine: 'f_mine', unassigned: 'f_unassigned', ai: 'f_ai', waiting: 'f_waiting' } as const)[f])}
             </button>
           ))}
+          {p.extraFilters?.map(f => (
+            <button key={f.id} type="button" onClick={f.onToggle} aria-pressed={f.active}
+              className={cn('shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition', f.active ? 'bg-violet-bg text-violet' : 'text-muted hover:bg-surface-3 hover:text-ink')}>
+              {f.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -243,7 +256,7 @@ export function ConversationList(p: ConversationListProps) {
         ) : p.conversations.length === 0 ? (
           filtersActive ? (
             <EmptyState size="sm" icon={FunnelIcon} title={t('no_match')} description={t('no_match_d')} className="py-14"
-              action={<Button size="sm" variant="secondary" onClick={() => { p.onSearch(''); p.onAssignFilter('all'); p.onChannelFilter?.(null) }}>{t('clear_filters')}</Button>} />
+              action={<Button size="sm" variant="secondary" onClick={() => { p.onSearch(''); p.onAssignFilter('all'); p.onChannelFilter?.(null); p.extraFilters?.forEach(f => f.active && f.onToggle()) }}>{t('clear_filters')}</Button>} />
           ) : (
             <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('no_convs')} description={t('no_convs_d')} className="py-14" />
           )
@@ -257,6 +270,7 @@ export function ConversationList(p: ConversationListProps) {
                   unread={p.unreadCounts[conv.id] || 0}
                   showInboxBadge={p.selectedInbox === null && p.inboxes.length > 1}
                   onClick={() => p.onOpen(conv)}
+                  extra={p.itemExtra?.(conv)}
                 />
               </li>
             ))}

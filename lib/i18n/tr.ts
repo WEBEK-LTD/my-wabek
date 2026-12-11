@@ -580,6 +580,11 @@ const tr: Record<string, string> = {
   feature_allow_wa_button: 'Kayan WhatsApp butonu',
   feature_allow_chat_widget: 'Web sitesi sohbeti',
   feature_allow_wa_flows: 'WhatsApp Flows',
+  // CRM AI (crm/ai)
+  sub_ai_agent: 'Yapay zekâ satış asistanı',
+  sub_ai_coaching: 'Yapay zekâ koçluğu',
+  feature_allow_ai_agent: 'Yapay zekâ satış asistanı',
+  feature_allow_ai_coaching: 'Yanıt kalitesi koçluğu',
 }
 
 export default tr

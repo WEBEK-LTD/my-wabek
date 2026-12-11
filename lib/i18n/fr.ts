@@ -580,6 +580,11 @@ const fr: Record<string, string> = {
   feature_allow_wa_button: 'Bouton WhatsApp flottant',
   feature_allow_chat_widget: 'Chat du site web',
   feature_allow_wa_flows: 'WhatsApp Flows',
+  // CRM AI (crm/ai)
+  sub_ai_agent: 'Agent commercial IA',
+  sub_ai_coaching: 'Coaching IA',
+  feature_allow_ai_agent: 'Agent commercial IA',
+  feature_allow_ai_coaching: 'Coaching des réponses',
 }
 
 export default fr

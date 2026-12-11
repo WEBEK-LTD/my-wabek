@@ -1,0 +1,33 @@
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { requireAi, sendError, check, isUuid } from '@/lib/ai-crm/server'
+import { recordOriginal } from '@/lib/ai-crm/translate'
+
+/**
+ * GET  /api/ai-crm/annotations?message_ids=a,b,… (≤ 200) — transcripts / translations / originals per message
+ * POST /api/ai-crm/annotations { wa_message_id, original, original_lang?, translation_lang } — keep the agent's
+ *      original text of a reply that was translated before sending
+ */
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'GET' && req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return res.status(405).json({ error: 'Method not allowed' }) }
+  const ctx = await requireAi(req, res, 'inbox', req.method === 'POST' ? { write: true } : {})
+  if (!ctx) return
+  try {
+    if (req.method === 'POST') {
+      const b = (req.body || {}) as Record<string, unknown>
+      if (typeof b.wa_message_id !== 'string' || !b.wa_message_id || typeof b.original !== 'string' || !b.original.trim() || typeof b.translation_lang !== 'string') {
+        return res.status(400).json({ error: 'wa_message_id, original and translation_lang are required', code: 'invalid_fields' })
+      }
+      const ok = await recordOriginal(ctx.ownerId, { waMessageId: b.wa_message_id.slice(0, 200), original: b.original, originalLang: typeof b.original_lang === 'string' ? b.original_lang : null, translationLang: b.translation_lang })
+      return res.status(ok ? 200 : 404).json({ ok })
+    }
+    const ids = String(req.query.message_ids || '').split(',').filter(isUuid).slice(0, 200)
+    if (!ids.length) return res.status(200).json({ annotations: {} })
+    const rows = (check(await ctx.db.from('ai_message_annotations')
+      .select('message_id, transcript, transcript_lang, transcript_status, audio_seconds, translation, translation_lang, original_text, original_lang')
+      .eq('user_id', ctx.ownerId).in('message_id', ids)) || []) as { message_id: string }[]
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(200).json({ annotations: Object.fromEntries(rows.map(r => [r.message_id, r])) })
+  } catch (e) {
+    return sendError(res, e)
+  }
+}

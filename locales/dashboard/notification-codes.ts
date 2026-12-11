@@ -38,6 +38,10 @@ export default defineMessages({
     google_review_new_body: '{name} on {place}: {preview}',
     google_review_negative_title: '{stars}★ Google review needs attention',
     google_review_negative_body: '{name} on {place}: {preview}',
+    ai_handoff_title: 'The AI agent handed a conversation to your team',
+    ai_handoff_body: '{name} is waiting for a person',
+    ai_review_pending_title: 'An AI reply is waiting for your review',
+    ai_review_pending_body: 'Conversation with {name}',
   },
   ar: {
     login_verified_title: 'تم التحقق من تسجيل دخول جديد',
@@ -74,6 +78,10 @@ export default defineMessages({
     google_review_new_body: '{name} على {place}: {preview}',
     google_review_negative_title: 'مراجعة Google بـ {stars}★ تحتاج متابعة',
     google_review_negative_body: '{name} على {place}: {preview}',
+    ai_handoff_title: 'حوّل الوكيل الذكي محادثة إلى فريقك',
+    ai_handoff_body: '{name} ينتظر ردًا من أحد الموظفين',
+    ai_review_pending_title: 'رد من الذكاء الاصطناعي بانتظار مراجعتك',
+    ai_review_pending_body: 'محادثة مع {name}',
   },
   fr: {
     login_verified_title: 'Nouvelle connexion vérifiée',
@@ -110,6 +118,10 @@ export default defineMessages({
     google_review_new_body: '{name} sur {place} : {preview}',
     google_review_negative_title: 'Avis Google {stars}★ à traiter',
     google_review_negative_body: '{name} sur {place} : {preview}',
+    ai_handoff_title: 'L’agent IA a transmis une conversation à votre équipe',
+    ai_handoff_body: '{name} attend une réponse humaine',
+    ai_review_pending_title: 'Une réponse IA attend votre validation',
+    ai_review_pending_body: 'Conversation avec {name}',
   },
   tr: {
     login_verified_title: 'Yeni giriş doğrulandı',
@@ -146,5 +158,9 @@ export default defineMessages({
     google_review_new_body: '{name}, {place}: {preview}',
     google_review_negative_title: '{stars}★ Google yorumu ilgi bekliyor',
     google_review_negative_body: '{name}, {place}: {preview}',
+    ai_handoff_title: 'Yapay zekâ asistanı bir görüşmeyi ekibinize devretti',
+    ai_handoff_body: '{name} bir yetkiliyi bekliyor',
+    ai_review_pending_title: 'Bir yapay zekâ yanıtı onayınızı bekliyor',
+    ai_review_pending_body: '{name} ile görüşme',
   },
 })
