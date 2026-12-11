@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requirePortalSession, sendError, logActivity } from '@/lib/portal/server'
 import { loadTicketThread } from '@/lib/portal/data'
 import { hitRateLimit } from '@/lib/middleware'
+import { sendMobilePush } from '@/lib/mobile-push'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -36,6 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await ctx.db.from('helpdesk_ticket_events').insert({ ticket_id: id, user_id: ctx.scope.userId, actor_id: null, type: 'status', data: { from: thread.ticket.status, to: 'open', via: 'portal' } })
     }
     await logActivity(ctx.db, ctx.scope.userId, ctx.scope.contactId, 'ticket_reply', { ticket_id: id })
+    // The team's phones (owner + members with the support desk): opens the ticket in the app.
+    await sendMobilePush(ctx.scope.userId, 'portal_ticket_reply', { number: String(thread.ticket.number ?? ''), preview: body.slice(0, 160) }, { ticket_id: id })
     return res.status(201).json(await loadTicketThread(ctx.db, ctx.scope, id))
   } catch (e) {
     return sendError(res, e)

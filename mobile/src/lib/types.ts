@@ -60,6 +60,8 @@ export interface Message {
   media_url?: string | null
   media_mime_type?: string | null
   media_filename?: string | null
+  /** Channel extras, e.g. the email subject (meta.subject). */
+  meta?: Record<string, unknown> | null
   /** client-only: optimistic message still sending / failed */
   local?: 'sending' | 'failed'
 }

@@ -73,7 +73,7 @@ export async function postMessage(db: DB, p: {
       ownerId: p.ownerId, to: id, channels: ['in_app', 'push'], code: 'team_chat_mention',
       params: { by: clip(p.authorName, 60), channel: clip(p.channel.name || '', 40), preview },
       title: `${p.authorName} mentioned you in #${p.channel.name || ''}`, body: preview, link,
-      push: { kind: 'team_chat', vars: { by: clip(p.authorName, 60), preview } },
+      push: { kind: 'team_chat', vars: { by: clip(p.authorName, 60), preview }, extra: { channel_id: p.channel.id } },
     })
   }
   if (p.channel.kind === 'dm') {
@@ -86,7 +86,7 @@ export async function postMessage(db: DB, p: {
         await notifyPerson({
           ownerId: p.ownerId, to: other, channels: ['in_app', 'push'], code: 'team_chat_dm',
           params: { by: clip(p.authorName, 60), preview }, title: `Message from ${p.authorName}`, body: preview, link,
-          push: { kind: 'team_chat', vars: { by: clip(p.authorName, 60), preview } },
+          push: { kind: 'team_chat', vars: { by: clip(p.authorName, 60), preview }, extra: { channel_id: p.channel.id } },
         })
       }
     }

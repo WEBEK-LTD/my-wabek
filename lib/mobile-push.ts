@@ -35,6 +35,9 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'delivery_assigned' | 'delivery_failed'
   // field team challenges (lib/field-team/challenges.ts) — text in vars per locale
   | 'challenge'
+  // inbox track (mobile parity): CRM AI hand-off / reply waiting for review, Google reviews,
+  // a customer's reply on a ticket from the customer portal
+  | 'ai_handoff' | 'ai_review_pending' | 'google_review_new' | 'google_review_negative' | 'portal_ticket_reply'
 
 type Vars = Record<string, string | number>
 
@@ -64,6 +67,11 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     delivery_assigned: { title: 'New delivery stops', body: '{count} stop(s) were added to your route.' },
     delivery_failed: { title: 'Delivery #{number} failed', body: '{courier} could not deliver it.' },
     challenge: { title: '{title_en}', body: '{body_en}' },
+    ai_handoff: { title: 'AI handed {name} to your team', body: '{preview}' },
+    ai_review_pending: { title: 'AI reply waiting for review', body: '{name}: {preview}' },
+    google_review_new: { title: 'New {stars}★ Google review', body: '{name}: {preview}' },
+    google_review_negative: { title: 'Negative Google review ({stars}★)', body: '{name}: {preview}' },
+    portal_ticket_reply: { title: 'Customer replied on ticket #{number}', body: '{preview}' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -87,6 +95,11 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     delivery_assigned: { title: 'توصيلات جديدة', body: 'أُضيف {count} توصيل إلى مسارك.' },
     delivery_failed: { title: 'فشل توصيل الطلب رقم {number}', body: 'لم يتمكن {courier} من التوصيل.' },
     challenge: { title: '{title_ar}', body: '{body_ar}' },
+    ai_handoff: { title: 'حوّل الذكاء الاصطناعي {name} إلى فريقك', body: '{preview}' },
+    ai_review_pending: { title: 'رد ذكاء اصطناعي بانتظار المراجعة', body: '{name}: {preview}' },
+    google_review_new: { title: 'تقييم جديد على جوجل {stars}★', body: '{name}: {preview}' },
+    google_review_negative: { title: 'تقييم سلبي على جوجل ({stars}★)', body: '{name}: {preview}' },
+    portal_ticket_reply: { title: 'رد العميل على التذكرة رقم {number}', body: '{preview}' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -110,6 +123,11 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     delivery_assigned: { title: 'Nouvelles livraisons', body: '{count} arrêt(s) ajouté(s) à votre tournée.' },
     delivery_failed: { title: 'Échec de la livraison n°{number}', body: '{courier} n’a pas pu livrer.' },
     challenge: { title: '{title_fr}', body: '{body_fr}' },
+    ai_handoff: { title: 'L’IA a transféré {name} à votre équipe', body: '{preview}' },
+    ai_review_pending: { title: 'Réponse IA à valider', body: '{name} : {preview}' },
+    google_review_new: { title: 'Nouvel avis Google {stars}★', body: '{name} : {preview}' },
+    google_review_negative: { title: 'Avis Google négatif ({stars}★)', body: '{name} : {preview}' },
+    portal_ticket_reply: { title: 'Réponse du client sur le ticket n°{number}', body: '{preview}' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -133,6 +151,11 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     delivery_assigned: { title: 'Yeni teslimatlar', body: 'Rotanıza {count} teslimat eklendi.' },
     delivery_failed: { title: '#{number} teslimatı başarısız', body: '{courier} teslim edemedi.' },
     challenge: { title: '{title_tr}', body: '{body_tr}' },
+    ai_handoff: { title: 'Yapay zeka {name} sohbetini ekibinize devretti', body: '{preview}' },
+    ai_review_pending: { title: 'Onay bekleyen yapay zeka yanıtı', body: '{name}: {preview}' },
+    google_review_new: { title: 'Yeni {stars}★ Google yorumu', body: '{name}: {preview}' },
+    google_review_negative: { title: 'Olumsuz Google yorumu ({stars}★)', body: '{name}: {preview}' },
+    portal_ticket_reply: { title: 'Müşteri #{number} numaralı talebe yanıt verdi', body: '{preview}' },
   },
 }
 
@@ -162,6 +185,11 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   delivery_assigned: null,
   delivery_failed: 'delivery',
   challenge: 'field_team',
+  ai_handoff: 'inbox',
+  ai_review_pending: 'ai_agent',
+  google_review_new: 'channels',
+  google_review_negative: 'channels',
+  portal_ticket_reply: 'support',
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -187,6 +215,12 @@ const ROUTE: Record<MobilePushKind, string> = {
   delivery_assigned: 'delivery_job',
   delivery_failed: 'delivery_failed',
   challenge: 'challenges',
+  // App builds before these kinds route by `route` only: the inbox / the CRM ticket screen.
+  ai_handoff: 'inbox',
+  ai_review_pending: 'ai_review',
+  google_review_new: 'google_reviews',
+  google_review_negative: 'google_reviews',
+  portal_ticket_reply: 'crm_ticket',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -211,6 +245,11 @@ const PREF: Record<MobilePushKind, string> = {
   delivery_assigned: 'tasks',
   delivery_failed: 'tasks',
   challenge: 'tasks',
+  ai_handoff: 'messages',
+  ai_review_pending: 'messages',
+  google_review_new: 'tasks',
+  google_review_negative: 'tasks',
+  portal_ticket_reply: 'messages',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))

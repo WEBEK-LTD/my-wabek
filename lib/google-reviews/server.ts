@@ -9,6 +9,7 @@
 //   • best-effort attribution to a review request sent by lib/growth
 import { supabaseAdmin } from '@/lib/supabase'
 import { insertCodedNotification } from '@/lib/notification-codes'
+import { sendMobilePush } from '@/lib/mobile-push'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { hasChFeature } from '@/lib/channels/plan'
 import {
@@ -174,6 +175,8 @@ export async function syncAccount(db: DB, c: Connection, opts: { now?: Date } = 
           body: `${params.name} on ${params.place}: ${params.preview}`,
           link: `/dashboard/google-reviews?review=${encodeURIComponent(r.review_id)}`,
         })
+        await sendMobilePush(c.user_id, negative ? 'google_review_negative' : 'google_review_new', { stars: params.stars, name: params.name, preview: params.preview },
+          { review_id: id, ...(typeof patch.ticket_id === 'string' ? { ticket_id: patch.ticket_id } : {}) })
       }
       await db.from('google_reviews').update(patch).eq('id', id)
     }

@@ -11,7 +11,11 @@ import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { api, ApiError } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
-import { cachedConversation, noteConversationRead } from '@/lib/convCache'
+import { cachedConversation, noteConversationRead, rememberConversation } from '@/lib/convCache'
+import { useInboxT } from '@/i18n/inbox'
+import { useInboxAi, useAnnotations, useTranslatePref, type Annotation } from '@/lib/inbox/ai'
+import { channelOf, composerState, isAudio, threadSubject } from '@/lib/inbox/logic'
+import { ChannelBadge, ChannelCounter, ChannelNote, MessageAiExtra, SummarySheet, useAiErrorText, useChannelErrorText } from '@/components/inbox/Bits'
 import { C, F, shadow } from '@/lib/theme'
 import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected } from '@/lib/types'
 import { Avatar, Btn, Empty, Field, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
@@ -22,8 +26,12 @@ import { mediaLabel } from '@/components/ConversationRow'
 const DAY = 24 * 60 * 60 * 1000
 
 export default function Chat() {
-  const { id } = useLocalSearchParams<{ id: string }>()
-  const { t, fmtTime, fmtDate, isRTL } = useI18n()
+  const { id, contact } = useLocalSearchParams<{ id: string; contact?: string }>()
+  const { t, fmtTime, fmtDate, isRTL, lang } = useI18n()
+  const ti = useInboxT()
+  const ai = useInboxAi()
+  const aiErr = useAiErrorText()
+  const channelErr = useChannelErrorText()
   const { me } = useAuth()
   const toast = useToast()
   const errText = useErrorText()
@@ -78,10 +86,22 @@ export default function Chat() {
       { text: t(spam ? 'report_spam' : 'block_contact'), style: 'destructive', onPress: () => void setBlock(true, spam) },
     ])
 
-  // Unknown conversation (e.g. opened from a cold start): back to the list.
+  // Not in the list cache (a notification, a team chat link): find it by its contact.
+  // Nothing to find it by → back to the list.
+  const [looking, setLooking] = useState(!conv)
   useEffect(() => {
-    if (!conv) router.replace('/inbox')
-  }, [conv])
+    if (conv) return
+    const contactId = typeof contact === 'string' && /^[0-9a-f-]{36}$/i.test(contact) ? contact : ''
+    if (!contactId) { router.replace('/inbox'); return }
+    api<{ conversations: Conversation[] }>('/api/inbox', { query: { status: 'all', contact_id: contactId } })
+      .then(r => {
+        const list = r.conversations || []
+        const found = list.find(c => c.id === id) || list[0]
+        if (found) { rememberConversation(found); setConv(found) } else router.replace('/inbox')
+      })
+      .catch(() => router.replace('/inbox'))
+      .finally(() => setLooking(false))
+  }, [conv, contact, id])
 
   useEffect(() => {
     if (!conv?.instance_id) return
@@ -133,8 +153,66 @@ export default function Chat() {
     if (!first && focused.current) markRead()
   }, [lastInboundId, markRead])
   const cloud = isCloud(instance)
-  const windowClosed = cloud && (!lastInbound || Date.now() - new Date(lastInbound.created_at).getTime() > DAY)
-  const numberDown = !!instance && !isConnected(instance.status)
+  const windowClosed = !channelConv && cloud && (!lastInbound || Date.now() - new Date(lastInbound.created_at).getTime() > DAY)
+  const numberDown = !channelConv && !!instance && !isConnected(instance.status)
+  // Instagram / Messenger / Telegram / SMS / email: per-channel limits and Meta's reply window.
+  const channel = conv ? channelOf(conv) : 'whatsapp'
+  const chState = channelConv ? composerState(channel, text, lastInbound?.created_at) : null
+  const chBlocked = !!chState?.blocked
+  const subject = channel === 'email' ? threadSubject(messages || []) : null
+
+  // CRM AI: transcripts / translations under the bubbles, the translation switch.
+  const { pref: trPref, set: setTrPref } = useTranslatePref(conv?.contact_id, ai.translation)
+  const translating = ai.translation && !!trPref?.enabled
+  const [annNonce, setAnnNonce] = useState(0)
+  const annIds = useMemo(() => (messages || []).filter(m => (ai.transcription && isAudio(m)) || translating || m.direction === 'outbound').map(m => m.id), [messages, ai.transcription, translating])
+  const annotations = useAnnotations(annIds, ai.transcription || ai.translation, annNonce)
+  const [transcribing, setTranscribing] = useState<string | null>(null)
+  const [summaryOpen, setSummaryOpen] = useState(false)
+
+  const transcribe = async (messageId: string) => {
+    setTranscribing(messageId)
+    try {
+      await api('/api/ai-crm/transcribe', { method: 'POST', body: { message_id: messageId } })
+      setAnnNonce(n => n + 1)
+    } catch (e) {
+      toast(aiErr(e), 'error')
+      setAnnNonce(n => n + 1)
+    } finally {
+      setTranscribing(null)
+    }
+  }
+
+  // Live translation: inbound texts without a translation in my language get one.
+  const asked = useRef(new Set<string>())
+  useEffect(() => {
+    if (!translating) return
+    const ids = (messages || []).filter(m => m.direction === 'inbound' && !m.id.startsWith('local-') && !isAudio(m) && !!(m.content || '').trim() && !/^\[[a-z]+\]$/i.test((m.content || '').trim())
+      && !(annotations[m.id]?.translation && annotations[m.id]?.translation_lang === lang) && !asked.current.has(m.id)).slice(-20).map(m => m.id)
+    if (!ids.length) return
+    ids.forEach(i => asked.current.add(i))
+    api('/api/ai-crm/translate', { method: 'POST', body: { mode: 'inbound', message_ids: ids, target: lang } })
+      .then(() => setAnnNonce(n => n + 1))
+      .catch(e => toast(aiErr(e), 'error'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [translating, messages, annotations, lang])
+
+  const toggleTranslate = async () => {
+    try {
+      const r = await setTrPref(!translating)
+      toast(ti(r?.enabled ? 'ib_translate_on' : 'ib_translate_off'))
+      if (r?.enabled && !r.customer_lang) toast(ti('ib_translate_unknown'))
+    } catch (e) {
+      toast(aiErr(e), 'error')
+    }
+  }
+
+  /** With live translation on, my reply goes out in the customer's language (original kept as a note). */
+  const prepareOutgoing = async (body: string): Promise<{ text: string; original?: string; lang?: string }> => {
+    if (!translating || !conv || !trPref?.customer_lang) return { text: body }
+    const r = await api<{ text: string; lang: string }>('/api/ai-crm/translate', { method: 'POST', body: { mode: 'outbound', contact_id: conv.contact_id, text: body } })
+    return r.text && r.lang !== lang ? { text: r.text, original: body, lang: r.lang } : { text: body }
+  }
 
   const send = async (payload: Record<string, unknown>, optimistic?: string) => {
     if (channelConv && conv) return sendOnChannel(payload, optimistic)
@@ -145,10 +223,10 @@ export default function Chat() {
     if (temp) setMessages(m => [...(m || []), temp])
     setSending(true)
     try {
-      await api('/api/whatsapp/chat-send', { method: 'POST', body: { instance_id: conv.instance_id, to: phone, contact_id: conv.contact_id, ...payload } })
+      const r = await api<{ wa_message_id?: string }>('/api/whatsapp/chat-send', { method: 'POST', body: { instance_id: conv.instance_id, to: phone, contact_id: conv.contact_id, ...payload } })
       if (temp) setMessages(m => (m || []).filter(x => x.id !== temp.id))
       await load()
-      return true
+      return r.wa_message_id || true
     } catch (e) {
       if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
       toast(e instanceof ApiError && e.code === 'templates_cloud_only' ? t('error_generic') : errText(e), 'error')
@@ -173,7 +251,7 @@ export default function Chat() {
       return true
     } catch (e) {
       if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
-      toast(errText(e), 'error')
+      toast(channelErr(e), 'error')
       return false
     } finally {
       setSending(false)
@@ -185,8 +263,20 @@ export default function Chat() {
     if (!body) return
     setText('')
     setSuggestion(null)
-    const ok = await send({ text: body }, body)
-    if (!ok) setText(body)
+    let out: { text: string; original?: string; lang?: string } = { text: body }
+    try {
+      out = await prepareOutgoing(body)
+    } catch (e) {
+      toast(aiErr(e), 'error')
+      setText(body)
+      return
+    }
+    const ok = await send({ text: out.text }, out.text)
+    if (!ok) { setText(body); return }
+    if (out.original && typeof ok === 'string') {
+      api('/api/ai-crm/annotations', { method: 'POST', body: { wa_message_id: ok, original: out.original, original_lang: lang, translation_lang: out.lang } })
+        .then(() => setAnnNonce(n => n + 1)).catch(() => {})
+    }
   }
 
   const attach = async (kind: 'image' | 'document') => {
@@ -245,7 +335,9 @@ export default function Chat() {
       const r = await api<{ suggestion?: string }>('/api/ai/suggest', { method: 'POST', body: { conversation_id: conv.id } })
       if (r.suggestion) setSuggestion(r.suggestion.trim())
     } catch (e) {
-      toast(errText(e), 'error')
+      if (e instanceof ApiError && e.code === 'no_inbound') toast(ti('ib_suggest_none'))
+      else if (e instanceof ApiError && e.status === 403 && e.data.upgrade_required === true) toast(ti('ib_upgrade_ai'), 'error')
+      else toast(aiErr(e), 'error')
     } finally {
       setSuggesting(false)
     }
@@ -266,6 +358,8 @@ export default function Chat() {
     if (!conv) return
     const mine = conv.assigned_to === me?.id
     const items: { label: string; run: () => void; destructive?: boolean }[] = [
+      ...(ai.summary ? [{ label: ti('ib_summary_title'), run: () => setSummaryOpen(true) }] : []),
+      ...(ai.translation && trPref ? [{ label: ti(translating ? 'ib_translate_off' : 'ib_translate_on'), run: () => void toggleTranslate() }] : []),
       { label: t('remind_me'), run: () => remindMe({ contactId: conv.contact_id, contactName, conversationId: conv.id }) },
       { label: t('task_new'), run: () => router.push({ pathname: '/task-new', params: { contact_id: conv.contact_id, contact_name: contactName, conversation_id: conv.id } }) },
       { label: t('customer_profile'), run: () => router.push(`/contact/${conv.contact_id}`) },
@@ -286,7 +380,7 @@ export default function Chat() {
     }
   }
 
-  if (!conv) return null
+  if (!conv) return looking ? <SafeAreaView style={{ flex: 1, backgroundColor: C.lineSoft }}><Loader /></SafeAreaView> : null
 
   const data = messages || []
   return (
@@ -297,17 +391,25 @@ export default function Chat() {
         <View style={{ flex: 1, minWidth: 0 }}>
           <T w="semibold" size={15.5} numberOfLines={1}>{contactName}</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {instance ? (
+            {channelConv ? <ChannelBadge channel={channel} label={conv.channel_account?.name} small /> : instance ? (
               <View style={{ height: 16, paddingHorizontal: 5, borderRadius: 5, backgroundColor: cloud ? C.blueBg : C.chip, justifyContent: 'center' }}>
                 <T w="bold" size={9.5} color={cloud ? C.blue : C.chipInk} style={{ lineHeight: 13 }}>{cloud ? t('type_cloud') : t('type_web')}</T>
               </View>
             ) : null}
-            <Ltr size={12} color={C.muted} numberOfLines={1}>{fmtPhone(phone)}</Ltr>
+            <Ltr size={12} color={C.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{channelConv ? (conv.channel_identity?.username ? `@${conv.channel_identity.username}` : '') : fmtPhone(phone)}</Ltr>
+            {translating ? <Icon name="globe" size={13} color={C.chipInk} /> : null}
           </View>
         </View>
         <IconBtn name="more" label={t('chat_options')} size={40} onPress={options} />
       </View>
 
+      {subject ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: C.surface, borderBottomWidth: 1, borderBottomColor: C.line }}>
+          <Icon name="mail" size={15} color={C.muted} />
+          <T size={12} color={C.muted}>{ti('ib_subject')}</T>
+          <T w="semibold" size={13} numberOfLines={1} style={{ flex: 1 }} selectable>{subject}</T>
+        </View>
+      ) : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
         {messages === null ? (
           loadError ? <Empty icon="alert" title={errText(loadError)} action={{ label: t('retry'), onPress: () => void load() }} /> : <Loader />
@@ -333,7 +435,7 @@ export default function Chat() {
                       <T size={11.5} color={C.muted}>{new Date(item.created_at).toDateString() === new Date().toDateString() ? t('today') : fmtDate(item.created_at)}</T>
                     </View>
                   ) : null}
-                  <Bubble m={item} time={fmtTime(item.created_at)} onRetry={item.local === 'failed' ? () => { setMessages(ms => (ms || []).filter(x => x.id !== item.id)); void send({ text: item.content }, item.content || '') } : undefined} />
+                  <Bubble m={item} time={fmtTime(item.created_at)} ann={annotations[item.id]} canTranscribe={ai.transcription} translating={translating} transcribing={transcribing === item.id} onTranscribe={() => void transcribe(item.id)} onRetry={item.local === 'failed' ? () => { setMessages(ms => (ms || []).filter(x => x.id !== item.id)); void send({ text: item.content }, item.content || '') } : undefined} />
                 </>
               )
             }}
@@ -370,29 +472,52 @@ export default function Chat() {
           </View>
         ) : null}
 
+        {chState ? <ChannelNote state={chState} emailFrom={conv.channel_account?.name} /> : null}
+        {translating && trPref?.customer_lang && trPref.customer_lang !== lang ? (
+          <View style={{ marginHorizontal: 12, marginBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="globe" size={13} color={C.chipInk} />
+            <T size={12} color={C.chipInk} style={{ flex: 1 }}>{ti('ib_translating_send', { lang: trPref.customer_lang.toUpperCase() })}</T>
+          </View>
+        ) : null}
+
         {windowClosed ? (
           <View style={{ marginHorizontal: 12, marginBottom: 6, padding: 12, borderRadius: 16, backgroundColor: C.warningBg, gap: 10 }}>
             <T size={13} color={C.warning}>{t('window_closed')}</T>
             <Btn title={t('send_template')} icon="template" size="sm" variant="dark" onPress={() => setTplOpen(true)} style={{ alignSelf: 'flex-start' }} />
           </View>
         ) : (
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
-            <Pressable accessibilityRole="button" onPress={suggest} disabled={suggesting} style={{ height: 32, paddingHorizontal: 10, borderRadius: 16, backgroundColor: C.surface, borderWidth: 1, borderColor: '#BFE6DF', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Icon name="sparkle" size={13} color={C.chipInk} stroke={2.2} />
-              <T w="semibold" size={12} color={C.chipInk}>{suggesting ? t('ai_thinking') : t('suggest_reply')}</T>
-            </Pressable>
-            {cloud ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
+            {ai.suggest && !chBlocked ? (
+              <Pressable accessibilityRole="button" onPress={suggest} disabled={suggesting} style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: C.surface, borderWidth: 1, borderColor: '#BFE6DF', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Icon name="sparkle" size={13} color={C.chipInk} stroke={2.2} />
+                <T w="semibold" size={12} color={C.chipInk}>{suggesting ? t('ai_thinking') : t('suggest_reply')}</T>
+              </Pressable>
+            ) : null}
+            {ai.summary ? (
+              <Pressable accessibilityRole="button" onPress={() => setSummaryOpen(true)} style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Icon name="note" size={13} color={C.ink} />
+                <T size={12}>{ti('ib_summary')}</T>
+              </Pressable>
+            ) : null}
+            {ai.translation && trPref ? (
+              <Pressable accessibilityRole="switch" accessibilityState={{ checked: translating }} onPress={() => void toggleTranslate()} style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: translating ? C.chip : C.surface, borderWidth: 1, borderColor: translating ? '#BFE6DF' : C.line, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Icon name="globe" size={13} color={translating ? C.chipInk : C.ink} />
+                <T w={translating ? 'semibold' : 'regular'} size={12} color={translating ? C.chipInk : C.ink}>{ti('ib_translate')}</T>
+              </Pressable>
+            ) : null}
+            {cloud && !channelConv ? (
               <Pressable accessibilityRole="button" onPress={() => setTplOpen(true)} style={{ height: 32, paddingHorizontal: 10, borderRadius: 16, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Icon name="template" size={13} color={C.ink} />
                 <T size={12}>{t('send_template')}</T>
               </Pressable>
             ) : null}
-          </View>
+          </ScrollView>
         )}
+        {chState ? <ChannelCounter state={chState} /> : null}
 
         <SafeAreaView edges={['bottom']} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 10 }}>
           <View style={{ flex: 1, minHeight: 50, borderRadius: 25, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 6 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('attach')} onPress={openAttach} disabled={windowClosed || numberDown} style={{ width: 40, height: 48, alignItems: 'center', justifyContent: 'center', opacity: windowClosed || numberDown ? 0.4 : 1 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('attach')} onPress={openAttach} disabled={windowClosed || numberDown || chBlocked || (!!chState && !chState.attachments)} style={{ width: 40, height: 48, alignItems: 'center', justifyContent: 'center', opacity: windowClosed || numberDown || chBlocked || (!!chState && !chState.attachments) ? 0.4 : 1 }}>
               <Icon name="attach" size={20} color={C.muted} />
             </Pressable>
             <TextInput
@@ -401,7 +526,7 @@ export default function Chat() {
               placeholder={t('type_message')}
               placeholderTextColor="#8AA0A2"
               multiline
-              editable={!windowClosed && !numberDown}
+              editable={!windowClosed && !numberDown && chState?.window?.mode !== 'closed'}
               accessibilityLabel={t('type_message')}
               style={[{ flex: 1, minHeight: 48, maxHeight: 130, paddingVertical: 13, fontFamily: F.regular, fontSize: 15, color: C.ink }, Platform.OS === 'web' ? { textAlign: isRTL ? 'right' : 'left', outlineStyle: 'none' } as object : null]}
             />
@@ -410,8 +535,8 @@ export default function Chat() {
             accessibilityRole="button"
             accessibilityLabel={t('send')}
             onPress={sendText}
-            disabled={!text.trim() || sending || windowClosed || numberDown}
-            style={[{ width: 50, height: 50, borderRadius: 25, overflow: 'hidden', opacity: !text.trim() || windowClosed || numberDown ? 0.5 : 1 }, shadow.glow]}
+            disabled={!text.trim() || sending || windowClosed || numberDown || chBlocked}
+            style={[{ width: 50, height: 50, borderRadius: 25, overflow: 'hidden', opacity: !text.trim() || windowClosed || numberDown || chBlocked ? 0.5 : 1 }, shadow.glow]}
           >
             <LinearGradient colors={[C.teal, C.deep2]} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="send" size={20} color="#FFFFFF" />
@@ -420,6 +545,7 @@ export default function Chat() {
         </SafeAreaView>
       </KeyboardAvoidingView>
 
+      {summaryOpen ? <SummarySheet contactId={conv.contact_id} instanceId={conv.instance_id} onClose={() => setSummaryOpen(false)} /> : null}
       {tplOpen && conv.instance_id ? (
         <TemplateSheet
           instanceId={conv.instance_id}
@@ -434,7 +560,7 @@ export default function Chat() {
   )
 }
 
-function Bubble({ m, time, onRetry }: { m: Message; time: string; onRetry?: () => void }) {
+function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribing, onTranscribe }: { m: Message; time: string; onRetry?: () => void; ann?: Annotation; canTranscribe: boolean; translating: boolean; transcribing: boolean; onTranscribe: () => void }) {
   const { t } = useI18n()
   const out = m.direction === 'outbound'
   const ml = mediaLabel(m.type)
@@ -450,6 +576,7 @@ function Bubble({ m, time, onRetry }: { m: Message; time: string; onRetry?: () =
         </Pressable>
       ) : null}
       {m.content ? <T size={14.5} color={out ? '#FFFFFF' : C.ink} selectable>{m.content}</T> : null}
+      <MessageAiExtra out={out} audio={isAudio(m)} ann={ann} canTranscribe={canTranscribe && !m.local} busy={transcribing} onTranscribe={onTranscribe} translating={translating} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
         <Ltr size={10.5} color={out ? 'rgba(255,255,255,0.8)' : C.muted}>{time}</Ltr>
         {out ? <Ticks status={m.local === 'sending' ? 'sent' : m.status || 'sent'} color="rgba(255,255,255,0.85)" /> : null}

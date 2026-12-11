@@ -897,6 +897,14 @@ const ar: { [K in keyof typeof en]: string } = {
   courier_r_no_cash: 'لا يتوفر المبلغ مع العميل',
   courier_r_damaged: 'المنتج تالف',
   courier_r_other: 'سبب آخر',
+  // Inbox track (M1): CRM hub cards
+  hub_team_chat: 'دردشة الفريق',
+  hub_team_chat_sub: 'القنوات والرسائل المباشرة والإشارات',
+  hub_ai_review: 'ردود الذكاء الاصطناعي للمراجعة',
+  hub_ai_review_sub: 'وافق أو عدّل أو ارفض قبل الإرسال',
+  hub_wa_groups: 'المجموعات والقنوات',
+  hub_wa_groups_sub: 'مجموعات واتساب وتحديثات القنوات',
+  hub_n_unread: '{n} غير مقروءة',
 }
 
 export default ar

@@ -3,6 +3,7 @@ import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
 import { api } from './api'
 import { getItem, setItem, removeItem, KEYS } from './storage'
+import { inboxPushRoute } from './inbox/logic'
 
 export type PushPrefs = { messages: boolean; numbers: boolean; campaigns: boolean }
 
@@ -87,6 +88,9 @@ export function routeForNotification(data: Record<string, unknown> | undefined):
   const route = typeof data?.route === 'string' ? data.route : ''
   const ticket = typeof data?.ticket_id === 'string' ? data.ticket_id : ''
   const contact = typeof data?.contact_id === 'string' ? data.contact_id : ''
+  // Inbox, CRM AI, team chat and kinds whose screen lives elsewhere (lib/inbox/logic.ts).
+  const inbox = inboxPushRoute(data)
+  if (inbox) return inbox
   const crm = crmRoute(data)
   if (crm) return crm
   switch (route) {
@@ -99,7 +103,9 @@ export function routeForNotification(data: Record<string, unknown> | undefined):
     case 'admin_support': return ticket ? `/admin/ticket/${ticket}` : '/admin'
     case 'admin_users': return '/admin'
     case 'challenges': return '/challenges'
-    default: return null
+    case 'delivery_job': return '/courier'
+    // A route this build has no screen for (a newer server): the CRM hub, never a dead end.
+    default: return route ? '/crm' : null
   }
 }
 

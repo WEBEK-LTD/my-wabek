@@ -912,6 +912,14 @@ const en = {
   courier_r_no_cash: 'Customer had no cash',
   courier_r_damaged: 'Item damaged',
   courier_r_other: 'Other',
+  // Inbox track (M1): CRM hub cards
+  hub_team_chat: 'Team chat',
+  hub_team_chat_sub: 'Channels, direct messages, mentions',
+  hub_ai_review: 'AI replies to review',
+  hub_ai_review_sub: 'Approve, edit or reject before sending',
+  hub_wa_groups: 'Groups & Channels',
+  hub_wa_groups_sub: 'WhatsApp groups and Channel updates',
+  hub_n_unread: '{n} unread',
 } as const
 
 export default en

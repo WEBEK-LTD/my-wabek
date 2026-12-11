@@ -18,6 +18,7 @@ import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { anyKeywordMatches, isMediaPlaceholder, splitList } from '@/lib/bot-text'
 import { insertCodedNotification } from '@/lib/notification-codes'
+import { sendMobilePush } from '@/lib/mobile-push'
 import { kbForMessage, finishKbAnswer } from '@/lib/crm-support/kb'
 import { rankArticles } from '@/lib/crm-support/kb-search'
 import {
@@ -168,6 +169,8 @@ export async function runAgentTurn(p: {
       userId: p.userId, type: 'info', code: 'ai_review_pending', params: { name: c.name || p.contactName || `+${p.from}` },
       title: 'AI reply waiting for review', body: `${c.name || p.contactName || p.from}: ${excerpt.slice(0, 120)}`, link: '/dashboard/ai-agent?tab=review',
     })
+    // Mobile app: owner + members who may review (ai_agent) and use this number.
+    await sendMobilePush(p.userId, 'ai_review_pending', { name: c.name || p.contactName || `+${p.from}`, preview: excerpt.slice(0, 120) }, p.contactId ? { contact_id: p.contactId } : {}, { instanceId: p.instanceId })
     return { handled: true, sent: false }
   }
 
@@ -220,6 +223,9 @@ async function handoff(
     userId: p.userId, type: 'warning', code: 'ai_handoff', params: { name: who, reason },
     title: '👤 AI agent handed a conversation to your team', body: `${who}: ${p.message.slice(0, 120)}`, link: `/dashboard/chat?contact=${p.contactId}`,
   })
+  // Mobile app: opens the conversation (owner + inbox members of this number).
+  await sendMobilePush(p.userId, 'ai_handoff', { name: who, preview: p.message.slice(0, 120) },
+    { contact_id: p.contactId, ...(conv ? { conversation_id: (conv as { id: string }).id } : {}) }, { instanceId: cfg.instance_id })
 }
 
 // ── Context ───────────────────────────────────────────────────────────────────
