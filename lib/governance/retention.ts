@@ -66,8 +66,11 @@ export async function applyRetention(ownerId: string, target: RetentionTarget, d
   return deleted
 }
 
-/** Cron: runs enabled, confirmed policies (each at most once a day). */
-export async function runRetention(now = new Date(), maxPolicies = 10): Promise<{ policies: number; deleted: number }> {
+/**
+ * Cron: runs enabled, confirmed policies (each at most once a day once caught
+ * up; a large backlog is worked off a slice per hourly run).
+ */
+export async function runRetention(now = new Date(), maxPolicies = 5, maxRowsPerPolicy = 2000): Promise<{ policies: number; deleted: number }> {
   const db = supabaseAdmin()
   const dayAgo = new Date(now.getTime() - 23 * 3600_000).toISOString()
   const { data, error } = await db.from('retention_policies').select('id, user_id, target, days')
@@ -79,10 +82,11 @@ export async function runRetention(now = new Date(), maxPolicies = 10): Promise<
     // Plan no longer includes it → the policy pauses (nothing is deleted).
     if (!(await govPlanOf(p.user_id)).allow_retention_policies) continue
     try {
-      const n = await applyRetention(p.user_id, p.target, p.days, { now })
+      const n = await applyRetention(p.user_id, p.target, p.days, { now, max: maxRowsPerPolicy })
       deleted += n
       policies++
-      await db.from('retention_policies').update({ last_run_at: now.toISOString(), last_deleted: n }).eq('id', p.id)
+      // More left (a large backlog) → no last_run_at, so the next hourly run continues.
+      await db.from('retention_policies').update(n < maxRowsPerPolicy ? { last_run_at: now.toISOString(), last_deleted: n } : { last_deleted: n }).eq('id', p.id)
     } catch (e) {
       console.error('[retention] policy failed:', p.id, e instanceof Error ? e.message : e)
     }

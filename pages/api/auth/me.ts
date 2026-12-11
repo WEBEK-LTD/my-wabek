@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth } from '@/lib/auth'
+import { requireAuth, getAuthUser } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 
@@ -82,6 +82,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'POST') {
+    // Sign-out also ends this session in the session list (governance; best effort).
+    try {
+      const r = await getAuthUser(req)
+      if (r.ok && r.payload.sid) {
+        const { revokeSessions } = await import('@/lib/governance/sessions')
+        const who = r.payload.actualUserId || r.payload.userId
+        await revokeSessions({ ids: [r.payload.sid], userId: who, by: who })
+      }
+    } catch { /* the cookie is cleared either way */ }
     res.setHeader('Set-Cookie', `wabek_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
     return res.status(200).json({ success: true })
   }

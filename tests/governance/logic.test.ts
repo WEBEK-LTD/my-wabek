@@ -104,6 +104,7 @@ test('audit diff keeps only changed fields and redacts secrets', () => {
   assert.deepEqual(d.before, { title: 'A', api_key: '[redacted]' })
   assert.deepEqual(auditDiff({ a: 1 }, { a: 1 }), { before: null, after: null, changed: [] })
   assert.deepEqual(auditDiff({ a: 1, b: 2 }, { b: 3 }).changed, ['b'], 'a partial "after" is a patch')
+  assert.deepEqual(auditDiff({ a: 1 }, { a: 2, contact: { id: 'x' } }).changed, ['a'], 'joined objects in the answer are not changes')
   assert.equal(auditDiff(null, { a: 1 }).before, null)
   assert.deepEqual(redact({ password_hash: 'x', note: 'n'.repeat(3000) })!.password_hash, '[redacted]')
   assert.ok(String(redact({ note: 'n'.repeat(3000) })!.note).length < 2100)

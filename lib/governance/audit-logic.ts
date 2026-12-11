@@ -62,6 +62,7 @@ export function auditDiff(
   for (const k of keys) {
     if (IGNORED.has(k)) continue
     if (!(k in after)) continue // partial "after" (a patch): untouched keys are not changes
+    if (!(k in before)) continue // fields the API adds to its answer (joined objects), not stored columns
     if (JSON.stringify(before[k] ?? null) === JSON.stringify(after[k] ?? null)) continue
     changed.push(k)
     b[k] = before[k] ?? null
