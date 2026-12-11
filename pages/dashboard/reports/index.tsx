@@ -120,7 +120,7 @@ export default function SalesReportsPage() {
 
             {tab === 'overview' && (
               <div id="rpt-panel-overview" role="tabpanel" aria-labelledby="rpt-tab-overview" className="flex flex-col gap-6">
-                <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 min-[460px]:grid-cols-2 sm:gap-3.5 lg:grid-cols-3">
                   <StatCard loading={loading} label={t('k_revenue')} icon={CurrencyDollarIcon} value={f.money(k?.revenue.value, cur, true)} trend={trend(k?.revenue)} trendLabel={trendLabel}
                     sparkline={series.length > 1 ? series.map(s => s.value) : undefined} />
                   <StatCard loading={loading} label={t('k_won')} icon={TrophyIcon} value={f.num(k?.deals_won.value ?? 0)} trend={trend(k?.deals_won)} trendLabel={trendLabel} />
@@ -167,14 +167,14 @@ export default function SalesReportsPage() {
                           {loading ? <Skeleton className="h-48" /> : r.pipeline.open_count === 0 ? (
                             <p className="py-6 text-center text-sm text-muted">{t('forecast_empty')}</p>
                           ) : (
-                            <Table minWidth={360} dense caption={t('forecast_title')}>
-                              <THead><TR><TH>{t('col_close')}</TH><TH align="end">{t('col_deals')}</TH><TH align="end">{t('col_value')}</TH><TH align="end">{t('col_weighted')}</TH></TR></THead>
+                            <Table minWidth={280} dense caption={t('forecast_title')}>
+                              <THead><TR><TH>{t('col_close')}</TH><TH align="end">{t('col_deals')}</TH><TH align="end" className="hidden sm:table-cell">{t('col_value')}</TH><TH align="end">{t('col_weighted')}</TH></TR></THead>
                               <TBody>
                                 {r.pipeline.forecast.filter(m => m.count > 0).map(m => (
                                   <TR key={m.month}>
                                     <TD className={cn('font-medium', m.month === 'overdue' ? 'text-danger' : 'text-ink')}>{forecastLabel(m.month)}</TD>
                                     <TD align="end" className="tabular">{f.num(m.count)}</TD>
-                                    <TD align="end" className="tabular">{f.money(m.value, cur, true)}</TD>
+                                    <TD align="end" className="tabular hidden sm:table-cell">{f.money(m.value, cur, true)}</TD>
                                     <TD align="end" className="tabular font-semibold text-ink">{f.money(m.weighted, cur, true)}</TD>
                                   </TR>
                                 ))}
@@ -291,7 +291,7 @@ export default function SalesReportsPage() {
 
             {tab === 'team' && (advanced || loading) && (
               <div id="rpt-panel-team" role="tabpanel" aria-labelledby="rpt-tab-team" className="flex flex-col gap-5">
-                <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 min-[460px]:grid-cols-2 sm:gap-3.5 lg:grid-cols-4">
                   <StatCard loading={loading} label={t('k_response')} icon={ClockIcon} value={f.minutes(r?.team_response?.avg_response_min)} sub={r?.team_response ? t('k_response_sub', { n: f.minutes(r.team_response.median_response_min) }) : undefined} />
                   <StatCard loading={loading} label={t('k_answered')} icon={UserGroupIcon} value={f.num(r?.team_response?.answered ?? 0)} sub={r?.team_response?.unanswered ? t('k_unanswered', { n: f.num(r.team_response.unanswered) }) : undefined} subTone="warning" />
                   <StatCard loading={loading} label={t('k_csat')} icon={FaceSmileIcon} value={f.pct(r?.csat?.csat_pct)} sub={r?.csat?.answers ? t('k_csat_sub', { n: f.num(r.csat.answers) }) : t('k_csat_none')} href="/dashboard/csat" />

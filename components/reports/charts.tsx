@@ -2,7 +2,7 @@
 // both surfaces (light #FFFFFF, dark #062A2E — 6 slots, ΔE ≥ 8 between
 // neighbours; a 7th series folds into "Other"), horizontal bars, columns and a
 // funnel. Plain HTML/SVG, no dependencies. Values always print in text inks.
-import React, { useEffect, useId, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { cn, Donut } from '@/components/ui'
 
 export const PALETTE_LIGHT = ['#0E9AA2', '#F47230', '#257DE0', '#F2A600', '#6A4CE2', '#EE7FAC'] as const
@@ -77,11 +77,21 @@ export interface Column { key: string; label: string; value: number; display: st
 export function Columns({ cols, height = 200, ariaLabel, currentLabel, previousLabel }: { cols: Column[]; height?: number; ariaLabel: string; currentLabel?: string; previousLabel?: string }) {
   const { colors, previous } = usePalette()
   const [hover, setHover] = useState<number | null>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [boxW, setBoxW] = useState(800)
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setBoxW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const max = Math.max(1, ...cols.flatMap(c => [c.value, c.prev ?? 0]))
-  const step = Math.max(1, Math.ceil(cols.length / 8))
+  // About one axis label per 90px so labels never collide.
+  const step = Math.max(1, Math.ceil(cols.length / Math.max(2, Math.floor(boxW / 90))))
   const hasPrev = cols.some(c => c.prev !== undefined && c.prev !== null)
   return (
-    <div className="w-full" dir="ltr">
+    <div className="w-full" dir="ltr" ref={boxRef}>
       {hasPrev && currentLabel && previousLabel && (
         <ul className="mb-3 flex flex-wrap justify-end gap-4 text-[13px] text-muted" dir="auto">
           <li className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: colors[0] }} aria-hidden="true" />{currentLabel}</li>
