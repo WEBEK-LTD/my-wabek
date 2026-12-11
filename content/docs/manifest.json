@@ -160,6 +160,13 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/voice-video",
+          "title_ar": "المساعد الهاتفي والفيديوهات المخصّصة",
+          "title_en": "AI phone bot and personalised videos",
+          "file_ar": "ar/guides/voice-video.md",
+          "file_en": "en/guides/voice-video.md"
         }
       ]
     },
@@ -421,6 +428,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/voice-video",
+          "title_ar": "المكالمات وفيديوهات الذكاء الاصطناعي",
+          "title_en": "Phone calls and AI videos",
+          "file_ar": "ar/api/voice-video.md",
+          "file_en": "en/api/voice-video.md"
         }
       ]
     },
