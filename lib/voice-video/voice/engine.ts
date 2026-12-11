@@ -50,6 +50,8 @@ export interface Begin { call: CallRow; opening: Opening; line: string; existing
 /** A new inbound call: decides the opening (bot / voicemail / forward / unavailable) and stores the call. */
 export async function beginCall(db: DB, n: NumberRow, p: { provider: 'twilio' | 'vonage'; providerCallId: string; from: string; to: string }): Promise<Begin> {
   const lang = spokenLang(callLang(n))
+  // The provider reached us: the number is wired to WABEK (Vonage URLs are pasted by hand).
+  if (!n.webhook_configured_at) void db.from('voice_numbers').update({ webhook_configured_at: new Date().toISOString() }).eq('id', n.id).then(() => undefined, () => undefined)
   const existing = await callByProviderId(db, p.provider, p.providerCallId)
   const [settings, access] = await Promise.all([loadSettings(db, n.user_id), planAccess(n.user_id)])
   const left = existing ? Number(existing.state?.minutes_left_at_start ?? Infinity) : await minutesLeft(db, n.user_id, access, settings)

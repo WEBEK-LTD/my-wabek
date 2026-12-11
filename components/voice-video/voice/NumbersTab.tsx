@@ -43,7 +43,6 @@ export function NumbersTab({ o, q, canEdit, onNew, onEdit }: {
   if (q.isError) return <Card><LoadError onRetry={() => q.refetch()} /></Card>
   const list = q.data?.numbers || []
   const limit = q.data?.limit ?? o.access.maxNumbers
-  const full = limit >= 0 && list.length >= limit
 
   if (!list.length) {
     return <EmptyState variant="card" icon={PhoneIcon} title={t('numbers_empty_title')} description={t('numbers_empty_desc')}
@@ -52,13 +51,10 @@ export function NumbersTab({ o, q, canEdit, onNew, onEdit }: {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted">{t('numbers_limit', { used: fmtNumber(list.length), max: limit < 0 ? tc('unlimited') : fmtNumber(limit) })}</p>
-        {canEdit && <Button size="sm" variant="secondary" icon={PlusIcon} disabled={full} onClick={onNew}>{t('add_number')}</Button>}
-      </div>
+      <p className="text-sm text-muted">{t('numbers_limit', { used: fmtNumber(list.length), max: limit < 0 ? tc('unlimited') : fmtNumber(limit) })}</p>
       <div className="grid gap-3 lg:grid-cols-2">
         {list.map(n => {
-          const configured = n.provider === 'vonage' || !!n.webhook_configured_at
+          const configured = !!n.webhook_configured_at
           return (
             <Card key={n.id} className="flex flex-col gap-4">
               <div className="flex items-start justify-between gap-3">
