@@ -1,5 +1,4 @@
-// Horizontal milestone tracker (branded app: requested → building → in review → live;
-// migration: requested → scheduled → in progress → review → done).
+// Horizontal milestone tracker (migration: requested → scheduled → in progress → review → done).
 import { CheckIcon, ExclamationTriangleIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/components/ui'
 

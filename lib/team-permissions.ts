@@ -301,6 +301,5 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.marketing.voice_video = 'edit'
 PRESET_MAPS.support.voice_video = 'view'
-// ── CRM migration service (#130) and the branded mobile app (#124, owner-only) ──
+// ── CRM migration service (#130) ──
 HREF_GROUPS['/dashboard/crm/migration'] = 'migration'
-OWNER_ONLY_HREFS.push('/dashboard/brand-app')

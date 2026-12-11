@@ -2,7 +2,6 @@
 // 3-day free trial; every purchase is verified by WABEK's server
 // (pages/api/mobile/iap/verify.ts) before the transaction is finished.
 import { Platform } from 'react-native'
-import { BRAND } from './brand'
 import { api } from './api'
 
 type IapModule = typeof import('expo-iap')
@@ -17,8 +16,7 @@ export type IapProduct = {
 
 // Web preview only: tooling (store screenshots) can inject a fake store as globalThis.__WABEK_IAP_MOCK__.
 const webMock = Platform.OS === 'web' ? ((globalThis as { __WABEK_IAP_MOCK__?: unknown }).__WABEK_IAP_MOCK__ as IapModule | undefined) : undefined
-// White-label builds never sell WABEK's App Store subscriptions (their bundle has no such products).
-export const iapSupported = (Platform.OS === 'ios' && !(BRAND && !BRAND.features.iap)) || !!webMock
+export const iapSupported = Platform.OS === 'ios' || !!webMock
 
 let mod: IapModule | null = webMock || null
 function iap(): IapModule {

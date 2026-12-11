@@ -10,7 +10,6 @@ import { LangSwitch, Dots, DeepBackdrop } from '@/components/Onboard'
 import { Icon, Ticks } from '@/components/Icon'
 import { Floating, Rise, TypingDots } from '@/components/Floating'
 import { C, shadow } from '@/lib/theme'
-import { APP_NAME } from '@/lib/brand'
 
 export default function Welcome() {
   const { t } = useI18n()
@@ -22,7 +21,7 @@ export default function Welcome() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24, paddingTop: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <LogoTile size={44} ring={false} />
-              <T w="bold" size={18} color={C.onDeep} style={{ letterSpacing: 2, writingDirection: 'ltr' }}>{APP_NAME}</T>
+              <T w="bold" size={18} color={C.onDeep} style={{ letterSpacing: 2, writingDirection: 'ltr' }}>WABEK</T>
             </View>
             <LangSwitch />
           </View>

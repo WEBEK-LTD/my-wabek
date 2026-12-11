@@ -554,8 +554,6 @@ const fr: Record<string, string> = {
   sub_workspaces: 'Espaces de travail',
   sub_delivery: 'Livreurs et tournées',
   sub_migration: 'Service de migration',
-  sub_brand_app: 'Application mobile à votre marque',
-  admin_brand_apps: 'Applications de marque',
   admin_migrations: 'Migrations',
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",

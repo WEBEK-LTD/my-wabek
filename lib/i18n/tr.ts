@@ -554,8 +554,6 @@ const tr: Record<string, string> = {
   sub_workspaces: 'Çalışma alanları',
   sub_delivery: 'Kuryeler ve rotalar',
   sub_migration: 'Taşıma hizmeti',
-  sub_brand_app: 'Markalı mobil uygulama',
-  admin_brand_apps: 'Markalı uygulamalar',
   admin_migrations: 'Taşımalar',
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',

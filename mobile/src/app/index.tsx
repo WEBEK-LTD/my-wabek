@@ -8,7 +8,6 @@ import { lockGate } from '@/lib/lock'
 import { LogoTile } from '@/components/Brand'
 import { T } from '@/components/ui'
 import { C } from '@/lib/theme'
-import { APP_NAME } from '@/lib/brand'
 
 const native = Platform.OS !== 'web'
 
@@ -83,7 +82,7 @@ export default function Splash() {
       </View>
 
       <Animated.View style={[{ marginTop: 34, alignItems: 'center' }, riseStyle(0)]}>
-        <T w="bold" size={40} color={C.tealLight} style={{ letterSpacing: 7, lineHeight: 50, writingDirection: 'ltr' }}>{APP_NAME}</T>
+        <T w="bold" size={40} color={C.tealLight} style={{ letterSpacing: 7, lineHeight: 50, writingDirection: 'ltr' }}>WABEK</T>
         <T size={15} color={C.onDeepMuted} style={{ marginTop: 8, textAlign: 'center' }}>{t('tagline')}</T>
       </Animated.View>
 

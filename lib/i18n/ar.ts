@@ -554,8 +554,6 @@ const ar: Record<string, string> = {
   sub_workspaces: 'مساحات العمل',
   sub_delivery: 'المندوبون والمسارات',
   sub_migration: 'خدمة نقل البيانات',
-  sub_brand_app: 'تطبيق جوال باسمك',
-  admin_brand_apps: 'تطبيقات العلامات',
   admin_migrations: 'مشاريع النقل',
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',

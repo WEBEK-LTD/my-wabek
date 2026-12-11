@@ -169,13 +169,6 @@
           "file_en": "en/guides/migration.md"
         },
         {
-          "slug": "guides/branded-app",
-          "title_ar": "تطبيق جوال باسم الموزّع",
-          "title_en": "Branded mobile app for resellers",
-          "file_ar": "ar/guides/branded-app.md",
-          "file_en": "en/guides/branded-app.md"
-        },
-        {
           "slug": "guides/voice-video",
           "title_ar": "المساعد الهاتفي والفيديوهات المخصّصة",
           "title_en": "AI phone bot and personalised videos",

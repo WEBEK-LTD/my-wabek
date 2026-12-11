@@ -207,7 +207,6 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       // Affiliate program + academy (crm/platform-growth)
       { href: '/dashboard/affiliate', labelKey: 'sub_affiliate' },
       { href: '/dashboard/academy', labelKey: 'sub_academy', feature: 'allow_academy' },
-      { href: '/dashboard/brand-app', labelKey: 'sub_brand_app', feature: 'allow_branded_app' },
       { href: '/dashboard/notifications', labelKey: 'sub_notifications' },
       // Chrome extension for WhatsApp Web (crm/extension-portal)
       { href: '/dashboard/extension', labelKey: 'sub_chrome_extension', feature: 'allow_chrome_extension' },
@@ -252,7 +251,6 @@ export const ADMIN_SECTIONS: NavSection[] = [
       { href: '/admin/affiliates', labelKey: 'admin_affiliates' },
       { href: '/admin/marketplace', labelKey: 'admin_marketplace' },
       { href: '/admin/academy', labelKey: 'admin_academy' },
-      { href: '/admin/brand-apps', labelKey: 'admin_brand_apps' },
     ],
   },
   { id: 'support', labelKey: 'admin_support', icon: LifebuoyIcon, items: [{ href: '/admin/support', labelKey: 'admin_tickets' }, { href: '/admin/migrations', labelKey: 'admin_migrations' }] },
