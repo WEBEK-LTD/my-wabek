@@ -5,6 +5,7 @@ import { APP_STORE_ID } from '@/lib/app-stores'
 import {
   ArrowLeftIcon, ArrowsRightLeftIcon, BoltIcon, ChartBarIcon, ChatBubbleLeftRightIcon, CheckCircleIcon,
   InboxStackIcon, MegaphoneIcon, SparklesIcon, StarIcon,
+  UserPlusIcon, QrCodeIcon, ArrowUpTrayIcon, RocketLaunchIcon,
 } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { Button, Logo } from '@/components/ui'
@@ -94,6 +95,7 @@ const FEATURES: { icon: React.ElementType; tk: Key; dk: Key; tone: 'brand' | 'vi
 ]
 
 const STEPS = [1, 2, 3, 4] as const
+const STEP_ICONS: Record<(typeof STEPS)[number], React.ElementType> = { 1: UserPlusIcon, 2: QrCodeIcon, 3: ArrowUpTrayIcon, 4: RocketLaunchIcon }
 const FAQ = [1, 2, 3, 4, 5, 6] as const
 
 const INTEGRATIONS: { logo: IntegrationLogoKey; name: string; bk: Key; dk: Key }[] = [
@@ -210,8 +212,8 @@ export default function HomePage() {
                   tag={t('mk_row1_tag')}
                   note={t('mk_illustrative')}
                   rows={[
-                    { avatar: '/brand/avatars/sara.svg', status: 'online', ...person(t('mk_row1_m1')), value: t('mk_row1_v1'), bar: 26 },
-                    { avatar: '/brand/avatars/karim.svg', status: 'online', ...person(t('mk_row1_m2')), value: t('mk_row1_v2'), bar: 16 },
+                    { avatar: '/brand/people/sara.jpg', status: 'online', ...person(t('mk_row1_m1')), value: t('mk_row1_v1'), bar: 26 },
+                    { avatar: '/brand/people/karim.jpg', status: 'online', ...person(t('mk_row1_m2')), value: t('mk_row1_v2'), bar: 16 },
                     { icon: SparklesIcon, iconTone: 'violet', label: t('mk_row1_m3'), value: t('mk_row1_v3'), bar: 58 },
                   ]}
                 />
@@ -267,10 +269,15 @@ export default function HomePage() {
         <Section title={bal(t('steps_title'))} subtitle={bal(t('steps_subtitle'))} className="pt-4">
           <ol className="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map(n => (
-              <li key={n} className="relative flex flex-col gap-3 rounded-card border border-line bg-surface p-6 shadow-card">
-                <span className="tabular flex h-11 w-11 items-center justify-center rounded-full bg-brand-gradient text-base font-bold text-[#04282C] shadow-glow">{n}</span>
-                <h3 className="text-base font-semibold text-ink">{t(`step${n}_title`)}</h3>
-                <p className="text-sm leading-[1.8] text-body">{t(`step${n}_desc`)}</p>
+              <li key={n} className="group relative flex flex-col gap-4 rounded-card border border-line bg-surface p-6 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-card-hover">
+                {/* Step number in the brand gradient, and the step's icon */}
+                <div className="flex items-start justify-between gap-3">
+                  <span dir="ltr" className="tabular text-[44px] font-extrabold leading-none tracking-tight text-gradient">{String(n).padStart(2, '0')}</span>
+                  <IconTile icon={STEP_ICONS[n]} />
+                </div>
+                <span aria-hidden="true" className="h-px w-full bg-gradient-to-r from-brand-teal/40 via-brand-green/30 to-transparent rtl:bg-gradient-to-l" />
+                <h3 className="text-lg font-semibold text-ink">{t(`step${n}_title`)}</h3>
+                <p className="-mt-2 text-sm leading-[1.8] text-body">{t(`step${n}_desc`)}</p>
               </li>
             ))}
           </ol>

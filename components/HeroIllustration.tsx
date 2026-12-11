@@ -1,13 +1,14 @@
 import React from 'react'
-import { BoltIcon, BuildingStorefrontIcon, CheckIcon, InboxStackIcon, MegaphoneIcon, SparklesIcon } from '@heroicons/react/24/outline'
+import { BoltIcon, CheckIcon, InboxStackIcon, MegaphoneIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { CheckBadgeIcon } from '@heroicons/react/24/solid'
-import { Avatar, AvatarGroup, Badge, ProgressBar } from '@/components/ui'
+import { Avatar, AvatarGroup, Badge, Logo, ProgressBar } from '@/components/ui'
+import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/hero'
 
-// Illustrative people (generated avatars, see public/brand/avatars/README.md).
-const CUSTOMERS = ['/brand/avatars/ahmed.svg', '/brand/avatars/sarah.svg', '/brand/avatars/carlos.svg']
-const TEAM = [{ name: 'Sara', src: '/brand/avatars/sara.svg' }, { name: 'Karim', src: '/brand/avatars/karim.svg' }]
+// Illustrative people (stock photos, see public/brand/people/README.md).
+const CUSTOMERS = ['/brand/people/ahmed.jpg', '/brand/people/sarah.jpg', '/brand/people/carlos.jpg']
+const TEAM = [{ name: 'Sara', src: '/brand/people/sara.jpg' }, { name: 'Karim', src: '/brand/people/karim.jpg' }]
 const TIMES = ['09:41', '09:38', '09:26']
 
 /**
@@ -17,6 +18,7 @@ const TIMES = ['09:41', '09:38', '09:26']
  */
 export default function HeroIllustration() {
   const { t, fmtNumber } = useT(messages)
+  const { customLogo } = useWhiteLabel()
   const card = 'rounded-card border border-line bg-surface p-5 text-ink shadow-card'
   const head = (Icon: React.ElementType, title: string, sub?: string, side?: React.ReactNode) => (
     <div className="mb-4 flex items-center justify-between gap-3">
@@ -58,7 +60,7 @@ export default function HeroIllustration() {
             {head(BoltIcon, t('reply_title'), t('reply_sub', { n: fmtNumber(48) }))}
             <div className="flex flex-col gap-2 text-[13px] leading-relaxed">
               <div className="flex items-end gap-2">
-                <Avatar name="Sarah" src={CUSTOMERS[1]} size="xs" />
+                <Avatar name="Mona" src="/brand/people/customer.jpg" size="xs" />
                 <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md bg-canvas px-3.5 py-2">{t('q')}</p>
               </div>
               <div className="flex items-end justify-end gap-2">
@@ -112,7 +114,7 @@ export default function HeroIllustration() {
           {/* Phone-width chat, centred when the card spans two columns (tablet). */}
           <div className="relative mx-auto w-full md:max-w-[440px] lg:max-w-none">
           <div className="flex items-center gap-3 rounded-2xl bg-white/[0.06] px-3 py-2.5">
-            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-[#04282C]"><BuildingStorefrontIcon className="h-5 w-5" /></span>
+            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-brand-green/40"><Logo src={customLogo} size={28} wordmark={false} decorative /></span>
             <div className="min-w-0">
               <p className="flex items-center gap-1 truncate text-sm font-semibold">{t('wa_name')}<CheckBadgeIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-green" /></p>
               <p className="inline-flex items-center gap-1.5 text-[11px] text-deep-muted"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-green" />{t('wa_online')}</p>
