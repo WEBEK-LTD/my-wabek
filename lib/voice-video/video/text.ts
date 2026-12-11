@@ -67,7 +67,7 @@ export function renderedOverlay(o: Overlay, v: VideoVars) {
 /** WhatsApp caption: the template text + the landing link + the label (AI-generated videos are always labelled). */
 export function videoCaption(lang: Lang, p: { template?: string | null; vars: VideoVars; link: string; aiGenerated: boolean }): string {
   const fallbackName = ctext(lang, 'there')
-  const body = fillVars((p.template || '').trim() || ctext(lang, 'video_default_caption'), { ...p.vars, link: p.link }, fallbackName)
+  const body = fillVars((p.template || '').trim() || ctext(lang, 'video_default_caption', { name: '{{name}}' }), { ...p.vars, link: p.link }, fallbackName)
   const parts = [body]
   if (!/\{\{?\s*link\s*\}?\}/.test(p.template || '')) parts.push(ctext(lang, 'video_watch', { link: p.link }))
   parts.push(ctext(lang, p.aiGenerated ? 'video_ai_label' : 'video_personal_label'))
