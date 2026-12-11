@@ -139,6 +139,10 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/delivery', labelKey: 'sub_delivery', feature: 'allow_delivery' },
       // Customer portal (crm/extension-portal)
       { href: '/dashboard/crm/portal', labelKey: 'sub_customer_portal', feature: 'allow_customer_portal' },
+      // Journeys, sandbox, landing pages (crm/journeys)
+      { href: '/dashboard/journeys', labelKey: 'sub_journeys', feature: 'allow_journeys' },
+      { href: '/dashboard/sandbox', labelKey: 'sub_sandbox', feature: 'allow_flow_sandbox' },
+      { href: '/dashboard/landing-pages', labelKey: 'sub_landing_pages', feature: 'allow_landing_pages' },
     ],
   },
   {

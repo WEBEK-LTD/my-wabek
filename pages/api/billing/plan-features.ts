@@ -10,6 +10,7 @@ import { chPlanFrom } from '@/lib/channels/plan'
 import { onboardingPlanFrom } from '@/lib/onboarding/plan'
 import { automationPlanFrom } from '@/lib/crm-automation/plan-fields'
 import { ibPlanFrom } from '@/lib/insights/plan'
+import { journeyPlanFeatures } from '@/lib/journeys/plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -68,6 +69,8 @@ const NO_PLAN_FEATURES: Features = {
   allow_chrome_extension: false,
   allow_customer_portal: false,
   max_extension_devices: 0,
+  // CRM journeys / sandbox / landing pages (migration 282)
+  ...journeyPlanFeatures(null),
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -128,6 +131,8 @@ function planFeatures(plan: Record<string, any>): Features {
     allow_chrome_extension: plan.allow_chrome_extension ?? false,
     allow_customer_portal: plan.allow_customer_portal ?? false,
     max_extension_devices: plan.max_extension_devices ?? 0,
+    // CRM journeys / sandbox / landing pages (migration 282); unknown before it → locked
+    ...journeyPlanFeatures(plan),
   }
 }
 

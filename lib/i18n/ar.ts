@@ -620,6 +620,13 @@ const ar: Record<string, string> = {
   sub_chrome_extension: 'إضافة Chrome',
   feature_allow_customer_portal: 'بوابة العملاء',
   feature_allow_chrome_extension: 'إضافة Chrome لواتساب ويب',
+  // CRM journeys (crm/journeys)
+  sub_journeys: 'رحلات العملاء',
+  sub_sandbox: 'بيئة الاختبار',
+  sub_landing_pages: 'صفحات الهبوط',
+  feature_allow_journeys: 'رحلات العملاء',
+  feature_allow_flow_sandbox: 'بيئة الاختبار',
+  feature_allow_landing_pages: 'صفحات الهبوط ورابط البايو',
 }
 
 export default ar

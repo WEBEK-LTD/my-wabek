@@ -620,6 +620,13 @@ const fr: Record<string, string> = {
   sub_chrome_extension: 'Extension Chrome',
   feature_allow_customer_portal: 'Portail client',
   feature_allow_chrome_extension: 'Extension Chrome pour WhatsApp Web',
+  // CRM journeys (crm/journeys)
+  sub_journeys: 'Parcours clients',
+  sub_sandbox: 'Bac à sable de test',
+  sub_landing_pages: "Pages d'atterrissage",
+  feature_allow_journeys: 'Parcours clients',
+  feature_allow_flow_sandbox: 'Bac à sable de test',
+  feature_allow_landing_pages: "Pages d'atterrissage et lien en bio",
 }
 
 export default fr

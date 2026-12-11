@@ -620,6 +620,13 @@ const tr: Record<string, string> = {
   sub_chrome_extension: 'Chrome uzantısı',
   feature_allow_customer_portal: 'Müşteri portalı',
   feature_allow_chrome_extension: 'WhatsApp Web için Chrome uzantısı',
+  // CRM journeys (crm/journeys)
+  sub_journeys: 'Müşteri yolculukları',
+  sub_sandbox: 'Test alanı',
+  sub_landing_pages: 'Açılış sayfaları',
+  feature_allow_journeys: 'Müşteri yolculukları',
+  feature_allow_flow_sandbox: 'Test alanı',
+  feature_allow_landing_pages: 'Açılış sayfaları ve bio bağlantısı',
 }
 
 export default tr

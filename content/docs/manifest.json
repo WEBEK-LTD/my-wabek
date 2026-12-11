@@ -162,6 +162,27 @@
           "file_en": "en/guides/appointments.md"
         },
         {
+          "slug": "guides/journeys",
+          "title_ar": "رحلات العملاء",
+          "title_en": "Customer journeys",
+          "file_ar": "ar/guides/journeys.md",
+          "file_en": "en/guides/journeys.md"
+        },
+        {
+          "slug": "guides/sandbox",
+          "title_ar": "بيئة الاختبار",
+          "title_en": "Test sandbox",
+          "file_ar": "ar/guides/sandbox.md",
+          "file_en": "en/guides/sandbox.md"
+        },
+        {
+          "slug": "guides/landing-pages",
+          "title_ar": "صفحات الهبوط ورابط البايو",
+          "title_en": "Landing pages and link-in-bio",
+          "file_ar": "ar/guides/landing-pages.md",
+          "file_en": "en/guides/landing-pages.md"
+        },
+        {
           "slug": "guides/customer-portal",
           "title_ar": "بوابة العملاء",
           "title_en": "Customer portal",
@@ -526,6 +547,20 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/journeys",
+          "title_ar": "الرحلات",
+          "title_en": "Journeys",
+          "file_ar": "ar/api/journeys.md",
+          "file_en": "en/api/journeys.md"
+        },
+        {
+          "slug": "api/landing-pages",
+          "title_ar": "صفحات الهبوط",
+          "title_en": "Landing pages",
+          "file_ar": "ar/api/landing-pages.md",
+          "file_en": "en/api/landing-pages.md"
         },
         {
           "slug": "api/portal",

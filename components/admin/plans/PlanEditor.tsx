@@ -14,6 +14,7 @@ import { AdminPlanSupportFields } from '@/components/crm-support/AdminPlanFields
 import { NH_PLAN_FIELDS } from '@/lib/number-health/plan-fields'
 import { AdminPlanNumberHealthFields } from '@/components/number-health/AdminPlanFields'
 import { APPT_PLAN_FIELDS } from '@/lib/appointments/plan-fields'
+import { JOURNEY_PLAN_FIELDS } from '@/lib/journeys/plan-fields'
 import { AdminPlanAppointmentsFields } from '@/components/appointments/AdminPlanFields'
 import { REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
 import { AdminPlanReportsFields } from '@/components/reports/AdminPlanFields'
@@ -33,6 +34,7 @@ import { DELIVERY_PLAN_FIELDS } from '@/lib/delivery/plan-fields'
 import { AdminPlanDeliveryFields } from '@/components/delivery/AdminPlanFields'
 import { EXT_PORTAL_PLAN_FIELDS } from '@/lib/portal/plan-fields'
 import { AdminPlanExtensionPortalFields } from '@/components/portal/AdminPlanFields'
+import { AdminPlanJourneysFields } from '@/components/journeys/AdminPlanFields'
 
 export interface Plan {
   id: string
@@ -126,6 +128,7 @@ const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...IB_PLAN_FIELDS] as const
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...DELIVERY_PLAN_FIELDS] as const
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...EXT_PORTAL_PLAN_FIELDS] as const
+  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...JOURNEY_PLAN_FIELDS] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -294,6 +297,7 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
         <AdminPlanInsightsFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
         <AdminPlanDeliveryFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
         <AdminPlanExtensionPortalFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanJourneysFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <section className="space-y-3">
           <h3 className="eyebrow">{t('featureBullets')}</h3>

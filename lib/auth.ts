@@ -382,6 +382,7 @@ export type MemberArea =
   | 'b2b'
   | 'delivery'
   | 'portal'
+  | 'journeys'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   inbox: 'inbox', quick_replies: 'inbox',
@@ -409,6 +410,7 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   b2b: 'b2b',
   delivery: 'delivery',
   portal: 'portal',
+  journeys: 'journeys',
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

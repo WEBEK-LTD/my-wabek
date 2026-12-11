@@ -1,0 +1,321 @@
+// Journey builder: canvas + palette + step settings + test panel, with draft
+// autosave, undo / redo, keyboard shortcuts, publish (versions) and live stats.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from 'react-query'
+import axios from 'axios'
+import toast from 'react-hot-toast'
+import { useReactFlow } from '@xyflow/react'
+import {
+  ArrowUturnLeftIcon, ArrowUturnRightIcon, BeakerIcon, ChartBarIcon, Cog6ToothIcon, EllipsisHorizontalIcon, PauseIcon, PlayIcon, PlusIcon,
+  RocketLaunchIcon, UsersIcon, ArchiveBoxIcon, CheckIcon, ExclamationTriangleIcon, Squares2X2Icon, XMarkIcon, ChevronLeftIcon,
+} from '@heroicons/react/24/outline'
+import { Badge, Button, Dropdown, Modal, Select, Spinner, Switch, cn } from '@/components/ui'
+import { useT } from '@/lib/i18n-local'
+import { getNodeType } from '@/lib/journeys/registry'
+import { validateGraph, edgeHandle } from '@/lib/journeys/graph'
+import type { JGraph, JNode } from '@/lib/journeys/types'
+import messages from '@/locales/dashboard/journeys/builder'
+import common from '@/locales/dashboard/journeys/common'
+import nodeMsgs from '@/locales/dashboard/journeys/nodes'
+import { JourneyCanvas, NODE_W, type NodeStats } from './JourneyCanvas'
+import { Palette } from './Palette'
+import { Inspector, type Options } from './Inspector'
+import { PublishModal } from './PublishModal'
+import { JourneySettingsModal } from './JourneySettingsModal'
+import { EnrolmentsModal } from './EnrolmentsModal'
+import { SandboxRunner } from '../sandbox/SandboxRunner'
+import { useJourneyError } from '../Gate'
+
+export interface JourneyRecord {
+  id: string; name: string; status: 'draft' | 'active' | 'paused' | 'archived'; published_version: number
+  draft_graph: JGraph; draft_updated_at: string; settings: Record<string, unknown>; enrolled_total: number; converted_total: number
+}
+export interface VersionRow { version: number; note: string | null; published_at: string }
+
+const uid = () => `n${Math.random().toString(36).slice(2, 9)}`
+const HISTORY = 100
+
+export function JourneyBuilder({ journey, versions, options, canEdit }: { journey: JourneyRecord; versions: VersionRow[]; options: Options; canEdit: boolean }) {
+  const { t, fmtNumber, isRTL } = useT(messages)
+  const { t: tc } = useT(common)
+  const { t: tn } = useT(nodeMsgs)
+  const errText = useJourneyError()
+  const qc = useQueryClient()
+  const rf = useReactFlow()
+  const readOnly = !canEdit || journey.status === 'archived'
+
+  const [graph, setGraph] = useState<JGraph>(journey.draft_graph)
+  const [name, setName] = useState(journey.name)
+  const [past, setPast] = useState<JGraph[]>([])
+  const [future, setFuture] = useState<JGraph[]>([])
+  const [dirty, setDirty] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [panel, setPanel] = useState<'palette' | 'test' | null>('palette')
+  const [sheet, setSheet] = useState<'palette' | 'inspector' | 'test' | null>(null)
+  const [showStats, setShowStats] = useState(journey.published_version > 0)
+  const [statsVersion, setStatsVersion] = useState<number>(journey.published_version)
+  const [publishOpen, setPublishOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [enrolOpen, setEnrolOpen] = useState(false)
+  const [highlight, setHighlight] = useState<string | null>(null)
+  const graphRef = useRef(graph)
+  graphRef.current = graph
+
+  // ── Draft save (autosave 1.5 s after the last change, or Ctrl/⌘+S) ─────────
+  const save = useMutation((body: { graph?: JGraph; name?: string }) => axios.put(`/api/journeys/${journey.id}`, body).then(r => r.data), {
+    onSuccess: () => { setDirty(false); qc.invalidateQueries(['journey', journey.id]) },
+    onError: (e: unknown) => { toast.error(errText(e, t('save_failed'))) },
+  })
+  const saveNow = useCallback(() => { if (!readOnly) save.mutate({ graph: graphRef.current, name }) }, [readOnly, save, name])
+  useEffect(() => {
+    if (!dirty || readOnly) return
+    const h = window.setTimeout(() => save.mutate({ graph: graphRef.current }), 1500)
+    return () => window.clearTimeout(h)
+  }, [graph, dirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  const change = useCallback((g: JGraph, opts: { history?: boolean } = { history: true }) => {
+    if (readOnly) return
+    if (opts.history !== false) { setPast(p => [...p.slice(-HISTORY + 1), graphRef.current]); setFuture([]) }
+    setGraph(g)
+    setDirty(true)
+  }, [readOnly])
+  const undo = useCallback(() => {
+    setPast(p => { if (!p.length) return p; const prev = p[p.length - 1]; setFuture(f => [graphRef.current, ...f]); setGraph(prev); setDirty(true); return p.slice(0, -1) })
+  }, [])
+  const redo = useCallback(() => {
+    setFuture(f => { if (!f.length) return f; const next = f[0]; setPast(p => [...p, graphRef.current]); setGraph(next); setDirty(true); return f.slice(1) })
+  }, [])
+
+  // ── Stats ────────────────────────────────────────────────────────────────
+  const stats = useQuery<{ version: number; nodes: Record<string, NodeStats>; totals: Record<string, number> }>(['journey-stats', journey.id, statsVersion],
+    () => axios.get(`/api/journeys/${journey.id}/stats`, { params: { version: statsVersion } }).then(r => r.data),
+    { enabled: showStats && statsVersion > 0, refetchInterval: 30_000, retry: false })
+
+  // ── Validation (same rules as the server) ──────────────────────────────
+  const check = useMemo(() => validateGraph(graph, { availableAdapters: new Set(options.adapters) }), [graph, options.adapters])
+  const issues = useMemo(() => {
+    const m: Record<string, 'error' | 'warning'> = {}
+    for (const w of check.warnings) if (w.nodeId) m[w.nodeId] = 'warning'
+    for (const e of check.errors) if (e.nodeId) m[e.nodeId] = 'error'
+    return m
+  }, [check])
+
+  // ── Editing ──────────────────────────────────────────────────────────────
+  const selectedNode = graph.nodes.find(n => n.id === selected) || null
+  const addNode = useCallback((type: string, position?: { x: number; y: number }) => {
+    const def = getNodeType(type)
+    if (!def || readOnly) return
+    if (def.kind === 'trigger' && graph.nodes.some(n => getNodeType(n.type)?.kind === 'trigger')) { toast.error(tn('err_many_triggers')); return }
+    const id = uid()
+    const from = position ? null : graph.nodes.find(n => n.id === selected) || null
+    let pos = position
+    if (!pos) {
+      if (from) pos = { x: from.position.x, y: from.position.y + 180 }
+      else {
+        const center = rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
+        pos = { x: Math.round((center.x - NODE_W / 2) / 20) * 20, y: Math.round(center.y / 20) * 20 }
+      }
+    }
+    const node: JNode = { id, type, position: pos, config: def.defaults() }
+    const edges = [...graph.edges]
+    // Tap-to-add after the selected step: connect its first free output.
+    if (from && def.kind !== 'trigger') {
+      const outs = getNodeType(from.type)?.outputs(from.config) || []
+      const free = outs.find(h => !graph.edges.some(e => e.source === from.id && edgeHandle(e) === h))
+      if (free) edges.push({ id: `e_${from.id}_${free}_${id}`, source: from.id, target: id, sourceHandle: free })
+    }
+    change({ nodes: [...graph.nodes, node], edges })
+    setSelected(id)
+    setSheet(s => (s === 'palette' ? 'inspector' : s))
+  }, [graph, selected, readOnly, rf, change, tn])
+
+  const updateNode = (id: string, patch: { config?: JNode['config']; label?: string }) => {
+    const g = graphRef.current
+    // Typing in a field is one undo step per pause, not per key.
+    change({ ...g, nodes: g.nodes.map(n => (n.id === id ? { ...n, ...(patch.config ? { config: patch.config } : {}), ...(patch.label !== undefined ? { label: patch.label || undefined } : {}) } : n)) }, { history: false })
+  }
+  const lastSnap = useRef(0)
+  const snapshot = () => { if (Date.now() - lastSnap.current > 1200) { setPast(p => [...p.slice(-HISTORY + 1), graphRef.current]); setFuture([]) } lastSnap.current = Date.now() }
+  const deleteNode = (id: string) => { change({ nodes: graph.nodes.filter(n => n.id !== id), edges: graph.edges.filter(e => e.source !== id && e.target !== id) }); setSelected(null); setSheet(null) }
+  const duplicateNode = (id: string) => {
+    const n = graph.nodes.find(x => x.id === id)
+    if (!n || getNodeType(n.type)?.kind === 'trigger') return
+    const copy: JNode = { ...n, id: uid(), position: { x: n.position.x + 40, y: n.position.y + 40 }, config: JSON.parse(JSON.stringify(n.config)) }
+    change({ ...graph, nodes: [...graph.nodes, copy] })
+    setSelected(copy.id)
+  }
+
+  // Keyboard: ⌘/Ctrl+Z undo, ⇧⌘Z / Ctrl+Y redo, ⌘/Ctrl+S save, ⌘/Ctrl+D duplicate, Esc deselect.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(); return }
+      if (typing) return
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
+      else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
+      else if (mod && e.key.toLowerCase() === 'd' && selected) { e.preventDefault(); duplicateNode(selected) }
+      else if (e.key === 'Escape') setSelected(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // ── Status / publish ────────────────────────────────────────────────────
+  const status = useMutation((s: 'active' | 'paused' | 'archived') => axios.post(`/api/journeys/${journey.id}/status`, { status: s }), {
+    onSuccess: (_r, s) => { toast.success(t(`status_done_${s}`)); qc.invalidateQueries(['journey', journey.id]); qc.invalidateQueries('journeys') },
+    onError: (e: unknown) => { toast.error(errText(e)) },
+  })
+  const publish = useMutation((note: string) => axios.post(`/api/journeys/${journey.id}/publish`, { note }).then(r => r.data as { version: number }), {
+    onSuccess: d => { toast.success(t('published', { v: d.version })); setPublishOpen(false); setStatsVersion(d.version); setShowStats(true); qc.invalidateQueries(['journey', journey.id]); qc.invalidateQueries('journeys') },
+    onError: (e: unknown) => { toast.error(errText(e)) },
+  })
+  const doPublish = async (note: string) => {
+    if (dirty) await save.mutateAsync({ graph: graphRef.current, name }).catch(() => null)
+    publish.mutate(note)
+  }
+
+  const hasTrigger = graph.nodes.some(n => getNodeType(n.type)?.kind === 'trigger')
+  const saveState = save.isLoading ? t('saving') : dirty ? t('unsaved') : t('all_saved')
+  const statusTone = journey.status === 'active' ? 'success' : journey.status === 'paused' ? 'warning' : 'neutral'
+  const totals = stats.data?.totals || {}
+  const nodeErrors = selectedNode ? check.errors.filter(e => e.nodeId === selectedNode.id).map(e => e.code) : []
+
+  const inspector = selectedNode && (
+    <Inspector node={selectedNode} errors={nodeErrors} options={options} readOnly={readOnly}
+      onChange={patch => { snapshot(); updateNode(selectedNode.id, patch) }}
+      onDelete={() => deleteNode(selectedNode.id)} onDuplicate={() => duplicateNode(selectedNode.id)}
+      onClose={() => { setSelected(null); setSheet(null) }}
+      onTestSend={() => { if (window.innerWidth >= 1024) setPanel('test'); else setSheet('test') }} />
+  )
+  const testPanel = <SandboxRunner target={{ type: 'journey', id: journey.id, name }} layout="narrow" canSave={canEdit} onFocusNode={setHighlight} segments={options.segments} />
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Top bar */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-card sm:p-2.5">
+        <Button href="/dashboard/journeys" size="icon-sm" variant="ghost" icon={ChevronLeftIcon} aria-label={t('back_to_list')} className="rtl:rotate-180" />
+        <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0">
+          <input value={name} disabled={readOnly} aria-label={t('journey_name')} dir="auto" maxLength={120}
+            onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() && name !== journey.name) save.mutate({ name: name.trim() }) }}
+            className="w-full truncate rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-brand-teal focus:outline-none disabled:hover:border-transparent" />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 text-2xs text-muted">
+            <Badge tone={statusTone} size="sm" dot>{tc(`status_${journey.status}`)}</Badge>
+            <span>{journey.published_version ? t('live_version', { v: journey.published_version }) : t('never_published')}</span>
+            <span aria-live="polite" className="inline-flex items-center gap-1">{save.isLoading ? <Spinner className="h-3 w-3" /> : !dirty && <CheckIcon className="h-3 w-3" aria-hidden="true" />}{saveState}</span>
+            {check.errors.length > 0 && <span className="inline-flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3 w-3" aria-hidden="true" />{t('n_errors', { n: check.errors.length })}</span>}
+          </div>
+        </div>
+        <div className="ms-auto hidden items-center gap-1 sm:ms-0 sm:flex">
+          <Button size="icon-sm" variant="ghost" icon={ArrowUturnLeftIcon} aria-label={t('undo')} title={t('undo_kbd')} disabled={!past.length || readOnly} onClick={undo} className="rtl:-scale-x-100" />
+          <Button size="icon-sm" variant="ghost" icon={ArrowUturnRightIcon} aria-label={t('redo')} title={t('redo_kbd')} disabled={!future.length || readOnly} onClick={redo} className="rtl:-scale-x-100" />
+        </div>
+        {journey.published_version > 0 && (
+          <div className="hidden items-center gap-2 md:flex">
+            <Switch size="sm" checked={showStats} onChange={setShowStats} label={t('live_stats')} />
+            {showStats && versions.length > 1 && (
+              <Select size="sm" value={String(statsVersion)} onChange={e => setStatsVersion(Number(e.target.value))} aria-label={t('stats_version')}
+                options={versions.map(v => ({ value: String(v.version), label: t('version_n', { v: v.version }) }))} />
+            )}
+          </div>
+        )}
+        <Button size="sm" variant={panel === 'test' ? 'dark' : 'secondary'} icon={BeakerIcon} className="hidden lg:inline-flex" onClick={() => setPanel(p => (p === 'test' ? 'palette' : 'test'))}>{t('test')}</Button>
+        <Button size="sm" variant="secondary" icon={BeakerIcon} className="ms-auto sm:ms-0 lg:hidden" onClick={() => setSheet('test')}>{t('test')}</Button>
+        {canEdit && journey.status !== 'archived' && <Button size="sm" icon={RocketLaunchIcon} onClick={() => setPublishOpen(true)}>{journey.published_version ? t('publish_changes') : t('publish')}</Button>}
+        <Dropdown align="end" label={t('more')} trigger={<EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />} triggerClassName="h-8 w-8 justify-center text-muted hover:bg-surface-3 hover:text-ink"
+          items={[
+            { label: t('undo'), icon: ArrowUturnLeftIcon, onClick: undo, disabled: !past.length || readOnly },
+            { label: t('redo'), icon: ArrowUturnRightIcon, onClick: redo, disabled: !future.length || readOnly },
+            { label: t('fit_view'), icon: Squares2X2Icon, onClick: () => rf.fitView({ padding: 0.25, maxZoom: 1, duration: 250 }) },
+            { label: showStats ? t('hide_stats') : t('live_stats'), icon: ChartBarIcon, onClick: () => setShowStats(s => !s), disabled: !journey.published_version },
+            { label: t('enrolments'), icon: UsersIcon, onClick: () => setEnrolOpen(true), divider: true },
+            { label: t('settings'), icon: Cog6ToothIcon, onClick: () => setSettingsOpen(true) },
+            ...(canEdit && journey.status === 'active' ? [{ label: t('pause'), icon: PauseIcon, onClick: () => status.mutate('paused') }] : []),
+            ...(canEdit && journey.status === 'paused' ? [{ label: t('resume'), icon: PlayIcon, onClick: () => status.mutate('active') }] : []),
+            ...(canEdit && journey.status !== 'archived' ? [{ label: t('archive'), icon: ArchiveBoxIcon, onClick: () => status.mutate('archived'), danger: true, divider: true }] : []),
+          ]} />
+      </div>
+
+      {showStats && journey.published_version > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-live="polite">
+          {[['enrolled', (totals.active || 0) + (totals.waiting || 0) + (totals.completed || 0) + (totals.converted || 0) + (totals.exited || 0) + (totals.failed || 0) + (totals.cancelled || 0)],
+            ['in_progress', (totals.active || 0) + (totals.waiting || 0)], ['converted', totals.converted || 0], ['finished', (totals.completed || 0) + (totals.exited || 0)]].map(([k, v]) => (
+            <div key={k as string} className="rounded-xl border border-line bg-surface px-3 py-2">
+              <p className="text-2xs text-muted">{t(`total_${k}` as 'total_enrolled')}</p>
+              <p className="text-lg font-semibold tabular-nums text-ink">{stats.isLoading ? '…' : fmtNumber(v as number)}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {readOnly && <p className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">{journey.status === 'archived' ? t('archived_hint') : tc('view_only')}</p>}
+
+      <div className={cn("relative flex min-h-[520px] overflow-hidden rounded-2xl border border-line bg-surface shadow-card", showStats && journey.published_version > 0 ? "h-[calc(100dvh-300px)]" : "h-[calc(100dvh-220px)]")}>
+        {/* Start side: palette (desktop) */}
+        {!readOnly && panel === 'palette' && (
+          <aside className="hidden w-60 shrink-0 border-e border-line-soft bg-surface lg:block" aria-label={t('palette')}>
+            <Palette hasTrigger={hasTrigger} adapters={options.adapters} onAdd={type => addNode(type)} />
+          </aside>
+        )}
+        <div className="relative min-w-0 flex-1">
+          <JourneyCanvas graph={graph} lists={options} selectedId={selected} readOnly={readOnly}
+            stats={showStats && stats.data ? stats.data.nodes : null} issues={issues} highlight={highlight}
+            onSelect={id => { setSelected(id); if (id && window.innerWidth < 1024) setSheet('inspector') }}
+            onChange={change} onDropType={(type, pos) => addNode(type, pos)} />
+          {!graph.nodes.length && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+              <div className="max-w-xs rounded-2xl border border-dashed border-line bg-surface/90 p-6 backdrop-blur">
+                <p className="text-sm font-semibold text-ink">{t('empty_canvas')}</p>
+                <p className="mt-1 text-xs text-muted">{t('empty_canvas_desc')}</p>
+              </div>
+            </div>
+          )}
+          {/* Mobile / tablet: add-step button */}
+          {!readOnly && (
+            <div className={cn('absolute top-3 z-10 lg:hidden', isRTL ? 'left-3' : 'right-3')}>
+              <Button size="sm" icon={PlusIcon} onClick={() => setSheet('palette')}>{t('add_step')}</Button>
+            </div>
+          )}
+        </div>
+        {/* End side: step settings or test panel (desktop) */}
+        {(selectedNode || panel === 'test') && (
+          <aside className="hidden w-[380px] shrink-0 border-s border-line-soft bg-surface lg:flex lg:flex-col" aria-label={selectedNode && panel !== 'test' ? t('step_settings') : t('test')}>
+            {panel === 'test' ? (
+              <div className="flex h-full flex-col">
+                <div className="flex items-center gap-2 border-b border-line-soft p-3">
+                  <BeakerIcon className="h-5 w-5 text-muted" aria-hidden="true" />
+                  <h2 className="flex-1 text-[15px] font-semibold text-ink">{t('test_title')}</h2>
+                  <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('close_panel')} onClick={() => setPanel('palette')} />
+                </div>
+                <div className="flex-1 overflow-y-auto p-3">{testPanel}</div>
+              </div>
+            ) : inspector}
+          </aside>
+        )}
+      </div>
+      <p className="hidden text-2xs text-muted lg:block">{t('shortcuts')}</p>
+
+      {/* Mobile sheets */}
+      <Modal open={sheet === 'palette'} onClose={() => setSheet(null)} title={t('add_step')} size="md">
+        <div className="-mx-5 -my-2 h-[60vh]"><Palette hasTrigger={hasTrigger} adapters={options.adapters} onAdd={type => addNode(type)} /></div>
+      </Modal>
+      <Modal open={sheet === 'inspector' && !!selectedNode} onClose={() => setSheet(null)} size="md" title={t('step_settings')}>
+        <div className="-mx-5 -my-2 max-h-[70vh]">{inspector}</div>
+      </Modal>
+      <Modal open={sheet === 'test'} onClose={() => setSheet(null)} size="xl" title={t('test_title')}>{testPanel}</Modal>
+
+      <PublishModal open={publishOpen} onClose={() => setPublishOpen(false)} check={check} graph={graph} loading={publish.isLoading || save.isLoading}
+        isUpdate={journey.published_version > 0} onSelectNode={id => { setPublishOpen(false); setSelected(id); rf.fitView({ nodes: [{ id }], padding: 1.2, duration: 300, maxZoom: 1.1 }) }}
+        onPublish={doPublish} />
+      <JourneySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} journeyId={journey.id} settings={journey.settings} canEdit={canEdit} />
+      <EnrolmentsModal open={enrolOpen} onClose={() => setEnrolOpen(false)} journeyId={journey.id} graph={graph} canEdit={canEdit} active={journey.status === 'active'} />
+    </div>
+  )
+}
+

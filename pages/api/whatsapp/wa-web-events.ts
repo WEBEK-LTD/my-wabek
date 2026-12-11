@@ -263,6 +263,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ...commerceMsg, userId: instance.user_id, instanceId, from: data.from, contactId, contactName: data.pushName || null,
         })) break
 
+        // CRM journeys: a reply a running journey waits for ("wait for reply") goes to that journey only.
+        if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: data.from, text: data.text, contactId })) break
+
         // Bot replies — automation → chatbot → AI, at most one of them
         // answers. Long delays and AI replies that do not fit in the time
         // budget are scheduled (bot_scheduled_jobs, run by the cron).

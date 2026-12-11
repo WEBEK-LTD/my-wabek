@@ -37,6 +37,7 @@ export const PERM_GROUPS = [
   'b2b',          // CRM B2B: companies, custom objects, branches & regions
   'delivery',     // Own delivery: couriers, routes, proof of delivery, COD cash reconciliation
   'portal',       // Customer portal settings, Chrome extension devices
+  'journeys',     // CRM journeys: journey builder, sandbox / test mode, landing pages & link-in-bio
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -270,3 +271,10 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/crm/portal': 'portal',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.portal = 'view'
+// ── CRM journeys (journey builder, sandbox, landing pages & link-in-bio) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/journeys': 'journeys',
+  '/dashboard/sandbox': 'journeys',
+  '/dashboard/landing-pages': 'journeys',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.journeys = 'edit'
