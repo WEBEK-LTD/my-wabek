@@ -1,0 +1,515 @@
+// Email marketing (#108) — server side: settings, audiences, sending runner,
+// tracking and provider events. Every query is scoped to the account owner.
+// Pure rules live in ./core.ts, ./blocks.ts and ./rfm.ts.
+import { createHmac, randomBytes } from 'crypto'
+import { supabaseAdmin } from '@/lib/supabase'
+import { appBaseUrl } from '@/lib/email'
+import { getJwtSecret } from '@/lib/security'
+import { applySegmentConditions, cleanSegmentConditions } from '@/lib/segments'
+import { decryptSecret, encryptSecret } from '@/lib/secret-box'
+import { translate } from '@/lib/i18n-local'
+import { LIFECYCLE_STAGES } from '@/lib/crm/core'
+import { getChPlan } from '@/lib/channels/plan'
+import {
+  normEmail, openConfig, sendEmail, type EmailProviderConfig, type OutgoingEmail, type SendResult,
+} from '@/lib/channels/email-transport'
+import footerMessages from '@/locales/dashboard/channels/email-footer'
+import { cleanBlocks, extractLinks, renderEmail, type Block } from './blocks'
+import { computeRfm, countBuckets, RFM_BUCKETS, type RfmBucket } from './rfm'
+import {
+  audienceComplete, batchSize, listUnsubscribeHeaders, monthStart, nextRetry, remainingThisMonth, signToken,
+  type AudienceSpec, type ProviderEvent, type TrackToken,
+} from './core'
+
+export type DB = ReturnType<typeof supabaseAdmin>
+export type Lang = 'en' | 'ar' | 'fr' | 'tr'
+export const LANGS: Lang[] = ['en', 'ar', 'fr', 'tr']
+export { LIFECYCLE_STAGES, RFM_BUCKETS }
+
+// ── Keys & URLs ──────────────────────────────────────────────────────────────
+
+/** HMAC key of the tracking / unsubscribe tokens. */
+export function trackKey(): Buffer {
+  const explicit = process.env.EMAIL_TRACKING_SECRET
+  if (explicit && explicit.length >= 16) return createHmac('sha256', explicit).update('wabek-email-mkt-v1').digest()
+  const jwt = getJwtSecret()
+  if (!jwt) throw new Error('No signing secret: set EMAIL_TRACKING_SECRET or JWT_SECRET')
+  return createHmac('sha256', jwt).update('wabek-email-mkt-v1').digest()
+}
+
+export const token = (p: TrackToken) => signToken(p, trackKey())
+export const unsubscribePageUrl = (t: string) => `${appBaseUrl()}/email/unsubscribe?t=${encodeURIComponent(t)}`
+export const oneClickUrl = (t: string) => `${appBaseUrl()}/api/public/email/u?t=${encodeURIComponent(t)}`
+export const openUrl = (t: string) => `${appBaseUrl()}/api/public/email/o?t=${encodeURIComponent(t)}`
+export const clickUrl = (t: string) => `${appBaseUrl()}/api/public/email/c?t=${encodeURIComponent(t)}`
+export const webhookUrl = (webhookToken: string, provider: 'sendgrid' | 'mailgun' | 'ses') =>
+  `${appBaseUrl()}/api/public/email/events/${webhookToken}?provider=${provider}`
+
+// ── Settings ─────────────────────────────────────────────────────────────────
+
+export interface SettingsRow {
+  user_id: string
+  provider_config: EmailProviderConfig | null
+  company_name: string | null
+  physical_address: string | null
+  brand_color: string
+  default_language: Lang
+  webhook_token: string
+  webhook_signing_key: string | null
+  last_test_at: string | null
+  last_test_ok: boolean | null
+}
+
+export const settingsAad = (ownerId: string) => `email_marketing_settings:${ownerId}`
+const signingAad = (ownerId: string) => `email_marketing_settings:${ownerId}:webhook_signing_key`
+
+export async function loadSettings(db: DB, ownerId: string): Promise<SettingsRow | null> {
+  const { data, error } = await db.from('email_mkt_settings').select('*').eq('user_id', ownerId).maybeSingle()
+  if (error) throw error
+  return (data as SettingsRow | null) || null
+}
+
+export const sealSigningKey = (ownerId: string, v: string) => encryptSecret(v, signingAad(ownerId))
+export const openSigningKey = (row: Pick<SettingsRow, 'user_id' | 'webhook_signing_key'>) => decryptSecret(row.webhook_signing_key, signingAad(row.user_id)) || ''
+
+/** Decrypted provider config, or null when the account has not set one up. */
+export function providerOf(row: SettingsRow | null): EmailProviderConfig | null {
+  if (!row?.provider_config?.provider || !row.provider_config.from_email) return null
+  return openConfig(row.provider_config, settingsAad(row.user_id))
+}
+
+/** Compliance: a sender identity and a postal address are required before sending. */
+export const readyToSend = (row: SettingsRow | null) =>
+  !!(row && providerOf(row) && String(row.company_name || '').trim() && String(row.physical_address || '').trim())
+
+// ── Message building ─────────────────────────────────────────────────────────
+
+export interface CampaignRow {
+  id: string; user_id: string; name: string; subject: string; preheader: string | null; from_name: string | null
+  language: Lang; blocks: Block[]; audience: AudienceSpec; status: string; scheduled_at: string | null
+  started_at: string | null; completed_at: string | null; link_urls: string[]; total: number; last_error: string | null
+  created_at: string; updated_at: string
+}
+
+export function footerText(lang: Lang, company: string) {
+  const l = LANGS.includes(lang) ? lang : 'en'
+  return {
+    reason: translate(footerMessages, l, 'reason', { company: company || '—' }),
+    unsubscribe: translate(footerMessages, l, 'unsubscribe'),
+  }
+}
+
+/** The email for one recipient (or a test send when `recipient.id` is null). */
+export function buildMessage(c: Pick<CampaignRow, 'id' | 'subject' | 'preheader' | 'from_name' | 'language' | 'blocks' | 'link_urls'>,
+  s: SettingsRow, recipient: { id: string | null; email: string; name: string | null }): OutgoingEmail & { fromName: string | null } {
+  const blocks = cleanBlocks(c.blocks)
+  const links = c.link_urls?.length ? c.link_urls : extractLinks(blocks)
+  const tracked = !!recipient.id
+  const unsubToken = token(recipient.id ? { r: recipient.id } : { u: s.user_id, e: recipient.email })
+  const { html, text } = renderEmail(blocks, {
+    subject: c.subject, preheader: c.preheader, lang: c.language, brandColor: s.brand_color,
+    company: s.company_name, address: s.physical_address, footer: footerText(c.language, s.company_name || ''),
+    unsubscribeUrl: unsubscribePageUrl(unsubToken),
+    linkHref: tracked ? (url) => { const i = links.indexOf(url); return i >= 0 ? clickUrl(token({ r: recipient.id!, i })) : url } : undefined,
+    openPixelUrl: tracked ? openUrl(token({ r: recipient.id! })) : null,
+    merge: { name: recipient.name, email: recipient.email },
+  })
+  const subject = c.subject.replace(/\{\{\s*(first_name|name)\s*(?:\|\s*([^}]{0,40}))?\}\}/g, (_m, k: string, fb?: string) => {
+    const n = String(recipient.name || '').trim()
+    return (k === 'first_name' ? n.split(/\s+/)[0] : n) || (fb || '').trim()
+  })
+  return {
+    to: recipient.email, toName: recipient.name, subject: subject || c.subject, html, text,
+    headers: listUnsubscribeHeaders(oneClickUrl(unsubToken)),
+    meta: recipient.id ? { wabek_r: recipient.id, wabek_c: c.id } : undefined,
+    fromName: c.from_name,
+  }
+}
+
+export async function sendOne(provider: EmailProviderConfig, mail: OutgoingEmail & { fromName?: string | null }): Promise<SendResult> {
+  const cfg = mail.fromName ? { ...provider, from_name: mail.fromName } : provider
+  return sendEmail(cfg, mail)
+}
+
+// ── Audiences ────────────────────────────────────────────────────────────────
+
+export interface AudienceContact { contact_id: string; email: string; name: string | null }
+
+const PAGE = 1000
+const MAX_AUDIENCE = 50000
+
+async function suppressedSet(db: DB, ownerId: string): Promise<Set<string>> {
+  const out = new Set<string>()
+  for (let from = 0; from < 200000; from += PAGE) {
+    const { data, error } = await db.from('email_mkt_suppressions').select('email').eq('user_id', ownerId).range(from, from + PAGE - 1)
+    if (error) throw error
+    for (const r of data || []) out.add(String(r.email).toLowerCase())
+    if (!data || data.length < PAGE) break
+  }
+  return out
+}
+
+/** RFM rows from the account's paid / delivered orders. */
+export async function rfmRows(db: DB, ownerId: string) {
+  const orders: { contact_id: string | null; total: number; created_at: string }[] = []
+  for (let from = 0; from < 100000; from += PAGE) {
+    const { data, error } = await db.from('commerce_orders').select('contact_id, total, created_at')
+      .eq('user_id', ownerId).not('contact_id', 'is', null)
+      .or('payment_status.eq.paid,status.in.(paid,shipped,delivered)')
+      .order('created_at', { ascending: true }).range(from, from + PAGE - 1)
+    if (error) {
+      // Commerce not migrated on this server: no RFM data.
+      if (/commerce_orders/.test(error.message || '')) return []
+      throw error
+    }
+    orders.push(...((data || []) as typeof orders))
+    if (!data || data.length < PAGE) break
+  }
+  return computeRfm(orders)
+}
+
+export async function rfmSummary(db: DB, ownerId: string): Promise<Record<RfmBucket, number>> {
+  return countBuckets(await rfmRows(db, ownerId))
+}
+
+/**
+ * Contacts of an audience who may receive marketing email: a valid email,
+ * not opted out, not blocked, not suppressed; one row per email address.
+ */
+export async function resolveAudience(db: DB, ownerId: string, spec: AudienceSpec, opts: { limit?: number } = {}): Promise<AudienceContact[]> {
+  if (!audienceComplete(spec)) return []
+  const limit = Math.min(opts.limit ?? MAX_AUDIENCE, MAX_AUDIENCE)
+  let segment = null as { conditions: unknown; operator: string } | null
+  if (spec.type === 'segment') {
+    const { data, error } = await db.from('contact_segments').select('conditions, operator').eq('user_id', ownerId).eq('id', spec.segment_id!).maybeSingle()
+    if (error) throw error
+    if (!data) return []
+    segment = data as { conditions: unknown; operator: string }
+  }
+  let rfmIds: string[] | null = null
+  if (spec.type === 'rfm') {
+    const wanted = new Set(spec.rfm || [])
+    rfmIds = (await rfmRows(db, ownerId)).filter(r => wanted.has(r.bucket)).map(r => r.contact_id)
+    if (!rfmIds.length) return []
+  }
+  const suppressed = await suppressedSet(db, ownerId)
+  const seen = new Set<string>()
+  const out: AudienceContact[] = []
+
+  const base = () => {
+    let q = db.from('contacts').select('id, name, email')
+      .eq('user_id', ownerId).eq('is_blocked', false).eq('opted_out', false).not('email', 'is', null)
+    if (spec.type === 'tags' && spec.tags?.length) q = spec.tag_operator === 'all' ? q.contains('tags', spec.tags) : q.overlaps('tags', spec.tags)
+    if (spec.type === 'lifecycle' && spec.stages?.length) q = q.in('lifecycle_stage', spec.stages)
+    if (segment) q = applySegmentConditions(q, cleanSegmentConditions(segment.conditions) || [], segment.operator)
+    return q
+  }
+  const take = (rows: { id: string; name: string | null; email: string | null }[]) => {
+    for (const r of rows) {
+      const email = normEmail(r.email)
+      if (!email || suppressed.has(email) || seen.has(email)) continue
+      seen.add(email)
+      out.push({ contact_id: r.id, email, name: r.name || null })
+      if (out.length >= limit) return true
+    }
+    return false
+  }
+
+  if (rfmIds) {
+    for (let i = 0; i < rfmIds.length; i += 200) {
+      const { data, error } = await base().in('id', rfmIds.slice(i, i + 200))
+      if (error) throw error
+      if (take((data || []) as never)) break
+    }
+    return out
+  }
+  for (let from = 0; from < MAX_AUDIENCE * 2; from += PAGE) {
+    const { data, error } = await base().order('created_at', { ascending: true }).range(from, from + PAGE - 1)
+    if (error) throw error
+    if (take((data || []) as never)) break
+    if (!data || data.length < PAGE) break
+  }
+  return out
+}
+
+// ── Monthly cap ──────────────────────────────────────────────────────────────
+
+export async function sentThisMonth(db: DB, ownerId: string): Promise<number> {
+  const { count, error } = await db.from('email_mkt_recipients').select('id', { count: 'exact', head: true })
+    .eq('user_id', ownerId).gte('sent_at', monthStart().toISOString())
+  if (error) throw error
+  return count || 0
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+
+export interface CampaignStats { total: number; queued: number; sent: number; failed: number; bounced: number; complained: number; unsubscribed: number; opened: number; clicked: number }
+export const EMPTY_STATS: CampaignStats = { total: 0, queued: 0, sent: 0, failed: 0, bounced: 0, complained: 0, unsubscribed: 0, opened: 0, clicked: 0 }
+
+export async function campaignStats(db: DB, ownerId: string, ids: string[] | null): Promise<Map<string, CampaignStats>> {
+  const { data, error } = await db.rpc('email_mkt_campaign_stats', { p_owner: ownerId, p_campaigns: ids })
+  if (error) throw error
+  const out = new Map<string, CampaignStats>()
+  for (const r of (data || []) as Record<string, unknown>[]) {
+    out.set(String(r.campaign_id), {
+      total: Number(r.total) || 0, queued: Number(r.queued) || 0, sent: Number(r.sent) || 0, failed: Number(r.failed) || 0,
+      bounced: Number(r.bounced) || 0, complained: Number(r.complained) || 0, unsubscribed: Number(r.unsubscribed) || 0,
+      opened: Number(r.opened) || 0, clicked: Number(r.clicked) || 0,
+    })
+  }
+  return out
+}
+
+// ── Suppression ──────────────────────────────────────────────────────────────
+
+export type SuppressionReason = 'unsubscribed' | 'bounced' | 'complained' | 'manual'
+
+export async function suppress(db: DB, ownerId: string, email: string, reason: SuppressionReason, campaignId: string | null = null, note: string | null = null) {
+  const e = normEmail(email)
+  if (!e) return
+  // An existing reason is kept (a manual entry stays manual; first cause wins).
+  await db.from('email_mkt_suppressions').upsert(
+    { user_id: ownerId, email: e, reason, campaign_id: campaignId, note },
+    { onConflict: 'user_id,email', ignoreDuplicates: true },
+  )
+}
+
+// ── Tracking ─────────────────────────────────────────────────────────────────
+
+interface RecipientRow { id: string; user_id: string; campaign_id: string; email: string; status: string; opened_at: string | null; clicked_at: string | null; open_count: number; click_count: number; unsubscribed_at: string | null }
+
+async function recipientById(db: DB, id: string): Promise<RecipientRow | null> {
+  const { data } = await db.from('email_mkt_recipients')
+    .select('id, user_id, campaign_id, email, status, opened_at, clicked_at, open_count, click_count, unsubscribed_at').eq('id', id).maybeSingle()
+  return (data as RecipientRow | null) || null
+}
+
+async function logEvent(db: DB, row: { user_id: string; campaign_id: string | null; recipient_id: string | null; type: string; provider?: string | null; url?: string | null; detail?: string | null }) {
+  await db.from('email_mkt_events').insert({ ...row, provider: row.provider || null, url: row.url ? row.url.slice(0, 2000) : null, detail: row.detail ? row.detail.slice(0, 500) : null })
+}
+
+export async function recordOpen(recipientId: string): Promise<void> {
+  const db = supabaseAdmin()
+  const r = await recipientById(db, recipientId)
+  if (!r) return
+  const now = new Date().toISOString()
+  await db.from('email_mkt_recipients').update({ opened_at: r.opened_at || now, open_count: (r.open_count || 0) + 1, updated_at: now }).eq('id', r.id)
+  if (!r.opened_at) await logEvent(db, { user_id: r.user_id, campaign_id: r.campaign_id, recipient_id: r.id, type: 'open' })
+}
+
+/** Click: returns the redirect target (the campaign's own link #i), or null. */
+export async function recordClick(recipientId: string, index: number | undefined): Promise<string | null> {
+  const db = supabaseAdmin()
+  const r = await recipientById(db, recipientId)
+  if (!r) return null
+  const { data: c } = await db.from('email_mkt_campaigns').select('link_urls').eq('id', r.campaign_id).eq('user_id', r.user_id).maybeSingle()
+  const { clickTarget } = await import('./core')
+  const target = clickTarget((c?.link_urls as string[] | null) || [], index)
+  if (!target) return null
+  const now = new Date().toISOString()
+  // A click proves the open too (images are often blocked).
+  await db.from('email_mkt_recipients').update({
+    clicked_at: r.clicked_at || now, click_count: (r.click_count || 0) + 1, opened_at: r.opened_at || now, updated_at: now,
+  }).eq('id', r.id)
+  await logEvent(db, { user_id: r.user_id, campaign_id: r.campaign_id, recipient_id: r.id, type: 'click', url: target })
+  return target
+}
+
+/** Unsubscribe from a token. Returns the owner + email (for the confirmation page). */
+export async function unsubscribe(t: TrackToken): Promise<{ ownerId: string; email: string } | null> {
+  const db = supabaseAdmin()
+  if (t.r) {
+    const r = await recipientById(db, t.r)
+    if (!r) return null
+    const now = new Date().toISOString()
+    if (!r.unsubscribed_at) {
+      await db.from('email_mkt_recipients').update({ unsubscribed_at: now, status: r.status === 'sent' ? 'unsubscribed' : r.status, updated_at: now }).eq('id', r.id)
+      await logEvent(db, { user_id: r.user_id, campaign_id: r.campaign_id, recipient_id: r.id, type: 'unsubscribe' })
+    }
+    await suppress(db, r.user_id, r.email, 'unsubscribed', r.campaign_id)
+    return { ownerId: r.user_id, email: r.email }
+  }
+  if (t.u && t.e) {
+    const email = normEmail(t.e)
+    if (!email) return null
+    await suppress(db, t.u, email, 'unsubscribed')
+    return { ownerId: t.u, email }
+  }
+  return null
+}
+
+/** What the unsubscribe page shows: the brand and the masked address. */
+export async function unsubscribeInfo(t: TrackToken): Promise<{ ownerId: string; email: string; suppressed: boolean } | null> {
+  const db = supabaseAdmin()
+  let ownerId: string | null = null, email: string | null = null
+  if (t.r) {
+    const r = await recipientById(db, t.r)
+    if (r) { ownerId = r.user_id; email = r.email }
+  } else if (t.u && t.e) { ownerId = t.u; email = normEmail(t.e) }
+  if (!ownerId || !email) return null
+  const { data } = await db.from('email_mkt_suppressions').select('id').eq('user_id', ownerId).eq('email', email).maybeSingle()
+  return { ownerId, email, suppressed: !!data }
+}
+
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@')
+  if (!domain) return email
+  const keep = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2)
+  return `${keep}${'•'.repeat(Math.max(2, Math.min(6, local.length - keep.length)))}@${domain}`
+}
+
+/** Re-subscribe from the unsubscribe page (only an 'unsubscribed' suppression is lifted). */
+export async function resubscribe(t: TrackToken): Promise<boolean> {
+  const info = await unsubscribeInfo(t)
+  if (!info) return false
+  await supabaseAdmin().from('email_mkt_suppressions').delete().eq('user_id', info.ownerId).eq('email', info.email).eq('reason', 'unsubscribed')
+  return true
+}
+
+// ── Provider events ──────────────────────────────────────────────────────────
+
+export async function applyProviderEvent(ownerId: string, provider: string, ev: ProviderEvent): Promise<void> {
+  const db = supabaseAdmin()
+  let r: RecipientRow | null = null
+  if (ev.recipientId) {
+    const found = await recipientById(db, ev.recipientId)
+    if (found && found.user_id === ownerId && found.email === ev.email) r = found
+  }
+  if (!r && ev.providerMessageId) {
+    const { data } = await db.from('email_mkt_recipients')
+      .select('id, user_id, campaign_id, email, status, opened_at, clicked_at, open_count, click_count, unsubscribed_at')
+      .eq('user_id', ownerId).eq('provider_message_id', ev.providerMessageId).eq('email', ev.email).maybeSingle()
+    r = (data as RecipientRow | null) || null
+  }
+  const now = new Date().toISOString()
+  const type = ev.kind === 'bounce' ? 'bounce' : ev.kind === 'complaint' ? 'complaint' : ev.kind === 'unsubscribe' ? 'unsubscribe' : ev.kind
+  if (r) {
+    const patch: Record<string, unknown> = { updated_at: now }
+    if (ev.kind === 'bounce' && ev.permanent) { patch.status = 'bounced'; patch.bounced_at = now; patch.error = ev.detail }
+    if (ev.kind === 'complaint') patch.status = 'complained'
+    if (ev.kind === 'unsubscribe') { patch.unsubscribed_at = r.unsubscribed_at || now; if (r.status === 'sent') patch.status = 'unsubscribed' }
+    if (Object.keys(patch).length > 1) await db.from('email_mkt_recipients').update(patch).eq('id', r.id)
+  }
+  if (ev.kind !== 'delivered') {
+    await logEvent(db, { user_id: ownerId, campaign_id: r?.campaign_id || null, recipient_id: r?.id || null, type, provider, detail: ev.detail })
+  }
+  if ((ev.kind === 'bounce' && ev.permanent) || ev.kind === 'complaint' || ev.kind === 'unsubscribe') {
+    await suppress(db, ownerId, ev.email, ev.kind === 'bounce' ? 'bounced' : ev.kind === 'complaint' ? 'complained' : 'unsubscribed', r?.campaign_id || null, ev.detail)
+  }
+}
+
+// ── Runner (cron, every 5 minutes) ───────────────────────────────────────────
+
+const PER_RUN = 150          // emails per campaign per run
+const TIME_BUDGET_MS = 22000 // stay well inside the function timeout
+
+async function failCampaign(db: DB, id: string, error: string) {
+  await db.from('email_mkt_campaigns').update({ status: 'failed', last_error: error, completed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', id)
+}
+
+/** Freeze the audience of a campaign that is starting. */
+export async function enqueueRecipients(db: DB, c: CampaignRow): Promise<number> {
+  const people = await resolveAudience(db, c.user_id, c.audience)
+  for (let i = 0; i < people.length; i += 500) {
+    const rows = people.slice(i, i + 500).map(p => ({ user_id: c.user_id, campaign_id: c.id, contact_id: p.contact_id, email: p.email, name: p.name }))
+    const { error } = await db.from('email_mkt_recipients').upsert(rows, { onConflict: 'campaign_id,email', ignoreDuplicates: true })
+    if (error) throw error
+  }
+  return people.length
+}
+
+export async function runEmailMarketing(): Promise<{ started: number; sent: number; failed: number; completed: number; paused: number }> {
+  const db = supabaseAdmin()
+  const t0 = Date.now()
+  const out = { started: 0, sent: 0, failed: 0, completed: 0, paused: 0 }
+  const nowIso = () => new Date().toISOString()
+
+  // 1. Due scheduled campaigns → sending (the claim is atomic on status).
+  const { data: due, error: dueErr } = await db.from('email_mkt_campaigns').select('*')
+    .eq('status', 'scheduled').lte('scheduled_at', nowIso()).order('scheduled_at').limit(20)
+  if (dueErr) throw dueErr
+  for (const c of (due || []) as CampaignRow[]) {
+    const { data: claimed } = await db.from('email_mkt_campaigns')
+      .update({ status: 'sending', started_at: nowIso(), updated_at: nowIso(), link_urls: extractLinks(cleanBlocks(c.blocks)) })
+      .eq('id', c.id).eq('status', 'scheduled').select('*').maybeSingle()
+    if (!claimed) continue
+    try {
+      const plan = await getChPlan(c.user_id)
+      if (!plan.features.allow_email_marketing) { await failCampaign(db, c.id, 'plan_feature'); continue }
+      const s = await loadSettings(db, c.user_id)
+      if (!readyToSend(s)) { await failCampaign(db, c.id, 'not_configured'); continue }
+      const total = await enqueueRecipients(db, claimed as CampaignRow)
+      await db.from('email_mkt_campaigns').update({ total, updated_at: nowIso() }).eq('id', c.id)
+      out.started++
+    } catch (e) {
+      console.error('[email-marketing] start failed:', (e as Error)?.message)
+      await failCampaign(db, c.id, 'start_failed')
+    }
+  }
+
+  // 2. Send batches of campaigns that are sending (or paused by the monthly cap).
+  const { data: active, error: actErr } = await db.from('email_mkt_campaigns').select('*')
+    .in('status', ['sending', 'paused_limit']).order('started_at').limit(20)
+  if (actErr) throw actErr
+  for (const c of (active || []) as CampaignRow[]) {
+    if (Date.now() - t0 > TIME_BUDGET_MS) break
+    try {
+      const plan = await getChPlan(c.user_id)
+      if (!plan.features.allow_email_marketing) { await failCampaign(db, c.id, 'plan_feature'); continue }
+      const s = await loadSettings(db, c.user_id)
+      const provider = providerOf(s)
+      if (!s || !provider) { await failCampaign(db, c.id, 'not_configured'); continue }
+      const remaining = remainingThisMonth(plan.limits.max_email_sends_month, await sentThisMonth(db, c.user_id))
+      const n = batchSize(remaining, PER_RUN)
+      if (n === 0) {
+        if (c.status !== 'paused_limit') { await db.from('email_mkt_campaigns').update({ status: 'paused_limit', updated_at: nowIso() }).eq('id', c.id); out.paused++ }
+        continue
+      }
+      if (c.status === 'paused_limit') await db.from('email_mkt_campaigns').update({ status: 'sending', updated_at: nowIso() }).eq('id', c.id)
+
+      const { data: batch, error: bErr } = await db.rpc('email_mkt_claim_batch', { p_campaign: c.id, p_limit: n })
+      if (bErr) throw bErr
+      const rows = (batch || []) as { id: string; email: string; name: string | null; attempts: number }[]
+      // Suppressed after the audience was frozen (unsubscribed from another campaign …)
+      const { data: sup } = rows.length
+        ? await db.from('email_mkt_suppressions').select('email').eq('user_id', c.user_id).in('email', rows.map(r => r.email))
+        : { data: [] }
+      const blocked = new Set((sup || []).map(x => String(x.email)))
+      for (const r of rows) {
+        if (blocked.has(r.email)) {
+          await db.from('email_mkt_recipients').update({ status: 'skipped', error: 'suppressed', updated_at: nowIso() }).eq('id', r.id)
+          continue
+        }
+        if (Date.now() - t0 > TIME_BUDGET_MS) {
+          // Out of time: give the row back untouched for the next run.
+          await db.from('email_mkt_recipients').update({ status: 'queued', attempts: Math.max(0, r.attempts - 1), updated_at: nowIso() }).eq('id', r.id)
+          continue
+        }
+        const res = await sendOne(provider, buildMessage(c, s, { id: r.id, email: r.email, name: r.name }))
+        if (res.ok) {
+          await db.from('email_mkt_recipients').update({ status: 'sent', sent_at: nowIso(), provider_message_id: res.providerMessageId, error: null, updated_at: nowIso() }).eq('id', r.id)
+          out.sent++
+        } else {
+          const retryAt = res.permanent ? null : nextRetry(r.attempts)
+          await db.from('email_mkt_recipients').update(retryAt
+            ? { status: 'queued', next_attempt_at: retryAt.toISOString(), error: res.error, updated_at: nowIso() }
+            : { status: 'failed', error: res.error, updated_at: nowIso() }).eq('id', r.id)
+          if (!retryAt) out.failed++
+        }
+      }
+
+      // Done when nothing is waiting any more.
+      const { count } = await db.from('email_mkt_recipients').select('id', { count: 'exact', head: true })
+        .eq('campaign_id', c.id).in('status', ['queued', 'sending'])
+      if (!count) {
+        await db.from('email_mkt_campaigns').update({ status: 'sent', completed_at: nowIso(), updated_at: nowIso() }).eq('id', c.id).in('status', ['sending', 'paused_limit'])
+        out.completed++
+      }
+    } catch (e) {
+      console.error('[email-marketing] batch failed:', (e as Error)?.message)
+    }
+  }
+  return out
+}
+
+export const newWebhookToken = () => randomBytes(24).toString('hex')
