@@ -6,12 +6,12 @@ import { cn } from '@/components/ui'
 export interface MockBrand { name: string; shortName: string; primary: string; accent: string; background: string; icon: string | null; splash: string | null }
 export interface MockLabels { launch: string; home: string; app: string; inbox: string; sampleName: string; sampleMsg: string; noIcon: string }
 
-function Frame({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+function Frame({ label, children, className, rtl }: { label: string; children: React.ReactNode; className?: string; rtl?: boolean }) {
   return (
     <figure className="flex flex-col items-center gap-2" aria-label={label}>
       <div className={cn('relative h-[400px] w-[200px] overflow-hidden rounded-[32px] border-[6px] border-[#0b1516] shadow-card dark:border-[#2a3a3c] [zoom:1]', className)}>
         <span className="absolute left-1/2 top-2 z-10 h-4 w-16 -translate-x-1/2 rounded-full bg-[#0b1516]" aria-hidden="true" />
-        <div className="h-full w-full origin-top-left scale-[1.3333] [width:75%] [height:75%]">{children}</div>
+        <div dir={rtl ? 'rtl' : 'ltr'} className="h-full w-full origin-top-left scale-[1.3333] [width:75%] [height:75%]">{children}</div>
       </div>
     </figure>
   )
@@ -27,10 +27,10 @@ function Icon({ src, size, label }: { src: string | null; size: number; label: s
 }
 
 /** One phone showing `view` (the page switches views with a segmented control). */
-export function PhoneMock({ brand, labels, view }: { brand: MockBrand; labels: MockLabels; view: MockView }) {
+export function PhoneMock({ brand, labels, view, rtl }: { brand: MockBrand; labels: MockLabels; view: MockView; rtl?: boolean }) {
   return (
     <div className="flex justify-center" dir="ltr">
-      {view === 'launch' && <Frame label={labels.launch}>
+      {view === 'launch' && <Frame label={labels.launch} rtl={rtl}>
         <div className="flex h-full w-full items-center justify-center" style={{ backgroundColor: brand.background }}>
           {brand.splash
             // eslint-disable-next-line @next/next/no-img-element
@@ -38,7 +38,7 @@ export function PhoneMock({ brand, labels, view }: { brand: MockBrand; labels: M
             : <PhotoIcon className="h-10 w-10 text-white/40" aria-hidden="true" />}
         </div>
       </Frame>}
-      {view === 'home' && <Frame label={labels.home}>
+      {view === 'home' && <Frame label={labels.home} rtl={rtl}>
         <div className="grid h-full w-full grid-cols-3 content-start gap-x-2 gap-y-3 bg-gradient-to-b from-[#3c4f7a] to-[#1f2a44] px-3 pt-9">
           {Array.from({ length: 9 }).map((_, i) => i === 4 ? (
             <div key={i} className="flex flex-col items-center gap-1">
@@ -53,7 +53,7 @@ export function PhoneMock({ brand, labels, view }: { brand: MockBrand; labels: M
           ))}
         </div>
       </Frame>}
-      {view === 'app' && <Frame label={labels.app} className="bg-[#F2F6F5]">
+      {view === 'app' && <Frame label={labels.app} rtl={rtl} className="bg-[#F2F6F5]">
         <div className="px-2.5 pb-2 pt-7" style={{ backgroundColor: brand.background }}>
           <div className="flex items-center gap-1.5">
             <Icon src={brand.icon} size={16} label={labels.noIcon} />
@@ -73,7 +73,7 @@ export function PhoneMock({ brand, labels, view }: { brand: MockBrand; labels: M
             </div>
           ))}
         </div>
-        <span className="absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center rounded-full text-white shadow" style={{ backgroundColor: brand.primary }} aria-hidden="true">
+        <span className="absolute bottom-3 end-3 flex h-8 w-8 items-center justify-center rounded-full text-white shadow" style={{ backgroundColor: brand.primary }} aria-hidden="true">
           <ChatBubbleLeftRightIcon className="h-4 w-4" />
         </span>
       </Frame>}

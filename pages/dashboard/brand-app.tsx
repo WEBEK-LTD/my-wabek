@@ -65,7 +65,7 @@ function ColorInput({ label, value, onChange, disabled, error }: { label: string
 }
 
 export default function BrandAppPage() {
-  const { t, fmtNumber, fmtDateTime } = useT(messages)
+  const { t, fmtNumber, fmtDateTime, isRTL } = useT(messages)
   const { data, isLoading, error: loadError, refetch } = useQuery('brand-app', () => axios.get('/api/brand-apps').then(r => r.data as { allowed: boolean; request: Req | null; events: Ev[] }), { retry: 1 })
   const req = data?.request || null
   const [f, setF] = useState<Form>(blank)
@@ -331,7 +331,7 @@ export default function BrandAppPage() {
                       tabs={(['launch', 'home', 'app'] as const).map(v => ({ id: v, label: t(`pv_${v}` as Key) }))} />
                   </div>
                   <div className="mt-5">
-                    <PhoneMock view={view} brand={brand} labels={{ launch: t('pv_launch'), home: t('pv_home'), app: t('pv_app'), inbox: t('pv_inbox'), sampleName: t('pv_sample_name'), sampleMsg: t('pv_sample_msg'), noIcon: t('pv_no_icon') }} />
+                    <PhoneMock view={view} rtl={isRTL} brand={brand} labels={{ launch: t('pv_launch'), home: t('pv_home'), app: t('pv_app'), inbox: t('pv_inbox'), sampleName: t('pv_sample_name'), sampleMsg: t('pv_sample_msg'), noIcon: t('pv_no_icon') }} />
                   </div>
                 </Card>
                 {editable && (

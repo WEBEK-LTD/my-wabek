@@ -134,8 +134,8 @@ function ProjectModal({ id, onClose, onChanged }: { id: string | null; onClose: 
     <Modal open={!!id} onClose={onClose} size="xl" icon={ArrowsRightLeftIcon} title={p ? (p.company || p.contact_name) : t('details')}
       description={p ? (p.owner?.email ? <span dir="ltr">{p.owner.email}</span> : t('public_lead')) : undefined} footer={<Button variant="secondary" onClick={onClose}>{t('close')}</Button>}>
       {isLoading ? <Skeleton className="h-96 w-full rounded-card" /> : error || !p ? <ErrorState title={t('load_error')} onRetry={() => refetch()} /> : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="space-y-5">
+        <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+          <div className="min-w-0 space-y-5">
             <section>
               <h3 className="eyebrow mb-2">{t('request')}</h3>
               <dl className="divide-y divide-line-soft">

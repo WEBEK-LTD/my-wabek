@@ -43,6 +43,9 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // Branded mobile app (migration 320); migration service (migration 321)
+  allow_branded_app: false,
+  allow_migration_service: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {

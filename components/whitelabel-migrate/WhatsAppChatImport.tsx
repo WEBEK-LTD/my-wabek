@@ -20,7 +20,7 @@ export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError 
   onError: (msg: string | null, e?: unknown) => void
 }) {
   const { t, lang, fmtNumber, fmtDate } = useT(messages)
-  const [customer, setCustomer] = useState(chat.participants.find(p => phoneFromParticipant(p.name))?.name || chat.participants[chat.participants.length > 1 ? 1 : 0]?.name || '')
+  const [customer, setCustomer] = useState(chat.participants.find(p => phoneFromParticipant(p.name))?.name || chat.messages[0]?.author || chat.participants[0]?.name || '')
   const [phone, setPhone] = useState(() => phoneFromParticipant(customer) ? `+${phoneFromParticipant(customer)}` : '')
   const [name, setName] = useState(() => (phoneFromParticipant(customer) ? '' : customer))
   const [tag, setTag] = useState('WhatsApp')
@@ -64,7 +64,7 @@ export function WhatsAppChatImport({ chat, fileName, projectId, onDone, onError 
 
   return (
     <Card>
-      <SectionHead icon={ChatBubbleLeftRightIcon} title={t('chat_title')} description={<span dir="auto">{t('chat_desc', { file: fileName, messages: fmtNumber(chat.messages.length), days: fmtNumber(days), from: fmtDate(first), to: fmtDate(last) })}</span>} />
+      <SectionHead icon={ChatBubbleLeftRightIcon} title={t('chat_title')} description={<span>{t('chat_desc', { file: '\u2068' + fileName + '\u2069', messages: fmtNumber(chat.messages.length), days: fmtNumber(days), from: fmtDate(first), to: fmtDate(last) })}</span>} />
       <div className="mt-5 grid gap-6 lg:grid-cols-2">
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-ink">{t('chat_participants')}</legend>

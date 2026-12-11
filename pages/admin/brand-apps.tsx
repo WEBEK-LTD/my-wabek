@@ -116,29 +116,29 @@ function DetailModal({ id, onClose, onChanged, fmtNumber }: { id: string | null;
   const next = r ? [r.status, ...ADMIN_TRANSITIONS[r.status as BrandAppStatus] || []] : []
 
   const row = (label: string, value: React.ReactNode) => (
-    <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-3 py-1.5 text-sm"><dt className="text-muted">{label}</dt><dd className="min-w-0 break-words text-ink">{value || t('none')}</dd></div>
+    <div className="grid grid-cols-[110px_minmax(0,1fr)] gap-3 py-1.5 text-sm sm:grid-cols-[140px_minmax(0,1fr)]"><dt className="text-muted">{label}</dt><dd className="min-w-0 break-words text-ink">{value || t('none')}</dd></div>
   )
 
   return (
     <Modal open={!!id} onClose={onClose} size="xl" icon={DevicePhoneMobileIcon} title={r?.app_name || t('details')}
       description={r ? <span dir="ltr">{r.owner?.email}</span> : undefined} footer={<Button variant="secondary" onClick={onClose}>{t('close')}</Button>}>
       {isLoading ? <Skeleton className="h-96 w-full rounded-card" /> : error || !r ? <ErrorState title={t('load_error')} onRetry={() => refetch()} /> : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="space-y-5">
+        <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+          <div className="min-w-0 space-y-5">
             <section>
               <h3 className="eyebrow mb-2">{t('identity')}</h3>
               <dl className="divide-y divide-line-soft">
                 {row(t('col_status'), <Badge size="sm" tone={TONE[r.status]} dot>{t(`st_${r.status}` as Key)}</Badge>)}
-                {row(t('ids'), <span dir="ltr" className="font-mono text-xs">{r.ios_bundle_id} · {r.android_package}</span>)}
+                {row(t('ids'), <span dir="ltr" className="break-all font-mono text-xs">{r.ios_bundle_id} · {r.android_package}</span>)}
                 {row(t('brand_key'), <span dir="ltr" className="font-mono text-xs">BRAND_{r.brand_key}_*</span>)}
-                {row(t('colors'), <span className="flex gap-2">{[r.primary_color, r.accent_color, r.background_color].map(c => <span key={c} className="flex items-center gap-1 font-mono text-xs" dir="ltr"><span className="h-4 w-4 rounded ring-1 ring-black/10" style={{ backgroundColor: c }} />{c}</span>)}</span>)}
+                {row(t('colors'), <span className="flex flex-wrap gap-2">{[r.primary_color, r.accent_color, r.background_color].map(c => <span key={c} className="flex items-center gap-1 font-mono text-xs" dir="ltr"><span className="h-4 w-4 rounded ring-1 ring-black/10" style={{ backgroundColor: c }} />{c}</span>)}</span>)}
                 {row(t('assets'), <span className="flex gap-3">
                   {r.icon_url && <a href={r.icon_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={r.icon_url} alt="" className="h-8 w-8 rounded-lg" />{t('open_file')}</a>}
                   {r.splash_url && <a href={r.splash_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg px-1" style={{ backgroundColor: r.background_color }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={r.splash_url} alt="" className="h-8 w-8 object-contain" /></a>}
                 </span>)}
-                {row(t('server'), <span dir="ltr">{r.api_base_url}</span>)}
+                {row(t('server'), <span dir="ltr" className="break-all">{r.api_base_url}</span>)}
                 {row(t('support'), <span dir="ltr">{r.support_email}</span>)}
-                {row(t('privacy'), r.privacy_url && <a href={r.privacy_url} target="_blank" rel="noopener noreferrer" dir="ltr">{r.privacy_url}</a>)}
+                {row(t('privacy'), r.privacy_url && <a href={r.privacy_url} target="_blank" rel="noopener noreferrer" dir="ltr" className="break-all">{r.privacy_url}</a>)}
                 {row(t('accounts'), r.store_option === 'own'
                   ? <span className="space-y-0.5"><span className="block">{t('apple')}: <span dir="ltr">{r.apple_team_id} · {r.apple_account_email}</span></span><span className="block">{t('google')}: <span dir="auto">{r.google_developer_name}</span> · <span dir="ltr">{r.google_account_email}</span></span></span>
                   : t('store_wabek'))}
