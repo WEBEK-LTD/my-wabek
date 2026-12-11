@@ -1,5 +1,7 @@
 // Public landing page: waabek.com/p/<slug> (CRM → Landing pages).
-import { PublicLanding, publicLandingProps } from '@/components/journeys/landing/PublicLanding'
+import type { GetServerSideProps } from 'next'
+import { PublicLanding, type PublicProps } from '@/components/journeys/landing/PublicLanding'
+import { landingServerProps } from '@/lib/journeys/landing-ssr'
 
-export const getServerSideProps = publicLandingProps('landing')
+export const getServerSideProps: GetServerSideProps<PublicProps> = ctx => landingServerProps('landing', ctx)
 export default PublicLanding

@@ -23,6 +23,9 @@ export interface ViewPage {
   wa_number: string | null
 }
 
+/** Brand names are written the way the networks write them. */
+const NETWORK_NAMES: Record<string, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', x: 'X', youtube: 'YouTube', linkedin: 'LinkedIn', snapchat: 'Snapchat', telegram: 'Telegram' }
+
 type LeadResult = { ok: true; message?: string } | { ok: false; fields?: string[]; error?: string }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -67,13 +70,15 @@ export function PageView({ page, mode, onClick, onLead }: {
   const dir = lang === 'ar' ? 'rtl' : 'ltr'
   const vars = useMemo(() => themeVars(page.theme), [page.theme])
   const outline = page.theme.button === 'outline'
-  const btn = `inline-flex min-h-[48px] w-full items-center justify-center gap-2 px-5 text-[15px] font-semibold transition hover:brightness-105 active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pg-accent)] ${outline ? 'border-2 border-[var(--pg-accent)] bg-transparent text-[var(--pg-text)]' : 'bg-[var(--pg-accent)] text-[var(--pg-on-accent)]'}`
+  const btn = `inline-flex min-h-[48px] w-full items-center justify-center gap-2 px-5 text-center leading-tight text-[15px] font-semibold transition hover:brightness-105 active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pg-accent)] ${outline ? 'border-2 border-[var(--pg-accent)] bg-transparent text-[var(--pg-text)]' : 'bg-[var(--pg-accent)] text-[var(--pg-on-accent)]'}`
   const card = 'rounded-[var(--pg-radius)] border border-[var(--pg-border)] bg-[var(--pg-card)]'
   const waNumber = (n?: unknown) => String(n || '') || page.wa_number || ''
   const firstForm = page.blocks.find(b => b.type === 'form')
   const formRef = useRef<HTMLDivElement>(null)
   const track = (id: string, target: string) => { if (mode === 'live') onClick?.(id, target) }
   const narrow = page.kind === 'bio'
+  // The editor preview is a phone frame: never use the wide-screen sizes there.
+  const compact = mode === 'preview'
 
   const link = (href: string, id: string, target: string, children: React.ReactNode, className = btn, external = true) => (
     <a href={href} onClick={() => track(id, target)} className={className} style={{ borderRadius: 'var(--pg-radius)' }}
@@ -83,7 +88,7 @@ export function PageView({ page, mode, onClick, onLead }: {
 
   return (
     <div dir={dir} lang={lang} style={vars} className="min-h-full bg-[var(--pg-bg)] text-[var(--pg-text)]">
-      <main className={`mx-auto flex w-full flex-col gap-5 px-4 py-8 sm:py-12 ${narrow ? 'max-w-md' : 'max-w-2xl'}`}>
+      <main className={`mx-auto flex w-full flex-col gap-5 px-4 ${compact ? 'py-6' : 'py-8 sm:py-12'} ${narrow ? 'max-w-md' : 'max-w-2xl'}`}>
         {page.blocks.map(b => {
           switch (b.type) {
             case 'profile': return (
@@ -107,10 +112,10 @@ export function PageView({ page, mode, onClick, onLead }: {
               return (
                 <section key={b.id} className={`${card} overflow-hidden`}>
                   {b.image_url ? <img src={String(b.image_url)} alt="" className="aspect-[16/9] w-full object-cover" /> : <div aria-hidden="true" className="h-2 bg-[var(--pg-accent)]" />}
-                  <div className="flex flex-col gap-3 p-6 sm:p-8">
-                    {b.title ? <h1 className="text-[28px] font-bold leading-tight sm:text-4xl" dir="auto">{String(b.title)}</h1> : null}
+                  <div className={`flex flex-col gap-3 ${compact ? 'p-5' : 'p-6 sm:p-8'}`}>
+                    {b.title ? <h1 className={`font-bold leading-tight ${compact ? 'text-[26px]' : 'text-[28px] sm:text-4xl'}`} dir="auto">{String(b.title)}</h1> : null}
                     {b.subtitle ? <p className="whitespace-pre-line text-base leading-7 text-[var(--pg-muted)]" dir="auto">{String(b.subtitle)}</p> : null}
-                    {cta && <div className="mt-2 sm:max-w-xs">{cta}</div>}
+                    {cta && <div className={`mt-2 ${compact ? '' : 'sm:max-w-xs'}`}>{cta}</div>}
                   </div>
                 </section>
               )
@@ -132,7 +137,7 @@ export function PageView({ page, mode, onClick, onLead }: {
               return (
                 <section key={b.id} className="flex flex-col gap-3">
                   {b.title ? <h2 className="text-xl font-bold" dir="auto">{String(b.title)}</h2> : null}
-                  <ul className={`grid gap-3 ${narrow ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                  <ul className={`grid gap-3 ${narrow ? 'grid-cols-1' : compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-2'}`}>
                     {items.map(p => (
                       <li key={p.id} className={`${card} flex flex-col overflow-hidden`}>
                         {p.image_url ? <img src={p.image_url} alt="" className="aspect-square w-full object-cover" /> : <div aria-hidden="true" className="aspect-[4/1] bg-[var(--pg-accent-soft)]" />}
@@ -202,7 +207,7 @@ export function PageView({ page, mode, onClick, onLead }: {
               return (
                 <nav key={b.id} className="flex flex-wrap justify-center gap-2">
                   {items.map((it, i) => <React.Fragment key={i}>{link(it.url, b.id, it.network,
-                    <><GlobeAltIcon className="h-4 w-4" aria-hidden="true" />{it.network === 'x' ? 'X' : it.network.charAt(0).toUpperCase() + it.network.slice(1)}</>,
+                    <><GlobeAltIcon className="h-4 w-4" aria-hidden="true" />{it.network === 'website' ? t('website') : NETWORK_NAMES[it.network] || it.network}</>,
                     'inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--pg-border)] bg-[var(--pg-card)] px-4 text-sm font-medium')}</React.Fragment>)}
                 </nav>
               )

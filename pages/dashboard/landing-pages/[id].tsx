@@ -121,7 +121,7 @@ export default function LandingEditorPage() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-card sm:p-2.5">
           <Button href="/dashboard/landing-pages" size="icon-sm" variant="ghost" icon={ChevronLeftIcon} aria-label={t('back_to_list')} className="rtl:rotate-180" />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0">
             <input value={draft.title} disabled={readOnly} aria-label={t('page_name')} dir="auto" maxLength={120} onChange={e => update({ title: e.target.value })}
               className="w-full truncate rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-brand-teal focus:outline-none" />
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 text-2xs text-muted">
@@ -131,7 +131,7 @@ export default function LandingEditorPage() {
               {liveDiffers && <span className="text-warning">{t('live_differs')}</span>}
             </div>
           </div>
-          <Button size="sm" variant="secondary" icon={DevicePhoneMobileIcon} className="xl:hidden" onClick={() => setPreviewOpen(true)}>{t('preview')}</Button>
+          <Button size="sm" variant="secondary" icon={DevicePhoneMobileIcon} className="ms-auto sm:ms-0 xl:hidden" onClick={() => setPreviewOpen(true)}>{t('preview')}</Button>
           {published && <Button size="icon-sm" variant="ghost" icon={ClipboardDocumentIcon} aria-label={tc('copy')} onClick={() => { navigator.clipboard?.writeText(publicUrl); toast.success(tc('copied')) }} />}
           {published && <Button size="icon-sm" variant="ghost" icon={ArrowTopRightOnSquareIcon} aria-label={t('open_page')} href={publicUrl} external />}
           {canEdit && published && <Button size="sm" variant="ghost" icon={EyeSlashIcon} loading={publish.isLoading && publish.variables === 'unpublish'} onClick={() => publish.mutate('unpublish')}>{t('unpublish')}</Button>}

@@ -1,6 +1,5 @@
 // Public landing page / link-in-bio (server-rendered for SEO and fast first paint).
 import { useEffect } from 'react'
-import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
 import { translate } from '@/lib/i18n-local'
 import messages from '@/locales/public/landing'
@@ -76,21 +75,4 @@ export function PublicLanding({ page, url, lang }: PublicProps) {
         }} />
     </>
   )
-}
-
-export function publicLandingProps(kind: 'landing' | 'bio'): GetServerSideProps<PublicProps> {
-  return async ctx => {
-    const { loadPublicPage } = await import('@/lib/journeys/landing')
-    const { publicBaseUrl } = await import('@/lib/growth/urls')
-    const slug = String(ctx.params?.slug || '').toLowerCase()
-    const page = await loadPublicPage(kind, slug).catch(() => null)
-    const url = `${publicBaseUrl()}/${kind === 'bio' ? 'bio' : 'p'}/${slug}`
-    if (!page) {
-      ctx.res.statusCode = 404
-      return { props: { page: null, url, lang: 'en' } }
-    }
-    ctx.res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300')
-    const { id: _id, ...rest } = page
-    return { props: { page: rest as unknown as PublicProps['page'], url, lang: page.language, __seo: { lang: page.language } } as PublicProps }
-  }
 }

@@ -201,7 +201,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
       {/* Top bar */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-card sm:p-2.5">
         <Button href="/dashboard/journeys" size="icon-sm" variant="ghost" icon={ChevronLeftIcon} aria-label={t('back_to_list')} className="rtl:rotate-180" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0">
           <input value={name} disabled={readOnly} aria-label={t('journey_name')} dir="auto" maxLength={120}
             onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() && name !== journey.name) save.mutate({ name: name.trim() }) }}
             className="w-full truncate rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-brand-teal focus:outline-none disabled:hover:border-transparent" />
@@ -212,7 +212,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
             {check.errors.length > 0 && <span className="inline-flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3 w-3" aria-hidden="true" />{t('n_errors', { n: check.errors.length })}</span>}
           </div>
         </div>
-        <div className="hidden items-center gap-1 sm:flex">
+        <div className="ms-auto hidden items-center gap-1 sm:ms-0 sm:flex">
           <Button size="icon-sm" variant="ghost" icon={ArrowUturnLeftIcon} aria-label={t('undo')} title={t('undo_kbd')} disabled={!past.length || readOnly} onClick={undo} className="rtl:-scale-x-100" />
           <Button size="icon-sm" variant="ghost" icon={ArrowUturnRightIcon} aria-label={t('redo')} title={t('redo_kbd')} disabled={!future.length || readOnly} onClick={redo} className="rtl:-scale-x-100" />
         </div>
@@ -226,7 +226,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
           </div>
         )}
         <Button size="sm" variant={panel === 'test' ? 'dark' : 'secondary'} icon={BeakerIcon} className="hidden lg:inline-flex" onClick={() => setPanel(p => (p === 'test' ? 'palette' : 'test'))}>{t('test')}</Button>
-        <Button size="sm" variant="secondary" icon={BeakerIcon} className="lg:hidden" onClick={() => setSheet('test')} aria-label={t('test')} />
+        <Button size="sm" variant="secondary" icon={BeakerIcon} className="ms-auto sm:ms-0 lg:hidden" onClick={() => setSheet('test')}>{t('test')}</Button>
         {canEdit && journey.status !== 'archived' && <Button size="sm" icon={RocketLaunchIcon} onClick={() => setPublishOpen(true)}>{journey.published_version ? t('publish_changes') : t('publish')}</Button>}
         <Dropdown align="end" label={t('more')} trigger={<EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />} triggerClassName="h-8 w-8 justify-center text-muted hover:bg-surface-3 hover:text-ink"
           items={[
@@ -278,7 +278,9 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
           )}
           {/* Mobile / tablet: add-step button */}
           {!readOnly && (
-            <Button className={cn('absolute top-3 z-10 lg:hidden', isRTL ? 'left-3' : 'right-3')} size="sm" icon={PlusIcon} onClick={() => setSheet('palette')}>{t('add_step')}</Button>
+            <div className={cn('absolute top-3 z-10 lg:hidden', isRTL ? 'left-3' : 'right-3')}>
+              <Button size="sm" icon={PlusIcon} onClick={() => setSheet('palette')}>{t('add_step')}</Button>
+            </div>
           )}
         </div>
         {/* End side: step settings or test panel (desktop) */}

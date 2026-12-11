@@ -181,7 +181,7 @@ export function JourneyCanvas({ graph, lists, selectedId, stats, issues, highlig
     const minX = Math.min(...xs), maxX = Math.max(...xs) + NODE_W, minY = Math.min(...ys), maxY = Math.max(...ys) + 160
     const W = el.clientWidth, H = el.clientHeight
     const fit = Math.min(W / (maxX - minX + 120), H / (maxY - minY + 120), 1)
-    const zoom = Math.max(fit, W < 600 ? 0.55 : 0.75)
+    const zoom = Math.max(fit, W < 600 ? 0.7 : 0.75)
     if (zoom === fit) { rf.fitView({ padding: 0.15, maxZoom: 1 }); return }
     rf.setViewport({ zoom, x: W / 2 - ((minX + maxX) / 2) * zoom, y: 40 - minY * zoom })
   }, [graph.nodes, rf])
