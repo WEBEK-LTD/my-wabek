@@ -19,7 +19,11 @@ export const queueSize = () => readQueue().length
 
 export const newClientId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`)
 
-export class KioskHttpError extends Error { constructor(public status: number, public code: string | null) { super(code || `HTTP ${status}`) } }
+export class KioskHttpError extends Error {
+  status: number
+  code: string | null
+  constructor(status: number, code: string | null) { super(code || `HTTP ${status}`); this.status = status; this.code = code }
+}
 
 async function call<T>(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
   const ctl = new AbortController()

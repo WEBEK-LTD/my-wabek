@@ -31,7 +31,15 @@ export function sendError(res: NextApiResponse, e: unknown, where = 'field-team'
 }
 
 export class HttpError extends Error {
-  constructor(public status: number, public code: string, message: string, public extra?: Record<string, unknown>) { super(message) }
+  status: number
+  code: string
+  extra?: Record<string, unknown>
+  constructor(status: number, code: string, message: string, extra?: Record<string, unknown>) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.extra = extra
+  }
 }
 export const badRequest = (code: string, message: string, field?: string) => new HttpError(400, code, message, field ? { field } : undefined)
 
