@@ -115,6 +115,8 @@ export const EMAIL_VARS: Record<string, VarDef> = {
   task_title: { kind: 'plain', sample: { en: 'Call Sara about the renewal', ar: 'الاتصال بسارة بخصوص التجديد', fr: 'Appeler Camille pour le renouvellement', tr: 'Yenileme için Elif’i ara' } },
   due: { kind: 'plain', sample: { en: '12 Dec 2026, 10:00', ar: '12 ديسمبر 2026، 10:00', fr: '12 déc. 2026, 10:00', tr: '12 Ara 2026, 10:00' } },
   contact: { kind: 'plain', sample: { en: 'Sara Ali', ar: 'سارة علي', fr: 'Camille Martin', tr: 'Elif Yılmaz' } },
+  plan: { kind: 'plain', sample: 'Business' },
+  days_left: { kind: 'plain', sample: '4' },
   original_message: { kind: 'plain', sample: { en: 'Our messages have been delayed since this morning.', ar: 'رسائلنا متأخرة منذ صباح اليوم.', fr: 'Nos messages sont retardés depuis ce matin.', tr: 'Mesajlarımız bu sabahtan beri gecikiyor.' } },
 }
 
@@ -869,6 +871,106 @@ const T: EmailTemplateDef[] = [
       },
     },
   },
+
+  /* ── Platform growth: full-plan trial (crm/platform-growth) ── */
+  {
+    key: 'trial_reminder', group: 'account', audience: 'customer', button: true,
+    description: 'Reminder that the free full-plan trial ends soon (sent 4 days and 1 day before the end).',
+    vars: ['name', 'plan', 'days_left', 'url'],
+    defaults: {
+      en: {
+        subject: 'Your {{plan}} trial ends in {{days_left}} days',
+        heading: 'Your trial ends soon',
+        body: p(
+          'Hi {{name}},',
+          'Your free trial of the **{{plan}}** plan ends in **{{days_left}} days**.',
+          'To keep every feature, choose a plan before the trial ends. If you do nothing, your account moves to the Free plan: nothing is deleted, but features outside Free are switched off and records above the Free limits become read-only.',
+        ),
+        button_label: 'Choose a plan',
+      },
+      ar: {
+        subject: 'تنتهي تجربتك لخطة {{plan}} خلال {{days_left}} أيام',
+        heading: 'تجربتك تنتهي قريبًا',
+        body: p(
+          'مرحبًا {{name}}،',
+          'تنتهي تجربتك المجانية لخطة **{{plan}}** خلال **{{days_left}} أيام**.',
+          'للاحتفاظ بكل الميزات، اختر خطة قبل انتهاء التجربة. إن لم تفعل شيئًا ينتقل حسابك إلى الخطة المجانية: لا يُحذف أي شيء، لكن الميزات غير المتاحة في الخطة المجانية تُعطَّل، وتصبح السجلات التي تتجاوز حدودها للقراءة فقط.',
+        ),
+        button_label: 'اختر خطة',
+      },
+      fr: {
+        subject: 'Votre essai {{plan}} se termine dans {{days_left}} jours',
+        heading: 'Votre essai se termine bientôt',
+        body: p(
+          'Bonjour {{name}},',
+          'Votre essai gratuit du forfait **{{plan}}** se termine dans **{{days_left}} jours**.',
+          'Pour garder toutes les fonctionnalités, choisissez un forfait avant la fin de l’essai. Sinon, votre compte passe au forfait Gratuit : rien n’est supprimé, mais les fonctionnalités hors forfait Gratuit sont désactivées et les éléments au-delà de ses limites passent en lecture seule.',
+        ),
+        button_label: 'Choisir un forfait',
+      },
+      tr: {
+        subject: '{{plan}} denemeniz {{days_left}} gün içinde bitiyor',
+        heading: 'Denemeniz yakında bitiyor',
+        body: p(
+          'Merhaba {{name}},',
+          '**{{plan}}** planının ücretsiz denemesi **{{days_left}} gün** içinde bitiyor.',
+          'Tüm özellikleri korumak için deneme bitmeden bir plan seçin. Hiçbir şey yapmazsanız hesabınız Ücretsiz plana geçer: hiçbir şey silinmez, ancak Ücretsiz plan dışındaki özellikler kapanır ve sınırların üzerindeki kayıtlar salt okunur olur.',
+        ),
+        button_label: 'Plan seçin',
+      },
+    },
+  },
+  {
+    key: 'trial_ended', group: 'account', audience: 'customer', button: true,
+    description: 'The free full-plan trial ended and the account moved to the Free plan.',
+    vars: ['name', 'plan', 'url'],
+    defaults: {
+      en: {
+        subject: 'Your {{plan}} trial has ended',
+        heading: 'You are now on the Free plan',
+        body: p(
+          'Hi {{name}},',
+          'Your free trial of the **{{plan}}** plan has ended and your account is now on the Free plan.',
+          'Your data is safe — nothing was deleted. Features outside the Free plan are switched off and records above the Free limits are read-only until you upgrade.',
+          'Upgrade at any time to pick up where you left off.',
+        ),
+        button_label: 'Upgrade my plan',
+      },
+      ar: {
+        subject: 'انتهت تجربتك لخطة {{plan}}',
+        heading: 'أنت الآن على الخطة المجانية',
+        body: p(
+          'مرحبًا {{name}}،',
+          'انتهت تجربتك المجانية لخطة **{{plan}}** وانتقل حسابك إلى الخطة المجانية.',
+          'بياناتك محفوظة ولم يُحذف أي شيء. الميزات غير المتاحة في الخطة المجانية معطّلة، والسجلات التي تتجاوز حدودها للقراءة فقط حتى ترقّي خطتك.',
+          'رقِّ خطتك في أي وقت لتكمل من حيث توقفت.',
+        ),
+        button_label: 'ترقية خطتي',
+      },
+      fr: {
+        subject: 'Votre essai {{plan}} est terminé',
+        heading: 'Vous êtes maintenant sur le forfait Gratuit',
+        body: p(
+          'Bonjour {{name}},',
+          'Votre essai gratuit du forfait **{{plan}}** est terminé et votre compte est passé au forfait Gratuit.',
+          'Vos données sont en sécurité : rien n’a été supprimé. Les fonctionnalités hors forfait Gratuit sont désactivées et les éléments au-delà de ses limites sont en lecture seule jusqu’à votre passage à un forfait supérieur.',
+          'Changez de forfait à tout moment pour reprendre là où vous en étiez.',
+        ),
+        button_label: 'Changer de forfait',
+      },
+      tr: {
+        subject: '{{plan}} denemeniz sona erdi',
+        heading: 'Artık Ücretsiz plandasınız',
+        body: p(
+          'Merhaba {{name}},',
+          '**{{plan}}** planının ücretsiz denemesi sona erdi ve hesabınız Ücretsiz plana geçti.',
+          'Verileriniz güvende, hiçbir şey silinmedi. Ücretsiz plan dışındaki özellikler kapalı ve sınırların üzerindeki kayıtlar, planınızı yükseltene kadar salt okunur.',
+          'Kaldığınız yerden devam etmek için istediğiniz zaman planınızı yükseltin.',
+        ),
+        button_label: 'Planımı yükselt',
+      },
+    },
+  },
 ]
 
 export const EMAIL_TEMPLATES: Record<string, EmailTemplateDef> = Object.fromEntries(T.map(t => [t.key, t]))
@@ -878,6 +980,7 @@ export type EmailTemplateKey =
   | 'ticket_opened' | 'ticket_reply' | 'ticket_admin_alert'
   | 'incident_created' | 'incident_updated' | 'contact_reply' | 'contact_admin_alert' | 'smtp_test'
   | 'task_reminder'
+  | 'trial_reminder' | 'trial_ended'
 
 /* ── Localised values for variables ───────────────────────────────────────── */
 

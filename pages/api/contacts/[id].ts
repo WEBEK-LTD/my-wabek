@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess, memberCan } from '@/lib/auth'
 import { onSubscriptionChanged } from '@/lib/opt-out'
+import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 import { z } from 'zod'
 
 const updateSchema = z.object({
@@ -83,6 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'PUT') {
+    if (await readOnlyGuard(res, user.userId, 'contacts', id, { body: req.body, allowKeys: ['opted_out', 'is_blocked'] })) return // platform growth: over the Free limit after a trial
     const parsed = updateSchema.safeParse(req.body || {})
     if (!parsed.success) return res.status(400).json({ error: 'Invalid data', details: parsed.error.errors })
     const { data, error } = await db.from('contacts').update({ ...parsed.data, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', user.userId).select().single()

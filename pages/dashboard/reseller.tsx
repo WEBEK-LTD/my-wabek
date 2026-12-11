@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import ResellerTrialChoice from '@/components/platform-growth/trial/ResellerTrialChoice'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -583,6 +584,8 @@ function ResellerContent() {
                   })}
                 </div>
               </Card>
+
+              <ResellerTrialChoice />
 
               {/* Own Stripe keys first: when active they take precedence over Connect. */}
               {showStripe && (

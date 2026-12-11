@@ -38,6 +38,8 @@ export default defineMessages({
     tpl_contact_admin_alert: 'New contact message alert',
     tpl_smtp_test: 'SMTP test',
     tpl_task_reminder: 'Task reminder',
+    tpl_trial_reminder: 'Trial ending soon',
+    tpl_trial_ended: 'Trial ended',
 
     tplDesc_password_reset: 'Password reset link, sent when it can’t be delivered on WhatsApp.',
     tplDesc_verification_code: 'One-time code to verify a new account, sent when WhatsApp isn’t available.',
@@ -54,6 +56,8 @@ export default defineMessages({
     tplDesc_contact_admin_alert: 'Sent to the support inbox for each new status-page contact message.',
     tplDesc_smtp_test: 'Sent from the SMTP settings to check that email delivery works.',
     tplDesc_task_reminder: 'Reminder of a CRM task, sent to its assignee.',
+    tplDesc_trial_reminder: 'Sent 4 days and 1 day before the free full-plan trial ends.',
+    tplDesc_trial_ended: 'Sent when the free trial ends and the account moves to the Free plan.',
 
     customized: 'Customized',
     unsaved: 'Unsaved',
@@ -89,6 +93,8 @@ export default defineMessages({
     var_reply: 'Your reply',
     var_original_subject: 'Subject of their original message',
     var_original_message: 'Their original message',
+    var_plan: 'Plan name',
+    var_days_left: 'Number of days left',
 
     preview: 'Preview',
     previewDesktop: 'Desktop',
@@ -154,6 +160,8 @@ export default defineMessages({
     tpl_contact_admin_alert: 'تنبيه برسالة تواصل جديدة',
     tpl_smtp_test: 'اختبار SMTP',
     tpl_task_reminder: 'تذكير بمهمة',
+    tpl_trial_reminder: 'التجربة تنتهي قريبًا',
+    tpl_trial_ended: 'انتهاء التجربة',
 
     tplDesc_password_reset: 'رابط إعادة تعيين كلمة المرور، يُرسَل عندما يتعذّر إرساله عبر واتساب.',
     tplDesc_verification_code: 'رمز لمرة واحدة لتأكيد حساب جديد، يُرسَل عندما لا يتوفر واتساب.',
@@ -170,6 +178,8 @@ export default defineMessages({
     tplDesc_contact_admin_alert: 'تُرسَل إلى بريد الدعم مع كل رسالة تواصل جديدة من صفحة الحالة.',
     tplDesc_smtp_test: 'تُرسَل من إعدادات SMTP للتحقق من عمل إرسال البريد.',
     tplDesc_task_reminder: 'تذكير بمهمة في إدارة العملاء، يُرسَل إلى المسؤول عنها.',
+    tplDesc_trial_reminder: 'تُرسَل قبل انتهاء التجربة المجانية للخطة الكاملة بأربعة أيام وبيوم واحد.',
+    tplDesc_trial_ended: 'تُرسَل عند انتهاء التجربة المجانية وانتقال الحساب إلى الخطة المجانية.',
 
     customized: 'مخصّص',
     unsaved: 'غير محفوظ',
@@ -205,6 +215,8 @@ export default defineMessages({
     var_reply: 'ردّك',
     var_original_subject: 'موضوع رسالته الأصلية',
     var_original_message: 'رسالته الأصلية',
+    var_plan: 'اسم الخطة',
+    var_days_left: 'عدد الأيام المتبقية',
 
     preview: 'المعاينة',
     previewDesktop: 'سطح المكتب',
@@ -270,6 +282,8 @@ export default defineMessages({
     tpl_contact_admin_alert: 'Alerte nouveau message de contact',
     tpl_smtp_test: 'Test SMTP',
     tpl_task_reminder: 'Rappel de tâche',
+    tpl_trial_reminder: 'Fin d’essai proche',
+    tpl_trial_ended: 'Essai terminé',
 
     tplDesc_password_reset: 'Lien de réinitialisation, envoyé lorsqu’il ne peut pas l’être sur WhatsApp.',
     tplDesc_verification_code: 'Code à usage unique pour vérifier un nouveau compte, envoyé si WhatsApp est indisponible.',
@@ -286,6 +300,8 @@ export default defineMessages({
     tplDesc_contact_admin_alert: 'Envoyé à la boîte de l’assistance pour chaque nouveau message de contact.',
     tplDesc_smtp_test: 'Envoyé depuis les réglages SMTP pour vérifier l’envoi des e-mails.',
     tplDesc_task_reminder: 'Rappel d’une tâche CRM, envoyé à la personne assignée.',
+    tplDesc_trial_reminder: 'Envoyé 4 jours puis 1 jour avant la fin de l’essai gratuit du forfait complet.',
+    tplDesc_trial_ended: 'Envoyé à la fin de l’essai gratuit, quand le compte passe au forfait Gratuit.',
 
     customized: 'Personnalisé',
     unsaved: 'Non enregistré',
@@ -321,6 +337,8 @@ export default defineMessages({
     var_reply: 'Votre réponse',
     var_original_subject: 'Objet de son message initial',
     var_original_message: 'Son message initial',
+    var_plan: 'Nom du forfait',
+    var_days_left: 'Nombre de jours restants',
 
     preview: 'Aperçu',
     previewDesktop: 'Ordinateur',
@@ -386,6 +404,8 @@ export default defineMessages({
     tpl_contact_admin_alert: 'Yeni iletişim mesajı uyarısı',
     tpl_smtp_test: 'SMTP testi',
     tpl_task_reminder: 'Görev hatırlatması',
+    tpl_trial_reminder: 'Deneme yakında bitiyor',
+    tpl_trial_ended: 'Deneme sona erdi',
 
     tplDesc_password_reset: 'WhatsApp ile iletilemediğinde gönderilen şifre sıfırlama bağlantısı.',
     tplDesc_verification_code: 'WhatsApp kullanılamadığında yeni hesabı doğrulamak için gönderilen tek kullanımlık kod.',
@@ -402,6 +422,8 @@ export default defineMessages({
     tplDesc_contact_admin_alert: 'Durum sayfasından gelen her yeni iletişim mesajı için destek gelen kutusuna gönderilir.',
     tplDesc_smtp_test: 'E-posta gönderiminin çalıştığını doğrulamak için SMTP ayarlarından gönderilir.',
     tplDesc_task_reminder: 'CRM görevinin hatırlatması, atanan kişiye gönderilir.',
+    tplDesc_trial_reminder: 'Tam plan ücretsiz denemesi bitmeden 4 gün ve 1 gün önce gönderilir.',
+    tplDesc_trial_ended: 'Ücretsiz deneme bitip hesap Ücretsiz plana geçtiğinde gönderilir.',
 
     customized: 'Özelleştirildi',
     unsaved: 'Kaydedilmedi',
@@ -437,6 +459,8 @@ export default defineMessages({
     var_reply: 'Yanıtınız',
     var_original_subject: 'Orijinal mesajının konusu',
     var_original_message: 'Orijinal mesajı',
+    var_plan: 'Plan adı',
+    var_days_left: 'Kalan gün sayısı',
 
     preview: 'Önizleme',
     previewDesktop: 'Masaüstü',
