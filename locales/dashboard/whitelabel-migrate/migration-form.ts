@@ -29,7 +29,7 @@ export default defineMessages({
     st_requested: 'Requested', st_scheduled: 'Scheduled', st_in_progress: 'In progress', st_review: 'Your review', st_done: 'Done', st_cancelled: 'Cancelled',
     cl_kickoff_call: 'Kick-off call', cl_source_access: 'Access to the old system', cl_export_received: 'Data export received',
     cl_field_mapping: 'Field mapping agreed', cl_dry_run: 'Dry run checked', cl_import: 'Data imported', cl_verify_counts: 'Counts verified', cl_customer_signoff: 'Your sign-off',
-    billing_free_annual: 'Free (annual plan)', billing_free_admin: 'Free', billing_paid: 'Paid',
+    billing_free_annual: 'Free (annual plan)', billing_free_admin: 'Free', billing_paid: 'Paid', billing_quote: 'Custom quote',
   },
   ar: {
     source_crm: 'نظام CRM أو الأداة الحالية',
@@ -57,7 +57,7 @@ export default defineMessages({
     st_requested: 'تم الطلب', st_scheduled: 'تمت الجدولة', st_in_progress: 'قيد التنفيذ', st_review: 'مراجعتك', st_done: 'مكتمل', st_cancelled: 'ملغى',
     cl_kickoff_call: 'مكالمة البداية', cl_source_access: 'الوصول إلى النظام القديم', cl_export_received: 'استلام ملف البيانات',
     cl_field_mapping: 'الاتفاق على ربط الحقول', cl_dry_run: 'فحص التشغيل التجريبي', cl_import: 'استيراد البيانات', cl_verify_counts: 'التحقق من الأعداد', cl_customer_signoff: 'موافقتك النهائية',
-    billing_free_annual: 'مجاني (باقة سنوية)', billing_free_admin: 'مجاني', billing_paid: 'مدفوع',
+    billing_free_annual: 'مجاني (باقة سنوية)', billing_free_admin: 'مجاني', billing_paid: 'مدفوع', billing_quote: 'عرض سعر خاص',
   },
   fr: {
     source_crm: 'CRM ou outil actuel',
@@ -85,7 +85,7 @@ export default defineMessages({
     st_requested: 'Demandée', st_scheduled: 'Planifiée', st_in_progress: 'En cours', st_review: 'Votre vérification', st_done: 'Terminée', st_cancelled: 'Annulée',
     cl_kickoff_call: 'Appel de lancement', cl_source_access: 'Accès à l’ancien système', cl_export_received: 'Export des données reçu',
     cl_field_mapping: 'Mappage des champs validé', cl_dry_run: 'Essai à blanc vérifié', cl_import: 'Données importées', cl_verify_counts: 'Totaux vérifiés', cl_customer_signoff: 'Votre validation',
-    billing_free_annual: 'Gratuit (forfait annuel)', billing_free_admin: 'Gratuit', billing_paid: 'Payant',
+    billing_free_annual: 'Gratuit (forfait annuel)', billing_free_admin: 'Gratuit', billing_paid: 'Payant', billing_quote: 'Sur devis',
   },
   tr: {
     source_crm: 'Mevcut CRM veya araç',
@@ -113,6 +113,6 @@ export default defineMessages({
     st_requested: 'Talep edildi', st_scheduled: 'Planlandı', st_in_progress: 'Devam ediyor', st_review: 'Sizin kontrolünüz', st_done: 'Tamamlandı', st_cancelled: 'İptal edildi',
     cl_kickoff_call: 'Başlangıç görüşmesi', cl_source_access: 'Eski sisteme erişim', cl_export_received: 'Veri dışa aktarımı alındı',
     cl_field_mapping: 'Alan eşlemesi onaylandı', cl_dry_run: 'Deneme çalıştırması kontrol edildi', cl_import: 'Veriler içe aktarıldı', cl_verify_counts: 'Sayılar doğrulandı', cl_customer_signoff: 'Sizin onayınız',
-    billing_free_annual: 'Ücretsiz (yıllık paket)', billing_free_admin: 'Ücretsiz', billing_paid: 'Ücretli',
+    billing_free_annual: 'Ücretsiz (yıllık paket)', billing_free_admin: 'Ücretsiz', billing_paid: 'Ücretli', billing_quote: 'Özel teklif',
   },
 })

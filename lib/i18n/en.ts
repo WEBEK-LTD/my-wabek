@@ -564,8 +564,6 @@ const en: Record<string, string> = {
   sub_workspaces: 'Workspaces',
   sub_delivery: 'Couriers & routes',
   sub_migration: 'Migration service',
-  sub_brand_app: 'Branded mobile app',
-  admin_brand_apps: 'Branded apps',
   admin_migrations: 'Migrations',
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',

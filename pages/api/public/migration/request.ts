@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getClientIp, hitRateLimit } from '@/lib/middleware'
-import { defaultChecklist, validateRequest } from '@/lib/migration/service'
+import { defaultChecklist, validateRequest, priceForSize } from '@/lib/migration/service'
 import { addEvent, dbError, loadSettings } from '@/lib/migration/server'
 
 // POST /api/public/migration/request — the public /migrate page (no account yet).
@@ -23,7 +23,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const lang = ['en', 'ar', 'fr', 'tr'].includes(String(req.body?.language)) ? String(req.body.language) : null
     // Billing is decided by the team once the account is known (annual plans are free).
     const { data, error } = await db.from('migration_projects').insert({
-      ...v.value, user_id: null, origin: 'public', language: lang, billing: 'paid', price: settings.price, currency: settings.currency,
+      ...v.value, user_id: null, origin: 'public', language: lang,
+      ...(() => { const p = priceForSize(settings, v.value.data_size); return p === null ? { billing: 'quote', price: 0 } : { billing: 'paid', price: p } })(),
+      currency: settings.currency,
       checklist: defaultChecklist(), ip_hash: ipHash,
     }).select('id').single()
     if (error) throw error

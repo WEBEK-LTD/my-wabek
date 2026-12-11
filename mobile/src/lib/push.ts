@@ -1,10 +1,7 @@
 import { Platform } from 'react-native'
 import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
-import Constants from 'expo-constants'
 import { api } from './api'
-import { C } from './theme'
-import { BRAND, IS_WHITE_LABEL } from './brand'
 import { getItem, setItem, removeItem, KEYS } from './storage'
 
 export type PushPrefs = { messages: boolean; numbers: boolean; campaigns: boolean }
@@ -32,7 +29,7 @@ export async function registerPush(): Promise<'granted' | 'denied' | 'unavailabl
       await Notifications.setNotificationChannelAsync('messages', {
         name: 'Messages',
         importance: Notifications.AndroidImportance.HIGH,
-        lightColor: C.teal,
+        lightColor: '#12B5BE',
       })
       await Notifications.setNotificationChannelAsync('alerts', {
         name: 'Alerts',
@@ -48,11 +45,7 @@ export async function registerPush(): Promise<'granted' | 'denied' | 'unavailabl
     const token = String(data)
     await api('/api/mobile/push-token', {
       method: 'POST',
-      body: {
-        token, provider: type === 'ios' ? 'apns' : 'fcm', platform: Platform.OS, locale: await currentLang(),
-        // White-label build: which app the token belongs to (APNs topic / Firebase app). Not sent by the WABEK app.
-        ...(IS_WHITE_LABEL ? { app_id: Platform.OS === 'ios' ? Constants.expoConfig?.ios?.bundleIdentifier : Constants.expoConfig?.android?.package, brand: BRAND?.key } : {}),
-      },
+      body: { token, provider: type === 'ios' ? 'apns' : 'fcm', platform: Platform.OS, locale: await currentLang() },
     })
     await setItem(KEYS.pushToken, token)
     return 'granted'

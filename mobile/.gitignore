@@ -43,6 +43,3 @@ yarn-error.*
 # Firebase config for Android push (kept out of git; added on EAS as a file env var)
 google-services.json
 GoogleService-Info.plist
-
-# White-label build folders (written by the branded build workflow)
-brands/

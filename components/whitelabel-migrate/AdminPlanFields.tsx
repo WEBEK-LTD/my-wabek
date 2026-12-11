@@ -1,16 +1,15 @@
-// Branded app (migration 320) and migration service (migration 321) flags and limits in the admin plan editor.
-import { ArrowsRightLeftIcon, DevicePhoneMobileIcon } from '@heroicons/react/24/outline'
+// Migration service (migration 321) flags and limits in the admin plan editor.
+import { ArrowsRightLeftIcon } from '@heroicons/react/24/outline'
 import { Field, Input, Switch } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/whitelabel-migrate/admin-plan'
-import { BRAND_APP_PLAN_FEATURES, BRAND_APP_PLAN_LIMITS } from '@/lib/brand-apps/plan-fields'
 import { MIGRATION_PLAN_FEATURES, MIGRATION_PLAN_LIMITS } from '@/lib/migration/plan-fields'
 
-const FEATURES = [...BRAND_APP_PLAN_FEATURES, ...MIGRATION_PLAN_FEATURES] as const
-const LIMITS = [...BRAND_APP_PLAN_LIMITS, ...MIGRATION_PLAN_LIMITS] as const
+const FEATURES = MIGRATION_PLAN_FEATURES
+const LIMITS = MIGRATION_PLAN_LIMITS
 type Feature = (typeof FEATURES)[number]
 type Limit = (typeof LIMITS)[number]
-const ICONS: Record<Feature, React.ElementType> = { allow_branded_app: DevicePhoneMobileIcon, allow_migration_service: ArrowsRightLeftIcon }
+const ICONS: Record<Feature, React.ElementType> = { allow_migration_service: ArrowsRightLeftIcon }
 
 export function AdminPlanWhitelabelMigrateFields({ value, onChange }: { value: Record<string, unknown>; onChange: (key: Feature | Limit, v: boolean | number) => void }) {
   const { t } = useT(messages)

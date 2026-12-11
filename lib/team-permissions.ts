@@ -76,7 +76,8 @@ export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRol
 /** Members created before per-section permissions existed. */
 function legacyMap(role: MemberRoleName): PermissionMap {
   if (role === 'admin') return all('edit')
-  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', integrations: 'none' }
+  // Sensitive sections added later stay closed for legacy members until the owner grants them.
+  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', integrations: 'none', governance: 'none' }
   return PRESET_MAPS.viewer
 }
 
@@ -301,6 +302,5 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.marketing.voice_video = 'edit'
 PRESET_MAPS.support.voice_video = 'view'
-// ── CRM migration service (#130) and the branded mobile app (#124, owner-only) ──
+// ── CRM migration service (#130) ──
 HREF_GROUPS['/dashboard/crm/migration'] = 'migration'
-OWNER_ONLY_HREFS.push('/dashboard/brand-app')

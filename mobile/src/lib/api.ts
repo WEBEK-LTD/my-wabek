@@ -1,9 +1,5 @@
 import Constants from 'expo-constants'
 import { getItem, setItem, removeItem, KEYS } from './storage'
-import { BRAND } from './brand'
-
-/** White-label build: tells the server which reseller's app is calling (none in the WABEK app). */
-const BRAND_HEADERS: Record<string, string> = BRAND ? { 'X-WABEK-Brand': BRAND.key, ...(BRAND.resellerId ? { 'X-WABEK-Reseller': BRAND.resellerId } : {}) } : {}
 
 export const API_URL: string = String(
   process.env.EXPO_PUBLIC_API_URL || (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl || 'https://waabek.com',
@@ -53,7 +49,7 @@ export async function api<T = Record<string, unknown>>(
 ): Promise<T> {
   const url = new URL(API_URL + path)
   for (const [k, v] of Object.entries(opts.query || {})) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v))
-  const headers: Record<string, string> = { Accept: 'application/json', 'X-WABEK-Client': 'mobile/1.0.0', ...BRAND_HEADERS }
+  const headers: Record<string, string> = { Accept: 'application/json', 'X-WABEK-Client': 'mobile/1.0.0' }
   if (opts.auth !== false) {
     const token = await loadToken()
     if (token) headers.Authorization = `Bearer ${token}`

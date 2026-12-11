@@ -49,7 +49,6 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "i18n:check": "node scripts/i18n-check.mjs",
-    "brand:check": "node scripts/brand-check.mjs",
     "export:web": "expo export --platform web"
   },
   "private": true
