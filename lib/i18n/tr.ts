@@ -549,6 +549,13 @@ const tr: Record<string, string> = {
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
+  feature_allow_deal_automation: 'Fırsat otomasyonu',
+  feature_allow_lead_assignment: 'Müşteri adayı atama',
+  feature_allow_noreply_alerts: 'Yanıtsız uyarıları',
+  feature_allow_sequences: 'Takip dizileri',
+  feature_allow_routing_rules: 'Yönlendirme kuralları',
+  feature_allow_shifts: 'Vardiyalar',
+  feature_allow_team_chat: 'Ekip sohbeti',
 }
 
 export default tr

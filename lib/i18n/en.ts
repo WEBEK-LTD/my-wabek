@@ -559,6 +559,13 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  feature_allow_deal_automation: 'Deal automation',
+  feature_allow_lead_assignment: 'Lead assignment',
+  feature_allow_noreply_alerts: 'No-reply alerts',
+  feature_allow_sequences: 'Follow-up sequences',
+  feature_allow_routing_rules: 'Routing rules',
+  feature_allow_shifts: 'Shifts',
+  feature_allow_team_chat: 'Team chat',
 }
 
 export default en

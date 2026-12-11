@@ -263,15 +263,17 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
           <ol className="flex flex-col gap-3">
             {r.actions.map((a, i) => (
               <li key={i} className={cn('rounded-xl border bg-surface p-3', bad.has(`actions.${i}`) ? 'border-danger' : 'border-line-soft')}>
-                <div className="mb-3 flex items-center gap-2">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-chip text-xs font-semibold text-chip-ink tabular">{i + 1}</span>
-                  <div className="min-w-0 flex-1">
+                  <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
                     <Select size="sm" aria-label={t('add_action')} value={a.type} onChange={e => setR(x => ({ ...x, actions: x.actions.map((y, j) => (j === i ? newAction(e.target.value as ActionType) : y)) }))}
                       options={ACTION_TYPES.filter(x => isDeal || !DEAL_ONLY_ACTIONS.includes(x)).map(x => ({ value: x, label: t(`action_${x}` as K) }))} />
                   </div>
-                  <Button size="icon" variant="ghost" aria-label="↑" icon={ArrowUpIcon} disabled={i === 0} onClick={() => moveAction(i, -1)} />
-                  <Button size="icon" variant="ghost" aria-label="↓" icon={ArrowDownIcon} disabled={i === r.actions.length - 1} onClick={() => moveAction(i, 1)} />
-                  <Button size="icon" variant="ghost" aria-label={tc('remove')} icon={TrashIcon} onClick={() => setR(x => ({ ...x, actions: x.actions.filter((_, j) => j !== i) }))} />
+                  <span className="ms-auto flex">
+                    <Button size="icon" variant="ghost" aria-label="↑" icon={ArrowUpIcon} disabled={i === 0} onClick={() => moveAction(i, -1)} />
+                    <Button size="icon" variant="ghost" aria-label="↓" icon={ArrowDownIcon} disabled={i === r.actions.length - 1} onClick={() => moveAction(i, 1)} />
+                    <Button size="icon" variant="ghost" aria-label={tc('remove')} icon={TrashIcon} onClick={() => setR(x => ({ ...x, actions: x.actions.filter((_, j) => j !== i) }))} />
+                  </span>
                 </div>
                 {actionBody(a, i)}
               </li>

@@ -549,6 +549,13 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  feature_allow_deal_automation: 'أتمتة الصفقات',
+  feature_allow_lead_assignment: 'توزيع العملاء المحتملين',
+  feature_allow_noreply_alerts: 'تنبيهات عدم الرد',
+  feature_allow_sequences: 'تسلسلات المتابعة',
+  feature_allow_routing_rules: 'قواعد التوجيه',
+  feature_allow_shifts: 'الورديات',
+  feature_allow_team_chat: 'دردشة الفريق',
 }
 
 export default ar

@@ -549,6 +549,13 @@ const fr: Record<string, string> = {
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',
+  feature_allow_deal_automation: 'Automatisation des affaires',
+  feature_allow_lead_assignment: 'Attribution des leads',
+  feature_allow_noreply_alerts: 'Alertes sans réponse',
+  feature_allow_sequences: 'Séquences de relance',
+  feature_allow_routing_rules: 'Règles de routage',
+  feature_allow_shifts: 'Plannings d’équipe',
+  feature_allow_team_chat: 'Chat d’équipe',
 }
 
 export default fr
