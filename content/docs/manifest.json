@@ -421,6 +421,27 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/crm-companies",
+          "title_ar": "المبيعات: الشركات",
+          "title_en": "CRM: companies",
+          "file_ar": "ar/api/crm-companies.md",
+          "file_en": "en/api/crm-companies.md"
+        },
+        {
+          "slug": "api/crm-objects-branches",
+          "title_ar": "المبيعات: الكائنات المخصّصة والفروع",
+          "title_en": "CRM: custom objects and branches",
+          "file_ar": "ar/api/crm-objects-branches.md",
+          "file_en": "en/api/crm-objects-branches.md"
+        },
+        {
+          "slug": "api/crm-insights",
+          "title_ar": "المبيعات: تحليلات العملاء",
+          "title_en": "CRM: customer insights",
+          "file_ar": "ar/api/crm-insights.md",
+          "file_en": "en/api/crm-insights.md"
         }
       ]
     },
