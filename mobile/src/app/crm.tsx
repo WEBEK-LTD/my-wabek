@@ -59,7 +59,7 @@ function HubCard({ item }: { item: HubItem }) {
         {gate === 'plan' || gate === 'forbidden' ? <Icon name="lock" size={16} color={C.faint} /> : <Icon name="chevron" size={15} color="#9BB0B2" stroke={2.2} />}
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <T w="bold" size={15} numberOfLines={1}>{t(item.title)}</T>
+        <T w="bold" size={15} numberOfLines={2}>{t(item.title)}</T>
         <T size={12} color={C.muted} numberOfLines={2}>{t(item.subtitle)}</T>
       </View>
       {item.count ? (

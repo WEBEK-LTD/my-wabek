@@ -100,9 +100,9 @@ function ApptCard({ a, state, service, staff, busy, onPrimary, onMore }: { a: Ap
   const dim = a.status === 'cancelled' || a.status === 'no_show'
   return (
     <View style={{ flexDirection: 'row', gap: 12, padding: 14, borderRadius: 22, backgroundColor: C.surface, borderWidth: live ? 2 : 1, borderColor: live ? C.teal : C.line, opacity: dim ? 0.72 : 1 }}>
-      <View style={{ width: 54, alignItems: 'center', gap: 2 }}>
-        <Ltr w="bold" size={15}>{fmtTime(a.starts_at)}</Ltr>
-        <Ltr size={11.5} color={C.muted}>{fmtTime(a.ends_at)}</Ltr>
+      <View style={{ width: 68, alignItems: 'center', gap: 2 }}>
+        <Ltr w="bold" size={14.5} numberOfLines={1}>{fmtTime(a.starts_at)}</Ltr>
+        <Ltr size={11.5} color={C.muted} numberOfLines={1}>{fmtTime(a.ends_at)}</Ltr>
         <View style={{ flex: 1, width: 3, minHeight: 18, marginTop: 4, borderRadius: 2, backgroundColor: accent }} />
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>

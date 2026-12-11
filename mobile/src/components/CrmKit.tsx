@@ -106,7 +106,7 @@ export function Stat({ value, label, tone = 'ink', style }: { value: string; lab
   const color = tone === 'success' ? C.success : tone === 'danger' ? C.danger : tone === 'warning' ? C.warning : tone === 'brand' ? C.brandInk : C.ink
   return (
     <View style={[{ flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 16, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }, style]}>
-      <Ltr w="bold" size={18} color={color} numberOfLines={1}>{value}</Ltr>
+      <Ltr w="bold" size={18} color={color} numberOfLines={1} style={{ alignSelf: 'flex-start' }}>{value}</Ltr>
       <T size={11.5} color={C.muted} numberOfLines={1}>{label}</T>
     </View>
   )

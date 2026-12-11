@@ -61,7 +61,7 @@ export default function TicketScreen() {
     switch (e.type) {
       case 'status': return t('tk_ev_status', { status: t(`tk_st_${data.to}` as Key) }) + by
       case 'priority': return t('tk_ev_priority', { priority: t(`prio_${data.to}` as Key) }) + by
-      case 'assignee': return (data.to ? t('tk_ev_assigned', { name: nameOf(String(data.to)) }) : t('tk_ev_unassigned')) + by
+      case 'assignee': return (data.to === me ? t('tk_ev_assigned_you') : data.to ? t('tk_ev_assigned', { name: nameOf(String(data.to)) }) : t('tk_ev_unassigned')) + by
       case 'category': return t('tk_ev_category', { name: categories.find(c => c.id === data.to)?.name || t('tk_no_category') }) + by
       case 'escalated': return t('tk_ev_escalated')
       case 'survey': return t('tk_ev_survey')
@@ -71,7 +71,7 @@ export default function TicketScreen() {
 
   return (
     <Screen>
-      <TopBar title={x.subject} subtitle={`#${x.number}`}
+      <TopBar title={t('tk_ticket')} subtitle={[`#${x.number}`, x.category?.name].filter(Boolean).join(' · ')}
         right={closed
           ? <IconBtn name="refresh" label={t('tk_reopen')} size={40} onPress={() => void setStatus('open')} />
           : <IconBtn name="checkCircle" label={t('tk_resolve')} tone="teal" size={40} onPress={() => void setStatus('resolved')} />} />
@@ -79,6 +79,7 @@ export default function TicketScreen() {
         <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }} keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={d.refreshing} onRefresh={d.refresh} tintColor={C.teal} />}>
           <Card style={{ gap: 12 }}>
+            <T w="bold" size={18} selectable>{x.subject}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <PillButton label={t(`tk_st_${x.status}` as Key)} tone={TICKET_TONE[x.status]} icon="flag" onPress={pickStatus} />
               <PillButton label={t(`prio_${x.priority}` as Key)} tone={PRIORITY_TONE[x.priority]} icon="alert" onPress={pickPriority} />

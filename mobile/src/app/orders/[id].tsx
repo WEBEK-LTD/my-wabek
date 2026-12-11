@@ -126,7 +126,7 @@ export default function OrderScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <T size={12.5} color={C.muted}>{t('ord_total')}</T>
-              <Ltr w="bold" size={30} style={{ lineHeight: 40 }}>{money(order.total, order.currency)}</Ltr>
+              <Ltr w="bold" size={30} style={{ lineHeight: 40, alignSelf: 'flex-start' }}>{money(order.total, order.currency)}</Ltr>
             </View>
             {due > 0 && order.status !== 'cancelled' ? (
               <View style={{ alignItems: 'flex-end' }}>
@@ -143,7 +143,7 @@ export default function OrderScreen() {
             <Avatar name={name} size={44} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T w="semibold" size={15} numberOfLines={1}>{name}</T>
-              {order.customer_phone ? <Ltr size={13} color={C.muted}>{`+${order.customer_phone}`}</Ltr> : null}
+              {order.customer_phone ? <Ltr size={13} color={C.muted} style={{ alignSelf: 'flex-start' }}>{`+${order.customer_phone}`}</Ltr> : null}
             </View>
             {order.customer_phone ? <IconBtn name="call" label={t('cx_call')} size={40} onPress={() => void Linking.openURL(`tel:+${order.customer_phone}`)} /> : null}
             {order.contact_id ? <IconBtn name="user" label={t('task_open_customer')} size={40} onPress={() => router.push(`/contact/${order.contact_id}`)} /> : null}
@@ -232,7 +232,7 @@ export default function OrderScreen() {
       {data.next_statuses.length || canRequestPayment(order) ? (
         <ActionBar>
           {canRequestPayment(order) ? <Btn title={t('pay_link')} icon="card" variant="outline" size="md" style={{ flex: 1 }} loading={busy === 'pay'} onPress={() => void requestPayment()} /> : null}
-          {data.next_statuses.length ? <Btn title={t('ord_move_to')} icon="refresh" variant="teal" size="md" style={{ flex: 1 }} loading={busy === 'status'} onPress={moveTo} /> : null}
+          {data.next_statuses.length ? <Btn title={t('ord_move_to')} variant="teal" size="md" style={{ flex: 1.15 }} loading={busy === 'status'} onPress={moveTo} /> : null}
         </ActionBar>
       ) : null}
       {prompt}

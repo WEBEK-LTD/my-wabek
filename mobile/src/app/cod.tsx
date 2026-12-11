@@ -114,7 +114,7 @@ function CodCard({ order: o, busy, onConfirm, onCancel, onMore }: { order: CodOr
             <T w="semibold" size={15} numberOfLines={1} style={{ flexShrink: 1 }}>{o.customer_name || phoneOf(o)}</T>
             {o.order_number ? <Ltr size={12} color={C.muted}>{`#${o.order_number}`}</Ltr> : null}
           </View>
-          <Ltr size={12.5} color={C.muted}>{phoneOf(o)}</Ltr>
+          <Ltr size={12.5} color={C.muted} style={{ alignSelf: 'flex-start' }}>{phoneOf(o)}</Ltr>
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
           <Ltr w="bold" size={16}>{money(o.total, o.currency)}</Ltr>

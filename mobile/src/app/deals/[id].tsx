@@ -97,7 +97,7 @@ export default function DealScreen() {
             {stage ? <T size={12} color={C.onDeepMuted}>{t('deal_probability_n', { n: fmtNumber(dealProbability(deal, stage)) })}</T> : null}
           </View>
           <View>
-            <Ltr w="bold" size={34} color={C.onDeep} style={{ lineHeight: 44 }} onPress={open ? editValue : undefined}>{money(deal.value, deal.currency)}</Ltr>
+            <Ltr w="bold" size={34} color={C.onDeep} style={{ lineHeight: 44, alignSelf: 'flex-start' }} onPress={open ? editValue : undefined}>{money(deal.value, deal.currency)}</Ltr>
             {open && stage ? <T size={12.5} color={C.onDeepMuted}>{t('deal_weighted_n', { v: money(weighted(deal, stage), deal.currency) })}</T> : null}
           </View>
           {stages.length ? (
