@@ -173,6 +173,7 @@ export async function createTicket(ownerId: string, actorId: string | null, inpu
   const t = data as TicketRow
   await addEvent(db, { ticket_id: t.id, user_id: ownerId, actor_id: actorId, type: 'created', body: t.description, data: { priority, source: t.source } })
   await Promise.all([notifyAssignee(t, actorId), notifyCustomerStatus(db, t, settings, actorId)])
+  await import('@/lib/automation-hooks/emit').then(m => m.emitTicketCreated(ownerId, t)).catch(() => {}) // Zapier / Make: ticket.created
   return { ok: true, ticket: t }
 }
 

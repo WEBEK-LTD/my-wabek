@@ -1,0 +1,48 @@
+{
+  "name": "upsertContact",
+  "type": "action",
+  "label": "Create or update a contact",
+  "description": "Matched by phone number.",
+  "connection": "wabek",
+  "communication": {
+    "url": "/api/v1/contacts",
+    "method": "POST",
+    "body": "{{omit(parameters, '__IMTCONN__')}}",
+    "response": {
+      "output": "{{body}}"
+    }
+  },
+  "mappableParameters": [
+    {
+      "name": "phone",
+      "type": "text",
+      "label": "Phone (international digits)",
+      "required": true
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "label": "Name"
+    },
+    {
+      "name": "email",
+      "type": "email",
+      "label": "Email"
+    },
+    {
+      "name": "tags",
+      "type": "array",
+      "label": "Tags",
+      "spec": {
+        "type": "text"
+      }
+    }
+  ],
+  "interface": [
+    {
+      "name": "contact",
+      "type": "collection",
+      "label": "Contact"
+    }
+  ]
+}

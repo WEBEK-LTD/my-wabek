@@ -1,0 +1,17 @@
+[
+  {
+    "name": "apiKey",
+    "type": "password",
+    "label": "API key",
+    "required": true,
+    "help": "In WABEK: Settings → API keys → New key, with the \"Zapier & Make: triggers\" permission and the permissions of the modules you use."
+  },
+  {
+    "name": "baseUrl",
+    "type": "url",
+    "label": "WABEK address",
+    "default": "https://waabek.com",
+    "required": true,
+    "help": "Change only if your account uses its own domain."
+  }
+]

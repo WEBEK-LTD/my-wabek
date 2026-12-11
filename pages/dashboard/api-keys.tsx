@@ -32,10 +32,10 @@ interface ApiKeyRow {
 
 const PERMISSION_LABELS: Record<string, keyof typeof messages.en> = {
   send: 'perm_send', contacts: 'perm_contacts', 'contacts:read': 'perm_contacts_read', 'contacts:write': 'perm_contacts_write', otp: 'perm_otp',
-  'crm:read': 'perm_crm_read', 'crm:write': 'perm_crm_write',
+  'crm:read': 'perm_crm_read', 'crm:write': 'perm_crm_write', hooks: 'perm_hooks',
 }
 // Scopes a key can be given (lib/api-key-auth.ts API_KEY_PERMISSIONS).
-const SCOPES = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write'] as const
+const SCOPES = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write', 'hooks'] as const
 // Legacy 'contacts' = read + write; no permissions stored = full access.
 const expandScopes = (perms: string[] | null | undefined): string[] => {
   const out = new Set<string>()

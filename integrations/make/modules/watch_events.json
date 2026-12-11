@@ -1,0 +1,149 @@
+{
+  "name": "watchEvents",
+  "type": "instant_trigger",
+  "label": "Watch events",
+  "description": "Triggers when the chosen WABEK event happens (REST hook).",
+  "webhook": "wabek_event",
+  "communication": {
+    "output": "{{merge(body.data, {\"event\": body.event, \"created_at\": body.created_at})}}"
+  },
+  "samples": {
+    "event": "contact_created",
+    "created_at": "2026-12-11T10:00:00Z",
+    "contact_id": "c1",
+    "phone": "966500000000",
+    "name": "Sara"
+  },
+  "interface": [
+    {
+      "name": "event",
+      "type": "text",
+      "label": "Event"
+    },
+    {
+      "name": "created_at",
+      "type": "date",
+      "label": "Happened at"
+    },
+    {
+      "name": "contact_id",
+      "type": "text",
+      "label": "Contact ID"
+    },
+    {
+      "name": "phone",
+      "type": "text",
+      "label": "Phone"
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "label": "Name"
+    },
+    {
+      "name": "message",
+      "type": "text",
+      "label": "Message"
+    },
+    {
+      "name": "deal",
+      "type": "collection",
+      "label": "Deal",
+      "spec": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "value",
+          "type": "number"
+        },
+        {
+          "name": "currency",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "order",
+      "type": "collection",
+      "label": "Order",
+      "spec": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "number",
+          "type": "number"
+        },
+        {
+          "name": "total",
+          "type": "number"
+        },
+        {
+          "name": "currency",
+          "type": "text"
+        },
+        {
+          "name": "customer_phone",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "ticket",
+      "type": "collection",
+      "label": "Ticket",
+      "spec": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "number",
+          "type": "number"
+        },
+        {
+          "name": "subject",
+          "type": "text"
+        },
+        {
+          "name": "priority",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "appointment",
+      "type": "collection",
+      "label": "Appointment",
+      "spec": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "customer_name",
+          "type": "text"
+        },
+        {
+          "name": "starts_at",
+          "type": "date"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}
