@@ -659,6 +659,11 @@ const en: Record<string, string> = {
   feature_allow_business_cards: 'Digital business cards',
   feature_allow_field_map: 'Customer map, routes and visits',
   feature_allow_team_challenges: 'Team challenges and rewards',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'AI phone bot',
+  sub_ai_videos: 'AI videos',
+  feature_allow_voice_bot: 'AI phone bot',
+  feature_allow_ai_videos: 'Personalised AI videos',
 }
 
 export default en

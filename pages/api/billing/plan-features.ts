@@ -74,6 +74,9 @@ const NO_PLAN_FEATURES: Features = {
   ...journeyPlanFeatures(null),
   // Field team (migration 305)
   ...Object.fromEntries(FIELD_PLAN_FIELDS.map(k => [k, k.startsWith('allow_') ? false : 0])),
+  // CRM voice & video (migration 310)
+  allow_voice_bot: false,
+  allow_ai_videos: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -138,6 +141,9 @@ function planFeatures(plan: Record<string, any>): Features {
     ...journeyPlanFeatures(plan),
     // Field team (migration 305); unknown before it is applied → locked
     ...Object.fromEntries(FIELD_PLAN_FIELDS.map(k => [k, plan[k] ?? (k.startsWith('allow_') ? false : 0)])),
+    // CRM voice & video (migration 310): explicit true only
+    allow_voice_bot: plan.allow_voice_bot === true,
+    allow_ai_videos: plan.allow_ai_videos === true,
   }
 }
 

@@ -149,6 +149,9 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/field/kiosks', labelKey: 'sub_field_kiosks', feature: 'allow_kiosk' },
       { href: '/dashboard/field/warranty-labels', labelKey: 'sub_field_labels', feature: 'allow_warranty_labels' },
       { href: '/dashboard/field/challenges', labelKey: 'sub_field_challenges', feature: 'allow_team_challenges' },
+      // Voice & video (crm/voice-video)
+      { href: '/dashboard/voice-bot', labelKey: 'sub_voice_bot', feature: 'allow_voice_bot' },
+      { href: '/dashboard/ai-videos', labelKey: 'sub_ai_videos', feature: 'allow_ai_videos' },
     ],
   },
   {

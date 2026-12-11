@@ -649,6 +649,11 @@ const tr: Record<string, string> = {
   feature_allow_business_cards: 'Dijital kartvizitler',
   feature_allow_field_map: 'Müşteri haritası, rotalar ve ziyaretler',
   feature_allow_team_challenges: 'Ekip yarışmaları ve ödüller',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'Yapay zekâ telefon asistanı',
+  sub_ai_videos: 'Yapay zekâ videoları',
+  feature_allow_voice_bot: 'Yapay zekâ telefon asistanı',
+  feature_allow_ai_videos: 'Kişiselleştirilmiş yapay zekâ videoları',
 }
 
 export default tr

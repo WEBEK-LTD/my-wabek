@@ -70,6 +70,10 @@ export default defineMessages({
     field_reward_approved_body: '“{name}”: {prize}',
     field_reward_rejected_title: 'Your reward was not approved',
     field_reward_rejected_body: '“{name}”: {prize}',
+    vv_voice_usage_title: 'AI phone bot: {pct}% of this month’s minutes used',
+    vv_voice_usage_body: '{used} of {cap} minutes. At 100% the bot stops answering until next month.',
+    vv_video_usage_title: 'AI videos: {pct}% of this month’s quota used',
+    vv_video_usage_body: '{used} of {cap} videos. At 100% new videos are skipped until next month.',
   },
   ar: {
     login_verified_title: 'تم التحقق من تسجيل دخول جديد',
@@ -138,6 +142,10 @@ export default defineMessages({
     field_reward_approved_body: '«{name}»: {prize}',
     field_reward_rejected_title: 'لم تتم الموافقة على مكافأتك',
     field_reward_rejected_body: '«{name}»: {prize}',
+    vv_voice_usage_title: 'المساعد الهاتفي: تم استخدام {pct}% من دقائق هذا الشهر',
+    vv_voice_usage_body: '{used} من {cap} دقيقة. عند 100% يتوقف المساعد عن الرد حتى الشهر القادم.',
+    vv_video_usage_title: 'فيديوهات الذكاء الاصطناعي: تم استخدام {pct}% من حصة هذا الشهر',
+    vv_video_usage_body: '{used} من {cap} فيديو. عند 100% يتم تخطي الفيديوهات الجديدة حتى الشهر القادم.',
   },
   fr: {
     login_verified_title: 'Nouvelle connexion vérifiée',
@@ -206,6 +214,10 @@ export default defineMessages({
     field_reward_approved_body: '« {name} » : {prize}',
     field_reward_rejected_title: 'Votre récompense n’a pas été approuvée',
     field_reward_rejected_body: '« {name} » : {prize}',
+    vv_voice_usage_title: 'Assistant téléphonique IA : {pct} % des minutes du mois utilisées',
+    vv_voice_usage_body: '{used} sur {cap} minutes. À 100 %, l’assistant ne répond plus jusqu’au mois prochain.',
+    vv_video_usage_title: 'Vidéos IA : {pct} % du quota du mois utilisé',
+    vv_video_usage_body: '{used} sur {cap} vidéos. À 100 %, les nouvelles vidéos sont ignorées jusqu’au mois prochain.',
   },
   tr: {
     login_verified_title: 'Yeni giriş doğrulandı',
@@ -274,5 +286,9 @@ export default defineMessages({
     field_reward_approved_body: '“{name}”: {prize}',
     field_reward_rejected_title: 'Ödülünüz onaylanmadı',
     field_reward_rejected_body: '“{name}”: {prize}',
+    vv_voice_usage_title: 'Yapay zekâ telefon asistanı: bu ayın dakikalarının %{pct} kadarı kullanıldı',
+    vv_voice_usage_body: '{cap} dakikanın {used} kadarı. %100 olduğunda asistan gelecek aya kadar yanıt vermez.',
+    vv_video_usage_title: 'Yapay zekâ videoları: bu ayın kotasının %{pct} kadarı kullanıldı',
+    vv_video_usage_body: '{cap} videonun {used} kadarı. %100 olduğunda yeni videolar gelecek aya kadar atlanır.',
   },
 })

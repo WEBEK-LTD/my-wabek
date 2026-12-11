@@ -18,6 +18,7 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'delivery_assigned' | 'delivery_failed'
   // field team challenges (lib/field-team/challenges.ts)
   | 'field_challenge_started' | 'field_challenge_lead' | 'field_challenge_ended' | 'field_reward_pending' | 'field_reward_approved' | 'field_reward_rejected'
+  | 'vv_voice_usage' | 'vv_video_usage'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

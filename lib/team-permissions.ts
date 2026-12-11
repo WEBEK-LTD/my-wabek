@@ -40,6 +40,7 @@ export const PERM_GROUPS = [
   'journeys',     // CRM journeys: journey builder, sandbox / test mode, landing pages & link-in-bio
   'apps',         // Apps marketplace installs + the "WABEK saved you" report (crm/platform-growth)
   'field_team',   // Field team: kiosk tablets, warranty labels, business cards, map & visits, challenges
+  'voice_video',  // CRM voice & video: AI phone bot, call logs, personalised AI videos
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -292,3 +293,10 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.field_team = 'edit'
 PRESET_MAPS.marketing.field_team = 'view'
+// ── CRM voice & video (AI phone bot, personalised AI videos) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/voice-bot': 'voice_video',
+  '/dashboard/ai-videos': 'voice_video',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.voice_video = 'edit'
+PRESET_MAPS.support.voice_video = 'view'

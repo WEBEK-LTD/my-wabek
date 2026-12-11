@@ -649,6 +649,11 @@ const ar: Record<string, string> = {
   feature_allow_business_cards: 'بطاقات عمل رقمية',
   feature_allow_field_map: 'خريطة العملاء والمسارات والزيارات',
   feature_allow_team_challenges: 'تحديات الفريق والمكافآت',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'المساعد الهاتفي الذكي',
+  sub_ai_videos: 'فيديوهات الذكاء الاصطناعي',
+  feature_allow_voice_bot: 'المساعد الهاتفي الذكي',
+  feature_allow_ai_videos: 'فيديوهات مخصّصة بالذكاء الاصطناعي',
 }
 
 export default ar

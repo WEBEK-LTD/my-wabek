@@ -649,6 +649,11 @@ const fr: Record<string, string> = {
   feature_allow_business_cards: 'Cartes de visite numériques',
   feature_allow_field_map: 'Carte clients, tournées et visites',
   feature_allow_team_challenges: 'Challenges d’équipe et récompenses',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'Assistant téléphonique IA',
+  sub_ai_videos: 'Vidéos IA',
+  feature_allow_voice_bot: 'Assistant téléphonique IA',
+  feature_allow_ai_videos: 'Vidéos IA personnalisées',
 }
 
 export default fr
