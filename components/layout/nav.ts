@@ -135,6 +135,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/crm/companies', labelKey: 'sub_crm_companies', feature: 'allow_companies' },
       { href: '/dashboard/crm/objects', labelKey: 'sub_crm_objects', feature: 'allow_custom_objects' },
       { href: '/dashboard/crm/branches', labelKey: 'sub_crm_branches', feature: 'allow_branches' },
+      // Own delivery (crm/delivery-mobile)
+      { href: '/dashboard/delivery', labelKey: 'sub_delivery', feature: 'allow_delivery' },
     ],
   },
   {

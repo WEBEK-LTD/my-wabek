@@ -61,6 +61,9 @@ const NO_PLAN_FEATURES: Features = {
   // CRM insights & B2B (migration 239)
   ...ibPlanFrom(null).features,
   ...ibPlanFrom(null).limits,
+  // Own delivery (migration 260)
+  allow_delivery: false,
+  max_couriers: 0,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -114,6 +117,9 @@ function planFeatures(plan: Record<string, any>): Features {
     // CRM insights & B2B (migration 239): explicit true only; unknown before it is applied → locked
     ...ibPlanFrom(plan).features,
     ...ibPlanFrom(plan).limits,
+    // Own delivery (migration 260): explicit true only
+    allow_delivery: plan.allow_delivery === true,
+    max_couriers: plan.max_couriers ?? 0,
   }
 }
 

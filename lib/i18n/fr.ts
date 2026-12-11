@@ -552,6 +552,7 @@ const fr: Record<string, string> = {
   sub_login_security: 'Sécurité de connexion',
   sub_backups: 'Sauvegardes et conservation',
   sub_workspaces: 'Espaces de travail',
+  sub_delivery: 'Livreurs et tournées',
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',

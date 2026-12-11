@@ -31,6 +31,8 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   // CRM automation (one person — opts.onlyUserId): no-reply alerts, auto-assigned conversations,
   // "notify" rule actions (text in vars per locale), team chat mentions / direct messages
   | 'no_reply' | 'lead_assigned' | 'automation_notify' | 'team_chat'
+  // own delivery: new stops for a courier (onlyUserId) / a failed delivery for the team
+  | 'delivery_assigned' | 'delivery_failed'
 
 type Vars = Record<string, string | number>
 
@@ -57,6 +59,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     lead_assigned: { title: 'New conversation assigned to you', body: '{contact}' },
     automation_notify: { title: '{title_en}', body: '{body}' },
     team_chat: { title: '{by}', body: '{preview}' },
+    delivery_assigned: { title: 'New delivery stops', body: '{count} stop(s) were added to your route.' },
+    delivery_failed: { title: 'Delivery #{number} failed', body: '{courier} could not deliver it.' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -77,6 +81,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     lead_assigned: { title: 'أُسندت إليك محادثة جديدة', body: '{contact}' },
     automation_notify: { title: '{title_ar}', body: '{body}' },
     team_chat: { title: '{by}', body: '{preview}' },
+    delivery_assigned: { title: 'توصيلات جديدة', body: 'أُضيف {count} توصيل إلى مسارك.' },
+    delivery_failed: { title: 'فشل توصيل الطلب رقم {number}', body: 'لم يتمكن {courier} من التوصيل.' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -97,6 +103,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     lead_assigned: { title: 'Nouvelle conversation attribuée', body: '{contact}' },
     automation_notify: { title: '{title_fr}', body: '{body}' },
     team_chat: { title: '{by}', body: '{preview}' },
+    delivery_assigned: { title: 'Nouvelles livraisons', body: '{count} arrêt(s) ajouté(s) à votre tournée.' },
+    delivery_failed: { title: 'Échec de la livraison n°{number}', body: '{courier} n’a pas pu livrer.' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -117,6 +125,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     lead_assigned: { title: 'Size yeni bir sohbet atandı', body: '{contact}' },
     automation_notify: { title: '{title_tr}', body: '{body}' },
     team_chat: { title: '{by}', body: '{preview}' },
+    delivery_assigned: { title: 'Yeni teslimatlar', body: 'Rotanıza {count} teslimat eklendi.' },
+    delivery_failed: { title: '#{number} teslimatı başarısız', body: '{courier} teslim edemedi.' },
   },
 }
 
@@ -142,6 +152,9 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   lead_assigned: 'inbox',
   automation_notify: null,
   team_chat: null,
+  // The courier may have no dashboard sections at all (onlyUserId targets them).
+  delivery_assigned: null,
+  delivery_failed: 'delivery',
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -164,6 +177,8 @@ const ROUTE: Record<MobilePushKind, string> = {
   lead_assigned: 'inbox',
   automation_notify: 'tasks',
   team_chat: 'inbox',
+  delivery_assigned: 'delivery_job',
+  delivery_failed: 'delivery_failed',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -185,6 +200,8 @@ const PREF: Record<MobilePushKind, string> = {
   lead_assigned: 'messages',
   automation_notify: 'tasks',
   team_chat: 'messages',
+  delivery_assigned: 'tasks',
+  delivery_failed: 'tasks',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))

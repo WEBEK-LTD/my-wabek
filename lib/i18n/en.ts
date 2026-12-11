@@ -562,6 +562,7 @@ const en: Record<string, string> = {
   sub_login_security: 'Login security',
   sub_backups: 'Backups & retention',
   sub_workspaces: 'Workspaces',
+  sub_delivery: 'Couriers & routes',
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',

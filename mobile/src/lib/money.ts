@@ -1,0 +1,35 @@
+// Money and short number formatting in the app's language (Latin digits in Arabic, like the web app).
+import { localeOf, useI18n, type Lang } from '@/i18n'
+
+export function formatMoney(amount: number | string | null | undefined, currency: string | null | undefined, lang: Lang, opts: { compact?: boolean } = {}): string {
+  const n = Number(amount)
+  if (amount === null || amount === undefined || Number.isNaN(n)) return '—'
+  const cur = (currency || '').toUpperCase()
+  const locale = localeOf(lang)
+  const fractionDigits = opts.compact || Number.isInteger(n) ? 0 : 2
+  if (/^[A-Z]{3}$/.test(cur)) {
+    try {
+      return new Intl.NumberFormat(locale, {
+        style: 'currency', currency: cur, currencyDisplay: 'symbol',
+        notation: opts.compact && Math.abs(n) >= 10000 ? 'compact' : 'standard',
+        minimumFractionDigits: opts.compact && Math.abs(n) >= 10000 ? 0 : fractionDigits,
+        maximumFractionDigits: opts.compact && Math.abs(n) >= 10000 ? 1 : 2,
+      }).format(n)
+    } catch { /* unknown currency code */ }
+  }
+  let s: string
+  try { s = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n) } catch { s = String(n) }
+  return cur ? `${s} ${cur}` : s
+}
+
+/** Sum amounts per currency (deals of one pipeline may mix currencies). */
+export function sumByCurrency(rows: { value: number | string; currency: string }[]): { currency: string; total: number }[] {
+  const m = new Map<string, number>()
+  for (const r of rows) m.set(r.currency, (m.get(r.currency) || 0) + (Number(r.value) || 0))
+  return [...m.entries()].map(([currency, total]) => ({ currency, total: Math.round(total * 100) / 100 })).sort((a, b) => b.total - a.total)
+}
+
+export function useMoney() {
+  const { lang } = useI18n()
+  return (amount: number | string | null | undefined, currency: string | null | undefined, opts?: { compact?: boolean }) => formatMoney(amount, currency, lang, opts)
+}

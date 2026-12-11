@@ -552,6 +552,7 @@ const ar: Record<string, string> = {
   sub_login_security: 'أمان تسجيل الدخول',
   sub_backups: 'النسخ الاحتياطي والاحتفاظ',
   sub_workspaces: 'مساحات العمل',
+  sub_delivery: 'المندوبون والمسارات',
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',

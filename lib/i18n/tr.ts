@@ -552,6 +552,7 @@ const tr: Record<string, string> = {
   sub_login_security: 'Giriş güvenliği',
   sub_backups: 'Yedekler ve saklama',
   sub_workspaces: 'Çalışma alanları',
+  sub_delivery: 'Kuryeler ve rotalar',
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',

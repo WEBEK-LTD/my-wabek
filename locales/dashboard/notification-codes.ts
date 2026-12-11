@@ -54,6 +54,10 @@ export default defineMessages({
     team_chat_mention_body: '{preview}',
     team_chat_dm_title: 'Message from {by}',
     team_chat_dm_body: '{preview}',
+    delivery_assigned_title: '{count} new delivery stop(s) on your route',
+    delivery_assigned_body: 'Open your route to see the addresses.',
+    delivery_failed_title: 'Delivery #{number} failed',
+    delivery_failed_body: '{courier} could not deliver it. Reassign or contact the customer.',
   },
   ar: {
     login_verified_title: 'تم التحقق من تسجيل دخول جديد',
@@ -106,6 +110,10 @@ export default defineMessages({
     team_chat_mention_body: '{preview}',
     team_chat_dm_title: 'رسالة من {by}',
     team_chat_dm_body: '{preview}',
+    delivery_assigned_title: 'أُضيف {count} توصيل جديد إلى مسارك',
+    delivery_assigned_body: 'افتح مسارك لترى العناوين.',
+    delivery_failed_title: 'فشل توصيل الطلب رقم {number}',
+    delivery_failed_body: 'لم يتمكن {courier} من التوصيل. أعد الإسناد أو تواصل مع العميل.',
   },
   fr: {
     login_verified_title: 'Nouvelle connexion vérifiée',
@@ -158,6 +166,10 @@ export default defineMessages({
     team_chat_mention_body: '{preview}',
     team_chat_dm_title: 'Message de {by}',
     team_chat_dm_body: '{preview}',
+    delivery_assigned_title: '{count} nouvel(s) arrêt(s) sur votre tournée',
+    delivery_assigned_body: 'Ouvrez votre tournée pour voir les adresses.',
+    delivery_failed_title: 'Échec de la livraison n°{number}',
+    delivery_failed_body: '{courier} n’a pas pu livrer. Réattribuez-la ou contactez le client.',
   },
   tr: {
     login_verified_title: 'Yeni giriş doğrulandı',
@@ -210,5 +222,9 @@ export default defineMessages({
     team_chat_mention_body: '{preview}',
     team_chat_dm_title: '{by} kişisinden mesaj',
     team_chat_dm_body: '{preview}',
+    delivery_assigned_title: 'Rotanıza {count} yeni teslimat eklendi',
+    delivery_assigned_body: 'Adresleri görmek için rotanızı açın.',
+    delivery_failed_title: '#{number} teslimatı başarısız',
+    delivery_failed_body: '{courier} teslim edemedi. Yeniden atayın veya müşteriyle iletişime geçin.',
   },
 })

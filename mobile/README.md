@@ -12,13 +12,20 @@ language, Arabic the second one (full right-to-left layout).
 | Chats | filters (open / mine / pending / resolved / all), search, conversation with text, photos, documents, AI-suggested reply, approved templates when the 24-hour window is closed (Cloud API), resolve / assign |
 | Tasks (CRM) | my tasks / everyone, overdue · today · upcoming, complete, snooze, new task with quick due dates and assignee; reminders arrive as push notifications |
 | Customer profile (CRM) | stage (change with one tap), lead score, source, owner, custom fields, open tasks, internal notes with @mentions, full activity timeline; opened from a chat's options or a notification |
+| CRM hub (CRM) | one screen with live counts for every area below (open deals, open orders, COD waiting, active tickets, today's appointments, open tasks), locked / no-access badges; reached from Home (CRM card) and Account |
+| Deals (CRM) | board by stage (stage chips with counts, stage total and weighted value) and searchable list (open / won / lost / all), pipeline switch; deal detail with value edit, stage change, owner, customer, expected close, won / lost with reason, reopen, notes and activity timeline |
+| Orders (Commerce) | status filters with counts, search by number / name / phone, endless scroll; order detail with customer (call, profile), address & map, delivery zone, items and totals, payments (copy pending link), timeline; change status from the allowed next steps (with or without a WhatsApp message), send a payment link (connected providers or manual methods), send the order summary |
+| COD confirmations (CRM) | waiting / needs attention / confirmed / cancelled queue for the last 30 days, KPIs, risk badges, customer replies; confirm or cancel (optional reason, optional WhatsApp message), flag, send / resend the confirmation, call |
+| Tickets (CRM helpdesk) | active / per-status filters, mine / everyone, search, SLA badges; ticket detail with status, priority, assignee and category pickers, conversation thread (WhatsApp reply to the customer or internal note), resolve / reopen. Not the same as Account → support tickets (to WABEK) |
+| Appointments | one day at a time (today by default, previous / next day), now / next markers, confirm, check in (attended), no-show, cancel with reason, resend the WhatsApp confirmation, deposits and no-show risk |
+| Courier mode (own delivery) | for team members who are couriers: today's route with progress and cash to collect, stops from earlier days, navigate / call / WhatsApp the customer, picked up → on the way (customer gets a live-ETA WhatsApp) → delivered or not delivered with a reason; proof of delivery (camera photo, finger signature, code sent to the customer); cash received. New stops arrive as push notifications. Live location sharing is on the courier web link (the app has no location permission) |
 | Analytics | 7 / 30 days, animated chart, delivery & read rates, AI vs team replies, campaigns, top links, export |
 | Numbers | link a WhatsApp number **with an 8-character code** (from the same phone), **QR code**, or **Meta Cloud API**; reconnect, default number, remove |
 | Account | profile, plan & usage, contact support (tickets), team, language, password, two-step verification, app lock, signed-in devices, notification switches, help, privacy, terms, sign out, delete account |
 | Admin (admins only) | service status, users / subscriptions / revenue / messages, sign-ups, support tickets with replies, users search, suspend / activate, account-deletion requests. Opens with Face ID; every admin request is also checked on the server. |
 
 Push notifications: new message, number disconnected / connected, campaign
-finished, support answered, task reminder / assigned task, @mention in a note; for admins: new ticket, customer reply, deletion
+finished, support answered, task reminder / assigned task, @mention in a note, CRM ticket, order, COD order, appointment, delivery job (when the server sends them); for admins: new ticket, customer reply, deletion
 request — in the language of the app.
 
 ## Run it

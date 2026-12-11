@@ -162,6 +162,13 @@
           "file_en": "en/guides/appointments.md"
         },
         {
+          "slug": "guides/delivery",
+          "title_ar": "التوصيل الذاتي",
+          "title_en": "Own delivery",
+          "file_ar": "ar/guides/delivery.md",
+          "file_en": "en/guides/delivery.md"
+        },
+        {
           "slug": "guides/governance",
           "title_ar": "الحوكمة والخصوصية والأمان",
           "title_en": "Governance, privacy and security",
@@ -505,6 +512,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/delivery",
+          "title_ar": "التوصيل",
+          "title_en": "Delivery",
+          "file_ar": "ar/api/delivery.md",
+          "file_en": "en/api/delivery.md"
         },
         {
           "slug": "api/crm-companies",
