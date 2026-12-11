@@ -160,6 +160,20 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/migration",
+          "title_ar": "انقل بياناتك إلى WABEK",
+          "title_en": "Move your data to WABEK",
+          "file_ar": "ar/guides/migration.md",
+          "file_en": "en/guides/migration.md"
+        },
+        {
+          "slug": "guides/branded-app",
+          "title_ar": "تطبيق جوال باسم الموزّع",
+          "title_en": "Branded mobile app for resellers",
+          "file_ar": "ar/guides/branded-app.md",
+          "file_en": "en/guides/branded-app.md"
         }
       ]
     },
@@ -421,6 +435,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/imports",
+          "title_ar": "الاستيراد ونقل البيانات",
+          "title_en": "Imports and migrations",
+          "file_ar": "ar/api/imports.md",
+          "file_en": "en/api/imports.md"
         }
       ]
     },
