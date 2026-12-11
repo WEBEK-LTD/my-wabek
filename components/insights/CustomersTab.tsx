@@ -12,6 +12,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { StageBadge } from '@/components/crm/shared'
 import type { ChurnDriver } from '@/lib/insights/core'
 import { DriverChips, RiskBadge, RiskMeter, SegmentBadge, contactLabel, insErrorText, useInsT, useMoney } from './shared'
+import { phoneText } from '@/lib/channels/phone-display'
 
 export interface CustomerRow {
   contact_id: string
@@ -77,7 +78,7 @@ export function CustomersTab({ mode, segment, currency, canEdit, churn }: { mode
     <div className="min-w-0">
       <Link href={`/dashboard/crm/contacts/${r.contact_id}`} className="block truncate font-medium text-ink hover:text-link" dir="auto">{contactLabel(r.contact)}</Link>
       <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-        {r.contact?.name && r.contact.phone && <span className="text-xs tabular text-muted" dir="ltr">+{r.contact.phone}</span>}
+        {r.contact?.name && r.contact.phone && <span className="text-xs tabular text-muted" dir="ltr">{phoneText(r.contact.phone)}</span>}
         <span className="sm:hidden"><StageBadge stage={r.contact?.lifecycle_stage} size="sm" /></span>
       </span>
     </div>

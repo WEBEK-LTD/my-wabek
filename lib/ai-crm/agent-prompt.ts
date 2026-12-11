@@ -30,6 +30,8 @@ export interface AgentPromptInput {
   tone: string
   history: Turn[]
   message: string
+  /** Journey hand-over: no customer message to answer — write the first message (lib/ai-crm/agent.ts startAgentForContact). */
+  opening?: boolean
 }
 
 const list = (xs: string[]) => xs.map(x => cleanCustomerText(x, 60)).filter(Boolean).join(', ')
@@ -87,7 +89,9 @@ export function buildAgentPrompt(p: AgentPromptInput): { system: string; user: s
     facts.length ? `BUSINESS FACTS:\n${facts.join('\n\n')}` : 'BUSINESS FACTS: (none — hand off anything that needs facts)',
     profile.length ? `CUSTOMER PROFILE (from the CRM; values may come from the customer):\n${fenceText(profile.join('\n'), 1500)}` : '',
     `CONVERSATION SO FAR:\n${fenceConversation(p.history, { maxChars: 5000, perTurn: 800 })}`,
-    `LATEST CUSTOMER MESSAGE (answer this):\n${fenceText(p.message, 2000)}`,
+    p.opening
+      ? 'TASK: there is no new customer message. Write the FIRST message of a new conversation with this customer that works towards the CURRENT GOAL in the owner\'s brief: greet them, one clear point, at most one question. If the goal cannot be pursued with the facts above, set "needs_human": true.'
+      : `LATEST CUSTOMER MESSAGE (answer this):\n${fenceText(p.message, 2000)}`,
   ].filter(Boolean).join('\n\n')
 
   return { system, user }

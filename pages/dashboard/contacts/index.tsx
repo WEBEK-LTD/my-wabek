@@ -23,6 +23,7 @@ import { apiError, downloadBlob, todayStamp } from '@/components/analytics/forma
 import { errorBody, useTeamRole } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/contacts'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 import common from '@/locales/dashboard/common-a'
 
 interface Contact {
@@ -343,7 +344,7 @@ export default function ContactsPage() {
       headerClassName: 'w-12',
       cell: c => (
         <div onClick={e => e.stopPropagation()}>
-          <Checkbox aria-label={t('select_x', { name: c.name || c.phone })} checked={isSelected(c.id)} onChange={() => toggle(c.id)} />
+          <Checkbox aria-label={t('select_x', { name: contactLabel(c, t('no_name')) })} checked={isSelected(c.id)} onChange={() => toggle(c.id)} />
         </div>
       ),
     },
@@ -351,7 +352,7 @@ export default function ContactsPage() {
       key: 'name', header: t('col_contact'),
       cell: c => (
         <div className="flex min-w-0 items-center gap-3">
-          <Avatar name={c.name || c.phone} size="sm" />
+          <Avatar name={contactLabel(c)} size="sm" />
           <div className="min-w-0">
             <p className={cn('truncate font-medium', c.name ? 'text-ink' : 'text-muted')} dir="auto">{c.name || t('no_name')}</p>
             {c.email && <p className="truncate text-xs text-muted" dir="ltr">{c.email}</p>}
@@ -359,7 +360,7 @@ export default function ContactsPage() {
         </div>
       ),
     },
-    { key: 'phone', header: t('col_phone'), cell: c => <span dir="ltr" className="tabular font-mono text-[13px]">{/^[1-9]\d*$/.test(c.phone) ? `+${c.phone}` : c.phone}</span> },
+    { key: 'phone', header: t('col_phone'), cell: c => <span dir="ltr" className="tabular font-mono text-[13px]">{phoneText(c.phone) || <span className="text-muted">—</span>}</span> },
     {
       key: 'tags', header: t('col_tags'),
       cell: c => {
@@ -379,7 +380,7 @@ export default function ContactsPage() {
       key: 'actions', header: <span className="sr-only">{t('col_actions')}</span>, align: 'end',
       cell: c => (
         <div onClick={e => e.stopPropagation()}>
-          <Dropdown label={t('options_for', { name: c.name || c.phone })} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink"
+          <Dropdown label={t('options_for', { name: contactLabel(c, t('no_name')) })} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink"
             trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
             items={[
               { label: t('open_profile'), icon: ArrowTopRightOnSquareIcon, href: `/dashboard/contacts/${c.id}` },
@@ -611,7 +612,7 @@ export default function ContactsPage() {
         confirmLabel={tc('delete')} cancelLabel={tc('cancel')} loading={bulkBusy('delete')} />
 
       <ConfirmDialog destructive open={!!toDelete} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) deleteMut.mutate(toDelete.id) }}
-        title={t('delete_title')} description={toDelete ? t('delete_desc', { name: toDelete.name || toDelete.phone }) : undefined}
+        title={t('delete_title')} description={toDelete ? t('delete_desc', { name: contactLabel(toDelete, t('no_name')) }) : undefined}
         confirmLabel={tc('delete')} cancelLabel={tc('cancel')} loading={deleteMut.isLoading} />
     </DashboardLayout>
   )

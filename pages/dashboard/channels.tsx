@@ -5,7 +5,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   ArrowTopRightOnSquareIcon, CheckIcon, ClipboardDocumentIcon, ExclamationTriangleIcon, InformationCircleIcon,
-  PauseIcon, PlayIcon, SignalIcon, TrashIcon, PlusIcon,
+  PauseIcon, PlayIcon, SignalIcon, TrashIcon, PlusIcon, CpuChipIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
@@ -16,6 +16,8 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { ViewOnlyNote, isPlanError } from '@/components/growth/shared'
 import { ChannelTile } from '@/components/channels/ChannelBadge'
 import { ConnectModal, MetaPickModal, channelError } from '@/components/channels/ConnectModals'
+import { BotSettingsModal } from '@/components/channels/BotSettingsModal'
+import botMessages from '@/locales/dashboard/channels/bots'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/channels'
 import type { ExtraChannel } from '@/lib/channels/types'
@@ -42,6 +44,8 @@ export default function ChannelsPage() {
   const [removing, setRemoving] = useState<Account | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [testEmail, setTestEmail] = useState<Account | null>(null)
+  const [bots, setBots] = useState<Account | null>(null)
+  const { t: tb } = useT(botMessages)
 
   // Back from the Facebook login: ?meta=<key> (pick Pages) or ?meta_error=<code>.
   useEffect(() => {
@@ -161,8 +165,10 @@ export default function ChannelsPage() {
                               <p className="mt-1.5 flex items-start gap-1.5 text-xs text-warning"><ExclamationTriangleIcon className="mt-px h-4 w-4 shrink-0" aria-hidden="true" /><span className="break-words">{a.last_error}</span></p>
                             )}
                           </div>
-                          {canEdit && (
+                          {(
                             <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                              <Button size="xs" variant="secondary" icon={CpuChipIcon} onClick={() => setBots(a)}>{tb('open')}</Button>
+                              {canEdit && <>
                               <Button size="xs" variant="secondary" icon={SignalIcon} loading={busy === a.id} onClick={() => (a.channel === 'email' ? setTestEmail(a) : runTest(a))}>{t('test')}</Button>
                               {a.status === 'disabled' ? (
                                 <Button size="xs" variant="secondary" icon={PlayIcon} onClick={() => act(a, () => axios.put(`/api/channels/accounts/${a.id}`, { status: 'active' }), t('resumed'))}>{t('resume')}</Button>
@@ -170,6 +176,7 @@ export default function ChannelsPage() {
                                 <Button size="xs" variant="ghost" icon={PauseIcon} onClick={() => act(a, () => axios.put(`/api/channels/accounts/${a.id}`, { status: 'disabled' }), t('paused'))}>{t('pause')}</Button>
                               )}
                               <Button size="xs" variant="ghost" icon={TrashIcon} className="text-danger" onClick={() => setRemoving(a)}>{t('remove')}</Button>
+                              </>}
                             </div>
                           )}
                         </div>
@@ -205,6 +212,7 @@ export default function ChannelsPage() {
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} destructive loading={!!removing && busy === removing.id}
         title={removing ? t('remove_title', { name: removing.name }) : ''} description={t('remove_desc')} confirmLabel={t('remove')} cancelLabel={t('cancel')}
         onConfirm={async () => { if (removing) { await act(removing, () => axios.delete(`/api/channels/accounts/${removing.id}`), t('removed')); setRemoving(null) } }} />
+      <BotSettingsModal account={bots} canEdit={canEdit} onClose={() => setBots(null)} />
       <TestEmailModal account={testEmail} onClose={() => setTestEmail(null)} onSend={to => { const a = testEmail!; setTestEmail(null); runTest(a, to) }} />
     </DashboardLayout>
   )

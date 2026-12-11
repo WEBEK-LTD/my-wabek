@@ -10,6 +10,7 @@ import { isHumanReply, noReplyDueTimes } from './logic'
 import { loadSettingsSafe, personName, type AutomationSettings, type DB } from './server'
 import type { AutomationPlan } from './plan-fields'
 import { clip, notifyPerson } from './notify'
+import { contactLabel } from '@/lib/channels/phone-display'
 
 async function humanReplySince(db: DB, ownerId: string, contactId: string, since: string, instanceId: string | null): Promise<boolean> {
   let q = db.from('messages').select('meta').eq('user_id', ownerId).eq('contact_id', contactId).eq('direction', 'outbound').gt('created_at', since)
@@ -88,7 +89,7 @@ export async function runNoReplyAlerts(db: DB, planOf: (ownerId: string) => Prom
       if (await humanReplySince(db, w.user_id, w.contact_id, w.waiting_since, w.instance_id)) { await drop(); continue }
 
       const { data: contact } = await db.from('contacts').select('name, phone').eq('id', w.contact_id).maybeSingle()
-      const label = contact ? (contact.name as string) || `+${contact.phone}` : ''
+      const label = contactLabel(contact as { name?: string | null; phone?: string | null } | null)
       const minutes = Math.max(1, Math.round((Date.now() - Date.parse(w.waiting_since)) / 60_000))
       const link = `/dashboard/chat?contact=${w.contact_id}`
 

@@ -275,8 +275,8 @@ export function liveEffects(ctx: LiveCtx): Effects {
           let to = asStr(config.to)
           if (to === 'ai') {
             const r = await runAdapter('ai.agent', { userId, journeyId: ctx.journeyId, enrolmentId: ctx.enrolmentId, contact, config })
-            if (r.ok) return { status: 'done', detail: { to: 'ai' } }
-            to = 'human' // AI agent not connected yet: a person takes over.
+            if (r.ok) return { status: 'done', detail: { to: 'ai', ...(r.detail || {}) } }
+            to = 'human' // The AI agent could not take it (not connected, off, outside hours, quota …): a person takes over.
           }
           if (!contact.id) return { status: 'skipped', reason: 'no_contact' }
           const inst = await getInstance()

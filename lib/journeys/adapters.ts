@@ -1,8 +1,8 @@
 // CRM journeys — adapters to areas built in parallel (wave B). Each is a no-op /
 // fallback until that area is connected; lib/journeys/wire.ts (loaded by
 // lib/journeys/server.ts) calls setJourneyAdapter for the connected ones:
-// channel.email / sms / instagram and automation.sequence. ai.agent stays
-// unavailable (no hand-off entry in lib/ai-crm).
+// channel.email / sms / instagram, automation.sequence and ai.agent
+// (lib/ai-crm/agent.ts startAgentForContact).
 //
 //   channel.email / channel.sms / channel.instagram  ← crm/channels   (send on another channel)
 //   automation.sequence                              ← crm/automation (enroll in a sequence)

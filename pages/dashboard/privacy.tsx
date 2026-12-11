@@ -18,6 +18,7 @@ import { usePermissions } from '@/components/layout/usePermissions'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/privacy'
 import common from '@/locales/dashboard/governance/common'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 const CHANNELS = ['whatsapp', 'sms', 'email', 'web', 'in_person', 'phone_call', 'import', 'api'] as const
 const PURPOSES = ['marketing', 'service', 'transactional', 'profiling', 'all'] as const
@@ -112,7 +113,7 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
                   <div className="flex min-w-0 flex-1 items-start gap-3">
                     <Avatar name={r.contact?.name || r.phone || '?'} size="sm" />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-ink">{r.contact?.name || <bdi dir="ltr">+{r.phone}</bdi>}</p>
+                      <p className="truncate text-sm font-medium text-ink">{r.contact?.name || <bdi dir="ltr">{phoneText(r.phone) || '—'}</bdi>}</p>
                       <p className="text-xs text-muted"><bdi dir="ltr">{r.phone ? `+${r.phone}` : ''}</bdi>{r.source ? ` · ${r.source}` : ''}</p>
                       {r.text_shown && <p className="mt-1 line-clamp-2 text-xs text-body"><span className="text-muted">{t('text_shown')}: </span>“{r.text_shown}”</p>}
                     </div>
@@ -211,10 +212,10 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
                   <li key={c.id}>
                     <button type="button" onClick={() => setPicked(c.id)} aria-pressed={picked === c.id}
                       className={`flex w-full items-center gap-3 px-3.5 py-2.5 text-start hover:bg-surface-2 ${picked === c.id ? 'bg-chip' : ''}`}>
-                      <Avatar name={c.name || c.phone} size="sm" />
+                      <Avatar name={contactLabel(c)} size="sm" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-ink">{c.name || <bdi dir="ltr">+{c.phone}</bdi>}</span>
-                        <span className="block text-xs text-muted" dir="ltr">+{c.phone}</span>
+                        <span className="block truncate text-sm font-medium text-ink">{c.name || <bdi dir="ltr">{phoneText(c.phone) || '—'}</bdi>}</span>
+                        <span className="block text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
                       </span>
                     </button>
                   </li>
@@ -229,10 +230,10 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
               : (
                 <>
                   <div className="flex items-center gap-3">
-                    <Avatar name={s.contact.name || s.contact.phone} />
+                    <Avatar name={contactLabel(s.contact)} />
                     <div className="min-w-0">
-                      <p className="truncate font-semibold text-ink">{s.contact.name || <bdi dir="ltr">+{s.contact.phone}</bdi>}</p>
-                      <p className="text-sm text-muted" dir="ltr">+{s.contact.phone}{s.contact.email ? ` · ${s.contact.email}` : ''}</p>
+                      <p className="truncate font-semibold text-ink">{s.contact.name || <bdi dir="ltr">{phoneText(s.contact.phone) || '—'}</bdi>}</p>
+                      <p className="text-sm text-muted" dir="ltr">{phoneText(s.contact.phone)}{s.contact.email ? ` · ${s.contact.email}` : ''}</p>
                     </div>
                   </div>
                   <h3 className="mt-5 text-sm font-semibold text-ink">{t('r_data')}</h3>

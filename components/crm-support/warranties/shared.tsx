@@ -9,6 +9,7 @@ import messages from '@/locales/dashboard/crm-support/warranties'
 import commonA from '@/locales/dashboard/common-a'
 import { addDays, daysBetween, expiryFromMonths, type MaintenanceState, type WarrantyState } from '@/lib/crm-support/warranty-dates'
 import type { Tone } from '@/components/ui/utils'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 export interface ContactRef { id: string; name: string | null; phone: string }
 export interface Warranty {
@@ -99,10 +100,10 @@ export function ContactPicker({ value, onChange }: { value: ContactRef | null; o
   if (value) {
     return (
       <div className="flex items-center gap-3 rounded-btn border border-line bg-surface-2 px-3 py-2">
-        <Avatar name={value.name || value.phone} size="sm" />
+        <Avatar name={contactLabel(value)} size="sm" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-ink">{value.name || value.phone}</span>
-          <span className="block text-xs text-muted" dir="ltr">+{value.phone}</span>
+          <span className="block truncate text-sm font-medium text-ink">{contactLabel(value, '—')}</span>
+          <span className="block text-xs text-muted" dir="ltr">{phoneText(value.phone)}</span>
         </span>
         <Button type="button" size="xs" variant="ghost" onClick={() => onChange(null)}>{t('f_contact_change')}</Button>
       </div>
@@ -120,10 +121,10 @@ export function ContactPicker({ value, onChange }: { value: ContactRef | null; o
             <li key={c.id}>
               <button type="button" role="option" aria-selected={false} onClick={() => onChange({ id: c.id, name: c.name, phone: c.phone })}
                 className="flex w-full items-center gap-3 px-3 py-2 text-start transition hover:bg-surface-2">
-                <Avatar name={c.name || c.phone} size="sm" />
+                <Avatar name={contactLabel(c)} size="sm" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-ink">{c.name || c.phone}</span>
-                  <span className="block text-xs text-muted" dir="ltr">+{c.phone}</span>
+                  <span className="block truncate text-sm text-ink">{contactLabel(c, '—')}</span>
+                  <span className="block text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
                 </span>
               </button>
             </li>
@@ -434,7 +435,7 @@ export function ContactLine({ c }: { c: ContactRef | null }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted">
       <UserIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span className="truncate">{c.name || `+${c.phone}`}</span>
+      <span className="truncate">{contactLabel(c, '—')}</span>
     </span>
   )
 }

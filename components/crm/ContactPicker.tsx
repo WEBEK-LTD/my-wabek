@@ -6,6 +6,7 @@ import { Avatar, Spinner, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/deals/deals'
 import type { CrmContactRef } from '@/lib/crm/types'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 /** Searchable contact combobox (GET /api/crm/contacts). `value` null = no contact. */
 export function ContactPicker({ value, onChange, disabled, id }: {
@@ -40,9 +41,9 @@ export function ContactPicker({ value, onChange, disabled, id }: {
   if (value && !open) {
     return (
       <div className="flex h-11 items-center gap-2.5 rounded-field border border-line bg-surface px-3">
-        <Avatar name={value.name || value.phone || '?'} size="xs" />
-        <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{value.name || <bdi dir="ltr">{value.phone}</bdi>}</span>
-        {value.name && value.phone && <span className="tabular hidden truncate text-xs text-muted sm:inline" dir="ltr">{value.phone}</span>}
+        <Avatar name={contactLabel(value, '?')} size="xs" />
+        <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{value.name || <bdi dir="ltr">{phoneText(value.phone) || '—'}</bdi>}</span>
+        {value.name && phoneText(value.phone) && <span className="tabular hidden truncate text-xs text-muted sm:inline" dir="ltr">{phoneText(value.phone)}</span>}
         {!disabled && (
           <>
             <button type="button" className="rounded-lg px-2 py-1 text-xs font-medium text-link hover:bg-surface-3" onClick={() => { setOpen(true); setQ('') }}>{t('change')}</button>
@@ -89,10 +90,10 @@ export function ContactPicker({ value, onChange, disabled, id }: {
               onMouseDown={e => { e.preventDefault(); pick(c) }}
               onMouseEnter={() => setActive(i)}
               className={cn('flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2', i === active ? 'bg-surface-3' : '')}>
-              <Avatar name={c.name || c.phone || '?'} size="sm" />
+              <Avatar name={contactLabel(c, '?')} size="sm" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-ink" dir="auto">{c.name || <bdi dir="ltr">{c.phone}</bdi>}</span>
-                {c.name && c.phone && <span className="tabular block truncate text-xs text-muted" dir="ltr" style={{ textAlign: 'start' }}>{c.phone}</span>}
+                <span className="block truncate text-sm font-medium text-ink" dir="auto">{c.name || <bdi dir="ltr">{phoneText(c.phone) || '—'}</bdi>}</span>
+                {c.name && phoneText(c.phone) && <span className="tabular block truncate text-xs text-muted" dir="ltr" style={{ textAlign: 'start' }}>{phoneText(c.phone)}</span>}
               </span>
             </li>
           ))}

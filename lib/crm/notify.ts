@@ -7,6 +7,7 @@ import { sendMobilePush } from '@/lib/mobile-push'
 import { renderEmail, normalizeEmailLang } from '@/lib/email-templates'
 import { sendEmail, appBaseUrl } from '@/lib/email'
 import { noteText } from './core'
+import { contactLabel as contactText } from '@/lib/channels/phone-display'
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
@@ -59,7 +60,7 @@ export async function sendTaskReminder(t: ReminderTask): Promise<{ bell: boolean
       db.from('users').select('timezone').eq('id', t.user_id).maybeSingle(),
     ])
     const contact = contactRes.data as { name?: string | null; phone?: string } | null
-    const contactLabel = contact ? contact.name || `+${contact.phone}` : ''
+    const contactLabel = contactText(contact)
     const detail = contactLabel || clip((t.description || '').replace(/\s+/g, ' ').trim(), 120)
     const link = `/dashboard/crm/tasks?task=${t.id}`
 

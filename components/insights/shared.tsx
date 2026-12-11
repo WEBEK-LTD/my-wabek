@@ -9,6 +9,7 @@ import { levelAllows, type PermLevel } from '@/lib/team-permissions'
 import { errorBody, friendlyError } from '@/components/campaigns/shared'
 import { churnLevel, type ChurnDriver, type RfmSegment } from '@/lib/insights/core'
 import dict from '@/locales/dashboard/insights/common'
+import { contactLabel as contactText } from '@/lib/channels/phone-display'
 
 export type InsKey = keyof typeof dict.en
 export const useInsT = () => useT(dict)
@@ -112,4 +113,4 @@ export function SegmentBadge({ segment }: { segment: string | null | undefined }
 }
 
 export const contactLabel = (c: { name?: string | null; phone?: string | null } | null | undefined) =>
-  c ? c.name || (c.phone ? `+${c.phone}` : '—') : '—'
+  contactText(c, '—')

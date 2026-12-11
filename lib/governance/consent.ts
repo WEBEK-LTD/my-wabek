@@ -63,9 +63,10 @@ export async function recordConsent(c: ConsentInput, opts: { skipPlanCheck?: boo
  */
 export async function recordConsentChange(p: {
   userId: string; phone: string; contactId?: string | null; optedOut: boolean; source: 'keyword' | 'api' | 'dashboard'; instanceId?: string | null
-  channel?: 'whatsapp' | 'sms'; channelAccountId?: string | null
+  channel?: 'whatsapp' | 'sms' | 'instagram' | 'messenger' | 'telegram' | 'email'; channelAccountId?: string | null
 }): Promise<void> {
-  const sms = p.channel === 'sms'
+  // The consent log knows WhatsApp and SMS keywords; another channel's keyword is logged as an SMS-style channel keyword.
+  const sms = !!p.channel && p.channel !== 'whatsapp'
   await recordConsent({
     ownerId: p.userId,
     contactId: p.contactId || null,

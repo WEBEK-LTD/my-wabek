@@ -51,7 +51,9 @@ export async function botRepliesRateLimited(
   userId: string,
   instanceId: string,
   contactId: string | null | undefined,
-  source: BotSource
+  source: BotSource,
+  /** 'channel_account_id' when `instanceId` is a channel account (lib/channels/bot-target). */
+  scope: 'instance_id' | 'channel_account_id' = 'instance_id'
 ): Promise<boolean> {
   if (!contactId) return false
   try {
@@ -59,7 +61,7 @@ export async function botRepliesRateLimited(
     const { count, error } = await supabaseAdmin().from('messages')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', userId)
-      .eq('instance_id', instanceId)
+      .eq(scope, instanceId)
       .eq('contact_id', contactId)
       .eq('direction', 'outbound')
       .eq('meta->>source', source)

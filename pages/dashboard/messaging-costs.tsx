@@ -15,6 +15,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/number-health/costs'
 import common from '@/locales/dashboard/number-health/common'
 import { useMarketName } from '@/components/number-health/market'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 interface Row { key: string; messages: number; billable: number; amount: number }
 interface CostsResp {
@@ -197,8 +198,8 @@ export default function MessagingCostsPage() {
                         <TBody>
                           {data.by_contact.map(c => (
                             <TR key={c.key}>
-                              <TD sub={c.phone ? <span dir="ltr" className="tabular">{c.phone}</span> : undefined}>
-                                <a href={`/dashboard/contacts/${c.contact_id}`} className="font-medium text-link hover:text-link-hover">{c.name || c.phone || t('unnamed')}</a>
+                              <TD sub={phoneText(c.phone) ? <span dir="ltr" className="tabular">{phoneText(c.phone)}</span> : undefined}>
+                                <a href={`/dashboard/contacts/${c.contact_id}`} className="font-medium text-link hover:text-link-hover">{contactLabel(c, t('unnamed'))}</a>
                               </TD>
                               <TD align="end" className="tabular">{fmtNumber(c.messages)}</TD>
                               <TD align="end" className="tabular font-semibold">{money(c.amount)}</TD>

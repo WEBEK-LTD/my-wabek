@@ -16,6 +16,7 @@ import sandboxMsgs from '@/locales/dashboard/journeys/sandbox'
 import nodeMsgs from '@/locales/dashboard/journeys/nodes'
 import { typeLabel } from '../nodeMeta'
 import { useJourneyError } from '../Gate'
+import { phoneText } from '@/lib/channels/phone-display'
 
 interface Enrolment { id: string; version: number; contact_id: string | null; contact_name: string | null; phone: string | null; status: string; current_node: string | null; wait_until: string | null; entered_at: string; last_error: string | null }
 interface TraceRow { id: string; node_id: string | null; kind: string; detail: Record<string, unknown>; created_at: string }
@@ -47,7 +48,7 @@ export function EnrolmentsModal({ open, onClose, journeyId, graph, canEdit, acti
   const reason = (d: Record<string, unknown>) => { const r = String(d.reason || ''); if (!r) return ''; const k = `reason_${r}` as 'reason_quiet_hours'; return k in sandboxMsgs.en ? ts(k) : r }
 
   return (
-    <Modal open={open} onClose={() => { setOpenId(null); onClose() }} icon={UsersIcon} size="lg" title={openId ? (current?.contact_name || (current?.phone ? `+${current.phone}` : t('enrolments'))) : t('enrolments')}>
+    <Modal open={open} onClose={() => { setOpenId(null); onClose() }} icon={UsersIcon} size="lg" title={openId ? (current?.contact_name || (phoneText(current?.phone) || t('enrolments'))) : t('enrolments')}>
       {openId ? (
         <div className="space-y-3">
           <Button size="sm" variant="ghost" icon={ArrowLeftIcon} className="rtl:[&>svg]:rotate-180" onClick={() => setOpenId(null)}>{t('all_enrolments')}</Button>
@@ -81,7 +82,7 @@ export function EnrolmentsModal({ open, onClose, journeyId, graph, canEdit, acti
                 <li key={e.id} className="flex items-center gap-3 px-3 py-2.5">
                   <Avatar name={e.contact_name || e.phone || '?'} size="sm" />
                   <button type="button" className="min-w-0 flex-1 text-start" onClick={() => setOpenId(e.id)}>
-                    <p className="truncate text-[13px] font-medium text-ink" dir="auto">{e.contact_name || (e.phone ? <span dir="ltr">+{e.phone}</span> : '—')}</p>
+                    <p className="truncate text-[13px] font-medium text-ink" dir="auto">{e.contact_name || (e.phone ? <span dir="ltr">{phoneText(e.phone) || '—'}</span> : '—')}</p>
                     <p className="truncate text-2xs text-muted">{t('at_step', { step: nodeName(e.current_node) })} · {fmtRelative(e.entered_at)} · v{e.version}</p>
                   </button>
                   <Badge tone={TONE[e.status] || 'neutral'} size="sm">{tc(`es_${e.status}` as 'es_active')}</Badge>

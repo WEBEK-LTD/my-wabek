@@ -7,6 +7,7 @@ import { anyKeywordMatches, cleanKeywords, isMediaPlaceholder, normalizeText, to
 import { botRepliesRateLimited, createPlanCheck, findContactId, isWAWebInstance, PlanCheck, sleepUntil } from './bot-guard'
 import { BOT_INLINE_DELAY_MS, botJobsAvailable, delayNodeMs, enqueueBotJob } from './bot-jobs'
 import { v4 as uuidv4 } from 'uuid'
+import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
 
 // ─────────────────────────────────────────────────────────
 // Types
@@ -42,6 +43,8 @@ const V_INSTANCE = '_instance_id'
 const V_CONTACT = '_contact_id'
 const V_TOUCHED = '_touched_at'
 const V_RESUME_AT = '_resume_at'
+/** Channel conversations (Instagram / Messenger / Telegram / SMS / email): the conversation to answer. */
+const V_CONVERSATION = '_conversation_id'
 
 /** A session nobody answered for this long is over; the next message starts fresh. */
 export const CHATBOT_SESSION_TTL_MS = 24 * 60 * 60 * 1000
@@ -277,8 +280,9 @@ export async function processChatbotMessage(params: {
       } else {
         console.log(`[CHATBOT] continuing session flow_id=${sessionRow.flow_id}`)
         const contactId = params.contactId || (vars[V_CONTACT] as string | undefined) || await findContactId(userId, from)
-        if (await botRepliesRateLimited(userId, instanceId, contactId, 'chatbot')) return true
-        const session: Session = { ...(sessionRow as Session), variables: { ...vars, [V_INSTANCE]: instanceId, [V_CONTACT]: contactId } }
+        if (await botRepliesRateLimited(userId, instanceId, contactId, 'chatbot', messageScopeColumn(instance))) return true
+        const target = channelTargetOf(instance)
+        const session: Session = { ...(sessionRow as Session), variables: { ...vars, [V_INSTANCE]: instanceId, [V_CONTACT]: contactId, ...(target ? { [V_CONVERSATION]: target.conversationId } : {}) } }
         return await continueFlow(session, flow!, message, { instance, contactId, deadline: params.deadline, emit })
       }
     }
@@ -305,7 +309,7 @@ export async function processChatbotMessage(params: {
 
     if (!matched && !isMediaPlaceholder(message)) {
       const firstFlows = sorted.filter(f => flowTriggerKind(f) === 'first_message')
-      if (firstFlows.length && await isFirstInboundMessage(userId, instanceId, from, params.contactId)) {
+      if (firstFlows.length && await isFirstInboundMessage(userId, instanceId, from, params.contactId, messageScopeColumn(instance))) {
         matched = firstFlows.find(f => flowTriggerMatches(f, message, true)) || null
       }
     }
@@ -333,7 +337,7 @@ export async function processChatbotMessage(params: {
     }
 
     const contactId = params.contactId || await findContactId(userId, from)
-    if (await botRepliesRateLimited(userId, instanceId, contactId, 'chatbot')) return true
+    if (await botRepliesRateLimited(userId, instanceId, contactId, 'chatbot', messageScopeColumn(instance))) return true
 
     // 5. Create session
     const newSession: Session = {
@@ -345,6 +349,7 @@ export async function processChatbotMessage(params: {
       variables: {
         name: contactName || from, phone: from,
         [V_INSTANCE]: instanceId, [V_CONTACT]: contactId, [V_TOUCHED]: new Date().toISOString(),
+        ...(channelTargetOf(instance) ? { [V_CONVERSATION]: channelTargetOf(instance)!.conversationId } : {}),
       },
       is_active: true,
     }
@@ -531,7 +536,8 @@ async function executeNode(
       if (botJobsAvailable()) {
         const resumeAt = new Date(Date.now() + ms)
         const jobId = await enqueueBotJob({
-          userId: session.user_id, instanceId: (instance.id as string) || null, kind: 'chatbot_resume',
+          // Channel conversations: no WhatsApp number (the session carries the conversation).
+          userId: session.user_id, instanceId: channelTargetOf(instance) ? null : (instance.id as string) || null, kind: 'chatbot_resume',
           payload: { session_id: session.id, flow_id: session.flow_id, delay_node_id: node.id },
           runAt: resumeAt,
         })
@@ -575,7 +581,12 @@ async function executeNode(
         const contactId = env.contactId || await findContactId(session.user_id, session.contact_phone)
         // The assignee must be the owner or one of the owner's team members
         const assigneeOk = await isValidAssignee(db, session.user_id, assignedTo)
-        if (contactId && assigneeOk) {
+        const target = channelTargetOf(instance)
+        if (contactId && assigneeOk && target) {
+          const { error } = await db.from('conversation_assignments').update({ assigned_to: assignedTo, status: 'open', updated_at: new Date().toISOString() })
+            .eq('id', target.conversationId).eq('owner_id', session.user_id)
+          if (error) console.error('[CHATBOT] assign failed:', error.message)
+        } else if (contactId && assigneeOk) {
           const { error } = await saveConversationAssignment(db, {
             owner_id: session.user_id,
             contact_id: contactId,
@@ -637,8 +648,17 @@ export async function resumeChatbotSession(job: {
     return { sent: false, skipped: 'plan' }
   }
   if (!instanceId) return { sent: false, skipped: 'no_instance' }
-  const { data: instance } = await db.from('whatsapp_instances').select('*')
-    .eq('id', instanceId).eq('user_id', job.userId).maybeSingle()
+  let instance: Record<string, unknown> | null = null
+  if (typeof vars[V_CONVERSATION] === 'string') {
+    // Channel conversation (lib/channels/bots.ts).
+    const { channelBotTarget } = await import('./channels/bots')
+    const { channelInstance } = await import('./channels/bot-target')
+    const target = await channelBotTarget(job.userId, vars[V_CONVERSATION] as string)
+    instance = target ? channelInstance(job.userId, target) : null
+  } else {
+    const { data } = await db.from('whatsapp_instances').select('*').eq('id', instanceId).eq('user_id', job.userId).maybeSingle()
+    instance = data as Record<string, unknown> | null
+  }
   if (!instance) return { sent: false, skipped: 'instance_gone' }
 
   const nodes: ChatbotNode[] = (flow.nodes as ChatbotNode[]) || []
@@ -668,6 +688,12 @@ async function sendMsg(node: ChatbotNode, session: Session, env: RunEnv): Promis
   const contactId = env.contactId || null
 
   try {
+    const target = channelTargetOf(instance)
+    if (target) {
+      const { sendBotTextOnChannel } = await import('./channels/bots')
+      const r = await sendBotTextOnChannel({ ownerId: session.user_id, target, text, source: 'chatbot', extraMeta: { flow_id: session.flow_id } })
+      return r.ok
+    }
     if (isWAWebInstance(instance)) {
       // Guarded send (plan limit / opt-out); smartSendWAWeb persists the row.
       const r = await smartSendWAWeb({
@@ -696,7 +722,7 @@ async function sendMsg(node: ChatbotNode, session: Session, env: RunEnv): Promis
  * True when the contact has at most one inbound message on this instance
  * (the message being processed, already stored by the webhook).
  */
-async function isFirstInboundMessage(userId: string, instanceId: string, phone: string, contactId?: string | null): Promise<boolean> {
+async function isFirstInboundMessage(userId: string, instanceId: string, phone: string, contactId?: string | null, scope: 'instance_id' | 'channel_account_id' = 'instance_id'): Promise<boolean> {
   try {
     const db = supabaseAdmin()
     let ids: string[] = contactId ? [contactId] : []
@@ -708,7 +734,7 @@ async function isFirstInboundMessage(userId: string, instanceId: string, phone: 
     }
     if (!ids.length) return true
     const { count, error } = await db.from('messages').select('id', { count: 'exact', head: true })
-      .eq('user_id', userId).eq('instance_id', instanceId).eq('direction', 'inbound').in('contact_id', ids)
+      .eq('user_id', userId).eq(scope, instanceId).eq('direction', 'inbound').in('contact_id', ids)
     if (error || count === null) return false
     return count <= 1
   } catch {

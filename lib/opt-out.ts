@@ -40,8 +40,8 @@ export async function onSubscriptionChanged(p: {
   optedOut: boolean
   source: 'keyword' | 'api' | 'dashboard'
   instanceId?: string | null
-  /** Where the keyword arrived (default WhatsApp); SMS also passes its channel account. */
-  channel?: 'whatsapp' | 'sms'
+  /** Where the keyword arrived (default WhatsApp); the other channels also pass their channel account. */
+  channel?: 'whatsapp' | 'sms' | 'instagram' | 'messenger' | 'telegram' | 'email'
   channelAccountId?: string | null
 }): Promise<void> {
   try {
@@ -49,10 +49,10 @@ export async function onSubscriptionChanged(p: {
     await emitWebhookEvent(p.userId, p.optedOut ? 'opt_out' : 'opt_in', {
       phone: p.phone, contact_id: p.contactId || null, opted_out: p.optedOut, source: p.source,
       instance_id: p.instanceId || null,
-      ...(p.channel === 'sms' ? { channel: 'sms', channel_account_id: p.channelAccountId || null } : {}),
+      ...(p.channel && p.channel !== 'whatsapp' ? { channel: p.channel, channel_account_id: p.channelAccountId || null } : {}),
     })
-    // WhatsApp opt-in flows only answer a WhatsApp START; an SMS START must not trigger a WhatsApp message.
-    if (!p.optedOut && p.channel !== 'sms') {
+    // WhatsApp opt-in flows only answer a WhatsApp START; a START on another channel must not trigger a WhatsApp message.
+    if (!p.optedOut && (!p.channel || p.channel === 'whatsapp')) {
       const { fireOptInAutomations } = await import('./automation-engine')
       await fireOptInAutomations({ userId: p.userId, phone: p.phone, instanceId: p.instanceId })
     }

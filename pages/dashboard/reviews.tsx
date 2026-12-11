@@ -13,6 +13,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/reviews'
 import common from '@/locales/dashboard/growth/common'
 import commonA from '@/locales/dashboard/common-a'
+import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
 import type { GrowthSettings } from '@/lib/growth/settings'
 
 type RStatus = 'scheduled' | 'sent' | 'opened' | 'rated' | 'clicked' | 'feedback' | 'failed' | 'skipped'
@@ -66,7 +67,7 @@ export default function ReviewsPage() {
                   <DataTable<Req> rows={data?.requests} loading={isLoading} rowKey={r => r.id} minWidth={680} caption={t('requests')}
                     empty={<EmptyState icon={StarIcon} title={t('empty_title')} description={t('empty_desc')} action={canEdit && rv?.google_review_url ? <Button icon={StarIcon} onClick={() => setAskOpen(true)}>{t('ask')}</Button> : undefined} />}
                     columns={[
-                      { key: 'c', header: t('col_customer'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">+{r.phone}</bdi></p></div> },
+                      { key: 'c', header: t('col_customer'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">{phoneText(r.phone)}</bdi></p></div> },
                       { key: 't', header: t('col_trigger'), hideBelow: 'md', cell: r => <span className="text-[13px] text-muted">{t(`tr_${r.trigger}`)}</span> },
                       { key: 's', header: t('col_status'), cell: r => <Badge tone={TONE[r.status]} dot>{t(`rs_${r.status}`)}</Badge> },
                       { key: 'r', header: t('col_rating'), cell: r => (r.rating ? <Stars value={r.rating} /> : <span className="text-muted">—</span>) },
@@ -80,11 +81,11 @@ export default function ReviewsPage() {
                       {feedback.map(r => (
                         <li key={r.id} className="flex flex-col gap-1.5 px-5 py-4 sm:px-6">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-sm font-semibold text-ink">{r.name || <span dir="ltr">+{r.phone}</span>}</span>
+                            <span className="text-sm font-semibold text-ink">{r.name || <span dir="ltr">{phoneText(r.phone) || '—'}</span>}</span>
                             <span className="flex items-center gap-2">{r.rating && <Stars value={r.rating} />}<span className="text-xs text-muted">{fmtRelative(r.feedback_at || r.created_at)}</span></span>
                           </div>
                           <p className="whitespace-pre-line text-sm leading-relaxed text-body">{r.feedback}</p>
-                          <a href={`https://wa.me/${r.phone}`} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-link hover:text-link-hover" dir="ltr">+{r.phone}</a>
+                          {canUseWhatsApp(r.phone) && <a href={`https://wa.me/${r.phone}`} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-link hover:text-link-hover" dir="ltr">{phoneText(r.phone)}</a>}
                         </li>
                       ))}
                     </ul>

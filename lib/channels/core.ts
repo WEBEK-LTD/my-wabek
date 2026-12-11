@@ -4,6 +4,7 @@
 import { createHmac, timingSafeEqual } from 'crypto'
 import type { ExtraChannel } from './types'
 import { metaWindow, smsSegments } from './rules'
+import { isAutomatedEmail } from './bot-routing'
 
 export { metaWindow, smsSegments }
 
@@ -23,7 +24,11 @@ export interface InboundMessage {
   messageId: string
   text: string
   type: 'text' | 'image' | 'video' | 'audio' | 'document' | 'sticker'
-  attachments: { type: 'image' | 'video' | 'audio' | 'document' | 'sticker'; url?: string; fileId?: string; filename?: string; mime?: string }[]
+  attachments: {
+    type: 'image' | 'video' | 'audio' | 'document' | 'sticker'; url?: string; fileId?: string; filename?: string; mime?: string
+    /** Email: the file's bytes, already received with the webhook. */
+    data?: Buffer; size?: number; inline?: boolean
+  }[]
   timestamp: number
   /** Sent by the business itself (Meta echo) — stored as outbound, no notification. */
   echo?: boolean
@@ -35,6 +40,10 @@ export interface InboundMessage {
   subject?: string | null
   inReplyTo?: string | null
   references?: string | null
+  /** Email: auto-reply / bulk / no-reply mail (never answered by a bot or the AI). */
+  automated?: boolean
+  /** Email: files not kept (type / size / count), listed on the message. */
+  skippedAttachments?: { filename: string | null; reason: string }[]
 }
 
 const firstType = (atts: InboundMessage['attachments']): InboundMessage['type'] => (atts[0]?.type || 'text')
@@ -256,6 +265,7 @@ export function verifyMailgunSignature(signingKey: string, timestamp: unknown, t
  */
 export function parseInboundEmail(provider: 'mailgun' | 'sendgrid' | 'postmark', body: Record<string, unknown>): InboundMessage | null {
   let from: { email: string | null; name: string | null }, to = '', subject = '', text = '', messageId = '', inReplyTo = '', references = ''
+  let header: (n: string) => string = () => ''
   if (provider === 'mailgun') {
     from = parseAddress(body.from || body.sender)
     to = str(body.recipient)
@@ -264,6 +274,12 @@ export function parseInboundEmail(provider: 'mailgun' | 'sendgrid' | 'postmark',
     messageId = str(body['Message-Id'] || body['message-id'])
     inReplyTo = str(body['In-Reply-To'])
     references = str(body.References)
+    let pairs: unknown = []
+    try { pairs = JSON.parse(str(body['message-headers']) || '[]') } catch { /* optional */ }
+    header = n => {
+      const hit = Array.isArray(pairs) ? (pairs as unknown[]).find(x => Array.isArray(x) && String(x[0]).toLowerCase() === n.toLowerCase()) as unknown[] | undefined : undefined
+      return hit ? str(hit[1]) : str(body[n])
+    }
   } else if (provider === 'sendgrid') {
     from = parseAddress(body.from)
     let env: { to?: string[] } = {}
@@ -275,6 +291,7 @@ export function parseInboundEmail(provider: 'mailgun' | 'sendgrid' | 'postmark',
     messageId = headerFrom(h, 'Message-ID') || ''
     inReplyTo = headerFrom(h, 'In-Reply-To') || ''
     references = headerFrom(h, 'References') || ''
+    header = n => headerFrom(h, n) || ''
   } else {
     const ff = (body.FromFull || {}) as { Email?: string; Name?: string }
     from = ff.Email ? { email: ff.Email.toLowerCase(), name: ff.Name || null } : parseAddress(body.From)
@@ -286,6 +303,7 @@ export function parseInboundEmail(provider: 'mailgun' | 'sendgrid' | 'postmark',
     messageId = h('Message-ID') || str(body.MessageID)
     inReplyTo = h('In-Reply-To')
     references = h('References')
+    header = h
   }
   if (!from.email) return null
   const clean = (v: string) => v.replace(/[\r\n]+/g, ' ').trim().slice(0, 998)
@@ -298,7 +316,33 @@ export function parseInboundEmail(provider: 'mailgun' | 'sendgrid' | 'postmark',
     type: 'text', attachments: [], timestamp: Date.now(),
     name: from.name, subject: clean(subject) || null,
     inReplyTo: clean(inReplyTo) || null, references: clean(references) || null,
+    automated: isAutomatedEmail({
+      sender: from.email, autoSubmitted: header('Auto-Submitted'), precedence: header('Precedence'),
+      listId: header('List-Id'), xAutoResponse: header('X-Autoreply') || header('X-Autorespond') || header('X-Auto-Response-Suppress'),
+    }),
   }
+}
+
+/** One file received with an inbound email webhook. */
+export interface EmailFile { filename: string | null; mime: string | null; data: Buffer; size: number; inline?: boolean }
+
+/**
+ * Postmark JSON attachments (`Attachments: [{ Name, Content (base64), ContentType, ContentLength, ContentID }]`).
+ * Mailgun / SendGrid post their files as multipart parts (collected by the webhook route).
+ */
+export function postmarkFiles(body: Record<string, unknown>, maxBytes: number): EmailFile[] {
+  const list = Array.isArray(body.Attachments) ? body.Attachments as Record<string, unknown>[] : []
+  const out: EmailFile[] = []
+  for (const a of list.slice(0, 25)) {
+    const b64 = str(a?.Content)
+    // Base64 is 4/3 of the size: skip decoding what is clearly too large.
+    const declared = Number(a?.ContentLength) || Math.floor(b64.length * 3 / 4)
+    const inline = !!str(a?.ContentID)
+    if (!b64 || b64.length > Math.ceil(maxBytes * 4 / 3) + 8) { out.push({ filename: str(a?.Name) || null, mime: str(a?.ContentType) || null, data: Buffer.alloc(0), size: declared, inline }); continue }
+    const data = Buffer.from(b64, 'base64')
+    out.push({ filename: str(a?.Name) || null, mime: str(a?.ContentType) || null, data, size: data.length, inline })
+  }
+  return out
 }
 
 /** Very small HTML → text for emails without a plain-text part. */

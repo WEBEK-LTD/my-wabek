@@ -19,6 +19,7 @@ import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/segments'
 import common from '@/locales/dashboard/common-a'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 interface Preview { count: number; contacts: Array<{ id: string; name: string | null; phone: string; tags: string[] | null }> }
 interface FormState { name: string; description: string; operator: 'AND' | 'OR'; conditions: SegmentCondition[] }
@@ -179,9 +180,9 @@ export default function SegmentsPage() {
                       <ul className="flex flex-col gap-2">
                         {preview.contacts.slice(0, 5).map(c => (
                           <li key={c.id} className="flex items-center gap-2.5">
-                            <Avatar name={c.name || c.phone} size="xs" />
+                            <Avatar name={contactLabel(c)} size="xs" />
                             <span className="min-w-0 flex-1 truncate text-sm text-ink">{c.name || t('no_name')}</span>
-                            <span dir="ltr" className="tabular font-mono text-xs text-muted">{c.phone}</span>
+                            <span dir="ltr" className="tabular font-mono text-xs text-muted">{phoneText(c.phone)}</span>
                           </li>
                         ))}
                         {preview.count > 5 && <li className="text-xs text-muted">{t('and_more', { n: formatNumber(preview.count - 5) })}</li>}

@@ -13,6 +13,7 @@
     "test:commerce": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test lib/commerce/__tests__/*.test.mjs",
     "test:reports": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/reports/*.test.ts",
     "test:governance": "node --experimental-transform-types --no-warnings --import ./scripts/ts-test-loader.mjs --import ./tests/governance/next-stub.mjs --test tests/governance/*.test.ts",
+    "test:channels-ai": "node --experimental-transform-types --no-warnings --import ./scripts/ts-test-loader.mjs --import ./tests/governance/next-stub.mjs --test tests/channels/bot-routing.test.ts tests/channels/email-attachments.test.ts tests/channels/phone-display.test.ts tests/api-v1/email-wa-groups.test.ts",
     "test:voice-video": "node --experimental-strip-types --no-warnings --import ./scripts/ts-test-loader.mjs --test tests/voice-video/*.test.ts"
   },
   "dependencies": {

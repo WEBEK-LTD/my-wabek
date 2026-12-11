@@ -20,6 +20,7 @@ import TicketSettings from '@/components/crm-support/tickets/TicketSettings'
 import { TICKET_PRIORITIES, type TicketStatus } from '@/lib/crm-support/sla'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/crm-support/common'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 interface ListResponse {
   tickets: Ticket[]
@@ -202,7 +203,7 @@ export default function TicketsPage() {
                           </td>
                           <td className="max-w-[200px] px-3 py-3.5">
                             {tk.contact ? (
-                              <span className="block truncate text-body">{tk.contact.name || <span dir="ltr">+{tk.contact.phone}</span>}</span>
+                              <span className="block truncate text-body">{tk.contact.name || <span dir="ltr">{phoneText(tk.contact.phone) || '—'}</span>}</span>
                             ) : <span className="text-muted">{tc('no_contact')}</span>}
                           </td>
                           <td className="px-3 py-3.5"><PriorityBadge priority={tk.priority} /></td>
@@ -225,7 +226,7 @@ export default function TicketsPage() {
                               <span className="font-mono text-xs text-muted tabular">#{tk.number}</span>
                               <span className="truncate text-sm font-semibold text-ink" dir="auto">{tk.subject}</span>
                             </p>
-                            <p className="truncate text-xs text-muted">{tk.contact ? tk.contact.name || `+${tk.contact.phone}` : tc('no_contact')} · {fmtRelative(tk.updated_at)}</p>
+                            <p className="truncate text-xs text-muted">{tk.contact ? contactLabel(tk.contact, '—') : tc('no_contact')} · {fmtRelative(tk.updated_at)}</p>
                           </div>
                           <PriorityBadge priority={tk.priority} />
                         </div>
@@ -285,7 +286,7 @@ function Board({ tickets, people, canEdit, onMove }: { tickets: Ticket[]; people
                     <PriorityBadge priority={tk.priority} />
                   </div>
                   <p className="line-clamp-2 text-sm font-medium text-ink group-hover:text-link" dir="auto">{tk.subject}</p>
-                  {tk.contact && <p className="mt-1 truncate text-xs text-muted">{tk.contact.name || `+${tk.contact.phone}`}</p>}
+                  {tk.contact && <p className="mt-1 truncate text-xs text-muted">{contactLabel(tk.contact, '—')}</p>}
                 </Link>
                 <div className="mt-2.5 flex items-center justify-between gap-2">
                   <SlaChip ticket={tk} compact />

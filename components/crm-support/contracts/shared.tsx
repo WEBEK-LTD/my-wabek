@@ -2,6 +2,7 @@
 import { Badge, type Tone } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-support/contracts'
+import { isPlaceholderPhone } from '@/lib/channels/types'
 
 export type ContractStatus = 'draft' | 'sent' | 'viewed' | 'signed' | 'declined' | 'expired' | 'void'
 
@@ -50,7 +51,7 @@ export function ContractStatusBadge({ status, size = 'sm' }: { status: ContractS
 }
 
 /** "+966 50 123 4567"-ish display of stored digits. */
-export const displayPhone = (p: string | null | undefined) => (p ? `+${String(p).replace(/[^\d]/g, '')}` : '')
+export const displayPhone = (p: string | null | undefined) => (p && !isPlaceholderPhone(p) ? `+${String(p).replace(/[^\d]/g, '')}` : '')
 
 /** Latest meaningful time of a contract. */
 export const lastActivity = (c: ContractSummary) => c.signed_at || c.viewed_at || c.sent_at || c.updated_at || c.created_at

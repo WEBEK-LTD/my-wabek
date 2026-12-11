@@ -701,6 +701,20 @@
           "title_en": "Reports for BI tools",
           "file_ar": "ar/api/reports.md",
           "file_en": "en/api/reports.md"
+        },
+        {
+          "slug": "api/email-marketing",
+          "title_ar": "التسويق بالبريد الإلكتروني",
+          "title_en": "Email marketing",
+          "file_ar": "ar/api/email-marketing.md",
+          "file_en": "en/api/email-marketing.md"
+        },
+        {
+          "slug": "api/wa-groups",
+          "title_ar": "مجموعات واتساب",
+          "title_en": "WhatsApp groups",
+          "file_ar": "ar/api/wa-groups.md",
+          "file_en": "en/api/wa-groups.md"
         }
       ]
     },

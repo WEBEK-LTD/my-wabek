@@ -23,6 +23,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/field-team/map'
 import common from '@/locales/dashboard/field-team/common'
 import crmCommon from '@/locales/dashboard/crm/common'
+import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 const LeafletMap = dynamic(() => import('@/components/field-team/LeafletMap'), { ssr: false, loading: () => <div className="h-full w-full animate-pulse rounded-card bg-surface-3" /> })
 
@@ -143,8 +144,8 @@ function PlaceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
           {(q.data?.contacts || []).map(c => (
             <button key={c.id} type="button" role="option" aria-selected={contact === c.id} onClick={() => { setContact(c.id); if (c.address && !address) setAddress(c.address) }}
               className={cn('flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-surface-2', contact === c.id && 'bg-chip/60')}>
-              <span className="min-w-0 flex-1 truncate" dir="auto">{c.name || `+${c.phone}`}</span>
-              <span className="shrink-0 text-xs text-muted" dir="ltr">+{c.phone}</span>
+              <span className="min-w-0 flex-1 truncate" dir="auto">{contactLabel(c, '—')}</span>
+              <span className="shrink-0 text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
               {c.geo_status === 'ok' && <MapPinIcon className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />}
             </button>
           ))}
@@ -258,7 +259,7 @@ function MapTab({ data, canEdit }: { data: MapData; canEdit: boolean }) {
     return data.points.filter(p => (!stage || p.lifecycle_stage === stage) && (!tag || p.tags.includes(tag)) && (!owner || p.owner_id === owner)
       && matchesLastVisit(p.last_visit_at, last) && (!q || `${p.name || ''} ${p.phone} ${p.address || ''}`.toLowerCase().includes(q)))
   }, [data.points, search, stage, tag, owner, last])
-  const pins: MapPin[] = useMemo(() => shown.map(p => ({ id: p.contact_id, lat: p.lat, lng: p.lng, color: STAGE_COLOR[p.lifecycle_stage || ''] || '#12B5BE', label: p.name || `+${p.phone}`, selected: selected.has(p.contact_id) })), [shown, selected])
+  const pins: MapPin[] = useMemo(() => shown.map(p => ({ id: p.contact_id, lat: p.lat, lng: p.lng, color: STAGE_COLOR[p.lifecycle_stage || ''] || '#12B5BE', label: contactLabel(p, '—'), selected: selected.has(p.contact_id) })), [shown, selected])
   const toggle = (id: string) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const plan = useMutation(() => axios.post('/api/field/visits', { contact_ids: Array.from(selected), planned_date: date, rep_id: rep }).then(r => r.data), {
     onSuccess: d => { toast.success(d.created ? t('planned', { n: fmtNumber(d.created) }) : t('planned_none')); setSelected(new Set()); qc.invalidateQueries('field-map'); qc.invalidateQueries('field-visits') },
@@ -298,10 +299,10 @@ function MapTab({ data, canEdit }: { data: MapData; canEdit: boolean }) {
               <ul className="flex-1 divide-y divide-line-soft overflow-y-auto">
                 {shown.slice(0, 500).map(p => (
                   <li key={p.contact_id} className="flex items-start gap-3 px-4 py-3">
-                    {canEdit && <Checkbox aria-label={p.name || p.phone} checked={selected.has(p.contact_id)} onChange={() => toggle(p.contact_id)} className="mt-0.5" />}
+                    {canEdit && <Checkbox aria-label={contactLabel(p, '—')} checked={selected.has(p.contact_id)} onChange={() => toggle(p.contact_id)} className="mt-0.5" />}
                     <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STAGE_COLOR[p.lifecycle_stage || ''] || '#12B5BE' }} aria-hidden="true" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-ink" dir="auto">{p.name || `+${p.phone}`}</p>
+                      <p className="truncate text-sm font-medium text-ink" dir="auto">{contactLabel(p, '—')}</p>
                       {p.address && <p className="truncate text-xs text-muted" dir="auto">{p.address}</p>}
                       <p className="mt-0.5 text-xs text-muted">
                         {p.open_visit ? t('open_visit', { date: fmtDate(`${p.open_visit.planned_date}T12:00:00`) }) : p.last_visit_at ? t('last_visit', { when: fmtRelative(p.last_visit_at) }) : t('never_visited')}

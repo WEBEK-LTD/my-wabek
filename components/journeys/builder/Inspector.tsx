@@ -234,6 +234,11 @@ export function Inspector({ node, errors, options, readOnly, onChange, onDelete,
         {select('to', t('f_handoff_to'), [{ value: 'human', label: t('to_human') }, { value: 'ai', label: t('to_ai') }])}
         {str('to') !== 'ai' && select('assignee_id', t('f_assignee'), [{ value: '', label: t('f_unassigned') }, ...options.members.map(m => ({ value: m.id, label: m.name }))])}
         {str('to') === 'ai' && !options.adapters.includes('ai.agent') && hint('hint_handoff_ai')}
+        {str('to') === 'ai' && options.adapters.includes('ai.agent') && <>
+          {select('ai_channel', t('f_ai_channel'), ['whatsapp', 'instagram', 'messenger', 'telegram', 'sms', 'email'].map(c => ({ value: c, label: t(`ai_ch_${c}` as NodeKey) })))}
+          {area('note', t('f_ai_goal'), t('f_ai_goal_hint'))}
+          {hint('hint_handoff_ai_live')}
+        </>}
       </>; break
     case 'act.webhook': body = <>{text('url', t('f_url'), { dir: 'ltr', placeholder: 'https://' })}{hint('hint_webhook')}</>; break
     case 'act.sequence': body = text('sequence_id', t('f_sequence'), { dir: 'ltr', hint: t('f_sequence_hint') }); break

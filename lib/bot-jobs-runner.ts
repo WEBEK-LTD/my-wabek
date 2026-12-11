@@ -39,6 +39,24 @@ async function runJob(job: JobRow, deadline: number): Promise<string> {
     const r = await resumeChatbotSession({ userId: job.user_id, instanceId: job.instance_id, payload, planCheck, deadline })
     return r.skipped ? `skipped:${r.skipped}` : r.sent ? 'sent' : 'done'
   }
+  if (job.kind === 'ai_reply' && typeof payload.channel_conversation_id === 'string') {
+    // AI reply on an Instagram / Messenger / Telegram / SMS / email conversation (lib/channels/bots.ts).
+    const { channelBotTarget } = await import('./channels/bots')
+    const { channelInstance } = await import('./channels/bot-target')
+    const { loadInstanceAISettings } = await import('./ai-engine')
+    const target = await channelBotTarget(job.user_id, payload.channel_conversation_id)
+    if (!target?.configInstanceId) return 'skipped:channel_gone'
+    const settings = await loadInstanceAISettings(job.user_id, target.configInstanceId)
+    const mode = payload.agent_mode === 'only' || payload.agent_mode === 'skip' ? payload.agent_mode : 'default'
+    const ok = await processAIReply({
+      userId: job.user_id, instanceId: target.accountId, instance: channelInstance(job.user_id, target),
+      from: String(payload.from || ''), message: String(payload.message || ''),
+      contactId: (payload.contact_id as string | null) || null, contactName: (payload.contact_name as string | null) || undefined,
+      planCheck, allowQueue: false, deadline, settings, agentMode: mode,
+      repliedSinceSkip: typeof payload.queued_at === 'string' ? payload.queued_at : undefined,
+    })
+    return ok ? 'sent' : 'done'
+  }
   if (job.kind === 'ai_reply') {
     if (!job.instance_id) return 'skipped:no_instance'
     const { data: instance } = await supabaseAdmin().from('whatsapp_instances').select('*')

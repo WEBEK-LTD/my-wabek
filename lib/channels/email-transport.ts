@@ -37,7 +37,14 @@ export interface OutgoingEmail {
   replyTo?: string | null
   /** Provider tags / custom args (campaign id, recipient id) for event webhooks. */
   meta?: Record<string, string>
+  /** Files sent with the message (inbox email replies). */
+  attachments?: EmailAttachment[]
 }
+
+export interface EmailAttachment { filename: string; contentType: string; content: Buffer }
+
+/** Attachment file name safe for a MIME header / provider field. */
+export const attachmentName = (n: string) => String(n || 'file').replace(/[\r\n"\\/<>:|?*\u0000-\u001f]/g, '_').trim().slice(0, 150) || 'file'
 
 export type SendResult = { ok: true; providerMessageId: string | null } | { ok: false; error: string; permanent?: boolean }
 
@@ -136,6 +143,9 @@ export function sendgridBody(c: EmailProviderConfig, m: OutgoingEmail) {
     subject: cleanHeader(m.subject),
     content: content.length ? content : [{ type: 'text/plain', value: ' ' }],
     ...(headers ? { headers } : {}),
+    ...(m.attachments?.length ? {
+      attachments: m.attachments.map(a => ({ content: a.content.toString('base64'), filename: attachmentName(a.filename), type: a.contentType, disposition: 'attachment' })),
+    } : {}),
   }
 }
 
@@ -151,6 +161,14 @@ export function mailgunForm(c: EmailProviderConfig, m: OutgoingEmail): URLSearch
   for (const [k, v] of Object.entries(m.headers || {})) f.set(`h:${k}`, cleanHeader(v))
   for (const [k, v] of Object.entries(m.meta || {})) f.set(`v:${k}`, v)
   return f
+}
+
+/** Mailgun with files: the same fields as multipart/form-data plus one `attachment` part per file. */
+export function mailgunMultipart(c: EmailProviderConfig, m: OutgoingEmail): FormData {
+  const fd = new FormData()
+  mailgunForm(c, m).forEach((v, k) => fd.append(k, v))
+  for (const a of m.attachments || []) fd.append('attachment', new Blob([new Uint8Array(a.content)], { type: a.contentType }), attachmentName(a.filename))
+  return fd
 }
 
 export function sesBody(c: EmailProviderConfig, m: OutgoingEmail) {
@@ -169,6 +187,13 @@ export function sesBody(c: EmailProviderConfig, m: OutgoingEmail) {
         Body: Object.keys(body).length ? body : { Text: { Data: ' ', Charset: 'UTF-8' } },
         // verify: custom headers on Simple content (SESv2 MessageHeader list)
         ...(headers.length ? { Headers: headers } : {}),
+        // verify: SESv2 Simple content Attachments (RawContent base64, FileName, ContentType, ContentDisposition)
+        ...(m.attachments?.length ? {
+          Attachments: m.attachments.map(a => ({
+            RawContent: a.content.toString('base64'), FileName: attachmentName(a.filename), ContentType: a.contentType,
+            ContentDisposition: 'ATTACHMENT', ContentTransferEncoding: 'BASE64',
+          })),
+        } : {}),
       },
     },
     // SES tag values allow [A-Za-z0-9_-] only
@@ -180,6 +205,16 @@ export function sesBody(c: EmailProviderConfig, m: OutgoingEmail) {
 const permanentStatus = (s: number) => s === 400 || s === 401 || s === 403 || s === 404 || s === 422
 
 async function postJson(url: string, headers: Record<string, string>, body: string, timeoutMs = 15000): Promise<{ status: number; text: string; headers: Headers }> {
+  const ctrl = new AbortController()
+  const t = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const r = await fetch(url, { method: 'POST', headers, body, signal: ctrl.signal })
+    return { status: r.status, text: await r.text().catch(() => ''), headers: r.headers }
+  } finally { clearTimeout(t) }
+}
+
+/** POST with a ready body (FormData sets its own multipart Content-Type). */
+async function postBody(url: string, headers: Record<string, string>, body: FormData, timeoutMs = 15000): Promise<{ status: number; text: string; headers: Headers }> {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
@@ -203,10 +238,11 @@ export async function sendEmail(c: EmailProviderConfig, m: OutgoingEmail): Promi
         const g = c.mailgun
         if (!g?.api_key || !g.domain) return { ok: false, error: 'not_configured', permanent: true }
         const host = g.region === 'eu' ? 'api.eu.mailgun.net' : 'api.mailgun.net'
-        const r = await postJson(`https://${host}/v3/${encodeURIComponent(g.domain)}/messages`, {
-          Authorization: `Basic ${Buffer.from(`api:${g.api_key}`).toString('base64')}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        }, mailgunForm(c, m).toString())
+        const auth = `Basic ${Buffer.from(`api:${g.api_key}`).toString('base64')}`
+        const url = `https://${host}/v3/${encodeURIComponent(g.domain)}/messages`
+        const r = m.attachments?.length
+          ? await postBody(url, { Authorization: auth }, mailgunMultipart(c, m), 30000)
+          : await postJson(url, { Authorization: auth, 'Content-Type': 'application/x-www-form-urlencoded' }, mailgunForm(c, m).toString())
         if (r.status >= 200 && r.status < 300) {
           let id: string | null = null
           try { id = String(JSON.parse(r.text)?.id || '').replace(/^<|>$/g, '') || null } catch { /* id is optional */ }
@@ -250,6 +286,7 @@ export async function sendEmail(c: EmailProviderConfig, m: OutgoingEmail): Promi
           ...(m.html ? { html: m.html } : {}),
           ...(reply ? { replyTo: reply } : {}),
           headers: Object.fromEntries(Object.entries(m.headers || {}).map(([k, v]) => [k, cleanHeader(v)])),
+          ...(m.attachments?.length ? { attachments: m.attachments.map(a => ({ filename: attachmentName(a.filename), content: a.content, contentType: a.contentType })) } : {}),
         })
         transport.close()
         return { ok: true, providerMessageId: String(info?.messageId || '').replace(/^<|>$/g, '') || null }

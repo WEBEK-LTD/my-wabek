@@ -8,7 +8,7 @@ import { loadInstance, sendAiText } from '@/lib/ai-crm/send'
  * POST /api/ai-crm/actions/review { run_id, decision: 'approve' | 'reject', reply? }
  *
  * Human review of one AI agent turn (review modes). Approving sends the reply
- * (optionally edited) from the conversation's number and runs the proposed
+ * (optionally edited) from the conversation's number (or channel) and runs the proposed
  * actions as the reviewer; rejecting discards them. Turns older than 24 hours
  * expire (the conversation has moved on).
  */
@@ -38,7 +38,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const replyRow = rows.find(r => r.kind === 'reply')
     const { data: contact } = await db.from('contacts').select('id, name, phone').eq('id', replyRow?.contact_id || rows[0].contact_id || '').eq('user_id', ownerId).maybeSingle()
-    const instance = rows[0].instance_id ? await loadInstance(ownerId, rows[0].instance_id) : null
+    // A turn on Instagram / Messenger / Telegram / SMS / email is answered on that conversation.
+    const convId = (replyRow?.payload as { channel_conversation_id?: unknown } | null)?.channel_conversation_id
+    let instance: Record<string, unknown> | null = null
+    if (typeof convId === 'string' && isUuid(convId)) {
+      const { channelBotTarget } = await import('@/lib/channels/bots')
+      const { channelInstance } = await import('@/lib/channels/bot-target')
+      const target = await channelBotTarget(ownerId, convId)
+      instance = target ? channelInstance(ownerId, target) : null
+    } else if (rows[0].instance_id) {
+      instance = await loadInstance(ownerId, rows[0].instance_id)
+    }
     if (!contact || !instance) return res.status(409).json({ error: 'The conversation or its number no longer exists', code: 'gone' })
     const c = contact as { id: string; name: string | null; phone: string }
     const text = typeof b.reply === 'string' && b.reply.trim() ? b.reply.trim().slice(0, 4096) : replyRow?.reply_text || ''
