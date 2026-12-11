@@ -1,0 +1,58 @@
+// Visitor-facing texts shown in the dashboard previews. They mirror the
+// defaults of the embed script (public/embed/wabek.js) — keep both in sync.
+import { defineMessages } from '@/lib/i18n-local'
+
+export default defineMessages({
+  en: {
+    submit: 'Send',
+    consent: 'Send me a WhatsApp message about my request',
+    choose: 'Choose…',
+    phone_hint: 'With country code, e.g. +44 7700 900123',
+    success: 'Thank you! We will be in touch soon.',
+    chat_title: 'Chat with us',
+    greeting: 'Hi! How can we help you today?',
+    placeholder: 'Type your question…',
+    send: 'Send',
+    continue_wa: 'Continue on WhatsApp',
+    wa: 'Chat on WhatsApp',
+  },
+  ar: {
+    submit: 'إرسال',
+    consent: 'أرسلوا لي رسالة واتساب بخصوص طلبي',
+    choose: 'اختر…',
+    phone_hint: 'مع رمز الدولة، مثل ‎+971 50 123 4567',
+    success: 'شكرًا لك! سنتواصل معك قريبًا.',
+    chat_title: 'تحدث معنا',
+    greeting: 'مرحبًا! كيف يمكننا مساعدتك اليوم؟',
+    placeholder: 'اكتب سؤالك…',
+    send: 'إرسال',
+    continue_wa: 'تابع على واتساب',
+    wa: 'تواصل عبر واتساب',
+  },
+  fr: {
+    submit: 'Envoyer',
+    consent: 'Envoyez-moi un message WhatsApp au sujet de ma demande',
+    choose: 'Choisir…',
+    phone_hint: 'Avec l’indicatif, ex. +33 6 12 34 56 78',
+    success: 'Merci ! Nous vous recontactons très vite.',
+    chat_title: 'Discutons',
+    greeting: 'Bonjour ! Comment pouvons-nous vous aider ?',
+    placeholder: 'Écrivez votre question…',
+    send: 'Envoyer',
+    continue_wa: 'Continuer sur WhatsApp',
+    wa: 'Discuter sur WhatsApp',
+  },
+  tr: {
+    submit: 'Gönder',
+    consent: 'Talebimle ilgili bana WhatsApp mesajı gönderin',
+    choose: 'Seçin…',
+    phone_hint: 'Ülke koduyla, ör. +90 532 123 45 67',
+    success: 'Teşekkürler! En kısa sürede size ulaşacağız.',
+    chat_title: 'Bize yazın',
+    greeting: 'Merhaba! Size nasıl yardımcı olabiliriz?',
+    placeholder: 'Sorunuzu yazın…',
+    send: 'Gönder',
+    continue_wa: 'WhatsApp’ta devam et',
+    wa: 'WhatsApp’tan yazın',
+  },
+})
