@@ -105,7 +105,7 @@ export default function Company360Page() {
                 </div>
               ) : undefined} />
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <StatCard label={t('kpi_contacts')} value={<span className="tabular">{fmtNumber(d.rollups.contacts)}</span>} icon={UsersIcon} />
               <StatCard label={t('kpi_open_deals')} value={<span className="tabular">{money(d.rollups.open_deals_value)}</span>} icon={BriefcaseIcon} sub={d.rollups.open_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.open_deals) })} />
               <StatCard label={t('kpi_won')} value={<span className="tabular">{money(d.rollups.won_value)}</span>} icon={BanknotesIcon} sub={d.rollups.won_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.won_deals) })} subTone="success" />
@@ -135,7 +135,7 @@ export default function Company360Page() {
                             </div>
                             <Button size="sm" icon={UserPlusIcon} loading={link.isLoading} onClick={() => link.mutate({ ids: d.suggestions.map(s => s.id) })}>{t('link_all')}</Button>
                           </div>
-                          <ul className="mt-2 flex flex-wrap gap-1.5">{d.suggestions.map(s => <li key={s.id}><Badge size="sm">{contactLabel(s)}</Badge></li>)}</ul>
+                          <ul className="mt-2 flex flex-wrap gap-1.5">{d.suggestions.map(s => <li key={s.id}><Badge size="sm"><bdi>{contactLabel(s)}</bdi></Badge></li>)}</ul>
                         </Card>
                       )}
                       <Card padding="none">

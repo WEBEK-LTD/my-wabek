@@ -73,7 +73,7 @@ export function OverviewTab({ run, features, onTab }: { run: InsightRun; feature
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {hasForecast && (
           <StatCard label={t('kpi_forecast')} value={<span className="tabular">{money(f.total)}</span>} icon={ArrowTrendingUpIcon}
             sub={t('kpi_forecast_band', { low: money(f.low, true), high: money(f.high, true) })} />
@@ -88,8 +88,8 @@ export function OverviewTab({ run, features, onTab }: { run: InsightRun; feature
 
       {hasForecast && (
         <Card>
-          <CardHeader title={t('forecast_title', { month: monthLabel(f.month, locale) })} />
-          <p className="-mt-2 mb-4 max-w-3xl text-sm text-muted">{t('forecast_desc')}</p>
+          <h2 className="text-base font-semibold text-ink">{t('forecast_title', { month: monthLabel(f.month, locale) })}</h2>
+          <p className="mb-4 mt-1 max-w-3xl text-sm text-muted">{t('forecast_desc')}</p>
           <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
             <div>
               <HistoryBars history={run.stats.history || []} forecast={f} money={money} locale={locale} />

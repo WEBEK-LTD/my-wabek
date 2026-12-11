@@ -148,6 +148,14 @@ const SCREENS = [
   ['object-records', '/dashboard/crm/objects/property'],
   ['branches', '/dashboard/crm/branches'],
 ]
+// Forms opened from a page (button name in en | ar).
+const MODALS = [
+  ['modal-object-schema', '/dashboard/crm/objects', /New object|كائن جديد/],
+  ['modal-object-record', '/dashboard/crm/objects/property', /New Property|Property جديد/],
+  ['modal-branch', '/dashboard/crm/branches', /New branch|فرع جديد/],
+  ['modal-company', '/dashboard/crm/companies', /New company|شركة جديدة/],
+  ['modal-insights-settings', '/dashboard/crm/insights?tab=overview', /^Settings$|^الإعدادات$/],
+]
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null
 
 const browser = await chromium.launch()
@@ -167,6 +175,15 @@ for (const lang of ['en', 'ar']) for (const theme of ['light', 'dark']) for (con
     await page.waitForSelector('main h1, h1', { timeout: 20000 }).catch(() => {})
     await page.waitForTimeout(900)
     await page.screenshot({ path: `${OUT}/${name}-${lang}-${theme}-${tag}.png`, fullPage: true })
+  }
+  for (const [name, path, button] of MODALS) {
+    if (only && !only.includes(name)) continue
+    if (theme === 'dark' && tag === 'desktop') continue
+    await page.goto(BASE + path, { waitUntil: 'networkidle' })
+    await page.waitForSelector('h1', { timeout: 20000 }).catch(() => {})
+    await page.getByRole('button', { name: button }).first().click().catch(() => {})
+    await page.waitForTimeout(900)
+    await page.screenshot({ path: `${OUT}/${name}-${lang}-${theme}-${tag}.png`, fullPage: false })
   }
   await ctx.close()
 }

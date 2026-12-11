@@ -96,7 +96,7 @@ export default function InsightsPage() {
 
         {q.isLoading ? (
           <div className="space-y-4" aria-busy="true" aria-label={t('refreshing')}>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map(i => <Card key={i} padding="sm"><Skeleton className="h-3 w-1/2" /><Skeleton className="mt-3 h-7 w-2/3" /><Skeleton className="mt-2 h-3 w-1/3" /></Card>)}</div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map(i => <Card key={i} padding="sm"><Skeleton className="h-3 w-1/2" /><Skeleton className="mt-3 h-7 w-2/3" /><Skeleton className="mt-2 h-3 w-1/3" /></Card>)}</div>
             <Card><Skeleton className="h-5 w-1/3" /><Skeleton className="mt-4 h-44 w-full" /></Card>
           </div>
         ) : forbiddenPlan ? (

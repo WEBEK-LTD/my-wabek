@@ -212,7 +212,7 @@ export default defineMessages({
     no_role: 'بدون دور',
     contacts_empty: 'لا يوجد أشخاص في هذه الشركة بعد.',
     suggested_title: 'مقترحون من نطاق البريد',
-    suggested_desc: 'جهات الاتصال هذه تستخدم عنوانًا ‎@{domain}.',
+    suggested_desc: 'جهات الاتصال هذه تستخدم عناوين بريد من النطاق {domain}',
     link_all: 'إضافة الكل',
     linked: 'تمت إضافة {n} أشخاص',
     attach_deal: 'ربط صفقة',

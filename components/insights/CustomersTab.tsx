@@ -90,7 +90,7 @@ export function CustomersTab({ mode, segment, currency, canEdit, churn }: { mode
       cell: (r: CustomerRow) => <Checkbox aria-label={t('select_row', { name: contactLabel(r.contact) })} checked={selected.has(r.contact_id)} onChange={() => toggle(r.contact_id)} />,
     }] : []),
     { key: 'customer', header: t('col_customer'), cell: customerCell },
-    { key: 'risk', header: t('col_risk'), className: 'w-36', cell: r => <div className="space-y-1.5"><RiskBadge score={r.churn_risk} /><RiskMeter score={r.churn_risk} /></div> },
+    { key: 'risk', header: t('col_risk'), className: 'w-24 sm:w-36', cell: r => <div className="space-y-1.5"><RiskBadge score={r.churn_risk} /><RiskMeter score={r.churn_risk} /></div> },
     { key: 'drivers', header: t('col_drivers'), hideBelow: 'md', cell: r => <DriverChips drivers={r.churn_drivers} /> },
     { key: 'last', header: t('col_last_order'), hideBelow: 'lg', cell: r => <span className="whitespace-nowrap text-sm tabular text-body">{r.recency_days === null ? '—' : t('days_ago', { n: fmtNumber(r.recency_days) })}</span> },
     { key: 'value', header: t('col_value'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-sm font-medium text-ink">{money(r.clv_predicted)}</span> },
@@ -99,10 +99,11 @@ export function CustomersTab({ mode, segment, currency, canEdit, churn }: { mode
       cell: (r: CustomerRow) => (
         <div className="flex justify-end gap-1.5">
           <Tooltip content={t('winback_hint')}>
-            <Button size="sm" variant="secondary" icon={ArrowUturnLeftIcon} disabled={busy || r.contact?.opted_out} onClick={() => winback.mutate([r.contact_id])}>{t('winback')}</Button>
+            <Button size="sm" variant="secondary" icon={ArrowUturnLeftIcon} className="hidden sm:inline-flex" disabled={busy || r.contact?.opted_out} onClick={() => winback.mutate([r.contact_id])}>{t('winback')}</Button>
           </Tooltip>
+          <Button size="icon-sm" variant="secondary" icon={ArrowUturnLeftIcon} className="sm:hidden" aria-label={t('winback')} disabled={busy || r.contact?.opted_out} onClick={() => winback.mutate([r.contact_id])} />
           {r.contact?.lifecycle_stage !== 'at_risk' && (
-            <Button size="icon-sm" variant="ghost" icon={ShieldCheckIcon} aria-label={t('mark_at_risk')} disabled={busy} onClick={() => mark.mutate([r.contact_id])} />
+            <Button size="icon-sm" variant="ghost" icon={ShieldCheckIcon} className="hidden sm:inline-flex" aria-label={t('mark_at_risk')} disabled={busy} onClick={() => mark.mutate([r.contact_id])} />
           )}
         </div>
       ),
