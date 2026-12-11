@@ -554,6 +554,11 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'AI phone bot',
+  sub_ai_videos: 'AI videos',
+  feature_allow_voice_bot: 'AI phone bot',
+  feature_allow_ai_videos: 'Personalised AI videos',
 }
 
 export default en

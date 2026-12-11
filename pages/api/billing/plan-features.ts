@@ -43,6 +43,9 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // CRM voice & video (migration 310)
+  allow_voice_bot: false,
+  allow_ai_videos: false,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -86,6 +89,9 @@ function planFeatures(plan: Record<string, any>): Features {
     max_booking_staff: plan.max_booking_staff ?? 0,
     max_queue_lines: plan.max_queue_lines ?? 0,
     max_events_month: plan.max_events_month ?? 0,
+    // CRM voice & video (migration 310): explicit true only
+    allow_voice_bot: plan.allow_voice_bot === true,
+    allow_ai_videos: plan.allow_ai_videos === true,
   }
 }
 

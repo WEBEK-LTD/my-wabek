@@ -544,6 +544,11 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'المساعد الهاتفي الذكي',
+  sub_ai_videos: 'فيديوهات الذكاء الاصطناعي',
+  feature_allow_voice_bot: 'المساعد الهاتفي الذكي',
+  feature_allow_ai_videos: 'فيديوهات مخصّصة بالذكاء الاصطناعي',
 }
 
 export default ar

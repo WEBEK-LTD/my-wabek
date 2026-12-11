@@ -544,6 +544,11 @@ const tr: Record<string, string> = {
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'Yapay zekâ telefon asistanı',
+  sub_ai_videos: 'Yapay zekâ videoları',
+  feature_allow_voice_bot: 'Yapay zekâ telefon asistanı',
+  feature_allow_ai_videos: 'Kişiselleştirilmiş yapay zekâ videoları',
 }
 
 export default tr

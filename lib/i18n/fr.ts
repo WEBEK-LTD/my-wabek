@@ -544,6 +544,11 @@ const fr: Record<string, string> = {
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',
+  // CRM: voice & video (crm/voice-video)
+  sub_voice_bot: 'Assistant téléphonique IA',
+  sub_ai_videos: 'Vidéos IA',
+  feature_allow_voice_bot: 'Assistant téléphonique IA',
+  feature_allow_ai_videos: 'Vidéos IA personnalisées',
 }
 
 export default fr
