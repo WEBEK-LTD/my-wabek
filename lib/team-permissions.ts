@@ -33,6 +33,8 @@ export const PERM_GROUPS = [
   'ai_agent',     // CRM AI: sales agent, review queue, AI settings, tone, coaching (lib/ai-crm)
   'governance',   // Audit trail, consent log and data requests (lib/governance); security settings stay owner/admin-only
   'crm_automation', // CRM automation: rules, lead assignment, routing, no-reply alerts, sequences, shifts
+  'insights',     // CRM insights: churn, forecast, RFM segments, CLV, photo product match
+  'b2b',          // CRM B2B: companies, custom objects, branches & regions
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -248,3 +250,13 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.crm_automation = 'view'
 PRESET_MAPS.marketing.crm_automation = 'edit'
+// ── CRM insights & B2B (crm/insights-b2b) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/crm/insights': 'insights',
+  '/dashboard/crm/companies': 'b2b',
+  '/dashboard/crm/objects': 'b2b',
+  '/dashboard/crm/branches': 'b2b',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.marketing.insights = 'view'
+PRESET_MAPS.support.b2b = 'edit'
+PRESET_MAPS.support.insights = 'view'

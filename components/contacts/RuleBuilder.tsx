@@ -1,13 +1,13 @@
-import { PlusIcon, XMarkIcon, TagIcon, UserIcon, PhoneIcon, NoSymbolIcon, BellSlashIcon } from '@heroicons/react/24/outline'
+import { PlusIcon, XMarkIcon, TagIcon, UserIcon, PhoneIcon, NoSymbolIcon, BellSlashIcon, ChartPieIcon, ArrowTrendingDownIcon } from '@heroicons/react/24/outline'
 import { Button, Input, Select, cn } from '@/components/ui'
 import {
-  SEGMENT_FIELDS, SEGMENT_OPERATORS, SegmentCondition, SegmentField, booleanValues, defaultCondition, isBooleanField,
+  SEGMENT_FIELDS, SEGMENT_OPERATORS, SegmentCondition, SegmentField, booleanValues, defaultCondition, isBooleanField, isChoiceField, choiceValues,
 } from './segmentRules'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/segments'
 
 const FIELD_ICONS: Record<string, React.ElementType> = {
-  tags: TagIcon, name: UserIcon, phone: PhoneIcon, opted_out: BellSlashIcon, is_blocked: NoSymbolIcon,
+  tags: TagIcon, name: UserIcon, phone: PhoneIcon, opted_out: BellSlashIcon, is_blocked: NoSymbolIcon, rfm_segment: ChartPieIcon, churn_risk: ArrowTrendingDownIcon,
 }
 
 const MAX_CONDITIONS = 20
@@ -75,7 +75,12 @@ export function RuleBuilder({ conditions, operator, onChange, onOperatorChange, 
                     onChange={e => update(idx, { operator: e.target.value })} options={ops} />
                 </div>
                 <div className="flex flex-1 items-center gap-2">
-                  {isBooleanField(cond.field) ? (
+                  {isChoiceField(cond.field) ? (
+                    <div className="min-w-0 flex-1">
+                      <Select size="sm" aria-label={t('rb_value_n', { n: idx + 1 })} value={cond.value}
+                        onChange={e => update(idx, { value: e.target.value })} options={choiceValues(cond.field, t)} />
+                    </div>
+                  ) : isBooleanField(cond.field) ? (
                     <div className="min-w-0 flex-1">
                       <Select size="sm" aria-label={t('rb_value_n', { n: idx + 1 })} value={cond.value}
                         onChange={e => update(idx, { value: e.target.value })} options={booleanValues(t)} />
@@ -83,7 +88,8 @@ export function RuleBuilder({ conditions, operator, onChange, onOperatorChange, 
                   ) : (
                     <div className="min-w-0 flex-1">
                     <Input size="sm" aria-label={t('rb_value_n', { n: idx + 1 })} value={cond.value} maxLength={100}
-                      dir={cond.field === 'phone' ? 'ltr' : undefined}
+                      dir={cond.field === 'phone' || cond.field === 'churn_risk' ? 'ltr' : undefined}
+                      type={cond.field === 'churn_risk' ? 'number' : undefined} min={cond.field === 'churn_risk' ? 0 : undefined} max={cond.field === 'churn_risk' ? 100 : undefined}
                       list={cond.field === 'tags' ? listId : undefined}
                       placeholder={cond.field === 'tags' ? t('rb_ph_tag') : cond.field === 'phone' ? '966' : t('rb_ph_name')}
                       onChange={e => update(idx, { value: e.target.value })} />

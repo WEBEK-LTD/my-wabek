@@ -28,6 +28,8 @@ import {
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/contacts'
 import { useLifecycleLabels } from '@/components/onboarding/useLifecycleLabels'
+import { InsightsFilterFields, useInsightsFilterChips } from '@/components/insights/ContactFilterExtras'
+import { BranchBulkMenu } from '@/components/insights/branches/BranchBulkMenu'
 
 type Key = keyof typeof dict.en
 
@@ -131,6 +133,7 @@ function FiltersModal({ open, onClose, value, onApply, fields, people, me }: {
             </div>
           </Field>
         )}
+        <InsightsFilterFields value={f} onChange={setF} />
       </div>
     </Modal>
   )
@@ -151,6 +154,7 @@ export default function CrmContactsPage() {
   const [search, setSearch] = useState('')
   const debounced = useDebounced(search.trim())
   const [filter, setFilter] = useState<CrmFilter>(EMPTY_FILTER)
+  const insightChips = useInsightsFilterChips(filter, setFilter)
   const [sort, setSort] = useState<ViewSort>('created_desc')
   const [viewId, setViewId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
@@ -177,6 +181,11 @@ export default function CrmContactsPage() {
     const st = router.query.stage
     if (typeof st === 'string' && st) setFilter(f => ({ ...f, lifecycle: parseCrmFilter({ lifecycle: st }).lifecycle }))
   }, [router.query.stage])
+  // ?rfm=champions / ?company=<id> / ?branch=<id> deep links (crm/insights-b2b)
+  useEffect(() => {
+    const { rfm, company, branch } = router.query
+    if (rfm || company || branch) setFilter(f => { const x = parseCrmFilter({ rfm, company, branch }); return { ...f, rfm: x.rfm, company: x.company, branch: x.branch } })
+  }, [router.query.rfm, router.query.company, router.query.branch]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useQuery<{ contacts: Row[]; total: number }>(['crm-contacts', params, sort, page],
     () => axios.get(`/api/crm/customers?${new URLSearchParams({ ...params, sort, page: String(page), limit: String(PAGE_SIZE) })}`).then(r => r.data),
@@ -276,6 +285,7 @@ export default function CrmContactsPage() {
     const d = fields.find(x => x.key === filter.field!.key)
     chips.push({ id: 'field', label: t('chip_field', { field: d?.label || filter.field.key, op: t(`f_op_${filter.field.op}` as Key), v: filter.field.op === 'set' || filter.field.op === 'not_set' ? '' : filter.field.value }).trim(), clear: () => setFilter(f => ({ ...f, field: null })) })
   }
+  chips.push(...insightChips)
 
   const columns: Column<Row>[] = [
     ...(access.canEdit ? [{
@@ -401,6 +411,7 @@ export default function CrmContactsPage() {
             <Dropdown label={t('bulk_owner')} align="start"
               trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-btn border border-line px-3 text-[13px] font-medium text-ink hover:border-line-strong"><UserPlusIcon className="h-4 w-4" aria-hidden="true" />{t('bulk_owner')}</span>}
               items={[{ label: tc('unassigned'), onClick: () => runBulk({ action: 'set_owner', owner_id: null }) }, ...people.map(p => ({ label: p.id === me ? tc('me_suffix', { name: p.name }) : p.name, onClick: () => runBulk({ action: 'set_owner', owner_id: p.id }), disabled: busy }))]} />
+            {!allMatching && <BranchBulkMenu ids={Array.from(selected)} disabled={busy} onDone={clearSel} />}
             <Dropdown label={t('bulk_field')} align="start"
               trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-btn border border-line px-3 text-[13px] font-medium text-ink hover:border-line-strong"><EllipsisHorizontalIcon className="h-4 w-4" aria-hidden="true" /></span>}
               items={[

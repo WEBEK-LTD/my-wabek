@@ -130,6 +130,11 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/crm/sequences', labelKey: 'sub_crm_sequences', feature: 'allow_sequences' },
       { href: '/dashboard/crm/assignment', labelKey: 'sub_crm_assignment', feature: 'allow_lead_assignment' },
       { href: '/dashboard/crm/shifts', labelKey: 'sub_crm_shifts', feature: 'allow_shifts' },
+      // Insights & B2B (crm/insights-b2b)
+      { href: '/dashboard/crm/insights', labelKey: 'sub_crm_insights', feature: 'allow_churn_forecast' },
+      { href: '/dashboard/crm/companies', labelKey: 'sub_crm_companies', feature: 'allow_companies' },
+      { href: '/dashboard/crm/objects', labelKey: 'sub_crm_objects', feature: 'allow_custom_objects' },
+      { href: '/dashboard/crm/branches', labelKey: 'sub_crm_branches', feature: 'allow_branches' },
     ],
   },
   {

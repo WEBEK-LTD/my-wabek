@@ -603,6 +603,17 @@ const ar: Record<string, string> = {
   feature_allow_routing_rules: 'قواعد التوجيه',
   feature_allow_shifts: 'الورديات',
   feature_allow_team_chat: 'دردشة الفريق',
+  // CRM insights & B2B (crm/insights-b2b)
+  sub_crm_insights: 'تحليلات العملاء',
+  sub_crm_companies: 'الشركات',
+  sub_crm_objects: 'الكائنات المخصّصة',
+  sub_crm_branches: 'الفروع',
+  feature_allow_churn_forecast: 'توقّع فقد العملاء والإيرادات',
+  feature_allow_rfm: 'شرائح RFM والقيمة الدائمة للعميل',
+  feature_allow_photo_reco: 'اقتراح المنتجات من صورة العميل',
+  feature_allow_companies: 'الشركات (B2B)',
+  feature_allow_custom_objects: 'الكائنات المخصّصة',
+  feature_allow_branches: 'الفروع والمناطق',
 }
 
 export default ar

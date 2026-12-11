@@ -7,6 +7,7 @@ import { createOrder } from '@/lib/commerce/orders'
 import { ORDER_STATUSES, PAYMENT_STATUSES } from '@/lib/commerce/constants'
 import { allow, body, q, page, likeTerm, isUuid, sendError } from '@/lib/commerce/api'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -18,6 +19,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const pg = page(req, 25)
       const scope = await recordScopeFor(c.user) // governance #99
       let query = applyScope(db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.ownerId), scope, SCOPE_COLUMNS.order)
+      // &branch=<id>|none; members assigned to branches see their branches only (crm/insights-b2b)
+      const branch = q(req, 'branch')
+      query = applyBranch(query, await branchScope(db, c.ownerId, c.user), isUuid(branch) || branch === 'none' ? branch : null)
       const status = q(req, 'status')
       if ((ORDER_STATUSES as readonly string[]).includes(status)) query = query.eq('status', status)
       if (status === 'open') query = query.in('status', ['new', 'confirmed', 'paid', 'shipped'])

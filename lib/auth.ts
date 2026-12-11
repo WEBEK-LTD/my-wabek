@@ -378,6 +378,8 @@ export type MemberArea =
   | 'ai_agent'
   | 'governance'
   | 'crm_automation'
+  | 'insights'
+  | 'b2b'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   inbox: 'inbox', quick_replies: 'inbox',
@@ -401,6 +403,8 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   ai_agent: 'ai_agent',
   governance: 'governance',
   crm_automation: 'crm_automation',
+  insights: 'insights',
+  b2b: 'b2b',
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

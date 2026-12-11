@@ -9,6 +9,7 @@ import { REPORT_NO_PLAN, REPORT_PLAN_FIELDS } from '@/lib/reports/plan-fields'
 import { chPlanFrom } from '@/lib/channels/plan'
 import { onboardingPlanFrom } from '@/lib/onboarding/plan'
 import { automationPlanFrom } from '@/lib/crm-automation/plan-fields'
+import { ibPlanFrom } from '@/lib/insights/plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -57,6 +58,9 @@ const NO_PLAN_FEATURES: Features = {
   ...onboardingPlanFrom(null).limits,
   // CRM automation (migration 190): off without a plan
   ...automationPlanFrom(null),
+  // CRM insights & B2B (migration 239)
+  ...ibPlanFrom(null).features,
+  ...ibPlanFrom(null).limits,
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -107,6 +111,9 @@ function planFeatures(plan: Record<string, any>): Features {
     ...onboardingPlanFrom(plan).limits,
     // CRM automation (migration 190); unknown before it is applied → locked
     ...automationPlanFrom(plan),
+    // CRM insights & B2B (migration 239): explicit true only; unknown before it is applied → locked
+    ...ibPlanFrom(plan).features,
+    ...ibPlanFrom(plan).limits,
   }
 }
 

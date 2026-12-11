@@ -17,6 +17,7 @@ import { crmInbound } from '@/lib/crm-support/inbound'
 import { aiInboundObserve } from '@/lib/ai-crm/inbound'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
+import { queuePhoto } from '@/lib/insights/photo'
 import { recordContactSource } from '@/lib/crm/source'
 
 // Raw body is required to verify X-Hub-Signature-256.
@@ -219,6 +220,8 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     waMessageId: msg.messageId, messageRowId: inserted.id || null, type: resolvedType, text: msg.text || null,
     mediaUrl, mimeType: mediaMimeType, referral: msg.referral, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
   })) return
+  // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
+  if (await queuePhoto({ userId: instance.user_id, instanceId: instance.id, contactId, from: msg.from, messageRowId: inserted.id || null, type: resolvedType, mediaUrl, mimeType: mediaMimeType })) return
 
   // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
   if (msg.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId, contactName: msg.contactName })) return

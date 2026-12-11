@@ -603,6 +603,17 @@ const fr: Record<string, string> = {
   feature_allow_routing_rules: 'Règles de routage',
   feature_allow_shifts: 'Plannings d’équipe',
   feature_allow_team_chat: 'Chat d’équipe',
+  // CRM insights & B2B (crm/insights-b2b)
+  sub_crm_insights: 'Analyses clients',
+  sub_crm_companies: 'Entreprises',
+  sub_crm_objects: 'Objets personnalisés',
+  sub_crm_branches: 'Agences',
+  feature_allow_churn_forecast: "Prédiction d'attrition et prévision du chiffre d'affaires",
+  feature_allow_rfm: 'Segments RFM et valeur vie client',
+  feature_allow_photo_reco: "Produits suggérés à partir d'une photo",
+  feature_allow_companies: 'Entreprises (B2B)',
+  feature_allow_custom_objects: 'Objets personnalisés',
+  feature_allow_branches: 'Agences et régions',
 }
 
 export default fr

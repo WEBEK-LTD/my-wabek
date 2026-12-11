@@ -3,6 +3,7 @@ import { parseCrmFilter, VIEW_SORTS, type ViewSort } from '@/lib/crm/core'
 import { CRM_LIST_COLUMNS, applyCrmFilter, orderCrm } from '@/lib/crm/query'
 import { crmDbError, requireCrm, str } from '@/lib/crm/server'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
 /**
  * GET /api/crm/customers — the CRM customers list.
@@ -25,8 +26,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const from = (page - 1) * limit
 
   const scope = await recordScopeFor(ctx.user) // governance #99
+  // Branch managers / members assigned to branches see their branches only (crm/insights-b2b).
+  const bScope = await branchScope(ctx.db, ctx.ownerId, ctx.user)
   const { data, error, count } = await orderCrm(
-    applyScope(applyCrmFilter(ctx.db.from('contacts').select(CRM_LIST_COLUMNS, { count: 'exact' }), ctx.ownerId, filter), scope, SCOPE_COLUMNS.contact), sort,
+    applyBranch(applyScope(applyCrmFilter(ctx.db.from('contacts').select(CRM_LIST_COLUMNS, { count: 'exact' }), ctx.ownerId, filter), scope, SCOPE_COLUMNS.contact), bScope, null), sort,
   ).range(from, from + limit - 1)
   if (error) return crmDbError(res, error, 'contacts list')
   return res.status(200).json({ contacts: data || [], total: count || 0, page, limit })

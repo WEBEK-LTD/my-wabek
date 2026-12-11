@@ -7,6 +7,7 @@
 // Errors are thrown as CrmError { status, code, message, field? } — API routes
 // answer them with sendCrmError(). Plan limits: lib/crm/plan.ts.
 // Pure rules (validation, ordering, totals, diffs): lib/crm/logic.ts.
+import { applyBranch } from '@/lib/crm-branches/scope'
 import type { NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
@@ -351,6 +352,10 @@ export interface DealFilters {
   offset?: number
   sort?: 'position' | 'created_at' | 'updated_at' | 'value' | 'expected_close_date'
   order?: 'asc' | 'desc'
+  // crm/insights-b2b: company, branch filter ('none' = no branch) and the caller's branch scope (null = all)
+  company_id?: string
+  branch?: string
+  branch_scope?: string[] | null
 }
 
 /** Parses list filters from a query string (unknown / invalid values ignored). */
@@ -371,6 +376,8 @@ export function parseDealFilters(q: Record<string, unknown>): DealFilters {
   if (Number.isFinite(offset) && offset >= 0) f.offset = offset
   if (['position', 'created_at', 'updated_at', 'value', 'expected_close_date'].includes(s('sort'))) f.sort = s('sort') as DealFilters['sort']
   if (s('order') === 'asc' || s('order') === 'desc') f.order = s('order') as 'asc' | 'desc'
+  if (isUuid(s('company_id'))) f.company_id = s('company_id')
+  if (isUuid(s('branch')) || s('branch') === 'none') f.branch = s('branch')
   return f
 }
 
@@ -390,6 +397,8 @@ export async function listDeals(ownerId: string, f: DealFilters, scope?: RecordS
   if (f.created_to) q = q.lte('created_at', `${f.created_to}T23:59:59.999Z`)
   if (f.close_from) q = q.gte('expected_close_date', f.close_from)
   if (f.close_to) q = q.lte('expected_close_date', f.close_to)
+  if (f.company_id) q = q.eq('company_id', f.company_id)
+  q = applyBranch(q, f.branch_scope ?? null, f.branch ?? null)
   const sort = f.sort || 'position'
   q = q.order(sort, { ascending: (f.order || (sort === 'position' || sort === 'expected_close_date' ? 'asc' : 'desc')) === 'asc', nullsFirst: false })
   if (sort !== 'created_at') q = q.order('created_at', { ascending: false })
