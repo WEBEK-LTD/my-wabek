@@ -92,7 +92,7 @@ export function CustomersTab({ mode, segment, currency, canEdit, churn }: { mode
     { key: 'customer', header: t('col_customer'), cell: customerCell },
     { key: 'risk', header: t('col_risk'), className: 'w-36', cell: r => <div className="space-y-1.5"><RiskBadge score={r.churn_risk} /><RiskMeter score={r.churn_risk} /></div> },
     { key: 'drivers', header: t('col_drivers'), hideBelow: 'md', cell: r => <DriverChips drivers={r.churn_drivers} /> },
-    { key: 'last', header: t('col_last_order'), hideBelow: 'lg', cell: r => <span className="text-sm tabular text-body">{r.recency_days === null ? '—' : t('days_ago', { n: fmtNumber(r.recency_days) })}</span> },
+    { key: 'last', header: t('col_last_order'), hideBelow: 'lg', cell: r => <span className="whitespace-nowrap text-sm tabular text-body">{r.recency_days === null ? '—' : t('days_ago', { n: fmtNumber(r.recency_days) })}</span> },
     { key: 'value', header: t('col_value'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-sm font-medium text-ink">{money(r.clv_predicted)}</span> },
     ...(canEdit ? [{
       key: 'actions', header: <span className="sr-only">{t('col_actions')}</span>, align: 'end' as const,

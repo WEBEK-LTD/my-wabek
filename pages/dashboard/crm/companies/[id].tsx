@@ -107,10 +107,10 @@ export default function Company360Page() {
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               <StatCard label={t('kpi_contacts')} value={<span className="tabular">{fmtNumber(d.rollups.contacts)}</span>} icon={UsersIcon} />
-              <StatCard label={t('kpi_open_deals')} value={<span className="tabular">{money(d.rollups.open_deals_value)}</span>} icon={BriefcaseIcon} sub={t('kpi_deals_sub', { n: fmtNumber(d.rollups.open_deals) })} />
-              <StatCard label={t('kpi_won')} value={<span className="tabular">{money(d.rollups.won_value)}</span>} icon={BanknotesIcon} sub={t('kpi_deals_sub', { n: fmtNumber(d.rollups.won_deals) })} subTone="success" />
-              <StatCard label={t('kpi_orders')} value={<span className="tabular">{money(d.rollups.orders_value)}</span>} icon={ShoppingBagIcon} sub={t('kpi_orders_sub', { n: fmtNumber(d.rollups.orders) })} />
-              <StatCard label={t('kpi_tickets')} value={<span className="tabular">{fmtNumber(d.rollups.open_tickets)}</span>} icon={LifebuoyIcon} sub={t('kpi_tickets_sub', { n: fmtNumber(d.rollups.tickets) })} subTone={d.rollups.open_tickets ? 'warning' : 'muted'} />
+              <StatCard label={t('kpi_open_deals')} value={<span className="tabular">{money(d.rollups.open_deals_value)}</span>} icon={BriefcaseIcon} sub={d.rollups.open_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.open_deals) })} />
+              <StatCard label={t('kpi_won')} value={<span className="tabular">{money(d.rollups.won_value)}</span>} icon={BanknotesIcon} sub={d.rollups.won_deals === 1 ? t('kpi_deals_one') : t('kpi_deals_sub', { n: fmtNumber(d.rollups.won_deals) })} subTone="success" />
+              <StatCard label={t('kpi_orders')} value={<span className="tabular">{money(d.rollups.orders_value)}</span>} icon={ShoppingBagIcon} sub={d.rollups.orders === 1 ? t('kpi_orders_one') : t('kpi_orders_sub', { n: fmtNumber(d.rollups.orders) })} />
+              <StatCard label={t('kpi_tickets')} value={<span className="tabular">{fmtNumber(d.rollups.open_tickets)}</span>} icon={LifebuoyIcon} sub={d.rollups.tickets === 1 ? t('kpi_tickets_one') : t('kpi_tickets_sub', { n: fmtNumber(d.rollups.tickets) })} subTone={d.rollups.open_tickets ? 'warning' : 'muted'} />
             </div>
 
             <div className="grid gap-6 lg:grid-cols-[1fr_300px]">

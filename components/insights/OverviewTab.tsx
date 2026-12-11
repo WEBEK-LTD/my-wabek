@@ -88,7 +88,8 @@ export function OverviewTab({ run, features, onTab }: { run: InsightRun; feature
 
       {hasForecast && (
         <Card>
-          <CardHeader title={t('forecast_title', { month: monthLabel(f.month, locale) })} subtitle={t('forecast_desc')} />
+          <CardHeader title={t('forecast_title', { month: monthLabel(f.month, locale) })} />
+          <p className="-mt-2 mb-4 max-w-3xl text-sm text-muted">{t('forecast_desc')}</p>
           <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
             <div>
               <HistoryBars history={run.stats.history || []} forecast={f} money={money} locale={locale} />
@@ -137,7 +138,8 @@ export function OverviewTab({ run, features, onTab }: { run: InsightRun; feature
       <div className={cn('grid gap-6', features.churn && 'lg:grid-cols-[1fr_1.4fr]')}>
         {features.churn && (
           <Card>
-            <CardHeader title={t('churn_title')} subtitle={t('churn_desc')} />
+            <CardHeader title={t('churn_title')} />
+            <p className="-mt-2 mb-2 text-sm text-muted">{t('churn_desc')}</p>
             <div className="flex justify-center py-2">
               <Donut size={168} legend="bottom"
                 segments={[
@@ -153,7 +155,8 @@ export function OverviewTab({ run, features, onTab }: { run: InsightRun; feature
           </Card>
         )}
         <Card>
-          <CardHeader title={t('segments_title')} subtitle={t('segments_desc')} />
+          <CardHeader title={t('segments_title')} />
+          <p className="-mt-2 mb-2 text-sm text-muted">{t('segments_desc')}</p>
           {segs.length ? (
             <ul className="divide-y divide-line-soft">
               {segs.slice(0, 6).map(([k, s]) => (

@@ -3,6 +3,9 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    kpi_deals_one: '1 deal',
+    kpi_orders_one: '1 order',
+    kpi_tickets_one: '1 in total',
     eyebrow: 'CRM',
     title: 'Companies',
     desc: 'The businesses you sell to: their people, deals, orders and tickets in one place.',
@@ -115,6 +118,9 @@ export default defineMessages({
     no_deals_to_link: 'No open deal without a company.',
   },
   ar: {
+    kpi_deals_one: 'صفقة واحدة',
+    kpi_orders_one: 'طلب واحد',
+    kpi_tickets_one: 'واحدة إجمالًا',
     eyebrow: 'المبيعات',
     title: 'الشركات',
     desc: 'الشركات التي تبيع لها: أشخاصها وصفقاتها وطلباتها وتذاكرها في مكان واحد.',
@@ -224,6 +230,9 @@ export default defineMessages({
     no_deals_to_link: 'لا توجد صفقة مفتوحة بدون شركة.',
   },
   fr: {
+    kpi_deals_one: '1 affaire',
+    kpi_orders_one: '1 commande',
+    kpi_tickets_one: '1 au total',
     eyebrow: 'CRM',
     title: 'Entreprises',
     desc: 'Les entreprises clientes : leurs contacts, affaires, commandes et tickets au même endroit.',
@@ -333,6 +342,9 @@ export default defineMessages({
     no_deals_to_link: 'Aucune affaire ouverte sans entreprise.',
   },
   tr: {
+    kpi_deals_one: '1 fırsat',
+    kpi_orders_one: '1 sipariş',
+    kpi_tickets_one: 'toplam 1',
     eyebrow: 'CRM',
     title: 'Şirketler',
     desc: 'Satış yaptığınız işletmeler: kişileri, fırsatları, siparişleri ve talepleri tek yerde.',

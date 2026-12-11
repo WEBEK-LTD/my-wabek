@@ -69,7 +69,12 @@ export default function ObjectRecordsPage() {
   const shown = (type?.fields || []).filter(f => f.key !== type?.primary_field).slice(0, 4)
   const primary = type?.fields.find(f => f.key === type.primary_field)
   const columns: Column<ObjectRecord>[] = type ? [
-    { key: 'title', header: primary?.label || type.label, cell: r => <span className="font-medium text-ink" dir="auto">{r.title || '—'}</span> },
+    { key: 'title', header: primary?.label || type.label, cell: r => (
+      <div className="min-w-0">
+        <span className="block truncate font-medium text-ink" dir="auto">{r.title || '—'}</span>
+        {shown[0] && r.values?.[shown[0].key] && <span className="block truncate text-xs text-muted sm:hidden">{shown[0].label}: <Value f={shown[0]} v={r.values[shown[0].key]} /></span>}
+      </div>
+    ) },
     ...shown.map((f, i) => ({ key: f.key, header: f.label, hideBelow: (i === 0 ? 'sm' : i === 1 ? 'md' : 'lg') as 'sm' | 'md' | 'lg', align: (f.type === 'number' || f.type === 'currency' ? 'end' : 'start') as 'end' | 'start', cell: (r: ObjectRecord) => <Value f={f} v={r.values?.[f.key]} /> })),
     ...(type.relations.contact || type.relations.company || type.relations.deal ? [{
       key: 'links', header: t('col_links'), hideBelow: 'md' as const, cell: (r: ObjectRecord) => (

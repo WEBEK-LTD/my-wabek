@@ -20,9 +20,11 @@ export function useMoney(currency: string | null | undefined) {
     const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''))
     if (!Number.isFinite(n)) return '—'
     try {
+      // Whole amounts (and anything ≥ 1,000) without decimals, others with 2 — the same within a list.
+      const frac = compact || Math.abs(n) >= 1000 || Number.isInteger(n) ? 0 : 2
       return new Intl.NumberFormat(locale || 'en-GB', {
-        style: 'currency', currency: currency || 'USD', maximumFractionDigits: compact || Math.abs(n) >= 1000 ? 0 : 2,
-        ...(compact ? { notation: 'compact' as const } : {}),
+        style: 'currency', currency: currency || 'USD', minimumFractionDigits: frac, maximumFractionDigits: frac,
+        ...(compact ? { notation: 'compact' as const, maximumFractionDigits: 1 } : {}),
       }).format(n)
     } catch {
       return `${n.toFixed(2)} ${currency || ''}`.trim()

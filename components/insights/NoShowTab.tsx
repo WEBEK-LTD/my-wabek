@@ -21,8 +21,10 @@ export function NoShowTab({ rows }: { rows: NoShowRow[] }) {
   }
   return (
     <Card padding="none">
-      <div className="p-5 pb-3"><CardHeader title={t('no_show_title')} subtitle={t('no_show_desc')}
-        action={<Link href="/dashboard/appointments" className="text-sm font-medium text-link">{t('open_appointments')}</Link>} /></div>
+      <div className="p-5 pb-3">
+        <CardHeader title={t('no_show_title')} action={<Link href="/dashboard/appointments" className="whitespace-nowrap text-sm font-medium text-link">{t('open_appointments')}</Link>} />
+        <p className="mt-1 text-sm text-muted">{t('no_show_desc')}</p>
+      </div>
       <ul className="divide-y divide-line-soft">
         {rows.map(a => {
           const level = riskLevel(a.risk_score)
