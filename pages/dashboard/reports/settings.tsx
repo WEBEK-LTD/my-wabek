@@ -118,7 +118,8 @@ export default function ReportSettingsPage() {
               <h2 id="mine-h" className="eyebrow">{t('mine_title')}</h2>
               <div className="grid items-start gap-5 lg:grid-cols-2">
                 <Card id="weekly">
-                  <CardHeader className="!px-0 !pt-0" title={t('weekly_title')} subtitle={t('weekly_desc')} icon={EnvelopeIcon} />
+                  <CardHeader className="!px-0 !pt-0" title={t('weekly_title')} icon={EnvelopeIcon} />
+                  <p className="-mt-1 text-sm text-muted">{t('weekly_desc')}</p>
                   <div className="mt-3">
                     {!subs.data ? <Skeleton className="h-56" /> : !subs.data.plan.weekly ? <p className="text-sm text-muted">{t('weekly_locked')}</p>
                       : !subs.data.access.weekly ? <p className="text-sm text-muted">{t('weekly_no_access')}</p>
@@ -126,7 +127,8 @@ export default function ReportSettingsPage() {
                   </div>
                 </Card>
                 <Card id="brief">
-                  <CardHeader className="!px-0 !pt-0" title={t('brief_title')} subtitle={t('brief_desc')} icon={SunIcon} />
+                  <CardHeader className="!px-0 !pt-0" title={t('brief_title')} icon={SunIcon} />
+                  <p className="-mt-1 text-sm text-muted">{t('brief_desc')}</p>
                   <div className="mt-3">
                     {!subs.data ? <Skeleton className="h-56" /> : !subs.data.plan.brief ? <p className="text-sm text-muted">{t('brief_locked')}</p>
                       : <SubCard kind="brief" sub={subs.data.brief} profile={subs.data.profile} onSaved={() => qc.invalidateQueries('report-subscriptions')} />}

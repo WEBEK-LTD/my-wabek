@@ -52,14 +52,14 @@ export default function MyDayPage() {
                 <div className="flex items-start gap-3">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-gradient text-[#04282C]"><SparklesIcon className="h-5 w-5" aria-hidden="true" /></span>
                   <div>
-                    <h2 className="text-lg font-semibold">{t('team_title')}</h2>
-                    <p className="text-sm opacity-80">{t('team_desc')}</p>
+                    <h2 className="text-lg font-semibold text-deep-ink">{t('team_title')}</h2>
+                    <p className="text-sm text-deep-ink/80">{t('team_desc')}</p>
                   </div>
                 </div>
                 <ol className="mt-5 grid gap-3 md:grid-cols-3">
                   {d.team.suggestions.map((s, i) => (
                     <li key={s.code + i}>
-                      <Link href={s.link} className="flex h-full items-start gap-3 rounded-card border border-white/10 bg-white/5 p-4 transition hover:bg-white/10">
+                      <Link href={s.link} className="flex h-full items-start gap-3 rounded-card border border-white/10 bg-white/5 p-4 text-deep-ink transition hover:bg-white/10 hover:text-deep-ink">
                         <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-bold">{i + 1}</span>
                         <span className="min-w-0 flex-1 text-sm font-medium leading-snug">{tx(`s_${s.code}` as 's_all_clear', s.params)}</span>
                         <ArrowRightIcon className="mt-0.5 h-4 w-4 shrink-0 opacity-70 rtl:-scale-x-100" aria-hidden="true" />

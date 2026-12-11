@@ -237,7 +237,7 @@ export default function GoalsPage() {
                                 {g.scope === 'team' ? <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-chip text-brand-ink"><UserGroupIcon className="h-5 w-5" aria-hidden="true" /></span> : <Avatar name={who} size="sm" />}
                                 <div className="min-w-0">
                                   <p className="truncate text-sm font-semibold text-ink">{g.name || t(`metric_${g.metric}`)}</p>
-                                  <p className="truncate text-xs text-muted">{who} · {fmtDate(`${g.period_start}T12:00:00`)} – {fmtDate(`${g.period_end}T12:00:00`)}</p>
+                                  <p className="text-xs text-muted">{who} · {fmtDate(`${g.period_start}T12:00:00`)} – {fmtDate(`${g.period_end}T12:00:00`)}</p>
                                 </div>
                               </div>
                               <Badge tone={PACE_TONE[p.pace]} dot>{t(`pace_${p.pace}`)}</Badge>
