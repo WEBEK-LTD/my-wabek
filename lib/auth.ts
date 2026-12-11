@@ -309,6 +309,7 @@ export type MemberArea =
   | 'growth'
   | 'send_quality'
   | 'appointments'
+  | 'delivery'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   inbox: 'inbox', quick_replies: 'inbox',
@@ -324,6 +325,7 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   growth: 'growth',
   send_quality: 'send_quality',
   appointments: 'appointments',
+  delivery: 'delivery',
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

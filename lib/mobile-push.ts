@@ -26,6 +26,8 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'task_reminder' | 'task_assigned' | 'crm_mention'
   // number health / budget alerts (lib/number-health/server/alerts.ts) — text in vars per locale
   | 'number_health'
+  // own delivery: new stops for a courier (onlyUserId) / a failed delivery for the team
+  | 'delivery_assigned' | 'delivery_failed'
 
 type Vars = Record<string, string | number>
 
@@ -46,6 +48,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} assigned you a task', body: '{title}' },
     crm_mention: { title: '{by} mentioned you', body: '{preview}' },
     number_health: { title: '{title_en}', body: '{body_en}' },
+    delivery_assigned: { title: 'New delivery stops', body: '{count} stop(s) were added to your route.' },
+    delivery_failed: { title: 'Delivery #{number} failed', body: '{courier} could not deliver it.' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -60,6 +64,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: 'أسند إليك {by} مهمة', body: '{title}' },
     crm_mention: { title: 'أشار إليك {by}', body: '{preview}' },
     number_health: { title: '{title_ar}', body: '{body_ar}' },
+    delivery_assigned: { title: 'توصيلات جديدة', body: 'أُضيف {count} توصيل إلى مسارك.' },
+    delivery_failed: { title: 'فشل توصيل الطلب رقم {number}', body: 'لم يتمكن {courier} من التوصيل.' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -74,6 +80,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} vous a attribué une tâche', body: '{title}' },
     crm_mention: { title: '{by} vous a mentionné', body: '{preview}' },
     number_health: { title: '{title_fr}', body: '{body_fr}' },
+    delivery_assigned: { title: 'Nouvelles livraisons', body: '{count} arrêt(s) ajouté(s) à votre tournée.' },
+    delivery_failed: { title: 'Échec de la livraison n°{number}', body: '{courier} n’a pas pu livrer.' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -88,6 +96,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} size bir görev atadı', body: '{title}' },
     crm_mention: { title: '{by} sizden bahsetti', body: '{preview}' },
     number_health: { title: '{title_tr}', body: '{body_tr}' },
+    delivery_assigned: { title: 'Yeni teslimatlar', body: 'Rotanıza {count} teslimat eklendi.' },
+    delivery_failed: { title: '#{number} teslimatı başarısız', body: '{courier} teslim edemedi.' },
   },
 }
 
@@ -106,6 +116,9 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   task_reminder: 'crm',
   task_assigned: 'crm',
   crm_mention: 'crm',
+  // The courier may have no dashboard sections at all (onlyUserId targets them).
+  delivery_assigned: null,
+  delivery_failed: 'delivery',
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -122,6 +135,8 @@ const ROUTE: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'contact',
   number_health: 'numbers',
+  delivery_assigned: 'courier',
+  delivery_failed: 'delivery',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -137,6 +152,8 @@ const PREF: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'tasks',
   number_health: 'numbers',
+  delivery_assigned: 'tasks',
+  delivery_failed: 'tasks',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))
