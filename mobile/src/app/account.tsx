@@ -152,6 +152,7 @@ export default function Account() {
           <SectionTitle>{t('section_account')}</SectionTitle>
           <Card padded={false} style={{ overflow: 'hidden' }}>
             <ListRow icon="user" title={t('profile')} onPress={() => router.push('/settings/profile')} />
+            <ListRow icon="grid" iconBg={C.blueBg} iconColor={C.blue} title={t('home_crm_title')} subtitle={t('account_crm_sub')} onPress={() => router.push('/crm')} />
             <ListRow icon="users" iconBg={C.violetBg} iconColor={C.violet} title={t('team')} onPress={web('/dashboard/team')} />
             <ListRow icon="globe" iconBg={C.warningBg} iconColor={C.warning} title={t('language')} value={t('switch_language')} onPress={switchLang} last />
           </Card>
