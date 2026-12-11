@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireJourneys, sendError, isUuid } from '@/lib/journeys/server'
 import { sanitizeAssertions, sanitizeScript, sanitizeSimContact } from '@/lib/journeys/sandbox'
-import { checkAssertions, loadTarget, runSimulation, TARGET_TYPES, type TargetType } from '@/lib/journeys/sandbox-server'
+import { checkAssertions, loadTarget, runSimulation, targetNodes, TARGET_TYPES, type TargetType } from '@/lib/journeys/sandbox-server'
 
 /**
  * POST /api/sandbox/run
@@ -27,6 +27,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const tv = b.trigger_vars && typeof b.trigger_vars === 'object' ? Object.fromEntries(Object.entries(b.trigger_vars as Record<string, unknown>).slice(0, 20).map(([k, v]) => [k.slice(0, 40), String(v ?? '').slice(0, 200)])) : undefined
     const result = await runSimulation(ctx.db, ctx.userId, target, sanitizeSimContact(b.contact), script, { useRules: b.use_rules !== false, startAt: Number(b.start_at) || undefined, triggerVars: tv })
     const checks = checkAssertions(result, assertions)
-    return res.status(200).json({ result, checks, passed: checks.every(c => c.passed) })
+    return res.status(200).json({ result, checks, passed: checks.every(c => c.passed), nodes: targetNodes(target), target: { type, id: target.id, name: target.name } })
   } catch (e) { return sendError(res, e) }
 }

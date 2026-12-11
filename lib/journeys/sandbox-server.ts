@@ -60,5 +60,15 @@ export async function runSimulation(db: DB, userId: string, target: LoadedTarget
   return simulateChatbot(target.flow as Record<string, unknown>, contact, script, { startAt })
 }
 
+/** Steps of the target for the trace (id, type, label / text). */
+export function targetNodes(target: LoadedTarget): Array<{ id: string; type: string; label: string }> {
+  if (target.type === 'journey') return target.journeyGraph!.nodes.map(n => ({ id: n.id, type: n.type, label: n.label || '' }))
+  const nodes = (Array.isArray(target.flow?.nodes) ? target.flow!.nodes : []) as Array<{ id?: string; type: string; data?: Record<string, unknown> }>
+  return nodes.slice(0, 200).map((n, i) => ({
+    id: n.id || `#${i + 1}`, type: n.type,
+    label: String(n.data?.label || n.data?.text || n.data?.question || n.data?.message || n.data?.tag || '').slice(0, 80),
+  }))
+}
+
 export { checkAssertions }
 export type { Assertion }

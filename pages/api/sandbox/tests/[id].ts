@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireJourneys, sendError, isUuid, check, str } from '@/lib/journeys/server'
 import { sanitizeAssertions, sanitizeScript, sanitizeSimContact } from '@/lib/journeys/sandbox'
-import { checkAssertions, loadTarget, runSimulation, type TargetType } from '@/lib/journeys/sandbox-server'
+import { checkAssertions, loadTarget, runSimulation, targetNodes, type TargetType } from '@/lib/journeys/sandbox-server'
 
 /**
  * PUT    /api/sandbox/tests/:id { name?, contact?, script?, assertions? }
@@ -36,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const checks = checkAssertions(result, sanitizeAssertions(tc.assertions) || [])
       const passed = checks.every(c => c.passed)
       await db.from('sandbox_test_cases').update({ last_run_at: new Date().toISOString(), last_passed: passed, last_result: { checks, status: result.status } }).eq('id', id).eq('user_id', userId)
-      return res.status(200).json({ result, checks, passed })
+      return res.status(200).json({ result, checks, passed, nodes: targetNodes(target) })
     }
     res.setHeader('Allow', 'PUT, DELETE, POST')
     return res.status(405).json({ error: 'Method not allowed' })
