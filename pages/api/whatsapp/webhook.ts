@@ -221,6 +221,9 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     type: msg.type, text: msg.text, location: msg.location, order: msg.order, replyId: msg.buttonPayload || null,
   })) return
 
+  // CRM journeys: a reply a running journey waits for ("wait for reply") goes to that journey only.
+  if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: msg.from, text: msg.text, contactId })) return
+
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.
   await runInboundBots({
