@@ -1,5 +1,9 @@
 // Lagoon palette — the same tokens as the WABEK web app (styles/globals.css).
-export const C = {
+// A white-label build (lib/brand.ts) swaps the brand tokens for the reseller's
+// colours at start-up; the WABEK app keeps exactly these values.
+import { BRAND } from './brand'
+
+const BASE = {
   // deep (dark surfaces)
   deep: '#04282C',
   deepest: '#021A1D',
@@ -45,8 +49,37 @@ export const C = {
   pinkBg: '#FDE7EE',
 } as const
 
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+/** Mix `hex` toward `to` by `t` (0–1). */
+function mix(hex: string, to: string, t: number): string {
+  const a = hexRgb(hex), b = hexRgb(to)
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase()
+}
+function luminance(hex: string): number {
+  const f = (c: number) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  const [r, g, b] = hexRgb(hex)
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+
+/** Brand overrides for a white-label build. Dark surfaces follow the launch colour only when it is dark enough for the light text on them. */
+function brandTokens(): Partial<Record<keyof typeof BASE, string>> {
+  if (!BRAND) return {}
+  const { primary, accent, background } = BRAND.colors
+  const out: Partial<Record<keyof typeof BASE, string>> = {
+    teal: primary, tealLight: mix(primary, '#FFFFFF', 0.35), green: accent, brandInk: mix(primary, '#000000', 0.25), chipInk: mix(primary, '#000000', 0.4),
+    chip: mix(primary, '#FFFFFF', 0.85),
+  }
+  if (luminance(background) < 0.08) Object.assign(out, { deepest: background, deep: mix(background, '#FFFFFF', 0.06), deep2: mix(primary, '#000000', 0.35) })
+  return out
+}
+
+export const C = { ...BASE, ...brandTokens() } as { readonly [K in keyof typeof BASE]: string }
+
 export const brandGradient = [C.tealLight, C.teal, C.green] as const
-export const tealGradient = [C.teal, '#0E8F96', C.deep2] as const
+export const tealGradient = [C.teal, BRAND ? C.brandInk : '#0E8F96', C.deep2] as const
 
 export const F = {
   light: 'ReadexPro_300Light',

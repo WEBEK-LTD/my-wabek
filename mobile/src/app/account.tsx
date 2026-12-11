@@ -17,6 +17,7 @@ import type { DashboardStats } from '@/lib/types'
 import { Avatar, Btn, Card, DeepBg, ListRow, Ltr, SectionTitle, T, Toggle, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
+import { APP_NAME } from '@/lib/brand'
 
 const PREFS_KEY = 'wabek_push_prefs'
 
@@ -187,7 +188,7 @@ export default function Account() {
           <View style={{ marginTop: 18, gap: 10 }}>
             <Btn title={t('sign_out')} icon="logout" variant="outline" size="md" onPress={confirmSignOut} />
             {!me?.sub_account_of ? <Btn title={t('delete_account')} variant="dangerText" size="md" onPress={() => router.push('/settings/delete')} /> : null}
-            <Ltr size={12} color={C.faint} style={{ textAlign: 'center' }}>{`WABEK · ${t('version', { v: Constants.expoConfig?.version || '1.0.0' })}`}</Ltr>
+            <Ltr size={12} color={C.faint} style={{ textAlign: 'center' }}>{`${APP_NAME} · ${t('version', { v: Constants.expoConfig?.version || '1.0.0' })}`}</Ltr>
           </View>
         </View>
       </ScrollView>
