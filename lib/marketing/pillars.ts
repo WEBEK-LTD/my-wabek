@@ -47,7 +47,7 @@ export const FEATURE_GROUPS: FeatureGroupDef[] = [
   },
   {
     id: 'crm',
-    docs: ['guides/crm', 'guides/deals', 'guides/contacts'],
+    docs: ['guides/crm-sales', 'guides/crm', 'guides/contacts'],
     features: [
       { id: 'deals', gates: ['allow_crm'] },
       { id: 'tasks', gates: ['allow_crm'] },
@@ -157,7 +157,7 @@ export const FEATURE_GROUPS: FeatureGroupDef[] = [
   },
   {
     id: 'b2b',
-    docs: ['guides/b2b', 'guides/companies', 'api/crm-companies'],
+    docs: ['guides/b2b-insights', 'guides/b2b', 'api/crm-companies'],
     features: [
       { id: 'companies', gates: ['allow_companies'] },
       { id: 'branches', gates: ['allow_branches'] },
