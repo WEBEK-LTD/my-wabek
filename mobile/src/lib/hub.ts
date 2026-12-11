@@ -18,6 +18,8 @@ export interface HubItem {
   feature?: string | string[]
   /** Team permission group (lib/team-permissions.ts on the server); hidden when the member has 'none'. */
   perm?: string
+  /** Account owners only (members never see it), e.g. the affiliate program. */
+  ownerOnly?: boolean
   count?: { path: string; query?: () => Record<string, string>; pick: (data: Record<string, unknown>) => number; label: Key }
 }
 
