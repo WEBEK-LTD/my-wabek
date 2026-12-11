@@ -82,7 +82,7 @@ export default function MigratePage({ service }: Props) {
                       <tr key={size}>
                         <th scope="row" className="px-5 py-3.5 text-start font-medium text-ink"><bdi>{tf(`size_${size}` as FKey)}</bdi></th>
                         <td className="px-5 py-3.5 text-end font-semibold text-ink tabular">
-                          {amount === null ? t('price_quote') : amount <= 0 ? t('price_free') : <bdi>{money(amount, service.currency)}</bdi>}
+                          {amount === null ? t('price_quote') : amount <= 0 ? t('price_free') : <bdi dir="ltr">{money(amount, service.currency)}</bdi>}
                         </td>
                       </tr>
                     )
