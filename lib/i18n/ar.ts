@@ -540,6 +540,11 @@ const ar: Record<string, string> = {
   // CRM: scheduling (crm/appointments)
   sub_appointments: 'المواعيد',
   sub_queue: 'الطابور',
+  sub_crm_automations: 'الأتمتة',
+  sub_crm_sequences: 'تسلسلات المتابعة',
+  sub_crm_assignment: 'التوزيع والتنبيهات',
+  sub_crm_shifts: 'الورديات والتوفر',
+  sub_team_chat: 'دردشة الفريق',
   sub_events: 'الفعاليات',
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',

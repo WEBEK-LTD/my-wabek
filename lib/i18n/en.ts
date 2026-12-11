@@ -550,6 +550,11 @@ const en: Record<string, string> = {
   // CRM: scheduling (crm/appointments)
   sub_appointments: 'Appointments',
   sub_queue: 'Queue',
+  sub_crm_automations: 'Automations',
+  sub_crm_sequences: 'Follow-up sequences',
+  sub_crm_assignment: 'Assignment & alerts',
+  sub_crm_shifts: 'Shifts & availability',
+  sub_team_chat: 'Team chat',
   sub_events: 'Events',
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',

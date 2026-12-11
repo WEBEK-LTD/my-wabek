@@ -41,7 +41,11 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
   },
   {
     id: 'inbox', labelKey: 'nav_inbox', icon: ChatBubbleLeftRightIcon, badge: 'inbox',
-    items: [{ href: '/dashboard/chat', labelKey: 'sub_inbox' }],
+    items: [
+      { href: '/dashboard/chat', labelKey: 'sub_inbox' },
+      // Internal team chat (crm/automation)
+      { href: '/dashboard/team-chat', labelKey: 'sub_team_chat', feature: 'allow_team_chat' },
+    ],
   },
   {
     id: 'contacts', labelKey: 'nav_contacts', icon: UserGroupIcon,
@@ -95,6 +99,11 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // CRM automation (crm/automation)
+      { href: '/dashboard/crm/automations', labelKey: 'sub_crm_automations', feature: 'allow_deal_automation' },
+      { href: '/dashboard/crm/sequences', labelKey: 'sub_crm_sequences', feature: 'allow_sequences' },
+      { href: '/dashboard/crm/assignment', labelKey: 'sub_crm_assignment', feature: 'allow_lead_assignment' },
+      { href: '/dashboard/crm/shifts', labelKey: 'sub_crm_shifts', feature: 'allow_shifts' },
     ],
   },
   {

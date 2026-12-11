@@ -540,6 +540,11 @@ const fr: Record<string, string> = {
   // CRM: scheduling (crm/appointments)
   sub_appointments: 'Rendez-vous',
   sub_queue: "File d'attente",
+  sub_crm_automations: 'Automatisations',
+  sub_crm_sequences: 'Séquences de relance',
+  sub_crm_assignment: 'Attribution et alertes',
+  sub_crm_shifts: 'Équipes et disponibilité',
+  sub_team_chat: 'Chat d’équipe',
   sub_events: 'Événements',
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",

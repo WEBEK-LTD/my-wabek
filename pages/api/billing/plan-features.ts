@@ -5,6 +5,7 @@ import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
 import { growthPlanFrom } from '@/lib/growth/plan'
 import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
+import { automationPlanFrom } from '@/lib/crm-automation/plan-fields'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -43,6 +44,8 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // CRM automation (migration 190): off without a plan
+  ...automationPlanFrom(null),
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -86,6 +89,8 @@ function planFeatures(plan: Record<string, any>): Features {
     max_booking_staff: plan.max_booking_staff ?? 0,
     max_queue_lines: plan.max_queue_lines ?? 0,
     max_events_month: plan.max_events_month ?? 0,
+    // CRM automation (migration 190); unknown before it is applied → locked
+    ...automationPlanFrom(plan),
   }
 }
 

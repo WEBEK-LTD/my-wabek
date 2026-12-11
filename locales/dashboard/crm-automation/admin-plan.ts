@@ -1,0 +1,53 @@
+// components/crm-automation/AdminPlanFields.tsx (admin plan editor)
+import { defineMessages } from '@/lib/i18n-local'
+
+export default defineMessages({
+  en: {
+    section: 'CRM automation',
+    allow_deal_automation: 'Deal automation rules', allow_deal_automation_desc: 'Triggers on deals, stages, tags, tasks; WhatsApp, tasks, webhooks',
+    allow_lead_assignment: 'Lead assignment', allow_lead_assignment_desc: 'Round-robin or by load; by country, language, source',
+    allow_noreply_alerts: 'No-reply alerts', allow_noreply_alerts_desc: 'Alert the assignee, then escalate to a manager',
+    allow_sequences: 'Follow-up sequences', allow_sequences_desc: 'Timed messages and tasks that stop on reply',
+    allow_routing_rules: 'Routing rules', allow_routing_rules_desc: 'VIP, high value, keyword and ad routing with priority',
+    allow_shifts: 'Shifts', allow_shifts_desc: 'Shift schedules; assign only to people on shift',
+    allow_team_chat: 'Team chat', allow_team_chat_desc: 'Channels and direct messages inside the dashboard',
+    max_automation_rules: 'Automation rules', max_sequences: 'Sequences',
+    unlimited: 'Unlimited',
+  },
+  ar: {
+    section: 'أتمتة CRM',
+    allow_deal_automation: 'قواعد أتمتة الصفقات', allow_deal_automation_desc: 'محفزات على الصفقات والمراحل والوسوم والمهام؛ واتساب ومهام وويب هوك',
+    allow_lead_assignment: 'توزيع العملاء المحتملين', allow_lead_assignment_desc: 'بالتناوب أو حسب الحمل؛ حسب الدولة واللغة والمصدر',
+    allow_noreply_alerts: 'تنبيهات عدم الرد', allow_noreply_alerts_desc: 'تنبيه المسؤول ثم التصعيد إلى المدير',
+    allow_sequences: 'تسلسلات المتابعة', allow_sequences_desc: 'رسائل ومهام مجدولة تتوقف عند الرد',
+    allow_routing_rules: 'قواعد التوجيه', allow_routing_rules_desc: 'توجيه كبار العملاء والقيمة العالية والكلمات والإعلانات مع الأولوية',
+    allow_shifts: 'الورديات', allow_shifts_desc: 'جداول الورديات؛ الإسناد لمن هم في ورديتهم فقط',
+    allow_team_chat: 'دردشة الفريق', allow_team_chat_desc: 'قنوات ورسائل مباشرة داخل لوحة التحكم',
+    max_automation_rules: 'قواعد الأتمتة', max_sequences: 'التسلسلات',
+    unlimited: 'غير محدود',
+  },
+  fr: {
+    section: 'Automatisation CRM',
+    allow_deal_automation: 'Règles d’automatisation', allow_deal_automation_desc: 'Déclencheurs sur affaires, étapes, tags, tâches ; WhatsApp, tâches, webhooks',
+    allow_lead_assignment: 'Attribution des leads', allow_lead_assignment_desc: 'Tour à tour ou selon la charge ; par pays, langue, source',
+    allow_noreply_alerts: 'Alertes sans réponse', allow_noreply_alerts_desc: 'Alerter la personne assignée, puis escalader',
+    allow_sequences: 'Séquences de relance', allow_sequences_desc: 'Messages et tâches planifiés, arrêtés à la réponse',
+    allow_routing_rules: 'Règles de routage', allow_routing_rules_desc: 'VIP, forte valeur, mots-clés et publicités avec priorité',
+    allow_shifts: 'Équipes', allow_shifts_desc: 'Plannings ; attribution aux personnes en service uniquement',
+    allow_team_chat: 'Chat d’équipe', allow_team_chat_desc: 'Canaux et messages directs dans le tableau de bord',
+    max_automation_rules: 'Règles d’automatisation', max_sequences: 'Séquences',
+    unlimited: 'Illimité',
+  },
+  tr: {
+    section: 'CRM otomasyonu',
+    allow_deal_automation: 'Fırsat otomasyon kuralları', allow_deal_automation_desc: 'Fırsat, aşama, etiket ve görev tetikleyicileri; WhatsApp, görevler, webhook',
+    allow_lead_assignment: 'Müşteri adayı atama', allow_lead_assignment_desc: 'Sırayla veya iş yüküne göre; ülke, dil, kaynağa göre',
+    allow_noreply_alerts: 'Yanıtsız uyarıları', allow_noreply_alerts_desc: 'Atanan kişiyi uyar, sonra yöneticiye ilet',
+    allow_sequences: 'Takip dizileri', allow_sequences_desc: 'Yanıt gelince duran zamanlanmış mesajlar ve görevler',
+    allow_routing_rules: 'Yönlendirme kuralları', allow_routing_rules_desc: 'VIP, yüksek değer, anahtar kelime ve reklam yönlendirme, öncelikli',
+    allow_shifts: 'Vardiyalar', allow_shifts_desc: 'Vardiya planları; yalnızca vardiyadakilere atama',
+    allow_team_chat: 'Ekip sohbeti', allow_team_chat_desc: 'Panel içinde kanallar ve doğrudan mesajlar',
+    max_automation_rules: 'Otomasyon kuralları', max_sequences: 'Diziler',
+    unlimited: 'Sınırsız',
+  },
+})
