@@ -544,6 +544,11 @@ const fr: Record<string, string> = {
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',
+  // Chrome extension + customer portal (crm/extension-portal)
+  sub_customer_portal: 'Portail client',
+  sub_chrome_extension: 'Extension Chrome',
+  feature_allow_customer_portal: 'Portail client',
+  feature_allow_chrome_extension: 'Extension Chrome pour WhatsApp Web',
 }
 
 export default fr

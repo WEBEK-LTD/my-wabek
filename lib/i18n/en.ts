@@ -554,6 +554,11 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  // Chrome extension + customer portal (crm/extension-portal)
+  sub_customer_portal: 'Customer portal',
+  sub_chrome_extension: 'Chrome extension',
+  feature_allow_customer_portal: 'Customer portal',
+  feature_allow_chrome_extension: 'Chrome extension for WhatsApp Web',
 }
 
 export default en

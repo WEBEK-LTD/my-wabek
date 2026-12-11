@@ -544,6 +544,11 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // Chrome extension + customer portal (crm/extension-portal)
+  sub_customer_portal: 'بوابة العملاء',
+  sub_chrome_extension: 'إضافة Chrome',
+  feature_allow_customer_portal: 'بوابة العملاء',
+  feature_allow_chrome_extension: 'إضافة Chrome لواتساب ويب',
 }
 
 export default ar

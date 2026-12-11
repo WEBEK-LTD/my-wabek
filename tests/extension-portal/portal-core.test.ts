@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   GUARD, afterFailure, afterSend, afterSuccess, attemptsLeft, canSend, effectiveSections, emptyGuard, inkOn, lockedFor, maskPhone,
-  normalizeSlug, parseSections, parseSettingsInput, phoneDigits, phoneForms, portalCookie, sessionUsable, slugError, PORTAL_TOKEN_RE, newPortalToken,
+  normalizeSlug, parseSections, parseSettingsInput, phoneDigits, phoneForms, portalCookie, sessionUsable, slugError, PORTAL_TOKEN_RE,
 } from '@/lib/portal/core'
+import { newPortalToken } from '@/lib/portal/tokens'
 
 const T0 = Date.parse('2026-12-11T10:00:00Z')
 

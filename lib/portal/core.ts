@@ -1,6 +1,6 @@
-// Customer portal — pure rules (no DB, no Next). Unit-tested in
+// Customer portal — pure rules (no DB, no Next, no Node APIs: also used by
+// the dashboard page). Token helpers are in ./tokens.ts. Unit-tested in
 // tests/extension-portal/portal-core.test.ts.
-import { createHash, randomBytes } from 'crypto'
 
 export const PORTAL_SECTIONS = ['orders', 'invoices', 'quotes', 'tickets', 'appointments', 'warranties', 'files', 'loyalty', 'profile'] as const
 export type PortalSection = (typeof PORTAL_SECTIONS)[number]
@@ -226,8 +226,6 @@ export const attemptsLeft = (g: Guard) => Math.max(0, GUARD.maxFailures - g.fail
 
 // ── Tokens ────────────────────────────────────────────────────────────────────
 
-export const sha256 = (v: string) => createHash('sha256').update(v).digest('hex')
-export const newPortalToken = () => `wbp_${randomBytes(32).toString('base64url')}`
 export const PORTAL_TOKEN_RE = /^wbp_[A-Za-z0-9_-]{40,60}$/
 export const PORTAL_COOKIE = 'wabek_portal'
 

@@ -8,9 +8,10 @@ import { isMissingDbObject } from '@/lib/db-compat'
 import { sendOTP, verifyOTP, OtpSendError } from '@/lib/otp'
 import {
   afterFailure, afterSend, afterSuccess, attemptsLeft, canSend, clearPortalCookie, effectiveSections, emptyGuard, lockedFor,
-  newPortalToken, parseSections, phoneDigits, phoneForms, portalCookie, PORTAL_COOKIE, PORTAL_SLUG_RE, PORTAL_TOKEN_RE,
-  sessionUsable, sha256, validPhone, type Guard, type SectionMap,
+  parseSections, phoneDigits, phoneForms, portalCookie, PORTAL_COOKIE, PORTAL_SLUG_RE, PORTAL_TOKEN_RE,
+  sessionUsable, validPhone, type Guard, type SectionMap,
 } from './core'
+import { newPortalToken, sha256 } from './tokens'
 import type { PortalScope } from './data'
 import { auditPortalAction } from './adapters'
 

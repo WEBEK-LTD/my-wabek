@@ -544,6 +544,11 @@ const tr: Record<string, string> = {
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
+  // Chrome extension + customer portal (crm/extension-portal)
+  sub_customer_portal: 'Müşteri portalı',
+  sub_chrome_extension: 'Chrome uzantısı',
+  feature_allow_customer_portal: 'Müşteri portalı',
+  feature_allow_chrome_extension: 'WhatsApp Web için Chrome uzantısı',
 }
 
 export default tr
