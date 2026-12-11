@@ -3,13 +3,15 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { verifyState } from '@/lib/security'
 import { hasChFeature } from '@/lib/channels/plan'
 import { exchangeCode, forgetToken, sealRefreshToken } from '@/lib/google-reviews/google'
+import { reviewsStateUser } from '@/lib/google-reviews/core'
 
 // GET /api/google-reviews/callback?code&state — Google OAuth redirect.
 // The signed state names the account (15 min). The location is picked next on the page.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const back = (q: string) => res.redirect(302, `/dashboard/google-reviews?google=${q}`)
-  const st = verifyState<{ k?: string; uid?: string }>(req.query.state)
-  if (!st || st.k !== 'gbp' || !st.uid) return back('invalid')
+  const uid = reviewsStateUser(verifyState(req.query.state))
+  if (!uid) return back('invalid')
+  const st = { uid }
   if (req.query.error || typeof req.query.code !== 'string') return back('denied')
   if (!(await hasChFeature(st.uid, 'allow_google_reviews'))) return back('plan')
   try {

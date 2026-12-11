@@ -233,3 +233,11 @@ export function formatAddress(a: { addressLines?: string[]; locality?: string; a
   const parts = [...(a.addressLines || []), a.locality, a.administrativeArea].map(x => String(x || '').trim()).filter(Boolean)
   return parts.length ? parts.join(', ').slice(0, 300) : null
 }
+
+/** OAuth state payload of this flow (signed by lib/security signState: { k: 'gbp', uid }). */
+export const STATE_KIND = 'gbp'
+export function reviewsStateUser(st: unknown): string | null {
+  const s = st as { k?: unknown; uid?: unknown } | null
+  if (!s || s.k !== STATE_KIND || typeof s.uid !== 'string') return null
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.uid) ? s.uid : null
+}
