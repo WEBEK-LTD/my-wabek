@@ -544,6 +544,19 @@ const tr: Record<string, string> = {
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
+  // CRM channels wave (crm/channels)
+  sub_channels: 'Kanallar',
+  sub_email_marketing: 'E-posta pazarlama',
+  sub_wa_groups: 'WhatsApp grupları',
+  sub_google_reviews: 'Google yorumları',
+  sub_zapier: 'Zapier, Make ve Sheets',
+  feature_allow_omnichannel: 'Instagram, Messenger, Telegram, SMS ve e-posta gelen kutusu',
+  feature_allow_email_marketing: 'E-posta pazarlama',
+  feature_allow_wa_groups: 'WhatsApp grupları',
+  feature_allow_wa_newsletters: 'WhatsApp Kanalları',
+  feature_allow_google_reviews: 'Google yorum takibi',
+  feature_allow_zapier_make: 'Zapier ve Make',
+  feature_allow_google_sheets: 'Google Sheets senkronizasyonu',
 }
 
 export default tr

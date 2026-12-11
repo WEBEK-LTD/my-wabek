@@ -544,6 +544,19 @@ const fr: Record<string, string> = {
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',
+  // CRM channels wave (crm/channels)
+  sub_channels: 'Canaux',
+  sub_email_marketing: 'E-mail marketing',
+  sub_wa_groups: 'Groupes WhatsApp',
+  sub_google_reviews: 'Avis Google',
+  sub_zapier: 'Zapier, Make et Sheets',
+  feature_allow_omnichannel: 'Boîte Instagram, Messenger, Telegram, SMS et e-mail',
+  feature_allow_email_marketing: 'E-mail marketing',
+  feature_allow_wa_groups: 'Groupes WhatsApp',
+  feature_allow_wa_newsletters: 'Chaînes WhatsApp',
+  feature_allow_google_reviews: 'Suivi des avis Google',
+  feature_allow_zapier_make: 'Zapier et Make',
+  feature_allow_google_sheets: 'Synchronisation Google Sheets',
 }
 
 export default fr

@@ -5,6 +5,7 @@ import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
 import { growthPlanFrom } from '@/lib/growth/plan'
 import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
+import { chPlanFrom } from '@/lib/channels/plan'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -43,6 +44,9 @@ const NO_PLAN_FEATURES: Features = {
   allow_appointments: false,
   allow_queue: false,
   allow_events: false,
+  // CRM channels wave (migration 259)
+  ...chPlanFrom({}).features,
+  ...chPlanFrom({}).limits,
 }
 
 function planFeatures(plan: Record<string, any>): Features {

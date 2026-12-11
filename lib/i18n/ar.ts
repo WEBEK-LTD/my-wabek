@@ -544,6 +544,19 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // CRM channels wave (crm/channels)
+  sub_channels: 'القنوات',
+  sub_email_marketing: 'التسويق بالبريد',
+  sub_wa_groups: 'مجموعات واتساب',
+  sub_google_reviews: 'مراجعات Google',
+  sub_zapier: 'Zapier وMake وجداول Google',
+  feature_allow_omnichannel: 'صندوق إنستغرام وماسنجر وتيليجرام وSMS والبريد',
+  feature_allow_email_marketing: 'التسويق بالبريد الإلكتروني',
+  feature_allow_wa_groups: 'مجموعات واتساب',
+  feature_allow_wa_newsletters: 'قنوات واتساب',
+  feature_allow_google_reviews: 'متابعة مراجعات Google',
+  feature_allow_zapier_make: 'Zapier وMake',
+  feature_allow_google_sheets: 'مزامنة جداول Google',
 }
 
 export default ar
