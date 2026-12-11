@@ -95,6 +95,12 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // Field team (crm/field-team)
+      { href: '/dashboard/field/map', labelKey: 'sub_field_map', feature: 'allow_field_map' },
+      { href: '/dashboard/field/cards', labelKey: 'sub_field_cards', feature: 'allow_business_cards' },
+      { href: '/dashboard/field/kiosks', labelKey: 'sub_field_kiosks', feature: 'allow_kiosk' },
+      { href: '/dashboard/field/warranty-labels', labelKey: 'sub_field_labels', feature: 'allow_warranty_labels' },
+      { href: '/dashboard/field/challenges', labelKey: 'sub_field_challenges', feature: 'allow_team_challenges' },
     ],
   },
   {

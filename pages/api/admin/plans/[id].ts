@@ -7,6 +7,7 @@ import { GROWTH_FEATURES, GROWTH_LIMITS, GROWTH_PLAN_FIELDS } from '@/lib/growth
 import { SUPPORT_FEATURES, SUPPORT_LIMITS, SUPPORT_PLAN_FIELDS } from '@/lib/crm-support/plan-fields'
 import { NH_PLAN_FEATURES, NH_PLAN_LIMITS, NH_PLAN_FIELDS } from '@/lib/number-health/plan-fields'
 import { APPT_PLAN_FEATURES, APPT_PLAN_LIMITS, APPT_PLAN_FIELDS } from '@/lib/appointments/plan-fields'
+import { FIELD_PLAN_FEATURES, FIELD_PLAN_LIMITS, FIELD_PLAN_FIELDS } from '@/lib/field-team/plan-fields'
 
 // Columns an admin may edit through this endpoint.
 export const PLAN_EDITABLE_FIELDS = [
@@ -25,13 +26,14 @@ export const PLAN_EDITABLE_FIELDS = [
   ...SUPPORT_PLAN_FIELDS, // CRM support & documents (migration 166)
   ...NH_PLAN_FIELDS, // Number health & send quality (migration 130)
   ...APPT_PLAN_FIELDS, // CRM scheduling (migration 170)
+  ...FIELD_PLAN_FIELDS, // Field team (migration 305)
 ] as const
 
 const NUMERIC = new Set(['price_monthly', 'price_yearly', 'max_messages_month', 'max_contacts', 'max_instances', 'max_campaigns',
   'max_team_members', 'max_chatbot_flows', 'max_quick_replies', 'max_segments', 'max_links', 'max_sub_accounts',
-  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', ...GROWTH_LIMITS, 'max_crm_custom_fields', 'max_crm_saved_views', ...SUPPORT_LIMITS, ...NH_PLAN_LIMITS, ...APPT_PLAN_LIMITS])
+  'max_ai_replies', 'invite_credits', 'sort_order', 'max_pipelines', 'max_open_deals', 'max_products', 'max_orders_month', ...GROWTH_LIMITS, 'max_crm_custom_fields', 'max_crm_saved_views', ...SUPPORT_LIMITS, ...NH_PLAN_LIMITS, ...APPT_PLAN_LIMITS, ...FIELD_PLAN_LIMITS])
 const BOOLEAN = new Set(['allow_api_access', 'allow_chatbot', 'allow_automation', 'allow_analytics', 'allow_white_label',
-  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', ...GROWTH_FEATURES, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_FEATURES, ...NH_PLAN_FEATURES, ...APPT_PLAN_FEATURES])
+  'allow_sub_accounts', 'allow_reseller', 'allow_gift_invites', 'allow_ai', 'is_active', 'allow_crm', 'allow_crm_api', 'allow_commerce', 'allow_price_lists', ...GROWTH_FEATURES, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_FEATURES, ...NH_PLAN_FEATURES, ...APPT_PLAN_FEATURES, ...FIELD_PLAN_FEATURES])
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res)

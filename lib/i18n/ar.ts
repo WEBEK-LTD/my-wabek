@@ -544,6 +544,17 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // الفريق الميداني (crm/field-team)
+  sub_field_kiosks: 'أجهزة المتجر',
+  sub_field_labels: 'ملصقات الضمان',
+  sub_field_cards: 'بطاقات العمل',
+  sub_field_map: 'خريطة العملاء والزيارات',
+  sub_field_challenges: 'تحديات الفريق',
+  feature_allow_kiosk: 'وضع جهاز المتجر (الكشك)',
+  feature_allow_warranty_labels: 'ملصقات ضمان QR',
+  feature_allow_business_cards: 'بطاقات عمل رقمية',
+  feature_allow_field_map: 'خريطة العملاء والمسارات والزيارات',
+  feature_allow_team_challenges: 'تحديات الفريق والمكافآت',
 }
 
 export default ar

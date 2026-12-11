@@ -554,6 +554,17 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  // Field team (crm/field-team)
+  sub_field_kiosks: 'Shop tablets',
+  sub_field_labels: 'Warranty labels',
+  sub_field_cards: 'Business cards',
+  sub_field_map: 'Customer map & visits',
+  sub_field_challenges: 'Team challenges',
+  feature_allow_kiosk: 'Shop tablet (kiosk) mode',
+  feature_allow_warranty_labels: 'Warranty QR labels',
+  feature_allow_business_cards: 'Digital business cards',
+  feature_allow_field_map: 'Customer map, routes and visits',
+  feature_allow_team_challenges: 'Team challenges and rewards',
 }
 
 export default en
