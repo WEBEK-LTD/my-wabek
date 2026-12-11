@@ -26,6 +26,7 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'governance',   // Audit trail, consent log and data requests (lib/governance); security settings stay owner/admin-only
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -191,3 +192,12 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── Governance (audit trail, consent log, data requests) ──
+// Read-only templates do not see the audit trail; nobody but the owner and
+// team admins changes security settings (enforced server-side).
+PRESET_MAPS.viewer.governance = 'none'
+Object.assign(HREF_GROUPS, {
+  '/dashboard/audit-log': 'governance',
+  '/dashboard/privacy': 'governance',
+} satisfies Record<string, PermGroup>)
+OWNER_ONLY_HREFS.push('/dashboard/security', '/dashboard/backups', '/dashboard/workspaces', '/dashboard/record-access')
