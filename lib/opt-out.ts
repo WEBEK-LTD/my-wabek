@@ -51,7 +51,8 @@ export async function onSubscriptionChanged(p: {
       instance_id: p.instanceId || null,
       ...(p.channel === 'sms' ? { channel: 'sms', channel_account_id: p.channelAccountId || null } : {}),
     })
-    if (!p.optedOut) {
+    // WhatsApp opt-in flows only answer a WhatsApp START; an SMS START must not trigger a WhatsApp message.
+    if (!p.optedOut && p.channel !== 'sms') {
       const { fireOptInAutomations } = await import('./automation-engine')
       await fireOptInAutomations({ userId: p.userId, phone: p.phone, instanceId: p.instanceId })
     }
