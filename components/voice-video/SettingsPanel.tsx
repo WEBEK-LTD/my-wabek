@@ -89,7 +89,7 @@ function EnableModal({ open, onClose, feature, o }: { open: boolean; onClose: ()
               <div className="grid gap-3 sm:grid-cols-2">
                 {keys.map(k => (
                   <Field key={k} label={t(`rate_${k}` as keyof C)}>
-                    <Input type="number" min={0} step="0.0001" dir="ltr" startAdornment="$" value={rates[k] ?? ''} onChange={e => setRates(r => ({ ...r, [k]: e.target.value }))} size="sm" />
+                    <Input type="number" min={0} step="0.0001" startAdornment="$" value={rates[k] ?? ''} onChange={e => setRates(r => ({ ...r, [k]: e.target.value }))} size="sm" />
                   </Field>
                 ))}
               </div>
@@ -160,7 +160,7 @@ function LimitsCard({ feature, o }: { feature: Feature; o: VvOverview }) {
               <Input type="number" min={0} max={planMax < 0 ? undefined : planMax} dir="ltr" inputMode="numeric" value={cap} onChange={e => setCap(e.target.value)} placeholder={planMax < 0 ? '∞' : String(planMax)} />
             </Field>
             <Field label={t('alert_pct')} hint={t('alert_hint')}>
-              <Input type="number" min={10} max={100} dir="ltr" endAdornment="%" value={alert} onChange={e => setAlert(e.target.value)} />
+              <Input type="number" min={10} max={100} endAdornment="%" value={alert} onChange={e => setAlert(e.target.value)} />
             </Field>
             <Button className="sm:mb-6" loading={save.isLoading}
               onClick={() => save.mutate({ [feature === 'voice' ? 'voice_minutes_cap' : 'videos_cap']: cap.trim() === '' ? null : Math.max(0, parseInt(cap, 10) || 0), alert_pct: Math.max(10, Math.min(100, parseInt(alert, 10) || 80)) })}>
