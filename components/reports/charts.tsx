@@ -54,7 +54,7 @@ export function HBars({ items, ranked, className, ariaLabel, color }: { items: H
               <span className="truncate text-sm font-medium text-ink" title={typeof it.label === 'string' ? it.label : undefined}>{it.label}</span>
               {it.sub && <span className="hidden shrink-0 text-xs text-muted sm:inline">{it.sub}</span>}
             </div>
-            <span className="tabular shrink-0 text-sm font-semibold text-ink" dir="ltr">{it.display}</span>
+            <span className="tabular shrink-0 text-sm font-semibold text-ink">{it.display}</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-track">
             <div className="h-full rounded-full transition-[width,opacity] duration-500 group-hover:opacity-80"
@@ -125,24 +125,27 @@ export function Columns({ cols, height = 200, ariaLabel, currentLabel, previousL
 
 export interface FunnelStepView { key: string; label: string; value: number; display: string; conversion: string | null }
 
-export function Funnel({ steps, ariaLabel, conversionLabel }: { steps: FunnelStepView[]; ariaLabel: string; conversionLabel: (pct: string) => string }) {
+export function Funnel({ steps, ariaLabel, conversionLabel, compact }: { steps: FunnelStepView[]; ariaLabel: string; conversionLabel: (pct: string) => string; compact?: boolean }) {
   const { colors, dark } = usePalette()
   // "Won" is the outcome, drawn in the status green (with its label, never colour alone).
   const success = dark ? '#0AAC23' : '#008A17'
   const max = Math.max(1, ...steps.map(s => s.value))
   return (
-    <ol className="flex flex-col gap-1" aria-label={ariaLabel}>
+    <ol className={cn('flex flex-col', compact ? 'gap-2' : 'gap-1')} aria-label={ariaLabel}>
       {steps.map((s, i) => (
         <li key={s.key}>
           <div className="flex items-center gap-3">
-            <span className="w-28 shrink-0 truncate text-sm font-medium text-ink sm:w-36" title={s.label}>{s.label}</span>
-            <div className="flex h-8 flex-1 items-center justify-center rounded-[6px] bg-track/60">
-              <div className="flex h-full items-center justify-center rounded-[6px] transition-[width] duration-500"
+            <span className={cn('shrink-0 truncate font-medium text-ink', compact ? 'w-24 text-xs sm:w-28' : 'w-28 text-sm sm:w-36')} title={s.label}>{s.label}</span>
+            <div className={cn('flex flex-1 items-center justify-center rounded-[6px] bg-track/60', compact ? 'h-5' : 'h-8')}>
+              <div className="h-full rounded-[6px] transition-[width] duration-500"
                 style={{ width: `${Math.max(4, (s.value / max) * 100)}%`, background: s.key === '__won' ? success : colors[0] }} aria-hidden="true" />
             </div>
-            <span className="tabular w-14 shrink-0 text-end text-sm font-semibold text-ink">{s.display}</span>
+            <span className={cn('tabular shrink-0 text-end font-semibold text-ink', compact ? 'w-24 text-xs' : 'w-14 text-sm')}>
+              {s.display}
+              {compact && s.conversion !== null && i < steps.length - 1 && <span className="ms-1.5 font-normal text-muted">↓ {s.conversion}</span>}
+            </span>
           </div>
-          {s.conversion !== null && i < steps.length - 1 && (
+          {!compact && s.conversion !== null && i < steps.length - 1 && (
             <p className="my-0.5 ps-[7.75rem] text-2xs text-muted sm:ps-[9.75rem]">↓ {conversionLabel(s.conversion)}</p>
           )}
         </li>

@@ -16,12 +16,15 @@ export const errorStatus = (e: unknown) => Number((e as { response?: { status?: 
 
 /** Number / money / % / minutes / days in the UI locale. */
 export function useFmt() {
-  const { t, locale, fmtNumber } = useT(common)
+  const { t, locale, fmtNumber, isRTL } = useT(common)
+  // In RTL text a Latin currency symbol ("US$") would be split by the bidi
+  // algorithm ("$US"): isolate the amount as one left-to-right run.
+  const iso = (s: string) => (isRTL && /[A-Za-z$€£]/.test(s) ? `\u2066${s}\u2069` : s)
   const money = (n: number | null | undefined, currency: string, compact = false) => {
     if (n === null || n === undefined || !Number.isFinite(n)) return '—'
     try {
-      return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: compact || Math.abs(n) >= 1000 ? 0 : 2, notation: compact && Math.abs(n) >= 10000 ? 'compact' : 'standard' }).format(n)
-    } catch { return `${fmtNumber(Math.round(n))} ${currency}` }
+      return iso(new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: compact || Math.abs(n) >= 1000 ? 0 : 2, notation: compact && Math.abs(n) >= 10000 ? 'compact' : 'standard' }).format(n))
+    } catch { return iso(`${fmtNumber(Math.round(n))} ${currency}`) }
   }
   const minutes = (m: number | null | undefined) => (m === null || m === undefined ? '—' : m >= 120 ? t('hours', { n: fmtNumber(Math.round(m / 6) / 10) }) : t('minutes', { n: fmtNumber(Math.round(m)) }))
   const days = (d: number | null | undefined) => (d === null || d === undefined ? '—' : t('days', { n: fmtNumber(d) }))
