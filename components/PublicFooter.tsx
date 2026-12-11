@@ -62,6 +62,9 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
     [t(lang, 'blog'), '/blog'],
     [t(lang, 'about'), '/about'],
     [t(lang, 'support'), '/support'],
+    [m('footer_migrate'), '/migrate'],
+    [m('footer_affiliates'), '/affiliates'],
+    [m('footer_academy'), '/academy'],
   ]
 
   return (
