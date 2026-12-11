@@ -56,6 +56,38 @@ CREATE INDEX IF NOT EXISTS idx_commerce_orders_branch ON public.commerce_orders 
 CREATE INDEX IF NOT EXISTS idx_crm_orders_branch      ON public.crm_orders (branch_id) WHERE branch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_appointments_branch    ON public.appointments (branch_id) WHERE branch_id IS NOT NULL;
 
+-- Rows without a branch that came in on a branch's WhatsApp number get that
+-- branch: contacts (their inbox conversation's number), commerce and COD
+-- orders (instance_id). Never overwrites a branch set by hand. Returns rows changed.
+CREATE OR REPLACE FUNCTION public.branches_autotag(p_user uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE n integer := 0; k integer;
+BEGIN
+  UPDATE contacts c SET branch_id = x.branch_id
+    FROM (SELECT DISTINCT ON (ca.contact_id) ca.contact_id, b.id AS branch_id
+            FROM conversation_assignments ca
+            JOIN crm_branches b ON b.instance_id = ca.instance_id AND b.user_id = p_user AND b.is_active
+           WHERE ca.owner_id = p_user AND ca.contact_id IS NOT NULL
+           ORDER BY ca.contact_id, ca.last_message_at DESC NULLS LAST) x
+   WHERE c.id = x.contact_id AND c.user_id = p_user AND c.branch_id IS NULL;
+  GET DIAGNOSTICS k = ROW_COUNT; n := n + k;
+  UPDATE commerce_orders o SET branch_id = b.id
+    FROM crm_branches b
+   WHERE o.user_id = p_user AND o.branch_id IS NULL AND b.user_id = p_user AND b.is_active AND b.instance_id = o.instance_id;
+  GET DIAGNOSTICS k = ROW_COUNT; n := n + k;
+  UPDATE crm_orders o SET branch_id = b.id
+    FROM crm_branches b
+   WHERE o.user_id = p_user AND o.branch_id IS NULL AND b.user_id = p_user AND b.is_active AND b.instance_id = o.instance_id;
+  GET DIAGNOSTICS k = ROW_COUNT; n := n + k;
+  RETURN n;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.branches_autotag(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.branches_autotag(uuid) TO service_role;
+
 ALTER TABLE public.crm_branches       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.crm_branch_members ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.crm_branches, public.crm_branch_members FROM anon, authenticated;
