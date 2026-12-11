@@ -43,8 +43,11 @@ const appHost = () => (typeof window !== 'undefined' ? window.location.host : 'w
 function Section({ icon, title, desc, children }: { icon: React.ElementType; title: string; desc?: string; children: React.ReactNode }) {
   return (
     <Card padding="none">
-      <CardHeader className="px-5 pt-5 sm:px-6" icon={icon} title={title} subtitle={desc} />
-      <div className="flex flex-col gap-4 px-5 pb-6 pt-4 sm:px-6">{children}</div>
+      <CardHeader className="px-5 pt-5 sm:px-6" icon={icon} title={title} />
+      <div className="flex flex-col gap-4 px-5 pb-6 pt-3 sm:px-6">
+        {desc && <p className="text-sm leading-relaxed text-muted">{desc}</p>}
+        {children}
+      </div>
     </Card>
   )
 }
@@ -102,8 +105,8 @@ function SettingsTab({ o }: { o: Overview }) {
         <Section icon={GlobeAltIcon} title={t('s_portal')} desc={t('s_portal_desc')}>
           <Switch checked={f.enabled} onChange={v => set('enabled', v)} disabled={ro} label={t('enabled')} description={t('enabled_desc')} />
           <Field label={t('slug')} hint={errors.slug ? undefined : t('slug_hint')} error={errors.slug} required>
-            <Input dir="ltr" value={f.slug || ''} maxLength={48} disabled={ro} invalid={!!errors.slug} startAdornment={<span className="text-xs text-muted">/portal/</span>}
-              onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} />
+            <div dir="ltr"><Input dir="ltr" value={f.slug || ''} maxLength={48} disabled={ro} invalid={!!errors.slug} startAdornment={<span className="text-xs text-muted">/portal/</span>}
+              onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} /></div>
           </Field>
           {link && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line-soft bg-surface-2 px-3 py-2">

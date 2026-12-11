@@ -112,6 +112,7 @@ function SignIn({ portal, onDone, notice }: { portal: Branding; onDone: () => vo
   return (
     <Card padding="none" className="mx-auto w-full max-w-md overflow-hidden shadow-dropdown">
       <div className="flex flex-col gap-5 px-5 py-6 sm:px-7 sm:py-8">
+        {step === 'phone' && portal.welcome_text && <p className="-mb-1 text-sm font-medium text-body" dir="auto">{portal.welcome_text}</p>}
         <div className="flex flex-col gap-1.5">
           <h1 className="text-xl font-bold text-ink">{step === 'phone' ? t('signin_title') : t('code_title')}</h1>
           <p className="text-sm leading-relaxed text-muted">
@@ -572,9 +573,9 @@ export default function PortalPage({ portal }: Props) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content={brand} />
       </Head>
-      <div className="h-40 sm:h-48" style={{ background: `linear-gradient(135deg, ${brand}, ${brand}cc)` }} aria-hidden="true" />
-      <div className="mx-auto -mt-36 w-full max-w-5xl px-4 pb-12 sm:-mt-40 sm:px-6">
-        <header className="mb-6 flex items-center gap-3" style={{ color: ink }}>
+      <div className={state === 'ready' ? 'h-[88px]' : 'h-40 sm:h-48'} style={{ background: `linear-gradient(135deg, ${brand}, ${brand}cc)` }} aria-hidden="true" />
+      <div className={cn('mx-auto w-full max-w-5xl px-4 pb-12 sm:px-6', state === 'ready' ? '-mt-[76px]' : '-mt-36 sm:-mt-40')}>
+        <header className={cn('flex items-center gap-3', state === 'ready' ? 'mb-7' : 'mb-6')} style={{ color: ink }}>
           {portal && (
             <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/90 text-lg font-bold text-[#04282C] shadow-card">
               {portal.logo_url ? <img src={portal.logo_url} alt="" className="h-full w-full object-cover" /> : (portal.business_name || '·').trim().charAt(0).toUpperCase()}
@@ -612,7 +613,6 @@ export default function PortalPage({ portal }: Props) {
           </Card>
         ) : state === 'signed_out' ? (
           <>
-            {portal.welcome_text && <p className="mx-auto mb-4 max-w-md text-center text-sm font-medium" style={{ color: ink }} dir="auto">{portal.welcome_text}</p>}
             <SignIn portal={portal} notice={notice} onDone={() => { setNotice(null); void load() }} />
           </>
         ) : data && (

@@ -6,6 +6,7 @@ import { requireMemberAccess, appendSetCookie, type JWTPayload } from '@/lib/aut
 import { getUserPlanOrThrow, getClientIp, hitRateLimit } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { sendOTP, verifyOTP, OtpSendError } from '@/lib/otp'
+import { checkSendAllowed } from '@/lib/wa-smart-send'
 import {
   afterFailure, afterSend, afterSuccess, attemptsLeft, canSend, clearPortalCookie, effectiveSections, emptyGuard, lockedFor,
   parseSections, phoneDigits, phoneForms, portalCookie, PORTAL_COOKIE, PORTAL_SLUG_RE, PORTAL_TOKEN_RE,
@@ -176,9 +177,20 @@ export async function requestCode(db: DB, portal: PublicPortal, rawPhone: string
   // Account-wide problem (no connected number): same answer for every number.
   if (!(await hasConnectedNumber(db, portal.userId, portal.settings.instance_id))) return { ok: false, status: 503, code: 'unavailable' }
 
+  if (!(await hitRateLimit(`portal-otp-phone:${portal.userId}:${phone}:1m`, 1, 60))) return { ok: false, status: 429, code: 'too_many_codes', retryAfter: 60 }
+
   const customer = await findCustomer(db, portal.userId, phone)
   let otpId: string | null = null
   if (customer) {
+    // Same guard as POST /api/v1/otp: the code counts toward the plan's message
+    // limit and blocked numbers get nothing. A marketing opt-out does NOT stop a
+    // sign-in code the customer asked for (it is not marketing).
+    const guard = await checkSendAllowed(portal.userId, customer.phone)
+    if (!guard.allowed && (guard.code === 'plan_limit' || guard.code === 'budget_cap')) return { ok: false, status: 503, code: 'unavailable' }
+    if (!guard.allowed && guard.code === 'blocked') {
+      await saveGuard(db, portal.userId, phone, afterSend(g, now, null))
+      return { ok: true }
+    }
     try {
       const r = await sendOTP({
         userId: portal.userId, phone: phoneDigits(customer.phone), purpose: 'login',

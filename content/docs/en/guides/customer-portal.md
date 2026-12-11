@@ -42,10 +42,12 @@ Only numbers saved in your contacts can sign in. The answer to "send me a code" 
 
 Sign-in protection:
 
-- 3 codes per number every 15 minutes
+- 1 code per number per minute, and 3 every 15 minutes
 - 10 code requests per device every 15 minutes
 - 5 wrong codes lock the number for 30 minutes
 - codes expire after 10 minutes and work once
+
+Sign-in codes are sent from your number like the [OTP API](/docs/api/send-otp) codes and count toward your plan's monthly messages. A customer who turned off offers and news can still sign in.
 
 ## Share a file in the portal
 

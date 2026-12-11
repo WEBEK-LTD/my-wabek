@@ -50,9 +50,10 @@ function PairCard({ data }: { data: PairingData }) {
   const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
   return (
     <Card padding="none">
-      <CardHeader className="px-5 pt-5 sm:px-6" icon={KeyIcon} title={t('pair_title')} subtitle={t('pair_desc')}
+      <CardHeader className="px-5 pt-5 sm:px-6" icon={KeyIcon} title={t('pair_title')}
         action={<Badge tone={full ? 'warning' : 'neutral'} size="sm">{limit < 0 ? t('plan_devices_unlimited', { used }) : t('plan_devices', { used, limit })}</Badge>} />
-      <div className="flex flex-col gap-4 px-5 pb-6 pt-4 sm:px-6">
+      <div className="flex flex-col gap-4 px-5 pb-6 pt-3 sm:px-6">
+        <p className="text-sm leading-relaxed text-muted">{t('pair_desc')}</p>
         {code && left > 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-line-soft bg-surface-2 px-4 py-6 text-center">
             <span className="text-xs font-semibold uppercase tracking-wide text-muted">{t('code_label')}</span>
@@ -85,8 +86,9 @@ function InstallCard() {
   const steps = [t('step_download'), t('step_dev'), t('step_load'), t('step_open'), t('step_code')]
   return (
     <Card padding="none">
-      <CardHeader className="px-5 pt-5 sm:px-6" icon={PuzzlePieceIcon} title={t('install_title')} subtitle={t('install_desc')} />
-      <div className="flex flex-col gap-4 px-5 pb-6 pt-4 sm:px-6">
+      <CardHeader className="px-5 pt-5 sm:px-6" icon={PuzzlePieceIcon} title={t('install_title')} />
+      <div className="flex flex-col gap-4 px-5 pb-6 pt-3 sm:px-6">
+        <p className="text-sm leading-relaxed text-muted">{t('install_desc')}</p>
         <ol className="flex flex-col gap-3">
           {steps.map((s, i) => (
             <li key={i} className="flex items-start gap-3 text-sm text-body">
@@ -116,7 +118,8 @@ function DevicesCard({ data }: { data: PairingData }) {
   const day = (iso: string) => fmtDate(iso)
   return (
     <Card padding="none">
-      <CardHeader className="px-5 pt-5 sm:px-6" icon={ComputerDesktopIcon} title={t('devices_title')} subtitle={data.manage_all ? t('devices_desc_all') : t('devices_desc_mine')} />
+      <CardHeader className="px-5 pt-5 sm:px-6" icon={ComputerDesktopIcon} title={t('devices_title')} />
+      <p className="px-5 pt-3 text-sm leading-relaxed text-muted sm:px-6">{data.manage_all ? t('devices_desc_all') : t('devices_desc_mine')}</p>
       {data.sessions.length === 0 ? (
         <EmptyState size="sm" icon={ComputerDesktopIcon} title={t('devices_empty')} description={t('devices_empty_desc')} />
       ) : (
