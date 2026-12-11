@@ -11,6 +11,8 @@ import { isMissingDbObject, warnMissingOnce } from './db-compat'
 export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_failed' | 'reseller_client_payment_failed'
   | 'commerce_low_stock' | 'commerce_out_of_stock' | 'commerce_order_new' | 'commerce_order_paid' | 'commerce_discount_approval'
   | 'crm_task_reminder' | 'crm_task_assigned' | 'crm_mention'
+  // field team challenges (lib/field-team/challenges.ts)
+  | 'field_challenge_started' | 'field_challenge_lead' | 'field_challenge_ended' | 'field_reward_pending' | 'field_reward_approved' | 'field_reward_rejected'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

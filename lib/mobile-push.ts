@@ -26,6 +26,8 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'task_reminder' | 'task_assigned' | 'crm_mention'
   // number health / budget alerts (lib/number-health/server/alerts.ts) — text in vars per locale
   | 'number_health'
+  // field team challenges (lib/field-team/challenges.ts) — text in vars per locale
+  | 'challenge'
 
 type Vars = Record<string, string | number>
 
@@ -46,6 +48,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} assigned you a task', body: '{title}' },
     crm_mention: { title: '{by} mentioned you', body: '{preview}' },
     number_health: { title: '{title_en}', body: '{body_en}' },
+    challenge: { title: '{title_en}', body: '{body_en}' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -60,6 +63,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: 'أسند إليك {by} مهمة', body: '{title}' },
     crm_mention: { title: 'أشار إليك {by}', body: '{preview}' },
     number_health: { title: '{title_ar}', body: '{body_ar}' },
+    challenge: { title: '{title_ar}', body: '{body_ar}' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -74,6 +78,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} vous a attribué une tâche', body: '{title}' },
     crm_mention: { title: '{by} vous a mentionné', body: '{preview}' },
     number_health: { title: '{title_fr}', body: '{body_fr}' },
+    challenge: { title: '{title_fr}', body: '{body_fr}' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -88,6 +93,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} size bir görev atadı', body: '{title}' },
     crm_mention: { title: '{by} sizden bahsetti', body: '{preview}' },
     number_health: { title: '{title_tr}', body: '{body_tr}' },
+    challenge: { title: '{title_tr}', body: '{body_tr}' },
   },
 }
 
@@ -106,6 +112,7 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   task_reminder: 'crm',
   task_assigned: 'crm',
   crm_mention: 'crm',
+  challenge: 'field_team',
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -122,6 +129,7 @@ const ROUTE: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'contact',
   number_health: 'numbers',
+  challenge: 'challenges',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -137,6 +145,7 @@ const PREF: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'tasks',
   number_health: 'numbers',
+  challenge: 'tasks',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))

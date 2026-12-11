@@ -15,7 +15,8 @@ export interface NotificationLike {
 
 const CODES = ['login_verified', 'gift_redeemed', 'payment_failed', 'reseller_client_payment_failed',
   'commerce_low_stock', 'commerce_out_of_stock', 'commerce_order_new', 'commerce_order_paid', 'commerce_discount_approval',
-  'crm_task_reminder', 'crm_task_assigned', 'crm_mention'] as const
+  'crm_task_reminder', 'crm_task_assigned', 'crm_mention',
+  'field_challenge_started', 'field_challenge_lead', 'field_challenge_ended', 'field_reward_pending', 'field_reward_approved', 'field_reward_rejected'] as const
 type Code = typeof CODES[number]
 
 function legacy(n: NotificationLike): { code: Code; params: Record<string, string> } | null {
