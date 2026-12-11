@@ -3,6 +3,7 @@ import { requirePortalSession, sendError, logActivity } from '@/lib/portal/serve
 import { loadTicketThread } from '@/lib/portal/data'
 import { hitRateLimit } from '@/lib/middleware'
 import { sendMobilePush } from '@/lib/mobile-push'
+import { notifyTicketCustomerReply } from '@/lib/crm-support/reply-notify'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -39,6 +40,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await logActivity(ctx.db, ctx.scope.userId, ctx.scope.contactId, 'ticket_reply', { ticket_id: id })
     // The team's phones (owner + members with the support desk): opens the ticket in the app.
     await sendMobilePush(ctx.scope.userId, 'portal_ticket_reply', { number: String(thread.ticket.number ?? ''), preview: body.slice(0, 160) }, { ticket_id: id })
+    // The owner and the assignee hear about it (bell + email; crm/gaps).
+    const { data: tRow } = await ctx.db.from('helpdesk_tickets').select('assignee_id').eq('user_id', ctx.scope.userId).eq('id', id).maybeSingle()
+    await notifyTicketCustomerReply({
+      ownerId: ctx.scope.userId, contactId: ctx.scope.contactId, body,
+      ticket: { id, number: thread.ticket.number ?? '', subject: thread.ticket.subject, assignee_id: (tRow?.assignee_id as string | null) || null },
+    })
     return res.status(201).json(await loadTicketThread(ctx.db, ctx.scope, id))
   } catch (e) {
     return sendError(res, e)

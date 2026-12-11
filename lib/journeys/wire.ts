@@ -11,6 +11,9 @@
 //     step's subject, branded layout with footer + unsubscribe link and
 //     List-Unsubscribe headers, suppression list, plan allow_email_marketing,
 //     the monthly max_email_sends_month allowance shared with campaigns.
+//     Open / click tracked per step (email_mkt_single_sends, migration 335):
+//     bare URLs in the body become tracked links; /api/journeys/:id/stats
+//     adds emailed / opened / clicked to the step.
 //   channel.sms / channel.instagram → lib/channels/server.ts sendOnChannel
 //     (plan allow_omnichannel; same rules as the inbox: Meta 24 h window, text
 //     limits, SMS opt-out) as a marketing send: the SMS carries the localized
@@ -55,7 +58,16 @@ async function sendEmailStep(call: AdapterCall): Promise<AdapterResult> {
     if ('error' in got) return fail(got.error as string)
     if (!got.c.email) return fail('no_email')
     const { sendMarketingEmail } = await import('@/lib/email-marketing/server')
-    const r = await sendMarketingEmail(got.db, { ownerId: call.userId, email: got.c.email, name: got.c.name, subject, body })
+    // Open / click tracking per step (migration 335): the enrolment's version ties the send to the builder's stats.
+    let journeyVersion: number | null = null
+    if (call.enrolmentId) {
+      const { data: en } = await got.db.from('journey_enrolments').select('version').eq('id', call.enrolmentId).maybeSingle()
+      journeyVersion = Number((en as { version?: number } | null)?.version) || null
+    }
+    const r = await sendMarketingEmail(got.db, {
+      ownerId: call.userId, email: got.c.email, name: got.c.name, subject, body,
+      track: { journeyId: call.journeyId, journeyVersion, nodeId: call.nodeId || null, enrolmentId: call.enrolmentId, contactId: got.c.id },
+    })
     if (r.ok) return { ok: true, detail: { channel: 'email', provider_message_id: r.providerMessageId } }
     return fail(r.error ? `${r.code}: ${r.error}`.slice(0, 300) : r.code)
   } catch (e) {

@@ -25,6 +25,9 @@ export const SCOPE_COLUMNS = {
   ticket: ['assignee_id', 'created_by'],
   order: ['created_by'],
   appointment: ['created_by'],
+  // crm/gaps: inbox conversations (conversation_assignments) and quotes.
+  conversation: ['assigned_to'],
+  quote: ['created_by'],
 } as const
 export type ScopedEntity = keyof typeof SCOPE_COLUMNS
 

@@ -101,6 +101,8 @@ const TABLES: Record<ScopedEntity, { table: string; owner: string }> = {
   ticket: { table: 'helpdesk_tickets', owner: 'user_id' },
   order: { table: 'commerce_orders', owner: 'user_id' },
   appointment: { table: 'appointments', owner: 'user_id' },
+  conversation: { table: 'conversation_assignments', owner: 'owner_id' },
+  quote: { table: 'quotes', owner: 'user_id' },
 }
 
 /**

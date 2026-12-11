@@ -3,6 +3,9 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    export_csv: 'Export CSV', export_title: 'Export submissions', export_desc: 'Download form submissions as a CSV file (opens in Excel or Google Sheets).',
+    export_from: 'From', export_to: 'To', export_bad_range: 'The start date is after the end date', export_forms: 'Forms', export_all_forms: 'All forms',
+    export_cancel: 'Cancel', export_download: 'Download CSV', export_done: '{n} submissions exported', export_truncated: 'Only the newest {n} submissions were exported. Choose a shorter period for the rest.', export_failed: 'Could not export the submissions',
     default_name: 'Name',
     default_phone: 'WhatsApp number',
     default_email: 'Email',
@@ -139,6 +142,9 @@ export default defineMessages({
     no: 'No',
   },
   ar: {
+    export_csv: 'تصدير CSV', export_title: 'تصدير الإرسالات', export_desc: 'نزّل إرسالات النماذج كملف CSV (يُفتح في Excel أو Google Sheets).',
+    export_from: 'من', export_to: 'إلى', export_bad_range: 'تاريخ البداية بعد تاريخ النهاية', export_forms: 'النماذج', export_all_forms: 'كل النماذج',
+    export_cancel: 'إلغاء', export_download: 'تنزيل CSV', export_done: 'صُدّر {n} إرسال', export_truncated: 'صُدّرت أحدث {n} إرسالات فقط. اختر فترة أقصر لتصدير الباقي.', export_failed: 'تعذّر تصدير الإرسالات',
     default_name: 'الاسم',
     default_phone: 'رقم واتساب',
     default_email: 'البريد الإلكتروني',
@@ -275,6 +281,9 @@ export default defineMessages({
     no: 'لا',
   },
   fr: {
+    export_csv: 'Exporter en CSV', export_title: 'Exporter les envois', export_desc: 'Téléchargez les envois des formulaires en fichier CSV (s’ouvre dans Excel ou Google Sheets).',
+    export_from: 'Du', export_to: 'Au', export_bad_range: 'La date de début est après la date de fin', export_forms: 'Formulaires', export_all_forms: 'Tous les formulaires',
+    export_cancel: 'Annuler', export_download: 'Télécharger le CSV', export_done: '{n} envois exportés', export_truncated: 'Seuls les {n} envois les plus récents ont été exportés. Choisissez une période plus courte pour le reste.', export_failed: 'Impossible d’exporter les envois',
     default_name: 'Nom',
     default_phone: 'Numéro WhatsApp',
     default_email: 'E-mail',
@@ -411,6 +420,9 @@ export default defineMessages({
     no: 'Non',
   },
   tr: {
+    export_csv: 'CSV olarak dışa aktar', export_title: 'Gönderimleri dışa aktar', export_desc: 'Form gönderimlerini CSV dosyası olarak indirin (Excel veya Google Sheets ile açılır).',
+    export_from: 'Başlangıç', export_to: 'Bitiş', export_bad_range: 'Başlangıç tarihi bitiş tarihinden sonra', export_forms: 'Formlar', export_all_forms: 'Tüm formlar',
+    export_cancel: 'İptal', export_download: 'CSV indir', export_done: '{n} gönderim dışa aktarıldı', export_truncated: 'Yalnızca en yeni {n} gönderim dışa aktarıldı. Geri kalanı için daha kısa bir dönem seçin.', export_failed: 'Gönderimler dışa aktarılamadı',
     default_name: 'Ad',
     default_phone: 'WhatsApp numarası',
     default_email: 'E-posta',

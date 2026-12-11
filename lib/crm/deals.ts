@@ -638,11 +638,13 @@ export async function dealsForContact(ownerId: string, contactId: string): Promi
 }
 
 /** Number of deals (any status) per stage of the account, keyed by stage id (pipeline settings page). */
-export async function stageDealCounts(ownerId: string, stageIds: string[]): Promise<Record<string, number>> {
+export async function stageDealCounts(ownerId: string, stageIds: string[], opts: { scope?: RecordScope | null; branchScope?: string[] | null } = {}): Promise<Record<string, number>> {
   const db = supabaseAdmin()
   const out: Record<string, number> = {}
   await Promise.all(stageIds.slice(0, 200).map(async id => {
-    const { count, error } = await db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('stage_id', id)
+    let q = db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('stage_id', id)
+    q = applyBranch(applyScope(q, opts.scope, SCOPE_COLUMNS.deal), opts.branchScope ?? null, null)
+    const { count, error } = await q
     if (error) dbFail(error, 'count deals')
     out[id] = count || 0
   }))

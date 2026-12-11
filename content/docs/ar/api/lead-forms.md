@@ -167,6 +167,29 @@ POST /api/v1/lead-forms/{id}/submissions
 
 يجب أن تتضمن أرقام الهاتف رمز الدولة. يُتحقق من القيم مقابل النموذج تمامًا كما في الموقع.
 
+## تصدير الإرسالات (CSV)
+
+`GET /api/v1/lead-forms/export` — يحتاج `contacts:read`.
+
+| المعامل | الوصف |
+|---|---|
+| `forms` | اختياري. معرّفات النماذج مفصولة بفواصل (حتى 50). إن تُرك: كل نماذج الحساب |
+| `from`، `to` | اختياري. أيام بصيغة `YYYY-MM-DD` (بتوقيت UTC، شاملة الطرفين). حتى 366 يومًا لكل تصدير |
+| `format` | اختياري. `json` يُرجع `{ "submissions": [...], "truncated": false }` بدل الملف |
+
+```bash
+curl -H "X-API-Key: $WABEK_KEY" \
+  "https://waabek.com/api/v1/lead-forms/export?forms=8c1d…,4f0a…&from=2026-11-01&to=2026-11-30" -o leads.csv
+```
+
+`200 OK` مع `Content-Type: text/csv` (UTF-8 مع BOM ليعرض Excel العربية بشكل صحيح). الأحدث أولًا، حتى 20,000 صف؛ إن طابق أكثر يُضاف الترويسة `X-Export-Truncated: 1` — ضيّق التواريخ. يعطي `X-Export-Rows` عدد الصفوف.
+
+الأعمدة: `submitted_at` و`form` و`contact_name` و`contact_phone` و`contact_email` و`consent` و`welcome_status` و`page_url` و`referrer` ومفاتيح `utm_*`، ثم عمود لكل حقل في النموذج (باسم الحقل؛ الحقول المشتركة بين النماذج تتشارك عمودًا)، ثم `contact_id` و`deal_id` و`form_id`. الخلايا التي تبدأ بـ `=` أو `+` أو `-` أو `@` تُسبق بـ `'` كي لا تنفذها الجداول كصيغ.
+
+الأخطاء: `400 invalid_form` / `invalid_date` / `range_too_long` / `too_many_forms`، و`404 not_found` (معرّف نموذج ليس في حسابك).
+
+التصدير نفسه متاح في لوحة التحكم: **جمع العملاء → النماذج → تصدير CSV**.
+
 ## الأخطاء
 
 | الحالة | `code` | المعنى |

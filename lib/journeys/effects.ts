@@ -164,7 +164,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
           const gate = await sendGate(contact, false)
           if (gate) return gate
         }
-        const r = await runAdapter(def.adapter, { userId, journeyId: ctx.journeyId, enrolmentId: ctx.enrolmentId, contact, config })
+        const r = await runAdapter(def.adapter, { userId, journeyId: ctx.journeyId, enrolmentId: ctx.enrolmentId, nodeId: node.id, contact, config })
         if (r.ok) {
           if (def.sends) await recordSend(contact, node.id, { channel: def.sends })
           return { status: 'done', detail: r.detail }

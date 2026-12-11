@@ -7,6 +7,7 @@ import { useT } from '@/lib/i18n-local'
 import { SOCIAL_NETWORKS, type Block, type FormField } from '@/lib/journeys/landing-blocks'
 import messages from '@/locales/dashboard/journeys/landing'
 import { BLOCK_ICON } from './blockMeta'
+import { ImageField } from './ImageField'
 
 export interface Sources {
   products: Array<{ id: string; name: string; price: number; currency: string; image_url: string | null }>
@@ -28,6 +29,7 @@ export function BlockEditor({ block, open, onToggle, onChange, onMove, onDuplica
   const text = (k: string, label: string, opts: { dir?: 'ltr' | 'auto'; placeholder?: string; hint?: string; max?: number } = {}) => (
     <Field label={label} hint={opts.hint}><Input value={s(k)} disabled={dis} dir={opts.dir || 'auto'} placeholder={opts.placeholder} maxLength={opts.max || 300} onChange={e => set({ [k]: e.target.value })} /></Field>
   )
+  const image = (k: string, label: string) => <ImageField label={label} value={s(k)} disabled={dis} onChange={v => set({ [k]: v })} />
   const area = (k: string, label: string, max = 3000) => <Field label={label}><Textarea value={s(k)} disabled={dis} rows={4} dir="auto" maxLength={max} onChange={e => set({ [k]: e.target.value })} /></Field>
   const pickList = (k: string, items: Array<{ id: string; label: React.ReactNode }>, max: number, empty: string) => {
     const sel = (block[k] as string[]) || []
@@ -52,10 +54,10 @@ export function BlockEditor({ block, open, onToggle, onChange, onMove, onDuplica
 
   let body: React.ReactNode = null
   switch (block.type) {
-    case 'profile': body = <>{text('name', t('b_name'), { max: 80 })}{area('bio', t('b_bio'), 300)}{text('avatar_url', t('b_avatar'), { dir: 'ltr', placeholder: 'https://' })}</>; break
+    case 'profile': body = <>{text('name', t('b_name'), { max: 80 })}{area('bio', t('b_bio'), 300)}{image('avatar_url', t('b_avatar'))}</>; break
     case 'hero':
       body = <>
-        {text('title', t('b_title'), { max: 120 })}{area('subtitle', t('b_subtitle'), 300)}{text('image_url', t('b_image'), { dir: 'ltr', placeholder: 'https://', hint: t('b_image_hint') })}
+        {text('title', t('b_title'), { max: 120 })}{area('subtitle', t('b_subtitle'), 300)}{image('image_url', t('b_image'))}
         <div className="grid gap-3 sm:grid-cols-2">
           {text('cta_label', t('b_cta_label'), { max: 40 })}
           <Field label={t('b_cta_target')}><Select value={s('cta_target')} disabled={dis} onChange={e => set({ cta_target: e.target.value })}
@@ -65,7 +67,7 @@ export function BlockEditor({ block, open, onToggle, onChange, onMove, onDuplica
         {s('cta_target') === 'booking' && !sources.booking_path && <p className="rounded-xl bg-warning-bg p-3 text-xs text-warning">{t('booking_not_set')}</p>}
       </>; break
     case 'text': body = <>{text('heading', t('b_heading'), { max: 120 })}{area('body', t('b_body'))}</>; break
-    case 'image': body = <>{text('image_url', t('b_image'), { dir: 'ltr', placeholder: 'https://' })}{text('alt', t('b_alt'), { max: 160 })}{text('link', t('b_link'), { dir: 'ltr', placeholder: 'https://' })}</>; break
+    case 'image': body = <>{image('image_url', t('b_image'))}{text('alt', t('b_alt'), { max: 160 })}{text('link', t('b_link'), { dir: 'ltr', placeholder: 'https://' })}</>; break
     case 'products':
       body = <>
         {text('title', t('b_title'), { max: 120 })}

@@ -92,9 +92,19 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
   }, [])
 
   // ── Stats ────────────────────────────────────────────────────────────────
-  const stats = useQuery<{ version: number; nodes: Record<string, NodeStats>; totals: Record<string, number> }>(['journey-stats', journey.id, statsVersion],
+  const stats = useQuery<{ version: number; nodes: Record<string, NodeStats>; totals: Record<string, number>; email?: Record<string, NonNullable<NodeStats['email']>> }>(['journey-stats', journey.id, statsVersion],
     () => axios.get(`/api/journeys/${journey.id}/stats`, { params: { version: statsVersion } }).then(r => r.data),
     { enabled: showStats && statsVersion > 0, refetchInterval: 30_000, retry: false })
+
+  // Email steps carry sent / opened / clicked next to the flow counts.
+  const nodeStats = useMemo(() => {
+    if (!showStats || !stats.data) return null
+    const email = stats.data.email || {}
+    if (!Object.keys(email).length) return stats.data.nodes
+    const out: Record<string, NodeStats> = { ...stats.data.nodes }
+    for (const [id, e] of Object.entries(email)) out[id] = { ...(out[id] || { entered: 0, waiting: 0, converted: 0, exited: 0, failed: 0 }), email: e }
+    return out
+  }, [showStats, stats.data])
 
   // ── Validation (same rules as the server) ──────────────────────────────
   const check = useMemo(() => validateGraph(graph, { availableAdapters: new Set(options.adapters) }), [graph, options.adapters])
@@ -265,7 +275,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
         )}
         <div className="relative min-w-0 flex-1">
           <JourneyCanvas graph={graph} lists={options} selectedId={selected} readOnly={readOnly}
-            stats={showStats && stats.data ? stats.data.nodes : null} issues={issues} highlight={highlight}
+            stats={nodeStats} issues={issues} highlight={highlight}
             onSelect={id => { setSelected(id); if (id && window.innerWidth < 1024) setSheet('inspector') }}
             onChange={change} onDropType={(type, pos) => addNode(type, pos)} />
           {!graph.nodes.length && (

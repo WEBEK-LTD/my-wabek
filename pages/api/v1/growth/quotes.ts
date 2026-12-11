@@ -3,13 +3,16 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { v1Growth } from '@/lib/growth/v1'
 import { quoteLink, withLiveStatus, type QuoteRow } from '@/lib/growth/quotes'
 import { digits } from '@/lib/growth/core/loyalty-core'
+import { apiRecordScope, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 // GET /api/v1/growth/quotes?status=&phone=&limit= — quotes with their status and tracking (contacts:read).
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const g = await v1Growth(req, res, { feature: 'allow_quotes', permission: 'contacts:read', methods: ['GET'] })
   if (!g) return
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50))
-  let q = supabaseAdmin().from('quotes').select('*').eq('user_id', g.auth.userId).order('created_at', { ascending: false }).limit(limit)
+  // Member-scoped API keys see the member's quotes only (governance #99).
+  let q = applyScope(supabaseAdmin().from('quotes').select('*').eq('user_id', g.auth.userId), await apiRecordScope(g.auth), SCOPE_COLUMNS.quote)
+    .order('created_at', { ascending: false }).limit(limit)
   const phone = digits(req.query.phone)
   if (phone) q = q.eq('customer_phone', phone)
   const { data, error } = await q

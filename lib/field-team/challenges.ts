@@ -6,8 +6,8 @@
 //   csat           helpdesk_surveys CSAT answers in the period (agent_id)
 //   visits         field_visits finished in the period (rep_id)
 //   response_time  minutes to the first human reply (messages.meta.sent_by)
-// crm/reports (goals, commissions) is separate; when it lands, shared metric
-// definitions can be read through adapters.reportsMetricSamples().
+// deals_won / revenue are read from crm/reports (lib/reports/member-metrics.ts,
+// the definitions sales goals use) through adapters.reportsMetricSamples().
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { translate } from '@/lib/i18n-local'
 import codeTexts from '@/locales/dashboard/notification-codes'
@@ -57,7 +57,7 @@ export function membersOf(c: Pick<ChallengeRow, 'participants' | 'mode' | 'teams
 
 /** Data points for a metric in [from, to). */
 export async function metricSamples(db: DB, ownerId: string, metric: Metric, from: string, to: string, members: string[], currency: string | null): Promise<Sample[]> {
-  const shared = await reportsMetricSamples(db, { ownerId, metric, from, to, members })
+  const shared = await reportsMetricSamples(db, { ownerId, metric, from, to, members, currency })
   if (shared) return shared
   const out: Sample[] = []
   const page = async <T,>(build: (a: number, b: number) => PromiseLike<{ data: T[] | null; error: unknown }>, max = 20000): Promise<T[]> => {

@@ -83,6 +83,7 @@ export async function recordApiSend(db: DB, p: {
   const { data, error } = await db.from('email_mkt_single_sends').insert({
     user_id: p.ownerId, contact_id: p.contactId, email: p.email, subject: p.subject ? p.subject.slice(0, 300) : null,
     source: 'api', api_key_id: p.apiKeyId || null, provider_message_id: p.providerMessageId,
+    status: 'sent', sent_at: new Date().toISOString(),
   }).select('id').single()
   if (error) throw error
   return (data?.id as string) || null

@@ -113,5 +113,8 @@ export async function journeyStats(db: DB, userId: string, id: string, version: 
   const totals: Record<string, number> = {}
   const { data: byStatus } = await db.from('journey_enrolments').select('status').eq('journey_id', id).eq('version', version).limit(50000)
   for (const r of byStatus || []) totals[r.status as string] = (totals[r.status as string] || 0) + 1
-  return { version, nodes, totals }
+  // Email steps: sent / opened / clicked (email_mkt_single_sends, migration 335; {} before it).
+  const { journeyEmailStepStats } = await import('@/lib/email-marketing/server')
+  const email = await journeyEmailStepStats(db, userId, id, version)
+  return { version, nodes, totals, email }
 }
