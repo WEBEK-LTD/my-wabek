@@ -37,6 +37,8 @@ import { AdminPlanExtensionPortalFields } from '@/components/portal/AdminPlanFie
 import { AdminPlanJourneysFields } from '@/components/journeys/AdminPlanFields'
 import { PG_PLAN_FIELDS } from '@/lib/platform-growth/plan-fields'
 import { AdminPlanPlatformGrowthFields } from '@/components/platform-growth/AdminPlanFields'
+import { FIELD_PLAN_FIELDS } from '@/lib/field-team/plan-fields'
+import { AdminPlanFieldTeamFields } from '@/components/field-team/AdminPlanFields'
 
 export interface Plan {
   id: string
@@ -132,6 +134,7 @@ const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...EXT_PORTAL_PLAN_FIELDS] as const
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...JOURNEY_PLAN_FIELDS] as const
   'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...PG_PLAN_FIELDS] as const
+  'allow_commerce', 'allow_price_lists', ...GROWTH_PLAN_FIELDS, 'allow_crm_customers', 'allow_crm_dedupe', 'allow_lead_scoring', ...SUPPORT_PLAN_FIELDS, ...NH_PLAN_FIELDS, ...APPT_PLAN_FIELDS, ...FIELD_PLAN_FIELDS] as const
 
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
@@ -302,6 +305,7 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
         <AdminPlanExtensionPortalFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
         <AdminPlanJourneysFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
         <AdminPlanPlatformGrowthFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
+        <AdminPlanFieldTeamFields value={f as unknown as Record<string, unknown>} onChange={(k, v) => set(k as keyof Form, v as never)} />
 
         <section className="space-y-3">
           <h3 className="eyebrow">{t('featureBullets')}</h3>

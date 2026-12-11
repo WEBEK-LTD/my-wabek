@@ -11,6 +11,7 @@ import { onboardingPlanFrom } from '@/lib/onboarding/plan'
 import { automationPlanFrom } from '@/lib/crm-automation/plan-fields'
 import { ibPlanFrom } from '@/lib/insights/plan'
 import { journeyPlanFeatures } from '@/lib/journeys/plan'
+import { FIELD_PLAN_FIELDS } from '@/lib/field-team/plan-fields'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
@@ -71,6 +72,8 @@ const NO_PLAN_FEATURES: Features = {
   max_extension_devices: 0,
   // CRM journeys / sandbox / landing pages (migration 282)
   ...journeyPlanFeatures(null),
+  // Field team (migration 305)
+  ...Object.fromEntries(FIELD_PLAN_FIELDS.map(k => [k, k.startsWith('allow_') ? false : 0])),
 }
 
 function planFeatures(plan: Record<string, any>): Features {
@@ -133,6 +136,8 @@ function planFeatures(plan: Record<string, any>): Features {
     max_extension_devices: plan.max_extension_devices ?? 0,
     // CRM journeys / sandbox / landing pages (migration 282); unknown before it → locked
     ...journeyPlanFeatures(plan),
+    // Field team (migration 305); unknown before it is applied → locked
+    ...Object.fromEntries(FIELD_PLAN_FIELDS.map(k => [k, plan[k] ?? (k.startsWith('allow_') ? false : 0)])),
   }
 }
 

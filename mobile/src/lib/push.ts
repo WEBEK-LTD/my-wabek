@@ -98,6 +98,7 @@ export function routeForNotification(data: Record<string, unknown> | undefined):
     case 'support': return ticket ? `/support/${ticket}` : '/support'
     case 'admin_support': return ticket ? `/admin/ticket/${ticket}` : '/admin'
     case 'admin_users': return '/admin'
+    case 'challenges': return '/challenges'
     default: return null
   }
 }

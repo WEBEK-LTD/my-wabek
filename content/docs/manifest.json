@@ -162,6 +162,13 @@
           "file_en": "en/guides/appointments.md"
         },
         {
+          "slug": "guides/field-team",
+          "title_ar": "الفريق الميداني",
+          "title_en": "Field team",
+          "file_ar": "ar/guides/field-team.md",
+          "file_en": "en/guides/field-team.md"
+        },
+        {
           "slug": "guides/journeys",
           "title_ar": "رحلات العملاء",
           "title_en": "Customer journeys",
@@ -547,6 +554,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/field-team",
+          "title_ar": "الفريق الميداني",
+          "title_en": "Field team",
+          "file_ar": "ar/api/field-team.md",
+          "file_en": "en/api/field-team.md"
         },
         {
           "slug": "api/marketplace",

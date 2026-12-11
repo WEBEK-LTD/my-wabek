@@ -10,6 +10,7 @@ import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected }
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
+import { captureSharedLocation } from '@/lib/field-team/geo'
 import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { crmInbound } from '@/lib/crm-support/inbound'
@@ -237,6 +238,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: msgErr ? null : savedId, type: data.type || 'text', mediaUrl })
         // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
         await crmAutomationInbound({ ownerId: instance.user_id, instanceId, contactId, text: data.text || data.caption || null })
+        // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
+        if (data.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: data.location })
 
         // STOP / START keywords: record the choice, confirm once, no bot replies
         if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break

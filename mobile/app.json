@@ -17,7 +17,9 @@
         "ITSAppUsesNonExemptEncryption": false,
         "LSApplicationQueriesSchemes": [
           "whatsapp"
-        ]
+        ],
+        "NSLocationWhenInUseUsageDescription": "WABEK uses your location to check in at customer visits and plan your route.",
+        "NSCameraUsageDescription": "WABEK lets you take photos during customer visits."
       },
       "entitlements": {}
     },
@@ -32,7 +34,10 @@
       "permissions": [
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -64,7 +69,13 @@
           "mode": "production"
         }
       ],
-      "expo-iap"
+      "expo-iap",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "WABEK uses your location to check in at customer visits and plan your route."
+        }
+      ]
     ],
     "extra": {
       "apiUrl": "https://waabek.com",

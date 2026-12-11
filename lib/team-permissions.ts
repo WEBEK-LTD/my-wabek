@@ -39,6 +39,7 @@ export const PERM_GROUPS = [
   'portal',       // Customer portal settings, Chrome extension devices
   'journeys',     // CRM journeys: journey builder, sandbox / test mode, landing pages & link-in-bio
   'apps',         // Apps marketplace installs + the "WABEK saved you" report (crm/platform-growth)
+  'field_team',   // Field team: kiosk tablets, warranty labels, business cards, map & visits, challenges
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -285,3 +286,9 @@ Object.assign(HREF_GROUPS, {
 } satisfies Record<string, PermGroup>)
 // The affiliate program pays the account owner personally.
 OWNER_ONLY_HREFS.push('/dashboard/affiliate')
+// ── Field team (kiosk, warranty labels, business cards, map & visits, challenges) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/field': 'field_team',
+} satisfies Record<string, PermGroup>)
+PRESET_MAPS.support.field_team = 'edit'
+PRESET_MAPS.marketing.field_team = 'view'

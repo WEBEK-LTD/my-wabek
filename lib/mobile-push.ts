@@ -33,6 +33,8 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'no_reply' | 'lead_assigned' | 'automation_notify' | 'team_chat'
   // own delivery: new stops for a courier (onlyUserId) / a failed delivery for the team
   | 'delivery_assigned' | 'delivery_failed'
+  // field team challenges (lib/field-team/challenges.ts) — text in vars per locale
+  | 'challenge'
 
 type Vars = Record<string, string | number>
 
@@ -61,6 +63,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     team_chat: { title: '{by}', body: '{preview}' },
     delivery_assigned: { title: 'New delivery stops', body: '{count} stop(s) were added to your route.' },
     delivery_failed: { title: 'Delivery #{number} failed', body: '{courier} could not deliver it.' },
+    challenge: { title: '{title_en}', body: '{body_en}' },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -83,6 +86,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     team_chat: { title: '{by}', body: '{preview}' },
     delivery_assigned: { title: 'توصيلات جديدة', body: 'أُضيف {count} توصيل إلى مسارك.' },
     delivery_failed: { title: 'فشل توصيل الطلب رقم {number}', body: 'لم يتمكن {courier} من التوصيل.' },
+    challenge: { title: '{title_ar}', body: '{body_ar}' },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -105,6 +109,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     team_chat: { title: '{by}', body: '{preview}' },
     delivery_assigned: { title: 'Nouvelles livraisons', body: '{count} arrêt(s) ajouté(s) à votre tournée.' },
     delivery_failed: { title: 'Échec de la livraison n°{number}', body: '{courier} n’a pas pu livrer.' },
+    challenge: { title: '{title_fr}', body: '{body_fr}' },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -127,6 +132,7 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     team_chat: { title: '{by}', body: '{preview}' },
     delivery_assigned: { title: 'Yeni teslimatlar', body: 'Rotanıza {count} teslimat eklendi.' },
     delivery_failed: { title: '#{number} teslimatı başarısız', body: '{courier} teslim edemedi.' },
+    challenge: { title: '{title_tr}', body: '{body_tr}' },
   },
 }
 
@@ -155,6 +161,7 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   // The courier may have no dashboard sections at all (onlyUserId targets them).
   delivery_assigned: null,
   delivery_failed: 'delivery',
+  challenge: 'field_team',
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -179,6 +186,7 @@ const ROUTE: Record<MobilePushKind, string> = {
   team_chat: 'inbox',
   delivery_assigned: 'delivery_job',
   delivery_failed: 'delivery_failed',
+  challenge: 'challenges',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -202,6 +210,7 @@ const PREF: Record<MobilePushKind, string> = {
   team_chat: 'messages',
   delivery_assigned: 'tasks',
   delivery_failed: 'tasks',
+  challenge: 'tasks',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))

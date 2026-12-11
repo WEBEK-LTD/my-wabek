@@ -15,6 +15,7 @@ import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
 import { v4 as uuidv4 } from 'uuid'
 import { crmInbound } from '@/lib/crm-support/inbound'
 import { aiInboundObserve } from '@/lib/ai-crm/inbound'
+import { captureSharedLocation } from '@/lib/field-team/geo'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 import { queuePhoto } from '@/lib/insights/photo'
@@ -205,6 +206,8 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: inserted.id, type: resolvedType, mediaUrl })
   // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
   await crmAutomationInbound({ ownerId: instance.user_id, instanceId: instance.id, contactId, text: msg.text, fromAd: !!msg.referral })
+  // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
+  if (msg.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: msg.location })
 
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return

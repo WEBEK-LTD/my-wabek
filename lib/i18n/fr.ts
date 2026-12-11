@@ -638,6 +638,17 @@ const fr: Record<string, string> = {
   admin_marketplace: "Revue de la marketplace",
   admin_academy: "Académie",
   admin_trial: "Essai gratuit",
+  // Équipe terrain (crm/field-team)
+  sub_field_kiosks: 'Tablettes boutique',
+  sub_field_labels: 'Étiquettes de garantie',
+  sub_field_cards: 'Cartes de visite',
+  sub_field_map: 'Carte clients et visites',
+  sub_field_challenges: 'Challenges d’équipe',
+  feature_allow_kiosk: 'Mode tablette boutique (kiosque)',
+  feature_allow_warranty_labels: 'Étiquettes de garantie QR',
+  feature_allow_business_cards: 'Cartes de visite numériques',
+  feature_allow_field_map: 'Carte clients, tournées et visites',
+  feature_allow_team_challenges: 'Challenges d’équipe et récompenses',
 }
 
 export default fr

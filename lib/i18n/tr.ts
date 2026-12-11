@@ -638,6 +638,17 @@ const tr: Record<string, string> = {
   admin_marketplace: "Pazar incelemesi",
   admin_academy: "Akademi",
   admin_trial: "Ücretsiz deneme",
+  // Saha ekibi (crm/field-team)
+  sub_field_kiosks: 'Mağaza tabletleri',
+  sub_field_labels: 'Garanti etiketleri',
+  sub_field_cards: 'Kartvizitler',
+  sub_field_map: 'Müşteri haritası ve ziyaretler',
+  sub_field_challenges: 'Ekip yarışmaları',
+  feature_allow_kiosk: 'Mağaza tableti (kiosk) modu',
+  feature_allow_warranty_labels: 'Garanti QR etiketleri',
+  feature_allow_business_cards: 'Dijital kartvizitler',
+  feature_allow_field_map: 'Müşteri haritası, rotalar ve ziyaretler',
+  feature_allow_team_challenges: 'Ekip yarışmaları ve ödüller',
 }
 
 export default tr

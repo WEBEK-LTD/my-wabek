@@ -1,0 +1,14 @@
+{
+  "name": "WABEK shop tablet",
+  "short_name": "Kiosk",
+  "start_url": "/kiosk",
+  "scope": "/kiosk",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#04282C",
+  "theme_color": "#04282C",
+  "icons": [
+    { "src": "/brand/logo-mark-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

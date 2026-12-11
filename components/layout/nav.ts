@@ -143,6 +143,12 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/journeys', labelKey: 'sub_journeys', feature: 'allow_journeys' },
       { href: '/dashboard/sandbox', labelKey: 'sub_sandbox', feature: 'allow_flow_sandbox' },
       { href: '/dashboard/landing-pages', labelKey: 'sub_landing_pages', feature: 'allow_landing_pages' },
+      // Field team (crm/field-team)
+      { href: '/dashboard/field/map', labelKey: 'sub_field_map', feature: 'allow_field_map' },
+      { href: '/dashboard/field/cards', labelKey: 'sub_field_cards', feature: 'allow_business_cards' },
+      { href: '/dashboard/field/kiosks', labelKey: 'sub_field_kiosks', feature: 'allow_kiosk' },
+      { href: '/dashboard/field/warranty-labels', labelKey: 'sub_field_labels', feature: 'allow_warranty_labels' },
+      { href: '/dashboard/field/challenges', labelKey: 'sub_field_challenges', feature: 'allow_team_challenges' },
     ],
   },
   {
