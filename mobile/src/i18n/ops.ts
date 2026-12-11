@@ -52,7 +52,7 @@ const en = {
   calls_stat_minutes: 'Minutes',
   calls_stat_booked: 'Booked',
   calls_stat_handoff: 'Handed off',
-  calls_stat_avg: 'Average length',
+  calls_stat_avg: 'Avg. call',
   calls_f_all: 'All',
   calls_f_callbacks: 'Callbacks',
   calls_f_voicemail: 'Voicemail',
