@@ -102,7 +102,7 @@ export function UsageMeter({ label, used, cap, cost }: { label: string; used: nu
         <span className="text-sm font-medium text-ink">{label}</span>
         <span className="tabular text-sm text-muted">{cap < 0 ? t('usage_unlimited', { used: fmtNumber(used) }) : t('usage_of', { used: fmtNumber(used), cap: fmtNumber(cap) })}</span>
       </div>
-      {cap >= 0 && <ProgressBar value={cap === 0 ? 100 : pct} max={100} size="sm" tone={pct >= 100 || cap === 0 ? 'danger' : pct >= 80 ? 'warning' : 'gradient'} label={label} />}
+      {cap >= 0 && <ProgressBar value={cap === 0 ? 100 : pct} max={100} size="sm" tone={pct >= 100 || cap === 0 ? 'danger' : pct >= 80 ? 'warning' : 'gradient'} aria-label={label} valueText={`${pct}%`} />}
       <span className="text-xs text-muted">{t('usage_cost', { amount: usd(cost) })}</span>
     </div>
   )

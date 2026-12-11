@@ -8,7 +8,7 @@ import toast from 'react-hot-toast'
 import {
   BoltIcon, CheckCircleIcon, ExclamationTriangleIcon, KeyIcon, PowerIcon, ServerStackIcon, ShieldCheckIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Field, Input, Modal, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, Checkbox, ConfirmDialog, Field, Input, Modal, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/voice-video/common'
 import { CRED_FIELDS, VOICE_PROVIDERS, VIDEO_PROVIDERS, type Provider } from '@/lib/voice-video/credentials-spec'
@@ -149,8 +149,9 @@ function LimitsCard({ feature, o }: { feature: Feature; o: VvOverview }) {
   const usage = feature === 'voice' ? o.usage!.minutes : o.usage!.videos
   return (
     <Card>
-      <CardHeader title={t('limits_title')} subtitle={t('limits_desc', { max: planMax < 0 ? t('unlimited') : fmtNumber(planMax) })} />
-      <div className="mt-4 flex flex-col gap-5">
+      <h2 className="text-base font-semibold text-ink">{t('limits_title')}</h2>
+      <p className="mt-1 text-sm leading-relaxed text-muted">{t('limits_desc', { max: planMax < 0 ? t('unlimited') : fmtNumber(planMax) })}</p>
+      <div className="mt-5 flex flex-col gap-5">
         <UsageMeter label={t(feature === 'voice' ? 'usage_minutes' : 'usage_videos')} used={usage.used} cap={usage.cap} cost={usage.cost} />
         <p className="text-xs text-muted">{t('usage_resets')}</p>
         {o.can_manage && (
@@ -224,13 +225,13 @@ function ProvidersCard({ feature, o }: { feature: Feature; o: VvOverview }) {
   })
   return (
     <Card padding="none">
-      <div className="px-5 pt-5 sm:px-6"><CardHeader title={t('providers_title')} subtitle={t('providers_desc')} /></div>
+      <div className="px-5 pt-5 sm:px-6"><h2 className="text-base font-semibold text-ink">{t('providers_title')}</h2><p className="mt-1 text-sm leading-relaxed text-muted">{t('providers_desc')}</p></div>
       <ul className="mt-4 divide-y divide-line-soft border-t border-line-soft">
         {list.map(p => {
           const c = creds.get(p)
           const tone = !c ? 'neutral' : c.status === 'ok' ? 'success' : c.status === 'error' ? 'danger' : 'warning'
           return (
-            <li key={p} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <li key={p} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-center md:justify-between sm:px-6">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink"><KeyIcon className="h-4 w-4" aria-hidden="true" /></span>
                 <div className="min-w-0">
@@ -288,13 +289,11 @@ export function SettingsPanel({ feature, o }: { feature: Feature; o: VvOverview 
   return (
     <div className="flex flex-col gap-4">
       <EnableCard feature={feature} o={o} />
-      <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
-        <ProvidersCard feature={feature} o={o} />
-        <div className="flex flex-col gap-4">
-          <LimitsCard feature={feature} o={o} />
-          <ServiceCard o={o} />
-        </div>
+      <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+        <LimitsCard feature={feature} o={o} />
+        <ServiceCard o={o} />
       </div>
+      <ProvidersCard feature={feature} o={o} />
     </div>
   )
 }
