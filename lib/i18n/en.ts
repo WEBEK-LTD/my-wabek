@@ -554,6 +554,13 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  // CRM journeys (crm/journeys)
+  sub_journeys: 'Journeys',
+  sub_sandbox: 'Test sandbox',
+  sub_landing_pages: 'Landing pages',
+  feature_allow_journeys: 'Customer journeys',
+  feature_allow_flow_sandbox: 'Test sandbox',
+  feature_allow_landing_pages: 'Landing pages & link-in-bio',
 }
 
 export default en

@@ -544,6 +544,13 @@ const fr: Record<string, string> = {
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',
+  // CRM journeys (crm/journeys)
+  sub_journeys: 'Parcours clients',
+  sub_sandbox: 'Bac à sable de test',
+  sub_landing_pages: "Pages d'atterrissage",
+  feature_allow_journeys: 'Parcours clients',
+  feature_allow_flow_sandbox: 'Bac à sable de test',
+  feature_allow_landing_pages: "Pages d'atterrissage et lien en bio",
 }
 
 export default fr

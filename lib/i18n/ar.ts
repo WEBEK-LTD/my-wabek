@@ -544,6 +544,13 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // CRM journeys (crm/journeys)
+  sub_journeys: 'رحلات العملاء',
+  sub_sandbox: 'بيئة الاختبار',
+  sub_landing_pages: 'صفحات الهبوط',
+  feature_allow_journeys: 'رحلات العملاء',
+  feature_allow_flow_sandbox: 'بيئة الاختبار',
+  feature_allow_landing_pages: 'صفحات الهبوط ورابط البايو',
 }
 
 export default ar

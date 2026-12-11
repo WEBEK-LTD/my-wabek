@@ -544,6 +544,13 @@ const tr: Record<string, string> = {
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
+  // CRM journeys (crm/journeys)
+  sub_journeys: 'Müşteri yolculukları',
+  sub_sandbox: 'Test alanı',
+  sub_landing_pages: 'Açılış sayfaları',
+  feature_allow_journeys: 'Müşteri yolculukları',
+  feature_allow_flow_sandbox: 'Test alanı',
+  feature_allow_landing_pages: 'Açılış sayfaları ve bio bağlantısı',
 }
 
 export default tr
