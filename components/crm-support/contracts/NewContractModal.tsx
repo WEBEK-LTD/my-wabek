@@ -5,7 +5,7 @@ import axios from 'axios'
 import { useQuery } from 'react-query'
 import toast from 'react-hot-toast'
 import { DocumentPlusIcon, PaperAirplaneIcon, PlusIcon, UserIcon, XMarkIcon } from '@heroicons/react/24/outline'
-import { Avatar, Button, Field, Input, Modal, Select, Spinner, Textarea } from '@/components/ui'
+import { Avatar, Button, Field, Input, Modal, Select, Spinner, Textarea, Floating } from '@/components/ui'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import { missingVariables, templateVariables } from '@/lib/crm-support/template'
@@ -39,6 +39,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
 
   // Reset when the dialog opens (props may be new objects on every render).
   const latest = useRef({ templates, presetContact, initialTemplateId })
+  const searchBox = useRef<HTMLDivElement>(null)
   latest.current = { templates, presetContact, initialTemplateId }
   useEffect(() => {
     if (!open) return
@@ -117,10 +118,10 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                   {!presetContact && <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('nc_contact')} onClick={() => setContact(null)} />}
                 </div>
               ) : (
-                <div className="relative">
+                <div ref={searchBox} className="relative">
                   <Input icon={UserIcon} value={search} placeholder={t('nc_contact_ph')} onChange={e => setSearch(e.target.value)} endAdornment={isFetching ? <Spinner className="h-4 w-4" /> : undefined} />
                   {debounced.length >= 2 && !!found?.length && (
-                    <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-card border border-line bg-surface p-1 shadow-lg">
+                    <Floating open anchor={searchBox} matchWidth gap={4} as="ul" className="max-h-60 overflow-y-auto rounded-card border border-line bg-surface p-1 shadow-lg">
                       {found.map(c => (
                         <li key={c.id}>
                           <button type="button" onClick={() => { setContact(c); setSearch('') }} className="flex w-full items-center gap-3 rounded-[10px] px-2.5 py-2 text-start hover:bg-surface-2">
@@ -132,7 +133,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                           </button>
                         </li>
                       ))}
-                    </ul>
+                    </Floating>
                   )}
                 </div>
               )}

@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import { PlusIcon } from '@heroicons/react/24/outline'
-import { SearchInput, Skeleton, cn } from '@/components/ui'
+import { SearchInput, Skeleton, cn, Floating } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/commerce/products'
 import { ProductThumb, useMoney } from './shared'
@@ -20,9 +20,10 @@ export function ProductPicker({ onPick, exclude = [], placeholder, autoFocus }: 
   const [debounced, setDebounced] = useState('')
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLElement>(null)
   useEffect(() => { const id = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(id) }, [q])
   useEffect(() => {
-    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node) && !listRef.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [])
@@ -34,7 +35,7 @@ export function ProductPicker({ onPick, exclude = [], placeholder, autoFocus }: 
     <div ref={box} className="relative">
       <SearchInput value={q} onChange={v => { setQ(v); setOpen(true) }} onFocus={() => setOpen(true)} placeholder={placeholder || t('picker_ph')} size="sm" autoFocus={autoFocus} aria-label={t('picker_ph')} />
       {open && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-card border border-line bg-surface p-1 shadow-dropdown" role="listbox">
+        <Floating open anchor={box} matchWidth gap={4} ref={listRef} className="max-h-72 overflow-y-auto rounded-card border border-line bg-surface p-1 shadow-dropdown" role="listbox">
           {isLoading && !data ? (
             <div className="space-y-2 p-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-10" />)}</div>
           ) : list.length === 0 ? (
@@ -58,7 +59,7 @@ export function ProductPicker({ onPick, exclude = [], placeholder, autoFocus }: 
               </button>
             )
           })}
-        </div>
+        </Floating>
       )}
     </div>
   )

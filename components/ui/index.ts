@@ -31,6 +31,7 @@ export { Modal, ConfirmDialog } from './Modal'
 export type { ModalProps, ConfirmDialogProps } from './Modal'
 export { Dropdown } from './Dropdown'
 export type { DropdownProps, DropdownItem } from './Dropdown'
+export { Floating, useFloatingPosition } from './Floating'
 export { Tooltip } from './Tooltip'
 export type { TooltipProps } from './Tooltip'
 

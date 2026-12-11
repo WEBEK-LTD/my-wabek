@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline'
-import { Avatar, Spinner, cn } from '@/components/ui'
+import { Avatar, Spinner, cn, Floating } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/deals/deals'
 import type { CrmContactRef } from '@/lib/crm/types'
@@ -22,11 +22,12 @@ export function ContactPicker({ value, onChange, disabled, id }: {
   const [active, setActive] = useState(0)
   const listId = useId()
   const wrap = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLElement>(null)
 
   useEffect(() => { const h = window.setTimeout(() => setDebounced(q), 250); return () => window.clearTimeout(h) }, [q])
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false) }
+    const close = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node) && !listRef.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
@@ -83,7 +84,7 @@ export function ContactPicker({ value, onChange, disabled, id }: {
       />
       {isFetching && open && <Spinner className="absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2" />}
       {open && (
-        <ul id={listId} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-64 overflow-y-auto rounded-card border border-line bg-surface p-1.5 shadow-dropdown">
+        <Floating open anchor={wrap} matchWidth gap={6} ref={listRef} as="ul" id={listId} role="listbox" className="max-h-64 overflow-y-auto rounded-card border border-line bg-surface p-1.5 shadow-dropdown">
           {results.length === 0 && !isFetching && <li className="px-3 py-4 text-center text-sm text-muted">{t('contact_search_empty')}</li>}
           {results.map((c, i) => (
             <li key={c.id} id={`${listId}-${i}`} role="option" aria-selected={i === active}
@@ -97,7 +98,7 @@ export function ContactPicker({ value, onChange, disabled, id }: {
               </span>
             </li>
           ))}
-        </ul>
+        </Floating>
       )}
     </div>
   )
