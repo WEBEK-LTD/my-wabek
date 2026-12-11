@@ -3,9 +3,9 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
-    page_title: 'Google reviews',
+    page_title: 'Google review monitoring',
     eyebrow: 'Channels',
-    title: 'Google reviews',
+    title: 'Google review monitoring',
     description: 'See every review of your Google Business Profile as it arrives, answer it from here, and turn unhappy reviews into support tickets.',
     sync_now: 'Sync now',
     syncing: 'Syncing…',
@@ -109,7 +109,7 @@ export default defineMessages({
     req_received: 'Google reviews received',
     req_attributed: 'Matched to a request',
     req_unavailable: 'Review requests are not available on this account.',
-    req_open: 'Open Review requests',
+    req_open: 'Open review requests',
     settings: 'Alerts & tickets',
     s_alerts: 'Alert me about new reviews',
     s_alerts_desc: 'A notification in WABEK for each new review.',
@@ -141,9 +141,9 @@ export default defineMessages({
     retry: 'Try again',
   },
   ar: {
-    page_title: 'مراجعات Google',
+    page_title: 'متابعة مراجعات Google',
     eyebrow: 'القنوات',
-    title: 'مراجعات Google',
+    title: 'متابعة مراجعات Google',
     description: 'تابع كل مراجعة على ملفك التجاري في Google فور وصولها، ورد عليها من هنا، وحوّل المراجعات السلبية إلى تذاكر دعم.',
     sync_now: 'مزامنة الآن',
     syncing: 'جارٍ المزامنة…',
@@ -271,9 +271,9 @@ export default defineMessages({
     retry: 'إعادة المحاولة',
   },
   fr: {
-    page_title: 'Avis Google',
+    page_title: 'Suivi des avis Google',
     eyebrow: 'Canaux',
-    title: 'Avis Google',
+    title: 'Suivi des avis Google',
     description: 'Voyez chaque avis de votre fiche Google Business Profile dès son arrivée, répondez depuis WABEK et transformez les avis négatifs en tickets de support.',
     sync_now: 'Synchroniser',
     syncing: 'Synchronisation…',
@@ -401,9 +401,9 @@ export default defineMessages({
     retry: 'Réessayer',
   },
   tr: {
-    page_title: 'Google yorumları',
+    page_title: 'Google yorum takibi',
     eyebrow: 'Kanallar',
-    title: 'Google yorumları',
+    title: 'Google yorum takibi',
     description: 'Google İşletme Profilinizdeki her yorumu geldiği anda görün, buradan yanıtlayın ve olumsuz yorumları destek taleplerine dönüştürün.',
     sync_now: 'Şimdi eşitle',
     syncing: 'Eşitleniyor…',
