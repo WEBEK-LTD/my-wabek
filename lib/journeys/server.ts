@@ -7,6 +7,7 @@ import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { journeyAccess, type JourneyAccess } from './plan'
 import { DEFAULT_ACCOUNT_SETTINGS, DEFAULT_JOURNEY_SETTINGS, type JourneyAccountSettings, type JourneySettings } from './types'
+import './wire' // connects the other areas' journey adapters (channels, sequences) on the server
 
 export type DB = ReturnType<typeof supabaseAdmin>
 

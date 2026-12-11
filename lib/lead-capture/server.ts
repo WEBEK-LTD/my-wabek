@@ -317,6 +317,15 @@ export async function submitLead(db: DB, form: FormRow, input: SubmitInput): Pro
     welcome = await sendWelcome(db, form, { consent: input.consent, phone: r.contact.phone, name: r.contact.name, contactId })
     await db.from('lead_form_submissions').update({ welcome_status: welcome }).eq('id', ins.id)
   }
+  // CRM journeys started by "form submitted" (and enrolments waiting for it). Never breaks the submission.
+  if (contactId) {
+    try {
+      const { fireJourneyEvent } = await import('@/lib/journeys/runtime')
+      await fireJourneyEvent(userId, { type: 'form_submitted', data: { form_id: form.id, form: form.name, submission_id: ins.id } }, { contactId })
+    } catch (e) {
+      console.warn('[lead-capture] journey event failed:', (e as Error)?.message)
+    }
+  }
   return { ok: true, submissionId: ins.id, contactId, dealId, welcome }
 }
 

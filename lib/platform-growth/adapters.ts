@@ -1,13 +1,17 @@
-// Adapters to wave-B features that are being built on other branches.
+// Adapters to wave-B features that were built on other branches.
 //
 //   crm/governance (migrations 240–249) — audit log + consent records.
 //
-// Until that branch is merged these are no-ops that only log at debug level,
-// so platform-growth code can already call them at the right places
-// (marketplace scope consent on install, uninstall, admin review decisions).
-// The coordinator wires them to the governance API during integration: replace
-// the bodies below, keep the signatures.
-
+// Wired to lib/governance/audit.ts audit(). Governance stores events only
+// while the account's plan includes the audit log (allow_audit_log) and never
+// throws; the adapters additionally swallow any error so a governance failure
+// can never break an install / uninstall / review. Modules are loaded lazily
+// so platform-growth code (and its tests) do not pull governance in at import.
+//
+// Marketplace scope consent is the ACCOUNT's decision to grant an app API
+// scopes, not a contact's privacy consent, so it is stored as an audit event
+// (entity 'consent', action grant / withdraw) rather than in consent_records
+// (the per-contact PDPL / KVKK consent log shown in the privacy center).
 export interface ConsentRecord {
   /** Account owner the consent belongs to. */
   accountId: string
@@ -30,12 +34,38 @@ export interface AuditRecord {
   details?: Record<string, unknown>
 }
 
-/** Records a consent decision (governance consent log). No-op until crm/governance lands. */
-export async function recordConsent(_c: ConsentRecord): Promise<void> {
-  // wired by the coordinator to crm/governance
+/** Records a consent decision (governance audit trail, entity 'consent'). */
+export async function recordConsent(c: ConsentRecord): Promise<void> {
+  try {
+    const { audit } = await import('@/lib/governance/audit')
+    await audit(null, { userId: c.accountId, actualUserId: c.actorId, email: '' }, c.accountId, {
+      action: c.granted ? 'grant' : 'withdraw',
+      entity_type: 'consent',
+      entity_id: c.subject.id,
+      summary: `${c.purpose}: ${c.subject.name || c.subject.type}${c.scopes.length ? ` (${c.scopes.join(', ')})` : ''}`,
+      after: { purpose: c.purpose, scopes: c.scopes, subject: c.subject, granted: c.granted },
+    })
+  } catch (e) {
+    console.warn('[platform-growth] governance consent failed:', (e as Error)?.message)
+  }
 }
 
-/** Writes an audit-log entry (governance audit). No-op until crm/governance lands. */
-export async function recordAudit(_a: AuditRecord): Promise<void> {
-  // wired by the coordinator to crm/governance
+/**
+ * Writes an audit-log entry (governance audit). Governance events belong to an
+ * account, so platform-admin actions without one (accountId null, e.g.
+ * marketplace review decisions) are not stored there.
+ */
+export async function recordAudit(a: AuditRecord): Promise<void> {
+  if (!a.accountId) return
+  try {
+    const { audit } = await import('@/lib/governance/audit')
+    await audit(null, a.actorId ? { userId: a.accountId, actualUserId: a.actorId, email: '' } : null, a.accountId, {
+      action: a.action,
+      entity_type: a.resource,
+      entity_id: a.resourceId ?? null,
+      after: a.details ?? null,
+    })
+  } catch (e) {
+    console.warn('[platform-growth] governance audit failed:', (e as Error)?.message)
+  }
 }
