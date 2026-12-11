@@ -147,3 +147,36 @@ export function signServiceAccountJwt(sa: ServiceAccount, scope: string, nowSec 
   signer.update(`${header}.${payload}`)
   return `${header}.${payload}.${signer.sign(sa.private_key).toString('base64url')}`
 }
+
+export interface JobInput { name: string; dataset: Dataset; spreadsheet_id: string; sheet_name: string; schedule: Schedule; is_active: boolean; connection_id: string }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Validates a create (partial = false) or update body. Errors are field names. */
+export function validateJobInput(b: Record<string, unknown>, partial: boolean): { ok: true; values: Partial<JobInput> } | { ok: false; field: string } {
+  const v: Partial<JobInput> = {}
+  const has = (k: string) => b[k] !== undefined
+  if (!partial || has('name')) {
+    const n = String(b.name ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120)
+    if (!n) return { ok: false, field: 'name' }
+    v.name = n
+  }
+  if (!partial || has('dataset')) { if (!isDataset(b.dataset)) return { ok: false, field: 'dataset' }; v.dataset = b.dataset }
+  if (!partial || has('spreadsheet')) {
+    const id = parseSpreadsheetId(b.spreadsheet)
+    if (!id) return { ok: false, field: 'spreadsheet' }
+    v.spreadsheet_id = id
+  }
+  if (!partial || has('sheet_name')) {
+    const s = cleanSheetName(b.sheet_name)
+    if (!s) return { ok: false, field: 'sheet_name' }
+    v.sheet_name = s
+  }
+  if (!partial || has('schedule')) { if (!isSchedule(b.schedule)) return { ok: false, field: 'schedule' }; v.schedule = b.schedule }
+  if (has('is_active')) { if (typeof b.is_active !== 'boolean') return { ok: false, field: 'is_active' }; v.is_active = b.is_active }
+  if (!partial || has('connection_id')) {
+    if (typeof b.connection_id !== 'string' || !UUID_RE.test(b.connection_id)) return { ok: false, field: 'connection_id' }
+    v.connection_id = b.connection_id
+  }
+  return { ok: true, values: v }
+}
