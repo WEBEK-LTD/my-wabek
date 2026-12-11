@@ -183,7 +183,7 @@ function Orders({ rows, brand }: { rows: Row[]; brand: string }) {
             <div className="flex flex-wrap items-start gap-3 px-4 py-4 sm:px-5">
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-ink">{t('order_n', { n: o.number ?? '—' })}</p>
-                <p className="text-xs text-muted">{fmtDate(o.created_at)} · {t('items_n', { n: fmtNumber(o.items.length) })}</p>
+                <p className="text-xs text-muted">{fmtDate(o.created_at)} · {(o.items.length === 1 ? t('items_one') : t('items_n', { n: fmtNumber(o.items.length) }))}</p>
               </div>
               <div className="text-end">
                 <p className="font-bold tabular-nums text-ink">{money(o.total, o.currency)}</p>
