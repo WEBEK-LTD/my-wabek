@@ -19,12 +19,12 @@ export const CHANNEL_ICON: Record<Channel, React.ElementType> = {
 
 /** Tint (background + text) per channel, readable in both themes. */
 export const CHANNEL_TINT: Record<Channel, string> = {
-  whatsapp: 'bg-[#25D366]/12 text-[#128C4B] dark:bg-[#25D366]/15 dark:text-[#5EE29A]',
-  instagram: 'bg-[#E1306C]/10 text-[#C1275B] dark:bg-[#E1306C]/18 dark:text-[#FF8FB5]',
-  messenger: 'bg-[#0A7CFF]/10 text-[#0A66D6] dark:bg-[#0A7CFF]/18 dark:text-[#7DB8FF]',
-  telegram: 'bg-[#229ED9]/12 text-[#1A7FB0] dark:bg-[#229ED9]/18 dark:text-[#7CCBF2]',
-  sms: 'bg-[#F59E0B]/12 text-[#B45309] dark:bg-[#F59E0B]/16 dark:text-[#FBC56B]',
-  email: 'bg-[#7C5CFF]/10 text-[#5B3FD6] dark:bg-[#7C5CFF]/18 dark:text-[#B5A3FF]',
+  whatsapp: 'bg-[#25D366]/10 text-[#128C4B] dark:bg-[#25D366]/20 dark:text-[#5EE29A]',
+  instagram: 'bg-[#E1306C]/10 text-[#C1275B] dark:bg-[#E1306C]/20 dark:text-[#FF8FB5]',
+  messenger: 'bg-[#0A7CFF]/10 text-[#0A66D6] dark:bg-[#0A7CFF]/20 dark:text-[#7DB8FF]',
+  telegram: 'bg-[#229ED9]/10 text-[#1A7FB0] dark:bg-[#229ED9]/20 dark:text-[#7CCBF2]',
+  sms: 'bg-[#F59E0B]/10 text-[#B45309] dark:bg-[#F59E0B]/20 dark:text-[#FBC56B]',
+  email: 'bg-[#7C5CFF]/10 text-[#5B3FD6] dark:bg-[#7C5CFF]/20 dark:text-[#B5A3FF]',
 }
 
 export function channelLabelKey(c: Channel) {

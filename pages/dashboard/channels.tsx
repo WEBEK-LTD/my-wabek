@@ -27,7 +27,8 @@ interface Account {
 }
 interface Data { accounts: Account[]; usage: { used: number; max: number }; platform: { meta: boolean } }
 
-const ADDABLE: ExtraChannel[] = ['instagram', 'messenger', 'telegram', 'sms', 'email']
+/** Instagram and Messenger connect together through Facebook Login. */
+const ADDABLE = ['meta', 'telegram', 'sms', 'email'] as const
 const STATUS_TONE = { active: 'success', error: 'warning', disabled: 'neutral' } as const
 
 export default function ChannelsPage() {
@@ -91,15 +92,20 @@ export default function ChannelsPage() {
             {/* Add a channel */}
             <section aria-labelledby="add-title" className="flex flex-col gap-3">
               <h2 id="add-title" className="text-[17px] font-semibold text-ink">{t('add_title')}</h2>
-              <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
+              <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
                 {ADDABLE.map(ch => {
-                  const meta = ch === 'instagram' || ch === 'messenger'
+                  const meta = ch === 'meta'
                   const unavailable = meta && data && !data.platform.meta
                   return (
                     <Card key={ch} padding="none" className="flex flex-col">
                       <div className="flex flex-1 flex-col gap-3 p-5">
                         <div className="flex items-center gap-3">
-                          <ChannelTile channel={ch} size="lg" />
+                          {meta ? (
+                            <span className="flex -space-x-2 rtl:space-x-reverse">
+                              <span className="rounded-2xl bg-surface ring-2 ring-surface"><ChannelTile channel="instagram" size="lg" /></span>
+                              <span className="rounded-2xl bg-surface ring-2 ring-surface"><ChannelTile channel="messenger" size="lg" /></span>
+                            </span>
+                          ) : <ChannelTile channel={ch} size="lg" />}
                           <h3 className="text-base font-semibold text-ink">{t(`ch_${ch}`)}</h3>
                         </div>
                         <p className="text-[13px] leading-relaxed text-muted">{t(`d_${ch}`)}</p>

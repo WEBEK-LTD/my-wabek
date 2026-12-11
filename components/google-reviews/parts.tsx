@@ -358,7 +358,7 @@ export function TemplatesCard({ templates, canEdit }: { templates: GTemplate[]; 
   return (
     <Card padding="none">
       <SectionHeader title={t('templates')} subtitle={t('templates_sub')} icon={BookmarkIcon} tone="success"
-        action={canEdit ? <Button size="sm" variant="secondary" icon={PlusIcon} onClick={() => setEdit('new')}>{t('t_new')}</Button> : undefined} />
+        action={canEdit ? <Button size="icon-sm" variant="secondary" icon={PlusIcon} aria-label={t('t_new')} title={t('t_new')} onClick={() => setEdit('new')} /> : undefined} />
       {templates.length === 0 ? <p className="px-5 py-5 text-sm text-muted sm:px-6">{t('t_empty')}</p> : (
         <ul className="divide-y divide-line-soft">
           {templates.map(tp => (

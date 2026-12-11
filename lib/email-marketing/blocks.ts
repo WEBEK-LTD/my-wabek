@@ -211,11 +211,11 @@ export function renderEmail(blocks: Block[], o: RenderOptions): { html: string; 
     + `<body class="em-canvas" style="margin:0;padding:0;background:${p.canvas}">`
     + (preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">${escapeHtml(merge(preheader))}${'&#8199;&#65279;&#847; '.repeat(20)}</div>` : '')
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="em-canvas" style="background:${p.canvas}" dir="${dir}"><tr><td align="center" style="padding:24px 12px">`
-    + `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="em-card" style="width:600px;max-width:600px;background:${p.card};border-radius:16px;overflow:hidden">`
+    + `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="em-card" style="width:100%;max-width:600px;background:${p.card};border-radius:16px;overflow:hidden">`
     + `<tr><td style="height:6px;line-height:6px;font-size:0;background:${brand}">&nbsp;</td></tr><tr><td style="height:20px;line-height:20px;font-size:0">&nbsp;</td></tr>`
     + rows.join('')
     + `<tr><td style="height:12px;line-height:12px;font-size:0">&nbsp;</td></tr></table>`
-    + `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%">${footer}</table>`
+    + `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">${footer}</table>`
     + `</td></tr></table>`
     + (o.openPixelUrl ? `<img src="${escapeHtml(o.openPixelUrl)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : '')
     + `</body></html>`
