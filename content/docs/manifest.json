@@ -71,11 +71,32 @@
           "file_en": "en/guides/contacts.md"
         },
         {
+          "slug": "guides/crm-sales",
+          "title_ar": "الصفقات ومسارات المبيعات والمهام",
+          "title_en": "Deals, pipelines and tasks",
+          "file_ar": "ar/guides/crm-sales.md",
+          "file_en": "en/guides/crm-sales.md"
+        },
+        {
+          "slug": "guides/support-desk",
+          "title_ar": "مكتب الدعم: التذاكر وقاعدة المعرفة والعقود",
+          "title_en": "Support desk: tickets, knowledge base and contracts",
+          "file_ar": "ar/guides/support-desk.md",
+          "file_en": "en/guides/support-desk.md"
+        },
+        {
           "slug": "guides/campaigns",
           "title_ar": "الحملات",
           "title_en": "Campaigns",
           "file_ar": "ar/guides/campaigns.md",
           "file_en": "en/guides/campaigns.md"
+        },
+        {
+          "slug": "guides/growth",
+          "title_ar": "النمو: عروض الأسعار والولاء والإحالات واستعادة العملاء",
+          "title_en": "Growth: quotes, loyalty, referrals and win-back",
+          "file_ar": "ar/guides/growth.md",
+          "file_en": "en/guides/growth.md"
         },
         {
           "slug": "guides/chatbot",
@@ -113,6 +134,13 @@
           "file_en": "en/guides/link-tracking.md"
         },
         {
+          "slug": "guides/number-health",
+          "title_ar": "صحة الأرقام والإرسال الآمن",
+          "title_en": "Number health and safe sending",
+          "file_ar": "ar/guides/number-health.md",
+          "file_en": "en/guides/number-health.md"
+        },
+        {
           "slug": "guides/team-roles",
           "title_ar": "الفريق والصلاحيات",
           "title_en": "Team and roles",
@@ -146,6 +174,13 @@
           "title_en": "Billing",
           "file_ar": "ar/guides/billing.md",
           "file_en": "en/guides/billing.md"
+        },
+        {
+          "slug": "guides/platform-programmes",
+          "title_ar": "التسويق بالعمولة ومتجر التطبيقات والأكاديمية والتجربة المجانية",
+          "title_en": "Affiliates, apps marketplace, academy and trial",
+          "file_ar": "ar/guides/platform-programmes.md",
+          "file_en": "en/guides/platform-programmes.md"
         },
         {
           "slug": "guides/commerce",
@@ -300,6 +335,13 @@
           "title_en": "Reports, dashboards and goals",
           "file_ar": "ar/guides/reports.md",
           "file_en": "en/guides/reports.md"
+        },
+        {
+          "slug": "guides/b2b-insights",
+          "title_ar": "الشركات والفروع والكائنات المخصّصة والتحليلات",
+          "title_en": "Companies, branches, custom objects and insights",
+          "file_ar": "ar/guides/b2b-insights.md",
+          "file_en": "en/guides/b2b-insights.md"
         }
       ]
     },
