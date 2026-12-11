@@ -263,7 +263,7 @@ export async function webhookRows(db: Db, f: LogFilters, s: LogScope, limit = PA
 
 // ── Filter options ───────────────────────────────────────────────────────────
 export async function filterOptions(db: Db, s: LogScope): Promise<{ instances: { id: string; name: string; phone: string | null }[]; api_keys: { id: string; name: string }[] }> {
-  let iq = db.from('whatsapp_instances').select('id, name, phone_number').eq('user_id', s.ownerId).order('created_at', { ascending: true }).limit(100)
+  let iq = db.from('whatsapp_instances').select('id, name:display_name, phone_number').eq('user_id', s.ownerId).order('created_at', { ascending: true }).limit(100)
   if (s.instances) iq = iq.in('id', s.instances.length ? s.instances : [NONE])
   const [i, k] = await Promise.all([
     iq,
