@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         ])
         : [{ data: [] }, { data: [] }]
       return res.status(200).json({
-        allowed: gate.allowed, enabled: settings.enabled, quote, annual, free_for_annual: settings.free_for_annual,
+        allowed: gate.allowed, enabled: settings.enabled, quote, annual, free_for_annual: settings.free_for_annual, prices: settings.prices,
         limit: { max: gate.max, open: gate.open },
         projects: (projects || []).map(p => ({
           ...customerView(p),
@@ -46,7 +46,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!v.ok) return res.status(400).json({ error: 'Check the highlighted fields', code: 'invalid_fields', fields: v.fields })
       const lang = ['en', 'ar', 'fr', 'tr'].includes(String(req.body?.language)) ? String(req.body.language) : null
       const { data, error } = await db.from('migration_projects').insert({
-        ...v.value, user_id: user.userId, origin: 'app', language: lang, billing: quote.billing, price: quote.price, currency: quote.currency,
+        ...v.value, user_id: user.userId, origin: 'app', language: lang,
+        ...(() => { const q = quoteFor(settings, annual, v.value.data_size); return { billing: q.billing, price: q.price, currency: q.currency } })(),
         checklist: defaultChecklist(), created_by: user.actualUserId || null,
       }).select('*').single()
       if (error) throw error

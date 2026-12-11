@@ -34,7 +34,7 @@ END $$;
 
 -- Admin setting: price of the service and whether annual plans get it free.
 INSERT INTO public.system_settings (key, value)
-SELECT 'migration_service', '{"free_for_annual": true, "price": 149, "currency": "USD", "enabled": true}'::jsonb
+SELECT 'migration_service', '{"free_for_annual": true, "prices": {"lt_1k": 49, "1k_10k": 99, "10k_50k": 199}, "currency": "USD", "enabled": true}'::jsonb
 WHERE NOT EXISTS (SELECT 1 FROM public.system_settings WHERE key = 'migration_service');
 
 CREATE TABLE IF NOT EXISTS public.migration_projects (
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS public.migration_projects (
   language        text        CHECK (language IS NULL OR language IN ('en', 'ar', 'fr', 'tr')),
   status          text        NOT NULL DEFAULT 'requested'
                   CHECK (status IN ('requested', 'scheduled', 'in_progress', 'review', 'done', 'cancelled')),
-  billing         text        NOT NULL DEFAULT 'paid' CHECK (billing IN ('free_annual', 'free_admin', 'paid')),
+  billing         text        NOT NULL DEFAULT 'paid' CHECK (billing IN ('free_annual', 'free_admin', 'paid', 'quote')),
   price           numeric(10,2) NOT NULL DEFAULT 0,
   currency        text        NOT NULL DEFAULT 'USD',
   scheduled_at    timestamptz,

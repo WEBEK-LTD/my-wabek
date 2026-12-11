@@ -76,7 +76,8 @@ export function roleForPreset(preset: PermPreset, map: PermissionMap): MemberRol
 /** Members created before per-section permissions existed. */
 function legacyMap(role: MemberRoleName): PermissionMap {
   if (role === 'admin') return all('edit')
-  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', integrations: 'none' }
+  // Sensitive sections added later stay closed for legacy members until the owner grants them.
+  if (role === 'agent') return { ...all('view'), inbox: 'edit', contacts: 'edit', integrations: 'none', governance: 'none' }
   return PRESET_MAPS.viewer
 }
 

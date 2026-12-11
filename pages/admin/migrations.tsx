@@ -13,7 +13,7 @@ import { apiError } from '@/components/settings/Shared'
 import messages from '@/locales/dashboard/whitelabel-migrate/admin-migrations'
 import formMessages from '@/locales/dashboard/whitelabel-migrate/migration-form'
 import importerMessages from '@/locales/dashboard/whitelabel-migrate/importers'
-import { STATUSES, TRANSITIONS, type ChecklistItem, type MigrationStatus, type ServiceSettings } from '@/lib/migration/service'
+import { STATUSES, TRANSITIONS, type ChecklistItem, type MigrationStatus, type ServiceSettings, PRICED_SIZES } from '@/lib/migration/service'
 
 type Key = keyof typeof messages.en
 type FKey = keyof typeof formMessages.en
@@ -96,10 +96,18 @@ function SettingsCard({ initial, onSaved }: { initial: ServiceSettings; onSaved:
   return (
     <Card>
       <CardHeader icon={Cog6ToothIcon} title={t('settings')} />
-      <div className="mt-4 grid items-end gap-4 md:grid-cols-[1fr_1fr_160px_140px_auto]">
+      <div className="mt-4 grid items-end gap-4 md:grid-cols-2">
         <Switch checked={s.enabled} onChange={v => setS({ ...s, enabled: v })} label={t('enabled')} />
         <Switch checked={s.free_for_annual} onChange={v => setS({ ...s, free_for_annual: v })} label={t('free_for_annual')} description={t('free_for_annual_desc')} />
-        <Field label={t('price')}><Input type="number" dir="ltr" min={0} step="1" value={s.price} onChange={e => setS({ ...s, price: Math.max(0, Number(e.target.value) || 0) })} /></Field>
+      </div>
+      <p className="mt-5 text-sm font-medium text-ink">{t('price')}</p>
+      <p className="mt-0.5 text-xs text-muted">{t('price_by_size_hint')}</p>
+      <div className="mt-3 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_140px_auto]">
+        {PRICED_SIZES.map(k => (
+          <Field key={k} label={t(`price_${k}` as 'price_lt_1k')}>
+            <Input type="number" dir="ltr" min={0} step="1" value={s.prices[k]} onChange={e => setS({ ...s, prices: { ...s.prices, [k]: Math.max(0, Number(e.target.value) || 0) } })} />
+          </Field>
+        ))}
         <Field label={t('currency')}><Select value={s.currency} onChange={e => setS({ ...s, currency: e.target.value })} options={CURRENCIES.map(c => ({ value: c, label: c }))} /></Field>
         <Button onClick={save} loading={busy}>{t('save_settings')}</Button>
       </div>
@@ -189,7 +197,7 @@ function ProjectModal({ id, onClose, onChanged }: { id: string | null; onClose: 
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t('move_to')}><Select value={f.status} onChange={e => setF({ ...f, status: e.target.value })} options={next.map(s => ({ value: s, label: tf(`st_${s}` as FKey) }))} /></Field>
                 <Field label={t('scheduled_at')}><Input type="datetime-local" dir="ltr" value={f.scheduled_at} onChange={e => setF({ ...f, scheduled_at: e.target.value })} /></Field>
-                <Field label={t('billing')}><Select value={f.billing} onChange={e => setF({ ...f, billing: e.target.value })} options={['paid', 'free_annual', 'free_admin'].map(b => ({ value: b, label: tf(`billing_${b}` as FKey) }))} /></Field>
+                <Field label={t('billing')}><Select value={f.billing} onChange={e => setF({ ...f, billing: e.target.value })} options={['paid', 'quote', 'free_annual', 'free_admin'].map(b => ({ value: b, label: tf(`billing_${b}` as FKey) }))} /></Field>
                 <Field label={t('price_field')}><Input type="number" dir="ltr" min={0} disabled={f.billing !== 'paid'} value={f.price} endAdornment={<span className="text-xs text-muted">{p.currency}</span>} onChange={e => setF({ ...f, price: Math.max(0, Number(e.target.value) || 0) })} /></Field>
               </div>
               <Field label={t('customer_note')}><Textarea rows={3} maxLength={2000} value={f.customer_note} onChange={e => setF({ ...f, customer_note: e.target.value })} /></Field>

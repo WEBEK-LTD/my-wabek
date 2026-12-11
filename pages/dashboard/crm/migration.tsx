@@ -173,7 +173,7 @@ function ProjectCard({ p, canEdit, onChanged, labels: { t, tf, ti, fmtDate, fmtD
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {p.record_types.map(r => <Badge key={r} size="sm" tone="neutral">{tf(`rt_${r}` as FKey)}</Badge>)}
-            <Badge size="sm" tone={p.billing === 'paid' ? 'warning' : 'success'}>{p.billing === 'paid' ? `${tf('billing_paid')} · ${money(Number(p.price), p.currency)}` : tf(`billing_${p.billing}` as FKey)}</Badge>
+            <Badge size="sm" tone={p.billing === 'paid' || p.billing === 'quote' ? 'warning' : 'success'}>{p.billing === 'paid' ? `${tf('billing_paid')} · ${money(Number(p.price), p.currency)}` : tf(`billing_${p.billing}` as FKey)}</Badge>
           </div>
         </div>
         <Badge tone={TONE[p.status] || 'neutral'} dot>{tf(`st_${p.status}` as FKey)}</Badge>

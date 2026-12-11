@@ -63,30 +63,57 @@ export const checklistProgress = (list: ChecklistItem[]) => {
   return { done: n.filter(i => i.done).length, total: n.length }
 }
 
-export interface ServiceSettings { enabled: boolean; free_for_annual: boolean; price: number; currency: string }
-export const DEFAULT_SETTINGS: ServiceSettings = { enabled: true, free_for_annual: true, price: 149, currency: 'USD' }
+/** Sizes with a list price; '50k_plus' is always quoted by the team. */
+export const PRICED_SIZES = ['lt_1k', '1k_10k', '10k_50k'] as const
+export type PricedSize = (typeof PRICED_SIZES)[number]
+export interface ServiceSettings {
+  enabled: boolean; free_for_annual: boolean
+  /** Price per data size (assisted migration on monthly plans). */
+  prices: Record<PricedSize, number>
+  /** Lowest list price ("from …"), derived from `prices`. */
+  price: number
+  currency: string
+}
+// Market check (Dec 2026): agencies charge thousands for full CRM moves, WhatsApp
+// platforms bundle onboarding; small-business tools price by record count.
+export const DEFAULT_PRICES: Record<PricedSize, number> = { lt_1k: 49, '1k_10k': 99, '10k_50k': 199 }
+export const DEFAULT_SETTINGS: ServiceSettings = { enabled: true, free_for_annual: true, prices: { ...DEFAULT_PRICES }, price: 49, currency: 'USD' }
+const money2 = (n: unknown, fallback: number) => { const v = Number(n); return Number.isFinite(v) && v >= 0 && v <= 100000 ? Math.round(v * 100) / 100 : fallback }
 
 export function parseSettings(raw: unknown): ServiceSettings {
   let v = raw
   if (typeof v === 'string') { try { v = JSON.parse(v) } catch { v = {} } }
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-  const price = Number(o.price)
+  const rawPrices = (o.prices && typeof o.prices === 'object' ? o.prices : {}) as Record<string, unknown>
+  const prices = Object.fromEntries(PRICED_SIZES.map(k => [k, money2(rawPrices[k], DEFAULT_PRICES[k])])) as Record<PricedSize, number>
   const currency = typeof o.currency === 'string' && /^[A-Z]{3}$/.test(o.currency) ? o.currency : DEFAULT_SETTINGS.currency
   return {
     enabled: o.enabled !== false,
     free_for_annual: o.free_for_annual === undefined ? DEFAULT_SETTINGS.free_for_annual : o.free_for_annual === true,
-    price: Number.isFinite(price) && price >= 0 && price <= 100000 ? Math.round(price * 100) / 100 : DEFAULT_SETTINGS.price,
+    prices,
+    price: Math.min(...PRICED_SIZES.map(k => prices[k])),
     currency,
   }
 }
 
-export type Billing = 'free_annual' | 'free_admin' | 'paid'
+export type Billing = 'free_annual' | 'free_admin' | 'paid' | 'quote'
 
-/** What a new project costs this account. `annual` = an active yearly subscription. */
-export function quoteFor(settings: ServiceSettings, annual: boolean): { billing: Billing; price: number; currency: string } {
+/** List price for a data size; null = the team sends a custom quote (50k+ records). */
+export function priceForSize(settings: ServiceSettings, size: DataSize | null | undefined): number | null {
+  if (size === '50k_plus') return null
+  return size && (PRICED_SIZES as readonly string[]).includes(size) ? settings.prices[size as PricedSize] : settings.price
+}
+
+/**
+ * What a new project costs this account. `annual` = an active yearly subscription.
+ * Without `size` it is the "from" quote shown before the form is filled in.
+ */
+export function quoteFor(settings: ServiceSettings, annual: boolean, size?: DataSize | null): { billing: Billing; price: number; currency: string } {
+  const list = priceForSize(settings, size)
+  if (list === null) return { billing: 'quote', price: 0, currency: settings.currency }
   if (annual && settings.free_for_annual) return { billing: 'free_annual', price: 0, currency: settings.currency }
-  if (settings.price <= 0) return { billing: 'free_admin', price: 0, currency: settings.currency }
-  return { billing: 'paid', price: settings.price, currency: settings.currency }
+  if (list <= 0) return { billing: 'free_admin', price: 0, currency: settings.currency }
+  return { billing: 'paid', price: list, currency: settings.currency }
 }
 
 export interface RequestInput {

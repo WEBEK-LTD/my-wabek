@@ -51,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (typeof b.customer_note === 'string') patch.customer_note = b.customer_note.trim().slice(0, 2000) || null
     if (typeof b.admin_note === 'string') patch.admin_note = b.admin_note.trim().slice(0, 4000) || null
-    if (['free_annual', 'free_admin', 'paid'].includes(String(b.billing))) {
+    if (['free_annual', 'free_admin', 'paid', 'quote'].includes(String(b.billing))) {
       patch.billing = b.billing
       if (b.billing !== 'paid') patch.price = 0
     }
