@@ -58,7 +58,7 @@ export default defineMessages({
     r_no_answer: 'لا يرد', r_not_home: 'لا يوجد أحد في العنوان', r_wrong_address: 'عنوان خاطئ', r_refused: 'رفض العميل الاستلام',
     r_rescheduled: 'طلب العميل يومًا آخر', r_no_cash: 'لا يتوفر المبلغ مع العميل', r_damaged: 'المنتج تالف', r_other: 'سبب آخر',
     kind_commerce: 'طلب', kind_cod: 'دفع عند الاستلام',
-    order_ref: '#{ref}',
+    order_ref: '\u2066#{ref}\u2069',
     cod: 'تحصيل {amount}', prepaid: 'مدفوع مسبقًا',
     save: 'حفظ', saved: 'تم الحفظ', cancel: 'إلغاء', close: 'إغلاق', retry: 'أعد المحاولة', more: 'المزيد',
     error_generic: 'حدث خطأ. حاول مرة أخرى.',

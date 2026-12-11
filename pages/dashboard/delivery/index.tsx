@@ -27,10 +27,10 @@ interface Ready { kind: 'commerce' | 'cod'; id: string; ref: string; customer_na
 const ACTIVE = ['assigned', 'picked_up', 'on_the_way']
 
 function StopRow({ job, onOpen }: { job: Job; onOpen: () => void }) {
-  const { t, fmtDate } = useT(messages)
+  const { t, fmtDate, locale } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
-  const time = (v: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(v))
+  const time = (v: string) => new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(v))
   return (
     <li>
       <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-start transition hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-teal">
@@ -131,7 +131,7 @@ function AssignPanel({ couriers, date, canEdit, unassigned, onOpen }: { couriers
 }
 
 function BoardView({ s }: { s: SettingsResponse }) {
-  const { t, fmtNumber, fmtDate } = useT(messages)
+  const { t, fmtNumber, fmtDate, locale } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const errText = useDeliveryError()
@@ -183,11 +183,11 @@ function BoardView({ s }: { s: SettingsResponse }) {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map(i => <Card key={i}><Skeleton lines={2} /></Card>)}</div>
       ) : q.isError || !data || !st ? <Card><LoadError onRetry={() => q.refetch()} /></Card> : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard label={t('stat_total')} value={fmtNumber(st.total)} icon={MapPinIcon} sub={t('stat_total_sub', { n: fmtNumber(st.unassigned) })} subTone={st.unassigned ? 'warning' : 'muted'} />
             <StatCard label={t('stat_out')} value={fmtNumber(st.out)} icon={TruckIcon} sub={t('stat_out_sub', { n: fmtNumber(st.assigned) })} />
-            <StatCard label={t('stat_delivered')} value={fmtNumber(st.delivered)} icon={CheckCircleIcon} sub={t('stat_delivered_sub', { n: fmtNumber(st.failed) })} subTone={st.failed ? 'danger' : 'muted'} />
-            <StatCard label={t('stat_cash')} value={money(st.cash.collected, st.cash.currency)} icon={BanknotesIcon} sub={t('stat_cash_sub', { due: money(st.cash.due, st.cash.currency) })} />
+            <StatCard className="col-span-2 sm:col-span-1" label={t('stat_delivered')} value={fmtNumber(st.delivered)} icon={CheckCircleIcon} sub={t('stat_delivered_sub', { n: fmtNumber(st.failed) })} subTone={st.failed ? 'danger' : 'muted'} />
+            <StatCard className="col-span-2 sm:col-span-1" label={t('stat_cash')} value={money(st.cash.collected, st.cash.currency)} icon={BanknotesIcon} sub={t('stat_cash_sub', { due: money(st.cash.due, st.cash.currency) })} />
           </div>
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
             <div className="flex min-w-0 flex-col gap-5">
@@ -214,7 +214,7 @@ function BoardView({ s }: { s: SettingsResponse }) {
                           <Avatar name={c.name} size="sm" />
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-semibold text-ink" dir="auto">{c.name}</p>
-                            <p className="text-xs text-muted">{t('stops_n', { done: fmtNumber(done), total: fmtNumber(list.length) })}{c.last_seen_at ? ` · ${t('last_seen', { time: fmtDate(c.last_seen_at) === fmtDate(new Date()) ? new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(c.last_seen_at)) : fmtDate(c.last_seen_at) })}` : ''}</p>
+                            <p className="text-xs text-muted">{t('stops_n', { done: fmtNumber(done), total: fmtNumber(list.length) })}{c.last_seen_at ? ` · ${t('last_seen', { time: fmtDate(c.last_seen_at) === fmtDate(new Date()) ? new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(c.last_seen_at)) : fmtDate(c.last_seen_at) })}` : ''}</p>
                           </div>
                           {canEdit && open > 1 && <Button size="xs" variant="ghost" icon={ArrowsUpDownIcon} title={t('optimize_hint')} loading={optimize.isLoading && optimize.variables === c.id} onClick={() => optimize.mutate(c.id)}>{t('optimize')}</Button>}
                         </div>
