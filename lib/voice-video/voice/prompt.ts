@@ -11,7 +11,7 @@ export function speakable(s: string): string {
     .replace(/[*_#`>|~]/g, '')
     .replace(/\p{Extended_Pictographic}/gu, '')
     .replace(/\s+/g, ' ').trim()
-  const parts = (t.match(/[^.!?؟。]+[.!?؟。]?/g) || [t]).map(p => p.trim()).filter(Boolean)
+  const parts = (t.match(/[^.!?\u061F。]+[.!?\u061F。]?/g) || [t]).map(p => p.trim()).filter(Boolean)
   t = parts.slice(0, 3).join(' ').trim()
   return t.slice(0, 600)
 }

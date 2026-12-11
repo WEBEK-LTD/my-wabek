@@ -61,7 +61,7 @@ export function NumberEditor({ open, onClose, number, o, onSaved }: { open: bool
 
   const save = useMutation(async () => {
     const body: Record<string, unknown> = {
-      ...f, handoff_keywords: keywords.split(/[,،\n]/).map(s => s.trim()).filter(Boolean),
+      ...f, handoff_keywords: keywords.split(/[,\u060C\n]/).map(s => s.trim()).filter(Boolean),
       forward_number: f.forward_number || null, followup_template_name: f.followup_template_name || null,
       elevenlabs_voice_id: f.elevenlabs_voice_id || null, disclosure_text: f.disclosure_text || null,
     }

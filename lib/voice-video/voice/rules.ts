@@ -37,8 +37,8 @@ export function openingDecision(p: {
 }
 
 const norm = (s: string) => s.toLowerCase()
-  .replace(/[ً-ْـ]/g, '') // Arabic diacritics + tatweel
-  .replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+  .replace(/[\u064B-\u0652\u0640]/g, '') // Arabic diacritics + tatweel
+  .replace(/[\u0625\u0623\u0622]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064A')
   .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
 
 /** The caller asked for a person (one of the number's handoff keywords as a whole word / phrase). */
@@ -82,10 +82,10 @@ export function openingLine(lang: Lang, p: { business: string; disclosure?: stri
 /** A custom disclosure must still say it is an AI (and mention recording when on). */
 export function disclosureLooksValid(text: string, recording: boolean): boolean {
   const t = norm(text)
-  const ai = /\b(ai|a i|artificial|bot|robot|ia|yapay|zeka|zekâ|ذكاء|اصطناعي|الي|آلي|روبوت)\b/u.test(t) || /ذكاء|اصطناعي|yapay zek/u.test(t)
+  const ai = /\b(ai|a i|artificial|bot|robot|ia|yapay|zeka|zekâ|\u0630\u0643\u0627\u0621|\u0627\u0635\u0637\u0646\u0627\u0639\u064A|\u0627\u0644\u064A|\u0622\u0644\u064A|\u0631\u0648\u0628\u0648\u062A)\b/u.test(t) || /\u0630\u0643\u0627\u0621|\u0627\u0635\u0637\u0646\u0627\u0639\u064A|yapay zek/u.test(t)
   if (!ai) return false
   if (!recording) return true
-  return /(record|enregistr|kayd|kayıt|مسجل|تسجيل|مسجله)/u.test(t)
+  return /(record|enregistr|kayd|kayıt|\u0645\u0633\u062C\u0644|\u062A\u0633\u062C\u064A\u0644|\u0645\u0633\u062C\u0644\u0647)/u.test(t)
 }
 
 /** Plain summary when the AI is unavailable: the caller's first lines. */
@@ -97,7 +97,7 @@ export function fallbackSummary(transcript: TranscriptEntry[], max = 400): strin
 export const E164_RE = /^\+[1-9][0-9]{6,14}$/
 /** "+20 100 123 4567" / "00201001234567" → "+201001234567" or null. */
 export function toE164(raw: unknown): string | null {
-  let s = String(raw ?? '').replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[\s().-]/g, '')
+  let s = String(raw ?? '').replace(/[\u0660-\u0669]/g, c => String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'.indexOf(c))).replace(/[\s().-]/g, '')
   if (s.startsWith('00')) s = `+${s.slice(2)}`
   if (/^[1-9][0-9]{6,14}$/.test(s)) s = `+${s}`
   return E164_RE.test(s) ? s : null
