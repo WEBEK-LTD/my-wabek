@@ -466,6 +466,7 @@ const fr: Record<string, string> = {
   admin_settings: 'Paramètres',
   admin_platform: 'Paramètres de la plateforme',
   admin_system_whatsapp: 'WhatsApp système (OTP)',
+  admin_platform_keys: 'Clés de la plateforme',
   admin_ai: 'IA',
   admin_seo: 'SEO',
   admin_logs: 'Journaux',

@@ -3,6 +3,7 @@
 // ConnectorContext a provider module runs with. Server-only.
 import { randomBytes } from 'crypto'
 import { supabaseAdmin } from '../supabase'
+import { platformKeys } from '../platform-keys'
 import { getUserPlanOrThrow } from '../middleware'
 import { decryptSecret, encryptSecret } from '../secret-box'
 import { assertPublicUrl } from '../security'
@@ -124,24 +125,27 @@ export function publicConnection(row: ConnectionRow) {
   }
 }
 
-// ── OAuth app (env) ─────────────────────────────────────────────────────────
-export function oauthClientFor(def: ProviderDef): { clientId: string; clientSecret: string } | null {
+// ── OAuth app (platform keys: /admin/platform-keys, else env) ───────────────
+export async function oauthClientFor(def: ProviderDef): Promise<{ clientId: string; clientSecret: string } | null> {
   if (def.auth !== 'oauth' || !def.oauthEnv) return null
   const [idVar, secretVar] = def.oauthEnv
-  const clientId = process.env[idVar]
-  const clientSecret = process.env[secretVar]
+  const k = await platformKeys([idVar, secretVar])
+  const clientId = k[idVar]
+  const clientSecret = k[secretVar]
   return clientId && clientSecret ? { clientId, clientSecret } : null
 }
 
-/** Env values a provider may need at runtime (webhook secrets). */
-function platformValues(provider: ProviderId): Record<string, string> {
+/** Platform values a provider may need at runtime (webhook secrets; platform keys, else env). */
+async function platformValues(provider: ProviderId): Promise<Record<string, string>> {
   const names: Partial<Record<ProviderId, string[]>> = {
     salla: ['SALLA_WEBHOOK_SECRET'],
     zid: ['ZID_WEBHOOK_SECRET'],
     bosta: ['BOSTA_WEBHOOK_SECRET'],
   }
   const out: Record<string, string> = {}
-  for (const n of names[provider] || []) if (process.env[n]) out[n] = String(process.env[n])
+  const list = names[provider] || []
+  const k = list.length ? await platformKeys(list) : {} as Record<string, string>
+  for (const n of list) if (k[n]) out[n] = k[n]
   return out
 }
 
@@ -158,7 +162,7 @@ function httpFor(def: ProviderDef): HttpClient {
 }
 
 /** Build the runtime context for a stored connection; refreshed tokens are persisted. */
-export function contextFor(row: ConnectionRow, db: Db = supabaseAdmin()): ConnectorContext {
+export async function contextFor(row: ConnectionRow, db: Db = supabaseAdmin()): Promise<ConnectorContext> {
   const def = getProvider(row.provider)
   if (!def) throw new ConnectorError('unknown_provider', 'Unknown provider')
   const ctx: ConnectorContext = {
@@ -169,8 +173,8 @@ export function contextFor(row: ConnectionRow, db: Db = supabaseAdmin()): Connec
       webhook_url: `${(process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')}/api/integrations/hooks/${row.provider}/${row.webhook_token}`,
     },
     http: httpFor(def),
-    oauthClient: oauthClientFor(def) || undefined,
-    platform: platformValues(row.provider),
+    oauthClient: (await oauthClientFor(def)) || undefined,
+    platform: await platformValues(row.provider),
     onCredentials: async (next) => {
       const enc = encryptCredentials(row.id, next)
       row.credentials = enc

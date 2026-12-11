@@ -1,4 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
+import { platformKey } from '@/lib/platform-keys'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { GRAPH_SUBSCRIBE_BASE_URL } from '@/lib/whatsapp'
@@ -31,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'Invalid WhatsApp Business Account ID on this instance.' })
   }
   const subUrl = `${GRAPH_SUBSCRIBE_BASE_URL}/${instance.waba_id}/subscribed_apps`
-  const appId  = process.env.META_APP_ID || ''
+  const appId  = await platformKey('META_APP_ID')
 
   try {
     // 1. Check if already subscribed — re-subscribing returns #200 error

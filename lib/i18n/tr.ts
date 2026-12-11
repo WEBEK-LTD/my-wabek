@@ -466,6 +466,7 @@ const tr: Record<string, string> = {
   admin_settings: 'Ayarlar',
   admin_platform: 'Platform ayarları',
   admin_system_whatsapp: 'Sistem WhatsApp (OTP)',
+  admin_platform_keys: 'Platform anahtarları',
   admin_ai: 'Yapay zekâ',
   admin_seo: 'SEO',
   admin_logs: 'Kayıtlar',

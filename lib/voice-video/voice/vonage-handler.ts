@@ -56,7 +56,7 @@ export async function handleVonage(db: DB, req: NextApiRequest, rawBody: string,
       if (o.kind === 'unavailable') return { status: 200, ncco: [await spoken(b.line), ...(o.forward ? [connectPhone(o.forward, n.phone_number, vonageUrl(token, 'dial'))] : [])] }
       if (o.kind === 'forward') return { status: 200, ncco: [await spoken(b.line), connectPhone(o.to, n.phone_number, vonageUrl(token, 'dial'))] }
       if (o.kind === 'voicemail') return { status: 200, ncco: [await spoken(b.line), recordVoicemail(vonageUrl(token, 'voicemail'), 120)] }
-      const svc = voiceServiceConfig()
+      const svc = await voiceServiceConfig()
       if (n.mode === 'stream' && svc) return { status: 200, ncco: [await spoken(b.line), ...rec, websocketConnect(`${svc.wsUrl}/vonage`, n.phone_number, { call_id: b.call.id })] }
       // Disclosure first (no barge-in), then the recording starts.
       return { status: 200, ncco: [await spoken(b.line), ...rec, listen()] }

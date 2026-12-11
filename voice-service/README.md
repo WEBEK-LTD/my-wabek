@@ -40,8 +40,10 @@ Render jobs are kept in memory (6 h). After a restart the app's next poll gets
 | `RENDER_CONCURRENCY` | no | ffmpeg jobs at once, default 1 (raise with CPU) |
 | `FONT_LATIN`, `FONT_ARABIC` | no | override the overlay fonts |
 
-In the **app** (Netlify env): `VOICE_SERVICE_URL=https://<service host>` and the
-same `VOICE_SERVICE_SECRET`. The app derives `wss://` from the URL.
+In the **app**: `VOICE_SERVICE_URL=https://<service host>` and the same
+`VOICE_SERVICE_SECRET` — either in **Admin → Settings → Platform keys** (stored
+encrypted; the page can generate the secret and test `/health`) or as Netlify
+env vars (the dashboard value wins). The app derives `wss://` from the URL.
 
 Provider keys (Twilio, Vonage, Deepgram, ElevenLabs, HeyGen, D-ID, Synthesia)
 are **the accounts' own**, saved in the dashboard; the service gets the
@@ -54,8 +56,8 @@ stores them.
    `voice-service`** (it has its own `Dockerfile` and `railway.json`).
 2. Variables: `APP_URL`, `VOICE_SERVICE_SECRET`.
 3. Networking → generate a public domain (HTTPS; WebSockets work on it).
-4. Put `VOICE_SERVICE_URL` + `VOICE_SERVICE_SECRET` in the Netlify site env and
-   redeploy the app.
+4. Put `VOICE_SERVICE_URL` + `VOICE_SERVICE_SECRET` in Admin → Platform keys
+   (no redeploy needed), or in the Netlify site env and redeploy the app.
 5. Size: 1 vCPU / 1 GB handles ~20 concurrent calls or one 1080p render at a
    time; renders are CPU-bound — scale `RENDER_CONCURRENCY` with vCPUs.
 

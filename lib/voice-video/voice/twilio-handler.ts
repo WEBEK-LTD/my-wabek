@@ -64,7 +64,7 @@ export async function handleTwilio(db: DB, req: NextApiRequest, token: string, e
         return xml([{ verb: 'say', speech: await speech(b.line) }, { verb: 'record', action: twilioUrl(token, 'voicemail'), maxLength: 120, recordingStatusCallback: twilioUrl(token, 'recording') }, { verb: 'hangup' }])
       }
       if (n.mode === 'stream') {
-        const svc = voiceServiceConfig()
+        const svc = await voiceServiceConfig()
         if (svc) {
           return xml([{ verb: 'say', speech: await speech(b.line) }, ...(n.record_calls ? [{ verb: 'redirect', url: `${twilioUrl(token, 'begin')}?then=stream` } as Verb] : [streamVerb(svc.wsUrl, b.call.id)])])
         }
@@ -77,7 +77,7 @@ export async function handleTwilio(db: DB, req: NextApiRequest, token: string, e
       if (call && n.record_calls && !call.state?.recording_started) {
         if (await twilioStartRecording(creds, callSid, twilioUrl(token, 'recording'))) await markRecordingStarted(db, call)
       }
-      const svc = voiceServiceConfig()
+      const svc = await voiceServiceConfig()
       if (req.query.then === 'stream' && svc && call) return xml([streamVerb(svc.wsUrl, call.id)])
       return xml([await gather(null)])
     }

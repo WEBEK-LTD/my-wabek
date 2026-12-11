@@ -42,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!row || row.status === 'disconnected') return res.status(200).json({ ok: true, ignored: 'unknown_connection' })
 
   const input: WebhookInput = { headers: req.headers, rawBody: raw, query: req.query }
-  const ctx = contextFor(row, db)
+  const ctx = await contextFor(row, db)
   const store = STORE_CONNECTORS[def.id]
   const carrier = SHIPPING_CONNECTORS[def.id]
   try {

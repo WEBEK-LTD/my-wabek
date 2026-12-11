@@ -3,7 +3,7 @@
 //
 // OAuth 2.0 web-server flow (offline access, prompt=consent) with scope
 // https://www.googleapis.com/auth/business.manage (+ openid email to show the
-// connected Google account). Platform env vars (a Google Cloud OAuth client of
+// connected Google account). Platform keys (/admin/platform-keys, else env; a Google Cloud OAuth client of
 // WABEK with the Business Profile APIs enabled and API access approved):
 //   GOOGLE_BUSINESS_CLIENT_ID, GOOGLE_BUSINESS_CLIENT_SECRET
 // Redirect URI: <app>/api/google-reviews/callback
@@ -15,6 +15,7 @@
 //   reviews    GET https://mybusiness.googleapis.com/v4/{account}/{location}/reviews
 //   reply      PUT / DELETE https://mybusiness.googleapis.com/v4/{account}/{location}/reviews/{reviewId}/reply
 import axios from 'axios'
+import { platformKeys } from '@/lib/platform-keys'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
 import { formatAddress, needMorePages, type ApiReview } from './core'
@@ -27,15 +28,14 @@ const ACCOUNTS_API = 'https://mybusinessaccountmanagement.googleapis.com/v1'
 const INFO_API = 'https://mybusinessbusinessinformation.googleapis.com/v1'
 const V4_API = 'https://mybusiness.googleapis.com/v4' // verify: reviews are still served by the v4 API (not migrated to a v1 "reviews" API)
 
-export function gbpConfig(): { clientId: string; clientSecret: string } | null {
-  const clientId = process.env.GOOGLE_BUSINESS_CLIENT_ID || ''
-  const clientSecret = process.env.GOOGLE_BUSINESS_CLIENT_SECRET || ''
+export async function gbpConfig(): Promise<{ clientId: string; clientSecret: string } | null> {
+  const { GOOGLE_BUSINESS_CLIENT_ID: clientId, GOOGLE_BUSINESS_CLIENT_SECRET: clientSecret } = await platformKeys(['GOOGLE_BUSINESS_CLIENT_ID', 'GOOGLE_BUSINESS_CLIENT_SECRET'] as const)
   return clientId && clientSecret ? { clientId, clientSecret } : null
 }
 export const gbpRedirectUri = () => `${appBaseUrl()}/api/google-reviews/callback`
 
-export function gbpAuthUrl(state: string): string | null {
-  const cfg = gbpConfig()
+export async function gbpAuthUrl(state: string): Promise<string | null> {
+  const cfg = await gbpConfig()
   if (!cfg) return null
   const q = new URLSearchParams({
     client_id: cfg.clientId, redirect_uri: gbpRedirectUri(), response_type: 'code',
@@ -50,7 +50,7 @@ const openRefreshToken = (userId: string, stored: string | null | undefined) => 
 
 /** Authorization code → refresh token + the Google account's email. */
 export async function exchangeCode(code: string): Promise<{ refreshToken: string; email: string | null }> {
-  const cfg = gbpConfig()
+  const cfg = await gbpConfig()
   if (!cfg) throw new Error('google_not_configured')
   const { data } = await axios.post(TOKEN_URL, new URLSearchParams({
     code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: gbpRedirectUri(), grant_type: 'authorization_code',
@@ -70,7 +70,7 @@ const tokenCache = new Map<string, { token: string; exp: number }>()
 
 /** Access token for an account's connection; GoogleAuthError when the grant was revoked. */
 export async function accessToken(conn: { user_id: string; refresh_token: string | null }): Promise<string> {
-  const cfg = gbpConfig()
+  const cfg = await gbpConfig()
   if (!cfg) throw new Error('google_not_configured')
   const refresh = openRefreshToken(conn.user_id, conn.refresh_token)
   if (!refresh) throw new GoogleAuthError('no_refresh_token')

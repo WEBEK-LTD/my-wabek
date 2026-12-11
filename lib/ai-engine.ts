@@ -60,7 +60,7 @@ export interface AIClientConfig { provider: string; apiKey: string; baseURL: str
  * Provider / key / model for the AI features (auto-replies, AI test, reply
  * suggestions, support AI). The key saved in /admin/ai-settings wins, with the
  * admin's provider and optional `ai_model` setting; otherwise DEEPSEEK_API_KEY
- * from the environment. Server-side only: the key never leaves the server.
+ * (platform key: /admin/platform-keys, else the environment). Server-side only: the key never leaves the server.
  */
 export async function getAIConfig(): Promise<AIClientConfig | null> {
   const { getSetting } = await import('./settings')
@@ -72,7 +72,8 @@ export async function getAIConfig(): Promise<AIClientConfig | null> {
     const model = str(await getSetting('ai_model', '')) || p.defaultModel
     return { provider: AI_PROVIDERS[provider] ? provider : 'deepseek', apiKey: adminKey, baseURL: p.baseURL, model, source: 'admin' }
   }
-  const envKey = str(process.env.DEEPSEEK_API_KEY)
+  const { platformKey } = await import('./platform-keys')
+  const envKey = str(await platformKey('DEEPSEEK_API_KEY'))
   if (!envKey) return null
   return { provider: 'deepseek', apiKey: envKey, baseURL: AI_PROVIDERS.deepseek.baseURL, model: str(process.env.DEEPSEEK_MODEL) || AI_PROVIDERS.deepseek.defaultModel, source: 'env' }
 }

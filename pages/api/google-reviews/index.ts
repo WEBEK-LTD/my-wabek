@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('user_id', ownerId).order('name').limit(100)
       if (tErr) throw tErr
       if (!conn || !pub || !conn.location_name) {
-        return res.status(200).json({ configured: !!gbpConfig(), connection: pub, stats: null, summary: null, reviews: [], has_more: false, templates: templates || [] })
+        return res.status(200).json({ configured: !!(await gbpConfig()), connection: pub, stats: null, summary: null, reviews: [], has_more: false, templates: templates || [] })
       }
       const filter = parseFilter(req.query.filter)
       const page = Math.min(Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1), 200)
@@ -45,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         tickets = Object.fromEntries((t || []).map(x => [x.id as string, x.number as number]))
       }
       return res.status(200).json({
-        configured: !!gbpConfig(), connection: pub, stats, summary,
+        configured: !!(await gbpConfig()), connection: pub, stats, summary,
         reviews: (reviews || []).map(r => ({ ...r, ticket_number: r.ticket_id ? tickets[r.ticket_id] ?? null : null })),
         has_more: (count || 0) > page * PAGE, total: count || 0, templates: templates || [],
       })

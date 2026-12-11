@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const sc = STORE_CONNECTORS[row.provider]
       if (!sc?.registerWebhooks) return res.status(400).json({ error: 'This provider’s webhooks are set up on its side', code: 'not_supported' })
       try {
-        const r = await sc.registerWebhooks(contextFor(row, db), `${appBaseUrl()}/api/integrations/hooks/${row.provider}/${row.webhook_token}`)
+        const r = await sc.registerWebhooks(await contextFor(row, db), `${appBaseUrl()}/api/integrations/hooks/${row.provider}/${row.webhook_token}`)
         await logEvent(db, { userId: user.userId, connectionId: row.id, direction: 'out', event: 'webhooks.register', detail: r.registered.join(', ') })
         return res.status(200).json(r)
       } catch (e) {

@@ -11,6 +11,7 @@ import { supabaseAdmin } from './supabase'
 import { GRAPH_BASE_URL, GRAPH_SUBSCRIBE_BASE_URL } from './whatsapp'
 import { checkInstanceCreateAllowed } from './wa-smart-send'
 import { v4 as uuidv4 } from 'uuid'
+import { platformKeys } from './platform-keys'
 
 export const isGraphId = (v: unknown): v is string => typeof v === 'string' && /^\d{1,30}$/.test(v)
 
@@ -30,8 +31,7 @@ async function graphGet(path: string, token: string): Promise<{ ok: boolean; dat
  * granular_scopes), or null when the token is not valid for META_APP_ID.
  */
 export async function inspectMetaUserToken(token: string): Promise<{ wabaIds: string[] } | null> {
-  const appId = process.env.META_APP_ID
-  const appSecret = process.env.META_APP_SECRET
+  const { META_APP_ID: appId, META_APP_SECRET: appSecret } = await platformKeys(['META_APP_ID', 'META_APP_SECRET'] as const)
   if (!appId || !appSecret) return null
   try {
     const r = await fetch(`${GRAPH_BASE_URL}/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`, { signal: AbortSignal.timeout(8000) })

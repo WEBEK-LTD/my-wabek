@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
+import { platformKey } from '@/lib/platform-keys'
 import { requireAdmin } from '@/lib/auth'
 import { getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { isSeoLang, type SeoLang } from '@/lib/seo/config'
@@ -29,7 +30,7 @@ async function complete(system: string, prompt: string, maxTokens: number): Prom
     })
     return r.choices[0]?.message?.content?.trim() || ''
   }
-  const apiKey = process.env.ANTHROPIC_API_KEY
+  const apiKey = await platformKey('ANTHROPIC_API_KEY')
   if (!apiKey) throw Object.assign(new Error('AI is not configured'), { code: 'ai_not_configured' })
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',

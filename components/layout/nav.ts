@@ -269,6 +269,7 @@ export const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/settings', labelKey: 'admin_platform' },
       { href: '/admin/whatsapp', labelKey: 'admin_system_whatsapp' },
+      { href: '/admin/platform-keys', labelKey: 'admin_platform_keys' },
     ],
   },
   { id: 'ai', labelKey: 'admin_ai', icon: SparklesIcon, items: [{ href: '/admin/ai-settings', labelKey: 'admin_ai' }] },

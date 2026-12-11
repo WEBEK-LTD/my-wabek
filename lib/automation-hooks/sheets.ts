@@ -11,6 +11,7 @@
 // Credentials are sealed with lib/secret-box. Endpoints follow Google's
 // documented REST APIs (OAuth 2.0, Sheets API v4).
 import { supabaseAdmin } from '@/lib/supabase'
+import { platformKeys } from '@/lib/platform-keys'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
 import { getChPlan } from '@/lib/channels/plan'
@@ -41,15 +42,14 @@ export const publicConnection = (c: ConnectionRow) => ({ id: c.id, kind: c.kind,
 
 // ── OAuth (platform app) ──────────────────────────────────────────────────
 
-export function sheetsOAuthConfig(): { clientId: string; clientSecret: string } | null {
-  const clientId = process.env.GOOGLE_SHEETS_CLIENT_ID || ''
-  const clientSecret = process.env.GOOGLE_SHEETS_CLIENT_SECRET || ''
+export async function sheetsOAuthConfig(): Promise<{ clientId: string; clientSecret: string } | null> {
+  const { GOOGLE_SHEETS_CLIENT_ID: clientId, GOOGLE_SHEETS_CLIENT_SECRET: clientSecret } = await platformKeys(['GOOGLE_SHEETS_CLIENT_ID', 'GOOGLE_SHEETS_CLIENT_SECRET'] as const)
   return clientId && clientSecret ? { clientId, clientSecret } : null
 }
 export const sheetsRedirectUri = () => `${appBaseUrl()}/api/zapier/sheets/google/callback`
 
-export function sheetsAuthUrl(state: string): string | null {
-  const cfg = sheetsOAuthConfig()
+export async function sheetsAuthUrl(state: string): Promise<string | null> {
+  const cfg = await sheetsOAuthConfig()
   if (!cfg) return null
   const q = new URLSearchParams({
     client_id: cfg.clientId, redirect_uri: sheetsRedirectUri(), response_type: 'code',
@@ -68,7 +68,7 @@ async function postForm(url: string, form: Record<string, string>): Promise<{ st
 }
 
 export async function exchangeSheetsCode(code: string): Promise<{ refreshToken: string; email: string | null }> {
-  const cfg = sheetsOAuthConfig()
+  const cfg = await sheetsOAuthConfig()
   if (!cfg) throw new Error('google_not_configured')
   const r = await postForm(TOKEN_URL, { code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: sheetsRedirectUri(), grant_type: 'authorization_code' })
   const refresh = r.json.refresh_token
@@ -122,7 +122,7 @@ export async function accessTokenFor(c: ConnectionRow): Promise<string> {
   if (!cred) throw new Error('credentials_unreadable')
   let r: { status: number; json: Record<string, unknown> }
   if (c.kind === 'oauth') {
-    const cfg = sheetsOAuthConfig()
+    const cfg = await sheetsOAuthConfig()
     if (!cfg) throw new Error('google_not_configured')
     r = await postForm(TOKEN_URL, { client_id: cfg.clientId, client_secret: cfg.clientSecret, refresh_token: cred.refreshToken || '', grant_type: 'refresh_token' })
   } else {

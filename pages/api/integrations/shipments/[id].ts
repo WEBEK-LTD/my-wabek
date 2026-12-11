@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const row = await getConnection(user.userId, s.connection_id, db)
     if (!row || row.status === 'disconnected') return res.status(400).json({ error: 'The carrier is disconnected', code: 'not_found' })
-    const [t] = await SHIPPING_CONNECTORS[row.provider]!.track(contextFor(row, db), [s.tracking_number])
+    const [t] = await SHIPPING_CONNECTORS[row.provider]!.track(await contextFor(row, db), [s.tracking_number])
     if (t) await applyTracking(db, row, t)
     else await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('id', s.id)
     const { data } = await db.from('integration_shipments').select('*').eq('id', s.id).single()

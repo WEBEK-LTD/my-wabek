@@ -9,7 +9,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const ctx = await requireChannels(req, res, { area: 'integrations', feature: 'allow_google_sheets', write: true })
   if (!ctx) return
-  const url = sheetsAuthUrl(signState({ k: 'gsheets', u: ctx.ownerId, a: ctx.actorId }, 900))
+  const url = await sheetsAuthUrl(signState({ k: 'gsheets', u: ctx.ownerId, a: ctx.actorId }, 900))
   if (!url) return res.status(503).json({ error: 'Google sign-in is not configured on this server', code: 'google_not_configured' })
   return res.status(200).json({ url })
 }

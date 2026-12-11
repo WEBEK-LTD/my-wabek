@@ -25,7 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   if (!def || !spec || !state || state.p !== def.id) return back('oauth_error=invalid_state')
   if (req.query.error) return back(`oauth_error=${encodeURIComponent(String(req.query.error).slice(0, 40))}`, state.r)
-  const client = oauthClientFor(def)
+  const client = await oauthClientFor(def)
   if (!client) return back('oauth_error=oauth_not_configured', state.r)
   const db = supabaseAdmin()
   try {
@@ -66,7 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (sc?.registerWebhooks && def.webhooks === 'auto') {
       const { data: row } = await db.from('integration_connections').select('*').eq('id', id).single()
       try {
-        const r = await sc.registerWebhooks(contextFor(row as ConnectionRow, db), `${appBaseUrl()}/api/integrations/hooks/${def.id}/${(row as ConnectionRow).webhook_token}`)
+        const r = await sc.registerWebhooks(await contextFor(row as ConnectionRow, db), `${appBaseUrl()}/api/integrations/hooks/${def.id}/${(row as ConnectionRow).webhook_token}`)
         await logEvent(db, { userId: state.u, connectionId: id, direction: 'out', event: 'webhooks.register', detail: r.registered.join(', ') })
       } catch (e) {
         await logEvent(db, { userId: state.u, connectionId: id, direction: 'out', event: 'webhooks.register', status: 'error', detail: errorText(e) })

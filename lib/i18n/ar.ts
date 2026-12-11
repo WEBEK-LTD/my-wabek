@@ -466,6 +466,7 @@ const ar: Record<string, string> = {
   admin_settings: 'الإعدادات',
   admin_platform: 'إعدادات المنصة',
   admin_system_whatsapp: 'واتساب النظام (OTP)',
+  admin_platform_keys: 'مفاتيح المنصّة',
   admin_ai: 'الذكاء الاصطناعي',
   admin_seo: 'SEO',
   admin_logs: 'السجلات',

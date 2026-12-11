@@ -215,15 +215,18 @@ export async function getMessageTemplates(
   return data
 }
 
-export function verifyWebhook(
+/** Platform keys (dashboard /admin/platform-keys, else env) — loaded lazily, server only. */
+const pk = () => import('./platform-keys')
+
+export async function verifyWebhook(
   mode: string,
   token: string,
   challenge: string
-): string | null {
+): Promise<string | null> {
   // Fail closed: with no verify token configured, never echo the challenge.
-  const expected = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN
+  const expected = await (await pk()).platformKey('WHATSAPP_WEBHOOK_VERIFY_TOKEN')
   if (!expected) {
-    console.error('[whatsapp] WHATSAPP_WEBHOOK_VERIFY_TOKEN is not set — rejecting webhook verification')
+    console.error('[whatsapp] WHATSAPP_WEBHOOK_VERIFY_TOKEN is not set (admin platform keys or env) — rejecting webhook verification')
     return null
   }
   if (mode === 'subscribe' && safeEqual(token, expected) && typeof challenge === 'string') {
@@ -232,9 +235,9 @@ export function verifyWebhook(
   return null
 }
 
-/** App secrets that may sign Meta webhooks: META_APP_SECRET plus the comma-separated META_APP_SECRETS. */
-export function getMetaAppSecrets(): string[] {
-  const list = [process.env.META_APP_SECRET || '', ...(process.env.META_APP_SECRETS || '').split(',')]
+/** App secrets that may sign Meta webhooks: META_APP_SECRET (platform key) plus the comma-separated META_APP_SECRETS (env). */
+export async function getMetaAppSecrets(): Promise<string[]> {
+  const list = [await (await pk()).platformKey('META_APP_SECRET'), ...(process.env.META_APP_SECRETS || '').split(',')]
   return Array.from(new Set(list.map(s => s.trim()).filter(Boolean)))
 }
 
@@ -242,8 +245,8 @@ export function getMetaAppSecrets(): string[] {
  * Verify X-Hub-Signature-256 (HMAC-SHA256 of the RAW body with the app secret).
  * Returns 'valid', 'invalid', or 'unconfigured' (no app secret in env).
  */
-export function verifyMetaSignature(rawBody: Buffer, header: unknown): 'valid' | 'invalid' | 'unconfigured' {
-  const secrets = getMetaAppSecrets()
+export async function verifyMetaSignature(rawBody: Buffer, header: unknown): Promise<'valid' | 'invalid' | 'unconfigured'> {
+  const secrets = await getMetaAppSecrets()
   if (!secrets.length) return 'unconfigured'
   if (typeof header !== 'string' || !header.startsWith('sha256=')) return 'invalid'
   const received = header.slice(7).trim().toLowerCase()

@@ -14,6 +14,7 @@
 // <app>/api/appointments/google/callback). Refresh tokens are encrypted.
 // Endpoints follow Google's documented REST API (Calendar API v3).
 import axios from 'axios'
+import { platformKeys } from '@/lib/platform-keys'
 import { supabaseAdmin } from '@/lib/supabase'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
@@ -33,15 +34,14 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 const API = 'https://www.googleapis.com/calendar/v3'
 
-export function googleConfig(): { clientId: string; clientSecret: string } | null {
-  const clientId = process.env.GOOGLE_CALENDAR_CLIENT_ID || ''
-  const clientSecret = process.env.GOOGLE_CALENDAR_CLIENT_SECRET || ''
+export async function googleConfig(): Promise<{ clientId: string; clientSecret: string } | null> {
+  const { GOOGLE_CALENDAR_CLIENT_ID: clientId, GOOGLE_CALENDAR_CLIENT_SECRET: clientSecret } = await platformKeys(['GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET'] as const)
   return clientId && clientSecret ? { clientId, clientSecret } : null
 }
 export const googleRedirectUri = () => `${appBaseUrl()}/api/appointments/google/callback`
 
-export function googleAuthUrl(state: string): string | null {
-  const cfg = googleConfig()
+export async function googleAuthUrl(state: string): Promise<string | null> {
+  const cfg = await googleConfig()
   if (!cfg) return null
   const q = new URLSearchParams({
     client_id: cfg.clientId, redirect_uri: googleRedirectUri(), response_type: 'code',
@@ -56,7 +56,7 @@ const refreshTokenOf = (s: StaffG) => decryptSecret(s.google_refresh_token, aad(
 
 /** Authorization code → refresh token + the Google account's email. */
 export async function exchangeCode(code: string): Promise<{ refreshToken: string; email: string | null }> {
-  const cfg = googleConfig()
+  const cfg = await googleConfig()
   if (!cfg) throw new Error('google_not_configured')
   const { data } = await axios.post(TOKEN_URL, new URLSearchParams({
     code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: googleRedirectUri(), grant_type: 'authorization_code',
@@ -73,7 +73,7 @@ export async function exchangeCode(code: string): Promise<{ refreshToken: string
 const tokenCache = new Map<string, { token: string; exp: number }>()
 
 async function accessToken(staff: StaffG): Promise<string | null> {
-  const cfg = googleConfig()
+  const cfg = await googleConfig()
   const refresh = refreshTokenOf(staff)
   if (!cfg || !refresh) return null
   const hit = tokenCache.get(staff.id)
@@ -110,7 +110,7 @@ async function loadStaffG(db: DB, staffId: string | null): Promise<StaffG | null
 
 /** Insert / update the appointment in its staff member's calendar (cancelled → delete). */
 export async function pushToGoogle(db: DB, settings: SettingsLike, a: Appt): Promise<void> {
-  if (!googleConfig()) return
+  if (!(await googleConfig())) return
   if (a.status === 'cancelled') return removeFromGoogle(db, a)
   const staff = await loadStaffG(db, a.staff_id)
   if (!staff) return
@@ -145,7 +145,7 @@ export async function pushToGoogle(db: DB, settings: SettingsLike, a: Appt): Pro
 }
 
 export async function removeFromGoogle(db: DB, a: Appt): Promise<void> {
-  if (!googleConfig() || !a.google_event_id) return
+  if (!(await googleConfig()) || !a.google_event_id) return
   const staff = await loadStaffG(db, a.staff_id)
   if (!staff) return
   try {

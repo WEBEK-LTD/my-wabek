@@ -9,6 +9,7 @@
 // wa_flows.settings._endpoint of each flow on that number — there is no
 // per-number column for it (migration 212 is fixed).
 import { supabaseAdmin } from '@/lib/supabase'
+import { platformKey } from '@/lib/platform-keys'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
 import { resolveProvider, checkSendAllowed, isInWindow } from '@/lib/wa-smart-send'
@@ -214,7 +215,7 @@ export async function publishOnMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
       })
     }
     if (flow.kind === 'booking') {
-      await updateFlowMetadata(metaId as string, token, { endpointUri: endpointUrl(flow.id), applicationId: process.env.META_APP_ID || undefined })
+      await updateFlowMetadata(metaId as string, token, { endpointUri: endpointUrl(flow.id), applicationId: (await platformKey('META_APP_ID')) || undefined })
         .catch(e => console.warn('[wa-flows] endpoint metadata update:', (e as Error)?.message))
     }
     // Remember the Meta id right away (a later step failing must not orphan it).

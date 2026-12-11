@@ -1,5 +1,6 @@
 // Model access for the CRM AI features (server only). Uses the AI provider the
-// app already has — never a second configuration:
+// app already has — never a second configuration. The *_API_KEY / AI_STT_* values
+// are platform keys (/admin/platform-keys, else env — lib/platform-keys.ts):
 //
 //   text      1. Admin → AI settings key (DeepSeek / OpenAI, OpenAI-compatible) or DEEPSEEK_API_KEY
 //                 (lib/ai-engine getAIConfig)
@@ -13,6 +14,7 @@
 // Cost guards: every call has a hard output cap, a timeout and no retries
 // beyond one; inputs are budgeted by the callers (lib/ai-crm/safety.ts).
 import { getAIConfig, getAIClient } from '@/lib/ai-engine'
+import { platformKey, platformKeys } from '@/lib/platform-keys'
 import { DATA_RULES } from './safety'
 
 export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
@@ -43,7 +45,7 @@ async function anthropicModel(): Promise<string> {
 }
 
 export async function aiConfigured(): Promise<boolean> {
-  if (process.env.ANTHROPIC_API_KEY) return true
+  if (await platformKey('ANTHROPIC_API_KEY')) return true
   return !!(await getAIConfig().catch(() => null))
 }
 
@@ -67,7 +69,7 @@ export async function aiComplete(p: CompleteInput): Promise<CompleteOutput> {
     }
   }
 
-  const key = process.env.ANTHROPIC_API_KEY
+  const key = await platformKey('ANTHROPIC_API_KEY')
   if (!key) throw new AiUnavailable()
   const model = await anthropicModel()
   // Current Claude models always think; `effort: low` keeps it short and the
@@ -107,9 +109,10 @@ export async function sttProvider(): Promise<SttProvider | null> {
   const model = String(process.env.AI_STT_MODEL || '').trim() || 'whisper-1'
   const cfg = await getAIConfig().catch(() => null)
   if (cfg?.provider === 'openai') return { baseURL: cfg.baseURL, apiKey: cfg.apiKey, model }
-  if (process.env.OPENAI_API_KEY) return { baseURL: 'https://api.openai.com/v1', apiKey: process.env.OPENAI_API_KEY, model }
-  const base = String(process.env.AI_STT_BASE_URL || '').trim().replace(/\/+$/, '')
-  if (base && process.env.AI_STT_API_KEY && /^https:\/\//.test(base)) return { baseURL: base, apiKey: process.env.AI_STT_API_KEY, model }
+  const k = await platformKeys(['OPENAI_API_KEY', 'AI_STT_BASE_URL', 'AI_STT_API_KEY'] as const)
+  if (k.OPENAI_API_KEY) return { baseURL: 'https://api.openai.com/v1', apiKey: k.OPENAI_API_KEY, model }
+  const base = k.AI_STT_BASE_URL.replace(/\/+$/, '')
+  if (base && k.AI_STT_API_KEY && /^https:\/\//.test(base)) return { baseURL: base, apiKey: k.AI_STT_API_KEY, model }
   return null
 }
 
