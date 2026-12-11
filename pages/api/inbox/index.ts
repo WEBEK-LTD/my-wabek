@@ -7,6 +7,8 @@ import { unreadByConversation } from '@/lib/inbox-unread'
 import { v4 as uuidv4 } from 'uuid'
 import { isChannel } from '@/lib/channels/types'
 import { channelEnrichment } from '@/lib/channels/inbox'
+import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -42,11 +44,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    // Record scope (#99): restricted members see conversations assigned to
+    // them (or their team). Branch scope (#98): members assigned to branches
+    // see conversations of customers in those branches (contacts.branch_id;
+    // the contact embed becomes an inner join only then).
+    const [recScope, bScope] = await Promise.all([recordScopeFor(user), branchScope(db, ownerId, user)])
+
     // ── Build query ─────────────────────────────────────────────
     let query = db.from('conversation_assignments')
       .select(`
         *,
-        contacts(id, name, phone, tags),
+        contacts${bScope ? '!inner' : ''}(id, name, phone, tags, branch_id),
         assigned_user:assigned_to(id, name, email)
       `, { count: 'exact' })
       .eq('owner_id', ownerId)
@@ -59,6 +67,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       query = query.in('instance_id', allowedInstances)
     }
 
+    query = applyScope(query, recScope, SCOPE_COLUMNS.conversation)
+    if (bScope) query = applyBranch(query, bScope, null, 'contacts.branch_id')
     if (status !== 'all') query = query.eq('status', status)
     // assigned_to: a user id, 'me' (the signed-in person) or 'none' (unassigned)
     if (assigned_to === 'none') query = query.is('assigned_to', null)

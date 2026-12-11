@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getClientIp, hitRateLimit } from '@/lib/middleware'
 import { defaultChecklist, validateRequest, priceForSize } from '@/lib/migration/service'
 import { addEvent, dbError, loadSettings } from '@/lib/migration/server'
+import { notifyAdminsMigrationRequest } from '@/lib/migration/admin-notify'
 
 // POST /api/public/migration/request — the public /migrate page (no account yet).
 // The lead lands in the admin migration board (user_id null); the team links it
@@ -27,9 +28,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ...(() => { const p = priceForSize(settings, v.value.data_size); return p === null ? { billing: 'quote', price: 0 } : { billing: 'paid', price: p } })(),
       currency: settings.currency,
       checklist: defaultChecklist(), ip_hash: ipHash,
-    }).select('id').single()
+    }).select('id, billing, price, currency').single()
     if (error) throw error
     await addEvent(db, { project_id: data.id, user_id: null, kind: 'status', status: 'requested', actor: 'customer' })
+    await notifyAdminsMigrationRequest({ ...v.value, id: data.id, origin: 'public', billing: data.billing, price: Number(data.price) || 0, currency: data.currency })
     return res.status(201).json({ ok: true })
   } catch (e) {
     return dbError(res, e, 'public.request')

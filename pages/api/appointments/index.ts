@@ -4,6 +4,7 @@ import {
   appointmentOut, bookAppointment, check, ensureSettings, isUuid, requireScheduling, sendError, str,
 } from '@/lib/appointments/server'
 import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 /**
  * GET  /api/appointments?from=ISO&to=ISO&staff_id=&status=&q=   calendar range (max 62 days)
@@ -20,6 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       let q = db.from('appointments').select('*').eq('user_id', userId)
         .gte('starts_at', new Date(from).toISOString()).lt('starts_at', new Date(to).toISOString())
       if (isUuid(req.query.staff_id)) q = q.eq('staff_id', req.query.staff_id)
+      q = applyScope(q, await recordScopeFor(user), SCOPE_COLUMNS.appointment) // governance #99
       // &branch=<id>|none; members assigned to branches see their branches only (crm/insights-b2b)
       q = applyBranch(q, await branchScope(db, userId, user), isUuid(req.query.branch) || String(req.query.branch) === 'none' ? String(req.query.branch) : null)
       const statuses = String(req.query.status || '').split(',').filter(s => (ALL_STATUSES as readonly string[]).includes(s))

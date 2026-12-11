@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { logAction } from '@/lib/middleware'
 import { defaultChecklist, quoteFor, validateRequest } from '@/lib/migration/service'
 import { addEvent, customerView, dbError, hasAnnualPlan, loadSettings, migrationGate, planError } from '@/lib/migration/server'
+import { notifyAdminsMigrationRequest } from '@/lib/migration/admin-notify'
 
 // "We migrate you" (#130) — the account's migration projects.
 //   GET            → { allowed, enabled, quote, gate, projects: [… + events + imports] }
@@ -53,6 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (error) throw error
       await addEvent(db, { project_id: data.id, user_id: user.userId, kind: 'status', status: 'requested', actor: 'customer', actor_id: user.actualUserId || user.userId })
       await logAction({ userId: user.actualUserId || user.userId, action: 'migration_requested', resource: 'migration', details: { id: data.id, source: v.value.source_crm } })
+      await notifyAdminsMigrationRequest({ ...v.value, id: data.id, origin: 'app', billing: data.billing, price: Number(data.price) || 0, currency: data.currency })
       return res.status(201).json({ project: { ...customerView(data), events: [], imports: [] } })
     }
     return res.status(405).json({ error: 'Method not allowed' })

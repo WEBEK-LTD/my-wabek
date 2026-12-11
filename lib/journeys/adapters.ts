@@ -20,6 +20,8 @@ export interface AdapterCall {
   userId: string
   journeyId: string | null
   enrolmentId: string | null
+  /** The journey step (node id) running the adapter — per-step email tracking (crm/gaps). */
+  nodeId?: string | null
   contact: ContactSnap
   config: NodeConfig
   /** Sandbox runs never call adapters; this is always false here (kept for adapters that log). */

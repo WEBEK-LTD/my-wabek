@@ -9,6 +9,8 @@ import Papa from 'papaparse'
 import { applyContactFilter, orderContacts, parseContactFilter, scanContacts } from '@/lib/contacts-query'
 import { VAR_PREFIX, unescapeFormula } from '@/lib/contacts-export'
 import { recordContactSource } from '@/lib/crm/source'
+import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
 const createSchema = z.object({
   phone: z.string().min(5).max(64),
@@ -33,9 +35,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // created_at alone is not unique (an import inserts many rows with the same
     // timestamp), so `id` breaks ties and pages never overlap or skip rows.
-    const query = orderContacts(applyContactFilter(
+    // Record scope (#99) and branch scope (#98), as on the CRM customer list.
+    const [scope, bScope] = await Promise.all([recordScopeFor(user), branchScope(db, user.userId, user)])
+    const query = orderContacts(applyBranch(applyScope(applyContactFilter(
       db.from('contacts').select('*', { count: 'exact' }), user.userId, filter,
-    )).range(offset, offset + limitNum - 1)
+    ), scope, SCOPE_COLUMNS.contact), bScope, null)).range(offset, offset + limitNum - 1)
 
     const { data, error, count } = await query
     if (error) {

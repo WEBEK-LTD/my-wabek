@@ -20,7 +20,8 @@ const CODES = [
   'google_review_new', 'google_review_negative', 'ai_handoff', 'ai_review_pending', 'crm_no_reply',
   'crm_no_reply_escalated', 'crm_lead_assigned', 'crm_automation_notify', 'team_chat_mention', 'team_chat_dm',
   'delivery_assigned', 'delivery_failed', 'field_challenge_started', 'field_challenge_lead', 'field_challenge_ended',
-  'field_reward_pending', 'field_reward_approved', 'field_reward_rejected', 'vv_voice_usage', 'vv_video_usage'] as const
+  'field_reward_pending', 'field_reward_approved', 'field_reward_rejected', 'vv_voice_usage', 'vv_video_usage',
+  'ticket_customer_reply', 'delivery_cancelled', 'migration_request_new'] as const
 type Code = typeof CODES[number]
 
 function legacy(n: NotificationLike): { code: Code; params: Record<string, string> } | null {

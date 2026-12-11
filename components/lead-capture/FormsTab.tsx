@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ChatBubbleLeftEllipsisIcon, ClipboardDocumentIcon, DocumentTextIcon, EllipsisHorizontalIcon, FunnelIcon, InboxArrowDownIcon, PencilSquareIcon, PlusIcon, TrashIcon,
+  ArrowDownTrayIcon, ChatBubbleLeftEllipsisIcon, ClipboardDocumentIcon, DocumentTextIcon, EllipsisHorizontalIcon, FunnelIcon, InboxArrowDownIcon, PencilSquareIcon, PlusIcon, TrashIcon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, ConfirmDialog, Dropdown, EmptyState, Skeleton, Switch } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
@@ -13,6 +13,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/lead-capture/forms'
 import common from '@/locales/dashboard/lead-capture/common'
 import { OVERVIEW_KEY, copyText, formCode, useErrText, type LeadForm, type Overview } from './shared'
+import ExportDialog from './ExportDialog'
 
 export const FORMS_KEY = 'lead-capture-forms'
 
@@ -23,6 +24,7 @@ export default function FormsTab({ overview, canEdit }: { overview: Overview; ca
   const qc = useQueryClient()
   const q = useQuery<{ forms: LeadForm[]; limit: number; active: number }>(FORMS_KEY, () => axios.get('/api/lead-capture/forms').then(r => r.data), { retry: 1 })
   const [toDelete, setToDelete] = useState<LeadForm | null>(null)
+  const [exporting, setExporting] = useState(false)
   const pipelines = overview.pipelines || []
 
   const refresh = () => { qc.invalidateQueries(FORMS_KEY); qc.invalidateQueries(OVERVIEW_KEY) }
@@ -52,7 +54,10 @@ export default function FormsTab({ overview, canEdit }: { overview: Overview; ca
           <span className="font-medium text-ink">{limit < 0 ? t('usage_unlimited', { n: fmtNumber(active) }) : t('usage', { n: fmtNumber(active), max: fmtNumber(limit) })}</span>
           {full && <Badge tone="warning">{t('limit_reached')}</Badge>}
         </div>
-        {newBtn}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" icon={ArrowDownTrayIcon} onClick={() => setExporting(true)}>{t('export_csv')}</Button>
+          {newBtn}
+        </div>
       </div>
       <ul className="grid gap-3 lg:grid-cols-2">
         {forms.map(f => {
@@ -97,6 +102,7 @@ export default function FormsTab({ overview, canEdit }: { overview: Overview; ca
           )
         })}
       </ul>
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} forms={forms} />
       <ConfirmDialog destructive open={!!toDelete} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) remove.mutate(toDelete) }}
         title={t('delete_title')} description={t('delete_desc')} confirmLabel={t('delete')} loading={remove.isLoading} />
     </div>

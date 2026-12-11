@@ -9,6 +9,8 @@ import { createHmac, createVerify, timingSafeEqual } from 'crypto'
 export interface TrackToken {
   /** recipient id (campaign sends) */
   r?: string
+  /** single-send id (one email outside a campaign, e.g. a journey step; migration 335) */
+  s?: string
   /** owner id + email (test sends, no recipient row) */
   u?: string
   e?: string
@@ -37,10 +39,11 @@ export function verifyToken(token: unknown, key: Buffer): TrackToken | null {
     if (!p || typeof p !== 'object') return null
     const out: TrackToken = {}
     if (typeof p.r === 'string' && /^[0-9a-f-]{36}$/i.test(p.r)) out.r = p.r
+    if (typeof p.s === 'string' && /^[0-9a-f-]{36}$/i.test(p.s)) out.s = p.s
     if (typeof p.u === 'string' && /^[0-9a-f-]{36}$/i.test(p.u)) out.u = p.u
     if (typeof p.e === 'string' && p.e.length <= 254) out.e = p.e
     if (Number.isInteger(p.i) && p.i >= 0 && p.i < 200) out.i = p.i
-    return out.r || (out.u && out.e) ? out : null
+    return out.r || out.s || (out.u && out.e) ? out : null
   } catch { return null }
 }
 

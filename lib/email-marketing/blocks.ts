@@ -12,7 +12,7 @@ export type Align = 'start' | 'center' | 'end'
 
 export type Block =
   | { id: string; type: 'heading'; text: string; level: 1 | 2; align: Align }
-  | { id: string; type: 'text'; text: string; align: Align }
+  | { id: string; type: 'text'; text: string; align: Align; autolink?: boolean }
   | { id: string; type: 'image'; url: string; alt: string; link: string; width: 'full' | 'half' }
   | { id: string; type: 'button'; label: string; url: string; align: Align; color: string }
   | { id: string; type: 'divider' }
@@ -76,9 +76,41 @@ export function cleanBlocks(raw: unknown): Block[] {
 }
 
 /** A plain-text message (CRM journey email step) as one text block: blank line = paragraph. */
-export function textEmailBlocks(body: string): Block[] {
+export function textEmailBlocks(body: string, opts: { autolink?: boolean } = {}): Block[] {
   const text = str(body, 5000).trim()
-  return text ? [{ id: 'body', type: 'text', text, align: 'start' }] : []
+  return text ? [{ id: 'body', type: 'text', text, align: 'start', ...(opts.autolink ? { autolink: true } : {}) }] : []
+}
+
+/** Bare http(s) URLs in plain text (trailing punctuation left out), in order of appearance. */
+export function textUrls(text: string): string[] {
+  const out: string[] = []
+  for (const m of String(text || '').matchAll(URL_IN_TEXT)) {
+    const u = cleanUrl(trimUrl(m[0]))
+    if (u && !out.includes(u)) out.push(u)
+  }
+  return out
+}
+
+const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/gi
+const trimUrl = (u: string) => u.replace(/[.,;:!?)\]}]+$/, '')
+
+/**
+ * Escaped HTML of plain text with its bare URLs turned into links (`href`
+ * maps a URL to the tracked href). Used by text blocks marked autolink
+ * (journey emails), so click tracking also covers links typed in the body.
+ */
+export function linkifyText(text: string, href: (url: string) => string): string {
+  let out = ''
+  let last = 0
+  for (const m of String(text || '').matchAll(URL_IN_TEXT)) {
+    const raw = trimUrl(m[0])
+    const at = m.index ?? 0
+    const url = cleanUrl(raw)
+    out += escapeHtml(text.slice(last, at))
+    out += url ? `<a href="${escapeHtml(href(url))}" target="_blank">${escapeHtml(raw)}</a>` : escapeHtml(raw)
+    last = at + raw.length
+  }
+  return out + escapeHtml(text.slice(last))
 }
 
 /** Blocks with something to send (empty text / buttons without a URL are not "content"). */
@@ -91,6 +123,10 @@ export function hasContent(blocks: Block[]): boolean {
 export function extractLinks(blocks: Block[]): string[] {
   const out: string[] = []
   for (const b of blocks) {
+    if (b.type === 'text' && b.autolink) {
+      for (const u of textUrls(b.text)) if (!out.includes(u)) out.push(u)
+      continue
+    }
     const u = b.type === 'button' ? b.url : b.type === 'image' ? b.link : ''
     if (u && !out.includes(u)) out.push(u)
   }
@@ -153,7 +189,8 @@ export function renderEmail(blocks: Block[], o: RenderOptions): { html: string; 
   const brand = HEX.test(o.brandColor || '') ? o.brandColor! : '#0B8A92'
   const p = o.forceDark ? PALETTE.dark : PALETTE.light
   const links = extractLinks(blocks)
-  const href = (u: string) => escapeHtml(o.linkHref ? o.linkHref(u, links.indexOf(u)) : u)
+  const rawHref = (u: string) => (o.linkHref ? o.linkHref(u, links.indexOf(u)) : u)
+  const href = (u: string) => escapeHtml(rawHref(u))
   const merge = (s: string) => applyMerge(s, o.merge || {})
   const font = rtl ? "Tahoma,'Segoe UI',Arial,sans-serif" : "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
@@ -172,7 +209,7 @@ export function renderEmail(blocks: Block[], o: RenderOptions): { html: string; 
       case 'text': {
         const ps = paragraphs(merge(b.text))
         if (!ps.length) break
-        rows.push(`<tr><td class="em-body" style="padding:8px 32px;font-family:${font};font-size:16px;line-height:1.6;color:${p.body};text-align:${al(b.align)}">${ps.map(x => `<p style="margin:0 0 12px">${escapeHtml(x).replace(/\n/g, '<br>')}</p>`).join('')}</td></tr>`)
+        rows.push(`<tr><td class="em-body" style="padding:8px 32px;font-family:${font};font-size:16px;line-height:1.6;color:${p.body};text-align:${al(b.align)}">${ps.map(x => `<p style="margin:0 0 12px">${(b.autolink ? linkifyText(x, rawHref) : escapeHtml(x)).replace(/\n/g, '<br>')}</p>`).join('')}</td></tr>`)
         textParts.push(ps.join('\n\n'), '')
         break
       }

@@ -10,7 +10,7 @@ export type Lang = CommerceLang
 export const LANGS: Lang[] = ['en', 'ar', 'fr', 'tr']
 export const langOf = (v: unknown): Lang => normLang(v)
 
-export type TextKey = 'on_the_way' | 'otp' | 'failed' | 'courier_link' | 'courier_assigned'
+export type TextKey = 'on_the_way' | 'otp' | 'failed' | 'courier_link' | 'courier_assigned' | 'courier_cancelled'
 export const EDITABLE_TEXTS: TextKey[] = ['on_the_way', 'otp', 'failed']
 
 // Variables: {name} {number} {courier} {eta} {link} {code} {reason} {store} {count}
@@ -44,6 +44,13 @@ export const DEFAULT_TEXTS: Record<TextKey, Record<Lang, string>> = {
     ar: 'أُضيف {count} توصيل جديد إلى مسارك: {link}',
     fr: '{count} nouvel(s) arrêt(s) ajouté(s) à votre tournée : {link}',
     tr: 'Rotanıza {count} yeni teslimat eklendi: {link}',
+  },
+  // crm/gaps: the order behind an open delivery was cancelled.
+  courier_cancelled: {
+    en: 'Delivery {number} ({customer}) was cancelled because the order was cancelled. Do not deliver it; it is off your route.',
+    ar: 'أُلغي التوصيل {number} ({customer}) لأن الطلب أُلغي. لا تقم بتوصيله، فقد أُزيل من مسارك.',
+    fr: 'La livraison {number} ({customer}) est annulée car la commande a été annulée. Ne la livrez pas : elle est retirée de votre tournée.',
+    tr: '{number} numaralı teslimat ({customer}) sipariş iptal edildiği için iptal edildi. Teslim etmeyin; rotanızdan kaldırıldı.',
   },
 }
 

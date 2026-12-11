@@ -18,7 +18,7 @@ import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { teamAudience } from '@/lib/team-recipients'
 import {
-  ACTIVE_STATUSES, COURIER_STATUSES, OPEN_STATUSES, STATUS_TS, OTP_MAX_ATTEMPTS, canMove, checkOtp, cleanPhone, codForCodOrder,
+  ACTIVE_STATUSES, CANCEL_ON_ORDER_CANCEL, COURIER_STATUSES, OPEN_STATUSES, STATUS_TS, courierShouldHear, OTP_MAX_ATTEMPTS, canMove, checkOtp, cleanPhone, codForCodOrder,
   codForCommerce, dayKey, etaMinutes, isLatLng, missingProof, navigationUrl, newLinkToken, newOtp, num, orderStops, otpHash,
   pickCourier, round3, settlementDifference, sha256, signatureSvg, telUrl, validTz, whatsappUrl, cashSummary,
   type CashJob, type FailureReason, type JobStatus, type LatLng,
@@ -550,6 +550,58 @@ async function afterStatus(db: DB, j: Row, from: JobStatus, s: Settings, actor: 
     if (actor.kind === 'courier') await alertTeam(db, j)
   }
   void from
+}
+
+/**
+ * The order behind open delivery jobs was cancelled (commerce or COD; crm/gaps):
+ * cancel each job, log it on the job, tell the courier (bell for a courier with
+ * a team login, WhatsApp to the courier's phone otherwise). Never throws;
+ * accounts without delivery (or before its migration) are left alone.
+ */
+export async function cancelJobsForOrder(ownerId: string, kind: 'commerce' | 'cod', orderId: string, opts: { actorId?: string | null; reason?: string | null } = {}): Promise<number> {
+  let cancelled = 0
+  try {
+    const db = supabaseAdmin()
+    const col = kind === 'commerce' ? 'commerce_order_id' : 'cod_order_id'
+    const { data, error } = await db.from('delivery_jobs').select('*').eq('user_id', ownerId).eq(col, orderId).in('status', CANCEL_ON_ORDER_CANCEL)
+    if (error) { if (!isMissingDbObject(error)) console.error('[delivery] order-cancel lookup:', error.message); return 0 }
+    for (const job of (data || []) as Row[]) {
+      const now = new Date().toISOString()
+      const patch: Row = { status: 'cancelled', updated_at: now }
+      const ts = STATUS_TS.cancelled
+      if (ts) patch[ts] = now
+      const { data: upd } = await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', ownerId).eq('status', job.status).select('*').maybeSingle()
+      if (!upd) continue
+      cancelled++
+      const j = upd as Row
+      await logEvent(db, j, 'status', { from: job.status, to: 'cancelled', actorKind: 'system', actorId: opts.actorId || null, details: { reason: 'order_cancelled', order_kind: kind, note: opts.reason ? String(opts.reason).slice(0, 300) : null } })
+      if (courierShouldHear(job)) await tellCourierCancelled(db, j, job.courier_id)
+    }
+  } catch (e) {
+    console.error('[delivery] order-cancel failed:', (e as Error)?.message)
+  }
+  return cancelled
+}
+
+async function tellCourierCancelled(db: DB, j: Row, courierId: string) {
+  try {
+    const c = (check(await db.from('delivery_couriers').select('id, name, phone, language, member_user_id, is_active').eq('id', courierId).eq('user_id', j.user_id).maybeSingle()) || null) as Row | null
+    if (!c) return
+    const number = String(j.order_ref || '')
+    if (c.member_user_id) {
+      await insertCodedNotification({ userId: c.member_user_id, type: 'warning', code: 'delivery_cancelled', params: { number }, title: `Delivery #${number} cancelled`, body: 'The order was cancelled, so the stop was removed from your route.', link: '/dashboard/delivery' })
+      await logEvent(db, j, 'courier_notified', { actorKind: 'system', details: { via: 'bell', courier_id: c.id } })
+      return
+    }
+    if (c.is_active && c.phone) {
+      const settings = await getSettings(db, j.user_id)
+      const text = render('courier_cancelled', langOf(c.language), { number, customer: j.customer_name || '' })
+      const r = await sendWhatsApp({ userId: j.user_id, phone: c.phone, text, instanceId: settings.instance_id || j.instance_id })
+      await logEvent(db, j, 'courier_notified', { actorKind: 'system', details: { via: 'whatsapp', courier_id: c.id, ok: r.ok, error: r.error || null } })
+    }
+  } catch (e) {
+    console.error('[delivery] courier cancel notice:', (e as Error)?.message)
+  }
 }
 
 /** Failed delivery → bell notification for the owner + delivery team, push to the app. */

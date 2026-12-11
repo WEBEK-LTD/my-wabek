@@ -102,17 +102,19 @@ export function footerText(lang: Lang, company: string) {
 
 /** The email for one recipient (or a test send when `recipient.id` is null). */
 export function buildMessage(c: Pick<CampaignRow, 'id' | 'subject' | 'preheader' | 'from_name' | 'language' | 'blocks' | 'link_urls'>,
-  s: SettingsRow, recipient: { id: string | null; email: string; name: string | null }): OutgoingEmail & { fromName: string | null } {
-  const blocks = cleanBlocks(c.blocks)
+  s: SettingsRow, recipient: { id: string | null; email: string; name: string | null; singleSendId?: string | null }, opts: { blocks?: Block[] } = {}): OutgoingEmail & { fromName: string | null } {
+  // opts.blocks: already-clean blocks (single sends carry an autolink text block, which cleanBlocks drops).
+  const blocks = opts.blocks || cleanBlocks(c.blocks)
   const links = c.link_urls?.length ? c.link_urls : extractLinks(blocks)
-  const tracked = !!recipient.id
+  // Campaign recipient → { r }; single send (journey step, migration 335) → { s }; test send → untracked.
+  const trackRef: { r: string } | { s: string } | null = recipient.id ? { r: recipient.id } : recipient.singleSendId ? { s: recipient.singleSendId } : null
   const unsubToken = token(recipient.id ? { r: recipient.id } : { u: s.user_id, e: recipient.email })
   const { html, text } = renderEmail(blocks, {
     subject: c.subject, preheader: c.preheader, lang: c.language, brandColor: s.brand_color,
     company: s.company_name, address: s.physical_address, footer: footerText(c.language, s.company_name || ''),
     unsubscribeUrl: unsubscribePageUrl(unsubToken),
-    linkHref: tracked ? (url) => { const i = links.indexOf(url); return i >= 0 ? clickUrl(token({ r: recipient.id!, i })) : url } : undefined,
-    openPixelUrl: tracked ? openUrl(token({ r: recipient.id! })) : null,
+    linkHref: trackRef ? (url) => { const i = links.indexOf(url); return i >= 0 ? clickUrl(token({ ...trackRef, i })) : url } : undefined,
+    openPixelUrl: trackRef ? openUrl(token(trackRef)) : null,
     merge: { name: recipient.name, email: recipient.email },
   })
   const subject = c.subject.replace(/\{\{\s*(first_name|name)\s*(?:\|\s*([^}]{0,40}))?\}\}/g, (_m, k: string, fb?: string) => {
@@ -122,7 +124,7 @@ export function buildMessage(c: Pick<CampaignRow, 'id' | 'subject' | 'preheader'
   return {
     to: recipient.email, toName: recipient.name, subject: subject || c.subject, html, text,
     headers: listUnsubscribeHeaders(oneClickUrl(unsubToken)),
-    meta: recipient.id ? { wabek_r: recipient.id, wabek_c: c.id } : undefined,
+    meta: recipient.id ? { wabek_r: recipient.id, wabek_c: c.id } : recipient.singleSendId ? { wabek_s: recipient.singleSendId } : undefined,
     fromName: c.from_name,
   }
 }
@@ -270,8 +272,18 @@ export type SingleSendOutcome =
  * campaign recipient row. The caller records the send (journey_events), which
  * is what counts it toward the allowance.
  */
+export interface SingleSendTrack {
+  journeyId: string | null
+  journeyVersion: number | null
+  nodeId: string | null
+  enrolmentId: string | null
+  contactId: string | null
+}
+
 export async function sendMarketingEmail(db: DB, p: {
   ownerId: string; email: string; name: string | null; subject: string; body: string; language?: Lang | null
+  /** Open / click tracking of this send (migration 335). Left out → not tracked. */
+  track?: SingleSendTrack | null
 }): Promise<SingleSendOutcome> {
   const plan = await getChPlan(p.ownerId)
   const s = plan.features.allow_email_marketing ? await loadSettings(db, p.ownerId) : null
@@ -284,12 +296,51 @@ export async function sendMarketingEmail(db: DB, p: {
   const block = singleSendBlock({ ...base, suppressed: !!sup?.length, usedThisMonth: await sentThisMonth(db, p.ownerId) })
   if (block) return { ok: false, code: block }
   const lang = p.language && LANGS.includes(p.language) ? p.language : s!.default_language
+  const subject = p.subject.slice(0, 300)
+  // Tracked: bare URLs in the body become tracked links; the row holds the frozen link list.
+  const blocks = textEmailBlocks(p.body, { autolink: !!p.track })
+  const links = extractLinks(blocks)
+  const singleSendId = p.track ? await createSingleSend(db, p.ownerId, email!, subject, links, p.track) : null
   const mail = buildMessage(
-    { id: 'journey', subject: p.subject.slice(0, 300), preheader: null, from_name: null, language: lang, blocks: textEmailBlocks(p.body), link_urls: [] },
-    s!, { id: null, email: email!, name: p.name },
+    { id: 'journey', subject, preheader: null, from_name: null, language: lang, blocks: [], link_urls: links },
+    s!, { id: null, email: email!, name: p.name, singleSendId }, { blocks },
   )
   const r = await sendOne(providerOf(s)!, mail)
+  if (singleSendId) {
+    const now = new Date().toISOString()
+    await db.from('email_mkt_single_sends').update(r.ok
+      ? { status: 'sent', sent_at: now, provider_message_id: r.providerMessageId, updated_at: now }
+      : { status: 'failed', error: String(r.error || 'provider_error').slice(0, 500), updated_at: now }).eq('id', singleSendId)
+  }
   return r.ok ? { ok: true, providerMessageId: r.providerMessageId } : { ok: false, code: 'provider_error', error: r.error }
+}
+
+/** The tracking row of a single send; null when migration 335 is not applied (the email still goes out, untracked). */
+async function createSingleSend(db: DB, ownerId: string, email: string, subject: string, links: string[], t: SingleSendTrack): Promise<string | null> {
+  const { data, error } = await db.from('email_mkt_single_sends').insert({
+    user_id: ownerId, source: t.journeyId ? 'journey' : 'other', journey_id: t.journeyId, journey_version: t.journeyVersion,
+    node_id: t.nodeId ? t.nodeId.slice(0, 100) : null, enrolment_id: t.enrolmentId, contact_id: t.contactId,
+    email, subject, link_urls: links, status: 'sending',
+  }).select('id').single()
+  if (error) {
+    if (!isMissingDbObject(error)) console.warn('[email-marketing] single send row:', error.message)
+    return null
+  }
+  return (data as { id: string }).id
+}
+
+/** Sent / opened / clicked per journey step (node id) of one journey version. Not migrated → {}. */
+export async function journeyEmailStepStats(db: DB, ownerId: string, journeyId: string, version: number): Promise<Record<string, { sent: number; opened: number; clicked: number }>> {
+  const { data, error } = await db.rpc('email_mkt_journey_step_stats', { p_owner: ownerId, p_journey: journeyId, p_version: version })
+  if (error) {
+    if (!isMissingDbObject(error)) console.warn('[email-marketing] journey step stats:', error.message)
+    return {}
+  }
+  const out: Record<string, { sent: number; opened: number; clicked: number }> = {}
+  for (const r of (data || []) as Record<string, unknown>[]) {
+    out[String(r.node_id)] = { sent: Number(r.sent) || 0, opened: Number(r.opened) || 0, clicked: Number(r.clicked) || 0 }
+  }
+  return out
 }
 
 // ── Stats ────────────────────────────────────────────────────────────────────
@@ -335,7 +386,7 @@ async function recipientById(db: DB, id: string): Promise<RecipientRow | null> {
   return (data as RecipientRow | null) || null
 }
 
-async function logEvent(db: DB, row: { user_id: string; campaign_id: string | null; recipient_id: string | null; type: string; provider?: string | null; url?: string | null; detail?: string | null }) {
+async function logEvent(db: DB, row: { user_id: string; campaign_id: string | null; recipient_id: string | null; single_send_id?: string | null; type: string; provider?: string | null; url?: string | null; detail?: string | null }) {
   await db.from('email_mkt_events').insert({ ...row, provider: row.provider || null, url: row.url ? row.url.slice(0, 2000) : null, detail: row.detail ? row.detail.slice(0, 500) : null })
 }
 
@@ -363,6 +414,41 @@ export async function recordClick(recipientId: string, index: number | undefined
     clicked_at: r.clicked_at || now, click_count: (r.click_count || 0) + 1, opened_at: r.opened_at || now, updated_at: now,
   }).eq('id', r.id)
   await logEvent(db, { user_id: r.user_id, campaign_id: r.campaign_id, recipient_id: r.id, type: 'click', url: target })
+  return target
+}
+
+// Single sends (migration 335): same open / click semantics as campaign recipients.
+interface SingleSendRow { id: string; user_id: string; link_urls: string[] | null; opened_at: string | null; clicked_at: string | null; open_count: number; click_count: number }
+
+async function singleSendById(db: DB, id: string): Promise<SingleSendRow | null> {
+  const { data, error } = await db.from('email_mkt_single_sends')
+    .select('id, user_id, link_urls, opened_at, clicked_at, open_count, click_count').eq('id', id).maybeSingle()
+  if (error) return null
+  return (data as SingleSendRow | null) || null
+}
+
+export async function recordSingleOpen(id: string): Promise<void> {
+  const db = supabaseAdmin()
+  const r = await singleSendById(db, id)
+  if (!r) return
+  const now = new Date().toISOString()
+  await db.from('email_mkt_single_sends').update({ opened_at: r.opened_at || now, open_count: (r.open_count || 0) + 1, updated_at: now }).eq('id', r.id)
+  if (!r.opened_at) await logEvent(db, { user_id: r.user_id, campaign_id: null, recipient_id: null, single_send_id: r.id, type: 'open' })
+}
+
+/** Click on a single send: the redirect target (the row's own link #i), or null. */
+export async function recordSingleClick(id: string, index: number | undefined): Promise<string | null> {
+  const db = supabaseAdmin()
+  const r = await singleSendById(db, id)
+  if (!r) return null
+  const { clickTarget } = await import('./core')
+  const target = clickTarget(Array.isArray(r.link_urls) ? r.link_urls : [], index)
+  if (!target) return null
+  const now = new Date().toISOString()
+  await db.from('email_mkt_single_sends').update({
+    clicked_at: r.clicked_at || now, click_count: (r.click_count || 0) + 1, opened_at: r.opened_at || now, updated_at: now,
+  }).eq('id', r.id)
+  await logEvent(db, { user_id: r.user_id, campaign_id: null, recipient_id: null, single_send_id: r.id, type: 'click', url: target })
   return target
 }
 

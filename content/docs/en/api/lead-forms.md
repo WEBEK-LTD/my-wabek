@@ -167,6 +167,29 @@ POST /api/v1/lead-forms/{id}/submissions
 
 Phones must include the country code. Values are checked against the form exactly like on the website.
 
+## Export submissions (CSV)
+
+`GET /api/v1/lead-forms/export` — needs `contacts:read`.
+
+| Query | Description |
+|---|---|
+| `forms` | Optional. Form ids separated by commas (up to 50). Left out: every form of the account |
+| `from`, `to` | Optional. Days as `YYYY-MM-DD` (UTC, both included). Up to 366 days per export |
+| `format` | Optional. `json` returns `{ "submissions": [...], "truncated": false }` instead of a file |
+
+```bash
+curl -H "X-API-Key: $WABEK_KEY" \
+  "https://waabek.com/api/v1/lead-forms/export?forms=8c1d…,4f0a…&from=2026-11-01&to=2026-11-30" -o leads.csv
+```
+
+`200 OK` with `Content-Type: text/csv` (UTF-8 with BOM, so Excel shows Arabic correctly). Newest first, up to 20,000 rows; when more match, the header `X-Export-Truncated: 1` is set — narrow the dates. `X-Export-Rows` gives the row count.
+
+Columns: `submitted_at`, `form`, `contact_name`, `contact_phone`, `contact_email`, `consent`, `welcome_status`, `page_url`, `referrer`, the `utm_*` keys, one column per form field (labelled with the field's label; fields shared by several forms share one column), then `contact_id`, `deal_id`, `form_id`. Cells that start with `=`, `+`, `-` or `@` get a leading `'` so spreadsheets never run them as formulas.
+
+Errors: `400 invalid_form` / `invalid_date` / `range_too_long` / `too_many_forms`, `404 not_found` (a form id is not in your account).
+
+The dashboard has the same export: **Lead capture → Forms → Export CSV**.
+
 ## Errors
 
 | Status | `code` | Meaning |

@@ -6,6 +6,7 @@ import { accountPeople, dbFail, isUuid, requireCrm, str } from '@/lib/crm-suppor
 import { TICKET_SELECT, createTicket, parsePriority, parseStatus } from '@/lib/crm-support/tickets'
 import { TICKET_STATUSES } from '@/lib/crm-support/sla'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
 const parseTags = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map(x => x.trim().slice(0, 40)).filter(Boolean).slice(0, 20) : undefined)
 
@@ -20,7 +21,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const limit = Math.min(Math.max(parseInt(String(q.limit || '50'), 10) || 50, 1), 200)
     const offset = Math.max(parseInt(String(q.offset || '0'), 10) || 0, 0)
     const scope = await recordScopeFor(caller.user) // governance #99
-    let query = applyScope(db.from('helpdesk_tickets').select(TICKET_SELECT, { count: 'exact' }).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket)
+    // Branch scope (#98): members assigned to branches see tickets of customers in those branches.
+    const bScope = await branchScope(db, ownerId, caller.user)
+    const select = bScope ? TICKET_SELECT.replace('contact:contacts(id, name, phone)', 'contact:contacts!inner(id, name, phone, branch_id)') : TICKET_SELECT
+    let query = applyBranch(applyScope(db.from('helpdesk_tickets').select(select, { count: 'exact' }).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket), bScope, null, 'contact.branch_id')
     const status = String(q.status || '')
     if (status === 'active') query = query.not('status', 'in', '(resolved,closed)')
     else if (parseStatus(status)) query = query.eq('status', status)
@@ -44,11 +48,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return dbFail(res, 'tickets.list', error)
 
     // Counts per status (one small query; the list is the bigger one).
-    const { data: all, error: cErr } = await applyScope(db.from('helpdesk_tickets').select('status, sla_breached').eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket).limit(10000)
+    const countCols: string = bScope ? 'status, sla_breached, contact:contacts!inner(branch_id)' : 'status, sla_breached'
+    const { data: all, error: cErr } = await applyBranch(applyScope(db.from('helpdesk_tickets').select(countCols).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket), bScope, null, 'contact.branch_id').limit(10000)
     if (cErr) return dbFail(res, 'tickets.counts', cErr)
     const counts: Record<string, number> = Object.fromEntries(TICKET_STATUSES.map(s => [s, 0]))
     let breached = 0
-    for (const r of all || []) { counts[r.status] = (counts[r.status] || 0) + 1; if (r.sla_breached && r.status !== 'resolved' && r.status !== 'closed') breached++ }
+    for (const r of (all || []) as unknown as { status: string; sla_breached: boolean }[]) { counts[r.status] = (counts[r.status] || 0) + 1; if (r.sla_breached && r.status !== 'resolved' && r.status !== 'closed') breached++ }
     const [people, { data: categories }] = await Promise.all([
       accountPeople(ownerId),
       db.from('helpdesk_categories').select('id, name, color').eq('user_id', ownerId).order('sort_order'),

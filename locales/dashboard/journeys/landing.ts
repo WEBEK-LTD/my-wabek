@@ -3,6 +3,7 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    img_upload: 'Upload image', img_uploading: 'Uploading…', img_replace: 'Replace', img_remove: 'Remove image', img_or_url: 'or paste an https link', img_upload_hint: 'PNG, JPEG, WebP or GIF, up to 2 MB.', img_too_large: 'The image is larger than 2 MB', img_bad_type: 'Choose a PNG, JPEG, WebP or GIF image', img_failed: 'Could not upload the image',
     page_title: 'Landing pages', title: 'Landing pages & link-in-bio',
     description: 'Simple pages on waabek.com that turn visitors into WhatsApp leads: your offer, products, booking, a lead form and your real customer reviews.',
     new_page: 'New page', stat_pages: 'Pages', of_plan: 'of {n} on your plan', stat_views: 'Views', stat_clicks: 'Clicks', stat_leads: 'Leads', conv_rate: '{n}% of visitors',
@@ -29,7 +30,7 @@ export default defineMessages({
     block_form: 'Lead form', block_form_hint: 'Creates a contact (and a deal)', block_whatsapp: 'WhatsApp button', block_whatsapp_hint: 'Opens a chat with you',
     block_testimonials: 'Reviews', block_testimonials_hint: 'Your customers’ real reviews', block_links: 'Links', block_links_hint: 'Buttons to any https link',
     block_social: 'Social profiles', block_social_hint: 'Instagram, TikTok, …',
-    b_name: 'Name', b_bio: 'Bio', b_avatar: 'Photo URL', b_title: 'Title', b_subtitle: 'Text', b_image: 'Image URL', b_image_hint: 'An https link to a JPG, PNG or WebP image.',
+    b_name: 'Name', b_bio: 'Bio', b_avatar: 'Photo', b_title: 'Title', b_subtitle: 'Text', b_image: 'Image', b_image_hint: 'An https link to a JPG, PNG or WebP image.',
     b_cta_label: 'Button text', b_cta_target: 'Button opens', cta_whatsapp: 'WhatsApp chat', cta_form: 'The lead form', cta_booking: 'Booking page', cta_url: 'A link', b_url: 'Link (https://)',
     b_heading: 'Heading', b_body: 'Text', b_alt: 'Image description (for screen readers)', b_link: 'Link when tapped (optional)',
     b_products: 'Products (up to 12)', no_products: 'No products in your catalog yet (Commerce → Products).', b_button: 'Button', btn_whatsapp: 'Order on WhatsApp', btn_link: 'Open the product link',
@@ -55,6 +56,7 @@ export default defineMessages({
     source_note: 'Leads are saved as contacts with the source “Form” and this page, so they show in CRM reports and can start journeys (“Submits a form”).',
   },
   ar: {
+    img_upload: 'رفع صورة', img_uploading: 'جارٍ الرفع…', img_replace: 'استبدال', img_remove: 'إزالة الصورة', img_or_url: 'أو الصق رابط https', img_upload_hint: 'PNG أو JPEG أو WebP أو GIF، حتى 2 ميغابايت.', img_too_large: 'حجم الصورة أكبر من 2 ميغابايت', img_bad_type: 'اختر صورة PNG أو JPEG أو WebP أو GIF', img_failed: 'تعذّر رفع الصورة',
     page_title: 'صفحات الهبوط', title: 'صفحات الهبوط ورابط البايو',
     description: 'صفحات بسيطة على waabek.com تحوّل الزوار إلى عملاء محتملين على واتساب: عرضك ومنتجاتك والحجز ونموذج جمع البيانات وتقييمات عملائك الحقيقية.',
     new_page: 'صفحة جديدة', stat_pages: 'الصفحات', of_plan: 'من {n} في باقتك', stat_views: 'الزيارات', stat_clicks: 'النقرات', stat_leads: 'العملاء المحتملون', conv_rate: '{n}% من الزوار',
@@ -81,7 +83,7 @@ export default defineMessages({
     block_form: 'نموذج عملاء', block_form_hint: 'ينشئ جهة اتصال (وصفقة)', block_whatsapp: 'زر واتساب', block_whatsapp_hint: 'يفتح محادثة معك',
     block_testimonials: 'التقييمات', block_testimonials_hint: 'تقييمات عملائك الحقيقية', block_links: 'روابط', block_links_hint: 'أزرار لأي رابط https',
     block_social: 'الحسابات الاجتماعية', block_social_hint: 'إنستغرام وتيك توك …',
-    b_name: 'الاسم', b_bio: 'نبذة', b_avatar: 'رابط الصورة', b_title: 'العنوان', b_subtitle: 'النص', b_image: 'رابط الصورة', b_image_hint: 'رابط https لصورة JPG أو PNG أو WebP.',
+    b_name: 'الاسم', b_bio: 'نبذة', b_avatar: 'الصورة الشخصية', b_title: 'العنوان', b_subtitle: 'النص', b_image: 'الصورة', b_image_hint: 'رابط https لصورة JPG أو PNG أو WebP.',
     b_cta_label: 'نص الزر', b_cta_target: 'الزر يفتح', cta_whatsapp: 'محادثة واتساب', cta_form: 'نموذج العملاء', cta_booking: 'صفحة الحجز', cta_url: 'رابطًا', b_url: 'الرابط (https://)',
     b_heading: 'العنوان', b_body: 'النص', b_alt: 'وصف الصورة (لقارئات الشاشة)', b_link: 'رابط عند الضغط (اختياري)',
     b_products: 'المنتجات (حتى 12)', no_products: 'لا توجد منتجات في كتالوجك بعد (التجارة ← المنتجات).', b_button: 'الزر', btn_whatsapp: 'اطلب عبر واتساب', btn_link: 'فتح رابط المنتج',
@@ -107,6 +109,7 @@ export default defineMessages({
     source_note: 'يُحفظ العملاء المحتملون كجهات اتصال بمصدر «نموذج» وهذه الصفحة، فيظهرون في تقارير إدارة العملاء ويمكنهم بدء رحلات («يرسل نموذجًا»).',
   },
   fr: {
+    img_upload: 'Importer une image', img_uploading: 'Import…', img_replace: 'Remplacer', img_remove: 'Retirer l’image', img_or_url: 'ou collez un lien https', img_upload_hint: 'PNG, JPEG, WebP ou GIF, 2 Mo maximum.', img_too_large: 'L’image dépasse 2 Mo', img_bad_type: 'Choisissez une image PNG, JPEG, WebP ou GIF', img_failed: 'Impossible d’importer l’image',
     page_title: 'Pages d’atterrissage', title: 'Pages d’atterrissage et lien en bio',
     description: 'Des pages simples sur waabek.com qui transforment les visiteurs en prospects WhatsApp : votre offre, vos produits, la réservation, un formulaire et les vrais avis de vos clients.',
     new_page: 'Nouvelle page', stat_pages: 'Pages', of_plan: 'sur {n} dans votre offre', stat_views: 'Vues', stat_clicks: 'Clics', stat_leads: 'Prospects', conv_rate: '{n} % des visiteurs',
@@ -133,7 +136,7 @@ export default defineMessages({
     block_form: 'Formulaire', block_form_hint: 'Crée un contact (et une affaire)', block_whatsapp: 'Bouton WhatsApp', block_whatsapp_hint: 'Ouvre une conversation',
     block_testimonials: 'Avis', block_testimonials_hint: 'Les vrais avis de vos clients', block_links: 'Liens', block_links_hint: 'Boutons vers des liens https',
     block_social: 'Réseaux sociaux', block_social_hint: 'Instagram, TikTok, …',
-    b_name: 'Nom', b_bio: 'Bio', b_avatar: 'URL de la photo', b_title: 'Titre', b_subtitle: 'Texte', b_image: 'URL de l’image', b_image_hint: 'Un lien https vers une image JPG, PNG ou WebP.',
+    b_name: 'Nom', b_bio: 'Bio', b_avatar: 'Photo', b_title: 'Titre', b_subtitle: 'Texte', b_image: 'Image', b_image_hint: 'Un lien https vers une image JPG, PNG ou WebP.',
     b_cta_label: 'Texte du bouton', b_cta_target: 'Le bouton ouvre', cta_whatsapp: 'Une conversation WhatsApp', cta_form: 'Le formulaire', cta_booking: 'La page de réservation', cta_url: 'Un lien', b_url: 'Lien (https://)',
     b_heading: 'Titre', b_body: 'Texte', b_alt: 'Description de l’image (lecteurs d’écran)', b_link: 'Lien au clic (facultatif)',
     b_products: 'Produits (jusqu’à 12)', no_products: 'Aucun produit au catalogue (Commerce → Produits).', b_button: 'Bouton', btn_whatsapp: 'Commander sur WhatsApp', btn_link: 'Ouvrir le lien du produit',
@@ -159,6 +162,7 @@ export default defineMessages({
     source_note: 'Les prospects sont enregistrés comme contacts avec la source « Formulaire » et cette page : ils apparaissent dans les rapports CRM et peuvent démarrer des parcours.',
   },
   tr: {
+    img_upload: 'Görsel yükle', img_uploading: 'Yükleniyor…', img_replace: 'Değiştir', img_remove: 'Görseli kaldır', img_or_url: 'veya bir https bağlantısı yapıştırın', img_upload_hint: 'PNG, JPEG, WebP veya GIF, en fazla 2 MB.', img_too_large: 'Görsel 2 MB’tan büyük', img_bad_type: 'PNG, JPEG, WebP veya GIF bir görsel seçin', img_failed: 'Görsel yüklenemedi',
     page_title: 'Açılış sayfaları', title: 'Açılış sayfaları ve bio bağlantısı',
     description: 'Ziyaretçileri WhatsApp adaylarına dönüştüren waabek.com üzerindeki basit sayfalar: teklifiniz, ürünleriniz, randevu, form ve müşterilerinizin gerçek yorumları.',
     new_page: 'Yeni sayfa', stat_pages: 'Sayfalar', of_plan: 'paketinizde {n} adet', stat_views: 'Görüntüleme', stat_clicks: 'Tıklama', stat_leads: 'Aday', conv_rate: 'Ziyaretçilerin %{n} kadarı',
@@ -185,7 +189,7 @@ export default defineMessages({
     block_form: 'Aday formu', block_form_hint: 'Kişi (ve fırsat) oluşturur', block_whatsapp: 'WhatsApp düğmesi', block_whatsapp_hint: 'Sizinle sohbet açar',
     block_testimonials: 'Yorumlar', block_testimonials_hint: 'Müşterilerinizin gerçek yorumları', block_links: 'Bağlantılar', block_links_hint: 'Herhangi bir https bağlantısına düğmeler',
     block_social: 'Sosyal hesaplar', block_social_hint: 'Instagram, TikTok, …',
-    b_name: 'Ad', b_bio: 'Bio', b_avatar: 'Fotoğraf URL’si', b_title: 'Başlık', b_subtitle: 'Metin', b_image: 'Görsel URL’si', b_image_hint: 'JPG, PNG veya WebP görsele https bağlantısı.',
+    b_name: 'Ad', b_bio: 'Bio', b_avatar: 'Fotoğraf', b_title: 'Başlık', b_subtitle: 'Metin', b_image: 'Görsel', b_image_hint: 'JPG, PNG veya WebP görsele https bağlantısı.',
     b_cta_label: 'Düğme metni', b_cta_target: 'Düğme açar', cta_whatsapp: 'WhatsApp sohbeti', cta_form: 'Aday formu', cta_booking: 'Randevu sayfası', cta_url: 'Bir bağlantı', b_url: 'Bağlantı (https://)',
     b_heading: 'Başlık', b_body: 'Metin', b_alt: 'Görsel açıklaması (ekran okuyucular için)', b_link: 'Dokununca açılacak bağlantı (isteğe bağlı)',
     b_products: 'Ürünler (en fazla 12)', no_products: 'Kataloğunuzda henüz ürün yok (Ticaret → Ürünler).', b_button: 'Düğme', btn_whatsapp: 'WhatsApp’tan sipariş ver', btn_link: 'Ürün bağlantısını aç',

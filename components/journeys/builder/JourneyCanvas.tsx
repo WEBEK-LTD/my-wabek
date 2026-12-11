@@ -21,7 +21,11 @@ import { FALLBACK_ICON, GROUP_ACCENT, NODE_ICON, groupOf, handleLabel, nodeSumma
 export const NODE_W = 248
 export const DRAG_MIME = 'application/x-wabek-journey-node'
 
-export interface NodeStats { entered: number; waiting: number; converted: number; exited: number; failed: number }
+export interface NodeStats {
+  entered: number; waiting: number; converted: number; exited: number; failed: number
+  /** Email steps (migration 335): emails sent, opened, clicked. */
+  email?: { sent: number; opened: number; clicked: number }
+}
 
 type CardData = {
   node: JNode
@@ -71,10 +75,24 @@ const JourneyCard = memo(function JourneyCard({ data, selected }: NodeProps<Card
         <div className="grid grid-cols-3 border-t border-line-soft text-center">
           {(isGoal ? [['entered', tb('stat_reached')], ['converted', tb('stat_converted')]] : [['entered', tb('stat_entered')], ['waiting', tb('stat_waiting')], ['converted', tb('stat_converted')]]).map(([k, label]) => (
             <div key={k} className="px-1 py-1.5">
-              <p className="text-[13px] font-semibold tabular-nums text-ink">{fmtNumber(data.stats![k as keyof NodeStats])}</p>
+              <p className="text-[13px] font-semibold tabular-nums text-ink">{fmtNumber(data.stats![k as 'entered' | 'waiting' | 'converted'])}</p>
               <p className="text-2xs text-muted">{label}</p>
             </div>
           ))}
+        </div>
+      )}
+      {data.stats?.email && (
+        <div className="grid grid-cols-3 border-t border-line-soft text-center">
+          {([['sent', tb('stat_emailed')], ['opened', tb('stat_opened')], ['clicked', tb('stat_clicked')]] as const).map(([k, label]) => {
+            const e = data.stats!.email!
+            const pct = k !== 'sent' && e.sent > 0 ? Math.round((e[k] / e.sent) * 100) : null
+            return (
+              <div key={k} className="px-1 py-1.5">
+                <p className="text-[13px] font-semibold tabular-nums text-ink">{fmtNumber(e[k])}{pct !== null && <span className="ms-1 text-2xs font-normal text-muted">{fmtNumber(pct)}%</span>}</p>
+                <p className="text-2xs text-muted">{label}</p>
+              </div>
+            )
+          })}
         </div>
       )}
       {outs.length > 0 && (

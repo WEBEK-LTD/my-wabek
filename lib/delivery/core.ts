@@ -12,6 +12,14 @@ export const ACTIVE_STATUSES: JobStatus[] = ['assigned', 'picked_up', 'on_the_wa
 /** Statuses that block a second delivery of the same order (unique index in 260). */
 export const OPEN_STATUSES: JobStatus[] = ['unassigned', 'assigned', 'picked_up', 'on_the_way', 'delivered']
 export const FINAL_STATUSES: JobStatus[] = ['delivered', 'failed', 'cancelled']
+/**
+ * Jobs that stop when their order is cancelled (crm/gaps): anything not yet
+ * delivered or cancelled. A failed job is still open (it can be retried).
+ */
+export const CANCEL_ON_ORDER_CANCEL: JobStatus[] = ['unassigned', 'assigned', 'picked_up', 'on_the_way', 'failed']
+export const cancelsWithOrder = (status: unknown) => (CANCEL_ON_ORDER_CANCEL as readonly string[]).includes(String(status))
+/** The courier is told only when the stop was on their route (assigned and not just failed). */
+export const courierShouldHear = (j: { status?: unknown; courier_id?: unknown }) => !!j.courier_id && ['assigned', 'picked_up', 'on_the_way'].includes(String(j.status))
 
 export const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
   unassigned: ['assigned', 'cancelled'],
