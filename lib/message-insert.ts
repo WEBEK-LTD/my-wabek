@@ -16,7 +16,8 @@ import { v4 as uuidv4 } from 'uuid'
 export interface MessageRow {
   id?: string
   user_id: string
-  instance_id: string
+  /** Null only for non-WhatsApp channels (migration 250). */
+  instance_id: string | null
   contact_id: string | null
   wa_message_id: string | null
   direction: 'inbound' | 'outbound'
@@ -28,6 +29,9 @@ export interface MessageRow {
   media_filename?: string | null
   campaign_id?: string | null
   meta?: Record<string, unknown>
+  /** Unified inbox (lib/channels, migration 250): set only for non-WhatsApp messages. */
+  channel?: string
+  channel_account_id?: string | null
 }
 
 function isUniqueViolation(error: { code?: string; message?: string } | null | undefined): boolean {
@@ -59,6 +63,7 @@ export async function insertMessage(row: MessageRow): Promise<{ id: string; erro
     media_filename: row.media_filename ?? null,
     ...(row.campaign_id ? { campaign_id: row.campaign_id } : {}),
     ...(row.meta ? { meta: row.meta } : {}),
+    ...(row.channel && row.channel !== 'whatsapp' ? { channel: row.channel, channel_account_id: row.channel_account_id ?? null } : {}),
   }
 
   const { error } = await db.from('messages').insert(full)
@@ -89,6 +94,7 @@ export async function insertMessage(row: MessageRow): Promise<{ id: string; erro
       media_url:     row.media_url ?? null,
       ...(row.campaign_id ? { campaign_id: row.campaign_id } : {}),
       ...(row.meta ? { meta: row.meta } : {}),
+      ...(row.channel && row.channel !== 'whatsapp' ? { channel: row.channel, channel_account_id: row.channel_account_id ?? null } : {}),
     }
     const { error: fallbackErr } = await db.from('messages').insert(fallback)
     if (fallbackErr) {

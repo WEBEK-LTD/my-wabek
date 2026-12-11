@@ -5,6 +5,8 @@ import { escapeFilterValue } from '@/lib/security'
 import { getAllowedInstances, canUseInstance, ownsContact, isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
 import { unreadByConversation } from '@/lib/inbox-unread'
 import { v4 as uuidv4 } from 'uuid'
+import { isChannel } from '@/lib/channels/types'
+import { channelEnrichment } from '@/lib/channels/inbox'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -25,6 +27,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const search = typeof req.query.search === 'string' ? escapeFilterValue(req.query.search) : ''
     // Deep link from a contact page: only this contact's conversation(s).
     const contactFilter = typeof req.query.contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(req.query.contact_id) ? req.query.contact_id : undefined
+    // Unified inbox (lib/channels, migration 250): only this channel's conversations.
+    const channelFilter = typeof req.query.channel === 'string' && isChannel(req.query.channel) ? req.query.channel : undefined
     const page = Math.min(Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1), 1000)
     const limit = 30
     const offset = (page - 1) * limit
@@ -61,6 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     else if (assigned_to === 'me') query = query.eq('assigned_to', actingUserId)
     else if (assigned_to && /^[0-9a-f-]{36}$/i.test(assigned_to)) query = query.eq('assigned_to', assigned_to)
     if (contactFilter) query = query.eq('contact_id', contactFilter)
+    if (channelFilter) query = query.eq('channel', channelFilter)
     if (search.startsWith('#')) {
       // "#tag" → conversations carrying that tag
       const tag = search.slice(1).trim().replace(/[{}]/g, '')
@@ -95,6 +100,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const rows = data || []
     const lastMessages = await Promise.all(rows.map(async conv => {
       if (!conv.contact_id) return null
+      if (conv.channel_account_id) {
+        const { data: m } = await db.from('messages')
+          .select('contact_id, instance_id, channel, channel_account_id, content, direction, created_at, type, media_url')
+          .eq('user_id', ownerId).eq('contact_id', conv.contact_id).eq('channel_account_id', conv.channel_account_id)
+          .order('created_at', { ascending: false }).limit(1)
+        return m?.[0] || null
+      }
       const scope = selectedInstance || conv.instance_id
       const base = () => db.from('messages')
         .select('contact_id, instance_id, content, direction, created_at, type, media_url')
@@ -127,8 +139,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const unreadRows = rows.length ? await unreadByConversation(db, ownerId, allowedInstances) : []
     const unreadMap = new Map((unreadRows || []).map(r => [r.conversation_id, r.unread]))
 
+    // Channel conversations: the connected account and the customer's handle there.
+    const channelInfo = await channelEnrichment(db, ownerId, rows)
+
     const conversations = rows.map((conv, i) => ({
       ...conv,
+      ...(conv.channel_account_id ? channelInfo(conv) : {}),
       last_message:       lastMessages[i] || null,
       whatsapp_instances: conv.instance_id ? (instanceMap[conv.instance_id] || null) : null,
       ...(unreadRows ? { unread: unreadMap.get(conv.id) || 0 } : {}),

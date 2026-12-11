@@ -56,7 +56,7 @@ export interface ChCtx { user: JWTPayload; db: DB; plan: ChPlan; ownerId: string
  */
 export async function requireChannels(
   req: NextApiRequest, res: NextApiResponse,
-  opts: { area: Extract<MemberArea, 'channels' | 'email_marketing' | 'integrations'>; feature: ChPlanFeature | ChPlanFeature[]; write?: boolean },
+  opts: { area: Extract<MemberArea, 'channels' | 'email_marketing' | 'integrations' | 'inbox'>; feature: ChPlanFeature | ChPlanFeature[]; write?: boolean },
 ): Promise<ChCtx | null> {
   const user = await requireMemberAccess(req, res, opts.area, opts.write === undefined ? {} : { write: opts.write })
   if (!user) return null
