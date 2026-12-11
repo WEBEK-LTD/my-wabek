@@ -190,7 +190,7 @@ function header() {
 function contactHeader(p: Panel) {
   const c = p.contact!
   const stages = ['lead', 'qualified', 'customer', 'repeat', 'vip', 'at_risk']
-  const stageSel = h('select', { class: 'select sm', disabled: !p.can.crm_edit || S.busy, 'aria-label': t('stage'),
+  const stageSel = h('select', { class: 'select', disabled: !p.can.crm_edit || S.busy, 'aria-label': t('stage'),
     onChange: (e: Event) => act(() => api('/api/extension/contact', { method: 'PATCH', body: { contact_id: c.id, lifecycle_stage: (e.target as HTMLSelectElement).value } })) },
   stages.map(s => { const o = h('option', { value: s }, t(`stage_${s}` as Key)) as HTMLOptionElement; o.selected = (c.lifecycle_stage || 'lead') === s; return o }))
   const score = Number(c.lead_score ?? 0)
