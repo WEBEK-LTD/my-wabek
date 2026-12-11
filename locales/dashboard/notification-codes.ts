@@ -28,6 +28,10 @@ export default defineMessages({
     crm_task_assigned_body: '{title}',
     crm_mention_title: '{by} mentioned you in a note',
     crm_mention_body: '{preview}',
+    google_review_new_title: 'New {stars}★ Google review',
+    google_review_new_body: '{name} on {place}: {preview}',
+    google_review_negative_title: '{stars}★ Google review needs attention',
+    google_review_negative_body: '{name} on {place}: {preview}',
   },
   ar: {
     login_verified_title: 'تم التحقق من تسجيل دخول جديد',
@@ -54,6 +58,10 @@ export default defineMessages({
     crm_task_assigned_body: '{title}',
     crm_mention_title: 'أشار إليك {by} في ملاحظة',
     crm_mention_body: '{preview}',
+    google_review_new_title: 'مراجعة جديدة على Google بـ {stars}★',
+    google_review_new_body: '{name} على {place}: {preview}',
+    google_review_negative_title: 'مراجعة Google بـ {stars}★ تحتاج متابعة',
+    google_review_negative_body: '{name} على {place}: {preview}',
   },
   fr: {
     login_verified_title: 'Nouvelle connexion vérifiée',
@@ -80,6 +88,10 @@ export default defineMessages({
     crm_task_assigned_body: '{title}',
     crm_mention_title: '{by} vous a mentionné dans une note',
     crm_mention_body: '{preview}',
+    google_review_new_title: 'Nouvel avis Google {stars}★',
+    google_review_new_body: '{name} sur {place} : {preview}',
+    google_review_negative_title: 'Avis Google {stars}★ à traiter',
+    google_review_negative_body: '{name} sur {place} : {preview}',
   },
   tr: {
     login_verified_title: 'Yeni giriş doğrulandı',
@@ -106,5 +118,9 @@ export default defineMessages({
     crm_task_assigned_body: '{title}',
     crm_mention_title: '{by} bir notta sizden bahsetti',
     crm_mention_body: '{preview}',
+    google_review_new_title: 'Yeni {stars}★ Google yorumu',
+    google_review_new_body: '{name}, {place}: {preview}',
+    google_review_negative_title: '{stars}★ Google yorumu ilgi bekliyor',
+    google_review_negative_body: '{name}, {place}: {preview}',
   },
 })

@@ -1,0 +1,298 @@
+{
+  "note": "Sample data for screenshots only (page.route mocks). Never used by the app.",
+  "routes": [
+    "/dashboard/google-reviews"
+  ],
+  "states": {
+    "connected": {
+      "/api/google-reviews": {
+        "configured": true,
+        "connection": {
+          "google_email": "owner@example.com",
+          "account_name": "accounts/100",
+          "location_name": "locations/200",
+          "location_title": "Sample Store — Downtown",
+          "location_address": "1 Example Street, Sample City",
+          "review_url": null,
+          "maps_url": "https://maps.google.com/?cid=0",
+          "alerts_enabled": true,
+          "negative_threshold": 3,
+          "auto_ticket": true,
+          "total_review_count": 3,
+          "average_rating": 3.7,
+          "last_synced_at": "2026-12-11T09:30:00Z",
+          "last_sync_error": null,
+          "connected_at": "2026-12-01T10:00:00Z"
+        },
+        "stats": {
+          "total": 3,
+          "average": 3.7,
+          "byStar": {
+            "1": 0,
+            "2": 1,
+            "3": 0,
+            "4": 1,
+            "5": 1
+          },
+          "replied": 1,
+          "responseRate": 33,
+          "unanswered": 2,
+          "newThisMonth": 3,
+          "negative": 1
+        },
+        "summary": {
+          "available": true,
+          "requests_sent": 24,
+          "requests_clicked": 9,
+          "reviews_received": 3,
+          "reviews_attributed": 1
+        },
+        "reviews": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "review_id": "sample-r1",
+            "star": 5,
+            "comment": "Sample review: fast delivery and friendly staff. Will order again!",
+            "reviewer_name": "Sample Customer A",
+            "reviewer_photo_url": null,
+            "is_anonymous": false,
+            "review_created_at": "2026-12-10T09:12:00Z",
+            "review_updated_at": "2026-12-10T09:12:00Z",
+            "reply": "Thank you! We look forward to serving you again.",
+            "reply_updated_at": "2026-12-10T11:00:00Z",
+            "ticket_id": null,
+            "ticket_number": null,
+            "request_id": "00000000-0000-4000-8000-0000000000aa",
+            "contact_id": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "review_id": "sample-r2",
+            "star": 2,
+            "comment": "مراجعة تجريبية: الطلب تأخر يومين ولم يرد أحد على الهاتف.",
+            "reviewer_name": "عميل تجريبي",
+            "reviewer_photo_url": null,
+            "is_anonymous": false,
+            "review_created_at": "2026-12-09T15:40:00Z",
+            "review_updated_at": "2026-12-09T15:40:00Z",
+            "reply": null,
+            "reply_updated_at": null,
+            "ticket_id": "00000000-0000-4000-8000-0000000000bb",
+            "ticket_number": 128,
+            "request_id": null,
+            "contact_id": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "review_id": "sample-r3",
+            "star": 4,
+            "comment": null,
+            "reviewer_name": null,
+            "reviewer_photo_url": null,
+            "is_anonymous": true,
+            "review_created_at": "2026-12-02T08:00:00Z",
+            "review_updated_at": "2026-12-02T08:00:00Z",
+            "reply": null,
+            "reply_updated_at": null,
+            "ticket_id": null,
+            "ticket_number": null,
+            "request_id": null,
+            "contact_id": null
+          }
+        ],
+        "has_more": false,
+        "total": 3,
+        "templates": [
+          {
+            "id": "00000000-0000-4000-8000-0000000000c1",
+            "name": "Thank you (5★)",
+            "body": "Thank you {name}! We look forward to seeing you again at {business}."
+          }
+        ]
+      }
+    },
+    "not_connected": {
+      "/api/google-reviews": {
+        "configured": true,
+        "connection": null,
+        "stats": null,
+        "summary": null,
+        "reviews": [],
+        "has_more": false,
+        "templates": []
+      }
+    },
+    "not_configured": {
+      "/api/google-reviews": {
+        "configured": false,
+        "connection": null,
+        "stats": null,
+        "summary": null,
+        "reviews": [],
+        "has_more": false,
+        "templates": []
+      }
+    },
+    "pick_location": {
+      "/api/google-reviews": {
+        "configured": true,
+        "connection": {
+          "google_email": "owner@example.com",
+          "account_name": "accounts/100",
+          "location_name": null,
+          "location_title": null,
+          "location_address": null,
+          "review_url": null,
+          "maps_url": "https://maps.google.com/?cid=0",
+          "alerts_enabled": true,
+          "negative_threshold": 3,
+          "auto_ticket": true,
+          "total_review_count": 3,
+          "average_rating": 3.7,
+          "last_synced_at": null,
+          "last_sync_error": null,
+          "connected_at": "2026-12-01T10:00:00Z"
+        },
+        "stats": null,
+        "summary": null,
+        "reviews": [],
+        "has_more": false,
+        "templates": []
+      },
+      "/api/google-reviews/locations": {
+        "locations": [
+          {
+            "account": "accounts/100",
+            "account_label": "Sample Business",
+            "name": "locations/200",
+            "title": "Sample Store — Downtown",
+            "address": "1 Example Street, Sample City"
+          },
+          {
+            "account": "accounts/100",
+            "account_label": "Sample Business",
+            "name": "locations/201",
+            "title": "Sample Store — Mall",
+            "address": "2 Example Avenue, Sample City"
+          }
+        ]
+      }
+    },
+    "plan_locked": {
+      "/api/google-reviews": {
+        "__status": 403,
+        "error": "Your plan does not include this feature. Upgrade to use it.",
+        "code": "plan_feature",
+        "feature": "allow_google_reviews",
+        "upgrade_required": true
+      }
+    }
+  },
+  "mocks": {
+    "/api/google-reviews": {
+      "configured": true,
+      "connection": {
+        "google_email": "owner@example.com",
+        "account_name": "accounts/100",
+        "location_name": "locations/200",
+        "location_title": "Sample Store — Downtown",
+        "location_address": "1 Example Street, Sample City",
+        "review_url": null,
+        "maps_url": "https://maps.google.com/?cid=0",
+        "alerts_enabled": true,
+        "negative_threshold": 3,
+        "auto_ticket": true,
+        "total_review_count": 3,
+        "average_rating": 3.7,
+        "last_synced_at": "2026-12-11T09:30:00Z",
+        "last_sync_error": null,
+        "connected_at": "2026-12-01T10:00:00Z"
+      },
+      "stats": {
+        "total": 3,
+        "average": 3.7,
+        "byStar": {
+          "1": 0,
+          "2": 1,
+          "3": 0,
+          "4": 1,
+          "5": 1
+        },
+        "replied": 1,
+        "responseRate": 33,
+        "unanswered": 2,
+        "newThisMonth": 3,
+        "negative": 1
+      },
+      "summary": {
+        "available": true,
+        "requests_sent": 24,
+        "requests_clicked": 9,
+        "reviews_received": 3,
+        "reviews_attributed": 1
+      },
+      "reviews": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "review_id": "sample-r1",
+          "star": 5,
+          "comment": "Sample review: fast delivery and friendly staff. Will order again!",
+          "reviewer_name": "Sample Customer A",
+          "reviewer_photo_url": null,
+          "is_anonymous": false,
+          "review_created_at": "2026-12-10T09:12:00Z",
+          "review_updated_at": "2026-12-10T09:12:00Z",
+          "reply": "Thank you! We look forward to serving you again.",
+          "reply_updated_at": "2026-12-10T11:00:00Z",
+          "ticket_id": null,
+          "ticket_number": null,
+          "request_id": "00000000-0000-4000-8000-0000000000aa",
+          "contact_id": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "review_id": "sample-r2",
+          "star": 2,
+          "comment": "مراجعة تجريبية: الطلب تأخر يومين ولم يرد أحد على الهاتف.",
+          "reviewer_name": "عميل تجريبي",
+          "reviewer_photo_url": null,
+          "is_anonymous": false,
+          "review_created_at": "2026-12-09T15:40:00Z",
+          "review_updated_at": "2026-12-09T15:40:00Z",
+          "reply": null,
+          "reply_updated_at": null,
+          "ticket_id": "00000000-0000-4000-8000-0000000000bb",
+          "ticket_number": 128,
+          "request_id": null,
+          "contact_id": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "review_id": "sample-r3",
+          "star": 4,
+          "comment": null,
+          "reviewer_name": null,
+          "reviewer_photo_url": null,
+          "is_anonymous": true,
+          "review_created_at": "2026-12-02T08:00:00Z",
+          "review_updated_at": "2026-12-02T08:00:00Z",
+          "reply": null,
+          "reply_updated_at": null,
+          "ticket_id": null,
+          "ticket_number": null,
+          "request_id": null,
+          "contact_id": null
+        }
+      ],
+      "has_more": false,
+      "total": 3,
+      "templates": [
+        {
+          "id": "00000000-0000-4000-8000-0000000000c1",
+          "name": "Thank you (5★)",
+          "body": "Thank you {name}! We look forward to seeing you again at {business}."
+        }
+      ]
+    }
+  }
+}
