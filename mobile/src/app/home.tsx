@@ -13,6 +13,7 @@ import { Icon, type IconName } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
 import { ConversationRow } from '@/components/ConversationRow'
+import { SavingsWidget } from '@/components/SavingsWidget' // M3 growth
 
 type Period = 'today' | '7d' | '30d'
 
@@ -190,6 +191,9 @@ export default function Home() {
             </View>
           </DeepBg>
         </Pressable>
+
+        {/* M3 growth: "WABEK saved you" — renders only with plan allow_savings_widget + member section apps */}
+        <SavingsWidget />
 
         <View style={{ marginHorizontal: 16 }}>
           <SectionTitle action={{ label: inbox.data?.total ? `${t('see_all')} (${inbox.data.total})` : t('see_all'), onPress: () => router.replace('/inbox') }}>{t('waiting_reply')}</SectionTitle>

@@ -106,7 +106,7 @@ test('push routes', () => {
   assert.equal(inboxPushRoute({ kind: 'team_chat', route: 'inbox', channel_id: U1 }), `/team-chat/${U1}`)
   assert.equal(inboxPushRoute({ kind: 'team_chat', route: 'inbox' }), '/team-chat')
   assert.equal(inboxPushRoute({ kind: 'portal_ticket_reply', route: 'crm_ticket', ticket_id: U1 }), `/tickets/${U1}`)
-  assert.equal(inboxPushRoute({ kind: 'google_review_negative', route: 'google_reviews' }), '/crm')
+  assert.equal(inboxPushRoute({ kind: 'google_review_negative', route: 'google_reviews' }), '/reviews')
   assert.equal(inboxPushRoute({ kind: 'automation_notify', route: 'tasks', deal_id: U1 }), `/deals/${U1}`)
   assert.equal(inboxPushRoute({ kind: 'crm_mention', route: 'contact', contact_id: U1 }), `/contact/${U1}`)
   assert.equal(inboxPushRoute({ route: 'reports' }), '/reports')

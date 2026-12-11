@@ -7,6 +7,7 @@ import { useApi } from '@/lib/useApi'
 import { gateOf } from '@/lib/gate'
 import { CRM_HUB_ITEMS, type HubItem, type HubTone } from '@/lib/hub'
 import { useFeatures } from '@/lib/features'
+import { useAuth } from '@/lib/auth'
 import { C, shadow } from '@/lib/theme'
 import { DeepBg, IconBtn, T } from '@/components/ui'
 import { Icon } from '@/components/Icon'
@@ -20,7 +21,8 @@ export default function CrmHub() {
   const { t } = useI18n()
   const [tick, setTick] = useState(0)
   const { can } = useFeatures()
-  const items = CRM_HUB_ITEMS.filter(i => can({ feature: i.feature, perm: i.perm }))
+  const { me } = useAuth()
+  const items = CRM_HUB_ITEMS.filter(i => can({ feature: i.feature, perm: i.perm }) && (!i.ownerOnly || !me?.sub_account_of))
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}
