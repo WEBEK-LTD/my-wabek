@@ -62,7 +62,8 @@ export function hashApiKey(key: string): string {
 // ── API key permissions ───────────────────────────────────────────────────────
 // Names stored in api_keys.permissions. 'contacts' (the old default) grants
 // both contacts:read and contacts:write; contacts:write implies read.
-export const API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write'] as const
+// 'hooks' (crm/channels #103): manage Zapier / Make REST-hook subscriptions and read trigger samples.
+export const API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp', 'crm:read', 'crm:write', 'hooks'] as const
 /** Scopes that existed before the CRM: a key holding all of these keeps counting as full-scope. */
 const CORE_API_KEY_PERMISSIONS = ['send', 'contacts:read', 'contacts:write', 'otp'] as const
 export type ApiKeyPermission = typeof API_KEY_PERMISSIONS[number]
