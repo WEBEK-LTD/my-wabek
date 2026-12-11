@@ -26,6 +26,8 @@ export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connect
   | 'task_reminder' | 'task_assigned' | 'crm_mention'
   // number health / budget alerts (lib/number-health/server/alerts.ts) — text in vars per locale
   | 'number_health'
+  // CRM reports (lib/reports/runner.ts): one person (opts.onlyUserId)
+  | 'morning_brief' | 'weekly_report'
 
 type Vars = Record<string, string | number>
 
@@ -46,6 +48,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} assigned you a task', body: '{title}' },
     crm_mention: { title: '{by} mentioned you', body: '{preview}' },
     number_health: { title: '{title_en}', body: '{body_en}' },
+    morning_brief: { title: "Your day: {tasks} tasks, {appointments} appointments", body: "{overdue} overdue · {hot} hot leads · {unanswered} waiting" },
+    weekly_report: { title: "Weekly report: {period}", body: "{leads} new leads · {won} won · {revenue}" },
   },
   ar: {
     message: { title: '{from}', body: '{preview}' },
@@ -60,6 +64,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: 'أسند إليك {by} مهمة', body: '{title}' },
     crm_mention: { title: 'أشار إليك {by}', body: '{preview}' },
     number_health: { title: '{title_ar}', body: '{body_ar}' },
+    morning_brief: { title: "يومك: {tasks} مهام و{appointments} مواعيد", body: "{overdue} متأخرة · {hot} مهتمون جدًا · {unanswered} بانتظار الرد" },
+    weekly_report: { title: "التقرير الأسبوعي: {period}", body: "{leads} عملاء محتملون · {won} صفقات مربوحة · {revenue}" },
   },
   fr: {
     message: { title: '{from}', body: '{preview}' },
@@ -74,6 +80,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} vous a attribué une tâche', body: '{title}' },
     crm_mention: { title: '{by} vous a mentionné', body: '{preview}' },
     number_health: { title: '{title_fr}', body: '{body_fr}' },
+    morning_brief: { title: "Votre journée : {tasks} tâches, {appointments} rendez-vous", body: "{overdue} en retard · {hot} prospects chauds · {unanswered} en attente" },
+    weekly_report: { title: "Rapport hebdomadaire : {period}", body: "{leads} prospects · {won} gagnées · {revenue}" },
   },
   tr: {
     message: { title: '{from}', body: '{preview}' },
@@ -88,6 +96,8 @@ const TEXT: Record<PushLocale, Record<MobilePushKind, { title: string; body: str
     task_assigned: { title: '{by} size bir görev atadı', body: '{title}' },
     crm_mention: { title: '{by} sizden bahsetti', body: '{preview}' },
     number_health: { title: '{title_tr}', body: '{body_tr}' },
+    morning_brief: { title: "Gününüz: {tasks} görev, {appointments} randevu", body: "{overdue} gecikmiş · {hot} sıcak aday · {unanswered} bekliyor" },
+    weekly_report: { title: "Haftalık rapor: {period}", body: "{leads} yeni aday · {won} kazanılan · {revenue}" },
   },
 }
 
@@ -106,6 +116,9 @@ const MEMBER_GROUP: Record<MobilePushKind, PermGroup | null | 'never'> = {
   task_reminder: 'crm',
   task_assigned: 'crm',
   crm_mention: 'crm',
+  // Personal (sent with onlyUserId to the subscriber).
+  morning_brief: null,
+  weekly_report: null,
 }
 
 /** Screen the app opens when the notification is tapped. */
@@ -122,6 +135,8 @@ const ROUTE: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'contact',
   number_health: 'numbers',
+  morning_brief: 'tasks',
+  weekly_report: 'analytics',
 }
 
 const PREF: Record<MobilePushKind, string> = {
@@ -137,6 +152,8 @@ const PREF: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'tasks',
   number_health: 'numbers',
+  morning_brief: 'tasks',
+  weekly_report: 'tasks',
 }
 
 const fill = (s: string, vars: Vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))

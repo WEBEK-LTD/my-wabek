@@ -115,6 +115,21 @@ export const EMAIL_VARS: Record<string, VarDef> = {
   task_title: { kind: 'plain', sample: { en: 'Call Sara about the renewal', ar: 'الاتصال بسارة بخصوص التجديد', fr: 'Appeler Camille pour le renouvellement', tr: 'Yenileme için Elif’i ara' } },
   due: { kind: 'plain', sample: { en: '12 Dec 2026, 10:00', ar: '12 ديسمبر 2026، 10:00', fr: '12 déc. 2026, 10:00', tr: '12 Ara 2026, 10:00' } },
   contact: { kind: 'plain', sample: { en: 'Sara Ali', ar: 'سارة علي', fr: 'Camille Martin', tr: 'Elif Yılmaz' } },
+  period: { kind: 'plain', sample: { en: '7–13 Dec 2026', ar: '7–13 ديسمبر 2026', fr: '7–13 déc. 2026', tr: '7–13 Ara 2026' } },
+  new_leads: { kind: 'plain', sample: '42' },
+  deals_won: { kind: 'plain', sample: '9' },
+  revenue: { kind: 'plain', sample: '$12,400' },
+  response_time: { kind: 'plain', sample: { en: '14 min', ar: '14 دقيقة', fr: '14 min', tr: '14 dk' } },
+  top_agent: { kind: 'plain', sample: { en: 'Sara Ali', ar: 'سارة علي', fr: 'Camille Martin', tr: 'Elif Yılmaz' } },
+  issues: {
+    kind: 'quote',
+    sample: {
+      en: '• 6 customers waiting for a reply\n• 3 overdue tasks',
+      ar: '• 6 عملاء بانتظار الرد\n• 3 مهام متأخرة',
+      fr: '• 6 clients attendent une réponse\n• 3 tâches en retard',
+      tr: '• 6 müşteri yanıt bekliyor\n• 3 gecikmiş görev',
+    },
+  },
   original_message: { kind: 'plain', sample: { en: 'Our messages have been delayed since this morning.', ar: 'رسائلنا متأخرة منذ صباح اليوم.', fr: 'Nos messages sont retardés depuis ce matin.', tr: 'Mesajlarımız bu sabahtan beri gecikiyor.' } },
 }
 
@@ -869,6 +884,61 @@ const T: EmailTemplateDef[] = [
       },
     },
   },
+  {
+    key: 'weekly_report', group: 'team', audience: 'customer', button: true,
+    description: 'Weekly sales summary sent to the account owner / managers who opted in (CRM → Report settings).',
+    vars: ['name', 'period', 'new_leads', 'deals_won', 'revenue', 'response_time', 'top_agent', 'issues', 'url'],
+    defaults: {
+      en: {
+        subject: 'Your weekly report: {{period}}',
+        heading: 'Your week at a glance',
+        body: p(
+          'Hi {{name}},',
+          'Here is how {{period}} went:',
+          '- New leads: **{{new_leads}}**\n- Deals won: **{{deals_won}}**\n- Revenue: **{{revenue}}**\n- Average first response: **{{response_time}}**\n- Top agent: **{{top_agent}}**',
+          '**Needs attention**',
+          '{{issues}}',
+        ),
+        button_label: 'Open sales reports',
+      },
+      ar: {
+        subject: 'تقريرك الأسبوعي: {{period}}',
+        heading: 'أسبوعك في لمحة',
+        body: p(
+          'مرحبًا {{name}}،',
+          'هذا ملخص {{period}}:',
+          '- عملاء محتملون جدد: **{{new_leads}}**\n- صفقات مربوحة: **{{deals_won}}**\n- الإيرادات: **{{revenue}}**\n- متوسط أول رد: **{{response_time}}**\n- أفضل موظف: **{{top_agent}}**',
+          '**يحتاج إلى متابعة**',
+          '{{issues}}',
+        ),
+        button_label: 'فتح تقارير المبيعات',
+      },
+      fr: {
+        subject: 'Votre rapport hebdomadaire : {{period}}',
+        heading: 'Votre semaine en un coup d’œil',
+        body: p(
+          'Bonjour {{name}},',
+          'Voici le bilan de {{period}} :',
+          '- Nouveaux prospects : **{{new_leads}}**\n- Affaires gagnées : **{{deals_won}}**\n- Chiffre d’affaires : **{{revenue}}**\n- Première réponse moyenne : **{{response_time}}**\n- Meilleur agent : **{{top_agent}}**',
+          '**À surveiller**',
+          '{{issues}}',
+        ),
+        button_label: 'Ouvrir les rapports de ventes',
+      },
+      tr: {
+        subject: 'Haftalık raporunuz: {{period}}',
+        heading: 'Haftanıza kısa bir bakış',
+        body: p(
+          'Merhaba {{name}},',
+          '{{period}} özeti:',
+          '- Yeni potansiyel müşteriler: **{{new_leads}}**\n- Kazanılan fırsatlar: **{{deals_won}}**\n- Gelir: **{{revenue}}**\n- Ortalama ilk yanıt: **{{response_time}}**\n- En iyi temsilci: **{{top_agent}}**',
+          '**İlgilenilmesi gerekenler**',
+          '{{issues}}',
+        ),
+        button_label: 'Satış raporlarını aç',
+      },
+    },
+  },
 ]
 
 export const EMAIL_TEMPLATES: Record<string, EmailTemplateDef> = Object.fromEntries(T.map(t => [t.key, t]))
@@ -878,6 +948,7 @@ export type EmailTemplateKey =
   | 'ticket_opened' | 'ticket_reply' | 'ticket_admin_alert'
   | 'incident_created' | 'incident_updated' | 'contact_reply' | 'contact_admin_alert' | 'smtp_test'
   | 'task_reminder'
+  | 'weekly_report'
 
 /* ── Localised values for variables ───────────────────────────────────────── */
 

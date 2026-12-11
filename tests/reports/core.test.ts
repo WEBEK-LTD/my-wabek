@@ -3,19 +3,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addDays, autoGranularity, bucketsFor, compareRange, parseRange, pctChange, presetRange, rangeBounds, startOfDayUtc, weekStart, zonedParts,
-} from '../../lib/reports/core/dates.ts'
+} from '../../lib/reports/core/dates'
 import {
   dealIntervals, pipelineSummary, revenueBy, revenueSeries, sourceKey, stageFunnel, stageVelocity, winSummary,
   type DealRow, type StageRow, type StageChange,
-} from '../../lib/reports/core/sales.ts'
-import { agentStats, csatBy } from '../../lib/reports/core/agents.ts'
-import { computeStatement, planFor, sanitizeRules, type CommissionPlan } from '../../lib/reports/core/commission.ts'
-import { goalProgress, periodBounds, rank, sanitizeGoal } from '../../lib/reports/core/goals.ts'
-import { isStalled, suggestActions, type PersonDay } from '../../lib/reports/core/brief.ts'
-import { dueNow, weeklyPeriod } from '../../lib/reports/core/schedule.ts'
-import { allowedWidgets, moveItem, sanitizeWidgets, snapWidth, starterWidgets } from '../../lib/reports/core/widgets.ts'
-import { csvCell, odataMetadata, odataPage, toCsv, datasetDef, lookerSchema } from '../../lib/reports/core/bi.ts'
-import { makeConverter } from '../../lib/reports/core/money.ts'
+} from '../../lib/reports/core/sales'
+import { agentStats, csatBy } from '../../lib/reports/core/agents'
+import { computeStatement, planFor, sanitizeRules, type CommissionPlan } from '../../lib/reports/core/commission'
+import { goalProgress, periodBounds, rank, sanitizeGoal } from '../../lib/reports/core/goals'
+import { isStalled, suggestActions, type PersonDay } from '../../lib/reports/core/brief'
+import { dueNow, weeklyPeriod } from '../../lib/reports/core/schedule'
+import { allowedWidgets, moveItem, sanitizeWidgets, snapWidth, starterWidgets } from '../../lib/reports/core/widgets'
+import { csvCell, odataMetadata, odataPage, toCsv, datasetDef, lookerSchema } from '../../lib/reports/core/bi'
+import { makeConverter } from '../../lib/reports/core/money'
 
 const same: (a: number, c: string) => number | null = (a, c) => (c === 'USD' ? a : c === 'EUR' ? a * 2 : null)
 
