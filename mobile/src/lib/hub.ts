@@ -49,7 +49,9 @@ export const CRM_HUB_ITEMS: HubItem[] = [
     key: 'tasks', route: '/tasks', icon: 'tasks', title: 'hub_tasks', subtitle: 'hub_tasks_sub', tone: 'success',
     count: { path: '/api/crm/tasks', query: () => ({ scope: 'mine', status: 'open' }), pick: listLength('tasks'), label: 'hub_n_open' },
   },
-  // ── Courier route (delivery) — add the entry here, e.g.:
-  // { key: 'courier', route: '/courier', icon: 'truck', title: 'hub_courier', subtitle: 'hub_courier_sub', tone: 'teal' },
-  // (the `truck` icon already exists; put hub_courier / hub_courier_sub in en.ts + ar.ts)
+  // Courier route (own delivery): team members who are couriers; others see "not a courier".
+  {
+    key: 'courier', route: '/courier', icon: 'truck', title: 'hub_courier', subtitle: 'hub_courier_sub', tone: 'teal',
+    count: { path: '/api/delivery/me', query: () => ({}), pick: d => (Array.isArray(d.jobs) ? (d.jobs as { status: string }[]).filter(j => ['assigned', 'picked_up', 'on_the_way'].includes(j.status)).length : 0), label: 'hub_n_open' },
+  },
 ]

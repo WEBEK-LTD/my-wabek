@@ -135,8 +135,8 @@ const ROUTE: Record<MobilePushKind, string> = {
   task_assigned: 'tasks',
   crm_mention: 'contact',
   number_health: 'numbers',
-  delivery_assigned: 'courier',
-  delivery_failed: 'delivery',
+  delivery_assigned: 'delivery_job',
+  delivery_failed: 'delivery_failed',
 }
 
 const PREF: Record<MobilePushKind, string> = {

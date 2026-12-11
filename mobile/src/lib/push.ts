@@ -113,13 +113,16 @@ const idOf = (data: Record<string, unknown> | undefined, key: string) => {
 export function crmRoute(data: Record<string, unknown> | undefined): string | null {
   const route = typeof data?.route === 'string' ? data.route : ''
   const kind = typeof data?.kind === 'string' ? data.kind : ''
-  const key = ['crm_ticket', 'commerce_order', 'cod_order', 'appointment', 'delivery_job'].includes(route) ? route : kind
+  const key = ['crm_ticket', 'commerce_order', 'cod_order', 'appointment', 'delivery_job', 'delivery_failed'].includes(route) ? route : kind
   switch (key) {
     case 'crm_ticket': { const id = idOf(data, 'ticket_id'); return id ? `/tickets/${id}` : '/tickets' }
     case 'commerce_order': { const id = idOf(data, 'order_id'); return id ? `/orders/${id}` : '/orders' }
     case 'cod_order': return '/cod'
     case 'appointment': return '/appointments'
-    case 'delivery_job': { const id = idOf(data, 'job_id'); return id ? `/courier/${id}` : '/courier' }
+    case 'delivery_job':
+    case 'delivery_assigned': { const id = idOf(data, 'job_id'); return id ? `/courier/${id}` : '/courier' }
+    // A failed delivery (owner / delivery team): the CRM hub; the board itself is on the web.
+    case 'delivery_failed': return '/crm'
     default: return null
   }
 }
