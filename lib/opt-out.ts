@@ -11,8 +11,10 @@ import { supabaseAdmin } from './supabase'
 import { smartSend, smartSendWAWeb, resolveProvider, phoneVariants } from './wa-smart-send'
 import { emitWebhookEvent } from './outgoing-webhooks'
 
-export const OPT_OUT_KEYWORDS = ['stop', 'unsubscribe', 'إلغاء', 'الغاء', 'توقف', 'إيقاف']
-export const OPT_IN_KEYWORDS = ['start', 'اشتراك']
+import { OPT_OUT_KEYWORDS, OPT_IN_KEYWORDS, matchOptKeyword, isArabicText } from './opt-out-keywords'
+
+// Keyword matching lives in the pure ./opt-out-keywords (shared with SMS).
+export { OPT_OUT_KEYWORDS, OPT_IN_KEYWORDS, matchOptKeyword }
 
 const CONFIRM = {
   opt_out: {
@@ -25,21 +27,7 @@ const CONFIRM = {
   },
 } as const
 
-function normalize(text: string): string {
-  // Trim, lower-case, drop surrounding punctuation and Arabic tatweel
-  return String(text || '').trim().toLowerCase().replace(/ـ/g, '').replace(/^[\s.!؟?،,]+|[\s.!؟?،,]+$/g, '')
-}
-
-export function matchOptKeyword(text: unknown): 'opt_out' | 'opt_in' | null {
-  if (typeof text !== 'string' || text.length > 40) return null
-  const t = normalize(text)
-  if (!t) return null
-  if (OPT_OUT_KEYWORDS.includes(t)) return 'opt_out'
-  if (OPT_IN_KEYWORDS.includes(t)) return 'opt_in'
-  return null
-}
-
-const isArabic = (s: string) => /[؀-ۿ]/.test(s)
+const isArabic = isArabicText
 
 /**
  * Fire the outgoing webhook (opt_out / opt_in) and, on opt-in, the `opt_in`
@@ -52,12 +40,16 @@ export async function onSubscriptionChanged(p: {
   optedOut: boolean
   source: 'keyword' | 'api' | 'dashboard'
   instanceId?: string | null
+  /** Where the keyword arrived (default WhatsApp); SMS also passes its channel account. */
+  channel?: 'whatsapp' | 'sms'
+  channelAccountId?: string | null
 }): Promise<void> {
   try {
     await (await import('./governance/consent')).recordConsentChange(p) // consent log (governance #100)
     await emitWebhookEvent(p.userId, p.optedOut ? 'opt_out' : 'opt_in', {
       phone: p.phone, contact_id: p.contactId || null, opted_out: p.optedOut, source: p.source,
       instance_id: p.instanceId || null,
+      ...(p.channel === 'sms' ? { channel: 'sms', channel_account_id: p.channelAccountId || null } : {}),
     })
     if (!p.optedOut) {
       const { fireOptInAutomations } = await import('./automation-engine')

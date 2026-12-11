@@ -40,6 +40,10 @@ Customers start the chat with your bot (for example from `t.me/yourbot`). If the
 
 SMS is text only (up to 1,600 characters; the composer counts the SMS parts). Contacts who opted out are not messaged.
 
+**Opt-out (STOP):** when a customer texts only an opt-out word — `STOP`, `STOPALL`, `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT`, `إلغاء`, `الغاء`, `توقف`, `إيقاف`, `ARRÊT` or `İPTAL` — the contact is marked as opted out (logged in the consent record) and gets one short confirmation SMS in their language. `START`, `UNSTOP`, `YES` or `اشتراك` subscribes them again. The message still appears in the inbox, and no automated reply follows it. On Twilio US and Canadian (+1) numbers, Twilio's Advanced Opt-Out sends the confirmation, so WABEK does not send a second one.
+
+**Opt-out line:** SMS sent by journeys and other automated marketing end with a short line such as *Reply STOP to opt out* (Arabic: *للإلغاء أرسل STOP*; also French and Turkish), in the contact's language, else your account language. It is not added when the text already mentions STOP, nor to your one-to-one replies from the inbox.
+
 ## Email
 
 Connect your support mailbox:

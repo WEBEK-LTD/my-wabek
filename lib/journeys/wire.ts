@@ -13,7 +13,9 @@
 //     the monthly max_email_sends_month allowance shared with campaigns.
 //   channel.sms / channel.instagram → lib/channels/server.ts sendOnChannel
 //     (plan allow_omnichannel; same rules as the inbox: Meta 24 h window, text
-//     limits, SMS opt-out). SMS may start a thread with the account's first
+//     limits, SMS opt-out) as a marketing send: the SMS carries the localized
+//     "Reply STOP to opt out" line (lib/channels/sms-compliance.ts withSmsOptOutLine,
+//     contact's language → account default → en). SMS may start a thread with the account's first
 //     active SMS account, as the public API does; Instagram needs the customer
 //     to have written first.
 //   automation.sequence → lib/crm-automation/sequences.ts enroll (plan allow_sequences)
@@ -92,7 +94,8 @@ async function sendOn(channel: Channel, call: AdapterCall): Promise<AdapterResul
       if (!conversationId) return fail('conversation_failed')
     }
 
-    const r = await sendOnChannel({ ownerId: userId, actorId: userId, conversationId, text })
+    // marketing: refused for opted-out contacts; SMS gets the localized "Reply STOP to opt out" line.
+    const r = await sendOnChannel({ ownerId: userId, actorId: userId, conversationId, text, marketing: true })
     if (r.ok) return { ok: true, detail: { channel, message_id: r.id, conversation_id: conversationId } }
     return r.code === 'not_migrated' ? { ok: false, reason: 'unavailable' } : fail(r.error ? `${r.code}: ${r.error}`.slice(0, 300) : r.code)
   } catch (e) {

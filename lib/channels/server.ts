@@ -6,7 +6,8 @@
 // otherwise a contact with a placeholder phone, see ./types) → host media →
 // messages row (channel, channel_account_id, instance_id NULL) → conversation
 // (one per contact per channel account) → notification + outgoing webhook.
-// No WhatsApp bot / flow runs on these channels.
+// No WhatsApp bot / flow runs on these channels. SMS: a STOP / START keyword
+// also updates the contact's subscription and is confirmed once (./sms-compliance).
 import { randomBytes } from 'crypto'
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -27,6 +28,7 @@ import { metaWindow, previewOf, replySubject, storedMessageId, storedType, type 
 import { metaErrorText, metaProfile, metaSend } from './providers/meta'
 import { tgDownload, tgErrorText, tgSend } from './providers/telegram'
 import { infobipSend, smsErrorText, twilioSend, type InfobipCreds, type TwilioCreds } from './providers/sms'
+import { keywordLang, matchSmsOptKeyword, pickSmsLang, shouldSendSmsOptConfirmation, smsOptConfirmation, withSmsOptOutLine } from './sms-compliance'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 
@@ -294,6 +296,10 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
   if (error) { console.error(`[channels] ${acc.channel} message save failed:`, error); return 'failed' }
 
   await upsertChannelConversation(db, acc, contact.id, { reopen: !msg.echo })
+  // SMS STOP / START: stored like any message above, then the subscription
+  // change + one confirmation. Nothing else answers it (no bot / AI / journey
+  // runs on channel messages).
+  if (!msg.echo && acc.channel === 'sms') await handleSmsOptKeyword(db, acc, contact, msg)
   if (!msg.echo) {
     await markAccount(db, acc.id, { last_inbound_at: new Date().toISOString(), ...(acc.status === 'error' ? { status: 'active', last_error: null } : {}) })
     const who = contact.name || msg.name || msg.username || msg.senderId
@@ -306,7 +312,88 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
   return 'stored'
 }
 
-// ── Outbound (inbox replies) ─────────────────────────────────────────────────
+// ── SMS opt-out keywords ─────────────────────────────────────────────────────
+
+/** Sends one SMS through the account's own provider; returns the provider message id. */
+async function smsSend(acc: ChannelAccount, to: string, text: string): Promise<string | null> {
+  if (acc.provider === 'twilio') {
+    const c: TwilioCreds = { account_sid: String(acc.config.account_sid || ''), auth_token: secretOf(acc, 'auth_token') || '', from: String(acc.config.from || '') || undefined, messaging_service_sid: String(acc.config.messaging_service_sid || '') || undefined }
+    return twilioSend(c, to, text)
+  }
+  const c: InfobipCreds = { base_url: String(acc.config.base_url || ''), api_key: secretOf(acc, 'api_key') || '', from: String(acc.config.from || '') }
+  return infobipSend(c, to, text)
+}
+
+/** Language for an SMS to this contact: contact field (variables.language / lang) → account default → en. */
+async function contactSmsLang(db: DB, ownerId: string, contactId: string, hint?: string | null) {
+  try {
+    const [{ data: c }, { data: u }] = await Promise.all([
+      db.from('contacts').select('variables').eq('id', contactId).eq('user_id', ownerId).maybeSingle(),
+      db.from('users').select('language').eq('id', ownerId).maybeSingle(),
+    ])
+    const vars = ((c as { variables?: Record<string, unknown> | null } | null)?.variables || {}) as Record<string, unknown>
+    return pickSmsLang(hint, vars.language, vars.lang, (u as { language?: string } | null)?.language)
+  } catch {
+    return pickSmsLang(hint)
+  }
+}
+
+/**
+ * Inbound SMS that is exactly an opt-out / opt-in keyword: update the contact
+ * (contacts.opted_out), confirm once by SMS on the same account when the state
+ * actually changed (not on Twilio +1 numbers, where Advanced Opt-Out replies),
+ * then the shared side effects (consent log, outgoing webhook, opt_in
+ * automations). Never throws.
+ */
+export async function handleSmsOptKeyword(db: DB, acc: ChannelAccount, contact: ContactRow, msg: InboundMessage): Promise<'opt_out' | 'opt_in' | null> {
+  const kind = matchSmsOptKeyword(msg.text)
+  if (!kind) return null
+  const optedOut = kind === 'opt_out'
+  try {
+    const changed = (contact.opted_out === true) !== optedOut
+    const phones = Array.from(new Set([msg.senderId, `+${msg.senderId}`, contact.phone].filter(Boolean)))
+    const now = new Date().toISOString()
+    const { error } = await db.from('contacts').update({ opted_out: optedOut, updated_at: now }).eq('user_id', acc.user_id).eq('id', contact.id)
+    if (error) { console.error('[channels/sms] opt-out update failed:', error.message); return kind }
+    // Same number saved under another format.
+    await db.from('contacts').update({ opted_out: optedOut, updated_at: now }).eq('user_id', acc.user_id).in('phone', phones)
+    console.log(`[channels/sms] ${kind} user=${acc.user_id} contact=${contact.id} changed=${changed}`)
+    if (!changed) return kind
+
+    if (shouldSendSmsOptConfirmation(acc.provider, msg.accountExternalId)) {
+      // The one message sent to a contact who just opted out (bypasses sendOnChannel's opt-out guard).
+      const text = smsOptConfirmation(kind, await contactSmsLang(db, acc.user_id, contact.id, keywordLang(msg.text)))
+      const meta = { source: 'opt_out_confirmation', keyword: kind }
+      try {
+        const providerId = await smsSend(acc, msg.senderId, text)
+        await insertMessage({
+          user_id: acc.user_id, instance_id: null, contact_id: contact.id,
+          wa_message_id: providerId ? storedMessageId(acc.id, providerId) : null, direction: 'outbound',
+          type: 'text', content: text, status: 'sent',
+          meta: { ...meta, ...(providerId ? { channel_message_id: providerId } : {}) }, channel: 'sms', channel_account_id: acc.id,
+        })
+      } catch (e) {
+        const errText = smsErrorText(e)
+        console.error('[channels/sms] opt-out confirmation failed:', errText)
+        await insertMessage({
+          user_id: acc.user_id, instance_id: null, contact_id: contact.id, wa_message_id: null, direction: 'outbound',
+          type: 'text', content: text, status: 'failed', meta: { ...meta, error: errText }, channel: 'sms', channel_account_id: acc.id,
+        })
+      }
+    }
+
+    const { onSubscriptionChanged } = await import('@/lib/opt-out')
+    await onSubscriptionChanged({
+      userId: acc.user_id, phone: isPlaceholderPhone(contact.phone) ? msg.senderId : contact.phone, contactId: contact.id,
+      optedOut, source: 'keyword', channel: 'sms', channelAccountId: acc.id,
+    })
+  } catch (e) {
+    console.error('[channels/sms] keyword handling failed:', (e as Error)?.message)
+  }
+  return kind
+}
+
+// ── Outbound (inbox replies, journeys) ───────────────────────────────────────
 
 export interface SendInput {
   ownerId: string
@@ -314,6 +401,14 @@ export interface SendInput {
   conversationId: string
   text?: string
   media?: { url: string; type: 'image' | 'video' | 'audio' | 'document'; mime?: string | null; filename?: string | null }
+  /**
+   * Marketing / automated send (journeys, campaigns): refused for an opted-out
+   * contact on every channel, and an SMS gets the localized "Reply STOP to opt
+   * out" line. Leave unset for 1:1 inbox replies and transactional / OTP sends.
+   */
+  marketing?: boolean
+  /** Language of the opt-out line (default: contact's language → account default → en). */
+  lang?: string | null
 }
 export type SendOutcome =
   | { ok: true; id: string; status: 'sent'; mode?: string }
@@ -331,7 +426,7 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   if (acc.status === 'disabled') return { ok: false, code: 'account_disabled' }
 
   const limits = CHANNEL_LIMITS[acc.channel]
-  const text = String(input.text || '').trim()
+  let text = String(input.text || '').trim()
   if (!text && !input.media) return { ok: false, code: 'empty' }
   if (text.length > limits.maxText) return { ok: false, code: 'too_long', error: String(limits.maxText) }
   if (input.media && !limits.attachments) return { ok: false, code: 'no_attachments' }
@@ -344,6 +439,11 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   if (!to && acc.channel === 'email' && contact.email) to = String(contact.email).toLowerCase()
   if (!to) return { ok: false, code: 'no_identity' }
   if (acc.channel === 'sms' && contact.opted_out) return { ok: false, code: 'opted_out' }
+  if (input.marketing && contact.opted_out) return { ok: false, code: 'opted_out' }
+  if (input.marketing && acc.channel === 'sms') {
+    text = withSmsOptOutLine(text, await contactSmsLang(db, input.ownerId, contact.id, input.lang))
+    if (text.length > limits.maxText) return { ok: false, code: 'too_long', error: String(limits.maxText) }
+  }
 
   // Last inbound message of this thread: Meta window, email threading.
   const { data: lastIn } = await db.from('messages').select('created_at, meta')
@@ -353,7 +453,7 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
 
   let providerId: string | null = null
   let mode: string | undefined
-  let meta: Record<string, unknown> = { source: 'live_chat', sent_by: input.actorId }
+  let meta: Record<string, unknown> = { source: 'live_chat', sent_by: input.actorId, ...(input.marketing ? { marketing: true } : {}) }
   try {
     switch (acc.channel) {
       case 'instagram':
@@ -383,13 +483,7 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
         break
       }
       case 'sms': {
-        if (acc.provider === 'twilio') {
-          const c: TwilioCreds = { account_sid: String(acc.config.account_sid || ''), auth_token: secretOf(acc, 'auth_token') || '', from: String(acc.config.from || '') || undefined, messaging_service_sid: String(acc.config.messaging_service_sid || '') || undefined }
-          providerId = await twilioSend(c, to, text)
-        } else {
-          const c: InfobipCreds = { base_url: String(acc.config.base_url || ''), api_key: secretOf(acc, 'api_key') || '', from: String(acc.config.from || '') }
-          providerId = await infobipSend(c, to, text)
-        }
+        providerId = await smsSend(acc, to, text)
         break
       }
       case 'email': {

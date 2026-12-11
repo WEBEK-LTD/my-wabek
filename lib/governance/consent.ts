@@ -63,16 +63,18 @@ export async function recordConsent(c: ConsentInput, opts: { skipPlanCheck?: boo
  */
 export async function recordConsentChange(p: {
   userId: string; phone: string; contactId?: string | null; optedOut: boolean; source: 'keyword' | 'api' | 'dashboard'; instanceId?: string | null
+  channel?: 'whatsapp' | 'sms'; channelAccountId?: string | null
 }): Promise<void> {
+  const sms = p.channel === 'sms'
   await recordConsent({
     ownerId: p.userId,
     contactId: p.contactId || null,
     phone: p.phone,
     status: p.optedOut ? 'withdrawn' : 'granted',
-    channel: p.source === 'keyword' ? 'whatsapp' : p.source === 'api' ? 'api' : 'web',
+    channel: p.source === 'keyword' ? (sms ? 'sms' : 'whatsapp') : p.source === 'api' ? 'api' : 'web',
     purpose: 'marketing',
-    source: p.source === 'keyword' ? 'WhatsApp keyword' : p.source === 'api' ? 'API' : 'Dashboard',
+    source: p.source === 'keyword' ? (sms ? 'SMS keyword' : 'WhatsApp keyword') : p.source === 'api' ? 'API' : 'Dashboard',
     textShown: p.source === 'keyword' ? null : undefined,
-    evidence: p.instanceId ? { instance_id: p.instanceId } : null,
+    evidence: p.instanceId ? { instance_id: p.instanceId } : sms && p.channelAccountId ? { channel_account_id: p.channelAccountId } : null,
   })
 }
