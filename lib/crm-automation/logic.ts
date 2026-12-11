@@ -495,8 +495,8 @@ export function sanitizeRoutingRule(raw: unknown, partial = false): { ok: true; 
     switch (out.match_type) {
       case 'high_value': { const v = num(c.min_value); if (v === null || v < 0) errors.push({ field: 'match_config', code: 'min_value_required' }); else cfg.min_value = v; break }
       case 'keyword': { const k = strList(c.keywords, 30, 60); if (!k.length) errors.push({ field: 'match_config', code: 'keywords_required' }); else cfg.keywords = k; break }
-      case 'country': { const k = strList(c.countries, 60, 2).map(x => x.toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)); if (!k.length) errors.push({ field: 'match_config', code: 'countries_required' }); else cfg.countries = k; break }
-      case 'language': { const k = strList(c.languages, 4, 2).map(x => x.toLowerCase()).filter(x => (LANGS as readonly string[]).includes(x)); if (!k.length) errors.push({ field: 'match_config', code: 'languages_required' }); else cfg.languages = k; break }
+      case 'country': { const k = strList(c.countries, 60, 10).map(x => x.toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)); if (!k.length) errors.push({ field: 'match_config', code: 'countries_required' }); else cfg.countries = k; break }
+      case 'language': { const k = strList(c.languages, 4, 10).map(x => x.toLowerCase()).filter(x => (LANGS as readonly string[]).includes(x)); if (!k.length) errors.push({ field: 'match_config', code: 'languages_required' }); else cfg.languages = k; break }
       case 'source': { const k = strList(c.sources, 20, 40).map(x => x.toLowerCase()); if (!k.length) errors.push({ field: 'match_config', code: 'sources_required' }); else cfg.sources = k; break }
       case 'tag': { const k = strList(c.tags, 20, 50); if (!k.length) errors.push({ field: 'match_config', code: 'tags_required' }); else cfg.tags = k; break }
     }
