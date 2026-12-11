@@ -1,0 +1,15 @@
+{
+  "name": "wabek-chrome-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WABEK CRM side panel for WhatsApp Web (Manifest V3).",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/chrome": "0.0.287",
+    "esbuild": "0.24.2",
+    "typescript": "5.6.3"
+  }
+}
