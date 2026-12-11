@@ -9,7 +9,7 @@ import type { Speech } from './twiml'
 
 export const ELEVENLABS_MODEL = 'eleven_flash_v2_5' // low latency, multilingual (ar, tr, en, fr) — verify
 
-export async function elevenLabsAudio(apiKey: string, voiceId: string, text: string, format: 'mp3_22050_32' | 'ulaw_8000' | 'pcm_16000' = 'mp3_22050_32', timeoutMs = 6000): Promise<Buffer | null> {
+export async function elevenLabsAudio(apiKey: string, voiceId: string, text: string, format: 'mp3_22050_32' | 'ulaw_8000' | 'pcm_16000' = 'mp3_22050_32', timeoutMs = 2500): Promise<Buffer | null> {
   if (!/^[A-Za-z0-9]{8,40}$/.test(voiceId)) return null
   try {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=${format}`, {
@@ -56,5 +56,5 @@ async function cachedAudio(ownerId: string, el: { apiKey: string; voiceId: strin
 }
 
 async function exists(url: string): Promise<boolean> {
-  try { const r = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(2500) }); return r.ok } catch { return false }
+  try { const r = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(1200) }); return r.ok } catch { return false }
 }

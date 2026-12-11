@@ -24,9 +24,12 @@ export interface TurnInput {
 export interface TurnOutput { say: string; action: 'continue' | 'handoff' | 'end'; handoffReason?: string; aiFailed?: boolean }
 
 const MAX_ROUNDS = 3
+/** Whole turn budget: the telephony webhook (and a default 10 s function) must get its answer in time. */
+export const TURN_BUDGET_MS = 6500
 
 export async function aiTurn(i: TurnInput): Promise<TurnOutput> {
   const lang = spokenLang(i.lang)
+  const deadline = Date.now() + TURN_BUDGET_MS
   let kb = ''
   if (i.canAnswerKb) {
     const r = await kbForMessage(i.ctx.ownerId, i.utterance, { limit: 3 }).catch(() => null)
@@ -37,16 +40,18 @@ export async function aiTurn(i: TurnInput): Promise<TurnOutput> {
     return { say: ctext(lang, 'trouble'), action: 'handoff', handoffReason: 'ai_unavailable', aiFailed: true }
   }
   const tools = await availableTools(i.ctx)
-  const messages: Msg[] = [{ role: 'system', content: systemPrompt(i, kb) }, ...historyMessages(i.transcript, i.utterance)]
+  const messages: Msg[] = [{ role: 'system', content: systemPrompt({ ...i, done: i.effects.agreed }, kb) }, ...historyMessages(i.transcript, i.utterance)]
   let useTools = true
   for (let round = 0; round <= MAX_ROUNDS; round++) {
     let choice: any
+    const left = deadline - Date.now()
+    if (left < 1200) return { say: ctext(lang, 'reprompt'), action: 'continue' }
     try {
       const resp = await client.client.chat.completions.create({
         model: client.model, temperature: 0.3, max_tokens: 220,
         messages: messages as any,
         ...(useTools && round < MAX_ROUNDS ? { tools: tools.map(t => ({ type: 'function' as const, function: t })), tool_choice: 'auto' as const } : {}),
-      })
+      }, { timeout: left })
       choice = resp.choices?.[0]?.message
     } catch (e) {
       // Providers without function calling: retry once without tools.

@@ -16,7 +16,7 @@ export function speakable(s: string): string {
   return t.slice(0, 600)
 }
 
-export function systemPrompt(i: { lang: CallLanguage; timezone: string; business: string; instructions: string | null }, kbContext: string, now = new Date()): string {
+export function systemPrompt(i: { lang: CallLanguage; timezone: string; business: string; instructions: string | null; done?: string[] }, kbContext: string, now = new Date()): string {
   const today = new Intl.DateTimeFormat('en-GB', { timeZone: i.timezone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(now)
   return [
     `You are the phone assistant of "${i.business}". You are an AI assistant and must never claim or pretend to be a human.`,
@@ -27,6 +27,7 @@ export function systemPrompt(i: { lang: CallLanguage; timezone: string; business
     'If the caller asks for a person, is unhappy, or you cannot help, use transfer_to_human. When the caller is done, say goodbye and use end_call.',
     `Now: ${today} (${i.timezone}).`,
     i.instructions ? `Business instructions:\n${i.instructions.slice(0, 4000)}` : '',
+    i.done?.length ? `Already done on this call (do not repeat it):\n${i.done.map(d => `- ${d}`).join('\n')}` : '',
     kbContext ? `Knowledge base:\n${kbContext}` : '',
   ].filter(Boolean).join('\n\n')
 }
