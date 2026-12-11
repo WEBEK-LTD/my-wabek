@@ -7,7 +7,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await requireField(req, res, 'map')
   if (!ctx) return
   try {
-    const q = String(req.query.q || '').trim().slice(0, 60).replace(/[%,()*]/g, ' ')
+    const q = String(req.query.q || '').trim().slice(0, 60).replace(/[%,()*"'\\:]/g, ' ').trim()
     let query = ctx.db.from('contacts').select('id, name, phone').eq('user_id', ctx.ownerId).order('updated_at', { ascending: false, nullsFirst: false }).limit(20)
     if (q) query = query.or(`name.ilike.%${q}%,phone.ilike.%${q.replace(/\D/g, '') || q}%`)
     const { data, error } = await query

@@ -77,7 +77,7 @@ The consent text shown with the WhatsApp box is saved with each sign-up. The tab
 Registration pages stay in **CRM → Warranties → QR pages**. In **Warranty labels**:
 
 1. **New batch**: choose the registration page, quantity (up to 5,000), an optional prefix and the label sheet.
-2. **Print** the PDF (A4 24 / 14 / 40 labels or Letter 30, optional cut lines) or download a **CSV** for a print shop.
+2. **Print** the PDF (A4 24 / 14 / 40 labels or Letter 30, optional cut lines; large batches come in files of 480 labels) or download a **CSV** for a print shop.
 3. Each QR opens `/warranty/<page>?s=<serial>`: the serial is filled in and counted as a scan.
 
 Turn on **Only accept printed serials** for a page to refuse serials that are not in your batches. A serial can be registered once on every page: a copied label is refused and shown as **copied labels refused**. **Void unused serials** cancels the rest of a batch (for example a lost roll of labels).

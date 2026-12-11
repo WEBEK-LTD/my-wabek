@@ -182,13 +182,13 @@ function CardTile({ c, canEdit, canDelete, onEdit, onQr, onDelete }: { c: CardRo
         <div className="mb-1 ms-auto flex gap-1.5">{!c.is_active && <Badge tone="neutral" size="sm">{t('inactive')}</Badge>}</div>
       </div>
       <div className="px-5 pt-2">
-        <h3 className="truncate text-base font-semibold text-ink" dir="auto">{c.full_name}</h3>
-        <p className="truncate text-sm text-muted" dir="auto">{[c.job_title, c.branch_label].filter(Boolean).join(' · ') || '—'}</p>
+        <h3 className="truncate text-base font-semibold text-ink"><bdi>{c.full_name}</bdi></h3>
+        <p className="truncate text-sm text-muted"><bdi>{[c.job_title, c.branch_label].filter(Boolean).join(' · ') || '—'}</bdi></p>
       </div>
       <dl className="mt-4 grid grid-cols-4 gap-1 border-y border-line-soft bg-surface-2 px-3 py-3 text-center">
-        {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['leads', s?.leads]] as const).map(([k, v]) => (
+        {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['tile_leads', s?.leads]] as const).map(([k, v]) => (
           <div key={k} className="min-w-0">
-            <dt className="truncate text-[11px] text-muted" title={k === 'leads' ? t('leads_hint') : undefined}>{t(k)}</dt>
+            <dt className="truncate text-[11px] text-muted" title={k === 'tile_leads' ? t('leads_hint') : undefined}>{t(k)}</dt>
             <dd className="text-base font-semibold tabular-nums text-ink">{fmtNumber(v ?? 0)}</dd>
           </div>
         ))}

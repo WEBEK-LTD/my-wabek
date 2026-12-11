@@ -40,23 +40,34 @@ function drawLine(page: PDFPage, text: string, font: PDFFont, x: number, y: numb
   }
 }
 
-function drawQr(page: PDFPage, url: string, x: number, y: number, size: number) {
+/** The QR as one filled path (one PDF operator set per code: small and fast). */
+export function qrPath(url: string): { d: string; n: number } {
   const m = qrMatrix(url, 'M')
   const n = m.length
-  const quiet = 2 // modules of white border inside `size`
-  const cell = size / (n + quiet * 2)
+  let d = ''
   for (let r = 0; r < n; r++) {
-    // merge horizontal runs into one rectangle (smaller file)
     let c = 0
     while (c < n) {
       if (!m[r][c]) { c++; continue }
       let e = c
       while (e < n && m[r][e]) e++
-      page.drawRectangle({ x: x + (quiet + c) * cell, y: y + size - (quiet + r + 1) * cell, width: (e - c) * cell + 0.01, height: cell + 0.01, color: INK })
+      d += `M${c} ${r}h${e - c}v1h${c - e}z`
       c = e
     }
   }
+  return { d, n }
 }
+
+function drawQr(page: PDFPage, url: string, x: number, y: number, size: number) {
+  const { d, n } = qrPath(url)
+  const quiet = 2 // modules of white border inside `size`
+  const cell = size / (n + quiet * 2)
+  // drawSvgPath: (x, y) is the top-left corner, SVG y grows downwards.
+  page.drawSvgPath(d, { x: x + quiet * cell, y: y + size - quiet * cell, scale: cell, color: INK, borderWidth: 0 })
+}
+
+/** Labels per printable part (keeps each PDF small and quick to build). */
+export const LABELS_PER_PART = 480
 
 export async function buildLabelSheet(input: LabelSheetInput): Promise<Uint8Array> {
   const layout: LabelLayout = layoutById(input.layout)

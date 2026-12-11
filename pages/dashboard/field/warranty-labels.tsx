@@ -73,12 +73,17 @@ function BatchModal({ open, onClose, pages, remaining, onCreated }: { open: bool
   )
 }
 
+// Same as lib/field-team/labels-pdf LABELS_PER_PART (that module is server-only: fonts, pdf-lib).
+const LABELS_PER_PART = 480
+
 function PrintMenu({ batch }: { batch: Batch }) {
-  const { t, lang } = useT(messages)
+  const { t, lang, fmtNumber } = useT(messages)
   const [open, setOpen] = useState(false)
   const [layout, setLayout] = useState<Layout>(batch.label_layout)
   const [outline, setOutline] = useState(false)
-  const url = `/api/field/labels/${batch.id}/pdf?layout=${layout}&lang=${lang}${outline ? '&outline=1' : ''}`
+  const [part, setPart] = useState(1)
+  const parts = Math.max(1, Math.ceil(batch.quantity / LABELS_PER_PART))
+  const url = `/api/field/labels/${batch.id}/pdf?layout=${layout}&lang=${lang}&part=${part}${outline ? '&outline=1' : ''}`
   return (
     <>
       <Button size="sm" variant="secondary" icon={PrinterIcon} onClick={() => setOpen(true)}>{t('print')}</Button>
@@ -86,6 +91,12 @@ function PrintMenu({ batch }: { batch: Batch }) {
         footer={<Button href={url} target="_blank" rel="noopener" icon={PrinterIcon} onClick={() => setOpen(false)}>{t('print')}</Button>}>
         <div className="flex flex-col gap-4">
           <Field label={t('print_layout')}><Select value={layout} onChange={e => setLayout(e.target.value as Layout)} options={LAYOUTS.map(l => ({ value: l, label: t(`layout_${l}`) }))} /></Field>
+          {parts > 1 && (
+            <Field label={t('print_part')} hint={t('print_part_hint', { n: fmtNumber(LABELS_PER_PART) })}>
+              <Select value={String(part)} onChange={e => setPart(Number(e.target.value))}
+                options={Array.from({ length: parts }, (_, i) => ({ value: String(i + 1), label: t('print_part_range', { from: fmtNumber(i * LABELS_PER_PART + 1), to: fmtNumber(Math.min(batch.quantity, (i + 1) * LABELS_PER_PART)) }) }))} />
+            </Field>
+          )}
           <Checkbox label={t('print_outline')} checked={outline} onChange={e => setOutline(e.target.checked)} />
         </div>
       </Modal>

@@ -1,7 +1,8 @@
-// GET /api/field/labels/:batchId/pdf?layout=a4_3x8&outline=1&lang=en → printable label sheets (PDF)
+// GET /api/field/labels/:batchId/pdf?layout=a4_3x8&part=1&outline=1&lang=en → printable label sheets (PDF),
+// LABELS_PER_PART labels per part so each file stays small and quick to build.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { batchSerials, labelUrl } from '@/lib/field-team/serials'
-import { buildLabelSheet } from '@/lib/field-team/labels-pdf'
+import { LABELS_PER_PART, buildLabelSheet } from '@/lib/field-team/labels-pdf'
 import { layoutById } from '@/lib/field-team/core/serials'
 import { loadPdfFonts } from '@/lib/crm-support/contracts'
 import { translate } from '@/lib/i18n-local'
@@ -23,7 +24,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!batch) throw new HttpError(404, 'not_found', 'Batch not found')
     const page = Array.isArray(batch.page) ? batch.page[0] : batch.page
     if (!page) throw new HttpError(404, 'not_found', 'Registration page not found')
-    const serials = (await batchSerials(db, ownerId, id)).filter(s => req.query.all === '1' || s.status !== 'void')
+    const all = (await batchSerials(db, ownerId, id)).filter(s => req.query.all === '1' || s.status !== 'void')
+    const parts = Math.max(1, Math.ceil(all.length / LABELS_PER_PART))
+    const part = Math.min(parts, Math.max(1, parseInt(String(req.query.part || '1'), 10) || 1))
+    const serials = all.slice((part - 1) * LABELS_PER_PART, part * LABELS_PER_PART)
     const lang = ['en', 'ar', 'fr', 'tr'].includes(String(req.query.lang)) ? String(req.query.lang) : 'en'
     const pdf = await buildLabelSheet({
       layout: layoutById(req.query.layout || batch.label_layout).id, product: page.product_name, caption: translate(messages, lang, 'label_caption'),
@@ -31,7 +35,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       title: `${page.product_name} — ${batch.name}`, outline: req.query.outline === '1',
     })
     res.setHeader('Content-Type', 'application/pdf')
-    res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="labels-${id.slice(0, 8)}.pdf"`)
+    res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="labels-${id.slice(0, 8)}${parts > 1 ? `-${part}` : ''}.pdf"`)
+    res.setHeader('X-Label-Parts', String(parts))
     res.setHeader('Cache-Control', 'private, no-store')
     return res.status(200).send(Buffer.from(pdf))
   } catch (e) {
