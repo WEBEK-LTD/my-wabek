@@ -72,6 +72,12 @@ ALTER TABLE public.crm_deals ADD COLUMN IF NOT EXISTS is_sample boolean NOT NULL
 CREATE INDEX IF NOT EXISTS idx_contacts_user_sample  ON public.contacts (user_id)  WHERE is_sample;
 CREATE INDEX IF NOT EXISTS idx_crm_deals_user_sample ON public.crm_deals (user_id) WHERE is_sample;
 
+-- ── Industry lifecycle labels ─────────────────────────────────────────────────
+-- The six lifecycle stages stay fixed (contacts_lifecycle_stage_chk); an account
+-- may show its own words for them, e.g. { "lead": "Inquiry", "customer": "Buyer" }.
+-- Template packs fill only the stages that have no label yet.
+ALTER TABLE public.crm_settings ADD COLUMN IF NOT EXISTS lifecycle_labels jsonb NOT NULL DEFAULT '{}'::jsonb;
+
 -- ── Lockdown: server-only tables ──────────────────────────────────────────────
 DO $$
 DECLARE t text;
