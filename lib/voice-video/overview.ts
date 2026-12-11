@@ -45,7 +45,7 @@ export async function buildOverview(c: Ctx) {
         },
       },
       credentials,
-      service: { configured: !!voiceServiceConfig() },
+      service: { configured: !!(await voiceServiceConfig()) },
       numbers: numbers.count || 0,
       instances: instances.data || [],
       services: services.error ? [] : services.data || [],

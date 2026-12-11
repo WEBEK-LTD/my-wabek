@@ -4,6 +4,7 @@ import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
 import { createMetaOAuthState, readMetaOAuthState, updateMetaOAuthState, consumeMetaOAuthState } from '@/lib/meta-oauth'
 import { isGraphId, saveMetaInstance } from '@/lib/meta-instance'
+import { platformKeys } from '@/lib/platform-keys'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'instances')
@@ -11,9 +12,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // ── GET: return App ID + one-time state token ──────────────────
   if (req.method === 'GET') {
-    const appId    = process.env.META_APP_ID
-    if (!appId) return res.status(500).json({ error: 'META_APP_ID not configured in Netlify env vars', code: 'meta_not_configured' })
-    const configId = process.env.META_CONFIG_ID || ''
+    const { META_APP_ID: appId, META_CONFIG_ID: configId } = await platformKeys(['META_APP_ID', 'META_CONFIG_ID'] as const)
+    if (!appId) return res.status(500).json({ error: 'META_APP_ID is not configured (Admin → Platform keys)', code: 'meta_not_configured' })
 
     const limit = await checkInstanceCreateAllowed(user.userId)
     if (!limit.allowed) return res.status(403).json({ error: limit.error, code: 'PLAN_LIMIT' })
@@ -48,8 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'POST') {
     const { code, oauthState, phone_number_id, waba_id, display_name } = req.body || {}
 
-    const appId     = process.env.META_APP_ID
-    const appSecret = process.env.META_APP_SECRET
+    const { META_APP_ID: appId, META_APP_SECRET: appSecret } = await platformKeys(['META_APP_ID', 'META_APP_SECRET'] as const)
     if (!appId || !appSecret) return res.status(500).json({ error: 'Meta login is not configured on the server', code: 'meta_not_configured' })
     if (!code || typeof code !== 'string' || code.length > 2048) {
       return res.status(400).json({ error: 'Meta login code required. To connect with your own credentials, use the manual form.', code: 'code_required' })

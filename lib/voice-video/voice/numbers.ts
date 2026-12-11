@@ -26,7 +26,7 @@ export async function missingFor(c: Ctx, n: Pick<NumberRow, 'provider' | 'mode' 
     if (!n.elevenlabs_voice_id) return 'elevenlabs_voice_id'
   }
   if (n.mode === 'stream') {
-    if (!voiceServiceConfig()) return 'voice_service'
+    if (!(await voiceServiceConfig())) return 'voice_service'
     if (!(await getCredential(c.db, c.userId, 'deepgram'))) return 'deepgram_keys'
   }
   return null

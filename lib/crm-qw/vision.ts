@@ -3,6 +3,7 @@
 // vision model), else OPENAI_API_KEY, else ANTHROPIC_API_KEY (already used by
 // the SEO tools). RECEIPT_VISION_MODEL overrides the model.
 import axios from 'axios'
+import { platformKeys } from '@/lib/platform-keys'
 import { getAIConfig } from '@/lib/ai-engine'
 import { parseReceiptJson, type ReceiptExtraction } from './logic'
 
@@ -26,8 +27,9 @@ export async function visionProvider(): Promise<Provider | null> {
     const cfg = await getAIConfig()
     if (cfg && cfg.provider === 'openai') return { kind: 'openai', apiKey: cfg.apiKey, baseURL: cfg.baseURL, model: override || (/gpt-4o|gpt-4\.1|gpt-5|o4/.test(cfg.model) ? cfg.model : 'gpt-4o-mini') }
   } catch { /* fall through */ }
-  if (process.env.OPENAI_API_KEY) return { kind: 'openai', apiKey: process.env.OPENAI_API_KEY, baseURL: 'https://api.openai.com/v1', model: override || 'gpt-4o-mini' }
-  if (process.env.ANTHROPIC_API_KEY) return { kind: 'anthropic', apiKey: process.env.ANTHROPIC_API_KEY, model: override || 'claude-sonnet-5-5' }
+  const k = await platformKeys(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY'] as const)
+  if (k.OPENAI_API_KEY) return { kind: 'openai', apiKey: k.OPENAI_API_KEY, baseURL: 'https://api.openai.com/v1', model: override || 'gpt-4o-mini' }
+  if (k.ANTHROPIC_API_KEY) return { kind: 'anthropic', apiKey: k.ANTHROPIC_API_KEY, model: override || 'claude-sonnet-5-5' }
   return null
 }
 

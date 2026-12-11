@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }, { onConflict: 'connection_id,tracking_number' }).select('*').single()
       if (error) throw error
       try {
-        const [t] = await carrier.track(contextFor(row, db), [tn])
+        const [t] = await carrier.track(await contextFor(row, db), [tn])
         if (t) await applyTracking(db, row, t)
       } catch { /* the cron retries */ }
       const { data: fresh } = await db.from('integration_shipments').select('*').eq('id', data.id).single()

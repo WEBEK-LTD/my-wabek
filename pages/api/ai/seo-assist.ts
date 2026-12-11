@@ -1,4 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
+import { platformKey } from '@/lib/platform-keys'
 import { requireAdmin } from '@/lib/auth'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -9,8 +10,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { prompt, maxTokens = 800 } = req.body
   if (!prompt) return res.status(400).json({ error: 'prompt required' })
 
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' })
+  const apiKey = await platformKey('ANTHROPIC_API_KEY')
+  if (!apiKey) return res.status(500).json({ error: 'ANTHROPIC_API_KEY is not configured (Admin → Platform keys)' })
 
   try {
     const response = await fetch('https://api.anthropic.com/v1/messages', {

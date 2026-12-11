@@ -302,7 +302,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const mode = req.query['hub.mode'] as string
     const token = req.query['hub.verify_token'] as string
     const challenge = req.query['hub.challenge'] as string
-    const result = verifyWebhook(mode, token, challenge)
+    const result = await verifyWebhook(mode, token, challenge)
     if (result !== null) return res.status(200).send(result)
     return res.status(403).json({ error: 'Forbidden' })
   }
@@ -316,7 +316,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(413).json({ error: 'Payload too large' })
   }
 
-  const sig = verifyMetaSignature(raw, req.headers['x-hub-signature-256'])
+  const sig = await verifyMetaSignature(raw, req.headers['x-hub-signature-256'])
   if (sig === 'invalid') {
     // Rollout safety: until META_SIGNATURE_MODE=enforce, a mismatch is logged
     // but the event is still processed, so inbound messages are never lost

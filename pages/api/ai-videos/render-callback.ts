@@ -11,7 +11,7 @@ export const config = { api: { bodyParser: false } }
 // The video is then checked in storage exactly like the cron's poll.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
-  const svc = voiceServiceConfig()
+  const svc = await voiceServiceConfig()
   if (!svc) return res.status(503).end()
   const raw = (await readRawBody(req, 16 * 1024)).toString('utf-8')
   if (!verifyBody(svc.secret, req.headers[TS_HEADER], raw, req.headers[SIG_HEADER])) return res.status(401).end()

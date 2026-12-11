@@ -104,7 +104,7 @@ export async function submitVideo(db: DB, v: VideoRow, f: Fetch = fetch as unkno
   const now = new Date().toISOString()
   const vars = { name: v.vars?.name || v.customer_name || '', offer: v.vars?.offer || '', business: await businessName(db, v.user_id) }
   if (t.provider === 'render') {
-    const svc = voiceServiceConfig()
+    const svc = await voiceServiceConfig()
     if (!svc) return fail(db, v, 'render_service_not_configured')
     if (!t.base_video_path) return fail(db, v, 'no_base_video')
     const [src, up] = await Promise.all([signedVideoUrl(t.base_video_path, 3 * 3600), signedUploadUrl(`${v.user_id}/out/${v.id}.mp4`)])
@@ -139,7 +139,7 @@ export async function pollVideo(db: DB, v: VideoRow, f: Fetch = fetch as unknown
   const path = `${v.user_id}/out/${v.id}.mp4`
   const pollAgain = (ms: number) => db.from('ai_videos').update({ next_poll_at: new Date(now + ms).toISOString() }).eq('id', v.id)
   if (v.provider === 'render') {
-    const svc = voiceServiceConfig()
+    const svc = await voiceServiceConfig()
     const size = await videoSize(path)
     if (size && size > 0) return markReady(db, v, path, size)
     if (!svc) return fail(db, v, 'render_service_not_configured')

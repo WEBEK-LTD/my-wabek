@@ -7,7 +7,9 @@ const CACHE_TTL = 60 * 1000 // 1 minute
 // ── Keys that are internal state, not configuration ──────────────────────────
 // One-time login tokens, OAuth state/tokens: never cached, never listed, and
 // never writable through the generic admin settings endpoint.
-const RESERVED_PREFIXES = ['magic_login_', 'meta_oauth_']
+// platform_key: — encrypted platform keys, managed only by /admin/platform-keys
+// (lib/platform-keys.ts).
+const RESERVED_PREFIXES = ['magic_login_', 'meta_oauth_', 'platform_key:']
 const RESERVED_KEYS = new Set(['gsc_oauth'])
 
 export function isReservedSettingKey(key: string): boolean {

@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try { raw = await readRawBody(req, 256 * 1024) } catch { return res.status(413).end() }
 
   const sig = req.headers['x-hub-signature-256']
-  if (sig && verifyMetaSignature(raw, sig) === 'invalid') {
+  if (sig && (await verifyMetaSignature(raw, sig)) === 'invalid') {
     if (process.env.META_SIGNATURE_MODE === 'enforce') return res.status(432).end()
     console.warn(`[wa-flows endpoint] signature mismatch (log-only) flow=${id}`)
   }

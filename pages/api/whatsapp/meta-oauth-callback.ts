@@ -1,4 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
+import { platformKeys } from '@/lib/platform-keys'
 import { supabaseAdmin } from '@/lib/supabase'
 import { verifyToken } from '@/lib/auth'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
@@ -34,8 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (error) return res.redirect(`${appUrl}/dashboard/instances?error=cancelled`)
   if (!code)  return res.redirect(`${appUrl}/dashboard/instances?error=no_code`)
 
-  const appId     = process.env.META_APP_ID
-  const appSecret = process.env.META_APP_SECRET
+  const { META_APP_ID: appId, META_APP_SECRET: appSecret } = await platformKeys(['META_APP_ID', 'META_APP_SECRET'] as const)
   if (!appId || !appSecret) return res.redirect(`${appUrl}/dashboard/instances?error=not_configured`)
 
   // Only a stored, unexpired, one-time state is accepted (never a state the

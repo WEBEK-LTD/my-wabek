@@ -25,10 +25,21 @@ export function signedHeaders(secret: string, body: string, nowSec = Math.floor(
   return { [TS_HEADER]: String(nowSec), [SIG_HEADER]: signBody(secret, nowSec, body), 'content-type': 'application/json' }
 }
 
-/** Platform env of the separate service (not deployed by this repo). */
-export function voiceServiceConfig(): { url: string; wsUrl: string; secret: string } | null {
-  const url = (process.env.VOICE_SERVICE_URL || '').trim().replace(/\/+$/, '')
-  const secret = (process.env.VOICE_SERVICE_SECRET || '').trim()
+/** Pure: the service config from its URL + shared secret, or null when incomplete. */
+export function voiceServiceConfigFrom(rawUrl: string, rawSecret: string): { url: string; wsUrl: string; secret: string } | null {
+  const url = (rawUrl || '').trim().replace(/\/+$/, '')
+  const secret = (rawSecret || '').trim()
   if (!url || !secret || !/^https?:\/\//.test(url)) return null
   return { url, wsUrl: url.replace(/^http/, 'ws'), secret }
+}
+
+/**
+ * The separate service (voice-service/, not deployed by this repo): platform
+ * keys VOICE_SERVICE_URL / VOICE_SERVICE_SECRET (/admin/platform-keys, else env).
+ * Loaded lazily so this module stays pure for tests.
+ */
+export async function voiceServiceConfig(): Promise<{ url: string; wsUrl: string; secret: string } | null> {
+  const { platformKeys } = await import('@/lib/platform-keys')
+  const k = await platformKeys(['VOICE_SERVICE_URL', 'VOICE_SERVICE_SECRET'] as const)
+  return voiceServiceConfigFrom(k.VOICE_SERVICE_URL, k.VOICE_SERVICE_SECRET)
 }

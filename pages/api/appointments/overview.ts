@@ -44,7 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       access, migrated: true,
       settings: { ...publicSettings(settings), payments_ready: await paymentsConfigured(db, uid, settings) },
       booking_url: settings.slug ? bookUrl(settings) : null,
-      google_available: !!googleConfig(),
+      google_available: !!(await googleConfig()),
       instances: instances.data || [],
       setup: { services: services.count || 0, staff: staff.count || 0, has_number: (instances.data || []).length > 0 },
       stats: {

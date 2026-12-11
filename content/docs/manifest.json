@@ -744,6 +744,13 @@
           "title_en": "Meta and WhatsApp policies",
           "file_ar": "ar/security/meta-policies.md",
           "file_en": "en/security/meta-policies.md"
+        },
+        {
+          "slug": "security/platform-keys",
+          "title_ar": "مفاتيح المنصّة",
+          "title_en": "Platform keys",
+          "file_ar": "ar/security/platform-keys.md",
+          "file_en": "en/security/platform-keys.md"
         }
       ]
     },
