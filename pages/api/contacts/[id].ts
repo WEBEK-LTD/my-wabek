@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess, memberCan } from '@/lib/auth'
 import { onSubscriptionChanged } from '@/lib/opt-out'
 import { z } from 'zod'
+import { auditChange, governDelete } from '@/lib/governance/audit'
 
 const updateSchema = z.object({
   name: z.string().max(200).nullable().optional(),
@@ -90,6 +91,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[contacts] update error:', error.message)
       return res.status(500).json({ error: 'Failed to update contact' })
     }
+    await auditChange(req, user, 'contact', id, contact, data)
     // opted_out toggled → opt_out / opt_in webhook (+ opt_in automations)
     if (parsed.data.opted_out !== undefined && (contact.opted_out === true) !== parsed.data.opted_out) {
       await onSubscriptionChanged({ userId: user.userId, phone: contact.phone, contactId: contact.id, optedOut: parsed.data.opted_out, source: 'dashboard' })
@@ -98,6 +100,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
+    await governDelete(req, user, 'contact', id, contact) // recycle bin + audit (governance)
     const { error } = await db.from('contacts').delete().eq('id', id).eq('user_id', user.userId)
     if (error) {
       console.error('[contacts] delete error:', error.message)

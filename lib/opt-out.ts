@@ -54,6 +54,7 @@ export async function onSubscriptionChanged(p: {
   instanceId?: string | null
 }): Promise<void> {
   try {
+    await (await import('./governance/consent')).recordConsentChange(p) // consent log (governance #100)
     await emitWebhookEvent(p.userId, p.optedOut ? 'opt_out' : 'opt_in', {
       phone: p.phone, contact_id: p.contactId || null, opted_out: p.optedOut, source: p.source,
       instance_id: p.instanceId || null,

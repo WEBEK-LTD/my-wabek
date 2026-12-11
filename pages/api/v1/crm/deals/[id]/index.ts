@@ -1,6 +1,7 @@
 import { withCrmApi } from '@/lib/crm/api-v1'
 import { getDeal, updateDeal, deleteDeal, listDealActivities, serializeDeal } from '@/lib/crm/deals'
 import { apiOutOfScope } from '@/lib/governance/scope'
+import { auditChange, governDelete, snapshotRecord } from '@/lib/governance/audit'
 
 // GET    /api/v1/crm/deals/{id}   (crm:read)  → { deal, activities }
 // PATCH  /api/v1/crm/deals/{id}   (crm:write) → { deal }   (PUT accepted too)
@@ -13,10 +14,15 @@ export default withCrmApi(['GET', 'PATCH', 'PUT', 'DELETE'], async (req, res, { 
     const [deal, activities] = await Promise.all([getDeal(ownerId, id), listDealActivities(ownerId, id)])
     return res.status(200).json({ deal: serializeDeal(deal), activities: activities.map(({ actor, user_id: _u, ...a }) => ({ ...a, actor: actor ? { id: actor.id, name: actor.name } : null })) })
   }
+  const actor = { userId: ownerId, actualUserId: auth.actualUserId || auth.createdBy || undefined, email: '' }
   if (req.method === 'DELETE') {
+    await governDelete(req, actor, 'deal', id) // recycle bin + audit (governance)
     await deleteDeal(ownerId, id)
     return res.status(200).json({ success: true })
   }
   const { before_id: _b, after_id: _a, ...fields } = body
-  return res.status(200).json({ deal: serializeDeal(await updateDeal(ownerId, actorId, id, fields)) })
+  const before = await snapshotRecord(ownerId, 'deal', id)
+  const deal = await updateDeal(ownerId, actorId, id, fields)
+  await auditChange(req, actor, 'deal', id, before, deal as unknown as Record<string, unknown>)
+  return res.status(200).json({ deal: serializeDeal(deal) })
 })

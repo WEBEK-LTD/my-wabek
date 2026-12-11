@@ -6,6 +6,7 @@ import { contactDeals } from '@/lib/crm/contact-deals'
 import { loadScoreRules, rescoreContact } from '@/lib/crm/score'
 import { accountPeople, crmDbError, isAccountPerson, ownContact, requireCrm, setLifecycle, str } from '@/lib/crm/server'
 import { outOfScope } from '@/lib/governance/scope'
+import { auditChange } from '@/lib/governance/audit'
 
 /**
  * GET   /api/crm/contacts/:id → 360° profile header data:
@@ -140,6 +141,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await setLifecycle(db, ownerId, [id], b.lifecycle_stage, ctx.actorId, 'manual')
     }
     const updated = await ownContact(db, ownerId, id)
+    await auditChange(req, ctx.user, 'contact', id, contact, updated)
     return res.status(200).json({ contact: updated })
   } catch (e) {
     return crmDbError(res, e, 'contact patch')

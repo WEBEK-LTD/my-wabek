@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { revokeMemberCreatedKeys } from '@/lib/api-key-auth'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
+import { auditChange, audit } from '@/lib/governance/audit'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -117,6 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     // New permissions apply on the member's next request (requireAuth reads them from the DB).
     const m = data as Record<string, any>
+    await auditChange(req, user, 'permissions', id, member as Record<string, unknown>, { role: m.role, status: m.status, permissions: m.permissions }, { summary: m.email })
     return res.status(200).json({ member: {
       id: m.id, owner_id: m.owner_id, user_id: m.user_id, name: m.name, email: m.email, role: m.role, status: m.status, created_at: m.created_at,
       preset: presetOf(m.role, m.permissions), permissions: effectivePermissions(m.role, m.permissions),
@@ -136,6 +138,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     await db.from('team_members').delete().eq('id', id).eq('owner_id', user.userId)
+    await audit(req, user, { action: 'delete', entity_type: 'team', entity_id: id, summary: member.email, before: { email: member.email, role: member.role, status: member.status } })
     return res.status(200).json({ success: true })
   }
 
