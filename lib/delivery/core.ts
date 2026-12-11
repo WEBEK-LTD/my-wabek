@@ -92,7 +92,7 @@ export function num(v: unknown, d = 0): number {
   const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''))
   return Number.isFinite(n) ? n : d
 }
-export const round3 = (n: number) => Math.round(n * 1000) / 1000
+export const round3 = (n: number) => Math.round(n * 1000) / 1000 + 0 // + 0: no -0
 
 /** Cash to collect for a commerce order: what is still unpaid. */
 export function codForCommerce(o: { total?: unknown; amount_paid?: unknown; payment_status?: string | null }): number {
