@@ -508,10 +508,15 @@ async function createSession(instanceId) {
         } catch (e) { console.error(`[${instanceId}] media error:`, e.message) }
       }
 
+      // Groups (WABEK #109): who wrote in the group. `participant` may be a
+      // LID (…@lid); `participantPn` is the phone JID when WhatsApp shares it.
+      // Extra fields only — older WABEK builds ignore them.
+      const isGroup = rawJid.endsWith('@g.us')
       await notifyWabek('message_received', instanceId, {
         messageId: msg.key.id, from, pushName: msg.pushName || '',
         type: msgType, text, mediaUrl, mimeType, filename, location,
         timestamp: msg.messageTimestamp,
+        ...(isGroup ? { isGroup: true, participant: msg.key.participant || null, participantPn: msg.key.participantPn || null } : {}),
       })
     }
   })
@@ -796,6 +801,79 @@ app.delete('/instance/:id', auth, async (req, res) => {
     }).catch(() => {})
   }
   res.json({ success: true })
+})
+
+// ─── Groups & Channels (WABEK #109) ──────────────────────
+// Read-only group listing / metadata and Channel (newsletter) lookup. Sending
+// to a group or a Channel uses the existing /send route with a '…@g.us' or
+// '…@newsletter' jid.
+const GROUP_JID = /^[0-9-]{5,40}@g\.us$/
+const NEWSLETTER_JID = /^[0-9]{5,40}@newsletter$/
+const bareUser = (jid) => String(jid || '').split('@')[0].split(':')[0]
+
+function connectedSession(req, res) {
+  const s = sessions.get(req.params.id)
+  if (!s) { res.status(404).json({ error: 'Instance not found' }); return null }
+  if (!s.connected) { res.status(400).json({ error: 'Instance not connected' }); return null }
+  return s
+}
+function mapParticipant(p) {
+  // `jid` is the phone JID when known; `id` may be a LID.
+  const phoneJid = p.jid && p.jid.endsWith('@s.whatsapp.net') ? p.jid : (p.id && p.id.endsWith('@s.whatsapp.net') ? p.id : null)
+  return { id: p.id || null, phoneJid, lid: p.lid || null, admin: p.admin || null }
+}
+function amAdmin(sock, meta) {
+  const mine = new Set([bareUser(sock.user?.id), bareUser(sock.user?.lid)].filter(Boolean))
+  return (meta.participants || []).some(p => p.admin && [p.id, p.jid, p.lid].some(j => j && mine.has(bareUser(j))))
+}
+function mapGroup(sock, meta) {
+  return {
+    jid: meta.id, subject: meta.subject || '', description: meta.desc || '', size: meta.size || (meta.participants || []).length,
+    announce: !!meta.announce, restrict: !!meta.restrict, isCommunity: !!meta.isCommunity, isCommunityAnnounce: !!meta.isCommunityAnnounce,
+    creation: meta.creation || null, isAdmin: amAdmin(sock, meta),
+  }
+}
+
+app.get('/instance/:id/groups', auth, async (req, res) => {
+  const s = connectedSession(req, res); if (!s) return
+  try {
+    const all = await s.sock.groupFetchAllParticipating()
+    res.json({ groups: Object.values(all || {}).map(m => mapGroup(s.sock, m)) })
+  } catch (e) {
+    console.error(`[${req.params.id}] groups error:`, e.message)
+    res.status(502).json({ error: 'Could not list groups' })
+  }
+})
+
+app.get('/instance/:id/groups/:jid', auth, async (req, res) => {
+  const jid = String(req.params.jid || '')
+  if (!GROUP_JID.test(jid)) return res.status(400).json({ error: 'Invalid group jid' })
+  const s = connectedSession(req, res); if (!s) return
+  try {
+    const meta = await s.sock.groupMetadata(jid)
+    res.json({ group: mapGroup(s.sock, meta), participants: (meta.participants || []).map(mapParticipant) })
+  } catch (e) {
+    console.error(`[${req.params.id}] group metadata error:`, e.message)
+    res.status(502).json({ error: 'Could not read the group' })
+  }
+})
+
+// Body: { jid: '…@newsletter' } or { invite: '<code from whatsapp.com/channel/…>' }
+app.post('/instance/:id/newsletter/metadata', auth, async (req, res) => {
+  const jid = typeof req.body?.jid === 'string' ? req.body.jid.trim() : ''
+  const invite = typeof req.body?.invite === 'string' ? req.body.invite.trim() : ''
+  if (jid && !NEWSLETTER_JID.test(jid)) return res.status(400).json({ error: 'Invalid channel jid' })
+  if (!jid && !/^[A-Za-z0-9_-]{8,64}$/.test(invite)) return res.status(400).json({ error: 'jid or invite required' })
+  const s = connectedSession(req, res); if (!s) return
+  if (typeof s.sock.newsletterMetadata !== 'function') return res.status(501).json({ error: 'Channels are not supported by this Baileys build' })
+  try {
+    const meta = await s.sock.newsletterMetadata(jid ? 'jid' : 'invite', jid || invite)
+    if (!meta) return res.status(404).json({ error: 'Channel not found' })
+    res.json({ newsletter: meta })
+  } catch (e) {
+    console.error(`[${req.params.id}] newsletter metadata error:`, e.message)
+    res.status(502).json({ error: 'Could not read the channel' })
+  }
 })
 
 app.get('/instances', auth, (req, res) => {

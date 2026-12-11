@@ -125,6 +125,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           console.log(`[wa-web-events] skip newsletter/broadcast from=${data.from}`)
           break
         }
+        // WhatsApp groups (#109): '…@g.us' messages go to the group inbox when the plan has it (lib/wa-groups).
+        if (typeof data.from === 'string' && data.from.endsWith('@g.us') && await (await import('@/lib/wa-groups/inbound')).handleWaGroupInbound(instanceId, data)) break
 
         const { data: instance, error: instErr } = await db.from('whatsapp_instances').select('*').eq('id', instanceId).maybeSingle()
         if (!instance) {
