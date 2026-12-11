@@ -20,6 +20,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     email: self.email,
     role: self.role === 'admin' ? 'admin' : 'user',
     tv: typeof self.token_version === 'number' ? self.token_version : 0,
+    // Keep the same session (revocable from Settings → Security) and workspace.
+    ...(user.sid ? { sid: user.sid } : {}),
+    ...(user.ws ? { ws: user.ws } : {}),
   })
   return res.status(200).json({ token })
 }

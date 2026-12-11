@@ -4,6 +4,7 @@ import { isUuidLike } from '@/lib/crm/core'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
 import { checkTaskLinks, enrichTasks, taskPatchSchema } from '@/lib/crm/tasks'
+import { outOfScope } from '@/lib/governance/scope'
 
 /**
  * GET    /api/crm/tasks/:id → { task }
@@ -19,6 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, ownerId } = ctx
   const id = str(req.query.id)
   if (!isUuidLike(id)) return res.status(404).json({ error: 'Task not found' })
+  if (await outOfScope(ctx.user, 'task', id)) return res.status(404).json({ error: 'Task not found', code: 'not_found' })
   const { data: task, error } = await db.from('crm_tasks').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (error) return crmDbError(res, error, 'task load')
   if (!task) return res.status(404).json({ error: 'Task not found' })

@@ -5,6 +5,7 @@ import { FIELD_KEY_RE, isLifecycleStage, isUuidLike, normalizeFieldValue } from 
 import { contactDeals } from '@/lib/crm/contact-deals'
 import { loadScoreRules, rescoreContact } from '@/lib/crm/score'
 import { accountPeople, crmDbError, isAccountPerson, ownContact, requireCrm, setLifecycle, str } from '@/lib/crm/server'
+import { outOfScope } from '@/lib/governance/scope'
 
 /**
  * GET   /api/crm/contacts/:id → 360° profile header data:
@@ -30,6 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   const id = str(req.query.id)
+  if (await outOfScope(ctx.user, 'contact', id)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
   if (!isUuidLike(id)) return res.status(404).json({ error: 'Contact not found' })
 
   let contact: Record<string, any> | null // eslint-disable-line @typescript-eslint/no-explicit-any

@@ -5,6 +5,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { accountPeople, dbFail, isUuid, requireCrm, str } from '@/lib/crm-support/server'
 import { TICKET_SELECT, parsePriority, parseStatus, updateTicket, type UpdateTicketInput } from '@/lib/crm-support/tickets'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const caller = await requireCrm(req, res, 'allow_helpdesk')
@@ -12,6 +13,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { ownerId, actorId } = caller
   const id = req.query.id
   if (!isUuid(id)) return res.status(400).json({ error: 'Invalid id' })
+  if (await outOfScope(caller.user, 'ticket', id)) return res.status(404).json({ error: 'Ticket not found', code: 'not_found' })
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {

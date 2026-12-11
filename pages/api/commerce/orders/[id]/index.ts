@@ -7,6 +7,7 @@ import { getOrder, updateOrderStatus, setOrderAddress, decideApproval } from '@/
 import { ORDER_STATUSES, type OrderStatus } from '@/lib/commerce/constants'
 import { TRANSITIONS } from '@/lib/commerce/status'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'PATCH'])) return
@@ -14,6 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!c) return
   const id = q(req, 'id')
   if (!isUuid(id)) return res.status(404).json({ error: 'Order not found' })
+  if (await outOfScope(c.user, 'order', id)) return res.status(404).json({ error: 'Order not found', code: 'not_found' })
   const db = supabaseAdmin()
   try {
     if (req.method === 'PATCH') {

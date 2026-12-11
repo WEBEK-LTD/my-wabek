@@ -6,6 +6,7 @@ import { dbFail, isUuid, str } from '@/lib/crm-support/server'
 import { jsonBody, requireCrmApi } from '@/lib/crm-support/v1'
 import { createTicket, parsePriority, parseStatus } from '@/lib/crm-support/tickets'
 import { publicTicket } from '@/lib/crm-support/ticket-api'
+import { apiRecordScope, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const caller = await requireCrmApi(req, res, 'allow_helpdesk')
@@ -18,6 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const limit = Math.min(Math.max(parseInt(String(q.limit || '50'), 10) || 50, 1), 100)
     const offset = Math.max(parseInt(String(q.offset || '0'), 10) || 0, 0)
     let query = db.from('helpdesk_tickets').select('*, contact:contacts(id, name, phone), category:helpdesk_categories(id, name)', { count: 'exact' }).eq('user_id', ownerId)
+    query = applyScope(query, await apiRecordScope(caller.auth), SCOPE_COLUMNS.ticket) // governance #99
     if (parseStatus(q.status)) query = query.eq('status', q.status as string)
     if (parsePriority(q.priority)) query = query.eq('priority', q.priority as string)
     if (isUuid(q.contact_id)) query = query.eq('contact_id', q.contact_id)
