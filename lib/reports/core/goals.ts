@@ -16,7 +16,7 @@ export function periodBounds(period: Exclude<GoalPeriod, 'custom'>, day: string)
   return { start: `${y}-01-01`, end: `${y}-12-31` }
 }
 
-export interface GoalInput { scope: unknown; member_id: unknown; metric: unknown; period: unknown; period_start?: unknown; period_end?: unknown; target: unknown; name?: unknown }
+export interface GoalInput { scope?: unknown; member_id?: unknown; metric?: unknown; period?: unknown; period_start?: unknown; period_end?: unknown; target?: unknown; name?: unknown }
 export interface CleanGoal { scope: 'member' | 'team'; member_id: string | null; metric: GoalMetric; period: GoalPeriod; period_start: string; period_end: string; target: number; name: string | null }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

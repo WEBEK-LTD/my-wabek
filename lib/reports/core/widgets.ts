@@ -35,7 +35,7 @@ export const METRICS = [
   { key: 'response_time', group: 'team', kind: 'minutes', viz: ['kpi', 'leaderboard', 'table'], tier: 'advanced', inverse: true },
   { key: 'conversations', group: 'team', kind: 'number', viz: ['kpi', 'leaderboard', 'table'], tier: 'advanced' },
   { key: 'csat', group: 'team', kind: 'percent', viz: ['kpi', 'leaderboard', 'table'], tier: 'advanced' },
-  { key: 'orders_revenue', group: 'orders', kind: 'money', viz: ['kpi', 'line', 'bar'], tier: 'basic' },
+  { key: 'orders_revenue', group: 'orders', kind: 'money', viz: ['kpi'], tier: 'basic' },
   { key: 'open_tasks', group: 'work', kind: 'number', viz: ['kpi'], tier: 'basic' },
   { key: 'overdue_tasks', group: 'work', kind: 'number', viz: ['kpi'], tier: 'basic', inverse: true },
 ] as const satisfies readonly MetricDef[]

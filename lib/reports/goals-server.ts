@@ -1,8 +1,8 @@
 // Sales goals & commissions (#43) — data access. Server-only.
 import { rangeBounds } from './core/dates'
-import { computeStatement, planFor, type CommissionLine, type CommissionPlan, type Statement } from './core/commission'
+import { computeStatement, planFor, sanitizeRules, type CommissionLine, type CommissionPlan, type Statement } from './core/commission'
 import type { Converter } from './core/sales'
-import { selectAll, soft, type DB } from './server'
+import { isUuid, people, selectAll, soft, str, type DB } from './server'
 import { toNumber } from '@/lib/commerce/money'
 
 export interface GoalRow {
@@ -103,4 +103,18 @@ export async function memberStatement(db: DB, ownerId: string, memberId: string,
     lines.push({ id: d.id, title: d.title, closed_at: d.closed_at, value: v, items: items.get(d.id) })
   }
   return { ...computeStatement(plan, lines), unconverted }
+}
+
+/** Validated commission plan body. */
+export async function parsePlan(db: DB, ownerId: string, b: Record<string, unknown>) {
+  const name = str(b.name, 80)
+  if (!name) return { error: 'invalid_name' }
+  const r = sanitizeRules(b.kind, b.rules)
+  if (!r.ok) return { error: r.error }
+  const ids = Array.from(new Set((Array.isArray(b.member_ids) ? b.member_ids : []).filter(isUuid))).slice(0, 200)
+  if (ids.length) {
+    const known = new Set((await people(db, ownerId)).map(p => p.id))
+    if (ids.some(id => !known.has(id))) return { error: 'invalid_member' }
+  }
+  return { name, kind: r.kind, rules: r.rules, member_ids: ids, is_active: b.is_active !== false }
 }
