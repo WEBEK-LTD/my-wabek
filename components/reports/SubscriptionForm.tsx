@@ -39,7 +39,7 @@ export function SubscriptionForm({ kind, sub, profile, onSaved }: { kind: Kind; 
           <Field label={t('hour')}><Select value={String(f.hour)} onChange={e => setF(s => ({ ...s, hour: Number(e.target.value) }))} options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: t('hour_value', { h: String(h).padStart(2, '0') }) }))} /></Field>
           <Field label={t('language')} className={kind === 'brief' ? '' : 'col-span-2 sm:col-span-1'}>
             <Select value={f.language || ''} onChange={e => setF(s => ({ ...s, language: e.target.value || null }))}
-              options={[{ value: '', label: t('lang_auto') }, { value: 'en', label: 'English' }, { value: 'ar', label: 'العربية' }, { value: 'fr', label: 'Français' }, { value: 'tr', label: 'Türkçe' }]} />
+              options={[{ value: '', label: t('lang_auto') }, { value: 'en', label: t('lang_en') }, { value: 'ar', label: t('lang_ar') }, { value: 'fr', label: t('lang_fr') }, { value: 'tr', label: t('lang_tr') }]} />
           </Field>
         </div>
         <p className="-mt-2 text-xs text-muted">{t('tz_note', { tz })}</p>
