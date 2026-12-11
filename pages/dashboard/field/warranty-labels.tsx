@@ -114,9 +114,10 @@ function Tally({ title, rows, label }: { title: string; rows: { key: string; n: 
 }
 
 function LabelsScreen() {
-  const { t, lang, fmtNumber, fmtDate } = useT(messages)
+  const { t, lang, locale, fmtNumber, fmtDate } = useT(messages)
   const { t: tc } = useT(common)
   const errText = useFieldErrorText()
+  const shortDay = (d: string) => { try { return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`)) } catch { return d } }
   const canEdit = usePermissions().can('field_team', 'edit')
   const qc = useQueryClient()
   const [days, setDays] = useState('30')
@@ -159,7 +160,7 @@ function LabelsScreen() {
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <h3 className="mb-3 text-sm font-semibold text-ink">{t('trend')}</h3>
-              <AreaChart height={220} ariaLabel={t('trend')} labels={data.analytics.trend.map(d => fmtDate(`${d.day}T12:00:00`))}
+              <AreaChart height={220} ariaLabel={t('trend')} labels={data.analytics.trend.map(d => shortDay(d.day))}
                 series={[{ name: t('series_scans'), data: data.analytics.trend.map(d => d.views), color: CHART_COLORS[0] }, { name: t('series_registered'), data: data.analytics.trend.map(d => d.registered), color: CHART_COLORS[1] }]}
                 formatValue={v => fmtNumber(v)} showLegend />
             </Card>

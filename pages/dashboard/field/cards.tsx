@@ -178,7 +178,7 @@ function CardTile({ c, canEdit, canDelete, onEdit, onQr, onDelete }: { c: CardRo
     <Card padding="none" className="flex flex-col overflow-hidden">
       <div className="relative h-16" style={{ background: `linear-gradient(135deg, ${c.theme_color}, ${c.theme_color}99)` }} aria-hidden="true" />
       <div className="-mt-9 flex items-end gap-3 px-5">
-        <Avatar size="xl" name={c.full_name} src={c.photo_url} className="ring-4 ring-surface" />
+        <span className="rounded-full bg-surface p-1"><Avatar size="xl" name={c.full_name} src={c.photo_url} /></span>
         <div className="mb-1 ms-auto flex gap-1.5">{!c.is_active && <Badge tone="neutral" size="sm">{t('inactive')}</Badge>}</div>
       </div>
       <div className="px-5 pt-2">
@@ -186,7 +186,7 @@ function CardTile({ c, canEdit, canDelete, onEdit, onQr, onDelete }: { c: CardRo
         <p className="truncate text-sm text-muted" dir="auto">{[c.job_title, c.branch_label].filter(Boolean).join(' · ') || '—'}</p>
       </div>
       <dl className="mt-4 grid grid-cols-4 gap-1 border-y border-line-soft bg-surface-2 px-3 py-3 text-center">
-        {([['views', s?.views], ['saves', s?.saves], ['wa', s?.whatsapp], ['leads', s?.leads]] as const).map(([k, v]) => (
+        {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['leads', s?.leads]] as const).map(([k, v]) => (
           <div key={k} className="min-w-0">
             <dt className="truncate text-[11px] text-muted" title={k === 'leads' ? t('leads_hint') : undefined}>{t(k)}</dt>
             <dd className="text-base font-semibold tabular-nums text-ink">{fmtNumber(v ?? 0)}</dd>

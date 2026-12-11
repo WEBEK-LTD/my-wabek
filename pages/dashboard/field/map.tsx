@@ -289,7 +289,7 @@ function MapTab({ data, canEdit }: { data: MapData; canEdit: boolean }) {
           </Card>
           <Card padding="none" className="flex max-h-[620px] flex-col">
             <div className="flex items-center justify-between gap-2 border-b border-line-soft px-4 py-3 text-sm">
-              <span className="font-medium text-ink">{selected.size ? t('selected', { n: fmtNumber(selected.size) }) : `${fmtNumber(shown.length)}`}</span>
+              <span className="font-medium text-ink">{selected.size ? t('selected', { n: fmtNumber(selected.size) }) : t('on_map', { n: fmtNumber(shown.length) })}</span>
               {canEdit && (selected.size
                 ? <Button size="xs" variant="ghost" onClick={() => setSelected(new Set())}>{t('clear')}</Button>
                 : shown.length > 0 && <Button size="xs" variant="ghost" onClick={() => setSelected(new Set(shown.slice(0, 200).map(p => p.contact_id)))}>{t('select_all')}</Button>)}

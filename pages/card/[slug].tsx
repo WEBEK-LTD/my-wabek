@@ -5,7 +5,7 @@ import Head from 'next/head'
 import {
   ArrowDownTrayIcon, ChatBubbleLeftRightIcon, EnvelopeIcon, ExclamationTriangleIcon, GlobeAltIcon, MapPinIcon, PhoneIcon, QrCodeIcon, ShareIcon,
 } from '@heroicons/react/24/outline'
-import { Avatar, cn } from '@/components/ui'
+import { cn, initials } from '@/components/ui'
 import { QrCode } from '@/components/appointments/QrCode'
 import { useT } from '@/lib/i18n-local'
 import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
@@ -67,7 +67,10 @@ export default function BusinessCardPage({ card }: Props) {
           ) : (
             <>
               <div className="flex flex-col items-center px-6 pb-5 pt-8 text-center">
-                <Avatar size="xl" name={card.full_name} src={card.photo_url} className="!h-24 !w-24 !text-3xl ring-4 ring-surface" />
+                {card.photo_url
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={card.photo_url} alt="" className="h-24 w-24 rounded-full object-cover ring-4 ring-surface" />
+                  : <span aria-hidden="true" className="flex h-24 w-24 items-center justify-center rounded-full text-3xl font-bold text-white ring-4 ring-surface" style={{ background: color }}>{initials(card.full_name)}</span>}
                 <h1 className="mt-4 text-2xl font-bold leading-tight" dir="auto">{card.full_name}</h1>
                 {subtitle && <p className="mt-1 text-[15px] text-body" dir="auto">{subtitle}</p>}
                 {card.branch && <p className="mt-0.5 text-sm text-muted" dir="auto">{card.branch}</p>}
