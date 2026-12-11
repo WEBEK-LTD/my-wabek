@@ -90,7 +90,7 @@ test('storage naming is reserved from the generic settings endpoint', () => {
   assert.ok(isReservedSettingKey(settingKeyFor('OPENAI_API_KEY')))
   assert.ok(!isReservedSettingKey('ai_provider'))
   // the generic redaction also masks a secret-named value
-  assert.equal(redactSecrets({ OPENAI_API_KEY: 'sk-abcdefghijkl' }).OPENAI_API_KEY, '••••ijkl')
+  assert.equal((redactSecrets({ OPENAI_API_KEY: 'sk-abcdefghijkl' }) as Record<string, unknown>).OPENAI_API_KEY, '••••ijkl')
 })
 
 test('encryption round-trip is bound to the key name', () => {

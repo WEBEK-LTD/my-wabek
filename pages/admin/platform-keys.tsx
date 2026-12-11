@@ -214,7 +214,7 @@ export default function PlatformKeysPage() {
       <PageHeader className="mb-6" eyebrow={t('eyebrow')} title={t('title')} description={t('description')} />
 
       {isError ? <ErrorState onRetry={() => refetch()} /> : (
-        <div className="space-y-5">
+        <div className="mx-auto max-w-4xl space-y-5">
           <Notice tone="info" icon={InformationCircleIcon} title={t('howTitle')}>{t('howBody')}</Notice>
           {data?.encryption === 'derived' && <Notice tone="warning" icon={ExclamationTriangleIcon}>{t('encDerived')}</Notice>}
           {data?.encryption === 'none' && <Notice tone="danger" icon={ExclamationTriangleIcon}>{t('encNone')}</Notice>}
@@ -229,9 +229,9 @@ export default function PlatformKeysPage() {
           </nav>
 
           {isLoading || !data ? (
-            <div className="grid gap-5 xl:grid-cols-2">{[0, 1, 2, 3].map(i => <Card key={i}><Skeleton lines={6} /></Card>)}</div>
+            <div className="space-y-5">{[0, 1, 2].map(i => <Card key={i}><Skeleton lines={6} /></Card>)}</div>
           ) : (
-            <div className="grid items-start gap-5 xl:grid-cols-2">
+            <div className="space-y-5">
               {PROVIDERS.map(p => (
                 <ProviderCard key={p.id} id={p.id} icon={p.icon} keys={byProvider.get(p.id) || []} urls={data.urls[p.id] || []}
                   testable={data.testable.includes(p.id)} t={t} onSaved={onSaved} canSave={canSave} />
