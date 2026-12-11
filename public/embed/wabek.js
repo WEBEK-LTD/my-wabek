@@ -158,12 +158,15 @@
     host.style.cssText = 'position:fixed;z-index:2147483000;bottom:0;' + (position === 'left' ? 'left:0' : 'right:0')
     document.body.appendChild(host)
     var root = host.attachShadow({ mode: 'closed' })
+    root.host_ = host
     return root
   }
 
+  var buttonHost = null // hidden while the chat panel is open (no overlap on small screens)
   function renderButton(cfg, chatBelow) {
     var lang = langOf('auto')
     var root = floating(cfg.position)
+    buttonHost = root.host_
     var side = cfg.position === 'left' ? 'left' : 'right'
     var bottom = chatBelow ? 92 : 20
     var style = el('style', { text: BASE_CSS +
@@ -217,7 +220,7 @@
       '.msg{max-width:85%;padding:10px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}' +
       '.bot{background:#fff;border:1px solid #e3eaec;align-self:flex-start;border-start-start-radius:4px}' +
       '.me{background:' + c + ';color:' + ink + ';align-self:flex-end;border-start-end-radius:4px}' +
-      '.msg b{display:block;margin-bottom:4px}.msg a{display:inline-block;margin-top:6px;font-weight:600;color:#0d7f86}' +
+      '.msg b{display:block;margin-bottom:4px}.msg>a{display:block;margin-top:8px;font-weight:600;color:#0d7f86}.links a{font-weight:600;color:#0d7f86}' +
       '.muted{color:#5b6b70;font-size:13px}.links{margin:6px 0 0;padding:0;list-style:none}.links li{margin-top:4px}' +
       '.cta{align-self:stretch;display:flex;align-items:center;justify-content:center;gap:8px;height:44px;border:0;border-radius:12px;background:#25D366;color:#fff;font-weight:700;text-decoration:none}' +
       '.ft{display:flex;gap:8px;padding:12px;border-top:1px solid #e3eaec;background:#fff}' +
@@ -254,6 +257,7 @@
       panel.hidden = !show
       fab.setAttribute('aria-expanded', String(show))
       fab.replaceChildren(icon(show ? X_ICON : CHAT_ICON, 26))
+      if (buttonHost) buttonHost.style.display = show ? 'none' : ''
       if (show && !opened) {
         opened = true
         bot([el('span', { text: cfg.greeting || t('greeting') })])
@@ -374,7 +378,7 @@
     var root = div.shadowRoot || div.attachShadow({ mode: 'open' })
     root.replaceChildren()
     root.appendChild(el('style', { text: BASE_CSS +
-      '.f{display:flex;flex-direction:column;gap:14px;background:' + bg + ';color:' + fg + ';border:1px solid ' + line + ';border-radius:' + (r + 4) + 'px;padding:20px;max-width:560px}' +
+      '.f{position:relative;display:flex;flex-direction:column;gap:14px;background:' + bg + ';color:' + fg + ';border:1px solid ' + line + ';border-radius:' + (r + 4) + 'px;padding:20px;max-width:560px}' +
       '.fl{display:flex;flex-direction:column;gap:6px}.lb{font-weight:600;font-size:14px}.rq{color:#d92d20;margin-inline-start:2px}' +
       'input,select,textarea{width:100%;border:1px solid ' + line + ';border-radius:' + r + 'px;background:' + field + ';color:' + fg + ';font:inherit;padding:10px 12px;min-height:44px}' +
       'textarea{min-height:96px;resize:vertical}input:focus,select:focus,textarea:focus{outline:none;border-color:' + c + ';box-shadow:0 0 0 3px ' + c + '33}' +
@@ -382,7 +386,7 @@
       '.chk input{width:18px;height:18px;min-height:0;margin-top:2px;flex:none;accent-color:' + c + '}' +
       '.sb{height:48px;border:0;border-radius:' + r + 'px;background:' + c + ';color:' + ink + ';font-weight:700;font-size:15px}.sb:disabled{opacity:.65;cursor:default}' +
       '.ok{padding:18px;border-radius:' + r + 'px;background:' + c + '1f;color:' + fg + ';font-weight:600}.gen{color:#d92d20;font-size:13.5px}' +
-      '.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}.ph{color:' + muted + '}'
+      '.hp{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;opacity:0;pointer-events:none}.ph{color:' + muted + '}'
     }))
     var form = el('form', { class: 'f w', novalidate: true, dir: lang === 'ar' ? 'rtl' : 'ltr', lang: lang })
     form.style.color = fg
@@ -399,7 +403,7 @@
       else {
         var type = { email: 'email', phone: 'tel', number: 'text', date: 'date', text: 'text' }[fd.type] || 'text'
         inp = el('input', Object.assign({ type: type, maxlength: fd.type === 'phone' ? '32' : '200', placeholder: fd.placeholder || (fd.type === 'phone' ? t('phone_hint') : null),
-          inputmode: fd.type === 'number' ? 'decimal' : fd.type === 'phone' ? 'tel' : null, dir: fd.type === 'email' ? 'ltr' : null,
+          inputmode: fd.type === 'number' ? 'decimal' : fd.type === 'phone' ? 'tel' : null, dir: fd.type === 'email' ? 'ltr' : fd.type === 'phone' && lang === 'ar' ? 'rtl' : null,
           autocomplete: fd.type === 'phone' ? 'tel' : fd.type === 'email' ? 'email' : fd.key === 'name' ? 'name' : null }, common))
       }
       var e = el('div', { class: 'err', id: eid, role: 'alert' })

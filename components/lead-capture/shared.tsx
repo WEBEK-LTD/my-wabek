@@ -196,7 +196,7 @@ export function ColorField({ value, onChange, label, swatches, disabled }: { val
     <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={label}>
       {swatches.map(c => (
         <button key={c} type="button" role="radio" aria-checked={value.toUpperCase() === c.toUpperCase()} aria-label={c} disabled={disabled} onClick={() => onChange(c)}
-          className={cn('h-8 w-8 rounded-full border border-black/10 ring-offset-2 ring-offset-surface transition disabled:cursor-not-allowed', value.toUpperCase() === c.toUpperCase() ? 'ring-2 ring-ink' : 'hover:scale-110')} style={{ background: c }} />
+          className={cn('h-8 w-8 rounded-full border border-black/10 ring-offset-2 dark:border-white/25 ring-offset-surface transition disabled:cursor-not-allowed', value.toUpperCase() === c.toUpperCase() ? 'ring-2 ring-ink' : 'hover:scale-110')} style={{ background: c }} />
       ))}
       <label className="relative flex h-8 items-center gap-2 rounded-full border border-line-strong ps-1 pe-3 text-xs font-medium text-muted">
         <input type="color" value={value} disabled={disabled} onChange={e => onChange(e.target.value.toUpperCase())} aria-label={label}

@@ -336,7 +336,7 @@ export default function FormBuilder({ overview, form, canEdit }: { overview: Ove
       <aside className="xl:sticky xl:top-20 xl:self-start" aria-label={tc('preview')}>
         <h3 className="text-sm font-semibold text-ink">{tc('preview')}</h3>
         <p className="mb-3 text-xs text-muted">{tc('preview_hint')}</p>
-        <div className={cn('rounded-panel border border-line p-4 sm:p-6', d.style.theme === 'dark' ? 'bg-[#07130F]' : 'bg-[#F4F7F8]')}>
+        <div className={cn('rounded-panel border border-line p-4 sm:p-6', d.style.theme === 'dark' ? 'bg-[#07130F]' : 'bg-[#F4F7F8] dark:bg-surface-2')}>
           <FormPreview lang={previewLang} form={{ fields: d.fields, style: d.style, submit_label: d.submit_label, consent: d.welcome_enabled && d.instance_id ? d.consent_text : null }} />
         </div>
       </aside>
