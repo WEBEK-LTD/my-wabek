@@ -160,6 +160,13 @@
           "title_en": "Appointments, queue and events",
           "file_ar": "ar/guides/appointments.md",
           "file_en": "en/guides/appointments.md"
+        },
+        {
+          "slug": "guides/automation",
+          "title_ar": "الأتمتة والتوزيع ودردشة الفريق",
+          "title_en": "Automation, assignment and team chat",
+          "file_ar": "ar/guides/automation.md",
+          "file_en": "en/guides/automation.md"
         }
       ]
     },
@@ -421,6 +428,13 @@
           "title_en": "Appointments",
           "file_ar": "ar/api/appointments.md",
           "file_en": "en/api/appointments.md"
+        },
+        {
+          "slug": "api/automation",
+          "title_ar": "تسلسلات المتابعة",
+          "title_en": "Follow-up sequences",
+          "file_ar": "ar/api/automation.md",
+          "file_en": "en/api/automation.md"
         }
       ]
     },
