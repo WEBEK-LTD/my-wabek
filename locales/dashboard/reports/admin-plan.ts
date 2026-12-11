@@ -1,0 +1,53 @@
+// components/reports/AdminPlanFields.tsx (admin plan editor)
+import { defineMessages } from '@/lib/i18n-local'
+
+export default defineMessages({
+  en: {
+    section: 'Reports',
+    allow_sales_reports: 'Sales reports', allow_sales_reports_desc: 'Pipeline value, forecast, win rate, lost reasons, revenue by period',
+    allow_advanced_reports: 'Advanced reports', allow_advanced_reports_desc: 'Stage conversion and velocity, sources, owners, products, agent performance, comparison, Excel export',
+    allow_weekly_report: 'Weekly report', allow_weekly_report_desc: 'Weekly summary by email and WhatsApp',
+    allow_morning_brief: 'Morning brief', allow_morning_brief_desc: 'Daily brief per agent and a team brief with suggested actions',
+    allow_custom_dashboards: 'Custom dashboards', allow_custom_dashboards_desc: 'Build and share dashboards from a catalog of metrics',
+    allow_sales_goals: 'Goals & commissions', allow_sales_goals_desc: 'Targets, commission statements and leaderboard',
+    allow_bi_connectors: 'BI connectors', allow_bi_connectors_desc: 'Read-only feeds for Looker Studio and Power BI',
+    max_dashboards: 'Dashboards per account',
+    unlimited: 'Unlimited',
+  },
+  ar: {
+    section: 'التقارير',
+    allow_sales_reports: 'تقارير المبيعات', allow_sales_reports_desc: 'قيمة مسار البيع والتوقعات ونسبة الفوز وأسباب الخسارة والإيرادات حسب الفترة',
+    allow_advanced_reports: 'التقارير المتقدمة', allow_advanced_reports_desc: 'التحويل بين المراحل وسرعتها والمصادر والمسؤولون والمنتجات وأداء الموظفين والمقارنة وتصدير Excel',
+    allow_weekly_report: 'التقرير الأسبوعي', allow_weekly_report_desc: 'ملخص أسبوعي عبر البريد الإلكتروني وواتساب',
+    allow_morning_brief: 'الموجز الصباحي', allow_morning_brief_desc: 'موجز يومي لكل موظف وموجز للفريق مع إجراءات مقترحة',
+    allow_custom_dashboards: 'لوحات مؤشرات مخصصة', allow_custom_dashboards_desc: 'إنشاء لوحات ومشاركتها من قائمة مؤشرات',
+    allow_sales_goals: 'الأهداف والعمولات', allow_sales_goals_desc: 'الأهداف وكشوف العمولات ولوحة المتصدرين',
+    allow_bi_connectors: 'موصلات ذكاء الأعمال', allow_bi_connectors_desc: 'بيانات للقراءة فقط لـ Looker Studio وPower BI',
+    max_dashboards: 'عدد اللوحات لكل حساب',
+    unlimited: 'غير محدود',
+  },
+  fr: {
+    section: 'Rapports',
+    allow_sales_reports: 'Rapports de ventes', allow_sales_reports_desc: 'Valeur du pipeline, prévision, taux de réussite, motifs de perte, chiffre d’affaires par période',
+    allow_advanced_reports: 'Rapports avancés', allow_advanced_reports_desc: 'Conversion et vitesse par étape, sources, responsables, produits, performance des agents, comparaison, export Excel',
+    allow_weekly_report: 'Rapport hebdomadaire', allow_weekly_report_desc: 'Résumé hebdomadaire par e-mail et WhatsApp',
+    allow_morning_brief: 'Brief du matin', allow_morning_brief_desc: 'Brief quotidien par agent et brief d’équipe avec actions suggérées',
+    allow_custom_dashboards: 'Tableaux de bord personnalisés', allow_custom_dashboards_desc: 'Créer et partager des tableaux de bord à partir d’un catalogue d’indicateurs',
+    allow_sales_goals: 'Objectifs et commissions', allow_sales_goals_desc: 'Objectifs, relevés de commissions et classement',
+    allow_bi_connectors: 'Connecteurs BI', allow_bi_connectors_desc: 'Flux en lecture seule pour Looker Studio et Power BI',
+    max_dashboards: 'Tableaux de bord par compte',
+    unlimited: 'Illimité',
+  },
+  tr: {
+    section: 'Raporlar',
+    allow_sales_reports: 'Satış raporları', allow_sales_reports_desc: 'Satış hattı değeri, tahmin, kazanma oranı, kayıp nedenleri, döneme göre gelir',
+    allow_advanced_reports: 'Gelişmiş raporlar', allow_advanced_reports_desc: 'Aşama dönüşümü ve hızı, kaynaklar, sorumlular, ürünler, temsilci performansı, karşılaştırma, Excel dışa aktarma',
+    allow_weekly_report: 'Haftalık rapor', allow_weekly_report_desc: 'E-posta ve WhatsApp ile haftalık özet',
+    allow_morning_brief: 'Sabah özeti', allow_morning_brief_desc: 'Her temsilciye günlük özet ve önerilen eylemlerle ekip özeti',
+    allow_custom_dashboards: 'Özel panolar', allow_custom_dashboards_desc: 'Metrik kataloğundan pano oluşturma ve paylaşma',
+    allow_sales_goals: 'Hedefler ve komisyonlar', allow_sales_goals_desc: 'Hedefler, komisyon dökümleri ve liderlik tablosu',
+    allow_bi_connectors: 'BI bağlayıcıları', allow_bi_connectors_desc: 'Looker Studio ve Power BI için salt okunur veri akışları',
+    max_dashboards: 'Hesap başına pano',
+    unlimited: 'Sınırsız',
+  },
+})

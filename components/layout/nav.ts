@@ -95,6 +95,12 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/appointments', labelKey: 'sub_appointments', feature: 'allow_appointments' },
       { href: '/dashboard/queue', labelKey: 'sub_queue', feature: 'allow_queue' },
       { href: '/dashboard/events', labelKey: 'sub_events', feature: 'allow_events' },
+      // Reports (crm/reports)
+      { href: '/dashboard/reports', labelKey: 'sub_reports', feature: 'allow_sales_reports', exact: true },
+      { href: '/dashboard/reports/dashboards', labelKey: 'sub_report_dashboards', feature: 'allow_custom_dashboards' },
+      { href: '/dashboard/reports/goals', labelKey: 'sub_sales_goals', feature: 'allow_sales_goals' },
+      { href: '/dashboard/reports/my-day', labelKey: 'sub_my_day', feature: 'allow_morning_brief' },
+      { href: '/dashboard/reports/settings', labelKey: 'sub_report_settings', feature: 'allow_weekly_report' },
     ],
   },
   {

@@ -554,6 +554,19 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  // CRM: reports (crm/reports)
+  sub_reports: "Sales reports",
+  sub_report_dashboards: "Dashboards",
+  sub_sales_goals: "Goals & commissions",
+  sub_my_day: "My day",
+  sub_report_settings: "Report settings",
+  feature_allow_sales_reports: "Sales reports",
+  feature_allow_advanced_reports: "Advanced sales reports",
+  feature_allow_weekly_report: "Weekly report",
+  feature_allow_morning_brief: "Morning brief",
+  feature_allow_custom_dashboards: "Custom dashboards",
+  feature_allow_sales_goals: "Sales goals & commissions",
+  feature_allow_bi_connectors: "BI connectors (Looker Studio, Power BI)",
 }
 
 export default en

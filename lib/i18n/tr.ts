@@ -544,6 +544,19 @@ const tr: Record<string, string> = {
   feature_allow_appointments: 'Randevular',
   feature_allow_queue: 'Sıra sistemi',
   feature_allow_events: 'Etkinlikler ve QR biletler',
+  // CRM: reports (crm/reports)
+  sub_reports: "Satış raporları",
+  sub_report_dashboards: "Panolar",
+  sub_sales_goals: "Hedefler ve komisyonlar",
+  sub_my_day: "Günüm",
+  sub_report_settings: "Rapor ayarları",
+  feature_allow_sales_reports: "Satış raporları",
+  feature_allow_advanced_reports: "Gelişmiş satış raporları",
+  feature_allow_weekly_report: "Haftalık rapor",
+  feature_allow_morning_brief: "Sabah özeti",
+  feature_allow_custom_dashboards: "Özel panolar",
+  feature_allow_sales_goals: "Satış hedefleri ve komisyonlar",
+  feature_allow_bi_connectors: "BI bağlayıcıları (Looker Studio, Power BI)",
 }
 
 export default tr

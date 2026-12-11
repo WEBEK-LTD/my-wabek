@@ -544,6 +544,19 @@ const fr: Record<string, string> = {
   feature_allow_appointments: 'Rendez-vous',
   feature_allow_queue: "File d'attente",
   feature_allow_events: 'Événements et billets QR',
+  // CRM: reports (crm/reports)
+  sub_reports: "Rapports de ventes",
+  sub_report_dashboards: "Tableaux de bord",
+  sub_sales_goals: "Objectifs et commissions",
+  sub_my_day: "Ma journée",
+  sub_report_settings: "Paramètres des rapports",
+  feature_allow_sales_reports: "Rapports de ventes",
+  feature_allow_advanced_reports: "Rapports de ventes avancés",
+  feature_allow_weekly_report: "Rapport hebdomadaire",
+  feature_allow_morning_brief: "Brief du matin",
+  feature_allow_custom_dashboards: "Tableaux de bord personnalisés",
+  feature_allow_sales_goals: "Objectifs de vente et commissions",
+  feature_allow_bi_connectors: "Connecteurs BI (Looker Studio, Power BI)",
 }
 
 export default fr

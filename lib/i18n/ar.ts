@@ -544,6 +544,19 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // CRM: reports (crm/reports)
+  sub_reports: "تقارير المبيعات",
+  sub_report_dashboards: "لوحات المؤشرات",
+  sub_sales_goals: "الأهداف والعمولات",
+  sub_my_day: "يومي",
+  sub_report_settings: "إعدادات التقارير",
+  feature_allow_sales_reports: "تقارير المبيعات",
+  feature_allow_advanced_reports: "تقارير المبيعات المتقدمة",
+  feature_allow_weekly_report: "التقرير الأسبوعي",
+  feature_allow_morning_brief: "الموجز الصباحي",
+  feature_allow_custom_dashboards: "لوحات مؤشرات مخصصة",
+  feature_allow_sales_goals: "أهداف المبيعات والعمولات",
+  feature_allow_bi_connectors: "موصلات ذكاء الأعمال (Looker Studio وPower BI)",
 }
 
 export default ar

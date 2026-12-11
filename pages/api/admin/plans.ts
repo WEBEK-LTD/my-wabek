@@ -67,6 +67,15 @@ const planSchema = z.object({
   allow_warranties: z.boolean().optional(),
   max_kb_articles: z.number().min(-1).optional(),
   max_file_storage_mb: z.number().min(-1).optional(),
+  // CRM reports (migration 203)
+  allow_sales_reports: z.boolean().optional(),
+  allow_advanced_reports: z.boolean().optional(),
+  allow_weekly_report: z.boolean().optional(),
+  allow_morning_brief: z.boolean().optional(),
+  allow_custom_dashboards: z.boolean().optional(),
+  max_dashboards: z.number().min(-1).optional(),
+  allow_sales_goals: z.boolean().optional(),
+  allow_bi_connectors: z.boolean().optional(),
   // Display
   features: z.array(z.string()).default([]),
   is_active: z.boolean().default(true),

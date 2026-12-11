@@ -26,6 +26,7 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'reports',      // CRM reports: sales reports, dashboards, goals & commissions, report settings
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -191,3 +192,10 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── CRM reports (sales reports, dashboards, goals & commissions) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/reports': 'reports',
+} satisfies Record<string, PermGroup>)
+// Marketing follows the numbers; support agents see the team reports.
+PRESET_MAPS.marketing.reports = 'view'
+PRESET_MAPS.support.reports = 'view'
