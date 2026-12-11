@@ -26,6 +26,7 @@ export const PERM_GROUPS = [
   'support',      // CRM support desk: tickets, surveys, knowledge base, contracts, files, warranties
   'send_quality', // Number health, warm-up, send rules, messaging cost, template assistant
   'appointments', // CRM scheduling: calendar, services, staff, queue, events
+  'apps',         // Apps marketplace installs + the "WABEK saved you" report (crm/platform-growth)
 ] as const
 export type PermGroup = (typeof PERM_GROUPS)[number]
 
@@ -191,3 +192,9 @@ Object.assign(HREF_GROUPS, {
   '/dashboard/warranties': 'support',
 } satisfies Record<string, PermGroup>)
 PRESET_MAPS.support.support = 'edit'
+// ── Platform growth: apps marketplace (crm/platform-growth) ──
+Object.assign(HREF_GROUPS, {
+  '/dashboard/marketplace': 'apps',
+} satisfies Record<string, PermGroup>)
+// The affiliate program pays the account owner personally.
+OWNER_ONLY_HREFS.push('/dashboard/affiliate')

@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { createClient } from '@supabase/supabase-js'
 import { findOrCreateOAuthUser } from '@/lib/auth'
+import { onSignup } from '@/lib/platform-growth/hooks'
 import { OAUTH_STORAGE_KEY, completeSignIn, memoryAuthStorage, requireSecondFactor, takeOAuthStateCookie } from '@/lib/auth-flows'
 
 // GET /api/auth/oauth/callback?code=… — finishes the PKCE sign-in started by
@@ -40,6 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const result = await findOrCreateOAuthUser(data.user)
     if (!result.ok) return fail(result.code)
+    if (result.created) await onSignup(req, { id: result.user.id, email: result.user.email }) // platform growth: affiliate + trial
 
     // Same two-step verification as a password sign-in: the code is entered
     // on the sign-in page, then /api/auth/verify-otp issues the session.

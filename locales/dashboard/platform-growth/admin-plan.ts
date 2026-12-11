@@ -1,0 +1,48 @@
+import { defineMessages } from '@/lib/i18n-local'
+
+export default defineMessages({
+  en: {
+    section: 'Apps, academy and savings report',
+    allow_marketplace: 'Apps marketplace',
+    allow_marketplace_desc: 'Install partner add-ons from the marketplace',
+    allow_savings_widget: '“WABEK saved you” report',
+    allow_savings_widget_desc: 'Time and money saved, from the account’s own data',
+    allow_academy: 'Academy',
+    allow_academy_desc: 'Courses, quizzes and certificates',
+    max_marketplace_installs: 'Installed add-ons',
+    unlimited: 'Unlimited',
+  },
+  ar: {
+    section: 'التطبيقات والأكاديمية وتقرير التوفير',
+    allow_marketplace: 'متجر التطبيقات',
+    allow_marketplace_desc: 'تثبيت إضافات الشركاء من المتجر',
+    allow_savings_widget: 'تقرير «وفّر لك WABEK»',
+    allow_savings_widget_desc: 'الوقت والمال الذي تم توفيره، من بيانات الحساب نفسه',
+    allow_academy: 'الأكاديمية',
+    allow_academy_desc: 'دورات واختبارات وشهادات',
+    max_marketplace_installs: 'الإضافات المثبتة',
+    unlimited: 'غير محدود',
+  },
+  fr: {
+    section: 'Applications, académie et rapport d’économies',
+    allow_marketplace: 'Marketplace d’applications',
+    allow_marketplace_desc: 'Installer les modules des partenaires depuis la marketplace',
+    allow_savings_widget: 'Rapport « WABEK vous a fait gagner »',
+    allow_savings_widget_desc: 'Temps et argent gagnés, calculés sur les données du compte',
+    allow_academy: 'Académie',
+    allow_academy_desc: 'Cours, quiz et certificats',
+    max_marketplace_installs: 'Modules installés',
+    unlimited: 'Illimité',
+  },
+  tr: {
+    section: 'Uygulamalar, akademi ve tasarruf raporu',
+    allow_marketplace: 'Uygulama pazarı',
+    allow_marketplace_desc: 'Pazardan iş ortağı eklentileri yükleme',
+    allow_savings_widget: '“WABEK size kazandırdı” raporu',
+    allow_savings_widget_desc: 'Hesabın kendi verilerinden kazanılan zaman ve para',
+    allow_academy: 'Akademi',
+    allow_academy_desc: 'Kurslar, sınavlar ve sertifikalar',
+    max_marketplace_installs: 'Yüklü eklentiler',
+    unlimited: 'Sınırsız',
+  },
+})

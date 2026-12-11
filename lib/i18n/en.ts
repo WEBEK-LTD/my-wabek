@@ -554,6 +554,17 @@ const en: Record<string, string> = {
   feature_allow_appointments: 'Appointments',
   feature_allow_queue: 'Queue & tickets',
   feature_allow_events: 'Events & QR tickets',
+  // Platform growth (crm/platform-growth)
+  sub_marketplace: "Apps marketplace",
+  sub_academy: "Academy",
+  sub_affiliate: "Affiliate program",
+  feature_allow_marketplace: "Apps marketplace",
+  feature_allow_savings_widget: "“WABEK saved you” report",
+  feature_allow_academy: "Academy",
+  admin_affiliates: "Affiliates",
+  admin_marketplace: "Marketplace review",
+  admin_academy: "Academy",
+  admin_trial: "Free trial",
 }
 
 export default en

@@ -309,6 +309,7 @@ export type MemberArea =
   | 'growth'
   | 'send_quality'
   | 'appointments'
+  | 'apps'
 
 const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   inbox: 'inbox', quick_replies: 'inbox',
@@ -324,6 +325,7 @@ const AREA_GROUP: Partial<Record<MemberArea, PermGroup>> = {
   growth: 'growth',
   send_quality: 'send_quality',
   appointments: 'appointments',
+  apps: 'apps',
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -504,7 +506,7 @@ export interface SupabaseOAuthUser {
  *    the account becomes verified. Whoever set that password can't use it any more.
  */
 export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promise<
-  | { ok: true; user: CreatedUser; avatar: string; claimed?: boolean }
+  | { ok: true; user: CreatedUser; avatar: string; claimed?: boolean; created?: boolean }
   | { ok: false; status: number; error: string; code: string }
 > {
   const provider = oauthUser?.app_metadata?.provider
@@ -567,5 +569,5 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
   // The provider verified the address, so the account is verified from the start.
   const created = await createUserAccount({ email, name, passwordHash: '', isVerified: true, avatarUrl: avatar || undefined })
   if (!created.ok) return { ok: false, status: 500, error: 'Failed to create user', code: 'server_error' }
-  return { ok: true, user: created.user, avatar }
+  return { ok: true, user: created.user, avatar, created: true }
 }

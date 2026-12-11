@@ -544,6 +544,17 @@ const ar: Record<string, string> = {
   feature_allow_appointments: 'المواعيد',
   feature_allow_queue: 'نظام الدور',
   feature_allow_events: 'الفعاليات وتذاكر QR',
+  // Platform growth (crm/platform-growth)
+  sub_marketplace: "متجر التطبيقات",
+  sub_academy: "الأكاديمية",
+  sub_affiliate: "برنامج التسويق بالعمولة",
+  feature_allow_marketplace: "متجر التطبيقات",
+  feature_allow_savings_widget: "تقرير «وفّر لك WABEK»",
+  feature_allow_academy: "الأكاديمية",
+  admin_affiliates: "المسوّقون بالعمولة",
+  admin_marketplace: "مراجعة متجر التطبيقات",
+  admin_academy: "الأكاديمية",
+  admin_trial: "التجربة المجانية",
 }
 
 export default ar

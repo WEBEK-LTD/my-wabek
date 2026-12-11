@@ -7,6 +7,7 @@ import { getSetting } from '@/lib/settings'
 import { maskEmail, placeholderUserId, sendPasswordResetLink, sendVerificationCode } from '@/lib/auth-flows'
 import { simulatePendingOtpSend } from '@/lib/otp'
 import { v4 as uuidv4 } from 'uuid'
+import { onSignup } from '@/lib/platform-growth/hooks'
 
 const MAX_INVITE_TRIAL_DAYS = 30
 
@@ -145,6 +146,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     await logAction({ userId: user.id, action: 'register', ipAddress: getClientIp(req) })
+    await onSignup(req, { id: user.id, email: user.email, referred_by: inviteRecord?.reseller_id || null }) // platform growth: affiliate + trial
 
     // A brand-new account still has the default language; the UI language
     // the visitor registered in (wabek_lang cookie) is the better signal.

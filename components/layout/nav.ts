@@ -126,6 +126,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/whmcs', labelKey: 'sub_whmcs' },
       { href: '/dashboard/api-keys', labelKey: 'sub_api_keys', feature: 'allow_api_access' },
       { href: '/dashboard/links', labelKey: 'sub_links' },
+      // Apps marketplace (crm/platform-growth)
+      { href: '/dashboard/marketplace', labelKey: 'sub_marketplace', feature: 'allow_marketplace' },
     ],
   },
   {
@@ -137,6 +139,9 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/billing', labelKey: 'sub_billing', hideForWix: true },
       { href: '/dashboard/white-label', labelKey: 'sub_white_label', feature: 'allow_white_label' },
       { href: '/dashboard/reseller', labelKey: 'sub_reseller', feature: 'allow_reseller' },
+      // Affiliate program + academy (crm/platform-growth)
+      { href: '/dashboard/affiliate', labelKey: 'sub_affiliate' },
+      { href: '/dashboard/academy', labelKey: 'sub_academy', feature: 'allow_academy' },
       { href: '/dashboard/notifications', labelKey: 'sub_notifications' },
       { href: '/dashboard/support', labelKey: 'sub_support' },
       // Public developer docs; the legacy in-app page still belongs to this section.
@@ -155,7 +160,14 @@ export const ADMIN_SECTIONS: NavSection[] = [
     ],
   },
   { id: 'users', labelKey: 'admin_users', icon: UsersIcon, items: [{ href: '/admin/users', labelKey: 'admin_users' }] },
-  { id: 'plans', labelKey: 'admin_plans', icon: CreditCardIcon, items: [{ href: '/admin/plans', labelKey: 'admin_plans' }] },
+  {
+    id: 'plans', labelKey: 'admin_plans', icon: CreditCardIcon,
+    items: [
+      { href: '/admin/plans', labelKey: 'admin_plans' },
+      // Platform growth (crm/platform-growth)
+      { href: '/admin/trial', labelKey: 'admin_trial' },
+    ],
+  },
   {
     id: 'billing', labelKey: 'admin_billing', icon: BanknotesIcon,
     items: [
@@ -168,6 +180,10 @@ export const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/resellers', labelKey: 'admin_resellers' },
       { href: '/admin/payouts', labelKey: 'admin_payouts' },
+      // Platform growth (crm/platform-growth)
+      { href: '/admin/affiliates', labelKey: 'admin_affiliates' },
+      { href: '/admin/marketplace', labelKey: 'admin_marketplace' },
+      { href: '/admin/academy', labelKey: 'admin_academy' },
     ],
   },
   { id: 'support', labelKey: 'admin_support', icon: LifebuoyIcon, items: [{ href: '/admin/support', labelKey: 'admin_tickets' }] },
