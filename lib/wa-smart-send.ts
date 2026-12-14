@@ -11,7 +11,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { budgetBlocks } from './number-health/server/costs'
 import { sendTextMessage, sendTemplateMessage, sendMediaMessage } from '@/lib/whatsapp'
 import { sendWAWebMessage, sendWAWebMedia } from '@/lib/wa-web'
-import { insertMessage } from '@/lib/message-insert'
+import { insertMessage, storedMessageType } from '@/lib/message-insert'
 import { logSendFailure } from '@/lib/message-logs/record'
 import { metaErrorCode, waWebErrorCode } from '@/lib/message-logs/reasons'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
@@ -551,7 +551,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
         contact_id: contactId || null,
         wa_message_id: messageId,
         direction: 'outbound',
-        type: messageType,
+        type: storedMessageType(messageType).type,
         content: text,
         status: 'sent',
         campaign_id: campaignId || null,
