@@ -40,6 +40,22 @@ function isUniqueViolation(error: { code?: string; message?: string } | null | u
   return !!error && (error.code === '23505' || /duplicate key/i.test(error.message || ''))
 }
 
+// messages.type has a CHECK constraint (migration 020). Providers send more
+// kinds than it allows (location, contacts, reaction, poll, button, order,
+// unsupported…); inserting those raw failed and the message was lost. Map
+// known aliases, store anything else as text and keep the original kind in
+// meta.original_type so nothing is dropped.
+export const STORED_MESSAGE_TYPES = ['text', 'image', 'video', 'audio', 'document', 'sticker', 'ptt', 'template', 'interactive', 'ai_reply'] as const
+const TYPE_ALIASES: Record<string, string> = { voice: 'ptt', file: 'document', gif: 'video', button: 'interactive', list: 'interactive', buttons: 'interactive', nfm_reply: 'interactive' }
+
+export function storedMessageType(raw: string | null | undefined): { type: string; original?: string } {
+  const t = String(raw || 'text').trim().toLowerCase()
+  if ((STORED_MESSAGE_TYPES as readonly string[]).includes(t)) return { type: t }
+  const alias = TYPE_ALIASES[t]
+  if (alias) return { type: alias, original: t }
+  return { type: 'text', original: t }
+}
+
 /**
  * Insert a message row. `duplicate: true` means a row with the same
  * wa_message_id already exists (unique index) — callers processing inbound
@@ -48,6 +64,8 @@ function isUniqueViolation(error: { code?: string; message?: string } | null | u
 export async function insertMessage(row: MessageRow): Promise<{ id: string; error?: string; duplicate?: boolean }> {
   const db = supabaseAdmin()
   const id = row.id || uuidv4()
+  const kind = storedMessageType(row.type)
+  if (kind.original) row = { ...row, type: kind.type, meta: { ...(row.meta || {}), original_type: kind.original } }
 
   // Full insert (migration 020 applied — columns exist)
   const full = {

@@ -13,6 +13,7 @@ import {
   mediaFileName,
 } from '@/lib/campaign-templates'
 import { incrementCampaignCounters } from '@/lib/campaign-counters'
+import { storedMessageType } from '@/lib/message-insert'
 import {
   BATCH_BUDGET_MS, CHAIN_MAX_WAIT_MS, LEASE_MS, SLEEP_SLICE_MS, canSendMore, planSleep, runnerLeaseExpired,
 } from '@/lib/campaign-throughput'
@@ -459,7 +460,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         id: uuidv4(), user_id: userId, instance_id: campaign.instance_id,
         contact_id: contact.id, campaign_id: id,
         wa_message_id: uuidv4(), direction: 'outbound', to_phone: contact.phone || null,
-        type, content: campaign.template_name || campaign.message, status: 'failed',
+        type: storedMessageType(type).type, content: campaign.template_name || campaign.message, status: 'failed',
         meta: { error: errMsg, source: 'campaign', ...extraMeta },
       })
       if (failInsertErr) console.log(`[Campaign] failed message insert warn: ${failInsertErr.message}`)
