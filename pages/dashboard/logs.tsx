@@ -1,5 +1,7 @@
 // Dashboard → Logs: what was sent through the API and by the system, what was
-// delivered, what failed and why (lib/message-logs, migrations 375–377).
+// delivered, what failed and why (lib/message-logs, migrations 375–377), plus
+// email marketing and WhatsApp group / Channel sends (migrations 388–390,
+// components/message-logs/ChannelLogs.tsx).
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useQuery } from 'react-query'
@@ -15,20 +17,23 @@ import {
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { LogDetailModal } from '@/components/message-logs/LogDetailModal'
+import { ChannelLogs } from '@/components/message-logs/ChannelLogs'
 import { CHANNEL_KEYS, statusView, type LogOptions, type LogRow, type LogsAnswer, type LogsTab, type WebhookRow } from '@/components/message-logs/shared'
 import { SYSTEM_SOURCES } from '@/lib/message-logs/sources'
 import { useT } from '@/lib/i18n-local'
 import { useTranslation } from '@/hooks/useTranslation'
 import messages from '@/locales/dashboard/message-logs/page'
+import chMessages from '@/locales/dashboard/message-logs/channels'
 
 type Range = '1' | '7' | '30' | '90' | 'custom'
 type Msgs = typeof messages.en
 const DAY = 86400_000
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
-const TABS: LogsTab[] = ['api', 'system', 'webhooks']
+const TABS: LogsTab[] = ['api', 'system', 'webhooks', 'email', 'groups']
 
 export default function LogsPage() {
   const { t, fmtNumber, fmtDateTime, fmtDate, fmtTime } = useT(messages)
+  const ct = useT(chMessages).t
   const router = useRouter()
   const { isRTL } = useTranslation()
   const [tab, setTab] = useState<LogsTab>('api')
@@ -45,6 +50,8 @@ export default function LogsPage() {
   const [cursors, setCursors] = useState<string[]>([]) // cursor of each page after the first
   const [open, setOpen] = useState<{ kind: 'message' | 'rejected' | 'webhook'; id: string } | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [channelParams, setChannelParams] = useState<Record<string, string> | null>(null)
+  const isChannel = tab === 'email' || tab === 'groups'
 
   // ?tab= deep link (e.g. from the API keys page)
   useEffect(() => {
@@ -54,6 +61,8 @@ export default function LogsPage() {
   }, [router.isReady, router.query.tab])
 
   useEffect(() => { const h = setTimeout(() => setQ(search.replace(/\D/g, '')), 350); return () => clearTimeout(h) }, [search])
+  // Five tabs scroll sideways on a phone: keep the selected one in view.
+  useEffect(() => { document.getElementById(`logs-tab-${tab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [tab])
 
   const params = useMemo(() => {
     const p: Record<string, string> = { tab, from, to }
@@ -74,8 +83,8 @@ export default function LogsPage() {
   const cursor = cursors[cursors.length - 1]
 
   const opts = useQuery<LogOptions | undefined>('message-logs-options', () => axios.get<LogsAnswer>('/api/message-logs', { params: { tab: 'api', options: '1', summary: '0' } }).then(r => r.data.options), { staleTime: 300_000 })
-  const summaryQ = useQuery<LogsAnswer<LogRow | WebhookRow>>(['message-logs', paramsKey], () => axios.get('/api/message-logs', { params }).then(r => r.data), { keepPreviousData: true, enabled: !cursor })
-  const pageQ = useQuery<LogsAnswer<LogRow | WebhookRow>>(['message-logs-page', paramsKey, cursor], () => axios.get('/api/message-logs', { params: { ...params, cursor, summary: '0' } }).then(r => r.data), { keepPreviousData: true, enabled: !!cursor })
+  const summaryQ = useQuery<LogsAnswer<LogRow | WebhookRow>>(['message-logs', paramsKey], () => axios.get('/api/message-logs', { params }).then(r => r.data), { keepPreviousData: true, enabled: !cursor && !isChannel })
+  const pageQ = useQuery<LogsAnswer<LogRow | WebhookRow>>(['message-logs-page', paramsKey, cursor], () => axios.get('/api/message-logs', { params: { ...params, cursor, summary: '0' } }).then(r => r.data), { keepPreviousData: true, enabled: !!cursor && !isChannel })
   const data = cursor ? pageQ.data : summaryQ.data
   const loading = cursor ? pageQ.isLoading || pageQ.isFetching : summaryQ.isLoading || (summaryQ.isFetching && !summaryQ.isRefetching)
   const isError = cursor ? pageQ.isError : summaryQ.isError
@@ -91,7 +100,7 @@ export default function LogsPage() {
   const exportCsv = async () => {
     setExporting(true)
     try {
-      const r = await axios.get('/api/message-logs/export', { params, responseType: 'blob' })
+      const r = await axios.get('/api/message-logs/export', { params: isChannel ? channelParams || { tab } : params, responseType: 'blob' })
       const url = URL.createObjectURL(r.data as Blob)
       const a = document.createElement('a')
       a.href = url
@@ -185,13 +194,15 @@ export default function LogsPage() {
   return (
     <DashboardLayout titleKey="sub_message_logs">
       <div className="flex flex-col gap-5">
-        <PageHeader eyebrow={t('eyebrow')} title={t('title')} description={t('description')}
-          actions={<Button variant="secondary" icon={ArrowDownTrayIcon} loading={exporting} onClick={exportCsv} disabled={!data || data.locked} title={t('export_note')}>{t('export_csv')}</Button>} />
+        <PageHeader eyebrow={t('eyebrow')} title={t('title')} description={ct('page_description')}
+          actions={<Button variant="secondary" icon={ArrowDownTrayIcon} loading={exporting} onClick={exportCsv} disabled={isChannel ? !channelParams : !data || data.locked} title={t('export_note')}>{t('export_csv')}</Button>} />
 
         <Tabs idPrefix="logs" value={tab} onChange={id => { setTab(id as LogsTab); setStatus(''); setSource(''); setApiKey('') }}
-          tabs={TABS.map(id => ({ id, label: t(`tab_${id}` as keyof Msgs) }))} />
+          tabs={TABS.map(id => ({ id, label: id === 'email' || id === 'groups' ? ct(`tab_${id}`) : t(`tab_${id}` as keyof Msgs) }))} />
 
-        {summaryQ.data?.locked ? (
+        {isChannel ? (
+          <ChannelLogs key={tab} tab={tab as 'email' | 'groups'} instName={instName} onParams={setChannelParams} features={opts.data?.features} />
+        ) : summaryQ.data?.locked ? (
           <EmptyState variant="card" icon={LockClosedIcon} title={t('locked_title')} description={t('locked_desc')} action={<Button href="/dashboard/billing">{t('see_plans')}</Button>} />
         ) : (
           <>

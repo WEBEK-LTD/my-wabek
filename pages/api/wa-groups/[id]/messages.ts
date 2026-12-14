@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { chDbError, requireChannels } from '@/lib/channels/plan'
 import { cleanSendInput } from '@/lib/wa-groups/core'
-import { sendToGroup } from '@/lib/wa-groups/server'
+import { recordGroupFailures, sendToGroup } from '@/lib/wa-groups/server'
 import { SEND_ERRORS, loadGroup } from '@/lib/wa-groups/api'
 
 const PAGE = 50
@@ -27,8 +27,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!before && Number(group.unread) > 0) await ctx.db.from('wa_groups').update({ unread: 0 }).eq('id', group.id)
       return res.status(200).json({ group: { ...group, unread: 0 }, messages: rows.slice(0, PAGE).reverse(), has_more: rows.length > PAGE })
     }
-    const input = cleanSendInput((req.body || {}) as Record<string, unknown>)
-    if ('error' in input) return res.status(400).json({ error: input.error, code: input.error })
+    const body = (req.body || {}) as Record<string, unknown>
+    const input = cleanSendInput(body)
+    if ('error' in input) {
+      await recordGroupFailures(ctx.db, [{ userId: ctx.ownerId, groupId: group.id, instanceId: group.instance_id, input: { text: typeof body.text === 'string' ? body.text.slice(0, 4096) : '' }, sentBy: ctx.actorId, error: input.error }])
+      return res.status(400).json({ error: input.error, code: input.error })
+    }
     const r = await sendToGroup(ctx.db, { group, input, sentBy: ctx.actorId })
     if (!r.ok) return res.status(SEND_ERRORS[r.error] || 502).json({ error: r.error, code: r.error })
     const { data: msg } = await ctx.db.from('wa_group_messages').select('*').eq('id', r.id).maybeSingle()

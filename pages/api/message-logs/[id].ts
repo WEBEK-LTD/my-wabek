@@ -1,9 +1,12 @@
 // GET /api/message-logs/:id?kind=message|rejected|webhook — one log entry with
 // its full meta / payload, status times, and links (contact, campaign, chat).
+// kind=email_recipient|email_single|email_campaign|group_message|channel_post —
+// an Email / Groups & Channels entry with its record, email events or send job.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrPermission } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { detail, messageLogsAllowed, PLAN_LOCKED, scopeFor } from '@/lib/message-logs/server'
+import { channelDetail, isChannelDetailKind } from '@/lib/message-logs/channels-server'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
@@ -17,7 +20,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   const kind = String(req.query.kind || 'message')
   try {
-    const d = await detail(db, await scopeFor(db, user), kind, String(req.query.id || ''))
+    const scope = await scopeFor(db, user)
+    const id = String(req.query.id || '')
+    const d = isChannelDetailKind(kind) ? await channelDetail(db, scope, kind, id) : await detail(db, scope, kind, id)
     if (!d) return res.status(404).json({ error: 'Not found', code: 'not_found' })
     return res.status(200).json({ kind, ...d })
   } catch (e) {

@@ -10,6 +10,7 @@ import { isMissingDbObject } from '@/lib/db-compat'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { hasChFeature } from '@/lib/channels/plan'
+import { groupErrorCode } from '@/lib/message-logs/reasons'
 import {
   cleanServerGroups, cleanChannelMeta, consentRecord, dailyCap, groupTag, isGroupJid, memberPhone, paceDelayMs, planExport,
   preview, remainingToday, utcDayStart, type ChannelMeta, type Member, type SendInput,
@@ -65,20 +66,82 @@ export async function syncGroups(db: DB, ownerId: string, instanceId: string): P
 
 // ── Sending ───────────────────────────────────────────────────────────────────
 
-/** Group messages this number sent today (UTC), for the daily cap. */
+/** Group messages this number sent today (UTC), for the daily cap. Failed attempts (message logs) do not count. */
 export async function usedToday(db: DB, instanceId: string): Promise<number> {
   const { count, error } = await db.from('wa_group_messages').select('id', { count: 'exact', head: true })
-    .eq('instance_id', instanceId).eq('direction', 'outbound').gte('created_at', utcDayStart())
+    .eq('instance_id', instanceId).eq('direction', 'outbound').neq('status', 'failed').gte('created_at', utcDayStart())
   if (error) throw error
   return count || 0
 }
 
 export interface GroupRow { id: string; user_id: string; instance_id: string; jid: string; subject: string | null; announce: boolean; is_admin: boolean; left_at: string | null }
 
-export type SendOutcome = { ok: true; id: string; messageId: string | null } | { ok: false; error: string }
+export type SendOutcome = { ok: true; id: string; messageId: string | null } | { ok: false; error: string; detail?: string }
 
-/** Sends one message to one group through the Baileys /send route and stores it in the group inbox. */
-export async function sendToGroup(db: DB, p: { group: GroupRow; input: SendInput; sentBy: string | null; sendId?: string | null }): Promise<SendOutcome> {
+// ── Message logs (migration 388): failed group / Channel sends ─────────────────
+
+export interface GroupFailure {
+  userId: string; groupId: string; instanceId: string; input: Partial<SendInput>; sentBy: string | null
+  sendId?: string | null; error: string; detail?: string | null
+}
+
+let failureColumnsMissing = false
+
+/**
+ * Stores failed group sends as outbound wa_group_messages rows (status
+ * 'failed', error_code, error): one row per group target. Never throws; before
+ * migration 388 (no error_code column) nothing is stored, as before.
+ */
+export async function recordGroupFailures(db: DB, rows: GroupFailure[]): Promise<void> {
+  if (!rows.length || failureColumnsMissing) return
+  try {
+    const { error } = await db.from('wa_group_messages').insert(rows.slice(0, 200).map(r => ({
+      user_id: r.userId, group_id: r.groupId, instance_id: r.instanceId, direction: 'outbound',
+      type: r.input.media_url ? (r.input.media_type || 'document') : 'text', content: r.input.text || '',
+      media_url: r.input.media_url || null, media_mime_type: r.input.media_mime_type || null, media_filename: r.input.media_filename || null,
+      status: 'failed', sent_by: r.sentBy, send_id: r.sendId || null,
+      error_code: groupErrorCode(r.error, r.detail).slice(0, 60), error: (r.detail || r.error || '').slice(0, 500) || null,
+    })))
+    if (error) {
+      if (isMissingDbObject(error)) failureColumnsMissing = true
+      else console.error('[wa-groups] failure row:', error.message)
+    }
+  } catch (e) {
+    console.error('[wa-groups] failure row:', (e as Error)?.message)
+  }
+}
+
+/** A Channel post that was refused before the bridge (not an admin, number disconnected …). Never throws. */
+export async function recordChannelPostFailure(db: DB, p: { userId: string; newsletterId: string; input: Partial<SendInput>; createdBy: string | null; error: string; detail?: string | null }): Promise<void> {
+  if (failureColumnsMissing) return
+  try {
+    const { error } = await db.from('wa_newsletter_posts').insert({
+      user_id: p.userId, newsletter_id: p.newsletterId, text: p.input.text || '', media_url: p.input.media_url || null, media_mime_type: p.input.media_mime_type || null,
+      status: 'failed', error: (p.detail || p.error).slice(0, 500), error_code: groupErrorCode(p.error, p.detail).slice(0, 60), created_by: p.createdBy,
+    })
+    if (error) {
+      if (isMissingDbObject(error)) failureColumnsMissing = true
+      else console.error('[wa-groups] channel failure row:', error.message)
+    }
+  } catch (e) {
+    console.error('[wa-groups] channel failure row:', (e as Error)?.message)
+  }
+}
+
+/**
+ * Sends one message to one group through the Baileys /send route and stores it
+ * in the group inbox. A failure is stored too (status 'failed', message logs),
+ * except the ones `skipLog` names (a send job retries a daily-cap stop later).
+ */
+export async function sendToGroup(db: DB, p: { group: GroupRow; input: SendInput; sentBy: string | null; sendId?: string | null; skipLog?: string[] }): Promise<SendOutcome> {
+  const r = await sendToGroupRaw(db, p)
+  if (!r.ok && !p.skipLog?.includes(r.error)) {
+    await recordGroupFailures(db, [{ userId: p.group.user_id, groupId: p.group.id, instanceId: p.group.instance_id, input: p.input, sentBy: p.sentBy, sendId: p.sendId, error: r.error, detail: r.detail }])
+  }
+  return r
+}
+
+async function sendToGroupRaw(db: DB, p: { group: GroupRow; input: SendInput; sentBy: string | null; sendId?: string | null }): Promise<SendOutcome> {
   const { group, input } = p
   if (group.left_at) return { ok: false, error: 'not_in_group' }
   if (group.announce && !group.is_admin) return { ok: false, error: 'admins_only' }
@@ -97,7 +160,7 @@ export async function sendToGroup(db: DB, p: { group: GroupRow; input: SendInput
     messageId = r?.messageId || null
   } catch (e) {
     const msg = (e as Error)?.message || ''
-    return { ok: false, error: /not connected/i.test(msg) ? 'not_connected' : /not found/i.test(msg) ? 'session_missing' : 'send_failed' }
+    return { ok: false, error: /not connected/i.test(msg) ? 'not_connected' : /not found/i.test(msg) ? 'session_missing' : 'send_failed', detail: msg.slice(0, 500) }
   }
   const now = new Date().toISOString()
   const { data, error } = await db.from('wa_group_messages').insert({
@@ -135,7 +198,11 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
       out.done = true
     }
     if (job.next_index >= job.group_ids.length) { await finish(job.failed_count && !job.sent_count ? 'failed' : 'done'); return out }
-    if (!(await hasChFeature(job.user_id, 'allow_wa_groups'))) { await finish('failed', 'plan_feature'); return out }
+    const unsent = async (from: number, error: string, detail?: string) => recordGroupFailures(db, job.group_ids.slice(from).map(groupId => ({
+      userId: job.user_id, groupId, instanceId: job.instance_id, sentBy: job.created_by, sendId: job.id, error, detail: detail || null,
+      input: { text: job.text, media_url: job.media_url, media_type: job.media_type, media_mime_type: job.media_mime_type, media_filename: job.media_filename },
+    })))
+    if (!(await hasChFeature(job.user_id, 'allow_wa_groups'))) { await finish('failed', 'plan_feature'); await unsent(job.next_index, 'plan_feature'); return out }
     // Claim this step (another runner holding it moves next_at forward).
     const claimUntil = new Date(Date.now() + 120_000).toISOString()
     const { data: claimed } = await db.from('wa_group_sends')
@@ -152,7 +219,7 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
     const { data: group } = await db.from('wa_groups').select('id, user_id, instance_id, jid, subject, announce, is_admin, left_at')
       .eq('id', groupId).eq('user_id', job.user_id).maybeSingle() as { data: GroupRow | null }
     const r: SendOutcome = group
-      ? await sendToGroup(db, { group, sentBy: job.created_by, sendId: job.id, input: { text: job.text, media_url: job.media_url, media_type: job.media_type, media_mime_type: job.media_mime_type, media_filename: job.media_filename } })
+      ? await sendToGroup(db, { group, sentBy: job.created_by, sendId: job.id, skipLog: ['daily_cap'], input: { text: job.text, media_url: job.media_url, media_type: job.media_type, media_mime_type: job.media_mime_type, media_filename: job.media_filename } })
       : { ok: false, error: 'group_not_found' }
     // A lost session stops the whole job (every next group would fail the same way).
     const fatal = !r.ok && (r.error === 'not_connected' || r.error === 'session_missing' || r.error === 'daily_cap')
@@ -160,7 +227,13 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
       await db.from('wa_group_sends').update({ next_at: new Date(Date.now() + 3600_000).toISOString(), updated_at: new Date().toISOString() }).eq('id', job.id)
       return out
     }
-    if (fatal) { await finish('failed', r.ok ? undefined : r.error); out.failed++; return out }
+    if (fatal) {
+      await finish('failed', r.ok ? undefined : r.error)
+      // The groups after this one are never tried: log them with the same reason.
+      if (!r.ok) await unsent(job.next_index + 1, r.error, 'Not sent: the send stopped because the WhatsApp number lost its session.')
+      out.failed++
+      return out
+    }
     const results = [...(Array.isArray(job.results) ? job.results : []), { group_id: groupId, ok: r.ok, ...(r.ok ? {} : { error: r.error }), at: new Date().toISOString() }].slice(-200)
     const nextIndex = job.next_index + 1
     const delay = paceDelayMs()
@@ -282,7 +355,7 @@ export async function lookupChannel(instanceId: string, ref: { jid: string } | {
  * verify: media posts to Channels need WhatsApp's newsletter media upload,
  * which Baileys 6.7 handles in sendMessage — confirm on a test Channel.
  */
-export async function postToChannel(instanceId: string, jid: string, input: SendInput): Promise<{ ok: true; messageId: string | null } | { ok: false; error: string }> {
+export async function postToChannel(instanceId: string, jid: string, input: SendInput): Promise<{ ok: true; messageId: string | null } | { ok: false; error: string; detail?: string }> {
   try {
     const body: Record<string, unknown> = { to: jid }
     if (input.media_url) {
@@ -295,6 +368,6 @@ export async function postToChannel(instanceId: string, jid: string, input: Send
     return { ok: true, messageId: r?.messageId || null }
   } catch (e) {
     const msg = (e as Error)?.message || ''
-    return { ok: false, error: /not connected/i.test(msg) ? 'not_connected' : 'send_failed' }
+    return { ok: false, error: /not connected/i.test(msg) ? 'not_connected' : 'send_failed', detail: msg.slice(0, 500) }
   }
 }

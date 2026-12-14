@@ -153,3 +153,125 @@ export function metaErrorCode(err: unknown): string | null {
   const code = e?.response?.data?.error?.code
   return code === undefined || code === null ? null : String(code)
 }
+
+// ── Email marketing and WhatsApp groups / Channels (migration 388) ───────────
+// Separate reason lists: their rows come from other tables (email_mkt_*,
+// wa_group_messages, wa_newsletter_posts) and their copy carries a "how to fix"
+// hint (fx_<reason> in locales/dashboard/message-logs/channels.ts).
+
+export const EMAIL_REASONS = [
+  'email_hard_bounce', 'email_soft_bounce', 'email_invalid_address', 'email_no_address', 'email_suppressed',
+  'email_unsubscribed', 'email_complained', 'email_opted_out', 'email_provider_rejected', 'email_domain_not_verified',
+  'email_not_configured', 'email_smtp_auth', 'email_provider_unreachable', 'email_provider_rate_limit',
+  'email_provider_quota', 'email_plan', 'email_quota', 'email_invalid_request', 'email_campaign_cancelled',
+  'email_campaign_failed', 'email_unknown',
+] as const
+export type EmailReason = (typeof EMAIL_REASONS)[number]
+
+export const GROUP_REASONS = [
+  'group_not_admin', 'group_left', 'group_not_found', 'group_disconnected', 'group_server_unreachable',
+  'group_media_too_large', 'group_media_error', 'group_rate_limited', 'group_daily_cap', 'group_channel_not_owned',
+  'group_plan', 'group_invalid_content', 'group_unknown',
+] as const
+export type GroupReason = (typeof GROUP_REASONS)[number]
+
+/**
+ * Short code stored in error_code for an email send error (provider answer,
+ * SMTP message, WABEK refusal). Codes WABEK already uses pass through.
+ */
+export function emailErrorCode(error: unknown): string {
+  const s = String(error ?? '').trim()
+  if (!s) return 'send_failed'
+  const low = s.toLowerCase()
+  if (/^[a-z][a-z0-9_]{1,40}$/.test(low)) {
+    const http = low.match(/^(sendgrid|mailgun|ses)_(\d{3})$/)
+    if (http) {
+      const st = Number(http[2])
+      if (st === 401 || st === 403) return 'provider_auth'
+      if (st === 429) return 'provider_rate_limit'
+      if (st >= 500) return 'provider_unavailable'
+      return 'provider_rejected'
+    }
+    if (low === 'invalid_recipient') return 'invalid_address'
+    if (low === 'provider' || low === 'smtp_host_not_allowed') return 'not_configured'
+    return low
+  }
+  if (/not verified|unverified|verify (your )?(domain|sender)|sender identity|domain.*(not|isn'?t) (verified|authori[sz]ed)/i.test(s)) return 'domain_not_verified'
+  if (/\b53[45]\b|auth(entication)? (failed|unsuccessful|required)|invalid login|username and password|bad credentials|EAUTH/i.test(s)) return 'smtp_auth'
+  if (/daily (sending )?quota|sending quota|maximum sending rate|quota exceeded|limit exceeded/i.test(s)) return 'provider_quota'
+  if (/\b55[0-4]\b|user unknown|no such user|mailbox (unavailable|not found|does not exist)|recipient (address )?rejected|does not exist/i.test(s)) return 'mailbox_unavailable'
+  if (/\b4[25]\d\b|mailbox full|over quota|try again later|temporar/i.test(s)) return 'soft_bounce'
+  if (/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET|EHOSTUNREACH|ESOCKET|connection (refused|timed out|closed)|greeting never received/i.test(s)) return 'provider_unreachable'
+  if (/too many|rate limit|throttl/i.test(s)) return 'provider_rate_limit'
+  return 'send_failed'
+}
+
+const EMAIL_CODES: Record<string, EmailReason> = {
+  hard_bounce: 'email_hard_bounce', mailbox_unavailable: 'email_hard_bounce', bounced: 'email_hard_bounce',
+  soft_bounce: 'email_soft_bounce', deferred: 'email_soft_bounce',
+  invalid_email: 'email_invalid_address', invalid_address: 'email_invalid_address', invalid_recipient: 'email_invalid_address',
+  no_email: 'email_no_address', contact_not_found: 'email_no_address', invalid_target: 'email_no_address',
+  suppressed: 'email_suppressed', unsubscribed: 'email_unsubscribed', complained: 'email_complained', complaint: 'email_complained',
+  opted_out: 'email_opted_out', blocked: 'email_opted_out',
+  provider_rejected: 'email_provider_rejected', provider_error: 'email_provider_rejected', domain_not_verified: 'email_domain_not_verified',
+  not_configured: 'email_not_configured', provider: 'email_not_configured', smtp_host_not_allowed: 'email_not_configured',
+  smtp_auth: 'email_smtp_auth', provider_auth: 'email_smtp_auth',
+  provider_unreachable: 'email_provider_unreachable', provider_unavailable: 'email_provider_unreachable',
+  provider_rate_limit: 'email_provider_rate_limit', provider_quota: 'email_provider_quota',
+  plan_feature: 'email_plan', limit: 'email_quota', plan_limit: 'email_quota',
+  empty: 'email_invalid_request', too_long: 'email_invalid_request', validation: 'email_invalid_request',
+  campaign_cancelled: 'email_campaign_cancelled', campaign_failed: 'email_campaign_failed', start_failed: 'email_campaign_failed',
+}
+
+/** The reason key of a failed / bounced email (code first, then the raw message). */
+export function emailFailureReason(code: unknown, message?: unknown): EmailReason {
+  const c = normaliseCode(code)
+  if (c && EMAIL_CODES[c]) return EMAIL_CODES[c]
+  const fromCode = c ? emailErrorCode(c) : null
+  if (fromCode && EMAIL_CODES[fromCode]) return EMAIL_CODES[fromCode]
+  const text = typeof message === 'string' ? message : ''
+  if (text) {
+    const m = emailErrorCode(text)
+    if (EMAIL_CODES[m]) return EMAIL_CODES[m]
+    if (/bounce/i.test(text)) return 'email_hard_bounce'
+    if (/spam|complain/i.test(text)) return 'email_complained'
+  }
+  return 'email_unknown'
+}
+
+/** Short code stored in error_code for a group / Channel send error (WABEK code + the bridge's raw message). */
+export function groupErrorCode(error: unknown, detail?: unknown): string {
+  const e = String(error ?? '').trim().toLowerCase()
+  const d = String(detail ?? '')
+  if (e && e !== 'send_failed' && /^[a-z][a-z0-9_]{1,40}$/.test(e)) return e
+  if (/too large|too big|file size|payload too large|\b413\b|exceeds? (the )?(maximum|limit)/i.test(d)) return 'media_too_large'
+  if (/unsafe|not allowed|private (ip|address)|invalid url|https only|download|fetch media|media/i.test(d)) return 'media_error'
+  if (/rate[- ]?(over)?limit|too many|\b429\b/i.test(d)) return 'rate_limited'
+  if (/not-authori[sz]ed|forbidden|\b403\b|not (an )?admin/i.test(d)) return 'admins_only'
+  if (/item-not-found|group.*not found|\b404\b/i.test(d)) return 'group_not_found'
+  if (/not connected|connection closed|logged ?out/i.test(d)) return 'not_connected'
+  if (/instance not found|restore failed/i.test(d)) return 'session_missing'
+  if (/not configured|server unreachable|ECONNREFUSED|ETIMEDOUT|fetch failed|did not answer/i.test(d)) return 'wa_server_unreachable'
+  return e || 'send_failed'
+}
+
+const GROUP_CODES: Record<string, GroupReason> = {
+  admins_only: 'group_not_admin', not_admin: 'group_not_admin',
+  not_in_group: 'group_left', left: 'group_left',
+  group_not_found: 'group_not_found', not_found: 'group_not_found',
+  not_connected: 'group_disconnected', session_missing: 'group_disconnected', instance_not_found: 'group_disconnected',
+  wa_server_unreachable: 'group_server_unreachable', wa_server_missing: 'group_server_unreachable', wa_server_error: 'group_server_unreachable', wa_server_outdated: 'group_server_unreachable',
+  media_too_large: 'group_media_too_large', media_error: 'group_media_error', invalid_media: 'group_media_error',
+  rate_limited: 'group_rate_limited', daily_cap: 'group_daily_cap',
+  not_channel_admin: 'group_channel_not_owned', channel_not_owned: 'group_channel_not_owned',
+  plan_feature: 'group_plan',
+  text_required: 'group_invalid_content', text_too_long: 'group_invalid_content',
+}
+
+/** The reason key of a failed group message / Channel post. */
+export function groupFailureReason(code: unknown, message?: unknown): GroupReason {
+  const c = normaliseCode(code)
+  if (c && GROUP_CODES[c]) return GROUP_CODES[c]
+  const refined = groupErrorCode(c && c !== 'send_failed' ? null : c, message)
+  return GROUP_CODES[refined] || 'group_unknown'
+}
