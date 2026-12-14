@@ -5,6 +5,10 @@ import bcrypt from 'bcryptjs'
 import { randomBytes, createHash } from 'crypto'
 import { getJwtSecret, requireJwtSecret } from './security'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import {
+  readImpersonation, impersonationBlock, blockedError, webOnlyError, pickLang, isWriteMethod,
+  IMP_MAX_MS, type Impersonation, type ImpersonationClaims,
+} from './impersonation/policy'
 
 // The signing key is resolved lazily so `next build` does not crash when the
 // env is not present at build time. Resolution: JWT_SECRET →
@@ -38,13 +42,27 @@ export interface JWTPayload {
   tv?: number             // token_version at issue time (missing = 0)
   sid?: string            // auth_sessions.id (migration 240); missing on older tokens
   ws?: string             // agency mode: the client workspace (account owner id) this session works in
+  // Support access (admin "Log in as user", lib/impersonation): set only on
+  // the session token of a support session.
+  imp?: string            // the admin's user id
+  imp_reason?: string
+  imp_id?: string         // impersonation_sessions.id
+  imp_start?: number      // unix seconds — the 4 h cap counts from here
+  /** On the auth result only (never signed): the admin acting in this account. */
+  impersonatedBy?: string
+  /** On the auth result only: the parsed support session. */
+  impersonation?: Impersonation
   iat?: number
   exp?: number
 }
 
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60
 
-export async function signToken(payload: JWTPayload): Promise<string> {
+/**
+ * `opts.expiresAt` (ms) replaces the 7-day lifetime — used by support
+ * sessions (60 minutes, lib/impersonation/server.ts).
+ */
+export async function signToken(payload: JWTPayload, opts: { expiresAt?: number } = {}): Promise<string> {
   const claims: Record<string, unknown> = {
     userId: payload.userId,
     email: payload.email,
@@ -54,16 +72,32 @@ export async function signToken(payload: JWTPayload): Promise<string> {
   // Governance (#101 / #105): only present when set, so older tokens are unchanged.
   if (typeof payload.sid === 'string' && payload.sid) claims.sid = payload.sid
   if (typeof payload.ws === 'string' && payload.ws) claims.ws = payload.ws
+  if (typeof payload.imp === 'string' && payload.imp) {
+    const imp: ImpersonationClaims = { imp: payload.imp, imp_reason: String(payload.imp_reason || ''), imp_id: String(payload.imp_id || ''), imp_start: Number(payload.imp_start) }
+    Object.assign(claims, imp)
+    // A support session never runs in an agency workspace and never lives 7 days.
+    delete claims.ws
+    if (!opts.expiresAt) throw new Error('signToken: a support session needs an explicit expiry')
+  }
   return new SignJWT(claims)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('7d')
+    .setExpirationTime(opts.expiresAt ? Math.floor(opts.expiresAt / 1000) : '7d')
     .sign(jwtKey())
 }
 
-export async function verifyToken(token: string): Promise<JWTPayload | null> {
+export async function verifyToken(token: string, opts: { allowExpiredSupportSession?: boolean } = {}): Promise<JWTPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, jwtKey(), { algorithms: ['HS256'] })
+    // allowExpiredSupportSession: leaving a support session works after it
+    // expired (so the admin is returned cleanly). Only honoured for tokens
+    // that carry `imp`, and never more than the 4 h cap past expiry.
+    const { payload } = await jwtVerify(token, jwtKey(), {
+      algorithms: ['HS256'],
+      ...(opts.allowExpiredSupportSession ? { clockTolerance: Math.ceil(IMP_MAX_MS / 1000) } : {}),
+    })
+    if (opts.allowExpiredSupportSession && payload.imp === undefined) {
+      if (typeof payload.exp === 'number' && payload.exp * 1000 < Date.now()) return null
+    }
     if (typeof payload.userId !== 'string' || !payload.userId) return null
     if (typeof payload.role === 'string' && SUPABASE_ROLES.has(payload.role)) return null
     if (payload.iss === 'supabase' || (typeof payload.iss === 'string' && /supabase/i.test(payload.iss))) return null
@@ -102,6 +136,14 @@ export function getTokenFromRequest(req: NextApiRequest): string | null {
   }
   const cookie = req.cookies?.['wabek_token']
   return cookie || null
+}
+
+/** Whether the session token came from an Authorization header (app / API client) rather than the cookie. */
+function tokenFromBearer(req: NextApiRequest): boolean {
+  const h = req.headers?.authorization
+  if (!h?.startsWith('Bearer ')) return false
+  const b = h.slice(7).trim()
+  return !!b && b !== 'null' && b !== 'undefined'
 }
 
 // ── Session helpers ───────────────────────────────────────────────────────────
@@ -227,6 +269,25 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
   const claims = await verifyToken(token)
   if (!claims) return { ok: false, status: 401, error: 'Invalid or expired token' }
 
+  // Support access (lib/impersonation): checked before anything else. The
+  // block list is the one place that decides what a support session may do.
+  const imp = readImpersonation(claims as unknown as Record<string, unknown>)
+  if (imp === 'invalid') return { ok: false, status: 401, error: 'Invalid or expired token' }
+  let adminCheck: Promise<boolean> | null = null
+  if (imp) {
+    const lang = pickLang(req.cookies?.['wabek_lang'], req.headers?.['accept-language'])
+    // Web dashboard only: the cookie, never a bearer token (mobile app, scripts).
+    if (tokenFromBearer(req)) { const e = webOnlyError(lang); return { ok: false, status: 403, error: e.error, code: e.code } }
+    const rule = impersonationBlock(req.method, req.url)
+    if (rule) { const e = blockedError(lang, rule); return { ok: false, status: 403, error: e.error, code: e.code } }
+    // Revocable sessions only.
+    if (typeof claims.sid !== 'string' || !claims.sid) return { ok: false, status: 401, error: 'Invalid or expired token' }
+    // The admin must still be an active platform admin.
+    adminCheck = loadUserRow(imp.adminId)
+      .then(({ row }) => !!row && row.role === 'admin' && row.is_active !== false && !row.sub_account_of && row.id === imp.adminId)
+      .catch(() => false)
+  }
+
   let loaded: { row: UserRow | null; failed: boolean }
   // A token naming a session (sid, migration 240) stops working once that
   // session is revoked. Looked up in parallel with the user row; tokens
@@ -253,6 +314,11 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
   const dbTv = typeof u.token_version === 'number' ? u.token_version : 0
   if (tokenTv < dbTv) return { ok: false, status: 401, error: 'Session expired. Please log in again.' }
   if (await sessionRevoked) return { ok: false, status: 401, error: 'Session expired. Please log in again.', code: 'session_revoked' }
+  if (imp) {
+    if (!(await adminCheck)) return { ok: false, status: 401, error: 'Session expired. Please log in again.', code: 'session_revoked' }
+    // Support access opens an account owner's dashboard, never a member login or a workspace.
+    if (u.sub_account_of || u.role === 'admin') return { ok: false, status: 401, error: 'Invalid or expired token' }
+  }
 
   const base: JWTPayload = {
     userId: u.id,
@@ -262,9 +328,20 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
     ...(typeof claims.sid === 'string' && claims.sid ? { sid: claims.sid } : {}),
     iat: claims.iat,
     exp: claims.exp,
+    ...(imp ? {
+      imp: imp.adminId, imp_reason: imp.reason, imp_id: imp.id, imp_start: Math.floor(imp.startedAt / 1000),
+      impersonatedBy: imp.adminId, impersonation: imp,
+    } : {}),
   }
-  const r = await resolveAccount(u, base, typeof claims.ws === 'string' ? claims.ws : null)
+  const r = await resolveAccount(u, base, !imp && typeof claims.ws === 'string' ? claims.ws : null)
   if (!r.ok) return r
+  // Every write made during a support session is in the account's audit
+  // trail with impersonated_by (best effort, not awaited).
+  if (imp && isWriteMethod(req.method) && !String(req.url || '').startsWith('/api/admin/impersonate')) {
+    import('./impersonation/server')
+      .then(m => m.recordImpersonatedRequest(req, r.payload))
+      .catch(() => {})
+  }
   // Account IP allow-list (#101): off unless the owner turned it on.
   try {
     const { sessionIpAllowed, IP_BLOCKED_ERROR } = await import('./governance/guard')
@@ -488,7 +565,7 @@ export async function requireAdmin(
 ): Promise<JWTPayload | null> {
   const user = await requireAuth(req, res)
   if (!user) return null
-  if (user.role !== 'admin' || user.actualUserId) {
+  if (user.role !== 'admin' || user.actualUserId || user.impersonatedBy) {
     res.status(403).json({ error: 'Forbidden: Admin access required' })
     return null
   }

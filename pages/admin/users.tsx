@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  CheckCircleIcon, EllipsisHorizontalIcon, EyeIcon, FunnelIcon, NoSymbolIcon, ShieldCheckIcon, UserGroupIcon, XMarkIcon,
+  ArrowRightOnRectangleIcon, CheckCircleIcon, EllipsisHorizontalIcon, EyeIcon, FunnelIcon, NoSymbolIcon, ShieldCheckIcon, UserGroupIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, ConfirmDialog, DataTable, Dropdown, EmptyState, PageHeader, SearchInput, Select, StatusPill,
@@ -16,6 +16,8 @@ import { ErrorState, Pagination } from '@/components/admin/shared'
 import { UserDrawer } from '@/components/admin/users/UserDrawer'
 import type { AdminPlanRef, AdminUser, UserUpdateBody } from '@/components/admin/users/types'
 import messages from '@/locales/admin/users'
+import impMessages from '@/locales/admin/impersonation'
+import { ImpersonateDialog, impersonateBlockReason, type ImpersonateTarget } from '@/components/admin/impersonation/ImpersonateDialog'
 
 const PAGE = 20
 
@@ -39,6 +41,8 @@ export default function AdminUsersPage() {
   const [selected, setSelected] = useState<AdminUser | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [quick, setQuick] = useState<null | { user: AdminUser; action: 'suspend' | 'activate' }>(null)
+  const [impTarget, setImpTarget] = useState<ImpersonateTarget | null>(null)
+  const { t: ti } = useAdminT(impMessages)
 
   useEffect(() => { setPage(1) }, [search, planF, statusF, roleF])
   const filtering = planF !== 'all' || statusF !== 'all' || roleF !== 'all'
@@ -128,6 +132,7 @@ export default function AdminUsersPage() {
             trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
             items={[
               { label: t('viewEdit'), icon: EyeIcon, onClick: () => { setSaveError(null); setSelected(u) } },
+              { label: ti('action'), icon: ArrowRightOnRectangleIcon, disabled: !!impersonateBlockReason(u, me?.id), onClick: () => setImpTarget(u) },
               u.is_active !== false
                 ? { label: t('suspend'), icon: NoSymbolIcon, danger: true, divider: true, disabled: u.id === me?.id, onClick: () => setQuick({ user: u, action: 'suspend' }) }
                 : { label: t('activate'), icon: CheckCircleIcon, divider: true, onClick: () => setQuick({ user: u, action: 'activate' }) },
@@ -192,7 +197,11 @@ export default function AdminUsersPage() {
         saving={updateMut.isLoading}
         error={saveError}
         isSelf={!!selected && selected.id === me?.id}
+        onImpersonate={selected ? () => setImpTarget(selected) : null}
+        impersonateDisabledReason={selected && impersonateBlockReason(selected, me?.id) ? ti(impersonateBlockReason(selected, me?.id)!) : null}
       />
+
+      <ImpersonateDialog target={impTarget} onClose={() => setImpTarget(null)} />
 
       <ConfirmDialog cancelLabel={t('cancel')}
         open={!!quick}

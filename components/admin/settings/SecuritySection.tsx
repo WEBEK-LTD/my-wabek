@@ -2,13 +2,14 @@ import React, { useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  BeakerIcon, CheckCircleIcon, ExclamationTriangleIcon, FingerPrintIcon, KeyIcon, LockClosedIcon, PaperAirplaneIcon, ShieldCheckIcon, XCircleIcon,
+  ArrowRightOnRectangleIcon, BeakerIcon, CheckCircleIcon, ExclamationTriangleIcon, FingerPrintIcon, KeyIcon, LockClosedIcon, PaperAirplaneIcon, ShieldCheckIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, Input, Select, cn } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, Input, Select, Switch, cn } from '@/components/ui'
 import { useAdminT, useApiError } from '../i18n'
 import { Notice, SettingRow } from '../shared'
 import { Bound, NumberRow, SelectRow, ToggleRow } from './controls'
 import messages from '@/locales/admin/settings/security'
+import impMessages from '@/locales/admin/impersonation'
 
 interface Instance { id: string; display_name?: string | null; phone_number?: string | null; instance_type?: string | null }
 interface OtpAttempt { templateName?: string; language?: string; components?: string; ok?: boolean; status?: number | string; error?: string }
@@ -19,6 +20,7 @@ interface OtpResult {
 
 export function SecuritySection({ settings, set, instances, dirty }: Bound & { instances: Instance[]; dirty: boolean }) {
   const { t } = useAdminT(messages)
+  const { t: ti } = useAdminT(impMessages)
   const apiError = useApiError()
   const b = { settings, set }
   const [otpTestPhone, setOtpTestPhone] = useState('')
@@ -145,6 +147,17 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
             </div>
           ))}
         </dl>
+      </Card>
+
+      <Card>
+        <CardHeader icon={ArrowRightOnRectangleIcon} title={ti('settingsTitle')} subtitle={ti('settingsDesc')} />
+        <div className="mt-2">
+          <SettingRow label={ti('notifySetting')} description={ti('notifySettingDesc')}>
+            {/* Default ON: an absent setting notifies (lib/impersonation/server.ts). */}
+            <Switch checked={!(settings.impersonation_notify_user === false || settings.impersonation_notify_user === 'false')}
+              onChange={v => set('impersonation_notify_user', v)} aria-label={ti('notifySetting')} />
+          </SettingRow>
+        </div>
       </Card>
     </div>
   )

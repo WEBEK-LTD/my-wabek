@@ -4,7 +4,7 @@ import { useQuery } from 'react-query'
 import axios from 'axios'
 import {
   ArrowDownTrayIcon, ArrowPathIcon, ClipboardDocumentListIcon, LockClosedIcon, MagnifyingGlassIcon, PencilSquareIcon,
-  PlusCircleIcon, TrashIcon, ShieldCheckIcon, KeyIcon, ArrowsRightLeftIcon,
+  PlusCircleIcon, TrashIcon, ShieldCheckIcon, KeyIcon, ArrowsRightLeftIcon, LifebuoyIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { Avatar, Badge, Button, Card, EmptyState, Input, PageHeader, SearchInput, Select, Skeleton, Tooltip } from '@/components/ui'
@@ -13,19 +13,23 @@ import { Pager, ViaBadge } from '@/components/governance/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/audit'
 import common from '@/locales/dashboard/governance/common'
+import impMessages from '@/locales/dashboard/impersonation'
 
 interface AuditEvent {
   id: string; actor_id: string | null; actor_label: string | null; via: string; action: string; entity_type: string; entity_id: string | null
   summary: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null; ip_address: string | null; created_at: string
+  /** Admin "Log in as user": the WABEK admin who made this (migration 385). */
+  impersonated_by?: string | null
 }
 interface Data { events: AuditEvent[]; total: number; page: number; limit: number; people: { id: string; name: string; email: string }[]; can_export: boolean }
 
-const ENTITIES = ['deal', 'contact', 'task', 'ticket', 'order', 'settings', 'permissions', 'team', 'export', 'privacy', 'consent', 'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace'] as const
-const ACTIONS = ['create', 'update', 'delete', 'restore', 'export', 'erase', 'anonymise', 'grant', 'withdraw', 'enable', 'disable', 'revoke', 'login', 'switch', 'invite', 'accept', 'download'] as const
+const ENTITIES = ['deal', 'contact', 'task', 'ticket', 'order', 'settings', 'permissions', 'team', 'export', 'privacy', 'consent', 'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation'] as const
+const ACTIONS = ['create', 'update', 'delete', 'restore', 'export', 'erase', 'anonymise', 'grant', 'withdraw', 'enable', 'disable', 'revoke', 'login', 'switch', 'invite', 'accept', 'download', 'start', 'extend', 'stop', 'request'] as const
 
 const ICONS: Record<string, React.ElementType> = {
   create: PlusCircleIcon, update: PencilSquareIcon, delete: TrashIcon, restore: ArrowPathIcon, export: ArrowDownTrayIcon, download: ArrowDownTrayIcon,
   login: KeyIcon, revoke: LockClosedIcon, switch: ArrowsRightLeftIcon, enable: ShieldCheckIcon, disable: ShieldCheckIcon,
+  start: LifebuoyIcon, extend: LifebuoyIcon, stop: LifebuoyIcon,
 }
 
 function show(v: unknown): string {
@@ -37,6 +41,16 @@ function show(v: unknown): string {
 export default function AuditLogPage() {
   const { t, fmtNumber, fmtDateTime, fmtRelative } = useT(messages)
   const { t: tc } = useT(common)
+  const { t: ti } = useT(impMessages)
+  // Support-access events: shown from their structured details in the reader's language.
+  const impDetail = (ev: AuditEvent): string | null => {
+    if (ev.entity_type !== 'impersonation' || !ev.after || typeof ev.after.reason !== 'string') return null
+    // Isolated so a Latin reason keeps its place in RTL text.
+    const base = ti('audit_detail', { reason: '\u2068' + ev.after.reason + '\u2069', n: Number(ev.after.minutes) || 0 })
+    const end = typeof ev.after.end_reason === 'string' && ['stopped', 'expired', 'signed_out', 'revoked'].includes(ev.after.end_reason)
+      ? ti(`audit_end_${ev.after.end_reason}` as 'audit_end_stopped') : null
+    return end ? `${base} · ${end}` : base
+  }
   const [f, setF] = useState({ q: '', entity_type: '', action: '', actor_id: '', from: '', to: '' })
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState<string | null>(null)
@@ -89,8 +103,11 @@ export default function AuditLogPage() {
                 <ul className="divide-y divide-line-soft border-t border-line-soft">
                   {q.data.events.map(ev => {
                     const Icon = ICONS[ev.action] || PencilSquareIcon
-                    const who = ev.actor_id ? people.get(ev.actor_id)?.name || ev.actor_label || tc('unknown_person') : tc('system')
-                    const keys = [...new Set([...Object.keys(ev.before || {}), ...Object.keys(ev.after || {})])]
+                    const who = ev.impersonated_by
+                      ? String(ev.actor_label || '').replace(/ \(WABEK support\)$/, '') || ti('audit_tag')
+                      : ev.actor_id ? people.get(ev.actor_id)?.name || ev.actor_label || tc('unknown_person') : tc('system')
+                    const detail = impDetail(ev)
+                    const keys = detail ? [] : [...new Set([...Object.keys(ev.before || {}), ...Object.keys(ev.after || {})])]
                     const actionKey = `action_${ev.action}` as keyof typeof common.en
                     const entityKey = `entity_${ev.entity_type}` as keyof typeof common.en
                     return (
@@ -99,14 +116,15 @@ export default function AuditLogPage() {
                           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink"><Icon className="h-4 w-4" aria-hidden="true" /></span>
                           <div className="min-w-0 flex-1">
                             <p className="text-sm text-body">
-                              <span className="font-medium text-ink">{who}</span>{' · '}
+                              <bdi className="font-medium text-ink">{who}</bdi>{' · '}
                               {actionKey in common.en ? tc(actionKey) : ev.action}{' · '}
                               <span className="font-medium text-ink">{entityKey in common.en ? tc(entityKey) : ev.entity_type}</span>
-                              {ev.summary && <> — <bdi className="text-body">{ev.summary}</bdi></>}
+                              {detail ? <> — <span className="text-body">{detail}</span></> : ev.summary && <> — <bdi className="text-body">{ev.summary}</bdi></>}
                             </p>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
                               <time dateTime={ev.created_at} title={fmtDateTime(ev.created_at)}>{fmtRelative(ev.created_at)}</time>
                               <ViaBadge via={ev.via} />
+                              {ev.impersonated_by && <Badge size="sm" tone="warning" icon={LifebuoyIcon} title={ti('audit_tag_title')}>{ti('audit_tag')}</Badge>}
                               {ev.ip_address && <span dir="ltr">{t('from_ip', { ip: ev.ip_address })}</span>}
                               {keys.length > 0 && (
                                 <button type="button" className="font-medium text-link hover:text-link-hover" aria-expanded={open === ev.id} onClick={() => setOpen(open === ev.id ? null : ev.id)}>

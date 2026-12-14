@@ -4,13 +4,14 @@
 export const AUDIT_ENTITY_TYPES = [
   'deal', 'contact', 'task', 'ticket', 'order', 'appointment',
   'settings', 'team', 'permissions', 'api_key', 'export', 'privacy', 'consent',
-  'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace',
+  'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
 
 export const AUDIT_ACTIONS = [
   'create', 'update', 'delete', 'restore', 'export', 'erase', 'anonymise', 'grant', 'withdraw',
   'enable', 'disable', 'revoke', 'login', 'switch', 'invite', 'accept', 'run', 'download',
+  'start', 'extend', 'stop', 'request',
 ] as const
 
 // Never stored in before/after: secrets, hashes, tokens.

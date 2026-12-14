@@ -37,6 +37,10 @@ export function deviceLabel(ua: string): string {
 /** Records a new session; returns its id (the `sid` claim) or null when sessions are not available. */
 export async function createSession(p: {
   userId: string; accountId?: string | null; method?: string; req?: NextApiRequest | null
+  /** Overrides the device label (e.g. "Support access by WABEK"). */
+  device?: string
+  /** Overrides the 7-day lifetime (support sessions: their own expiry). */
+  expiresAt?: Date
 }): Promise<string | null> {
   if (missingUntil > Date.now()) return null
   const ua = String(p.req?.headers?.['user-agent'] || '').slice(0, 400)
@@ -45,10 +49,10 @@ export async function createSession(p: {
       user_id: p.userId,
       account_id: p.accountId || p.userId,
       method: String(p.method || 'password').slice(0, 30),
-      device: deviceLabel(ua),
+      device: p.device ? p.device.slice(0, 100) : deviceLabel(ua),
       ip_address: clientIp(p.req),
       user_agent: ua || null,
-      expires_at: new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString(),
+      expires_at: (p.expiresAt || new Date(Date.now() + SESSION_DAYS * 86400_000)).toISOString(),
     }).select('id').single()
     if (error) {
       if (isMissingDbObject(error)) { warnMissingOnce('auth_sessions (240)', error); missingUntil = Date.now() + 5 * 60_000 }

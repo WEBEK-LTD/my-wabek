@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ComputerDesktopIcon, DevicePhoneMobileIcon, FingerPrintIcon, GlobeAltIcon, KeyIcon, LinkIcon, ShieldCheckIcon,
+  ComputerDesktopIcon, DevicePhoneMobileIcon, FingerPrintIcon, GlobeAltIcon, KeyIcon, LifebuoyIcon, LinkIcon, ShieldCheckIcon,
   ArrowRightOnRectangleIcon, ClipboardDocumentIcon, InformationCircleIcon, CheckCircleIcon, ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
@@ -15,6 +15,7 @@ import { RoleBadge, useGovError, SectionHead } from '@/components/governance/sha
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/security'
 import common from '@/locales/dashboard/governance/common'
+import impMessages from '@/locales/dashboard/impersonation'
 
 type Tab = 'sessions' | 'rules' | 'sso'
 interface Session { id: string; user_id: string; method: string; device: string | null; ip_address: string | null; created_at: string; last_seen_at: string; person?: { id: string; name: string; email: string; role: string } | null }
@@ -51,22 +52,27 @@ function methodLabel(t: (k: never) => string, m: string) {
 
 function SessionRow({ s, current, onEnd, ending }: { s: Session; current: boolean; onEnd?: () => void; ending?: boolean }) {
   const { t, fmtRelative, fmtDateTime } = useT(messages)
-  const mobile = /iOS|Android|App/.test(s.device || '')
-  const Icon = mobile ? DevicePhoneMobileIcon : ComputerDesktopIcon
+  const { t: ti } = useT(impMessages)
+  // Admin "Log in as user": labelled in the reader's language, never as a device.
+  const support = s.method === 'support'
+  const mobile = !support && /iOS|Android|App/.test(s.device || '')
+  const Icon = support ? LifebuoyIcon : mobile ? DevicePhoneMobileIcon : ComputerDesktopIcon
   return (
     <li className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:px-6">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink"><Icon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
-            {s.person ? s.person.name : s.device || '—'}
+            {s.person ? s.person.name : support ? ti('session_label') : s.device || '—'}
             {s.person && <RoleBadge role={s.person.role} />}
+            {support && <Badge size="sm" tone="warning">{ti('audit_tag')}</Badge>}
             {current && <Badge size="sm" tone="success" dot>{t('this_device')}</Badge>}
           </p>
           <p className="mt-0.5 text-xs text-muted">
             {s.person ? `${s.device || '—'} · ` : ''}{methodLabel(t as never, s.method)}
             {s.ip_address && <> · <bdi dir="ltr">{t('ip', { ip: s.ip_address })}</bdi></>}
           </p>
+          {support && <p className="text-xs text-muted">{ti('session_hint')}</p>}
           <p className="text-xs text-muted">
             <span title={fmtDateTime(s.last_seen_at)}>{t('last_active', { when: fmtRelative(s.last_seen_at) })}</span> · <span title={fmtDateTime(s.created_at)}>{t('signed_in', { when: fmtRelative(s.created_at) })}</span>
           </p>

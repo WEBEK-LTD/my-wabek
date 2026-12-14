@@ -32,6 +32,7 @@ import {
   ThemeToggle, Topbar, sectionHref, useCommandShortcut,
 } from './AppShell'
 import { WorkspaceSwitcher } from '@/components/governance/WorkspaceSwitcher'
+import { ImpersonationBannerSlot } from '@/components/governance/ImpersonationBanner'
 
 export interface DashboardLayoutProps {
   children: React.ReactNode
@@ -303,6 +304,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
         sidebar={sidebar}
         subnav={!hideSubnav && !isBleed ? <SubNav section={(activeSection && sections.find(x => x.id === activeSection.id)) || activeSection} activeItem={activeItem} features={features} isWix={isWix} t={t} /> : null}
         banner={<TrialBanner fallback={banner} />}
+        notice={<ImpersonationBannerSlot />}
         topbar={(openMenu) => (
           <Topbar
             t={t}

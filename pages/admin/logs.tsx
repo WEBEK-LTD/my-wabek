@@ -13,6 +13,9 @@ import { useAdminT, useApiError, useEnumLabel } from '@/components/admin/i18n'
 import { Drawer, ErrorState, InfoTile, JsonViewer, Pagination } from '@/components/admin/shared'
 import type { AdminLog } from '@/components/admin/useAdminStats'
 import messages from '@/locales/admin/logs'
+import impMessages from '@/locales/admin/impersonation'
+import { SupportSessionsTable } from '@/components/admin/impersonation/SupportSessionsTable'
+import { ArrowRightOnRectangleIcon } from '@heroicons/react/24/outline'
 
 const PAGE = 50
 type PickedUser = { id: string; name: string | null; email: string }
@@ -28,7 +31,8 @@ function actionTone(a: string): Tone {
 export default function AdminLogsPage() {
   const { t, fmtDateTime, fmtNumber, tn } = useAdminT(messages)
   const label = useEnumLabel()
-  const [mode, setMode] = useState<'system' | 'user'>('system')
+  const [mode, setMode] = useState<'system' | 'user' | 'support'>('system')
+  const { t: ti } = useAdminT(impMessages)
   const [search, setSearch] = useState('')
   const [dSearch, setDSearch] = useState('')
   const [actionFilter, setActionFilter] = useState('all')
@@ -58,7 +62,7 @@ export default function AdminLogsPage() {
   const { data, isLoading, isError, refetch, isFetching } = useQuery<{ logs: AdminLog[]; total: number; actions: string[]; userSuggestions: PickedUser[] }>(
     ['admin-logs', mode, dSearch, actionFilter, dateFrom, dateTo, page, selectedUser?.id],
     () => axios.get('/api/admin/logs', { params }).then(r => r.data),
-    { keepPreviousData: true },
+    { keepPreviousData: true, enabled: mode !== 'support' },
   )
   const logs = data?.logs || []
   const actions = data?.actions || []
@@ -85,7 +89,7 @@ export default function AdminLogsPage() {
 
   const clearFilters = () => { setSearch(''); setDSearch(''); setActionFilter('all'); setDateFrom(''); setDateTo(''); setSelectedUser(null); setPage(1) }
   const hasFilters = !!(dSearch || actionFilter !== 'all' || dateFrom || dateTo || selectedUser)
-  const switchMode = (m: string) => { setMode(m as 'system' | 'user'); setPage(1); setSelectedUser(null); setSearch(''); setDSearch('') }
+  const switchMode = (m: string) => { setMode(m as 'system' | 'user' | 'support'); setPage(1); setSelectedUser(null); setSearch(''); setDSearch('') }
 
   const cols: Column<AdminLog>[] = [
     { key: 'time', header: t('time'), cell: l => <span className="tabular whitespace-nowrap font-mono text-xs text-muted" dir="ltr">{fmtDateTime(l.created_at)}</span> },
@@ -110,7 +114,7 @@ export default function AdminLogsPage() {
         eyebrow={t('monitoring')}
         title={t('systemLogs')}
         description={t('everySignificantActionPlatform')}
-        actions={<>
+        actions={mode === 'support' ? undefined : <>
           <Badge tone="neutral" className="tabular">{tn('entryCount', data?.total ?? 0, { n: fmtNumber(data?.total ?? 0) })}</Badge>
           <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} loading={exporting} disabled={!data?.total} onClick={exportCsv}>{t('exportCsv')}</Button>
         </>}
@@ -118,9 +122,11 @@ export default function AdminLogsPage() {
         <Tabs idPrefix="logs" value={mode} onChange={switchMode} tabs={[
           { id: 'system', label: t('systemLogs'), icon: ComputerDesktopIcon },
           { id: 'user', label: t('userActivity'), icon: UserIcon },
+          { id: 'support', label: ti('logsTab'), icon: ArrowRightOnRectangleIcon },
         ]} />
       </PageHeader>
 
+      {mode === 'support' ? <SupportSessionsTable /> : (
       <Card padding="none">
         <div className="flex flex-col gap-3 border-b border-line-soft p-4 xl:flex-row xl:items-center">
           <div ref={suggestBox} className="relative xl:w-80">
@@ -182,6 +188,7 @@ export default function AdminLogsPage() {
         )}
         <Pagination page={page} total={data?.total || 0} pageSize={PAGE} onChange={setPage} />
       </Card>
+      )}
 
       <Drawer open={!!detail} onClose={() => setDetail(null)} width="lg" title={t('logEntry')}
         description={detail ? label('action', detail.action) : undefined}>

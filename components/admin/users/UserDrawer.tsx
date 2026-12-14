@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import {
-  CheckCircleIcon, CreditCardIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, NoSymbolIcon, ShieldCheckIcon, UserIcon,
+  ArrowRightOnRectangleIcon, CheckCircleIcon, CreditCardIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, NoSymbolIcon, ShieldCheckIcon, UserIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, ConfirmDialog, Field, Input, Select, Skeleton, StatusPill, Tabs,
@@ -11,6 +11,7 @@ import { Drawer, InfoTile, Notice } from '../shared'
 import { useAdminT, useEnumLabel } from '../i18n'
 import type { AdminPlanRef, AdminUser, AdminUserDetail, UserUpdateBody } from './types'
 import messages from '@/locales/admin/user-drawer'
+import impMessages from '@/locales/admin/impersonation'
 
 interface Props {
   user: AdminUser | null
@@ -21,11 +22,15 @@ interface Props {
   saving: boolean
   error: string | null
   isSelf: boolean
+  /** Admin "Log in as user" (null when not available for this user). */
+  onImpersonate?: (() => void) | null
+  impersonateDisabledReason?: string | null
 }
 
 const dayOnly = (v?: string | null) => (v ? String(v).split('T')[0] : '')
 
-export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf }: Props) {
+export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf, onImpersonate, impersonateDisabledReason }: Props) {
+  const { t: ti } = useAdminT(impMessages)
   const { t, fmtDate, fmtNumber } = useAdminT(messages)
   const label = useEnumLabel()
   const open = !!user
@@ -101,6 +106,15 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
               </div>
             </div>
           </div>
+
+          {onImpersonate && (
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+              <Button size="sm" variant="secondary" icon={ArrowRightOnRectangleIcon} disabled={!!impersonateDisabledReason} onClick={onImpersonate} data-testid="imp-open-drawer">
+                {ti('action')}
+              </Button>
+              {impersonateDisabledReason && <span className="text-xs text-muted">{impersonateDisabledReason}</span>}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             <InfoTile label={t('plan')} value={detail?.user?.plans?.name || user.plans?.name || t('free')} />

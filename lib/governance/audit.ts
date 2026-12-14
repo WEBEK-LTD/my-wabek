@@ -18,7 +18,7 @@ import { govPlanFrom, govSettings, type GovPlan } from './settings'
 import { auditDiff, redact, type AuditEntityType } from './audit-logic'
 import { requestIp } from './guard'
 
-type Actor = Pick<JWTPayload, 'userId' | 'actualUserId' | 'email'> & { ws?: string }
+type Actor = Pick<JWTPayload, 'userId' | 'actualUserId' | 'email'> & { ws?: string; impersonatedBy?: string }
 
 const PLAN_TTL_MS = 60_000
 const planCache = new Map<string, { v: GovPlan; exp: number }>()
@@ -65,10 +65,13 @@ export async function audit(req: NextApiRequest | null | undefined, actor: Actor
   try {
     if (!(await govPlanOf(ownerId)).allow_audit_log) return
     const actorId = actor ? actor.actualUserId || actor.userId : null
-    const { error } = await supabaseAdmin().from('audit_events').insert({
+    // During a support session (admin "Log in as user") the change is the
+    // admin's: tagged impersonated_by (migration 385).
+    const impBy = actor?.impersonatedBy || null
+    const row: Record<string, unknown> = {
       user_id: ownerId,
-      actor_id: actorId,
-      actor_label: actor?.email ? String(actor.email).slice(0, 200) : null,
+      actor_id: impBy || actorId,
+      actor_label: impBy ? 'WABEK support' : actor?.email ? String(actor.email).slice(0, 200) : null,
       via: viaOf(req, actor),
       action: String(input.action).slice(0, 60),
       entity_type: String(input.entity_type).slice(0, 40),
@@ -78,7 +81,14 @@ export async function audit(req: NextApiRequest | null | undefined, actor: Actor
       after: input.after ? redact(input.after) : null,
       ip_address: req ? requestIp(req).slice(0, 64) || null : null,
       user_agent: req ? String(req.headers['user-agent'] || '').slice(0, 300) || null : null,
-    })
+      ...(impBy ? { impersonated_by: impBy } : {}),
+    }
+    let { error } = await supabaseAdmin().from('audit_events').insert(row)
+    if (error && impBy && /impersonated_by/.test(error.message || '')) {
+      // Migration 385 not applied yet: keep the event, mark it in the label.
+      const { impersonated_by: _i, ...rest } = row
+      ;({ error } = await supabaseAdmin().from('audit_events').insert(rest))
+    }
     if (error) {
       if (isMissingDbObject(error)) { warnMissingOnce('audit_events (240)', error); auditMissingUntil = now + 5 * 60_000 }
       else console.error('[audit] insert failed:', error.message)

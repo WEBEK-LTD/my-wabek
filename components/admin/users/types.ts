@@ -10,6 +10,7 @@ export interface AdminUser {
   is_active: boolean
   created_at: string
   referred_by?: string | null
+  sub_account_of?: string | null
   plans?: AdminPlanRef | null
 }
 

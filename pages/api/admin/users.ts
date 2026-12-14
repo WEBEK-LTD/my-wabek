@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const deletion = one(req.query.deletion) === 'requested'
 
     let query = db.from('users')
-      .select('id, email, name, role, plan_id, plan_expires_at, is_active, created_at, referred_by, plans(id, name, price_monthly)', { count: 'exact' })
+      .select('id, email, name, role, plan_id, plan_expires_at, is_active, created_at, referred_by, sub_account_of, plans(id, name, price_monthly)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(offset, offset + limitNum - 1)
 

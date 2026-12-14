@@ -5,6 +5,9 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    'action.admin_impersonation_start': 'Support access started (log in as user)',
+    'action.admin_impersonation_extend': 'Support access extended',
+    'action.admin_impersonation_stop': 'Support access ended',
     'action.admin_approve_reseller': "Reseller approved",
     'action.admin_reject_reseller': "Reseller application rejected",
     'action.admin_revoke_reseller': "Reseller revoked",
@@ -109,6 +112,9 @@ export default defineMessages({
     'resource.whatsapp_instance': 'WhatsApp number',
   },
   ar: {
+    'action.admin_impersonation_start': 'بدء وصول الدعم (الدخول كمستخدم)',
+    'action.admin_impersonation_extend': 'تمديد وصول الدعم',
+    'action.admin_impersonation_stop': 'إنهاء وصول الدعم',
     'action.admin_approve_reseller': "اعتماد موزّع",
     'action.admin_reject_reseller': "رفض طلب موزّع",
     'action.admin_revoke_reseller': "إلغاء اعتماد موزّع",
@@ -213,6 +219,9 @@ export default defineMessages({
     'resource.whatsapp_instance': 'رقم واتساب',
   },
   fr: {
+    'action.admin_impersonation_start': 'Accès du support démarré (connexion en tant qu’utilisateur)',
+    'action.admin_impersonation_extend': 'Accès du support prolongé',
+    'action.admin_impersonation_stop': 'Accès du support terminé',
     'action.admin_approve_reseller': "Revendeur approuvé",
     'action.admin_reject_reseller': "Candidature revendeur refusée",
     'action.admin_revoke_reseller': "Revendeur révoqué",
@@ -317,6 +326,9 @@ export default defineMessages({
     'resource.whatsapp_instance': 'Numéro WhatsApp',
   },
   tr: {
+    'action.admin_impersonation_start': 'Destek erişimi başladı (kullanıcı olarak giriş)',
+    'action.admin_impersonation_extend': 'Destek erişimi uzatıldı',
+    'action.admin_impersonation_stop': 'Destek erişimi sona erdi',
     'action.admin_approve_reseller': "Bayi onaylandı",
     'action.admin_reject_reseller': "Bayi başvurusu reddedildi",
     'action.admin_revoke_reseller': "Bayi yetkisi iptal edildi",
