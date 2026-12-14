@@ -814,6 +814,13 @@
           "title_en": "Platform keys",
           "file_ar": "ar/security/platform-keys.md",
           "file_en": "en/security/platform-keys.md"
+        },
+        {
+          "slug": "security/support-access",
+          "title_ar": "وصول الدعم (الدخول كمستخدم)",
+          "title_en": "Support access (log in as user)",
+          "file_ar": "ar/security/support-access.md",
+          "file_en": "en/security/support-access.md"
         }
       ]
     },

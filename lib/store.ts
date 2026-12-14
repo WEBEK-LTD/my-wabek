@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import axios from 'axios'
+import { supportSessionMarked } from './impersonation/client'
 
 interface User {
   id: string
@@ -23,6 +24,10 @@ interface User {
   member_permissions?: Record<string, 'none' | 'view' | 'edit'> | null
   language?: string
   timezone?: string
+  /** Set while a WABEK admin is inside this account (admin "Log in as user"). */
+  impersonation?: {
+    id: string; reason: string; admin_email?: string | null; started_at: string; expires_at: string; hard_expires_at: string; can_extend: boolean
+  } | null
 }
 
 /**
@@ -70,6 +75,11 @@ export const useAuthStore = create<AuthState>()(
       setToken: (token) => set({ token }),
 
       logout: async () => {
+        // Inside a support session, "sign out" means going back to the admin.
+        if (get().user?.impersonation) {
+          const { leaveSupportSession } = await import('./impersonation/client')
+          return leaveSupportSession()
+        }
         // POST /api/auth/me expires the HttpOnly session cookie.
         try { await axios.post('/api/auth/me') } catch {}
         set({ user: null, token: null })
@@ -139,6 +149,11 @@ if (typeof window !== 'undefined') {
       return r
     },
     (err) => {
+      if (err.response?.status === 401 && window.location.pathname.startsWith('/dashboard') && supportSessionMarked()) {
+        // An expired or ended support session: back to the admin, cleanly.
+        import('./impersonation/client').then(m => m.leaveSupportSession())
+        return Promise.reject(err)
+      }
       if (err.response?.status === 401 && window.location.pathname.startsWith('/dashboard')) {
         useAuthStore.setState({ user: null, token: null })
         dropLegacyToken()

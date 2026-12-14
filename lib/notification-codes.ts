@@ -21,6 +21,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'vv_voice_usage' | 'vv_video_usage'
   // crm/gaps: customer reply on a portal ticket; delivery job cancelled with its order
   | 'ticket_customer_reply' | 'delivery_cancelled' | 'migration_request_new'
+  // admin "Log in as user" (lib/impersonation/server.ts)
+  | 'support_access'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

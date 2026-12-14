@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth, getAuthUser } from '@/lib/auth'
+import { requireAuth, getAuthUser, appendSetCookie } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 
@@ -59,6 +59,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const isOwner = !user.actualUserId
     const apiKey = (account as { api_key?: string | null } | null)?.api_key || null
 
+    // Support access (admin "Log in as user"): what the dashboard banner shows.
+    let impersonation: Record<string, unknown> | null = null
+    if (user.impersonatedBy) {
+      const { impersonationInfo } = await import('@/lib/impersonation/server')
+      impersonation = await impersonationInfo(user)
+    }
+
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json({
       user: {
@@ -77,6 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         api_key_prefix: isOwner && apiKey ? apiKey.slice(0, 12) : undefined,
         wix_instance_id: wixLinks?.[0]?.wix_instance_id || null,
         has_password: hasPassword,
+        impersonation,
       },
     })
   }
@@ -85,13 +93,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Sign-out also ends this session in the session list (governance; best effort).
     try {
       const r = await getAuthUser(req)
-      if (r.ok && r.payload.sid) {
+      if (r.ok && r.payload.impersonatedBy) {
+        // Signing out of a support session ends it (audited) and drops the stored admin token.
+        const { endOnSignOut } = await import('@/lib/impersonation/server')
+        await endOnSignOut(req, res, r.payload)
+      } else if (r.ok && r.payload.sid) {
         const { revokeSessions } = await import('@/lib/governance/sessions')
         const who = r.payload.actualUserId || r.payload.userId
         await revokeSessions({ ids: [r.payload.sid], userId: who, by: who })
       }
     } catch { /* the cookie is cleared either way */ }
-    res.setHeader('Set-Cookie', `wabek_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
+    appendSetCookie(res, `wabek_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
     return res.status(200).json({ success: true })
   }
 

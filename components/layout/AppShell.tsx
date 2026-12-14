@@ -440,12 +440,14 @@ export interface ShellFrameProps {
   topbar: (openMenu: () => void) => React.ReactNode
   subnav?: React.ReactNode
   banner?: React.ReactNode
+  /** Always-visible strip above the top bar (does not scroll away), e.g. the support-access banner. */
+  notice?: React.ReactNode
   /** Remove content padding (full-height pages such as the inbox). */
   bleed?: boolean
   children: React.ReactNode
 }
 
-export function ShellFrame({ dir, lang, t, sidebar, topbar, subnav, banner, bleed, children }: ShellFrameProps) {
+export function ShellFrame({ dir, lang, t, sidebar, topbar, subnav, banner, notice, bleed, children }: ShellFrameProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
 
@@ -495,6 +497,7 @@ export function ShellFrame({ dir, lang, t, sidebar, topbar, subnav, banner, blee
       </Transition>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {notice}
         {topbar(() => setOpen(true))}
         <main id="main-content" tabIndex={-1} className={cn('relative flex-1 overflow-y-auto focus:outline-none', bleed && 'flex flex-col')}>
           {subnav}

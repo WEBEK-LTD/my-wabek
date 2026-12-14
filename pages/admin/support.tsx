@@ -12,11 +12,15 @@ import type { Tone } from '@/components/ui'
 import { useApiError, useAdminT } from '@/components/admin/i18n'
 import { ErrorState, InfoTile } from '@/components/admin/shared'
 import supportMessages from '@/locales/admin/support'
+import impMessages from '@/locales/admin/impersonation'
+import { ImpersonateDialog, type ImpersonateTarget } from '@/components/admin/impersonation/ImpersonateDialog'
+import { ArrowRightOnRectangleIcon as ImpIcon } from '@heroicons/react/24/outline'
 
 type Status = 'open' | 'pending' | 'resolved' | 'closed'
 type Priority = 'low' | 'normal' | 'high' | 'urgent'
-interface TicketUser { name?: string | null; email?: string | null; created_at?: string | null }
+interface TicketUser { id?: string | null; name?: string | null; email?: string | null; created_at?: string | null }
 interface Ticket {
+  user_id?: string | null
   id: string; ticket_number: string | number; subject: string; status: Status; created_at: string; updated_at: string
   priority?: Priority | null
   users?: TicketUser | null
@@ -37,7 +41,14 @@ const PAGE_SIZE = 50
 
 export default function AdminSupportPage() {
   const { t, fmtDate, fmtTime, fmtDateTime } = useAdminT(supportMessages)
+  const { t: ti } = useAdminT(impMessages)
   const apiError = useApiError()
+  const [imp, setImp] = useState<{ target: ImpersonateTarget; ticket: { id: string; number: string | number } } | null>(null)
+  const openImp = (tk: Ticket) => {
+    const id = tk.users?.id || tk.user_id
+    if (!id) return
+    setImp({ target: { id, email: tk.users?.email || '', name: tk.users?.name || null }, ticket: { id: tk.id, number: tk.ticket_number } })
+  }
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [loadingList, setLoadingList] = useState(true)
   const [listError, setListError] = useState<string | null>(null)
@@ -249,6 +260,12 @@ export default function AdminSupportPage() {
                       />
                     )
                   })()}
+                  {(active.users?.id || active.user_id) && (
+                    <Button size="sm" variant="secondary" icon={ImpIcon} onClick={() => openImp(active)} data-testid="imp-open-ticket">
+                      <span className="hidden sm:inline">{ti('actionTicket')}</span>
+                      <span className="sr-only sm:hidden">{ti('actionTicket')}</span>
+                    </Button>
+                  )}
                 </div>
 
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-canvas/50 px-4 py-5 sm:px-5" aria-live="polite">
@@ -360,6 +377,7 @@ export default function AdminSupportPage() {
           </Field>
         </div>
       </Modal>
+      <ImpersonateDialog target={imp?.target || null} ticket={imp?.ticket || null} onClose={() => setImp(null)} />
     </AdminLayout>
   )
 }
