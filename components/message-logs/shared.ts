@@ -3,7 +3,7 @@ import type { Tone } from '@/components/ui'
 import type { FailureReason } from '@/lib/message-logs/reasons'
 import type { LogSource, StatusBucket } from '@/lib/message-logs/sources'
 
-export type LogsTab = 'api' | 'system' | 'webhooks'
+export type LogsTab = 'api' | 'system' | 'webhooks' | 'email' | 'groups'
 
 export interface LogRow {
   kind: 'message' | 'rejected'
@@ -35,7 +35,12 @@ export interface WebhookRow {
 
 export interface LogSummary { total: number; success: number; pending: number; failed: number; rejected: number; success_rate: number | null }
 
-export interface LogOptions { instances: { id: string; name: string; phone: string | null }[]; api_keys: { id: string; name: string }[] }
+export interface LogOptions {
+  instances: { id: string; name: string; phone: string | null }[]
+  api_keys: { id: string; name: string }[]
+  /** Plan flags of the Email / Groups & Channels tabs (absent when the plan could not be read). */
+  features?: { email: boolean; groups: boolean; channels: boolean }
+}
 
 export interface LogsAnswer<R = LogRow> {
   locked?: boolean

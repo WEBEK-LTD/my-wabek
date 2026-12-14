@@ -125,6 +125,8 @@ export interface ProviderEvent {
   permanent: boolean
   recipientId: string | null
   campaignId: string | null
+  /** single send (email_mkt_single_sends) the provider echoed back (wabek_s), when known */
+  singleSendId?: string | null
   providerMessageId: string | null
   detail: string | null
 }
@@ -143,7 +145,7 @@ export function parseSendgridEvents(body: unknown): ProviderEvent[] {
     const email = lc(ev.email)
     if (!email) continue
     const base = {
-      email, recipientId: uuidOr(ev.wabek_r), campaignId: uuidOr(ev.wabek_c),
+      email, recipientId: uuidOr(ev.wabek_r), campaignId: uuidOr(ev.wabek_c), singleSendId: uuidOr(ev.wabek_s),
       // sg_message_id = "<x-message-id>.filter…"
       providerMessageId: typeof ev.sg_message_id === 'string' ? ev.sg_message_id.split('.')[0] : null,
       detail: cut(ev.reason) || cut(ev.response) || null,
@@ -186,7 +188,7 @@ export function parseMailgunEvent(body: unknown): ProviderEvent | null {
   const headers = ((ed.message as Record<string, unknown> | undefined)?.headers || {}) as Record<string, unknown>
   const status = (ed['delivery-status'] || {}) as Record<string, unknown>
   const base = {
-    email, recipientId: uuidOr(vars.wabek_r), campaignId: uuidOr(vars.wabek_c),
+    email, recipientId: uuidOr(vars.wabek_r), campaignId: uuidOr(vars.wabek_c), singleSendId: uuidOr(vars.wabek_s),
     providerMessageId: typeof headers['message-id'] === 'string' ? String(headers['message-id']).replace(/^<|>$/g, '') : null,
     detail: cut(status.description) || cut(status.message) || cut(ed.reason) || null,
   }
@@ -211,7 +213,7 @@ export function parseSesNotification(msg: unknown): ProviderEvent[] {
   const mail = (m.mail || {}) as Record<string, unknown>
   const tags = (mail.tags || {}) as Record<string, unknown>
   const tag = (k: string) => (Array.isArray(tags[k]) ? (tags[k] as unknown[])[0] : undefined)
-  const base = { recipientId: uuidOr(tag('wabek_r')), campaignId: uuidOr(tag('wabek_c')), providerMessageId: typeof mail.messageId === 'string' ? mail.messageId : null }
+  const base = { recipientId: uuidOr(tag('wabek_r')), campaignId: uuidOr(tag('wabek_c')), singleSendId: uuidOr(tag('wabek_s')), providerMessageId: typeof mail.messageId === 'string' ? mail.messageId : null }
   const out: ProviderEvent[] = []
   if (type === 'Bounce') {
     const b = (m.bounce || {}) as Record<string, unknown>

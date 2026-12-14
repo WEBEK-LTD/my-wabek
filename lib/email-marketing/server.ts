@@ -11,6 +11,7 @@ import { translate } from '@/lib/i18n-local'
 import { LIFECYCLE_STAGES } from '@/lib/crm/core'
 import { getChPlan } from '@/lib/channels/plan'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { emailErrorCode } from '@/lib/message-logs/reasons'
 import {
   normEmail, openConfig, sendEmail, type EmailProviderConfig, type OutgoingEmail, type SendResult,
 } from '@/lib/channels/email-transport'
@@ -301,12 +302,17 @@ export async function sendMarketingEmail(db: DB, p: {
   const s = plan.features.allow_email_marketing ? await loadSettings(db, p.ownerId) : null
   const email = normEmail(p.email)
   const base = { planAllows: plan.features.allow_email_marketing, ready: readyToSend(s), email, subject: p.subject, body: p.body, suppressed: false, limit: plan.limits.max_email_sends_month, usedThisMonth: 0 }
+  // Journey sends (track) log their refusals here; API sends are logged by the API route.
+  const refuse = async (code: SingleSendBlock): Promise<SingleSendOutcome> => {
+    if (p.track) await recordSingleSendFailure(db, { ownerId: p.ownerId, source: p.track.journeyId ? 'journey' : 'other', email: email || p.email, subject: p.subject, contactId: p.track.contactId, track: p.track, code })
+    return { ok: false, code }
+  }
   const early = singleSendBlock({ ...base, limit: -1 })
-  if (early) return { ok: false, code: early }
+  if (early) return refuse(early)
   const { data: sup, error: supErr } = await db.from('email_mkt_suppressions').select('id').eq('user_id', p.ownerId).eq('email', email!).limit(1)
   if (supErr) throw supErr
   const block = singleSendBlock({ ...base, suppressed: !!sup?.length, usedThisMonth: await sentThisMonth(db, p.ownerId) })
-  if (block) return { ok: false, code: block }
+  if (block) return refuse(block)
   const lang = p.language && LANGS.includes(p.language) ? p.language : s!.default_language
   const subject = p.subject.slice(0, 300)
   // Tracked: bare URLs in the body become tracked links; the row holds the frozen link list.
@@ -320,11 +326,43 @@ export async function sendMarketingEmail(db: DB, p: {
   const r = await sendOne(providerOf(s)!, mail)
   if (singleSendId) {
     const now = new Date().toISOString()
-    await db.from('email_mkt_single_sends').update(r.ok
+    const patch: Record<string, unknown> = r.ok
       ? { status: 'sent', sent_at: now, provider_message_id: r.providerMessageId, updated_at: now }
-      : { status: 'failed', error: String(r.error || 'provider_error').slice(0, 500), updated_at: now }).eq('id', singleSendId)
+      : { status: 'failed', error: String(r.error || 'provider_error').slice(0, 500), error_code: emailErrorCode(r.error), updated_at: now }
+    const { error } = await db.from('email_mkt_single_sends').update(patch).eq('id', singleSendId)
+    if (error && isMissingDbObject(error) && 'error_code' in patch) {
+      delete patch.error_code // before migration 388
+      await db.from('email_mkt_single_sends').update(patch).eq('id', singleSendId)
+    }
+  } else if (!r.ok && p.track) {
+    await recordSingleSendFailure(db, { ownerId: p.ownerId, source: p.track.journeyId ? 'journey' : 'other', email, subject, contactId: p.track.contactId, track: p.track, code: r.error || 'send_failed', error: r.error })
   }
   return r.ok ? { ok: true, providerMessageId: r.providerMessageId } : { ok: false, code: 'provider_error', error: r.error }
+}
+
+/**
+ * Message logs (migration 388): a single send (API or journey step) that did
+ * not go out — refused before the provider (plan, settings, suppression,
+ * monthly allowance, bad address …) or rejected by it. One failed row in
+ * email_mkt_single_sends with a short reason code. Never throws.
+ */
+export async function recordSingleSendFailure(db: DB, p: {
+  ownerId: string; source: 'api' | 'journey' | 'other'; email: string | null; subject?: string | null
+  contactId?: string | null; apiKeyId?: string | null; track?: SingleSendTrack | null; code: string; error?: string | null
+}): Promise<void> {
+  try {
+    const { error } = await db.from('email_mkt_single_sends').insert({
+      user_id: p.ownerId, source: p.source, api_key_id: p.apiKeyId || null,
+      journey_id: p.track?.journeyId || null, journey_version: p.track?.journeyVersion ?? null,
+      node_id: p.track?.nodeId ? p.track.nodeId.slice(0, 100) : null, enrolment_id: p.track?.enrolmentId || null,
+      contact_id: p.contactId || null, email: String(p.email || '').trim().slice(0, 320),
+      subject: p.subject ? p.subject.slice(0, 300) : null,
+      status: 'failed', error_code: emailErrorCode(p.code), error: p.error ? String(p.error).slice(0, 500) : null,
+    })
+    if (error && !isMissingDbObject(error)) console.warn('[email-marketing] failure row:', error.message)
+  } catch (e) {
+    console.warn('[email-marketing] failure row:', (e as Error)?.message)
+  }
 }
 
 /** The tracking row of a single send; null when migration 335 is not applied (the email still goes out, untracked). */
@@ -482,6 +520,7 @@ export async function unsubscribe(t: TrackToken): Promise<{ ownerId: string; ema
     const email = normEmail(t.e)
     if (!email) return null
     await suppress(db, t.u, email, 'unsubscribed')
+    await markSingleSend(db, t.u, { email }, { unsubscribed: true })
     return { ownerId: t.u, email }
   }
   return null
@@ -534,10 +573,26 @@ export async function applyProviderEvent(ownerId: string, provider: string, ev: 
   const type = ev.kind === 'bounce' ? 'bounce' : ev.kind === 'complaint' ? 'complaint' : ev.kind === 'unsubscribe' ? 'unsubscribe' : ev.kind
   if (r) {
     const patch: Record<string, unknown> = { updated_at: now }
-    if (ev.kind === 'bounce' && ev.permanent) { patch.status = 'bounced'; patch.bounced_at = now; patch.error = ev.detail }
-    if (ev.kind === 'complaint') patch.status = 'complained'
+    if (ev.kind === 'bounce' && ev.permanent) { patch.status = 'bounced'; patch.bounced_at = now; patch.error = ev.detail; patch.error_code = 'hard_bounce' }
+    // Temporary bounce: the provider keeps retrying; the log shows why it has not arrived yet.
+    if (ev.kind === 'bounce' && !ev.permanent && r.status === 'sent') { patch.error = ev.detail; patch.error_code = 'soft_bounce' }
+    if (ev.kind === 'complaint') { patch.status = 'complained'; patch.complained_at = now; patch.error_code = 'complained' }
     if (ev.kind === 'unsubscribe') { patch.unsubscribed_at = r.unsubscribed_at || now; if (r.status === 'sent') patch.status = 'unsubscribed' }
-    if (Object.keys(patch).length > 1) await db.from('email_mkt_recipients').update(patch).eq('id', r.id)
+    if (ev.kind === 'delivered') patch.delivered_at = now
+    if (Object.keys(patch).length > 1) {
+      const { error } = await db.from('email_mkt_recipients').update(patch).eq('id', r.id)
+      // Before migration 388 (no delivered_at / complained_at / error_code): keep the 251 fields.
+      if (error && isMissingDbObject(error)) {
+        delete patch.delivered_at; delete patch.complained_at; delete patch.error_code
+        if (Object.keys(patch).length > 1) await db.from('email_mkt_recipients').update(patch).eq('id', r.id)
+      }
+    }
+  } else {
+    // Not a campaign recipient: a single send (public API / journey step)?
+    await markSingleSend(db, ownerId, { id: ev.singleSendId || null, providerMessageId: ev.providerMessageId, email: ev.email }, {
+      delivered: ev.kind === 'delivered', complained: ev.kind === 'complaint', unsubscribed: ev.kind === 'unsubscribe',
+      bounce: ev.kind === 'bounce' ? { permanent: ev.permanent, detail: ev.detail } : null,
+    })
   }
   if (ev.kind !== 'delivered') {
     await logEvent(db, { user_id: ownerId, campaign_id: r?.campaign_id || null, recipient_id: r?.id || null, type, provider, detail: ev.detail })
@@ -547,10 +602,49 @@ export async function applyProviderEvent(ownerId: string, provider: string, ev: 
   }
 }
 
+/**
+ * Applies a provider event / unsubscribe to a single send (migration 388
+ * columns). Matched by id (echoed back by the provider), else by provider
+ * message id + address, else (unsubscribe link) the latest send to the address.
+ * Never throws; a missing column (388 not applied) is ignored.
+ */
+async function markSingleSend(db: DB, ownerId: string, ref: { id?: string | null; providerMessageId?: string | null; email: string },
+  what: { delivered?: boolean; complained?: boolean; unsubscribed?: boolean; bounce?: { permanent: boolean; detail: string | null } | null }): Promise<void> {
+  try {
+    let q = db.from('email_mkt_single_sends').select('id, status, bounced_at, unsubscribed_at, delivered_at').eq('user_id', ownerId).eq('email', ref.email)
+    if (ref.id) q = q.eq('id', ref.id)
+    else if (ref.providerMessageId) q = q.eq('provider_message_id', ref.providerMessageId)
+    else q = q.eq('status', 'sent').gte('sent_at', new Date(Date.now() - 90 * 86400_000).toISOString())
+    const { data, error } = await q.order('created_at', { ascending: false }).limit(1)
+    if (error || !data?.length) return
+    const row = data[0] as { id: string; status: string; bounced_at: string | null; unsubscribed_at: string | null; delivered_at: string | null }
+    const now = new Date().toISOString()
+    const patch: Record<string, unknown> = { updated_at: now }
+    if (what.delivered && !row.delivered_at) patch.delivered_at = now
+    if (what.complained) { patch.complained_at = now; patch.error_code = 'complained' }
+    if (what.unsubscribed && !row.unsubscribed_at) patch.unsubscribed_at = now
+    if (what.bounce?.permanent) { patch.bounced_at = now; patch.error_code = 'hard_bounce'; patch.error = what.bounce.detail }
+    else if (what.bounce && !row.bounced_at) { patch.error_code = 'soft_bounce'; patch.error = what.bounce.detail }
+    if (Object.keys(patch).length > 1) await db.from('email_mkt_single_sends').update(patch).eq('id', row.id)
+  } catch (e) {
+    console.warn('[email-marketing] single send event:', (e as Error)?.message)
+  }
+}
+
 // ── Runner (cron, every 5 minutes) ───────────────────────────────────────────
 
 const PER_RUN = 150          // emails per campaign per run
 const TIME_BUDGET_MS = 22000 // stay well inside the function timeout
+
+/** Recipient update that still works before migration 388 (drops error_code then). */
+async function updateRecipient(db: DB, id: string, patch: Record<string, unknown>) {
+  const { error } = await db.from('email_mkt_recipients').update(patch).eq('id', id)
+  if (error && isMissingDbObject(error) && 'error_code' in patch) {
+    const rest = { ...patch }
+    delete rest.error_code
+    await db.from('email_mkt_recipients').update(rest).eq('id', id)
+  }
+}
 
 async function failCampaign(db: DB, id: string, error: string) {
   await db.from('email_mkt_campaigns').update({ status: 'failed', last_error: error, completed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', id)
@@ -629,7 +723,7 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
       const blocked = new Set((sup || []).map(x => String(x.email)))
       for (const r of rows) {
         if (blocked.has(r.email)) {
-          await db.from('email_mkt_recipients').update({ status: 'skipped', error: 'suppressed', updated_at: nowIso() }).eq('id', r.id)
+          await updateRecipient(db, r.id, { status: 'skipped', error: 'suppressed', error_code: 'suppressed', updated_at: nowIso() })
           continue
         }
         if (Date.now() - t0 > TIME_BUDGET_MS) {
@@ -639,14 +733,15 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
         }
         const res = await sendOne(provider, buildMessage(c, s, { id: r.id, email: r.email, name: r.name }))
         if (res.ok) {
-          await db.from('email_mkt_recipients').update({ status: 'sent', sent_at: nowIso(), provider_message_id: res.providerMessageId, error: null, updated_at: nowIso() }).eq('id', r.id)
+          await updateRecipient(db, r.id, { status: 'sent', sent_at: nowIso(), provider_message_id: res.providerMessageId, error: null, error_code: null, updated_at: nowIso() })
           out.sent++
           remainingBy.set(c.user_id, (remainingBy.get(c.user_id) ?? Infinity) - 1)
         } else {
           const retryAt = res.permanent ? null : nextRetry(r.attempts)
-          await db.from('email_mkt_recipients').update(retryAt
-            ? { status: 'queued', next_attempt_at: retryAt.toISOString(), error: res.error, updated_at: nowIso() }
-            : { status: 'failed', error: res.error, updated_at: nowIso() }).eq('id', r.id)
+          const error_code = emailErrorCode(res.error)
+          await updateRecipient(db, r.id, retryAt
+            ? { status: 'queued', next_attempt_at: retryAt.toISOString(), error: res.error, error_code, updated_at: nowIso() }
+            : { status: 'failed', error: res.error, error_code, updated_at: nowIso() })
           if (!retryAt) out.failed++
         }
       }

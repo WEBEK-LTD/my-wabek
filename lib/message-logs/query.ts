@@ -1,13 +1,16 @@
 // Message logs — query-string filters and keyset paging (pure; shared by the
 // API routes and unit tests).
 import { isLogSource, isStatusBucket, searchDigits, type LogSource, type StatusBucket, type LogTab } from './sources'
+import { channelStatuses, emailCampaignFilter, searchText, type EmailOrigin, type TargetType } from './channels'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DAY = 86400_000
 export const MAX_RANGE_DAYS = 92
 
 // ── Filters ──────────────────────────────────────────────────────────────────
-export type LogsTab = LogTab | 'webhooks'
+export type LogsTab = LogTab | 'webhooks' | 'email' | 'groups'
+export const LOGS_TABS: readonly LogsTab[] = ['api', 'system', 'webhooks', 'email', 'groups']
+export const isChannelTab = (t: LogsTab): t is 'email' | 'groups' => t === 'email' || t === 'groups'
 export interface LogFilters {
   tab: LogsTab
   from: string
@@ -19,6 +22,18 @@ export interface LogFilters {
   apiKeyId: string | null
   q: string | null
   cursor: { at: string; id: string } | null
+  // Email / Groups & Channels tabs only (null elsewhere):
+  /** View statuses selected by ?status= (a bucket or one exact status). */
+  statuses: string[] | null
+  /** Email: ?campaign=<uuid> */
+  campaignId: string | null
+  /** Email: ?campaign=api|journey|other (single sends of that origin) */
+  origin: Exclude<EmailOrigin, 'campaign'> | null
+  /** Groups: ?target_type=group|channel, ?target_id=<uuid> */
+  targetType: TargetType | null
+  targetId: string | null
+  /** Free text (?q=): email / subject, or group / Channel name / content. */
+  text: string | null
 }
 
 const one = (v: unknown) => (Array.isArray(v) ? v[0] : v)
@@ -29,7 +44,8 @@ export const CHANNELS = ['whatsapp', 'sms', 'email', 'messenger', 'instagram', '
 /** Parses query-string filters (defaults: last 7 days, API tab). Exported for tests. */
 export function parseFilters(q: Record<string, unknown>, now = Date.now()): LogFilters {
   const tabRaw = strQ(q.tab)
-  const tab: LogsTab = tabRaw === 'system' || tabRaw === 'webhooks' ? tabRaw : 'api'
+  const tab: LogsTab = tabRaw && (LOGS_TABS as readonly string[]).includes(tabRaw) ? (tabRaw as LogsTab) : 'api'
+  const channelTab = isChannelTab(tab)
   const toMs = (s: string | null, endOfDay: boolean) => {
     if (!s) return null
     const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`) : Date.parse(s)
@@ -51,17 +67,26 @@ export function parseFilters(q: Record<string, unknown>, now = Date.now()): LogF
   }
   const inst = strQ(q.instance_id)
   const key = strQ(q.api_key_id)
+  const camp = tab === 'email' ? emailCampaignFilter(strQ(q.campaign)) : null
+  const tType = strQ(q.target_type)
+  const tId = strQ(q.target_id)
   return {
     tab,
     from: new Date(from).toISOString(),
     to: new Date(to).toISOString(),
     status: isStatusBucket(status) ? status : null,
-    channel: channel && (CHANNELS as readonly string[]).includes(channel) ? channel : null,
-    instanceId: inst && UUID.test(inst) ? inst : null,
+    channel: !channelTab && channel && (CHANNELS as readonly string[]).includes(channel) ? channel : null,
+    instanceId: tab !== 'email' && inst && UUID.test(inst) ? inst : null,
     source: tab === 'system' && isLogSource(source) && source !== 'api' ? source : null,
     apiKeyId: tab === 'api' && key && UUID.test(key) ? key : null,
-    q: searchDigits(strQ(q.q)),
+    q: channelTab ? null : searchDigits(strQ(q.q)),
     cursor,
+    statuses: channelTab ? channelStatuses(tab, status) : null,
+    campaignId: camp && 'campaignId' in camp ? camp.campaignId : null,
+    origin: camp && 'origin' in camp ? camp.origin : null,
+    targetType: tab === 'groups' && (tType === 'group' || tType === 'channel') ? tType : null,
+    targetId: tab === 'groups' && tId && UUID.test(tId) ? tId : null,
+    text: channelTab ? searchText(strQ(q.q)) : null,
   }
 }
 

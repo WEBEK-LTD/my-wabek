@@ -6,6 +6,7 @@ import { requireOwnerOrPermission } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { EXPORT_MAX_ROWS, listRows, messageLogsAllowed, parseFilters, PLAN_LOCKED, scopeFor, webhookRows } from '@/lib/message-logs/server'
 import { toCsv } from '@/lib/message-logs/csv'
+import { channelFeatures, emailRows, FEATURE_LOCKED, groupRows } from '@/lib/message-logs/channels-server'
 
 export const config = { maxDuration: 26 }
 
@@ -24,7 +25,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const scope = await scopeFor(db, user)
     let header: string[]
     const lines: unknown[][] = []
-    if (f.tab === 'webhooks') {
+    const toCursor = (c: string | null) => (c ? { at: c.split('|')[0], id: c.split('|')[1] } : null)
+    if (f.tab === 'email' || f.tab === 'groups') {
+      let feat
+      try { feat = await channelFeatures(user.userId) } catch { return res.status(503).json({ error: 'Could not check your plan, please try again.', code: 'plan_unavailable' }) }
+      if (f.tab === 'email' ? !feat.email : !feat.groups && !feat.channels) return res.status(403).json(FEATURE_LOCKED[f.tab])
+      let cursor = null as string | null
+      if (f.tab === 'email') {
+        header = ['time', 'to', 'name', 'origin', 'campaign', 'subject', 'status', 'failure_reason', 'error_code', 'error_message', 'sent_at', 'delivered_at', 'opened_at', 'clicked_at', 'bounced_at', 'complained_at', 'unsubscribed_at', 'opens', 'clicks', 'campaign_id', 'api_key_id', 'kind', 'id']
+        do {
+          const page = await emailRows(db, { ...f, cursor: toCursor(cursor) }, scope, 500)
+          for (const r of page.rows) lines.push([r.created_at, r.to, r.name, r.origin, r.campaign_name, r.subject, r.status, r.reason, r.error_code, r.error_message, r.sent_at, r.delivered_at, r.opened_at, r.clicked_at, r.bounced_at, r.complained_at, r.unsubscribed_at, r.open_count, r.click_count, r.campaign_id, r.api_key_id, r.kind, r.id])
+          cursor = page.next
+        } while (cursor && lines.length < EXPORT_MAX_ROWS)
+      } else {
+        header = ['time', 'target_type', 'target', 'target_jid', 'number_id', 'content', 'media_type', 'status', 'failure_reason', 'error_code', 'error_message', 'send_job_id', 'kind', 'id']
+        do {
+          const page = await groupRows(db, { ...f, cursor: toCursor(cursor) }, scope, feat, 500)
+          for (const r of page.rows) lines.push([r.created_at, r.target_type, r.target_name, r.target_jid, r.instance_id, r.content, r.media_type, r.status, r.reason, r.error_code, r.error_message, r.send_id, r.kind, r.id])
+          cursor = page.next
+        } while (cursor && lines.length < EXPORT_MAX_ROWS)
+      }
+    } else if (f.tab === 'webhooks') {
       header = ['time', 'event', 'status', 'attempts', 'http_status', 'error', 'target', 'delivered_at']
       let cursor = null as string | null
       do {

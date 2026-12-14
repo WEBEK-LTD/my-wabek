@@ -1,6 +1,6 @@
 ---
 title: "Message logs"
-description: "See what was sent through the API and by the system, what was delivered, what failed and why."
+description: "See what was sent through the API, by the system, by email marketing and to WhatsApp groups and Channels: what was delivered, what failed and why."
 section: guides
 order: 15
 slug: guides/message-logs
@@ -12,13 +12,15 @@ Open **Reports → Message logs** in the dashboard. The page answers three quest
 
 > **Note:** The page is part of every plan when the feature is first installed; the platform admin can turn it off per plan. Team members need **Message logs: View** (Team → member → permissions). Developer and Marketing templates include it; Support does not.
 
-## The three tabs
+## The tabs
 
 | Tab | What it lists |
 |---|---|
 | **API** | Messages sent with your API keys: `POST /api/v1/send`, the WhatsApp gateway (`/api/gateway/whatsapp`), the Zapier / Make trigger (`/api/webhooks/trigger`), `POST /api/v1/channels/messages` and the WhatsApp Flows send API. It also lists **requests rejected before sending** (see below). |
 | **System** | Everything WABEK sent for you: campaigns, auto campaigns, automations, sequences, journeys, chatbot, AI assistant, notifications, inbox replies by your team, WhatsApp Flows, orders, appointments and more. |
 | **Webhooks** | Outgoing webhook deliveries (Integrations → Webhooks) **whose first attempt failed**, with the retries, the last HTTP status and the last error. Deliveries that succeeded on the first try are not stored, so they are not listed. |
+| **Email** | Every marketing email: campaign recipients, emails sent with `POST /api/v1/email-marketing/send` and journey email steps — one row per recipient, with the subject, the campaign or source, the status and the reason when it did not go out. See [Email tab](#email-tab). |
+| **Groups & Channels** | Every message posted to a WhatsApp group (replies from the group inbox, bulk sends to groups, `POST /api/v1/wa-groups/{id}/send`) and every WhatsApp Channel post — one row per group or Channel. See [Groups & Channels tab](#groups--channels-tab). |
 
 ## Summary cards
 
@@ -76,6 +78,64 @@ The table shows the reason in plain words; the details show the raw code and mes
 
 Click a row to open its details: the reason, the raw error, source, channel and number, the API key, the WhatsApp message ID, the message text, **status times** (sent, delivered, read, failed — recorded for messages from this update on), links to the contact, the conversation and the campaign, and the full record as JSON.
 
+## Email tab
+
+Needs **Email marketing** on your plan; otherwise the tab shows what to upgrade.
+
+| Status | Meaning |
+|---|---|
+| Queued | Waiting to be sent (campaigns go out in batches; failed tries are retried after 5, 15 and 60 minutes). |
+| Sent | Your email provider accepted it. |
+| Delivered | The provider reported delivery. |
+| Opened / Clicked | The recipient opened the email or clicked a link (opens need images to load; a click also counts as an open). |
+| Bounced | The receiving server refused it permanently (the address is added to your suppression list). |
+| Spam complaint | The recipient marked it as spam (added to the suppression list). |
+| Unsubscribed | The recipient used the unsubscribe link. |
+| Failed | It never went out — see the reason. |
+
+> **Delivered, bounced and complaints** come from your provider's events. Add the event webhook shown in **Email marketing → Settings** to SendGrid, Mailgun or Amazon SES. SMTP accounts never report delivery, so their emails stay **Sent** (and count as a success).
+
+Cards: total (and how many are still queued), sent / delivered, opened (and clicked), bounced / failed (and complaints / unsubscribes), and the success rate — emails that did not bounce or fail, out of everything handed to the provider.
+
+Filters: date range, status, campaign or source (API emails, journey emails, other single emails) and a search by email address or subject. A campaign that stopped before it had any recipient (for example email sending was not set up) is shown as one row, **Whole campaign**.
+
+Failures recorded with a reason (and a "how to fix it" hint in the details):
+
+| Reason | Typical cause | What to do |
+|---|---|---|
+| Hard bounce | The address does not exist / mailbox closed | Correct the address, then remove it from the suppression list. |
+| Soft bounce | Mailbox full, server busy | Nothing: the provider retries. |
+| Invalid address / no address | Bad address, contact without email | Fix the contact or the API request. |
+| Suppressed / unsubscribed / opted out | The person unsubscribed, bounced, complained or is blocked | Respect it; remove from **Suppressions** only if they ask. |
+| Sender domain not verified | SPF / DKIM or sender identity missing at the provider | Verify the domain or sender in your provider. |
+| SMTP / API key refused | Wrong password or key | Update **Email marketing → Settings** and send a test. |
+| Provider rejected / unreachable / rate limit / quota | The provider refused, timed out or throttled | Check the raw error and your provider dashboard. |
+| Not set up | Provider, company name or postal address missing | Complete **Email marketing → Settings**. |
+| Plan / monthly allowance | Email marketing not on the plan, or `max_email_sends_month` used up | Upgrade or wait for next month. |
+
+API requests that are refused (invalid address, contact not found, suppressed, plan, allowance …) are logged here too, with the API key.
+
+## Groups & Channels tab
+
+Needs **WhatsApp groups** or **WhatsApp Channels** on your plan (only the allowed kind is listed). Members limited to some numbers only see those numbers; members with a record scope do not see this tab's rows.
+
+Each row is one group or Channel target: the post text (or media type), the number, the status (**Sent**, **Failed**) and the reason. A bulk send to 20 groups gives 20 rows; groups skipped up front (your number left, or only admins may write) and groups not tried because the number disconnected mid-send are listed as **Failed** too. A send held back by the number's daily group limit waits for the next day and is not a failure.
+
+| Reason | What to do |
+|---|---|
+| Only admins can send | Ask a group admin to make your number an admin. |
+| No longer in the group / group not found | Add the number back and sync the groups. |
+| Number disconnected | Reconnect the WhatsApp Web number (QR code). |
+| Media too large / media error | Use a smaller file or a public https link. |
+| Rate limited / daily limit | Send less often; bulk sends continue the next day. |
+| Not an admin of this Channel | Post from the number that owns the Channel. |
+
+Failed group messages also show in the group inbox with a red **!**; they do not count toward the daily group limit.
+
+## Export
+
+**Export CSV** works on every tab. The Email export has the address, source, campaign, subject, status, reason, raw error, the sent / delivered / opened / clicked / bounced / complaint / unsubscribe times and the open and click counts. The Groups & Channels export has the target, its WhatsApp ID, the number, the text, the media type, the status, the reason and the bulk send ID.
+
 ## In the app
 
-The mobile app has a **Message logs** card on the CRM screen: the success rate and totals for API or System sends (today, 7 or 30 days) and the list of failed messages with their reasons. Filters, details and export are on the web dashboard.
+The mobile app has a **Message logs** card on the CRM screen: the success rate and totals for API, System, Email or Groups sends (today, 7 or 30 days) and the list of failed messages (bounced emails, failed posts) with their reasons. Filters, details and export are on the web dashboard.

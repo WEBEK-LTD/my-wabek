@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { chDbError, requireChannels } from '@/lib/channels/plan'
 import { MAX_GROUPS_PER_SEND, cleanSendInput, dailyCap, remainingToday } from '@/lib/wa-groups/core'
-import { advanceSendJob, usableInstance, usedToday } from '@/lib/wa-groups/server'
+import { advanceSendJob, recordGroupFailures, usableInstance, usedToday } from '@/lib/wa-groups/server'
 import { UUID_RE } from '@/lib/wa-groups/api'
 
 const COLS = 'id, instance_id, created_by, text, media_url, media_type, group_ids, results, status, total, sent_count, failed_count, next_at, error, finished_at, created_at'
@@ -36,7 +36,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('user_id', ctx.ownerId).eq('instance_id', inst.id).in('id', ids)
     if (gErr) return chDbError(res, gErr, 'send groups')
     const usable = (groups || []).filter(g => !g.left_at && (!g.announce || g.is_admin)).map(g => g.id as string)
-    if (!usable.length) return res.status(400).json({ error: 'None of these groups accept messages from this number', code: 'no_usable_groups' })
+    // Message logs: groups skipped up front (left, admins-only) are logged as failed targets.
+    const skippedRows = (sendId: string | null) => (groups || []).filter(g => !usable.includes(g.id as string)).map(g => ({
+      userId: ctx.ownerId, groupId: g.id as string, instanceId: inst.id, input, sentBy: ctx.actorId, sendId,
+      error: g.left_at ? 'not_in_group' : 'admins_only',
+    }))
+    if (!usable.length) {
+      await recordGroupFailures(ctx.db, skippedRows(null))
+      return res.status(400).json({ error: 'None of these groups accept messages from this number', code: 'no_usable_groups' })
+    }
     const left = remainingToday(dailyCap(), await usedToday(ctx.db, inst.id))
     if (left <= 0) return res.status(429).json({ error: 'Daily group limit reached for this number', code: 'daily_cap' })
     const ordered = ids.filter(id => usable.includes(id))
@@ -44,6 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       user_id: ctx.ownerId, instance_id: inst.id, created_by: ctx.actorId, ...input, group_ids: ordered, total: ordered.length,
     }).select(COLS).single()
     if (error) return chDbError(res, error, 'create send')
+    await recordGroupFailures(ctx.db, skippedRows(job.id as string))
     // Start right away; the runner continues every minute.
     await advanceSendJob(ctx.db, job.id as string, Date.now() + 6000).catch(e => console.error('[wa-groups] first step failed:', (e as Error)?.message))
     const { data: fresh } = await ctx.db.from('wa_group_sends').select(COLS).eq('id', job.id).maybeSingle()
