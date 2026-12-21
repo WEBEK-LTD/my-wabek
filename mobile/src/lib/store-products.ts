@@ -38,6 +38,27 @@ export function storePriceUsd(webPrice: number): number {
   return Math.ceil(webPrice * (1 + STORE_MARKUP)) - 0.01
 }
 
+/**
+ * Website list prices (USD) the store prices are derived from — the same values
+ * as the `plans` table (Starter 29 / 276, Pro 79 / 758, Business 199 / 1908).
+ * Change them here AND in Admin → Plans when the website prices change, then
+ * re-run the "Google Play billing — setup" workflow (scripts/play-billing-setup.mjs)
+ * and update App Store Connect.
+ */
+export const WEB_LIST_PRICES_USD: Record<StorePlan, Record<StoreCycle, number>> = {
+  starter: { monthly: 29, yearly: 276 },
+  pro: { monthly: 79, yearly: 758 },
+  business: { monthly: 199, yearly: 1908 },
+}
+
+/** The store price (USD) of every plan + cycle sold in the stores. */
+export function storePrices(): { plan: StorePlan; cycle: StoreCycle; usd: number }[] {
+  return STORE_OFFERS.map(o => ({ ...o, usd: storePriceUsd(WEB_LIST_PRICES_USD[o.plan][o.cycle]) }))
+}
+
+/** Product titles shown by the stores. */
+export const STORE_PLAN_TITLES: Record<StorePlan, string> = { starter: 'WABEK Starter', pro: 'WABEK Pro', business: 'WABEK Business' }
+
 // ── Apple ────────────────────────────────────────────────────────────────────
 export function appleProductId(plan: StorePlan, cycle: StoreCycle, bundleId = APP_PACKAGE): string {
   return `${bundleId}.${plan}.${cycle}`

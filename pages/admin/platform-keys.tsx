@@ -4,11 +4,12 @@ import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
+  DevicePhoneMobileIcon,
   BoltIcon, BookOpenIcon, BuildingStorefrontIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, CheckCircleIcon,
   CpuChipIcon, ExclamationTriangleIcon, InformationCircleIcon, KeyIcon, LinkIcon, MicrophoneIcon, PhoneIcon,
   SparklesIcon, StarIcon, TableCellsIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, ConfirmDialog, PageHeader, Skeleton } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, ConfirmDialog, PageHeader, Skeleton, Textarea } from '@/components/ui'
 import { useAdminT, type AdminT } from '@/components/admin/i18n'
 import { CopyButton, ErrorState, Notice, SecretField, Steps } from '@/components/admin/shared'
 import messages from '@/locales/admin/platform-keys'
@@ -34,6 +35,7 @@ const PROVIDERS: { id: PlatformProviderId; icon: React.ElementType }[] = [
   { id: 'speech', icon: MicrophoneIcon },
   { id: 'voice', icon: PhoneIcon },
   { id: 'commerce', icon: BuildingStorefrontIcon },
+  { id: 'google_play', icon: DevicePhoneMobileIcon },
 ]
 
 /** Keys that are optional: they do not count toward "partly set". */
@@ -62,6 +64,7 @@ function stepsFor(p: PlatformProviderId, t: T): string[] {
     case 'speech': return [t('step_speech_1'), t('step_speech_2')]
     case 'voice': return [t('step_voice_1'), t('step_voice_2'), t('step_voice_3')]
     case 'commerce': return [t('step_commerce_1'), t('step_commerce_2'), t('step_commerce_3')]
+    case 'google_play': return [t('step_play_1'), t('step_play_2'), t('step_play_3')]
     default: return []
   }
 }
@@ -76,7 +79,7 @@ function randomToken(): string {
 
 function errText(t: T, e: unknown): string {
   const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-  const known = ['empty', 'too_long', 'invalid_chars', 'invalid_url', 'invalid_id', 'masked', 'no_encryption_key', 'save_failed', 'unknown_key']
+  const known = ['empty', 'too_long', 'invalid_chars', 'invalid_url', 'invalid_id', 'masked', 'invalid_service_account', 'no_encryption_key', 'save_failed', 'unknown_key']
   return code && known.includes(code) ? t(`err_${code}` as keyof typeof messages.en) : t('err_save_failed')
 }
 
@@ -114,6 +117,19 @@ function KeyRow({ k, t, onSaved, canSave }: { k: KeyStatus; t: T; onSaved: () =>
             <CopyButton text={generated} />
           </div>
           <p className="text-xs text-muted">{t('generatedNote')}</p>
+        </div>
+      ) : k.format === 'service_account_json' ? (
+        // Multiline JSON paste; once saved only the client_email is shown (never the key).
+        <div className="space-y-2">
+          {stored && (
+            <div className="flex flex-wrap items-center gap-2 rounded-field border border-line bg-surface-2 px-3 py-2">
+              <KeyIcon className="h-4 w-4 shrink-0 text-brand-ink" aria-hidden="true" />
+              <span className="text-xs text-muted">{t('serviceAccountSet')}</span>
+              <code dir="ltr" className="min-w-0 break-all font-mono text-xs text-ink">{stored}</code>
+            </div>
+          )}
+          <Textarea id={id} aria-describedby={`${id}-hint`} dir="ltr" rows={value ? 8 : 3} spellCheck={false} autoComplete="off"
+            className="font-mono text-xs" value={value} onChange={e => setValue(e.target.value)} placeholder={t('jsonPlaceholder')} />
         </div>
       ) : (
         <SecretField id={id} aria-describedby={`${id}-hint`} stored={stored} value={value || stored} onChange={setValue}

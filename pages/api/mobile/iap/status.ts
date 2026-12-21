@@ -62,7 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     expires_at: account?.plan_expires_at || null,
     plan: current ? { id: current.id, name: current.name } : null,
     android: {
-      configured: googlePlayConfigured(),
+      configured: await googlePlayConfigured(),
       package: APP_PACKAGE,
       products: googleProducts(),
       // obfuscatedAccountIdAndroid: one-way hash of the user id, checked on verify.

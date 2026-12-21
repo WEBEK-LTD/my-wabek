@@ -47,6 +47,7 @@ slug: security/platform-keys
 | تحويل الكلام إلى نص | `AI_STT_BASE_URL` و`AI_STT_API_KEY` | أي خدمة متوافقة مع Whisper عند غياب مفتاح OpenAI |
 | خدمة الصوت بالذكاء الاصطناعي | `VOICE_SERVICE_URL` و`VOICE_SERVICE_SECRET` | بوت الهاتف الفوري وفيديوهات التراكب |
 | تطبيقات المتاجر والمحاسبة | معرّف العميل وسرّه لـ Salla وZid وXero وQuickBooks وFoodics وZoho؛ وأسرار webhooks لـ Salla وZid وبوسطة | زر **ربط** في تكاملات العملاء |
+| فوترة Google Play | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (مفتاح JSON الكامل لحساب الخدمة، يُلصق على عدة أسطر؛ بعد الحفظ يظهر `client_email` فقط) | التحقق من اشتراكات Android داخل التطبيق والإشعارات الفورية من Google Play |
 
 يبقى المفتاح المحفوظ في **إعدادات الذكاء الاصطناعي** متقدّمًا على `DEEPSEEK_API_KEY` للمزوّد الرئيسي.
 
@@ -58,6 +59,7 @@ slug: security/platform-keys
 - **Google:** رابط إعادة التوجيه المعتمد لكل عميل OAuth.
 - **خدمة الصوت:** قيمة `APP_URL` التي تُضبط على الخدمة.
 - **تطبيقات المتاجر والمحاسبة:** رابط إعادة التوجيه لكل تطبيق.
+- **فوترة Google Play:** عنوان دفع Pub/Sub للإشعارات الفورية للمطوّرين (`/api/billing/google-notifications`).
 
 إذا لم يُضبط `NEXT_PUBLIC_APP_URL` تنبّهك الصفحة إلى أن الروابط تستخدم النطاق الافتراضي.
 
@@ -75,6 +77,7 @@ slug: security/platform-keys
 | Google (الثلاثة) | يطلب من نقطة الرموز في Google التحقق من عميل OAuth |
 | OpenAI وAnthropic وDeepSeek | يسرد النماذج المتاحة للمفتاح |
 | خدمة الصوت | يستدعي `/health` في الخدمة |
+| فوترة Google Play | يحصل على رمز لحساب الخدمة ويعرض اشتراكات التطبيق في Google Play |
 
 ## خطوات الإعداد
 
@@ -85,6 +88,8 @@ slug: security/platform-keys
 **Google.** في Google Cloud Console فعّل الواجهة المطلوبة (واجهات Business Profile أو Calendar API أو Sheets API). اضبط شاشة موافقة OAuth بالنطاق المناسب وانشرها. أنشئ عميل OAuth من نوع *Web application* برابط إعادة التوجيه الظاهر في البطاقة. وتحتاج واجهات Business Profile أيضًا إلى موافقة من Google على الوصول.
 
 **خدمة الصوت.** انشر مجلد `voice-service` من المستودع كخدمة مستقلة على Railway. اضبط عليها `APP_URL` و`VOICE_SERVICE_SECRET` بالقيمة نفسها. ثم الصق رابطها العام هنا في `VOICE_SERVICE_URL`.
+
+**فوترة Google Play.** الصق مفتاح JSON لحساب خدمة Play الذي ينشر التطبيق (سرّ GitHub باسم `PLAY_SERVICE_ACCOUNT_JSON`). انشر التطبيق 1.2.0 على الاختبار الداخلي، وشغّل سير عمل GitHub **Google Play billing — setup** (ينشئ الاشتراكات والأسعار واشتراك Pub/Sub)، ثم ضع اسم الموضوع الذي يطبعه في Play Console ← إعداد تحقيق الربح، وأرسل إشعارًا تجريبيًا.
 
 ## صفحات ذات صلة
 

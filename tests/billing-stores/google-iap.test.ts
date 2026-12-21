@@ -6,6 +6,7 @@ import { applyGooglePurchase } from '../../lib/store-iap/google-iap'
 import { handleRtdn } from '../../lib/store-iap/rtdn'
 import { googleAccountHash, googleSubscriptionId } from '../../lib/store-iap/google-state'
 import { resetGooglePlayTokenCache, type SubscriptionPurchaseV2 } from '../../lib/store-iap/google-play-api'
+import { __setPlatformKeyLoader } from '../../lib/platform-keys'
 
 const U = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -17,6 +18,8 @@ before(() => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: 'play@test.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() })
   resetGooglePlayTokenCache()
+  // No dashboard value: the env var is the fallback.
+  __setPlatformKeyLoader(async () => ({}))
 })
 
 function world(extra: Partial<Record<string, Row[]>> = {}) {

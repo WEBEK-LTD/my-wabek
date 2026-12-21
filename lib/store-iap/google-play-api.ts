@@ -2,11 +2,13 @@
 // a service-account JWT (RS256, node:crypto) is exchanged for an OAuth token,
 // then plain fetch calls to androidpublisher v3.
 //
-// Credential: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON — the service account's JSON key
-// (env-only secret, like the other core secrets; never stored in the database).
+// Credential: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON — the service account's JSON key,
+// a platform key (Admin → Platform keys → Google Play: pasted there and sealed
+// like the other keys, with the env var as fallback; lib/platform-keys.ts).
 // The account needs "View financial data" and "Manage orders and subscriptions"
 // in Play Console → Users and permissions.
 import { createSign } from 'crypto'
+import { platformKey } from '../platform-keys'
 import { APP_PACKAGE } from './products'
 
 export const GOOGLE_PLAY_PACKAGE = process.env.GOOGLE_PLAY_PACKAGE_NAME || APP_PACKAGE
@@ -20,8 +22,10 @@ export class GooglePlayError extends Error {
 
 interface ServiceAccount { client_email: string; private_key: string; token_uri?: string }
 
-/** The service account, or null when GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set / unusable. */
-export function serviceAccount(raw = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON): ServiceAccount | null {
+export const GOOGLE_PLAY_KEY = 'GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'
+
+/** Parse a service-account JSON key (plain or base64); null when unusable. */
+export function serviceAccount(raw: string | null | undefined): ServiceAccount | null {
   if (!raw || !raw.trim()) return null
   try {
     // Netlify UI values sometimes arrive base64-encoded; accept both.
@@ -34,8 +38,13 @@ export function serviceAccount(raw = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSO
   }
 }
 
-export function googlePlayConfigured(): boolean {
-  return !!serviceAccount()
+/** The configured service account: Admin → Platform keys, else the env var. */
+export async function currentServiceAccount(): Promise<ServiceAccount | null> {
+  return serviceAccount(await platformKey(GOOGLE_PLAY_KEY))
+}
+
+export async function googlePlayConfigured(): Promise<boolean> {
+  return !!(await currentServiceAccount())
 }
 
 const b64url = (v: Buffer | string) => Buffer.from(v).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
@@ -52,7 +61,7 @@ export function signAssertion(sa: ServiceAccount, nowSec = Math.floor(Date.now()
 let cached: { token: string; exp: number; who: string } | null = null
 
 async function accessToken(fetchImpl: typeof fetch): Promise<string> {
-  const sa = serviceAccount()
+  const sa = await currentServiceAccount()
   if (!sa) throw new GooglePlayError('Google Play billing is not configured', 503, 'google_play_not_configured')
   if (cached && cached.who === sa.client_email && cached.exp - 60_000 > Date.now()) return cached.token
   const r = await fetchImpl(sa.token_uri || TOKEN_URL, {
@@ -134,4 +143,15 @@ export async function acknowledgeSubscription(productId: string, purchaseToken: 
   )
   // 400 "already acknowledged" is fine.
   if (!r.ok && r.status !== 400) throw new GooglePlayError(`Acknowledge failed (${r.status})`, 502, 'google_play_ack_failed')
+}
+
+/** Admin → Platform keys → Test: the key works and can read this app's Play subscriptions. */
+export async function testGooglePlayAccess(fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; code: string }> {
+  if (!(await currentServiceAccount())) return { ok: false, code: 'missing_keys' }
+  let token: string
+  try { token = await accessToken(fetchImpl) } catch { return { ok: false, code: 'rejected' } }
+  const r = await fetchImpl(`${API}/${encodeURIComponent(GOOGLE_PLAY_PACKAGE)}/subscriptions?pageSize=1`, { headers: { Authorization: `Bearer ${token}` } })
+  if (r.ok) return { ok: true, code: 'play_ok' }
+  if (r.status === 401 || r.status === 403 || r.status === 404) return { ok: false, code: 'play_no_access' }
+  return { ok: false, code: `http_${r.status}` }
 }

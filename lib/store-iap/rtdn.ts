@@ -39,7 +39,7 @@ export async function handleRtdn(db: SupabaseClient, body: unknown, opts: { fetc
     if (error) console.error('[google-notifications] could not record message:', error.message)
   }
 
-  if (!(opts.configured ?? googlePlayConfigured())) {
+  if (!(opts.configured ?? await googlePlayConfigured())) {
     console.error('[google-notifications] GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set — cannot read the purchase')
     return { status: 503, body: { error: 'google_play_not_configured' } }
   }

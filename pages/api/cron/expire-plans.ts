@@ -86,7 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Google Play: re-read the purchase (renewal notifications can be missed).
     if (sub.stripe_subscription_id.startsWith('google:')) {
-      if (!googlePlayConfigured() || stripeChecks >= MAX_STRIPE_CHECKS) { kept++; continue }
+      if (!(await googlePlayConfigured()) || stripeChecks >= MAX_STRIPE_CHECKS) { kept++; continue }
       stripeChecks++
       try {
         const r = await refreshGoogleSubscription(db, sub.stripe_subscription_id)

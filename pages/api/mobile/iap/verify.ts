@@ -45,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }
 
 async function verifyAndroid(body: Record<string, unknown>, userId: string, res: NextApiResponse) {
-  if (!googlePlayConfigured()) {
+  if (!(await googlePlayConfigured())) {
     return res.status(503).json({ error: 'Google Play billing is not configured yet. Please try again later.', code: 'google_play_not_configured' })
   }
   const productId = String(body.productId || '')

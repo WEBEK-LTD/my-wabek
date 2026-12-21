@@ -1,18 +1,17 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { tokenMatches } from '@/lib/store-iap/google-state'
+import { verifyRtdnPush } from '@/lib/store-iap/rtdn-auth'
 import { handleRtdn } from '@/lib/store-iap/rtdn'
 
 /**
- * Google Play Real-time developer notifications (RTDN), delivered by a Cloud
- * Pub/Sub PUSH subscription to:
+ * Google Play Real-time developer notifications (RTDN), delivered by the Cloud
+ * Pub/Sub PUSH subscription that scripts/play-billing-setup.mjs creates:
  *
- *   https://waabek.com/api/billing/google-notifications?token=<GOOGLE_PLAY_RTDN_TOKEN>
+ *   https://waabek.com/api/billing/google-notifications
  *
- * Auth: the shared secret in ?token= (env GOOGLE_PLAY_RTDN_TOKEN, compared in
- * constant time). Chosen over Pub/Sub OIDC JWT verification because it needs
- * no Google public-key fetch on every push and no extra IAM setup; the URL is
- * only known to Pub/Sub. Without the env var every push is refused (401).
+ * Auth (lib/store-iap/rtdn-auth.ts): Pub/Sub OIDC — a Google-signed ID token
+ * for the Google Play service account, audience = this URL. Fallback for a
+ * subscription created without OIDC: ?token=<GOOGLE_PLAY_RTDN_TOKEN>.
  *
  * Each notification only says "something changed for this token": the purchase
  * is re-read from the Play Developer API (subscriptionsv2.get) and applied —
@@ -23,7 +22,11 @@ import { handleRtdn } from '@/lib/store-iap/rtdn'
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  if (!tokenMatches(req.query.token, process.env.GOOGLE_PLAY_RTDN_TOKEN)) return res.status(401).json({ error: 'Unauthorized' })
+  const auth = await verifyRtdnPush({ authorization: req.headers.authorization, token: req.query.token })
+  if (!auth.ok) {
+    console.warn('[google-notifications] refused:', auth.reason)
+    return res.status(401).json({ error: 'Unauthorized' })
+  }
   const r = await handleRtdn(supabaseAdmin(), req.body)
   return res.status(r.status).json(r.body)
 }
