@@ -31,7 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: subscription } = await db.from('subscriptions').select('*, plans(*)').eq('user_id', id).in('status', [...LIVE_SUB_STATUSES]).order('created_at', { ascending: false }).limit(1).maybeSingle()
     const sid = String(subscription?.stripe_subscription_id || '')
     // 'reseller' = billed on the reseller's own Stripe account ('rs:' ids, lib/reseller-stripe.ts).
-    const billing_source = !subscription ? null : sid.startsWith('apple:') ? 'apple' : sid.startsWith('rs:') ? 'reseller' : sid ? 'stripe' : 'manual'
+    const billing_source = !subscription ? null : sid.startsWith('apple:') ? 'apple' : sid.startsWith('google:') ? 'google' : sid.startsWith('rs:') ? 'reseller' : sid ? 'stripe' : 'manual'
     return res.status(200).json({ user, instances, subscription, billing_source, stats: { messages: msgCount, contacts: contactCount } })
   }
 
@@ -91,14 +91,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!plan) return res.status(400).json({ error: 'Plan not found' })
       }
 
-      const appleBilled = String(liveSub?.stripe_subscription_id || '').startsWith('apple:')
-      if (liveSub && appleBilled) {
-        // Apple In-App Purchase: only the customer (Apple ID settings) or Apple can cancel or refund.
+      const liveSid = String(liveSub?.stripe_subscription_id || '')
+      const appleBilled = liveSid.startsWith('apple:')
+      const googleBilled = liveSid.startsWith('google:')
+      if (liveSub && (appleBilled || googleBilled)) {
+        // App Store / Google Play: only the customer (store settings) or the store can cancel or refund.
         // Removing the plan here would come back on the next renewal notification.
         if (hasPlan && newPlanId !== current.plan_id) {
-          return res.status(409).json({ error: 'This user pays through Apple In-App Purchase. The plan can only be changed or cancelled by the user in their Apple ID settings (or refunded by Apple).', code: 'apple_billed' })
+          return appleBilled
+            ? res.status(409).json({ error: 'This user pays through Apple In-App Purchase. The plan can only be changed or cancelled by the user in their Apple ID settings (or refunded by Apple).', code: 'apple_billed' })
+            : res.status(409).json({ error: 'This user pays through Google Play. The plan can only be changed or cancelled by the user in Google Play (or refunded in Play Console).', code: 'google_billed' })
         }
-        if (hasExpiry) notes.push('apple_expiry_unchanged')
+        if (hasExpiry) notes.push(appleBilled ? 'apple_expiry_unchanged' : 'google_expiry_unchanged')
       } else if (liveSub) {
         if (hasPlan && newPlanId === null) {
           // Admin removes the plan → stop the Stripe billing too (platform

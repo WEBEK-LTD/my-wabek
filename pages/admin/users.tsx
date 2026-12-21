@@ -76,6 +76,7 @@ export default function AdminUsersPage() {
         toast.success(vars.label)
         const NOTE_TEXT: Record<string, string> = {
           apple_expiry_unchanged: t('noteAppleExpiryUnchanged'),
+          google_expiry_unchanged: t('noteGoogleExpiryUnchanged'),
           stripe_subscription_cancelled: t('noteStripeSubscriptionCancelled'),
           stripe_expiry_unchanged: t('noteStripeExpiryUnchanged'),
         }

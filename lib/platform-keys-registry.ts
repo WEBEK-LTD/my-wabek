@@ -6,7 +6,8 @@
 //
 // Core infrastructure secrets are NOT here and stay env-only: Supabase,
 // JWT_SECRET, RESELLER_SECRETS_KEY (it encrypts these values), CRON_SECRET,
-// Stripe, APNs / FCM, VAPID, Netlify, SMTP, OTP / OAuth state secrets.
+// Stripe, Google Play billing (GOOGLE_PLAY_SERVICE_ACCOUNT_JSON, GOOGLE_PLAY_RTDN_TOKEN),
+// APNs / FCM, VAPID, Netlify, SMTP, OTP / OAuth state secrets.
 
 export type PlatformProviderId =
   | 'meta' | 'google_business' | 'google_calendar' | 'google_sheets'
@@ -72,7 +73,7 @@ export const PLATFORM_KEYS: PlatformKeyDef[] = [
 ]
 
 /** Names that must never become dashboard-managed (defence in depth for the API). */
-export const ENV_ONLY_PATTERN = /^(NEXT_PUBLIC_|SUPABASE|JWT_|RESELLER_SECRETS_KEY$|CRON_SECRET$|STRIPE|APNS_|FCM_|VAPID|NETLIFY|SMTP_|OTP_|OAUTH_STATE|WABEK_|SERVER_SECRET$|EMAIL_TRACKING|LINK_IP_SALT|WA_WEB_SERVER)/
+export const ENV_ONLY_PATTERN = /^(NEXT_PUBLIC_|SUPABASE|JWT_|RESELLER_SECRETS_KEY$|CRON_SECRET$|STRIPE|APNS_|FCM_|VAPID|NETLIFY|SMTP_|OTP_|OAUTH_STATE|WABEK_|SERVER_SECRET$|EMAIL_TRACKING|LINK_IP_SALT|WA_WEB_SERVER|GOOGLE_PLAY_)/
 
 const BY_NAME = new Map(PLATFORM_KEYS.map(k => [k.name, k]))
 

@@ -4,15 +4,17 @@ import { requireAuth } from '@/lib/auth'
 import { getSubAccountLink } from '@/lib/middleware'
 import {
   BillingError, BillingCycle, LIVE_SUB_STATUSES, cancelAtPeriodEnd, createCheckoutSession, createPortalSession,
-  createResellerCheckoutSession, getResellerBilling, isAppleSubscriptionId, resellerPlansForDisplay,
+  createResellerCheckoutSession, getResellerBilling, isAppleSubscriptionId, isGoogleSubscriptionId, resellerPlansForDisplay,
 } from '@/lib/stripe'
 import { isOwnKeysSubscriptionId } from '@/lib/reseller-stripe'
+import { checkoutGate, isWebCheckoutEnabled, requestLang, supportWhatsAppNumber } from '@/lib/billing/web-checkout'
+import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/app-stores'
 
 /**
  * Who bills the current subscription (drives what the billing page offers).
  * 'reseller' = the reseller's own Stripe account (own keys, 'rs:' ids).
  */
-type Provider = 'stripe' | 'stripe_connect' | 'reseller' | 'apple' | 'manual'
+type Provider = 'stripe' | 'stripe_connect' | 'reseller' | 'apple' | 'google' | 'manual'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // GET is readable by team members; buying / managing billing (POST) is
@@ -67,6 +69,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const sid = liveSub.stripe_subscription_id as string | null
       provider = !sid ? 'manual'
         : isAppleSubscriptionId(sid) ? 'apple'
+        : isGoogleSubscriptionId(sid) ? 'google'
         : isOwnKeysSubscriptionId(sid) ? 'reseller'
         : liveSub.stripe_account_id || rb?.mode === 'connect' ? 'stripe_connect'
         : 'stripe'
@@ -122,12 +125,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    // Website checkout switch (Admin → Settings → Billing). Resellers billing with their
+    // own Stripe keys keep their checkout; everyone else sees "How to upgrade".
+    const webCheckout = await isWebCheckoutEnabled()
+    const canCheckout = !checkoutGate({ enabled: webCheckout, resellerMode: rb?.mode || null })
     return res.status(200).json({
       plans,
       subscription: effectiveSubscription,
       isResellerBilling: !!rb,
       reseller_billing_mode: rb?.mode || null,
       is_member: isMember,
+      web_checkout_enabled: canCheckout,
+      upgrade_channels: {
+        support_whatsapp: await supportWhatsAppNumber() || null,
+        app_store_url: APP_STORE_URL,
+        play_store_url: PLAY_STORE_URL,
+      },
     })
   }
 
@@ -146,6 +159,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // Customers of an approved reseller buy the reseller's plans (price
         // and who charges are decided server-side, see lib/stripe.ts).
         const rb = await getResellerBilling(db, user.userId)
+        // Website checkout switch: closed unless the reseller bills with their own Stripe keys.
+        const gate = checkoutGate({ enabled: await isWebCheckoutEnabled(), resellerMode: rb?.mode || null }, requestLang(req))
+        if (gate) return res.status(gate.status).json(gate.body)
         if (rb) {
           const rPlan = rb.plans.find(p => (typeof reseller_plan_id === 'string' && p.id === reseller_plan_id) ||
             (!reseller_plan_id && typeof plan_id === 'string' && p.base_plan_id === plan_id))

@@ -320,7 +320,7 @@ export async function loadAudienceContext(db: DB, a: Audience): Promise<Audience
       else {
         q = q.in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null).neq('stripe_subscription_id', '')
         if (a.source === 'apple') q = q.like('stripe_subscription_id', 'apple:%')
-        else if (a.source === 'stripe') q = q.not('stripe_subscription_id', 'like', 'apple:%')
+        else if (a.source === 'stripe') q = q.not('stripe_subscription_id', 'like', 'apple:%').not('stripe_subscription_id', 'like', 'google:%')
       }
       const { data, error } = await q
       if (error) throw new AudienceError(`subscriptions: ${error.message}`)

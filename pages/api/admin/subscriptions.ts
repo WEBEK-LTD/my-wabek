@@ -7,20 +7,22 @@ import { escapeFilterValue } from '@/lib/security'
  * GET /api/admin/subscriptions — subscribers (users with a subscriptions row).
  *
  *   ?page=1&limit=20&status=all|active|trialing|past_due|cancelled|paused
- *   &source=all|stripe|apple|reseller|manual&q=<name or email>
+ *   &source=all|stripe|apple|google|reseller|manual&q=<name or email>
  *   → { subscriptions: AdminSubscription[], total, page, limit, stripe_dashboard }
  *
- *   ?summary=1 → { summary: { paying, trialing, mrr, stripe, apple, reseller, manual, cancelling } }
+ *   ?summary=1 → { summary: { paying, trialing, mrr, stripe, apple, google, reseller, manual, manual_paid, cancelling } }
  *   ?export=csv (same filters) → text/csv with every matching row (max 5000)
  *
  * Source comes from stripe_subscription_id: 'apple:<originalTransactionId>' = Apple
- * In-App Purchase, 'rs:<resellerId>:<sub_id>' = billed on a reseller's own Stripe
+ * In-App Purchase, 'google:<root token hash>' = Google Play Billing, 'rs:<resellerId>:<sub_id>' = billed on a reseller's own Stripe
  * account (paid to the reseller: not in paying / MRR, no amount), another value =
- * Stripe, NULL = plan assigned by an admin (or a gift).
+ * Stripe, NULL = plan assigned by an admin (or a gift). A manual row with a
+ * payment_method (migration 392) was paid to support (Admin → Users → Activate
+ * paid plan): it counts as paying and in MRR at the plan's list price.
  */
 
 const STATUSES = ['active', 'trialing', 'past_due', 'cancelled', 'paused'] as const
-const SOURCES = ['stripe', 'apple', 'reseller', 'manual'] as const
+const SOURCES = ['stripe', 'apple', 'google', 'reseller', 'manual'] as const
 const EXPORT_CAP = 5000
 const CHUNK = 1000
 
@@ -38,6 +40,7 @@ interface RawRow {
   current_period_start: string | null
   current_period_end: string | null
   cancel_at_period_end: boolean | null
+  payment_method?: string | null
   created_at: string
   updated_at: string | null
   users: {
@@ -50,7 +53,7 @@ interface RawRow {
 
 const sourceOf = (sid: string | null | undefined): Source => {
   const s = String(sid || '')
-  return s.startsWith('apple:') ? 'apple' : s.startsWith('rs:') ? 'reseller' : s ? 'stripe' : 'manual'
+  return s.startsWith('apple:') ? 'apple' : s.startsWith('google:') ? 'google' : s.startsWith('rs:') ? 'reseller' : s ? 'stripe' : 'manual'
 }
 
 const cyclePrice = (plan: PlanRef | null | undefined, cycle: string | null | undefined): number | null => {
@@ -60,9 +63,10 @@ const cyclePrice = (plan: PlanRef | null | undefined, cycle: string | null | und
   return cycle === 'yearly' ? (yearly > 0 ? yearly : monthly * 12) : monthly
 }
 
+// `*` (not a column list) so payment_method is included once migration 392 is applied
+// and the query still works before it.
 const SELECT = [
-  'id, user_id, plan_id, stripe_subscription_id, status, billing_cycle, current_period_start, current_period_end,',
-  'cancel_at_period_end, created_at, updated_at,',
+  '*,',
   'users!inner(id, email, name, role, plan_id, plan_expires_at, is_active, created_at, plans(id, name, price_monthly)),',
   'plans(id, name, price_monthly, price_yearly)',
 ].join(' ')
@@ -73,7 +77,7 @@ function shape(r: RawRow) {
   return {
     ...rest,
     source,
-    amount: source === 'manual' || source === 'reseller' ? null : cyclePrice(plan, r.billing_cycle),
+    amount: source === 'reseller' || (source === 'manual' && !r.payment_method) ? null : cyclePrice(plan, r.billing_cycle),
     user: user ? { ...user, is_active: user.is_active !== false } : null,
     plan,
   }
@@ -88,9 +92,10 @@ function filtered(db: DB, p: { status?: string; source?: string; term: string },
   if (p.status && p.status !== 'all') query = query.eq('status', p.status)
   if (p.source === 'manual') query = query.is('stripe_subscription_id', null)
   else if (p.source === 'apple') query = query.like('stripe_subscription_id', 'apple:%')
+  else if (p.source === 'google') query = query.like('stripe_subscription_id', 'google:%')
   else if (p.source === 'reseller') query = query.like('stripe_subscription_id', 'rs:%')
   // NOT LIKE also drops NULLs, so this is "Stripe" only.
-  else if (p.source === 'stripe') query = query.not('stripe_subscription_id', 'like', 'apple:%').not('stripe_subscription_id', 'like', 'rs:%')
+  else if (p.source === 'stripe') query = query.not('stripe_subscription_id', 'like', 'apple:%').not('stripe_subscription_id', 'like', 'google:%').not('stripe_subscription_id', 'like', 'rs:%')
   if (p.term) query = query.or(`email.ilike.%${p.term}%,name.ilike.%${p.term}%`, { referencedTable: 'users' })
   return query
 }
@@ -103,24 +108,33 @@ const csvCell = (v: unknown) => {
 }
 
 async function summary(db: DB) {
-  const out = { paying: 0, trialing: 0, mrr: 0, stripe: 0, apple: 0, reseller: 0, manual: 0, cancelling: 0 }
+  const out = { paying: 0, trialing: 0, mrr: 0, stripe: 0, apple: 0, google: 0, reseller: 0, manual: 0, manual_paid: 0, cancelling: 0 }
   for (let from = 0; from < 100_000; from += CHUNK) {
     const { data, error } = await db.from('subscriptions')
-      .select('id, status, billing_cycle, stripe_subscription_id, cancel_at_period_end, plans(price_monthly, price_yearly)')
+      .select('*, plans(price_monthly, price_yearly)')
       .in('status', ['active', 'past_due', 'trialing'])
       .order('id')
       .range(from, from + CHUNK - 1)
     if (error) throw error
-    const rows = (data || []) as unknown as { status: string; billing_cycle: string | null; stripe_subscription_id: string | null; cancel_at_period_end: boolean | null; plans: PlanRef | null }[]
+    const rows = (data || []) as unknown as { status: string; billing_cycle: string | null; stripe_subscription_id: string | null; cancel_at_period_end: boolean | null; payment_method?: string | null; current_period_end?: string | null; plans: PlanRef | null }[]
     for (const r of rows) {
       const source = sourceOf(r.stripe_subscription_id)
       if (r.status === 'trialing') { out.trialing++; continue }
-      if (source === 'manual') { out.manual++; continue }
-      // Paid to the reseller on their own Stripe account: not platform revenue.
-      if (source === 'reseller') { out.reseller++; continue }
-      // Paying: active + past_due with a billing id (Stripe or Apple).
+      if (source === 'manual') {
+        out.manual++
+        // Paid to support (manual activation) and not ended: paying, in MRR at list price.
+        const ended = r.current_period_end && Date.parse(r.current_period_end) < Date.now()
+        if (!r.payment_method || ended) continue
+        out.manual_paid++
+      } else if (source === 'reseller') {
+        // Paid to the reseller on their own Stripe account: not platform revenue.
+        out.reseller++
+        continue
+      } else {
+        out[source]++
+      }
+      // Paying: active + past_due with a billing id (Stripe, Apple, Google) or a paid manual activation.
       out.paying++
-      out[source]++
       if (r.cancel_at_period_end) out.cancelling++
       const monthly = Number(r.plans?.price_monthly || 0)
       const yearly = Number(r.plans?.price_yearly || 0)

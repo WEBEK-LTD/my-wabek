@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useRouter } from 'next/router'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -82,6 +83,20 @@ export default function SupportPage() {
   busyRef.current = sending || aiLoading
 
   useEffect(() => { loadTickets() }, [])
+  // Deep link from Billing → "Request this plan" / "Open a support request":
+  // /dashboard/support?new=1&topic=billing&subject=…&message=… opens a new, prefilled ticket.
+  const router = useRouter()
+  useEffect(() => {
+    if (!router.isReady || router.query.new !== '1') return
+    const one = (v: unknown) => (typeof v === 'string' ? v : '')
+    const subject = one(router.query.subject).slice(0, 300)
+    const body = one(router.query.message).slice(0, 4000)
+    if (subject) setNewSubject(router.query.topic === 'billing' && !subject.startsWith('[') ? `[Billing] ${subject}` : subject)
+    if (body) setNewBody(body)
+    setShowNew(true)
+    router.replace('/dashboard/support', undefined, { shallow: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady])
   useEffect(() => {
     if (activeTicket) { setMessages([]); setMessagesLoading(true); loadMessages(activeTicket.id).finally(() => setMessagesLoading(false)) }
   }, [activeTicket])

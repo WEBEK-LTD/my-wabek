@@ -5,6 +5,7 @@ export default defineMessages({
   en: {
     ...common.en,
     noteAppleExpiryUnchanged: "Plan expiry is managed by Apple for this user and was not changed",
+    noteGoogleExpiryUnchanged: "Plan expiry is managed by Google Play for this user and was not changed",
     noteStripeSubscriptionCancelled: "Stripe subscription cancelled",
     noteStripeExpiryUnchanged: "Plan expiry is managed by Stripe for this user and was not changed",
     updateFailed: 'Update failed',
@@ -39,6 +40,7 @@ export default defineMessages({
   ar: {
     ...common.ar,
     noteAppleExpiryUnchanged: "تاريخ انتهاء الخطة لهذا المستخدم تديره Apple ولم يتغير",
+    noteGoogleExpiryUnchanged: "تاريخ انتهاء الخطة لهذا المستخدم يديره Google Play ولم يتغير",
     noteStripeSubscriptionCancelled: "تم إلغاء اشتراك Stripe",
     noteStripeExpiryUnchanged: "تاريخ انتهاء الخطة لهذا المستخدم يديره Stripe ولم يتغير",
     updateFailed: 'تعذّر تحديث المستخدم',

@@ -1073,6 +1073,58 @@ const T: EmailTemplateDef[] = [
       },
     },
   },
+  /* ── Billing: manual (support-activated) plans ── */
+  {
+    key: 'plan_expiry_reminder', group: 'account', audience: 'customer', button: true,
+    description: 'Reminder that a plan activated by support (or a gift / admin plan) ends soon (sent 7 days and 1 day before the end).',
+    vars: ['name', 'plan', 'days_left', 'date', 'url'],
+    defaults: {
+      en: {
+        subject: 'Your {{plan}} plan ends on {{date}}',
+        heading: 'Your plan ends soon',
+        body: p(
+          'Hi {{name}},',
+          'Your **{{plan}}** plan ends in **{{days_left}} days** ({{date}}).',
+          'To renew, reply to this email or open a support request: our team will tell you how to pay (bank transfer, InstaPay, Vodafone Cash or another local method) and extend your plan. You can also subscribe in the WABEK app on iPhone or Android.',
+          'If the plan ends, your account moves to the Free plan: nothing is deleted.',
+        ),
+        button_label: 'Renew my plan',
+      },
+      ar: {
+        subject: 'تنتهي باقة {{plan}} في {{date}}',
+        heading: 'باقتك تنتهي قريبًا',
+        body: p(
+          'مرحبًا {{name}}،',
+          'تنتهي باقة **{{plan}}** الخاصة بك خلال **{{days_left}} أيام** ({{date}}).',
+          'للتجديد، رُدّ على هذه الرسالة أو افتح طلب دعم: سيخبرك فريقنا بطريقة الدفع (تحويل بنكي أو InstaPay أو فودافون كاش أو وسيلة محلية أخرى) ويمدّد باقتك. ويمكنك أيضًا الاشتراك من تطبيق WABEK على iPhone أو Android.',
+          'إذا انتهت الباقة ينتقل حسابك إلى الخطة المجانية، ولا يُحذف أي شيء.',
+        ),
+        button_label: 'تجديد باقتي',
+      },
+      fr: {
+        subject: 'Votre forfait {{plan}} se termine le {{date}}',
+        heading: 'Votre forfait se termine bientôt',
+        body: p(
+          'Bonjour {{name}},',
+          'Votre forfait **{{plan}}** se termine dans **{{days_left}} jours** ({{date}}).',
+          'Pour le renouveler, répondez à cet e-mail ou ouvrez une demande d’assistance : notre équipe vous indiquera comment payer et prolongera votre forfait. Vous pouvez aussi vous abonner dans l’app WABEK sur iPhone ou Android.',
+          'Si le forfait se termine, votre compte passe au forfait Gratuit : rien n’est supprimé.',
+        ),
+        button_label: 'Renouveler mon forfait',
+      },
+      tr: {
+        subject: '{{plan}} planınız {{date}} tarihinde bitiyor',
+        heading: 'Planınız yakında bitiyor',
+        body: p(
+          'Merhaba {{name}},',
+          '**{{plan}}** planınız **{{days_left}} gün** içinde ({{date}}) bitiyor.',
+          'Yenilemek için bu e-postayı yanıtlayın veya bir destek talebi açın: ekibimiz nasıl ödeyeceğinizi söyler ve planınızı uzatır. WABEK uygulamasından iPhone veya Android’de de abone olabilirsiniz.',
+          'Plan biterse hesabınız Ücretsiz plana geçer: hiçbir şey silinmez.',
+        ),
+        button_label: 'Planımı yenile',
+      },
+    },
+  },
 ]
 
 export const EMAIL_TEMPLATES: Record<string, EmailTemplateDef> = Object.fromEntries(T.map(t => [t.key, t]))
@@ -1085,6 +1137,7 @@ export type EmailTemplateKey =
   | 'weekly_report'
   | 'crm_alert'
   | 'trial_reminder' | 'trial_ended'
+  | 'plan_expiry_reminder'
 
 /* ── Localised values for variables ───────────────────────────────────────── */
 

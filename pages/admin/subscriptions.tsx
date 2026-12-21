@@ -22,7 +22,7 @@ import messages from '@/locales/admin/subscriptions'
 const PAGE = 20
 
 // 'reseller' = billed on a reseller's own Stripe account (paid to the reseller).
-type Source = 'stripe' | 'apple' | 'reseller' | 'manual'
+type Source = 'stripe' | 'apple' | 'google' | 'reseller' | 'manual'
 interface AdminSubscription {
   id: string
   user_id: string
@@ -35,13 +35,14 @@ interface AdminSubscription {
   cancel_at_period_end: boolean | null
   created_at: string
   source: Source
+  payment_method?: string | null
   /** Plan price for the billing cycle (null for plans assigned by an admin or billed by a reseller). */
   amount: number | null
   user: AdminUser | null
   plan: { id: string; name: string; price_monthly?: number | null; price_yearly?: number | null } | null
 }
 interface ListResponse { subscriptions: AdminSubscription[]; total: number; page: number; limit: number; stripe_dashboard: string }
-interface Summary { paying: number; trialing: number; mrr: number; stripe: number; apple: number; reseller?: number; manual: number; cancelling: number }
+interface Summary { paying: number; trialing: number; mrr: number; stripe: number; apple: number; google?: number; reseller?: number; manual: number; manual_paid?: number; cancelling: number }
 
 function useDebounced<T>(value: T, delay = 400) {
   const [v, setV] = useState(value)
@@ -49,8 +50,8 @@ function useDebounced<T>(value: T, delay = 400) {
   return v
 }
 
-const SOURCE_TONE: Record<Source, Tone> = { stripe: 'violet', apple: 'info', reseller: 'success', manual: 'neutral' }
-const SOURCE_ICON: Record<Source, React.ElementType> = { stripe: CreditCardIcon, apple: DevicePhoneMobileIcon, reseller: BuildingStorefrontIcon, manual: ShieldCheckIcon }
+const SOURCE_TONE: Record<Source, Tone> = { stripe: 'violet', apple: 'info', google: 'success', reseller: 'success', manual: 'neutral' }
+const SOURCE_ICON: Record<Source, React.ElementType> = { stripe: CreditCardIcon, apple: DevicePhoneMobileIcon, google: DevicePhoneMobileIcon, reseller: BuildingStorefrontIcon, manual: ShieldCheckIcon }
 
 export default function AdminSubscriptionsPage() {
   const { t, tn, fmtDate, fmtNumber } = useAdminT(messages)
@@ -104,7 +105,7 @@ export default function AdminSubscriptionsPage() {
   const plans = plansData?.plans || []
   const rows = useMemo(() => data?.subscriptions || [], [data])
   const sum = summaryData?.summary
-  const billed = (sum?.stripe ?? 0) + (sum?.apple ?? 0)
+  const billed = (sum?.stripe ?? 0) + (sum?.apple ?? 0) + (sum?.google ?? 0)
   const pct = (n: number) => (billed ? Math.round((n / billed) * 100) : 0)
 
   const updateMut = useMutation(
@@ -159,7 +160,7 @@ export default function AdminSubscriptionsPage() {
     active: t('statusActive'), trialing: t('statusTrialing'), past_due: t('statusPastDue'), cancelled: t('statusCancelled'), paused: t('statusPaused'),
   }
   const statusTone: Record<string, Tone> = { active: 'success', trialing: 'warning', past_due: 'danger', cancelled: 'neutral', paused: 'neutral' }
-  const sourceLabel: Record<Source, string> = { stripe: t('sourceStripe'), apple: t('sourceApple'), reseller: t('sourceReseller'), manual: t('sourceManual') }
+  const sourceLabel: Record<Source, string> = { stripe: t('sourceStripe'), apple: t('sourceApple'), google: t('sourceGoogle'), reseller: t('sourceReseller'), manual: t('sourceManual') }
   const stripeUrl = (s: AdminSubscription) => `${data?.stripe_dashboard || 'https://dashboard.stripe.com'}/subscriptions/${encodeURIComponent(s.stripe_subscription_id || '')}`
 
   const columns: Column<AdminSubscription>[] = [
@@ -190,6 +191,8 @@ export default function AdminSubscriptionsPage() {
         <div className="flex flex-col items-start gap-1">
           <Badge tone={SOURCE_TONE[s.source]} icon={SOURCE_ICON[s.source]}>{sourceLabel[s.source]}</Badge>
           {s.source === 'apple' && <span className="text-2xs text-muted">{t('appStoreManaged')}</span>}
+          {s.source === 'google' && <span className="text-2xs text-muted">{t('playManaged')}</span>}
+          {s.source === 'manual' && s.payment_method && <span className="text-2xs text-muted">{t('paidToSupport')}</span>}
           {s.source === 'reseller' && <span className="text-2xs text-muted">{t('billedByReseller')}</span>}
         </div>
       ),
@@ -235,6 +238,8 @@ export default function AdminSubscriptionsPage() {
                 ? [{ label: t('openInStripe'), icon: ArrowTopRightOnSquareIcon, divider: true, onClick: () => { window.open(stripeUrl(s), '_blank', 'noopener,noreferrer') } }]
                 : s.source === 'apple'
                   ? [{ label: t('appStoreManaged'), icon: DevicePhoneMobileIcon, divider: true, disabled: true }]
+                  : s.source === 'google'
+                  ? [{ label: t('playManaged'), icon: DevicePhoneMobileIcon, divider: true, disabled: true }]
                   : s.source === 'reseller'
                     ? [{ label: t('billedByReseller'), icon: BuildingStorefrontIcon, divider: true, disabled: true }]
                     : []),
@@ -271,10 +276,10 @@ export default function AdminSubscriptionsPage() {
           value={fmtNumber(sum?.trialing ?? 0)} sub={t('trialsNotInMrr')} />
         <StatCard loading={summaryLoading} icon={BanknotesIcon} label={t('mrr')}
           value={<span dir="ltr">{usd(sum?.mrr ?? 0)}</span>} sub={t('mrrHint')} subTone="brand" />
-        <StatCard loading={summaryLoading} icon={CreditCardIcon} label={t('stripeVsApple')}
-          value={<span dir="ltr">{fmtNumber(sum?.stripe ?? 0)}<span className="text-lg text-muted"> / {fmtNumber(sum?.apple ?? 0)}</span></span>}
+        <StatCard loading={summaryLoading} icon={CreditCardIcon} label={t('stripeAppleGoogle')}
+          value={<span dir="ltr">{fmtNumber(sum?.stripe ?? 0)}<span className="text-lg text-muted"> / {fmtNumber(sum?.apple ?? 0)} / {fmtNumber(sum?.google ?? 0)}</span></span>}
           progress={sum?.stripe ?? 0} progressMax={Math.max(1, billed)}
-          sub={t('splitShare', { stripe: fmtNumber(pct(sum?.stripe ?? 0)), apple: fmtNumber(pct(sum?.apple ?? 0)), manual: fmtNumber(sum?.manual ?? 0) })} />
+          sub={t('splitShare3', { stripe: fmtNumber(pct(sum?.stripe ?? 0)), apple: fmtNumber(pct(sum?.apple ?? 0)), google: fmtNumber(pct(sum?.google ?? 0)), manual: fmtNumber(sum?.manual ?? 0), paid: fmtNumber(sum?.manual_paid ?? 0) })} />
       </div>
 
       <Card padding="none">
@@ -296,6 +301,7 @@ export default function AdminSubscriptionsPage() {
                 { value: 'all', label: t('allSources') },
                 { value: 'stripe', label: t('sourceStripe') },
                 { value: 'apple', label: t('sourceApple') },
+                { value: 'google', label: t('sourceGoogle') },
                 { value: 'reseller', label: t('sourceReseller') },
                 { value: 'manual', label: t('sourceManual') },
               ]} />

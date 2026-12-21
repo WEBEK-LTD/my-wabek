@@ -75,10 +75,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let mrr = 0
   let trialingSubs = 0
   let appleSubs = 0
+  let googleSubs = 0
   for (const row of (revenueData || []) as { status: string; billing_cycle?: string | null; stripe_subscription_id?: string | null; plans?: { price_monthly?: number | string | null; price_yearly?: number | string | null } | null }[]) {
     if (row.status === 'trialing') { trialingSubs++; continue }
     if (String(row.stripe_subscription_id || '').startsWith('rs:')) continue // paid to a reseller's own Stripe
     if (String(row.stripe_subscription_id || '').startsWith('apple:')) appleSubs++
+    if (String(row.stripe_subscription_id || '').startsWith('google:')) googleSubs++
     const monthly = Number(row.plans?.price_monthly || 0)
     const yearly = Number(row.plans?.price_yearly || 0)
     mrr += row.billing_cycle === 'yearly' && yearly > 0 ? yearly / 12 : monthly
@@ -112,6 +114,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       mrr: mrr,
       trialing_subscriptions: trialingSubs,
       apple_subscriptions: appleSubs,
+      google_subscriptions: googleSubs,
     },
     plan_distribution: planStats,
     daily_signups: Object.entries(signupsByDay).map(([date, count]) => ({ date, count })),

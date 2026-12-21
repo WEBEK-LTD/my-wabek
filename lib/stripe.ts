@@ -113,6 +113,18 @@ export function isAppleSubscriptionId(id: unknown): boolean {
   return typeof id === 'string' && id.startsWith('apple:')
 }
 
+/** Google Play subscriptions are stored as `google:<hash of the root purchase token>` (lib/store-iap/google-state.ts). */
+export function isGoogleSubscriptionId(id: unknown): boolean {
+  return typeof id === 'string' && id.startsWith('google:')
+}
+
+/** A store-billed (App Store / Google Play) subscription: only the store can change or cancel it. */
+export function storeManagedError(id: unknown): BillingError | null {
+  if (isAppleSubscriptionId(id)) return new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
+  if (isGoogleSubscriptionId(id)) return new BillingError('Your subscription is managed in Google Play.', 409, 'managed_by_google_play')
+  return null
+}
+
 export type LiveSubscription = {
   id: string
   stripe_subscription_id: string | null
@@ -141,9 +153,8 @@ export async function findLiveSubscription(db: DB, userId: string): Promise<Live
 async function assertNoLiveSubscription(db: DB, userId: string): Promise<void> {
   const live = await findLiveSubscription(db, userId)
   if (!live) return
-  if (isAppleSubscriptionId(live.stripe_subscription_id)) {
-    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
-  }
+  const store = storeManagedError(live.stripe_subscription_id)
+  if (store) throw store
   throw new BillingError('You already have an active subscription. Use "Manage billing" to change or cancel it.', 409, 'already_subscribed')
 }
 
@@ -651,9 +662,8 @@ export async function createPortalSession(params: { userId: string; returnUrl: s
   const db = supabaseAdmin()
 
   const live = await findLiveSubscription(db, params.userId)
-  if (live && isAppleSubscriptionId(live.stripe_subscription_id)) {
-    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
-  }
+  const store = live ? storeManagedError(live.stripe_subscription_id) : null
+  if (store) throw store
   // Billed with the reseller's own Stripe keys.
   if (live?.stripe_subscription_id && parseOwnKeysSubscriptionId(live.stripe_subscription_id)) {
     return ownKeysPortalSession(db, live.stripe_subscription_id, params.returnUrl)
@@ -685,9 +695,8 @@ export async function cancelAtPeriodEnd(params: { userId: string }): Promise<{ c
   const db = supabaseAdmin()
   const live = await findLiveSubscription(db, params.userId)
   if (!live?.stripe_subscription_id) throw new BillingError('No active subscription', 404, 'no_subscription')
-  if (isAppleSubscriptionId(live.stripe_subscription_id)) {
-    throw new BillingError('Your subscription is managed in the App Store.', 409, 'managed_by_app_store')
-  }
+  const store = storeManagedError(live.stripe_subscription_id)
+  if (store) throw store
   let sub: Stripe.Subscription
   const own = parseOwnKeysSubscriptionId(live.stripe_subscription_id)
   if (own) {
