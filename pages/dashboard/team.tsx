@@ -15,7 +15,7 @@ import {
 } from '@/components/ui'
 import { useAuthStore } from '@/lib/store'
 import { CopyField, ErrorState, Notice, apiError } from '@/components/settings/Shared'
-import { PerformancePanel, ReviewsPanel, NoteModal } from '@/components/settings/TeamPanels'
+import { PerformancePanel, ReviewsPanel, NoteModal, REVIEWS_PER_PAGE, useReviewNow } from '@/components/settings/TeamPanels'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/team'
 import PermissionsEditor, { presetValue } from '@/components/settings/PermissionsEditor'
@@ -75,11 +75,14 @@ export default function TeamPage() {
   const activeCount = members.filter(m => m.status === 'active').length
   const pendingCount = members.filter(m => m.status === 'pending').length
 
-  const { data: reviewsData, isLoading: reviewsLoading, refetch: refetchReviews } = useQuery(
-    ['ai-reviews', isOwner ? 'owner' : 'member'],
-    () => axios.get('/api/ai/reviews').then(r => r.data),
-    { enabled: tab === 'reviews', staleTime: 5 * 60 * 1000 }
+  const [reviewPage, setReviewPage] = useState(1)
+  const { data: reviewsData, isLoading: reviewsLoading, isError: reviewsError, refetch: refetchReviews } = useQuery(
+    ['ai-reviews', isOwner ? 'owner' : 'member', reviewPage],
+    () => axios.get('/api/ai/reviews', { params: { page: reviewPage, limit: REVIEWS_PER_PAGE } }).then(r => r.data),
+    // The hourly run adds reviews too: keep an open tab current.
+    { enabled: tab === 'reviews', staleTime: 15 * 1000, refetchInterval: 60 * 1000, keepPreviousData: true }
   )
+  const reviewNow = useReviewNow(() => { setReviewPage(1); return qc.invalidateQueries('ai-reviews') })
 
   const [commentModal, setCommentModal] = useState<{ itemId: string; current: string } | null>(null)
   const [commentText, setCommentText] = useState('')
@@ -88,7 +91,7 @@ export default function TeamPage() {
     ({ item_id, manual_comment }: any) => axios.put('/api/ai/reviews', { item_id, manual_comment }),
     {
       onSuccess: () => {
-        qc.invalidateQueries(['ai-reviews', 'owner'])
+        qc.invalidateQueries('ai-reviews')
         setCommentModal(null)
         toast.success(t('noteSaved'))
       },
@@ -315,7 +318,11 @@ export default function TeamPage() {
             isOwner={isOwner}
             reviewsData={reviewsData}
             reviewsLoading={reviewsLoading}
+            reviewsError={reviewsError}
             refetchReviews={refetchReviews}
+            reviewNow={reviewNow}
+            page={reviewPage}
+            onPage={setReviewPage}
             onEditNote={item => { setCommentModal({ itemId: item.id, current: item.manual_comment || '' }); setCommentText(item.manual_comment || '') }}
           />
         )}

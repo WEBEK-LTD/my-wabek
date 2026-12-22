@@ -1,7 +1,8 @@
 // A tiny in-memory stand-in for PostgREST, enough for the auth-path tests:
-// GET with eq / neq / in / is / gt / lt / gte / lte filters, POST (insert),
-// PATCH (update), DELETE. Unknown tables answer like a database without the
-// migration (PGRST205), so "table missing" fallbacks are exercised too.
+// GET with eq / neq / in / is / gt / lt / gte / lte filters, order, limit and
+// exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
+// tables answer like a database without the migration (PGRST205), so "table
+// missing" fallbacks are exercised too.
 import { createServer, type Server } from 'node:http'
 import { randomUUID } from 'node:crypto'
 
@@ -29,15 +30,24 @@ function match(row: Row, key: string, raw: string): boolean {
   }
 }
 
-export async function startFakeDb(tables: Record<string, Row[]>): Promise<FakeDb> {
+export interface FakeDbOptions {
+  /** Database functions by name. */
+  rpc?: Record<string, (args: Row) => unknown>
+  /** Unique columns per table: a second row answers 409 / 23505. */
+  unique?: Record<string, string[]>
+}
+
+export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOptions = {}): Promise<FakeDb> {
   const calls: string[] = []
   const server: Server = createServer(async (req, res) => {
     const u = new URL(req.url || '/', 'http://x')
     const m = u.pathname.match(/^\/rest\/v1\/([a-z_]+)$/)
+    const fn = opts.rpc?.[u.pathname.replace('/rest/v1/rpc/', '')]
     let body = ''
     for await (const chunk of req) body += chunk
     calls.push(`${req.method} ${m?.[1] || u.pathname}`)
-    const send = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)) }
+    const send = (status: number, data: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(data)) }
+    if (fn) return send(200, fn(JSON.parse(body || '{}')))
     if (!m) return send(404, { message: 'not found' })
     const name = m[1]
     if (!(name in tables)) return send(404, { code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` })
@@ -46,11 +56,26 @@ export async function startFakeDb(tables: Record<string, Row[]>): Promise<FakeDb
     const hit = (r: Row) => filters.every(([k, v]) => match(r, k, v))
     const single = String(req.headers.accept || '').includes('vnd.pgrst.object')
     const out = (list: Row[]) => send(200, single ? (list[0] ?? null) : list)
-    if (req.method === 'GET' || req.method === 'HEAD') return out(rows.filter(hit))
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const found = rows.filter(hit)
+      const [col, dir] = (u.searchParams.get('order') || '').split('.')
+      if (col) found.sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : String(a[col]) > String(b[col]) ? 1 : 0) * (dir === 'desc' ? -1 : 1))
+      const limit = u.searchParams.get('limit')
+      const list = limit === null ? found : found.slice(0, Number(limit))
+      return send(200, single ? (list[0] ?? null) : list, { 'Content-Range': `0-${Math.max(0, list.length - 1)}/${found.length}` })
+    }
     if (req.method === 'POST') {
       const input = JSON.parse(body || '{}')
       const list = (Array.isArray(input) ? input : [input]).map((r: Row) => ({ id: randomUUID(), created_at: new Date().toISOString(), ...r }))
-      rows.push(...list)
+      const conflict = String(req.headers.prefer || '').includes('resolution=merge-duplicates') ? u.searchParams.get('on_conflict')?.split(',') : null
+      const keys = opts.unique?.[name]
+      const same = (cols: string[], a: Row, b: Row) => cols.every(c => a[c] === b[c])
+      if (!conflict && keys && list.some((r: Row) => rows.some(x => same(keys, x, r)))) return send(409, { code: '23505', message: 'duplicate key value violates unique constraint' })
+      for (const r of list) {
+        const existing = conflict && rows.find(x => same(conflict, x, r))
+        if (existing) Object.assign(existing, r)
+        else rows.push(r)
+      }
       return out(list)
     }
     if (req.method === 'PATCH') {

@@ -1,6 +1,8 @@
 // @ts-nocheck
-// Performance and AI-review panels of the Team page (data handling unchanged).
-import React from 'react'
+// Performance and AI-review panels of the Team page.
+import React, { useState } from 'react'
+import axios from 'axios'
+import toast from 'react-hot-toast'
 import {
   ArrowPathIcon, ChatBubbleLeftRightIcon, PaperAirplaneIcon, ArrowUturnLeftIcon, ClockIcon,
   SparklesIcon, PencilSquareIcon, InformationCircleIcon, LightBulbIcon, AcademicCapIcon,
@@ -10,9 +12,12 @@ import {
 } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/team'
-import { ErrorState } from './Shared'
+import { Pager } from '@/components/governance/shared'
+import { ErrorState, apiError } from './Shared'
 
-const scoreTone = (s?: number | null) => (s ?? 0) >= 8 ? 'text-success' : (s ?? 0) >= 6 ? 'text-warning' : 'text-danger'
+const hasScore = (s?: number | string | null) => s !== null && s !== undefined && s !== ''
+const fmtScore = (s?: number | string | null) => hasScore(s) ? Number(s).toFixed(1) : '—'
+const scoreTone = (s?: number | string | null) => !hasScore(s) ? 'text-muted' : Number(s) >= 8 ? 'text-success' : Number(s) >= 6 ? 'text-warning' : 'text-danger'
 const rateTone = (r: number) => r >= 80 ? 'success' : r >= 50 ? 'warning' : 'danger'
 const fmtMinutes = (t, m?: number | null) => m === null || m === undefined ? '—' : m < 60 ? t('minutesShort', { n: m }) : t('hoursShort', { n: Math.round(m / 60) })
 
@@ -130,6 +135,8 @@ export function PerformancePanel({ perfData, perfLoading, perfFetching, refetchP
 
 /* ── AI reviews ──────────────────────────────────────────── */
 
+export const REVIEWS_PER_PAGE = 20
+
 const SCORE_KEYS = [
   'score_accuracy',
   'score_professionalism',
@@ -146,7 +153,7 @@ function ScoreGrid({ item }) {
       {SCORE_KEYS.map(key => (
         <div key={key} className="rounded-xl bg-surface-2 px-2 py-2 text-center">
           <p className="text-[11px] text-muted">{t(key)}</p>
-          <p className={cn('text-sm font-bold tabular', scoreTone(item[key]))}>{item[key] ? Number(item[key]).toFixed(1) : '—'}</p>
+          <p className={cn('text-sm font-bold tabular', scoreTone(item[key]))}>{fmtScore(item[key])}</p>
         </div>
       ))}
     </div>
@@ -160,49 +167,95 @@ function ItemNotes({ item, member }) {
       {item.strengths?.length > 0 && (
         <div>
           <p className="mb-1 text-xs font-semibold text-success">{t('strengths')}</p>
-          <ul className="list-disc space-y-0.5 ps-5 text-xs text-body">{item.strengths.map(s => <li key={s}>{s}</li>)}</ul>
+          <ul className="list-disc space-y-0.5 ps-5 text-xs text-body" dir="auto">{item.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul>
         </div>
       )}
       {item.issues?.length > 0 && (
         <div>
           <p className="mb-1 text-xs font-semibold text-danger">{member ? t('toImprove') : t('notes')}</p>
-          <ul className="list-disc space-y-0.5 ps-5 text-xs text-body">{item.issues.map(s => <li key={s}>{s}</li>)}</ul>
+          <ul className="list-disc space-y-0.5 ps-5 text-xs text-body" dir="auto">{item.issues.map((s, i) => <li key={i}>{s}</li>)}</ul>
         </div>
       )}
       {item.suggested_reply && (
         <div className="rounded-xl border border-brand-teal/20 bg-chip/40 px-3 py-2">
           <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-chip-ink"><LightBulbIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('suggestedReply')}</p>
-          <p className="text-xs text-body">{item.suggested_reply}</p>
+          <p className="text-xs text-body" dir="auto">{item.suggested_reply}</p>
         </div>
       )}
       {member && item.coaching_notes && (
         <div className="rounded-xl border border-violet/20 bg-violet-bg/60 px-3 py-2">
           <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-violet"><AcademicCapIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('coaching')}</p>
-          <p className="text-xs text-body">{item.coaching_notes}</p>
+          <p className="text-xs text-body" dir="auto">{item.coaching_notes}</p>
         </div>
       )}
       {item.manual_comment && (
         <div className="rounded-xl border border-warning/20 bg-warning-bg/60 px-3 py-2">
           <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-warning"><PencilSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('managerNote')}</p>
-          <p className="text-xs text-body">{item.manual_comment}</p>
+          <p className="whitespace-pre-line text-xs text-body" dir="auto">{item.manual_comment}</p>
         </div>
       )}
     </>
   )
 }
 
-export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, refetchReviews, onEditNote }) {
-  const { t, fmtDate } = useT(messages)
-  const msgs = (n) => t(n === 1 ? 'messagesOne' : 'messagesMany', { n })
+/**
+ * "Review new chats": the server reviews one batch per request, so ask again
+ * until nothing is waiting. `onBatch` reloads the list after each batch.
+ */
+export function useReviewNow(onBatch) {
+  const { t, fmtNumber } = useT(messages)
+  const [run, setRun] = useState<{ done: number; total: number } | null>(null)
+
+  const start = async (waiting = 0) => {
+    if (run) return
+    setRun({ done: 0, total: waiting })
+    let reviewed = 0
+    let last = null
+    try {
+      do {
+        last = (await axios.post('/api/ai/reviews/run')).data
+        reviewed += last.reviewed
+        setRun({ done: reviewed, total: reviewed + last.remaining })
+        await onBatch()
+      } while (last.status === 'ok' && last.reviewed > 0 && last.remaining > 0)
+    } catch (e) {
+      toast.error(apiError(e, t('reviewRunError')))
+      return
+    } finally {
+      setRun(null)
+    }
+
+    if (reviewed) toast.success(t(reviewed === 1 ? 'reviewedOne' : 'reviewedMany', { n: fmtNumber(reviewed) }))
+    if (last.status === 'disabled' || last.status === 'unavailable') toast.error(t('reviewsOff'))
+    else if (last.status === 'limit') toast.error(t('reviewLimit'))
+    else if (last.status === 'provider_error') toast.error(t('reviewProviderError'))
+    else if (last.failed) toast.error(t(last.failed === 1 ? 'reviewFailedOne' : 'reviewFailedMany', { n: fmtNumber(last.failed) }))
+    else if (!reviewed) toast(t(last.remaining ? 'reviewBusy' : 'reviewNothingNew'))
+  }
+  return { run, start }
+}
+
+export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, reviewsError, refetchReviews, reviewNow, page, onPage, onEditNote }) {
+  const { t, fmtDate, fmtNumber, locale } = useT(messages)
+  const msgs = (n) => t(n === 1 ? 'messagesOne' : 'messagesMany', { n: fmtNumber(n) })
+  const queue = reviewsData?.queue
+  const waiting = queue?.enabled ? queue.pending : 0
+  const { run, start } = reviewNow
+  // A spinner for a click, not for the refresh that runs every minute.
+  const [refreshing, setRefreshing] = useState(false)
+  const refresh = async () => { setRefreshing(true); await refetchReviews(); setRefreshing(false) }
+  const quiet = new Intl.NumberFormat(locale, { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format(queue?.quiet_hours || 2)
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 rounded-card bg-chip/50 px-4 py-2.5 text-xs text-chip-ink">
+      <div className="flex items-start gap-2 rounded-card bg-chip/50 px-4 py-2.5 text-xs leading-relaxed text-chip-ink">
         <InformationCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-        {t('reviewsInfo')}
+        {!isOwner ? t('reviewsInfoMember') : queue && !queue.enabled ? t('reviewsOff') : t('reviewsInfo', { hours: quiet })}
       </div>
 
       {reviewsLoading ? (
         <div className="space-y-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-32 w-full rounded-panel" />)}</div>
+      ) : reviewsError && !reviewsData ? (
+        <ErrorState title={t('reviewsLoadError')} onRetry={() => refetchReviews()} />
       ) : isOwner ? (
         <div className="space-y-4">
           {(reviewsData?.member_summary || []).length > 0 && (
@@ -228,9 +281,15 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, refetchRevi
             </div>
           )}
 
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted">{t((reviewsData?.total || 0) === 1 ? 'completedOne' : 'completedMany', { n: reviewsData?.total || 0 })}</p>
-            <Tooltip content={t('refresh')}><Button size="icon-sm" variant="ghost" icon={ArrowPathIcon} aria-label={t('refreshReviews')} onClick={() => refetchReviews()} /></Tooltip>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 text-sm text-muted">
+              <p>{t((reviewsData?.total || 0) === 1 ? 'completedOne' : 'completedMany', { n: fmtNumber(reviewsData?.total || 0) })}</p>
+              {waiting > 0 && <p className="text-xs">{t(waiting === 1 ? 'waitingOne' : 'waitingMany', { n: fmtNumber(waiting) })}</p>}
+            </div>
+            <Button size="sm" variant={waiting ? 'primary' : 'secondary'} icon={ArrowPathIcon} loading={!!run || refreshing}
+              onClick={() => (queue?.enabled ? start(waiting) : refresh())}>
+              {run ? t('reviewing', { done: fmtNumber(run.done), total: fmtNumber(run.total) }) : waiting ? t('reviewNew') : t('refresh')}
+            </Button>
           </div>
 
           {(reviewsData?.reviews || []).length === 0 ? (
@@ -241,12 +300,12 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, refetchRevi
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-ink">{review.contacts?.name || review.contacts?.phone || t('unknownContact')}</p>
                   <p className="mt-0.5 text-xs text-muted">
-                    {msgs(review.message_count)} · {t('reviewVersion', { v: review.review_version })}{review.reviewed_at ? ` · ${fmtDate(review.reviewed_at)}` : ''}
+                    {msgs(review.message_count)} · {t('reviewVersion', { v: fmtNumber(review.review_version) })}{review.reviewed_at ? ` · ${fmtDate(review.reviewed_at)}` : ''}
                   </p>
                 </div>
-                {review.overall_score && <span className={cn('text-3xl font-bold tabular', scoreTone(review.overall_score))}>{Number(review.overall_score).toFixed(1)}</span>}
+                {hasScore(review.overall_score) && <span className={cn('text-3xl font-bold tabular', scoreTone(review.overall_score))}>{fmtScore(review.overall_score)}</span>}
               </div>
-              {review.overall_summary && <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-body">{review.overall_summary}</p>}
+              {review.overall_summary && <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-body" dir="auto">{review.overall_summary}</p>}
               <div className="space-y-3">
                 {(review.ai_review_items || []).map(item => (
                   <div key={item.id} className="space-y-3 rounded-card border border-line p-4">
@@ -259,7 +318,7 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, refetchRevi
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className={cn('text-lg font-bold tabular', scoreTone(item.score_overall))}>{item.score_overall ? `${Number(item.score_overall).toFixed(1)}/10` : '—'}</span>
+                        <span className={cn('text-lg font-bold tabular', scoreTone(item.score_overall))}>{hasScore(item.score_overall) ? `${fmtScore(item.score_overall)}/10` : '—'}</span>
                         <Button size="xs" variant="secondary" icon={PencilSquareIcon} onClick={() => onEditNote(item)}>
                           {item.manual_comment ? t('editNote') : t('addNote')}
                         </Button>
@@ -272,9 +331,13 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, refetchRevi
               </div>
             </Card>
           ))}
+          <Pager page={page} total={reviewsData?.total || 0} limit={REVIEWS_PER_PAGE} onPage={onPage} />
         </div>
       ) : (
         <div className="space-y-4">
+          <div className="flex justify-end">
+            <Button size="sm" variant="secondary" icon={ArrowPathIcon} loading={refreshing} onClick={refresh}>{t('refresh')}</Button>
+          </div>
           {reviewsData?.stats && (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
@@ -296,12 +359,13 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, refetchRevi
                   <p className="truncate text-sm font-medium text-ink">{item.ai_reviews?.contacts?.name || item.ai_reviews?.contacts?.phone || t('customer')}</p>
                   <p className="text-[11px] text-muted">{item.ai_reviews?.reviewed_at ? fmtDate(item.ai_reviews.reviewed_at) : ''} · {msgs(item.messages_count)}</p>
                 </div>
-                <span className={cn('text-xl font-bold tabular', scoreTone(item.score_overall))}>{item.score_overall ? `${Number(item.score_overall).toFixed(1)}/10` : '—'}</span>
+                <span className={cn('text-xl font-bold tabular', scoreTone(item.score_overall))}>{hasScore(item.score_overall) ? `${fmtScore(item.score_overall)}/10` : '—'}</span>
               </div>
               <ScoreGrid item={item} />
               <ItemNotes item={item} member />
             </Card>
           ))}
+          <Pager page={page} total={reviewsData?.total || 0} limit={REVIEWS_PER_PAGE} onPage={onPage} />
         </div>
       )}
     </div>
