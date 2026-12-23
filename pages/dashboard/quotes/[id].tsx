@@ -12,6 +12,7 @@ import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, ConfirmDialog, Dropdown, Field, Input, PageHeader, Select, Skeleton, Textarea, cn, Floating } from '@/components/ui'
 import { GrowthLoadState, SectionHeader, SendingFrom, copyToClipboard, growthError, useGrowthSettings, useMoney, LANGS } from '@/components/growth/shared'
 import { STATUS_TONE, type QuoteFull, type QuoteItemForm } from '@/components/growth/quote-types'
+import { toLocalInput } from '@/components/crm/shared'
 import { computeQuoteTotals } from '@/lib/growth/core/quote-math'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/quotes'
@@ -98,7 +99,7 @@ export default function QuoteEditorPage() {
         title: '', contact_id: null, deal_id: typeof q.deal_id === 'string' ? q.deal_id : '',
         customer_name: typeof q.name === 'string' ? q.name : '', customer_phone: typeof q.phone === 'string' ? q.phone.replace(/\D/g, '') : '',
         customer_email: '', customer_company: '', language: lang, currency: s.quotes.currency,
-        valid_until: new Date(Date.now() + s.quotes.valid_days * 86_400_000).toISOString().slice(0, 10),
+        valid_until: toLocalInput(new Date(Date.now() + s.quotes.valid_days * 86_400_000)).slice(0, 10),
         accept_action: typeof q.deal_id === 'string' ? 'win_deal' : s.quotes.accept_action,
         items: [emptyItem(s.quotes.tax_pct)], discount_type: 'none', discount_value: 0,
         terms: s.quotes.terms[lang] || s.quotes.terms.en || '', notes: '',

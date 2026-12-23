@@ -8,8 +8,9 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { AreaChart, Badge, Button, Card, Checkbox, DataTable, Dropdown, EmptyState, Field, Input, PageHeader, Select, Skeleton, StatCard, Switch, Tabs, cn } from '@/components/ui'
-import { GrowthLoadState, LangTextEditor, SectionHeader, ViewOnlyNote, growthError, useGrowthSettings, useMoney, useSaveGrowthSettings } from '@/components/growth/shared'
+import { AreaChart, Badge, Button, Card, Checkbox, DataTable, Dropdown, EmptyState, Field, PageHeader, Select, Skeleton, StatCard, Switch, Tabs, cn } from '@/components/ui'
+import { Amounts, GrowthLoadState, LangTextEditor, NumberInput, SectionHeader, ViewOnlyNote, growthError, useGrowthSettings, useMoney, usePage, useSaveGrowthSettings } from '@/components/growth/shared'
+import { Pagination } from '@/components/commerce/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/cart-recovery'
 import common from '@/locales/dashboard/growth/common'
@@ -17,11 +18,14 @@ import type { CartSettings } from '@/lib/growth/settings'
 
 type CStatus = 'open' | 'recovered' | 'converted' | 'expired' | 'opted_out' | 'failed'
 interface Cart { id: string; source: 'woocommerce' | 'wix' | 'api'; phone: string | null; name: string | null; currency: string | null; total: number; items: Array<{ name: string; qty: number }>; cart_url: string | null; status: CStatus; reminders_sent: number; next_reminder_at: string | null; abandoned_at: string; recovered_amount: number | null; last_error: string | null }
+interface Amount { currency: string | null; value: number }
 interface Data {
-  stats: { abandoned: number; abandoned_value: number; reminded: number; reminders_sent: number; recovered: number; recovered_revenue: number; recovery_rate: number; open: number; currency: string | null; by_source: Array<{ source: 'woocommerce' | 'wix' | 'api'; carts: number; recovered: number; revenue: number }> }
+  stats: { abandoned: number; abandoned_by_currency: Amount[]; reminded: number; reminders_sent: number; recovered: number; revenue_by_currency: Amount[]; recovery_rate: number; open: number; currency: string | null; by_source: Array<{ source: 'woocommerce' | 'wix' | 'api'; carts: number; recovered: number; revenue_by_currency: Amount[] }> }
   daily: Array<{ date: string; revenue: number }>
   carts: Cart[]
+  total: number
 }
+const PAGE = 50
 const TONE: Record<CStatus, 'info' | 'success' | 'neutral' | 'warning' | 'danger' | 'violet'> = { open: 'info', recovered: 'success', converted: 'violet', expired: 'neutral', opted_out: 'warning', failed: 'danger' }
 
 export default function CartRecoveryPage() {
@@ -31,13 +35,15 @@ export default function CartRecoveryPage() {
   const canEdit = usePermissions().can('growth', 'edit')
   const qc = useQueryClient()
   const [days, setDays] = useState('30')
+  const [page, setPage] = usePage(days)
   const settingsQ = useGrowthSettings()
   const save = useSaveGrowthSettings()
-  const { data, isLoading, error, refetch } = useQuery<Data>(['growth-carts', days], () => axios.get('/api/growth/carts', { params: { days } }).then(r => r.data), { keepPreviousData: true })
+  const { data, isLoading, error, refetch } = useQuery<Data>(['growth-carts', days, page], () => axios.get('/api/growth/carts', { params: { days, page, limit: PAGE } }).then(r => r.data), { keepPreviousData: true })
   const cart = settingsQ.data?.settings.cart
   const maxSteps = settingsQ.data ? (settingsQ.data.plan.limits.max_cart_reminders < 0 ? 3 : Math.min(3, settingsQ.data.plan.limits.max_cart_reminders)) : 3
   const s = data?.stats
   const cur = s?.currency || settingsQ.data?.settings.quotes.currency
+  const inCur = (items: Amount[] = []) => items.map(i => ({ ...i, currency: i.currency || cur }))
 
   // Fill the days with no recovery so the chart shows the whole period.
   const series = useMemo(() => {
@@ -72,9 +78,9 @@ export default function CartRecoveryPage() {
               </div>
             )}
             <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
-              <StatCard loading={isLoading} icon={BanknotesIcon} label={t('stat_revenue')} value={money(s?.recovered_revenue || 0, cur)} sub={t('stat_revenue_sub', { n: fmtNumber(s?.recovered || 0) })} subTone="success" />
+              <StatCard loading={isLoading} icon={BanknotesIcon} label={t('stat_revenue')} value={<Amounts items={inCur(s?.revenue_by_currency)} />} sub={t('stat_revenue_sub', { n: fmtNumber(s?.recovered || 0) })} subTone="success" />
               <StatCard loading={isLoading} icon={ArrowTrendingUpIcon} label={t('stat_rate')} value={`${fmtNumber(s?.recovery_rate || 0)}%`} sub={t('stat_rate_sub')} progress={s?.recovery_rate || 0} progressMax={100} />
-              <StatCard loading={isLoading} icon={ShoppingCartIcon} label={t('stat_abandoned')} value={fmtNumber(s?.abandoned || 0)} sub={t('stat_abandoned_sub', { amount: money(s?.abandoned_value || 0, cur) })} />
+              <StatCard loading={isLoading} icon={ShoppingCartIcon} label={t('stat_abandoned')} value={fmtNumber(s?.abandoned || 0)} sub={t('stat_abandoned_sub', { amount: inCur(s?.abandoned_by_currency).map(i => money(i.value, i.currency)).join(' + ') })} />
               <StatCard loading={isLoading} icon={BellAlertIcon} label={t('stat_reminders')} value={fmtNumber(s?.reminders_sent || 0)} sub={t('stat_reminders_sub', { n: fmtNumber(s?.open || 0) })} />
             </div>
 
@@ -86,12 +92,13 @@ export default function CartRecoveryPage() {
                     {isLoading ? <Skeleton className="h-52 w-full" /> : (
                       <AreaChart height={200} labels={series.map(x => x.label)} series={[{ name: t('stat_revenue'), data: series.map(x => x.value) }]} showLegend={false} formatValue={v => money(v, cur)} ariaLabel={t('chart')} />
                     )}
+                    {s && s.revenue_by_currency.length > 1 && <p className="mt-2 text-xs text-muted">{t('chart_currency', { currency: s.currency || '' })}</p>}
                     {s && (
                       <div className="mt-5 grid gap-3 sm:grid-cols-3">
                         {s.by_source.map(b => (
                           <div key={b.source} className="rounded-xl bg-surface-2 p-3">
                             <p className="text-xs font-medium text-muted">{t(`src_${b.source}`)}</p>
-                            <p className="tabular mt-0.5 text-base font-bold text-ink">{money(b.revenue, cur)}</p>
+                            <p className="tabular mt-0.5 text-base font-bold text-ink"><Amounts items={inCur(b.revenue_by_currency)} /></p>
                             <p className="text-xs text-muted">{fmtNumber(b.recovered)} / {fmtNumber(b.carts)}</p>
                           </div>
                         ))}
@@ -125,6 +132,7 @@ export default function CartRecoveryPage() {
                           ]} />
                       ) : null },
                     ]} />
+                  <Pagination page={page} total={data?.total || 0} limit={PAGE} onChange={setPage} />
                 </Card>
               </div>
               <div className="flex flex-col gap-6 xl:sticky xl:top-20">
@@ -148,7 +156,24 @@ export default function CartRecoveryPage() {
 
 const UNITS = { minutes: 1, hours: 60, days: 1440 } as const
 type Unit = keyof typeof UNITS
-const toUnit = (m: number): { n: number; u: Unit } => (m % 1440 === 0 ? { n: m / 1440, u: 'days' } : m % 60 === 0 ? { n: m / 60, u: 'hours' } : { n: m, u: 'minutes' })
+const MIN_DELAY = 15, MAX_DELAY = 14 * 1440
+const unitOf = (minutes: number): Unit => (minutes % 1440 === 0 ? 'days' : minutes % 60 === 0 ? 'hours' : 'minutes')
+
+/** Delay of a reminder: number + unit. Another unit keeps the time if it fits (1 hour = 60 minutes), otherwise the number. */
+function DelayFields({ value, onChange }: { value: number; onChange: (minutes: number) => void }) {
+  const { t } = useT(messages)
+  const [picked, setPicked] = useState(() => unitOf(value))
+  const unit = value % UNITS[picked] ? unitOf(value) : picked
+  const n = value / UNITS[unit]
+  const change = (n: number, u: Unit) => onChange(Math.min(MAX_DELAY, Math.max(MIN_DELAY, Math.round(n) * UNITS[u])))
+  return (
+    <>
+      <Field label={t('after')} className="flex-1"><NumberInput min={unit === 'minutes' ? MIN_DELAY : 1} max={MAX_DELAY / UNITS[unit]} value={n} onChange={n => change(n, unit)} /></Field>
+      <Select aria-label={t('after')} value={unit} onChange={e => { const u = e.target.value as Unit; setPicked(u); if (value % UNITS[u]) change(n, u) }}
+        options={(['minutes', 'hours', 'days'] as const).map(x => ({ value: x, label: t(`u_${x}`) }))} className="w-32" />
+    </>
+  )
+}
 
 function SequenceSettings({ value, defaults, maxSteps, canEdit, saving, onSave }: {
   value: CartSettings; defaults: Record<string, Partial<Record<string, string>>>; maxSteps: number; canEdit: boolean; saving: boolean; onSave: (v: CartSettings) => void
@@ -163,31 +188,33 @@ function SequenceSettings({ value, defaults, maxSteps, canEdit, saving, onSave }
   const setStep = (i: number, patch: Partial<CartSettings['steps'][number]>) => setF({ ...f, steps: f.steps.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
   const idx = Math.min(Number(tab), steps.length - 1)
   const step = steps[idx]
-  const u = step ? toUnit(step.delay_minutes) : { n: 1, u: 'hours' as Unit }
+  // The server sends reminders in this order only and drops one that is not later than the one before it.
+  const early = steps.findIndex((x, i) => i > 0 && x.delay_minutes <= steps[i - 1].delay_minutes)
   return (
     <Card padding="none">
-      <SectionHeader title={t('sequence')} subtitle={t('sequence_sub')} icon={Cog6ToothIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => onSave({ ...f, steps })}>{tc('save')}</Button> : undefined} />
+      <SectionHeader title={t('sequence')} subtitle={t('sequence_sub')} icon={Cog6ToothIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty || early > 0} onClick={() => onSave({ ...f, steps })}>{tc('save')}</Button> : undefined} />
       <fieldset disabled={!canEdit} className="flex flex-col gap-4 p-5">
         <Switch checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} label={t('s_enabled')} />
         <div className="flex flex-wrap items-center gap-2">
           <Tabs size="sm" variant="segmented" value={String(idx)} onChange={setTab} tabs={steps.map((_, i) => ({ id: String(i), label: t('step', { n: i + 1 }) }))} />
           {canEdit && steps.length < maxSteps && (
-            <Button size="sm" variant="ghost" icon={PlusIcon} onClick={() => { const last = steps[steps.length - 1]?.delay_minutes || 60; setF({ ...f, steps: [...steps, { delay_minutes: last * 2 + 60, message: {} }] }); setTab(String(steps.length)) }}>{t('add_step')}</Button>
+            <Button size="sm" variant="ghost" icon={PlusIcon} onClick={() => { const last = steps[steps.length - 1]?.delay_minutes || 60; setF({ ...f, steps: [...steps, { delay_minutes: Math.min(MAX_DELAY, last * 2 + 60), message: {} }] }); setTab(String(steps.length)) }}>{t('add_step')}</Button>
           )}
         </div>
+        {early > 0 && <p role="alert" className="text-sm font-medium text-danger">{t('step_early', { n: early + 1, prev: early })}</p>}
         {step && (
           <div className="flex flex-col gap-4 rounded-card border border-line p-4">
             <div className="flex items-end gap-2">
-              <Field label={t('after')} className="flex-1"><Input type="number" dir="ltr" min={1} value={u.n} onChange={e => setStep(idx, { delay_minutes: Math.max(15, (Number(e.target.value) || 1) * UNITS[u.u]) })} /></Field>
-              <Select aria-label={t('after')} value={u.u} onChange={e => setStep(idx, { delay_minutes: Math.max(15, u.n * UNITS[e.target.value as Unit]) })} options={(['minutes', 'hours', 'days'] as const).map(x => ({ value: x, label: t(`u_${x}`) }))} className="w-32" />
+              <DelayFields key={`${idx}/${steps.length}`} value={step.delay_minutes} onChange={delay_minutes => setStep(idx, { delay_minutes })} />
               {canEdit && steps.length > 1 && <Button size="icon" variant="ghost" icon={TrashIcon} aria-label={t('remove_step', { n: idx + 1 })} onClick={() => { setF({ ...f, steps: steps.filter((_, k) => k !== idx) }); setTab('0') }} />}
             </div>
+            <p className="-mt-2 text-xs text-muted">{t('delay_hint')}</p>
             <LangTextEditor value={step.message} onChange={v => setStep(idx, { message: v })} defaults={defaults[`cart_${Math.min(idx, 2) + 1}`]} placeholders={['name', 'company', 'items', 'total', 'link']} rows={4} disabled={!canEdit} />
           </div>
         )}
         <p className="text-xs text-muted">{t('max_steps', { n: maxSteps })}</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t('s_expire')}><Input type="number" dir="ltr" min={1} max={60} value={f.expire_days} onChange={e => setF({ ...f, expire_days: Number(e.target.value) || 7 })} /></Field>
+          <Field label={t('s_expire')}><NumberInput min={1} max={60} value={f.expire_days} onChange={expire_days => setF({ ...f, expire_days })} /></Field>
           <div>
             <p className="mb-1.5 text-sm font-medium text-ink">{t('s_sources')}</p>
             <div className="flex flex-col gap-2">

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui'
 import { GrowthLoadState, NumberInput, SectionHeader, ViewOnlyNote, growthError, useDebounced, useGrowthSettings, useMoney, usePage, useSaveGrowthSettings } from '@/components/growth/shared'
 import { Pagination } from '@/components/commerce/shared'
+import { fromLocalInput, toLocalInput } from '@/components/crm/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/loyalty'
 import common from '@/locales/dashboard/growth/common'
@@ -27,7 +28,6 @@ interface Coupon { id: string; code: string; description: string | null; discoun
 interface Reward { id: string; name: string; description: string | null; points_cost: number; discount_type: 'percent' | 'fixed'; discount_value: number; valid_days: number; is_active: boolean }
 
 const KIND_TONE: Record<Kind, 'success' | 'violet' | 'neutral' | 'brand' | 'warning'> = { earn: 'success', redeem: 'violet', adjust: 'neutral', referral: 'brand', signup: 'brand', expire: 'warning' }
-const toLocalInput = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 16) : '')
 const PAGE = 50
 
 function couponState(c: Coupon): 'active' | 'paused' | 'expired' | 'used_up' {
@@ -389,12 +389,13 @@ function CouponModal({ value, onClose, onSaved }: { value: (Partial<Coupon> & { 
     setF({
       code: value.code || '', description: value.description || '', discount_type: value.discount_type || 'percent', discount_value: value.discount_value != null ? String(value.discount_value) : '',
       min_order: value.min_order ? String(value.min_order) : '', max_redemptions: value.max_redemptions ? String(value.max_redemptions) : '', per_customer_limit: value.per_customer_limit ? String(value.per_customer_limit) : '',
-      starts_at: toLocalInput(value.starts_at || null), expires_at: toLocalInput(value.expires_at || null), is_active: value.is_active !== false,
+      starts_at: toLocalInput(value.starts_at), expires_at: toLocalInput(value.expires_at), is_active: value.is_active !== false,
     })
   }, [value])
-  const iso = (v: unknown) => (typeof v === 'string' && v ? new Date(v).toISOString() : null)
+  // A time nobody changed is sent back as it was stored, with its seconds.
+  const when = (k: 'starts_at' | 'expires_at') => (f[k] === toLocalInput(value?.[k]) ? value?.[k] || null : fromLocalInput(String(f[k])))
   const m = useMutation(() => {
-    const body = { ...f, starts_at: iso(f.starts_at), expires_at: iso(f.expires_at) }
+    const body = { ...f, starts_at: when('starts_at'), expires_at: when('expires_at') }
     return value?._new || !value?.id ? axios.post('/api/growth/loyalty/coupons', body) : axios.put(`/api/growth/loyalty/coupons/${value.id}`, body)
   }, { onSuccess: () => { toast.success(t('coupon_saved')); onSaved(); onClose() }, onError: (e: unknown) => void toast.error(growthError(e)) })
   const s = (k: string) => (v: string | boolean) => setF(x => ({ ...x, [k]: v }))
