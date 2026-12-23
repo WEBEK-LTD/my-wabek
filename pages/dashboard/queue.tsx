@@ -199,7 +199,7 @@ function StaffScreen({ lineId, canEdit, business, tz, onBack }: { lineId: string
         description={t('auto_refresh')}
         actions={canEdit && (
           <>
-            <Switch checked={line.is_open} onChange={v => put.mutate({ is_open: v })} label={line.is_open ? t('close_queue') : t('open_queue')} disabled={put.isLoading} />
+            <Switch checked={line.is_open} onChange={v => put.mutate({ is_open: v })} label={t('accept_numbers')} disabled={put.isLoading} />
             <Tooltip content={t('edit_line')}><Button variant="secondary" size="icon" icon={PencilSquareIcon} aria-label={t('edit_line')} onClick={() => setEditing(true)} /></Tooltip>
             <Tooltip content={tc('delete')}><Button variant="secondary" size="icon" icon={TrashIcon} aria-label={tc('delete')} className="hover:text-danger" onClick={() => setToDelete(true)} /></Tooltip>
           </>
@@ -257,7 +257,7 @@ function StaffScreen({ lineId, canEdit, business, tz, onBack }: { lineId: string
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink">{x.customer_name || t('walk_in')}</p>
                       <p className="text-xs text-muted">
-                        {x.customer_phone && <span dir="ltr" className="me-2">+{x.customer_phone}</span>}
+                        {x.customer_phone && <><span dir="ltr">+{x.customer_phone}</span> · </>}
                         {t('joined_at', { time: fmtTime(x.created_at) })}
                       </p>
                     </div>

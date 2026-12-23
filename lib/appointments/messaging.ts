@@ -28,7 +28,9 @@ export interface Instance {
 
 export function waText(lang: Lang, key: WaKey, vars: Record<string, string | number | null | undefined> = {}): string {
   const s = (WA_TEXT[lang] || WA_TEXT.en)[key] ?? WA_TEXT.en[key]
-  return s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])))
+  const v = (k: string) => (vars[k] === undefined || vars[k] === null ? '' : String(vars[k]))
+  // A line that is only a symbol and an unknown value ("📍 " of an event without a place) is left out.
+  return s.replace(/^[^\w\s{]+ \{(\w+)\}\n/gm, (m, k) => (v(k) ? m : '')).replace(/\{(\w+)\}/g, (_, k) => v(k))
 }
 
 const INTL: Record<Lang, string> = { en: 'en-GB', ar: 'ar-u-nu-latn', fr: 'fr-FR', tr: 'tr-TR' }

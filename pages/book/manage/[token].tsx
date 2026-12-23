@@ -128,7 +128,7 @@ export default function ManageAppointmentPage() {
             <CheckCircleIcon className="h-7 w-7 shrink-0 text-success" aria-hidden="true" />
             <div>
               <p className="text-base font-semibold text-ink">{paidNow ? t('paid_title') : t('booked_title')}</p>
-              <p className="text-sm text-body">{paidNow ? t('paid_desc') : t(sent ? 'booked_desc' : 'booked_desc_plain')}</p>
+              <p className="text-sm text-body">{paidNow ? t('paid_desc') : a.can_reschedule || a.can_cancel ? t(sent ? 'booked_desc' : 'booked_desc_plain') : t(sent ? 'booked_desc_fixed' : 'booked_desc_fixed_plain')}</p>
             </div>
           </div>
         )}

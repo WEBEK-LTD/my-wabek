@@ -411,3 +411,11 @@ test('queue: a number that already waits is not handed to a stranger; one number
   await Q.closeOldTickets(client)
   assert.equal(tables.queue_tickets[1].status, 'done')
 })
+
+test('a ticket message leaves out the line of a place nobody entered', async () => {
+  const { waText } = await import('../../lib/appointments/messaging')
+  const v = { event: 'Workshop', when: 'Mon 1 Mar, 18:00', link: 'https://x' }
+  assert.equal(waText('en', 'event_ticket', { ...v, venue: '' }).includes('📍'), false)
+  assert.match(waText('en', 'event_ticket', { ...v, venue: '' }), /18:00\n\nShow this/)
+  assert.match(waText('ar', 'event_ticket', { ...v, venue: 'Hall 2' }), /📍 Hall 2\n/)
+})

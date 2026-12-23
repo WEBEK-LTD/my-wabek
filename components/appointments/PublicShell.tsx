@@ -70,7 +70,7 @@ export function usePublicFormat(tz?: string | null) {
     const wd = (o: Intl.DateTimeFormatOptions) => { try { return new Intl.DateTimeFormat(locale, { ...o, timeZone: 'UTC' }) } catch { return new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'UTC' }) } }
     const keyWeekday = wd({ weekday: 'short' })
     const keyDayNum = wd({ day: 'numeric' })
-    const keyMonth = wd({ month: 'short' })
+    const keyRange = wd({ day: 'numeric', month: 'long' })
     const keyLong = wd({ weekday: 'long', day: 'numeric', month: 'long' })
     const money = (amount: number, currency?: string | null) => {
       try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD' }).format(amount) } catch { return `${amount} ${currency || ''}`.trim() }
@@ -82,9 +82,11 @@ export function usePublicFormat(tz?: string | null) {
       full: (v: string | number | Date) => full.format(new Date(v)),
       /** "YYYY-MM-DD" of an instant in the business time zone. */
       dayKey: (v: string | number | Date) => dayKeyFmt.format(new Date(v)),
-      keyWeekday: (k: string) => keyWeekday.format(asDate(k)),
+      /** Short day name for a narrow column; Arabic has no shorter form than the name without its article. */
+      keyWeekday: (k: string) => { const n = keyWeekday.format(asDate(k)); return lang === 'ar' ? n.replace(/^ال/, '') : n },
       keyDayNum: (k: string) => keyDayNum.format(asDate(k)),
-      keyMonth: (k: string) => keyMonth.format(asDate(k)),
+      /** "23 – 29 December" */
+      keyRange: (a: string, b: string) => { try { return keyRange.formatRange(asDate(a), asDate(b)) } catch { return `${keyRange.format(asDate(a))} – ${keyRange.format(asDate(b))}` } },
       keyLong: (k: string) => keyLong.format(asDate(k)),
       money,
       number: (n: number) => new Intl.NumberFormat(locale).format(n),
@@ -237,11 +239,12 @@ export function SlotPicker({ days, loading, selectedDay, onSelectDay, selected, 
   const arrow = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink transition hover:border-line-strong disabled:opacity-40'
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
         <button type="button" className={arrow} onClick={onPrev} disabled={!canPrev || loading} aria-label={t('prev_week')}>
           <span aria-hidden="true">‹</span>
         </button>
-        <div className="grid flex-1 grid-cols-7 gap-1.5">
+        <p className="min-w-0 flex-1 text-center text-sm font-semibold text-ink">{days.length ? f.keyRange(days[0].date, days[days.length - 1].date) : ''}</p>
+        <div className="order-last grid w-full grid-cols-7 gap-1 sm:gap-1.5">
           {loading && !days.length ? Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-[68px] w-full rounded-xl" />) : days.map(d => {
             const active = d.date === selectedDay
             const has = d.slots.length > 0
@@ -249,14 +252,13 @@ export function SlotPicker({ days, loading, selectedDay, onSelectDay, selected, 
               <button
                 key={d.date} type="button" onClick={() => onSelectDay(d.date)} aria-pressed={active}
                 className={cn(
-                  'flex min-w-0 flex-col items-center gap-0.5 rounded-xl border px-0.5 py-2 text-center transition',
+                  'flex min-w-0 flex-col items-center gap-0.5 rounded-xl border px-0 py-2 text-center transition',
                   active ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] shadow-card' : 'border-line bg-surface hover:border-line-strong',
                   !has && !active && 'opacity-50',
                 )}
               >
-                <span className={cn('truncate text-[11px] font-medium uppercase', active ? '' : 'text-muted')}>{f.keyWeekday(d.date)}</span>
+                <span className={cn('max-w-full truncate text-[10px] font-medium uppercase sm:text-[11px]', active ? '' : 'text-muted')}>{f.keyWeekday(d.date)}</span>
                 <span className="text-lg font-bold leading-none tabular-nums">{f.keyDayNum(d.date)}</span>
-                <span className={cn('truncate text-[10px]', active ? '' : 'text-muted')}>{f.keyMonth(d.date)}</span>
                 <span aria-hidden="true" className={cn('mt-0.5 h-1.5 w-1.5 rounded-full', has ? (active ? 'bg-[var(--on-accent)]' : 'bg-[var(--accent)]') : 'bg-transparent')} />
               </button>
             )
