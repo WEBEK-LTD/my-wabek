@@ -19,7 +19,7 @@ import { DATA_RULES } from './safety'
 
 export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
-const OUTPUT_CAP = 1200
+const OUTPUT_CAP = 3200 // an agent's reply of 3,000 characters can still be translated
 
 export class AiUnavailable extends Error { constructor(code = 'ai_not_configured') { super(code) } }
 

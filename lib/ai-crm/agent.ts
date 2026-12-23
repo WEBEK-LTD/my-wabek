@@ -29,7 +29,7 @@ import { buildAgentPrompt, type PromptField, type PromptProduct, type PromptServ
 import { looksLikeInjection, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
 import { isTimeoutError } from '@/lib/ai-client'
-import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, type DB } from './server'
+import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, releaseQuota, type DB } from './server'
 import { executeAction, type ExecCtx } from './agent-tools'
 import { sendAiText } from './send'
 import { customerText } from './texts'
@@ -531,6 +531,7 @@ export async function startAgentForContact(p: {
       })
     } catch (e) {
       const msg = (e as Error)?.message || 'ai_error'
+      await releaseQuota(p.ownerId, 'agent')
       await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200), payload: { journey: true, ...via } }])
       return { ok: false, reason: 'error', error: msg.slice(0, 200) }
     }

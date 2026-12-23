@@ -1,7 +1,7 @@
 // CRM AI layer of the inbox (pages/dashboard/chat.tsx): voice-note transcripts
 // and translations under the bubbles, live translation of the conversation,
 // sentiment / buying-intent badges and filters in the conversation list.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -56,19 +56,27 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
     { enabled: !!d && (transcriptionOn || translationOn) && ids.length > 0, retry: false, keepPreviousData: true, refetchInterval: 20_000 })
   const annotations = ann.data?.annotations || {}
 
-  // Inbound messages without a translation into the agent's language → translate (batched, cached server-side)
-  const [requested, setRequested] = useState<Set<string>>(new Set())
+  // Inbound messages without a translation into the agent's language → translate (batched, cached server-side).
+  // Each is asked for once; after a failure the messages on screen wait until translation is switched on again.
+  const requested = useRef(new Set<string>())
+  const skip = (list: string[]) => list.forEach(id => requested.current.add(`${lang}:${id}`))
   useEffect(() => {
     if (!translating || !ann.data) return
-    const todo = p.messages.filter(m => m.direction === 'inbound' && UUID.test(String(m.id)) && !requested.has(m.id)
+    const todo = p.messages.filter(m => m.direction === 'inbound' && UUID.test(String(m.id)) && !requested.current.has(`${lang}:${m.id}`)
       && !(annotations[m.id]?.translation && annotations[m.id]?.translation_lang === lang)
       && (isAudio(m) ? !!annotations[m.id]?.transcript : !!String(m.content || '').trim() && !/^\[[a-z]+\]$/i.test(String(m.content || '').trim())))
       .slice(-20).map(m => m.id)
     if (!todo.length) return
-    setRequested(prev => new Set([...Array.from(prev), ...todo]))
+    skip(todo)
     axios.post('/api/ai-crm/translate', { mode: 'inbound', message_ids: todo, target: lang })
-      .then(() => qc.invalidateQueries(['ai-annotations']))
-      .catch(e => { if (aiErrorCode(e) === 'quota_exceeded') toast.error(t('quota')) })
+      .then(r => {
+        qc.invalidateQueries(['ai-annotations'])
+        if (r.data.failed?.length) toast.error(t('translate_in_failed'))
+      })
+      .catch(e => {
+        skip(p.messages.map(m => m.id))
+        toast.error(aiErrorCode(e) === 'quota_exceeded' ? t('quota') : t('translate_in_failed'))
+      })
   }, [translating, ann.data, p.messages, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Conversation list badges
@@ -82,6 +90,7 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
     if (!p.contactId) return
     try {
       const { data } = await axios.put('/api/ai-crm/translate', { contact_id: p.contactId, enabled: !translating })
+      requested.current.clear()
       qc.setQueryData(['ai-translate-pref', p.contactId], { available: true, enabled: data.enabled, customer_lang: data.customer_lang })
       if (data.enabled && !data.customer_lang) toast(t('translate_unknown'))
       else toast.success(data.enabled ? t('translate_on_toast', { lang: langName(data.customer_lang) }) : t('translate_off_toast'))

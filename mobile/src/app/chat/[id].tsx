@@ -191,14 +191,18 @@ export default function Chat() {
       && !(annotations[m.id]?.translation && annotations[m.id]?.translation_lang === lang) && !asked.current.has(m.id)).slice(-20).map(m => m.id)
     if (!ids.length) return
     ids.forEach(i => asked.current.add(i))
-    api('/api/ai-crm/translate', { method: 'POST', body: { mode: 'inbound', message_ids: ids, target: lang } })
-      .then(() => setAnnNonce(n => n + 1))
-      .catch(e => toast(aiErr(e), 'error'))
+    api<{ failed?: string[] }>('/api/ai-crm/translate', { method: 'POST', body: { mode: 'inbound', message_ids: ids, target: lang } })
+      .then(r => {
+        setAnnNonce(n => n + 1)
+        if (r.failed?.length) toast(ti('ib_translate_failed'), 'error')
+      })
+      .catch(e => toast(e instanceof ApiError && e.code === 'ai_bad_output' ? ti('ib_translate_failed') : aiErr(e), 'error'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [translating, messages, annotations, lang])
 
   const toggleTranslate = async () => {
     try {
+      asked.current.clear()
       const r = await setTrPref(!translating)
       toast(ti(r?.enabled ? 'ib_translate_on' : 'ib_translate_off'))
       if (r?.enabled && !r.customer_lang) toast(ti('ib_translate_unknown'))

@@ -74,7 +74,7 @@ Every reply, question, saved field, booking, product, quote, payment link, deal 
 - **Sentiment and buying intent** — badges in the conversation list, filters **Unhappy** and **Hot leads**, and the lead-score rule *AI: buying intent* (in CRM settings). With routing on, angry customers become *urgent* and unhappy or hot conversations *high* priority.
 - **Found in the chat** — email, name and your custom fields found in the conversation. Accept, edit or dismiss each value, or let the AI fill empty fields when it is sure (existing values are never overwritten automatically).
 - **Voice notes** — a transcript under each voice note, also searchable in **Voice notes**. If a voice note is the customer's last message and the number's AI is on, the AI answers its text.
-- **Live translation** — the translate button in a conversation's header shows the customer's messages in your language and translates your replies to theirs before sending. The originals are kept under each message.
+- **Live translation** — the translate button in a conversation's header shows the customer's messages in your language and translates your replies to theirs before sending. The originals are kept under each message. A message that could not be translated does not count towards your monthly limit.
 
 ## Writing style ("sounds like you")
 
