@@ -69,7 +69,7 @@ async function bump(codeId: string, field: 'clicks' | 'signups' | 'conversions',
 export async function trackClick(codeId: string) { await bump(codeId, 'clicks') }
 
 async function rewardReferrer(p: {
-  settings: GrowthSettings; code: ReferralCode; referralId: string; friendName: string; event: 'signup' | 'purchase'; orderRef?: string | null
+  settings: GrowthSettings; code: ReferralCode; referralId: string; friendName: string; event: 'signup' | 'purchase'; orderRef?: string | null; silent?: boolean
 }): Promise<number> {
   const pts = p.settings.referrals.referrer_points
   if (pts <= 0) return 0
@@ -77,7 +77,7 @@ async function rewardReferrer(p: {
   const r = await applyPoints({ account, points: pts, kind: 'referral', orderRef: null, note: `referral:${p.referralId}` })
   if (!r.ok) return 0
   await db().from('referrals').update({ status: 'rewarded', rewarded_at: new Date().toISOString(), referrer_points: pts }).eq('id', p.referralId)
-  if (p.settings.referrals.notify_referrer) {
+  if (p.settings.referrals.notify_referrer && !p.silent) {
     const lang = customerLang(p.settings)
     const text = renderTemplate(textFor('referral_rewarded', lang), {
       name: firstName(p.code.name), friend: firstName(p.friendName) || '', points: pts, balance: r.balance,
@@ -136,8 +136,8 @@ export async function registerReferral(p: {
   return { ok: true, referralId: ref.id }
 }
 
-/** The friend's first purchase: converts the referral (and rewards when reward_on = purchase). */
-export async function onFriendPurchase(p: { userId: string; settings: GrowthSettings; phone: string; orderRef: string; amount: number }): Promise<void> {
+/** The friend's first purchase: converts the referral (and rewards when reward_on = purchase; `silent` = without telling the referrer). */
+export async function onFriendPurchase(p: { userId: string; settings: GrowthSettings; phone: string; orderRef: string; amount: number; silent?: boolean }): Promise<void> {
   const friend = digits(p.phone)
   const { data: ref } = await db().from('referrals').select('*').eq('user_id', p.userId).eq('friend_phone', friend).maybeSingle()
   if (!ref || ref.status !== 'signed_up') {
@@ -158,7 +158,7 @@ export async function onFriendPurchase(p: { userId: string; settings: GrowthSett
   if (!code) return
   let pts = 0
   if (p.settings.referrals.enabled && p.settings.referrals.reward_on === 'purchase') {
-    pts = await rewardReferrer({ settings: p.settings, code: code as ReferralCode, referralId: ref.id, friendName: ref.friend_name || '', event: 'purchase', orderRef: p.orderRef })
+    pts = await rewardReferrer({ settings: p.settings, code: code as ReferralCode, referralId: ref.id, friendName: ref.friend_name || '', event: 'purchase', orderRef: p.orderRef, silent: p.silent })
   }
   await bump(code.id, 'conversions', { points: pts, revenue: p.amount })
 }

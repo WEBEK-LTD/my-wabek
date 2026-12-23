@@ -15,7 +15,7 @@ slug: guides/commerce
 Open **Store settings**:
 
 - **Store & tax** — store name (used in messages), base currency, default customer language, VAT rate and whether prices include VAT, store location (centre of distance-based delivery zones), low-stock threshold and payment reminders.
-- **Currencies** — exchange rates against your base currency, typed by hand or fetched with **Fetch today's rates**. Each order keeps the rate of the day it was placed, so reports stay correct.
+- **Currencies** — exchange rates against your base currency, typed by hand or fetched with **Fetch today's rates**. Each order keeps the rate of the day it was placed, so reports stay correct. When you change the base currency, the rates are converted to it; if the new one had no rate, they are cleared and you enter them again.
 - **Payments** — connect your own merchant accounts: Stripe (cards, Apple Pay), Paymob (Egypt, KSA, UAE, Oman), iyzico (Turkey), Fawry reference codes (Egypt), Moyasar (mada, STC Pay), Tabby and Tamara (buy now, pay later). Copy each provider's **webhook URL** into its dashboard so payments are confirmed automatically. Turn on manual methods — InstaPay, Vodafone Cash, bank transfer, cash on delivery — with your instructions.
 - **Messages** — the WhatsApp message the customer gets for each status (confirmed, paid, shipped, delivered, cancelled, returned), payment links and reminders, in Arabic, English, French and Turkish. Leave a text empty to use the default.
 - **Connections** — WooCommerce REST keys, your Meta catalog ID (Cloud API numbers).
@@ -35,7 +35,9 @@ Orders come from:
 - **The WhatsApp cart** — the customer orders from your catalog; WABEK creates the order, sends the summary and asks for their location.
 - **The inbox** — **New order** in the customer panel: pick products, quantities, discount, address.
 - **The dashboard** — **Orders → New order**.
-- **Your stores and other systems** — the [Commerce API](/docs/api/commerce).
+- **Your stores and other systems** — the [Commerce API](/docs/api/commerce). The customer gets no message about these orders unless the store asks for it.
+
+**New order** shows the total the customer will be asked for: their price list, the exchange rate, VAT and the delivery fee are already in it.
 
 When the customer shares a location in WhatsApp, it becomes the delivery address of their latest order and the matching **delivery zone** sets the fee. Zones are a distance from the store, a drawn area (polygon), or a list of cities; the first matching zone wins and can be free above an amount.
 
@@ -43,9 +45,9 @@ Move an order through **new → confirmed → paid → shipped → delivered** (
 
 ## 4. Getting paid
 
-On the order page, **Request payment** sends a payment link, a Fawry code or transfer instructions on WhatsApp. Each order has a **payment reference** (like `WB1048K7`) the customer writes in manual transfers, so receipts can be matched to the order. Provider webhooks mark the order paid automatically; manual payments are confirmed with **Mark as received**.
+On the order page, **Request payment** sends a payment link, a Fawry code or transfer instructions on WhatsApp. Each order has a **payment reference** (like `WB1048K7`) the customer writes in manual transfers, so receipts can be matched to the order. Provider webhooks mark the order paid automatically; manual payments are confirmed with **Mark as received**. Money you already have, in cash or by transfer, is added with **Record payment**; the method does not have to be turned on in Store settings for that.
 
-**Installments** split what is left to pay into dates; the customer is reminded before each date and when one is late (with a fresh payment link when a card provider is connected).
+**Installments** split what is left to pay into dates; the customer is reminded before each date and when one is late (with a fresh payment link when a card provider is connected). Money that comes in outside the plan covers the earliest installments, and once the order is paid in full the reminders stop.
 
 ## 5. Recurring orders and alerts
 
@@ -55,7 +57,7 @@ Customers can reply **NOTIFY &lt;code&gt;** when a product is out of stock, or *
 
 ## 6. Price lists (Business)
 
-**Price lists** give wholesale, retail or VIP customers a percentage off or fixed prices per product, from a minimum quantity. Customers on a list get its prices on every order. In **Store settings** you can require a manager's approval for discounts above a percentage; owners and team admins approve on the order page.
+**Price lists** give wholesale, retail or VIP customers a percentage off or fixed prices per product, from a minimum quantity. Customers on a list get its prices on every order. In **Store settings** you can require a manager's approval for discounts above a percentage; owners and team admins approve on the order page. Until they decide, the order cannot be confirmed or paid and nothing is sent to the customer. If they reject it, the discount is taken off the total and the team continues at the full price or cancels the order.
 
 ## Team access
 

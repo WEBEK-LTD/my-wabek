@@ -9,6 +9,7 @@ import { getCommerceSettings, publicSettings } from '@/lib/commerce/settings'
 import { wooSecretAad } from '@/lib/commerce/sync'
 import { isCurrency, LANGS, MANUAL_METHODS, NOTIFY_STATUSES } from '@/lib/commerce/constants'
 import { isLatLng } from '@/lib/commerce/geo'
+import { rebaseRates } from '@/lib/commerce/money'
 import { allow, body, sendError } from '@/lib/commerce/api'
 
 // Message kinds whose Meta template (outside the 24-hour window) can be chosen.
@@ -64,6 +65,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       v.fx_rates = rates
       v.fx_updated_at = new Date().toISOString()
     }
+    // Rates mean "units per 1 base": with another base the stored ones are converted, or dropped when that is not possible.
+    let fx: 'converted' | 'cleared' | undefined
+    if (v.base_currency !== undefined && v.fx_rates === undefined) {
+      const old = await getCommerceSettings(c.ownerId, db)
+      if (old.base_currency !== v.base_currency && Object.keys(old.fx_rates).length) {
+        const rates = rebaseRates(old.fx_rates, old.base_currency, String(v.base_currency))
+        fx = rates ? 'converted' : 'cleared'
+        v.fx_rates = rates || {}
+        if (!rates) v.fx_updated_at = null
+      }
+    }
 
     if (b.status_notifications !== undefined) {
       const src = b.status_notifications && typeof b.status_notifications === 'object' ? b.status_notifications as Record<string, any> : {}
@@ -106,6 +118,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { error } = await db.from('commerce_settings').upsert({ user_id: c.ownerId, ...v, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
     if (error) throw error
     const s = await getCommerceSettings(c.ownerId, db)
-    return res.status(200).json({ settings: publicSettings(s), template_kinds: TEMPLATE_KINDS })
+    return res.status(200).json({ settings: publicSettings(s), template_kinds: TEMPLATE_KINDS, ...(fx ? { fx } : {}) })
   } catch (e) { return sendError(res, e, 'settings') }
 }

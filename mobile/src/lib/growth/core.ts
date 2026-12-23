@@ -21,6 +21,8 @@ export const quoteDecided = (s: string) => s === 'accepted' || s === 'declined'
 export interface QuoteLine { name: string; qty: number; unit_price: number }
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
+/** Three decimals, for the currencies that have them; the server rounds to the quote's currency. */
+const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000
 
 /** Parses a typed amount ("1,250.5" or "١٢٥") into a number; NaN when it is not one. */
 export function parseAmount(v: string): number {
@@ -40,9 +42,9 @@ export function quoteLines(lines: { name: string; qty: string; price: string }[]
     const qty = l.qty.trim() ? parseAmount(l.qty) : 1
     const price = parseAmount(l.price)
     if (!name || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) { invalid++; continue }
-    items.push({ name: name.slice(0, 200), qty, unit_price: round2(price) })
+    items.push({ name: name.slice(0, 200), qty, unit_price: round3(price) })
   }
-  return { items, total: round2(items.reduce((s, i) => s + i.qty * i.unit_price, 0)), invalid }
+  return { items, total: round3(items.reduce((s, i) => s + i.qty * i.unit_price, 0)), invalid }
 }
 
 /** Digits of a phone number (the server keeps digits only). */

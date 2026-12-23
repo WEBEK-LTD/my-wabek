@@ -16,7 +16,7 @@ export interface QuoteFull extends QuoteListRow {
   language: 'en' | 'ar' | 'fr' | 'tr'; items: Array<{ name: string; description: string; qty: number; unit_price: number; discount_pct: number; tax_pct: number; net: number }>
   discount_type: 'none' | 'percent' | 'fixed'; discount_value: number; subtotal: number; discount_total: number; tax_total: number
   terms: string | null; notes: string | null; accept_action: 'none' | 'create_order' | 'win_deal'; public_token: string
-  decision_name: string | null; decline_reason: string | null
+  decision_name: string | null; decline_reason: string | null; accept_error?: string | null
 }
 
 export const STATUS_TONE: Record<QuoteStatus, Tone> = {

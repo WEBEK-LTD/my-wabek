@@ -4,9 +4,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { v1Commerce, publicOrder } from '@/lib/commerce/v1'
-import { createOrder, upsertExternalOrder, sendOrderSummary, getOrder } from '@/lib/commerce/orders'
+import { createOrder, findExternalOrder, upsertExternalOrder, sendOrderSummary, getOrder } from '@/lib/commerce/orders'
 import { orderLimitReached, ORDER_LIMIT_ERROR } from '@/lib/commerce/access'
 import { ORDER_STATUSES, SOURCE_RE } from '@/lib/commerce/constants'
+import { approvalHold } from '@/lib/commerce/status'
 import { body as readBody, page, q, isUuid, sendError } from '@/lib/commerce/api'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -29,21 +30,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const b = readBody(req)
-    if (await orderLimitReached(c.userId, c.access)) return res.status(403).json(ORDER_LIMIT_ERROR(c.access.maxOrdersMonth))
     const items = Array.isArray(b.items) ? b.items : []
+    const overLimit = async () => {
+      if (!(await orderLimitReached(c.userId, c.access))) return false
+      res.status(403).json(ORDER_LIMIT_ERROR(c.access.maxOrdersMonth))
+      return true
+    }
     // Store orders (connectors): idempotent on source + external_id.
     if (b.external_id) {
       const source = String(b.source || '').toLowerCase()
       if (!SOURCE_RE.test(source) || ['manual', 'chat', 'api'].includes(source)) return res.status(400).json({ error: 'source required with external_id (your store name, e.g. "salla")', code: 'invalid_source' })
+      // The plan's limit is for new orders: one that is already here can always be updated.
+      if (!(await findExternalOrder(c.userId, source, String(b.external_id).slice(0, 200))) && await overLimit()) return
       const r = await upsertExternalOrder(c.userId, source, {
         external_id: String(b.external_id), customer_phone: String(b.customer_phone || ''), customer_name: b.customer_name || null,
         currency: b.currency, status: b.status, payment_status: b.payment_status, delivery_fee: b.delivery_fee, discount_total: b.discount_total,
         address: b.address || null, notes: b.notes || null,
         items: items.map((i: any) => ({ external_product_id: i.external_product_id ? String(i.external_product_id) : undefined, name: String(i.name || ''), sku: i.sku || null, unit_price: Number(i.unit_price) || 0, quantity: Number(i.quantity) || 1 })),
-      })
+      }, { notify: b.notify === true })
       const full = await getOrder(db, c.userId, r.order.id)
-      return res.status(r.created ? 201 : 200).json({ order: publicOrder(r.order, full?.items), created: r.created })
+      return res.status(r.created ? 201 : 200).json({ order: publicOrder(r.order, full?.items), created: r.created, warnings: r.warnings })
     }
+    if (await overLimit()) return
     // Catalog items by product id, SKU or external id.
     const skus = items.filter((i: any) => !i.product_id && (i.sku || i.external_id)).map((i: any) => String(i.sku || i.external_id))
     const bySku = new Map<string, string>()
@@ -65,7 +73,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       address: b.address && typeof b.address === 'object' ? b.address : null, deliveryFee: b.delivery_fee ?? null,
       source: 'api', priceListsAllowed: c.access.priceLists, canApprove: false, awaitAddress: b.ask_location === true,
     })
-    if (b.send_summary === true) await sendOrderSummary(c.userId, r.order.id)
+    const hold = approvalHold(r.order)
+    if (hold) r.warnings.push(hold)
+    else if (b.send_summary === true) await sendOrderSummary(c.userId, r.order.id)
     return res.status(201).json({ order: publicOrder(r.order, r.items), warnings: r.warnings })
   } catch (e) { return sendError(res, e, 'v1 orders') }
 }

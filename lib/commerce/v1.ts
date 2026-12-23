@@ -33,7 +33,7 @@ export async function v1Commerce(req: NextApiRequest, res: NextApiResponse, opts
 /** Order as returned by the public API (no internal columns). */
 export function publicOrder(o: Record<string, any>, items?: Record<string, any>[]) {
   return {
-    id: o.id, number: o.number, status: o.status, payment_status: o.payment_status, payment_method: o.payment_method,
+    id: o.id, number: o.number, status: o.status, payment_status: o.payment_status, approval_status: o.approval_status, payment_method: o.payment_method,
     payment_reference: o.payment_reference, customer: { phone: o.customer_phone, name: o.customer_name, contact_id: o.contact_id },
     currency: o.currency, exchange_rate: Number(o.exchange_rate), base_currency: o.base_currency,
     subtotal: Number(o.subtotal), discount_pct: Number(o.discount_pct), discount_total: Number(o.discount_total),

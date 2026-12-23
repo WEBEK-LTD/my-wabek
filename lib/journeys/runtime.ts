@@ -416,8 +416,11 @@ async function pollOne(db: DB, j: JourneyRow): Promise<number> {
     }
   }
   if (j.trigger_type === 'trigger.order_paid') {
-    const { data: orders } = await db.from('commerce_orders').select('id, number, total, currency, contact_id, customer_phone, paid_at')
-      .eq('user_id', j.user_id).gt('paid_at', cursor).lte('paid_at', nowIso).limit(200)
+    const paidOrders = () => db.from('commerce_orders').select('id, number, total, currency, contact_id, customer_phone, paid_at')
+      .eq('user_id', j.user_id).gt('paid_at', cursor).lte('paid_at', nowIso)
+    // Not the orders a store sent without asking for messages (migration 464).
+    let { data: orders, error } = await paidOrders().eq('quiet', false).limit(200)
+    if (isMissingDbObject(error)) ({ data: orders } = await paidOrders().limit(200))
     for (const o of orders || []) {
       if (Number(cfg.min_total) > 0 && Number(o.total) < Number(cfg.min_total)) continue
       const c = await loadContact(db, j.user_id, { contactId: o.contact_id as string | null, phone: o.customer_phone as string | null })

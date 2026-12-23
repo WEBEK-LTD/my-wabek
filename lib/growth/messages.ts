@@ -24,6 +24,12 @@ export const DEFAULT_TEXTS = {
     fr: 'Le devis {{number}} a été accepté par {{name}} ({{total}}).',
     tr: '{{number}} numaralı teklif {{name}} tarafından onaylandı ({{total}}).',
   },
+  quote_accept_failed_owner: {
+    en: 'The order could not be created or the deal updated automatically. Open the quote in WABEK to finish it.',
+    ar: 'تعذّر إنشاء الطلب أو تحديث الصفقة تلقائيًا. افتح عرض السعر في WABEK لإكمال ذلك.',
+    fr: 'La création de la commande ou la mise à jour de l’affaire a échoué. Ouvrez le devis dans WABEK pour terminer.',
+    tr: 'Sipariş oluşturulamadı veya fırsat güncellenemedi. Tamamlamak için teklifi WABEK’te açın.',
+  },
   loyalty_balance: {
     en: 'Hello {{name}}, you have {{points}} points.\nReply REWARDS to see what you can get with them.',
     ar: 'مرحبًا {{name}}، رصيدك {{points}} نقطة.\nأرسل «مكافآت» لعرض ما يمكنك الحصول عليه بنقاطك.',

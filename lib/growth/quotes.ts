@@ -1,8 +1,10 @@
 // Quotes (roadmap #56) — database side.
 import { supabaseAdmin } from '@/lib/supabase'
 import { digits, randomCode } from './core/loyalty-core'
-import { computeQuoteTotals, formatMoney, formatQuoteNumber, liveStatus, type DiscountType } from './core/quote-math'
-export { formatMoney }
+import { computeQuoteTotals, formatQuoteNumber, liveStatus, type DiscountType } from './core/quote-math'
+import { formatMoney } from '@/lib/commerce/money'
+import { insertCodedNotification } from '@/lib/notification-codes'
+import { teamAudience } from '@/lib/team-recipients'
 import { firstName, renderTemplate } from './core/text'
 import { createOrderFromQuote, markDealWon } from './adapters'
 import { isGrowthLang, textFor, type GrowthLang } from './messages'
@@ -22,7 +24,9 @@ export interface QuoteRow {
   status: 'draft' | 'sent' | 'viewed' | 'accepted' | 'declined' | 'expired'; accept_action: 'none' | 'create_order' | 'win_deal'
   public_token: string; sent_at: string | null; first_viewed_at: string | null; last_viewed_at: string | null
   view_count: number; view_seconds: number; accepted_at: string | null; declined_at: string | null
-  decision_name: string | null; decline_reason: string | null; created_at: string; updated_at: string
+  decision_name: string | null; decline_reason: string | null; created_by: string | null; created_at: string; updated_at: string
+  /** Why accepting the quote did not create the order / win the deal; null = it did. */
+  accept_error?: string | null
 }
 
 export const quoteLink = (token: string) => `${publicBaseUrl()}/q/${token}`
@@ -33,8 +37,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Validated editable fields of a quote (create / update body). */
 export function quoteFields(body: Record<string, unknown>, settings: GrowthSettings) {
   const discountType: DiscountType = body.discount_type === 'percent' || body.discount_type === 'fixed' ? body.discount_type : 'none'
-  const totals = computeQuoteTotals(body.items, discountType, body.discount_value)
-  const currency = s(body.currency, 3).toUpperCase()
+  const code = s(body.currency, 3).toUpperCase()
+  const currency = /^[A-Z]{3}$/.test(code) ? code : settings.quotes.currency
+  const totals = computeQuoteTotals(body.items, discountType, body.discount_value, currency)
   const valid = s(body.valid_until, 10)
   const lang = s(body.language, 2)
   return {
@@ -46,7 +51,7 @@ export function quoteFields(body: Record<string, unknown>, settings: GrowthSetti
     customer_email: s(body.customer_email, 200) || null,
     customer_company: s(body.customer_company, 160) || null,
     language: isGrowthLang(lang) ? lang : settings.messaging.default_language,
-    currency: /^[A-Z]{3}$/.test(currency) ? currency : settings.quotes.currency,
+    currency,
     items: totals.items,
     discount_type: discountType,
     discount_value: discountType === 'none' ? 0 : Math.max(0, Number(body.discount_value) || 0),
@@ -161,6 +166,52 @@ export async function recordView(q: QuoteRow, p: { viewId?: string | null; secon
   return view?.id || null
 }
 
+/**
+ * What accepting the quote sets off: its order, or its deal marked won. What
+ * did not work is kept on the quote, where the editor shows it. Running it
+ * again never makes a second order.
+ */
+export async function runAcceptAction(q: QuoteRow): Promise<{ action: string; error: string | null }> {
+  let action = 'none'
+  let error: string | null = null
+  if (q.accept_action === 'win_deal') {
+    if (!q.deal_id) error = 'no_deal'
+    else {
+      const r = await markDealWon({ userId: q.user_id, dealId: q.deal_id, amount: q.total, currency: q.currency, quoteId: q.id })
+      action = r.ok ? 'deal_won' : `deal_${r.reason}`
+      if (!r.ok) error = 'deal_failed'
+    }
+  } else if (q.accept_action === 'create_order') {
+    const r = await createOrderFromQuote({
+      userId: q.user_id, quoteId: q.id, number: q.number, contactId: q.contact_id,
+      customer: { name: q.customer_name || '', phone: q.customer_phone || '', email: q.customer_email || '' },
+      currency: q.currency, language: q.language, items: q.items.map(i => ({ name: i.name, qty: i.qty, unit_price: i.unit_price, net: i.net, tax_pct: i.tax_pct })),
+      discount_total: q.discount_total, tax_total: q.tax_total,
+    })
+    action = r.ok ? 'order_created' : `order_${r.reason}`
+    if (r.ok && r.id) await db().from('quotes').update({ order_id: r.id }).eq('id', q.id)
+    if (!r.ok) {
+      error = r.code || 'order_failed'
+      console.error('[growth/quotes] order from quote:', r.error)
+    }
+  }
+  if (error !== (q.accept_error ?? null)) await db().from('quotes').update({ accept_error: error }).eq('id', q.id)
+  return { action, error }
+}
+
+/** Bell for the owner and the member who made the quote. */
+async function tellAcceptFailed(q: QuoteRow): Promise<void> {
+  const to = new Set([q.user_id])
+  if (q.created_by && q.created_by !== q.user_id) (await teamAudience(q.user_id, 'growth', null, [q.created_by]).catch(() => null))?.allowed.forEach(id => to.add(id))
+  const params = { number: q.number, name: q.customer_name || q.customer_phone || '', total: formatMoney(q.total, q.currency, 'en') }
+  for (const userId of to) {
+    await insertCodedNotification({
+      userId, type: 'warning', code: 'quote_accept_failed', params, title: `Quote ${q.number}: action needed`,
+      body: `${params.name} accepted it (${params.total}), but the order could not be created or the deal updated. Open the quote to finish it.`, link: `/dashboard/quotes/${q.id}`,
+    })
+  }
+}
+
 /** Customer decision on the public page. Accept runs the quote's accept action through the adapters. */
 export async function decideQuote(q: QuoteRow, p: { decision: 'accept' | 'decline'; name?: string; reason?: string }): Promise<{ ok: boolean; code?: string; action?: string }> {
   const live = withLiveStatus(q)
@@ -175,19 +226,9 @@ export async function decideQuote(q: QuoteRow, p: { decision: 'accept' | 'declin
   if (!claimed) return { ok: false, code: 'already_decided' }
   if (p.decision === 'decline') return { ok: true }
 
-  let action = 'none'
-  if (q.accept_action === 'win_deal' && q.deal_id) {
-    const r = await markDealWon({ userId: q.user_id, dealId: q.deal_id, amount: q.total, currency: q.currency, quoteId: q.id })
-    action = r.ok ? 'deal_won' : `deal_${r.reason}`
-  } else if (q.accept_action === 'create_order') {
-    const r = await createOrderFromQuote({
-      userId: q.user_id, quoteId: q.id, number: q.number, contactId: q.contact_id,
-      customer: { name: q.customer_name || '', phone: q.customer_phone || '', email: q.customer_email || '' },
-      currency: q.currency, language: q.language, items: q.items.map(i => ({ name: i.name, qty: i.qty, unit_price: i.unit_price, net: i.net, tax_pct: i.tax_pct })), discount_total: q.discount_total, total: q.total,
-    })
-    action = r.ok ? 'order_created' : `order_${r.reason}`
-    if (r.ok && r.id) await db().from('quotes').update({ order_id: r.id }).eq('id', q.id)
-  }
+  const { action, error } = await runAcceptAction(q)
+  const failed = !!error && error !== 'no_deal'
+  if (failed) await tellAcceptFailed(q)
 
   // Tell the account owner (on their own WhatsApp number, from the account's number).
   try {
@@ -198,7 +239,7 @@ export async function decideQuote(q: QuoteRow, p: { decision: 'accept' | 'declin
       if (phone.length >= 7) {
         const lang = isGrowthLang((owner as { language?: string } | null)?.language) ? (owner as { language: GrowthLang }).language : settings.messaging.default_language
         const text = renderTemplate(textFor('quote_accepted_owner', lang), { number: q.number, name: q.customer_name || q.customer_phone || '', total: formatMoney(q.total, q.currency, lang) })
-        await sendGrowthMessage({ userId: q.user_id, phone, text, settings, kind: 'quote_accepted_owner' })
+        await sendGrowthMessage({ userId: q.user_id, phone, text: failed ? `${text}\n${textFor('quote_accept_failed_owner', lang)}` : text, settings, kind: 'quote_accepted_owner' })
       }
     }
   } catch (e) { console.error('[growth/quotes] owner notice:', (e as Error)?.message) }

@@ -1,22 +1,29 @@
 // New order (dashboard / inbox): customer, items from the catalog or custom,
-// discount, delivery (zone fee or manual), notes; live totals with VAT.
-import React, { useEffect, useMemo, useState } from 'react'
+// discount, delivery (zone fee or manual), notes. Prices and totals come from
+// the server (the customer's price list, exchange rate, VAT, zone fee): what is
+// shown here is what the order will ask for.
+import React, { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { MinusIcon, PlusIcon, ShoppingBagIcon, TrashIcon, MapPinIcon } from '@heroicons/react/24/outline'
 import { Button, Checkbox, Field, Input, Modal, Select, Textarea, cn } from '@/components/ui'
+import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
-import { computeTotals } from '@/lib/commerce/money'
 import { CURRENCY_CODES } from '@/lib/commerce/constants'
 import messages from '@/locales/dashboard/commerce/orders'
 import common from '@/locales/dashboard/commerce/common'
 import { ProductPicker, type PickedProduct } from './ProductPicker'
-import { ProductThumb, apiErr, useMoney } from './shared'
+import { ProductThumb, apiCode, apiErr, moneyStep, useMoney } from './shared'
 
 interface Line { key: string; product_id: string | null; name: string; unit_price: string; quantity: number; currency: string; image_url?: string | null; max?: number | null }
 export interface OrderFormInitial { phone?: string; name?: string; contactId?: string | null; instanceId?: string | null }
 export interface CommerceSettingsLite { base_currency: string; vat_rate: number; prices_include_vat: boolean; discount_approval_pct: number }
+interface Preview {
+  currency: string; lines: Record<string, { unit_price: number; line_total: number }>
+  subtotal: number; discount_total: number; vat_total: number; delivery_fee: number; total: number
+  prices_include_vat: boolean; zone: { name: string } | null; approval_needed: boolean; warnings: string[]
+}
 
 export function useCommerceSettings(enabled = true) {
   return useQuery<{ settings: CommerceSettingsLite & Record<string, any> }>('commerce-settings', () => axios.get('/api/commerce/settings').then(r => r.data), { enabled, staleTime: 60_000 })
@@ -43,32 +50,35 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
   const [notes, setNotes] = useState('')
   const [sendSummary, setSendSummary] = useState(true)
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [quote, setQuote] = useState<{ zone: { name: string } | null; fee: number; has_zones: boolean } | null>(null)
 
   useEffect(() => {
     if (!open) return
     setPhone(initial?.phone || ''); setName(initial?.name || ''); setLines([]); setCurrency(''); setDiscount('')
-    setCity(''); setAddress(''); setFee(''); setNotes(''); setSendSummary(true); setErrors({}); setQuote(null)
+    setCity(''); setAddress(''); setFee(''); setNotes(''); setSendSummary(true); setErrors({})
   }, [open, initial?.phone, initial?.name])
 
   const cur = currency || lines[0]?.currency || s?.base_currency || 'USD'
-  const subtotalForQuote = lines.reduce((a, l) => a + (Number(l.unit_price) || 0) * l.quantity, 0)
+  const pricing = {
+    contact_id: initial?.contactId || null, currency: cur, discount_pct: Number(discount) || 0,
+    address: city || address ? { city: city || null, text: address || null } : null,
+    delivery_fee: fee === '' ? null : Number(fee),
+  }
+  const digits = phone.replace(/\D/g, '')
 
-  // Zone fee preview when a city / address is typed (debounced).
-  useEffect(() => {
-    if (!open || (!city.trim() && !address.trim())) { setQuote(null); return }
-    const id = setTimeout(() => {
-      axios.post('/api/commerce/zones/quote', { city: city || null, text: address || null, subtotal: subtotalForQuote, currency: cur })
-        .then(r => setQuote(r.data)).catch(() => setQuote(null))
-    }, 500)
-    return () => clearTimeout(id)
-  }, [open, city, address, subtotalForQuote, cur])
-
-  const feeValue = fee !== '' ? Number(fee) || 0 : quote?.fee || 0
-  const totals = useMemo(() => computeTotals({
-    lines: lines.map(l => ({ unitPrice: Number(l.unit_price) || 0, quantity: l.quantity })), currency: cur,
-    vatRate: s?.vat_rate || 0, pricesIncludeVat: s?.prices_include_vat !== false, discountPct: Number(discount) || 0, deliveryFee: feeValue,
-  }), [lines, cur, s?.vat_rate, s?.prices_include_vat, discount, feeValue])
+  // The server's totals for what is typed (debounced). An unfinished custom item counts with what it has so far.
+  const wanted = lines.length ? JSON.stringify({
+    ...pricing, customer_phone: digits.length >= 7 ? digits : '',
+    items: lines.map(l => ({ key: l.key, quantity: l.quantity, ...(l.product_id ? { product_id: l.product_id } : { name: l.name.trim() || '-', unit_price: Number(l.unit_price) || 0 }) })),
+  }) : ''
+  const [asked, setAsked] = useState('')
+  useEffect(() => { const id = setTimeout(() => setAsked(wanted), 400); return () => clearTimeout(id) }, [wanted])
+  const previewQ = useQuery<Preview>(['commerce-order-preview', asked], async () => {
+    const b = JSON.parse(asked) as { items: { key: string }[] }
+    const { data } = await axios.post('/api/commerce/orders/preview', b)
+    return { ...data, lines: Object.fromEntries(b.items.map((it, i) => [it.key, data.items[i]])) }
+  }, { enabled: open && !!wanted && !!asked, keepPreviousData: true, cacheTime: 0, retry: false, refetchOnWindowFocus: false })
+  const preview = wanted ? previewQ.data : undefined
+  const ready = asked === wanted && previewQ.isSuccess && !previewQ.isPreviousData && !previewQ.isFetching
 
   const addProduct = (p: PickedProduct) => setLines(ls => {
     const existing = ls.find(l => l.product_id === p.id)
@@ -79,36 +89,39 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
   const patch = (key: string, v: Partial<Line>) => setLines(ls => ls.map(l => (l.key === key ? { ...l, ...v } : l)))
 
   const create = useMutation(() => axios.post('/api/commerce/orders', {
-    customer_phone: phone, customer_name: name || null, contact_id: initial?.contactId || null, instance_id: initial?.instanceId || null,
-    currency: cur, discount_pct: Number(discount) || 0, notes: notes || null,
-    address: city || address ? { city: city || null, text: address || null } : null,
-    delivery_fee: fee === '' ? null : Number(fee),
+    ...pricing, customer_phone: phone, customer_name: name || null, instance_id: initial?.instanceId || null, notes: notes || null, expected_total: preview?.total,
     items: lines.map(l => (l.product_id ? { product_id: l.product_id, quantity: l.quantity } : { name: l.name, unit_price: Number(l.unit_price) || 0, quantity: l.quantity })),
   }).then(r => r.data), {
     onSuccess: async (d) => {
       const warn = (d.warnings || []) as string[]
-      toast.success(t('created', { number: d.order.number }))
+      const onHold = d.order.approval_status === 'pending'
+      toast.success(t(onHold ? 'created_on_hold' : 'created', { number: d.order.number }), onHold ? { duration: 8000 } : undefined)
       if (warn.includes('outside_delivery_zones')) toast(t('warn_outside_zones'))
       if (warn.includes('below_minimum_order')) toast(t('warn_below_min'))
       if (warn.includes('fx_rate_missing')) toast(t('warn_fx'))
-      if (sendSummary) {
+      if (sendSummary && !onHold) {
         await axios.post(`/api/commerce/orders/${d.order.id}/send`).catch(e => toast.error(apiErr(e, tc('error_generic'))))
       }
       qc.invalidateQueries('commerce-orders'); qc.invalidateQueries('commerce-access'); qc.invalidateQueries('commerce-customer')
       onCreated?.(d.order)
       onClose()
     },
-    onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
+    onError: (e) => {
+      if (apiCode(e) !== 'total_changed') { toast.error(apiErr(e, tc('error_generic'))); return }
+      const d = (e as { response: { data: { total: number; currency: string } } }).response.data
+      toast.error(t('f_total_changed', { total: money(d.total, d.currency) }))
+      previewQ.refetch()
+    },
   })
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const errs: Record<string, string> = {}
-    if (phone.replace(/\D/g, '').length < 7) errs.phone = t('f_phone_hint')
+    if (digits.length < 7) errs.phone = t('f_phone_hint')
     if (!lines.length) errs.items = t('f_no_items')
     if (lines.some(l => !l.product_id && (!l.name.trim() || !(Number(l.unit_price) >= 0) || l.unit_price === ''))) errs.items = t('f_item_name')
     setErrors(errs)
-    if (!Object.keys(errs).length) create.mutate()
+    if (!Object.keys(errs).length && ready) create.mutate()
   }
 
   const approvalPct = s?.discount_approval_pct || 0
@@ -117,7 +130,7 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
     <Modal open={open} onClose={onClose} size="xl" icon={ShoppingBagIcon} title={t('new_order')}
       footer={<>
         <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
-        <Button type="submit" form="commerce-order-form" loading={create.isLoading} icon={ShoppingBagIcon}>{t('f_create')}</Button>
+        <Button type="submit" form="commerce-order-form" loading={create.isLoading} disabled={!!wanted && !ready} icon={ShoppingBagIcon}>{t('f_create')}</Button>
       </>}>
       <form id="commerce-order-form" onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <div className="flex min-w-0 flex-col gap-5">
@@ -141,27 +154,32 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
               <p className="rounded-card border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{t('f_no_items')}</p>
             ) : (
               <ul className="divide-y divide-line-soft rounded-card border border-line">
-                {lines.map(l => (
-                  <li key={l.key} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                    <ProductThumb src={l.image_url} alt="" className="h-10 w-10" />
-                    <div className="min-w-[140px] flex-1">
-                      {l.product_id ? <p className="truncate text-sm font-medium text-ink">{l.name}</p> : (
-                        <Input size="sm" value={l.name} onChange={e => patch(l.key, { name: e.target.value })} placeholder={t('f_item_name')} aria-label={t('f_item_name')} />
+                {lines.map(l => {
+                  const priced = preview?.lines[l.key]
+                  const listed = money(l.unit_price, l.currency)
+                  const unit = priced ? money(priced.unit_price, preview!.currency) : listed
+                  return (
+                    <li key={l.key} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+                      <ProductThumb src={l.image_url} alt="" className="h-10 w-10" />
+                      <div className="min-w-[140px] flex-1">
+                        {l.product_id ? <p className="truncate text-sm font-medium text-ink">{l.name}</p> : (
+                          <Input size="sm" value={l.name} onChange={e => patch(l.key, { name: e.target.value })} placeholder={t('f_item_name')} aria-label={t('f_item_name')} />
+                        )}
+                        {l.product_id && <p className="tabular text-xs text-muted">{unit}{unit !== listed && ` · ${t('f_catalog_price', { price: listed })}`}</p>}
+                      </div>
+                      {!l.product_id && (
+                        <Input size="sm" type="number" min={0} step={moneyStep(cur)} dir="ltr" value={l.unit_price} onChange={e => patch(l.key, { unit_price: e.target.value })} wrapperClassName="w-28" aria-label={t('f_price')} placeholder={t('f_price')} />
                       )}
-                      {l.product_id && <p className="tabular text-xs text-muted">{money(l.unit_price, l.currency)}</p>}
-                    </div>
-                    {!l.product_id && (
-                      <Input size="sm" type="number" min={0} step="0.01" dir="ltr" value={l.unit_price} onChange={e => patch(l.key, { unit_price: e.target.value })} wrapperClassName="w-28" aria-label={t('f_price')} placeholder={t('f_price')} />
-                    )}
-                    <div className="inline-flex items-center rounded-full border border-line bg-surface-2">
-                      <Button size="icon-sm" variant="ghost" icon={MinusIcon} aria-label="−" disabled={l.quantity <= 1} onClick={() => patch(l.key, { quantity: Math.max(1, l.quantity - 1) })} />
-                      <span className="tabular w-8 text-center text-sm font-semibold text-ink" aria-label={t('f_qty')}>{fmtNumber(l.quantity)}</span>
-                      <Button size="icon-sm" variant="ghost" icon={PlusIcon} aria-label="+" disabled={l.max !== null && l.max !== undefined && l.quantity >= l.max} onClick={() => patch(l.key, { quantity: l.quantity + 1 })} />
-                    </div>
-                    <span className="tabular w-24 text-end text-sm font-semibold text-ink">{money((Number(l.unit_price) || 0) * l.quantity, cur)}</span>
-                    <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('remove')} onClick={() => setLines(ls => ls.filter(x => x.key !== l.key))} />
-                  </li>
-                ))}
+                      <div className="inline-flex items-center rounded-full border border-line bg-surface-2">
+                        <Button size="icon-sm" variant="ghost" icon={MinusIcon} aria-label="−" disabled={l.quantity <= 1} onClick={() => patch(l.key, { quantity: Math.max(1, l.quantity - 1) })} />
+                        <span className="tabular w-8 text-center text-sm font-semibold text-ink" aria-label={t('f_qty')}>{fmtNumber(l.quantity)}</span>
+                        <Button size="icon-sm" variant="ghost" icon={PlusIcon} aria-label="+" disabled={l.max !== null && l.max !== undefined && l.quantity >= l.max} onClick={() => patch(l.key, { quantity: l.quantity + 1 })} />
+                      </div>
+                      <span className="tabular w-24 text-end text-sm font-semibold text-ink">{priced ? money(priced.line_total, preview!.currency) : '…'}</span>
+                      <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('remove')} onClick={() => setLines(ls => ls.filter(x => x.key !== l.key))} />
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </section>
@@ -179,8 +197,8 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
             <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><MapPinIcon className="h-4 w-4 text-brand-ink" aria-hidden="true" />{t('f_delivery')}</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('f_city')}><Input value={city} onChange={e => setCity(e.target.value)} maxLength={120} /></Field>
-              <Field label={t('f_fee')} hint={fee === '' ? (quote?.zone ? `${t('f_fee_auto')}: ${quote.zone.name}` : quote?.has_zones && (city || address) ? t('warn_outside_zones') : t('f_fee_auto')) : undefined}>
-                <Input type="number" min={0} step="0.01" dir="ltr" value={fee} onChange={e => setFee(e.target.value)} placeholder={quote?.zone ? String(quote.fee) : '0'} />
+              <Field label={t('f_fee')} hint={fee === '' ? (preview?.zone ? `${t('f_fee_auto')}: ${preview.zone.name}` : preview?.warnings.includes('outside_delivery_zones') ? t('warn_outside_zones') : t('f_fee_auto')) : undefined}>
+                <Input type="number" min={0} step={moneyStep(cur)} dir="ltr" value={fee} onChange={e => setFee(e.target.value)} placeholder={preview?.zone ? String(preview.delivery_fee) : '0'} />
               </Field>
             </div>
             <Field label={t('f_address')}><Textarea rows={2} value={address} onChange={e => setAddress(e.target.value)} maxLength={500} /></Field>
@@ -192,9 +210,18 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
         <aside className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
           <div className="rounded-card border border-line bg-surface-2 p-4">
             <h3 className="mb-3 text-sm font-semibold text-ink">{t('f_summary')}</h3>
-            <TotalsList totals={totals} currency={cur} includeVat={s?.prices_include_vat !== false} />
+            {wanted && previewQ.isError ? (
+              <LoadError size="sm" title={t('f_preview_failed')} description={apiErr(previewQ.error, tc('error_generic'))} onRetry={() => previewQ.refetch()} />
+            ) : (
+              <div className={cn('transition-opacity', wanted && !ready && 'opacity-50')} aria-busy={!!wanted && !ready}>
+                <TotalsList currency={preview?.currency || cur} includeVat={preview?.prices_include_vat !== false}
+                  totals={{ subtotal: preview?.subtotal || 0, discountTotal: preview?.discount_total || 0, vatTotal: preview?.vat_total || 0, deliveryFee: preview?.delivery_fee || 0, total: preview?.total || 0 }} />
+              </div>
+            )}
           </div>
-          <Checkbox label={t('f_send_summary')} checked={sendSummary} onChange={e => setSendSummary(e.target.checked)} />
+          {preview?.approval_needed
+            ? <p className="rounded-xl bg-warning-bg px-3 py-2 text-xs leading-relaxed text-warning" role="status">{t('f_needs_approval')}</p>
+            : <Checkbox label={t('f_send_summary')} checked={sendSummary} onChange={e => setSendSummary(e.target.checked)} />}
         </aside>
       </form>
     </Modal>
