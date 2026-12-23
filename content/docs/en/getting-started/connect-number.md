@@ -82,6 +82,8 @@ When WABEK registers a number, it sets a two-step verification PIN. The account 
 
 > **Note:** The QR code is valid for a short time. If it expires, click **Show QR Code** or **Reconnect** to generate a new one.
 
+A phone can be linked once. If the code is scanned by a phone that is already connected, the dialog says so and nothing changes: to add another number, scan with the phone of that number. If the same number is in your account but offline, the new link takes its place, with its conversations and settings.
+
 ### Keeping the session alive
 
 - Keep the phone online and do not log out of linked devices.
@@ -91,7 +93,7 @@ When WABEK registers a number, it sets a two-step verification PIN. The account 
 
 ## Number of numbers
 
-How many numbers you can connect depends on your plan. When you reach the limit you see a message asking you to upgrade; numbers already connected are not affected. See [Plans and limits](/docs/getting-started/plans-limits).
+How many numbers you can connect depends on your plan. When you reach the limit you see a message asking you to upgrade; numbers already connected are not affected. A QR code that nobody has scanned does not count. See [Plans and limits](/docs/getting-started/plans-limits).
 
 ## Remove a number
 

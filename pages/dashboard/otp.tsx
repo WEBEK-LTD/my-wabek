@@ -199,7 +199,8 @@ function minutesLabel(n: number, t: T): string {
 export default function OTPPage() {
   const { t } = useT(messages)
   // Sending a test code is a send: view-only members read the docs only.
-  const canEdit = usePermissions().can('campaigns', 'edit')
+  const { can, isPlatformAdmin } = usePermissions()
+  const canEdit = can('campaigns', 'edit')
   // The default API key is fetched on demand (owner-only), not from the user object.
   const { data: defaultKeyData, isLoading: keyLoading } = useQuery<{ api_key: string | null }>('default-api-key',
     () => axios.get('/api/settings/default-api-key').then(r => r.data), { retry: false, staleTime: Infinity })
@@ -376,7 +377,7 @@ export default function OTPPage() {
                   </div>
                 ))}
               </dl>
-              <p className="mt-3 text-xs text-muted">{rich(t('expiry_note'), { env: <code dir="ltr" className="rounded bg-surface-3 px-1 font-mono">OTP_EXPIRY_MINUTES</code> })}</p>
+              {isPlatformAdmin && <p className="mt-3 text-xs text-muted">{rich(t('expiry_note'), { env: <code dir="ltr" className="rounded bg-surface-3 px-1 font-mono">OTP_EXPIRY_MINUTES</code> })}</p>}
             </Card>
           </div>
         </div>

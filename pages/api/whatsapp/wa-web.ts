@@ -3,13 +3,19 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
 import { callWAServer, isValidInstanceId } from '@/lib/wa-web'
-import { disconnectWAWeb, markWebConnected, requestWebQr, syncWebNumber } from '@/lib/wa-web-state'
+import { disconnectWAWeb, markWebConnected, removeUnlinkedNumber, requestWebQr, syncWebNumber, type LinkRefusal } from '@/lib/wa-web-state'
 import { removeNumber } from '@/lib/number-removal'
-import { getAllowedInstances, memberMayUseInstance } from '@/lib/inbox-access'
+import { grantNewNumber, memberMayUseInstance } from '@/lib/inbox-access'
 import { v4 as uuidv4 } from 'uuid'
 
-const PUBLIC_COLUMNS = 'id, user_id, status, qr_code, phone_number, display_name, instance_type, type'
+const PUBLIC_COLUMNS = 'id, user_id, status, qr_code, phone_number, display_name, instance_type, type, link_refused'
 const STALE_PENDING_MS = 30 * 60 * 1000
+/** Codes one account can have open: each one is a connection on the QR server. */
+const MAX_OPEN_CODES = 5
+
+/** English text for clients without their own for the code. */
+const refusalText = (r: LinkRefusal) => r.code === 'already_connected' ? `This phone is already connected as "${r.name}".`
+  : r.code === 'plan_limit' ? 'Your plan allows no more WhatsApp numbers.' : 'This phone is already connected to another WABEK account.'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'instances')
@@ -34,40 +40,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return data
   }
 
-  /** A member limited to some numbers keeps access to the number they just created. */
-  const grantCreator = async (id: string) => {
-    if (!user.actualUserId) return
-    const allowed = await getAllowedInstances(db, user.actualUserId, user.userId)
-    if (allowed) await db.from('team_member_instances').insert({ member_user_id: user.actualUserId, instance_id: id })
-  }
+  const removeUnlinked = (id: string) => removeUnlinkedNumber({ ownerId: user.userId, instanceId: id, byUserId: user.actualUserId || user.userId })
 
-  /**
-   * Drop a never-linked WA Web row (phone still 'pending') and its server
-   * session. The phone may have accepted the code a moment ago: the server is
-   * asked first, and without its answer the row stays.
-   */
-  const removeUnlinked = async (id: string): Promise<boolean> => {
-    if (WA_SERVER) {
-      const live = await syncWebNumber(id)
-      if (!live || live.connected || live.linked) return false
-    }
-    return !!(await removeNumber({ ownerId: user.userId, instanceId: id, byUserId: user.actualUserId || user.userId }))
-  }
-
-  /**
-   * QR / pairing attempts that were never completed must not keep counting
-   * against the plan's number limit: rows still waiting for a scan after
-   * STALE_PENDING_MS are removed before a new number is created.
-   */
+  /** Before a new code: those nobody scanned within STALE_PENDING_MS go, and the oldest when too many are open. */
   const cleanupStalePending = async () => {
     try {
-      const cutoff = new Date(Date.now() - STALE_PENDING_MS).toISOString()
-      const { data: stale } = await db.from('whatsapp_instances').select('id')
+      const cutoff = Date.now() - STALE_PENDING_MS
+      const { data: open } = await db.from('whatsapp_instances').select('id, created_at')
         .eq('user_id', user.userId).eq('instance_type', 'wa_web').eq('phone_number', 'pending')
         .in('status', ['qr_pending', 'initializing', 'pending', 'disconnected'])
-        .lt('created_at', cutoff)
+        .order('created_at', { ascending: false })
         .limit(20)
-      await Promise.all((stale || []).map(r => removeUnlinked(r.id as string)))
+      const stale = (open || []).filter((r, i) => i >= MAX_OPEN_CODES - 1 || Date.parse(r.created_at) < cutoff)
+      await Promise.all(stale.map(r => removeUnlinked(r.id as string)))
     } catch (e) {
       console.error('[wa-web] stale cleanup failed:', e instanceof Error ? e.message : e)
     }
@@ -86,6 +71,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const fresh = await syncWebNumber(instance.id)
       if (fresh?.connected) {
         return res.status(200).json({ instanceId: instance.id, status: 'connected', qrCode: null, phoneNumber: fresh.phoneNumber || instance.phone_number, displayName: instance.display_name })
+      }
+      // The phone that scanned the code was not accepted: the next step is a new code.
+      const refused = fresh?.refused || (!fresh?.linked && !fresh?.qrCode ? instance.link_refused as LinkRefusal | null : null)
+      if (refused) {
+        return res.status(200).json({ instanceId: instance.id, status: 'disconnected', qrCode: null, expired: true, refused, error: refusalText(refused), phoneNumber: instance.phone_number, displayName: instance.display_name })
       }
       if (fresh?.qrCode) {
         return res.status(200).json({ instanceId: instance.id, status: 'qr_pending', qrCode: fresh.qrCode, phoneNumber: instance.phone_number, displayName: instance.display_name })
@@ -130,7 +120,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
 
       // Plan limit applies to CREATING instances only (existing ones keep working).
-      // Abandoned QR attempts older than 30 minutes are cleared first.
       await cleanupStalePending()
       const limit = await checkInstanceCreateAllowed(user.userId)
       if (!limit.allowed) return res.status(403).json({ error: limit.error, code: 'PLAN_LIMIT' })
@@ -152,7 +141,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         console.error('[wa-web] create instance failed:', error.message)
         return res.status(500).json({ error: 'Failed to create instance' })
       }
-      await grantCreator(newId)
+      await grantNewNumber(db, user, newId)
 
       // Request QR from Railway server
       try {
@@ -193,6 +182,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const r = await requestWebQr(instance.id, user.userId, req.body?.fresh === true)
         return res.status(200).json({
           instanceId: instance.id, qrCode: r.qrCode, connected: r.connected, phoneNumber: r.phoneNumber, status: r.status, reconnecting: r.linked && !r.connected,
+          ...(r.refused ? { refused: r.refused, expired: true } : {}),
         })
       } catch (err) {
         console.error('[wa-web] request_qr failed:', err instanceof Error ? err.message : err)
@@ -232,18 +222,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           return res.status(500).json({ error: 'Failed to create instance' })
         }
         instance = data
-        await grantCreator(data.id)
+        await grantNewNumber(db, user, data.id)
         created = true
       }
 
       try {
         const r = await callWAServer(`/instance/${instance.id}/pair`, { phone: digits }) as { pairingCode?: string; connected?: boolean; phoneNumber?: string; expiresIn?: number }
         if (r?.connected) {
-          await markWebConnected(instance.id, r)
+          const refused = await markWebConnected(instance.id, r)
+          if (refused) return res.status(409).json({ error: refusalText(refused), code: `link_${refused.code}`, refused })
           return res.status(200).json({ instance, status: 'connected', phoneNumber: r.phoneNumber })
         }
         if (!r?.pairingCode) throw new Error('no pairing code')
-        await db.from('whatsapp_instances').update({ status: 'qr_pending', qr_code: null }).eq('id', instance.id).eq('user_id', user.userId)
+        await db.from('whatsapp_instances').update({ status: 'qr_pending', qr_code: null, link_refused: null }).eq('id', instance.id).eq('user_id', user.userId)
         return res.status(created ? 201 : 200).json({ instance, pairingCode: r.pairingCode, expiresIn: r.expiresIn || 60, status: 'pairing' })
       } catch (err) {
         console.error('[wa-web] pair failed:', err instanceof Error ? err.message : err)

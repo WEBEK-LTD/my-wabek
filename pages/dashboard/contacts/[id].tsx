@@ -31,6 +31,7 @@ import ContactCrmSection from '@/components/crm-support/ContactCrmSection'
 import { usePauseReason } from '@/components/ai-crm/shared'
 import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
 import { cleanEmail, isEmail } from '@/lib/contact-input'
+import { ConnectNumberButton } from '@/components/numbers/ConnectNumberButton'
 
 type Key = keyof typeof dict.en
 const TYPE_LABELS: Record<string, Key> = {
@@ -462,7 +463,7 @@ export default function ContactDetailPage() {
                 subtitle={connectedInstance ? t('quick_from', { name: connectedInstance.display_name || connectedInstance.phone_number }) : undefined} />
               <div className="mt-4">
                 {!connectedInstance ? (
-                  <Notice tone="warning" action={<Button size="sm" variant="secondary" href="/dashboard/instances">{t('connect_number')}</Button>}>{t('no_number')}</Notice>
+                  <Notice tone="warning" action={<ConnectNumberButton variant="secondary">{t('connect_number')}</ConnectNumberButton>}>{t('no_number')}</Notice>
                 ) : contact.is_blocked ? (
                   <p className="text-sm text-muted">{t('cant_blocked')}</p>
                 ) : contact.opted_out ? (

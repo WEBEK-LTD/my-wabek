@@ -26,13 +26,13 @@ export async function handleWaGroupInbound(instanceId: string, data: Record<stri
   const ownerId = inst.user_id as string
   if (!(await getChPlan(ownerId)).features.allow_wa_groups) return
 
-  const found = await db.from('wa_groups').select('id, inbox_enabled, unread, subject, last_message_at')
+  const found = await db.from('wa_groups').select('id, inbox_enabled')
     .eq('instance_id', instanceId).eq('jid', msg.groupJid).maybeSingle()
   if (found.error) {
     if (isMissingDbObject(found.error)) return
     throw found.error
   }
-  type G = { id: string; inbox_enabled: boolean; unread: number; subject: string | null; last_message_at: string | null }
+  type G = { id: string; inbox_enabled: boolean }
   let group = found.data as G | null
   if (!group) {
     // First message of a group we have not synced yet: best-effort subject (3 s at most).
@@ -41,7 +41,7 @@ export async function handleWaGroupInbound(instanceId: string, data: Record<stri
     const ins = await db.from('wa_groups').upsert({
       user_id: ownerId, instance_id: instanceId, jid: msg.groupJid, subject: g?.subject || null, description: g?.description || null,
       size: g?.size || 0, is_admin: g?.isAdmin || false, announce: g?.announce || false, synced_at: g ? new Date().toISOString() : null,
-    }, { onConflict: 'instance_id,jid' }).select('id, inbox_enabled, unread, subject, last_message_at').single()
+    }, { onConflict: 'instance_id,jid' }).select('id, inbox_enabled').single()
     if (ins.error) throw ins.error
     group = ins.data as unknown as G
   }
@@ -63,15 +63,16 @@ export async function handleWaGroupInbound(instanceId: string, data: Record<stri
     if (insErr.code === '23505') return // redelivery
     throw insErr
   }
-  // A message that arrived late does not replace a newer one in the list.
-  const newest = !group.last_message_at || Date.parse(msg.at) >= Date.parse(group.last_message_at)
-  await db.from('wa_groups').update({
-    unread: (group.unread || 0) + 1, updated_at: new Date().toISOString(),
-    ...(newest ? {
-      last_message_at: msg.at,
-      last_message_preview: preview(msg.text, msg.type, msg.senderName || (msg.senderPhone ? `+${msg.senderPhone}` : null)),
-    } : {}),
-  }).eq('id', group.id)
+  const { error: bumpErr } = await db.rpc('wa_group_bump', {
+    p_group: group.id, p_at: msg.at, p_preview: preview(msg.text, msg.type, msg.senderName || (msg.senderPhone ? `+${msg.senderPhone}` : null)),
+  })
+  if (bumpErr) console.error('[wa-groups] unread counter:', bumpErr.message)
+}
+
+/** WhatsApp refused a message after the QR server had taken it. Nothing happens when it was not a group message. */
+export async function failWaGroupMessage(instanceId: string, messageId: string): Promise<void> {
+  const { error } = await supabaseAdmin().rpc('wa_group_message_failed', { p_instance: instanceId, p_message_id: messageId })
+  if (error && !isMissingDbObject(error)) throw error
 }
 
 /** The sender changed an earlier message of the group. */

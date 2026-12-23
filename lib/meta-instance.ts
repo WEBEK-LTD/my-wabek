@@ -13,6 +13,7 @@ import { supabaseAdmin } from './supabase'
 import { GRAPH_BASE_URL, getPhoneNumberInfo, type PhoneNumberInfo } from './whatsapp'
 import { checkInstanceCreateAllowed } from './wa-smart-send'
 import { CLOUD_PROBLEMS, activateCloudNumber, checkWebhook, isWrongAccount, lookupProblem, problemText, wabaProblem, type CloudProblem, type CloudProblemCode } from './cloud-number'
+import { grantNewNumber, memberMayUseInstance } from './inbox-access'
 import { attachRemovedNumber } from './number-removal'
 import { notifyNumberRestored } from './notifications'
 import { isUnregistered } from './number-state'
@@ -78,7 +79,7 @@ export type SaveMetaInstanceResult =
   }
   | {
     ok: false; status: number; error: string
-    code: 'missing_phone' | 'meta_lookup_failed' | 'number_in_use' | 'PLAN_LIMIT' | 'save_failed' | CloudProblemCode
+    code: 'missing_phone' | 'meta_lookup_failed' | 'number_in_use' | 'number_not_yours' | 'PLAN_LIMIT' | 'save_failed' | CloudProblemCode
     /** meta_lookup_failed: what Meta said. */
     problem?: CloudProblem
   }
@@ -96,6 +97,8 @@ const inUse: SaveMetaInstanceResult = {
  */
 export async function saveMetaInstance(p: {
   userId: string
+  /** The team member who connects it, or nothing for the owner. */
+  actualUserId?: string
   token: string
   phoneNumberId?: string
   wabaId?: string
@@ -150,6 +153,9 @@ export async function saveMetaInstance(p: {
   if (findErr) return { ok: false, status: 500, code: 'save_failed', error: 'Failed to save the WhatsApp number' }
   if (sameNumber?.some(r => r.user_id !== p.userId)) return inUse
   const ownRow = sameNumber?.find(r => r.user_id === p.userId) || null
+  if (ownRow && !(await memberMayUseInstance(db, p, ownRow.id))) {
+    return { ok: false, status: 403, code: 'number_not_yours', error: 'This number is already connected in this account, but you have no access to it. Ask the account owner to give you access.' }
+  }
   if (!ownRow) {
     const limit = await checkInstanceCreateAllowed(p.userId)
     if (!limit.allowed) return { ok: false, status: 403, code: 'PLAN_LIMIT', error: limit.error || 'Plan limit reached' }
@@ -182,6 +188,8 @@ export async function saveMetaInstance(p: {
     console.error('[meta-instance] save failed:', error?.message)
     return { ok: false, status: 500, code: 'save_failed', error: 'Failed to save the WhatsApp number' }
   }
+
+  if (!ownRow) await grantNewNumber(db, p, saved.id)
 
   // The number is saved: what follows is kept on its row and shown on its card.
   const step = async (name: string, run: () => Promise<CloudProblem | null>): Promise<CloudProblem | null> => {

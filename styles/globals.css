@@ -103,8 +103,8 @@
 
 /* ── Base ──────────────────────────────────────────────────── */
 @layer base {
-  /* One-line names (dir="auto"): an Arabic name in an English page keeps its place beside the picture. */
-  :where(.truncate[dir='auto']) { text-align: -webkit-match-parent; text-align: match-parent; }
+  /* Names and short previews (dir="auto"): an Arabic name in an English page keeps its place beside the picture. */
+  :where(.truncate[dir='auto'], [class*='line-clamp-'][dir='auto']) { text-align: -webkit-match-parent; text-align: match-parent; }
 
   *, *::before, *::after { box-sizing: border-box; }
   html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }

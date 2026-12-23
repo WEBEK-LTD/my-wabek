@@ -29,6 +29,7 @@ import { estimateCampaignDurationMs } from '@/lib/campaign-throughput'
 import { emptyTemplateValues, freeTextParams, openPlaceholders } from '@/lib/campaign-text'
 import { monthStartInTz } from '@/lib/tz-dates'
 import { rich } from './rich'
+import { ConnectNumberButton } from '@/components/numbers/ConnectNumberButton'
 
 type AudienceMode = 'all' | 'segment' | 'tags'
 type MessageMode = 'text' | 'template'
@@ -409,7 +410,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
               </div>
               {!instLoading && instances.length === 0 && (
                 <Notice tone="warning" className="mt-4" title={t('no_number_title')}
-                  action={<Button size="sm" variant="secondary" href="/dashboard/instances" icon={DevicePhoneMobileIcon}>{t('connect_number')}</Button>}>
+                  action={<ConnectNumberButton variant="secondary" icon={DevicePhoneMobileIcon}>{t('connect_number')}</ConnectNumberButton>}>
                   {t('no_number_body')}
                 </Notice>
               )}

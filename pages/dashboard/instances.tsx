@@ -29,6 +29,7 @@ import { numberState } from '@/lib/number-state'
 const SERVER_CODES: Record<string, keyof typeof messages.en> = {
   plan_limit: 'oauth_plan_limit',
   number_in_use: 'numberInUse',
+  number_not_yours: 'numberNotYours',
   missing_phone: 'oauth_no_phone',
   meta_lookup_failed: 'oauth_no_phone',
   state_expired: 'oauth_invalid_state',
@@ -44,7 +45,9 @@ const SERVER_CODES: Record<string, keyof typeof messages.en> = {
 export default function InstancesPage() {
   const { t } = useT(messages)
   const problemText = useProblemText()
-  const { can, isOwner } = usePermissions()
+  const { can, isOwner, isPlatformAdmin } = usePermissions()
+  // What to set up, for the people who run the platform only.
+  const setup = (text: string, name: string) => (isPlatformAdmin ? `${text} (${name})` : text)
   const canEdit = can('numbers', 'edit')
   const qc = useQueryClient()
   const router = useRouter()
@@ -159,7 +162,7 @@ export default function InstancesPage() {
       })
 
     } catch (e: any) {
-      toast.error(e?.response?.data ? metaErrorText(e) : t('metaNotConfigured'))
+      toast.error(e?.response?.data ? metaErrorText(e) : setup(t('metaNotConfigured'), 'META_APP_ID'))
       setMetaLoading(false)
     }
   }
@@ -169,6 +172,8 @@ export default function InstancesPage() {
     const d = e?.response?.data || {}
     const code = String(d.code || '')
     const key = SERVER_CODES[code] || SERVER_CODES[code.toLowerCase()]
+    if (key === 'oauth_not_configured') return setup(t(key), 'META_APP_ID, META_APP_SECRET')
+    if (key === 'webNotConfigured') return setup(t(key), 'WA_WEB_SERVER_URL, WA_WEB_SERVER_SECRET')
     if (key) return t(key)
     if (e?.response?.status === 503) return t('waServerUnreachable')
     return fallback
@@ -223,7 +228,7 @@ export default function InstancesPage() {
           qrConnected(data.phoneNumber)
         } else {
           const none = !!data.expired || !!data.reconnecting
-          setQrInstance(prev => (prev ? { ...prev, status: data.status, expired: !!data.expired, reconnecting: !!data.reconnecting, qr_code: data.qrCode || (none ? null : prev.qr_code) } : prev))
+          setQrInstance(prev => (prev ? { ...prev, status: data.status, refused: data.refused || null, expired: !!data.expired, reconnecting: !!data.reconnecting, qr_code: data.qrCode || (none ? null : prev.qr_code) } : prev))
         }
       } catch (e) {
         if (e?.response?.status !== 404) return
@@ -287,7 +292,7 @@ export default function InstancesPage() {
       },
       onError: (e) => {
         if (e?.response?.data?.configured === false) {
-          toast.error(t('webNotConfigured'), { duration: 6000 })
+          toast.error(codeText(e, t('webNotConfigured')), { duration: 6000 })
         } else {
           toast.error(codeText(e, t('sessionError')), { duration: 5000 })
         }
@@ -302,8 +307,8 @@ export default function InstancesPage() {
       onSuccess: (res, { id, fresh }) => {
         const d = res.data
         if (d.connected) { qrConnected(d.phoneNumber); return }
-        setQrInstance(prev => (prev?.id === id ? { ...prev, qr_code: d.qrCode || null, expired: false, reconnecting: !!d.reconnecting } : prev))
-        if (fresh && d.qrCode) toast.success(t('qrRefreshed'))
+        setQrInstance(prev => (prev?.id === id ? { ...prev, qr_code: d.qrCode || null, refused: d.refused || null, expired: false, reconnecting: !!d.reconnecting } : prev))
+        if (fresh && d.qrCode && d.qrCode !== qrInstance?.qr_code) toast.success(t('qrRefreshed'))
       },
       onError: (e) => toast.error(codeText(e, t('qrRefreshFailed')), { duration: 6000 }),
     }

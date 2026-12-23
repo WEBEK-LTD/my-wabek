@@ -524,6 +524,8 @@ async function countUsage(db: ReturnType<typeof supabaseAdmin>, userId: string, 
     const { count } = await db.from('whatsapp_instances')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', userId)
+      // A QR code nobody has scanned yet is not a number.
+      .or('instance_type.is.null,instance_type.neq.wa_web,phone_number.neq.pending')
     if (count === null) throw new Error('instance count unavailable')
     return count
   }

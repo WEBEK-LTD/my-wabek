@@ -309,6 +309,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         console.log(`[message_status] id=${data.messageId} status=${newStatus} updated=${changedRow ? 1 : 0}`)
 
+        if (!rows?.length && newStatus === 'failed') await (await import('@/lib/wa-groups/inbound')).failWaGroupMessage(instanceId, data.messageId)
+
         if (changedRow && ['delivered', 'read', 'failed'].includes(newStatus)) {
           emit(changedRow.user_id, 'message_status', {
             message_id: data.messageId, id: changedRow.id, status: newStatus, to: data.to || data.remoteJid || null,

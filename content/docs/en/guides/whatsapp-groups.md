@@ -34,7 +34,7 @@ Press **Send to groups**, choose up to 50 groups, write the message and optional
 - a number sends at most **200 group messages a day** (sends and replies together). What is left continues the next day;
 - groups where only admins can post are offered only when your number is an admin there.
 
-You can stop a send that is still going from the **Sends** tab.
+A number works on one send at a time: a second one waits until the first has finished. If a message could not be delivered, the **Sends** tab says why. You can stop a send that is still going there too.
 
 ## Adding members to contacts
 

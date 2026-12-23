@@ -243,6 +243,13 @@ export async function checkInstanceCreateAllowed(userId: string): Promise<{ allo
   return { allowed: false, error: `Your plan allows ${r.limit} WhatsApp number(s). Upgrade your plan to add more.` }
 }
 
+/** The account has all the numbers its plan allows. false also when that cannot be checked right now. */
+export async function numberLimitReached(userId: string): Promise<boolean> {
+  if ((await accountState(userId)).admin) return false
+  const r = await checkPlanLimit(userId, 'instances')
+  return !r.allowed && r.limit > 0 && r.current >= r.limit
+}
+
 interface SmartSendParams {
   userId: string
   instanceId: string

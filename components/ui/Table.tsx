@@ -113,7 +113,7 @@ export interface Column<T> {
   className?: string
   headerClassName?: string
   /** Hide below this breakpoint. */
-  hideBelow?: 'sm' | 'md' | 'lg'
+  hideBelow?: 'sm' | 'md' | 'lg' | '2xl'
 }
 
 export interface DataTableProps<T> {
@@ -132,7 +132,7 @@ export interface DataTableProps<T> {
   className?: string
 }
 
-const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell' }
+const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', '2xl': 'hidden 2xl:table-cell' }
 
 export function DataTable<T>({ columns, rows, rowKey, loading, skeletonRows = 4, empty, onRowClick, minWidth, caption, dense, className }: DataTableProps<T>) {
   const list = rows || []

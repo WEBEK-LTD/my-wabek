@@ -29,6 +29,7 @@ const crypto   = require('crypto')
 const dns      = require('dns').promises
 const net      = require('net')
 const { createInboundHandler, createNotifier, createSentMessages } = require('./messages')
+const { isPrivateIp } = require('./net-guard')
 
 const PORT                = process.env.PORT              || 3001
 // Behind a reverse proxy on the same machine, set HOST=127.0.0.1 so the port isn't public.
@@ -141,19 +142,6 @@ app.param('id', (req, res, next, id) => {
 })
 
 // ─── SSRF guard for outbound media URLs ───────────────────
-function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number)
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-      (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224
-  }
-  const v6 = String(ip).toLowerCase()
-  if (v6 === '::1' || v6 === '::' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80')) return true
-  const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
-  return mapped ? isPrivateIp(mapped[1]) : false
-}
-
 async function assertPublicUrl(raw) {
   let url
   try { url = new URL(raw) } catch { throw new Error('Invalid media URL') }
@@ -408,8 +396,11 @@ async function loadInboundMedia(instanceId, msg, msgType) {
 // ─── End a session ────────────────────────────────────────
 // Forget a number: its socket, saved login and backup. Out of the list first, so
 // the close event of the socket is not taken for a lost connection.
+const dropped = new Map()   // id → when it was ended
 async function dropSession(instanceId, { logout = true } = {}) {
   const s = sessions.get(instanceId)
+  dropped.set(instanceId, Date.now())
+  connecting.delete(instanceId)
   sessions.delete(instanceId)
   reconnectAttempts.delete(instanceId)
   linkRequests.delete(instanceId)
@@ -434,11 +425,27 @@ function clearOffline(instanceId) {
 }
 
 // ─── Create session — same as v3 ──────────────────────────
-// `replacing`: the closed session this one follows; nothing is created when that
-// one was ended meanwhile.
-async function createSession(instanceId, replacing) {
+// Two connections with one login push each other out for ever: while a number is
+// being connected everybody waits for that attempt, and a working connection is
+// never replaced. `replacing`: the closed session this one follows; nothing is
+// created when that one was ended meanwhile.
+const connecting = new Map()
+function createSession(instanceId, replacing) {
+  const running = connecting.get(instanceId)
+  if (running) return running
+  const current = sessions.get(instanceId)
+  if (current && !current.closed) return Promise.resolve(current)
+  const attempt = openSession(instanceId, replacing).finally(() => {
+    if (connecting.get(instanceId) === attempt) connecting.delete(instanceId)
+  })
+  connecting.set(instanceId, attempt)
+  return attempt
+}
+
+async function openSession(instanceId, replacing) {
   console.log(`[${instanceId}] Creating session...`)
 
+  const startedAt = Date.now()
   const authDir = path.join(SESSIONS_DIR, instanceId)
 
   // If no local creds, try to restore from Supabase first
@@ -459,6 +466,8 @@ async function createSession(instanceId, replacing) {
   }
   const { version }          = await fetchLatestBaileysVersion()
   if (replacing && sessions.get(instanceId) !== replacing) return null
+  // Ended from WABEK while this was being prepared.
+  if (dropped.get(instanceId) > startedAt) return null
 
   const sock = makeWASocket({
     version, auth: state, logger,
@@ -478,6 +487,7 @@ async function createSession(instanceId, replacing) {
 
   // Save to disk AND backup to Supabase on every creds update
   sock.ev.on('creds.update', async () => {
+    if (sessions.get(instanceId) !== session) return
     await saveCreds()
     scheduleBackup(instanceId)
   })
@@ -539,6 +549,13 @@ async function createSession(instanceId, replacing) {
           offlineTimers.set(instanceId, true)
           notifyWabek('disconnected', instanceId, { shouldReconnect: true, statusCode, loggedOut: false })
         }, OFFLINE_REPORT_MS))
+      }
+      // Another connection took over with the same login (a second server during a
+      // deploy): coming back would only push that one out. WABEK hears that the number
+      // is offline; Reconnect there starts it again.
+      if (statusCode === DisconnectReason.connectionReplaced) {
+        console.warn(`[${instanceId}] Replaced by another connection, not reconnecting`)
+        return
       }
       // Exponential backoff: 5s, 10s, 20s, 40s, max 60s
       const attempt = (reconnectAttempts.get(instanceId) || 0) + 1
@@ -664,6 +681,8 @@ async function restoreSessions() {
   console.log(`[startup] disk=[${diskIds.join(',')}] supabase=[${supabaseIds.join(',')}] restoring=[${validIds.join(',')}]`)
 
   for (const instanceId of validIds) {
+    // Somebody asked for it (a send, a new code) since the start.
+    if (sessions.has(instanceId) || connecting.has(instanceId)) continue
     try {
       await createSession(instanceId)
       console.log(`[startup] ✅ Restored: ${instanceId}`)
@@ -723,9 +742,10 @@ app.post('/instance/:id/qr', auth, async (req, res) => {
     linkRequests.set(id, { requested: Date.now(), asked: Date.now() })
     before = undefined
   }
-  if (!before || (before.closed && before.linked())) {
+  // A closed session without a phone would only show its next code after a pause.
+  if (!before || before.closed) {
     await createSession(id, before)
-    await new Promise(r => setTimeout(r, 3000))
+    for (let i = 0; i < 12 && !sessions.get(id)?.qr && !sessions.get(id)?.connected; i++) await new Promise(r => setTimeout(r, 250))
   }
   const s = sessions.get(id)
   if (!s) return res.status(500).json({ error: 'Failed to create session' })
@@ -741,7 +761,7 @@ app.post('/instance/:id/pair', auth, async (req, res) => {
   if (!/^\d{8,15}$/.test(digits)) return res.status(400).json({ error: 'Invalid phone number', code: 'invalid_phone' })
   try {
     if (!sessions.get(id)?.connected) linkRequests.set(id, { requested: Date.now(), asked: Date.now() })
-    if (!sessions.has(id)) await createSession(id)
+    if (!sessions.has(id) || sessions.get(id).closed) await createSession(id, sessions.get(id))
     let s = sessions.get(id)
     if (!s) return res.status(500).json({ error: 'Failed to create session' })
     if (s.connected) return res.json({ instanceId: id, connected: true, phoneNumber: s.phoneNumber, status: 'connected' })
@@ -808,10 +828,11 @@ app.post('/instance/:id/restore', auth, async (req, res) => {
     return res.json({ ok: true, status: 'already_connected', phoneNumber: sessions.get(id).phoneNumber })
   const credsFile = path.join(SESSIONS_DIR, id, 'creds.json')
   const hasDisk   = fs.existsSync(credsFile)
-  const hasSupa   = await restoreFromSupabase(id)
+  // The login on the disk is newer than the backup and in use: never overwritten.
+  const hasSupa   = !hasDisk && await restoreFromSupabase(id)
   if (!hasDisk && !hasSupa) return res.status(404).json({ error: 'No saved credentials', needsQR: true })
   try {
-    await createSession(id)
+    await createSession(id, sessions.get(id))
     for (let i = 0; i < 30; i++) {
       await new Promise(r => setTimeout(r, 500))
       const s = sessions.get(id)

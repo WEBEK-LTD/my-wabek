@@ -19,6 +19,7 @@ import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/ai'
 import { keywordMatches, splitList } from '@/lib/bot-text'
+import { ConnectNumberButton } from '@/components/numbers/ConnectNumberButton'
 
 type Key = keyof typeof messages.en
 type T = (key: Key, vars?: Record<string, string | number>) => string
@@ -250,7 +251,7 @@ export default function AISettingsPage() {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[0, 1].map(i => <Skeleton key={i} className="h-[68px] w-full rounded-card" />)}</div>
             ) : instances.length === 0 ? (
               <EmptyState size="sm" icon={DevicePhoneMobileIcon} title={t('no_numbers_title')} description={t('no_numbers_desc')}
-                action={<Button size="sm" icon={PlusIcon} href="/dashboard/instances">{t('connect_number')}</Button>} />
+                action={<ConnectNumberButton icon={PlusIcon}>{t('connect_number')}</ConnectNumberButton>} />
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label={t('number_aria')}>
                 {instances.map(inst => {

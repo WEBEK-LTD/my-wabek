@@ -19,6 +19,7 @@ let graph: Record<string, Answer | ((body: any) => Answer)> = {}
 let asked: string[] = []
 let live: Record<string, unknown> = {}
 let restored: unknown = null
+let removed: string[] = []
 const error = (code: number, message: string): Answer => ({ status: 400, body: { error: { code, message } } })
 const phone = (status: string): Answer => ({ body: { id: PN, display_phone_number: '+20 100 000 0001', verified_name: 'Shop', status } })
 const row = (id: string) => tables.whatsapp_instances.find(r => r.id === id)!
@@ -27,7 +28,9 @@ const realFetch = globalThis.fetch
 
 before(async () => {
   Object.assign(tables, { whatsapp_instances: [], notifications: [] })
-  db = await startFakeDb(tables, { rpc: { attach_removed_number: () => restored, move_number_history: () => 0, rate_limit_hit: () => 1 }, unique: { whatsapp_instances: ['phone_number_id'] } })
+  db = await startFakeDb(tables, { rpc: {
+    remove_whatsapp_number: a => { removed.push(String(a.p_instance)); tables.whatsapp_instances.splice(tables.whatsapp_instances.findIndex(r => r.id === a.p_instance), 1); return { instance_type: 'wa_web' } },
+    attach_removed_number: () => restored, move_number_history: () => 0, rate_limit_hit: () => 1 }, unique: { whatsapp_instances: ['phone_number_id'] }, or: true })
   server = createServer((q, r) => {
     asked.push(`${q.method} ${q.url}`)
     r.setHeader('content-type', 'application/json')
@@ -79,7 +82,7 @@ beforeEach(() => {
     [`GET /${WABA}/subscribed_apps`]: { body: { data: [{ whatsapp_business_api_data: { id: APP } }] } },
     [`POST /${WABA}/subscribed_apps`]: { body: { success: true } },
   }
-  asked = []; live = {}; restored = null
+  asked = []; live = {}; restored = null; removed = []
 })
 after(async () => { globalThis.fetch = realFetch; server.close(); await db.close() })
 
@@ -108,12 +111,81 @@ test('QR: a short interruption is silent, a lost number is told once, and its re
 
 test('QR: codes nobody scans never cause a notice; the first link causes one', async () => {
   Object.assign(row(QR), { status: 'initializing', phone_number: 'pending' })
+  tables.plans[0].max_instances = 2
   await waWeb.saveWebQr(QR, 'data:1')
   await waWeb.expireWebQr(QR)
   assert.equal(await waWeb.markWebLost(QR), false)
   assert.deepEqual([row(QR).status, row(QR).qr_code, codes()], ['disconnected', null, []])
   await Promise.all([waWeb.markWebConnected(QR, { phoneNumber: '201' }), waWeb.markWebConnected(QR, { phoneNumber: '201' })])
   assert.deepEqual(codes(), ['number_connected'])
+})
+
+const NEW = '33333333-3333-4333-8333-333333333333'
+const scanned = (more: Row = {}) => tables.whatsapp_instances.push({ id: NEW, user_id: 'u1', instance_type: 'wa_web', status: 'qr_pending', phone_number: 'pending', offline_since: null, lost_notified_at: null, ...more })
+
+test('QR: a phone that is connected already is not linked a second time', async () => {
+  scanned()
+  tables.plans[0].max_instances = 5
+  row(QR).display_name = 'Shop'
+  live = { [`/instance/${QR}/status`]: { connected: true } }
+  assert.deepEqual(await waWeb.markWebConnected(NEW, { phoneNumber: '201000000001' }), { code: 'already_connected', name: 'Shop' })
+  assert.deepEqual([row(NEW).status, row(NEW).phone_number, (row(NEW).link_refused as Row).code, codes()], ['disconnected', 'pending', 'already_connected', []])
+  assert.ok(asked.includes(`DELETE /instance/${NEW}`))
+
+  // In another account: refused without naming it. A new code clears the reason.
+  row(NEW).user_id = 'u2'
+  assert.deepEqual(await waWeb.markWebConnected(NEW, { phoneNumber: '201000000001' }), { code: 'connected_elsewhere' })
+  await waWeb.saveWebQr(NEW, 'data:2')
+  assert.equal(row(NEW).link_refused, null)
+  // Offline there: the phone may move.
+  row(QR).status = 'disconnected'
+  assert.equal(await waWeb.markWebConnected(NEW, { phoneNumber: '201000000001' }), null)
+  assert.deepEqual([row(NEW).status, row(NEW).phone_number], ['connected', '201000000001'])
+})
+
+test('QR: a new link of an offline number takes its place, also at the plan limit', async () => {
+  scanned()
+  Object.assign(row(QR), { status: 'disconnected', is_default: true })
+  tables.team_member_instances = [{ id: 't1', member_user_id: 'm1', instance_id: QR }]
+  restored = { removed_ids: [], conversations: 3, campaigns: 0, automations: 0, ai: false }
+  assert.equal(await waWeb.markWebConnected(NEW, { phoneNumber: '201000000001' }), null)
+  restored = null
+  assert.deepEqual(removed, [QR])
+  assert.deepEqual([row(NEW).status, row(NEW).is_default], ['connected', true])
+  assert.ok(tables.team_member_instances.some(r => r.member_user_id === 'm1' && r.instance_id === NEW))
+})
+
+test('QR: codes do not count as numbers, a phone over the plan limit is not linked', async () => {
+  const { checkInstanceCreateAllowed } = await import('../../lib/wa-smart-send')
+  tables.whatsapp_instances = []
+  scanned()
+  assert.equal((await checkInstanceCreateAllowed('u1')).allowed, true)
+  assert.equal(await waWeb.markWebConnected(NEW, { phoneNumber: '201000000009' }), null)
+  assert.equal((await checkInstanceCreateAllowed('u1')).allowed, false)
+  const second = '44444444-4444-4444-8444-444444444444'
+  tables.whatsapp_instances.push({ ...row(NEW), id: second, status: 'qr_pending', phone_number: 'pending' })
+  assert.deepEqual(await waWeb.markWebConnected(second, { phoneNumber: '201000000010' }), { code: 'plan_limit' })
+})
+
+test('QR: codes nobody scanned are removed after a day, except when the phone is being linked or has messages', async () => {
+  const old = new Date(Date.now() - 2 * 86_400_000).toISOString(), ids = ['a', 'b', 'c', 'd'].map(x => `${x.repeat(8)}-2222-4222-8222-222222222222`)
+  tables.whatsapp_instances = ids.map(id => ({ id, user_id: 'u1', instance_type: 'wa_web', status: 'disconnected', phone_number: 'pending', created_at: old }))
+  tables.whatsapp_instances[3].created_at = new Date().toISOString()
+  tables.messages = [{ id: 'x', instance_id: ids[1] }]
+  live = { [`/instance/${ids[2]}/status`]: { connected: false, linked: true } }
+  assert.equal(await waWeb.removeAbandonedLinks(), 1)
+  assert.deepEqual(removed, [ids[0]])
+})
+
+test('Cloud: a member limited to some numbers gets the number they connect, and not one they may not use', async () => {
+  tables.plans[0].max_instances = 5
+  tables.team_members = [{ id: 'tm', owner_id: 'u1', user_id: 'm1', status: 'active', numbers_limited: true }]
+  tables.team_member_instances = []
+  graph['GET /555003'] = { body: { id: '555003', display_phone_number: '+20 100 000 0003', status: 'CONNECTED' } }
+  const mine = await meta.saveMetaInstance({ userId: 'u1', actualUserId: 'm1', token: 't', phoneNumberId: '555003' }) as any
+  assert.equal(mine.ok, true)
+  assert.deepEqual(tables.team_member_instances.map(r => r.instance_id), [mine.instanceId])
+  assert.equal((await meta.saveMetaInstance({ userId: 'u1', actualUserId: 'm1', token: 't', phoneNumberId: PN, wabaId: WABA }) as any).code, 'number_not_yours')
 })
 
 test('QR: the regular check corrects both directions and tells of a number offline for 5 minutes', async () => {

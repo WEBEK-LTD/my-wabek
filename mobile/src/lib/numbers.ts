@@ -40,6 +40,13 @@ export const problemKey = (p: Pick<NumberProblem, 'code'>): Key => {
   return key in en ? (key as Key) : 'cp_other'
 }
 
+/** `refused` of /api/whatsapp/wa-web: why the phone that scanned a code was not linked. */
+export interface LinkRefusal { code: string; name?: string | null }
+export const refusalText = (t: T, r: LinkRefusal): string => {
+  const key = `link_refused_${r.code}`
+  return t(key in en ? (key as Key) : 'link_refused_connected_elsewhere', { name: r.name || '' })
+}
+
 /** Error text of the requests that connect, activate or delete a number. */
 export function useNumberErrorText() {
   const { t } = useI18n()

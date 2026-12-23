@@ -33,6 +33,16 @@ export async function memberMayUseInstance(db: Db, user: { userId: string; actua
   return !allowed || allowed.includes(instanceId)
 }
 
+/** A member limited to some numbers may use the number they just connected. */
+export async function grantNewNumber(db: Db, user: { userId: string; actualUserId?: string }, instanceId: string): Promise<void> {
+  if (!user.actualUserId) return
+  const allowed = await getAllowedInstances(db, user.actualUserId, user.userId)
+  if (!allowed || allowed.includes(instanceId)) return
+  const { error } = await db.from('team_member_instances')
+    .upsert({ member_user_id: user.actualUserId, instance_id: instanceId }, { onConflict: 'member_user_id,instance_id', ignoreDuplicates: true })
+  if (error) console.error(`[inbox-access] ${instanceId} not given to the member who connected it:`, error.message)
+}
+
 /** True if `instanceId` belongs to `ownerId` and the acting user may use it. */
 export async function canUseInstance(db: Db, ownerId: string, instanceId: string, allowed: string[] | null): Promise<boolean> {
   if (allowed && !allowed.includes(instanceId)) return false

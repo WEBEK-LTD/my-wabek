@@ -83,7 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const saved = await saveMetaInstance({
-      userId: user.userId,
+      userId: user.userId, actualUserId: user.actualUserId,
       token: finalToken,
       phoneNumberId,
       wabaId,

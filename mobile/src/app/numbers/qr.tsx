@@ -9,7 +9,7 @@ import { C, shadow } from '@/lib/theme'
 import { Btn, ErrorView, Loader, Screen, T, TopBar } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
-import { useAbandon } from '@/lib/numbers'
+import { refusalText, useAbandon, type LinkRefusal } from '@/lib/numbers'
 
 export default function Qr() {
   const p = useLocalSearchParams<{ instanceId?: string }>()
@@ -22,6 +22,7 @@ export default function Qr() {
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
+  const [refused, setRefused] = useState<LinkRefusal | null>(null)
   const started = useRef(false)
   useAbandon(instanceId, linked)
 
@@ -30,11 +31,12 @@ export default function Qr() {
     setBusy(true)
     try {
       if (instanceId) {
-        const r = await api<{ qrCode?: string | null; status?: string; reconnecting?: boolean }>('/api/whatsapp/wa-web', { method: 'POST', body: { action: 'request_qr', instanceId, ...(fresh ? { fresh } : {}) } })
+        const r = await api<{ qrCode?: string | null; status?: string; reconnecting?: boolean; refused?: LinkRefusal }>('/api/whatsapp/wa-web', { method: 'POST', body: { action: 'request_qr', instanceId, ...(fresh ? { fresh } : {}) } })
         if (r.status === 'connected') setLinked(true)
         setQr(r.qrCode || null)
         setReconnecting(!!r.reconnecting)
-        setExpired(false)
+        setRefused(r.refused || null)
+        setExpired(!!r.refused)
       } else {
         const r = await api<{ instance?: { id: string }; qrCode?: string }>('/api/whatsapp/wa-web', { method: 'POST', body: { action: 'create' } })
         if (r.instance?.id) setInstanceId(r.instance.id)
@@ -58,10 +60,11 @@ export default function Qr() {
     if (!instanceId || linked) return
     const id = setInterval(async () => {
       try {
-        const r = await api<{ status?: string; qrCode?: string | null; expired?: boolean; reconnecting?: boolean }>('/api/whatsapp/wa-web', { query: { instanceId } })
+        const r = await api<{ status?: string; qrCode?: string | null; expired?: boolean; reconnecting?: boolean; refused?: LinkRefusal }>('/api/whatsapp/wa-web', { query: { instanceId } })
         if (r.status === 'connected') { setLinked(true); return }
         if (r.qrCode || r.expired) setQr(r.qrCode || null)
         setExpired(!!r.expired)
+        setRefused(r.refused || null)
         setReconnecting(!!r.reconnecting)
       } catch { /* keep polling */ }
     }, 3000)
@@ -87,7 +90,7 @@ export default function Qr() {
               {qr ? (
                 <Image source={{ uri: qr }} style={{ width: 260, height: 260 }} contentFit="contain" accessibilityLabel={t('qr_title')} />
               ) : (expired && !busy) || reconnecting ? (
-                <T size={14} color={C.muted} style={{ textAlign: 'center', paddingHorizontal: 24 }} accessibilityLiveRegion="polite">{t(reconnecting ? 'qr_reconnecting' : 'qr_expired')}</T>
+                <T size={14} color={C.muted} style={{ textAlign: 'center', paddingHorizontal: 24 }} accessibilityLiveRegion="polite">{refused ? refusalText(t, refused) : t(reconnecting ? 'qr_reconnecting' : 'qr_expired')}</T>
               ) : (
                 <View style={{ alignItems: 'center', gap: 10 }}><Loader /><T size={13} color={C.muted}>{t('qr_loading')}</T></View>
               )}

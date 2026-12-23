@@ -4,13 +4,13 @@ import { router, useLocalSearchParams } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import Svg, { Circle } from 'react-native-svg'
 import { useI18n } from '@/i18n'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
 import { C, shadow } from '@/lib/theme'
 import { Btn, Field, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
-import { useAbandon } from '@/lib/numbers'
+import { refusalText, useAbandon, type LinkRefusal } from '@/lib/numbers'
 
 const TTL = 60
 
@@ -43,7 +43,13 @@ export default function Pair() {
     if (poll.current) clearInterval(poll.current)
     poll.current = setInterval(async () => {
       try {
-        const r = await api<{ status?: string }>('/api/whatsapp/wa-web', { query: { instanceId: id } })
+        const r = await api<{ status?: string; refused?: LinkRefusal }>('/api/whatsapp/wa-web', { query: { instanceId: id } })
+        if (r.refused) {
+          if (poll.current) clearInterval(poll.current)
+          setCode(null)
+          setError(refusalText(t, r.refused))
+          return
+        }
         if (r.status === 'connected') {
           if (poll.current) clearInterval(poll.current)
           setLinked(true)
@@ -70,7 +76,8 @@ export default function Pair() {
       setLeft(r.expiresIn || TTL)
       if (id) watch(id)
     } catch (e) {
-      setError(errText(e))
+      const why = e instanceof ApiError ? e.data.refused as LinkRefusal | undefined : undefined
+      setError(why ? refusalText(t, why) : errText(e))
     } finally {
       setBusy(false)
     }

@@ -40,7 +40,7 @@ export function GroupsTable({ groups, loading, canEdit, onToggleInbox, onSend, o
               <Switch size="sm" checked={g.inbox_enabled} disabled={!canEdit} onChange={v => onToggleInbox(g, v)} aria-label={`${t('inbox_on')} — ${groupName(g)}`} />
             ),
           },
-          { key: 'a', header: t('col_activity'), hideBelow: 'lg', cell: g => <span className="text-[13px] text-muted">{g.last_message_at ? fmtRelative(g.last_message_at) : t('never')}</span> },
+          { key: 'a', header: t('col_activity'), hideBelow: '2xl', cell: g => <span className="text-[13px] text-muted">{g.last_message_at ? fmtRelative(g.last_message_at) : t('never')}</span> },
           {
             key: 'x', header: <span className="sr-only">{t('col_actions')}</span>, align: 'end', cell: g => (
               <div className="flex justify-end gap-1.5">

@@ -22,9 +22,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data, error } = await ctx.db.from('wa_newsletters').select(COLS).eq('user_id', ctx.ownerId).eq('instance_id', inst.id).order('created_at', { ascending: true })
       if (error) return chDbError(res, error, 'list channels')
       const ids = (data || []).map(c => c.id as string)
-      const posts = ids.length ? (await ctx.db.from('wa_newsletter_posts').select('id, newsletter_id, text, media_url, status, error, created_at')
-        .eq('user_id', ctx.ownerId).in('newsletter_id', ids).order('created_at', { ascending: false }).limit(60)).data || [] : []
-      return res.status(200).json({ channels: (data || []).map(c => ({ ...c, posts: posts.filter(p => p.newsletter_id === c.id).slice(0, 10) })) })
+      const posts = await Promise.all(ids.map(id => ctx.db.from('wa_newsletter_posts').select('id, newsletter_id, text, media_url, status, error, created_at')
+        .eq('user_id', ctx.ownerId).eq('newsletter_id', id).order('created_at', { ascending: false }).limit(10)))
+      const failed = posts.find(p => p.error)
+      if (failed) return chDbError(res, failed.error, 'channel posts')
+      return res.status(200).json({ channels: (data || []).map((c, i) => ({ ...c, posts: posts[i].data || [] })) })
     }
     if (req.method === 'DELETE') {
       const id = req.query.id

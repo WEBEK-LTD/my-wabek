@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
-import { getAuthUser, requireMemberAccess } from '@/lib/auth'
+import { getAuthUser, memberCan, requireAuth, requireMemberAccess, type MemberArea } from '@/lib/auth'
 import { authenticateApiKey } from '@/lib/api-key-auth'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { getAllowedInstances } from '@/lib/inbox-access'
@@ -22,6 +22,13 @@ const createSchema = z.object({
 
 // Fields an integration (WHMCS / WordPress plugin, API key auth) may see.
 const API_KEY_INSTANCE_FIELDS = ['id', 'display_name', 'phone_number', 'status', 'instance_type', 'is_default', 'created_at'] as const
+
+/**
+ * Sections that choose a number (a campaign's sender, the number of a rule …).
+ * Who may open one of them, but not the numbers page, gets the names only.
+ */
+const NUMBER_PICKERS: MemberArea[] = ['campaigns', 'automation', 'inbox', 'contacts', 'journeys', 'crm', 'commerce', 'b2b', 'insights', 'ai_agent', 'crm_automation']
+const SHORT_FIELDS = ['id', 'display_name', 'phone_number', 'status', 'instance_type', 'is_default'] as const
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // GET also accepts an API key (plugins list the account's numbers).
@@ -47,8 +54,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  const user = await requireMemberAccess(req, res, 'instances')
+  const user = req.method === 'GET' ? await requireAuth(req, res) : await requireMemberAccess(req, res, 'instances')
   if (!user) return
+  const full = memberCan(user, 'instances', String(req.method))
+  if (!full && !NUMBER_PICKERS.some(area => memberCan(user, area, 'GET'))) {
+    return res.status(403).json({ error: 'Your team role does not allow this action', code: 'member_forbidden', role: user.memberRole || 'viewer' })
+  }
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
@@ -62,6 +73,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Members limited to some numbers (Team → Inboxes) only see those.
     const allowed = user.actualUserId ? await getAllowedInstances(db, user.actualUserId, user.userId) : null
     const rows = (data || []).filter(r => !allowed || allowed.includes(r.id))
+    if (!full) return res.status(200).json({ limited: true, instances: rows.map(r => Object.fromEntries(SHORT_FIELDS.map(k => [k, r[k] ?? null]))) })
     return res.status(200).json({ instances: rows.map(r => toPublicInstance(r)) })
   }
 
@@ -71,7 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const body = parsed.data
     try {
       const saved = await saveMetaInstance({
-        userId: user.userId, token: body.access_token, typed: true,
+        userId: user.userId, actualUserId: user.actualUserId, token: body.access_token, typed: true,
         phoneNumberId: body.phone_number_id, wabaId: body.waba_id,
         phoneNumber: body.phone_number, displayName: body.display_name?.trim(),
       })
