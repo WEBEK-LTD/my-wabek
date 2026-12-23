@@ -1,6 +1,6 @@
 // A tiny in-memory stand-in for PostgREST, enough for the auth-path tests:
-// GET with eq / neq / in / is / gt / lt / gte / lte filters, order, limit and
-// exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
+// GET with eq / neq / in / is / gt / lt / gte / lte filters, order, limit, offset
+// and exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
 // tables answer like a database without the migration (PGRST205), so "table
 // missing" fallbacks are exercised too.
 import { createServer, type Server } from 'node:http'
@@ -60,10 +60,14 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     const out = (list: Row[]) => send(200, single ? (list[0] ?? null) : list)
     if (req.method === 'GET' || req.method === 'HEAD') {
       const found = rows.filter(hit)
-      const [col, dir] = (u.searchParams.get('order') || '').split('.')
-      if (col) found.sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : String(a[col]) > String(b[col]) ? 1 : 0) * (dir === 'desc' ? -1 : 1))
-      const list = found.slice(0, Math.min(Number(u.searchParams.get('limit') ?? MAX_ROWS), MAX_ROWS))
-      return send(200, single ? (list[0] ?? null) : list, { 'Content-Range': `0-${Math.max(0, list.length - 1)}/${found.length}` })
+      const order = (u.searchParams.get('order') || '').split(',').filter(Boolean).map(o => o.split('.'))
+      found.sort((a, b) => {
+        const [col, dir] = order.find(([c]) => String(a[c]) !== String(b[c])) || []
+        return col ? (String(a[col]) < String(b[col]) ? -1 : 1) * (dir === 'desc' ? -1 : 1) : 0
+      })
+      const from = Number(u.searchParams.get('offset') ?? 0)
+      const list = found.slice(from, from + Math.min(Number(u.searchParams.get('limit') ?? MAX_ROWS), MAX_ROWS))
+      return send(200, single ? (list[0] ?? null) : list, { 'Content-Range': `${from}-${Math.max(from, from + list.length - 1)}/${found.length}` })
     }
     if (req.method === 'POST') {
       const input = JSON.parse(body || '{}')
