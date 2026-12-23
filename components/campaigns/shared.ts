@@ -79,6 +79,7 @@ const KNOWN: Array<[RegExp, CommonKey | ((m: RegExpMatchArray) => string)]> = [
   [/^HTTP (\d{3})$/i, m => tc('err_http_status', { code: m[1] })],
   [/outside the 24-hour/i, 'err_outside_window'],
   [/^Failed to load/i, 'err_failed_to_load'],
+  [/^(Something went wrong|Import failed)/i, 'err_unexpected'],
   [/^Recipient has opted out$/i, 'err_opted_out'],
   [/^Recipient is blocked$/i, 'err_blocked'],
   [/^Monthly message limit reached/i, 'err_month_limit'],
@@ -104,7 +105,7 @@ export function translateServerMessage(msg: string): string {
   return msg
 }
 
-export interface ApiErrBody { error?: string; message?: string; detail?: string; code?: string; upgrade_required?: boolean; limit?: number }
+export interface ApiErrBody { error?: string; message?: string; detail?: string; code?: string; field?: string; upgrade_required?: boolean; limit?: number }
 
 export function errorBody(e: unknown): ApiErrBody | undefined {
   return (e as { response?: { data?: ApiErrBody } })?.response?.data

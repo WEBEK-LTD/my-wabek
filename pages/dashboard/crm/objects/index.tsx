@@ -69,7 +69,7 @@ export default function ObjectsPage() {
           </>
         )}
       </div>
-      <SchemaEditor open={open} onClose={() => setOpen(false)} type={null} onSaved={x => { qc.invalidateQueries('crm-objects'); router.push(`/dashboard/crm/objects/${x.key}`) }} />
+      <SchemaEditor open={open} onClose={() => setOpen(false)} type={null} takenKeys={types.map(x => x.key)} onSaved={x => { qc.invalidateQueries('crm-objects'); router.push(`/dashboard/crm/objects/${x.key}`) }} />
     </DashboardLayout>
   )
 }

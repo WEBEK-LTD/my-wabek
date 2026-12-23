@@ -219,6 +219,7 @@ const en = {
   contact_name: 'Name',
   contact_phone: 'Number with country code',
   contact_saved: 'Contact saved',
+  err_contact_exists: 'A contact with this number already exists.',
   quick_replies: 'Quick replies',
   no_quick_replies: 'No quick replies yet. Create them on the web.',
   tap_to_copy: 'Tap a reply to copy it',

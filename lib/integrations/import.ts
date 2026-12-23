@@ -2,7 +2,8 @@
 // coming from a CSV / Excel file, HubSpot or Zoho CRM. Pure — shared by the
 // API (preview / commit) and the dashboard wizard; tested by
 // scripts/integrations-check-import.mjs.
-import { normalizePhone } from './util'
+import { cleanEmail } from '../contact-input'
+import { type PhoneProblem, normalizePhone, phoneProblem, plainPhone } from './util'
 
 export type ImportTarget = 'phone' | 'name' | 'first_name' | 'last_name' | 'email' | 'tags' | 'company' | 'ignore' | `var:${string}`
 
@@ -65,7 +66,7 @@ export interface Candidate {
   email: string
   tags: string[]
   vars: Record<string, string>
-  error?: 'missing_phone' | 'invalid_phone' | 'invalid_email'
+  error?: PhoneProblem | 'invalid_email'
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -83,20 +84,48 @@ export function toCandidates(rows: Record<string, unknown>[], mapping: Record<st
       else if (t === 'name') name = v
       else if (t === 'first_name') first = v
       else if (t === 'last_name') last = v
-      else if (t === 'email') email = v.toLowerCase()
+      else if (t === 'email') email = cleanEmail(v).toLowerCase()
       else if (t === 'company') company = v
       else if (t === 'tags') tags.push(...v.split(/[;,|]/).map(s => s.trim()).filter(Boolean))
       else if (t.startsWith('var:')) { const k = customKey(t.slice(4)); if (k) vars[k] = v.slice(0, 500) }
     }
     if (company) vars.company = company.slice(0, 200)
     const fullName = (name || [first, last].filter(Boolean).join(' ')).slice(0, 200)
-    const phone = normalizePhone(phoneRaw, opts.defaultCc)
+    const problem = phoneProblem(phoneRaw, opts.defaultCc)
+    const phone = problem ? '' : normalizePhone(phoneRaw, opts.defaultCc)
     const c: Candidate = { row: i + 1, phone, name: fullName, email: email.slice(0, 200), tags: Array.from(new Set(tags.map(t => t.slice(0, 50)))).slice(0, 20), vars }
-    if (!phoneRaw) c.error = 'missing_phone'
-    else if (!phone) c.error = 'invalid_phone'
+    if (problem) c.error = problem
     else if (email && !EMAIL.test(email)) c.error = 'invalid_email'
     return c
   })
+}
+
+export interface ImportPlan {
+  /** Rows of the file. */
+  total: number
+  invalid: Candidate[]
+  /** Rows whose number came before; the first one is imported. */
+  repeated: Candidate[]
+  /** The rows to send, with the mapped columns only; `row` is the place in the file. */
+  ready: Array<{ row: number; data: Record<string, unknown> }>
+  mapping: Record<string, ImportTarget>
+}
+
+/** What the browser works out before it sends a file in parts (each part is checked again on the server). */
+export function planImport(rows: Record<string, unknown>[], mapping: Record<string, ImportTarget>, defaultCc?: string): ImportPlan {
+  const columns = Object.keys(mapping).filter(h => mapping[h] && mapping[h] !== 'ignore')
+  const plan: ImportPlan = { total: 0, invalid: [], repeated: [], ready: [], mapping: Object.fromEntries(columns.map(h => [h, mapping[h]])) }
+  const seen = new Set<string>()
+  for (const c of toCandidates(rows, mapping, { defaultCc })) {
+    plan.total++
+    if (c.error) plan.invalid.push(c)
+    else if (seen.has(c.phone)) plan.repeated.push(c)
+    else {
+      seen.add(c.phone)
+      plan.ready.push({ row: c.row, data: Object.fromEntries(columns.map(h => [h, rows[c.row - 1][h]])) })
+    }
+  }
+  return plan
 }
 
 export interface ExistingContact { id: string; phone: string; name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null }
@@ -112,7 +141,8 @@ export interface Classified extends Candidate { verdict: Verdict; existingId?: s
  * file keep the first row.
  */
 export function classify(cands: Candidate[], existing: ExistingContact[]): Classified[] {
-  const byPhone = new Map(existing.map(e => [e.phone, e]))
+  const byPhone = new Map<string, ExistingContact>()
+  for (const e of existing) { const p = plainPhone(e.phone); if (e.phone === p || !byPhone.has(p)) byPhone.set(p, e) }
   const byEmail = new Map(existing.filter(e => e.email).map(e => [String(e.email).toLowerCase(), e]))
   const seen = new Set<string>()
   return cands.map(c => {

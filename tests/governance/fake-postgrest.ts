@@ -17,7 +17,8 @@ function match(row: Row, key: string, raw: string): boolean {
   const i = raw.indexOf('.')
   const op = raw.slice(0, i)
   const val = raw.slice(i + 1)
-  const v = row[key]
+  const [col, path] = key.split('->>')
+  const v = path ? (row[col] as Row | undefined)?.[path] : row[col]
   switch (op) {
     case 'eq': return String(v) === val
     case 'neq': return String(v) !== val
@@ -72,16 +73,20 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     if (req.method === 'POST') {
       const input = JSON.parse(body || '{}')
       const list = (Array.isArray(input) ? input : [input]).map((r: Row) => ({ id: randomUUID(), created_at: new Date().toISOString(), ...r }))
-      const conflict = String(req.headers.prefer || '').includes('resolution=merge-duplicates') ? u.searchParams.get('on_conflict')?.split(',') : null
+      const prefer = String(req.headers.prefer || '')
+      const conflict = prefer.includes('resolution=') ? u.searchParams.get('on_conflict')?.split(',') : null
       const keys = opts.unique?.[name]
-      const same = (cols: string[], a: Row, b: Row) => cols.every(c => a[c] === b[c])
+      const same = (cols: string[], a: Row, b: Row) => cols.every(c => a[c] != null && a[c] === b[c])
       if (!conflict && keys && list.some((r: Row) => rows.some(x => same(keys, x, r)))) return send(409, { code: '23505', message: 'duplicate key value violates unique constraint' })
+      const saved: Row[] = []
       for (const r of list) {
         const existing = conflict && rows.find(x => same(conflict, x, r))
+        if (existing && prefer.includes('ignore-duplicates')) continue
         if (existing) Object.assign(existing, r)
         else rows.push(r)
+        saved.push(r)
       }
-      return out(list)
+      return out(saved)
     }
     if (req.method === 'PATCH') {
       const patch = JSON.parse(body || '{}')

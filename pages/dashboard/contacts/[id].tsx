@@ -29,6 +29,7 @@ import dict from '@/locales/dashboard/contact-detail'
 import common from '@/locales/dashboard/common-a'
 import ContactCrmSection from '@/components/crm-support/ContactCrmSection'
 import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
+import { cleanEmail, isEmail } from '@/lib/contact-input'
 
 type Key = keyof typeof dict.en
 const TYPE_LABELS: Record<string, Key> = {
@@ -150,6 +151,7 @@ export default function ContactDetailPage() {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [editData, setEditData] = useState({ name: '', email: '', tags: '' })
+  const [refusedEmail, setRefusedEmail] = useState('')
   const [quickMsg, setQuickMsg] = useState('')
   const [sendingMsg, setSendingMsg] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -187,6 +189,11 @@ export default function ContactDetailPage() {
       onError: (e: any) => { toast.error(friendlyError(e, t('save_failed'))) },
     }
   )
+  const saveEdit = () => {
+    const email = cleanEmail(editData.email)
+    if (email && !isEmail(email)) { setRefusedEmail(editData.email); return }
+    updateMut.mutate({ name: editData.name, email, tags: editData.tags.split(',').map(s => s.trim()).filter(Boolean) })
+  }
   // Tags / variables saved inline
   const patchMut = useMutation(
     (body: any) => axios.put(`/api/contacts/${id}`, body),
@@ -579,15 +586,14 @@ export default function ContactDetailPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setEditing(false)}>{tc('cancel')}</Button>
-            <Button loading={updateMut.isLoading}
-              onClick={() => updateMut.mutate({ name: editData.name, email: editData.email, tags: editData.tags.split(',').map(s => s.trim()).filter(Boolean) })}>
-              {tc('save')}
-            </Button>
+            <Button loading={updateMut.isLoading} onClick={saveEdit}>{tc('save')}</Button>
           </>
         }>
         <div className="space-y-4">
           <Field label={t('f_name')}><Input value={editData.name} onChange={e => setEditData(d => ({ ...d, name: e.target.value }))} maxLength={200} /></Field>
-          <Field label={t('f_email')}><Input type="email" dir="ltr" value={editData.email} onChange={e => setEditData(d => ({ ...d, email: e.target.value }))} placeholder="name@company.com" /></Field>
+          <Field label={t('f_email')} error={refusedEmail && refusedEmail === editData.email ? t('f_email_error') : undefined}>
+            <Input type="email" dir="ltr" value={editData.email} onChange={e => setEditData(d => ({ ...d, email: e.target.value }))} placeholder="name@company.com" />
+          </Field>
           <Field label={t('f_tags')} hint={t('f_tags_hint')}><Input value={editData.tags} onChange={e => setEditData(d => ({ ...d, tags: e.target.value }))} placeholder={t('f_tags_ph')} /></Field>
         </div>
       </Modal>

@@ -31,3 +31,26 @@ test('planRollback: delete created, restore updated, delete notes, keep edited c
   assert.deepEqual(plan.deleteNotes, ['n1'])
   assert.equal(plan.kept, 1)
 })
+
+test('planRollback: takes back only what the import wrote and nobody changed since', () => {
+  const before = { name: null, email: 'old@x.com', tags: ['a'], variables: { city: 'Riyadh', plan: '' } }
+  const set = { name: 'Imported', email: 'new@x.com', tags: ['a', 'import'], variables: { city: 'Riyadh', plan: 'gold', size: 'L' } }
+  const plan = planRollback([
+    { contact_id: 'c1', note_id: null, action: 'updated', before: { ...before, set } },
+    { contact_id: 'c2', note_id: null, action: 'updated', before: { ...before, set } },
+    { contact_id: 'c3', note_id: null, action: 'updated', before: { ...before, set: { tags: ['a', 'import'] } } },
+  ], [
+    // A chatbot tagged it after the import (updated_at does not change).
+    { id: 'c1', updated_at: finished, name: 'Imported', email: 'new@x.com', tags: ['a', 'import', 'from-bot'], variables: { city: 'Riyadh', plan: 'gold', size: 'L', score: '5' } },
+    // An agent corrected the name, the e-mail and one field a day later.
+    { id: 'c2', updated_at: '2026-12-02T09:00:00.000Z', name: 'Agent', email: 'agent@x.com', tags: ['a', 'import'], variables: { city: 'Jeddah', plan: 'silver', size: 'L' } },
+    // The tag was already removed by hand: nothing left to take back.
+    { id: 'c3', updated_at: '2026-12-02T09:00:00.000Z', name: null, email: null, tags: ['a'], variables: {} },
+  ], finished)
+  assert.deepEqual(plan.restore, [
+    { id: 'c1', patch: { name: null, email: 'old@x.com', tags: ['a', 'from-bot'], variables: { city: 'Riyadh', plan: '', score: '5' } } },
+    { id: 'c2', patch: { tags: ['a'], variables: { city: 'Jeddah', plan: 'silver' } } },
+  ])
+  assert.equal(plan.kept, 1)
+  assert.deepEqual(plan.deleteContacts, [])
+})

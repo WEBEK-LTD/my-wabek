@@ -133,8 +133,11 @@ export function importRowToCompany(row: Record<string, unknown>): Record<string,
   return out
 }
 
-/** Minimal CSV parser (quotes, escaped quotes, commas / semicolons, CRLF). First row = headers. */
-export function parseCsv(text: string, maxRows = 5000): Array<Record<string, string>> {
+/**
+ * Minimal CSV parser (quotes, escaped quotes, commas / semicolons, CRLF). First row = headers.
+ * Empty rows are left out; `rowNumbers` gets the number a spreadsheet shows for each row returned.
+ */
+export function parseCsv(text: string, maxRows = 5000, rowNumbers: number[] = []): Array<Record<string, string>> {
   const src = String(text || '').replace(/^﻿/, '')
   const firstLine = src.split(/\r?\n/, 1)[0] || ''
   const sep = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ','
@@ -142,6 +145,13 @@ export function parseCsv(text: string, maxRows = 5000): Array<Record<string, str
   let row: string[] = []
   let cell = ''
   let quoted = false
+  let line = 0
+  const endRow = () => {
+    row.push(cell); cell = ''
+    line++
+    if (row.some(c => c.trim())) { if (rows.push(row) > 1) rowNumbers.push(line) }
+    row = []
+  }
   for (let i = 0; i < src.length; i++) {
     const ch = src[i]
     if (quoted) {
@@ -154,13 +164,11 @@ export function parseCsv(text: string, maxRows = 5000): Array<Record<string, str
     else if (ch === sep) { row.push(cell); cell = '' }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && src[i + 1] === '\n') i++
-      row.push(cell); cell = ''
-      if (row.some(c => c.trim())) rows.push(row)
-      row = []
+      endRow()
       if (rows.length > maxRows) break
     } else cell += ch
   }
-  if (cell || row.length) { row.push(cell); if (row.some(c => c.trim())) rows.push(row) }
+  if (cell || row.length) endRow()
   if (!rows.length) return []
   const headers = rows[0].map(h => h.trim())
   return rows.slice(1, maxRows + 1).map(r => Object.fromEntries(headers.map((h, i) => [h, (r[i] ?? '').trim()])))

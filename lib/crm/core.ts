@@ -48,16 +48,18 @@ export interface FieldDefinition {
 }
 
 export const FIELD_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/
-const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'name', 'phone', 'email'])
+const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype']
+/** Columns of the contact itself. */
+const CONTACT_KEYS = ['name', 'phone', 'email']
 
 export type FieldDefError = 'invalid_key' | 'reserved_key' | 'invalid_label' | 'invalid_type' | 'invalid_options' | 'invalid_currency'
 
-/** Sanitise a posted definition. Keys are immutable after creation (they are the variable names). */
-export function sanitizeFieldDefinition(raw: unknown): { ok: true; def: FieldDefinition } | { ok: false; error: FieldDefError } {
+/** Sanitise a posted definition. Keys are immutable after creation (they are the variable names); `reserved` are the names used next to them. */
+export function sanitizeFieldDefinition(raw: unknown, reserved: string[] = CONTACT_KEYS): { ok: true; def: FieldDefinition } | { ok: false; error: FieldDefError } {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const key = typeof r.key === 'string' ? r.key.trim() : ''
   if (!FIELD_KEY_RE.test(key)) return { ok: false, error: 'invalid_key' }
-  if (RESERVED_KEYS.has(key.toLowerCase())) return { ok: false, error: 'reserved_key' }
+  if ([...UNSAFE_KEYS, ...reserved].includes(key.toLowerCase())) return { ok: false, error: 'reserved_key' }
   const label = typeof r.label === 'string' ? r.label.trim().slice(0, 80) : ''
   if (!label) return { ok: false, error: 'invalid_label' }
   const type = r.type

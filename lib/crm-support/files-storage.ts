@@ -34,6 +34,59 @@ export async function uploadPrivateFile(buffer: Buffer | Uint8Array, opts: { own
   return path
 }
 
+// ── Files sent straight to storage ──────────────────────────────────────────
+// A request to the site cannot carry more than about 4.5 MB of file, so the browser puts
+// the file in <ownerId>/incoming/<uuid>.<ext> with a one-time URL (valid for two hours).
+// The server then checks it and moves it to the contact, or deletes it.
+const INCOMING_MAX_MS = 3 * 60 * 60 * 1000
+const incomingPath = (ownerId: string, uploadId: string) => `${ownerId}/incoming/${uploadId}`
+export const isUploadId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}\.[a-z]{2,8}$/.test(v)
+
+export async function startUpload(ownerId: string, ext: string): Promise<{ uploadId: string; url: string } | null> {
+  await ensureFilesBucket()
+  const uploadId = `${randomUUID()}.${ext}`
+  const { data, error } = await supabaseAdmin().storage.from(FILES_BUCKET).createSignedUploadUrl(incomingPath(ownerId, uploadId))
+  if (error || !data) { console.error('[crm-files] signed upload failed:', error?.message); return null }
+  return { uploadId, url: data.signedUrl }
+}
+
+/** Bytes uploaded and not yet checked. Uploads that were never finished are deleted. */
+export async function incomingBytes(ownerId: string): Promise<number> {
+  const { data } = await supabaseAdmin().storage.from(FILES_BUCKET).list(`${ownerId}/incoming`, { limit: 1000 })
+  const old = (o: { created_at?: string | null }) => !!o.created_at && Date.now() - Date.parse(o.created_at) > INCOMING_MAX_MS
+  await removePrivateFiles((data || []).filter(old).map(o => incomingPath(ownerId, o.name)))
+  return (data || []).filter(o => !old(o)).reduce((n, o) => n + (Number(o.metadata?.size) || 0), 0)
+}
+
+/** Size, stored type and first bytes of an uploaded file; null when there is none. */
+export async function readUpload(ownerId: string, uploadId: string): Promise<{ size: number; type: string; head: Buffer } | null> {
+  const url = await signedFileUrl(incomingPath(ownerId, uploadId))
+  if (!url) return null
+  const r = await fetch(url, { headers: { Range: 'bytes=0-8191' } })
+  if (!r.ok || !r.body) return null
+  const reader = r.body.getReader()
+  const chunks: Uint8Array[] = []
+  for (let n = 0; n < 8192;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    n += value.length
+  }
+  await reader.cancel().catch(() => {})
+  const size = Number(r.headers.get('content-range')?.split('/')[1] || r.headers.get('content-length')) || 0
+  return { size, type: r.headers.get('content-type') || '', head: Buffer.concat(chunks).subarray(0, 8192) }
+}
+
+/** Moves a checked upload to the contact; returns its path or null. */
+export async function acceptUpload(ownerId: string, uploadId: string, contactId: string): Promise<string | null> {
+  const path = `${ownerId}/${contactId}/${uploadId}`
+  const { error } = await supabaseAdmin().storage.from(FILES_BUCKET).move(incomingPath(ownerId, uploadId), path)
+  if (error) { console.error('[crm-files] move failed:', error.message); return null }
+  return path
+}
+
+export const dropUpload = (ownerId: string, uploadId: string): Promise<void> => removePrivateFiles([incomingPath(ownerId, uploadId)])
+
 /** Short-lived signed URL; `download` sets Content-Disposition: attachment with that name. */
 export async function signedFileUrl(path: string, opts: { expiresIn?: number; download?: string | null } = {}): Promise<string | null> {
   const { data, error } = await supabaseAdmin().storage.from(FILES_BUCKET)

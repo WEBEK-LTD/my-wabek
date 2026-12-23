@@ -11,20 +11,20 @@ slug: guides/contacts
 ## Add a contact
 
 1. Open **Contacts** and click **Add Contact**.
-2. Enter the phone number in international format (for example `966500000000`), and optionally a name, email and tags.
+2. Enter the phone number with its country code (for example `+966500000000` or `00966500000000`), and optionally a name, email and tags.
 3. Save.
 
-> **Note:** The same number cannot appear twice in an account. If the number already exists you see "Contact with this phone already exists".
+> **Note:** The same number cannot appear twice in an account, however it is written. If it already exists you see "A contact with this number already exists".
 
 Contacts are also created automatically when new messages arrive, or through the [API](/docs/api/create-contact).
 
 ## Import from CSV
 
-1. Prepare a CSV file with a header row containing these columns:
+1. Prepare a CSV file with a header row. These columns are recognized; columns with other names can be matched after you choose the file:
 
 | Column | Required | Notes |
 |---|---|---|
-| `phone` | Yes | Non-digit characters are removed automatically |
+| `phone` | Yes | The full number with its country code. Spaces, symbols and a leading `00` are removed automatically |
 | `name` | No | Up to 200 characters |
 | `email` | No | |
 | `tags` | No | Separate tags with a semicolon `;` |
@@ -36,15 +36,21 @@ phone,name,email,tags
 ```
 
 2. In **Contacts**, click **Import CSV** and choose the file.
-3. A message shows how many records were imported.
+3. Match the columns. If the numbers are written without a country code (for example `0500000001`), choose it under **Country code for local numbers**. Tick other columns to save them as custom fields.
+4. Check how many rows are ready and why others are not, then click **Import**. Keep the window open while the contacts are sent. If the connection drops, click **Continue import**: saved contacts are not added twice.
+5. The result shows how many contacts were added, updated and ignored, with the reasons.
 
 | Limit | Value |
 |---|---|
 | Maximum file size | 5 MB |
 | Maximum rows per file | 20,000 |
-| Rows without `phone` | Skipped |
+| Rows without a full, valid number | Ignored |
+| The same number twice in the file | The last row is used |
+| New contacts over your plan's contact limit | Not added; contacts you already have are still updated |
 
-> **Warning:** If a number already exists, the import **updates** its record with the file's values. Empty columns in the file may clear current values (such as name and tags). Review your file before importing.
+> **Excel:** a number shown as `9.66501E+11` has lost its last digits, so WABEK ignores it. Open the original file, format the phone column as text, save it as CSV again and import that file.
+
+> **Note:** If a number already exists, the import **updates** its record with the file's values. Empty cells keep the saved value, and tags are added to the ones the contact has.
 
 ## Export
 

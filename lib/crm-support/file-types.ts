@@ -23,6 +23,13 @@ export const FILE_MIME_EXT: Record<string, string> = {
   'text/csv': 'csv',
 }
 
+/** MIME type of a chosen file, by its extension first: browsers report .csv as Excel and .heic as nothing. */
+export function fileMime(name: string, type: string): string | null {
+  const ext = name.toLowerCase().split('.').pop()
+  const known = Object.keys(FILE_MIME_EXT).find(m => FILE_MIME_EXT[m] === (ext === 'jpeg' ? 'jpg' : ext))
+  return known || (FILE_MIME_EXT[type] ? type : null)
+}
+
 export const isCategory = (v: unknown): v is FileCategory => typeof v === 'string' && (FILE_CATEGORIES as readonly string[]).includes(v)
 
 /** Default category of a file from its MIME type. */

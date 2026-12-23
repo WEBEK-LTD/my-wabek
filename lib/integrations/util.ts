@@ -1,6 +1,7 @@
 // Small pure helpers shared by the connectors (no server-only imports).
 import type { HttpClient, HttpRequest, HttpResponse, NormalizedCustomer, OrderStage, ShipmentStage } from './types'
 import { ConnectorError } from './types'
+import { toLatinDigits } from '../bot-text'
 
 /** fetch-based HTTP client with a timeout, JSON / form bodies and query params. */
 export const fetchHttp: HttpClient = async <T,>(req: HttpRequest): Promise<HttpResponse<T>> => {
@@ -50,19 +51,35 @@ export function providerMessage(data: unknown): string {
   return typeof m === 'string' ? m.slice(0, 300) : ''
 }
 
-/** Digits only; 00 prefix dropped; a local number gets `defaultCc` when given. */
+/** Excel writes long numbers as "9.66501E+11"; a CSV saved like that has lost the last digits. */
+export function isExcelNumber(raw: unknown): boolean {
+  return /^\+?\d+([.,٫]\d+)?E\+?\d+$/i.test(toLatinDigits(String(raw ?? '')).trim())
+}
+
+/** Digits only; 00 prefix and "(0)" dropped; a local number gets `defaultCc` when given. '' when it cannot be a phone number. */
 export function normalizePhone(raw: unknown, defaultCc?: string): string {
-  if (raw === null || raw === undefined) return ''
-  let s = String(raw).trim()
-  if (!s) return ''
-  const plus = s.startsWith('+')
-  s = s.replace(/[^\d]/g, '')
-  if (!s) return ''
-  if (!plus && s.startsWith('00')) s = s.slice(2)
-  else if (!plus && defaultCc && s.startsWith('0')) s = defaultCc + s.replace(/^0+/, '')
-  else if (!plus && defaultCc && s.length <= 10 && !s.startsWith(defaultCc)) s = defaultCc + s
+  if (raw === null || raw === undefined || isExcelNumber(raw)) return ''
+  const text = toLatinDigits(String(raw))
+  const intl = /^\D*(\+|00)/.test(text)
+  let s = (intl ? text.replace('(0)', '') : text).replace(/\D/g, '').replace(/^00/, '')
+  if (defaultCc && s.startsWith('0')) s = defaultCc + s.replace(/^0+/, '')
+  else if (defaultCc && !intl && s.length <= 10 && !s.startsWith(defaultCc)) s = defaultCc + s
   return s.length >= 8 && s.length <= 15 ? s : ''
 }
+
+export type PhoneProblem = 'missing_phone' | 'excel_phone' | 'invalid_phone' | 'local_phone'
+
+/** Why a typed or imported number cannot be saved; null when normalizePhone gives a number with its country code. */
+export function phoneProblem(raw: unknown, defaultCc?: string): PhoneProblem | null {
+  if (!String(raw ?? '').trim()) return 'missing_phone'
+  const phone = normalizePhone(raw, defaultCc)
+  if (!phone) return isExcelNumber(raw) ? 'excel_phone' : 'invalid_phone'
+  return phone.startsWith('0') ? 'local_phone' : null
+}
+
+/** The ways a contact's number can be stored: digits today, with "+" or "00" in front in older rows. */
+export const storedForms = (phone: string): string[] => [phone, `+${phone}`, `00${phone}`]
+export const plainPhone = (stored: string): string => stored.replace(/^(\+|00)/, '')
 
 /** Phone from a country code + national number pair (Salla / Zid style). */
 export function joinPhone(code: unknown, num: unknown): string {

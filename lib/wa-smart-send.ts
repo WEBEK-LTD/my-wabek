@@ -164,7 +164,8 @@ export function phoneVariants(to: string): string[] {
   const digits = String(to || '').replace(/[^0-9]/g, '')
   const out = new Set<string>()
   if (to) out.add(String(to))
-  if (digits) { out.add(digits); out.add(`+${digits}`) }
+  // "00966…" reaches the same person as "966…": an opt-out must be found for both.
+  for (const d of [digits, digits.replace(/^00/, '')]) if (d) { out.add(d); out.add(`+${d}`) }
   return Array.from(out)
 }
 

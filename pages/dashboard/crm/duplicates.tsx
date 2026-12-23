@@ -9,7 +9,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { SourceLabel, StageBadge, contactName, crmErrorText, useCrmAccess, useCrmT } from '@/components/crm/shared'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/duplicates'
-import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { canUseWhatsApp, contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 type Key = keyof typeof dict.en
 interface Dup { id: string; phone: string; name: string | null; email: string | null; tags: string[] | null; created_at: string; lifecycle_stage: string; lead_score: number; source: string | null; opted_out: boolean; is_blocked: boolean }
@@ -18,7 +18,8 @@ interface Group { reasons: string[]; contacts: Dup[] }
 function GroupCard({ g, canEdit, onDone }: { g: Group; canEdit: boolean; onDone: () => void }) {
   const { t, fmtDate, fmtNumber } = useT(dict)
   const { t: tc } = useCrmT()
-  const [keep, setKeep] = useState(g.contacts[0].id)
+  // The oldest profile with a real number (the list is sorted by age).
+  const [keep, setKeep] = useState((g.contacts.find(c => canUseWhatsApp(c.phone)) || g.contacts[0]).id)
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const primary = g.contacts.find(c => c.id === keep)!
@@ -62,7 +63,9 @@ function GroupCard({ g, canEdit, onDone }: { g: Group; canEdit: boolean; onDone:
                 <Avatar name={contactLabel(c)} size="md" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-ink" dir="auto">{c.name || tc('no_name')}</span>
-                  <span className="block truncate text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
+                  {canUseWhatsApp(c.phone)
+                    ? <span className="block truncate text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
+                    : <span className="block truncate text-xs text-muted">{t('no_number')}</span>}
                 </span>
                 {on && <CheckBadgeIcon className="h-5 w-5 shrink-0 text-brand-teal" aria-hidden="true" />}
               </span>
