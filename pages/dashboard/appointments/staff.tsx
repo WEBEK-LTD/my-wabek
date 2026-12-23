@@ -61,10 +61,11 @@ function HoursEditor({ value, onChange }: { value: Week; onChange: (w: Week) => 
   )
 }
 
-interface Form { name: string; email: string; phone: string; color: string; is_active: boolean; working_hours: Week }
-const EMPTY: Form = { name: '', email: '', phone: '', color: '#12B5BE', is_active: true, working_hours: DEFAULT_WEEK }
+interface Member { id: string; name: string; owner: boolean; active: boolean }
+interface Form { name: string; email: string; phone: string; color: string; is_active: boolean; working_hours: Week; member_user_id: string }
+const EMPTY: Form = { name: '', email: '', phone: '', color: '#12B5BE', is_active: true, working_hours: DEFAULT_WEEK, member_user_id: '' }
 
-function StaffModal({ open, onClose, id, initial }: { open: boolean; onClose: () => void; id: string | null; initial: Form }) {
+function StaffModal({ open, onClose, id, initial, members }: { open: boolean; onClose: () => void; id: string | null; initial: Form; members: Member[] }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const errText = useApiErrorText()
@@ -72,7 +73,7 @@ function StaffModal({ open, onClose, id, initial }: { open: boolean; onClose: ()
   const [f, setF] = useState(initial)
   useEffect(() => { if (open) setF(initial) }, [open, initial])
   const save = useMutation(() => {
-    const body = { ...f, name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim() }
+    const body = { ...f, name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim(), member_user_id: f.member_user_id || null }
     return id ? axios.put(`/api/appointments/staff/${id}`, body) : axios.post('/api/appointments/staff', body)
   }, {
     onSuccess: () => { qc.invalidateQueries('appt-staff'); qc.invalidateQueries('appointments-overview'); toast.success(t('staff_saved')); onClose() },
@@ -87,6 +88,10 @@ function StaffModal({ open, onClose, id, initial }: { open: boolean; onClose: ()
           <Field label={t('st_email')} className="sm:col-span-2"><Input type="email" dir="ltr" value={f.email} onChange={e => setF(x => ({ ...x, email: e.target.value }))} /></Field>
           <Field label={t('st_phone')}><Input inputMode="tel" dir="ltr" value={f.phone} onChange={e => setF(x => ({ ...x, phone: e.target.value }))} /></Field>
         </div>
+        <Field label={t('st_member')} hint={t('st_member_hint')}>
+          <Select value={f.member_user_id} onChange={e => setF(x => ({ ...x, member_user_id: e.target.value }))}
+            options={[{ value: '', label: t('st_member_none') }, ...members.filter(m => m.active || m.id === initial.member_user_id).map(m => ({ value: m.id, label: m.owner ? `${m.name} ${t('st_owner')}` : m.name }))]} />
+        </Field>
         <Field label={t('st_color')}><ColorPicker value={f.color} onChange={c => setF(x => ({ ...x, color: c }))} label={t('st_color')} /></Field>
         <Switch checked={f.is_active} onChange={v => setF(x => ({ ...x, is_active: v }))} label={t('st_active')} size="sm" />
         <div>
@@ -137,7 +142,7 @@ function StaffPage({ o }: { o: SchedulingOverview }) {
   const canEdit = usePermissions().can('appointments', 'edit')
   const tz = o.settings?.timezone || 'UTC'
   const fmt = useMemo(() => makeFormatters(locale, tz), [locale, tz])
-  const q = useQuery<{ staff: Staff[]; limit: number }>('appt-staff', () => axios.get('/api/appointments/staff').then(r => r.data))
+  const q = useQuery<{ staff: Staff[]; limit: number; members?: Member[] }>('appt-staff', () => axios.get('/api/appointments/staff').then(r => r.data))
   const off = useQuery<{ time_off: TimeOff[] }>('appt-time-off', () => axios.get('/api/appointments/time-off', { params: { from: new Date().toISOString() } }).then(r => r.data))
   const [editing, setEditing] = useState<{ id: string | null; form: Form } | null>(null)
   const [toDelete, setToDelete] = useState<Staff | null>(null)
@@ -207,7 +212,7 @@ function StaffPage({ o }: { o: SchedulingOverview }) {
                 {canEdit && (
                   <div className="flex shrink-0 gap-1">
                     <Tooltip content={tc('edit')}><Button size="icon-sm" variant="ghost" icon={PencilSquareIcon} aria-label={`${tc('edit')} ${s.name}`}
-                      onClick={() => setEditing({ id: s.id, form: { name: s.name, email: s.email || '', phone: s.phone || '', color: s.color, is_active: s.is_active, working_hours: s.working_hours || {} } })} /></Tooltip>
+                      onClick={() => setEditing({ id: s.id, form: { name: s.name, email: s.email || '', phone: s.phone || '', color: s.color, is_active: s.is_active, working_hours: s.working_hours || {}, member_user_id: q.data?.members?.find(m => m.id === s.member_user_id)?.id || '' } })} /></Tooltip>
                     <Tooltip content={tc('delete')}><Button size="icon-sm" variant="ghost" icon={TrashIcon} className="hover:text-danger" aria-label={`${tc('delete')} ${s.name}`} onClick={() => setToDelete(s)} /></Tooltip>
                   </div>
                 )}
@@ -266,7 +271,7 @@ function StaffPage({ o }: { o: SchedulingOverview }) {
         )}
       </Card>
 
-      {canEdit && <StaffModal open={!!editing} onClose={() => setEditing(null)} id={editing?.id || null} initial={editing?.form || EMPTY} />}
+      {canEdit && <StaffModal open={!!editing} onClose={() => setEditing(null)} id={editing?.id || null} initial={editing?.form || EMPTY} members={q.data?.members || []} />}
       {canEdit && <TimeOffModal open={addingOff} onClose={() => setAddingOff(false)} staff={staff.filter(s => s.is_active)} tz={tz} />}
       <ConfirmDialog destructive open={!!toDelete} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) del.mutate(toDelete.id) }}
         title={t('delete_staff')} description={t('delete_staff_desc')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} loading={del.isLoading} />

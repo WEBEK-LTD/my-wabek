@@ -23,7 +23,8 @@ export interface TeamDay {
 export async function teamDay(db: DB, ownerId: string, s: ReportSettings, tz: string, conv: Converter, now = new Date(), only?: string): Promise<TeamDay> {
   const day = localDay(now, tz)
   const { fromIso, toIso } = rangeBounds({ from: day, to: day }, tz)
-  const team = (await people(db, ownerId)).filter(p => p.active && (!only || p.id === only))
+  const active = (await people(db, ownerId)).filter(p => p.active)
+  const team = active.filter(p => !only || p.id === only)
   const ids = team.map(p => p.id)
   const blank = (p: Person): PersonDay & { role: Person['role'] } => ({
     member_id: p.id, name: p.name, role: p.role, tasks_today: 0, tasks_overdue: 0, appointments_today: 0, hot_leads: 0, unanswered: 0, deals_overdue: 0, deals_stalled: 0,
@@ -32,10 +33,12 @@ export async function teamDay(db: DB, ownerId: string, s: ReportSettings, tz: st
   const map = new Map(team.map(p => [p.id, blank(p)]))
   if (!ids.length) return { day, people: [], unassigned_waiting: 0, suggestions: [] }
 
-  const [tasks, staff, hot, deals, convs] = await Promise.all([
+  const [tasks, staff, appts, hot, deals, convs] = await Promise.all([
     selectAll<{ assignee_id: string | null; created_by: string | null; due_at: string | null }>(
       db.from('crm_tasks').select('assignee_id, created_by, due_at').eq('user_id', ownerId).eq('status', 'open').lt('due_at', toIso), 20000),
-    selectAll<{ id: string; member_user_id: string | null }>(db.from('appointment_staff').select('id, member_user_id').eq('user_id', ownerId).not('member_user_id', 'is', null), 2000),
+    selectAll<{ id: string; member_user_id: string | null }>(db.from('appointment_staff').select('id, member_user_id').eq('user_id', ownerId).order('id'), 2000),
+    selectAll<{ staff_id: string | null }>(db.from('appointments').select('staff_id').eq('user_id', ownerId)
+      .in('status', OPEN_APPT).gte('starts_at', fromIso).lt('starts_at', toIso).order('id'), 5000),
     selectAll<{ owner_id: string | null }>(db.from('contacts').select('owner_id').eq('user_id', ownerId).gte('lead_score', s.hot_lead_score)
       .neq('lifecycle_stage', 'customer').in('owner_id', ids), 20000),
     selectAll<{ owner_member_id: string | null; expected_close_date: string | null; stage_changed_at: string | null }>(
@@ -50,11 +53,12 @@ export async function teamDay(db: DB, ownerId: string, s: ReportSettings, tz: st
     if (t.due_at < fromIso) p.tasks_overdue++
     else p.tasks_today++
   }
-  if (staff.length) {
-    const memberOf = new Map(staff.map(x => [x.id, x.member_user_id!]))
-    const appts = await selectAll<{ staff_id: string | null }>(db.from('appointments').select('staff_id').eq('user_id', ownerId)
-      .in('status', OPEN_APPT).gte('starts_at', fromIso).lt('starts_at', toIso).in('staff_id', Array.from(memberOf.keys())), 5000)
-    for (const a of appts) { const p = map.get(memberOf.get(a.staff_id || '') || ''); if (p) p.appointments_today++ }
+  // Staff linked to a team member count for that person; the rest (no link, no staff, the member left) for the owner.
+  const memberOf = new Map(staff.map(x => [x.id, x.member_user_id]))
+  for (const a of appts) {
+    const member = memberOf.get(a.staff_id || '')
+    const p = map.get(active.some(x => x.id === member) ? member! : ownerId)
+    if (p) p.appointments_today++
   }
   for (const c of hot) { const p = map.get(c.owner_id || ''); if (p) p.hot_leads++ }
   for (const d of deals) {

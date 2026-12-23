@@ -51,6 +51,8 @@ export interface Staff {
   is_active: boolean
   working_hours: Week
   sort_order: number
+  /** Person of the account whose "today" counts these appointments; null = the owner. */
+  member_user_id: string | null
   google_connected: boolean
   google_email: string | null
   google_synced_at: string | null

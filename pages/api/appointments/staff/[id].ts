@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { parseStaff } from '@/lib/appointments/validate'
 import { revokeGoogle } from '@/lib/appointments/google'
 import { check, isUuid, requireScheduling, sendError, staffPublic, underLimit } from '@/lib/appointments/server'
+import { people } from '@/lib/reports/server'
 
 // PUT /api/appointments/staff/:id · DELETE (archives when it has appointments)
 // POST { action: 'google_disconnect' }
@@ -17,6 +18,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'PUT') {
       const p = parseStaff(req.body || {}, false)
       if (!p.ok) return res.status(400).json({ error: `Invalid value: ${p.fields.join(', ')}`, code: 'invalid_fields', fields: p.fields })
+      const member = p.value.member_user_id
+      if (member && member !== existing.member_user_id && !(await people(db, userId)).some(m => m.active && m.id === member)) {
+        return res.status(400).json({ error: 'Invalid value: member_user_id', code: 'invalid_fields', fields: ['member_user_id'] })
+      }
       if (p.value.is_active === true && !(existing as { is_active: boolean }).is_active) {
         const { count } = await db.from('appointment_staff').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('is_active', true)
         if (!underLimit(access.maxStaff, count || 0)) return res.status(403).json({ error: `Your plan allows ${access.maxStaff} staff members`, code: 'plan_limit', limit: access.maxStaff, upgrade_required: true })
