@@ -517,7 +517,7 @@ export default function ContactDetailPage() {
                                     ) : msg.status === 'sent' ? (
                                       <CheckIcon className="h-3.5 w-3.5" aria-label={tc('ms_sent')} />
                                     ) : msg.status === 'failed' ? (
-                                      <span className="text-danger">{tc('ms_failed')}</span>
+                                      <span className="text-danger">{messageStatus(msg.status, tc, msg.meta?.code).label}</span>
                                     ) : msg.status ? <span>{messageStatus(msg.status, tc).label}</span> : null)}
                                   </p>
                                 </div>

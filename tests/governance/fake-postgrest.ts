@@ -1,6 +1,6 @@
 // A tiny in-memory stand-in for PostgREST, enough for the auth-path tests:
-// GET with eq / neq / in / is / gt / lt / gte / lte filters, order, limit and
-// exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
+// GET with eq / neq / in / is / gt / lt / gte / lte filters (also on a JSON
+// path such as meta->>rev), order, limit and exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
 // tables answer like a database without the migration (PGRST205), so "table
 // missing" fallbacks are exercised too.
 import { createServer, type Server } from 'node:http'
@@ -17,7 +17,7 @@ function match(row: Row, key: string, raw: string): boolean {
   const i = raw.indexOf('.')
   const op = raw.slice(0, i)
   const val = raw.slice(i + 1)
-  const v = row[key]
+  const v = key.split(/->>?/).reduce<unknown>((o, k) => (o as Row | null | undefined)?.[k], row)
   switch (op) {
     case 'eq': return String(v) === val
     case 'neq': return String(v) !== val
@@ -37,6 +37,8 @@ export interface FakeDbOptions {
   rpc?: Record<string, (args: Row) => unknown>
   /** Unique columns per table: a second row answers 409 / 23505. */
   unique?: Record<string, string[]>
+  /** Tables that cannot be read or written right now (500). */
+  down?: Set<string>
 }
 
 export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOptions = {}): Promise<FakeDb> {
@@ -52,6 +54,7 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     if (fn) return send(200, fn(JSON.parse(body || '{}')))
     if (!m) return send(404, { message: 'not found' })
     const name = m[1]
+    if (opts.down?.has(name)) return send(500, { code: 'XX000', message: 'database error' })
     if (!(name in tables)) return send(404, { code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` })
     const filters = [...u.searchParams.entries()].filter(([k]) => !RESERVED.has(k))
     const rows = tables[name]

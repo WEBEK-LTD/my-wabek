@@ -3,11 +3,12 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanLimit } from '@/lib/middleware'
-import { applyCampaignFilter } from '@/lib/segments'
+import { applyCampaignFilter, hasCampaignAudience } from '@/lib/segments'
 import {
-  parseScheduledAt, campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl, resolveContactFilter, userTimeZone,
-  writeCampaignCompat, withTemplateFields,
+  AUDIENCE_REQUIRED, parseScheduledAt, scheduledInPast, campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl,
+  campaignBlanks, openPlaceholdersError, resolveContactFilter, userTimeZone, writeCampaignCompat, withTemplateFields,
 } from '@/lib/campaign-templates'
+import { resolveProvider } from '@/lib/wa-smart-send'
 import { v4 as uuidv4 } from 'uuid'
 
 const createSchema = z.object({
@@ -15,12 +16,13 @@ const createSchema = z.object({
   instance_id: z.string().uuid(),
   message: z.string().min(1),
   media_url: campaignMediaUrl.optional(),
+  // { all: true } | { tags: [...] } | { segment_id }; everybody only when asked for
   contact_filter: z.object({
     tags: z.array(z.string().max(100)).max(50).optional(),
     tag_operator: z.enum(['any', 'all']).optional(),
     all: z.boolean().optional(),
     segment_id: z.string().uuid().optional(),
-  }).default({ all: true }),
+  }).default({}),
   segment_id: z.string().uuid().optional(),
   // ISO with offset (preferred) or a datetime-local value (user's time zone)
   scheduled_at: z.string().max(40).optional(),
@@ -71,7 +73,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const srcMeta = (src.meta || {}) as Record<string, unknown>
       const meta: Record<string, unknown> = {}
       for (const k of COPY_META_KEYS) if (srcMeta[k] !== undefined && srcMeta[k] !== null) meta[k] = srcMeta[k]
-      const filter = (src.contact_filter || { all: true }) as Record<string, unknown>
+      const filter = src.contact_filter as Record<string, unknown>
+      if (!hasCampaignAudience(filter)) return res.status(400).json(AUDIENCE_REQUIRED)
       const { count, error: cntErr } = await applyCampaignFilter(
         db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId).eq('is_blocked', false).eq('opted_out', false),
         filter)
@@ -106,7 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const body = createSchema.parse(req.body)
 
       // The instance must belong to this account
-      const { data: inst } = await db.from('whatsapp_instances').select('id')
+      const { data: inst } = await db.from('whatsapp_instances').select('*')
         .eq('id', body.instance_id).eq('user_id', user.userId).maybeSingle()
       if (!inst) return res.status(400).json({ error: 'Instance not found' })
 
@@ -114,11 +117,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (body.scheduled_at) {
         const parsed = parseScheduledAt(body.scheduled_at, await userTimeZone(db, user.userId))
         if (!parsed) return res.status(400).json({ error: 'Invalid scheduled_at (use an ISO date-time)' })
+        if (scheduledInPast(parsed)) return res.status(400).json({ error: 'scheduled_at is in the past', code: 'scheduled_in_past' })
         scheduledAt = parsed
       }
 
       const resolved = await resolveContactFilter(db, user.userId, body.contact_filter, body.segment_id)
-      if ('error' in resolved) return res.status(400).json({ error: resolved.error })
+      if ('error' in resolved) return res.status(400).json(resolved)
       const contactFilter = resolved.filter
 
       // Count targeted contacts
@@ -128,7 +132,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { count } = await contactQuery
 
       const { segment_id: _sid, template_param_names, template_header_format, template_header_params, template_button_params, ...fields } = body
-      const { data, error } = await writeCampaignCompat({
+      const row = {
         id: uuidv4(),
         user_id: user.userId,
         ...fields,
@@ -151,7 +155,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ...(body.template_name && template_header_params?.length ? { template_header_params } : {}),
           ...(body.template_name && template_button_params?.length ? { template_button_params } : {}),
         },
-      }, row => db.from('campaigns').insert(row).select().single())
+      }
+      // A draft may wait for its blanks; a scheduled campaign starts by itself.
+      if (scheduledAt) {
+        const open = await campaignBlanks(db, user.userId, row, resolveProvider(inst) === 'wa_web')
+        if (open.length) return res.status(400).json(openPlaceholdersError(open))
+      }
+      const { data, error } = await writeCampaignCompat(row, r => db.from('campaigns').insert(r).select().single())
 
       if (error) {
         console.error('[campaigns] create error:', error.message)

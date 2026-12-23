@@ -3,6 +3,7 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getMessageTemplates } from '@/lib/whatsapp'
 import { memberMayUseInstance } from '@/lib/inbox-access'
+import { getTemplateName } from '@/lib/wa-smart-send'
 
 /**
  * What a campaign must supply besides the body variables:
@@ -91,7 +92,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     })
 
-    return res.status(200).json({ templates })
+    // default_template: the one that carries a campaign's own text to customers outside the 24-hour window.
+    return res.status(200).json({ templates, default_template: await getTemplateName('MARKETING', 'campaign') })
   } catch (err: any) {
     const errMsg = err?.response?.data?.error?.message || 'request failed'
     console.error('[templates] Meta error:', err?.response?.data || err?.message)

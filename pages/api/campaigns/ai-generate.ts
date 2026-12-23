@@ -39,7 +39,8 @@ IMPORTANT RULES:
 - NO HTML, NO markdown headers (#), NO bullet points with -
 - Use ✅ 📌 🔥 etc for visual structure
 - Keep it concise and mobile-friendly
-- Use {{name}}, {{phone}}, {{company}}, {{amount}}, {{date}}, {{link}} as personalization variables
+- {{name}} is replaced by each customer's name. Write no other placeholder: nothing would fill it in
+- Use only facts from the description. Leave out a price, discount, date, link or business name it does not give
 
 Respond with the list of blocks. Each block has: { "type": "header"|"text"|"button"|"divider", "content": "..." }
 
@@ -47,8 +48,8 @@ Example:
 {"blocks": [
   {"type": "header", "content": "🔥 Special Deal for {{name}}!"},
   {"type": "text", "content": "Hi {{name}}, we have something amazing for you today."},
-  {"type": "text", "content": "✅ *50% OFF* all products\\n✅ Valid until {{date}}\\n✅ Limited time!"},
-  {"type": "button", "content": "🛒 Shop Now → {{link}}"},
+  {"type": "text", "content": "✅ *50% OFF* all products\\n✅ Limited time!"},
+  {"type": "button", "content": "🛒 Reply *YES* and we will send you the details"},
   {"type": "divider", "content": ""},
   {"type": "text", "content": "_Reply STOP to unsubscribe_"}
 ]}`

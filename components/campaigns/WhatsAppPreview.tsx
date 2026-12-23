@@ -1,30 +1,19 @@
 import React from 'react'
 import { CheckIcon } from '@heroicons/react/20/solid'
 import { Avatar, cn } from '@/components/ui'
-import { localeFor, translate, useT } from '@/lib/i18n-local'
+import { translate, useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/campaign-components'
 import { currentLang } from './shared'
 
-/** Example values for the preview only (never sent), in the UI language. */
-export function sampleValues(contactName: string, lang: string = currentLang()): Record<string, string> {
-  let date: string
-  try { date = new Date().toLocaleDateString(localeFor(lang)) } catch { date = new Date().toLocaleDateString('en-GB') }
-  return {
-    name: contactName || translate(messages, lang, 'sample_name'),
-    phone: '+966500000000',
-    company: translate(messages, lang, 'sample_company'),
-    amount: '99.00',
-    date,
-    link: 'https://example.com',
-  }
-}
-
-/** Replace {{name}} / {name} style placeholders with example values. */
-export function fillSample(text: string, contactName: string, extra: Record<string, string> = {}, lang?: string): string {
-  const vals = { ...sampleValues(contactName, lang), ...extra }
+/**
+ * {{name}} / {name} and {{phone}} / {phone} with example values, for the preview only.
+ * Every other placeholder stays visible: its value differs per contact, or nothing fills it in.
+ */
+export function fillSample(text: string, contactName: string, lang: string = currentLang()): string {
+  const vals: Record<string, string> = { name: contactName || translate(messages, lang, 'sample_name'), phone: '+966500000000' }
   return String(text || '')
-    .replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (m, k) => (k.toLowerCase() in vals ? vals[k.toLowerCase()] : m))
-    .replace(/\{([\w.-]+)\}/g, (m, k) => (k.toLowerCase() in vals ? vals[k.toLowerCase()] : m))
+    .replace(/\{\{\s*(name|phone)\s*\}\}/gi, (_m, k) => vals[k.toLowerCase()])
+    .replace(/\{(name|phone)\}/gi, (_m, k) => vals[k.toLowerCase()])
 }
 
 /** WhatsApp inline formatting (*bold*, _italic_, ~strike~) rendered as React nodes — no HTML injection. */

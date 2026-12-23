@@ -18,14 +18,17 @@ import { DeliveryBar, funnel } from '@/components/campaigns/DeliveryBar'
 import { Funnel } from '@/components/campaigns/Funnel'
 import { CampaignSendOptions } from '@/components/number-health/CampaignSendOptions'
 import { WhatsAppPreview } from '@/components/campaigns/WhatsAppPreview'
+import { CampaignTextDialog } from '@/components/campaigns/CampaignTextDialog'
 import {
-  DELIVERY_COLORS, campaignStatusOf, errorStatus, friendlyError, isCampaignActive, isMemberForbidden, messageStatus, pct,
-  startResultMessage, translateServerMessage, useTeamRole,
+  DELIVERY_COLORS, campaignStatusOf, campaignTrouble, errorStatus, friendlyError, isCampaignActive, isMemberForbidden, messageStatus, pct,
+  placeholderList, startResultMessage, translateServerMessage, useTeamRole,
 } from '@/components/campaigns/shared'
+import { openPlaceholders } from '@/lib/campaign-text'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/campaign-detail'
 import common from '@/locales/dashboard/common-a'
 import componentMessages from '@/locales/dashboard/campaign-components'
+import logMessages from '@/locales/dashboard/message-logs/page'
 
 const PAGE = 50
 /** The list grows page by page up to this many rows (the API returns at most 200 per request). */
@@ -38,10 +41,13 @@ export default function CampaignDetailPage() {
   const { t, fmtNumber, fmtDate, fmtDateTime, fmtTime } = useT(dict)
   const { t: tc } = useT(common)
   const { t: tcomp } = useT(componentMessages)
+  const { t: tl } = useT(logMessages)
   const fmtNum = (n: number | null | undefined) => fmtNumber(Number(n) || 0)
   const router = useRouter()
   const { id } = router.query
   const [campaign, setCampaign] = useState<any>(null)
+  const [blanks, setBlanks] = useState<string[]>([])
+  const [editText, setEditText] = useState(false)
   const [summary, setSummary] = useState<{ counts: Counts; reasons: Reason[] } | null>(null)
   const [rows, setRows] = useState<any[]>([])
   const [rowsTotal, setRowsTotal] = useState(0)
@@ -74,6 +80,7 @@ export default function CampaignDetailPage() {
         axios.get(`/api/campaigns/${id}/messages`, { params: { summary: 1 } }),
       ])
       setCampaign(cRes.data.campaign)
+      setBlanks(cRes.data.open_placeholders || [])
       setSummary(sRes.data)
       setLoadError(null)
     } catch (e) {
@@ -211,7 +218,7 @@ export default function CampaignDetailPage() {
 
   const st = campaignStatusOf(campaign, tc)
   const running = active
-  const startable = ['draft', 'scheduled', 'paused'].includes(campaign.status) && !active
+  const startable = ['draft', 'scheduled', 'paused'].includes(campaign.status) && !active && campaign.meta?.paused_reason !== 'audience_required'
   const stoppable = ['draft', 'scheduled', 'running', 'paused'].includes(campaign.status)
   const total = Math.max(campaign.total_contacts || 0, stats.total)
   const f = funnel({ total, sent: stats.sent, delivered: stats.delivered + stats.read, read: stats.read, failed: stats.failed })
@@ -220,7 +227,12 @@ export default function CampaignDetailPage() {
   const meta = campaign.meta || {}
   const filterInfo = campaign.contact_filter || {}
   const audience = filterInfo.segment_id ? (Array.isArray(filterInfo.conditions) ? t('aud_segment_rules', { n: fmtNum(filterInfo.conditions.length) }) : t('aud_segment'))
-    : Array.isArray(filterInfo.tags) && filterInfo.tags.length ? t('aud_tags', { tags: filterInfo.tags.join(t('list_sep')) }) : t('aud_all')
+    : Array.isArray(filterInfo.tags) && filterInfo.tags.length ? t('aud_tags', { tags: filterInfo.tags.join(t('list_sep')) })
+    : filterInfo.all ? t('aud_all') : t('aud_none')
+  const reason = campaignTrouble(campaign)
+  const trouble = reason === 'hold_open_placeholders' && !blanks.length ? null : reason // filled in: only Resume is left
+  const downReason = trouble && ['hold_sender_refused', 'wait_retry'].includes(trouble) && meta.down_reason !== 'error' ? String(meta.down_reason || '') : ''
+  const blanksInText = !!campaign.template_name || openPlaceholders([campaign.message]).some(n => blanks.includes(n)) // else in version B of the A/B test
   const visible = rows
   const tplLabel = `${campaign.template_name}${campaign.template_language ? ` · ${campaign.template_language}` : ''}`
 
@@ -281,11 +293,27 @@ export default function CampaignDetailPage() {
             {t('paused_limit_body', { done: fmtNum(processed), total: fmtNum(f.total) })}
           </Notice>
         )}
-        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && processed > 0 && (
+        {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && !trouble && processed > 0 && (
           <Notice tone="warning" icon={PauseIcon}>{t('paused_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
         )}
+        {trouble && trouble !== 'hold_open_placeholders' && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} title={tcomp(trouble)}
+            action={trouble === 'hold_instance_disconnected' || trouble === 'wait_number'
+              ? <Button size="sm" variant="secondary" href="/dashboard/instances">{t('open_numbers')}</Button>
+              : trouble === 'hold_audience_required' && canManage
+                ? <Button size="sm" variant="secondary" href="/dashboard/campaigns?new=1">{t('new_campaign')}</Button> : undefined}>
+            {downReason && <p>{tl(`r_${downReason}` as never)}</p>}
+            <p>{t(`${trouble}_body`)}</p>
+          </Notice>
+        )}
+        {blanks.length > 0 && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} title={tcomp(trouble === 'hold_open_placeholders' ? trouble : 'blanks_title')}
+            action={canManage && blanksInText ? <Button size="sm" variant="secondary" onClick={() => setEditText(true)}>{t('edit_text')}</Button> : undefined}>
+            {blanksInText ? tcomp('blanks_body', { list: placeholderList(blanks) }) : t('blanks_body_b', { list: placeholderList(blanks) })}
+          </Notice>
+        )}
         {campaign.status === 'scheduled' && meta.queued_reason === 'instance_busy' && (
-          <Notice tone="info" icon={ClockIcon}>{t('queued_note')}</Notice>
+          <Notice tone="info" icon={ClockIcon}>{t('queued_note')}{!meta.start_now && !campaign.started_at && ` ${t('queued_late')}`}</Notice>
         )}
         {campaign.status === 'failed' && meta.cancelled && (
           <Notice tone="info" icon={StopIcon}>{t('cancelled_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
@@ -415,7 +443,7 @@ export default function CampaignDetailPage() {
                 </THead>
                 <TBody>
                   {visible.map((msg: any) => {
-                    const ms = messageStatus(msg.status, tc)
+                    const ms = messageStatus(msg.status, tc, msg.meta?.code)
                     const errMsg = msg.meta?.error || msg.meta?.error_msg || ''
                     const errText = errMsg ? translateServerMessage(String(errMsg)) : ''
                     const name = msg.contacts?.name || ''
@@ -487,6 +515,7 @@ export default function CampaignDetailPage() {
         <CampaignSendOptions campaignId={campaign.id} usesTemplate={!!campaign.template_name} />
       </div>
 
+      <CampaignTextDialog campaign={campaign} blanks={blanks} open={editText} onClose={() => setEditText(false)} onSaved={load} />
       <ConfirmDialog
         destructive
         open={confirmStop}

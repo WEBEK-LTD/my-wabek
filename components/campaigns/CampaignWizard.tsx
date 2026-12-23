@@ -1,7 +1,5 @@
 // Campaign builder: audience → message → schedule → review.
-// The request built in handleCreate() is the one from the functional fixes
-// (segment_id, template_language / variables / param names, ISO schedule).
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -26,8 +24,9 @@ import { Stepper, WizardStep } from './Stepper'
 import { BackArrowIcon, ForwardArrowIcon } from './icons'
 import { WhatsAppPreview, fillSample } from './WhatsAppPreview'
 import { AIGenerator, BlockEditor, Block, defaultBlocks, StarterLibrary, buildMessage, blocksMediaUrl } from './MessageComposer'
-import { browserTimeZone, friendlyError, startResultMessage } from './shared'
+import { browserTimeZone, errorBody, friendlyError, placeholderList, startResultMessage } from './shared'
 import { estimateCampaignDurationMs } from '@/lib/campaign-throughput'
+import { emptyTemplateValues, freeTextParams, openPlaceholders } from '@/lib/campaign-text'
 import { monthStartInTz } from '@/lib/tz-dates'
 import { rich } from './rich'
 
@@ -54,10 +53,12 @@ interface WizardForm {
   template_button_params: Array<{ index: number; text: string; label: string; url: string }>
 }
 
+const NO_TEMPLATE = {
+  template_name: '', template_language: '', template_variables: [] as string[], template_param_names: [] as string[],
+  template_header_format: '', template_header_params: [] as string[], template_button_params: [] as WizardForm['template_button_params'],
+}
 const EMPTY_FORM: WizardForm = {
-  name: '', instance_id: '', tags: '', segment_id: '', delay_seconds: '3', scheduled_at: '', template_name: '', template_language: '',
-  template_variables: [] as string[], template_param_names: [] as string[],
-  template_header_format: '', template_header_params: [] as string[], header_media_url: '', template_button_params: [],
+  name: '', instance_id: '', tags: '', segment_id: '', delay_seconds: '3', scheduled_at: '', header_media_url: '', ...NO_TEMPLATE,
 }
 
 const MEDIA_HEADERS = ['IMAGE', 'VIDEO', 'DOCUMENT']
@@ -102,15 +103,12 @@ function ChoiceCard({ selected, onSelect, icon: Icon, title, description, disabl
   )
 }
 
-/** Fill a template body with the variable values (placeholders like {name} stay for the server). */
+/** Fill a template body with the variable values; one without a value stays open (placeholders like {name} are for the server). */
 function templateText(body: string, values: string[], names: string[]) {
-  let out = String(body || '')
-  values.forEach((v, i) => {
-    const key = names[i] || String(i + 1)
-    out = out.replace(new RegExp(`\\{\\{\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}\\}`, 'g'), v)
-  })
-  return out
+  return String(body || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, key) => values[names.length ? names.indexOf(key) : Number(key) - 1]?.trim() || m)
 }
+
+const splitTags = (v: string) => v.split(',').map(t => t.trim()).filter(Boolean)
 
 export function CampaignWizard({ onClose }: { onClose: () => void }) {
   const { t, fmtNumber, fmtDateTime, locale, lang } = useT(messages)
@@ -138,7 +136,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   const previewContact = previewContactState ?? tcomp('sample_name')
   const [form, setForm] = useState<WizardForm>(EMPTY_FORM)
   const [audienceMode, setAudienceMode] = useState<AudienceMode>('all')
-  const [messageMode, setMessageMode] = useState<MessageMode>('text')
+  const [modeChoice, setModeChoice] = useState<MessageMode>('template')
   const [scheduleMode, setScheduleMode] = useState<'now' | 'later'>('now')
   const [tplSearch, setTplSearch] = useState('')
   const [debouncedTags, setDebouncedTags] = useState('')
@@ -162,15 +160,13 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   const instances: any[] = (iData?.instances || []).filter((i: any) => i.status === 'connected')
   const instance = instances.find(i => i.id === form.instance_id)
   const waWeb = isWaWeb(instance)
+  // A QR number sends the text as it is; it has no Meta templates.
+  const messageMode: MessageMode = waWeb ? 'text' : modeChoice
 
-  // Contact variable keys (for the variable chips) — read from the first contacts page
-  const { data: varData } = useQuery('contact-variable-keys',
-    () => axios.get('/api/contacts?limit=100').then(r => r.data), { staleTime: 5 * 60_000, retry: false })
-  const contactVarKeys = useMemo(() => {
-    const keys = new Set<string>()
-    for (const c of varData?.contacts || []) for (const k of Object.keys(c?.variables || {})) if (/^[\w.-]{1,40}$/.test(k)) keys.add(k)
-    return Array.from(keys).slice(0, 12)
-  }, [varData])
+  // The variables that contacts of this account have a value for, most used first
+  const { data: contactVars } = useQuery<string[]>('campaign-variables',
+    () => axios.get('/api/campaigns/variables').then(r => r.data.variables), { staleTime: 5 * 60_000, retry: false })
+  const contactVarKeys = (contactVars || []).slice(0, 12)
 
   const { features } = usePlanFeature()
   const { data: statsData } = useQuery('billing-usage', () => axios.get('/api/dashboard/stats').then(r => r.data), { staleTime: 60000, retry: false })
@@ -181,48 +177,47 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(t)
   }, [form.tags])
 
-  // WA Web numbers do not use Meta templates
-  useEffect(() => { if (waWeb && messageMode === 'template') setMessageMode('text') }, [waWeb, messageMode])
-
-  /* ── Live recipient count (segments preview API) ─────────── */
+  /* ── Audience and live recipient count ───────────────────── */
   const segment = segments.find(s => s.id === form.segment_id)
-  const tagList = debouncedTags.split(',').map(t => t.trim()).filter(Boolean)
+  /** Who gets the campaign, or null while nothing is chosen: never everybody by default. The count and the campaign use the same one. */
+  const audienceFor = (tags: string[]) => {
+    if (audienceMode === 'all') return { all: true }
+    if (audienceMode === 'tags') return tags.length ? { tags, tag_operator: 'any' } : null
+    return segment ? { segment_id: segment.id as string } : null
+  }
+  const tagList = splitTags(debouncedTags)
+  const counted = audienceFor(tagList)
   // Exact count from the same filter the campaign sender uses
   // (excludes blocked and opted-out contacts).
-  const audienceQuery = useMemo(() => {
-    if (audienceMode === 'segment') {
-      if (!segment) return null
-      return { audience: 'segment' as const, segment_id: segment.id }
-    }
-    if (audienceMode === 'tags') {
-      if (!tagList.length) return null
-      return { audience: 'tags' as const, tags: tagList.slice(0, 20), tag_operator: 'any' as const }
-    }
-    return { audience: 'all' as const }
-  }, [audienceMode, segment, tagList.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const { data: audData, isFetching: audLoading, isError: audError } = useQuery(
+  const audienceQuery = counted && { audience: audienceMode, ...counted }
+  const { data: audData, isFetching: audLoading, error: audError } = useQuery(
     ['campaign-audience', audienceQuery],
     () => axios.post('/api/campaigns/audience-count', audienceQuery).then(r => r.data),
     { enabled: !!audienceQuery, keepPreviousData: true, staleTime: 30_000, retry: false }
   )
-  const recipientCount: number | null = audienceQuery && audData ? Number(audData.count || 0) : null
+  const segmentEmpty = audienceMode === 'segment' && errorBody(audError)?.code === 'segment_without_rules'
+  const recipientCount: number | null = audienceQuery && !audError && audData ? Number(audData.count || 0) : null
   const recipientExact = true
 
   /* ── Message ─────────────────────────────────────────────── */
   const selectedTemplate = approvedTemplates.find((t: any) => t.name === form.template_name && t.language === form.template_language)
-  const usingTemplate = messageMode === 'template' && !!form.template_name
+  const usingTemplate = messageMode === 'template'
   const blocksMessage = buildMessage(blocks)
   // WA Web: the first image block is sent as the attachment (text = caption).
   const blocksMedia = waWeb ? blocksMediaUrl(blocks) : null
   const headerIsMedia = usingTemplate && MEDIA_HEADERS.includes(form.template_header_format)
   const headerMediaOk = !headerIsMedia || isHttpsUrl(form.header_media_url)
-  const headerParamsOk = !usingTemplate || form.template_header_params.every(v => v.trim())
-  const buttonParamsOk = !usingTemplate || form.template_button_params.every(b => b.text.trim())
+  const templateExtrasOk = headerMediaOk && form.template_header_params.every(v => v.trim()) && form.template_button_params.every(b => b.text.trim())
   const message = usingTemplate
     ? (templateText(selectedTemplate?.body || '', form.template_variables, form.template_param_names).trim() || form.template_name)
     : blocksMessage
-  const emptyVars = usingTemplate ? form.template_variables.filter(v => !v.trim()).length : 0
+  // What would go out blank. Until the contact variables are known the server decides: it never starts such a campaign.
+  const blanks = !contactVars ? [] : Array.from(new Set(usingTemplate
+    ? [...emptyTemplateValues(form.template_variables, form.template_param_names),
+      ...openPlaceholders([...form.template_variables, ...form.template_header_params, ...form.template_button_params.map(b => b.text)], contactVars)]
+    : openPlaceholders([blocksMessage], contactVars)))
+  // Free text from an official number: the approved template that carries it to customers outside the 24-hour window.
+  const carrier = allTemplates.find((t: any) => t.name === tplData?.default_template && t.status === 'APPROVED' && freeTextParams(t.body))
 
   const pickTemplate = (value: string) => {
     const [name, language] = value.split('|')
@@ -239,17 +234,15 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
       template_button_params: (t?.urlButtons || []).map((b: any) => ({ index: Number(b.index) || 0, text: '', label: String(b.text || ''), url: String(b.url || '') })),
     }))
   }
-  const clearTemplate = () => setForm(d => ({
-    ...d, template_name: '', template_language: '', template_variables: [], template_param_names: [],
-    template_header_format: '', template_header_params: [], template_button_params: [],
-  }))
+  const clearTemplate = () => setForm(d => ({ ...d, ...NO_TEMPLATE }))
 
   const shownTemplates = approvedTemplates.filter((t: any) => !tplSearch || `${t.name} ${t.body}`.toLowerCase().includes(tplSearch.toLowerCase()))
 
   /* ── Schedule ────────────────────────────────────────────── */
   const tz = browserTimeZone(form.scheduled_at ? new Date(form.scheduled_at) : new Date())
   const scheduledDate = form.scheduled_at ? new Date(form.scheduled_at) : null
-  const scheduleInPast = !!scheduledDate && scheduledDate.getTime() < Date.now() - 60_000
+  const inPast = () => !!scheduledDate && scheduledDate.getTime() < Date.now() - 60_000
+  const scheduleInPast = inPast()
   const profileTzDiffers = !!profileTz && profileTz !== tz.zone
   const fmtInZone = (d: Date, zone: string) => {
     try { return d.toLocaleString(locale, { timeZone: zone, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) } catch { return fmtDateTime(d) }
@@ -291,10 +284,8 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   )
 
   const handleCreate = (start = false) => {
-    if (!form.name) { toast.error(t('need_name')); return }
-    if (!form.instance_id) { toast.error(t('need_sender')); return }
-    if (!message.trim()) { toast.error(t('need_message')); return }
-    if (!headerMediaOk || !headerParamsOk || !buttonParamsOk) { toast.error(t('need_tpl_extras')); return }
+    const open = firstOpenStep()
+    if (open < 4) { toast.error(missing(open)); go(open); return }
     startAfterCreate.current = start
     const tplName = usingTemplate ? form.template_name : ''
     const mediaUrl = tplName ? (headerIsMedia ? form.header_media_url.trim() : null) : blocksMedia
@@ -313,28 +304,37 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
         ...(form.template_button_params.length ? { template_button_params: form.template_button_params.map(b => ({ index: b.index, text: b.text.trim() })) } : {}),
       } : {}),
       ...(mediaUrl ? { media_url: mediaUrl } : {}),
-      segment_id: form.segment_id || undefined,
-      contact_filter: form.segment_id ? { segment_id: form.segment_id }
-        : form.tags ? { tags: form.tags.split(',').map(t => t.trim()).filter(Boolean), tag_operator: 'any' } : { all: true },
+      contact_filter: audienceFor(splitTags(form.tags)),
       delay_seconds: parseInt(form.delay_seconds) || 3,
       // datetime-local is the browser's local time → send an ISO instant
-      scheduled_at: scheduleMode === 'later' && form.scheduled_at ? new Date(form.scheduled_at).toISOString() : undefined,
+      scheduled_at: scheduleMode === 'later' ? scheduledDate!.toISOString() : undefined,
     })
   }
 
   /* ── Navigation ──────────────────────────────────────────── */
-  const stepValid = (s: number) => {
-    if (s === 1) return !!form.name.trim() && !!form.instance_id && (audienceMode !== 'segment' || !!form.segment_id) && (audienceMode !== 'tags' || !!form.tags.trim())
-    if (s === 2) return messageMode === 'template' ? (!!form.template_name && headerMediaOk && headerParamsOk && buttonParamsOk) : !!blocksMessage.trim()
-    if (s === 3) return scheduleMode === 'now' || (!!form.scheduled_at && !scheduleInPast)
-    return true
+  /** What a step still needs ('' = complete). */
+  const missing = (s: number): string => {
+    if (s === 1) {
+      if (!form.name.trim()) return t('need_name')
+      if (!instance) return t('need_sender')
+      if (!audienceFor(splitTags(form.tags))) return audienceMode === 'tags' ? t('aud_note_need_tag') : t('need_segment')
+      return segmentEmpty ? tc('err_segment_without_rules') : ''
+    }
+    if (s === 2) {
+      if (messageMode === 'text') return blocksMessage.trim() ? '' : t('need_message')
+      return !selectedTemplate ? t('hint_step2_tpl') : templateExtrasOk ? '' : t('need_tpl_extras')
+    }
+    if (s === 3) return scheduleMode === 'later' && (!scheduledDate || inPast()) ? t('pick_future') : ''
+    return ''
   }
+  /** The first step that is not complete (4 = all are): later ones cannot be opened. */
+  const firstOpenStep = () => [1, 2, 3].find(s => missing(s)) ?? 4
   const go = (s: number) => {
     setStep(s)
     setMaxReached(m => Math.max(m, s))
     topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
-  const next = () => { if (stepValid(step)) go(step + 1) }
+  const next = () => { if (!missing(step)) go(step + 1) }
 
   const audienceLabel = audienceMode === 'segment' ? (segment?.name || '—') : audienceMode === 'tags' ? t('aud_label_tags', { tags: form.tags }) : t('aud_all_title')
   const delaySecs = parseInt(form.delay_seconds) || 3
@@ -349,11 +349,11 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
         </label>
       </div>
       <WhatsAppPreview
-        message={fillSample(message, previewContact, {}, lang)}
+        message={fillSample(message, previewContact, lang)}
         contactName={previewContact}
-        header={usingTemplate || blocksMedia ? (
+        header={(usingTemplate && selectedTemplate) || blocksMedia ? (
           <div className="mb-2 space-y-2 text-center">
-            {usingTemplate && <p><Badge tone="neutral" size="sm" icon={CheckBadgeIcon}>{t('tpl_choice_title')} · <span dir="ltr">{form.template_language}</span></Badge></p>}
+            {selectedTemplate && <p><Badge tone="neutral" size="sm" icon={CheckBadgeIcon}>{t('tpl_choice_title')} · <span dir="ltr">{form.template_language}</span></Badge></p>}
             {(headerIsMedia ? form.header_media_url : blocksMedia) && (
               <p className="flex items-center justify-center gap-1.5 text-xs text-muted"><PhotoIcon className="h-4 w-4" aria-hidden="true" /><span dir="ltr" className="max-w-[220px] truncate">{headerIsMedia ? form.header_media_url : blocksMedia}</span></p>
             )}
@@ -366,6 +366,17 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
     </div>
   )
 
+  const cloudTextNotice = messageMode === 'text' && !waWeb && instance && (
+    <Notice tone={carrier ? 'info' : 'warning'} title={t('cloud_text_title')}>
+      {tplLoading ? t('cloud_text_checking') : !tplData?.default_template ? t('cloud_text_unknown')
+        : rich(t(carrier ? 'cloud_text_carrier' : 'cloud_text_none'), { code: <code dir="ltr" className="mx-0.5 font-mono">{tplData.default_template}</code> })}
+      {carrier && <p dir="auto" className="mt-1.5 whitespace-pre-wrap rounded-lg bg-surface/60 px-3 py-2 text-[13px]">{carrier.body}</p>}
+    </Notice>
+  )
+  const blanksNotice = (action?: React.ReactNode) => blanks.length > 0 && (
+    <Notice tone="warning" title={tcomp('blanks_title')} action={action}>{tcomp('blanks_body', { list: placeholderList(blanks) })}</Notice>
+  )
+
   return (
     <div className="scroll-mt-28 space-y-5" ref={topRef}>
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -376,7 +387,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
         <Button variant="secondary" icon={XMarkIcon} onClick={onClose}>{tc('cancel')}</Button>
       </div>
 
-      <Stepper steps={STEPS} current={step} maxReached={maxReached} onGo={go} />
+      <Stepper steps={STEPS} current={step} maxReached={Math.min(maxReached, firstOpenStep())} onGo={go} />
 
       {/* ── Step 1: audience ─────────────────────────────── */}
       {step === 1 && (
@@ -390,7 +401,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                 </Field>
                 <Field label={t('sender_label')} required hint={instance ? (waWeb ? t('sender_hint_web') : t('sender_hint_cloud')) : undefined}>
                   {instLoading ? <Skeleton className="h-11 w-full" /> : (
-                    <Select value={form.instance_id} onChange={e => setForm(d => ({ ...d, instance_id: e.target.value }))}
+                    <Select value={form.instance_id} onChange={e => setForm(d => ({ ...d, instance_id: e.target.value, ...NO_TEMPLATE }))}
                       placeholder={instances.length ? t('sender_ph') : t('sender_none')}
                       options={instances.map(i => ({ value: i.id, label: `${i.display_name || i.phone_number} · ${isWaWeb(i) ? t('wa_web') : 'Cloud API'}` }))} />
                   )}
@@ -426,7 +437,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                       description={t('no_segments_desc')}
                       action={<Button size="sm" variant="secondary" href="/dashboard/segments">{t('create_segment')}</Button>} />
                   ) : (
-                    <Field label={t('segment_label')} required>
+                    <Field label={t('segment_label')} required error={segmentEmpty ? tc('err_segment_without_rules') : undefined}>
                       <Select value={form.segment_id || ''} onChange={e => setForm(d => ({ ...d, segment_id: e.target.value, tags: '' }))}
                         placeholder={t('segment_ph')}
                         options={segments.map(s => ({ value: s.id, label: t('segment_option', { name: s.name, n: fmtNum(s.contact_count) }) }))} />
@@ -451,7 +462,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
               <div className="relative">
                 <p className="text-[13px] text-deep-muted">{t('expected_recipients')}</p>
                 <div className="mt-1 flex items-end gap-2" aria-live="polite">
-                  {!audienceQuery ? (
+                  {!audienceQuery || segmentEmpty ? (
                     <span className="text-3xl font-bold text-deep-ink">—</span>
                   ) : audLoading && recipientCount === null ? (
                     <Skeleton className="h-10 w-28 bg-white/10" />
@@ -498,11 +509,11 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                   title={t('tpl_choice_title')} disabled={waWeb}
                   badge={!waWeb ? <Badge tone="success" size="sm">{t('recommended')}</Badge> : undefined}
                   description={waWeb ? t('tpl_choice_desc_web') : t('tpl_choice_desc')}
-                  onSelect={() => setMessageMode('template')} />
+                  onSelect={() => setModeChoice('template')} />
                 <ChoiceCard name="msgmode" value="text" selected={messageMode === 'text'} icon={DocumentTextIcon}
                   title={t('text_choice_title')}
                   description={waWeb ? t('text_choice_desc_web') : t('text_choice_desc_cloud')}
-                  onSelect={() => { setMessageMode('text') }} />
+                  onSelect={() => setModeChoice('text')} />
               </div>
             </Card>
 
@@ -599,7 +610,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                                     placeholder={t('var_ph', { label })}
                                     onChange={e => setVal(e.target.value)} />
                                   <div className="flex flex-wrap gap-1">
-                                    {['{name}', '{phone}', ...contactVarKeys.map(k => `{${k}}`)].map(chip => (
+                                    {['{name}', '{phone}', ...contactVarKeys.map(k => `{{${k}}}`)].map(chip => (
                                       <button key={chip} type="button" dir="ltr" onClick={() => setVal(v ? `${v} ${chip}` : chip)}
                                         className="rounded-md border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-chip-ink hover:border-brand-teal">{chip}</button>
                                     ))}
@@ -614,9 +625,9 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                               c2: <code dir="ltr" className="font-mono">{'{phone}'}</code>,
                             })}
                           </p>
-                          {emptyVars > 0 && <Notice tone="warning">{t('empty_vars_warn', { n: fmtNum(emptyVars) })}</Notice>}
                         </>
                       )}
+                      {blanksNotice()}
                     </div>
                   )}
                 </div>
@@ -625,11 +636,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
 
             {messageMode === 'text' && (
               <>
-                {!waWeb && instance && (
-                  <Notice tone="info" title={t('cloud_text_title')}>
-                    {rich(t('cloud_text_body'), { code: <code dir="ltr" className="mx-1 font-mono">marketing_offer</code> })}
-                  </Notice>
-                )}
+                {cloudTextNotice}
                 <AIGenerator onGenerate={setBlocks} />
                 <StarterLibrary onPick={(b, name) => { setBlocks(b); toast.success(t('starter_loaded', { name })) }} />
                 <Card>
@@ -639,6 +646,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                     <Notice tone="warning" className="mt-3">{t('image_https_note')}</Notice>
                   )}
                 </Card>
+                {blanksNotice()}
               </>
             )}
           </div>
@@ -699,7 +707,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                 {recipientCount !== null
                   ? rich(t('duration_body'), {
                     // Same batching as the sender (lib/campaign-throughput.ts)
-                    min: <span className="font-semibold text-ink tabular">{fmtNum(Math.max(1, Math.ceil(estimateCampaignDurationMs(recipientCount, delaySecs) / 60_000)))}</span>,
+                    min: <span className="font-semibold text-ink tabular">{fmtNum(Math.max(1, Math.ceil(estimateCampaignDurationMs(recipientCount, delaySecs, true, !!blocksMedia) / 60_000)))}</span>,
                     n: <span className="tabular">{fmtNum(recipientCount)}</span>,
                     s: fmtNum(delaySecs),
                   })
@@ -723,7 +731,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                 <InfoRow label={t('expected_recipients')}>
                   {recipientCount === null ? '—' : <span className="tabular">{recipientExact ? fmtNum(recipientCount) : t('up_to_n', { n: fmtNum(recipientCount) })}</span>}
                 </InfoRow>
-                <InfoRow label={t('msg_type_title')}>{usingTemplate ? t('tpl_choice_title') : waWeb ? t('text_choice_title') : t('msg_type_text_cloud')}</InfoRow>
+                <InfoRow label={t('msg_type_title')}>{usingTemplate ? t('tpl_choice_title') : t('text_choice_title')}</InfoRow>
                 {usingTemplate && (
                   <InfoRow label={t('r_template')}><span dir="ltr" className="font-mono text-[13px]">{form.template_name} · {form.template_language}</span></InfoRow>
                 )}
@@ -748,18 +756,15 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
               </Notice>
             )}
             {recipientCount === 0 && <Notice tone="warning">{t('no_recipients_warn')}</Notice>}
-            {emptyVars > 0 && (
-              <Notice tone="warning" action={<Button size="sm" variant="secondary" onClick={() => go(2)}>{tc('edit')}</Button>}>
-                {t('empty_vars_review', { n: fmtNum(emptyVars) })}
-              </Notice>
-            )}
+            {cloudTextNotice}
+            {blanksNotice(<Button size="sm" variant="secondary" onClick={() => go(2)}>{tc('edit')}</Button>)}
 
             <Card variant="muted" className="space-y-3">
               {scheduleMode === 'later' ? (
-                <Button size="lg" fullWidth icon={CalendarDaysIcon} loading={createMut.isLoading} onClick={() => handleCreate(false)}>{t('schedule_btn')}</Button>
+                <Button size="lg" fullWidth icon={CalendarDaysIcon} loading={createMut.isLoading} disabled={blanks.length > 0} onClick={() => handleCreate(false)}>{t('schedule_btn')}</Button>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Button size="lg" icon={PlayIcon} loading={createMut.isLoading && startAfterCreate.current} disabled={createMut.isLoading} onClick={() => handleCreate(true)}>{t('create_start')}</Button>
+                  <Button size="lg" icon={PlayIcon} loading={createMut.isLoading && startAfterCreate.current} disabled={createMut.isLoading || blanks.length > 0} onClick={() => handleCreate(true)}>{t('create_start')}</Button>
                   <Button size="lg" variant="secondary" icon={BookmarkIcon} loading={createMut.isLoading && !startAfterCreate.current} disabled={createMut.isLoading} onClick={() => handleCreate(false)}>{t('save_draft')}</Button>
                 </div>
               )}
@@ -781,9 +786,9 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
             {step === 1 ? tc('cancel') : t('back')}
           </Button>
           <span className="hidden text-xs text-muted sm:inline">
-            {!stepValid(step) && (step === 1 ? t('hint_step1') : step === 2 ? (messageMode === 'template' ? t('hint_step2_tpl') : t('hint_step2_text')) : t('pick_future'))}
+            {missing(step)}
           </span>
-          <Button variant="dark" iconEnd={ForwardArrowIcon} onClick={next} disabled={!stepValid(step)}>
+          <Button variant="dark" iconEnd={ForwardArrowIcon} onClick={next} disabled={!!missing(step)}>
             {t('next_step', { label: STEPS[step]?.label })}
           </Button>
         </div>

@@ -33,7 +33,7 @@ export function isValidInstanceId(id: unknown): id is string {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)
 }
 
-export async function callWAServer(path: string, body?: object, opts: { method?: string } = {}): Promise<unknown> {
+export async function callWAServer(path: string, body?: object, opts: { method?: string; timeoutMs?: number } = {}): Promise<unknown> {
   const waServerUrl = process.env.WA_WEB_SERVER_URL
   if (!waServerUrl) throw new Error('WA_WEB_SERVER_URL not configured')
   const secret = process.env.WA_WEB_SERVER_SECRET
@@ -46,6 +46,7 @@ export async function callWAServer(path: string, body?: object, opts: { method?:
   console.log(`[wa-web] ${method} ${path}`)
 
   let res: Response
+  let rawText: string
   try {
     res = await fetch(fullUrl, {
       method,
@@ -54,13 +55,18 @@ export async function callWAServer(path: string, body?: object, opts: { method?:
         'X-Secret': secret,
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
     })
+    rawText = await res.text()
   } catch (fetchErr) {
     console.error(`[wa-web] FETCH ERROR ${fullUrl}:`, fetchErr instanceof Error ? fetchErr.message : fetchErr)
+    // Out of time, or the connection broke after it was made: the server may
+    // have carried out the request. A refused connection means it did not.
+    const e = fetchErr as { name?: string; cause?: { code?: string } } | null
+    if (e?.name === 'TimeoutError' || ['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE'].includes(String(e?.cause?.code))) throw new Error('WA Web server did not answer')
     throw new Error(`WA Web server unreachable: ${fetchErr instanceof Error ? fetchErr.message : fetchErr}`)
   }
 
-  const rawText = await res.text()
   console.log(`[wa-web] RESPONSE ${res.status} ${path}`)
 
   if (!res.ok) {
@@ -113,23 +119,25 @@ export async function disconnectWAWeb(instanceId: string): Promise<void> {
   await db.from('whatsapp_instances').update({ status: 'disconnected', qr_code: null }).eq('id', instanceId)
 }
 
-export async function sendWAWebMessage(params: { instanceId: string; to: string; text: string }): Promise<{ messageId: string }> {
+/** `timeoutMs`: longest wait for the whole send (campaigns, whose function is killed at a fixed time). */
+export async function sendWAWebMessage(params: { instanceId: string; to: string; text: string; timeoutMs?: number }): Promise<{ messageId: string }> {
   if (!isValidInstanceId(params.instanceId)) throw new Error('Invalid instance id')
+  const deadline = params.timeoutMs ? Date.now() + params.timeoutMs : 0
+  const wait = () => (deadline ? { timeoutMs: Math.max(1, deadline - Date.now()) } : {})
+  const send = () => callWAServer(`/instance/${params.instanceId}/send`, { to: params.to, text: params.text }, wait()) as Promise<{ messageId: string }>
   try {
-    const data = await callWAServer(`/instance/${params.instanceId}/send`, { to: params.to, text: params.text }) as { messageId: string }
-    return data
+    return await send()
   } catch (err: any) {
     // If instance not found, try to restore the session automatically
     if (err?.message?.includes('Instance not found') || err?.message?.includes('404')) {
       console.log(`[wa-web] Instance ${params.instanceId} not found — attempting auto-restore...`)
       try {
-        await callWAServer(`/instance/${params.instanceId}/restore`, {})
-        // Retry send after restore
-        const data = await callWAServer(`/instance/${params.instanceId}/send`, { to: params.to, text: params.text }) as { messageId: string }
-        return data
+        await callWAServer(`/instance/${params.instanceId}/restore`, {}, wait())
       } catch (restoreErr: any) {
         throw new Error(`Instance not found and restore failed: ${restoreErr?.message}`)
       }
+      // Retry send after restore
+      return send()
     }
     throw err
   }
@@ -147,6 +155,7 @@ export async function sendWAWebMedia(params: {
   caption?: string
   filename?: string
   mimetype?: string
+  timeoutMs?: number
 }): Promise<{ messageId: string }> {
   if (!isValidInstanceId(params.instanceId)) throw new Error('Invalid instance id')
   // SSRF guard: the Baileys server fetches this URL, so only public https
@@ -159,7 +168,7 @@ export async function sendWAWebMedia(params: {
     caption: params.caption,
     filename: params.filename,
     mimetype: params.mimetype,
-  }) as { messageId: string }
+  }, params.timeoutMs ? { timeoutMs: params.timeoutMs } : {}) as { messageId: string }
   return data
 }
 

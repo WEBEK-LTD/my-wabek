@@ -30,7 +30,8 @@ Customer sends a message ──► [ 24 hours: free text allowed ] ──► aft
 | Where | Inside the window | Outside the window |
 |---|---|---|
 | Inbox | Your text is sent | Sending is refused with a message saying the customer is outside the 24-hour window and must message you first |
-| Campaigns | Always sent as the template you choose | Same |
+| Campaigns with an approved template | The template is sent | The template is sent |
+| Campaigns with your own text | Your text is sent | Sent inside your approved template for free text, if you have one; otherwise not sent. See [Campaigns](/docs/guides/campaigns) |
 | `POST /api/v1/send` | Your text is sent | Tries to send a template (see below); if that fails, returns `422` |
 | `/api/gateway/whatsapp`, `/api/webhooks/trigger`, Wix, WHMCS webhook, automations | Your text is sent | Nothing is sent: `outside_window` (Gateway sends a code it finds in the text through your Authentication template) |
 | Verification codes (OTP) | Through an Authentication template | Through an Authentication template |

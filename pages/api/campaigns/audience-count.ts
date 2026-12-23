@@ -37,15 +37,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const cleanTags = (tags || []).map(t => t.trim()).filter(Boolean)
   if (audience === 'tags' && !cleanTags.length) return res.status(400).json({ error: 'tags required' })
 
-  const db = supabaseAdmin()
-  const resolved = await resolveContactFilter(
-    db, user.userId,
-    audience === 'tags' ? { tags: cleanTags, tag_operator } : { all: true },
-    audience === 'segment' ? segment_id : undefined,
-  )
-  if ('error' in resolved) return res.status(404).json({ error: resolved.error })
-
   try {
+    const resolved = await resolveContactFilter(
+      supabaseAdmin(), user.userId,
+      audience === 'tags' ? { tags: cleanTags, tag_operator } : { all: true },
+      audience === 'segment' ? segment_id : undefined,
+    )
+    if ('error' in resolved) return res.status(resolved.code === 'segment_not_found' ? 404 : 400).json(resolved)
+
     const count = await countCampaignAudience(user.userId, resolved.filter)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json({ count, filter: resolved.filter })

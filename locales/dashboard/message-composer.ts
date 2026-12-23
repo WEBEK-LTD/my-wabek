@@ -13,11 +13,11 @@ export default defineMessages({
 
     new_header: 'Your heading here',
     new_text: 'Write your message here…',
-    new_button: 'Tap here: https://example.com',
+    new_button: 'Tap here: {{link}}',
 
     def_1: 'Hello {{name}}',
     def_2: 'We have something special for you today.',
-    def_3: 'Discover it now: https://example.com',
+    def_3: 'Discover it now: {{link}}',
 
     // Starter library
     cat_marketing: 'Marketing',
@@ -68,7 +68,7 @@ export default defineMessages({
     // Block editor
     add_block_aria: 'Add a block',
     insert_variable: 'Insert a variable',
-    vars_help: '{c1} and {c2} are replaced automatically for each recipient; other variables are filled from the contact’s variables of the same name, and removed if missing.',
+    vars_help: '{c1} and {c2} are replaced automatically for each recipient. Other variables are filled from the contact’s variables of the same name and left out for contacts without a value; write the real text in place of one that no contact has.',
     empty_blocks: 'Add a block using the buttons above to build your message.',
     move_up: 'Move up',
     move_down: 'Move down',
@@ -116,11 +116,11 @@ export default defineMessages({
 
     new_header: 'العنوان هنا',
     new_text: 'اكتب رسالتك هنا…',
-    new_button: 'اضغط هنا: https://example.com',
+    new_button: 'اضغط هنا: {{link}}',
 
     def_1: 'مرحبًا {{name}}',
     def_2: 'لدينا شيء مميز لك اليوم.',
-    def_3: 'اكتشفه الآن: https://example.com',
+    def_3: 'اكتشفه الآن: {{link}}',
 
     cat_marketing: 'التسويق',
     cat_finance: 'المالية',
@@ -169,7 +169,7 @@ export default defineMessages({
 
     add_block_aria: 'إضافة كتلة',
     insert_variable: 'إدراج متغير',
-    vars_help: 'يُستبدل {c1} و{c2} تلقائيًا لكل مستلم، وتُملأ بقية المتغيرات من متغيرات جهة الاتصال بالاسم نفسه، وتُحذف إن لم توجد.',
+    vars_help: 'يُستبدل {c1} و{c2} تلقائيًا لكل مستلم. تُملأ بقية المتغيرات من متغيرات جهة الاتصال بالاسم نفسه، وتُحذف لمن ليس لديه قيمة؛ أما المتغير الذي لا يوجد لدى أي جهة اتصال فاكتب النص الحقيقي مكانه.',
     empty_blocks: 'أضف كتلة من الأزرار أعلاه لبناء رسالتك.',
     move_up: 'نقل لأعلى',
     move_down: 'نقل لأسفل',
@@ -216,11 +216,11 @@ export default defineMessages({
 
     new_header: 'Votre titre ici',
     new_text: 'Rédigez votre message ici…',
-    new_button: 'Cliquez ici : https://example.com',
+    new_button: 'Cliquez ici : {{link}}',
 
     def_1: 'Bonjour {{name}}',
     def_2: 'Nous avons quelque chose de spécial pour vous aujourd’hui.',
-    def_3: 'Découvrez-le maintenant : https://example.com',
+    def_3: 'Découvrez-le maintenant : {{link}}',
 
     cat_marketing: 'Marketing',
     cat_finance: 'Finance',
@@ -269,7 +269,7 @@ export default defineMessages({
 
     add_block_aria: 'Ajouter un bloc',
     insert_variable: 'Insérer une variable',
-    vars_help: '{c1} et {c2} sont remplacés automatiquement pour chaque destinataire ; les autres variables sont remplies à partir des variables du contact portant le même nom, et supprimées si elles sont absentes.',
+    vars_help: '{c1} et {c2} sont remplacés automatiquement pour chaque destinataire. Les autres variables sont remplies à partir des variables du contact portant le même nom et omises pour les contacts sans valeur ; écrivez le vrai texte à la place de celles qu’aucun contact ne possède.',
     empty_blocks: 'Ajoutez un bloc avec les boutons ci-dessus pour composer votre message.',
     move_up: 'Monter',
     move_down: 'Descendre',
@@ -316,11 +316,11 @@ export default defineMessages({
 
     new_header: 'Başlığınız buraya',
     new_text: 'Mesajınızı buraya yazın…',
-    new_button: 'Buraya dokunun: https://example.com',
+    new_button: 'Buraya dokunun: {{link}}',
 
     def_1: 'Merhaba {{name}}',
     def_2: 'Bugün sizin için özel bir şeyimiz var.',
-    def_3: 'Hemen keşfedin: https://example.com',
+    def_3: 'Hemen keşfedin: {{link}}',
 
     cat_marketing: 'Pazarlama',
     cat_finance: 'Finans',
@@ -369,7 +369,7 @@ export default defineMessages({
 
     add_block_aria: 'Blok ekle',
     insert_variable: 'Değişken ekle',
-    vars_help: '{c1} ve {c2} her alıcı için otomatik olarak değiştirilir; diğer değişkenler kişinin aynı adlı değişkenlerinden doldurulur, yoksa kaldırılır.',
+    vars_help: '{c1} ve {c2} her alıcı için otomatik olarak değiştirilir. Diğer değişkenler kişinin aynı adlı değişkenlerinden doldurulur, değeri olmayan kişilerde çıkarılır; hiçbir kişide bulunmayan değişkenin yerine gerçek metni yazın.',
     empty_blocks: 'Mesajınızı oluşturmak için yukarıdaki düğmelerle bir blok ekleyin.',
     move_up: 'Yukarı taşı',
     move_down: 'Aşağı taşı',

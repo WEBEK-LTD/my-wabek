@@ -4,22 +4,27 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { isCronRequest, getCronSecret } from '@/lib/security'
 import { logAction } from '@/lib/middleware'
-import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, resolveProvider } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, isInWindow, resolveProvider, TEMPLATES } from '@/lib/wa-smart-send'
+import { getMessageTemplates } from '@/lib/whatsapp'
 import { notifyCampaignComplete } from '@/lib/notifications'
-import { applyCampaignFilter, CampaignContactFilter } from '@/lib/segments'
+import { applyCampaignFilter, CampaignContactFilter, hasCampaignAudience } from '@/lib/segments'
 import {
-  parseScheduledAt, userTimeZone, personalize, cleanTemplateParam, buildTemplateBodyParams, campaignTemplateFields,
-  campaignTemplateExtraFields, campaignMediaUrl, withTemplateFields, writeCampaignCompat, buildTemplateComponents, guessMediaType,
-  mediaFileName,
+  AUDIENCE_REQUIRED, parseScheduledAt, scheduledInPast, userTimeZone, personalize, cleanTemplateParam, buildTemplateBodyParams,
+  campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl, withTemplateFields, writeCampaignCompat,
+  buildTemplateComponents, guessMediaType, mediaFileName, campaignBlanks, openPlaceholdersError,
 } from '@/lib/campaign-templates'
+import { freeTextParams } from '@/lib/campaign-text'
+import { holdCampaign, updateCampaignIfUnchanged } from '@/lib/campaign-hold'
 import { incrementCampaignCounters } from '@/lib/campaign-counters'
 import { storedMessageType } from '@/lib/message-insert'
+import { EVERY_RECIPIENT_REASONS, failureReason } from '@/lib/message-logs/reasons'
 import {
-  BATCH_BUDGET_MS, CHAIN_MAX_WAIT_MS, LEASE_MS, SLEEP_SLICE_MS, canSendMore, planSleep, runnerLeaseExpired,
+  BATCH_BUDGET_MS, CHAIN_MAX_WAIT_MS, FUNCTION_LIMIT_MS, LEASE_MS, MEDIA_SEND_RESERVE_MS, RECORD_RESERVE_MS, SEND_RESERVE_MS,
+  SLEEP_SLICE_MS, canSendMore, isConnectedStatus, planSleep, runnerLeaseExpired,
 } from '@/lib/campaign-throughput'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
-import { createCampaignGate, type GateDecision, type SendOverride } from '@/lib/number-health/server/campaign-gate'
+import { createCampaignGate, type CampaignGate, type GateDecision, type SendOverride } from '@/lib/number-health/server/campaign-gate'
 
 export const config = {
   api: {
@@ -47,7 +52,6 @@ const updateSchema = z.object({
 
 const STARTABLE = ['draft', 'scheduled', 'paused']
 const CONTACT_PAGE_SIZE = 200
-const CONNECTED_STATUSES = ['connected', 'active', 'open', 'ready']
 type CampaignContact = { id: string; phone: string | null; name: string | null; variables: Record<string, string> | null }
 type Meta = Record<string, any>
 
@@ -77,6 +81,40 @@ async function kickContinuation(id: string): Promise<void> {
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * The approved template that carries a campaign's own text to customers who did
+ * not write in the last 24 hours (admin setting, "marketing_offer" by default).
+ * null: this number's account has no such template, so only customers inside
+ * the window can get the text.
+ */
+async function freeTextTemplate(instance: { waba_id?: string | null; access_token?: string | null }): Promise<{ name: string; language?: string; params: string[] } | null> {
+  const name = await getTemplateName('MARKETING', 'campaign')
+  try {
+    if (!instance.waba_id) throw new Error('no waba_id')
+    const { data } = await getMessageTemplates(instance.waba_id, String(instance.access_token || ''))
+    for (const t of data as any[]) {
+      const params = t.name === name && t.status === 'APPROVED' && freeTextParams((t.components || []).find((c: any) => c.type === 'BODY')?.text)
+      if (params) return { name, language: t.language, params }
+    }
+    return null
+  } catch (e) {
+    // The list cannot be read (no account id, a token without that right): Meta decides at the first send.
+    console.warn(`[campaign] template list not available: ${(e as Error)?.message}`)
+    return name === TEMPLATES.MARKETING ? { name, params: ['customer_name', 'offer_details'] } : null
+  }
+}
+
+/** The blanks a campaign would go out with if it was started now, variant B of its A/B test included. */
+async function openBlanks(db: ReturnType<typeof supabaseAdmin>, userId: string, campaign: any): Promise<string[]> {
+  const [{ data: instance }, { data: options }] = await Promise.all([
+    db.from('whatsapp_instances').select('*').eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle(),
+    db.from('campaign_send_options').select('ab_enabled, ab_variant_b').eq('campaign_id', campaign.id).eq('user_id', userId).maybeSingle(),
+  ])
+  const b = options?.ab_enabled ? options.ab_variant_b : null
+  return campaignBlanks(db, userId, campaign, !!instance && resolveProvider(instance) === 'wa_web',
+    { message: b?.message, templateName: b?.template_name, templateVariables: b?.template_variables })
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -113,33 +151,54 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
   }
 
-  if (req.method === 'GET') return res.status(200).json({ campaign })
+  if (req.method === 'GET') {
+    const open = STARTABLE.includes(campaign.status) ? await openBlanks(db, userId, campaign).catch(e => {
+      console.error(`[Campaign] blanks not checked id=${id}: ${(e as Error)?.message}`)
+      return []
+    }) : []
+    return res.status(200).json({ campaign, open_placeholders: open })
+  }
 
   if (req.method === 'PUT') {
     const parsed = updateSchema.safeParse(req.body || {})
     if (!parsed.success) return res.status(400).json({ error: 'Invalid data', details: parsed.error.errors })
     const b = parsed.data
-    if (!['draft', 'scheduled'].includes(campaign.status)) return res.status(400).json({ error: 'Cannot edit running campaign' })
+    const prevMeta = (campaign.meta as Meta) || {}
+    // Also a campaign the system paused because its text has blanks: filling them in is the only way on.
+    const editable = campaign.status === 'paused' && prevMeta.paused_reason === 'open_placeholders' ? ['paused'] : ['draft', 'scheduled']
+    if (!editable.includes(campaign.status)) return res.status(400).json({ error: 'Cannot edit running campaign' })
 
-    if (b.instance_id) {
-      const { data: inst } = await db.from('whatsapp_instances').select('id')
-        .eq('id', b.instance_id).eq('user_id', userId).maybeSingle()
-      if (!inst) return res.status(400).json({ error: 'Instance not found' })
-    }
+    const { data: inst } = await db.from('whatsapp_instances').select('*')
+      .eq('id', b.instance_id || campaign.instance_id).eq('user_id', userId).maybeSingle()
+    if (!inst && b.instance_id) return res.status(400).json({ error: 'Instance not found' })
 
     let scheduledAt: string | null | undefined = b.scheduled_at === null ? null : undefined
     if (b.scheduled_at) {
       scheduledAt = parseScheduledAt(b.scheduled_at, await userTimeZone(db, userId))
       if (!scheduledAt) return res.status(400).json({ error: 'Invalid scheduled_at (use an ISO date-time)' })
+      if (scheduledInPast(scheduledAt)) return res.status(400).json({ error: 'scheduled_at is in the past', code: 'scheduled_in_past' })
     }
-    const prevMeta = (campaign.meta as Record<string, unknown>) || {}
-    const nextMeta: Record<string, unknown> = { ...prevMeta }
+    // A new rev: a sender that already read the old text cannot claim the campaign.
+    const nextMeta: Record<string, unknown> = { ...prevMeta, rev: (Number(prevMeta.rev) || 0) + 1 }
     if (b.template_language !== undefined) nextMeta.template_language = b.template_language || undefined
     if (b.template_param_names !== undefined) nextMeta.template_param_names = b.template_param_names?.length ? b.template_param_names : undefined
     if (b.template_variables !== undefined) nextMeta.template_variables_explicit = Array.isArray(b.template_variables) || undefined
     if (b.template_header_format !== undefined) nextMeta.template_header_format = b.template_header_format || undefined
     if (b.template_header_params !== undefined) nextMeta.template_header_params = b.template_header_params?.length ? b.template_header_params : undefined
     if (b.template_button_params !== undefined) nextMeta.template_button_params = b.template_button_params?.length ? b.template_button_params : undefined
+
+    // A draft may keep its blanks for later; these start by themselves or are waiting for exactly this.
+    const textChanged = b.message !== undefined || b.template_name !== undefined || b.template_variables !== undefined
+      || b.template_header_params !== undefined || b.template_button_params !== undefined
+    if (textChanged && inst && campaign.status !== 'draft') {
+      const edited = {
+        message: b.message ?? campaign.message, template_name: b.template_name !== undefined ? b.template_name : campaign.template_name,
+        template_variables: b.template_variables !== undefined ? b.template_variables : campaign.template_variables, meta: nextMeta,
+      }
+      const open = await campaignBlanks(db, userId, edited, resolveProvider(inst) === 'wa_web')
+      if (open.length) return res.status(400).json(openPlaceholdersError(open))
+      nextMeta.paused_reason = undefined
+    }
 
     const { data, error } = await writeCampaignCompat({
       name: b.name, message: b.message, media_url: b.media_url, scheduled_at: scheduledAt,
@@ -150,7 +209,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ...(b.template_variables !== undefined ? { template_variables: b.template_variables ?? null } : {}),
       meta: JSON.parse(JSON.stringify(nextMeta)),
       updated_at: new Date().toISOString(),
-    }, row => db.from('campaigns').update(row).eq('id', id).eq('user_id', userId).in('status', ['draft', 'scheduled']).select().maybeSingle())
+    }, row => db.from('campaigns').update(row).eq('id', id).eq('user_id', userId).in('status', editable).select().maybeSingle())
     if (error) {
       console.error('[Campaign] update error:', error.message)
       return res.status(500).json({ error: 'Failed to update campaign' })
@@ -230,8 +289,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   //    (pages/api/campaigns/scheduler.ts).
   // Contacts are walked in `id` order with a keyset cursor
   // (meta.last_contact_id) saved after every message, so nothing is skipped
-  // or sent twice between batches. Counters are atomic increments
+  // or sent twice between batches. meta.sending_contact_id is written before
+  // each message: an invocation that is killed in between leaves it behind,
+  // and that contact is then reported as "not confirmed" instead of getting
+  // the message again. Counters are atomic increments
   // (lib/campaign-counters.ts) — never written from in-memory totals.
+  // When the number or the template refuses every message, or the batch
+  // breaks off on an error, the campaign stays 'running' with
+  // meta.down_since / down_reason: the scheduler tries again every minute and
+  // pauses it after NUMBER_DOWN_GRACE_MS (schedulerVerdict).
   // ─────────────────────────────────────────────────────────────────────────
   async function startCampaign() {
     const meta: Meta = (campaign.meta as Meta) || {}
@@ -266,35 +332,48 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // The instance must belong to the campaign owner
-    const { data: instance } = await db.from('whatsapp_instances').select('*')
-      .eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle()
-    if (!instance) return res.status(400).json({ error: 'Instance not found' })
-    if (!CONNECTED_STATUSES.includes(instance.status)) {
-      console.log(`[Campaign] ABORT: instance not connected status=${instance.status}`)
-      return res.status(400).json({ error: `Instance not connected (status: ${instance.status})` })
+    // Not sendable as it is: told to the person who starts it; a campaign that
+    // would start by itself is paused and its owner is notified.
+    const refuse = async (body: { error: string; code: 'audience_required' | 'open_placeholders' }) => {
+      if (isSystemCall) await holdCampaign(db, campaign, body.code)
+      return res.status(isSystemCall ? 409 : 400).json(body)
     }
-
-    // One campaign at a time per WhatsApp number: another one sending (or
-    // between batches) from this number → queue this one behind it.
-    const queueBehindOther = async (): Promise<boolean> => {
-      const { data: others } = await db.from('campaigns').select('id')
-        .eq('instance_id', campaign.instance_id).eq('status', 'running').neq('id', id).limit(1)
-      return !!others?.length
-    }
-    const queue = async () => {
-      if (campaign.status !== 'running') {
-        await db.from('campaigns').update({
-          status: 'scheduled', scheduled_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-          meta: { ...meta, queued_reason: 'instance_busy' },
-        }).eq('id', id).in('status', STARTABLE)
-      }
-      return res.status(200).json({ success: true, queued: true, done: false, code: 'instance_busy', message: 'Queued — another campaign is sending from this number' })
-    }
-    if (await queueBehindOther()) return queue()
 
     // Audience: all contacts, tags, or a segment's rules (copied at creation)
-    const filter = (campaign.contact_filter as CampaignContactFilter) || {}
+    const filter = campaign.contact_filter as CampaignContactFilter
+    if (!hasCampaignAudience(filter)) return refuse({ ...AUDIENCE_REQUIRED, code: 'audience_required' })
+
+    // The instance must belong to the campaign owner
+    const { data: instance, error: instanceErr } = campaign.instance_id
+      ? await db.from('whatsapp_instances').select('*').eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle()
+      : { data: null, error: null }
+    if (instanceErr) return res.status(500).json({ error: 'Failed to start campaign' })
+    if (!instance) return res.status(400).json({ error: 'Instance not found' })
+    if (!isConnectedStatus(instance.status)) {
+      console.log(`[Campaign] ABORT: instance not connected status=${instance.status}`)
+      return res.status(400).json({ error: `Instance not connected (status: ${instance.status})`, code: 'instance_disconnected' })
+    }
+    // ONLY trust instance_type — the 'type' column is legacy and may contain wrong values
+    const provider = resolveProvider(instance)
+    const isWAWeb = provider === 'wa_web'
+
+    // One campaign at a time per WhatsApp number: another one sending (or
+    // between batches) from this number → queue this one behind it. A start by
+    // the owner counts from now; a due campaign keeps its own time. Two that
+    // are both 'running' (claimed at the same moment): the smaller id goes on.
+    const queuedRow = { status: 'scheduled', scheduled_at: isSystemCall && campaign.status === 'scheduled' ? campaign.scheduled_at : new Date().toISOString() }
+    const queuedMeta = { queued_reason: 'instance_busy', ...(isSystemCall ? {} : { start_now: true, paused_reason: null }) }
+    const queuedAnswer = { success: true, queued: true, done: false, code: 'instance_busy', message: 'Queued — another campaign is sending from this number' }
+    let othersQ = db.from('campaigns').select('id').eq('instance_id', campaign.instance_id).eq('status', 'running').neq('id', id)
+    if (isContinuation) othersQ = othersQ.lt('id', id)
+    const { data: others, error: othersErr } = await othersQ.limit(1)
+    if (othersErr) return res.status(500).json({ error: 'Failed to start campaign' })
+    if (others?.length) {
+      if (!isContinuation && !(await updateCampaignIfUnchanged(db, campaign, queuedRow, queuedMeta))) {
+        return res.status(409).json({ error: 'Campaign is already running or cannot be started', code: 'campaign_busy' })
+      }
+      return res.status(200).json(queuedAnswer)
+    }
 
     // Total audience — exact count, no 1000-row truncation. A failed count
     // must not look like an empty audience (that would complete the campaign).
@@ -331,6 +410,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.log(`[Campaign] legacy resume offset=${meta.offset} skip=${legacySkip.size}`)
     }
 
+    // Warm-up cap, budget, quiet hours / Ramadan, best send time, A/B test
+    // (lib/number-health). Without them nobody may get a message (parked
+    // recipients would be walked from the start again): try again later.
+    let gate: CampaignGate
+    let open: string[]
+    try {
+      gate = await createCampaignGate({ db, userId, campaign, instance, isWAWeb, totalContacts })
+      open = await campaignBlanks(db, userId, campaign, isWAWeb, gate.overrides('B'))
+    } catch (e) {
+      console.error(`[Campaign] send rules not loaded id=${id}: ${(e as Error)?.message}`)
+      return res.status(500).json({ error: 'Failed to load the send rules', code: 'gate_failed' })
+    }
+    if (open.length) return refuse(openPlaceholdersError(open))
+
     // ── Claim the lease (atomic: only one invocation wins) ─────────────
     const runId = uuidv4()
     let rev = (Number(meta.rev) || 0) + 1
@@ -344,7 +437,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       continuation: false,
       queued_reason: null,
       paused_reason: null,
+      start_now: null,
       error: null,
+      // Tried again by the system: the time since the first refusal counts on.
+      ...(isSystemCall && meta.down_reason ? {} : { down_since: null, down_reason: null }),
       ...(isFreshStart ? { last_contact_id: null, offset: 0, reengagement_blocked: 0 } : {}),
     }
     let claimQ = db.from('campaigns').update({
@@ -374,17 +470,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('instance_id', campaign.instance_id).eq('status', 'running').neq('id', id).lt('id', id).limit(1)
       if (rivals?.length) {
         await db.from('campaigns').update({
-          status: 'scheduled', scheduled_at: new Date().toISOString(),
-          meta: { ...runMeta, run_id: null, lock_until: null, rev: rev + 1, queued_reason: 'instance_busy' },
+          ...queuedRow, started_at: campaign.started_at,
+          meta: { ...runMeta, run_id: null, lock_until: null, rev: rev + 1, ...queuedMeta },
         }).eq('id', id).eq('meta->>run_id', runId)
-        return res.status(200).json({ success: true, queued: true, done: false, code: 'instance_busy', message: 'Queued — another campaign is sending from this number' })
+        return res.status(200).json(queuedAnswer)
       }
     }
 
     // Write meta only while we still hold the lease.
     const writeMeta = async (patch: Meta, extra: Record<string, unknown> = {}, statusIn?: string[]): Promise<boolean> => {
       rev++
-      const nextMeta = { ...runMeta, ...patch, rev, reengagement_blocked: reengagementBlocked, last_contact_id: cursor, offset: processedTotal }
+      const nextMeta = { ...runMeta, sending_contact_id: null, ...patch, rev, reengagement_blocked: reengagementBlocked, last_contact_id: cursor, offset: processedTotal }
       let q = db.from('campaigns').update({ meta: nextMeta, updated_at: new Date().toISOString(), ...extra })
         .eq('id', id).eq('meta->>run_id', runId)
       if (statusIn) q = q.in('status', statusIn)
@@ -411,27 +507,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ success: true, done: true, sent: 0, failed: 0, message: 'No contacts found' })
     }
 
-    // ONLY trust instance_type — the 'type' column is legacy and may contain wrong values
-    const provider = resolveProvider(instance)
-    const isWAWeb = provider === 'wa_web'
     console.log(`[Campaign] start id=${id} run=${runId} provider=${provider} fresh=${isFreshStart} continuation=${isContinuation} cursor=${cursor || 'none'} total=${totalContacts}`)
 
-    // Cloud API: the campaign's template, else the admin's "default campaign
-    // template" setting, else MARKETING (marketing_offer, renamable). Resolved
-    // at send time and never saved onto the campaign, so changing the setting
-    // applies to campaigns that did not pick a template.
-    const campaignTemplateBase: string | null = isWAWeb ? null : (campaign.template_name || await getTemplateName('MARKETING', 'campaign'))
-    if (campaignTemplateBase && runMeta.template_used !== campaignTemplateBase) runMeta = { ...runMeta, template_used: campaignTemplateBase }
+    // Cloud API: the campaign's template for everybody. A campaign with its own
+    // text sends it as it is inside the 24-hour window; the other customers get
+    // it inside this template, if the number's account has it (looked up at
+    // send time: the admin can change the setting).
+    const textTemplate = !isWAWeb && !campaign.template_name ? await freeTextTemplate(instance) : null
+    const templateUsed = campaign.template_name || textTemplate?.name
+    if (!isWAWeb && templateUsed && runMeta.template_used !== templateUsed) runMeta = { ...runMeta, template_used: templateUsed }
 
     const delayMs = Math.max(0, Number(campaign.delay_seconds) || 3) * 1000
     // Deadline counted from the start of this request (the function limit is too).
     const elapsed = () => Date.now() - handlerStartedAt
     let processedInBatch = 0
-    let stopReason: 'exhausted' | 'status' | 'lost_lease' | 'budget' | 'plan_limit' | 'gate' = 'budget'
+    let stopReason: 'exhausted' | 'status' | 'lost_lease' | 'budget' | 'plan_limit' | 'gate' | 'refused' = 'budget'
     let externalStatus: string | null = null
-
-    // Warm-up cap, budget, quiet hours / Ramadan, best send time, A/B test (lib/number-health).
-    const gate = await createCampaignGate({ db, userId, campaign, instance, isWAWeb, totalContacts })
+    let refusedReason: string | null = null
     let gateStop: Extract<GateDecision, { kind: 'stop' }> | null = null
 
     const fetchPage = async (after: string | null): Promise<CampaignContact[]> => {
@@ -453,6 +545,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const headerParams: string[] | null = Array.isArray(meta.template_header_params) ? meta.template_header_params.map(String) : null
     const buttonParams: Array<{ index: number; text: string }> | null = Array.isArray(meta.template_button_params) ? meta.template_button_params : null
     const mediaUrl: string | null = typeof campaign.media_url === 'string' && campaign.media_url ? campaign.media_url : null
+    const mediaKind = isWAWeb && mediaUrl ? guessMediaType(mediaUrl) : null
+    const sendReserveMs = mediaKind ? MEDIA_SEND_RESERVE_MS : SEND_RESERVE_MS
 
     /** Failed recipient: always a messages row (so report counts match) + the failed counter. */
     const recordFailure = async (contact: CampaignContact, errMsg: string, type: string, extraMeta: Record<string, unknown> = {}) => {
@@ -467,10 +561,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await incrementCampaignCounters(db, id, { failed: 1 })
     }
 
-    /** Send to one contact. Returns 'plan_limit' when the plan's monthly limit stops the campaign (nothing recorded). */
-    const sendOne = async (contact: CampaignContact, ov: SendOverride = {}): Promise<'sent' | 'failed' | 'plan_limit' | 'budget_cap'> => {
+    /**
+     * Send to one contact. Nothing is recorded, and the contact stays next in
+     * line, for 'plan_limit' / 'budget_cap' (the account's limit) and 'refused'
+     * (refusedReason: the number or the template refuses every message).
+     */
+    const sendOne = async (contact: CampaignContact, ov: SendOverride = {}): Promise<'sent' | 'failed' | 'plan_limit' | 'budget_cap' | 'refused'> => {
       // A/B variant B overrides the message / template (same header and buttons).
-      const campaignTemplate = ov.templateName || campaignTemplateBase
+      const chosenTemplate = ov.templateName || campaign.template_name || null
       const templateLang = ov.templateLanguage || templateLangBase
       const templateVars = ov.templateVariables || templateVarsBase
       const rawPhone = contact.phone || ''
@@ -485,7 +583,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return 'failed'
       }
 
-      let payloadType = isWAWeb ? (mediaUrl ? guessMediaType(mediaUrl) : 'text') : 'template'
+      let payloadType = isWAWeb ? mediaKind || 'text' : 'template'
       try {
         // Build personalized message ({{name}}, {{phone}}, {{<variable>}})
         const vars = { name: contact.name, phone: cleanPhone, variables: contact.variables }
@@ -493,30 +591,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         let r: { messageId: string | null; error?: string; blocked?: string; errorCode?: string }
 
         if (isWAWeb) {
+          // The server must answer while there is time left to record the result.
+          const timeoutMs = Math.max(1000, FUNCTION_LIMIT_MS - RECORD_RESERVE_MS - elapsed())
           r = mediaUrl
             ? await smartSendMedia({
               userId, instance, to: cleanPhone, mediaUrl, mediaType: payloadType, caption: msg || undefined,
               filename: payloadType === 'document' ? mediaFileName(mediaUrl) : undefined,
-              contactId: contact.id, source: 'campaign', campaignId: id, logFailure: false,
+              contactId: contact.id, source: 'campaign', campaignId: id, logFailure: false, timeoutMs,
             })
             : await smartSendWAWeb({
               userId, instanceId: instance.id,
               to: cleanPhone, text: msg, contactId: contact.id,
-              source: 'campaign', campaignId: id, logFailure: false,
+              source: 'campaign', campaignId: id, logFailure: false, timeoutMs,
             })
         } else {
-          // Campaigns ALWAYS use templates on the Cloud API — never text, no 24h window check
+          const plainText = !chosenTemplate && await isInWindow(userId, cleanPhone, instance.id)
+          if (!plainText && !chosenTemplate && !textTemplate) {
+            reengagementBlocked++
+            await recordFailure(contact, 'outside_window', 'text', { code: 'outside_window' })
+            return 'failed'
+          }
           let bodyParams: Array<{ type: string; text: string; parameter_name?: string }>
-          if (templateVars.length > 0 || explicitVars) {
+          if (!chosenTemplate) {
+            bodyParams = (textTemplate?.params || []).map(name => ({
+              type: 'text', parameter_name: name, text: cleanTemplateParam(name === 'customer_name' ? contact.name || 'Customer' : msg),
+            }))
+          } else if (templateVars.length > 0 || explicitVars) {
             // Positional {{1}}, {{2}} … or named params, personalised per contact
             bodyParams = buildTemplateBodyParams(templateVars, vars, paramNames)
-          } else if (campaignTemplate === 'marketing_offer') {
-            // marketing_offer's approved body:
-            //   "Hello {{customer_name}}, {{offer_details}} Thank you, Wabek Team"
-            bodyParams = [
-              { type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') },
-              { type: 'text', parameter_name: 'offer_details', text: cleanTemplateParam(msg || 'We have a special offer for you.') },
-            ]
           } else {
             // Legacy campaigns (no variables saved): one {{customer_name}}
             bodyParams = [{ type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') }]
@@ -531,11 +633,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             to: cleanPhone,
             text: msg,
             contactId: contact.id,
-            templateKey: 'MARKETING',
-            templateNameOverride: campaignTemplate || undefined,
-            templateLanguage: templateLang || undefined,
+            templateNameOverride: chosenTemplate || textTemplate?.name,
+            templateLanguage: (chosenTemplate ? templateLang : textTemplate?.language) || undefined,
             templateComponents: components,
-            forceTemplate: true,
+            forceTemplate: !plainText,
             source: 'campaign',
             campaignId: id,
             // Failures become failed messages rows below (recordFailure).
@@ -551,6 +652,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (r.blocked === 'budget_cap') return 'budget_cap'
         // smartSend reports failures via `error` instead of throwing
         if (r.error && !r.messageId) {
+          const reason = failureReason(r.errorCode)
+          // The template around a campaign's own text is ours to choose: without it only this customer is out of reach.
+          if (EVERY_RECIPIENT_REASONS.has(reason) && (chosenTemplate || !reason.startsWith('template_'))) { refusedReason = reason; return 'refused' }
           await recordFailure(contact, r.error, payloadType, r.blocked || r.errorCode ? { code: r.blocked || r.errorCode } : {})
           return 'failed'
         }
@@ -584,21 +688,48 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return true
     }
 
+    // A write that needs the campaign to be running did not find it so: paused
+    // or cancelled by a person, or taken over by another sender.
+    const whyStopped = async (): Promise<'status' | 'lost_lease'> => {
+      const st = await currentState()
+      externalStatus = st.status
+      return st.ours ? 'status' : 'lost_lease'
+    }
+
+    /** Stay 'running' without a sender: the scheduler tries again at its next tick (schedulerVerdict). */
+    const waitForNextTry = (reason: string) => writeMeta({
+      lock_until: new Date().toISOString(), continuation: true, sending_contact_id: reason === 'error' ? runMeta.sending_contact_id : null,
+      down_since: runMeta.down_since || new Date().toISOString(), down_reason: reason,
+    }, {}, ['running'])
+
     let nextLockUntil: number | null = null
     try {
+      // The last sender was cut off while it sent to this contact: the message
+      // is on record, or it is not known whether it went out. Never send it again.
+      if (!isFreshStart && meta.sending_contact_id) {
+        const contactId = String(meta.sending_contact_id)
+        const { data: recorded, error: recordedErr } = await db.from('messages').select('id')
+          .eq('user_id', userId).eq('contact_id', contactId).eq('campaign_id', id).limit(1)
+        const { data: cutOff, error: cutOffErr } = await db.from('contacts').select('id, phone, name, variables')
+          .eq('id', contactId).eq('user_id', userId).maybeSingle()
+        if (recordedErr || cutOffErr) throw new Error(`last recipient not checked: ${(recordedErr || cutOffErr)?.message}`)
+        if (cutOff) {
+          if (!recorded?.length) await recordFailure(cutOff as CampaignContact, 'Sending was cut off', mediaKind || 'text', { code: 'not_confirmed' })
+          if (gate.active) await gate.afterSend(cutOff as CampaignContact, 'failed')
+        }
+        cursor = contactId
+        processedTotal++
+        await writeMeta({ last_progress_at: new Date().toISOString() })
+      }
+
       let page = await fetchPage(cursor)
       outer: while (true) {
         if (!page.length) { stopReason = 'exhausted'; break }
         for (let i = 0; i < page.length; i++) {
           const contact = page[i]
-          if (!canSendMore(elapsed())) { stopReason = 'budget'; break outer }
+          if (!canSendMore(elapsed(), BATCH_BUDGET_MS, sendReserveMs)) { stopReason = 'budget'; break outer }
 
           if (legacySkip?.has(contact.id)) { cursor = contact.id; continue }
-
-          // Paused / cancelled / another sender took over → stop before sending.
-          const st = await currentState()
-          if (!st.ours) { stopReason = 'lost_lease'; break outer }
-          if (st.status !== 'running') { stopReason = 'status'; externalStatus = st.status; break outer }
 
           const decision = gate.active ? await gate.beforeSend(contact) : { kind: 'send' as const }
           if (decision.kind === 'stop') { stopReason = 'gate'; gateStop = decision; break outer }
@@ -607,12 +738,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             await gate.defer(contact, decision)
             cursor = contact.id
             processedInBatch++
-            if (!(await writeMeta({ last_progress_at: new Date().toISOString() }))) { stopReason = 'lost_lease'; break outer }
+            if (!(await writeMeta({ last_progress_at: new Date().toISOString() }, {}, ['running']))) { stopReason = await whyStopped(); break outer }
             continue
           }
+          // Paused / cancelled / another sender took over → stop before sending.
+          if (!(await writeMeta({ sending_contact_id: contact.id }, {}, ['running']))) { stopReason = await whyStopped(); break outer }
           const outcome = await sendOne(contact, gate.overrides(decision.variant))
           if (outcome === 'plan_limit') { stopReason = 'plan_limit'; break outer }
           if (outcome === 'budget_cap') { stopReason = 'gate'; gateStop = { kind: 'stop', reason: 'budget_cap' }; break outer }
+          if (outcome === 'refused') { stopReason = 'refused'; break outer }
           if (gate.active) await gate.afterSend(contact, outcome, decision.variant)
           cursor = contact.id
           processedTotal++
@@ -620,20 +754,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
           // Persist the cursor after every message so a crash or timeout
           // never re-sends to contacts already processed.
-          if (!(await writeMeta({ last_progress_at: new Date().toISOString() }))) { stopReason = 'lost_lease'; break outer }
+          if (!(await writeMeta({ last_progress_at: new Date().toISOString(), down_since: null, down_reason: null }))) { stopReason = 'lost_lease'; break outer }
 
           const isLastOnPage = i === page.length - 1
           const maybeMore = !isLastOnPage || page.length === CONTACT_PAGE_SIZE
           if (delayMs > 0 && maybeMore) {
             // Sleep only if the sleep and the next send fit in this
             // invocation; otherwise hand over and let the next batch wait.
-            const plan = planSleep(elapsed(), delayMs, BATCH_BUDGET_MS)
+            const plan = planSleep(elapsed(), delayMs, BATCH_BUDGET_MS, sendReserveMs)
             if (plan.endBatch) { nextLockUntil = Date.now() + delayMs; stopReason = 'budget'; break outer }
-            if (!(await sleepWatching(plan.sleepMs))) {
-              const after = await currentState()
-              if (!after.ours) { stopReason = 'lost_lease'; break outer }
-              stopReason = 'status'; externalStatus = after.status; break outer
-            }
+            if (!(await sleepWatching(plan.sleepMs))) { stopReason = await whyStopped(); break outer }
           }
         }
         if (page.length < CONTACT_PAGE_SIZE) { stopReason = 'exhausted'; break }
@@ -708,6 +838,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         })
       }
 
+      if (stopReason === 'refused') {
+        await waitForNextTry(refusedReason || 'unknown')
+        const { sent, failed } = await counters()
+        console.log(`[Campaign] WAITING (${refusedReason}) id=${id} at ${processedTotal}/${totalContacts}`)
+        return res.status(200).json({
+          success: true, sent, failed, done: false, continuing: true, code: 'waiting', reason: refusedReason,
+          offset: processedTotal, total: totalContacts, message: `WhatsApp refuses the messages (${refusedReason}) — trying again every minute`,
+        })
+      }
+
       // Batch time used up with contacts remaining: stay 'running', release
       // the lease (it ends when the delay before the next message is over)
       // and hand over to the next batch.
@@ -724,10 +864,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     } catch (loopErr: any) {
       console.error(`[Campaign] LOOP ERROR id=${id}: ${loopErr?.message}`)
       try {
-        await writeMeta({ lock_until: null, run_id: null, continuation: false, error: 'Campaign stopped due to an internal error' },
-          { status: 'failed', completed_at: new Date().toISOString() })
-      } catch { /* the error is reported below */ }
-      return res.status(200).json({ success: false, error: 'Campaign stopped due to an internal error' })
+        await waitForNextTry('error')
+      } catch { /* the lease runs out by itself */ }
+      return res.status(200).json({
+        success: true, done: false, continuing: true, code: 'waiting', reason: 'error',
+        offset: processedTotal, total: totalContacts, message: 'Interrupted by an internal error — trying again every minute',
+      })
     }
   }
 }

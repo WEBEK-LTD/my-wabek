@@ -19,13 +19,24 @@ export const FAILURE_REASONS = [
   // Number / account
   'number_not_registered', 'token_expired', 'account_locked', 'payment_issue', 'policy_block', 'permission',
   // WhatsApp Web
-  'disconnected', 'wa_web_unreachable',
+  'disconnected', 'wa_web_unreachable', 'not_confirmed',
   // WABEK checks
   'plan_limit', 'opted_out', 'blocked_contact', 'budget_cap', 'no_instance', 'validation', 'api_plan', 'api_permission', 'rate_limited_api', 'duplicate_request',
   // Generic
   'meta_unavailable', 'meta_generic', 'unknown',
 ] as const
 export type FailureReason = (typeof FAILURE_REASONS)[number]
+
+/**
+ * Reasons that refuse every message in the same way, whoever receives it (the
+ * number, the account or the template). A campaign waits and tries again
+ * instead of failing the rest of its recipients one by one.
+ */
+export const EVERY_RECIPIENT_REASONS: ReadonlySet<FailureReason> = new Set<FailureReason>([
+  'number_not_registered', 'token_expired', 'account_locked', 'payment_issue', 'policy_block', 'permission',
+  'disconnected', 'wa_web_unreachable', 'spam_limit', 'rate_limit',
+  'template_missing', 'template_paused', 'template_disabled',
+])
 
 // Meta Cloud API error codes → reason. Sources: Meta "Error codes" reference
 // for the WhatsApp Cloud API (graph error.code / status webhook errors[].code).
@@ -59,7 +70,8 @@ const APP_CODES: Record<string, FailureReason> = {
   plan_no_api: 'api_plan', api_not_in_plan: 'api_plan', permission_denied: 'api_permission', member_forbidden: 'api_permission', api_key_permission: 'api_permission',
   rate_limited: 'rate_limited_api', too_many_requests: 'rate_limited_api', idempotency_in_progress: 'duplicate_request',
   wa_web_disconnected: 'disconnected', wa_web_unreachable: 'wa_web_unreachable', wa_web_rate_limit: 'rate_limit',
-  wa_web_not_on_whatsapp: 'not_on_whatsapp', wa_web_failed: 'unknown', send_failed: 'unknown',
+  wa_web_not_on_whatsapp: 'not_on_whatsapp', wa_web_timeout: 'not_confirmed', not_confirmed: 'not_confirmed',
+  wa_web_failed: 'unknown', send_failed: 'unknown',
 }
 
 // Text patterns for errors that only come with a message (WhatsApp Web, older rows).
@@ -142,7 +154,8 @@ export function waWebErrorCode(message: string | null | undefined): string {
   const m = String(message || '')
   if (/not (registered )?on whatsapp|not a whatsapp user/i.test(m)) return 'wa_web_not_on_whatsapp'
   if (/instance not (connected|found)|restore failed|not connected|connection closed|logged ?out/i.test(m)) return 'wa_web_disconnected'
-  if (/server unreachable|not configured|ECONNREFUSED|ETIMEDOUT|fetch failed/i.test(m)) return 'wa_web_unreachable'
+  if (/did not answer|failed \(504\)/i.test(m)) return 'wa_web_timeout'
+  if (/server unreachable|not configured|ECONNREFUSED|ETIMEDOUT|fetch failed|failed \(50[23]\)/i.test(m)) return 'wa_web_unreachable'
   if (/rate[- ]?(over)?limit|too many|\(429\)/i.test(m)) return 'wa_web_rate_limit'
   return 'wa_web_failed'
 }
