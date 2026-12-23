@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/router'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -6,13 +7,16 @@ import toast from 'react-hot-toast'
 import {
   ShoppingBagIcon, BuildingStorefrontIcon, ChatBubbleLeftRightIcon, BookOpenIcon, PaperAirplaneIcon,
   ArrowTopRightOnSquareIcon, TruckIcon, ShoppingCartIcon, LightBulbIcon, LinkSlashIcon, ArrowUturnLeftIcon,
-  CreditCardIcon, CalendarDaysIcon, TicketIcon, CakeIcon, SparklesIcon, BellAlertIcon,
+  CreditCardIcon, CalendarDaysIcon, TicketIcon, CakeIcon, SparklesIcon, BellAlertIcon, UserPlusIcon,
 } from '@heroicons/react/24/outline'
 import {
   Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, Select, Skeleton,
   Switch, TabPanel, Tabs, Textarea, cn,
 } from '@/components/ui'
 import { CardsSkeleton, ErrorState, HeroPanel, Notice, StepList, apiError, rich } from '@/components/settings/Shared'
+import ContactEmail from '@/components/wix/ContactEmail'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
+import { sendErrorText } from '@/lib/send-error-text'
 import { useAuthStore } from '@/lib/store'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/wix'
@@ -45,20 +49,20 @@ interface TemplatesResponse {
 
 /* UI groups (finer than the catalogue's): merchant-audience events go to
    "alerts for you"; the rest by key, then by catalogue group. */
-const UI_GROUPS = ['orders', 'payments', 'shipping', 'carts', 'bookings', 'events', 'restaurants', 'site_plans', 'merchant_alerts'] as const
+const UI_GROUPS = ['orders', 'payments', 'shipping', 'carts', 'bookings', 'events', 'restaurants', 'site_plans', 'site', 'merchant_alerts'] as const
 type UiGroup = typeof UI_GROUPS[number]
 const GROUP_BY_KEY: Record<string, UiGroup> = {
   order_placed: 'orders', order_cancelled: 'orders',
   order_paid: 'payments', order_refunded: 'payments',
-  order_shipped: 'shipping',
+  order_shipped: 'shipping', order_delivered: 'shipping',
   abandoned_cart: 'carts', cart_recovered: 'carts', back_in_stock: 'carts',
 }
 const GROUP_BY_CATALOGUE: Record<string, UiGroup> = {
-  ecommerce: 'orders', bookings: 'bookings', events: 'events', restaurants: 'restaurants', pricing_plans: 'site_plans',
+  ecommerce: 'orders', bookings: 'bookings', events: 'events', restaurants: 'restaurants', pricing_plans: 'site_plans', site: 'site',
 }
 const GROUP_ICON: Record<UiGroup, React.ElementType> = {
   orders: ShoppingBagIcon, payments: CreditCardIcon, shipping: TruckIcon, carts: ShoppingCartIcon,
-  bookings: CalendarDaysIcon, events: TicketIcon, restaurants: CakeIcon, site_plans: SparklesIcon, merchant_alerts: BellAlertIcon,
+  bookings: CalendarDaysIcon, events: TicketIcon, restaurants: CakeIcon, site_plans: SparklesIcon, site: UserPlusIcon, merchant_alerts: BellAlertIcon,
 }
 function uiGroupOf(ev: WixEvent): UiGroup {
   if (ev.audience === 'merchant') return 'merchant_alerts'
@@ -77,6 +81,11 @@ export default function WixPage() {
   const [testEvent, setTestEvent] = useState('order_placed')
   const [sending, setSending] = useState(false)
   const [toDisconnect, setToDisconnect] = useState<string | null>(null)
+  const router = useRouter()
+  /** One-time code of "Link my existing account" in the Wix app. */
+  const linkCode = typeof router.query.link === 'string' ? router.query.link : ''
+  /** Came back from Wix without a connection. */
+  const [installFailed, setInstallFailed] = useState(false)
   const areas = useRef<Record<string, HTMLTextAreaElement | null>>({})
   const qc = useQueryClient()
   // Saving texts / switches needs edit rights on Integrations (owner and team
@@ -95,6 +104,34 @@ export default function WixPage() {
     () => axios.get('/api/wix/connect').then(r => r.data)
   )
   const connections = connectData?.connections || []
+  const sender: { state: 'ok' | 'offline' | 'no_number'; phone: string | null; instance_id: string | null; waiting: number } | null = connectData?.sending || null
+
+  // The page's address without what Wix put in it: a reload must not repeat it.
+  const clearQuery = () => { void router.replace('/dashboard/wix', undefined, { shallow: true }) }
+  useEffect(() => {
+    if (!router.isReady || !router.query.error) return
+    setInstallFailed(true)
+    clearQuery()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady, router.query.error])
+
+  const store = useQuery<{ store: { site_name: string | null; same_account: boolean } }>(['wix-link', linkCode],
+    () => axios.get('/api/wix/connect', { params: { link: linkCode } }).then(r => r.data),
+    { enabled: !!linkCode, retry: false, refetchOnWindowFocus: false, onError: e => { toast.error(linkError(e)); clearQuery() } })
+  const linkError = (e: any) => {
+    const code = e?.response?.data?.code
+    return code === 'wix_link_expired' ? t('linkExpired') : code === 'wix_taken' ? t('linkTaken') : code === 'owner_only' ? t('linkOwnerOnly') : apiError(e, t('linkFailed'))
+  }
+  const sameAccount = !!store.data?.store.same_account
+  const linkMutation = useMutation(() => axios.post('/api/wix/connect', { link: linkCode }), {
+    onSuccess: () => { qc.invalidateQueries('wix-connections'); toast.success(t('linkDone')) },
+    onError: e => void toast.error(linkError(e)),
+    onSettled: clearQuery,
+  })
+  const switchAccount = async () => {
+    try { await axios.post('/api/auth/me') } catch { /* the sign-in page opens anyway */ }
+    window.location.href = `/auth/login?redirect=${encodeURIComponent(`/dashboard/wix?link=${linkCode}`)}`
+  }
 
   const tpl = useQuery<TemplatesResponse>('wix-templates', () => axios.get('/api/settings/wix-templates').then(r => r.data), { staleTime: 60_000 })
   const events = useMemo(() => tpl.data?.events || [], [tpl.data])
@@ -188,6 +225,7 @@ export default function WixPage() {
         service_name: t('sample_service_name'),
         event_name: t('sample_event_name'),
         plan_name: t('sample_plan_name'),
+        site_name: t('sample_site_name'),
         date: fmtDate(now),
         time: fmtTime(now),
       }
@@ -197,7 +235,8 @@ export default function WixPage() {
       await axios.post('/api/wix/send-test', { to: testPhone, message: msg })
       toast.success(t('testSent'))
     } catch (e: any) {
-      toast.error(e?.response?.data?.code === 'no_instance' ? t('noConnected') : apiError(e, t('sendError')))
+      const code = e?.response?.data?.code
+      toast.error(code === 'no_instance' ? t('noConnected') : code && code !== 'member_forbidden' ? sendErrorText(code, lang) : apiError(e, t('sendError')))
     } finally {
       setSending(false)
     }
@@ -217,6 +256,17 @@ export default function WixPage() {
         />
 
         {readOnly && <Notice tone="info" title={t('readOnlyTitle')}>{t('readOnlyBody')}</Notice>}
+
+        {installFailed && (
+          <Notice tone="danger" title={t('installFailed')} action={<Button size="sm" variant="secondary" href={WIX_APP_URL} external>{t('tryAgain')}</Button>}>{t('installFailedBody')}</Notice>
+        )}
+        {!!connections.length && sender && sender.state !== 'ok' && (
+          <Notice tone="warning" title={t(sender.state === 'no_number' ? 'noNumberTitle' : 'offlineTitle')}
+            action={<Button size="sm" href={sender.instance_id ? `/dashboard/instances?reconnect=${sender.instance_id}` : '/dashboard/instances'}>{t(sender.state === 'no_number' ? 'connectNumber' : 'reconnect')}</Button>}>
+            {t('offlineBody')} {sender.waiting > 0 && t(sender.waiting === 1 ? 'waitingOne' : 'waitingMany', { n: sender.waiting })}
+          </Notice>
+        )}
+        <ContactEmail />
 
         <Tabs idPrefix="wix" aria-label={t('tabsLabel')} value={tab} onChange={v => setTab(v as typeof tab)} tabs={[
           { id: 'stores', label: t('tab_stores'), icon: BuildingStorefrontIcon, count: connections.length || undefined },
@@ -254,11 +304,12 @@ export default function WixPage() {
                           <ShoppingBagIcon className="h-5 w-5" aria-hidden="true" />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-ink">{conn.wix_installations?.site_name || t('wixStore')}</p>
+                          <p className="flex flex-wrap items-center gap-2 font-medium text-ink"><bdi className="truncate">{conn.wix_installations?.site_name || t('wixStore')}</bdi>{conn.wix_installations?.status === 'removed' && <Badge tone="danger" size="sm">{t('removedFromWix')}</Badge>}</p>
                           <p className="truncate font-mono text-xs text-muted"><span dir="ltr">{conn.wix_instance_id}</span></p>
                           {conn.connected_at && <p className="mt-0.5 text-xs text-muted">{t('connectedSince', { date: fmtDate(conn.connected_at) })}</p>}
                         </div>
-                        <Button size="sm" variant="danger-soft" icon={LinkSlashIcon} onClick={() => setToDisconnect(conn.wix_instance_id)}>{t('disconnect')}</Button>
+                        {conn.wix_installations?.status === 'removed' && <Button size="sm" variant="secondary" iconEnd={ArrowTopRightOnSquareIcon} href={WIX_APP_URL} external>{t('installAgain')}</Button>}
+                        <Button size="sm" variant="danger-soft" icon={LinkSlashIcon} disabled={readOnly} onClick={() => setToDisconnect(conn.wix_instance_id)}>{t('disconnect')}</Button>
                       </li>
                     ))}
                   </ul>
@@ -281,7 +332,7 @@ export default function WixPage() {
                       ))}
                     </Select>
                   </Field>
-                  <Button type="submit" icon={PaperAirplaneIcon} loading={sending} disabled={!events.length} fullWidth>{t('testSubmit')}</Button>
+                  <Button type="submit" icon={PaperAirplaneIcon} loading={sending} disabled={!events.length || readOnly} fullWidth>{t('testSubmit')}</Button>
                 </form>
               </Card>
             </div>
@@ -291,6 +342,7 @@ export default function WixPage() {
         {/* ── Templates ─────────────────────────────── */}
         <TabPanel idPrefix="wix" id="templates" active={tab}>
           <div className="space-y-6">
+            <OfficialTemplates area="wix" />
             <div className="rounded-card bg-chip/60 px-4 py-3 text-sm text-chip-ink">
               <p>{rich(t('templatesHint'), { var: <VarCode /> })}</p>
               {tpl.data && <p className="mt-1 opacity-90">{t('defaultsLanguage', { language: t(tpl.data.language === 'en' ? 'lang_en' : 'lang_ar') })} {t('emptyResets')}</p>}
@@ -342,6 +394,7 @@ export default function WixPage() {
                                 placeholder={ev.default}
                                 className="font-mono text-[13px] leading-relaxed"
                                 value={value}
+                                readOnly={readOnly}
                                 onChange={e => setEdits(prev => ({ ...prev, [ev.key]: e.target.value }))}
                               />
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -350,15 +403,16 @@ export default function WixPage() {
                                     key={v}
                                     type="button"
                                     dir="ltr"
+                                    disabled={readOnly}
                                     onClick={() => insertVar(ev, v)}
-                                    className="rounded-md border border-brand-teal/25 bg-chip px-2 py-0.5 font-mono text-xs text-chip-ink transition hover:border-brand-teal/60"
+                                    className="rounded-md border border-brand-teal/25 bg-chip px-2 py-0.5 font-mono text-xs text-chip-ink transition enabled:hover:border-brand-teal/60 disabled:opacity-60"
                                     title={varDesc(v, placeholders.find(p => p.key === v)?.description) || t('insertVar', { var: v })}
                                     aria-label={t('insertVar', { var: `{{${v}}}` })}
                                   >
                                     {`{{${v}}}`}
                                   </button>
                                 ))}
-                                {(custom || isEdited) && value !== ev.default && (
+                                {!readOnly && (custom || isEdited) && value !== ev.default && (
                                   <Button size="xs" variant="ghost" icon={ArrowUturnLeftIcon} className="ms-auto"
                                     onClick={() => setEdits(prev => ({ ...prev, [ev.key]: ev.default }))}>
                                     {t('resetDefault')}
@@ -395,7 +449,7 @@ export default function WixPage() {
               {/* Wix UI labels (Add to Site, Apps → …, Open Full Dashboard) stay as Wix shows them. */}
               <StepList steps={[
                 { title: t('g1'), body: rich(t('g1Body'), { add: <B>Add to Site</B> }) },
-                { title: t('g2'), body: rich(t('g2Body'), { menu: <B>Apps → WABEK WhatsApp</B> }) },
+                { title: t('g2'), body: <>{rich(t('g2Body'), { menu: <B>Apps → WABEK WhatsApp</B> })} {t('g2Link')}</> },
                 { title: t('g3'), body: rich(t('g3Body'), { open: <B>Open Full Dashboard</B> }) },
                 { title: t('g4'), body: t('g4Body') },
                 { title: t('g5'), body: t('g5Body') },
@@ -447,6 +501,15 @@ export default function WixPage() {
         title={t('disconnectTitle')}
         description={t('disconnectDesc')}
         confirmLabel={t('disconnectConfirm')}
+      />
+      <ConfirmDialog cancelLabel={t('cancel')}
+        open={!!linkCode && !!store.data}
+        onClose={clearQuery}
+        onConfirm={() => { if (sameAccount) void switchAccount(); else linkMutation.mutate() }}
+        loading={linkMutation.isLoading}
+        title={t(sameAccount ? 'linkSameTitle' : 'linkTitle')}
+        description={sameAccount ? t('linkSameBody') : t('linkBody', { store: `\u2068${store.data?.store.site_name || t('wixStore')}\u2069` })}
+        confirmLabel={t(sameAccount ? 'linkSwitch' : 'linkConfirm')}
       />
     </DashboardLayout>
   )

@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { settingObject } from '@/lib/settings'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -14,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Keys saved in Admin → SEO & settings → Push win (browsers subscribe with that public key);
   // the VAPID_* environment variables are the fallback.
   const { data: row } = await db.from('system_settings').select('value').eq('key', 'push_settings').maybeSingle()
-  const saved = (row?.value && typeof row.value === 'object' ? row.value : {}) as { vapid_public?: string; vapid_private?: string; vapid_subject?: string }
+  const saved = settingObject(row?.value) as { vapid_public?: string; vapid_private?: string; vapid_subject?: string }
   const vapidPublic = saved.vapid_public || process.env.VAPID_PUBLIC_KEY
   const vapidPrivate = (saved.vapid_public && saved.vapid_private) ? saved.vapid_private : process.env.VAPID_PRIVATE_KEY
   if (!vapidPublic || !vapidPrivate) return res.status(400).json({ error: 'VAPID keys not configured' })

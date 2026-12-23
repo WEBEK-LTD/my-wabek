@@ -8,7 +8,7 @@ const CACHE_TTL = 60 * 1000 // 1 minute
 // never writable through the generic admin settings endpoint.
 // platform_key: — encrypted platform keys, managed only by /admin/platform-keys
 // (lib/platform-keys.ts).
-const RESERVED_PREFIXES = ['magic_login_', 'meta_oauth_', 'platform_key:']
+const RESERVED_PREFIXES = ['magic_login_', 'wix_link_', 'meta_oauth_', 'platform_key:']
 const RESERVED_KEYS = new Set(['gsc_oauth'])
 
 export function isReservedSettingKey(key: string): boolean {
@@ -37,6 +37,13 @@ export async function getSetting(key: string, defaultValue: unknown = null, maxA
     }
   }
   return entry?.found ? entry.value : defaultValue
+}
+
+/** A saved object, also when an old import stored it as text inside text; {} when it is something else. */
+export function settingObject(value: unknown): Record<string, unknown> {
+  let v = value
+  if (typeof v === 'string') { try { v = JSON.parse(v) } catch { return {} } }
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 }
 
 /** After saving settings: this server instance reads them again (others within CACHE_TTL). */

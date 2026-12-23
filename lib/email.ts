@@ -63,7 +63,20 @@ async function getSmtpConfig(): Promise<SmtpConfig | null> {
   }
 }
 
+/** The sign-in name of an account made by the Wix app (lib/wix-auth.ts): no mailbox behind it. */
+export const isPlaceholderEmail = (email: unknown) => /@wix\.waabek\.com$/i.test(String(email ?? '').trim())
+
+/** Where mail to an account address really goes; null = its owner has not given an address yet. */
+async function mailboxOf(to: string): Promise<string | null> {
+  if (!isPlaceholderEmail(to)) return to
+  const { data } = await supabaseAdmin().from('users').select('contact_email').eq('email', to.trim().toLowerCase()).maybeSingle()
+  return (data?.contact_email as string) || null
+}
+
+/** false = not sent (no SMTP settings, refused, or an account of the Wix app without a contact address). */
 export async function sendEmail(opts: EmailOptions): Promise<boolean> {
+  const to = await mailboxOf(opts.to)
+  if (!to) { console.warn('[email] no contact address for this Wix account — not sent'); return false }
   const config = await getSmtpConfig()
   if (!config) {
     console.warn('SMTP not configured — email not sent to', opts.to)
@@ -83,7 +96,7 @@ export async function sendEmail(opts: EmailOptions): Promise<boolean> {
 
     await transporter.sendMail({
       from: `"${config.from_name}" <${config.from_email}>`,
-      to: opts.to,
+      to,
       subject: opts.subject,
       html: opts.html,
       text: opts.text,
@@ -106,7 +119,7 @@ export async function sendEmailBatch(
   recipients: string[],
   opts: { subject: string; html: string; text?: string; chunkSize?: number; budgetMs?: number },
 ): Promise<{ sent: number; failed: number }> {
-  const list = Array.from(new Set(recipients.map(r => r.trim().toLowerCase()).filter(Boolean)))
+  const list = Array.from(new Set((await Promise.all(recipients.map(r => mailboxOf(r.trim().toLowerCase())))).filter((r): r is string => !!r)))
   if (!list.length) return { sent: 0, failed: 0 }
   const config = await getSmtpConfig()
   if (!config) {

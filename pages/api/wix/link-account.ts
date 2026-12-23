@@ -1,24 +1,31 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireOwnerOrRole } from '@/lib/auth'
-import { verifyWixInstance, getWixInstanceParam, linkWixInstance, wixAppConfigured } from '@/lib/wix-auth'
+import { supabaseAdmin } from '@/lib/supabase'
+import { createWixLinkCode, getLinkedUserId, getWixInstanceParam, magicLinkAllowed, verifyWixInstance, wixAppConfigured } from '@/lib/wix-auth'
+import { planCameFromWix } from '@/lib/wix-plan'
 
-// Link the logged-in WABEK account to a Wix store. Proof of the store is a
-// SIGNED Wix instance (`instance` in the body or x-wix-instance header);
-// a bare wix_instance_id is not accepted. Only the ACCOUNT OWNER may link a
-// store: a link lets that Wix site act on the account, so a team member must
-// not be able to create one (it would outlive their membership).
+// "Link my existing WABEK account" on the Wix app page. The SIGNED Wix instance
+// proves the store; the answer is an address with a one-time code that the owner of
+// the WABEK account opens and confirms (/dashboard/wix, POST /api/wix/connect).
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const user = await requireOwnerOrRole(req, res)
-  if (!user) return
-
   if (!wixAppConfigured(res)) return
   const wix = verifyWixInstance(getWixInstanceParam(req))
-  if (!wix) return res.status(400).json({ error: 'A valid Wix session is required. Please open the app from your Wix dashboard.' })
+  if (!wix) return res.status(401).json({ error: 'Invalid or expired Wix session. Please reopen the app from your Wix dashboard.', code: 'wix_session' })
 
-  const result = await linkWixInstance(user.userId, wix.instanceId, { linkedBy: user.userId })
-  if (result === 'taken') return res.status(409).json({ error: 'This Wix store is already linked to another account' })
+  // A store moves only away from the account the Wix app made for it, and only by the site's owner.
+  const current = await getLinkedUserId(wix.instanceId)
+  if (current) {
+    if (!(await magicLinkAllowed(current, wix))) {
+      return res.status(409).json({ error: 'This store is already linked to a WABEK account. Disconnect it there first.', code: 'wix_taken' })
+    }
+    if (await planCameFromWix(supabaseAdmin(), current, wix.instanceId)) {
+      return res.status(409).json({ error: 'This store has a plan bought on Wix. Contact support to move it to another account.', code: 'wix_plan' })
+    }
+  }
 
-  return res.status(200).json({ success: true })
+  const code = await createWixLinkCode(wix.instanceId, current)
+  if (!code) return res.status(500).json({ error: 'Could not start linking. Please try again.', code: 'server_error' })
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/$/, '')
+  return res.status(200).json({ url: `${appUrl}/dashboard/wix?link=${code}` })
 }

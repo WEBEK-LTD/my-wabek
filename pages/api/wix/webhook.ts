@@ -1,16 +1,17 @@
-import { smartSend, smartSendWAWeb, resolveProvider } from '@/lib/wa-smart-send'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { verifyWixWebhook, decodeUnverifiedWixWebhook, isWixPublicKeyConfigured } from '@/lib/wix-auth'
+import { verifyWixWebhook, decodeUnverifiedWixWebhook, getLinkedUserId, isWixPublicKeyConfigured } from '@/lib/wix-auth'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import {
-  unwrapWixWebhook, classifyWixEvent, pickWixLanguage, buildWixMessage, cleanPhone, isInternationalPhone,
+  unwrapWixWebhook, classifyWixEvent, pickWixLanguage, buildWixMessage, wixMessageKind, cleanPhone, isInternationalPhone,
   ecomOrderFromPayload, ecomOrderId, abandonedCheckoutFromPayload, decideEcomEvent, buildEcomNotice, ecomChargeback,
   bookingFromPayload, bookingStart, bookingRescheduled, buildBookingNotice,
   eventsPayload, eventInfoFromPayload, buildEventsNotice, buildRestaurantNotice,
   planOrderFromPayload, buildSitePlanNotice,
   type WixEnvelope, type WixLang, type WixParse, type WixRoute,
 } from '@/lib/wix-events'
+import { deliverWix, wixSettings } from '@/lib/wix-notify'
+import { typedPhone } from '@/lib/country-code'
 import { startWixCodOrder, updateWixCodOrder } from '@/lib/crm-qw/wix'
 import { createWixApiClient, fetchWixContact, fetchWixMemberContact, fetchWixEventInfo, fetchWixSiteLanguage, type WixApiClient } from '@/lib/wix-api'
 
@@ -83,9 +84,8 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
   const db = supabaseAdmin()
 
   // Find user
-  const { data: link } = await db.from('wix_user_links').select('user_id').eq('wix_instance_id', env.instanceId).maybeSingle()
-  if (!link?.user_id) { console.log('[wix webhook] no user for instance:', env.instanceId); return }
-  const userId = link.user_id as string
+  const userId = await getLinkedUserId(env.instanceId)
+  if (!userId) { console.log('[wix webhook] no user for instance:', env.instanceId); return }
 
   // Installation ('*': status/removed_at exist only after migration 034)
   const { data: install } = await db.from('wix_installations').select('*').eq('wix_instance_id', env.instanceId).maybeSingle()
@@ -94,14 +94,7 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
   const api = createWixApiClient({ instanceId: env.instanceId, storedToken: install?.access_token, metaSiteId: install?.meta_site_id })
 
   // Settings: texts (per user wins over the older per-instance ones) + on/off flags
-  const { data: tplRows } = await db.from('system_settings').select('key, value')
-    .in('key', [`wix_templates_${userId}`, `wix_templates_${env.instanceId}`, `wix_notify_enabled_${userId}`])
-  const byKey = new Map((tplRows || []).map(r => [r.key as string, (r.value || {}) as Record<string, string>]))
-  const enabledFlags = (byKey.get(`wix_notify_enabled_${userId}`) || {}) as Record<string, unknown>
-  const templates: Record<string, string> = {
-    ...(byKey.get(`wix_templates_${env.instanceId}`) || {}),
-    ...Object.fromEntries(Object.entries(byKey.get(`wix_templates_${userId}`) || {}).filter(([, v]) => typeof v === 'string' && v.trim())),
-  }
+  const { templates, isOn } = await wixSettings(db, userId, env.instanceId)
 
   // Merchant row (language, own phone) — loaded once, lazily.
   let userRowP: Promise<Obj | null> | null = null
@@ -114,7 +107,6 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
   })())
 
   const ctx: Ctx = { db, env, api, lang }
-  const isOn = (event: string) => enabledFlags[event] !== false
 
   // Early exit for a switched-off event (avoids API calls). order_updated is
   // remapped later, so it is checked after its real event is known.
@@ -149,41 +141,32 @@ async function processWixEvent(queryEvent: string, jwt: Record<string, any>): Pr
     to = n.phone
     if ((!to || !isInternationalPhone(n.rawPhone)) && (n.contactId || n.memberId)) {
       const c = n.contactId ? await fetchWixContact(api, n.contactId) : await fetchWixMemberContact(api, n.memberId)
-      if (c?.phone) to = cleanPhone(c.phone)
+      if (c?.phone) to = isInternationalPhone(c.phone) ? cleanPhone(c.phone) : (await typedPhone(db, userId, c.phone)) || to || cleanPhone(c.phone)
       if (!n.vars.customer_name && c?.firstName) n.vars.customer_name = c.firstName
     }
+    // Typed without the country code, and no contact in Wix knows better: the shop's own country.
+    if (to && to === n.phone && !isInternationalPhone(n.rawPhone)) to = (await typedPhone(db, userId, n.rawPhone)) || to
     if (!to) { console.log('[wix webhook] no phone for', n.event, n.dedupeId, '— skip'); return }
   }
 
-  // Get WhatsApp instance
-  const { data: instances } = await db.from('whatsapp_instances').select('*').eq('user_id', userId).order('created_at', { ascending: true })
-  const instance = instances?.find(i => i.status === 'connected' && i.is_default)
-                || instances?.find(i => i.status === 'connected')
-                || instances?.[0]
-  if (!instance) { console.log('[wix webhook] no WA instance for:', userId); return }
-
-  const message = buildWixMessage(n.event, await lang(), n.vars, templates)
+  const language = await lang()
+  const message = buildWixMessage(n.event, language, n.vars, templates)
   if (!message) { console.log('[wix webhook] no message for:', n.event); return }
 
-  // Deduplication — keyed by the FINAL (remapped) event + entity, e.g.
-  // order_placed vs order_shipped for the same order are different
-  // notifications; both Order Transactions webhooks → one order_paid.
-  // Claimed atomically (insert) so concurrent deliveries send once.
-  const dedupeKey = `wix_sent_${n.dedupeId}_${n.event}`
-  if (!(await claimOnce(db, dedupeKey))) { console.log('[wix webhook] duplicate — skip', dedupeKey); return }
-
-  // Send (smartSend / smartSendWAWeb insert the outbound message row)
-  const r = resolveProvider(instance) === 'wa_web'
-    ? await smartSendWAWeb({ userId, instanceId: instance.id, to, text: message, source: 'notification' })
-    : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to, text: message, forceTemplate: false, source: 'notification' })
-  if (r.error) {
-    console.log('[wix webhook] send failed:', r.error)
-    // Let a later delivery (e.g. the second Order Transactions webhook) retry.
-    await db.from('system_settings').delete().eq('key', dedupeKey)
-    return
-  }
-  console.log('[wix webhook] ✅ sent to', to, 'event:', n.event)
+  // One message per FINAL (remapped) event + entity, e.g. order_placed vs order_shipped
+  // of the same order are different notifications; both Order Transactions webhooks → one
+  // order_paid. The marks of messages sent before migration 516 are in system_settings.
+  const dedupeKey = `${n.dedupeId}_${n.event}`
+  const { data: before } = await db.from('system_settings').select('key').eq('key', `wix_sent_${dedupeKey}`).maybeSingle()
+  if (before) { console.log('[wix webhook] duplicate — skip', dedupeKey); return }
+  const r = await deliverWix(db, userId, {
+    event: n.event, entity: n.audience === 'merchant' ? dedupeKey : entityOf(n), dedupeKey, to, text: message, kind: wixMessageKind(n.event, language, n.vars), startsAt: n.startsAt,
+  })
+  console.log('[wix webhook]', r.status, n.event, dedupeKey, r.error || '')
 }
+
+/** A moved booking has its new time in the id of the notice. */
+const entityOf = (n: { event: string; dedupeId: string }) => (n.event === 'booking_updated' ? n.dedupeId.split('_')[0] : n.dedupeId)
 
 async function parseRoute(route: WixRoute, queryEvent: string, ctx: Ctx): Promise<WixParse> {
   switch (route.group) {
@@ -281,18 +264,4 @@ async function merchantPhone(db: DB, userId: string, user: Obj | null): Promise<
     .eq('user_id', userId).order('created_at', { ascending: true }).limit(10)
   const pick = inst?.find(i => i.status === 'connected' && i.is_default) || inst?.find(i => i.status === 'connected') || inst?.[0]
   return cleanPhone(pick?.phone_number)
-}
-
-/** Atomically claim a one-time key in system_settings; false if already claimed. */
-async function claimOnce(db: DB, key: string): Promise<boolean> {
-  const now = new Date().toISOString()
-  const { error } = await db.from('system_settings').insert({ key, value: { ts: now }, updated_at: now })
-  if (!error) return true
-  if (error.code === '23505') return false
-  // Unexpected insert error: fall back to check-then-set (previous behaviour).
-  console.log('[wix webhook] dedupe insert failed, falling back:', error.message)
-  const { data: already } = await db.from('system_settings').select('key').eq('key', key).maybeSingle()
-  if (already) return false
-  await db.from('system_settings').upsert({ key, value: { ts: now }, updated_at: now }, { onConflict: 'key' })
-  return true
 }

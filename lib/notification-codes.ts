@@ -14,6 +14,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'quote_accept_failed'
   // a store, carrier, accounting or CRM connection whose keys were refused (lib/integrations/server.ts)
   | 'connector_refused'
+  // orders arrive from Wix but the account's number is down (lib/wix-notify.ts)
+  | 'wix_number_down'
   | 'crm_task_reminder' | 'crm_task_assigned' | 'crm_mention'
   | 'reports_weekly' | 'reports_brief' | 'reports_team_brief'
   | 'google_review_new' | 'google_review_negative'

@@ -127,7 +127,7 @@ export function MessagesTab({ data, def, canEdit, onSaved }: { data: DetailRespo
             {def.capabilities.includes('abandoned_cart') && (
               <Field label={t('n_cart_delay')} hint={t('n_cart_delay_hint')}>
                 <Select value={cartDelay} onChange={e => setCartDelay(e.target.value)} disabled={!canEdit}
-                  options={delays.map(m => ({ value: String(m), label: m < 60 ? t('n_minutes', { n: m }) : t('n_hours', { n: m / 60 }) }))} />
+                  options={delays.map(m => ({ value: String(m), label: m <= 60 ? t('n_minutes', { n: m }) : t('n_hours', { n: m / 60 }) }))} />
               </Field>
             )}
             {!connected.length && <p className="rounded-card bg-warning-bg p-3 text-sm text-warning">{t('n_no_number')}</p>}

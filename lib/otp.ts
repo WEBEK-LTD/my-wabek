@@ -260,7 +260,7 @@ export async function verifyOTP(params: {
 }
 
 // ── Pending OTPs for login / registration / phone change (otp_pending) ────────
-export type PendingOtpPurpose = 'login' | 'registration' | 'phone_change'
+export type PendingOtpPurpose = 'login' | 'registration' | 'phone_change' | 'contact_email'
 
 // ── Codes that don't exist ────────────────────────────────────────────────────
 // Sign-up answers an already-registered email with an id that matches no

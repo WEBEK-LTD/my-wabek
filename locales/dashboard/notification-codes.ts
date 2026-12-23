@@ -4,6 +4,8 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    wix_number_down_title: 'Your Wix messages are not going out',
+    wix_number_down_body: 'Your WhatsApp number is not connected. Connect it: messages about orders and bookings of the last 24 hours will then be sent.',
     connector_refused_title: '{name} needs attention',
     connector_refused_body: '{name} refused WABEK’s keys. WABEK tries again every hour. If the keys were changed, connect again: your settings are kept.',
     login_verified_title: 'New sign-in verified',
@@ -132,6 +134,8 @@ export default defineMessages({
     vv_video_usage_body: '{used} of {cap} videos. At 100% new videos are skipped until next month.',
   },
   ar: {
+    wix_number_down_title: 'رسائل متجرك على Wix لا تُرسل',
+    wix_number_down_body: 'رقم واتساب غير متصل. أعد ربطه، وستُرسل بعدها رسائل الطلبات والحجوزات التي وصلت خلال آخر 24 ساعة.',
     connector_refused_title: 'ربط {name} يحتاج إلى انتباهك',
     connector_refused_body: 'رفض {name} مفاتيح WABEK. يعيد WABEK المحاولة كل ساعة. إذا تغيّرت المفاتيح فأعد الربط، وتبقى إعداداتك كما هي.',
     login_verified_title: 'تم التحقق من تسجيل دخول جديد',
@@ -260,6 +264,8 @@ export default defineMessages({
     vv_video_usage_body: '{used} من {cap} فيديو. عند 100% يتم تخطي الفيديوهات الجديدة حتى الشهر القادم.',
   },
   fr: {
+    wix_number_down_title: 'Vos messages Wix ne partent pas',
+    wix_number_down_body: 'Votre numéro WhatsApp n’est pas connecté. Connectez-le : les messages des commandes et réservations des dernières 24 heures partiront alors.',
     connector_refused_title: '{name} demande votre attention',
     connector_refused_body: '{name} a refusé les clés de WABEK. WABEK réessaie toutes les heures. Si les clés ont changé, reconnectez-vous : vos réglages sont conservés.',
     login_verified_title: 'Nouvelle connexion vérifiée',
@@ -388,6 +394,8 @@ export default defineMessages({
     vv_video_usage_body: '{used} sur {cap} vidéos. À 100 %, les nouvelles vidéos sont ignorées jusqu’au mois prochain.',
   },
   tr: {
+    wix_number_down_title: 'Wix mesajlarınız gönderilmiyor',
+    wix_number_down_body: 'WhatsApp numaranız bağlı değil. Bağlayın; son 24 saatteki sipariş ve rezervasyon mesajları o zaman gönderilir.',
     connector_refused_title: '{name} ilginizi bekliyor',
     connector_refused_body: '{name} WABEK anahtarlarını reddetti. WABEK her saat yeniden dener. Anahtarlar değiştiyse yeniden bağlayın: ayarlarınız korunur.',
     login_verified_title: 'Yeni giriş doğrulandı',

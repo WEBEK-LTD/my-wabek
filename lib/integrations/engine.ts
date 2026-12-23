@@ -28,6 +28,7 @@ import { codOrderChangedInStore } from './cod-hook'
 import { isoDate } from './util'
 import { timeShare } from '../take-turns'
 import { isHiddenNumber, isPlaceholderPhone } from '../channels/types'
+import { runWixQueue } from '@/lib/wix-notify'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')
@@ -1005,10 +1006,10 @@ export async function runIntegrationsCron(budgetMs = 20000): Promise<Record<stri
   const db = supabaseAdmin()
   const started = Date.now()
   const left = () => budgetMs - (Date.now() - started)
-  const out: Record<string, number> = { carts: 0, shipments: 0, new_invoices: 0, invoices: 0, reconnected: 0, polled_orders: 0, crm: 0 }
+  const out: Record<string, number> = { wix: 0, carts: 0, shipments: 0, new_invoices: 0, invoices: 0, reconnected: 0, polled_orders: 0, crm: 0 }
   // Each job has its share of the time, and one that fails does not take the others with it.
   const jobs: Array<[string, number, (db: Db, budget: number) => Promise<number>]> = [
-    ['carts', 4000, processDueCarts], ['shipments', 4000, pollShipments], ['new_invoices', 3000, retryInvoices], ['invoices', 3000, refreshInvoices], ['reconnected', 2000, retryRefused],
+    ['wix', 4000, runWixQueue], ['carts', 4000, processDueCarts], ['shipments', 4000, pollShipments], ['new_invoices', 3000, retryInvoices], ['invoices', 3000, refreshInvoices], ['reconnected', 2000, retryRefused],
   ]
   for (const [name, budget, run] of jobs) {
     try { out[name] = await run(db, Math.min(budget, left())) } catch (e) { console.error(`[integrations cron] ${name}:`, errorText(e)) }

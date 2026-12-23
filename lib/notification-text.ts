@@ -24,7 +24,7 @@ const CODES = [
   'field_reward_pending', 'field_reward_approved', 'field_reward_rejected', 'kiosk_message_failed', 'vv_voice_usage', 'vv_video_usage',
   'ticket_customer_reply', 'delivery_cancelled', 'delivery_changed', 'migration_request_new', 'support_access', 'cod_order_decide',
   'campaign_number_down', 'campaign_late', 'campaign_incomplete', 'campaign_interrupted',
-  'connector_refused', 'number_connected', 'number_disconnected', 'number_restored', 'number_not_active',
+  'connector_refused', 'wix_number_down', 'number_connected', 'number_disconnected', 'number_restored', 'number_not_active',
   'appointments_refund_due', 'appointments_payment_down', 'appointments_payment_orphan', 'events_refund_due', 'events_over_capacity',
   'reseller_earning_reversed', 'reseller_earning_restored', 'reseller_campaign_stopped'] as const
 type Code = typeof CODES[number]

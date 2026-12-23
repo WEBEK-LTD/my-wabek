@@ -60,11 +60,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       updated_at:    new Date().toISOString(),
     }).select('id').single()
 
-    if (createErr || !newUser) {
+    // The page opened twice at once: the other request has just created the account.
+    const { data: twin } = createErr?.code === '23505' ? await db.from('users').select('id').eq('email', email).maybeSingle() : { data: null }
+    if (!twin && (createErr || !newUser)) {
       console.error('[wix auto-connect] create user error:', createErr?.message)
       return res.status(500).json({ error: 'Failed to create account' })
     }
-    userId    = newId
+    userId    = twin?.id || newId
     userEmail = email
   }
 

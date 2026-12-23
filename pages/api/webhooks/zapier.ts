@@ -167,7 +167,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'DELETE') {
     const { id } = req.query
-    await db.from('zapier_hooks').delete().eq('id', id as string).eq('user_id', user.userId)
+    const { error } = await db.from('zapier_hooks').delete().eq('id', id as string).eq('user_id', user.userId)
+    if (error) return res.status(500).json({ error: 'Failed to delete hook', code: 'server_error' })
     invalidateWebhookCache(user.userId)
     return res.status(200).json({ success: true })
   }

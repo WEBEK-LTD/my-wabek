@@ -207,6 +207,8 @@ export const PERSON_TABLES: readonly PersonTable[] = [
     erase: { recipient_phone: null, recipient_name: null, events: [], status_text: null, label_url: null, notify_whatsapp: false } },
   { area: 'orders', table: 'integration_records', phone: ['phone'], email: 'data->customer->>email', cols: 'kind, data', erase: shopRecord },
 
+  { area: 'orders', table: 'wix_notices', contact: null, phone: ['to_phone'], minor: true, erase: 'delete' },
+
   { area: 'deliveries', table: 'delivery_job_events', contact: null, via: { job_id: 'delivery_jobs' }, minor: true, erase: { details: {}, lat: null, lng: null } },
   { area: 'deliveries', table: 'delivery_jobs', phone: ['customer_phone'], logged: true, files: { cols: 'photo_path', of: privateFiles(CRM_BUCKET, r => [r.photo_path]) },
     erase: { customer_name: null, customer_phone: null, address_text: null, city: null, lat: null, lng: null, notes: null, failure_note: null, otp_hash: null, photo_path: null, signature_svg: null } },
