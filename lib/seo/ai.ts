@@ -4,6 +4,7 @@
  */
 import { platformKey } from '@/lib/platform-keys'
 import { getAIConfig, getAIClient } from '@/lib/ai-engine'
+import { wellFormedFetch } from '@/lib/well-formed'
 
 /** What the product is, for every SEO prompt (real features only). */
 export const PRODUCT_BRIEF = 'a WhatsApp-first CRM: shared team inbox (QR or the official Meta Cloud API), campaigns with approved templates, chatbot builder, contacts and deals, catalog and orders with cash-on-delivery confirmation, helpdesk tickets and knowledge base, appointments and bookings, growth tools (coupons, referrals, review requests), AI assistant and sales agent, automation and journeys, reports, field team tools, integrations and a mobile app'
@@ -21,7 +22,7 @@ export async function aiComplete(system: string, prompt: string, maxTokens: numb
   }
   const apiKey = await platformKey('ANTHROPIC_API_KEY')
   if (!apiKey) throw Object.assign(new Error('AI is not configured'), { code: 'ai_not_configured' })
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
+  const r = await wellFormedFetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }] }),

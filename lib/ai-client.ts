@@ -1,6 +1,7 @@
 // The platform's AI provider (OpenAI-compatible): key, address, model and the
 // request defaults it needs, for every feature that writes text with AI.
 // Server only: the key never leaves the server.
+import { wellFormedFetch } from './well-formed'
 
 interface Provider { baseURL: string; defaultModel: string; defaults?: Record<string, unknown> }
 
@@ -52,7 +53,7 @@ export async function getAIClient(opts: { maxRetries?: number; timeoutMs?: numbe
   if (!cfg) throw new Error('AI is not configured (no key in admin AI settings or DEEPSEEK_API_KEY)')
   const { default: OpenAI } = await import('openai')
   const timeout = Math.max(1000, Math.min(opts.timeoutMs ?? 20000, 60000))
-  const client = new OpenAI({ apiKey: cfg.apiKey, baseURL: cfg.baseURL, timeout, maxRetries: opts.maxRetries ?? 1 })
+  const client = new OpenAI({ apiKey: cfg.apiKey, baseURL: cfg.baseURL, timeout, maxRetries: opts.maxRetries ?? 1, fetch: wellFormedFetch })
   const completions = client.chat.completions
   const create = completions.create.bind(completions) as (body: object, options: object) => Promise<unknown>
   completions.create = (async (body: object, options: { timeout?: number } = {}) => {

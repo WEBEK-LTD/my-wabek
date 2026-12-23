@@ -1,6 +1,7 @@
-import axios from 'axios'
+import axios, { type AxiosRequestTransformer } from 'axios'
 import { createHmac } from 'crypto'
 import { safeEqual } from './security'
+import { wellFormedJson } from './well-formed'
 
 // ── Graph API version: ONE place for the whole app ──────────────────────────
 // Every Graph call (messages, media, templates, OAuth, catalog) uses this.
@@ -53,6 +54,7 @@ const waAxios = (accessToken: string) =>
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
+    transformRequest: ([] as AxiosRequestTransformer[]).concat(axios.defaults.transformRequest || [], body => (typeof body === 'string' ? wellFormedJson(body) : body)),
   })
 
 export async function sendTextMessage({

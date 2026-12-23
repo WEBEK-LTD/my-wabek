@@ -15,6 +15,7 @@
 // beyond one; inputs are budgeted by the callers (lib/ai-crm/safety.ts).
 import { getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { platformKey, platformKeys } from '@/lib/platform-keys'
+import { wellFormedFetch } from '@/lib/well-formed'
 import { DATA_RULES } from './safety'
 
 export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
@@ -75,7 +76,7 @@ export async function aiComplete(p: CompleteInput): Promise<CompleteOutput> {
   // Current Claude models always think; `effort: low` keeps it short and the
   // output budget leaves room for that on top of the answer. Sampling
   // parameters are not sent (current models reject them).
-  const res = await fetch(ANTHROPIC_URL, {
+  const res = await wellFormedFetch(ANTHROPIC_URL, {
     method: 'POST', signal: AbortSignal.timeout(timeoutMs),
     headers: {
       'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',

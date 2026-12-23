@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { wellFormedFetch } from './well-formed'
 
 // Support all Supabase variable name variants (Netlify integration adds its own names)
 const supabaseUrl = (
@@ -27,6 +28,7 @@ export const supabaseAdmin = () => {
       autoRefreshToken: false,
       persistSession: false,
     },
+    global: { fetch: wellFormedFetch },
   })
 }
 

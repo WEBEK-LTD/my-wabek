@@ -15,6 +15,7 @@ import { SignJWT, importPKCS8 } from 'jose'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { teamAudience } from './team-recipients'
+import { wellFormedFetch, wellFormedJson } from './well-formed'
 import type { PermGroup } from './team-permissions'
 
 export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connected' | 'campaign_done'
@@ -290,11 +291,11 @@ async function sendApns(tokens: { token: string; msg: Msg }[]): Promise<string[]
   client.on('error', e => console.error('[mobile-push] APNs connection:', e.message))
   try {
     await Promise.all(tokens.map(({ token, msg }) => new Promise<void>(resolve => {
-      const payload = JSON.stringify({
+      const payload = wellFormedJson(JSON.stringify({
         aps: { alert: { title: msg.title, body: msg.body }, sound: 'default', 'thread-id': msg.channel },
         ...msg.data,
         body: msg.data, // read by expo-notifications as the notification's data
-      })
+      }))
       const req = client.request({
         ':method': 'POST', ':path': `/3/device/${token}`,
         authorization: `bearer ${auth}`, 'apns-topic': topic, 'apns-push-type': 'alert', 'apns-priority': '10',
@@ -354,7 +355,7 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]>
   const dead: string[] = []
   await Promise.all(tokens.map(async ({ token, msg }) => {
     try {
-      const r = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, {
+      const r = await wellFormedFetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${auth.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
