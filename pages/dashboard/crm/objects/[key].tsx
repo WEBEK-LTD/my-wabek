@@ -141,7 +141,7 @@ export default function ObjectRecordsPage() {
           <RecordForm open={creating || !!editing} onClose={() => { setCreating(false); setEditing(null); if (router.query.record) router.replace(`/dashboard/crm/objects/${key}`, undefined, { shallow: true }) }} type={type} record={editing} onSaved={refresh} />
           <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} type={type} onSaved={refresh} />
           <ImportCsvModal open={importOpen} onClose={() => setImportOpen(false)} endpoint={`/api/crm/objects/${key}/import`} onDone={refresh}
-            labels={{ title: t('import_title', { name: type.label_plural }), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'), error: t('err_generic'),
+            labels={{ title: t('import_title', { name: type.label_plural }), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'),
               done: r => t('import_done', { created: fmtNumber(r.created), updated: fmtNumber(r.updated), skipped: fmtNumber(r.skipped) }) }} />
           <ConfirmDialog open={delType} onClose={() => setDelType(false)} onConfirm={() => delTypeM.mutate()} title={t('delete_object_title')} description={t('delete_object_desc')} confirmLabel={t('delete')} cancelLabel={t('cancel')} destructive loading={delTypeM.isLoading} />
           <ConfirmDialog open={!!delRecord} onClose={() => setDelRecord(null)} onConfirm={() => { if (delRecord) delRecM.mutate(delRecord.id) }} title={t('delete_record_title')} description={delRecord?.title} confirmLabel={t('delete')} cancelLabel={t('cancel')} destructive loading={delRecM.isLoading} />

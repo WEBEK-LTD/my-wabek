@@ -15,7 +15,7 @@ import { ImportCsvModal } from '@/components/insights/ImportCsvModal'
 import { insErrorText, useAreaAccess, useInsT } from '@/components/insights/shared'
 import { errorBody } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
-import { COMPANY_SIZES } from '@/lib/crm-companies/core'
+import { COMPANY_SIZES, importRowToCompany } from '@/lib/crm-companies/core'
 import dict from '@/locales/dashboard/insights/companies'
 
 export default function CompaniesPage() {
@@ -106,8 +106,8 @@ export default function CompaniesPage() {
         )}
       </div>
       <CompanyForm open={formOpen} onClose={() => setFormOpen(false)} company={null} industries={q.data?.industries} onSaved={c => { qc.invalidateQueries('companies'); router.push(`/dashboard/crm/companies/${c.id}`) }} />
-      <ImportCsvModal open={importOpen} onClose={() => setImportOpen(false)} endpoint="/api/crm/companies/import" onDone={() => qc.invalidateQueries('companies')}
-        labels={{ title: t('import_title'), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'), error: t('err_generic'),
+      <ImportCsvModal open={importOpen} onClose={() => setImportOpen(false)} endpoint="/api/crm/companies/import" toRow={importRowToCompany} onDone={() => qc.invalidateQueries('companies')}
+        labels={{ title: t('import_title'), desc: t('import_desc'), pick: t('import_pick'), rows: n => t('import_rows', { n: fmtNumber(n) }), run: t('import_run'), cancel: t('cancel'),
           done: r => t('import_done', { created: fmtNumber(r.created), updated: fmtNumber(r.updated), skipped: fmtNumber(r.skipped) }) }} />
     </DashboardLayout>
   )

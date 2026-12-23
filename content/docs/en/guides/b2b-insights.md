@@ -52,7 +52,7 @@ The built-in templates give *Marketing* view rights on insights, and *Support* v
 
 1. Click **New company**. Only **Name** is required. Add a **Domain** (for example `acme.com`). You can paste a website or e-mail address; it is cut down to the domain. Left empty, the domain is taken from the **Website**. The domain is unique in your account (one company per domain), and free e-mail providers such as gmail.com are refused.
 2. Optionally set website, industry, size, phone, owner, address, tags and notes.
-3. Or click **Import CSV**: a header row with `name` (required), `domain` or `website`, `industry`, `size`, `phone`, `city`, `country`, `notes` (up to 5,000 rows). A row whose domain is already known updates that company. A row without a domain matches an existing company by exact name. Other rows create new companies while your limit allows.
+3. Or click **Import CSV**: a header row with `name` (required), `domain` or `website`, `industry`, `size`, `phone`, `city`, `country`, `notes` (up to 20,000 rows). A row whose domain is already known updates that company. A row without a domain matches an existing company with the same name. Other rows create new companies while your limit allows. The result lists the rows that were left out, each with the reason. If the import stops, click **Continue import**: nothing is added twice.
 4. Open a company to see its 360° view: **Contacts**, **Open deals**, **Won**, **Orders** (store and cash-on-delivery orders of its people) and **Open tickets**, with tabs **People**, **Deals**, **Orders**, **Tickets** and **Records** (linked custom records).
 5. On **People**, use **Add person** and give each person a **Role** (for example *Purchasing manager*). Under **Suggested from the e-mail domain** you see contacts with an `@domain` address who are not linked yet. **Add all** links them in one click.
 6. On **Deals**, use **Link a deal** to attach an open deal that has no company yet.
@@ -86,7 +86,7 @@ Each card shows the branch's revenue, open deals, contacts, upcoming bookings an
 1. Click **New object**. Enter **Name (singular)** and **Name (plural)**, and a **Key** used in the API (a letter first, then `a–z`, `0–9`, `_`; it cannot be changed later).
 2. Add **Fields** (1 to 40). Types: **Text**, **Number**, **Date**, **Choice**, **Money**, **File link**. Each can be **Required**. Pick the **Title field** shown as the record name.
 3. Under **Links**, choose whether records can link to a **Contact**, **Company** and/or **Deal**.
-4. Open the object to add records with **New …**, or use **Import CSV**: columns named after the fields (or their keys), up to 5,000 rows. An `external_id` column updates matching records instead of adding new ones.
+4. Open the object to add records with **New …**, or use **Import CSV**: columns named after the fields (or their keys), up to 20,000 rows. An `external_id` column updates matching records instead of adding new ones. Rows that cannot be saved are listed with the reason, for example a price that is not a number.
 
 Deleting an object deletes all its records and cannot be undone.
 

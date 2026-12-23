@@ -3,6 +3,8 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAccountPerson } from '@/lib/crm/server'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
+import { chunks, runLimited } from '@/lib/contacts-query'
+import { IMPORT_BATCH, isRowError, saveRows, type DbError, type ImportResult } from '@/lib/import-rows'
 import { importRowToCompany, sanitizeCompany, type CompanyError, type CompanyInput } from './core'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -57,38 +59,75 @@ export async function updateCompany(db: DB, ownerId: string, id: string, raw: un
   return data
 }
 
+const filled = (values: Partial<CompanyInput>) => Object.fromEntries(Object.entries(values)
+  .filter(([, x]) => x !== null && x !== undefined && (typeof x !== 'object' || Object.keys(x).length > 0))) as Partial<CompanyInput>
+
 /**
  * Import rows (CSV columns or API objects). A row whose domain matches an
  * existing company updates it; a row without domain matches by exact name
  * (case-insensitive). Others are created while the plan allows.
  */
-export async function importCompanies(db: DB, ownerId: string, actorId: string | null, plan: IbPlan, rows: Array<Record<string, unknown>>, opts: { mapHeaders?: boolean } = {}) {
-  const result = { created: 0, updated: 0, skipped: [] as Array<{ row: number; error: string }> }
+export async function importCompanies(db: DB, ownerId: string, actorId: string | null, plan: IbPlan, rows: Array<Record<string, unknown>>, opts: { mapHeaders?: boolean; firstRow?: number } = {}): Promise<ImportResult> {
+  const result: ImportResult = { created: 0, updated: 0, skipped: [] }
   let count = await countCompanies(db, ownerId)
-  for (let i = 0; i < rows.length && i < 5000; i++) {
-    const input = opts.mapHeaders ? importRowToCompany(rows[i]) : rows[i]
-    const v = sanitizeCompany(input)
-    if (!v.ok) { result.skipped.push({ row: i + 1, error: v.error }); continue }
-    delete v.values.owner_id // owners are set in the dashboard, not by an import
-    let existing: { id: string } | null = null
-    if (v.values.domain) {
-      const { data } = await db.from('crm_companies').select('id').eq('user_id', ownerId).eq('domain', v.values.domain).maybeSingle()
-      existing = data as { id: string } | null
-    } else {
-      const { data } = await db.from('crm_companies').select('id').eq('user_id', ownerId).ilike('name', v.values.name!.replace(/[%_\\]/g, '\\$&')).limit(1)
-      existing = (data?.[0] as { id: string }) || null
+  const checked = rows.map((r, i) => ({ row: (opts.firstRow || 1) + i, v: sanitizeCompany(opts.mapHeaders ? importRowToCompany(r) : r) }))
+  for (const batch of chunks(checked, IMPORT_BATCH)) {
+    const good: Array<{ row: number; values: Partial<CompanyInput> }> = []
+    for (const { row, v } of batch) {
+      if (!v.ok) { result.skipped.push({ row, error: v.error }); continue }
+      delete v.values.owner_id // owners are set in the dashboard, not by an import
+      good.push({ row, values: filled(v.values) })
     }
-    if (existing) {
-      const patch = Object.fromEntries(Object.entries(v.values).filter(([, x]) => x !== null && x !== undefined && !(Array.isArray(x) && !x.length) && !(typeof x === 'object' && !Array.isArray(x) && !Object.keys(x as object).length)))
-      const { error } = await db.from('crm_companies').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', existing.id)
-      if (error) result.skipped.push({ row: i + 1, error: 'db_error' }); else result.updated++
-      continue
+    if (!good.length) continue
+    const nameKey = (values: Partial<CompanyInput>) => values.name!.toLowerCase()
+    const names = Array.from(new Map(good.filter(g => !g.values.domain).map(g => [nameKey(g.values), g.values.name!])))
+    const { data: known, error } = await db.rpc('crm_match_companies', {
+      p_user: ownerId, p_domains: good.flatMap(g => g.values.domain || []), p_names: names.map(([, name]) => name),
+    })
+    if (error) throw error
+
+    // Several rows can be the same company, known before or added by an earlier row: they are written together.
+    type Company = { id: string | null; values: Partial<CompanyInput>; rows: number[] }
+    const byId = new Map<string, Company>()
+    const byDomain = new Map<string, Company>()
+    const byName = new Map<string, Company>()
+    for (const k of (known || []) as Array<{ id: string; domain: string | null; name_no: number | null }>) {
+      const company = byId.get(k.id) || { id: k.id, values: {}, rows: [] }
+      byId.set(k.id, company)
+      if (k.domain) byDomain.set(k.domain, company)
+      if (k.name_no) byName.set(names[k.name_no - 1][0], company)
     }
-    if (!underLimit(plan.limits.max_companies, count)) { result.skipped.push({ row: i + 1, error: 'plan_limit' }); continue }
-    const { error } = await db.from('crm_companies').insert({ ...v.values, user_id: ownerId, created_by: actorId, source: 'import' })
-    if (error) result.skipped.push({ row: i + 1, error: (error as { code?: string }).code === '23505' ? 'duplicate_domain' : 'db_error' })
-    else { result.created++; count++ }
+    const added: Company[] = []
+    for (const { row, values } of good) {
+      let company = values.domain ? byDomain.get(values.domain) : byName.get(nameKey(values))
+      if (!company) {
+        if (!underLimit(plan.limits.max_companies, count)) { result.skipped.push({ row, error: 'plan_limit' }); continue }
+        count++
+        added.push(company = { id: null, values: {}, rows: [] })
+      }
+      Object.assign(company.values, values)
+      company.rows.push(row)
+      if (values.domain) byDomain.set(values.domain, company)
+      if (!byName.has(nameKey(values))) byName.set(nameKey(values), company)
+    }
+
+    const refused = (company: Company, e: DbError) => {
+      if (!company.id) count--
+      for (const row of company.rows) result.skipped.push({ row, error: e.code === '23505' ? 'duplicate_domain' : 'db_error' })
+      company.rows = []
+    }
+    await saveRows(added, list => db.from('crm_companies').insert(list.map(c => ({
+      domain: null, industry: null, size: null, phone: null, website: null, address: {}, tags: [], notes: null,
+      ...c.values, user_id: ownerId, created_by: actorId, source: 'import',
+    }))).select('id'), refused)
+    for (const c of added) if (c.rows.length) { result.created++; result.updated += c.rows.length - 1 }
+    await runLimited(Array.from(byId.values()).filter(c => c.rows.length), 10, async c => {
+      const { error: failed } = await db.from('crm_companies').update({ ...c.values, updated_at: new Date().toISOString() }).eq('id', c.id!).eq('user_id', ownerId)
+      if (failed && !isRowError(failed)) throw failed
+      if (failed) refused(c, failed); else result.updated += c.rows.length
+    })
   }
+  result.skipped.sort((a, b) => a.row - b.row)
   return result
 }
 

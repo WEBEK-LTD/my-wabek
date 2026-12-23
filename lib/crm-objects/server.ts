@@ -1,9 +1,12 @@
 // Custom objects (#97) — server side: object types and their records.
+import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
+import { chunks } from '@/lib/contacts-query'
+import { IMPORT_BATCH, saveRows, type ImportResult } from '@/lib/import-rows'
 import {
   importRowToValues, recordTitle, sanitizeObjectType, validateRecordValues,
-  type ObjectField, type ObjectRelations, type ObjectTypeError, type RecordError,
+  type ObjectField, type ObjectRelations, type ObjectTypeError,
 } from './core'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -118,24 +121,58 @@ export async function listRecords(db: DB, ownerId: string, type: ObjectTypeRow, 
   return { records: data || [], total: count || 0 }
 }
 
+/** Id of a row of an imported file: the same row of the same file always gets the same one. */
+function importedRowId(typeId: string, importKey: string, row: number): string {
+  const h = createHash('sha256').update(`${typeId}:${importKey}:${row}`).digest('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
 /** Import CSV rows (columns = field keys or labels; optional external_id column upserts). */
-export async function importRecords(db: DB, ownerId: string, actorId: string | null, type: ObjectTypeRow, rows: Array<Record<string, unknown>>) {
-  const result = { created: 0, updated: 0, skipped: [] as Array<{ row: number; error: string }> }
-  for (let i = 0; i < rows.length && i < 5000; i++) {
-    const r = rows[i]
-    const ext = String(r.external_id ?? r.id ?? '').trim() || null
-    try {
-      let existed = false
-      if (ext) {
-        const { data } = await db.from('crm_object_records').select('id').eq('type_id', type.id).eq('external_id', ext).maybeSingle()
-        existed = !!data
+export async function importRecords(db: DB, ownerId: string, actorId: string | null, type: ObjectTypeRow, rows: Array<Record<string, unknown>>, opts: { firstRow?: number; importKey?: string } = {}): Promise<ImportResult> {
+  const result: ImportResult = { created: 0, updated: 0, skipped: [] }
+  const label = (key: string) => type.fields.find(f => f.key === key)?.label
+  type Rec = { rows: number[]; data: Record<string, unknown> }
+  const refused = (r: Rec) => { for (const row of r.rows) result.skipped.push({ row, error: 'db_error' }); r.rows = [] }
+  const table = () => db.from('crm_object_records')
+  const numbered = rows.map((r, i) => ({ row: (opts.firstRow || 1) + i, r }))
+  for (const batch of chunks(numbered, IMPORT_BATCH)) {
+    const plain: Rec[] = []
+    const byExternalId = new Map<string, Rec>()
+    for (const { row, r } of batch) {
+      const values = importRowToValues(type.fields, r)
+      if (!Object.keys(values).length) { result.skipped.push({ row, error: 'empty' }); continue }
+      const v = validateRecordValues(type.fields, values)
+      if (!v.ok) { result.skipped.push({ row, error: v.errors[0].error, field: label(v.errors[0].field) }); continue }
+      const ext = String(r.external_id ?? r.id ?? '').trim().slice(0, 120)
+      const data = {
+        user_id: ownerId, type_id: type.id, values: v.values, title: recordTitle(type.fields, type.primary_field, v.values),
+        external_id: ext || null, created_by: actorId, updated_at: new Date().toISOString(),
       }
-      await createRecord(db, ownerId, actorId, type, { values: importRowToValues(type.fields, r), ...(ext ? { external_id: ext } : {}) })
-      if (existed) result.updated++; else result.created++
-    } catch (e) {
-      result.skipped.push({ row: i + 1, error: e instanceof ObjectErr ? (e.code === 'invalid_values' ? ((e.extra.errors as RecordError[])?.[0]?.error || 'invalid_values') : e.code) : 'db_error' })
+      if (!ext) { plain.push({ rows: [row], data: opts.importKey ? { id: importedRowId(type.id, opts.importKey, row), ...data } : data }); continue }
+      // The last row of an external id wins, as when rows are saved one after the other.
+      byExternalId.set(ext, { rows: [...(byExternalId.get(ext)?.rows || []), row], data })
     }
+
+    const added = await saveRows(plain, list => {
+      const data = list.map(x => x.data)
+      return (opts.importKey ? table().upsert(data, { onConflict: 'id', ignoreDuplicates: true }) : table().insert(data)).select('id')
+    }, refused)
+    result.created += added.length
+    if (opts.importKey) {
+      const ids = new Set(added.map(x => x.id))
+      for (const x of plain) if (x.rows.length && !ids.has(x.data.id as string)) result.skipped.push({ row: x.rows[0], error: 'already_imported' })
+    }
+
+    const withId = Array.from(byExternalId.values())
+    const fresh = await saveRows(withId, list => table()
+      .upsert(list.map(x => x.data), { onConflict: 'type_id,external_id', ignoreDuplicates: true }).select('external_id'), refused)
+    const isNew = new Set(fresh.map(x => x.external_id))
+    await saveRows(withId.filter(x => x.rows.length && !isNew.has(x.data.external_id as string)), list => table()
+      .upsert(list.map(x => x.data), { onConflict: 'type_id,external_id' }).select('id'), refused)
+    result.created += isNew.size
+    result.updated += withId.reduce((n, x) => n + x.rows.length, 0) - isNew.size
   }
+  result.skipped.sort((a, b) => a.row - b.row)
   return result
 }
 
