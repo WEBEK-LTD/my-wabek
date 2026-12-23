@@ -5,6 +5,7 @@ import { checkPlanFeature } from '@/lib/middleware'
 import { clampMaxTokens, clampTemperature, consumeAiQuota, getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { finishKbAnswer, kbForMessage } from '@/lib/crm-support/kb'
+import { isExtraChannel } from '@/lib/channels/types'
 
 /**
  * POST /api/ai/suggest { conversation_id } | { contact_id, instance_id? }
@@ -46,13 +47,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Resolve the conversation (contact + number), scoped to this account.
   let contactId: string | null = contact_id || null
   let instanceId: string | null = instance_id || null
+  let channel = 'whatsapp', channelAccountId: string | null = null
   if (conversation_id) {
     const { data: conv } = await db.from('conversation_assignments')
-      .select('id, contact_id, instance_id')
+      .select('id, contact_id, instance_id, channel, channel_account_id')
       .eq('id', conversation_id).eq('owner_id', ownerId).maybeSingle()
     if (!conv) return res.status(404).json({ error: 'Conversation not found' })
     contactId = conv.contact_id
     instanceId = conv.instance_id || instanceId
+    channel = conv.channel || channel
+    channelAccountId = conv.channel_account_id
   }
   if (!contactId) return res.status(404).json({ error: 'Contact not found' })
 
@@ -76,11 +80,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!(await getAIConfig())) return res.status(500).json({ error: 'AI is not configured' })
 
   let q = db.from('messages').select('direction, content, type')
-    .eq('user_id', ownerId).eq('contact_id', contactId)
+    .eq('user_id', ownerId).eq('contact_id', contactId).eq('channel', channel)
     .not('content', 'is', null)
     .order('created_at', { ascending: false })
     .limit(HISTORY)
-  if (instanceId) q = q.eq('instance_id', instanceId)
+  if (isExtraChannel(channel)) q = channelAccountId ? q.eq('channel_account_id', channelAccountId) : q.is('channel_account_id', null)
+  else if (instanceId) q = q.eq('instance_id', instanceId)
   const { data: rows, error: msgErr } = await q
   if (msgErr) {
     console.error('[ai/suggest] history failed:', msgErr.message)

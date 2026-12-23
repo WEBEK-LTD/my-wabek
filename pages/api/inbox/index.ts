@@ -5,13 +5,22 @@ import { escapeFilterValue } from '@/lib/security'
 import { getAllowedInstances, canUseInstance, ownsContact, isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
 import { unreadByConversation } from '@/lib/inbox-unread'
 import { v4 as uuidv4 } from 'uuid'
-import { isChannel } from '@/lib/channels/types'
+import { isChannel, isExtraChannel } from '@/lib/channels/types'
 import { channelEnrichment } from '@/lib/channels/inbox'
 import { recordScopeFor, scopeOrFilter, SCOPE_COLUMNS } from '@/lib/governance/scope'
 import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { featureOn, loadSettings, planAccess } from '@/lib/ai-crm/server'
+import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
+/** `ai=` filters: the column (a function of the conversation row, migration 420) and the value it must have. */
+const AI_FILTERS: Record<string, [column: string, value: string | boolean]> = {
+  ai: ['inbox_last_from', 'ai'],
+  awaiting: ['inbox_last_from', 'customer'],
+  unhappy: ['inbox_unhappy', true],
+  hot: ['inbox_hot', true],
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'inbox')
@@ -31,9 +40,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const contactFilter = typeof req.query.contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(req.query.contact_id) ? req.query.contact_id : undefined
     // Unified inbox (lib/channels, migration 250): only this channel's conversations.
     const channelFilter = typeof req.query.channel === 'string' && isChannel(req.query.channel) ? req.query.channel : undefined
+    // Comma list, all of them must match. Mood and buying intent only while the account has them.
+    const wantedAi = String(req.query.ai || '').split(',')
+    let aiFilters = Object.keys(AI_FILTERS).filter(f => wantedAi.includes(f))
+    if (aiFilters.some(f => f === 'unhappy' || f === 'hot')) {
+      const moods = await Promise.all([planAccess(ownerId), loadSettings(db, ownerId)])
+        .then(([access, settings]) => featureOn(access, settings, 'sentiment')).catch(() => false)
+      if (!moods) aiFilters = aiFilters.filter(f => f !== 'unhappy' && f !== 'hot')
+    }
     const page = Math.min(Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1), 1000)
     const limit = 30
-    const offset = (page - 1) * limit
+    // `offset` instead of `page`: rows the caller has that still match. Answering or closing
+    // some of them moves the rest up, and the next page would skip as many.
+    const offset = /^\d{1,6}$/.test(String(req.query.offset)) ? Number(req.query.offset) : (page - 1) * limit
 
     // ── Permission check ────────────────────────────────────────
     const allowedInstances = await getAllowedInstances(db, actingUserId, ownerId)
@@ -59,6 +78,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       `, { count: 'exact' })
       .eq('owner_id', ownerId)
       .order('last_message_at', { ascending: false, nullsFirst: false })
+      .order('id')
       .range(offset, offset + limit - 1)
 
     if (instance_id && instance_id !== 'all') {
@@ -78,6 +98,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     else if (assigned_to && /^[0-9a-f-]{36}$/i.test(assigned_to)) query = query.eq('assigned_to', assigned_to)
     if (contactFilter) query = query.eq('contact_id', contactFilter)
     if (channelFilter) query = query.eq('channel', channelFilter)
+    for (const f of aiFilters) query = query.eq(...AI_FILTERS[f])
     if (search.startsWith('#')) {
       // "#tag" → conversations carrying that tag
       const tag = search.slice(1).trim().replace(/[{}]/g, '')
@@ -100,6 +121,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const { data, error, count } = await query
+    if (error && aiFilters.length && isMissingDbObject(error)) {
+      // Before migration 420: the list without these filters (the page then checks the rows it has).
+      warnMissingOnce('inbox_last_from() (migration 420)', error)
+      delete req.query.ai
+      return handler(req, res)
+    }
+    // The `ai` filters this list was made with (the others were not available).
+    const applied = aiFilters.length ? { ai: aiFilters } : {}
+    // Past the last row (others answered the rest meanwhile): the end of the list.
+    if (error?.code === 'PGRST103') return res.status(200).json({ conversations: [], page, has_more: false, ...applied })
     if (error) {
       console.error('[inbox] list error:', error.message)
       return res.status(500).json({ error: 'Failed to load conversations' })
@@ -107,32 +138,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // ── Last message per conversation ──────────────────────────
     // One indexed `limit 1` query per conversation instead of loading every
-    // message of every listed contact.
-    const selectedInstance = instance_id && instance_id !== 'all' ? instance_id : null
+    // message of every listed contact. Same rule as the thread and as
+    // inbox_in_thread() in the database: the conversation's own channel, and on it
+    // its number / account (null: a removed channel account, no number).
     const rows = data || []
     const lastMessages = await Promise.all(rows.map(async conv => {
       if (!conv.contact_id) return null
-      if (conv.channel_account_id) {
-        const { data: m } = await db.from('messages')
-          .select('contact_id, instance_id, channel, channel_account_id, content, direction, created_at, type, media_url')
-          .eq('user_id', ownerId).eq('contact_id', conv.contact_id).eq('channel_account_id', conv.channel_account_id)
-          .order('created_at', { ascending: false }).limit(1)
-        return m?.[0] || null
-      }
-      const scope = selectedInstance || conv.instance_id
-      const base = () => db.from('messages')
-        .select('contact_id, instance_id, content, direction, created_at, type, media_url')
-        .eq('user_id', ownerId)
-        .eq('contact_id', conv.contact_id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-      if (scope) {
-        const { data: m } = await base().eq('instance_id', scope)
-        if (m?.[0]) return m[0]
-        if (selectedInstance) return null
-      }
-      const { data: m } = await base()
-      return m?.[0] || null
+      let q = db.from('messages')
+        .select('contact_id, instance_id, channel, channel_account_id, content, direction, created_at, type, media_url, source:meta->>source')
+        .eq('user_id', ownerId).eq('contact_id', conv.contact_id).eq('channel', conv.channel || 'whatsapp')
+      if (isExtraChannel(conv.channel)) q = conv.channel_account_id ? q.eq('channel_account_id', conv.channel_account_id) : q.is('channel_account_id', null)
+      else if (conv.instance_id) q = q.eq('instance_id', conv.instance_id)
+      const { data: m } = await q.order('created_at', { ascending: false }).limit(1)
+      if (!m?.[0]) return null
+      const { source, ...last } = m[0]
+      return { ...last, meta: { source } }
     }))
 
     // Enrich with instance data (owner-scoped)
@@ -164,7 +184,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     return res.status(200).json({
       conversations, total: count, page,
-      has_more: (count || 0) > offset + rows.length,
+      has_more: (count || 0) > offset + rows.length, ...applied,
     })
   }
 

@@ -73,7 +73,7 @@ export async function translateOutgoing(ownerId: string, access: Access, text: s
   })
   const out = String(extractJson<{ text?: string }>(r.text)?.text || '').trim()
   if (!out) throw new AiError('ai_bad_output', 502, 'Translation failed')
-  return { text: out.slice(0, 4096), lang: t }
+  return { text: out, lang: t }
 }
 
 /** Customer language of a conversation: stored preference, else the latest insight, else a guess from their messages. */
@@ -92,11 +92,12 @@ export async function customerLanguage(db: DB, ownerId: string, contactId: strin
   return null
 }
 
-/** Keeps the agent's original text on the sent message (found by WhatsApp message id). */
-export async function recordOriginal(ownerId: string, p: { waMessageId: string; original: string; originalLang?: string | null; translationLang: string }): Promise<boolean> {
+/** Keeps the agent's original text on the sent message (found by WhatsApp message id, on other channels by its own id). */
+export async function recordOriginal(ownerId: string, p: { waMessageId?: string; messageId?: string; original: string; originalLang?: string | null; translationLang: string }): Promise<boolean> {
   const db = supabaseAdmin()
   for (let i = 0; i < 3; i++) {
-    const { data } = await db.from('messages').select('id, contact_id, content').eq('user_id', ownerId).eq('wa_message_id', p.waMessageId).maybeSingle()
+    const sent = db.from('messages').select('id, contact_id, content').eq('user_id', ownerId)
+    const { data } = await (p.messageId ? sent.eq('id', p.messageId) : sent.eq('wa_message_id', p.waMessageId)).maybeSingle()
     const m = data as { id: string; contact_id: string | null; content: string } | null
     if (m) {
       await db.from('ai_message_annotations').upsert({

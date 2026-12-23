@@ -26,7 +26,13 @@ interface CustomerData {
   price_list?: { name: string } | null
 }
 
-export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnly }: { contactId?: string | null; phone?: string | null; name?: string | null; instanceId?: string | null; readOnly?: boolean }) {
+export function InboxCommercePanel({ contactId, phone, name, instanceId, sendFrom, onSent, readOnly }: {
+  contactId?: string | null; phone?: string | null; name?: string | null; instanceId?: string | null; readOnly?: boolean
+  /** Number the products go out from; null: this conversation has none that can send. */
+  sendFrom?: string | null
+  /** Where the products were filed (POST /api/commerce/send-product). */
+  onSent?: (r: { conversation_id?: string | null }) => void
+}) {
   const { t, fmtNumber, fmtDate } = useT(messages)
   const money = useMoney()
   const { me } = usePermissions()
@@ -51,7 +57,7 @@ export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnl
           {canEdit && (
             <div className="grid grid-cols-2 gap-2">
               <Button size="sm" icon={PlusIcon} onClick={() => setNewOpen(true)}>{t('ip_new')}</Button>
-              <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} onClick={() => setSendOpen(true)}>{t('ip_send_products')}</Button>
+              <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} disabled={sendFrom === null} onClick={() => setSendOpen(true)}>{t('ip_send_products')}</Button>
             </div>
           )}
           {(data?.orders || []).length === 0 ? <p className="text-sm text-muted">{t('ip_none')}</p> : (
@@ -75,12 +81,12 @@ export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnl
         </>
       )}
       {canEdit && <OrderFormModal open={newOpen} onClose={() => setNewOpen(false)} initial={{ phone: digits, name: name || '', contactId: contactId || null, instanceId: instanceId || null }} />}
-      {canEdit && <SendProductsModal open={sendOpen} onClose={() => setSendOpen(false)} to={digits} contactId={contactId || null} instanceId={instanceId || null} />}
+      {canEdit && <SendProductsModal open={sendOpen} onClose={() => setSendOpen(false)} to={digits} contactId={contactId || null} instanceId={sendFrom || null} onSent={onSent} />}
     </section>
   )
 }
 
-export function SendProductsModal({ open, onClose, to, contactId, instanceId }: { open: boolean; onClose: () => void; to: string; contactId: string | null; instanceId: string | null }) {
+export function SendProductsModal({ open, onClose, to, contactId, instanceId, onSent }: { open: boolean; onClose: () => void; to: string; contactId: string | null; instanceId: string | null; onSent?: (r: { conversation_id?: string | null }) => void }) {
   const { t, fmtNumber } = useT(productsMsg)
   const { t: tc } = useT(common)
   const money = useMoney()
@@ -91,7 +97,7 @@ export function SendProductsModal({ open, onClose, to, contactId, instanceId }: 
   })
   return (
     <Modal open={open} onClose={onClose} icon={PaperAirplaneIcon} title={t('send_title')} description={t('send_desc')}
-      footer={<><span className="me-auto text-xs text-muted">{t('send_selected', { n: fmtNumber(picked.length) })}</span><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={send.isLoading} disabled={!picked.length} onClick={() => send.mutate()}>{t('send_btn')}</Button></>}>
+      footer={<><span className="me-auto text-xs text-muted">{t('send_selected', { n: fmtNumber(picked.length) })}</span><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={send.isLoading} disabled={!picked.length} onClick={() => send.mutate(undefined, { onSuccess: onSent })}>{t('send_btn')}</Button></>}>
       <div className="flex flex-col gap-3">
         <ProductPicker onPick={p => setPicked(xs => (xs.length >= 30 || xs.some(x => x.id === p.id) ? xs : [...xs, p]))} exclude={picked.map(p => p.id)} autoFocus />
         {picked.length === 0 ? <p className="rounded-card border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{t('send_none')}</p> : (

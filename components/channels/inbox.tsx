@@ -4,12 +4,14 @@
 import { useCallback } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
-import { ClockIcon, EnvelopeIcon, InformationCircleIcon, NoSymbolIcon } from '@heroicons/react/24/outline'
+import { ClockIcon, EnvelopeIcon, InformationCircleIcon, LinkSlashIcon, NoSymbolIcon } from '@heroicons/react/24/outline'
+import { Button } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
+import { usePermissions } from '@/components/layout/usePermissions'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/inbox'
 import { metaWindow, smsSegments } from '@/lib/channels/rules'
-import { CHANNEL_LIMITS, isChannel, type Channel } from '@/lib/channels/types'
+import { CHANNEL_LIMITS, isExtraChannel, type Channel } from '@/lib/channels/types'
 
 interface InboxChannels { enabled: boolean; accounts: { id: string; channel: Channel; name: string; status: string }[]; limits: typeof CHANNEL_LIMITS }
 
@@ -36,7 +38,8 @@ export function useChannelInbox() {
   return { enabled: !!data?.enabled, accounts, channels, limits: data?.limits || CHANNEL_LIMITS, sendError }
 }
 
-export const isChannelConv = (conv: any): boolean => !!conv?.channel_account_id && isChannel(conv?.channel) && conv.channel !== 'whatsapp'
+/** The channel decides, not the account: without one (it was removed) the thread must never turn into a WhatsApp chat. */
+export const isChannelConv = (conv: any): boolean => isExtraChannel(conv?.channel)
 
 export interface ChannelThreadState {
   channel: Channel | null
@@ -46,13 +49,18 @@ export interface ChannelThreadState {
   /** Meta reply window (Instagram / Messenger). */
   window: { mode: 'standard' | 'human_agent' | 'closed'; msLeft: number } | null
   sms: ReturnType<typeof smsSegments> | null
+  /** The channel account was removed: the thread can only be read. */
+  disconnected: boolean
+  /** Nothing can be sent, files included. */
+  closed: boolean
+  /** `closed`, or the text is too long. */
   blocked: boolean
   noAttachments: boolean
 }
 
 /** Reply rules for the open conversation, from its loaded messages and the draft. */
 export function channelThreadState(conv: any, messages: any[], text: string, limits: typeof CHANNEL_LIMITS = CHANNEL_LIMITS): ChannelThreadState {
-  if (!isChannelConv(conv)) return { channel: null, maxText: 0, length: 0, over: 0, window: null, sms: null, blocked: false, noAttachments: false }
+  if (!isChannelConv(conv)) return { channel: null, maxText: 0, length: 0, over: 0, window: null, sms: null, disconnected: false, closed: false, blocked: false, noAttachments: false }
   const channel = conv.channel as Channel
   const lim = limits[channel] || CHANNEL_LIMITS[channel]
   const length = text.trim().length
@@ -63,25 +71,33 @@ export function channelThreadState(conv: any, messages: any[], text: string, lim
     for (const m of messages) if (m.direction === 'inbound' && (!last || m.created_at > last)) last = m.created_at
     window = metaWindow(last)
   }
+  const disconnected = !conv.channel_account_id
+  const closed = disconnected || window?.mode === 'closed'
   return {
     channel, maxText: lim.maxText, length, over, window,
     sms: channel === 'sms' ? smsSegments(text) : null,
-    blocked: over > 0 || window?.mode === 'closed',
+    disconnected, closed, blocked: closed || over > 0,
     noAttachments: !lim.attachments,
   }
 }
 
-/** Notice above the composer: Meta reply window, SMS / email rules. */
+/** Notice above the composer: removed account, Meta reply window, SMS / email rules. */
 export function ChannelComposerNote({ state, conv }: { state: ChannelThreadState; conv: any }) {
   const { t } = useT(messages)
+  const { can } = usePermissions()
   if (!state.channel) return null
-  const box = (tone: 'info' | 'warning' | 'danger', Icon: React.ElementType, title: string, body?: string) => (
+  const box = (tone: 'info' | 'warning' | 'danger', Icon: React.ElementType, title: string, body?: string, action?: React.ReactNode) => (
     <div role="status" className={cn('mb-2 flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-[13px]',
       tone === 'info' ? 'border-line bg-surface-2 text-body' : tone === 'warning' ? 'border-warning/25 bg-warning-bg text-warning' : 'border-danger/25 bg-danger-bg text-danger')}>
       <Icon className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1 leading-relaxed"><span className="font-semibold">{title}</span>{body ? <> · {body}</> : null}</p>
+      {action}
     </div>
   )
+  if (state.disconnected) {
+    return box('danger', LinkSlashIcon, t('disconnected_account'), t('disconnected_account_d', { channel: t(`ch_${state.channel}` as 'ch_sms') }),
+      can('channels', 'view') ? <Button size="xs" variant="secondary" href="/dashboard/channels">{t('open_channels')}</Button> : null)
+  }
   if (state.window) {
     if (state.window.mode === 'closed') return box('danger', NoSymbolIcon, t('meta_window_closed'), t('meta_window_closed_d'))
     if (state.window.mode === 'human_agent') return box('warning', ClockIcon, t('meta_window_human', { d: Math.max(1, Math.ceil(state.window.msLeft / 86400000)) }), t('meta_window_human_d'))
@@ -95,7 +111,7 @@ export function ChannelComposerNote({ state, conv }: { state: ChannelThreadState
 /** Characters left (and SMS parts) under the composer. */
 export function ChannelCounter({ state }: { state: ChannelThreadState }) {
   const { t } = useT(messages)
-  if (!state.channel) return null
+  if (!state.channel || state.disconnected) return null
   const left = state.maxText - state.length
   const hours = state.window?.mode === 'standard' ? state.window.msLeft / 3600000 : null
   return (

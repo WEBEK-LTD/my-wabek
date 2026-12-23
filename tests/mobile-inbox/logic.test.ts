@@ -35,7 +35,8 @@ test('meta window and SMS parts agree with the server', () => {
 test('channel of an inbox row', () => {
   assert.equal(channelOf({ channel: 'whatsapp' }), 'whatsapp')
   assert.equal(channelOf({ channel: 'instagram', channel_account_id: 'a' }), 'instagram')
-  assert.equal(channelOf({ channel: 'instagram' }), 'whatsapp') // no account: a WhatsApp row
+  assert.equal(channelOf({ channel: 'instagram', channel_account_id: null, channel_account: null }), 'instagram') // the account was removed
+  assert.equal(channelOf({ channel: null }), 'whatsapp')
   assert.equal(channelOf({ channel_account_id: 'a', channel_account: { channel: 'email' } }), 'email')
   assert.equal(channelOf({ channel: 'fax', channel_account_id: 'a' }), 'whatsapp')
 })

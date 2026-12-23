@@ -42,6 +42,9 @@ export function formatBytes(bytes: number): string {
   return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${units[i]}`
 }
 
+/** A name or phone number inside a sentence: keeps its own writing direction. */
+export const isolate = (s: string): string => `\u2068${s}\u2069`
+
 /** Short preview of a message for the conversation list. */
 export function previewText(msg: any, c: C): string {
   if (!msg) return c('no_messages_yet')
@@ -57,7 +60,7 @@ const DAY = 24 * 60 * 60 * 1000
 
 export type WindowState =
   | { kind: 'na' }                      // WA Web numbers: no 24h rule
-  | { kind: 'open'; msLeft: number }
+  | { kind: 'open'; msLeft: number; lastInbound: string }
   | { kind: 'closed'; lastInbound: string | null }
 
 /**
@@ -75,7 +78,7 @@ export function windowState(messages: any[], instance: { id?: string; instance_t
   }
   if (!last) return { kind: 'closed', lastInbound: null }
   const left = DAY - (Date.now() - new Date(last).getTime())
-  return left > 0 ? { kind: 'open', msLeft: left } : { kind: 'closed', lastInbound: last }
+  return left > 0 ? { kind: 'open', msLeft: left, lastInbound: last } : { kind: 'closed', lastInbound: last }
 }
 
 export function isAiMessage(m: any): boolean {

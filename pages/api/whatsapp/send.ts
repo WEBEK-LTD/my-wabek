@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
+import { fileLiveSend, sendStart } from '@/lib/inbox-live-send'
 import { v4 as uuidv4 } from 'uuid'
 import { recordContactSource } from '@/lib/crm/source'
 
@@ -48,6 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const sentBy = user.actualUserId || user.userId
+    const since = sendStart()
     let result
     if (body.type === 'text') {
       if (!body.text) return res.status(400).json({ error: 'text required for text messages' })
@@ -67,7 +69,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'outside_window', outside_window: true, message: 'Text and media can only be sent within 24 hours of the customer\'s last message. Outside that window send an approved template.' })
     }
     if (result.error) return res.status(result.blocked ? 403 : 502).json({ error: result.error, code: result.blocked })
-    return res.status(200).json({ success: true, wa_message_id: result.messageId })
+    const filed = await fileLiveSend(db, user, { instanceId: instance.id, to: body.to, contactId, messageId: result.messageId, since })
+    return res.status(200).json({ success: true, wa_message_id: result.messageId, ...filed })
   } catch (err) {
     if (err instanceof z.ZodError) return res.status(400).json({ error: 'Invalid data', details: err.errors })
     console.error('Send message error:', err)
