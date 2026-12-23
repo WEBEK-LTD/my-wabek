@@ -162,7 +162,7 @@ export default function AdminDashboard() {
                           <TD>
                             {log.users ? (
                               <span className="block min-w-0">
-                                <span className="block max-w-[180px] truncate text-xs font-medium text-ink">{log.users.name || log.users.email}</span>
+                                <span className="block max-w-[180px] truncate text-xs font-medium text-ink" dir="auto">{log.users.name || log.users.email}</span>
                                 {log.users.name && <span dir="ltr" className="block max-w-[180px] truncate text-start text-2xs text-muted">{log.users.email}</span>}
                               </span>
                             ) : <span dir="ltr" className="font-mono text-xs text-muted">{log.user_id ? `${log.user_id.slice(0, 8)}…` : t('system')}</span>}

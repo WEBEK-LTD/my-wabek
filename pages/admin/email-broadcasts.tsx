@@ -596,7 +596,7 @@ export default function AdminEmailBroadcastsPage() {
                             {preview.data.sample.map(r => (
                               <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
                                 <span className="min-w-0">
-                                  <span className="block truncate text-ink">{r.name || '—'}</span>
+                                  <span className="block truncate text-ink" dir="auto">{r.name || '—'}</span>
                                   <span dir="ltr" className="block truncate text-start text-xs text-muted">{r.email}</span>
                                 </span>
                                 <span className="flex shrink-0 gap-1">

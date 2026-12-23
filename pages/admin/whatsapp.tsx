@@ -137,7 +137,7 @@ export default function AdminWhatsAppPage() {
             <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 -start-10 h-56 w-56 rounded-full bg-brand-gradient opacity-20 blur-3xl" />
             <div className="relative flex flex-wrap items-center gap-5">
               <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10"><ShieldCheckIcon className="h-7 w-7 text-brand-green" aria-hidden="true" /></span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[11rem] flex-1">
                 <p className="text-sm text-deep-muted">{t('otpSendingStatus')}</p>
                 <p className="mt-1 text-xl font-semibold text-white">
                   {loading ? '…' : connected.length ? tn('numbersConnected', connected.length, { n: connected.length }) : t('noNumberConnected')}
@@ -195,7 +195,7 @@ export default function AdminWhatsAppPage() {
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate font-medium text-ink">{inst.display_name || 'WhatsApp Web'}</p>
+                              <p className="truncate font-medium text-ink" dir="auto">{inst.display_name || 'WhatsApp Web'}</p>
                               {isOtp && inst.status === 'connected' && <Badge tone="violet" size="sm" icon={KeyIcon}>{t('otpSender')}</Badge>}
                             </div>
                             <p className="text-xs text-muted"><span dir="ltr">{inst.phone_number || '—'}</span> · {inst.instance_type === 'wa_web' ? 'WhatsApp Web' : 'Cloud API'}</p>

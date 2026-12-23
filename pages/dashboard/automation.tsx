@@ -157,7 +157,7 @@ export default function AutomationPage() {
                       <div className="flex min-w-0 items-center gap-3">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-chip text-brand-ink"><T.icon className="h-5 w-5" aria-hidden="true" /></span>
                         <div className="min-w-0">
-                          <h3 className="truncate font-semibold text-ink">{f.name}</h3>
+                          <h3 className="truncate font-semibold text-ink" dir="auto">{f.name}</h3>
                           <p className="text-xs text-muted">{t(T.label)}</p>
                         </div>
                       </div>

@@ -128,7 +128,7 @@ export default function TeamInvitePage() {
               <Avatar name={invite.name || invite.email} />
               <div className="min-w-0">
                 <p className="text-xs text-muted">{t('ti_joining_as')}</p>
-                <p className="truncate font-semibold text-ink">{invite.name}</p>
+                <p className="truncate font-semibold text-ink" dir="auto">{invite.name}</p>
                 <p className="truncate text-sm text-muted" dir="ltr">{invite.email}</p>
               </div>
             </div>

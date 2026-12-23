@@ -115,7 +115,7 @@ function OrderModal({ orderId, onClose, canEdit }: { orderId: string | null; onC
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-card border border-line bg-surface-2 p-4">
               <p className="text-xs text-muted">{t('col_customer')}</p>
-              <p className="mt-1 truncate font-semibold text-ink">{o.customer_name || '—'}</p>
+              <p className="mt-1 truncate font-semibold text-ink" dir="auto">{o.customer_name || '—'}</p>
               <p className="text-xs text-muted" dir="ltr">+{o.phone}</p>
             </div>
             <div className="rounded-card border border-line bg-surface-2 p-4">
@@ -506,7 +506,7 @@ export default function CodPage() {
                     ) },
                     { key: 'customer', header: t('col_customer'), cell: o => (
                       <div className="min-w-0">
-                        <p className="max-w-[200px] truncate text-ink">{o.customer_name || '—'}</p>
+                        <p className="max-w-[200px] truncate text-ink" dir="auto">{o.customer_name || '—'}</p>
                         <p className="tabular text-xs text-muted" dir="ltr">+{o.phone}</p>
                       </div>
                     ) },

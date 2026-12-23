@@ -263,7 +263,7 @@ export default function AISettingsPage() {
                         active ? 'border-brand-teal bg-chip/50 shadow-ring' : 'border-line bg-surface hover:border-line-strong hover:shadow-card')}>
                       <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', inst.status === 'connected' ? 'bg-success' : 'bg-line-strong')} aria-hidden="true" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-ink">{inst.display_name || inst.phone_number}</p>
+                        <p className="truncate text-sm font-semibold text-ink" dir="auto">{inst.display_name || inst.phone_number}</p>
                         <p className="truncate text-xs text-muted"><span dir="ltr">{inst.phone_number}</span> · {(inst.instance_type || inst.type) === 'wa_web' ? 'WA Web' : 'Cloud API'}</p>
                       </div>
                       {s?.is_enabled ? <Badge tone="violet" dot>{t('enabled')}</Badge> : <Badge tone="neutral">{t('disabled')}</Badge>}

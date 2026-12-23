@@ -463,7 +463,7 @@ export default function CampaignDetailPage() {
                           <div className="flex items-center gap-2.5">
                             <Avatar name={name || phone || '?'} size="sm" />
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-ink">{name || '—'}</p>
+                              <p className="truncate font-medium text-ink" dir="auto">{name || '—'}</p>
                               <p dir="ltr" className="text-start font-mono text-xs text-muted">{phone || '—'}</p>
                             </div>
                           </div>

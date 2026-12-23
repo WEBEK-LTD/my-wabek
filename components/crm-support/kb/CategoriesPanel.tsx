@@ -59,7 +59,7 @@ export function CategoriesPanel({ categories, articles, canEdit }: { categories:
               ) : (
                 <>
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-chip text-chip-ink"><FolderIcon className="h-4 w-4" aria-hidden="true" /></span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{c.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" dir="auto">{c.name}</span>
                   <Badge size="sm" tone="neutral">{t('cat_articles', { n: fmtNumber(countOf(c.id)) })}</Badge>
                   {canEdit && (
                     <>

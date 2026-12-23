@@ -293,7 +293,7 @@ function WhiteLabelContent() {
                       ) : (
                         <span className="flex h-6 w-6 items-center justify-center rounded bg-white/25 text-[11px] font-bold text-white">{(form.brand_name || 'B')[0]}</span>
                       )}
-                      <span className="truncate text-[11px] font-bold text-white">{form.brand_name || t('previewBrand')}</span>
+                      <span className="truncate text-[11px] font-bold text-white" dir="auto">{form.brand_name || t('previewBrand')}</span>
                     </div>
                     {[HomeIcon, ChatBubbleLeftRightIcon, UsersIcon].map((I, i) => (
                       <span key={i} className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] text-white ${i === 0 ? '' : 'opacity-80'}`}

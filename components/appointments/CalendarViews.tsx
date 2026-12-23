@@ -35,7 +35,7 @@ export function ApptChip({ a, service, staff, fmt, onClick, compact }: { a: Appt
       style={{ borderInlineStartColor: color, background: hexA(color, '1f') }}
     >
       <span className="tabular shrink-0 font-semibold">{fmt.time(a.starts_at)}</span>
-      {!compact && <span className={cn('min-w-0 truncate', off && 'line-through')}>{a.customer_name || (a.customer_phone ? `+${a.customer_phone}` : '')}</span>}
+      {!compact && <span className={cn('min-w-0 truncate', off && 'line-through')} dir="auto">{a.customer_name || (a.customer_phone ? `+${a.customer_phone}` : '')}</span>}
       <Markers a={a} />
     </button>
   )
@@ -136,11 +136,11 @@ export function TimeGrid({ columns, appts, tz, fmt, services, staff, startHour, 
                     }}
                   >
                     <span className="flex items-center gap-1">
-                      <span className={cn('min-w-0 flex-1 truncate text-[12px] font-semibold text-ink', off && 'line-through')}>{a.customer_name || (a.customer_phone ? `+${a.customer_phone}` : '—')}</span>
+                      <span className={cn('min-w-0 flex-1 truncate text-[12px] font-semibold text-ink', off && 'line-through')} dir="auto">{a.customer_name || (a.customer_phone ? `+${a.customer_phone}` : '—')}</span>
                       <Markers a={a} />
                     </span>
                     {height > 34 && <span className="block truncate text-[11px] text-body">{fmt.time(a.starts_at)} · {svc?.name || ''}</span>}
-                    {height > 52 && st && !col.staffId && <span className="block truncate text-[11px] text-muted">{st.name}</span>}
+                    {height > 52 && st && !col.staffId && <span className="block truncate text-[11px] text-muted" dir="auto">{st.name}</span>}
                   </button>
                 )
               })}

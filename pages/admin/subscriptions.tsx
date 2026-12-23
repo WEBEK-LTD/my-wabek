@@ -172,7 +172,7 @@ export default function AdminSubscriptionsPage() {
         <div className="flex min-w-0 items-center gap-3">
           <Avatar name={s.user?.name || s.user?.email || '?'} size="sm" />
           <div className="min-w-0">
-            <p className="max-w-[180px] truncate font-medium text-ink">{s.user?.name || '—'}</p>
+            <p className="max-w-[180px] truncate font-medium text-ink" dir="auto">{s.user?.name || '—'}</p>
             <p dir="ltr" className="max-w-[180px] truncate text-start text-xs text-muted">{s.user?.email || '—'}</p>
           </div>
         </div>

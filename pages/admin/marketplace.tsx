@@ -78,10 +78,10 @@ function ReviewTab() {
           { key: 'app', header: t('col_app'), cell: a => (
             <div className="flex min-w-0 items-center gap-3">
               <AppIcon app={{ icon_url: a.manifest?.icon_url || null, category: a.category }} size="sm" />
-              <div className="min-w-0"><p className="truncate font-medium text-ink">{a.name}</p><p className="text-xs text-muted">{tm(`kind_${a.kind}`)} · {tm(`cat_${a.category}`)}</p></div>
+              <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{a.name}</p><p className="text-xs text-muted">{tm(`kind_${a.kind}`)} · {tm(`cat_${a.category}`)}</p></div>
             </div>
           ) },
-          { key: 'partner', header: t('col_partner'), hideBelow: 'md', cell: a => <div className="min-w-0"><p className="truncate text-ink">{a.partner_name || '—'}</p><p className="truncate text-xs text-muted" dir="ltr">{a.partner_email}</p></div> },
+          { key: 'partner', header: t('col_partner'), hideBelow: 'md', cell: a => <div className="min-w-0"><p className="truncate text-ink" dir="auto">{a.partner_name || '—'}</p><p className="truncate text-xs text-muted" dir="ltr">{a.partner_email}</p></div> },
           { key: 'sub', header: t('col_submitted'), hideBelow: 'lg', cell: a => <span className="text-muted">{fmtDate(a.submitted_at)}</span> },
           { key: 'inst', header: t('col_installs'), align: 'end', hideBelow: 'sm', cell: a => <span className="tabular">{fmtNumber(a.installs_count)}</span> },
           { key: 'st', header: '', align: 'end', cell: a => <span className="inline-flex items-center gap-2"><Badge tone={ST_TONE[a.status]} size="sm" dot>{t(`st_${a.status}`)}</Badge><Button size="sm" variant="secondary" onClick={e => { e.stopPropagation(); setOpenId(a.id) }}>{t('review')}</Button></span> },

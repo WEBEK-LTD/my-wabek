@@ -115,7 +115,7 @@ function Who({ name, email, code }: { name?: string | null; email?: string | nul
     <div className="flex min-w-0 items-center gap-2.5">
       <Avatar name={name || email || code || '?'} size="sm" />
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-ink">{name || email || '—'}</p>
+        <p className="truncate text-sm font-medium text-ink" dir="auto">{name || email || '—'}</p>
         <p dir="ltr" className="truncate text-start text-xs text-muted">{code ? <span className="font-mono">{code}</span> : null}{code && email ? ' · ' : ''}{email}</p>
       </div>
     </div>

@@ -599,7 +599,7 @@ export default function ContactsPage() {
               return (
                 <li key={seg.id} className="flex items-center gap-3 rounded-card border border-line p-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-ink">{seg.name}</p>
+                    <p className="truncate font-medium text-ink" dir="auto">{seg.name}</p>
                     <p className="text-xs text-muted">
                       {tags ? <>{t('seg_tags_added')} {tags.map(tag => <Badge key={tag} tone="brand" size="sm" className="ms-1">{tag}</Badge>)}</> : t('seg_not_tags')}
                     </p>

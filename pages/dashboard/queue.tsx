@@ -217,7 +217,7 @@ function StaffScreen({ lineId, canEdit, business, tz, onBack }: { lineId: string
                 <p className="tabular mt-1 font-mono text-6xl font-extrabold leading-none tracking-tight text-deep-ink sm:text-7xl" dir="ltr" aria-live="polite">
                   {current ? lab(current) : t('nobody')}
                 </p>
-                {current?.customer_name && <p className="mt-2 truncate text-base text-deep-ink/90">{current.customer_name}</p>}
+                {current?.customer_name && <p className="mt-2 truncate text-base text-deep-ink/90" dir="auto">{current.customer_name}</p>}
               </div>
               {canEdit && (
                 <Button variant="on-deep" size="xl" icon={MegaphoneIcon} loading={act.isLoading && act.variables?.action === 'call_next'}
@@ -255,7 +255,7 @@ function StaffScreen({ lineId, canEdit, business, tz, onBack }: { lineId: string
                   <li key={x.id} className="flex flex-wrap items-center gap-3 px-5 py-3 sm:px-6">
                     <span className={cn('tabular flex h-11 min-w-[72px] items-center justify-center rounded-xl px-2 font-mono text-base font-bold', i === 0 ? 'bg-brand-gradient text-[#04282C]' : 'bg-surface-3 text-ink')} dir="ltr">{lab(x)}</span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-ink">{x.customer_name || t('walk_in')}</p>
+                      <p className="truncate text-sm font-medium text-ink" dir="auto">{x.customer_name || t('walk_in')}</p>
                       <p className="text-xs text-muted">
                         {x.customer_phone && <><span dir="ltr">+{x.customer_phone}</span> · </>}
                         {t('joined_at', { time: fmtTime(x.created_at) })}
@@ -283,7 +283,7 @@ function StaffScreen({ lineId, canEdit, business, tz, onBack }: { lineId: string
                 {finished.map(x => (
                   <li key={x.id} className="flex items-center gap-3 px-5 py-2.5 sm:px-6">
                     <span className="tabular w-16 shrink-0 font-mono text-sm font-semibold text-ink" dir="ltr">{lab(x)}</span>
-                    <span className="min-w-0 flex-1 truncate text-sm text-body">{x.customer_name || t('walk_in')}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-body" dir="auto">{x.customer_name || t('walk_in')}</span>
                     <Badge size="sm" tone={STATUS_TONE[x.status]}>{t(`st_${x.status}` as 'st_done')}</Badge>
                     <span className="tabular hidden w-14 text-end text-xs text-muted sm:block">{x.finished_at ? fmtTime(x.finished_at) : ''}</span>
                     {canEdit && x.status !== 'done' && (
@@ -355,7 +355,7 @@ function LinesView({ o, canEdit, onOpen }: { o: SchedulingOverview; canEdit: boo
                   role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(l.id) } }}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h3 className="truncate text-base font-semibold text-ink">{l.name}</h3>
+                      <h3 className="truncate text-base font-semibold text-ink" dir="auto">{l.name}</h3>
                       <p className="mt-0.5 text-xs text-muted">{t('min_short', { n: fmtNumber(l.avg_service_min) })} · {t('avg_service')}</p>
                     </div>
                     <Badge tone={l.is_open ? 'success' : 'neutral'} dot size="sm">{l.is_open ? t('open') : t('closed')}</Badge>

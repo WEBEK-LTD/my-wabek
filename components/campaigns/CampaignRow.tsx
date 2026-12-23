@@ -59,7 +59,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
       <div className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-center">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="min-w-0 truncate text-[15px] font-semibold text-ink">
+            <h3 className="min-w-0 truncate text-[15px] font-semibold text-ink" dir="auto">
               <Link href={href} className="text-ink hover:text-link focus-visible:text-link">{c.name}</Link>
             </h3>
             <StatusPill status={c.status} tone={st.tone} pulse={c.status === 'running'}>

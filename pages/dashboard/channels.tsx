@@ -170,7 +170,7 @@ export default function ChannelsPage() {
                             )}
                           </div>
                           {(
-                            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                            <div className="flex w-full flex-wrap gap-2 sm:ps-[52px] 2xl:w-auto 2xl:ps-0">
                               <Button size="xs" variant="secondary" icon={CpuChipIcon} onClick={() => setBots(a)}>{tb('open')}</Button>
                               {canEdit && <>
                               {a.provider !== 'meta' ? <Button size="xs" variant="secondary" icon={PencilSquareIcon} onClick={() => setEditing(a)}>{t('edit')}</Button>

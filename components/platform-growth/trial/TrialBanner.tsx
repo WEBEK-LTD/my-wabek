@@ -57,6 +57,7 @@ export function TrialBanner({ fallback }: { fallback?: React.ReactNode }) {
     title = t('active_title', { plan: trial.plan_name })
     text = hours < 24 ? t('active_hours', { n: fmtNumber(Math.max(1, hours)), plan: trial.plan_name })
       : days === 1 ? t('active_day', { plan: trial.plan_name })
+      : days === 2 ? t('active_two', { plan: trial.plan_name })
       : t('active_days', { n: fmtNumber(days), plan: trial.plan_name })
   } else {
     title = t('ended_title')

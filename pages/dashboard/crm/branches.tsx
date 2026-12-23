@@ -111,8 +111,8 @@ export default function BranchesPage() {
                       <div className="min-w-0 flex-1">
                         <h2 className="truncate font-semibold text-ink" dir="auto">{b.name}</h2>
                         <p className="truncate text-xs text-muted" dir="auto">{[b.code, b.region].filter(Boolean).join(' · ') || ' '}</p>
+                        <div className="mt-1.5">{!b.is_active ? <Badge size="sm">{t('inactive')}</Badge> : hasHours ? <Badge size="sm" tone={open ? 'success' : 'neutral'} dot>{open ? t('open_now') : t('closed_now')}</Badge> : <Badge size="sm" icon={ClockIcon}>{t('no_hours')}</Badge>}</div>
                       </div>
-                      {!b.is_active ? <Badge size="sm">{t('inactive')}</Badge> : hasHours ? <Badge size="sm" tone={open ? 'success' : 'neutral'} dot>{open ? t('open_now') : t('closed_now')}</Badge> : <Badge size="sm" icon={ClockIcon}>{t('no_hours')}</Badge>}
                     </div>
                     <ul className="space-y-1.5 text-sm text-body">
                       {addr && <li className="flex items-start gap-2"><MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span dir="auto">{b.address?.map_url ? <a href={b.address.map_url} target="_blank" rel="noreferrer noopener" className="hover:text-link hover:underline">{addr}</a> : addr}</span></li>}

@@ -85,7 +85,7 @@ function EventsList({ o, canEdit }: { o: SchedulingOverview; canEdit: boolean })
                     <div className="relative h-28 overflow-hidden bg-deep-panel">
                       {ev.cover_url
                         // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={ev.cover_url} alt="" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                        ? <img src={ev.cover_url} alt="" onError={e => { e.currentTarget.style.display = 'none' }} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
                         : <div aria-hidden="true" className="absolute inset-0 bg-brand-gradient opacity-30" />}
                       <div className="absolute start-3 top-3 flex flex-wrap gap-1.5">
                         {past ? <Badge size="sm" tone="neutral">{t('past')}</Badge>

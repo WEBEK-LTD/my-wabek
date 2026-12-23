@@ -83,7 +83,7 @@ function SettingsForm({ data, canEdit }: { data: GrowthSettingsResponse; canEdit
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={logo} alt="" className="mb-2 h-9 max-w-[140px] object-contain" onError={() => setLogoBroken(true)} />
                         ) : <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg bg-[#EEF3F2] text-[#4A6668]"><PhotoIcon className="h-5 w-5" aria-hidden="true" /></span>}
-                        <p className="truncate text-sm font-bold">{form.brand.company_name || data.company}</p>
+                        <p className="truncate text-sm font-bold" dir="auto">{form.brand.company_name || data.company}</p>
                         <p className="truncate text-xs text-[#4A6668]">{[form.brand.phone, form.brand.email].filter(Boolean).join(' · ')}</p>
                       </div>
                       <p className="text-lg font-bold" style={{ color: form.brand.color }}>{formatQuoteNumber(form.quotes.prefix, form.quotes.next_number)}</p>

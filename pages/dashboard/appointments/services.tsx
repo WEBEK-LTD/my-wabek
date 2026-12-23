@@ -132,7 +132,7 @@ function Services({ o }: { o: SchedulingOverview }) {
                 <div className="flex flex-1 flex-col gap-3 p-5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h3 className="truncate text-base font-semibold text-ink">{s.name}</h3>
+                      <h3 className="truncate text-base font-semibold text-ink" dir="auto">{s.name}</h3>
                       {s.description && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{s.description}</p>}
                     </div>
                     <p className="shrink-0 text-lg font-bold text-ink">{s.price > 0 ? money(s.price, currency, locale) : tc('free')}</p>

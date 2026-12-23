@@ -138,7 +138,7 @@ export default function AdminInvoicesPage() {
           <div className="flex min-w-0 items-center gap-3">
             <Avatar name={name || email || '?'} size="sm" />
             <div className="min-w-0">
-              <p className="max-w-[180px] truncate font-medium text-ink">{name || '—'}</p>
+              <p className="max-w-[180px] truncate font-medium text-ink" dir="auto">{name || '—'}</p>
               <p dir="ltr" className="max-w-[180px] truncate text-start text-xs text-muted">{email || i.customer_id || '—'}</p>
             </div>
           </div>

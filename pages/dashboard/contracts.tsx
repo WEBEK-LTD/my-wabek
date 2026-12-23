@@ -111,10 +111,10 @@ export default function ContractsPage() {
                     <DocumentTextIcon className="h-5 w-5" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{c.title}</span>
+                    <span className="block truncate text-sm font-semibold text-ink" dir="auto">{c.title}</span>
                     <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
                       <Avatar name={c.signer_name || c.signer_phone} size="xs" />
-                      <span className="truncate">{c.signer_name || ''}</span>
+                      <span className="truncate" dir="auto">{c.signer_name || ''}</span>
                       <span className="shrink-0" dir="ltr">{displayPhone(c.signer_phone)}</span>
                     </span>
                   </span>
@@ -149,7 +149,7 @@ export default function ContractsPage() {
               <div className="flex items-start gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-brand-gradient text-[#04282C]"><DocumentDuplicateIcon className="h-5 w-5" aria-hidden="true" /></span>
                 <div className="min-w-0 flex-1">
-                  <h3 className="truncate font-semibold text-ink">{tp.name}</h3>
+                  <h3 className="truncate font-semibold text-ink" dir="auto">{tp.name}</h3>
                   <p className="text-xs text-muted">{t(`lang_${tp.language}` as 'lang_en')} · {tcrm('updated')} {fmtDate(tp.updated_at)}</p>
                 </div>
               </div>

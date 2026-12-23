@@ -85,7 +85,7 @@ export function BlockEditor({ block, open, onToggle, onChange, onMove, onDuplica
     case 'products':
       body = <>
         {text('title', t('b_title'), { max: 120 })}
-        <Field label={t('b_products')}>{pickList('product_ids', sources.products.map(p => ({ id: p.id, label: <span className="flex items-center justify-between gap-2"><span className="truncate">{p.name}</span><span className="shrink-0 text-2xs text-muted" dir="ltr">{p.price} {p.currency}</span></span> })), 12, t('no_products'))}</Field>
+        <Field label={t('b_products')}>{pickList('product_ids', sources.products.map(p => ({ id: p.id, label: <span className="flex items-center justify-between gap-2"><span className="truncate" dir="auto">{p.name}</span><span className="shrink-0 text-2xs text-muted" dir="ltr">{p.price} {p.currency}</span></span> })), 12, t('no_products'))}</Field>
         <Field label={t('b_button')}><Select value={s('button') || 'whatsapp'} disabled={dis} onChange={e => set({ button: e.target.value })} options={[{ value: 'whatsapp', label: t('btn_whatsapp') }, { value: 'link', label: t('btn_link') }]} /></Field>
       </>; break
     case 'booking':

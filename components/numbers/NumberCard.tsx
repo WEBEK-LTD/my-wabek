@@ -74,7 +74,7 @@ export function NumberCard({ inst, onDelete, onReconnect, reconnecting, onSetDef
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-[15px] font-semibold text-ink">{title}</h3>
+            <h3 className="truncate text-[15px] font-semibold text-ink" dir="auto">{title}</h3>
             {inst.is_default && <Badge tone="violet" size="sm" icon={StarIcon}>{t('defaultNumber')}</Badge>}
           </div>
           <p className="mt-0.5 truncate text-sm text-muted">{phone ? <span dir="ltr">{phone}</span> : t('notLinkedYet')}</p>

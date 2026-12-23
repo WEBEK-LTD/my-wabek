@@ -68,7 +68,7 @@ export default function AdminResellersPage() {
   const cols: Column<ResellerProfile>[] = [
     {
       key: 'r', header: t('reseller'),
-      cell: r => <div className="flex items-center gap-3"><Avatar name={name(r)} size="sm" /><div className="min-w-0"><p className="truncate font-medium text-ink">{r.user?.name || '—'}</p><p dir="ltr" className="truncate text-start text-xs text-muted">{r.user?.email}</p></div></div>,
+      cell: r => <div className="flex items-center gap-3"><Avatar name={name(r)} size="sm" /><div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{r.user?.name || '—'}</p><p dir="ltr" className="truncate text-start text-xs text-muted">{r.user?.email}</p></div></div>,
     },
     { key: 'mode', header: t('chargedVia'), hideBelow: 'md', cell: r => <ModeBadge r={r} /> },
     { key: 'pending', header: t('pending'), align: 'end', cell: r => <span className="tabular font-semibold text-warning" dir="ltr">{usd(r.balance_pending || 0)}</span> },

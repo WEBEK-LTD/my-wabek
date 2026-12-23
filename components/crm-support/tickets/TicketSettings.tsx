@@ -185,7 +185,7 @@ export default function TicketSettings() {
                 {(data?.categories || []).map(c => (
                   <li key={c.id} className="flex items-center gap-3 px-3 py-2.5">
                     <span className={cn('h-2.5 w-2.5 rounded-full', CATEGORY_DOT[c.color] || CATEGORY_DOT.teal)} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate text-sm text-ink">{c.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{c.name}</span>
                     <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={`${t('delete')} ${c.name}`} className="hover:text-danger" onClick={() => delCat.mutate(c.id)} />
                   </li>
                 ))}

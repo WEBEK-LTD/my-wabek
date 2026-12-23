@@ -103,7 +103,7 @@ function Waitlist({ o }: { o: SchedulingOverview }) {
                   {filter === 'open' && <span className="tabular w-8 shrink-0 text-center text-sm font-bold text-muted">{t('position', { n: i + 1 })}</span>}
                   <Avatar name={w.customer_name || w.customer_phone} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-ink">{w.customer_name || `+${w.customer_phone}`}</p>
+                    <p className="truncate text-sm font-semibold text-ink" dir="auto">{w.customer_name || `+${w.customer_phone}`}</p>
                     <p className="truncate text-xs text-muted">
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: s?.color }} />{s?.name || '—'}</span>
                       {' · '}{w.staff_id ? stf.get(w.staff_id)?.name : tcal('all_staff')}

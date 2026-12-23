@@ -38,7 +38,7 @@ export default function ConversationTickets({ conversationId, instanceId, contac
               <Link href={`/dashboard/tickets/${tk.id}`} className="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-sm hover:bg-surface-2">
                 <TicketIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                 <span className="font-mono text-xs text-muted tabular">#{tk.number}</span>
-                <span className="min-w-0 flex-1 truncate text-ink">{tk.subject}</span>
+                <span className="min-w-0 flex-1 truncate text-ink" dir="auto">{tk.subject}</span>
                 <StatusBadge status={tk.status} />
               </Link>
             </li>

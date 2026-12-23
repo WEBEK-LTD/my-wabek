@@ -34,11 +34,11 @@ export function SupportSessionsTable() {
     return t('minutes', { n: Math.max(1, Math.round((end - new Date(r.started_at).getTime()) / 60_000)) })
   }
   const cols: Column<Row>[] = [
-    { key: 'started', header: t('colStarted'), cell: r => <span dir="ltr" className="tabular whitespace-nowrap font-mono text-xs text-muted">{fmtDateTime(r.started_at)}</span> },
+    { key: 'started', header: t('colStarted'), cell: r => <span className="tabular whitespace-nowrap text-xs text-muted">{fmtDateTime(r.started_at)}</span> },
     { key: 'admin', header: t('colAdmin'), cell: r => <span dir="ltr" className="block max-w-[200px] truncate text-start text-xs text-ink">{r.admin_email}</span> },
     {
       key: 'account', header: t('colAccount'),
-      cell: r => <div className="min-w-0"><p className="max-w-[200px] truncate text-sm text-ink">{r.account_name || '—'}</p><p dir="ltr" className="max-w-[200px] truncate text-start text-xs text-muted">{r.account_email || r.account_id}</p></div>,
+      cell: r => <div className="min-w-0"><p className="max-w-[200px] truncate text-sm text-ink" dir="auto">{r.account_name || '—'}</p><p dir="ltr" className="max-w-[200px] truncate text-start text-xs text-muted">{r.account_email || r.account_id}</p></div>,
     },
     { key: 'reason', header: t('colReason'), cell: r => <span className="line-clamp-2 max-w-[260px] text-xs text-body" dir="auto">{r.reason}</span> },
     { key: 'ended', header: t('colEnded'), hideBelow: 'md', cell: r => <span dir="ltr" className="tabular whitespace-nowrap font-mono text-xs text-muted">{r.ended_at ? fmtDateTime(r.ended_at) : '—'}</span> },

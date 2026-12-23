@@ -47,7 +47,7 @@ export default function ContactContractsPanel({ contactId, contactName, contactP
                 <button type="button" onClick={() => setOpenId(c.id)} className="flex w-full items-center gap-3 px-5 py-3 text-start transition hover:bg-surface-2 sm:px-6">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink"><DocumentTextIcon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-ink">{c.title}</span>
+                    <span className="block truncate text-sm font-medium text-ink" dir="auto">{c.title}</span>
                     <span className="block text-xs text-muted">{fmtRelative(lastActivity(c))}</span>
                   </span>
                   <ContractStatusBadge status={c.status} />

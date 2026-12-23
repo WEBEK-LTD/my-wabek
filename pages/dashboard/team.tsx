@@ -225,7 +225,7 @@ export default function TeamPage() {
                             <div className="flex items-center gap-3">
                               <Avatar name={member.name || member.email || '?'} size="sm" />
                               <div className="min-w-0">
-                                <p className="max-w-[14rem] truncate font-medium text-ink">{member.name || '—'}</p>
+                                <p className="max-w-[14rem] truncate font-medium text-ink" dir="auto">{member.name || '—'}</p>
                                 <p className="max-w-[14rem] truncate text-xs text-muted"><span dir="ltr">{member.email}</span></p>
                               </div>
                             </div>

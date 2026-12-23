@@ -89,7 +89,7 @@ export default function RecordAccessPage() {
                         <div className="flex min-w-0 flex-1 items-center gap-3">
                           <Avatar name={m.name} size="sm" />
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-ink">{m.name}</p>
+                            <p className="truncate text-sm font-medium text-ink" dir="auto">{m.name}</p>
                             <p className="truncate text-xs text-muted" dir="ltr">{m.email}</p>
                           </div>
                           <RoleBadge role={m.role} />

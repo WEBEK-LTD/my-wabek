@@ -127,7 +127,7 @@ export function AccountCard({ name, email, subtitle, avatarSrc, items, label }: 
       triggerClassName="w-full rounded-[14px] border border-white/10 bg-white/[0.07] p-3 text-start transition-colors hover:bg-white/[0.11] focus-visible:outline-[#8BE07A]"
       header={
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-ink">{name}</p>
+          <p className="truncate text-sm font-medium text-ink" dir="auto">{name}</p>
           {email && <p className="truncate text-xs text-muted" dir="ltr">{email}</p>}
         </div>
       }
@@ -136,8 +136,8 @@ export function AccountCard({ name, email, subtitle, avatarSrc, items, label }: 
         <>
           <Avatar name={name} src={avatarSrc} size="md" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-sm text-[#EAF7F5]">{name}</span>
-            <span className="truncate text-xs text-deep-muted">{subtitle}</span>
+            <span className="truncate text-sm text-[#EAF7F5]" dir="auto">{name}</span>
+            <span className="truncate text-xs text-deep-muted" dir="auto">{subtitle}</span>
           </span>
           <ChevronUpDownIcon className="h-4 w-4 shrink-0 text-deep-muted" aria-hidden="true" />
         </>

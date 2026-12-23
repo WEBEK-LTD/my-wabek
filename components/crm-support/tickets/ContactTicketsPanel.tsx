@@ -35,7 +35,7 @@ export default function ContactTicketsPanel({ contactId, contactName, contactPho
               <Link href={`/dashboard/tickets/${tk.id}`} className="flex flex-col gap-1.5 px-5 py-3 transition hover:bg-surface-2 sm:px-6">
                 <span className="flex items-center gap-2">
                   <span className="font-mono text-xs text-muted tabular">#{tk.number}</span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{tk.subject}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" dir="auto">{tk.subject}</span>
                   <PriorityBadge priority={tk.priority} />
                 </span>
                 <span className="flex flex-wrap items-center gap-2">

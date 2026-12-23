@@ -112,7 +112,7 @@ export default function AdminUsersPage() {
         <div className="flex min-w-0 items-center gap-3">
           <Avatar name={u.name || u.email} size="sm" />
           <div className="min-w-0">
-            <p className="max-w-[220px] truncate font-medium text-ink">{u.name || '—'}</p>
+            <p className="max-w-[220px] truncate font-medium text-ink" dir="auto">{u.name || '—'}</p>
             <p dir="ltr" className="max-w-[220px] truncate text-start text-xs text-muted">{u.email}</p>
           </div>
         </div>

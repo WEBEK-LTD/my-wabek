@@ -133,7 +133,7 @@ function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOp
                 <div><dt className="text-xs text-muted">{t('confidence')}</dt><dd className="mt-1"><ConfidenceBar value={r.match_confidence ?? r.extraction_confidence} /></dd></div>
                 <div><dt className="text-xs text-muted">{t('paid_at')}</dt><dd className="text-ink">{r.paid_at ? fmtDateTime(r.paid_at) : '—'}</dd></div>
                 <div><dt className="text-xs text-muted">{t('provider')}</dt><dd className="text-ink">{r.provider || '—'}</dd></div>
-                <div><dt className="text-xs text-muted">{t('sender')}</dt><dd className="truncate text-ink">{r.sender_name || '—'}</dd></div>
+                <div><dt className="text-xs text-muted">{t('sender')}</dt><dd className="truncate text-ink" dir="auto">{r.sender_name || '—'}</dd></div>
                 <div><dt className="text-xs text-muted">{t('reference')}</dt><dd className="truncate text-ink" dir="ltr">{r.reference || '—'}</dd></div>
               </dl>
             </div>

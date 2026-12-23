@@ -104,7 +104,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
           <div className="flex items-center gap-4">
             <Avatar name={name} size="lg" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-lg font-semibold text-ink">{user.name || '—'}</p>
+              <p className="truncate text-lg font-semibold text-ink" dir="auto">{user.name || '—'}</p>
               <p dir="ltr" className="truncate text-start text-sm text-muted">{user.email}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <StatusPill status={user.is_active ? 'active' : 'blocked'}>{user.is_active ? t('active') : t('suspended')}</StatusPill>

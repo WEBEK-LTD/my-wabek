@@ -47,8 +47,8 @@ export function ChatPreview({
       <div className="flex items-center gap-3 bg-deep-hero px-4 py-3 text-deep-ink">
         {avatar}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{title}</p>
-          {subtitle && <p className="truncate text-xs text-deep-muted">{subtitle}</p>}
+          <p className="truncate text-sm font-semibold" dir="auto">{title}</p>
+          {subtitle && <p className="truncate text-xs text-deep-muted" dir="auto">{subtitle}</p>}
         </div>
         {onReset && messages.length > 0 && (
           <Button size="xs" variant="on-deep-ghost" icon={ArrowPathIcon} onClick={onReset}>{t('chat_clear')}</Button>

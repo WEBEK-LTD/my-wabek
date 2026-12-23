@@ -245,7 +245,7 @@ function EventDetail({ id, o, canEdit }: { id: string; o: SchedulingOverview; ca
                   <li key={r.id} className="flex items-start gap-3 px-5 py-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate font-medium text-ink">{r.name}</p>
+                        <p className="truncate font-medium text-ink" dir="auto">{r.name}</p>
                         <Badge size="sm" tone={r.refund_due ? 'danger' : REG_TONE[r.status]}>{r.refund_due ? t('refund_due') : t(`st_${r.status}` as 'st_registered')}</Badge>
                       </div>
                       <p className="mt-0.5 text-xs text-muted"><span dir="ltr">+{r.phone}</span> · <code className="font-mono" dir="ltr">{r.ticket_code}</code></p>

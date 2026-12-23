@@ -212,7 +212,7 @@ export function Inspector({ node, errors, warnings, options, readOnly, onChange,
                   <li key={p.id}>
                     <label className={cn('flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px]', on ? 'bg-chip text-chip-ink' : 'hover:bg-surface-2')}>
                       <input type="checkbox" className="h-4 w-4 accent-[#12B5BE]" checked={on} disabled={dis || (!on && ids.length >= 10)} onChange={() => set({ product_ids: on ? ids.filter(x => x !== p.id) : [...ids, p.id] })} />
-                      <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                      <span className="min-w-0 flex-1 truncate" dir="auto">{p.name}</span>
                     </label>
                   </li>
                 )

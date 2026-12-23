@@ -145,7 +145,7 @@ function SubModal({ sub, products, onClose }: { sub: Sub | 'new' | null; product
               {items.map(i => (
                 <li key={i.id} className="flex items-center gap-3 px-3 py-2">
                   <ProductThumb src={i.image_url} alt="" className="h-9 w-9" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{i.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" dir="auto">{i.name}</span>
                   <div className="inline-flex items-center rounded-full border border-line bg-surface-2">
                     <Button size="icon-sm" variant="ghost" icon={MinusIcon} aria-label="−" disabled={i.quantity <= 1} onClick={() => setItems(xs => xs.map(x => x.id === i.id ? { ...x, quantity: x.quantity - 1 } : x))} />
                     <span className="tabular w-8 text-center text-sm font-semibold">{fmtNumber(i.quantity)}</span>

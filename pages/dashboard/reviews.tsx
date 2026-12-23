@@ -77,7 +77,7 @@ export default function ReviewsPage() {
                   <DataTable<Req> rows={data?.requests} loading={isLoading} rowKey={r => r.id} minWidth={680} caption={t('requests')}
                     empty={<EmptyState icon={StarIcon} title={t('empty_title')} description={t('empty_desc')} action={canEdit && rv?.google_review_url ? <Button icon={StarIcon} onClick={() => setAskOpen(true)}>{t('ask')}</Button> : undefined} />}
                     columns={[
-                      { key: 'c', header: t('col_customer'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">{phoneText(r.phone)}</bdi></p></div> },
+                      { key: 'c', header: t('col_customer'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{r.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">{phoneText(r.phone)}</bdi></p></div> },
                       { key: 't', header: t('col_trigger'), hideBelow: 'md', cell: r => <span className="text-[13px] text-muted">{t(`tr_${r.trigger}`)}</span> },
                       { key: 's', header: t('col_status'), cell: r => <><Badge tone={TONE[r.status]} dot>{t(`rs_${r.status}`)}</Badge>{why(r) && <p className={cn('mt-1 max-w-[260px] text-xs', r.status === 'skipped' ? 'text-muted' : 'text-warning')}>{why(r)}</p>}</> },
                       { key: 'r', header: t('col_rating'), cell: r => (r.rating ? <Stars value={r.rating} /> : <span className="text-muted">—</span>) },

@@ -349,7 +349,7 @@ export default function DashboardsPage() {
               {others.map(d => (
                 <li key={d.id} className="flex items-center gap-3 px-5 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-ink">{d.name}</p>
+                    <p className="truncate text-sm font-semibold text-ink" dir="auto">{d.name}</p>
                     <p className="text-xs text-muted">{d.creator || t('others_gone')} · {fmtDate(d.created_at)}</p>
                   </div>
                   <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={`${t('delete')}: ${d.name}`} onClick={() => setConfirmDelete(d)} />

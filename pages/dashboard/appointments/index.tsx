@@ -157,8 +157,8 @@ function Calendar({ o }: { o: SchedulingOverview }) {
           <h2 className="min-w-0 flex-1 text-sm font-semibold text-ink sm:text-base" aria-live="polite">{label}</h2>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {staffList.length > 1 && (
-              <Select size="sm" value={staffFilter} onChange={e => setStaffFilter(e.target.value)} aria-label={t('staff_filter')} className="min-w-[150px]"
-                options={[{ value: '', label: t('all_staff') }, ...staffList.map(s => ({ value: s.id, label: s.name }))]} />
+              <div className="w-full sm:w-[190px]"><Select size="sm" value={staffFilter} onChange={e => setStaffFilter(e.target.value)} aria-label={t('staff_filter')}
+                options={[{ value: '', label: t('all_staff') }, ...staffList.map(s => ({ value: s.id, label: s.name }))]} /></div>
             )}
             <Tabs variant="segmented" size="sm" value={view} onChange={v => setView(v as View)} idPrefix="appt-view"
               tabs={[{ id: 'day', label: t('view_day') }, { id: 'week', label: t('view_week') }, { id: 'month', label: t('view_month') }]} aria-label={t('view_week')} />

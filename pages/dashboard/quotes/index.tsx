@@ -89,14 +89,14 @@ export default function QuotesPage() {
                     key: 'quote', header: t('col_quote'), cell: r => (
                       <div className="min-w-0">
                         <p className="font-semibold text-ink" dir="ltr">{r.number}</p>
-                        <p className="max-w-[220px] truncate text-xs text-muted">{r.title || fmtDate(r.created_at)}</p>
+                        <p className="max-w-[220px] truncate text-xs text-muted" dir="auto">{r.title || fmtDate(r.created_at)}</p>
                       </div>
                     ),
                   },
                   {
                     key: 'customer', header: t('col_customer'), cell: r => (
                       <div className="min-w-0">
-                        <p className="max-w-[200px] truncate font-medium text-ink">{r.customer_name || r.customer_company || '—'}</p>
+                        <p className="max-w-[200px] truncate font-medium text-ink" dir="auto">{r.customer_name || r.customer_company || '—'}</p>
                         {r.customer_phone && <p className="text-xs text-muted"><bdi dir="ltr">+{r.customer_phone}</bdi></p>}
                       </div>
                     ),

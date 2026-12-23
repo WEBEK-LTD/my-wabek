@@ -106,7 +106,7 @@ export default function AdminPayoutsPage() {
   const cols: Column<ResellerProfile>[] = [
     {
       key: 'r', header: t('reseller'),
-      cell: r => <div className="flex items-center gap-2.5"><Avatar name={r.user?.name || r.user?.email || '?'} size="sm" /><div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{r.user?.name || '—'}</p><p dir="ltr" className="truncate text-start text-xs text-muted">{r.user?.email}</p></div></div>,
+      cell: r => <div className="flex items-center gap-2.5"><Avatar name={r.user?.name || r.user?.email || '?'} size="sm" /><div className="min-w-0"><p className="truncate text-sm font-medium text-ink" dir="auto">{r.user?.name || '—'}</p><p dir="ltr" className="truncate text-start text-xs text-muted">{r.user?.email}</p></div></div>,
     },
     { key: 'p', header: t('pending'), align: 'end', cell: r => <span className="tabular font-semibold text-warning" dir="ltr">{usd(r.balance_pending || 0)}</span> },
     { key: 'paid', header: t('paid'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-success" dir="ltr">{usd(r.balance_paid || 0)}</span> },
@@ -149,7 +149,7 @@ export default function AdminPayoutsPage() {
                   <ul className="space-y-2">
                     {pendingRequests.map(p => (
                       <li key={p.id} className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2 text-sm">
-                        <span className="min-w-0 flex-1 truncate text-ink">{p.reseller?.name || p.reseller?.email || p.reseller_id}</span>
+                        <span className="min-w-0 flex-1 truncate text-ink" dir="auto">{p.reseller?.name || p.reseller?.email || p.reseller_id}</span>
                         <span className="tabular font-semibold" dir="ltr">{usd(p.amount)}</span>
                         <span className="hidden text-xs text-muted sm:inline">{fmtDate(p.created_at)}</span>
                         <Button size="xs" variant={form.request_id === p.id ? 'primary' : 'secondary'} icon={BanknotesIcon} onClick={() => payRequest(p)}>

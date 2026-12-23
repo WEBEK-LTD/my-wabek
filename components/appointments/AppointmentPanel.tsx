@@ -78,7 +78,7 @@ export function AppointmentPanel({ id, onClose, services, staff, tz, canEdit }: 
           <div className="flex flex-col gap-5">
             <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-surface-2 p-4">
               <div className="min-w-0">
-                <p className="truncate text-lg font-semibold text-ink">{a.customer_name || `+${a.customer_phone}`}</p>
+                <p className="truncate text-lg font-semibold text-ink" dir="auto">{a.customer_name || `+${a.customer_phone}`}</p>
                 {a.customer_phone && <p className="tabular text-sm text-muted" dir="ltr">+{a.customer_phone}</p>}
                 {a.customer_email && <p className="truncate text-sm text-muted" dir="ltr">{a.customer_email}</p>}
               </div>

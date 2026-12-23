@@ -241,7 +241,7 @@ export default function SettingsPage() {
           <div className="relative flex flex-wrap items-center gap-4 p-5 sm:p-6">
             <Avatar name={user?.name || user?.email || '?'} size="lg" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-lg font-semibold text-ink">{user?.name || '—'}</p>
+              <p className="truncate text-lg font-semibold text-ink" dir="auto">{user?.name || '—'}</p>
               <p className="truncate text-sm text-muted"><span dir="ltr">{user?.email}</span></p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -473,7 +473,7 @@ export default function SettingsPage() {
                       <ComputerDesktopIcon className="h-5 w-5" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-ink">{d.device_name || t('unknownDevice')}</p>
+                      <p className="truncate text-sm font-medium text-ink" dir="auto">{d.device_name || t('unknownDevice')}</p>
                       <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
                         {d.ip_address && <span dir="ltr">{d.ip_address}</span>}
                         {d.last_used_at && <span>{t('lastUsed', { date: fmtDate(d.last_used_at) })}</span>}

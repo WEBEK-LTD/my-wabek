@@ -361,7 +361,7 @@ function ResellerContent({ lapsed = false }: { lapsed?: boolean }) {
                       <li key={r.id} className="flex items-center gap-3 px-5 py-3">
                         <Avatar name={r.referred_user?.name || r.referred_user?.email || '?'} size="sm" />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-ink">{r.referred_user?.name || t('unknown')}</p>
+                          <p className="truncate text-sm font-medium text-ink" dir="auto">{r.referred_user?.name || t('unknown')}</p>
                           <p className="truncate text-xs text-muted"><span dir="ltr">{r.referred_user?.email}</span></p>
                         </div>
                         <div className="text-end">
@@ -408,7 +408,7 @@ function ResellerContent({ lapsed = false }: { lapsed?: boolean }) {
                     <Card key={plan.id} interactive className={plan.is_active === false ? 'opacity-70' : undefined}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate text-lg font-bold text-ink">{plan.custom_name || plan.base_plan?.name}</p>
+                          <p className="truncate text-lg font-bold text-ink" dir="auto">{plan.custom_name || plan.base_plan?.name}</p>
                           <p className="text-xs text-muted">{t('basedOn', { name: plan.base_plan?.name })}</p>
                         </div>
                         {plan.is_active === false
@@ -497,7 +497,7 @@ function ResellerContent({ lapsed = false }: { lapsed?: boolean }) {
                         <div className="flex items-center gap-2.5">
                           <Avatar name={r.referred_user?.name || r.referred_user?.email || '?'} size="sm" />
                           <div className="min-w-0">
-                            <p className="truncate font-medium text-ink">{r.referred_user?.name}</p>
+                            <p className="truncate font-medium text-ink" dir="auto">{r.referred_user?.name}</p>
                             <p className="truncate text-xs text-muted"><span dir="ltr">{r.referred_user?.email}</span></p>
                           </div>
                         </div>

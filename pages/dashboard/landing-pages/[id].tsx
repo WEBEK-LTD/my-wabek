@@ -316,7 +316,7 @@ export default function LandingEditorPage() {
                     <p className="mb-2 text-xs font-medium text-muted">{t('search_preview')}</p>
                     <div className="rounded-xl border border-line bg-surface-2 p-4" dir={draft.language === 'ar' ? 'rtl' : 'ltr'}>
                       <p className="truncate text-xs text-success" dir="ltr">{publicUrl.replace(/^https?:\/\//, '')}</p>
-                      <p className="truncate text-[17px] text-link">{draft.seo.title || draft.title}</p>
+                      <p className="truncate text-[17px] text-link" dir="auto">{draft.seo.title || draft.title}</p>
                       <p className="line-clamp-2 text-[13px] text-body">{draft.seo.description || t('no_description')}</p>
                     </div>
                   </div>

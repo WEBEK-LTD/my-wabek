@@ -169,7 +169,7 @@ export function Amounts({ items }: { items: Array<{ currency?: string | null; va
   return (
     <>
       <bdi>{money(first?.value, first?.currency)}</bdi>
-      {rest.map(i => <bdi key={i.currency} className="ms-2 whitespace-nowrap text-base font-semibold text-body">{`+ ${money(i.value, i.currency)}`}</bdi>)}
+      {rest.map(i => <bdi key={i.currency} className="ms-2 inline-block whitespace-nowrap text-base font-semibold text-body">{`+ ${money(i.value, i.currency)}`}</bdi>)}
     </>
   )
 }

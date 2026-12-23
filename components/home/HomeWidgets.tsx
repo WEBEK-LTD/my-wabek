@@ -69,7 +69,7 @@ export function RecentCampaigns({ campaigns, loading }: { campaigns: CampaignRow
               return (
                 <TR key={`${cm.name}-${i}`}>
                   <TD sub={cm.created_at ? dateFmt.format(new Date(cm.created_at)) : undefined}>
-                    <span className="font-medium text-ink">{cm.name}</span>
+                    <span className="line-clamp-2 min-w-[9rem] font-medium text-ink" dir="auto">{cm.name}</span>
                   </TD>
                   <TD><StatusPill status={status}>{STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : cm.status}</StatusPill></TD>
                   <TD align="end" className="tabular">{sent ? fmt(sent) : '—'}</TD>
@@ -114,7 +114,7 @@ export function RepliesCard({ ai, teamTotal: teamTotalProp, team }: { ai: number
           {team.slice(0, 4).map(m => (
             <li key={m.name} className="flex items-center gap-2.5">
               <Avatar name={m.name} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-sm text-ink">{m.name}</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-ink" dir="auto">{m.name}</span>
               <span className="tabular text-[13px] text-muted">{t('replies_n', { n: fmt(m.messages) })}</span>
             </li>
           ))}
@@ -226,7 +226,7 @@ export function ChatbotCard({ flows }: { flows: { name: string; trigger_count: n
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="flex min-w-0 items-center gap-2">
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', f.is_active ? 'bg-brand-green' : 'bg-line-strong')} aria-hidden="true" />
-                <span className="truncate text-ink">{f.name}</span>
+                <span className="truncate text-ink" dir="auto">{f.name}</span>
               </span>
               <span className="tabular shrink-0 text-xs text-muted">{t('chatbot_triggers', { n: fmt(f.trigger_count) })}</span>
             </div>

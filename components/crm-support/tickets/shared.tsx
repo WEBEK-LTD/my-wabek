@@ -75,7 +75,7 @@ export function CategoryTag({ category }: { category?: Category | null }) {
   return (
     <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-muted">
       <span className={cn('h-2 w-2 shrink-0 rounded-full', CATEGORY_DOT[category.color] || CATEGORY_DOT.teal)} aria-hidden="true" />
-      <span className="truncate">{category.name}</span>
+      <span className="truncate" dir="auto">{category.name}</span>
     </span>
   )
 }
@@ -102,7 +102,7 @@ export function PersonChip({ id, people, size = 'xs' }: { id: string | null; peo
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-body">
       <Avatar name={p.name} size={size} />
-      <span className="truncate">{p.name}</span>
+      <span className="truncate" dir="auto">{p.name}</span>
     </span>
   )
 }

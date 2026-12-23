@@ -49,7 +49,7 @@ export function WhatsAppPreview({ message, contactName: contactNameProp, header,
       <div className="flex items-center gap-3 bg-deep-hero px-4 py-3 text-deep-ink">
         <Avatar name={contactName || t('preview_contact')} size="sm" />
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold">{contactName || t('preview_contact')}</p>
+          <p className="truncate text-sm font-semibold" dir="auto">{contactName || t('preview_contact')}</p>
           <p className="text-[11px] text-deep-muted">{t('preview_online')}</p>
         </div>
       </div>

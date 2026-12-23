@@ -100,7 +100,7 @@ export default function CartRecoveryPage() {
                         {s.by_source.map(b => (
                           <div key={b.source} className="rounded-xl bg-surface-2 p-3">
                             <p className="text-xs font-medium text-muted">{t(`src_${b.source}`)}</p>
-                            <p className="tabular mt-0.5 text-base font-bold text-ink"><Amounts items={inCur(b.revenue_by_currency)} /></p>
+                            <p className="tabular mt-0.5 break-words text-base font-bold text-ink"><Amounts items={inCur(b.revenue_by_currency)} /></p>
                             <p className="text-xs text-muted">{fmtNumber(b.recovered)} / {fmtNumber(b.carts)}</p>
                           </div>
                         ))}
@@ -113,7 +113,7 @@ export default function CartRecoveryPage() {
                   <DataTable<Cart> rows={data?.carts} loading={isLoading} rowKey={c => c.id} minWidth={540} caption={t('carts')}
                     empty={<EmptyState icon={ShoppingCartIcon} title={t('empty_title')} description={t('empty_desc')} />}
                     columns={[
-                      { key: 'c', header: t('col_customer'), cell: c => <div className="min-w-0"><p className="truncate font-medium text-ink">{c.name || '—'}</p><p className="text-xs text-muted">{c.phone && <span dir="ltr">+{c.phone}</span>}{c.phone ? ' · ' : ''}{t(`src_${c.source}`)}</p></div> },
+                      { key: 'c', header: t('col_customer'), cell: c => <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{c.name || '—'}</p><p className="text-xs text-muted">{c.phone && <span dir="ltr">+{c.phone}</span>}{c.phone ? ' · ' : ''}{t(`src_${c.source}`)}</p></div> },
                       { key: 'cart', header: t('col_cart'), cell: c => <div><p className="tabular font-semibold text-ink">{money(c.total, c.currency || cur)}</p><p className="max-w-[200px] truncate text-xs text-muted">{c.items.length ? c.items.map(i => i.name).join(', ') : t('items_n', { n: 0 })}</p><p className="text-xs text-muted">{fmtRelative(c.abandoned_at)}</p></div> },
                       { key: 'st', header: t('col_status'), cell: c => (
                         <div><Badge tone={TONE[c.status]} dot>{t(`cs_${c.status}`)}</Badge>

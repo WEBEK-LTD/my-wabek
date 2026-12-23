@@ -124,7 +124,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                 <div className="flex items-center gap-3 rounded-card border border-line bg-surface-2 px-3 py-2.5">
                   <Avatar name={contact.name || contact.phone} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-ink">{contact.name || displayPhone(contact.phone)}</p>
+                    <p className="truncate text-sm font-medium text-ink" dir="auto">{contact.name || displayPhone(contact.phone)}</p>
                     <p className="text-xs text-muted" dir="ltr">{displayPhone(contact.phone)}</p>
                   </div>
                   {!presetContact && <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('nc_contact')} onClick={() => { setContact(null); setValues(({ contact_name, contact_email, ...rest }) => rest) }} />}
@@ -139,7 +139,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                           <button type="button" onClick={() => { setContact(c); setSearch(''); setValues(({ contact_name, contact_email, ...rest }) => rest) }} className="flex w-full items-center gap-3 rounded-[10px] px-2.5 py-2 text-start hover:bg-surface-2">
                             <Avatar name={c.name || c.phone} size="sm" />
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm text-ink">{c.name || displayPhone(c.phone)}</span>
+                              <span className="block truncate text-sm text-ink" dir="auto">{c.name || displayPhone(c.phone)}</span>
                               <span className="block text-xs text-muted" dir="ltr">{displayPhone(c.phone)}</span>
                             </span>
                           </button>

@@ -112,7 +112,7 @@ function ChatPreview({ cfg, lang, pageLabel }: { cfg: ChatConfig; lang: string; 
         <div className={cn('absolute bottom-[76px] flex w-[300px] max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-[18px] bg-white text-[#0b1f24] shadow-dropdown', cfg.position === 'left' ? 'left-3' : 'right-3')}
           dir={rtl ? 'rtl' : 'ltr'} lang={lang}>
           <div className="flex items-center gap-2 px-4 py-3" style={{ background: cfg.color, color: ink }}>
-            <span className="flex-1 truncate text-[15px] font-bold">{cfg.title || v('chat_title')}</span>
+            <span className="flex-1 truncate text-[15px] font-bold" dir="auto">{cfg.title || v('chat_title')}</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20"><XMarkIcon className="h-4 w-4" aria-hidden="true" /></span>
           </div>
           <div className="flex h-[250px] flex-col gap-2 bg-[#f5f8f9] p-3 text-[13px]">
@@ -169,7 +169,7 @@ function Conversations() {
                       <Avatar name={name} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="truncate text-sm font-semibold text-ink">{name}</span>
+                          <span className="truncate text-sm font-semibold text-ink" dir="auto">{name}</span>
                           {s.phone && <span dir="ltr" className="text-[13px] text-muted">+{s.phone}</span>}
                           <Badge size="sm" tone={s.status === 'handed_off' ? 'success' : 'neutral'}>{t(`status_${s.status}` as 'status_open')}</Badge>
                           {s.handoff_code && <Badge size="sm" tone="info"><span dir="ltr">{t('ref', { code: s.handoff_code })}</span></Badge>}

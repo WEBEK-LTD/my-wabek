@@ -145,7 +145,7 @@ export default function OrderDetailPage() {
                       <li key={i.id} className="flex items-center gap-3 px-5 py-3">
                         <ProductThumb src={i.image_url} alt="" className="h-12 w-12" />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-ink">{i.name}</p>
+                          <p className="truncate font-medium text-ink" dir="auto">{i.name}</p>
                           <p className="tabular flex flex-wrap gap-x-2 text-xs text-muted">{i.sku && <bdi dir="ltr">{i.sku}</bdi>}<span>{fmtNumber(i.quantity)} × {money(i.unit_price, order.currency)}</span></p>
                         </div>
                         <span className="tabular font-semibold text-ink">{money(i.line_total, order.currency)}</span>

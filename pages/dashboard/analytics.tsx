@@ -297,7 +297,7 @@ export default function AnalyticsPage() {
                         <li key={inst.id} className="flex items-center gap-3 py-3">
                           <span className={inst.status === 'connected' ? 'h-2.5 w-2.5 shrink-0 rounded-full bg-success' : inst.status === 'qr_pending' ? 'h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-warning' : 'h-2.5 w-2.5 shrink-0 rounded-full bg-line-strong'} aria-hidden="true" />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-ink">{inst.display_name || inst.phone_number || t('wa_number')}</p>
+                            <p className="truncate text-sm font-medium text-ink" dir="auto">{inst.display_name || inst.phone_number || t('wa_number')}</p>
                             <p className="text-xs text-muted"><span dir="ltr">{inst.phone_number || '—'}</span> · {inst.instance_type === 'cloud_api' ? 'Cloud API' : 'WhatsApp Web'}</p>
                           </div>
                           <Badge tone={inst.status === 'connected' ? 'success' : inst.status === 'qr_pending' ? 'warning' : 'neutral'}>{INSTANCE_STATUS[inst.status] ? t(INSTANCE_STATUS[inst.status]) : inst.status}</Badge>

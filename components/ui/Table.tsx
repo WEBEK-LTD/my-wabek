@@ -86,6 +86,8 @@ export function TD({ align = 'start', sub, className, children, ...rest }: TDPro
     <td
       className={cn(
         'border-t border-line-soft align-middle text-ink',
+        // A shortened line needs a limit, otherwise a long name pushes the other columns out of view.
+        '[&:has(>.truncate,>div>.truncate,>div>div>.truncate)]:max-w-[12.5rem] sm:[&:has(>.truncate,>div>.truncate,>div>div>.truncate)]:max-w-[20rem]',
         dense ? 'px-3 py-2.5' : 'px-4 py-3.5 sm:px-[22px]',
         align === 'start' && 'text-start', align === 'center' && 'text-center', align === 'end' && 'text-end',
         className,

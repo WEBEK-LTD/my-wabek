@@ -87,7 +87,7 @@ export function ConversationItem({ conv, active, unread, showInboxBadge, onClick
           {showInboxBadge && inbox && (
             <span className="inline-flex max-w-[110px] items-center gap-1 truncate rounded-full border border-line px-2 py-0.5 text-[10.5px] text-muted">
               <DevicePhoneMobileIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{inbox.display_name || inbox.phone_number}</span>
+              <span className="truncate" dir="auto">{inbox.display_name || inbox.phone_number}</span>
             </span>
           )}
           {conv.former_number && (
@@ -189,7 +189,7 @@ export function ConversationList(p: ConversationListProps) {
                   p.selectedInbox === inbox.id ? 'border-transparent bg-[#04282C] text-[#EAF7F5] dark:bg-[#EAF7F5] dark:text-[#04282C]' : 'border-line text-body hover:border-line-strong hover:bg-surface-2')}
               >
                 <DevicePhoneMobileIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{inbox.name}</span>
+                <span className="truncate" dir="auto">{inbox.name}</span>
                 {inbox.unread > 0 && <span className="tabular rounded-full bg-brand-gradient px-1.5 text-[10px] font-bold text-[#04282C]">{inbox.unread}</span>}
               </button>
             ))}

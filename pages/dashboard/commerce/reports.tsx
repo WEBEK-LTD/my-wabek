@@ -83,7 +83,7 @@ export default function ReportsPage() {
                           {(data?.top_products || []).map((p, i) => (
                             <li key={p.id} className="flex items-center gap-3 px-5 py-2.5">
                               <span className="tabular flex h-7 w-7 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold text-muted">{fmtNumber(i + 1)}</span>
-                              <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{p.name}</span>
+                              <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" dir="auto">{p.name}</span>
                               <span className="tabular text-sm text-muted">{t('rp_qty')} {fmtNumber(p.quantity)}</span>
                             </li>
                           ))}

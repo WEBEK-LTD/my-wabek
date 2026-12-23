@@ -183,7 +183,7 @@ export function PublicShell({ business, title, children, wide }: { business?: Pu
                 {name.trim().charAt(0).toUpperCase()}
               </span>
             ) : null}
-            <span className="truncate text-[15px] font-semibold text-ink">{name}</span>
+            <span className="truncate text-[15px] font-semibold text-ink" dir="auto">{name}</span>
           </div>
           <LanguageSwitch />
         </div>

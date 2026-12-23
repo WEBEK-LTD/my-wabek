@@ -71,7 +71,7 @@ export function HealthCard({ n, onChanged }: { n: NumberHealth; onChanged: () =>
             {web ? <DevicePhoneMobileIcon className="h-5 w-5" aria-hidden="true" /> : <CloudIcon className="h-5 w-5" aria-hidden="true" />}
           </span>
           <div className="min-w-0">
-            <h3 className="truncate font-semibold text-ink">{title}</h3>
+            <h3 className="truncate font-semibold text-ink" dir="auto">{title}</h3>
             <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
               {n.phone_number && n.name && <span dir="ltr" className="tabular">{n.phone_number}</span>}
               <span>{web ? 'WhatsApp Web' : 'Cloud API'}</span>

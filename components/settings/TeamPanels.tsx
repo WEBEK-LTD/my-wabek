@@ -268,7 +268,7 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, reviewsErro
                   <div className="flex items-center gap-3">
                     <Avatar name={m.member_name || '?'} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-ink">{m.member_name}</p>
+                      <p className="truncate text-sm font-medium text-ink" dir="auto">{m.member_name}</p>
                       <p className="text-xs text-muted">{t(m.review_count === 1 ? 'reviewCountOne' : 'reviewCountMany', { n: m.review_count })}</p>
                     </div>
                     <span className={cn('text-2xl font-bold tabular', scoreTone(m.avg_score))}>{m.avg_score ?? '—'}</span>
@@ -302,7 +302,7 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, reviewsErro
             <Card key={review.id} className="space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-ink">{review.contacts?.name || review.contacts?.phone || t('unknownContact')}</p>
+                  <p className="truncate font-semibold text-ink" dir="auto">{review.contacts?.name || review.contacts?.phone || t('unknownContact')}</p>
                   <p className="mt-0.5 text-xs text-muted">
                     {msgs(review.message_count)} · {t('reviewVersion', { v: fmtNumber(review.review_version) })}{review.reviewed_at ? ` · ${fmtDate(review.reviewed_at)}` : ''}
                   </p>
@@ -360,7 +360,7 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, reviewsErro
             <Card key={item.id} className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-ink">{item.ai_reviews?.contacts?.name || item.ai_reviews?.contacts?.phone || t('customer')}</p>
+                  <p className="truncate text-sm font-medium text-ink" dir="auto">{item.ai_reviews?.contacts?.name || item.ai_reviews?.contacts?.phone || t('customer')}</p>
                   <p className="text-[11px] text-muted">{item.ai_reviews?.reviewed_at ? fmtDate(item.ai_reviews.reviewed_at) : ''} · {msgs(item.messages_count)}</p>
                 </div>
                 <span className={cn('text-xl font-bold tabular', scoreTone(item.score_overall))}>{hasScore(item.score_overall) ? `${fmtScore(item.score_overall)}/10` : '—'}</span>

@@ -59,7 +59,7 @@ function ContactPicker({ onPick }: { onPick: (c: { id: string; name: string | nu
           {(data || []).length === 0 ? <p className="px-4 py-3 text-sm text-muted">{isFetching ? '…' : t('no_contacts')}</p> : (data || []).map(c => (
             <button key={c.id} type="button" className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-start text-sm hover:bg-surface-3"
               onMouseDown={e => e.preventDefault()} onClick={() => { onPick(c); setQ(''); setOpen(false) }}>
-              <span className="truncate font-medium text-ink">{c.name || '—'}</span>
+              <span className="truncate font-medium text-ink" dir="auto">{c.name || '—'}</span>
               <span className="shrink-0 text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
             </button>
           ))}

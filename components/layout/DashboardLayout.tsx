@@ -398,7 +398,7 @@ function NotificationsMenu({ t, lang, items, unread, onMarkAllRead, onOpenItem }
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold">{txt.title}</span>
+                        <span className="block truncate text-[13px] font-semibold" dir="auto">{txt.title}</span>
                         {txt.body && <span className="block truncate text-xs text-muted">{txt.body}</span>}
                         <span className="mt-0.5 block text-[11px] text-muted">
                           {(() => { try { return formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale }) } catch { return '' } })()}

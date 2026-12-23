@@ -129,7 +129,7 @@ function AppCard({ app, installed, onOpen }: { app: PublicApp; installed: boolea
         <div className="flex items-start gap-3">
           <AppIcon app={app} />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[15px] font-semibold text-ink">{app.name}</h3>
+            <h3 className="truncate text-[15px] font-semibold text-ink" dir="auto">{app.name}</h3>
             {app.partner_name && <p className="truncate text-xs text-muted">{t('by_partner', { name: app.partner_name })}</p>}
           </div>
           {installed && <Badge tone="success" size="sm" icon={CheckCircleIcon}>{t('installed_badge')}</Badge>}
@@ -245,7 +245,7 @@ function AppDetail({ app, onClose, canEdit, installed, everInstalled, myReview, 
 
   return (
     <Modal open onClose={onClose} size="lg" sheetOnMobile footer={footer}
-      title={<span className="flex items-center gap-3"><AppIcon app={app} size="sm" /><span className="min-w-0 truncate">{app.name}</span></span>}
+      title={<span className="flex items-center gap-3"><AppIcon app={app} size="sm" /><span className="min-w-0 truncate" dir="auto">{app.name}</span></span>}
       description={app.partner_name ? t('by_partner', { name: app.partner_name }) : undefined}>
       {step === 'consent' ? (
         <div className="flex flex-col gap-4">

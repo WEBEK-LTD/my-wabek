@@ -25,7 +25,7 @@ export default function HeroIllustration() {
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-chip-ink"><Icon className="h-[18px] w-[18px]" /></span>
         <div className="min-w-0">
-          <p className="truncate text-[15px] font-semibold">{title}</p>
+          <p className="truncate text-[15px] font-semibold" dir="auto">{title}</p>
           {sub && <p className="truncate text-xs text-muted">{sub}</p>}
         </div>
       </div>

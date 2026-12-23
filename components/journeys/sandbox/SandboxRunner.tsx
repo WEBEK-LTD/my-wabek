@@ -155,7 +155,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, savedTe
                 m.dir === 'in' ? 'rounded-ss-sm bg-white text-[#111B21] dark:bg-[#1F2C33] dark:text-[#E9EDEF]' : 'rounded-se-sm bg-[#D9FDD3] text-[#111B21] dark:bg-[#005C4B] dark:text-[#E9EDEF]')}>
                 {m.channel && m.channel !== 'whatsapp' && <p className="mb-0.5 text-2xs font-semibold uppercase tracking-wide opacity-70">{t(`ch_${m.channel}` as 'ch_email')}</p>}
                 <p className="whitespace-pre-wrap break-words" dir="auto">{m.text}</p>
-                <p className="mt-0.5 text-end text-[10px] opacity-60" dir="ltr">{fmtTime(m.at)}</p>
+                <p className="mt-0.5 text-end text-[10px] opacity-60">{fmtTime(m.at)}</p>
               </div>
             </div>
           )
@@ -213,7 +213,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, savedTe
             <div className="flex items-center gap-2">
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 text-2xs font-semibold tabular-nums text-ink">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink" dir="auto">{inputLabel(s.input)}</span>
-              <span className="shrink-0 text-2xs text-muted" dir="ltr">{fmtTime(s.at)}</span>
+              <span className="shrink-0 text-2xs text-muted">{fmtTime(s.at)}</span>
             </div>
             {s.trace.length > 0 && (
               <ul className="mt-2 space-y-1 border-s-2 border-line ps-3">

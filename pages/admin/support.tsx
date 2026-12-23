@@ -250,7 +250,7 @@ export default function AdminSupportPage() {
                         <p dir="auto" className="mt-1 truncate text-sm font-medium text-ink">{t.subject}</p>
                         <div className="mt-1.5 flex items-center gap-2">
                           <Avatar name={t.users?.name || t.users?.email || '?'} size="xs" />
-                          <span className="min-w-0 flex-1 truncate text-xs text-muted">{t.users?.name || t.users?.email}</span>
+                          <span className="min-w-0 flex-1 truncate text-xs text-muted" dir="auto">{t.users?.name || t.users?.email}</span>
                           <span className="shrink-0 text-2xs text-muted">{fmtDate(t.updated_at)}</span>
                         </div>
                       </button>

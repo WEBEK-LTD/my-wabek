@@ -98,7 +98,7 @@ export default function PublishAppsPage() {
                         <AppIcon app={{ icon_url: a.manifest?.icon_url || null, category: a.category }} />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate text-[15px] font-semibold text-ink">{a.name}</span>
+                            <span className="truncate text-[15px] font-semibold text-ink" dir="auto">{a.name}</span>
                             <Badge tone={ST_TONE[a.status]} size="sm" dot>{t(`st_${a.status}`)}</Badge>
                             <Badge tone="neutral" size="sm">{tm(`kind_${a.kind}`)}</Badge>
                           </div>

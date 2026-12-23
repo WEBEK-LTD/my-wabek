@@ -123,7 +123,7 @@ export default function EmailMarketingPage() {
                     { key: 'r', header: t('col_recipients'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-[13px] text-body">{r.stats.total ? fmtNumber(r.stats.total) : '—'}</span> },
                     { key: 'o', header: t('col_opens'), align: 'end', hideBelow: 'md', cell: r => <span className="tabular text-[13px] text-body">{r.stats.sent ? <bdi dir="ltr">{pct(r.stats.opened, r.stats.sent)}%</bdi> : '—'}</span> },
                     { key: 'c', header: t('col_clicks'), align: 'end', hideBelow: 'md', cell: r => <span className="tabular text-[13px] text-body">{r.stats.sent ? <bdi dir="ltr">{pct(r.stats.clicked, r.stats.sent)}%</bdi> : '—'}</span> },
-                    { key: 'd', header: t('col_date'), hideBelow: 'lg', cell: r => <span className="text-[13px] text-muted">{fmtRelative(r.completed_at || r.started_at || r.updated_at)}</span> },
+                    { key: 'd', header: t('col_date'), hideBelow: 'lg', cell: r => <span className="whitespace-nowrap text-[13px] text-muted">{fmtRelative(r.completed_at || r.started_at || r.updated_at)}</span> },
                     { key: 'a', header: <span className="sr-only">{t('actions')}</span>, align: 'end', cell: r => (
                       <div onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                         <Dropdown label={t('actions')} align="end" trigger={<Button size="icon-sm" variant="ghost" icon={EllipsisVerticalIcon} aria-label={`${t('actions')}: ${r.name}`} />}

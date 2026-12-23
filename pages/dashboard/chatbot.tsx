@@ -215,7 +215,7 @@ export default function ChatbotPage() {
                     <div className="flex flex-1 flex-col gap-4 p-5">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <h3 className="truncate font-semibold text-ink">{flow.name}</h3>
+                          <h3 className="truncate font-semibold text-ink" dir="auto">{flow.name}</h3>
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             <Badge tone={flow.is_active ? 'success' : 'neutral'} dot pulse={flow.is_active}>{flow.is_active ? t('active') : t('paused')}</Badge>
                             <Badge tone="brand">{TRIGGER_TYPES[flow.trigger_type] ? t(TRIGGER_TYPES[flow.trigger_type].label) : flow.trigger_type}</Badge>

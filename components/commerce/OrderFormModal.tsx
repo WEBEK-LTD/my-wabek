@@ -163,7 +163,7 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
                     <li key={l.key} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
                       <ProductThumb src={l.image_url} alt="" className="h-10 w-10" />
                       <div className="min-w-[140px] flex-1">
-                        {l.product_id ? <p className="truncate text-sm font-medium text-ink">{l.name}</p> : (
+                        {l.product_id ? <p className="truncate text-sm font-medium text-ink" dir="auto">{l.name}</p> : (
                           <Input size="sm" value={l.name} onChange={e => patch(l.key, { name: e.target.value })} placeholder={t('f_item_name')} aria-label={t('f_item_name')} />
                         )}
                         {l.product_id && <p className="tabular text-xs text-muted">{unit}{unit !== listed && ` · ${t('f_catalog_price', { price: listed })}`}</p>}

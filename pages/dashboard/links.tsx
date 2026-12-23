@@ -239,7 +239,7 @@ export default function LinksPage() {
                     <div className="flex min-w-0 items-center gap-3">
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-chip text-brand-ink"><LinkIcon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-ink">{l.title || t('untitled')}</p>
+                        <p className="truncate font-medium text-ink" dir="auto">{l.title || t('untitled')}</p>
                         <p className="max-w-[280px] truncate text-xs text-muted" dir="ltr">{l.original_url}</p>
                       </div>
                     </div>

@@ -200,7 +200,7 @@ function SubAccountsContent() {
                     <Avatar name={acc.user?.name || acc.user?.email || '?'} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate font-semibold text-ink">{acc.user?.name || '—'}</p>
+                        <p className="truncate font-semibold text-ink" dir="auto">{acc.user?.name || '—'}</p>
                         <Badge tone={active ? 'success' : 'danger'} size="sm" dot>{active ? t('active') : t('inactive')}</Badge>
                         {active && acc.user?.is_verified === false && <Badge tone="warning" size="sm">{t('pendingVerify')}</Badge>}
                       </div>

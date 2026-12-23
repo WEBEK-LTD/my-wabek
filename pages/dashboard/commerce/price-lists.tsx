@@ -130,7 +130,7 @@ function ListModal({ list, onClose, onDelete }: { list: PriceList | 'new' | null
                 {rows.map(x => (
                   <li key={x.id} className="flex items-center gap-3 px-3 py-2">
                     <ProductThumb src={x.image_url} alt="" className="h-9 w-9" />
-                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink">{x.name}</p><p className="tabular text-xs text-muted">{t('pl_catalog_price', { price: money(x.price, x.currency) })}</p></div>
+                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink" dir="auto">{x.name}</p><p className="tabular text-xs text-muted">{t('pl_catalog_price', { price: money(x.price, x.currency) })}</p></div>
                     <Input size="sm" type="number" min={0} step="0.01" wrapperClassName="w-32" value={x.fixed} invalid={noPrice(x)} onChange={e => setRows(xs => xs.map(y => y.id === x.id ? { ...y, fixed: e.target.value } : y))} endAdornment={x.currency} aria-label={x.name} />
                     <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('remove')} onClick={() => setRows(xs => xs.filter(y => y.id !== x.id))} />
                   </li>

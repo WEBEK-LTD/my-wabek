@@ -117,7 +117,7 @@ export function WarmupPanel({ numbers, timezone, canEdit, onChanged }: { numbers
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-chip text-brand-ink"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                   <div className="min-w-0">
-                    <h3 className="truncate font-semibold text-ink">{n.name || n.phone_number}</h3>
+                    <h3 className="truncate font-semibold text-ink" dir="auto">{n.name || n.phone_number}</h3>
                     {n.name && n.phone_number && <p dir="ltr" className="tabular text-xs text-muted text-start">{n.phone_number}</p>}
                   </div>
                 </div>

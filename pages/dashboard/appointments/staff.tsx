@@ -225,7 +225,7 @@ function StaffPage({ o }: { o: SchedulingOverview }) {
                 <span className="rounded-full ring-2 ring-offset-2 ring-offset-surface" style={{ ['--tw-ring-color' as string]: s.color }}><Avatar name={s.name} size="md" /></span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="truncate text-base font-semibold text-ink">{s.name}</h3>
+                    <h3 className="truncate text-base font-semibold text-ink" dir="auto">{s.name}</h3>
                     {!s.is_active && <Badge size="sm" tone="neutral">{t('inactive')}</Badge>}
                   </div>
                   {(s.email || s.phone) && <p className="truncate text-sm text-muted" dir="ltr">{[s.email, s.phone].filter(Boolean).join(' · ')}</p>}

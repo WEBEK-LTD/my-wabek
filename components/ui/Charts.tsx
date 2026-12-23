@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { cn, CHART_COLORS, formatNumber } from './utils'
 import { useT } from '@/lib/i18n-local'
 import uiMessages from '@/locales/ui'
@@ -161,6 +161,17 @@ export function AreaChart({
   const uid = safeId(`area${useId()}`)
   const boxRef = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<number | null>(null)
+  const [boxW, setBoxW] = useState(640)
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setBoxW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // As many dates under the chart as fit beside each other ("25 Dec" and "25 ديسمبر" need different room).
+  const tickW = Math.max(4, ...(labels || []).map(l => l.length)) * 6 + 16
+  const maxTicks = Math.max(2, Math.min(8, Math.floor(boxW / tickW)))
   const W = 1000
   const H = 300
   const n = Math.max(0, ...series.map(s => s.data.length))
@@ -283,10 +294,10 @@ export function AreaChart({
           {labels && labels.length > 0 && (
             <div className="relative mt-2 h-4 text-2xs text-muted" aria-hidden="true">
               {labels.map((l, i) => {
-                const step = Math.ceil(labels.length / 8)
+                const step = Math.ceil(labels.length / maxTicks)
                 if (i % step !== 0 && i !== labels.length - 1) return null
                 // Skip a tick that would collide with the last label.
-                if (i !== labels.length - 1 && labels.length - 1 - i < Math.max(1, step * 0.6)) return null
+                if (i !== labels.length - 1 && ((labels.length - 1 - i) / (labels.length - 1)) * boxW < tickW * (i === 0 ? 2 : 1.5)) return null
                 const left = labels.length <= 1 ? 50 : (i / (labels.length - 1)) * 100
                 return (
                   <span key={i} className={cn('absolute whitespace-nowrap', i === 0 ? '' : i === labels.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: `${left}%` }}>

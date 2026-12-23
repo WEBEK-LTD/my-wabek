@@ -63,7 +63,7 @@ export function OAuthButtons({ providers, redirect, invite }: { providers: (keyo
             {compact ? (
               <>
                 <span className="truncate sm:hidden">{t(label)}</span>
-                <span className="hidden truncate sm:inline">{name}</span>
+                <span className="hidden truncate sm:inline" dir="auto">{name}</span>
               </>
             ) : <span className="truncate">{t(label)}</span>}
           </a>

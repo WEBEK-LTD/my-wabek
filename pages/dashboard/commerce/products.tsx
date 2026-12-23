@@ -156,7 +156,7 @@ export default function ProductsPage() {
                             <div className="flex min-w-0 items-center gap-3">
                               <ProductThumb src={p.image_url} alt="" />
                               <div className="min-w-0">
-                                <p className="truncate font-medium text-ink">{p.name}</p>
+                                <p className="truncate font-medium text-ink" dir="auto">{p.name}</p>
                                 <p className="truncate text-xs text-muted">{p.sku ? <bdi dir="ltr">{p.sku}</bdi> : null}{p.sku && p.category ? ' · ' : ''}{p.category}</p>
                               </div>
                             </div>

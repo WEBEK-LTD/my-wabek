@@ -133,7 +133,7 @@ export function SheetsPanel({ canEdit }: { canEdit: boolean }) {
               columns={[
                 { key: 'name', header: t('col_name'), cell: j => (
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-ink">{j.name}</p>
+                    <p className="truncate font-medium text-ink" dir="auto">{j.name}</p>
                     <p className="truncate text-xs text-muted">{t(`ds_${j.dataset}` as Key)} · {t(`sch_${j.schedule}` as Key)}</p>
                   </div>
                 ) },

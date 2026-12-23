@@ -107,7 +107,7 @@ export function SendProductsModal({ open, onClose, to, contactId, instanceId, on
             {picked.map(p => (
               <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                 <ProductThumb src={p.image_url} alt="" className="h-10 w-10" />
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{p.name}</span><span className="tabular block text-xs text-muted">{money(p.price, p.currency)}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink" dir="auto">{p.name}</span><span className="tabular block text-xs text-muted">{money(p.price, p.currency)}</span></span>
                 <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={tc('remove')} onClick={() => setPicked(xs => xs.filter(x => x.id !== p.id))} />
               </li>
             ))}
