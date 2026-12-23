@@ -21,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       id: p.id, user_id: ctx.ownerId, name: null, scope: 'member', member_id: p.id, metric, period: 'custom',
       period_start: range.from, period_end: range.to, target: 1, currency: null, created_at: '',
     }))
-    const actual = await goalActuals(ctx.db, ctx.ownerId, virtual, tz, money.conv)
+    const actual = await goalActuals(ctx.db, ctx.ownerId, virtual, tz, money)
     const rows = rank(active.map(p => ({ member_id: p.id, name: p.name, role: p.role, value: actual.get(p.id) || 0 })), r => r.value)
     return res.status(200).json({ metric, range, currency: money.currency, rows, me: ctx.personId })
   } catch (e) { return sendError(res, e) }

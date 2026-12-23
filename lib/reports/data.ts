@@ -9,12 +9,11 @@ import {
   pipelineSummary, revenueBy, revenueSeries, round2, sourceKey, stageFunnel, stageVelocity, winSummary,
   type DealRow, type StageChange, type StageRow, type Funnel, type PipelineSummary, type StageVelocity, type WinSummary,
 } from './core/sales'
-import { SENDER_COLUMNS, agentStats, csatBy, typedBy, type MsgRow, type SenderColumns, type SurveyRow } from './core/agents'
+import { csatBy, type AgentStats, type SurveyRow } from './core/agents'
 import { defaultPipeline } from './core/widgets'
-import { accountTz, moneyFor, people, selectAll, soft, type DB, type Person, type ReportSettings, getSettings } from './server'
+import { accountTz, check, moneyFor, people, selectAll, soft, type DB, type Person, type ReportSettings, getSettings } from './server'
 import { toNumber, toBase } from '@/lib/commerce/money'
 import { applyAccess, branchContact, FULL_ACCESS, inScope, type RecordAccess } from '@/lib/governance/scope'
-import { applyBranch } from '@/lib/crm-branches/scope'
 
 export interface Filters { pipeline_id?: string | null; owner_id?: string | null; source?: string | null }
 
@@ -129,17 +128,22 @@ async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: st
   return { total: round2(total), byProduct }
 }
 
-/** Messages of the range. A limited person gets the conversations with the customers they or their teams wrote to, in their branches. */
-async function loadMessages(db: DB, ownerId: string, fromIso: string, toIso: string, access: RecordAccess): Promise<MsgRow[]> {
-  // One day of context before the range so a reply early in the range finds its question.
-  const ctxFrom = new Date(Date.parse(fromIso) - 86400000).toISOString()
-  const rows = await selectAll<SenderColumns & { contact_id: string | null; direction: 'inbound' | 'outbound'; created_at: string }>(
-    applyBranch(db.from('messages').select(branchContact(`contact_id, direction, created_at, ${SENDER_COLUMNS}`, access)).eq('user_id', ownerId)
-      .gte('created_at', ctxFrom).lt('created_at', toIso), access.branches, null, 'contacts.branch_id').order('created_at').order('id'), 80000)
-  const out = rows.map(r => ({ contact_id: r.contact_id, direction: r.direction, created_at: r.created_at, sent_by: typedBy(r) }))
-  if (access.scope.mode === 'all') return out
-  const theirs = new Set(out.filter(m => inScope(access, m.sent_by)).map(m => m.contact_id))
-  return out.filter(m => theirs.has(m.contact_id))
+/**
+ * Replies and response times of the range per person and for the team, counted by the database
+ * (migration 572). A limited person gets the conversations with the customers they or their
+ * teams wrote to, in their branches.
+ */
+async function replyStats(db: DB, ownerId: string, fromIso: string, toIso: string, access: RecordAccess): Promise<{ agents: AgentStats[]; team: NonNullable<SalesReport['team_response']> }> {
+  type Stat = { member_id: string | null; messages_sent: number; conversations: number; replies: number; avg_minutes: number | null; median_minutes: number | null; unanswered: number | null }
+  const rows = (check(await db.rpc('report_reply_stats', {
+    p_user: ownerId, p_from: fromIso, p_to: toIso, p_members: access.scope.mode === 'all' ? null : access.scope.memberIds, p_branches: access.branches,
+  })) || []) as Stat[]
+  const agents = rows.filter(r => r.member_id).map(r => ({
+    member_id: r.member_id!, messages_sent: Number(r.messages_sent), conversations: Number(r.conversations), replies: Number(r.replies),
+    avg_response_min: r.avg_minutes, median_response_min: r.median_minutes,
+  }))
+  const all = rows.find(r => !r.member_id)
+  return { agents, team: { avg_response_min: all?.avg_minutes ?? null, median_response_min: all?.median_minutes ?? null, answered: Number(all?.replies || 0), unanswered: Number(all?.unanswered || 0) } }
 }
 
 async function taskCounts(db: DB, ownerId: string, f: Filters, access: RecordAccess): Promise<{ open: number; overdue: number }> {
@@ -233,11 +237,10 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
   report.by_product = Array.from(orders.byProduct.entries()).map(([key, p]) => ({ key, name: p.name, quantity: p.quantity, value: round2(p.value) }))
     .sort((a, b) => b.value - a.value).slice(0, 50)
 
-  const [msgs, surveys] = await Promise.all([
-    loadMessages(db, ownerId, cur.fromIso, cur.toIso, access),
+  const [a, surveys] = await Promise.all([
+    replyStats(db, ownerId, cur.fromIso, cur.toIso, access),
     selectAll<SurveyRow>(applyAccess(db.from('helpdesk_surveys').select(branchContact('kind, score, agent_id, status', access)).eq('user_id', ownerId).gte('sent_at', cur.fromIso).lt('sent_at', cur.toIso).order('sent_at').order('id'), access, 'survey'), 20000),
   ])
-  const a = agentStats(msgs, Date.parse(cur.fromIso), Date.parse(cur.toIso))
   const cs = csatBy(surveys)
   const wonBy = new Map((report.by_owner || []).map(b => [b.key, b]))
   const ids = memberId ? new Set([memberId])

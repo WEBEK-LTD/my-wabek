@@ -18,6 +18,7 @@ const tables: Record<string, Row[]> = {
     { id: OWNER, email: 'owner@example.com', name: 'Owner', role: 'user', is_active: true, sub_account_of: null, token_version: 0, plan_id: 'biz', timezone: 'Asia/Riyadh' },
   ],
   team_members: [SARA, OMAR].map((id, i) => ({ id: randomUUID(), owner_id: OWNER, user_id: id, name: ['Sara', 'Omar'][i], email: null, role: 'agent', status: 'active' })),
+  sales_goals: [], report_dashboards: [], report_subscriptions: [],
   report_settings: [], commerce_settings: [], system_settings: [], crm_deals: [], commission_payouts: [],
   commission_plans: [{ id: randomUUID(), user_id: OWNER, name: 'Tiers', kind: 'tiered', rules: { mode: 'marginal', tiers: [{ from: 0, rate: 2 }, { from: 10000, rate: 5 }] }, member_ids: [], is_active: true, created_at: '2026-01-01T00:00:00Z' }],
 }
@@ -108,4 +109,17 @@ test('open deals of a tier plan never give back a part that was paid', () => {
   assert.equal(open(6000, 6000), 540) // 12,000 × 5% − 6,000 × 1%
   assert.equal(open(1000, 6000), 10)
   assert.equal(computeStatement({ ...plan, rules: { mode: 'flat', tiers: [{ from: 0, rate: 5 }, { from: 10000, rate: 1 }] } }, [{ id: 'n', title: '', closed_at: null, value: 6000 }], [{ id: 'o', title: '', closed_at: null, value: 6000, commission: 300, detail: '' }]).open.commission, 0)
+})
+
+test('somebody who left keeps their statement for the months they sold in', async () => {
+  const LEFT = randomUUID(), STRANGER = randomUUID()
+  tables.users.push({ id: LEFT, name: 'Lina', email: 'lina@example.com', is_active: true, sub_account_of: null }, { id: STRANGER, name: 'Stranger', email: 's@example.com', is_active: true, sub_account_of: null })
+  deal(LEFT, 'last one', '2026-11-20T09:00:00Z', 1000)
+  const names = (s: { members: { name: string; active: boolean }[] }) => s.members.filter(m => !m.active).map(m => m.name)
+  assert.deepEqual(names(await read(OMAR)), ['Lina'])
+  assert.deepEqual(names(await read(OMAR, { from: '2026-10-01', to: '2026-10-31' })), [])
+  assert.deepEqual(names(await read(LEFT, { from: '2026-10-01', to: '2026-10-31' })), ['Lina'], 'the open one stays in the list')
+  assert.equal((await pay(LEFT, 20)).status, 201)
+  assert.equal((await call(statement, 'GET', { member_id: STRANGER, ...NOVEMBER })).status, 404)
+  assert.equal((await pay(STRANGER)).status, 400)
 })

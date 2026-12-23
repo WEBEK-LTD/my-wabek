@@ -15,8 +15,10 @@ export interface ProductRule { product_id: string | null; name: string; rate?: n
 export interface CommissionRules { rate?: number; mode?: 'marginal' | 'flat'; tiers?: Tier[]; products?: ProductRule[] }
 export interface CommissionPlan { id: string; name: string; kind: CommissionKind; rules: CommissionRules; member_ids: string[]; is_active: boolean }
 
-const pct = (v: unknown): number | null => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 1000) / 1000 : null }
-const money = (v: unknown): number | null => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 1e12 ? round2(n) : null }
+/** Nothing entered is not zero. */
+const num = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN)
+const pct = (v: unknown): number | null => { const n = num(v); return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 1000) / 1000 : null }
+const money = (v: unknown): number | null => { const n = num(v); return Number.isFinite(n) && n >= 0 && n <= 1e12 ? round2(n) : null }
 
 /** Clean rules for a kind; returns an error code when unusable. */
 export function sanitizeRules(kind: unknown, raw: unknown): { ok: true; kind: CommissionKind; rules: CommissionRules } | { ok: false; error: string } {
@@ -52,6 +54,7 @@ export function sanitizeRules(kind: unknown, raw: unknown): { ok: true; kind: Co
       if (pr === null && fx === null) return { ok: false, error: 'invalid_product' }
       products.push({ product_id: typeof o.product_id === 'string' && o.product_id ? o.product_id.slice(0, 64) : null, name, ...(fx !== null ? { fixed: fx } : { rate: pr }) })
     }
+    if (!products.length) return { ok: false, error: 'invalid_product' }
     return { ok: true, kind, rules: { rate, products } }
   }
   return { ok: false, error: 'invalid_kind' }

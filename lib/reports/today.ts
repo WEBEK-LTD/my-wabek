@@ -3,9 +3,8 @@
 import { addDays, localDay, rangeBounds } from './core/dates'
 import { isStalled, suggestActions, type PersonDay, type Suggestion } from './core/brief'
 import { goalProgress } from './core/goals'
-import { goalActuals, loadGoals } from './goals-server'
-import { people, selectAll, soft, type DB, type Person, type ReportSettings } from './server'
-import type { Converter } from './core/sales'
+import { goalActuals, goalMoney, loadGoals } from './goals-server'
+import { check, people, selectAll, type DB, type Money, type Person, type ReportSettings } from './server'
 
 const OPEN_APPT = ['pending_payment', 'pending', 'confirmed']
 
@@ -20,7 +19,7 @@ export interface TeamDay {
  * Counts for every active person of the account on `day` (local) in `tz`.
  * `only` limits the work to one person (an agent's own brief).
  */
-export async function teamDay(db: DB, ownerId: string, s: ReportSettings, tz: string, conv: Converter, now = new Date(), only?: string): Promise<TeamDay> {
+export async function teamDay(db: DB, ownerId: string, s: ReportSettings, tz: string, money: Pick<Money, 'currency' | 'conv' | 'to'>, now = new Date(), only?: string): Promise<TeamDay> {
   const day = localDay(now, tz)
   const { fromIso, toIso } = rangeBounds({ from: day, to: day }, tz)
   const active = (await people(db, ownerId)).filter(p => p.active)
@@ -33,18 +32,19 @@ export async function teamDay(db: DB, ownerId: string, s: ReportSettings, tz: st
   const map = new Map(team.map(p => [p.id, blank(p)]))
   if (!ids.length) return { day, people: [], unassigned_waiting: 0, suggestions: [] }
 
-  const [tasks, staff, appts, hot, deals, convs] = await Promise.all([
+  const since = new Date(now.getTime() - 7 * 86400000).toISOString(), before = new Date(now.getTime() - s.unanswered_after_min * 60000).toISOString()
+  const [tasks, staff, appts, hot, deals, waiting] = await Promise.all([
     selectAll<{ assignee_id: string | null; created_by: string | null; due_at: string | null }>(
-      db.from('crm_tasks').select('assignee_id, created_by, due_at').eq('user_id', ownerId).eq('status', 'open').lt('due_at', toIso), 20000),
+      db.from('crm_tasks').select('assignee_id, created_by, due_at').eq('user_id', ownerId).eq('status', 'open').lt('due_at', toIso).order('id'), 20000),
     selectAll<{ id: string; member_user_id: string | null }>(db.from('appointment_staff').select('id, member_user_id').eq('user_id', ownerId).order('id'), 2000),
     selectAll<{ staff_id: string | null }>(db.from('appointments').select('staff_id').eq('user_id', ownerId)
       .in('status', OPEN_APPT).gte('starts_at', fromIso).lt('starts_at', toIso).order('id'), 5000),
     selectAll<{ owner_id: string | null }>(db.from('contacts').select('owner_id').eq('user_id', ownerId).gte('lead_score', s.hot_lead_score)
-      .neq('lifecycle_stage', 'customer').in('owner_id', ids), 20000),
+      .neq('lifecycle_stage', 'customer').in('owner_id', ids).order('id'), 20000),
     selectAll<{ owner_member_id: string | null; expected_close_date: string | null; stage_changed_at: string | null }>(
-      db.from('crm_deals').select('owner_member_id, expected_close_date, stage_changed_at').eq('user_id', ownerId).eq('status', 'open'), 50000),
-    selectAll<{ contact_id: string; assigned_to: string | null; instance_id: string | null }>(
-      db.from('conversation_assignments').select('contact_id, assigned_to, instance_id').eq('owner_id', ownerId).in('status', ['open', 'pending']), 5000),
+      db.from('crm_deals').select('owner_member_id, expected_close_date, stage_changed_at').eq('user_id', ownerId).eq('status', 'open').order('id'), 50000),
+    // Open conversations whose last message, of the last 7 days, is from the customer and older than the waiting time (migration 572).
+    db.rpc('conversations_waiting', { p_owner: ownerId, p_since: since, p_before: before }).then(r => (check(r) || []) as { assigned_to: string | null; waiting: number }[]),
   ])
 
   for (const t of tasks) {
@@ -69,33 +69,21 @@ export async function teamDay(db: DB, ownerId: string, s: ReportSettings, tz: st
     if (isStalled(days, null)) p.deals_stalled++
   }
 
-  // Waiting for a reply: the newest message of an open conversation is inbound and older than the threshold.
+  // Nobody answers a conversation that is given to a person who left or is suspended: it waits like one without a name.
   let unassigned = 0
-  const contactIds = Array.from(new Set(convs.map(c => c.contact_id)))
-  const lastBy = new Map<string, { direction: string; created_at: string }>()
-  const since = new Date(now.getTime() - 7 * 86400000).toISOString()
-  for (let i = 0; i < contactIds.length; i += 300) {
-    const rows = soft(await db.from('messages').select('contact_id, direction, created_at').eq('user_id', ownerId)
-      .in('contact_id', contactIds.slice(i, i + 300)).gte('created_at', since).order('created_at', { ascending: false }).limit(3000),
-    [] as { contact_id: string; direction: string; created_at: string }[])
-    for (const r of rows) if (!lastBy.has(r.contact_id)) lastBy.set(r.contact_id, r)
-  }
-  const limit = now.getTime() - s.unanswered_after_min * 60000
-  for (const c of convs) {
-    const last = lastBy.get(c.contact_id)
-    if (!last || last.direction !== 'inbound' || Date.parse(last.created_at) > limit) continue
-    const p = c.assigned_to ? map.get(c.assigned_to) : null
-    if (p) p.unanswered++
-    else if (!c.assigned_to) unassigned++
+  for (const w of waiting) {
+    const p = map.get(w.assigned_to || '')
+    if (p) p.unanswered = Number(w.waiting)
+    else if (!active.some(x => x.id === w.assigned_to)) unassigned += Number(w.waiting)
   }
 
   // Goal pace (the person's running member goals; the weakest one).
   const goals = (await loadGoals(db, ownerId)).filter(g => g.scope === 'member' && g.member_id && map.has(g.member_id) && g.period_start <= day && g.period_end >= day)
   if (goals.length) {
-    const actual = await goalActuals(db, ownerId, goals, tz, conv)
+    const actual = await goalActuals(db, ownerId, goals, tz, money)
     for (const g of goals) {
       const p = map.get(g.member_id!)!
-      const pr = goalProgress(actual.get(g.id) || 0, Number(g.target), g.period_start, g.period_end, day)
+      const pr = goalProgress(actual.get(g.id) || 0, goalMoney(g, money).target, g.period_start, g.period_end, day)
       const gap = pr.expected_pct - pr.pct
       if (p.goal_pct === null || p.goal_pct === undefined || gap > (p.goal_expected_pct! - p.goal_pct)) {
         p.goal_pct = pr.pct; p.goal_expected_pct = pr.expected_pct; p.goal_days_left = pr.days_left

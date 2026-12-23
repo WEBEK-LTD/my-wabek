@@ -11,11 +11,12 @@ import { teamAudience } from '@/lib/team-recipients'
 import { recordAccessById } from '@/lib/governance/scope'
 import { dueNow, weeklyPeriod } from './core/schedule'
 import { teamTotals } from './core/brief'
-import { accountTz, getSettings, moneyFor, reportsAccess, type DB, type ReportSettings } from './server'
+import { accountTz, getSettings, moneyFor, reportsAccess, selectAll, type DB, type ReportSettings } from './server'
 import { weeklySummary, weeklyValues, weeklyWhatsApp, type WeeklySummary } from './weekly'
 import { teamDay, type TeamDay } from './today'
 import { asLang, fmtNum, suggestionText, tr, type Lang } from './texts'
 import { logDelivery, sendBell, sendMail, sendPush, sendWhatsApp, type Channel, type ChannelResult } from './send'
+import { failureText } from './core/failures'
 
 export interface SubRow {
   id: string; user_id: string; member_id: string; kind: 'weekly' | 'brief'; enabled: boolean; channels: string[]
@@ -31,18 +32,20 @@ export async function runReportJobs(now = new Date()): Promise<{ checked: number
   const db = supabaseAdmin()
   const out = { checked: 0, sent: 0, skipped: 0, errors: 0 }
   const started = Date.now()
-  const { data, error } = await db.from('report_subscriptions').select('*').eq('enabled', true).limit(5000)
-  if (error) { console.error('[reports] subscriptions:', error.message); return out }
+  // Those who waited longest come first, so that a run that ends early does not always leave out the same accounts.
+  const all = await selectAll<SubRow>(db.from('report_subscriptions').select('*').eq('enabled', true).order('last_sent_at', { nullsFirst: true }).order('id'), 100000)
+    .catch(e => { console.error('[reports] subscriptions:', (e as Error)?.message); return [] as SubRow[] })
   const byOwner = new Map<string, SubRow[]>()
-  for (const s of (data || []) as SubRow[]) { const a = byOwner.get(s.user_id); if (a) a.push(s); else byOwner.set(s.user_id, [s]) }
+  for (const s of all) { const a = byOwner.get(s.user_id); if (a) a.push(s); else byOwner.set(s.user_id, [s]) }
 
   for (const [ownerId, subs] of Array.from(byOwner.entries())) {
     if (Date.now() - started > BUDGET_MS) break
     try {
-      const tz = await accountTz(db, ownerId)
-      const due = subs.map(s => ({ s, d: dueNow(s, now, tz) })).filter(x => x.d.due)
+      const zone = subs.some(s => !s.timezone) ? await accountTz(db, ownerId) : undefined
+      const due = subs.map(s => ({ s, d: dueNow(s, now, zone) })).filter(x => x.d.due)
       out.checked += subs.length
       if (!due.length) continue
+      const tz = zone || await accountTz(db, ownerId)
       const suspended = await isAccountSuspended(ownerId)
       const access = await reportsAccess(ownerId)
       const settings = await getSettings(db, ownerId)
@@ -64,6 +67,12 @@ export async function runReportJobs(now = new Date()): Promise<{ checked: number
           continue
         }
         const lang = asLang(s.language || person.language)
+        // Taken before the first channel sends: a run that is cut off after that must not send a second one.
+        const take = async () => {
+          const { data } = await db.from('report_subscriptions').update({ last_period_key: d.periodKey, updated_at: new Date().toISOString() })
+            .eq('id', s.id).or(`last_period_key.is.null,last_period_key.neq.${d.periodKey}`).select('id')
+          return !!data?.length
+        }
         let results: Partial<Record<Channel, ChannelResult>>
         if (s.kind === 'weekly') {
           cache.weekly ||= new Map()
@@ -72,23 +81,24 @@ export async function runReportJobs(now = new Date()): Promise<{ checked: number
           const records = await recordAccessById(ownerId, s.member_id)
           const key = `${period.from}${records.limited ? s.member_id : ''}`
           if (!cache.weekly.has(key)) cache.weekly.set(key, await weeklySummary(db, ownerId, period, now, records))
+          if (!(await take())) continue
           results = await deliverWeekly(db, ownerId, s, person, lang, settings, cache.weekly.get(key)!, d.periodKey)
         } else {
           if (!cache.day) {
             const money = await moneyFor(db, ownerId, settings)
-            cache.day = await teamDay(db, ownerId, settings, tz, money.conv, now)
+            cache.day = await teamDay(db, ownerId, settings, tz, money, now)
           }
           const manager = isOwner || (await isAdmin(db, ownerId, s.member_id))
+          if (!(await take())) continue
           results = await deliverBrief(db, ownerId, s, person, lang, settings, cache.day, manager, d.periodKey)
         }
-        const failed = Object.values(results).filter(r => r?.status === 'failed')
-        const firstErr = Object.entries(results).find(([, r]) => r?.status !== 'sent' && r?.error)
+        const got = Object.values(results).map(r => r!.status)
         await db.from('report_subscriptions').update({
-          last_period_key: d.periodKey, last_sent_at: new Date().toISOString(),
-          last_error: firstErr ? `${firstErr[0]}:${firstErr[1]!.error}`.slice(0, 300) : null, updated_at: new Date().toISOString(),
+          ...(got.includes('sent') ? { last_sent_at: new Date().toISOString() } : {}), last_error: failureText(results), updated_at: new Date().toISOString(),
         }).eq('id', s.id)
-        if (failed.length) out.errors++
-        else out.sent++
+        if (got.includes('failed')) out.errors++
+        else if (got.includes('sent')) out.sent++
+        else out.skipped++
       }
     } catch (e) {
       out.errors++

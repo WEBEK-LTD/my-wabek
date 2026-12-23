@@ -23,7 +23,7 @@ export async function weeklySummary(db: DB, ownerId: string, range: { from: stri
   const leads = await applyAccess(db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).gte('created_at', fromIso).lt('created_at', toIso), access, 'contact')
   const top = [...(r.agents || [])].sort((a, b) => b.revenue - a.revenue || b.deals_won - a.deals_won || b.conversations - a.conversations)
     .find(a => a.revenue > 0 || a.conversations > 0) || null
-  const today = await teamDay(db, ownerId, settings, tz, money.conv, now)
+  const today = await teamDay(db, ownerId, settings, tz, money, now)
   const sum = (k: 'unanswered' | 'tasks_overdue' | 'deals_overdue' | 'deals_stalled') => today.people.filter(p => inScope(access, p.member_id)).reduce((s, p) => s + (p[k] || 0), 0)
   return {
     from: range.from, to: range.to, currency: r.currency,

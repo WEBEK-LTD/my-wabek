@@ -15,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const settings = await getSettings(ctx.db, ctx.ownerId)
     const [tz, money] = await Promise.all([accountTz(ctx.db, ctx.ownerId), moneyFor(ctx.db, ctx.ownerId, settings)])
     const manager = isManager(ctx)
-    const day = await teamDay(ctx.db, ctx.ownerId, settings, tz, money.conv, new Date(), manager ? undefined : ctx.personId)
+    const day = await teamDay(ctx.db, ctx.ownerId, settings, tz, money, new Date(), manager ? undefined : ctx.personId)
     const me = day.people.find(p => p.member_id === ctx.personId) || null
     return res.status(200).json({
       day: day.day, timezone: tz, me, manager,

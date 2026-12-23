@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { NextApiHandler } from 'next'
 import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest'
 import { dayKeyInTz } from '../../lib/tz-dates'
-import { agentStats, typedBy } from '../../lib/reports/core/agents'
+import { agentStats, typedBy } from './reply-stats'
 
 const OWNER = randomUUID(), SARA = randomUUID(), OMAR = randomUUID()
 const user = (id: string, p: Row = {}) => ({ id, email: `${id.slice(0, 8)}@example.com`, name: null, role: 'user', is_active: true, sub_account_of: null, token_version: 0, plan_id: 'biz', timezone: 'UTC', ...p })

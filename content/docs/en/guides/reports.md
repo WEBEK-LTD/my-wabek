@@ -128,7 +128,11 @@ Order sales and Revenue by product always cover the whole account.
 | **Who can see it: Everyone with access to reports** | Shared with the team |
 | **Default dashboard for** | Owner, Admin, Agent and/or Viewer open this dashboard first. Shared dashboards only; one dashboard per role |
 
-The creator can edit a dashboard. The owner and admins can also edit shared dashboards and choose the default dashboard per role. Everyone else sees shared dashboards as view only. When no default is set for your role, your own first dashboard opens.
+The creator can edit a dashboard. The owner and admins can also edit shared dashboards and choose the default dashboard per role; only the creator can make a shared dashboard private again. Everyone else sees shared dashboards as view only. When no default is set for your role, your own first dashboard opens.
+
+Every dashboard counts toward your plan's limit, private ones too. The owner and admins see the private dashboards of others at the end of the page (name, creator and date only): they can delete them to free up space, not open them.
+
+After a change to a smaller plan, widgets that need the advanced reports stay on the dashboard, locked, and come back with the plan.
 
 ## 3. Weekly report
 
@@ -140,11 +144,11 @@ Every week, a summary of the previous full week (Monday to Sunday):
 Each person subscribes for themselves in **Report settings**:
 
 1. Under **My summaries → Weekly report**, turn on **Send it to me**.
-2. Choose the day and the time (default: Monday at 08:00, in your own time zone) and the language (default: your profile language; Arabic, English, French or Turkish).
+2. Choose the day and the time (default: Monday at 08:00), your time zone and the language (default: your profile language; Arabic, English, French or Turkish).
 3. Choose the channels: **In the app (bell)**, **Email**, **WhatsApp to my number** and/or **Mobile push** (WABEK mobile app).
 4. For WhatsApp, enter **your own** WhatsApp number in international format, then click **Save**.
 
-**Preview last week** shows the email and WhatsApp versions built from last week's numbers, without sending anything. Under each subscription you see when it was last sent and why the last attempt failed, if it did.
+**Preview last week** shows the email and WhatsApp versions built from last week's numbers, without sending anything. Under each subscription you see when it was last sent and, for each channel that did not get it, why: for example no phone signed in to the app, or no approved template outside the 24-hour window.
 
 The weekly report is available to the account owner and to members with access to the reports section. If the hour is missed, the report is still sent later the same day, never twice.
 
@@ -238,7 +242,9 @@ A goal is for **one member** or the **whole team**, on one measure:
 | Messages sent | Messages a person sent from the inbox |
 | Conversations | Different customers a person replied to |
 
-Deals count for their owner (deals without an owner count for the account owner). The period is this week, month, quarter or year, or custom dates (up to a year).
+A revenue goal keeps the currency it was set in. If you change the report currency later, the target is converted for the comparison. Without an exchange rate between the two, the goal stays in its own currency and counts only the deals in it; the card says so.
+
+Only replies a person typed count as messages and conversations, not automatic texts. Deals count for their owner (deals without an owner count for the account owner). The period is this week, month, quarter or year, or custom dates (up to a year).
 
 Each goal shows the progress in %, the share **expected by today** (the part of the period already passed), the projected result and its pace: **Reached**, **Ahead** (10 points or more above the expected share), **On track** (within 10 points), **Behind**, **Missed** or **Not started**. The team brief warns about a member who is 20 points or more behind.
 
@@ -261,7 +267,7 @@ Example with the tiers "from 0: 2%" and "from 10,000: 5%" and 15,000 won in the 
 
 For **per product**, the newest accepted quote of the deal is used, and names are compared ignoring case and extra spaces.
 
-The **statement** lists a member's won deals of a calendar month (this month or last month, in the account's time zone) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. Every member can see their own statement.
+The **statement** lists a member's won deals of a calendar month (this month or last month, in the account's time zone) with the rule and the commission of each, the total and the effective rate. Deals in a currency without an exchange rate are left out, and a notice counts them. Every member can see their own statement. People who left the team or are suspended stay in the list, marked as inactive, for the months in which they won deals or were paid.
 
 The owner or an admin clicks **Mark as paid** to record a payout of the deals that are still open (and can undo it). A deal is paid once: deals won after a payout stay under **Still to pay** and go into the next payout, and paid deals keep the numbers they were paid with. With tiers, the open deals earn what the month's total earns on top of the part already paid.
 

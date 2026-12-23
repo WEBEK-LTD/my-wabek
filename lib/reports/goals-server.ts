@@ -2,8 +2,7 @@
 import { rangeBounds } from './core/dates'
 import { computeStatement, planFor, sanitizeRules, type CommissionLine, type CommissionPlan, type Statement, type StatementLine } from './core/commission'
 import type { Converter } from './core/sales'
-import { check, isUuid, people, selectAll, soft, str, type DB } from './server'
-import { TYPED_REPLY } from '@/lib/ai-review-core'
+import { check, isUuid, people, selectAll, soft, str, type DB, type Money, type Person } from './server'
 import { toNumber } from '@/lib/commerce/money'
 
 export interface GoalRow {
@@ -18,30 +17,45 @@ export async function loadGoals(db: DB, ownerId: string): Promise<GoalRow[]> {
 }
 
 /**
+ * What a goal is measured in. A revenue target keeps the currency it was set in and is
+ * compared in the report currency; without a rate for it (`no_rate`) the goal stays in its
+ * own currency and counts the deals of that currency.
+ */
+export function goalMoney(g: Pick<GoalRow, 'metric' | 'target' | 'currency'>, money: Pick<Money, 'currency' | 'conv' | 'to'>): { target: number; currency: string; conv: Converter; no_rate: boolean } {
+  const target = Number(g.target)
+  const same = g.metric !== 'revenue' || !g.currency || g.currency === money.currency
+  const converted = same ? target : money.conv(target, g.currency!)
+  if (converted !== null) return { target: converted, currency: money.currency, conv: money.conv, no_rate: false }
+  return { target, currency: g.currency!, conv: money.to(g.currency!), no_rate: true }
+}
+
+/**
  * Actual value of each goal over its own period:
  *   revenue / deals_won → won deals closed in the period (deal owner for member goals)
  *   new_leads           → deals created in the period (deal owner)
  *   messages_sent       → replies a person typed (messages.meta.sent_by, no automatic texts)
  *   conversations       → distinct customers a person replied to
  */
-export async function goalActuals(db: DB, ownerId: string, goals: GoalRow[], tz: string, conv: Converter): Promise<Map<string, number>> {
+export async function goalActuals(db: DB, ownerId: string, goals: GoalRow[], tz: string, money: Pick<Money, 'currency' | 'conv' | 'to'>): Promise<Map<string, number>> {
   const out = new Map<string, number>()
   if (!goals.length) return out
   const bounds = new Map(goals.map(g => [g.id, rangeBounds({ from: g.period_start, to: g.period_end }, tz)]))
   const minFrom = Array.from(bounds.values()).reduce((m, b) => (b.fromIso < m ? b.fromIso : m), '9999')
-  const maxTo = Array.from(bounds.values()).reduce((m, b) => (b.toIso > m ? b.toIso : m), '0000')
 
   const needDeals = goals.some(g => ['revenue', 'deals_won', 'new_leads'].includes(g.metric))
-  const needMsgs = goals.some(g => ['messages_sent', 'conversations'].includes(g.metric))
   const deals = needDeals ? await selectAll<{ status: string; value: number; currency: string; owner_member_id: string | null; created_at: string; closed_at: string | null }>(
     db.from('crm_deals').select('status, value, currency, owner_member_id, created_at, closed_at').eq('user_id', ownerId)
       .or(`created_at.gte.${minFrom},closed_at.gte.${minFrom}`).order('id'), 50000) : []
-  const msgs = needMsgs ? await selectAll<{ contact_id: string | null; created_at: string; sent_by: string | null }>(
-    db.from('messages').select('contact_id, created_at, sent_by:meta->>sent_by').eq('user_id', ownerId).eq('direction', 'outbound')
-      .gte('created_at', minFrom).lt('created_at', maxTo).not('meta->>sent_by', 'is', null).or(TYPED_REPLY).order('created_at').order('id'), 100000) : []
+  // Replies and customers per period and person (member_id null = everybody), counted by migration 572.
+  const key = (b: { fromIso: string; toIso: string }) => `${b.fromIso}|${b.toIso}`
+  const periods = Array.from(new Set(goals.filter(g => g.metric === 'messages_sent' || g.metric === 'conversations').map(g => key(bounds.get(g.id)!))))
+  const replies = new Map((periods.length ? await selectAll<{ period: number; member_id: string | null; messages: number; conversations: number }>(
+    db.rpc('report_typed_replies', { p_user: ownerId, p_from: periods.map(p => p.split('|')[0]), p_to: periods.map(p => p.split('|')[1]) }).order('period').order('member_id')) : [])
+    .map(r => [`${periods[r.period - 1]}|${r.member_id || ''}`, r]))
 
   for (const g of goals) {
     const b = bounds.get(g.id)!
+    const { conv } = goalMoney(g, money)
     const mine = (who: string | null) => g.scope === 'team' || (who || ownerId) === g.member_id
     let v = 0
     if (g.metric === 'revenue' || g.metric === 'deals_won') {
@@ -52,13 +66,8 @@ export async function goalActuals(db: DB, ownerId: string, goals: GoalRow[], tz:
     } else if (g.metric === 'new_leads') {
       for (const d of deals) if (d.created_at >= b.fromIso && d.created_at < b.toIso && mine(d.owner_member_id)) v++
     } else {
-      const seen = new Set<string>()
-      for (const m of msgs) {
-        if (m.created_at < b.fromIso || m.created_at >= b.toIso || !m.sent_by || !mine(m.sent_by)) continue
-        if (g.metric === 'messages_sent') v++
-        else if (m.contact_id) seen.add(m.contact_id)
-      }
-      if (g.metric === 'conversations') v = seen.size
+      const r = replies.get(`${key(b)}|${g.scope === 'team' ? '' : g.member_id}`)
+      v = Number((g.metric === 'messages_sent' ? r?.messages : r?.conversations) || 0)
     }
     out.set(g.id, Math.round(v * 100) / 100)
   }
@@ -80,6 +89,37 @@ export interface MemberStatement extends Statement {
   paid_elsewhere: number
   /** Payouts with a deal of this period, oldest first. */
   payouts: PayoutRow[]
+}
+
+/**
+ * The people whose statement of the range can be opened: the team, and whoever is not
+ * active or no longer in it but has won deals or a payout in the range. `also`: the person
+ * whose statement is open; they stay in the list for a month without anything.
+ */
+export async function statementPeople(db: DB, ownerId: string, range: { from: string; to: string }, tz: string, also: string): Promise<Person[]> {
+  const team = await people(db, ownerId)
+  const { fromIso, toIso } = rangeBounds(range, tz)
+  const [deals, payouts] = await Promise.all([
+    selectAll<{ owner_member_id: string }>(db.from('crm_deals').select('owner_member_id').eq('user_id', ownerId).eq('status', 'won')
+      .gte('closed_at', fromIso).lt('closed_at', toIso).not('owner_member_id', 'is', null).order('id'), 20000),
+    selectAll<{ member_id: string }>(db.from('commission_payouts').select('member_id').eq('user_id', ownerId)
+      .lte('period_start', range.to).gte('period_end', range.from).order('id'), 5000),
+  ])
+  const inRange = new Set([also, ...deals.map(d => d.owner_member_id), ...payouts.map(p => p.member_id)])
+  const gone = Array.from(inRange).filter(id => !team.some(p => p.id === id))
+  const names = gone.length ? soft(await db.from('users').select('id, name, email').in('id', gone.slice(0, 200)), [] as { id: string; name: string | null; email: string | null }[]) : []
+  return [
+    ...team.filter(p => p.active || inRange.has(p.id)),
+    ...names.map(u => ({ id: u.id, name: u.name || u.email || '—', email: u.email, role: 'agent' as const, active: false })),
+  ]
+}
+
+/** Is this person of the team, or was: they own deals here or were paid by it. */
+export async function inAccount(db: DB, ownerId: string, id: string): Promise<boolean> {
+  if ((await people(db, ownerId)).some(p => p.id === id)) return true
+  const had = await Promise.all((['crm_deals', 'commission_payouts'] as const).map(async t =>
+    check(await db.from(t).select('id').eq('user_id', ownerId).eq(t === 'crm_deals' ? 'owner_member_id' : 'member_id', id).limit(1))?.length))
+  return had.some(Boolean)
 }
 
 /**

@@ -8,17 +8,18 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Badge, Button, Card, Checkbox, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, Skeleton, Switch, Tabs, cn } from '@/components/ui'
-import { ErrorCard, FilterSelect, errorCode, useFilterNames, useSourceLabel } from '@/components/reports/shared'
+import { Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, Skeleton, Switch, Tabs, cn } from '@/components/ui'
+import { ErrorCard, FilterSelect, SectionNote, errorCode, useFilterNames, useSourceLabel } from '@/components/reports/shared'
 import { ROW_PX, ROWS, SPAN, WidgetBody } from '@/components/reports/WidgetView'
 import { useT } from '@/lib/i18n-local'
+import { useLeaveGuard } from '@/hooks/useLeaveGuard'
 import messages from '@/locales/dashboard/reports/dashboards'
 import common from '@/locales/dashboard/reports/common'
-import { DASHBOARD_ROLES, FILTER_KEYS, METRICS, WIDTHS, defaultPipeline, defaultSize, filtersFor, fitFilters, metricDef, moveItem, type MetricKey, type Viz, type Widget } from '@/lib/reports/core/widgets'
+import { DASHBOARD_ROLES, FILTER_KEYS, MAX_WIDGETS, METRICS, WIDTHS, defaultPipeline, defaultSize, filtersFor, fitFilters, metricDef, moveItem, type MetricKey, type Viz, type Widget } from '@/lib/reports/core/widgets'
 import type { WidgetResult } from '@/lib/reports/widget-data'
 
 interface Dash { id: string; name: string; description: string | null; visibility: 'private' | 'team'; default_roles: string[]; widgets: Widget[]; mine: boolean; can_edit: boolean }
-interface ListResp { dashboards: Dash[]; default_id: string | null; role: string; limits: { max: number; used: number }; advanced: boolean; can_manage_roles: boolean }
+interface ListResp { dashboards: Dash[]; default_id: string | null; role: string; limits: { max: number; used: number }; others_private: { id: string; name: string; creator: string | null; created_at: string }[]; advanced: boolean; can_manage_roles: boolean }
 interface Opts { pipelines: { id: string; name: string; is_default: boolean }[]; members: { id: string; name: string }[]; sources: string[] }
 
 const PRESETS = ['7d', '30d', '90d', 'mtd', 'last_month', 'qtd', 'ytd', '12m'] as const
@@ -133,9 +134,9 @@ function DashModal({ open, onClose, dash, canRoles, onSaved }: { open: boolean; 
               tabs={[{ id: 'starter', label: t('f_tpl_starter') }, { id: 'blank', label: t('f_tpl_blank') }]} />
           </Field>
         )}
-        <Field label={t('f_visibility')}>
+        <Field label={t('f_visibility')} hint={dash && !dash.mine ? t('f_vis_only_creator') : undefined}>
           <Select value={f.visibility} onChange={e => setF(s => ({ ...s, visibility: e.target.value as 'private' | 'team' }))}
-            options={[{ value: 'private', label: t('f_vis_private') }, { value: 'team', label: t('f_vis_team') }]} />
+            options={[...(!dash || dash.mine ? [{ value: 'private', label: t('f_vis_private') }] : []), { value: 'team', label: t('f_vis_team') }]} />
         </Field>
         {canRoles && f.visibility === 'team' && (
           <fieldset>
@@ -157,7 +158,7 @@ function DashModal({ open, onClose, dash, canRoles, onSaved }: { open: boolean; 
 /* ── Page ─────────────────────────────────────────────────────────────────── */
 
 export default function DashboardsPage() {
-  const { t, fmtNumber } = useT(messages)
+  const { t, fmtNumber, fmtDate } = useT(messages)
   const { t: tc } = useT(common)
   const sourceLabel = useSourceLabel()
   const qc = useQueryClient()
@@ -174,7 +175,7 @@ export default function DashboardsPage() {
   const [draft, setDraft] = useState<Widget[] | null>(null)
   const [widgetModal, setWidgetModal] = useState<{ open: boolean; index: number | null }>({ open: false, index: null })
   const [dashModal, setDashModal] = useState<{ open: boolean; dash: Dash | null }>({ open: false, dash: null })
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   useEffect(() => { setEditing(false); setDraft(null) }, [current?.id])
 
@@ -189,8 +190,8 @@ export default function DashboardsPage() {
     onSuccess: () => { qc.invalidateQueries('report-dashboards'); setEditing(false); setDraft(null); toast.success(t('layout_saved')) },
     onError: () => void toast.error(tc('save_failed')),
   })
-  const remove = useMutation(() => axios.delete(`/api/reports/dashboards/${current!.id}`), {
-    onSuccess: () => { qc.invalidateQueries('report-dashboards'); setSelected(null); setConfirmDelete(false); toast.success(t('deleted')) },
+  const remove = useMutation((id: string) => axios.delete(`/api/reports/dashboards/${id}`), {
+    onSuccess: (_, id) => { qc.invalidateQueries('report-dashboards'); if (id === current?.id) setSelected(null); setConfirmDelete(null); toast.success(t('deleted')) },
     onError: () => void toast.error(tc('action_failed')),
   })
 
@@ -212,6 +213,11 @@ export default function DashboardsPage() {
     if (!editing) setEditing(true)
     setWidgetModal({ open: false, index: null })
   }
+  // Another dashboard is only opened once the changes of this one are saved or discarded.
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(current?.widgets || [])
+  useLeaveGuard(dirty, t('leave_unsaved'))
+  const full = widgets.length >= MAX_WIDGETS
+  const others = list.data?.others_private || []
   const limits = list.data?.limits
   const atLimit = !!limits && limits.max >= 0 && limits.used >= limits.max
   const roleNames = (rs: string[]) => rs.map(r => tc(`role_${r}` as 'role_owner')).join(', ')
@@ -240,17 +246,19 @@ export default function DashboardsPage() {
             <Button icon={PlusIcon} variant={dashboards.length ? 'secondary' : 'primary'} disabled={atLimit} onClick={() => setDashModal({ open: true, dash: null })}>{t('new')}</Button>
           ) : undefined} />
 
+        {atLimit && canWrite && <SectionNote>{t('limit_reached')} {others.length > 0 ? t('limit_others', { n: fmtNumber(others.length) }) : list.data?.can_manage_roles ? t('limit_free') : t('limit_ask')}</SectionNote>}
+
         {list.isError ? <ErrorCard error={list.error} onRetry={() => list.refetch()} /> : list.isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-36 rounded-panel" />)}</div>
         ) : !dashboards.length ? (
           <EmptyState variant="card" icon={Squares2X2Icon} title={t('empty_title')} description={t('empty_desc')}
-            action={canWrite ? <Button icon={PlusIcon} onClick={() => setDashModal({ open: true, dash: null })}>{t('create_first')}</Button> : undefined} />
+            action={canWrite && !atLimit ? <Button icon={PlusIcon} onClick={() => setDashModal({ open: true, dash: null })}>{t('create_first')}</Button> : undefined} />
         ) : current && (
           <>
             <Card padding="sm" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
               <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-                <Field label={t('picker')} srOnlyLabel className="sm:w-72">
-                  <Select value={current.id} onChange={e => setSelected(e.target.value)} options={dashboards.map(d => ({ value: d.id, label: d.name }))} />
+                <Field label={t('picker')} srOnlyLabel className="sm:w-72" hint={dirty ? t('picker_locked') : undefined}>
+                  <Select value={current.id} disabled={dirty} onChange={e => setSelected(e.target.value)} options={dashboards.map(d => ({ value: d.id, label: d.name }))} />
                 </Field>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                   <Badge tone={current.visibility === 'team' ? 'brand' : 'neutral'} icon={current.visibility === 'team' ? UserGroupIcon : LockClosedIcon}>{current.visibility === 'team' ? t('shared') : t('private')}</Badge>
@@ -263,20 +271,21 @@ export default function DashboardsPage() {
                   {editing ? (
                     <>
                       <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft(null) }}>{t('discard')}</Button>
-                      <Button size="sm" variant="secondary" icon={PlusIcon} onClick={() => setWidgetModal({ open: true, index: null })}>{t('add_widget')}</Button>
+                      <Button size="sm" variant="secondary" icon={PlusIcon} disabled={full} onClick={() => setWidgetModal({ open: true, index: null })}>{t('add_widget')}</Button>
                       <Button size="sm" loading={saveLayout.isLoading} onClick={() => saveLayout.mutate()} disabled={!draft}>{t('done')}</Button>
                     </>
                   ) : (
                     <>
                       <Button size="sm" variant="secondary" icon={PencilSquareIcon} onClick={() => { setDraft(current.widgets); setEditing(true) }}>{t('edit_layout')}</Button>
                       <Button size="sm" variant="ghost" icon={Cog6ToothIcon} aria-label={t('settings')} onClick={() => setDashModal({ open: true, dash: current })} />
-                      <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={t('delete')} onClick={() => setConfirmDelete(true)} />
+                      <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={t('delete')} onClick={() => setConfirmDelete(current)} />
                     </>
                   )}
                 </div>
               )}
             </Card>
 
+            {editing && full && <p className="-mt-3 text-xs text-muted">{t('widgets_full', { max: fmtNumber(MAX_WIDGETS) })}</p>}
             {current.description && <p className="-mt-2 text-sm text-muted">{current.description}</p>}
 
             {!widgets.length ? (
@@ -332,14 +341,31 @@ export default function DashboardsPage() {
             )}
           </>
         )}
+
+        {others.length > 0 && canWrite && (
+          <Card padding="none">
+            <CardHeader title={t('others_title')} subtitle={t('others_desc')} icon={LockClosedIcon} />
+            <ul className="divide-y divide-line-soft">
+              {others.map(d => (
+                <li key={d.id} className="flex items-center gap-3 px-5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-ink">{d.name}</p>
+                    <p className="text-xs text-muted">{d.creator || t('others_gone')} · {fmtDate(d.created_at)}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={`${t('delete')}: ${d.name}`} onClick={() => setConfirmDelete(d)} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
       </div>
 
       <WidgetModal open={widgetModal.open} onClose={() => setWidgetModal({ open: false, index: null })} advanced={advanced} opts={optsData}
         initial={widgetModal.index !== null ? widgets[widgetModal.index] : null} onSave={saveWidget} />
       <DashModal open={dashModal.open} dash={dashModal.dash} canRoles={!!list.data?.can_manage_roles} onClose={() => setDashModal({ open: false, dash: null })}
         onSaved={d => { qc.invalidateQueries('report-dashboards'); setSelected(d.id) }} />
-      <ConfirmDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => remove.mutate()} loading={remove.isLoading} destructive
-        title={t('delete_title')} description={t('delete_desc', { name: current?.name || '' })} confirmLabel={tc('delete')} />
+      <ConfirmDialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} onConfirm={() => { if (confirmDelete) remove.mutate(confirmDelete.id) }} loading={remove.isLoading} destructive
+        title={t('delete_title')} description={t('delete_desc', { name: confirmDelete?.name || '' })} confirmLabel={tc('delete')} />
     </DashboardLayout>
   )
 }

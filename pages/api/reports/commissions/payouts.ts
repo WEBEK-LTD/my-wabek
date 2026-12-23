@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { allow, accountTz, check, getSettings, isManager, isUuid, moneyFor, people, requireReports, sendError, str } from '@/lib/reports/server'
-import { memberStatement } from '@/lib/reports/goals-server'
+import { allow, accountTz, check, getSettings, isManager, isUuid, moneyFor, requireReports, sendError, str } from '@/lib/reports/server'
+import { inAccount, memberStatement } from '@/lib/reports/goals-server'
 import { isDay } from '@/lib/reports/core/dates'
 
 /**
@@ -27,7 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const b = (req.body || {}) as Record<string, unknown>
     if (!isUuid(b.member_id) || !isDay(b.from) || !isDay(b.to) || b.to < b.from) return res.status(400).json({ error: 'Invalid payout', code: 'invalid_payout' })
-    if (!(await people(ctx.db, ctx.ownerId)).some(p => p.id === b.member_id)) return res.status(400).json({ error: 'Invalid payout', code: 'invalid_member' })
+    if (!(await inAccount(ctx.db, ctx.ownerId, b.member_id))) return res.status(400).json({ error: 'Invalid payout', code: 'invalid_member' })
     const tz = await accountTz(ctx.db, ctx.ownerId)
     const money = await moneyFor(ctx.db, ctx.ownerId, await getSettings(ctx.db, ctx.ownerId))
     const st = await memberStatement(ctx.db, ctx.ownerId, b.member_id, { from: b.from, to: b.to }, tz, money.conv)

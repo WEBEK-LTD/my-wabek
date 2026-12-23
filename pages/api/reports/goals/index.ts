@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { allow, accountTz, check, getSettings, moneyFor, people, requireReports, sendError } from '@/lib/reports/server'
-import { goalActuals, loadGoals } from '@/lib/reports/goals-server'
+import { goalActuals, goalMoney, loadGoals } from '@/lib/reports/goals-server'
 import { goalProgress, sanitizeGoal } from '@/lib/reports/core/goals'
 import { localDay } from '@/lib/reports/core/dates'
 import { qs } from '@/lib/reports/api'
@@ -31,15 +31,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const goals = all.filter(g => which === 'all' || (which === 'past' ? g.period_end < today : g.period_end >= today)).slice(0, 300)
     const settings = await getSettings(ctx.db, ctx.ownerId)
     const [money, team] = await Promise.all([moneyFor(ctx.db, ctx.ownerId, settings), people(ctx.db, ctx.ownerId)])
-    const actual = await goalActuals(ctx.db, ctx.ownerId, goals, tz, money.conv)
+    const actual = await goalActuals(ctx.db, ctx.ownerId, goals, tz, money)
     const nameOf = new Map(team.map(p => [p.id, p.name]))
     return res.status(200).json({
       today, currency: money.currency,
       members: team.filter(p => p.active).map(p => ({ id: p.id, name: p.name })),
-      goals: goals.map(g => ({
-        ...g, target: Number(g.target), member_name: g.member_id ? nameOf.get(g.member_id) || '—' : null,
-        progress: goalProgress(actual.get(g.id) || 0, Number(g.target), g.period_start, g.period_end, today),
-      })),
+      goals: goals.map(g => {
+        const m = goalMoney(g, money)
+        return {
+          // target and currency: what the progress is counted in; set_target and set_currency: as entered.
+          ...g, target: m.target, currency: g.metric === 'revenue' ? m.currency : null, set_target: Number(g.target), set_currency: g.currency, no_rate: m.no_rate,
+          member_name: g.member_id ? nameOf.get(g.member_id) || '—' : null,
+          progress: goalProgress(actual.get(g.id) || 0, m.target, g.period_start, g.period_end, today),
+        }
+      }),
     })
   } catch (e) { return sendError(res, e) }
 }

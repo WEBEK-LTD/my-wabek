@@ -8,6 +8,7 @@ import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest
 import { METRICS, fitFilters, ignoredFilters, sanitizeWidgets, starterWidgets, type Widget } from '../../lib/reports/core/widgets'
 import { sectionCsv } from '../../lib/reports/export'
 import type { Filters, SalesReport } from '../../lib/reports/data'
+import { replyRpc } from './reply-stats'
 
 const OWNER = randomUUID(), SARA = randomUUID(), OMAR = randomUUID()
 const SALES = randomUUID(), SUPPORT = randomUUID()
@@ -55,7 +56,7 @@ let report: (filters: Filters) => Promise<SalesReport>
 let widgets: (ws: Row[], advanced?: boolean) => Promise<Record<string, any>> // eslint-disable-line @typescript-eslint/no-explicit-any
 
 before(async () => {
-  db = await startFakeDb(tables)
+  db = await startFakeDb(tables, { rpc: { report_reply_stats: a => replyRpc(tables.messages, a) } })
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
   process.env.JWT_SECRET = 'reports-test-secret-0123456789abcdef'
