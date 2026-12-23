@@ -1,6 +1,6 @@
 // Shared building blocks of the CRM automation pages: data hooks, access,
 // error text, plan lock, weekly hours editor, people pickers, delays.
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import { LockClosedIcon, SparklesIcon, CheckIcon } from '@heroicons/react/24/outline'
@@ -86,17 +86,27 @@ export function fmtDelay(minutes: number, t: (k: AutoKey, v?: Record<string, str
   return [d ? t('days_n', { n: d }) : '', h ? t('hours_n', { n: h }) : '', mi ? t('minutes_n', { n: mi }) : ''].filter(Boolean).join(' ')
 }
 
+const DELAY_UNIT = { m: 1, h: 60, d: 1440 }
+type DelayUnit = keyof typeof DELAY_UNIT
+const delayUnit = (minutes: number): DelayUnit => (minutes && minutes % 1440 === 0 ? 'd' : minutes && minutes % 60 === 0 ? 'h' : 'm')
+
 /** Number + unit editor for a delay stored in minutes. */
 export function DelayInput({ minutes, onChange, disabled, label, allowZero = true }: { minutes: number; onChange: (m: number) => void; disabled?: boolean; label: string; allowZero?: boolean }) {
   const { t } = useAutoT()
-  const unit = minutes && minutes % 1440 === 0 ? 'd' : minutes && minutes % 60 === 0 ? 'h' : 'm'
-  const factor = unit === 'd' ? 1440 : unit === 'h' ? 60 : 1
+  // The unit stays as chosen while the number changes: a field emptied to type "3" days is 0 minutes for a moment.
+  const [chosen, setChosen] = useState<DelayUnit | null>(null)
+  const unit = chosen && (minutes * 100) % DELAY_UNIT[chosen] === 0 ? chosen : delayUnit(minutes)
+  const amount = minutes / DELAY_UNIT[unit]
+  const change = (n: number, u: DelayUnit) => {
+    setChosen(u)
+    onChange(Math.max(0, Math.min(525600, Math.round(n * DELAY_UNIT[u]))) || (allowZero ? 0 : DELAY_UNIT[u]))
+  }
   return (
     <div className="flex items-center gap-2">
-      <div className="w-24"><Input size="sm" type="number" dir="ltr" min={allowZero ? 0 : 1} max={525600} value={minutes / factor} disabled={disabled} aria-label={label}
-        onChange={e => onChange(Math.max(allowZero ? 0 : 1, Math.min(525600, Math.round((Number(e.target.value) || 0) * factor))))} /></div>
+      <div className="w-24"><Input size="sm" type="number" dir="ltr" min={allowZero ? 0 : 1} max={525600 / DELAY_UNIT[unit]} step="any" value={amount} disabled={disabled} aria-label={label}
+        onChange={e => change(Number(e.target.value) || 0, unit)} /></div>
       <div className="w-32"><Select size="sm" value={unit} disabled={disabled} aria-label={label}
-        onChange={e => { const f = e.target.value === 'd' ? 1440 : e.target.value === 'h' ? 60 : 1; onChange(Math.max(allowZero ? 0 : 1, Math.round((minutes / factor) * f))) }}
+        onChange={e => change(amount, e.target.value as DelayUnit)}
         options={[{ value: 'm', label: t('unit_minutes') }, { value: 'h', label: t('unit_hours') }, { value: 'd', label: t('unit_days') }]} /></div>
     </div>
   )

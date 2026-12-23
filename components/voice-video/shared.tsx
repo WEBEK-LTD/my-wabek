@@ -124,7 +124,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-muted">{label}</span>
       <div className="flex gap-2">
-        <Input readOnly value={value} dir="ltr" size="sm" className="font-mono text-xs" wrapperClassName="min-w-0 flex-1" onFocus={e => e.currentTarget.select()} />
+        <Input readOnly value={value} aria-label={label} dir="ltr" size="sm" className="font-mono text-xs" wrapperClassName="min-w-0 flex-1" onFocus={e => e.currentTarget.select()} />
         <Button size="sm" variant="secondary" icon={ClipboardDocumentIcon} onClick={copy}>{copied ? t('copied') : t('copy')}</Button>
       </div>
     </div>

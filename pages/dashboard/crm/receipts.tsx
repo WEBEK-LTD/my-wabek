@@ -195,7 +195,7 @@ function SettingsTab({ canEdit }: { canEdit: boolean }) {
         <SettingsBlock title={t('s_auto')} icon={AdjustmentsHorizontalIcon}>
           <Switch checked={s.auto_mark_paid} onChange={v => up({ auto_mark_paid: v })} label={t('s_auto_mark')} description={t('s_auto_mark_desc')} />
           <Field label={t('s_threshold', { n: fmtNumber(Math.round(s.auto_threshold * 100)) })} hint={t('s_threshold_hint')}>
-            <input type="range" min={80} max={100} step={1} value={Math.round(s.auto_threshold * 100)} disabled={!s.auto_mark_paid || !canEdit}
+            <input type="range" aria-label={t('s_threshold', { n: fmtNumber(Math.round(s.auto_threshold * 100)) })} min={80} max={100} step={1} value={Math.round(s.auto_threshold * 100)} disabled={!s.auto_mark_paid || !canEdit}
               onChange={e => up({ auto_threshold: Number(e.target.value) / 100 })} className="w-full accent-[rgb(18,181,190)]" />
           </Field>
         </SettingsBlock>

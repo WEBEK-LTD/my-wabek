@@ -198,7 +198,7 @@ function InviteModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         <div className="flex flex-col gap-3">
           <p className="text-sm text-body">{result.emailed ? t('i_emailed') : t('i_not_emailed')}</p>
           <p className="text-sm text-muted">{t('i_link')}</p>
-          <Input dir="ltr" readOnly value={result.url}
+          <Input dir="ltr" readOnly aria-label={t('i_link')} value={result.url}
             endAdornment={<button type="button" onClick={copy} className="rounded-md p-1 text-muted hover:text-ink" aria-label={tc('copy')}><ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" /></button>} />
         </div>
       ) : (

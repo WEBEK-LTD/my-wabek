@@ -163,7 +163,7 @@ function SettingsForm({ o }: { o: SchedulingOverview }) {
         {f.allow_customer_cancel && (
           <div className="flex flex-wrap items-center gap-2 text-sm text-body">
             <span>{t('cancel_notice')}</span>
-            <Select size="sm" className="w-auto" value={String(f.cancel_notice_min)} disabled={ro} onChange={e => set('cancel_notice_min', Number(e.target.value))}
+            <Select size="sm" className="w-auto" aria-label={t('cancel_notice')} value={String(f.cancel_notice_min)} disabled={ro} onChange={e => set('cancel_notice_min', Number(e.target.value))}
               options={Array.from(new Set([0, 60, 120, 240, 720, 1440, 2880, Number(f.cancel_notice_min)])).sort((a, b) => a - b).map(n => ({ value: String(n), label: n === 0 ? t('none_opt') : t('hours_opt', { n: n / 60 }) }))} />
             <span>{t('cancel_notice_hint')}</span>
           </div>

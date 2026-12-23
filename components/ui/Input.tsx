@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react'
+import React, { forwardRef, useEffect, useRef, useState } from 'react'
 import { Switch as HSwitch } from '@headlessui/react'
 import { CheckIcon, ChevronDownIcon } from '@heroicons/react/20/solid'
 import { cn } from './utils'
@@ -44,6 +44,33 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
 }
 
 /**
+ * A number field shows what is being typed until it loses the focus. The pages turn every keystroke into a number,
+ * often one between a minimum and a maximum; shown at once, 50 could not be typed where 10 is the minimum ("5" became
+ * "10", then "100") and an emptied field filled itself again.
+ */
+function useTypedNumber<T extends React.InputHTMLAttributes<HTMLInputElement>>(props: T): T {
+  const { type, value, onChange, onBlur, onWheel } = props
+  const [typed, setTyped] = useState<string | null>(null)
+  const typing = useRef(false)
+  const last = useRef(value)
+  useEffect(() => {
+    // Changed by something else than typing, such as a reset of the form.
+    if (last.current !== value && !typing.current) setTyped(null)
+    last.current = value
+    typing.current = false
+  })
+  if (type !== 'number' || value === undefined) return props
+  return {
+    ...props,
+    value: typed ?? (Number.isNaN(value) ? '' : String(value ?? '')),
+    onChange: e => { typing.current = true; setTyped(e.target.value); onChange?.(e) },
+    onBlur: e => { setTyped(null); onBlur?.(e) },
+    // Scrolling the page with the mouse over the field must not change the number.
+    onWheel: e => { e.currentTarget.blur(); onWheel?.(e) },
+  }
+}
+
+/**
  * Input — text field. Inside <Field> it picks up id / aria wiring automatically.
  *
  *   <Input placeholder="name@company.com" type="email" />
@@ -53,7 +80,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   { size = 'md', icon: Icon, startAdornment, endAdornment, wrapperClassName, className, ...props },
   ref,
 ) {
-  const { isInvalid, controlProps } = useFieldControlProps(props)
+  const { isInvalid, controlProps } = useFieldControlProps(useTypedNumber(props))
   const hasStart = !!Icon || startAdornment !== undefined
   const hasEnd = endAdornment !== undefined
   const { outer, inner } = splitClasses(className)
