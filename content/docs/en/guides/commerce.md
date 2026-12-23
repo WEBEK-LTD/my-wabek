@@ -49,7 +49,7 @@ On the order page, **Request payment** sends a payment link, a Fawry code or tra
 
 ## 5. Recurring orders and alerts
 
-**Recurring orders** repeat a delivery every few days, weeks or months. The customer gets a reminder before each delivery and the order is created on the day. They can reply **PAUSE** or **RESUME** (also إيقاف / استئناف).
+**Recurring orders** repeat a delivery every few days, weeks or months. The customer gets a reminder before each delivery and the order is created on the day. They can reply **PAUSE** to put the whole recurring order on hold until they reply **RESUME** (in Arabic: تأجيل / استئناف). The words إيقاف and إلغاء also pause the order while a reminder is waiting for an answer; at any other time they [unsubscribe the customer](/docs/security/consent-opt-out).
 
 Customers can reply **NOTIFY &lt;code&gt;** when a product is out of stock, or **PRICE &lt;code&gt;** to hear about a price drop; they get a WhatsApp message when it happens. Waiting customers are listed in **Products → Customer alerts**.
 

@@ -4,8 +4,8 @@
  * Authenticated replacement for the old anon-key Supabase Realtime
  * subscription in the live chat. Returns the owner's messages created after
  * the cursor (with a small overlap so late-committing rows are not missed —
- * clients de-duplicate by id), restricted to the inboxes the acting team
- * member may see.
+ * clients de-duplicate by id) and those that arrived late or were edited since
+ * (meta.updated_at), restricted to the inboxes the acting team member may see.
  *
  * Call without `after` to obtain an initial server-side cursor.
  */
@@ -66,19 +66,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // New rows after the cursor (these advance the cursor) + rows that landed
-  // just before it (late commits; re-sent, de-duplicated client-side).
-  const [fresh, late] = await Promise.all([
+  // just before it (late commits; re-sent, de-duplicated client-side) + rows
+  // that keep the time they were written although they changed now.
+  const [fresh, late, changed] = await Promise.all([
     base().gt('created_at', afterIso).order('created_at', { ascending: true }).limit(MAX_ROWS),
     base().gt('created_at', since).lte('created_at', afterIso).order('created_at', { ascending: true }).limit(100),
+    // Many at once when a number was offline for hours. Same order as the index (416).
+    base().gt('meta->>updated_at', since).order('meta->>updated_at', { ascending: true }).limit(1000),
   ])
   if (fresh.error || late.error) {
     console.error('[inbox/updates] error:', fresh.error?.message || late.error?.message)
     return res.status(500).json({ error: 'Failed to load updates' })
   }
+  if (changed.error) console.error('[inbox/updates] changed rows not loaded:', changed.error.message)
 
   const freshRows = fresh.data || []
-  const messages = [...(late.data || []), ...freshRows]
-  const cursor = freshRows.length ? freshRows[freshRows.length - 1].created_at : afterIso
+  const changedRows = changed.data || []
+  const messages = [...new Map([...(late.data || []), ...freshRows, ...changedRows].map(m => [m.id, m])).values()]
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+  // Changed rows move the cursor too, but never past new rows that did not fit into this answer.
+  const marks: string[] = [...freshRows.slice(-1).map(m => m.created_at), ...(freshRows.length < MAX_ROWS ? changedRows.map(m => m.meta.updated_at) : [])]
+  const cursor = marks.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a), afterIso)
 
   return res.status(200).json({ messages, cursor, statuses })
 }

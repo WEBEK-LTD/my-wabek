@@ -36,7 +36,7 @@ import { customerText } from './texts'
 import { channelTargetOf, CHANNEL_AGENT_ACTIONS, messageScopeColumn } from '@/lib/channels/bot-target'
 import { activeGoal, clearGoal, cleanGoal, setGoal } from './goals'
 import { channelInstance, type ChannelBotTarget } from '@/lib/channels/bot-target'
-import { isPlaceholderPhone, type Channel } from '@/lib/channels/types'
+import { isPlaceholderPhone, waAddress, type Channel } from '@/lib/channels/types'
 
 export interface AgentConfig {
   id: string; user_id: string; instance_id: string; enabled: boolean; review_mode: ReviewMode
@@ -551,7 +551,7 @@ export async function startAgentForContact(p: {
       })
       return { ok: true, sent: false, pendingReview: true, channel: ch, runId, messageId: null }
     }
-    const sent = await sendAiText({ userId: p.ownerId, instance, to: String(c.phone).replace(/\D/g, ''), text: reply, contactId: c.id })
+    const sent = await sendAiText({ userId: p.ownerId, instance, to: waAddress(c.phone), text: reply, contactId: c.id })
     await log(db, [{ ...base, kind: 'reply', status: sent.ok ? 'done' : 'failed', reply_text: reply, payload: meta, result: { message_id: sent.messageId }, confidence: decision.confidence, error: sent.error || null }])
     if (!sent.ok) return { ok: false, reason: 'send_failed', error: sent.error }
     await incrementAiUsage(p.ownerId, aiSettings.id, aiSettings.replies_this_month)

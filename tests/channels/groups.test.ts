@@ -72,6 +72,7 @@ test('group inbound payload parsing', () => {
   assert.equal(p!.senderJid, '971501234567@s.whatsapp.net')
   assert.equal(p!.at, '2026-01-01T00:00:00.000Z')
   assert.equal(parseGroupInbound({ from: '971501234567', text: 'x' }), null)
+  assert.equal(parseGroupInbound({ from: '120363042345678901@g.us', type: 'text', text: '' }), null) // a reaction or a deleted message
   const unknownType = parseGroupInbound({ from: '120363042345678901@g.us', type: 'poll', caption: 'cap' })!
   assert.equal(unknownType.type, 'text')
   assert.equal(unknownType.text, 'cap')

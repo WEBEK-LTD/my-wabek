@@ -23,6 +23,13 @@ If you have more than one number, each number has its own inbox. Pick the number
 
 > **Note:** On Cloud API numbers, if the customer is outside the 24-hour window, free text is not sent and you see "Outside 24h window — customer must message first". Wait for the customer to message you, or reach them with an approved template. See [24-hour window](/docs/getting-started/messaging-window).
 
+## What appears in a conversation
+
+- Texts, photos, voice notes, files and locations appear as messages. A shared contact card or a poll appears as a short text, and the bots leave it to your team.
+- Reactions, deleted messages, votes in a poll and missed calls add no message, and no bot answers them.
+- When a customer edits a message, the new text replaces the old one and the message is marked **Edited**.
+- **Hidden number:** WhatsApp can hide a customer's phone number. You can read and answer the chat as usual, but campaigns leave this contact out, because there is no number to send to. When WhatsApp shares the number, WABEK adds it to the contact by itself.
+
 ## Organizing conversations
 
 | Property | Values |

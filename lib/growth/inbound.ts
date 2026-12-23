@@ -27,7 +27,7 @@ export async function handleGrowthInbound(p: { userId: string; instance: Record<
   if (typeof p.text !== 'string' || !p.text.trim()) return false
   const text = p.text.trim()
   const phone = digits(p.from)
-  if (phone.length < 7 || phone.length > 15) return false // groups / @lid JIDs are not customers we can key by phone
+  if (p.from.includes('@') || phone.length < 7 || phone.length > 15) return false // groups / @lid JIDs are not customers we can key by phone
   const cmd = parseLoyaltyCommand(text)
   const maybeReferral = !cmd && text.length <= 300 && REFERRAL_CODE_RE.test(text)
   if (!cmd && !maybeReferral) return false

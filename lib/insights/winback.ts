@@ -3,6 +3,7 @@
 // sender and its send log auto_campaign_sends) — nothing is rebuilt here.
 // One manual win-back per customer per day (unique campaign/phone/period).
 import { supabaseAdmin } from '@/lib/supabase'
+import { isHiddenNumber } from '@/lib/channels/types'
 import { DEFAULT_CONFIG, sanitizeConfig } from '@/lib/growth/auto-config'
 import { digits } from '@/lib/growth/core/loyalty-core'
 import { firstName, renderTemplate } from '@/lib/growth/core/text'
@@ -37,7 +38,7 @@ export async function sendWinBack(ownerId: string, contactIds: string[], now = n
   const period = `manual:${now.toISOString().slice(0, 10)}`
   const out: WinBackResult[] = []
   for (const c of (contacts || []) as Array<{ id: string; phone: string; name: string | null; variables: Record<string, unknown> | null; opted_out: boolean; is_blocked: boolean }>) {
-    const phone = digits(c.phone)
+    const phone = isHiddenNumber(c.phone) ? '' : digits(c.phone)
     if (c.opted_out || c.is_blocked || phone.length < 7) { out.push({ contact_id: c.id, status: 'skipped', code: c.opted_out ? 'opted_out' : c.is_blocked ? 'blocked' : 'invalid_phone' }); continue }
     const { data: claim, error: claimErr } = await db.from('auto_campaign_sends').insert({
       user_id: ownerId, campaign_id: campaign.id, contact_id: c.id, phone, period_key: period, status: 'sending',

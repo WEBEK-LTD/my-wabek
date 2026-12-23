@@ -90,12 +90,17 @@ export interface CampaignContactFilter {
   operator?: 'AND' | 'OR'
 }
 
-export function applyCampaignFilter<Q>(query: Q, filter: CampaignContactFilter | null | undefined): Q {
-  let q: any = query
+function applyAudience(query: any, filter: CampaignContactFilter | null | undefined): any {
+  let q = query
   const f = filter || {}
   if (Array.isArray(f.tags) && f.tags.length) q = f.tag_operator === 'all' ? q.contains('tags', f.tags) : q.overlaps('tags', f.tags)
   if (Array.isArray(f.conditions) && f.conditions.length) q = applySegmentConditions(q, f.conditions, f.operator || 'AND')
   return q
+}
+
+/** The audience without contacts whose number WhatsApp hides ("…@lid" instead of a phone): they can only be answered. */
+export function applyCampaignFilter<Q>(query: Q, filter: CampaignContactFilter | null | undefined): Q {
+  return applyAudience(query, filter).not('phone', 'like', '%@%')
 }
 
 /**
@@ -108,6 +113,16 @@ export async function countCampaignAudience(userId: string, filter: CampaignCont
       .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false),
     filter)
   const { count, error } = await query
+  if (error) throw new Error(error.message)
+  return count || 0
+}
+
+/** Contacts of this audience that a campaign leaves out because WhatsApp hides their number. */
+export async function countHiddenNumbers(userId: string, filter: CampaignContactFilter): Promise<number> {
+  const { count, error } = await applyAudience(
+    supabaseAdmin().from('contacts').select('id', { count: 'exact', head: true })
+      .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false).like('phone', '%@lid'),
+    filter)
   if (error) throw new Error(error.message)
   return count || 0
 }

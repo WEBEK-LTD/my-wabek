@@ -9,8 +9,8 @@
 // the account's bots / AI (./bots.ts; all off unless the account turns them on
 // in channel_accounts.bot_settings). SMS: a STOP / START keyword also updates
 // the contact's subscription and is confirmed once (./sms-compliance).
-// Email: every kept attachment is re-hosted (./email-attachments limits) and
-// listed in messages.meta.attachments; the first one is also media_url.
+// Every kept attachment is re-hosted and listed in messages.meta.attachments;
+// the first one is also media_url. Email has its own limits (./email-attachments).
 import { randomBytes } from 'crypto'
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -23,6 +23,7 @@ import { mergePlan, type MergeableContact } from '@/lib/crm/core'
 import { markConversationRead } from '@/lib/inbox-unread'
 import { contentMatchesMime, sanitizeDisplayFilename, uploadMediaBuffer } from '@/lib/media-storage'
 import { safeFetch } from '@/lib/security'
+import { withTimeout } from '@/lib/raw-body'
 import { appBaseUrl } from '@/lib/email'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { sendEmail, openConfig, type EmailProviderConfig } from './email-transport'
@@ -127,8 +128,8 @@ async function insertContact(db: DB, acc: ChannelAccount, fields: { phone: strin
   return (data as ContactRow | null) || null
 }
 
-/** Folds a placeholder contact into the contact that owns the real phone (Telegram shared contact). */
-async function mergeInto(db: DB, ownerId: string, primaryId: string, otherId: string): Promise<boolean> {
+/** Folds a placeholder contact into the contact that owns the real phone (Telegram shared contact, hidden WhatsApp number). */
+export async function mergeInto(db: DB, ownerId: string, primaryId: string, otherId: string): Promise<boolean> {
   const { data: rows } = await db.from('contacts').select('*').eq('user_id', ownerId).in('id', [primaryId, otherId])
   const primary = rows?.find(r => r.id === primaryId) as MergeableContact | undefined
   const other = rows?.find(r => r.id === otherId) as MergeableContact | undefined
@@ -210,10 +211,8 @@ export async function resolveContact(db: DB, acc: ChannelAccount, msg: InboundMe
 
 const EXT_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', ogg: 'audio/ogg', oga: 'audio/ogg', mp3: 'audio/mpeg', pdf: 'application/pdf' }
 
-/** Re-hosts the first attachment on our storage (provider links expire). */
-async function hostAttachment(acc: ChannelAccount, msg: InboundMessage): Promise<{ url: string; mime: string; filename: string | null } | null> {
-  const a = msg.attachments[0]
-  if (!a) return null
+/** Re-hosts one attachment on our storage (provider links expire). */
+async function hostAttachment(acc: ChannelAccount, a: InboundMessage['attachments'][number], timeoutMs: number): Promise<StoredAttachment | null> {
   try {
     let buffer: Buffer | null = null
     let mime = a.mime || ''
@@ -223,15 +222,15 @@ async function hostAttachment(acc: ChannelAccount, msg: InboundMessage): Promise
       if (f) { buffer = f.buffer; mime = mime || EXT_MIME[f.path.split('.').pop()?.toLowerCase() || ''] || 'application/octet-stream' }
     } else if (a.url && acc.provider === 'twilio') {
       const sid = String(acc.config.account_sid || ''), tok = secretOf(acc, 'auth_token') || ''
-      const r = await axios.get(a.url, { auth: { username: sid, password: tok }, responseType: 'arraybuffer', timeout: 20000, maxContentLength: 16 * 1024 * 1024, maxRedirects: 3 })
+      const r = await axios.get(a.url, { auth: { username: sid, password: tok }, responseType: 'arraybuffer', timeout: timeoutMs, maxContentLength: 16 * 1024 * 1024, maxRedirects: 3 })
       buffer = Buffer.from(r.data); mime = mime || String(r.headers['content-type'] || '')
     } else if (a.url) {
-      const r = await safeFetch(a.url, { timeoutMs: 20000, maxBytes: 16 * 1024 * 1024, httpsOnly: true })
+      const r = await safeFetch(a.url, { timeoutMs, maxBytes: 16 * 1024 * 1024, httpsOnly: true })
       if (r.status >= 200 && r.status < 300) { buffer = r.body; mime = mime || r.headers.get('content-type') || '' }
     }
     if (!buffer?.length) return null
     const up = await uploadMediaBuffer(buffer, { userId: acc.user_id, mimeType: mime || 'application/octet-stream', filename: a.filename })
-    return up ? { url: up.url, mime: up.mimeType, filename: a.filename || null } : null
+    return up ? { url: up.url, mime: up.mimeType, filename: a.filename || null, size: buffer.length } : null
   } catch (e) {
     console.error(`[channels] media hosting failed (${acc.channel}):`, (e as Error)?.message)
     return null
@@ -304,18 +303,24 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
   if ('blocked' in resolved) return 'blocked'
   const { contact } = resolved
 
-  let media: { url: string; mime: string; filename: string | null } | null = null
   let files: StoredAttachment[] = []
+  let mediaType: string | null = null
   const skippedFiles = [...(msg.skippedAttachments || [])]
   if (acc.channel === 'email' && msg.attachments.some(a => a.data)) {
     const hosted = await hostEmailAttachments(acc, msg)
     files = hosted.stored
     skippedFiles.push(...hosted.rejected)
-    if (files[0]) media = { url: files[0].url, mime: files[0].mime, filename: files[0].filename }
-  } else if (msg.attachments.length) {
-    media = await hostAttachment(acc, msg)
+    if (files[0]) mediaType = attachmentKind(files[0].mime)
+  } else {
+    // All at once. A file that takes too long is left out: the message must be stored in time.
+    const ms = Math.max(1000, deadline - 1000 - Date.now())
+    const hosted = await Promise.all(msg.attachments.map(async a => ({ a, file: await withTimeout(hostAttachment(acc, a, ms), ms, null) })))
+    for (const { a, file } of hosted) {
+      if (file) { files.push(file); mediaType = mediaType || storedType(a.type) }
+      else skippedFiles.push({ filename: a.filename || null, reason: 'download' })
+    }
   }
-  const mediaType = media ? (acc.channel === 'email' ? attachmentKind(media.mime) : storedType(msg.type)) : null
+  const media = files[0] || null
   const content = msg.text || (media ? '' : `[${msg.type}]`)
   const { id, error, duplicate } = await insertMessage({
     user_id: acc.user_id, instance_id: null, contact_id: contact.id,

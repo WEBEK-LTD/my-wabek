@@ -1,6 +1,6 @@
 // A tiny in-memory stand-in for PostgREST, enough for the auth-path tests:
-// GET with eq / neq / in / is / gt / lt / gte / lte filters, order, limit and
-// exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
+// GET with eq / neq / in / is / gt / lt / gte / lte / like filters (also on a
+// text in a JSON column, "meta->>key"), order, limit and exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
 // tables answer like a database without the migration (PGRST205), so "table
 // missing" fallbacks are exercised too.
 import { createServer, type Server } from 'node:http'
@@ -13,11 +13,16 @@ export interface FakeDb { tables: Record<string, Row[]>; url: string; close: () 
 const MAX_ROWS = 1000
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or'])
 
+const field = (row: Row, key: string): unknown => {
+  const [col, path] = key.split('->>')
+  return path ? (row[col] as Row | null | undefined)?.[path] : row[col]
+}
+
 function match(row: Row, key: string, raw: string): boolean {
   const i = raw.indexOf('.')
   const op = raw.slice(0, i)
   const val = raw.slice(i + 1)
-  const v = row[key]
+  const v = field(row, key)
   switch (op) {
     case 'eq': return String(v) === val
     case 'neq': return String(v) !== val
@@ -27,6 +32,7 @@ function match(row: Row, key: string, raw: string): boolean {
     case 'lt': return v !== null && v !== undefined && String(v) < val
     case 'gte': return v !== null && v !== undefined && String(v) >= val
     case 'lte': return v !== null && v !== undefined && String(v) <= val
+    case 'like': return new RegExp(`^${val.split('%').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's').test(String(v ?? ''))
     case 'not': return !match(row, key, val)
     default: return true
   }
@@ -61,7 +67,7 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     if (req.method === 'GET' || req.method === 'HEAD') {
       const found = rows.filter(hit)
       const [col, dir] = (u.searchParams.get('order') || '').split('.')
-      if (col) found.sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : String(a[col]) > String(b[col]) ? 1 : 0) * (dir === 'desc' ? -1 : 1))
+      if (col) found.sort((a, b) => (String(field(a, col)) < String(field(b, col)) ? -1 : String(field(a, col)) > String(field(b, col)) ? 1 : 0) * (dir === 'desc' ? -1 : 1))
       const list = found.slice(0, Math.min(Number(u.searchParams.get('limit') ?? MAX_ROWS), MAX_ROWS))
       return send(200, single ? (list[0] ?? null) : list, { 'Content-Range': `0-${Math.max(0, list.length - 1)}/${found.length}` })
     }

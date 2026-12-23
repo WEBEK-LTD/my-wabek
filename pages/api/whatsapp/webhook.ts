@@ -12,7 +12,6 @@ import { handleNumberHealthWebhook } from '@/lib/number-health/server/webhook'
 import { handleOptKeyword } from '@/lib/opt-out'
 import { applyMessageStatus, normalizeStatus } from '@/lib/campaign-counters'
 import { handleCommerceInbound, mightBeCommerce } from '@/lib/commerce/chat'
-import { v4 as uuidv4 } from 'uuid'
 import { crmInbound } from '@/lib/crm-support/inbound'
 import { aiInboundObserve } from '@/lib/ai-crm/inbound'
 import { captureSharedLocation } from '@/lib/field-team/geo'
@@ -20,6 +19,9 @@ import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 import { queuePhoto } from '@/lib/insights/photo'
 import { recordContactSource } from '@/lib/crm/source'
+import { inboundContact } from '@/lib/wa-inbound/contact'
+import { arrival, editMessage, isAnswerable, isNotice, lateColumns, markUnreadFrom } from '@/lib/wa-inbound/message'
+import { answerOpenQuestion } from '@/lib/wa-inbound/open-questions'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -40,11 +42,12 @@ type Resolved = { inst: Instance; ids: string[] }
 async function findInstance(cache: Map<string, Resolved | null>, phoneNumberId: string): Promise<Resolved | null> {
   if (!phoneNumberId) return null
   if (cache.has(phoneNumberId)) return cache.get(phoneNumberId) || null
-  const { data: rows } = await supabaseAdmin()
+  const { data: rows, error } = await supabaseAdmin()
     .from('whatsapp_instances')
     .select('*')
     .eq('phone_number_id', phoneNumberId)
     .limit(10)
+  if (error) throw error
   let resolved: Resolved | null = null
   if (rows?.length) {
     const owners = new Set(rows.map(r => r.user_id))
@@ -67,71 +70,70 @@ type Emit = (...args: Parameters<typeof emitWebhookEvent>) => void
 /**
  * Outgoing webhooks run alongside the bot replies (a slow receiver must not
  * delay them) and are awaited before the message counts as processed.
+ * `saved` is called as soon as the message is in the database.
  */
-async function handleInbound(msg: WebhookMessage, instances: Map<string, Resolved | null>, deadline: number): Promise<void> {
+async function handleInbound(msg: WebhookMessage, instances: Map<string, Resolved | null>, deadline: number, saved: () => void): Promise<void> {
   const events: Promise<void>[] = []
   try {
-    await handleInboundMessage(msg, instances, (...args) => { events.push(emitWebhookEvent(...args)) }, deadline)
+    await handleInboundMessage(msg, instances, (...args) => { events.push(emitWebhookEvent(...args)) }, deadline, saved)
   } finally {
     await Promise.allSettled(events)
   }
 }
 
-async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, Resolved | null>, emit: Emit, deadline: number): Promise<void> {
+async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, Resolved | null>, emit: Emit, deadline: number, saved: () => void): Promise<void> {
   const db = supabaseAdmin()
 
   // Ignore broadcast/newsletter senders
   if (msg.from && (msg.from.includes('@broadcast') || msg.from.includes('@newsletter') || msg.from === 'status@broadcast')) return
   if (!msg.messageId) return
+  // A reaction, a deleted or pinned message, a changed number …: nothing to save and nothing to answer.
+  if (isNotice(msg.unsupportedKind || msg.type) && !msg.edit?.text) return
 
   const resolved = await findInstance(instances, msg.phoneNumberId)
   if (!resolved) return
   const instance = resolved.inst
+  if (msg.edit?.text) return editMessage(db, { userId: instance.user_id, instanceIds: resolved.ids, from: [msg.from], messageId: msg.edit.messageId, text: msg.edit.text })
 
   // Dedupe: Meta redelivers on timeouts — never process a message twice
-  const { data: seen } = await db
+  const { data: seen, error: seenErr } = await db
     .from('messages')
     .select('id')
     .eq('wa_message_id', msg.messageId)
     .in('instance_id', resolved.ids)
     .eq('direction', 'inbound')
     .limit(1)
+  if (seenErr) throw seenErr
   if (seen?.length) {
     console.log(`[WEBHOOK] duplicate delivery wa_message_id=${msg.messageId} — skipped`)
     return
   }
 
   let contactId: string | null = null
-  const { data: contact } = await db.from('contacts').select('id, name, is_blocked').eq('user_id', instance.user_id).eq('phone', msg.from).limit(1)
-  // Blocked by this tenant (chat → Block contact / Report spam): drop silently.
-  if (contact?.[0]?.is_blocked) {
-    console.log(`[WEBHOOK] message from a blocked contact — dropped`)
-    return
-  }
-  if (contact?.[0]) {
-    contactId = contact[0].id
-    if (!contact[0].name && msg.contactName) {
-      await db.from('contacts').update({ name: msg.contactName }).eq('id', contact[0].id)
+  if (msg.from) {
+    const { contact, created } = await inboundContact(db, instance.user_id, { phone: msg.from, name: msg.contactName })
+    // Blocked by this tenant (chat → Block contact / Report spam): drop silently.
+    if (contact.is_blocked) {
+      console.log(`[WEBHOOK] message from a blocked contact — dropped`)
+      return
     }
-  } else {
-    const { data: newContact } = await db.from('contacts').insert({
-      id: uuidv4(), user_id: instance.user_id, phone: msg.from, name: msg.contactName || null, tags: [],
-    }).select().maybeSingle()
-    contactId = newContact?.id || null
-    if (newContact) {
+    contactId = contact.id
+    if (created) {
       emit(instance.user_id, 'contact_created', {
-        contact_id: newContact.id, phone: newContact.phone, name: newContact.name || null, source: 'inbound_message',
+        contact_id: contact.id, phone: contact.phone, name: contact.name || null, source: 'inbound_message',
         instance_id: instance.id,
       })
-      await recordContactSource(db, instance.user_id, [newContact.id], 'whatsapp', { instance_id: instance.id })
+      await recordContactSource(db, instance.user_id, [contact.id], 'whatsapp', { instance_id: instance.id })
     }
   }
 
-  const content = msg.text || `[${msg.type}]`
+  const answerable = isAnswerable(msg.type)
+  const content = msg.text || `[${answerable ? msg.type : 'unsupported'}]`
 
   // ── Inbound media (isolated — never blocks text message saving) ──────
   // Meta only gives us a media `id`, with a signed URL that expires in
-  // minutes; re-host it on our storage. Failures fall back to "[type]".
+  // minutes; re-host it on our storage. Failures fall back to "[type]", and so
+  // does a file too slow for the budget: the message itself must be saved.
   let mediaUrl: string | null = null
   let mediaMimeType: string | null = null
   let mediaFilename: string | null = null
@@ -140,14 +142,15 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     { id?: string; mime_type?: string; filename?: string; voice?: boolean } | undefined
   const resolvedType: string = (msg.type === 'audio' && mediaObj?.voice) ? 'ptt' : msg.type
 
+  const timeLeft = () => Math.max(deadline - Date.now() - 1500, 500)
   if (mediaObj?.id) {
     try {
-      const fetched = await fetchInboundMedia(mediaObj.id, instance.access_token)
+      const fetched = await withTimeout(fetchInboundMedia(mediaObj.id, instance.access_token), timeLeft(), null)
       if (fetched) {
-        const uploaded = await uploadMediaBuffer(fetched.buffer, {
+        const uploaded = await withTimeout(uploadMediaBuffer(fetched.buffer, {
           userId: instance.user_id,
           mimeType: fetched.mimeType,
-        })
+        }), timeLeft(), null)
         if (uploaded) {
           mediaUrl = uploaded.url
           mediaMimeType = fetched.mimeType
@@ -157,8 +160,10 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     } catch (mediaErr) {
       console.error(`[WEBHOOK] media fetch/upload failed (non-fatal) wa_message_id=${msg.messageId}:`, mediaErr instanceof Error ? mediaErr.message : mediaErr)
     }
+    if (!mediaUrl) console.error(`[WEBHOOK] saved without its file: wa_message_id=${msg.messageId}`)
   }
 
+  const { sentAt, tooLate } = arrival(msg.timestamp)
   const inserted = await insertMessage({
     user_id:         instance.user_id,
     instance_id:     instance.id,
@@ -171,12 +176,15 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     media_url:       mediaUrl,
     media_mime_type: mediaMimeType,
     media_filename:  mediaFilename,
+    ...lateColumns(sentAt),
   })
   if (inserted.duplicate) {
     // A concurrent delivery of the same message won the insert
     console.log(`[WEBHOOK] duplicate insert wa_message_id=${msg.messageId} — skipped`)
     return
   }
+  if (inserted.error) throw new Error(`message save failed: ${inserted.error}`)
+  saved()
 
   // Notification for new message
   await notifyNewMessage(instance.user_id, msg.contactName || msg.from, content, instance.id)
@@ -201,6 +209,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
       review_status:   'active',
     }, { onConflict: 'owner_id,contact_id,instance_id', ignoreDuplicates: false })
   } catch {}
+  if (sentAt) await markUnreadFrom(db, { ownerId: instance.user_id, contactId, instanceId: instance.id, sentAt })
 
   // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
   await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: inserted.id, type: resolvedType, mediaUrl })
@@ -209,6 +218,11 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
   if (msg.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: msg.location })
 
+  // A contact card or something that cannot be shown: for the team to read, not an answer to anything.
+  if (!answerable) return
+
+  // An answer the shop is waiting for (COD order, recurring order) comes before the STOP words.
+  if (await answerOpenQuestion({ instance, from: msg.from, text: msg.text, buttonPayload: msg.buttonPayload, contactId, contactName: msg.contactName })) return
   // STOP / START keywords: record the choice, confirm once, no bot replies
   if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
 
@@ -224,7 +238,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     mediaUrl, mimeType: mediaMimeType, referral: msg.referral, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
   })) return
   // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
-  if (await queuePhoto({ userId: instance.user_id, instanceId: instance.id, contactId, from: msg.from, messageRowId: inserted.id || null, type: resolvedType, mediaUrl, mimeType: mediaMimeType })) return
+  if (!tooLate && await queuePhoto({ userId: instance.user_id, instanceId: instance.id, contactId, from: msg.from, messageRowId: inserted.id || null, type: resolvedType, mediaUrl, mimeType: mediaMimeType })) return
 
   // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
   if (msg.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId, contactName: msg.contactName })) return
@@ -240,6 +254,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
 
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.
+  if (tooLate) return
   await runInboundBots({
     instance, from: msg.from, message: content, contactId,
     contactName: msg.contactName, deadline, emit, replyId: msg.buttonPayload,
@@ -342,14 +357,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const startedAt = Date.now()
+  // Messages that are not in the database yet.
+  const waiting = new Set<WebhookMessage>()
   const work = (async () => {
     try {
       const { messages, statuses } = parseWebhookPayload(body)
+      messages.forEach(msg => waiting.add(msg))
       const instances = new Map<string, Resolved | null>()
       // Bots stop starting new work shortly before the response goes out.
       const deadline = startedAt + PROCESSING_BUDGET_MS - 500
       for (const msg of messages) {
-        try { await handleInbound(msg, instances, deadline) } catch (err) { console.error('[WEBHOOK] message error:', err) }
+        try {
+          await handleInbound(msg, instances, deadline, () => waiting.delete(msg))
+          waiting.delete(msg)
+        } catch (err) { console.error('[WEBHOOK] message error:', err) }
       }
       const statusEvents: Promise<void>[] = []
       for (const status of statuses) {
@@ -367,6 +388,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   })()
 
   const finished = await withTimeout(work, PROCESSING_BUDGET_MS, false)
+  // Meta sends the delivery again after an error; what was saved is then skipped as a duplicate.
+  if (waiting.size) return res.status(500).json({ error: 'Not processed' })
   if (!finished) console.warn(`[WEBHOOK] processing exceeded ${PROCESSING_BUDGET_MS}ms — acknowledging anyway`)
 
   res.status(200).json({ status: 'ok' })

@@ -8,6 +8,7 @@
 // with `outside_window` and the caller records it. WhatsApp Web numbers have
 // no window and no templates: the text (or the template's text) is sent.
 import { resolveProvider, smartSend, smartSendMedia, smartSendWAWeb, isInWindow } from '@/lib/wa-smart-send'
+import { waAddress } from '@/lib/channels/types'
 import type { DB } from './server'
 
 export interface SendInstance {
@@ -42,7 +43,7 @@ export async function sendToContact(p: {
 }): Promise<SendOutcome> {
   const inst = p.instance
   if (!inst) return { ok: false, code: 'no_instance', error: 'No connected WhatsApp number' }
-  const to = String(p.phone || '').replace(/[^0-9]/g, '')
+  const to = waAddress(p.phone)
   if (to.length < 7) return { ok: false, code: 'invalid_phone', error: 'Invalid phone number' }
   const m = p.msg
   const text = (m.kind === 'media' ? m.media?.caption : m.text) || ''

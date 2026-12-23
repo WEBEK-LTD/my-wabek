@@ -257,6 +257,22 @@ export async function verifyMetaSignature(rawBody: Buffer, header: unknown): Pro
   return 'invalid'
 }
 
+/** Shared contact cards, one per line: "Name: +20 100 …, +20 …". */
+function contactCardsText(cards: any): string | undefined {
+  if (!Array.isArray(cards)) return undefined
+  const line = (c: any) => {
+    const phones = (Array.isArray(c?.phones) ? c.phones : []).map((p: any) => p?.phone || (p?.wa_id ? `+${p.wa_id}` : '')).filter(Boolean)
+    return [c?.name?.formatted_name || c?.org?.company, phones.join(', ')].filter(Boolean).join(': ')
+  }
+  return cards.map(line).filter(Boolean).join('\n') || undefined
+}
+
+/** What the customer wrote under a file (a document without a text can repeat its file name). */
+function captionOf(m: any): string | undefined {
+  const file = m?.image || m?.video || m?.document
+  return file?.caption !== file?.filename ? file?.caption : undefined
+}
+
 export function parseWebhookPayload(body: unknown): {
   messages: WebhookMessage[]
   statuses: WebhookStatus[]
@@ -279,8 +295,11 @@ export function parseWebhookPayload(body: unknown): {
           messageId: msg.id,
           timestamp: msg.timestamp,
           type: msg.type,
-          // Button replies carry their title as the visible text.
-          text: msg.text?.body ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? msg.button?.text,
+          // Button replies carry their title as the visible text, files their caption.
+          text: msg.text?.body ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? msg.button?.text
+            ?? captionOf(msg) ?? contactCardsText(msg.contacts),
+          unsupportedKind: msg.unsupported?.type,
+          edit: msg.edit?.original_message_id ? { messageId: msg.edit.original_message_id, text: msg.edit.message?.text?.body ?? captionOf(msg.edit.message) } : undefined,
           image: msg.image,
           document: msg.document,
           audio: msg.audio,
@@ -321,6 +340,10 @@ export interface WebhookMessage {
   timestamp: string
   type: string
   text?: string
+  /** Type 'unsupported': what it is, when Meta says so. */
+  unsupportedKind?: string
+  /** Type 'edit': the new text of an earlier message. */
+  edit?: { messageId: string; text?: string }
   image?: unknown
   document?: unknown
   audio?: unknown

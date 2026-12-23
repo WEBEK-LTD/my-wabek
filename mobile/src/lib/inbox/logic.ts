@@ -104,6 +104,17 @@ export function threadSubject(messages: { meta?: unknown; created_at: string }[]
   return null
 }
 
+/** The files of a message after the first one (media_url): meta.attachments lists them all. */
+export function extraFiles(m: { media_url?: string | null; meta?: unknown }): { url: string; mime: string; filename: string | null }[] {
+  const list = m.meta && typeof m.meta === 'object' ? (m.meta as { attachments?: unknown }).attachments : null
+  if (!Array.isArray(list)) return []
+  return list.flatMap(a => {
+    const f = (a || {}) as { url?: unknown; mime?: unknown; filename?: unknown }
+    if (typeof f.url !== 'string' || !/^https:/i.test(f.url) || f.url === m.media_url) return []
+    return [{ url: f.url, mime: typeof f.mime === 'string' ? f.mime : '', filename: typeof f.filename === 'string' ? f.filename : null }]
+  })
+}
+
 // ── CRM AI ───────────────────────────────────────────────────────────────────
 
 export type Sentiment = 'positive' | 'neutral' | 'negative' | 'angry'

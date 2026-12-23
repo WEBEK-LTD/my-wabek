@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import { PaperAirplaneIcon, PlusIcon, ShoppingBagIcon, TagIcon, ArrowPathRoundedSquareIcon, BellAlertIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, Modal, Skeleton } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
+import { canUseWhatsApp } from '@/lib/channels/phone-display'
 import { userCan } from '@/lib/team-permissions'
 import { usePermissions } from '@/components/layout/usePermissions'
 import messages from '@/locales/dashboard/commerce/misc'
@@ -34,7 +35,7 @@ export function InboxCommercePanel({ contactId, phone, name, instanceId, readOnl
   const canEdit = !readOnly && userCan(me, 'commerce', 'edit')
   const [newOpen, setNewOpen] = useState(false)
   const [sendOpen, setSendOpen] = useState(false)
-  const digits = String(phone || '').replace(/\D/g, '')
+  const digits = canUseWhatsApp(phone) ? String(phone).replace(/\D/g, '') : ''
   const { data, isLoading } = useQuery<CustomerData>(['commerce-customer', contactId, digits], () =>
     axios.get('/api/commerce/customer', { params: contactId ? { contact_id: contactId } : { phone: digits } }).then(r => r.data), { enabled: allowed && (!!contactId || digits.length >= 7), retry: false, staleTime: 30_000 })
   if (!allowed || (!isLoading && !data?.enabled)) return null

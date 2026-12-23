@@ -3,6 +3,7 @@ import { requireAi, sendError, check, isUuid } from '@/lib/ai-crm/server'
 import { AGENT_ACTIONS, type AgentAction } from '@/lib/ai-crm/core'
 import { runActions } from '@/lib/ai-crm/agent'
 import { loadInstance, sendAiText } from '@/lib/ai-crm/send'
+import { waAddress } from '@/lib/channels/types'
 
 /**
  * POST /api/ai-crm/actions/review { run_id, decision: 'approve' | 'reject', reply? }
@@ -54,7 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const text = typeof b.reply === 'string' && b.reply.trim() ? b.reply.trim().slice(0, 4096) : replyRow?.reply_text || ''
     let sent: { ok: boolean; messageId: string | null; error?: string } = { ok: true, messageId: null }
     if (text) {
-      sent = await sendAiText({ userId: ownerId, instance, to: String(c.phone).replace(/\D/g, ''), text, contactId: c.id, sentBy: actorId })
+      sent = await sendAiText({ userId: ownerId, instance, to: waAddress(c.phone), text, contactId: c.id, sentBy: actorId })
       if (replyRow) await db.from('ai_agent_actions').update({ status: sent.ok ? 'approved' : 'failed', reply_text: text, result: { message_id: sent.messageId, edited: text !== replyRow.reply_text }, error: sent.error || null }).eq('id', replyRow.id)
       if (!sent.ok) return res.status(502).json({ error: 'The reply could not be sent', code: sent.error || 'send_failed' })
     }
@@ -66,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: cfg } = await db.from('ai_agent_configs').select('pipeline_id').eq('user_id', ownerId).eq('instance_id', rows[0].instance_id!).maybeSingle()
     for (const r of rows.filter(r => r.kind !== 'reply')) await db.from('ai_agent_actions').delete().eq('id', r.id) // replaced by the executed rows below
     await runActions(db, actions, { user_id: ownerId, instance_id: rows[0].instance_id!, contact_id: c.id, run_id: b.run_id, inbound_excerpt: rows[0].inbound_excerpt }, {
-      ownerId, instanceId: rows[0].instance_id!, contactId: c.id, phone: String(c.phone).replace(/\D/g, ''), name: c.name, lang: null,
+      ownerId, instanceId: rows[0].instance_id!, contactId: c.id, phone: waAddress(c.phone), name: c.name, lang: null,
       pipelineId: (cfg as { pipeline_id?: string | null } | null)?.pipeline_id || null, actorId,
     }, ctx.access.limits.agent, rows[0].confidence)
     return res.status(200).json({ ok: true, sent: !!text })

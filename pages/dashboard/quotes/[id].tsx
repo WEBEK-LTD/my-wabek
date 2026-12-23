@@ -13,6 +13,7 @@ import { Badge, Button, Card, ConfirmDialog, Dropdown, Field, Input, PageHeader,
 import { GrowthLoadState, SectionHeader, SendingFrom, copyToClipboard, growthError, useGrowthSettings, useMoney, LANGS } from '@/components/growth/shared'
 import { STATUS_TONE, type QuoteFull, type QuoteItemForm } from '@/components/growth/quote-types'
 import { computeQuoteTotals } from '@/lib/growth/core/quote-math'
+import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/quotes'
 import common from '@/locales/dashboard/growth/common'
@@ -54,7 +55,7 @@ function ContactPicker({ onPick }: { onPick: (c: { id: string; name: string | nu
             <button key={c.id} type="button" className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-start text-sm hover:bg-surface-3"
               onMouseDown={e => e.preventDefault()} onClick={() => { onPick(c); setQ(''); setOpen(false) }}>
               <span className="truncate font-medium text-ink">{c.name || '—'}</span>
-              <span className="shrink-0 text-xs text-muted" dir="ltr">+{String(c.phone).replace(/\D/g, '')}</span>
+              <span className="shrink-0 text-xs text-muted" dir="ltr">{phoneText(c.phone)}</span>
             </button>
           ))}
         </Floating>
@@ -215,7 +216,7 @@ export default function QuoteEditorPage() {
               )}
               {/* Customer */}
               <Card padding="none">
-                <SectionHeader title={t('customer')} icon={UserIcon} action={editable ? <div className="w-full sm:w-72"><ContactPicker onPick={c => set({ contact_id: c.id, customer_name: c.name || '', customer_phone: String(c.phone).replace(/\D/g, ''), customer_email: c.email || form.customer_email })} /></div> : undefined} />
+                <SectionHeader title={t('customer')} icon={UserIcon} action={editable ? <div className="w-full sm:w-72"><ContactPicker onPick={c => set({ contact_id: c.id, customer_name: c.name || '', customer_phone: canUseWhatsApp(c.phone) ? c.phone.replace(/\D/g, '') : '', customer_email: c.email || form.customer_email })} /></div> : undefined} />
                 <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
                   <Field label={t('f_name')}><Input value={form.customer_name} maxLength={160} onChange={e => set({ customer_name: e.target.value })} /></Field>
                   <Field label={t('f_phone')} error={errors.phone} hint={errors.phone ? undefined : tc('phone_hint')}>

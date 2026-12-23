@@ -6,6 +6,7 @@
 // gets one birthday message per year, one reminder per renewal date and
 // offset, one win-back per inactivity streak.
 import { supabaseAdmin } from '@/lib/supabase'
+import { isHiddenNumber } from '@/lib/channels/types'
 import { digits } from './core/loyalty-core'
 import { daysUntil, isBirthdayToday, parseMonthDay, partsInZone } from './core/schedule'
 import { firstName, renderTemplate } from './core/text'
@@ -80,7 +81,7 @@ export async function runCampaign(campaign: { id: string; user_id: string; kind:
   const settings = opts.settings || await loadSettings(campaign.user_id)
   const cfg = sanitizeConfig(campaign.kind, campaign.config)
   const today = partsInZone(now, opts.timeZone || 'UTC')
-  const targets = (await findTargets(campaign.user_id, campaign.kind, cfg, today, now)).filter(t => digits(t.phone).length >= 7)
+  const targets = (await findTargets(campaign.user_id, campaign.kind, cfg, today, now)).filter(t => digits(t.phone).length >= 7 && !isHiddenNumber(t.phone))
   const company = await companyName(campaign.user_id, settings)
   let sent = 0, failed = 0
   for (const t of targets) {

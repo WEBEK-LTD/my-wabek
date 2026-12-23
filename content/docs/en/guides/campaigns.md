@@ -29,7 +29,7 @@ A campaign is one message sent to a group of contacts, immediately or at a set t
 7. Pick a send time (in your browser's local time), or leave it empty to start manually.
 8. Review the summary and create the campaign.
 
-> **Note:** Blocked and opted-out contacts are always excluded, whatever audience you choose.
+> **Note:** Blocked and opted-out contacts are always excluded, whatever audience you choose. So are contacts whose phone number WhatsApp hides (**Hidden number**); the audience step shows how many there are.
 
 ### Segments
 

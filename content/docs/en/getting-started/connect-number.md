@@ -74,6 +74,7 @@ Once connected, each number shows its **Instance ID**, **Phone Number ID** and *
 
 - Keep the phone online and do not log out of linked devices.
 - If the status becomes **disconnected**, click **Reconnect** and scan the code again.
+- Messages that customers send while the connection is interrupted are added when it is back (up to 48 hours old), with the time they were sent. Bots and AI do not answer a message that is more than 5 minutes old.
 
 ## Number of numbers
 

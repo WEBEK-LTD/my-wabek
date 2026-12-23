@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { C } from '@/lib/theme'
-import { type Conversation, isCloud } from '@/lib/types'
+import { type Conversation, isCloud, isHiddenNumber } from '@/lib/types'
 import { rememberConversation, unreadCount } from '@/lib/convCache'
 import { Avatar, T } from './ui'
 import { channelOf, type Insight } from '@/lib/inbox/logic'
@@ -21,16 +21,23 @@ export function mediaLabel(type: string | null | undefined): Key | null {
   }
 }
 
+/** What is written in a message; '' for a file without a text (stored as "[image]"), its label or the file says it all. */
+export function messageText(m: { type?: string | null; content?: string | null } | null | undefined, t: (k: Key) => string): string {
+  const text = m?.content?.trim() || ''
+  if (text === '[unsupported]') return t('message_unsupported')
+  return mediaLabel(m?.type) && /^\[[a-z]+\]$/.test(text) ? '' : text
+}
+
 export function ConversationRow({ c, last, compact, insight }: { c: Conversation; last?: boolean; compact?: boolean; insight?: Insight | null }) {
   const { t, fmtRelative } = useI18n()
   const { me } = useAuth()
   const channel = channelOf(c)
   // Contacts first met on Instagram / Messenger / Telegram / email carry a placeholder phone ("x-ig-…").
-  const phone = /^x-[a-z]{2,3}-/.test(c.contacts?.phone || '') ? '' : c.contacts?.phone || ''
+  const phone = /^x-[a-z]{2,3}-/.test(c.contacts?.phone || '') ? '' : isHiddenNumber(c.contacts?.phone) ? t('hidden_number') : c.contacts?.phone || ''
   const name = c.contacts?.name || c.channel_identity?.display_name || (c.channel_identity?.username ? `@${c.channel_identity.username}` : '') || phone || '—'
   const lm = c.last_message
   const ml = mediaLabel(lm?.type)
-  const preview = (lm?.direction === 'outbound' ? t('you_prefix') : '') + (lm?.content?.trim() || (ml ? t(ml) : ''))
+  const preview = (lm?.direction === 'outbound' ? t('you_prefix') : '') + (messageText(lm, t) || (ml ? t(ml) : ''))
   const waitingLong = lm?.direction === 'inbound' && Date.now() - new Date(lm.created_at).getTime() > 5 * 60 * 1000
   const mine = !!c.assigned_to && (c.assigned_to === me?.id)
   const inst = c.whatsapp_instances

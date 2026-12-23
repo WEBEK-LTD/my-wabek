@@ -3,16 +3,17 @@ import { z } from 'zod'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { resolveContactFilter } from '@/lib/campaign-templates'
-import { countCampaignAudience } from '@/lib/segments'
+import { countCampaignAudience, countHiddenNumbers } from '@/lib/segments'
 
 /**
  * POST /api/campaigns/audience-count
  *   { audience: 'all' | 'segment' | 'tags', segment_id?, tags?, tag_operator?: 'any' | 'all' }
- * → { count, filter }
+ * → { count, hidden_numbers, filter }
  *
  * Exact recipient count for a campaign audience, resolved and filtered exactly
  * like campaign creation and the sender (resolveContactFilter +
  * applyCampaignFilter; blocked and opted-out contacts excluded).
+ * hidden_numbers: how many more are left out because WhatsApp hides their number.
  */
 const bodySchema = z.object({
   audience: z.enum(['all', 'segment', 'tags']),
@@ -46,9 +47,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if ('error' in resolved) return res.status(404).json({ error: resolved.error })
 
   try {
-    const count = await countCampaignAudience(user.userId, resolved.filter)
+    const [count, hidden] = await Promise.all([countCampaignAudience(user.userId, resolved.filter), countHiddenNumbers(user.userId, resolved.filter)])
     res.setHeader('Cache-Control', 'no-store')
-    return res.status(200).json({ count, filter: resolved.filter })
+    return res.status(200).json({ count, hidden_numbers: hidden, filter: resolved.filter })
   } catch (e) {
     console.error('[campaigns/audience-count] failed:', (e as Error).message)
     return res.status(500).json({ error: 'Failed to count recipients' })

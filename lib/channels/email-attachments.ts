@@ -81,6 +81,9 @@ export function selectEmailAttachments<T extends AttachmentCandidate>(files: T[]
   return { keep, skipped }
 }
 
+/** Messenger lets a person send up to 30 pictures in one message. */
+const MAX_SHOWN = 30
+
 /** One stored attachment (messages.meta.attachments[]). */
 export interface StoredAttachment { url: string; mime: string; filename: string | null; size: number }
 
@@ -93,5 +96,5 @@ export function attachmentsOf(meta: unknown): StoredAttachment[] {
     const url = typeof x.url === 'string' && /^https:\/\//i.test(x.url) ? x.url : ''
     if (!url) return []
     return [{ url, mime: typeof x.mime === 'string' ? x.mime : 'application/octet-stream', filename: typeof x.filename === 'string' ? x.filename : null, size: Number(x.size) || 0 }]
-  }).slice(0, EMAIL_MAX_FILES)
+  }).slice(0, MAX_SHOWN)
 }

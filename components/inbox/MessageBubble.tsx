@@ -7,7 +7,7 @@ import {
 import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
-import { MEDIA_PLACEHOLDER, clockTime, isAiMessage } from './utils'
+import { MEDIA_PLACEHOLDER, clockTime, isAiMessage, isUnsupported } from './utils'
 import { attachmentsOf } from '@/lib/channels/email-attachments'
 
 function docIconFor(mime?: string, filename?: string): React.ElementType {
@@ -102,9 +102,9 @@ export function MediaBubbleContent({ msg }: { msg: any }) {
 }
 
 /**
- * Email messages carry every file in meta.attachments (the first one is also
- * media_url, shown above): the others render here — images inline, other
- * files as download links — plus a note for files that were not kept.
+ * Messages with several files carry them all in meta.attachments (the first
+ * one is also media_url, shown above): the others render here — images inline,
+ * other files as download links — plus a note for files that were not kept.
  */
 export function ExtraAttachments({ msg }: { msg: any }) {
   const { t } = useT(messages)
@@ -192,7 +192,7 @@ export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boo
         >
           <MediaBubbleContent msg={msg} />
           <ExtraAttachments msg={msg} />
-          {hasText && <p className="whitespace-pre-wrap break-words leading-relaxed" dir="auto">{msg.content}</p>}
+          {hasText && <p className="whitespace-pre-wrap break-words leading-relaxed" dir="auto">{isUnsupported(msg) ? t('media_unsupported') : msg.content}</p>}
           {extra}
           <div className={cn('mt-1 flex items-center gap-1.5 text-[10.5px] text-muted', isOut ? 'justify-end' : 'justify-start')}>
             {ai && (
@@ -205,6 +205,7 @@ export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boo
                 <CpuChipIcon className="h-3 w-3" aria-hidden="true" />{t('bot_badge')}
               </span>
             )}
+            {msg.meta?.edited && <span>{t('edited')}</span>}
             <time dateTime={msg.created_at} className="tabular">{msg.created_at ? clockTime(msg.created_at, lang) : ''}</time>
             {isOut && <DeliveryTicks status={msg.status} windowWarning={msg._windowWarning} />}
           </div>

@@ -375,7 +375,7 @@ export default function ContactDetailPage() {
                     <PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                     <dt className="sr-only">{t('phone')}</dt>
                     <dd dir="ltr" className="min-w-0 flex-1 truncate text-start font-mono text-[13px] text-ink">{shownPhone}</dd>
-                    <CopyButton text={shownPhone} label={t('copy_number')} />
+                    {waOk && <CopyButton text={shownPhone} label={t('copy_number')} />}
                   </div>
                   )}
                   <div className="flex items-center gap-2.5">
