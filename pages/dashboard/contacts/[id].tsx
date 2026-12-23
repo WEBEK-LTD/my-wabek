@@ -28,6 +28,7 @@ import { useAuthStore } from '@/lib/store'
 import dict from '@/locales/dashboard/contact-detail'
 import common from '@/locales/dashboard/common-a'
 import ContactCrmSection from '@/components/crm-support/ContactCrmSection'
+import { usePauseReason } from '@/components/ai-crm/shared'
 import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
 
 type Key = keyof typeof dict.en
@@ -144,6 +145,7 @@ function VariablesEditor({ variables, onSave, saving, disabled }: {
 export default function ContactDetailPage() {
   const { t, fmtNumber, fmtDate, fmtDateTime, fmtRelative, fmtTime } = useT(dict)
   const { t: tc } = useT(common)
+  const pauseReason = usePauseReason()
   const fmtNum = (n: number | null | undefined) => fmtNumber(Number(n) || 0)
   const router = useRouter()
   const { id } = router.query
@@ -367,7 +369,7 @@ export default function ContactDetailPage() {
                 <h2 className="mt-3 text-lg font-bold text-ink">{contact.name || t('no_name')}</h2>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <StatusPill tone={state.tone}>{state.label}</StatusPill>
-                  {contact.ai_opted_out && <Badge tone="violet" icon={SparklesIcon}>{t('ai_paused')}</Badge>}
+                  {contact.ai_opted_out && <Badge tone="violet" icon={SparklesIcon}>{[t('ai_paused'), pauseReason(contact.ai_paused_reason)].filter(Boolean).join(' · ')}</Badge>}
                 </div>
                 <dl className="mt-4 space-y-2.5 text-sm">
                   {shownPhone && (

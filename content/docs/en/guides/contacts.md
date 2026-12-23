@@ -79,4 +79,4 @@ A segment is a saved set of conditions that updates automatically.
 |---|---|
 | **Blocked** | Sends to this contact from the inbox, campaigns, API and integrations are refused. |
 | **Opted out** | The customer unsubscribed; sends are refused the same way. See [Consent and opt-out](/docs/security/consent-opt-out). |
-| **AI Off** | The AI assistant does not reply to this contact, but you can reply manually. |
+| **Auto-reply paused** | The AI does not reply to this contact, but you can reply manually. The badge shows why. |

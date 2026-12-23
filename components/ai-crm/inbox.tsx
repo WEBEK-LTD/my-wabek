@@ -5,12 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-import { ArrowPathIcon, LanguageIcon, MicrophoneIcon } from '@heroicons/react/24/outline'
-import { Button, Tooltip, cn } from '@/components/ui'
+import { ArrowPathIcon, LanguageIcon, MicrophoneIcon, PauseIcon } from '@heroicons/react/24/outline'
+import { Badge, Button, Tooltip, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
+import type { AiPause } from '@/lib/ai-crm/pause'
 import { useTranslation } from '@/hooks/useTranslation'
 import common from '@/locales/dashboard/ai-crm/common'
-import { IntentBadge, SentimentBadge, aiErrorCode, aiOn, useAiSettings } from './shared'
+import { IntentBadge, SentimentBadge, aiErrorCode, aiOn, useAiSettings, usePauseReason } from './shared'
 
 export interface Annotation {
   message_id: string; transcript: string | null; transcript_lang: string | null; transcript_status: string | null; audio_seconds: number | null
@@ -31,7 +32,7 @@ function useLangName() {
   }, [lang])
 }
 
-export function useInboxAi(p: { contactId: string | null | undefined; messages: Msg[]; conversations: { contact_id?: string | null }[]; canEdit: boolean }) {
+export function useInboxAi(p: { contactId: string | null | undefined; messages: Msg[]; conversations: { contact_id?: string | null; status?: string | null }[]; canEdit: boolean }) {
   const { t } = useT(common)
   const { lang } = useTranslation()
   const langName = useLangName()
@@ -86,6 +87,19 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
     { enabled: sentimentOn && contactIds.length > 0, retry: false, keepPreviousData: true, staleTime: 60_000 })
   const insights = ins.data?.insights || {}
 
+  // AI paused for this customer (hand-off, or switched off by the team). Resolving the conversation can end it.
+  const status = p.conversations.filter(c => c.contact_id && c.contact_id === p.contactId).map(c => c.status).join()
+  const pause = useQuery<AiPause>(['ai-pause', p.contactId, status],
+    () => axios.get('/api/ai/opt-out', { params: { contact_id: p.contactId } }).then(r => r.data),
+    { enabled: !!p.contactId, retry: false, refetchInterval: 30_000 })
+  const resumeAi = async () => {
+    try {
+      await axios.post('/api/ai/opt-out', { contact_id: p.contactId, opted_out: false })
+      qc.setQueryData<AiPause>(['ai-pause', p.contactId, status], { opted_out: false, reason: null, until_resolved: false })
+      toast.success(t('ai_resumed'))
+    } catch { toast.error(t('failed')) }
+  }
+
   const toggleTranslation = async () => {
     if (!p.contactId) return
     try {
@@ -133,7 +147,7 @@ export function useInboxAi(p: { contactId: string | null | undefined; messages: 
   return {
     ready: !!d, transcriptionOn, translationAvailable: !!d?.access.features.translation && !!d?.settings.enabled && !!d?.settings.translation_enabled,
     translating, customerLang: pref.data?.customer_lang || null, annotations, insights, sentimentOn,
-    toggleTranslation, prepareOutgoing, recordOriginal, transcribe, canEdit: p.canEdit, langName,
+    toggleTranslation, prepareOutgoing, recordOriginal, transcribe, canEdit: p.canEdit, langName, pause: pause.data, resumeAi,
   }
 }
 
@@ -202,6 +216,23 @@ export function TranslateToggle({ ai }: { ai: InboxAi }) {
     <Tooltip content={ai.translating && ai.customerLang ? `${label} · ${ai.langName(ai.customerLang)}` : `${label} — ${t('translate_hint')}`}>
       <Button size="icon-sm" variant={ai.translating ? 'secondary' : 'ghost'} icon={LanguageIcon} aria-label={label} aria-pressed={ai.translating} disabled={!ai.canEdit} onClick={ai.toggleTranslation} />
     </Tooltip>
+  )
+}
+
+/** Line under the conversation header while the AI is paused for the customer: why, and the way back. */
+export function AiPausedBar({ ai }: { ai: InboxAi }) {
+  const { t } = useT(common)
+  const reasonText = usePauseReason()
+  const [busy, setBusy] = useState(false)
+  if (!ai.pause?.opted_out) return null
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line-soft px-3 py-2 text-xs text-muted sm:px-4">
+      <Badge tone="violet" icon={PauseIcon}>{[t('ai_paused'), reasonText(ai.pause.reason)].filter(Boolean).join(' · ')}</Badge>
+      {ai.pause.until_resolved && <span>{t('ai_paused_resolve')}</span>}
+      {ai.canEdit && (
+        <Button size="xs" variant="secondary" loading={busy} onClick={async () => { setBusy(true); await ai.resumeAi(); setBusy(false) }} className="ms-auto">{t('ai_resume')}</Button>
+      )}
+    </div>
   )
 }
 

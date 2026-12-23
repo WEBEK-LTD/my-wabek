@@ -50,7 +50,12 @@ What it can do (each switch is off until you turn it on):
 
 ### Hand-off to your team
 
-The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI stays off for that customer until you turn it back on from the contact.
+The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI is paused for that customer. The inbox shows **AI paused** with the reason above the conversation.
+
+- The AI answers the customer again once you mark the conversation as **resolved**, or press **Turn AI back on** above it.
+- A customer who **asked for a person** stays with your team until you turn the AI back on yourself, in the conversation or with the **AI auto-reply** switch on the contact's page.
+
+**Max agent replies per customer per day** is not a pause: when a customer reaches it, your team is notified once, the agent stays silent for that customer for the rest of the day (in your account's time zone) and answers again the next day.
 
 ### Human review
 

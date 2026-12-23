@@ -52,7 +52,7 @@ On the contact's page in **Contacts**, click **Mark as opted out** (or **Re-subs
 
 ## Turning off AI only
 
-If the customer wants to talk to a person rather than the assistant, click **Disable AI** on the contact's page. Their messages still arrive and you can reply manually. See [AI assistant](/docs/guides/ai-assistant).
+If the customer wants to talk to a person rather than the assistant, turn off the **AI auto-reply** switch on the contact's page. Their messages still arrive and you can reply manually. See [AI assistant](/docs/guides/ai-assistant).
 
 ## Personal data
 

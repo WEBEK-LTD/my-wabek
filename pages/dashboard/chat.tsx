@@ -27,7 +27,7 @@ import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/i
 import { ChannelBadge } from '@/components/channels/ChannelBadge'
 import { ChannelComposerNote, ChannelCounter, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
 import { displayPhone, isPlaceholderPhone, type Channel } from '@/lib/channels/types'
-import { ConversationAiBadges, MessageAiExtra, TranslateToggle, useAiInboxFilters, useInboxAi } from '@/components/ai-crm/inbox'
+import { AiPausedBar, ConversationAiBadges, MessageAiExtra, TranslateToggle, useAiInboxFilters, useInboxAi } from '@/components/ai-crm/inbox'
 
 /** ≥1280px: the customer panel sits beside the thread instead of over it. */
 function useIsWide() {
@@ -961,6 +961,7 @@ export default function ChatPage() {
                   <Button size="icon-sm" variant={showDetails ? 'secondary' : 'ghost'} icon={isWide ? InformationCircleIcon : UserCircleIcon} aria-label={t('details')} aria-pressed={showDetails} onClick={() => setShowDetails(v => !v)} />
                 </Tooltip>
               </div>
+              <AiPausedBar ai={ai} />
 
               {/* Messages */}
               <div
