@@ -69,7 +69,7 @@ function LinkStatsModal({ link, shortUrl, onClose }: { link: TrackedLink | null;
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-card border border-line bg-surface-2 p-4">
               <p className="text-xs text-muted">{t('total_clicks')}</p>
-              <p className="tabular mt-1 text-2xl font-bold text-ink">{formatNumber(link?.click_count || 0)}</p>
+              <p className="tabular mt-1 text-2xl font-bold text-ink">{formatNumber(data?.link?.click_count ?? link?.click_count ?? 0)}</p>
             </div>
             <div className="rounded-card border border-line bg-surface-2 p-4">
               <p className="text-xs text-muted">{t('last_click')}</p>
@@ -156,12 +156,14 @@ export default function LinksPage() {
   const createMut = useMutation(
     (body: { original_url: string; title: string }) => axios.post('/api/links', body),
     {
-      onSuccess: (r) => {
+      onSuccess: async (r) => {
         qc.invalidateQueries('tracked-links')
         closeForm()
         const url = r.data.short_url as string
-        navigator.clipboard?.writeText(url).catch(() => undefined)
-        toast.success(t('created_toast', { url }))
+        // Browsers may refuse the clipboard: only say "copied" when it is.
+        let copied = false
+        try { await navigator.clipboard.writeText(url); copied = true } catch { /* the list has a copy button */ }
+        toast.success(t(copied ? 'created_toast' : 'created_only', { url }), copied ? undefined : { duration: 8000 })
       },
       onError: (e: unknown) => {
         // Destination rejected by the server (lib/link-safety.ts): show why, translated.

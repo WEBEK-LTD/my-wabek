@@ -12,6 +12,7 @@ import {
 } from '@/lib/campaign-templates'
 import { resolveProvider } from '@/lib/wa-smart-send'
 import { v4 as uuidv4 } from 'uuid'
+import { isMissingDbObject } from '@/lib/db-compat'
 
 const createSchema = z.object({
   name: z.string().min(1).max(200),
@@ -38,6 +39,9 @@ const COPY_META_KEYS = [
   'template_name', 'template_language', 'template_variables', 'template_param_names', 'template_variables_explicit',
   'template_header_format', 'template_header_params', 'template_button_params',
 ]
+
+/** Smart sending settings a copy keeps; the state and the result of its A/B test stay behind. */
+const COPY_OPTIONS = ['respect_send_rules', 'use_best_time', 'ab_enabled', 'ab_test_percent', 'ab_wait_hours', 'ab_metric', 'ab_variant_b']
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'campaigns')
@@ -72,6 +76,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: src, error: srcErr } = await db.from('campaigns').select('*').eq('id', srcId).eq('user_id', user.userId).maybeSingle()
       if (srcErr) return res.status(500).json({ error: 'Failed to create campaign' })
       if (!src) return res.status(404).json({ error: 'Campaign not found' })
+      if (src.instance_id && !(await memberMayUseInstance(db, user, src.instance_id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+      const { data: options, error: optErr } = await db.from('campaign_send_options').select(COPY_OPTIONS.join(', ')).eq('campaign_id', src.id).eq('user_id', user.userId).maybeSingle()
+      if (optErr && !isMissingDbObject(optErr)) return res.status(500).json({ error: 'Failed to create campaign' })
       const srcMeta = (src.meta || {}) as Record<string, unknown>
       const meta: Record<string, unknown> = {}
       for (const k of COPY_META_KEYS) if (srcMeta[k] !== undefined && srcMeta[k] !== null) meta[k] = srcMeta[k]
@@ -104,6 +111,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (error) {
         console.error('[campaigns] duplicate error:', error.message)
         return res.status(500).json({ error: 'Failed to create campaign' })
+      }
+      if (options) {
+        // The gate reads them at the start: a copy without them would send in quiet hours, or without its A/B test.
+        const copied = await db.from('campaign_send_options').insert({ ...(options as unknown as Record<string, unknown>), campaign_id: data.id, user_id: user.userId })
+        if (copied.error) {
+          console.error('[campaigns] duplicate options error:', copied.error.message)
+          await db.from('campaigns').delete().eq('id', data.id).eq('user_id', user.userId)
+          return res.status(500).json({ error: 'Failed to create campaign' })
+        }
       }
       return res.status(201).json({ campaign: withTemplateFields(data) })
     }

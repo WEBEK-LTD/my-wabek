@@ -26,3 +26,7 @@ export function freeTextParams(body: string): string[] | null {
   const names = Array.from(new Set(Array.from(String(body || '').matchAll(PLACEHOLDER), m => m[1])))
   return names.includes('offer_details') && names.every(n => n === 'offer_details' || n === 'customer_name') ? names : null
 }
+
+const CUSTOMER_WORD: Record<string, string> = { ar: 'عميلنا العزيز', fr: 'cher client', tr: 'değerli müşterimiz' }
+/** How a template in this language addresses a contact without a name. */
+export const customerWord = (language?: string | null): string => CUSTOMER_WORD[String(language || '').slice(0, 2).toLowerCase()] || 'Customer'

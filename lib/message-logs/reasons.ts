@@ -179,9 +179,12 @@ export function waWebErrorCode(message: string | null | undefined): string {
 
 /** Meta's error code from an axios error of the Graph API, if any. */
 export function metaErrorCode(err: unknown): string | null {
-  const e = err as { response?: { data?: { error?: { code?: unknown; error_subcode?: unknown } } } } | null
+  const e = err as { response?: { status?: number; data?: { error?: { code?: unknown; error_subcode?: unknown } } } } | null
   const code = e?.response?.data?.error?.code
-  return code === undefined || code === null ? null : String(code)
+  if (code !== undefined && code !== null) return String(code)
+  // An error page instead of an answer: Meta is down for a moment (2), or took too long, and then the message may have gone out.
+  const status = Number(e?.response?.status) || 0
+  return status === 504 ? 'not_confirmed' : status >= 500 ? '2' : null
 }
 
 // ── Email marketing and WhatsApp groups / Channels (migration 388) ───────────

@@ -13,7 +13,7 @@ import { Notice } from '@/components/settings/Shared'
 import { LoadError } from '@/components/analytics/LoadError'
 import { CampaignWizard } from '@/components/campaigns/CampaignWizard'
 import { CampaignRow, CampaignRowAction, CampaignRowData } from '@/components/campaigns/CampaignRow'
-import { deliveredCount, friendlyError, isCampaignActive, isMemberForbidden, pct, startResultMessage, useTeamRole } from '@/components/campaigns/shared'
+import { deliveredCount, friendlyError, campaignDisplayStatus, isCampaignActive, isMemberForbidden, pct, startResultMessage, useTeamRole } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/campaigns'
 import common from '@/locales/dashboard/common-a'
@@ -26,7 +26,14 @@ const FILTERS = [
   { id: 'paused', key: 'f_paused' },
   { id: 'completed', key: 'f_completed' },
   { id: 'failed', key: 'f_failed' },
+  { id: 'cancelled', key: 'f_cancelled' },
 ] as const
+
+/** Tab of a campaign: one the user stopped did not fail, a queued one belongs to the scheduled ones. */
+const tabOf = (c: CampaignRowData) => {
+  const s = campaignDisplayStatus(c)
+  return s === 'queued' ? 'scheduled' : s
+}
 
 export default function CampaignsPage() {
   const { t, fmtNumber } = useT(messages)
@@ -86,7 +93,7 @@ export default function CampaignsPage() {
 
   const counts = useMemo(() => {
     const out: Record<string, number> = { all: campaigns.length }
-    for (const c of campaigns) out[c.status] = (out[c.status] || 0) + 1
+    for (const c of campaigns) out[tabOf(c)] = (out[tabOf(c)] || 0) + 1
     out.active = campaigns.filter(c => isCampaignActive(c)).length
     return out
   }, [campaigns])
@@ -99,7 +106,7 @@ export default function CampaignsPage() {
   }), { sent: 0, delivered: 0, read: 0, failed: 0 }), [campaigns])
 
   const shown = campaigns.filter(c =>
-    (filter === 'all' || c.status === filter) &&
+    (filter === 'all' || tabOf(c) === filter) &&
     (!search || c.name.toLowerCase().includes(search.trim().toLowerCase())))
 
   if (view === 'builder') return (

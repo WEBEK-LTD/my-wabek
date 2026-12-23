@@ -77,6 +77,8 @@ A segment is a saved set of conditions that updates automatically.
 | Opted Out | is | Yes / No |
 | Is Blocked | is | Yes / No |
 
+The name is found anywhere in the contact's name, also with signs such as commas or brackets. The phone rule compares digits only, however the number is written. A condition without a usable value matches nobody.
+
 3. Click **Preview** to see how many contacts match, then save.
 
 ## Special states

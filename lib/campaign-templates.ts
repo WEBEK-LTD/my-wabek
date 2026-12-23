@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { supabaseAdmin } from './supabase'
 import { CampaignContactFilter, cleanSegmentConditions, segmentRulesUsable } from './segments'
-import { emptyTemplateValues, openPlaceholders } from './campaign-text'
+import { customerWord, emptyTemplateValues, openPlaceholders } from './campaign-text'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { cleanTemplateText } from './whatsapp'
 import { ownAudience, type RecordAccess } from './governance/scope'
@@ -145,10 +145,11 @@ export const cleanTemplateParam = (v: string): string => cleanTemplateText(Strin
  *  - `paramNames` set (named-parameter template, e.g. {{customer_name}}):
  *    each value is sent as `parameter_name`.
  *  - otherwise positional: values[0] → {{1}}, values[1] → {{2}} ...
+ * `language` of the template: how a contact without a name is addressed.
  */
-export function buildTemplateBodyParams(values: string[], c: CampaignContactVars, paramNames?: string[] | null): Array<{ type: string; text: string; parameter_name?: string }> {
+export function buildTemplateBodyParams(values: string[], c: CampaignContactVars, paramNames?: string[] | null, language?: string | null): Array<{ type: string; text: string; parameter_name?: string }> {
   return values.map((raw, i) => {
-    const text = cleanTemplateParam(personalize(raw, c, 'Customer'))
+    const text = cleanTemplateParam(personalize(raw, c, customerWord(language)))
     const name = paramNames?.[i]
     return name ? { type: 'text', parameter_name: name, text } : { type: 'text', text }
   })
@@ -336,6 +337,8 @@ export function buildTemplateComponents(p: {
   mediaName?: string | null
   buttonParams?: Array<{ index: number; text: string }> | null
   contact?: CampaignContactVars
+  /** Language of the template, for a contact without a name. */
+  language?: string | null
 }): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = []
   const fmt = String(p.headerFormat || '').toUpperCase()
@@ -347,7 +350,7 @@ export function buildTemplateComponents(p: {
     out.push({ type: 'header', parameters: [{ type: kind, [kind]: media }] })
   } else if (fmt === 'TEXT' && p.headerParams?.length) {
     const name = p.headerParamName ? { parameter_name: p.headerParamName } : {}
-    out.push({ type: 'header', parameters: p.headerParams.map(v => ({ type: 'text', ...name, text: cleanTemplateParam(fill(v, 'Customer')).slice(0, 60) })) })
+    out.push({ type: 'header', parameters: p.headerParams.map(v => ({ type: 'text', ...name, text: cleanTemplateParam(fill(v, customerWord(p.language))).slice(0, 60) })) })
   }
   if (p.bodyParams.length) out.push({ type: 'body', parameters: p.bodyParams })
   for (const b of p.buttonParams || []) {

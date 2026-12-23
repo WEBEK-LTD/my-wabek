@@ -57,9 +57,13 @@ interface WizardForm {
 const NO_TEMPLATE = {
   template_name: '', template_language: '', template_variables: [] as string[], template_param_names: [] as string[],
   template_header_format: '', template_header_params: [] as string[], template_button_params: [] as WizardForm['template_button_params'],
+  header_media_url: '',
 }
+/** Most tags one campaign can have, and the limits of the delay in seconds (pages/api/campaigns). */
+const MAX_TAGS = 50
+const DELAY = { min: 1, max: 60 }
 const EMPTY_FORM: WizardForm = {
-  name: '', instance_id: '', tags: '', segment_id: '', delay_seconds: '3', scheduled_at: '', header_media_url: '', ...NO_TEMPLATE,
+  name: '', instance_id: '', tags: '', segment_id: '', delay_seconds: '3', scheduled_at: '', ...NO_TEMPLATE,
 }
 
 const MEDIA_HEADERS = ['IMAGE', 'VIDEO', 'DOCUMENT']
@@ -127,6 +131,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
 
   const qc = useQueryClient()
   const [step, setStep] = useState(1)
+  const [templateDropped, setTemplateDropped] = useState(false)
   const [maxReached, setMaxReached] = useState(1)
   // null = untouched: the default message (and preview name) follow the UI language
   const [blocksState, setBlocksState] = useState<Block[] | null>(null)
@@ -157,7 +162,9 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   // Templates whose header / buttons a campaign can't fill (location header,
   // copy-code / flow / catalog buttons …) are not offered.
   const approvedTemplates = allTemplates.filter((t: any) => t.status === 'APPROVED' && !t.unsupported)
-  const otherTemplates = allTemplates.length - approvedTemplates.length
+  // Approved, but nothing to wait for: a campaign cannot fill them.
+  const unsupportedTemplates = allTemplates.filter((t: any) => t.status === 'APPROVED' && t.unsupported).length
+  const otherTemplates = allTemplates.length - approvedTemplates.length - unsupportedTemplates
   const instances: any[] = (iData?.instances || []).filter((i: any) => i.status === 'connected')
   const instance = instances.find(i => i.id === form.instance_id)
   const waWeb = isWaWeb(instance)
@@ -226,7 +233,8 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
     const count = t?.variableCount || 0
     const fmt = String(t?.headerFormat || '').toUpperCase()
     setForm(d => ({
-      ...d, template_name: name || '', template_language: language || '',
+      // The image or file of the template chosen before does not belong to this one.
+      ...d, ...(name === d.template_name && language === d.template_language ? {} : { header_media_url: '' }), template_name: name || '', template_language: language || '',
       // Defaults: first variable = contact name; edit below
       template_variables: Array.from({ length: count }, (_, i) => (i === 0 ? '{name}' : '')),
       template_param_names: t?.parameterFormat === 'NAMED' ? (t.paramNames || []) : [],
@@ -238,6 +246,10 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   const clearTemplate = () => setForm(d => ({ ...d, ...NO_TEMPLATE }))
 
   const shownTemplates = approvedTemplates.filter((t: any) => !tplSearch || `${t.name} ${t.body}`.toLowerCase().includes(tplSearch.toLowerCase()))
+
+  const tooManyTags = audienceMode === 'tags' && splitTags(form.tags).length > MAX_TAGS
+  const delaySecs = Math.round(Number(form.delay_seconds))
+  const delayOk = !!form.delay_seconds && delaySecs >= DELAY.min && delaySecs <= DELAY.max
 
   /* ── Schedule ────────────────────────────────────────────── */
   const tz = browserTimeZone(form.scheduled_at ? new Date(form.scheduled_at) : new Date())
@@ -306,7 +318,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
       } : {}),
       ...(mediaUrl ? { media_url: mediaUrl } : {}),
       contact_filter: audienceFor(splitTags(form.tags)),
-      delay_seconds: parseInt(form.delay_seconds) || 3,
+      delay_seconds: delaySecs,
       // datetime-local is the browser's local time → send an ISO instant
       scheduled_at: scheduleMode === 'later' ? scheduledDate!.toISOString() : undefined,
     })
@@ -318,6 +330,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
     if (s === 1) {
       if (!form.name.trim()) return t('need_name')
       if (!instance) return t('need_sender')
+      if (tooManyTags) return t('tags_max', { max: fmtNum(MAX_TAGS) })
       if (!audienceFor(splitTags(form.tags))) return audienceMode === 'tags' ? t('aud_note_need_tag') : t('need_segment')
       return segmentEmpty ? tc('err_segment_without_rules') : ''
     }
@@ -325,7 +338,10 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
       if (messageMode === 'text') return blocksMessage.trim() ? '' : t('need_message')
       return !selectedTemplate ? t('hint_step2_tpl') : templateExtrasOk ? '' : t('need_tpl_extras')
     }
-    if (s === 3) return scheduleMode === 'later' && (!scheduledDate || inPast()) ? t('pick_future') : ''
+    if (s === 3) {
+      if (!delayOk) return t('delay_range')
+      return scheduleMode === 'later' && (!scheduledDate || inPast()) ? t('pick_future') : ''
+    }
     return ''
   }
   /** The first step that is not complete (4 = all are): later ones cannot be opened. */
@@ -338,7 +354,6 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
   const next = () => { if (!missing(step)) go(step + 1) }
 
   const audienceLabel = audienceMode === 'segment' ? (segment?.name || '—') : audienceMode === 'tags' ? t('aud_label_tags', { tags: form.tags }) : t('aud_all_title')
-  const delaySecs = parseInt(form.delay_seconds) || 3
 
   const previewNode = (
     <div className="space-y-3">
@@ -400,9 +415,9 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                 <Field label={t('name_label')} required>
                   <Input value={form.name} onChange={e => setForm(d => ({ ...d, name: e.target.value }))} placeholder={t('name_ph')} maxLength={200} />
                 </Field>
-                <Field label={t('sender_label')} required hint={instance ? (waWeb ? t('sender_hint_web') : t('sender_hint_cloud')) : undefined}>
+                <Field label={t('sender_label')} required hint={instance ? <>{waWeb ? t('sender_hint_web') : t('sender_hint_cloud')}{templateDropped && !form.template_name && <span className="mt-1 block text-warning" role="status">{t('tpl_dropped')}</span>}</> : undefined}>
                   {instLoading ? <Skeleton className="h-11 w-full" /> : (
-                    <Select value={form.instance_id} onChange={e => setForm(d => ({ ...d, instance_id: e.target.value, ...NO_TEMPLATE }))}
+                    <Select value={form.instance_id} onChange={e => { setTemplateDropped(!!form.template_name); setForm(d => ({ ...d, instance_id: e.target.value, ...NO_TEMPLATE })) }}
                       placeholder={instances.length ? t('sender_ph') : t('sender_none')}
                       options={instances.map(i => ({ value: i.id, label: `${i.display_name || i.phone_number} · ${isWaWeb(i) ? t('wa_web') : 'Cloud API'}` }))} />
                   )}
@@ -448,7 +463,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
               )}
               {audienceMode === 'tags' && (
                 <div className="mt-4">
-                  <Field label={t('tags_label')} hint={t('tags_hint')} required>
+                  <Field label={t('tags_label')} hint={t('tags_hint')} required error={tooManyTags ? t('tags_max', { max: fmtNum(MAX_TAGS) }) : undefined}>
                     <Input icon={TagIcon} value={form.tags} onChange={e => setForm(d => ({ ...d, tags: e.target.value, segment_id: '' }))} placeholder={t('tags_ph')} />
                   </Field>
                 </div>
@@ -537,7 +552,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                     </Notice>
                   ) : approvedTemplates.length === 0 ? (
                     <EmptyState size="sm" icon={DocumentTextIcon} title={t('no_tpl_title')}
-                      description={`${t('no_tpl_desc')}${otherTemplates ? t('no_tpl_desc_other', { n: fmtNum(otherTemplates) }) : ''}`}
+                      description={`${t('no_tpl_desc')}${otherTemplates ? t('no_tpl_desc_other', { n: fmtNum(otherTemplates) }) : ''}${unsupportedTemplates ? ` ${t('tpls_unsupported', { n: fmtNum(unsupportedTemplates) })}` : ''}`}
                       action={<Button size="sm" variant="secondary" icon={ArrowPathIcon} onClick={() => refetchTpl()}>{tc('refresh')}</Button>} />
                   ) : (
                     <>
@@ -568,6 +583,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                         {shownTemplates.length === 0 && <p className="py-4 text-center text-sm text-muted">{t('no_tpl_match')}</p>}
                       </div>
                       {otherTemplates > 0 && <p className="text-xs text-muted">{t('other_tpls_hidden', { n: fmtNum(otherTemplates) })}</p>}
+                      {unsupportedTemplates > 0 && <p className="text-xs text-muted">{t('tpls_unsupported', { n: fmtNum(unsupportedTemplates) })}</p>}
                     </>
                   )}
 
@@ -696,8 +712,8 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
             )}
 
             <div className="mt-6 border-t border-line-soft pt-5">
-              <Field label={t('delay_label')} hint={t('delay_hint')}>
-                <Input type="number" value={form.delay_seconds} min={1} max={60} dir="ltr" className="max-w-[140px]"
+              <Field label={t('delay_label')} hint={t('delay_hint')} error={delayOk ? undefined : t('delay_range')}>
+                <Input type="number" value={form.delay_seconds} min={DELAY.min} max={DELAY.max} dir="ltr" className="max-w-[140px]"
                   onChange={e => setForm(d => ({ ...d, delay_seconds: e.target.value }))} />
               </Field>
             </div>

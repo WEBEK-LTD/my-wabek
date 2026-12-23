@@ -30,10 +30,9 @@ import dict from '@/locales/dashboard/campaign-detail'
 import common from '@/locales/dashboard/common-a'
 import componentMessages from '@/locales/dashboard/campaign-components'
 import logMessages from '@/locales/dashboard/message-logs/page'
+import { Pagination } from '@/components/commerce/shared'
 
 const PAGE = 50
-/** The list grows page by page up to this many rows (the API returns at most 200 per request). */
-const MAX_ROWS = 200
 
 interface Counts { total: number; pending: number; sent: number; delivered: number; read: number; failed: number }
 interface Reason { reason: string | null; code: string | null; count: number }
@@ -59,7 +58,7 @@ export default function CampaignDetailPage() {
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [limit, setLimit] = useState(PAGE)
+  const [page, setPage] = useState(1)
   const [busy, setBusy] = useState<'start' | 'pause' | 'cancel' | 'duplicate' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [confirmStop, setConfirmStop] = useState(false)
@@ -97,8 +96,10 @@ export default function CampaignDetailPage() {
     const seq = ++listSeq.current
     if (!quiet) setRowsLoading(true)
     try {
-      const r = await axios.get(`/api/campaigns/${id}/messages`, { params: { status: filter, q: debouncedSearch || undefined, limit, offset: 0 } })
+      const r = await axios.get(`/api/campaigns/${id}/messages`, { params: { status: filter, q: debouncedSearch || undefined, limit: PAGE, offset: (page - 1) * PAGE } })
       if (seq !== listSeq.current) return
+      // Fewer rows than before (another filter, or the list changed): never an empty page behind the last one.
+      if (page > 1 && !r.data.messages?.length) { setPage(1); return }
       setRows(r.data.messages || [])
       setRowsTotal(Number(r.data.total) || 0)
       setOwnOnly(!!r.data.limited)
@@ -117,7 +118,7 @@ export default function CampaignDetailPage() {
   useEffect(() => {
     if (!id) return
     loadRows()
-  }, [id, filter, debouncedSearch, limit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, filter, debouncedSearch, page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Poll while sending, between batches or queued.
   const active = isCampaignActive(campaign)
@@ -125,7 +126,7 @@ export default function CampaignDetailPage() {
     if (!active) return
     const interval = setInterval(() => { load(); loadRows(true) }, 3000)
     return () => clearInterval(interval)
-  }, [active, id, filter, debouncedSearch, limit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, id, filter, debouncedSearch, page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts: Counts = summary?.counts || { total: 0, pending: 0, sent: 0, delivered: 0, read: 0, failed: 0 }
   const stats = {
@@ -243,7 +244,7 @@ export default function CampaignDetailPage() {
   const tabs = [
     { id: 'all', label: t('tab_all'), count: stats.total },
     { id: 'sent', label: tc('ms_sent'), count: stats.sent },
-    { id: 'delivered', label: tc('ms_delivered'), count: stats.delivered },
+    { id: 'delivered', label: tc('ms_delivered'), count: stats.delivered + stats.read },
     { id: 'read', label: tc('ms_read'), count: stats.read },
     { id: 'failed', label: tc('ms_failed'), count: stats.failed },
     ...(stats.pending ? [{ id: 'pending', label: tc('ms_pending'), count: stats.pending }] : []),
@@ -426,9 +427,9 @@ export default function CampaignDetailPage() {
             subtitle={ownOnly ? t('recipients_sub_own', { n: fmtNum(rowsTotal) }) : filter !== 'all' || q ? t('recipients_sub_match', { n: fmtNum(rowsTotal) }) : t('recipients_sub', { n: fmtNum(rowsTotal) })} />
           <div className="flex flex-col gap-3 px-5 pb-4 pt-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="-mx-1 overflow-x-auto px-1 scrollbar-none">
-              <Tabs variant="segmented" size="sm" value={filter} onChange={v => { setFilter(v); setLimit(PAGE) }} aria-label={t('msg_filter_aria')} tabs={tabs} />
+              <Tabs variant="segmented" size="sm" value={filter} onChange={v => { setFilter(v); setPage(1) }} aria-label={t('msg_filter_aria')} tabs={tabs} />
             </div>
-            <SearchInput size="sm" value={search} onChange={v => { setSearch(v); setLimit(PAGE) }} placeholder={t('search_ph')} className="lg:w-64" />
+            <SearchInput size="sm" value={search} onChange={v => { setSearch(v); setPage(1) }} placeholder={t('search_ph')} className="lg:w-64" />
           </div>
           {rowsLoading && rows.length === 0 ? (
             <div className="space-y-2 px-5 pb-5 sm:px-6">{[0, 1, 2].map(i => <Skeleton key={i} className="h-12 w-full" />)}</div>
@@ -482,14 +483,7 @@ export default function CampaignDetailPage() {
                   })}
                 </TBody>
               </Table>
-              {rowsTotal > rows.length && (
-                <div className="flex items-center justify-center gap-3 border-t border-line-soft p-4">
-                  <span className="text-xs text-muted">{t('shown_of', { n: fmtNum(rows.length), total: fmtNum(rowsTotal) })}</span>
-                  {limit < MAX_ROWS && (
-                    <Button size="sm" variant="secondary" loading={rowsLoading} onClick={() => setLimit(l => Math.min(MAX_ROWS, l + PAGE * 2))}>{t('show_more')}</Button>
-                  )}
-                </div>
-              )}
+              <Pagination page={page} total={rowsTotal} limit={PAGE} onChange={setPage} />
             </>
           )}
         </Card>

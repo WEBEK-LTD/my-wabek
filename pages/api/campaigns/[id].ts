@@ -17,7 +17,7 @@ import {
   campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl, withTemplateFields, writeCampaignCompat,
   buildTemplateComponents, guessMediaType, mediaFileName, campaignBlanks, openPlaceholdersError,
 } from '@/lib/campaign-templates'
-import { freeTextParams } from '@/lib/campaign-text'
+import { customerWord, freeTextParams } from '@/lib/campaign-text'
 import { linksForContact, ownLinkCodes } from '@/lib/link-safety'
 import { holdCampaign, updateCampaignIfUnchanged } from '@/lib/campaign-hold'
 import { incrementCampaignCounters } from '@/lib/campaign-counters'
@@ -296,7 +296,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // and that contact is then reported as "not confirmed" instead of getting
   // the message again. Counters are atomic increments
   // (lib/campaign-counters.ts) — never written from in-memory totals.
-  // When the number or the template refuses every message, or the batch
+  // When the number, the template or Meta refuses every message, or the batch
   // breaks off on an error, the campaign stays 'running' with
   // meta.down_since / down_reason: the scheduler tries again every minute and
   // pauses it after NUMBER_DOWN_GRACE_MS (schedulerVerdict).
@@ -454,7 +454,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       start_now: null,
       error: null,
       // Tried again by the system: the time since the first refusal counts on.
-      ...(isSystemCall && meta.down_reason ? {} : { down_since: null, down_reason: null }),
+      ...(isSystemCall && meta.down_reason ? {} : { down_since: null, down_reason: null, unavailable_tries: null }),
       ...(isFreshStart ? { last_contact_id: null, offset: 0, reengagement_blocked: 0 } : {}),
     }
     let claimQ = db.from('campaigns').update({
@@ -632,19 +632,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             await recordFailure(contact, 'outside_window', 'text', { code: 'outside_window' })
             return 'failed'
           }
+          const sentLang = chosenTemplate ? templateLang : textTemplate?.language
           let bodyParams: Array<{ type: string; text: string; parameter_name?: string }>
           if (!chosenTemplate) {
             bodyParams = (textTemplate?.params || []).map(name => ({
-              type: 'text', parameter_name: name, text: cleanTemplateParam(name === 'customer_name' ? contact.name || 'Customer' : ownLinks(msg, 1024)),
+              type: 'text', parameter_name: name, text: cleanTemplateParam(name === 'customer_name' ? contact.name || customerWord(sentLang) : ownLinks(msg, 1024)),
             }))
           } else if (templateVars.length > 0 || explicitVars) {
             // Positional {{1}}, {{2}} … or named params, personalised per contact
-            bodyParams = buildTemplateBodyParams(templateVars.map(v => ownLinks(v, 1024)), vars, paramNames)
+            bodyParams = buildTemplateBodyParams(templateVars.map(v => ownLinks(v, 1024)), vars, paramNames, sentLang)
           } else {
             // Legacy campaigns (no variables saved): one {{customer_name}}
-            bodyParams = [{ type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') }]
+            bodyParams = [{ type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || customerWord(sentLang)) }]
           }
-          const components = buildTemplateComponents({ bodyParams, headerFormat, headerParams, mediaUrl, buttonParams, contact: vars })
+          const components = buildTemplateComponents({ bodyParams, headerFormat, headerParams, mediaUrl, buttonParams, contact: vars, language: sentLang })
 
           const sr = await smartSend({
             userId,
@@ -656,7 +657,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             recipientText: ownLinks(msg),
             contactId: contact.id,
             templateNameOverride: chosenTemplate || textTemplate?.name,
-            templateLanguage: (chosenTemplate ? templateLang : textTemplate?.language) || undefined,
+            templateLanguage: sentLang || undefined,
             templateComponents: components,
             forceTemplate: !plainText,
             source: 'campaign',
@@ -677,6 +678,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           const reason = failureReason(r.errorCode)
           // The template around a campaign's own text is ours to choose: without it only this customer is out of reach.
           if (EVERY_RECIPIENT_REASONS.has(reason) && (chosenTemplate || !reason.startsWith('template_'))) { refusedReason = reason; return 'refused' }
+          if (reason === 'meta_unavailable') {
+            // Meta is down for a moment: the same contact again at the next try. The third time in a row the
+            // campaign goes on without this one, in case it is the reason; is the next one refused too, it waits.
+            refusedReason = reason
+            runMeta = { ...runMeta, unavailable_tries: (Number(runMeta.unavailable_tries) || 0) + 1 }
+            if (runMeta.unavailable_tries !== 3) return 'refused'
+          }
           await recordFailure(contact, r.error, payloadType, r.blocked || r.errorCode ? { code: r.blocked || r.errorCode } : {})
           return 'failed'
         }
@@ -776,7 +784,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
           // Persist the cursor after every message so a crash or timeout
           // never re-sends to contacts already processed.
-          if (!(await writeMeta({ last_progress_at: new Date().toISOString(), down_since: null, down_reason: null }))) { stopReason = 'lost_lease'; break outer }
+          const stillDown = outcome === 'failed' && refusedReason === 'meta_unavailable'
+          refusedReason = null
+          if (!(await writeMeta({ last_progress_at: new Date().toISOString(), ...(stillDown ? {} : { down_since: null, down_reason: null, unavailable_tries: null }) }))) { stopReason = 'lost_lease'; break outer }
 
           const isLastOnPage = i === page.length - 1
           const maybeMore = !isLastOnPage || page.length === CONTACT_PAGE_SIZE

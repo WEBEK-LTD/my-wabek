@@ -16,7 +16,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('tracked_links').select('*, link_clicks(count)').eq('user_id', user.userId).order('created_at', { ascending: false })
+    const { data, error } = await db.from('tracked_links').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
+    if (error) {
+      console.error('[links] list error:', error.message)
+      return res.status(500).json({ error: 'Failed to load links' })
+    }
     return res.status(200).json({ links: data || [] })
   }
 
@@ -30,8 +34,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!(await rateLimitByKey(res, `links:create:${user.userId}`, CREATE_LIMIT))) return
 
     if (campaign_id) {
-      const { data: camp } = await db.from('campaigns').select('id')
+      const { data: camp, error } = await db.from('campaigns').select('id')
         .eq('id', String(campaign_id)).eq('user_id', user.userId).maybeSingle()
+      if (error) return res.status(500).json({ error: 'Failed to create link' })
       if (!camp) return res.status(400).json({ error: 'Campaign not found' })
     }
 

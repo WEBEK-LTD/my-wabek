@@ -9,13 +9,13 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, ProgressBar, Select, Skeleton, Tabs, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, ProgressBar, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { PlanLock, errCode, type NhAccess } from '@/components/number-health/shared'
-import { useT } from '@/lib/i18n-local'
+import { translate, useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/number-health/assistant'
 import common from '@/locales/dashboard/number-health/common'
-import { lintTemplate, approvalScore, templateVariables, type TemplateButton, type TemplateCategory, type TemplateDraft, type LintIssue } from '@/lib/number-health/template-lint'
+import { DEFAULT_AUTH, approvalScore, lintTemplate, numberVariables, templateVariables, type TemplateButton, type TemplateCategory, type TemplateDraft, type LintIssue } from '@/lib/number-health/template-lint'
 
 interface Overview {
   access: NhAccess; used: number; limit: number; not_migrated?: boolean
@@ -35,6 +35,16 @@ const RTL_SCRIPT = new RegExp('[\\u0590-\\u08FF]')
 const CATS: TemplateCategory[] = ['MARKETING', 'UTILITY', 'AUTHENTICATION']
 
 const emptyDraft = (lang: string): TemplateDraft => ({ name: '', category: 'MARKETING', language: lang, header: '', body: '', footer: '', buttons: [], samples: {} })
+
+/** What Meta sends for an authentication template, in the language of the template (in English for the languages we do not have). */
+function authText(d: TemplateDraft): TemplateDraft {
+  const own = (key: keyof typeof messages.en, vars?: Record<string, string | number>) => translate(messages, d.language.slice(0, 2), key, vars)
+  const a = d.auth || DEFAULT_AUTH
+  return {
+    ...d, header: '', samples: {}, body: own('meta_code') + (a.security ? ` ${own('meta_security')}` : ''),
+    footer: a.expires ? own('meta_expires', { n: a.expires }) : '', buttons: [{ type: 'QUICK_REPLY', text: own('meta_copy') }],
+  }
+}
 
 /** WhatsApp-style bubble with samples filled in. */
 function Preview({ d, empty }: { d: TemplateDraft; empty: string }) {
@@ -89,7 +99,8 @@ export default function TemplateAssistantPage() {
   }, [router.isReady])
   useEffect(() => { if (data?.numbers?.length && !numberId) setNumberId(data.numbers[0].id) }, [data, numberId])
 
-  const issues = useMemo(() => (d.body || d.name ? lintTemplate(d) : []), [d])
+  const auth = d.category === 'AUTHENTICATION'
+  const issues = useMemo(() => (d.body || d.name || d.category === 'AUTHENTICATION' ? lintTemplate(d) : []), [d])
   const score = approvalScore(issues)
   const errors = issues.filter(i => i.severity === 'error')
   const vars = useMemo(() => Array.from(new Set(templateVariables(`${d.header || ''} ${d.body}`))), [d.header, d.body])
@@ -104,19 +115,20 @@ export default function TemplateAssistantPage() {
   }
   const ai = useMutation((mode: 'write' | 'improve') => axios.post('/api/template-assistant/generate', {
     mode, category: d.category, language: d.language, brief, ui_lang: lang,
-    draft: mode === 'improve' ? { header: d.header || null, body: d.body, footer: d.footer || null, buttons: d.buttons, samples: d.samples } : undefined,
+    draft: mode === 'improve' ? { name: d.name, header: d.header || null, body: d.body, footer: d.footer || null, buttons: d.buttons, samples: d.samples } : undefined,
   }).then(r => r.data), {
-    onSuccess: (r: { draft: TemplateDraft; explanation: string }) => { setD({ ...r.draft, header: r.draft.header || '', footer: r.draft.footer || '' }); setExplanation(r.explanation || ''); refetch() },
+    onSuccess: (r: { draft: TemplateDraft; explanation: string }) => { setD(cur => ({ ...r.draft, auth: cur.auth, header: r.draft.header || '', footer: r.draft.footer || '' })); setExplanation(r.explanation || ''); refetch() },
     onError: (e: unknown) => { toast.error(errMsg(e)) },
   })
   const submit = useMutation(() => axios.post('/api/template-assistant/submit', {
-    instance_id: numberId, draft: { ...d, header: d.header || null, footer: d.footer || null },
+    instance_id: numberId, draft: auth ? { name: d.name, category: d.category, language: d.language, auth: d.auth || DEFAULT_AUTH } : { ...d, header: d.header || null, footer: d.footer || null },
   }).then(r => r.data), {
     onSuccess: (r: { status: string }) => { toast.success(t('submitted', { status: r.status })); refetch() },
     onError: (e: unknown) => { toast.error(errMsg(e)) },
   })
 
   const set = (p: Partial<TemplateDraft>) => setD(cur => ({ ...cur, ...p }))
+  const setAuth = (p: Partial<typeof DEFAULT_AUTH>) => setD(cur => ({ ...cur, auth: { ...(cur.auth || DEFAULT_AUTH), ...p } }))
   const setButton = (i: number, p: Partial<TemplateButton>) => set({ buttons: (d.buttons || []).map((b, j) => (j === i ? { ...b, ...p } : b)) })
   const issueText = (i: LintIssue) => t(`lint_${i.code}` as never, i.detail ? { v: i.detail } : undefined)
   const locked = data && !data.access.features.allow_template_assistant
@@ -145,6 +157,7 @@ export default function TemplateAssistantPage() {
                       <Field label={t('language')} className="w-48"><Select size="sm" value={d.language} onChange={e => set({ language: e.target.value })} options={LANGS} /></Field>
                     </div>
                     <p className="text-sm text-muted">{t(`cat_help_${d.category}` as never)}</p>
+                    {!auth && <>
                     <Field label={t('brief')}>
                       <Textarea rows={3} maxLength={1500} value={brief} placeholder={t('brief_ph')} onChange={e => setBrief(e.target.value)} disabled={!canEdit} />
                     </Field>
@@ -155,12 +168,26 @@ export default function TemplateAssistantPage() {
                         {!quotaLeft && <p className="self-center text-xs text-warning">{t('e_quota')}</p>}
                       </div>
                     )}
+                    </>}
                   </div>
                 </Card>
 
                 <Card>
                   <div className="flex flex-col gap-4">
                     <Field label={t('name')} hint={t('name_hint')}><Input dir="ltr" value={d.name} maxLength={512} onChange={e => set({ name: e.target.value.toLowerCase() })} disabled={!canEdit} /></Field>
+                    {auth && (
+                      <>
+                        <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-body">{t('auth_note')}</p>
+                        <Switch checked={(d.auth || DEFAULT_AUTH).security} disabled={!canEdit} onChange={v => setAuth({ security: v })} label={t('auth_security')} description={t('auth_security_desc')} />
+                        <Switch checked={(d.auth || DEFAULT_AUTH).expires !== null} disabled={!canEdit} onChange={v => setAuth({ expires: v ? DEFAULT_AUTH.expires : null })} label={t('auth_expires')} description={t('auth_expires_desc')} />
+                        {(d.auth || DEFAULT_AUTH).expires !== null && (
+                          <Field label={t('auth_minutes')} error={errors.some(i => i.code === 'auth_expiry') ? t('lint_auth_expiry') : undefined}>
+                            <Input type="number" min={1} max={90} dir="ltr" className="max-w-[140px]" disabled={!canEdit} value={(d.auth || DEFAULT_AUTH).expires ?? ''} onChange={e => setAuth({ expires: e.target.value.trim() ? Number(e.target.value) : 0 })} />
+                          </Field>
+                        )}
+                      </>
+                    )}
+                    {!auth && <>
                     <Field label={t('header')}><Input value={d.header || ''} maxLength={120} onChange={e => set({ header: e.target.value })} disabled={!canEdit} dir="auto" /></Field>
                     <Field label={t('body')} hint={t('body_hint')}>
                       <Textarea rows={6} maxLength={2000} showCount value={d.body} placeholder={t('body_ph')} onChange={e => set({ body: e.target.value })} disabled={!canEdit} dir="auto" />
@@ -200,6 +227,7 @@ export default function TemplateAssistantPage() {
                         </div>
                       </div>
                     )}
+                    </>}
                   </div>
                 </Card>
               </div>
@@ -208,7 +236,8 @@ export default function TemplateAssistantPage() {
               <div className="flex min-w-0 flex-col gap-4">
                 <Card>
                   <CardHeader title={t('preview')} />
-                  <div className="mt-4"><Preview d={d} empty={t('preview_empty')} /></div>
+                  <div className="mt-4"><Preview d={auth ? authText(d) : d} empty={t('preview_empty')} /></div>
+                  {auth && <p className="mt-2 text-xs text-muted">{t('auth_preview_note')}</p>}
                 </Card>
 
                 <Card>
@@ -225,7 +254,9 @@ export default function TemplateAssistantPage() {
                       {issues.map((i, k) => (
                         <li key={k} className={cn('flex items-start gap-2 rounded-xl px-3 py-2 text-sm', i.severity === 'error' ? 'bg-danger-bg text-danger' : 'bg-warning-bg text-warning')}>
                           {i.severity === 'error' ? <ExclamationCircleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-label={t('error')} /> : <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-label={t('warning')} />}
-                          <span>{issueText(i)}</span>
+                          <span className="min-w-0 flex-1">{issueText(i)}
+                            {i.code === 'named_vars' && canEdit && <button type="button" className="mt-1 block font-semibold underline underline-offset-2" onClick={() => setD(cur => numberVariables(cur))}>{t('number_vars')}</button>}
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -252,7 +283,7 @@ export default function TemplateAssistantPage() {
                         <Select value={numberId} onChange={e => setNumberId(e.target.value)} options={data.numbers.map(n => ({ value: n.id, label: [n.name, n.phone_number].filter(Boolean).join(' · ') || n.id }))} />
                       </Field>
                       {errors.length > 0 && <p className="text-xs text-danger">{t('submit_fix')}</p>}
-                      {canEdit && <Button icon={PaperAirplaneIcon} loading={submit.isLoading} disabled={!d.body.trim() || errors.length > 0 || !numberId} onClick={() => submit.mutate()}>{t('submit')}</Button>}
+                      {canEdit && <Button icon={PaperAirplaneIcon} loading={submit.isLoading} disabled={(!auth && !d.body.trim()) || errors.length > 0 || !numberId} onClick={() => submit.mutate()}>{t('submit')}</Button>}
                     </div>
                   )}
                 </Card>

@@ -15,10 +15,11 @@ const schema = z.object({
     category: z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']),
     language: z.string().max(10),
     header: z.string().max(200).nullable().optional(),
-    body: z.string().max(2000),
+    body: z.string().max(2000).default(''),
     footer: z.string().max(200).nullable().optional(),
     buttons: z.array(z.object({ type: z.enum(['QUICK_REPLY', 'URL', 'PHONE_NUMBER']), text: z.string().max(60), url: z.string().max(2000).optional(), phone_number: z.string().max(30).optional() })).max(10).optional(),
     samples: z.record(z.string().max(200)).optional(),
+    auth: z.object({ security: z.boolean(), expires: z.number().int().min(1).max(90).nullable() }).optional(),
   }),
 })
 

@@ -11,6 +11,7 @@ import { channelEnrichment } from '@/lib/channels/inbox'
 import { applyAccess, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 import { featureOn, loadSettings, planAccess } from '@/lib/ai-crm/server'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
+import { textArray } from '@/lib/pg-filter'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -102,7 +103,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (channelFilter) query = query.eq('channel', channelFilter)
     for (const f of aiFilters) query = query.eq(...AI_FILTERS[f])
     const tag = search.startsWith('#') ? search.slice(1).trim().replace(/[{}]/g, '') : ''
-    if (tag) query = query.contains('tags', [tag])
+    if (tag) query = query.contains('tags', textArray([tag]))
     // Conversations joined with their customer, so the page and the total are those of all matches.
     if (nameSearch) query = query.or(`name.ilike.%${nameSearch}%,phone.ilike.%${phoneSearch(nameSearch) || nameSearch}%`, { referencedTable: 'contacts' })
 

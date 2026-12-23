@@ -131,8 +131,10 @@ Open a campaign in **Campaigns → Campaigns**. The **Smart sending** card can b
 
 1. Open **CRM → Template assistant**, pick the **Category** and **Template language**.
 2. Describe the message and click **Write with AI**, or type your own and click **Improve with AI**.
-3. Adjust the name, header, message, footer, buttons and **Sample values**. The **Approval check** flags what Meta would likely reject: variables out of order, at the start or end, or side by side, missing samples, promotional words in a Utility template, link shorteners, length limits.
+3. Adjust the name, header, message, footer, buttons and **Sample values**. The **Approval check** flags what Meta would likely reject: variables out of order, at the start or end, or side by side, missing samples, names instead of numbers such as `{{customer_name}}` (**Turn them into numbers** fixes them), promotional words in a Utility template, link shorteners, length limits.
 4. Choose the WhatsApp Business Account and click **Submit for review**. **Recent** lists your drafts and submissions.
+
+**Authentication** templates (one-time codes) have a fixed text that Meta writes in the chosen language. You only decide whether it advises not to share the code and whether it says how long the code works (1 to 90 minutes). A button copies the code.
 
 ## Limits
 

@@ -280,6 +280,34 @@ test('a text on an official number: as it is inside the 24-hour window, others o
   assert.equal(row().sent_count, 2)
 })
 
+test('Meta is down for a moment: the same contact again, one is given up at most, and the campaign waits', async () => {
+  const wa = await import('../../lib/whatsapp')
+  const out: string[] = []
+  let status = 503
+  Object.defineProperty(wa, 'sendTextMessage', { configurable: true, value: async (p: Row) => {
+    if (status) throw Object.assign(new Error('HTTP error'), { response: { status, data: '<html>' } })
+    out.push(String(p.to)); return { messages: [{ id: `u${out.length}` }] }
+  } })
+  tables.whatsapp_instances = [{ id: NUMBER, user_id: OWNER, instance_type: 'cloud_api', status: 'connected', waba_id: 'w', phone_number_id: 'p', access_token: 't' }]
+  tables.messages = [1, 2, 3].map(n => ({ id: `in${n}`, user_id: OWNER, instance_id: NUMBER, contact_id: contactId(n), direction: 'inbound', created_at: ago(30) }))
+  tables.campaigns = [campaign()]
+  const failed = () => tables.messages.filter(m => m.status === 'failed').map(m => [m.contact_id, (m.meta as Row).code])
+  for (const turn of [1, 2]) {
+    const r = await start()
+    assert.deepEqual([r.body.code, r.body.reason, failed()], ['waiting', 'meta_unavailable', []], `turn ${turn}`)
+  }
+  const since = row().meta.down_since
+  assert.ok(since)
+  for (let i = 0; i < 4; i++) await start()
+  assert.deepEqual(failed(), [[contactId(1), '2']], 'only the first one is given up')
+  assert.equal(row().meta.down_since, since, 'and the time without a sent message counts on')
+
+  status = 0
+  assert.equal((await start()).body.done, true)
+  assert.deepEqual(out, ['201000000002', '201000000003'])
+  assert.deepEqual([row().meta.down_since, row().meta.unavailable_tries], [null, null])
+})
+
 test('a campaign more than two hours late is not started: its owner is asked', async () => {
   tables.campaigns = [
     campaign({ id: 'late', scheduled_at: ago(125) }),

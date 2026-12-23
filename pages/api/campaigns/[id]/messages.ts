@@ -2,7 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
-import { escapeFilterValue } from '@/lib/security'
+import { toLatinDigits } from '@/lib/bot-text'
+import { likeText, orValue } from '@/lib/pg-filter'
 import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 /**
@@ -14,12 +15,12 @@ import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance
  *
  *   GET /api/campaigns/:id/messages?status=all|sent|delivered|read|failed|pending&q=&limit=50&offset=0
  *     → { messages, total, limit, offset, limited }   one page of recipients, newest first
- *     `sent` = accepted (sent, delivered or read). limited: only the customers in the person's own lists.
+ *     `sent` = accepted (sent, delivered or read), `delivered` = delivered or read. limited: only the customers in the person's own lists.
  */
 const STATUS_FILTERS: Record<string, string[] | null> = {
   all: null,
   sent: ['sent', 'delivered', 'read'],
-  delivered: ['delivered'],
+  delivered: ['delivered', 'read'],
   read: ['read'],
   failed: ['failed'],
   pending: ['pending', 'waiting'],
@@ -117,24 +118,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : ''
 
   const access = await recordAccess(user)
+  // Searching needs the contact as an inner join; it looks at the recipients of this campaign only.
   let query = applyContactAccess(db.from('messages')
-    .select(innerContact('id,wa_message_id,status,created_at,meta,contact_id,contacts(name,phone)', access), { count: 'exact' })
+    .select(innerContact(`id,wa_message_id,status,created_at,meta,contact_id,contacts${q && !access.limited ? '!inner' : ''}(name,phone)`, access), { count: 'exact' })
     .eq('campaign_id', id)
     .eq('user_id', user.userId), access)
   const statuses = STATUS_FILTERS[statusKey]
   if (statuses) query = query.in('status', statuses)
-
   if (q) {
-    // Search by contact name / phone: matching contacts first (bounded), then their messages.
-    const term = escapeFilterValue(q)
-    const digits = q.replace(/[^0-9]/g, '')
-    const ors = [`name.ilike.*${term}*`]
-    if (digits.length >= 3) ors.push(`phone.ilike.*${digits}*`)
-    const { data: matches, error: mErr } = await db.from('contacts').select('id').eq('user_id', user.userId).or(ors.join(',')).limit(500)
-    if (mErr) return res.status(500).json({ error: 'Failed to search recipients' })
-    const ids = (matches || []).map(c => c.id)
-    if (!ids.length) return res.status(200).json({ messages: [], total: 0, limit, offset, limited: access.limited })
-    query = query.in('contact_id', ids)
+    const digits = toLatinDigits(q).replace(/[^0-9]/g, '')
+    const ors = [`name.ilike.${orValue(`%${likeText(q)}%`)}`]
+    if (digits.length >= 3) ors.push(`phone.like.%${digits}%`)
+    query = query.or(ors.join(','), { referencedTable: 'contacts' })
   }
 
   const { data, count, error } = await query.order('created_at', { ascending: false }).order('id').range(offset, offset + limit - 1)

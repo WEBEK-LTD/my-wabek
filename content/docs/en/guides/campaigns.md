@@ -29,7 +29,7 @@ A campaign is one message sent to a group of contacts, immediately or at a set t
 7. Set the **delay between messages** in seconds (1 to 60, default 3).
 8. Review the summary, then start the campaign, schedule it or save it as a draft.
 
-> **Note:** Blocked and opted-out contacts are always excluded, whatever audience you choose. So are contacts whose phone number WhatsApp hides (**Hidden number**); the audience step shows how many there are.
+> **Note:** Blocked and opted-out contacts are always excluded, whatever audience you choose. So are contacts whose phone number WhatsApp hides (**Hidden number**) and customers from other channels such as Instagram; the audience step shows how many contacts are left.
 
 ### Segments
 
@@ -53,7 +53,7 @@ A `{{…}}` variable is removed from the text of a contact who has no value for 
 
 A campaign with an **approved template** reaches everyone, regardless of the 24-hour window. The customer receives the template's text with its variables filled in per contact.
 
-**Template variables.** After choosing a template, one field appears per variable in its body — `{{1}}`, `{{2}}` … for positional templates, or the parameter names (for example `{{customer_name}}`) for named ones. Each field can contain fixed text and the per-contact placeholders `{name}`, `{phone}` or any contact variable such as `{city}`. The first field defaults to `{name}`.
+**Template variables.** After choosing a template, one field appears per variable in its body — `{{1}}`, `{{2}}` … for positional templates, or the parameter names (for example `{{customer_name}}`) for named ones. Each field can contain fixed text and the per-contact placeholders `{name}`, `{phone}` or any contact variable such as `{city}`. The first field defaults to `{name}`. A contact without a name is addressed in the language of the template, for example "Customer" or "cher client".
 
 **Template language.** The language shown next to the template (for example `ar` or `en_US`) is saved with the campaign and used exactly. Campaigns created without a saved language try `ar`, then `en`, then `en_US`.
 
@@ -78,7 +78,7 @@ A campaign with an **approved template** reaches everyone, regardless of the 24-
 | `running` | Sending |
 | `paused` | Paused by you, or by WABEK for the reason shown on the campaign |
 | `completed` | Finished |
-| `failed` | Cancelled |
+| `failed` | Cancelled by you (shown as **Cancelled**), or stopped by an error |
 
 If your account is suspended, its scheduled and running campaigns are paused. They do not continue by themselves when the account is active again: open the campaign and start it when you are ready.
 
@@ -94,7 +94,7 @@ WABEK never sends a campaign long after its time without asking you. It pauses t
 
 | Reason | What happens |
 |---|---|
-| The number is disconnected, or WhatsApp refuses every message | Tried again every minute, for 30 minutes. Then the campaign is paused |
+| The number is disconnected, WhatsApp refuses every message or is down for a moment | Tried again every minute, for 30 minutes. Then the campaign is paused |
 | The send time passed more than 2 hours ago | The campaign does not start by itself. **Resume sending** sends it now |
 | No audience was chosen, or the text has blanks | The campaign is paused at its send time. Nobody gets a message |
 
@@ -102,7 +102,9 @@ Quiet hours, warm-up limits and best send times are different: the campaign cont
 
 ## Tracking results
 
-Open the campaign to see total recipients, sent, failed, and the list of messages with the failure reason for each. You get an in-dashboard notification when the campaign completes, and the `campaign_completed` [outgoing webhook](/docs/api/outgoing-webhooks) fires.
+Open the campaign to see total recipients, sent, failed, and the list of messages with the failure reason for each, in pages of 50. **Delivered** includes the messages that were read. Search the recipients by name or number.
+
+**Duplicate** makes a draft with the same message, audience and smart sending settings (send rules, best send time, A/B test). You get an in-dashboard notification when the campaign completes, and the `campaign_completed` [outgoing webhook](/docs/api/outgoing-webhooks) fires.
 
 ## Creating campaigns through the API
 

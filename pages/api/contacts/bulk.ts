@@ -6,6 +6,7 @@ import {
 } from '@/lib/contacts-query'
 import { applyAccess, idsInAccess, recordAccess } from '@/lib/governance/scope'
 import { audit, governDeleteContacts } from '@/lib/governance/audit'
+import { textArray } from '@/lib/pg-filter'
 
 /**
  * POST /api/contacts/bulk
@@ -158,7 +159,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         select: 'id, created_at, tags',
         max: MAX_FILTER,
         // remove_tag only needs rows that carry one of the tags
-        where: q => applyAccess(action === 'remove_tag' ? q.overlaps('tags', tags) : q, access, 'contact'),
+        where: q => applyAccess(action === 'remove_tag' ? q.overlaps('tags', textArray(tags)) : q, access, 'contact'),
         onRows: plan,
       })
     } else {

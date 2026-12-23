@@ -43,23 +43,31 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
   const { data, refetch } = useQuery<Resp>(['campaign-send-options', campaignId], () => axios.get(`/api/campaigns/${campaignId}/send-options`).then(r => r.data), { refetchInterval: 30_000 })
   const [o, setO] = useState<Options>(DEFAULTS)
   const [est, setEst] = useState<Estimate | null>(null)
+  // The answer is asked for again every 30 seconds: choices that are not saved yet stay.
+  const [dirty, setDirty] = useState(false)
+  const [tried, setTried] = useState(false)
+  useEffect(() => { setDirty(false); setTried(false); setEst(null) }, [campaignId])
   useEffect(() => {
-    if (!data) return
+    if (!data || dirty) return
     setO({ ...DEFAULTS, respect_send_rules: data.options ? data.options.respect_send_rules : data.account_rules.enabled, ...(data.options || {}) })
-  }, [data])
+  }, [data, dirty])
+  const change = (p: Partial<Options>) => { setDirty(true); setO(s => ({ ...s, ...p })) }
 
+  const pctOk = Number.isInteger(o.ab_test_percent) && o.ab_test_percent >= 2 && o.ab_test_percent <= 50
+  // Names of templates are lower case; an emptied one is no template, not the name "".
+  const variantB = o.ab_variant_b && { ...o.ab_variant_b, template_name: (o.ab_variant_b.template_name || '').trim().toLowerCase() || null, template_language: (o.ab_variant_b.template_language || '').trim() || null }
   const save = useMutation(() => axios.put(`/api/campaigns/${campaignId}/send-options`, {
     respect_send_rules: f.allow_send_rules ? o.respect_send_rules : undefined,
     use_best_time: f.allow_best_send_time ? o.use_best_time : undefined,
-    ...(f.allow_ab_tests && !abStarted ? { ab_enabled: o.ab_enabled, ab_test_percent: o.ab_test_percent, ab_wait_hours: o.ab_wait_hours, ab_metric: o.ab_metric, ab_variant_b: o.ab_variant_b } : {}),
+    ...(f.allow_ab_tests && !abStarted ? { ab_enabled: o.ab_enabled, ab_test_percent: pctOk ? o.ab_test_percent : undefined, ab_wait_hours: o.ab_wait_hours, ab_metric: o.ab_metric, ab_variant_b: variantB } : {}),
   }), {
-    onSuccess: () => { toast.success(t('saved')); refetch() },
+    onSuccess: async () => { toast.success(t('saved')); setTried(false); await refetch(); setDirty(false) },
     onError: (e: unknown) => {
       const c = errCode(e)
       toast.error(c === 'variant_required' || c === 'ab_locked' || c === 'click_no_link' || c === 'click_fixed_template' ? t(c) : friendlyError(e, tc('save_failed')))
     },
   })
-  const decide = useMutation(() => axios.post(`/api/campaigns/${campaignId}/send-options`, { action: 'decide_now' }), { onSuccess: () => refetch() })
+  const decide = useMutation(() => axios.post(`/api/campaigns/${campaignId}/send-options`, { action: 'decide_now' }), { onSettled: () => void refetch(), onError: (e: unknown) => void toast.error(errCode(e) === 'not_waiting' ? t('not_waiting') : friendlyError(e, tc('save_failed'))) })
   const estimate = useMutation(() => axios.post('/api/messaging-costs/estimate', { campaign_id: campaignId }).then(r => r.data as Estimate), { onSuccess: setEst, onError: () => { toast.error(tc('save_failed')) } })
 
   if (!data || data.not_migrated) return null
@@ -71,7 +79,17 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
   const resume = data.campaign.resume_at || data.campaign.scheduled_at
   const waitingTotal = Object.values(data.waiting || {}).reduce((a, b) => a + b, 0)
   const pct = (v: number) => `${fmtNumber(Math.round(v * 1000) / 10)}%`
-  const setB = (p: VariantB) => setO(s => ({ ...s, ab_variant_b: { ...(s.ab_variant_b || {}), ...p } }))
+  const setB = (p: VariantB) => change({ ab_variant_b: { ...(o.ab_variant_b || {}), ...p } })
+  const abEditable = o.ab_enabled && f.allow_ab_tests && !abStarted
+  const variantMissing = abEditable && !(usesTemplate ? variantB?.template_name : variantB?.message?.trim())
+  const nameBad = usesTemplate && !!variantB?.template_name && !/^[a-z0-9_]+$/.test(variantB.template_name)
+  const trySave = () => {
+    setTried(true)
+    if (abEditable && !pctOk) return void toast.error(t('ab_pct_range'))
+    if (variantMissing) return void toast.error(t('variant_required'))
+    if (abEditable && nameBad) return void toast.error(t('ab_b_name_bad'))
+    save.mutate()
+  }
 
   return (
     <Card>
@@ -90,14 +108,14 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
           {/* Send rules */}
           <div className="flex items-start justify-between gap-3">
             <Switch checked={o.respect_send_rules && f.allow_send_rules} disabled={!editable || !f.allow_send_rules || !data.account_rules.saved}
-              onChange={v => setO(s => ({ ...s, respect_send_rules: v }))} label={t('rules')}
+              onChange={v => change({ respect_send_rules: v })} label={t('rules')}
               description={data.account_rules.saved ? t('rules_desc') : <a href="/dashboard/send-rules" className="text-link hover:text-link-hover">{t('rules_link')}</a>} />
             {!f.allow_send_rules && <Locked feature="allow_send_rules" />}
           </div>
           {/* Best time */}
           <div className="flex items-start justify-between gap-3">
             <Switch checked={o.use_best_time && f.allow_best_send_time} disabled={!editable || !f.allow_best_send_time}
-              onChange={v => setO(s => ({ ...s, use_best_time: v }))} label={t('best')} description={t('best_desc')} />
+              onChange={v => change({ use_best_time: v })} label={t('best')} description={t('best_desc')} />
             {!f.allow_best_send_time && <Locked feature="allow_best_send_time" />}
           </div>
 
@@ -135,25 +153,25 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
         <div className="flex flex-col gap-4 rounded-card bg-surface-2 p-4">
           <div className="flex items-start justify-between gap-3">
             <Switch checked={o.ab_enabled && f.allow_ab_tests} disabled={!editable || !f.allow_ab_tests || abStarted}
-              onChange={v => setO(s => ({ ...s, ab_enabled: v }))} label={t('ab')} description={t('ab_desc')} />
+              onChange={v => change({ ab_enabled: v })} label={t('ab')} description={t('ab_desc')} />
             {!f.allow_ab_tests ? <Locked feature="allow_ab_tests" /> : <BeakerIcon className="h-5 w-5 shrink-0 text-violet" aria-hidden="true" />}
           </div>
           {o.ab_enabled && f.allow_ab_tests && (
             <>
               <div className="grid gap-3 sm:grid-cols-3">
-                <Field label={t('ab_pct')}><Input size="sm" type="number" min={2} max={50} endAdornment="%" disabled={!editable || abStarted} value={o.ab_test_percent} onChange={e => setO(s => ({ ...s, ab_test_percent: Math.max(2, Math.min(50, parseInt(e.target.value || '0', 10) || 0)) }))} /></Field>
-                <Field label={t('ab_wait')}><Select size="sm" disabled={!editable || abStarted} value={String(o.ab_wait_hours)} onChange={e => setO(s => ({ ...s, ab_wait_hours: Number(e.target.value) }))} options={[1, 2, 4, 8, 12, 24, 48].map(n => ({ value: String(n), label: t('ab_wait_value', { n }) }))} /></Field>
-                <Field label={t('ab_metric')}><Select size="sm" disabled={!editable || abStarted} value={o.ab_metric} onChange={e => setO(s => ({ ...s, ab_metric: e.target.value as 'reply' | 'click' }))} options={[{ value: 'reply', label: t('ab_metric_reply') }, { value: 'click', label: t('ab_metric_click'), disabled: !!data.click_block }]} /></Field>
+                <Field label={t('ab_pct')} error={pctOk ? undefined : t('ab_pct_range')}><Input size="sm" type="number" min={2} max={50} endAdornment="%" disabled={!editable || abStarted} value={o.ab_test_percent} onChange={e => change({ ab_test_percent: e.target.value.trim() ? Number(e.target.value) : NaN })} /></Field>
+                <Field label={t('ab_wait')}><Select size="sm" disabled={!editable || abStarted} value={String(o.ab_wait_hours)} onChange={e => change({ ab_wait_hours: Number(e.target.value) })} options={[1, 2, 4, 8, 12, 24, 48].map(n => ({ value: String(n), label: t('ab_wait_value', { n }) }))} /></Field>
+                <Field label={t('ab_metric')}><Select size="sm" disabled={!editable || abStarted} value={o.ab_metric} onChange={e => change({ ab_metric: e.target.value as 'reply' | 'click' })} options={[{ value: 'reply', label: t('ab_metric_reply') }, { value: 'click', label: t('ab_metric_click'), disabled: !!data.click_block }]} /></Field>
               </div>
               {data.click_block && !abStarted && <p className="text-xs text-muted">{t(data.click_block)}</p>}
               <p className="text-xs text-muted">{t('ab_variant_a')}</p>
               {usesTemplate ? (
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                  <Field label={t('ab_b_template')} hint={t('ab_b_template_hint')}><Input size="sm" dir="ltr" disabled={!editable || abStarted} value={o.ab_variant_b?.template_name || ''} onChange={e => setB({ template_name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} /></Field>
+                  <Field label={t('ab_b_template')} hint={t('ab_b_template_hint')} error={nameBad ? t('ab_b_name_bad') : tried && variantMissing ? t('variant_required') : undefined}><Input size="sm" dir="ltr" disabled={!editable || abStarted} value={o.ab_variant_b?.template_name || ''} onChange={e => setB({ template_name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} /></Field>
                   <Field label={t('ab_b_language')}><Input size="sm" dir="ltr" disabled={!editable || abStarted} value={o.ab_variant_b?.template_language || ''} placeholder="ar" onChange={e => setB({ template_language: e.target.value })} /></Field>
                 </div>
               ) : (
-                <Field label={t('ab_b_message')}><Textarea rows={3} dir="auto" disabled={!editable || abStarted} value={o.ab_variant_b?.message || ''} onChange={e => setB({ message: e.target.value })} /></Field>
+                <Field label={t('ab_b_message')} error={tried && variantMissing ? t('variant_required') : undefined}><Textarea rows={3} dir="auto" disabled={!editable || abStarted} value={o.ab_variant_b?.message || ''} onChange={e => setB({ message: e.target.value })} /></Field>
               )}
             </>
           )}
@@ -189,7 +207,7 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
       </div>
       {editable && (
         <div className="mt-5 flex justify-end border-t border-line-soft pt-4">
-          <Button loading={save.isLoading} onClick={() => save.mutate()} className="w-full sm:w-auto">{t('ab_save')}</Button>
+          <Button loading={save.isLoading} onClick={trySave} className="w-full sm:w-auto">{t('ab_save')}</Button>
         </div>
       )}
     </Card>

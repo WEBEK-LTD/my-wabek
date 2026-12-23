@@ -18,6 +18,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     applyAccess(db.from('contacts').select('id, name, phone, tags', { count: 'exact' }).eq('user_id', user.userId), await recordAccess(user), 'contact').limit(10),
     conditions, operator)
 
-  const { data, count } = await query
+  const { data, count, error } = await query
+  if (error) {
+    console.error('[segments/preview] failed:', error.message)
+    return res.status(500).json({ error: 'Failed to load the preview' })
+  }
   return res.status(200).json({ contacts: data || [], count: count || 0 })
 }

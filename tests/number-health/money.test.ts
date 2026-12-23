@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { SEED_RATES, rateBook, priceFor, costFromStatus, estimateCost, countMarkets, budgetCheck, normCategory } from '../../lib/number-health/pricing'
-import { lintTemplate, approvalScore, toMetaComponents, templateVariables, findPromoWords } from '../../lib/number-health/template-lint'
+import { lintTemplate, numberVariables, approvalScore, toMetaComponents, templateVariables, findPromoWords } from '../../lib/number-health/template-lint'
 import { bestHour, nextBestTime, abTestSize, abVariantFor, abWinner } from '../../lib/number-health/optimize'
 
 const book = rateBook(SEED_RATES)
@@ -49,8 +49,27 @@ test('meta components', () => {
   assert.deepEqual(comps[1].example.body_text, [['Sara', 'X1']])
   assert.equal(comps[2].type, 'FOOTER')
   assert.equal(comps[3].buttons[0].example[0], 'https://x.com/example')
-  const named = toMetaComponents({ name: 'a', category: 'UTILITY', language: 'en', body: 'Hi {{first_name}}, thanks a lot.', samples: { first_name: 'Ali' } }) as any[]
-  assert.deepEqual(named[0].example.body_text_named_params, [{ param_name: 'first_name', example: 'Ali' }])
+})
+
+test('template with names instead of numbers: refused, and turned into numbers with the examples', () => {
+  const t = { name: 'a', category: 'UTILITY' as const, language: 'en', header: 'For {{customer_name}}', body: 'Hi {{customer_name}}, order {{Order no}} of {{ customer_name }} is ready now.', samples: { customer_name: 'Ali' } }
+  assert.deepEqual(lintTemplate(t).filter(i => i.code === 'named_vars').map(i => [i.severity, i.detail]), [['error', '{{customer_name}}']])
+  const n = numberVariables(t)
+  assert.deepEqual([n.header, n.body, n.samples], ['For {{1}}', 'Hi {{1}}, order {{2}} of {{1}} is ready now.', { '1': 'Ali' }])
+  assert.deepEqual(lintTemplate(n).map(i => [i.code, i.detail]), [['missing_sample', '2']])
+  assert.deepEqual(lintTemplate({ ...t, header: 'Hi {{2}}', body: 'Your order is ready now.' }).map(i => [i.code, i.field]), [['var_sequence', 'header']])
+  assert.deepEqual(lintTemplate({ ...t, header: 'Hi {{1}}', body: 'Your order is ready now.' }).map(i => i.code), ['missing_sample'])
+})
+
+test('authentication template: the fixed format of Meta, whatever was typed before', () => {
+  const t = { name: 'code', category: 'AUTHENTICATION' as const, language: 'ar', header: 'x', body: '{{1}} free', buttons: [{ type: 'URL' as const, text: '', url: '' }] }
+  assert.deepEqual(lintTemplate(t), [])
+  assert.deepEqual(toMetaComponents({ ...t, auth: { security: false, expires: 5 } }), [
+    { type: 'BODY', add_security_recommendation: false }, { type: 'FOOTER', code_expiration_minutes: 5 },
+    { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE' }] },
+  ])
+  assert.equal(toMetaComponents({ ...t, auth: { security: true, expires: null } }).length, 2)
+  assert.deepEqual(lintTemplate({ ...t, auth: { security: true, expires: 0 } }).map(i => i.code), ['auth_expiry'])
 })
 
 test('best send time', () => {

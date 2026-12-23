@@ -12,7 +12,7 @@ import messages from '@/locales/dashboard/growth/auto-campaigns'
 import common from '@/locales/dashboard/growth/common'
 import commonA from '@/locales/dashboard/common-a'
 import logs from '@/locales/dashboard/message-logs/page'
-import { retryUntilHour, type AutoCampaignConfig, type AutoKind } from '@/lib/growth/auto-config'
+import { couponValueOk, parseDaysBefore, retryUntilHour, type AutoCampaignConfig, type AutoKind } from '@/lib/growth/auto-config'
 import { failureReason, type FailureReason } from '@/lib/message-logs/reasons'
 
 interface Camp { kind: AutoKind; id: string | null; enabled: boolean; config: AutoCampaignConfig; last_run_at: string | null; last_run_sent: number; run_state: FailureReason | 'sending' | null; sent_30d: number; failed_30d: number }
@@ -44,10 +44,12 @@ export default function AutoCampaignsPage() {
   })
   const reasonText = (r: FailureReason) => (r === 'unknown' ? t('stopped_error') : tl(`r_${r}`))
   const run = useMutation((c: Camp) => axios.post(`/api/growth/auto-campaigns/${c.kind}`)
-    .then(r => r.data as { targets: number; sent: number; more: boolean; limit_reached: boolean; reason: FailureReason | null }), {
+    .then(r => r.data as { targets: number; sent: number; failed: number; more: boolean; limit_reached: boolean; reason: FailureReason | null }), {
     onSuccess: (r, c) => {
       const sent = fmtNumber(r.sent)
       if (r.reason && !r.sent) toast.error(reasonText(r.reason))
+      else if (r.failed) toast.error(`${t('run_failed', { sent, failed: fmtNumber(r.failed) })}${r.reason ? ` ${reasonText(r.reason)}` : ''}`, { duration: 8000 })
+      else if (!r.targets && !r.more && !r.limit_reached) toast(t('run_nobody'))
       else toast.success(r.more ? t('run_more', { sent }) : r.limit_reached ? t('run_limit', { sent, max: fmtNumber(c.config.max_per_run) }) : t('run_done', { sent, targets: fmtNumber(r.targets) }))
     },
     onError: (e: { response?: { data?: { code?: string } } }) => void toast.error(e.response?.data?.code === 'busy' ? t('busy') : growthError(e)),
@@ -137,16 +139,19 @@ function EditModal({ camp, defaults, onClose }: { camp: Camp | null; defaults: R
   const [f, setF] = useState<AutoCampaignConfig | null>(null)
   const [days, setDays] = useState('')
   useEffect(() => { if (camp) { setF(camp.config); setDays(camp.config.days_before.join(', ')) } }, [camp])
-  const m = useMutation(() => axios.put(`/api/growth/auto-campaigns/${camp!.kind}`, { config: { ...f, days_before: days.split(/[,\u060C\s]+/).map(Number).filter(n => Number.isFinite(n)) } }), {
+  const dayList = parseDaysBefore(days)
+  const m = useMutation(() => axios.put(`/api/growth/auto-campaigns/${camp!.kind}`, { config: { ...f, days_before: dayList || f!.days_before } }), {
     onSuccess: () => { qc.invalidateQueries('growth-auto'); toast.success(t('saved')); onClose() },
     onError: (e: unknown) => void toast.error(growthError(e)),
   })
   if (!camp || !f) return null
   const k = camp.kind
   const set = (p: Partial<AutoCampaignConfig>) => setF({ ...f, ...p })
+  const daysError = k === 'renewal' && !dayList ? t('days_invalid') : undefined
+  const valueError = k !== 'renewal' && f.coupon.enabled && !couponValueOk(f.coupon) ? t(f.coupon.discount_type === 'fixed' ? 'value_invalid' : 'percent_invalid') : undefined
   return (
     <Modal open={!!camp} onClose={onClose} size="lg" icon={META[k].icon} title={t(`k_${k}`)} description={t(`k_${k}_desc`)}
-      footer={<><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button loading={m.isLoading} onClick={() => m.mutate()}>{tca('save')}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button loading={m.isLoading} onClick={() => { const bad = daysError || valueError; if (bad) toast.error(bad); else m.mutate() }}>{tca('save')}</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('f_hour')}>
           <Select value={f.send_hour} onChange={e => set({ send_hour: Number(e.target.value) })} options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: `${String(h).padStart(2, '0')}:00` }))} />
@@ -157,7 +162,7 @@ function EditModal({ camp, defaults, onClose }: { camp: Camp | null; defaults: R
             <Input dir="ltr" value={f.field} onChange={e => set({ field: e.target.value.replace(/[^\w.-]/g, '') })} />
           </Field>
         )}
-        {k === 'renewal' && <Field label={t('f_days_before')} hint={t('f_days_before_hint')}><Input dir="ltr" value={days} onChange={e => setDays(e.target.value)} /></Field>}
+        {k === 'renewal' && <Field label={t('f_days_before')} hint={t('f_days_before_hint')} error={daysError}><Input dir="ltr" value={days} onChange={e => setDays(e.target.value)} /></Field>}
         {k === 'winback' && (
           <>
             <Field label={t('f_inactive')}><NumberInput min={7} max={730} value={f.inactive_days} onChange={inactive_days => set({ inactive_days })} /></Field>
@@ -170,7 +175,7 @@ function EditModal({ camp, defaults, onClose }: { camp: Camp | null; defaults: R
             {f.coupon.enabled && (
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label={t('f_value')}><Select value={f.coupon.discount_type} onChange={e => set({ coupon: { ...f.coupon, discount_type: e.target.value as 'percent' | 'fixed' } })} options={[{ value: 'percent', label: t('t_percent') }, { value: 'fixed', label: t('t_fixed') }]} /></Field>
-                <Field label={<span className="sr-only">{t('f_value')}</span>}><Input type="number" dir="ltr" min={0} step="any" aria-label={t('f_value')} value={f.coupon.discount_value} onChange={e => set({ coupon: { ...f.coupon, discount_value: Number(e.target.value) || 0 } })} /></Field>
+                <Field label={<span className="sr-only">{t('f_value')}</span>} error={valueError}><Input type="number" dir="ltr" min={0} step="any" aria-label={t('f_value')} value={f.coupon.discount_value} onChange={e => set({ coupon: { ...f.coupon, discount_value: Number(e.target.value) || 0 } })} /></Field>
                 <Field label={t('f_valid')}><NumberInput min={1} max={365} value={f.coupon.valid_days} onChange={valid_days => set({ coupon: { ...f.coupon, valid_days } })} /></Field>
               </div>
             )}

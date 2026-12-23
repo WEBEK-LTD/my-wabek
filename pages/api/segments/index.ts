@@ -6,13 +6,19 @@ import { cleanSegmentConditions as cleanConditions, countSegmentContacts, countS
 import { refuseOverPlanLimit } from '@/lib/middleware'
 import { recordAccess } from '@/lib/governance/scope'
 
+const failed = (res: NextApiResponse, text: string, e: unknown) => {
+  console.error('[segments]', text, (e as Error)?.message)
+  return res.status(500).json({ error: text })
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'segments')
   if (!user) return
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('contact_segments').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
+    const { data, error } = await db.from('contact_segments').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
+    if (error) return failed(res, 'Failed to load segments', error)
     const rows = (data || []) as Record<string, any>[]
     // `?counts=0` keeps the stored counts.
     if (req.query.counts !== '0') await countSegments(user.userId, rows, await recordAccess(user))
@@ -29,7 +35,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (await refuseOverPlanLimit(res, user.userId, 'segments')) return
 
     // Count matching contacts
-    const count = await countSegmentContacts(user.userId, conditions, operator)
+    let count: number
+    try { count = await countSegmentContacts(user.userId, conditions, operator) } catch (e) { return failed(res, 'Failed to create segment', e) }
 
     const { data, error } = await db.from('contact_segments').insert({
       id: uuidv4(), user_id: user.userId, name,
@@ -38,10 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       contact_count: count,
     }).select().single()
 
-    if (error) {
-      console.error('[segments] db error:', error.message)
-      return res.status(500).json({ error: 'Failed to create segment' })
-    }
+    if (error) return failed(res, 'Failed to create segment', error)
     return res.status(201).json({ segment: data })
   }
 

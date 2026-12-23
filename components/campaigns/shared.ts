@@ -281,6 +281,14 @@ export const DELIVERY_COLORS = {
   failed: '#F28B9B',
 }
 
+/** Why a started campaign waits or stops (`code` of the answer, lib/number-health/server/campaign-gate.ts). */
+const WAIT_TEXT = { warmup_cap: 'start_warmup_cap', budget_cap: 'start_budget_cap', ab_wait: 'start_ab_wait', deferred: 'start_deferred' } as const
+const fmtWhen = (iso: unknown) => {
+  const d = new Date(String(iso || ''))
+  if (Number.isNaN(d.getTime())) return '—'
+  try { return d.toLocaleString(localeFor(currentLang()), { dateStyle: 'medium', timeStyle: 'short' }) } catch { return d.toLocaleString() }
+}
+
 /** Result of POST /api/campaigns/[id] {action:'start'} → toast text + tone. */
 export function startResultMessage(data: any): { ok: boolean; text: string } {
   if (!data) return { ok: true, text: tc('start_started') }
@@ -288,6 +296,8 @@ export function startResultMessage(data: any): { ok: boolean; text: string } {
   if (data.success === false) return { ok: false, text: friendlyError({ response: { data } }) }
   if (data.queued) return { ok: true, text: tc('start_queued') }
   if (data.code === 'waiting') return { ok: false, text: tc('start_waiting') }
+  const wait = WAIT_TEXT[data.code as keyof typeof WAIT_TEXT]
+  if (wait) return { ok: data.code !== 'budget_cap', text: tc(wait, { time: fmtWhen(data.resume_at) }) }
   if (data.message === 'No contacts found') return { ok: true, text: tc('start_no_contacts') }
   if (data.done) return { ok: true, text: data.failed ? tc('start_done_failed', { sent: fmtN(data.sent), failed: fmtN(data.failed) }) : tc('start_done', { sent: fmtN(data.sent) }) }
   if (data.status === 'paused') return { ok: true, text: tc('start_paused', { offset: fmtN(data.offset), total: fmtN(data.total) }) }

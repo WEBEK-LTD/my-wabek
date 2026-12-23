@@ -9,6 +9,8 @@
  * Large sets are read with keyset pagination on (created_at, id) in chunks of
  * 1000 rows (the PostgREST max-rows default), never with growing offsets.
  */
+import { textArray } from './pg-filter'
+
 export type ContactStatus = 'active' | 'blocked' | 'opted_out'
 export const CONTACT_STATUSES: readonly ContactStatus[] = ['active', 'blocked', 'opted_out']
 
@@ -79,7 +81,7 @@ export function applyContactFilter<T extends Q>(
   extra: { ids?: string[] | null; after?: Cursor | null } = {},
 ): T {
   let q: Q = (query as Q).eq('user_id', userId)
-  if (f.tags.length) q = q.overlaps('tags', f.tags)
+  if (f.tags.length) q = q.overlaps('tags', textArray(f.tags))
   if (f.status === 'active') q = q.eq('is_blocked', false).eq('opted_out', false)
   else if (f.status === 'blocked') q = q.eq('is_blocked', true)
   else if (f.status === 'opted_out') q = q.eq('opted_out', true).eq('is_blocked', false)
