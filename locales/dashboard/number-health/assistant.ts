@@ -211,7 +211,7 @@ export default defineMessages({
     lint_url_shortener: 'الروابط المختصرة تسبب رفض القوالب غالباً. استخدم نطاقك الكامل.',
     lint_too_many_buttons: 'أزرار كثيرة (10 كحد أقصى).',
     lint_button_text_length: 'نص الزر من 1 إلى 25 حرفاً.',
-    lint_button_url_invalid: 'زر الرابط يحتاج عنواناً كاملاً يبدأ بـ https://.',
+    lint_button_url_invalid: 'زر الرابط يحتاج عنواناً كاملاً يبدأ بـ \u2066https://\u2069.',
     lint_newlines: 'تجنّب أكثر من سطرين فارغين متتاليين.',
     lint_language: 'اختر لغة صحيحة.',
     error: 'خطأ',

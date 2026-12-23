@@ -367,7 +367,7 @@ export default defineMessages({
     c_canonical_missing: "الرابط القانوني مفقود",
     e_canonical_missing: "لا يوجد رابط قانوني: قد يختار Google رابطًا آخر كرابط رئيسي.",
     c_canonical_relative: "الرابط القانوني ليس مطلقًا",
-    e_canonical_relative: "الرابط القانوني هو \"{url}\"؛ يجب أن يكون رابطًا كاملًا يبدأ بـ https://.",
+    e_canonical_relative: "الرابط القانوني هو \"{url}\"؛ يجب أن يكون رابطًا كاملًا يبدأ بـ \u2066https://\u2069.",
     c_canonical_other: "الرابط القانوني يشير لصفحة أخرى",
     e_canonical_other: "الرابط القانوني {url} بدلًا من {expected}، لذا لن يظهر هذا الرابط في النتائج.",
     c_hreflang_missing: "لا توجد بدائل لغوية",

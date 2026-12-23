@@ -2,7 +2,7 @@ import React, { Fragment, useCallback, useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { useQuery } from 'react-query'
+import { useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import { formatDistanceToNow } from 'date-fns'
 import { ar as arLocale, enUS, fr as frLocale, tr as trLocale } from 'date-fns/locale'
@@ -15,7 +15,7 @@ import {
 import { useAuthStore } from '@/lib/store'
 import { useAuth } from '@/hooks/useAuth'
 import SessionLoading from './SessionLoading'
-import { getPushStatus } from '@/lib/push-client'
+import { keepPushAlive } from '@/lib/push-client'
 import { setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useWhiteLabel, BRAND_ASSETS } from '@/hooks/useWhiteLabel'
@@ -98,34 +98,8 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
   // White label (tenants on their own domain keep their logo / colours / favicon)
   const { brandName, customLogo, favIcon, hidePoweredBy, customCss, customFooter, themeCss } = useWhiteLabel()
 
-  /* ── Push notifications ───────────────────────────────── */
-  useEffect(() => {
-    // Load VAPID key and check subscription state
-    fetch('/api/seo/public').then(r => r.json()).then(d => {
-      if (d.push?.vapid_public) getPushStatus().catch(() => {})
-    }).catch(() => {})
-  }, [])
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) return
-    const requestPushPermission = async () => {
-      if (Notification.permission === 'granted') return
-      const perm = await Notification.requestPermission()
-      if (perm !== 'granted') return
-      try {
-        const reg = await navigator.serviceWorker.ready
-        const { data: seoData } = await axios.get('/api/seo/public').catch(() => ({ data: {} as any }))
-        const vapidKey = seoData?.push?.vapid_public || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-        if (!vapidKey) return
-        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidKey })
-        await axios.post('/api/push/subscribe', { subscription: sub.toJSON() })
-      } catch (e) { console.error('Push subscribe error:', e) }
-    }
-    const timer = setTimeout(() => {
-      if (Notification.permission === 'default') requestPushPermission()
-    }, 5000)
-    return () => clearTimeout(timer)
-  }, [])
+  /* ── Push notifications: turned on in Settings → Notifications ── */
+  useEffect(() => { if (ready) void keepPushAlive() }, [ready])
 
   /* ── Data ─────────────────────────────────────────────── */
   const { data: notifData, refetch: refetchNotifs } = useQuery('notifications',
@@ -209,13 +183,17 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
     axios.put('/api/settings/profile', { language: code }).catch(() => {})
   }
 
+  // The Notifications page may be open under the bell.
+  const qc = useQueryClient()
+  const notifsChanged = () => { refetchNotifs(); qc.invalidateQueries('notifications-all') }
+
   const markOneRead = (n: NotificationRow) => {
-    axios.put('/api/notifications', { id: n.id }).then(() => refetchNotifs()).catch(() => {})
+    axios.put('/api/notifications', { id: n.id }).then(() => notifsChanged()).catch(() => {})
   }
 
   const markAllRead = async () => {
     await axios.put('/api/notifications', { action: 'mark_all_read' }).catch(() => {})
-    refetchNotifs()
+    notifsChanged()
   }
 
   /* ── Account card ─────────────────────────────────────── */

@@ -208,7 +208,7 @@ export default defineMessages({
     e_invalid: 'غير صالح',
     e_too_long: 'طويل جدًا',
     e_too_many: 'عناصر كثيرة جدًا',
-    e_https_required: 'يجب أن يكون رابط https://',
+    e_https_required: 'يجب أن يكون رابط \u2066https://\u2069',
     e_unknown_scope: 'صلاحية غير معروفة',
     e_taken: 'مستخدم في تطبيق آخر',
     e_required_for_scopes: 'مطلوب عندما يطلب التطبيق صلاحيات',

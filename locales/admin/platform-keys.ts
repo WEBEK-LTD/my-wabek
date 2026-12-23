@@ -203,7 +203,7 @@ export default defineMessages({
     err_empty: 'أدخل قيمة.',
     err_too_long: 'القيمة طويلة جدًا.',
     err_invalid_chars: 'لا يمكن أن تحتوي القيمة على مسافات أو أسطر جديدة.',
-    err_invalid_url: 'أدخل رابطًا كاملًا يبدأ بـ https://',
+    err_invalid_url: 'أدخل رابطًا كاملًا يبدأ بـ \u2066https://\u2069',
     err_invalid_id: 'هذا المعرّف أرقام فقط.',
     err_masked: 'الصق القيمة الحقيقية، لا القيمة المخفيّة.',
     err_no_encryption_key: 'لا يوجد مفتاح تشفير على الخادم، لذا لا يمكن حفظ شيء.',

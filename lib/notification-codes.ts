@@ -48,12 +48,17 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   // a client's refund or payment dispute (lib/reseller-reversal.ts)
   // money that arrived for a booking or ticket that is gone, or cannot arrive (lib/appointments)
   | 'appointments_refund_due' | 'appointments_payment_down' | 'appointments_payment_orphan' | 'events_refund_due' | 'events_over_capacity'
+  // lib/notifications.ts, lib/crm-support, lib/outgoing-webhooks.ts, lib/account-deletion.ts, pages/api/admin/payouts.ts
+  | 'campaign_done' | 'message_new' | 'webhook_paused' | 'ticket_assigned' | 'ticket_late_reply' | 'ticket_late_solution'
+  | 'contract_opened' | 'contract_signed' | 'contract_declined' | 'account_deletion'
+  | 'reseller_approved' | 'payout_sent' | 'payout_declined'
   | 'reseller_earning_reversed' | 'reseller_earning_restored' | 'reseller_campaign_stopped'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 
 export async function insertCodedNotification(p: {
-  userId: string
+  /** One person, or several who get the same notice. */
+  userId: string | string[]
   type: NotifType
   code: NotificationCode
   params?: Record<string, string | number>
@@ -61,9 +66,10 @@ export async function insertCodedNotification(p: {
   body?: string | null
   link?: string | null
 }): Promise<void> {
+  const people = Array.isArray(p.userId) ? p.userId : [p.userId]
+  if (!people.length) return
   const db = supabaseAdmin()
   const row = {
-    user_id: p.userId,
     type: p.type,
     title: p.title,
     body: p.body ?? null,
@@ -71,11 +77,11 @@ export async function insertCodedNotification(p: {
     is_read: false,
   }
   try {
-    const { error } = await db.from('notifications').insert({ ...row, code: p.code, params: p.params || {} })
+    const { error } = await db.from('notifications').insert(people.map(id => ({ user_id: id, ...row, code: p.code, params: p.params || {} })))
     if (!error) return
     if (isMissingDbObject(error)) {
       warnMissingOnce('notifications.code', error)
-      const { error: e2 } = await db.from('notifications').insert(row)
+      const { error: e2 } = await db.from('notifications').insert(people.map(id => ({ user_id: id, ...row })))
       if (e2) console.error('[notifications] insert failed:', e2.message)
       return
     }

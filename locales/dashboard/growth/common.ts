@@ -120,7 +120,7 @@ export default defineMessages({
     err_send_failed: 'لم يقبل واتساب الرسالة. تحقق من الرقم وحاول مرة أخرى.',
     err_not_migrated: 'يجري تجهيز هذه الميزة في حسابك. حاول مرة أخرى بعد دقائق.',
     err_plan_feature: 'باقتك لا تتضمن هذه الميزة.',
-    err_link_https: 'أدخل رابطًا يبدأ بـ https://، مثل https://example.com/logo.png.',
+    err_link_https: 'أدخل رابطًا يبدأ بـ \u2066https://\u2069، مثل https://example.com/logo.png.',
     err_link_invalid: 'أدخل عنوان موقع، مثل www.example.com.',
     err_color_invalid: 'أدخل لونًا من 6 خانات، مثل #0B8A92.',
     err_template_name_invalid: 'اسم القالب يتكوّن من حروف إنجليزية صغيرة وأرقام وشرطة سفلية فقط، مثل crm_update.',

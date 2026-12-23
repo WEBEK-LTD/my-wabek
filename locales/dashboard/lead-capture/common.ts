@@ -139,7 +139,7 @@ export default defineMessages({
     err_invalid_phone: 'أدخل الرقم بالصيغة الدولية مع رمز الدولة.',
     err_invalid_instance: 'اختر أحد أرقامك المتصلة.',
     err_welcome_incomplete: 'لإرسال رسالة ترحيب، اختر الرقم واكتب الرسالة.',
-    err_invalid_redirect: 'يجب أن يكون رابط التحويل عنوانًا كاملًا يبدأ بـ https://',
+    err_invalid_redirect: 'يجب أن يكون رابط التحويل عنوانًا كاملًا يبدأ بـ \u2066https://\u2069',
     err_unknown_crm_field: 'أحد الحقول يُحفظ في حقل مخصص لم يعد موجودًا. اختر حقلًا آخر.',
     err_invalid_pipeline: 'اختر أحد مسارات المبيعات لديك.',
     err_invalid_stage: 'اختر مرحلة من المسار المحدد.',

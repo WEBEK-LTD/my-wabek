@@ -166,7 +166,7 @@ export default defineMessages({
     f_price_hint: '0 = مجانية. التذاكر المدفوعة تستخدم مفاتيح Stripe الخاصة بك (المواعيد ← الإعدادات).',
     f_currency: 'العملة',
     f_cover: 'رابط صورة الغلاف',
-    f_cover_hint: 'رابط https:// لصورة.',
+    f_cover_hint: 'رابط \u2066https://\u2069 لصورة.',
     f_published: 'منشورة',
     f_published_desc: 'صفحة الفعالية العامة ظاهرة.',
     f_reg_open: 'التسجيل مفتوح',

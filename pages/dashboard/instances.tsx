@@ -255,7 +255,7 @@ export default function InstancesPage() {
 
   const createCloudMut = useMutation(
     (body) => axios.post('/api/whatsapp/instances', body),
-    { onSuccess: (res) => { setCloudForm(null); cloudSaved(res.data) } } // a refusal is shown in the form
+    { onSuccess: (res) => { setCloudForm(null); cloudSaved(res.data) }, onError: () => {} } // a refusal is shown in the form
   )
 
   const setDefaultMut = useMutation(

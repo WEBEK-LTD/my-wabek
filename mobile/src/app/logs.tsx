@@ -132,8 +132,8 @@ function Body() {
               right={<Badge label={c(r.status === 'bounced' ? 'lc_bounced_badge' : 'lc_failed_badge')} tone="danger" />}
               last={i === rows.length - 1} />
           ) : (
-            <Row key={`${r.kind}:${r.id}`} icon="alert" tone="danger" ltrTitle
-              title={r.to || '—'}
+            <Row key={`${r.kind}:${r.id}`} icon="alert" tone="danger" ltrTitle={!!r.to}
+              title={r.to || r.contact?.name || '—'}
               subtitle={[r.reason ? l(`logs_r_${r.reason}` as LogsKey) : null, r.error_code ? `(${r.error_code})` : null].filter(Boolean).join(' ')}
               meta={`${fmtRelative(r.created_at)} · ${l(`logs_src_${r.source}` as LogsKey)}`}
               right={<Badge label={l(r.kind === 'rejected' ? 'logs_rejected_badge' : 'logs_failed_badge')} tone="danger" />}

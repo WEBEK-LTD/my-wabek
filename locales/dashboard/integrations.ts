@@ -358,7 +358,7 @@ export default defineMessages({
     create_one: 'إنشاء الـ Webhook',
     url_label: 'رابط الاستقبال',
     url_hint: 'https فقط، وإلى عنوان عام (لا عناوين داخلية).',
-    url_error: 'أدخل رابطًا يبدأ بـ https://',
+    url_error: 'أدخل رابطًا يبدأ بـ \u2066https://\u2069',
     events: 'الأحداث',
     events_hint: 'يُنشأ اشتراك مستقل لكل حدث تختاره، بمفتاح توقيع خاص به.',
     select_all: 'تحديد الكل',

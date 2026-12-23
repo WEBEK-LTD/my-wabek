@@ -31,7 +31,7 @@ Changes reach every server within 30 seconds. You don't need to redeploy.
 - Every save, removal and test is written to the **admin logs** with the key name only, never the value.
 - If `RESELLER_SECRETS_KEY` isn't set, the page warns you: values are then encrypted with a key derived from the JWT secret, and rotating that secret makes them unreadable. Set `RESELLER_SECRETS_KEY` (`openssl rand -hex 32`) and keep it stable.
 
-Core infrastructure secrets can't be managed on this page and stay environment-only: the database (Supabase), JWT, `RESELLER_SECRETS_KEY`, `CRON_SECRET`, Stripe, push notifications (APNs, FCM, VAPID), Netlify and SMTP.
+Core infrastructure secrets can't be managed on this page and stay environment-only: the database (Supabase), JWT, `RESELLER_SECRETS_KEY`, `CRON_SECRET`, Stripe, mobile push notifications (APNs, FCM) and Netlify. The keys for browser notifications (VAPID) are created under Admin → Settings → Integrations, SMTP under Admin → Settings → Email.
 
 ## Providers on the page
 

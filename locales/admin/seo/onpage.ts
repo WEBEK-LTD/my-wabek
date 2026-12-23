@@ -296,7 +296,7 @@ export default defineMessages({
     redirectWwwNonWww: 'المضيف الأساسي (www)',
     redirectWwwHint: 'يعيد توجيه نسخة www / بدون www إلى {host} ‏(301).',
     forceHttps: 'فرض HTTPS',
-    redirectAllHttpTraffic: 'يعيد توجيه طلبات http:// على النطاق الأساسي إلى https:// ‏(301).',
+    redirectAllHttpTraffic: 'يعيد توجيه طلبات \u2066http://\u2069 على النطاق الأساسي إلى \u2066https://\u2069 ‏(301).',
     indexOffWarning: 'يُطلب من محركات البحث عدم فهرسة الموقع.',
     saveTechnicalSettings: 'حفظ الإعدادات التقنية',
     liveChecks: 'فحوصات مباشرة',

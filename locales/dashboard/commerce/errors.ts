@@ -136,7 +136,7 @@ export default defineMessages({
     fe_meta_catalog_id: 'معرّف الكتالوج أرقام فقط.',
     fe_fx_rates: 'يجب أن يكون كل سعر صرف أكبر من 0 أو فارغًا.',
     fe_status_notifications: 'اسم القالب أحرف إنجليزية صغيرة وأرقام وشرطة سفلية فقط، كما هو في Meta.',
-    fe_woo_store_url: 'أدخل عنوان المتجر العام الذي يبدأ بـ ‎https://‎.',
+    fe_woo_store_url: 'أدخل عنوان المتجر العام الذي يبدأ بـ ‎\u2066https://\u2069‎.',
     fe_woo_consumer_key: 'يبدأ مفتاح المستهلك بـ ‎ck_‎.',
     fe_woo_consumer_secret: 'يبدأ سر المستهلك بـ ‎cs_‎.',
     fe_secret_key: 'شكل هذا المفتاح لا يطابق مفاتيح المزوّد. انسخه مرة أخرى.',

@@ -221,10 +221,12 @@ async function recordOutcome(hook: HookRow, outcome: { ok: boolean; status?: num
       if (disable && !error) {
         invalidateWebhookCache(hook.user_id)
         console.warn(`[webhooks] hook ${hook.id} paused after ${failures} consecutive failed deliveries`)
-        const { createNotification } = await import('./notifications')
-        await createNotification({
+        const { insertCodedNotification } = await import('./notification-codes')
+        await insertCodedNotification({
           userId: hook.user_id,
           type: 'warning',
+          code: 'webhook_paused',
+          params: { url: hook.target_url, n: failures, error: outcome.error || 'error' },
           title: 'Webhook paused after repeated failures',
           body: `${hook.target_url} failed ${failures} deliveries in a row (${outcome.error || 'error'}). Fix the endpoint, then resume it in Integrations → Webhooks. Events that are waiting are kept for 3 days.`,
           link: '/dashboard/integrations',

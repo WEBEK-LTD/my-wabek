@@ -165,6 +165,7 @@ export default function QuoteEditorPage() {
       setInitial(JSON.stringify(f)); setForm(f)
       if (isNew) { loadedFor.current = q.id; void router.replace(`/dashboard/quotes/${q.id}`) } else qc.invalidateQueries(['growth-quote', id])
     },
+    onError: () => {}, // both callers say why
   })
 
   const validate = (forSend: boolean) => {

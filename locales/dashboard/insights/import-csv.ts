@@ -56,7 +56,7 @@ export default defineMessages({
     x_not_a_number: 'قيمة «{field}» ليست رقمًا',
     x_not_a_date: 'قيمة «{field}» ليست تاريخًا مثل 2027-03-01',
     x_not_an_option: 'قيمة «{field}» ليست من خياراته',
-    x_not_a_url: 'قيمة «{field}» ليست رابطًا يبدأ بـ https://',
+    x_not_a_url: 'قيمة «{field}» ليست رابطًا يبدأ بـ \u2066https://\u2069',
     x_too_long: 'قيمة «{field}» طويلة جدًا',
     x_other: 'تعذّر حفظه',
     limit_note: 'وصلت إلى حد باقتك. رقِّ باقتك ثم استورد الملف مرة أخرى: الشركات المحفوظة تُحدَّث فقط.',

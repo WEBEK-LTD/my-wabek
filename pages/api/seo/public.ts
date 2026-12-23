@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { loadSeo } from '@/lib/seo/server'
+import { readPushSetup } from '@/lib/web-push-keys'
 
 /**
  * GET /api/seo/public — the normalised, non-secret SEO settings used by
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const { config, raw } = await loadSeo()
-  const push = (raw.push_settings && typeof raw.push_settings === 'object' ? raw.push_settings : {}) as Record<string, unknown>
+  const push = readPushSetup(raw.push_settings)
 
   res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600')
   return res.status(200).json({
@@ -41,6 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       yandex_verification: config.verification.yandex,
       baidu_verification: config.verification.baidu,
     },
-    push: { vapid_public: typeof push.vapid_public === 'string' ? push.vapid_public.slice(0, 200) : '' },
+    // No key while the switch is off or the keys are unusable: no browser subscribes then.
+    push: { vapid_public: push.enabled && push.keys ? push.keys.publicKey : '' },
   })
 }

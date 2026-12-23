@@ -63,7 +63,7 @@ export default defineMessages({
     recent: 'أحدث الطلبات', recent_empty: 'لا شيء خلال آخر 30 يومًا.', anonymous: 'مجهول', ticket: 'التذكرة {n}',
     copy_link: 'نسخ الرابط', err_invalid_modes: 'فعّل وضعًا واحدًا على الأقل.', err_invalid_pin: 'الرمز من 4 إلى 8 أرقام.', err_invalid_line: 'اختر طابور انتظار.',
     err_invalid_color: 'أدخل لونًا مثل #12B5BE.',
-    err_invalid_logo: 'يجب أن يبدأ رابط الشعار بـ https://',
+    err_invalid_logo: 'يجب أن يبدأ رابط الشعار بـ \u2066https://\u2069',
     err_invalid_idle: 'أدخل من 15 إلى 600 ثانية.',
     err_invalid_points: 'أدخل من 0 إلى 100,000 نقطة.',
     err_invalid_country_code: 'أدخل مفتاح الاتصال الدولي، مثل 966.',

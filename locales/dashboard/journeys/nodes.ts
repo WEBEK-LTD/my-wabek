@@ -143,7 +143,7 @@ export default defineMessages({
     err_days_required: 'اختر يومًا واحدًا على الأقل.', err_event_required: 'اختر الحدث.', err_op_invalid: 'اختر شرطًا.', err_value_required: 'أدخل قيمة.',
     err_ab_variants: 'استخدم من 2 إلى 4 نسخ.', err_ab_weights: 'يجب أن يكون مجموع النسب 100%.', err_text_required: 'اكتب الرسالة.', err_template_required: 'أدخل اسم القالب المعتمد (أحرف صغيرة وأرقام و _).',
     err_params_invalid: 'حتى 10 متغيرات.', err_products_required: 'اختر من 1 إلى 10 منتجات.', err_subject_required: 'اكتب الموضوع.', err_title_required: 'أدخل عنوانًا.',
-    err_priority_invalid: 'اختر الأولوية.', err_handoff_invalid: 'اختر من سيتولى المحادثة.', err_url_invalid: 'أدخل رابطًا يبدأ بـ https://.', err_sequence_required: 'اختر تسلسلًا.',
+    err_priority_invalid: 'اختر الأولوية.', err_handoff_invalid: 'اختر من سيتولى المحادثة.', err_url_invalid: 'أدخل رابطًا يبدأ بـ \u2066https://\u2069.', err_sequence_required: 'اختر تسلسلًا.',
     err_flow_required: 'اختر تدفق أتمتة.', err_goal_required: 'اختر متى يتحقق الهدف.', err_unknown_type: 'نوع الخطوة هذا غير متاح على هذا الخادم.',
     err_empty: 'أضف خطوة بداية.', err_no_trigger: 'تحتاج الرحلة إلى خطوة بداية واحدة.', err_many_triggers: 'يُسمح بخطوة بداية واحدة فقط.', err_bad_handle: 'يخرج اتصال من مخرج غير صحيح.',
     err_duplicate_output: 'يمكن أن يؤدي كل مخرج إلى خطوة واحدة فقط.', err_loop_without_wait: 'هذه الحلقة لا تنتظر فعليًا. أضف داخلها خطوة انتظار لمدة أو لحدث — نافذة الإرسال وحدها لا تكفي.', err_trigger_has_input: 'لا يمكن أن يؤدي شيء إلى خطوة البداية.',

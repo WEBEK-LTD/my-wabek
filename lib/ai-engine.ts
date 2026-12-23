@@ -9,6 +9,7 @@ import { finishKbAnswer, kbForMessage } from './crm-support/kb'
 import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
 import { getAIClient, isTimeoutError } from './ai-client'
 import { setAiPause } from './ai-crm/pause'
+import { insertCodedNotification } from './notification-codes'
 
 // ── Cost guards ───────────────────────────────────────────────────────────────
 export const AI_MAX_TOKENS_CAP = 500
@@ -230,7 +231,10 @@ export async function processAIReply(params: {
   if (anyKeywordMatches(message, escWords)) {
     console.log(`[AI] escalation triggered`)
     if (contactId) await setAiPause(db, userId, contactId, 'explicit_request').catch(e => console.error('[AI] pause failed:', e?.message))
-    await db.from('notifications').insert({ user_id: userId, type: 'warning', title: '👤 Customer requested human agent', body: `${contactName || from} wants a human`, link: '/dashboard/chat' })
+    await insertCodedNotification({
+      userId, type: 'warning', code: 'ai_handoff', params: { name: contactName || from },
+      title: '👤 Customer requested human agent', body: `${contactName || from} wants a human`, link: contactId ? `/dashboard/chat?contact=${contactId}` : '/dashboard/chat',
+    })
     return false
   }
 

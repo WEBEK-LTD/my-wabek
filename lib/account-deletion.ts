@@ -10,6 +10,7 @@ import { comparePassword, hasPassword, bumpTokenVersion, type JWTPayload } from 
 import { supabaseAdmin } from './supabase'
 import { hitRateLimit, logAction, getClientIp } from './middleware'
 import { sendAdminPush } from './mobile-push'
+import { insertCodedNotification } from './notification-codes'
 import { stopSuspendedAccount } from './account-state'
 
 export async function handleAccountDeletion(
@@ -65,15 +66,15 @@ export async function handleAccountDeletion(
   const { data: admins } = await db.from('users').select('id').eq('role', 'admin').limit(20)
   if (admins?.length) {
     const where = source === 'web' ? 'the dashboard' : 'the mobile app'
-    const { error: nErr } = await db.from('notifications').insert(admins.map(a => ({
-      user_id: a.id,
+    await insertCodedNotification({
+      userId: admins.map(a => a.id as string),
       type: 'warning',
+      code: 'account_deletion',
+      params: { email: row.email },
       title: 'Account deletion requested',
       body: `${row.email} asked to delete their account from ${where}. Cancel billing and remove the data.`,
       link: `/admin/users?search=${encodeURIComponent(row.email)}`,
-      is_read: false,
-    })))
-    if (nErr) console.error('[delete-account] admin notification failed:', nErr.message)
+    })
   }
   await sendAdminPush('deletion_request', { email: row.email })
   await logAction({ userId: user.userId, action: 'account_deletion_requested', details: { source }, ipAddress: getClientIp(req) })

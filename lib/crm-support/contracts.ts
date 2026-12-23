@@ -14,7 +14,7 @@ import type { NextApiRequest } from 'next'
 import { supabaseAdmin } from '../supabase'
 import { isAccountSuspended } from '../account-state'
 import { checkPlanLimit, getClientIp, hitRateLimit } from '../middleware'
-import { createNotification } from '../notifications'
+import { insertCodedNotification } from '../notification-codes'
 import { hashOtpCode, otpCodeMatches } from '../otp'
 import { otpTemplateName, sendOtpTemplate } from '../otp-template'
 import { sendTextMessage } from '../whatsapp'
@@ -123,7 +123,7 @@ export async function markViewed(c: ContractRow, meta: { ip: string | null; user
     const { data } = await db().from('contracts').update({ status: 'viewed', viewed_at: now, updated_at: now }).eq('id', c.id).eq('status', 'sent').select('*').maybeSingle()
     if (data) c = data as ContractRow
     await logContractEvent(c, 'viewed', meta)
-    await createNotification({ userId: c.user_id, type: 'info', title: `Contract "${c.title}" was opened`, body: maskPhone(c.signer_phone), link: '/dashboard/contracts' })
+    await insertCodedNotification({ userId: c.user_id, type: 'info', code: 'contract_opened', params: { title: c.title, who: maskPhone(c.signer_phone) }, title: `Contract "${c.title}" was opened`, body: maskPhone(c.signer_phone), link: '/dashboard/contracts' })
   }
   return c
 }
@@ -250,9 +250,9 @@ export async function signContract(c: ContractRow, input: {
   const business = await businessName(signed.user_id)
   await sendCrmText({ ownerId: signed.user_id, to: signed.signer_phone, text: SIGNED_TEXT[lang(signed)]({ business, title: signed.title }), instanceId: signed.instance_id, contactId: signed.contact_id,
     messageKind: { kind: 'contracts_signed', params: [input.name, signed.title, business] } })
-  await createNotification({ userId: signed.user_id, type: 'success', title: `Contract "${signed.title}" was signed`, body: `${input.name} · ${maskPhone(signed.signer_phone)}`, link: '/dashboard/contracts' })
+  await insertCodedNotification({ userId: signed.user_id, type: 'success', code: 'contract_signed', params: { title: signed.title, who: `${input.name} · ${maskPhone(signed.signer_phone)}` }, title: `Contract "${signed.title}" was signed`, body: `${input.name} · ${maskPhone(signed.signer_phone)}`, link: '/dashboard/contracts' })
   if (signed.created_by && signed.created_by !== signed.user_id) {
-    await createNotification({ userId: signed.created_by, type: 'success', title: `Contract "${signed.title}" was signed`, body: input.name, link: '/dashboard/contracts' })
+    await insertCodedNotification({ userId: signed.created_by, type: 'success', code: 'contract_signed', params: { title: signed.title, who: input.name }, title: `Contract "${signed.title}" was signed`, body: input.name, link: '/dashboard/contracts' })
   }
   return { ok: true }
 }
@@ -306,7 +306,7 @@ export async function declineContract(c: ContractRow, reason: string | null, met
     .eq('id', c.id).in('status', ['sent', 'viewed']).select('*').maybeSingle()
   if (!data) return { status: 409, code: 'not_signable' }
   await logContractEvent(c, 'declined', meta, reason ? { reason } : undefined)
-  await createNotification({ userId: c.user_id, type: 'warning', title: `Contract "${c.title}" was declined`, body: reason || maskPhone(c.signer_phone), link: '/dashboard/contracts' })
+  await insertCodedNotification({ userId: c.user_id, type: 'warning', code: 'contract_declined', params: { title: c.title, who: reason || maskPhone(c.signer_phone) }, title: `Contract "${c.title}" was declined`, body: reason || maskPhone(c.signer_phone), link: '/dashboard/contracts' })
   return { ok: true }
 }
 

@@ -10,6 +10,8 @@ import SavingsWidget from '@/components/platform-growth/savings/SavingsWidget'
 import {
   AreaChart, Button, Card, CardHeader, CardBody, EmptyState, PageHeader, Skeleton, StatCard, Tabs, CHART_COLORS,
 } from '@/components/ui'
+import { cn } from '@/components/ui/utils'
+import { usePermissions } from '@/components/layout/usePermissions'
 import { useAuthStore } from '@/lib/store'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { useT } from '@/lib/i18n-local'
@@ -29,6 +31,7 @@ export default function DashboardPage() {
   const { brandName } = useWhiteLabel()
   const brand = brandName || 'WABEK'
   const isOwner = !!user && !user.sub_account_of
+  const { can } = usePermissions()
   const [range, setRange] = useState<'7d' | '30d'>('30d')
   // Phones: 30 daily labels don't fit, start on the 7-day view.
   useEffect(() => { if (window.matchMedia('(max-width: 639px)').matches) setRange('7d') }, [])
@@ -80,7 +83,10 @@ export default function DashboardPage() {
 
   /* KPIs */
   const maxMonth = Number(planData?.features?.max_messages_month)
-  const hasPlanCap = Number.isFinite(maxMonth) && maxMonth > 0
+  // A member limited to some numbers sees what those sent, not the account's use of its plan.
+  const hasPlanCap = Number.isFinite(maxMonth) && maxMonth > 0 && !data?.limited
+  /** No analytics for this member: the figures are missing, not zero. */
+  const restricted = !!data?.restricted
   // What the plan's limit counts: sent messages and API verification codes.
   const monthUsed = stats.messages_used_this_month ?? stats.sent_this_month ?? 0
   const sentSpark = chart.slice(-14).map(d => d.sent || 0)
@@ -109,8 +115,8 @@ export default function DashboardPage() {
           description={firstName ? t('greeting', { name: firstName }) : t('greeting_anon')}
           actions={
             <>
-              <Button variant="secondary" icon={ArrowDownTrayIcon} href="/dashboard/contacts">{t('import_contacts')}</Button>
-              <Button variant="dark" icon={PlusIcon} href="/dashboard/campaigns">{t('new_campaign')}</Button>
+              {can('contacts', 'edit') && <Button variant="secondary" icon={ArrowDownTrayIcon} href="/dashboard/contacts">{t('import_contacts')}</Button>}
+              {can('campaigns', 'edit') && <Button variant="dark" icon={PlusIcon} href="/dashboard/campaigns?new=1">{t('new_campaign')}</Button>}
             </>
           }
         />
@@ -130,7 +136,7 @@ export default function DashboardPage() {
               : checklistReady && !onboardingQ.isLoading && <SetupChecklist steps={steps} brand={brand} />}
 
             {/* KPIs */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-3.5 xl:grid-cols-4">
+            <div className={cn('grid grid-cols-2 gap-3 sm:gap-3.5', restricted ? 'xl:grid-cols-3' : 'xl:grid-cols-4')}>
               <StatCard
                 loading={isLoading}
                 label={t('kpi_open')}
@@ -145,21 +151,21 @@ export default function DashboardPage() {
                 label={t('kpi_month')}
                 value={fmt(hasPlanCap ? monthUsed : stats.sent_this_month)}
                 icon={PaperAirplaneIcon}
-                href="/dashboard/analytics"
+                href={restricted ? undefined : '/dashboard/analytics'}
                 {...(hasPlanCap
                   ? { sub: t('kpi_month_plan', { max: fmt(maxMonth) }), progress: Math.min(monthUsed, maxMonth), progressMax: maxMonth }
                   : (stats.sent_last_month || 0) > 0
                     ? { trend: stats.mom_growth || 0, trendLabel: t('kpi_month_vs') }
                     : { sparkline: sentSpark.some(Boolean) ? sentSpark : undefined })}
               />
-              <StatCard
+              {!restricted && <StatCard
                 loading={isLoading}
                 label={t('kpi_read')}
                 value={`${stats.read_rate || 0}%`}
                 sub={t('kpi_read_sub', { rate: stats.delivery_rate || 0 })}
                 icon={EyeIcon}
                 href="/dashboard/analytics"
-              />
+              />}
               <StatCard
                 loading={isLoading}
                 label={t('kpi_contacts')}
@@ -178,16 +184,16 @@ export default function DashboardPage() {
                 { label: t('mini_chatbots'), value: stats.active_flows ?? stats.active_chatbots ?? 0, href: '/dashboard/chatbot', icon: CpuChipIcon },
                 { label: t('mini_ai'), value: aiReplies, href: '/dashboard/ai', icon: SparklesIcon },
                 { label: t('mini_inbound'), value: stats.inbound_this_month || 0, href: '/dashboard/chat', icon: ChatBubbleLeftRightIcon },
-                { label: t('mini_clicks'), value: stats.link_clicks_total || 0, href: '/dashboard/links', icon: LinkIcon },
-                { label: t('mini_total'), value: stats.total_messages || 0, href: '/dashboard/analytics', icon: PaperAirplaneIcon },
+                ...(restricted ? [] : [{ label: t('mini_clicks'), value: stats.link_clicks_total || 0, href: '/dashboard/links', icon: LinkIcon }]),
+                { label: t('mini_total'), value: stats.total_messages || 0, href: restricted ? '/dashboard/chat' : '/dashboard/analytics', icon: PaperAirplaneIcon },
               ]}
             />
 
             <SavingsWidget />
 
             {/* Chart + numbers */}
-            <div className="grid gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-              <Card padding="none" className="min-w-0">
+            <div className={cn('grid gap-3.5', !restricted && 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]')}>
+              {!restricted && <Card padding="none" className="min-w-0">
                 <CardHeader
                   title={t('chart_title')}
                   subtitle={t('chart_sub')}
@@ -216,21 +222,21 @@ export default function DashboardPage() {
                     <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('chart_empty')} className="h-[230px] justify-center" />
                   )}
                 </CardBody>
-              </Card>
-              <div className="flex min-w-0 flex-col gap-3.5">
+              </Card>}
+              <div className={restricted ? 'grid min-w-0 gap-3.5 lg:grid-cols-2' : 'flex min-w-0 flex-col gap-3.5'}>
                 <NumbersCard instances={instances} loading={isLoading} />
                 <QuickActions />
               </div>
             </div>
 
             {/* Campaigns + replies */}
-            <div className="grid gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            {!restricted && <div className="grid gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <RecentCampaigns campaigns={campaigns} loading={isLoading} />
               <div className="flex min-w-0 flex-col gap-3.5">
                 {showReplies ? <RepliesCard ai={aiReplies30} teamTotal={teamReplies30} team={teamRows} /> : hasDelivery ? <DeliveryCard breakdown={breakdown} /> : null}
                 {chatbotStats.length > 0 && <ChatbotCard flows={chatbotStats} />}
               </div>
-            </div>
+            </div>}
           </>
         )}
       </div>

@@ -126,7 +126,7 @@ export function rateLimitAsync(config: RateLimitConfig) {
     const ok = await hitRateLimit(`${getClientIp(req)}:${routeKey(req)}`, config.maxRequests, windowSec)
     if (!ok) {
       res.setHeader('Retry-After', String(windowSec))
-      res.status(429).json({ error: 'Too many requests', retryAfter: windowSec })
+      res.status(429).json({ error: 'Too many requests', code: 'rate_limited', retryAfter: windowSec })
       return false
     }
     return true
@@ -166,7 +166,7 @@ export function rateLimit(config: RateLimitConfig) {
       const existing = rateLimitStore.get(key)
       const retryAfter = Math.max(1, Math.ceil(((existing?.resetAt || Date.now()) - Date.now()) / 1000))
       res.setHeader('Retry-After', String(retryAfter))
-      res.status(429).json({ error: 'Too many requests', retryAfter })
+      res.status(429).json({ error: 'Too many requests', code: 'rate_limited', retryAfter })
       return false
     }
     return true

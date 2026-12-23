@@ -21,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     : typeof token === 'string' && (isDevicePushToken(token, 'apns') || isDevicePushToken(token, 'fcm'))
 
   if (req.method === 'DELETE' && valid) {
-    if (!(await hitRateLimit(`push-unregister:${getClientIp(req)}`, 60, 15 * 60))) return res.status(429).json({ error: 'Too many requests. Please try again later.' })
+    if (!(await hitRateLimit(`push-unregister:${getClientIp(req)}`, 60, 15 * 60))) return res.status(429).json({ error: 'Too many requests. Please try again later.', code: 'rate_limited' })
     const { error } = await db.from('mobile_push_tokens').delete().eq('token', token)
     if (error && !isMissingDbObject(error)) {
       console.error('[mobile/push-token] delete failed:', error.message)

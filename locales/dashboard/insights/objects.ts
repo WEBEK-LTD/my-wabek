@@ -184,7 +184,7 @@ export default defineMessages({
     err_not_a_number: 'أدخل رقمًا',
     err_not_a_date: 'أدخل تاريخًا',
     err_not_an_option: 'اختر خيارًا',
-    err_not_a_url: 'أدخل رابطًا يبدأ بـ https://',
+    err_not_a_url: 'أدخل رابطًا يبدأ بـ \u2066https://\u2069',
     err_too_long: 'طويل جدًا',
     err_invalid_link: 'هذا الربط غير مسموح.',
     import_title: 'استيراد {name}',

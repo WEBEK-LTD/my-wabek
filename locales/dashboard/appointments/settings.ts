@@ -116,7 +116,7 @@ export default defineMessages({
     intro: 'نص الترحيب',
     address: 'العنوان',
     preview: 'فتح صفحة الحجز',
-    field_logo_url: 'استخدم رابطًا كاملًا يبدأ بـ https://',
+    field_logo_url: 'استخدم رابطًا كاملًا يبدأ بـ \u2066https://\u2069',
     field_slug: 'من 3 إلى 40 حرفًا إنجليزيًا صغيرًا أو رقمًا أو شرطة.',
     field_brand_color: 'استخدم رمز لون مثل ‎#12B5BE.',
     field_wa_template_lang: 'استخدم رمز لغة القالب، مثل en أو ar أو en_US.',

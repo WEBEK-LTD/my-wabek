@@ -425,7 +425,7 @@ export default defineMessages({
     s_currency: 'العملة',
     err_template_language: 'أدخل رمز لغة القالب، مثل ar أو en_US.',
     err_woo_status: 'أدخل الحالة كما يكتبها WooCommerce، مثل processing أو on-hold.',
-    err_woo_url: 'يجب أن يكون عنوان المتجر عنوانًا عامًا يبدأ بـ https://.',
+    err_woo_url: 'يجب أن يكون عنوان المتجر عنوانًا عامًا يبدأ بـ \u2066https://\u2069.',
     err_woo_key: 'يبدأ Consumer key بـ ck_.',
     err_woo_secret: 'يبدأ Consumer secret بـ cs_.',
   },

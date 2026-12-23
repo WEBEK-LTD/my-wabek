@@ -4,7 +4,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrPermission } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { EXPORT_MAX_ROWS, listRows, messageLogsAllowed, parseCursor, parseFilters, PLAN_LOCKED, scopeFor, webhookRows } from '@/lib/message-logs/server'
+import { EXPORT_MAX_ROWS, listRows, logTimeZone, messageLogsAllowed, parseCursor, parseFilters, PLAN_LOCKED, scopeFor, webhookRows } from '@/lib/message-logs/server'
+import { localDay } from '@/lib/reports/core/dates'
 import { toCsv } from '@/lib/message-logs/csv'
 import { channelFeatures, emailRows, FEATURE_LOCKED, groupRows } from '@/lib/message-logs/channels-server'
 
@@ -20,8 +21,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(503).json({ error: 'Could not check your plan, please try again.', code: 'plan_unavailable' })
   }
   const db = supabaseAdmin()
-  const f = parseFilters({ ...req.query, cursor: undefined } as Record<string, unknown>)
   try {
+    const tz = await logTimeZone(db, user.userId, req.query.tz)
+    const f = parseFilters({ ...req.query, cursor: undefined } as Record<string, unknown>, Date.now(), tz)
     const scope = await scopeFor(db, user)
     let header: string[]
     const lines: unknown[][] = []
@@ -64,7 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const csv = toCsv(header, lines.slice(0, EXPORT_MAX_ROWS))
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
-    res.setHeader('Content-Disposition', `attachment; filename="wabek-logs-${f.tab}-${f.from.slice(0, 10)}-${f.to.slice(0, 10)}.csv"`)
+    res.setHeader('Content-Disposition', `attachment; filename="wabek-logs-${f.tab}-${localDay(f.from, tz)}-${localDay(f.to, tz)}.csv"`)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).send(csv)
   } catch (e) {

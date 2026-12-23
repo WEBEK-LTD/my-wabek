@@ -1,6 +1,7 @@
 // Message logs — query-string filters and keyset paging (pure; shared by the
 // API routes and unit tests).
 import { isLogSource, isStatusBucket, searchDigits, type LogSource, type StatusBucket, type LogTab } from './sources'
+import { addDays, isDay, startOfDayUtc } from '../reports/core/dates'
 import { channelStatuses, emailCampaignFilter, searchText, type EmailOrigin, type TargetType } from './channels'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -44,21 +45,26 @@ const strQ = (v: unknown) => { const s = one(v); return typeof s === 'string' &&
 
 export const CHANNELS = ['whatsapp', 'sms', 'email', 'messenger', 'instagram', 'telegram'] as const
 
-/** Parses query-string filters (defaults: last 7 days, API tab). Exported for tests. */
-export function parseFilters(q: Record<string, unknown>, now = Date.now()): LogFilters {
+/**
+ * Parses query-string filters (defaults: last 7 days, API tab). A day
+ * (YYYY-MM-DD) is one of the time zone `tz`; a full timestamp is that moment.
+ * Exported for tests.
+ */
+export function parseFilters(q: Record<string, unknown>, now = Date.now(), tz = 'UTC'): LogFilters {
   const tabRaw = strQ(q.tab)
   const tab: LogsTab = tabRaw && (LOGS_TABS as readonly string[]).includes(tabRaw) ? (tabRaw as LogsTab) : 'api'
   const channelTab = isChannelTab(tab)
   const toMs = (s: string | null, endOfDay: boolean) => {
     if (!s) return null
-    const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`) : Date.parse(s)
+    const d = isDay(s) ? Date.parse(startOfDayUtc(endOfDay ? addDays(s, 1) : s, tz)) - (endOfDay ? 1 : 0) : Date.parse(s)
     return Number.isFinite(d) ? d : null
   }
   let to = toMs(strQ(q.to), true) ?? now
   let from = toMs(strQ(q.from), false) ?? to - 7 * DAY
   if (to > now + DAY) to = now + DAY
   if (from > to) from = to - DAY
-  if (to - from > MAX_RANGE_DAYS * DAY) from = to - MAX_RANGE_DAYS * DAY
+  // Two hours more: a period in which the clocks changed.
+  if (to - from > MAX_RANGE_DAYS * DAY + 7200_000) from = to - MAX_RANGE_DAYS * DAY
   const status = strQ(q.status)
   const channel = strQ(q.channel)
   const source = strQ(q.source)

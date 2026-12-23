@@ -352,7 +352,7 @@ export default defineMessages({
     tpl_header_video: 'رابط فيديو الرأس',
     tpl_header_document: 'رابط مستند الرأس',
     tpl_header_media_hint: 'يبدأ هذا القالب بوسائط. يستلم كل مستلم الملف من رابط https العام هذا.',
-    tpl_https_only: 'استخدم رابطًا عامًا يبدأ بـ https://',
+    tpl_https_only: 'استخدم رابطًا عامًا يبدأ بـ \u2066https://\u2069',
     tpl_header_var_label: 'متغير الرأس {{1}}',
     tpl_button_label: 'رابط زر «{label}»',
     tpl_button_ph: 'نهاية الرابط، مثل order/123 أو {name}',

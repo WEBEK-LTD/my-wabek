@@ -159,7 +159,7 @@ export default defineMessages({
     untitled: 'بلا عنوان',
     f_lesson_title: 'عنوان الدرس',
     f_body: 'نص الدرس',
-    f_body_hint: 'سطر فارغ = فقرة جديدة · "## " عنوان · "- " نقطة · **غامق** · [النص](https://…) رابط',
+    f_body_hint: 'سطر فارغ = فقرة جديدة · "## " عنوان · "- " نقطة · **غامق** · [النص](\u2066https://\u2069…) رابط',
     f_video: 'رابط الفيديو',
     f_video_hint: 'رابط YouTube أو Vimeo أو Loom (اختياري).',
     f_images: 'روابط الصور',

@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import {
   ArrowPathIcon, ArrowTopRightOnSquareIcon, BellAlertIcon, ChartBarIcon, CheckCircleIcon, ExclamationTriangleIcon, GlobeAltIcon, KeyIcon, SparklesIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, Field, Input, Switch, Textarea } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Field, Input, Switch, Textarea } from '@/components/ui'
 import { useApiError, useAdminT } from '../i18n'
 import { Notice, SecretField, Steps } from '../shared'
 import messages from '@/locales/admin/settings/integrations'
@@ -24,15 +24,16 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
   const [webForm, setWebForm] = useState<Record<string, string>>({ ...WEB_DEFAULTS })
   const [pushForm, setPushForm] = useState<{ vapid_public: string; vapid_private: string; enabled: boolean }>({ ...PUSH_DEFAULTS })
   const [saving, setSaving] = useState<string | null>(null)
-  const [pushStats, setPushStats] = useState<{ sent?: number; total?: number } | null>(null)
+  const [pushStats, setPushStats] = useState<{ total: number; ready: boolean; enabled: boolean } | null>(null)
+  const [pushResult, setPushResult] = useState<{ sent: number; failed: number; removed: number } | null>(null)
+  const [askKeys, setAskKeys] = useState(false)
   const [pushSend, setPushSend] = useState({ title: '', body: '', url: '/dashboard' })
   const [pushSending, setPushSending] = useState(false)
 
   useEffect(() => { setSeoForm({ ...SEO_DEFAULTS, ...seo }) }, [seo])
   useEffect(() => { if (webmaster) setWebForm(f => ({ ...f, ...(webmaster as Record<string, string>) })) }, [webmaster])
-  useEffect(() => { if (push) setPushForm({ ...PUSH_DEFAULTS, ...(push as typeof PUSH_DEFAULTS) }) }, [push])
-  const loadCount = () => axios.get('/api/push/count').then(r => setPushStats(s => ({ ...s, total: r.data.count }))).catch(() => {})
-  useEffect(() => { loadCount() }, [])
+  const loadCount = () => axios.get('/api/push/count').then(r => setPushStats({ total: r.data.count, ready: r.data.ready, enabled: r.data.enabled })).catch(() => {})
+  useEffect(() => { if (push) setPushForm({ ...PUSH_DEFAULTS, ...(push as typeof PUSH_DEFAULTS) }); loadCount() }, [push])
 
   const put = async (key: string, body: Obj, ok: string) => {
     setSaving(key)
@@ -45,13 +46,28 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
   const sendPush = async () => {
     if (!pushSend.title || !pushSend.body) { toast.error(t('titleBodyRequired')); return }
     setPushSending(true)
+    // The server sends for some seconds and says where it stopped.
+    const sum = { sent: 0, failed: 0, removed: 0 }
+    setPushResult(null)
     try {
-      const r = await axios.post('/api/push/send', pushSend)
-      setPushStats(r.data)
-      toast.success(tn('sentToUsers', r.data.sent, { n: r.data.sent }))
+      let after: string | null = null
+      do {
+        const r: { data: typeof sum & { next: string | null } } = await axios.post('/api/push/send', { ...pushSend, after })
+        sum.sent += r.data.sent; sum.failed += r.data.failed; sum.removed += r.data.removed
+        after = r.data.next
+        setPushResult({ ...sum })
+      } while (after)
+      toast.success(tn('sentToUsers', sum.sent, { n: sum.sent }))
       setPushSend({ title: '', body: '', url: '/dashboard' })
     } catch (e) { toast.error(apiError(e, t('failedSend'))) }
     setPushSending(false)
+    loadCount()
+  }
+  const newKeys = async () => {
+    setSaving('keys')
+    try { await axios.post('/api/push/keys'); toast.success(t('pushKeysMade')); setAskKeys(false); onSaved(); loadCount() }
+    catch (e) { toast.error(apiError(e, t('failedSave'))) }
+    setSaving(null)
   }
 
   return (
@@ -108,7 +124,7 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
       {/* Push */}
       <Card className="space-y-4">
         <CardHeader icon={BellAlertIcon} title={t('browserPushNotifications')} subtitle={t('chromeFirefoxEdgeDesktop')}
-          action={<Badge tone={pushForm.vapid_public ? 'success' : 'warning'} dot>{pushForm.vapid_public ? t('configuredAlt') : t('notSet')}</Badge>} />
+          action={pushStats ? <Badge tone={pushStats.ready && pushStats.enabled ? 'success' : 'warning'} dot>{t(!pushStats.ready ? 'pushNotSetUp' : pushStats.enabled ? 'pushIsOn' : 'pushIsOff')}</Badge> : undefined} />
         <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-surface-2 px-4 py-3">
           <div className="min-w-0 flex-1">
             <p className="tabular text-sm font-semibold text-ink">{pushStats?.total != null ? tn('subscriberCount', pushStats.total, { n: pushStats.total }) : t('loading')}</p>
@@ -116,9 +132,8 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
           </div>
           <Button size="icon-sm" variant="ghost" icon={ArrowPathIcon} aria-label={t('refreshCount')} onClick={loadCount} />
         </div>
-        <p className="text-xs text-muted">
-          {t('generateKeys')} <a className="text-link hover:text-link-hover" href="https://vapidkeys.com" target="_blank" rel="noopener noreferrer">vapidkeys.com</a> {t('run')} <code dir="ltr" className="rounded bg-surface-3 px-1 font-mono">npx web-push generate-vapid-keys</code>
-        </p>
+        {pushStats && !pushStats.ready ? <Notice tone="warning" icon={ExclamationTriangleIcon}>{t('pushNotSetUpDesc')}</Notice> : null}
+        <div><Button variant="secondary" icon={KeyIcon} loading={saving === 'keys'} onClick={() => (pushStats?.ready ? setAskKeys(true) : newKeys())}>{t('pushMakeKeys')}</Button></div>
         <Field label={t('vapidPublicKey')}><Input dir="ltr" className="font-mono text-xs" value={pushForm.vapid_public} onChange={e => setPushForm(f => ({ ...f, vapid_public: e.target.value }))} placeholder="BEl62iUYgUivxIkv69yViEuiBIa-…" /></Field>
         <Field label={t('vapidPrivateKey')}>
           <SecretField stored={(push?.vapid_private as string) || ''} value={pushForm.vapid_private} onChange={v => setPushForm(f => ({ ...f, vapid_private: v }))} />
@@ -128,16 +143,18 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
           <Button loading={saving === 'push'} onClick={() => put('push', { push: pushForm }, t('keysSaved'))}>{t('saveKeys')}</Button>
         </div>
 
-        {pushForm.vapid_public && (
+        {pushStats?.ready && pushStats.enabled && (
           <div className="space-y-3 rounded-xl border border-line p-4">
             <p className="text-sm font-semibold text-ink">{t('sendNotification')}</p>
-            {pushStats?.sent != null && <Notice tone="success" icon={CheckCircleIcon}>{t('sentSubscribers', { sent: pushStats.sent, total: pushStats.total })}</Notice>}
+            {pushResult && <Notice tone={pushResult.failed ? 'warning' : 'success'} icon={CheckCircleIcon}>{t('pushResult', pushResult)}</Notice>}
             <Field label={t('title')} required><Input value={pushSend.title} onChange={e => setPushSend(f => ({ ...f, title: e.target.value }))} /></Field>
             <Field label={t('body')} required><Textarea rows={2} value={pushSend.body} onChange={e => setPushSend(f => ({ ...f, body: e.target.value }))} /></Field>
             <Field label={t('clickUrl')}><Input dir="ltr" value={pushSend.url} onChange={e => setPushSend(f => ({ ...f, url: e.target.value }))} placeholder="/dashboard" /></Field>
             <Button fullWidth icon={BellAlertIcon} loading={pushSending} disabled={!pushSend.title || !pushSend.body} onClick={sendPush}>{t('sendAllSubscribers')}</Button>
           </div>
         )}
+        <ConfirmDialog open={askKeys} onClose={() => setAskKeys(false)} onConfirm={() => { void newKeys() }} loading={saving === 'keys'}
+          title={t('pushNewKeysTitle')} description={t('pushNewKeysDesc')} confirmLabel={t('pushMakeKeys')} cancelLabel={t('pushKeep')} />
         <Steps items={[
           t('setVapidKeysSave'),
           t('usersSeeEnableNotifications'),

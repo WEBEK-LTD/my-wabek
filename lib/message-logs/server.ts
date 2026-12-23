@@ -22,6 +22,9 @@ import { applyAccess, branchContact, recordAccess } from '../governance/scope'
 import { getUserPlanOrThrow } from '../middleware'
 import { isMissingDbObject } from '../db-compat'
 import { ofFormerNumber, removedNumbers } from '../number-removal'
+import { isPlaceholderPhone } from '../channels/types'
+import { knownTimeZone } from '../timezones'
+import { accountTz } from '../reports/server'
 import {
   BUCKET_STATUSES, classifySource, failureSources, isLogSource, messageSourceFilter, preview, statusBucket,
   successRate, type LogSource, type LogTab, type StatusBucket,
@@ -37,6 +40,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const PAGE_SIZE = 50
 export const EXPORT_MAX_ROWS = 5000
 const SCOPED_CONTACTS_MAX = 1000
+/** Contact ids in one request: more make an address the gateway refuses. */
+const CONTACTS_PER_REQUEST = 150
+
+/** Whose days `from` and `to` are: `?tz=` (the page sends the browser's), else the account's. */
+export async function logTimeZone(db: Db, ownerId: string, asked: unknown): Promise<string> {
+  return knownTimeZone(asked) || accountTz(db, ownerId)
+}
 
 // ── Plan gate ────────────────────────────────────────────────────────────────
 /** allow_message_logs (377). Before the migration runs the column is missing → allowed. */
@@ -73,6 +83,14 @@ export async function scopeFor(db: Db, user: Pick<JWTPayload, 'userId' | 'actual
 }
 
 // ── Query builders ───────────────────────────────────────────────────────────
+/** The scope in parts small enough for one request each; almost always just the scope itself. */
+export function scopeParts(s: LogScope): LogScope[] {
+  if (!s.contacts || s.contacts.length <= CONTACTS_PER_REQUEST) return [s]
+  const parts: LogScope[] = []
+  for (let i = 0; i < s.contacts.length; i += CONTACTS_PER_REQUEST) parts.push({ ...s, contacts: s.contacts.slice(i, i + CONTACTS_PER_REQUEST) })
+  return parts
+}
+
 type Q = any // eslint-disable-line @typescript-eslint/no-explicit-any -- PostgREST builder chains
 
 const NONE = '00000000-0000-0000-0000-000000000000'
@@ -147,6 +165,9 @@ export interface LogRow {
 type MsgRow = { id: string; created_at: string; to_phone: string | null; contact_id: string | null; channel: string | null; instance_id: string | null; former_instance_id?: string | null; type: string | null; content: string | null; caption: string | null; status: string | null; campaign_id: string | null; meta: Record<string, unknown> | null; contacts?: { id: string; name: string | null; phone: string | null } | null }
 type FailRow = { id: string; created_at: string; to_phone: string | null; channel: string | null; instance_id: string | null; source: string; content_preview: string | null; error_code: string | null; error_message: string | null; campaign_id: string | null; api_key_id: string | null; endpoint: string | null; http_status: number | null }
 
+/** A number or address someone was written to; the internal id of an Instagram, Telegram … customer is none. */
+const realAddress = (v: string | null | undefined): string | null => (v && !isPlaceholderPhone(v) ? v : null)
+
 export function messageToRow(m: MsgRow): LogRow {
   const meta = m.meta && typeof m.meta === 'object' ? m.meta : {}
   const bucket = statusBucket(m.status)
@@ -154,7 +175,7 @@ export function messageToRow(m: MsgRow): LogRow {
   const failed = bucket === 'failed'
   return {
     kind: 'message', id: m.id, created_at: m.created_at,
-    to: m.to_phone || m.contacts?.phone || null,
+    to: realAddress(m.to_phone) || realAddress(m.contacts?.phone),
     contact: m.contacts ? { id: m.contacts.id, name: m.contacts.name } : null,
     channel: m.channel || 'whatsapp', instance_id: m.instance_id || m.former_instance_id || null,
     source: classifySource(meta, m.campaign_id),
@@ -169,7 +190,7 @@ export function messageToRow(m: MsgRow): LogRow {
 
 export function failureToRow(r: FailRow): LogRow {
   return {
-    kind: 'rejected', id: r.id, created_at: r.created_at, to: r.to_phone, contact: null,
+    kind: 'rejected', id: r.id, created_at: r.created_at, to: realAddress(r.to_phone), contact: null,
     channel: r.channel || 'whatsapp', instance_id: r.instance_id,
     source: isLogSource(r.source) ? r.source : 'other',
     content: preview(r.content_preview || ''), type: null, status: 'failed', raw_status: 'rejected',
@@ -185,21 +206,21 @@ let failuresTableMissing = false
 
 export async function listRows(db: Db, f: LogFilters, s: LogScope, limit = PAGE_SIZE): Promise<{ rows: LogRow[]; next: string | null; failures_ready: boolean }> {
   const phoneIds = f.q ? await phoneContacts(db, s.ownerId, f.q) : null
-  const mq = applyCursor(messageFilters(db.from('messages').select(MSG_COLS), f, s, phoneIds), f.cursor)
-    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
+  const mq = Promise.all(scopeParts(s).map(p => applyCursor(messageFilters(db.from('messages').select(MSG_COLS), f, p, phoneIds), f.cursor)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)))
   const wantFailures = failuresApply(f, s) && !failuresTableMissing
   const fq = wantFailures
     ? applyCursor(failureFilters(db.from('message_send_failures').select(FAIL_COLS), f, s), f.cursor)
       .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
     : null
   const [m, fr] = await Promise.all([mq, fq])
-  if (m.error) throw m.error
+  for (const r of m) if (r.error) throw r.error
   let fails: LogRow[] = []
   if (fr?.error) {
     if (isMissingDbObject(fr.error)) failuresTableMissing = true
     else throw fr.error
   } else if (fr) fails = ((fr.data || []) as FailRow[]).map(failureToRow)
-  const page = mergePage(((m.data || []) as MsgRow[]).map(messageToRow), fails, limit)
+  const page = mergePage(m.flatMap(r => ((r.data || []) as unknown as MsgRow[]).map(messageToRow)), fails, limit)
   return { ...page, failures_ready: !failuresTableMissing }
 }
 
@@ -210,8 +231,9 @@ export async function summary(db: Db, f: LogFilters, s: LogScope): Promise<LogSu
   const phoneIds = f.q ? await phoneContacts(db, s.ownerId, f.q) : null
   const count = (b: StatusBucket) => {
     if (f.status && f.status !== b) return Promise.resolve(0)
-    return messageFilters(db.from('messages').select('id', { count: 'exact', head: true }), { ...f, status: b }, s, phoneIds)
-      .then((r: { count: number | null; error: unknown }) => { if (r.error) throw r.error; return r.count || 0 })
+    return Promise.all(scopeParts(s).map(p => messageFilters(db.from('messages').select('id', { count: 'exact', head: true }), { ...f, status: b }, p, phoneIds)
+      .then((r: { count: number | null; error: unknown }) => { if (r.error) throw r.error; return r.count || 0 }) as Promise<number>))
+      .then(n => n.reduce((a, b2) => a + b2, 0))
   }
   const rejected = failuresApply(f, s) && !failuresTableMissing
     ? failureFilters(db.from('message_send_failures').select('id', { count: 'exact', head: true }), f, s)
@@ -239,9 +261,9 @@ export async function webhookRows(db: Db, f: LogFilters, s: LogScope, limit = PA
   let lq = base(db.from('webhook_deliveries').select('id, created_at, event, status, attempts, last_status, last_error, delivered_at, next_attempt_at, zapier_hooks(target_url, label)'))
   if (f.status) lq = lq.eq('status', map[f.status])
   lq = applyCursor(lq, f.cursor).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
-  const cnt = (st: string) => base(db.from('webhook_deliveries').select('id', { count: 'exact', head: true })).eq('status', st)
+  const cnt = (b: StatusBucket) => f.status && f.status !== b ? 0 : base(db.from('webhook_deliveries').select('id', { count: 'exact', head: true })).eq('status', map[b])
     .then((r: { count: number | null; error: unknown }) => { if (r.error) { if (isMissingDbObject(r.error)) return 0; throw r.error } return r.count || 0 })
-  const [l, d, p, x] = await Promise.all([lq, cnt('delivered'), cnt('pending'), cnt('failed')])
+  const [l, d, p, x] = await Promise.all([lq, cnt('success'), cnt('pending'), cnt('failed')])
   if (l.error && !isMissingDbObject(l.error)) throw l.error
   type W = { id: string; created_at: string; event: string; status: string; attempts: number; last_status: number | null; last_error: string | null; delivered_at: string | null; next_attempt_at: string | null; zapier_hooks?: { target_url?: string; label?: string | null } | null }
   const raw = (l.error ? [] : (l.data || [])) as W[]

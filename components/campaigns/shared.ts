@@ -134,7 +134,7 @@ export function knownCodeMessage(d: ApiErrBody | undefined): string | null {
     case 'number_removed': return tc('err_number_removed')
     case 'campaign_busy': return tc('err_campaign_busy')
     case 'count_failed': return tc('err_count_failed')
-    case 'audience_not_open': case 'too_many_hooks': return apiCodeMessage(d, currentLang())
+    case 'audience_not_open': case 'too_many_hooks': case 'ai_daily_limit': return apiCodeMessage(d, currentLang())
     case 'plan_feature': return tc('err_feature_not_in_plan')
     case 'invalid_phone': return tc('err_invalid_phone')
     case 'audience_required': return tc('err_audience_required')

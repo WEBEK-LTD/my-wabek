@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!(await aiConfigured())) return res.status(500).json({ error: 'AI is not configured' })
 
   if (!(await consumeAiQuota(user.userId))) {
-    return res.status(429).json({ error: 'Daily AI limit reached. Please try again tomorrow.' })
+    return res.status(429).json({ error: 'Daily AI limit reached. Please try again tomorrow.', code: 'ai_daily_limit' })
   }
 
   try {

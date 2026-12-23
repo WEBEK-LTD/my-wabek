@@ -17,6 +17,7 @@ import {
   Skeleton, TabPanel, Tabs, Tooltip, cn,
 } from '@/components/ui'
 import { ErrorState, InfoRow, Notice, SectionTitle, apiError, rich } from '@/components/settings/Shared'
+import { BrowserPushCard } from '@/components/settings/BrowserPushCard'
 import { useT } from '@/lib/i18n-local'
 import { deviceTimeZone, timeZones } from '@/lib/timezones'
 
@@ -536,6 +537,7 @@ export default function SettingsPage() {
         {/* ── Notifications ───────────────────────── */}
         <TabPanel idPrefix="settings" id="notifications" active={tab}>
           <div className="grid gap-5 lg:grid-cols-2">
+            <BrowserPushCard />
             <Card>
               <SectionTitle icon={BellIcon} title={t('notifCenter')} subtitle={t('notifCenterSub')} />
               <p className="text-sm leading-relaxed text-muted">{t('notifCenterBody')}</p>

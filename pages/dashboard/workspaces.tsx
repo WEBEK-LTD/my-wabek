@@ -221,7 +221,10 @@ function AcceptModal({ ref_, onClose, onDone }: { ref_: { token?: string; id?: s
     onSuccess: () => { toast.success(t('a_accepted')); onDone(); onClose() },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
-  const decline = useMutation(() => ref_.id ? axios.delete(`/api/governance/workspaces/${ref_.id}`) : Promise.resolve(null), { onSuccess: () => { onDone(); onClose() } })
+  const decline = useMutation(() => ref_.id ? axios.delete(`/api/governance/workspaces/${ref_.id}`) : Promise.resolve(null), {
+    onSuccess: () => { onDone(); onClose() },
+    onError: (e: unknown) => void toast.error(govError(e)),
+  })
   const invalid = !!ref_.token && preview.isError
   return (
     <Modal open onClose={onClose} title={t('a_title')} icon={ShieldCheckIcon}

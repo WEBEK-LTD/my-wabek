@@ -3,7 +3,7 @@
 // customer, and the CSAT survey when a ticket is resolved.
 import { supabaseAdmin } from '../supabase'
 import { getUserPlanOrThrow } from '../middleware'
-import { createNotification } from '../notifications'
+import { insertCodedNotification } from '../notification-codes'
 import {
   DEFAULT_SLA, DONE_STATUSES, TICKET_PRIORITIES, breachKind, computeDueDates, isPriority, isStatus, reassessSla,
   type SlaTarget, type TicketPriority, type TicketStatus,
@@ -94,8 +94,8 @@ async function notifyCustomerStatus(db: DB, t: TicketRow, settings: HelpdeskSett
 
 function notifyAssignee(t: Pick<TicketRow, 'id' | 'number' | 'subject' | 'assignee_id'>, actorId: string | null) {
   if (!t.assignee_id || t.assignee_id === actorId) return Promise.resolve()
-  return createNotification({
-    userId: t.assignee_id, type: 'info',
+  return insertCodedNotification({
+    userId: t.assignee_id, type: 'info', code: 'ticket_assigned', params: { n: t.number, subject: t.subject },
     title: `Ticket #${t.number} assigned to you`, body: t.subject, link: `/dashboard/tickets/${t.id}`,
   })
 }
@@ -354,10 +354,13 @@ export async function sweepSla(now: Date): Promise<{ breached: number; escalated
     await addEvent(db, { ticket_id: t.id, user_id: t.user_id, actor_id: null, type: 'escalated', data: { kind, level, to: managerOk ? manager : null, from: t.assignee_id } })
     const title = `SLA breached: ticket #${t.number}`
     const body = `${kind === 'first_response' ? 'No first response' : 'Not resolved'} in time — ${t.subject}`
-    const link = `/dashboard/tickets/${t.id}`
-    await createNotification({ userId: t.user_id, type: 'warning', title, body, link })
-    if (managerOk && manager !== t.user_id) { await createNotification({ userId: manager!, type: 'warning', title, body, link }); escalated++ }
-    if (t.assignee_id && t.assignee_id !== manager && t.assignee_id !== t.user_id && await isAccountPerson(t.user_id, t.assignee_id)) await createNotification({ userId: t.assignee_id, type: 'warning', title, body, link })
+    const notice = {
+      type: 'warning' as const, code: kind === 'first_response' ? 'ticket_late_reply' as const : 'ticket_late_solution' as const,
+      params: { n: t.number, subject: t.subject }, title, body, link: `/dashboard/tickets/${t.id}`,
+    }
+    await insertCodedNotification({ userId: t.user_id, ...notice })
+    if (managerOk && manager !== t.user_id) { await insertCodedNotification({ userId: manager!, ...notice }); escalated++ }
+    if (t.assignee_id && t.assignee_id !== manager && t.assignee_id !== t.user_id && await isAccountPerson(t.user_id, t.assignee_id)) await insertCodedNotification({ userId: t.assignee_id, ...notice })
   }
   return { breached, escalated }
 }

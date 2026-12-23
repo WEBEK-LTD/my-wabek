@@ -83,7 +83,15 @@ export async function raiseAlert(p: RaiseAlertInput): Promise<string[] | null> {
       try {
         const audience = await teamAudience(p.userId, 'send_quality', p.instanceId)
         const ids = audience ? Array.from(audience.allowed) : []
-        if (ids.length) await db.from('notifications').insert(ids.map(id => ({ user_id: id, ...row })))
+        if (ids.length) {
+          // Each member reads it in their own language.
+          const { data: people } = await db.from('users').select('id, language').in('id', ids)
+          const langOf = new Map((people || []).map(u => [u.id as string, u.language as string | null]))
+          await db.from('notifications').insert(ids.map(id => {
+            const own = langOf.get(id) ? alertText(p.kind, normalizeEmailLang(langOf.get(id)), p.vars) : text
+            return { user_id: id, ...row, title: own.title, body: own.body }
+          }))
+        }
       } catch (e) { console.error('[number-health] team notification failed:', (e as Error)?.message) }
       channels.push('in_app')
     }

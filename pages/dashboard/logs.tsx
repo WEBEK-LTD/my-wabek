@@ -13,12 +13,13 @@ import {
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import {
-  Badge, Button, Card, DataTable, EmptyState, Field, Input, PageHeader, SearchInput, Select, StatCard, Tabs, type Column,
+  Badge, Button, Card, DataTable, EmptyState, Field, PageHeader, SearchInput, Select, StatCard, Tabs, type Column,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { LogDetailModal } from '@/components/message-logs/LogDetailModal'
 import { ChannelLogs } from '@/components/message-logs/ChannelLogs'
-import { CHANNEL_KEYS, statusView, type LogOptions, type LogRow, type LogsAnswer, type LogsTab, type WebhookRow } from '@/components/message-logs/shared'
+import { PeriodFields, useLogPeriod } from '@/components/message-logs/Period'
+import { CHANNEL_KEYS, statusView, toText, type LogOptions, type LogRow, type LogsAnswer, type LogsTab, type WebhookRow } from '@/components/message-logs/shared'
 import { SYSTEM_SOURCES } from '@/lib/message-logs/sources'
 import { useT } from '@/lib/i18n-local'
 import { useTranslation } from '@/hooks/useTranslation'
@@ -26,10 +27,7 @@ import messages from '@/locales/dashboard/message-logs/page'
 import chMessages from '@/locales/dashboard/message-logs/channels'
 import common from '@/locales/dashboard/common-a'
 
-type Range = '1' | '7' | '30' | '90' | 'custom'
 type Msgs = typeof messages.en
-const DAY = 86400_000
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 const TABS: LogsTab[] = ['api', 'system', 'webhooks', 'email', 'groups']
 
 export default function LogsPage() {
@@ -39,9 +37,8 @@ export default function LogsPage() {
   const router = useRouter()
   const { isRTL } = useTranslation()
   const [tab, setTab] = useState<LogsTab>('api')
-  const [range, setRange] = useState<Range>('7')
-  const [from, setFrom] = useState(() => isoDay(Date.now() - 6 * DAY))
-  const [to, setTo] = useState(() => isoDay(Date.now()))
+  const period = useLogPeriod()
+  const { from, to, tz, range } = period
   const [status, setStatus] = useState('')
   const [channel, setChannel] = useState('')
   const [instance, setInstance] = useState('')
@@ -67,7 +64,7 @@ export default function LogsPage() {
   useEffect(() => { document.getElementById(`logs-tab-${tab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [tab])
 
   const params = useMemo(() => {
-    const p: Record<string, string> = { tab, from, to }
+    const p: Record<string, string> = { tab, from, to, tz }
     if (status) p.status = status
     if (tab !== 'webhooks') {
       if (channel) p.channel = channel
@@ -77,7 +74,7 @@ export default function LogsPage() {
       if (tab === 'api' && apiKey) p.api_key_id = apiKey
     }
     return p
-  }, [tab, from, to, status, channel, instance, q, source, apiKey])
+  }, [tab, from, to, tz, status, channel, instance, q, source, apiKey])
 
   // Back to the first page whenever the filters change.
   const paramsKey = JSON.stringify(params)
@@ -88,15 +85,12 @@ export default function LogsPage() {
   const summaryQ = useQuery<LogsAnswer<LogRow | WebhookRow>>(['message-logs', paramsKey], () => axios.get('/api/message-logs', { params }).then(r => r.data), { keepPreviousData: true, enabled: !cursor && !isChannel })
   const pageQ = useQuery<LogsAnswer<LogRow | WebhookRow>>(['message-logs-page', paramsKey, cursor], () => axios.get('/api/message-logs', { params: { ...params, cursor, summary: '0' } }).then(r => r.data), { keepPreviousData: true, enabled: !!cursor && !isChannel })
   const data = cursor ? pageQ.data : summaryQ.data
-  const loading = cursor ? pageQ.isLoading || pageQ.isFetching : summaryQ.isLoading || (summaryQ.isFetching && !summaryQ.isRefetching)
+  // The rows of the filters before stay in `data` until the answer is there: not shown.
+  const loading = cursor ? pageQ.isLoading || pageQ.isFetching : summaryQ.isLoading || summaryQ.isPreviousData
   const isError = cursor ? pageQ.isError : summaryQ.isError
-  const summary = summaryQ.data?.summary
+  const summary = summaryQ.isPreviousData && !cursor ? undefined : summaryQ.data?.summary
 
-  const pickRange = (r: Range) => {
-    setRange(r)
-    if (r !== 'custom') { setTo(isoDay(Date.now())); setFrom(isoDay(Date.now() - (Number(r) - 1) * DAY)) }
-  }
-  const resetFilters = () => { pickRange('7'); setStatus(''); setChannel(''); setInstance(''); setSource(''); setApiKey(''); setSearch('') }
+  const resetFilters = () => { period.pick('7'); setStatus(''); setChannel(''); setInstance(''); setSource(''); setApiKey(''); setSearch('') }
   const filtered = !!(status || channel || instance || source || apiKey || q || range !== '7')
 
   const exportCsv = async () => {
@@ -138,8 +132,8 @@ export default function LogsPage() {
       key: 'to', header: t('col_to'),
       cell: r => (
         <div className="min-w-0 max-w-[220px]">
-          <div dir="ltr" className="truncate text-start font-medium text-ink tabular-nums">{r.to || t('none')}</div>
-          {r.contact?.name ? <div dir="auto" className="truncate text-start text-xs text-body">{r.contact.name}</div> : null}
+          <div className="truncate font-medium text-ink tabular-nums">{r.to ? <bdi dir="ltr">{toText(r)}</bdi> : <bdi>{r.contact?.name || t('none')}</bdi>}</div>
+          {r.to && r.contact?.name ? <div dir="auto" className="truncate text-start text-xs text-body">{r.contact.name}</div> : null}
           <div className="truncate text-xs text-muted">{[chLabel(r.channel), instName(r.instance_id)].filter(Boolean).join(' · ')}</div>
           <div className="text-xs text-muted tabular-nums sm:hidden">{fmtDateTime(r.created_at)}</div>
         </div>
@@ -237,16 +231,7 @@ export default function LogsPage() {
 
             <Card className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                <Field label={t('f_range')}>
-                  <Select value={range} onChange={e => pickRange(e.target.value as Range)}
-                    options={(['1', '7', '30', '90', 'custom'] as Range[]).map(r => ({ value: r, label: t(`range_${r}` as keyof Msgs) }))} />
-                </Field>
-                {range === 'custom' ? (
-                  <>
-                    <Field label={t('f_from')}><Input type="date" dir="ltr" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></Field>
-                    <Field label={t('f_to')}><Input type="date" dir="ltr" value={to} min={from} max={isoDay(Date.now())} onChange={e => e.target.value && setTo(e.target.value)} /></Field>
-                  </>
-                ) : null}
+                <PeriodFields period={period} label={t('f_range')} />
                 <Field label={t('f_status')}>
                   <Select value={status} onChange={e => setStatus(e.target.value)} options={[
                     { value: '', label: t('status_all') },

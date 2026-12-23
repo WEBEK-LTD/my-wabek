@@ -48,6 +48,10 @@ On the contact's page, turn off the **AI auto-reply** switch. The assistant also
 
 Yes. Every request has the headers `X-WABEK-Signature` (HMAC-SHA256 with the webhook's own secret) and `X-WABEK-Timestamp`. Check them before you trust a request. See [Verifying the signature](/docs/api/outgoing-webhooks#verifying-the-signature).
 
+## Can I get announcements when the dashboard is closed?
+
+Yes, in the browser. Open **Settings → Account → Notifications** and click **Enable notifications**; your browser asks once for permission. Do this in every browser you use, and turn it off in the same place. The card is not shown while the platform has browser notifications switched off. Alerts about new messages, numbers and campaigns reach the bell in the dashboard and the mobile app.
+
 ## Where do I find the Instance ID?
 
 On the **WhatsApp** page, on each number's card, with a copy button.

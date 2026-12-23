@@ -152,7 +152,7 @@ export default defineMessages({
     subjectPlaceholder: 'مثال: جديد: الردود الذكية متاحة الآن',
     body: 'نص الرسالة',
     bodyPlaceholder: 'مرحبًا {{name}}،\n\nاكتب رسالتك هنا…',
-    bodyHint: 'اترك سطرًا فارغًا بين الفقرات. يمكنك استخدام **نص عريض** و[نص الرابط](https://…) والروابط العادية، ولا يُسمح بـ HTML.',
+    bodyHint: 'اترك سطرًا فارغًا بين الفقرات. يمكنك استخدام **نص عريض** و[نص الرابط](\u2066https://\u2069…) والروابط العادية، ولا يُسمح بـ HTML.',
     variables: 'إدراج متغيّر',
     varName: 'الاسم',
     varEmail: 'البريد الإلكتروني',
@@ -162,7 +162,7 @@ export default defineMessages({
     addButton: 'إضافة زر',
     addButtonHint: 'زر دعوة لاتخاذ إجراء أسفل الرسالة.',
     buttonUrl: 'رابط الزر',
-    buttonUrlHint: 'يجب أن يبدأ بـ https://',
+    buttonUrlHint: 'يجب أن يبدأ بـ \u2066https://\u2069',
     buttonLabel: 'نص الزر ({lang})',
     buttonLabelPlaceholder: 'اعرف المزيد',
 
@@ -225,7 +225,7 @@ export default defineMessages({
     confirmLangs: 'اللغات: {langs}',
     needContent: 'اكتب الموضوع ونص الرسالة بلغة واحدة على الأقل',
     needRecipients: 'لا يوجد مستلمون يطابقون هذا الجمهور',
-    invalidButtonUrl: 'يجب أن يبدأ رابط الزر بـ https://',
+    invalidButtonUrl: 'يجب أن يبدأ رابط الزر بـ \u2066https://\u2069',
     sendFailed: 'تعذّر إرسال الرسالة الجماعية',
 
     sendingTitle: 'جارٍ الإرسال',

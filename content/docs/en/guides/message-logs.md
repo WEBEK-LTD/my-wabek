@@ -34,7 +34,7 @@ For the selected range and filters:
 
 ## Filters
 
-Date range (today, 7, 30 or 90 days, or custom up to 92 days), status (delivered / read, sent, failed), channel, number, source (System tab), API key (API tab) and a search by phone number. **Export CSV** downloads the filtered view (up to 5,000 rows, newest first); the file has a reason key and the raw error code and message for each failed row.
+Date range (today, 7, 30 or 90 days, or custom up to 92 days), status (delivered / read, sent, failed), channel, number, source (System tab), API key (API tab) and a search by phone number. **Export CSV** downloads the filtered view (up to 5,000 rows, newest first); the file has a reason key and the raw error code and message for each failed row. Days run from midnight to midnight in your browser’s time zone, the same zone the times in the table use. A custom period longer than 92 days starts 92 days before its end; the page says so next to **From**.
 
 ## Sources
 

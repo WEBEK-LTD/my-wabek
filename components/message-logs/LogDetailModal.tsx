@@ -7,7 +7,7 @@ import { Badge, Button, Modal, Skeleton } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/message-logs/page'
-import { CHANNEL_KEYS, statusView, type LogRow } from './shared'
+import { CHANNEL_KEYS, statusView, toText, type LogRow } from './shared'
 
 type Msgs = typeof messages.en
 interface Detail {
@@ -83,7 +83,7 @@ export function LogDetailModal({ kind, id, onClose, instName, apiKeyName }: {
           ) : null}
 
           <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Info label={t('d_to')}><span dir="ltr" className="tabular-nums">{r.to || t('none')}</span>{r.contact?.name ? <span className="text-muted"> · {r.contact.name}</span> : null}</Info>
+            <Info label={t('d_to')}>{r.to ? <bdi dir="ltr" className="tabular-nums">{toText(r)}</bdi> : <bdi>{r.contact?.name || t('none')}</bdi>}{r.to && r.contact?.name ? <span className="text-muted"> · <bdi>{r.contact.name}</bdi></span> : null}</Info>
             <Info label={t('col_status')}>{(() => { const s = statusView(r); return <Badge tone={s.tone} dot size="sm">{t(s.key)}</Badge> })()}</Info>
             <Info label={t('d_source')}>{t(`src_${r.source}` as keyof Msgs)}</Info>
             <Info label={t('d_channel')}>{chLabel(r.channel)}{r.instance_id ? <span className="text-muted"> · {instName(r.instance_id)}</span> : null}</Info>

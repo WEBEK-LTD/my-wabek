@@ -2,6 +2,8 @@
 import type { Tone } from '@/components/ui'
 import type { FailureReason } from '@/lib/message-logs/reasons'
 import type { LogSource, StatusBucket } from '@/lib/message-logs/sources'
+import { isHiddenNumber } from '@/lib/channels/types'
+import { phoneText } from '@/lib/channels/phone-display'
 
 export type LogsTab = 'api' | 'system' | 'webhooks' | 'email' | 'groups'
 
@@ -54,6 +56,9 @@ export interface LogsAnswer<R = LogRow> {
   account_wide?: boolean
   options?: LogOptions
 }
+
+/** Whom a row was written to; what a refused request asked for is shown as it came. '' = no number (an Instagram, Telegram … customer). */
+export const toText = (r: Pick<LogRow, 'to' | 'kind'>): string => (!r.to ? '' : r.kind === 'rejected' && !isHiddenNumber(r.to) ? r.to : phoneText(r.to))
 
 /** Status badge key + tone of a row (read / delivered / sent / failed / rejected). */
 export function statusView(r: Pick<LogRow, 'status' | 'raw_status' | 'kind'>): { key: 'st_read' | 'st_delivered' | 'st_sent' | 'st_failed' | 'st_rejected' | 'st_pending'; tone: Tone } {

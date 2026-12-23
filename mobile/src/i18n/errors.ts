@@ -240,7 +240,7 @@ const ar: Record<ErrorKey, string> = {
   invalid_amount: 'أدخل مبلغًا أكبر من 0.',
   invalid_date: 'أدخل تاريخًا صحيحًا.',
   invalid_time: 'هذا الوقت غير صالح.',
-  invalid_link: 'أدخل رابطًا كاملًا يبدأ بـ https://.',
+  invalid_link: 'أدخل رابطًا كاملًا يبدأ بـ \u2066https://\u2069.',
   link_taken: 'هذا الرابط مستخدم. جرّب رابطًا آخر.',
   duplicate_name: 'هذا الاسم مستخدم. اختر اسمًا آخر.',
   title_required: 'أضف عنوانًا.',

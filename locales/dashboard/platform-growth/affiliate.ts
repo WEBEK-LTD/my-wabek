@@ -245,7 +245,7 @@ export default defineMessages({
     err_over_balance: 'المبلغ أكبر من رصيدك المتاح.',
     err_already_applied: 'لقد قدّمت طلبًا بالفعل.',
     err_channels_required: 'أخبرنا كيف ستروّج لـ WABEK.',
-    err_invalid_website: 'أدخل عنوانًا كاملًا (https://…).',
+    err_invalid_website: 'أدخل عنوانًا كاملًا (\u2066https://\u2069…).',
     err_invalid_payout_details: 'تحقق من بيانات الاستلام.',
     err_invalid_payout_method: 'اختر طريقة الاستلام.',
     err_not_configured: 'لا يمكن حفظ بيانات الاستلام بأمان حاليًا. تواصل مع الدعم.',

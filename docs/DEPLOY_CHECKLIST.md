@@ -68,7 +68,7 @@
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_FROM_NAME` | البريد (OTP fallback). |
 | `OTP_EXPIRY_MINUTES`, `NEXT_PUBLIC_OTP_EXPIRY` | `10` افتراضياً. |
 | `ADMIN_EMAIL` | استقبال تذاكر الدعم / نموذج التواصل. |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web push. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web push. Optional: Admin → Settings → Integrations → **Create new keys** makes and saves them. |
 | `NETLIFY_API_TOKEN`, `NETLIFY_SITE_ID`, `NEXT_PUBLIC_NETLIFY_URL` | نطاقات white-label. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Search Console (admin). |
 | `NEXT_PUBLIC_APP_NAME` | اسم التطبيق. |

@@ -258,7 +258,7 @@ export default defineMessages({
     f_color: 'اللون',
     f_height: 'الارتفاع (px)',
     url_invalid: 'أدخل رابطًا مثل https://yourshop.com/offer',
-    image_url_invalid: 'أدخل رابط الصورة نفسها، ويبدأ بـ https://',
+    image_url_invalid: 'أدخل رابط الصورة نفسها، ويبدأ بـ \u2066https://\u2069',
     url_missing: 'أضف الرابط الذي يفتحه الزر',
     label_missing: 'اكتب النص الظاهر على الزر',
     color_invalid: 'أدخل لونًا مثل ‎#0B8A92',

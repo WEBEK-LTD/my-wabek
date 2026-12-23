@@ -62,7 +62,7 @@ A member can use **all** your numbers until you limit them. To limit a member:
 1. In **Team**, find the member and look at **Inboxes** (when you invite someone, the same choice is in the invitation).
 2. Click the numbers they may use.
 
-A limited member sees and answers only the chats on those numbers. This applies everywhere: the inbox, a customer's page and files, voice-note transcripts, AI summaries, message logs and notifications. They can also start campaigns only from those numbers.
+A limited member sees and answers only the chats on those numbers. This applies everywhere: the inbox, a customer's page and files, voice-note transcripts, AI summaries, message logs and notifications. They can also start campaigns only from those numbers. The figures on **Home** and **Analytics** count only those numbers too, except the use of the plan’s message limit, which is the account’s.
 
 - Chats on other channels (Instagram, SMS, email…) and chats of a number you deleted stay hidden from them.
 - When the last of their numbers is deleted or deselected, the member shows **No numbers** and sees no chats until you choose another number.

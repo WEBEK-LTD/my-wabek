@@ -1,7 +1,9 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { newestAfter, nextAfter } from '@/lib/page-cursor'
 
+const TYPES = ['info', 'success', 'warning', 'error', 'message', 'system']
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
@@ -9,7 +11,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * account's notifications; a team member only reads their own (e.g. their
  * login alerts) — never the owner's.
  *
- * GET    ?limit=20&before=<created_at ISO>[&unread=1]  → { notifications, unread_count, next_before }
+ * GET    ?limit=20&before=<next_before>[&unread=1][&type=message|campaign|success|warning]  → { notifications, unread_count, next_before }
  * PUT    { id } marks one read; {} / { action: 'mark_all_read' } marks all read
  * DELETE { id } deletes one; { all: true } deletes all
  */
@@ -21,12 +23,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? '20'), 10) || 20, 1), 100)
-    const before = typeof req.query.before === 'string' && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before).toISOString() : null
 
     let q = db.from('notifications').select('*').eq('user_id', selfId)
-    if (before) q = q.lt('created_at', before)
     if (req.query.unread === '1') q = q.eq('is_read', false)
-    const { data, error } = await q.order('created_at', { ascending: false }).limit(limit + 1)
+    const type = String(req.query.type || '')
+    // Campaign notices are stored as success / warning (their colour): their link tells them apart.
+    if (type === 'campaign') q = q.or('type.eq.campaign,link.like./dashboard/campaigns%')
+    else if (TYPES.includes(type)) q = q.eq('type', type)
+    const { data, error } = await newestAfter(q, 'created_at', req.query.before).limit(limit + 1)
     if (error) {
       console.error('[notifications] list failed:', error.message)
       return res.status(500).json({ error: 'Could not load notifications', code: 'load_failed' })
@@ -41,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({
       notifications: page,
       unread_count: typeof unread === 'number' ? unread : page.filter(n => !n.is_read).length,
-      next_before: rows.length > limit ? page[page.length - 1]?.created_at || null : null,
+      next_before: rows.length > limit ? nextAfter(page, 'created_at', limit) : null,
     })
   }
 

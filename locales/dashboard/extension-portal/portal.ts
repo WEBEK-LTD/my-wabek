@@ -44,7 +44,7 @@ export default defineMessages({
     stat_status: 'الحالة', status_on: 'مفعّلة', status_off: 'متوقفة', stat_sessions: 'عملاء مسجّلون الآن', stat_logins: 'تسجيلات الدخول (30 يومًا)', stat_sections: 'الأقسام الظاهرة',
     s_portal: 'البوابة', s_portal_desc: 'فعّل البوابة واختر عنوانها.', enabled: 'البوابة مفعّلة', enabled_desc: 'يستطيع عملاء هذا الحساب تسجيل الدخول.',
     slug: 'اسم الرابط', slug_hint: 'أحرف إنجليزية صغيرة وأرقام وشرطات (3–48).', link_preview: 'رابط بوابتك',
-    s_brand: 'الهوية', s_brand_desc: 'شكل البوابة أمام عملائك.', business_name: 'اسم النشاط', logo_url: 'رابط الشعار', logo_hint: 'رابط https:// لصورة مربعة.',
+    s_brand: 'الهوية', s_brand_desc: 'شكل البوابة أمام عملائك.', business_name: 'اسم النشاط', logo_url: 'رابط الشعار', logo_hint: 'رابط \u2066https://\u2069 لصورة مربعة.',
     brand_color: 'لون العلامة', welcome_text: 'رسالة الترحيب', welcome_ph: 'مثال: تابع طلباتك وحجوزاتك في مكان واحد.', default_language: 'اللغة الافتراضية', lang_auto: 'لغة متصفح العميل',
     preview: 'معاينة', preview_signin: 'الدخول عبر واتساب',
     s_sections: 'الأقسام', s_sections_desc: 'اختر ما يراه العملاء. كل عميل يرى سجلاته هو فقط.',
