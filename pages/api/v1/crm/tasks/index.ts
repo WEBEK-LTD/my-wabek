@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { isTaskStatus, isUuidLike } from '@/lib/crm/core'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, str } from '@/lib/crm/server'
-import { checkTaskLinks, taskCreateSchema } from '@/lib/crm/tasks'
+import { checkTaskLinks, newTaskReminder, taskCreateSchema } from '@/lib/crm/tasks'
 import { publicTask, v1Crm } from '@/lib/crm/v1'
 import { apiRecordScope, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
@@ -10,7 +10,7 @@ import { apiRecordScope, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scop
  * GET  /api/v1/crm/tasks?status=open|done|cancelled&assignee_id&contact_id&deal_id&due_before&limit (≤ 200)
  *   → { tasks }   open tasks: earliest due first
  * POST /api/v1/crm/tasks { title, description?, priority?, due_at?, remind_at?, assignee_id?, contact_id?, deal_id? }
- *   → 201 { task }   no assignee → the account owner
+ *   → 201 { task }   no assignee → the account owner; no remind_at → the due time, null → no reminder
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await v1Crm(req, res, ['GET', 'POST'])
@@ -42,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const assignee = t.assignee_id ?? ctx.actorId ?? ownerId
     const { data, error } = await db.from('crm_tasks').insert({
       user_id: ownerId, title: t.title, description: t.description?.trim() || null, priority: t.priority || 'normal',
-      due_at: t.due_at ?? null, remind_at: t.remind_at ?? t.due_at ?? null, assignee_id: assignee, created_by: ctx.actorId,
+      due_at: t.due_at ?? null, remind_at: newTaskReminder(t), assignee_id: assignee, created_by: ctx.actorId,
       contact_id: t.contact_id ?? null, deal_id: t.deal_id ?? null, conversation_id: t.conversation_id ?? null, kind: t.kind || 'task',
     }).select().single()
     if (error) return crmDbError(res, error, 'v1 task create')

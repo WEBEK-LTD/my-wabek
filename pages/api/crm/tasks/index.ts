@@ -3,7 +3,7 @@ import { memberCan } from '@/lib/auth'
 import { isUuidLike } from '@/lib/crm/core'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
-import { checkTaskLinks, enrichTasks, taskCreateSchema } from '@/lib/crm/tasks'
+import { checkTaskLinks, enrichTasks, newTaskReminder, taskCreateSchema } from '@/lib/crm/tasks'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 
 /**
@@ -15,7 +15,7 @@ import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scop
  *   Open tasks: earliest due first (no due date last); done: latest first. ≤ 500.
  * POST /api/crm/tasks { title, description?, priority?, due_at?, remind_at?,
  *   assignee_id?, contact_id?, deal_id?, conversation_id?, kind? } → { task }
- *   No remind_at + a due_at → the reminder goes out at the due time.
+ *   No remind_at + a due_at → the reminder goes out at the due time; remind_at null → no reminder.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -65,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       description: t.description?.trim() || null,
       priority: t.priority || 'normal',
       due_at: t.due_at ?? null,
-      remind_at: t.remind_at ?? t.due_at ?? null,
+      remind_at: newTaskReminder(t),
       assignee_id: assignee,
       created_by: ctx.actorId,
       contact_id: t.contact_id ?? null,
