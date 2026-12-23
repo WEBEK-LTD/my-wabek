@@ -70,12 +70,19 @@ export async function enrichTasks(db: DB, ownerId: string, people: Person[], row
     const { data } = await db.from('contacts').select('id, name, phone').eq('user_id', ownerId).in('id', ids.slice(i, i + 200))
     for (const c of data || []) contacts.set(c.id, c as { id: string; name: string | null; phone: string })
   }
+  // People who left the team keep their name on the tasks they still hold.
+  const gone = Array.from(new Set(rows.map(r => r.assignee_id).filter(id => id && !people.some(p => p.id === id)))) as string[]
+  const former = new Map<string, { id: string; name: string; avatar_url: string | null; former: true }>()
+  for (let i = 0; i < gone.length; i += 200) {
+    const { data } = await db.from('users').select('id, name, email, avatar_url').in('id', gone.slice(i, i + 200))
+    for (const u of data || []) if (u.name || u.email) former.set(u.id, { id: u.id, name: u.name || u.email, avatar_url: u.avatar_url || null, former: true })
+  }
   return rows.map(r => {
     const a = r.assignee_id ? people.find(p => p.id === r.assignee_id) : null
     return {
       ...r,
       contact: r.contact_id ? contacts.get(r.contact_id) || null : null,
-      assignee: a ? { id: a.id, name: a.name, avatar_url: a.avatar_url } : null,
+      assignee: a ? { id: a.id, name: a.name, avatar_url: a.avatar_url } : former.get(r.assignee_id) || null,
     }
   })
 }

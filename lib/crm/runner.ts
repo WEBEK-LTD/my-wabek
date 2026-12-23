@@ -51,9 +51,10 @@ export async function runCrmJobs(opts: { budgetMs: number }): Promise<Record<str
     .eq('direction', 'inbound').gte('created_at', since).not('contact_id', 'is', null).limit(300)
   const targets = new Map<string, string>() // contact → owner
   for (const m of recent || []) if (m.contact_id && !targets.has(m.contact_id)) targets.set(m.contact_id as string, m.user_id as string)
+  // Without a date: the score rules were changed since (pages/api/crm/customers/settings.ts). They come first.
   const { data: stale } = await db.from('contacts').select('id, user_id')
-    .lt('lead_score_updated_at', new Date(Date.now() - 7 * 86400_000).toISOString()).gt('lead_score', 0)
-    .order('lead_score_updated_at', { ascending: true }).limit(20)
+    .or(`lead_score_updated_at.is.null,lead_score_updated_at.lt.${new Date(Date.now() - 7 * 86400_000).toISOString()}`).gt('lead_score', 0)
+    .order('lead_score_updated_at', { ascending: true, nullsFirst: true }).limit(20)
   for (const c of stale || []) if (!targets.has(c.id)) targets.set(c.id as string, c.user_id as string)
   // Skipped or failed: back of the queue, or these contacts would come up in every run.
   const staleIds = new Set((stale || []).map(c => c.id as string))

@@ -53,7 +53,7 @@ Your first pipeline (*Sales pipeline*, in your account language) is created the 
 4. Choose the **Default currency** used for new deals.
 5. Click **Save changes**. Use **Make default** for the pipeline that opens first on the Deals page.
 
-When you remove a stage that has deals, you choose a stage to **Move its deals to**; the move happens when you save.
+When you remove a stage that has deals, you choose a stage to **Move its deals to**; the move happens when you save. If you then remove that stage too, you choose again for all of these deals.
 
 > **Warning:** **Delete pipeline** deletes its stages and every deal in it, including deals of other team members. On the Business plan the deals go to the [recycle bin](/docs/guides/governance) and can be restored; on other plans they are gone for good. A team member who cannot see all of its deals cannot delete the pipeline. Your account always keeps at least one pipeline.
 
@@ -64,9 +64,9 @@ Open **CRM → Deals**. Switch between **Board** and **List**, pick a pipeline, 
 1. Click **New deal**, or **+** at the top of a stage. Enter the **Deal name**, **Value** and **Currency**, the stage, an optional **Win probability** (empty = the stage's %), **Expected close date**, **Owner**, **Contact**, **Source** and a **Description**.
 2. Drag cards between stages (keyboard: Space to pick up, arrows to move, Space to drop).
 3. Drop a card on **Won** or **Lost**, or use **Mark as won** / **Mark as lost** in the deal. A lost deal asks for a reason (Price too high, Chose a competitor, No budget, …). **Reopen deal** puts it back to open.
-4. Click a card to open the deal panel: edit details, **Open chat** with the contact, add notes for your team and read the **Activity** history (stage moves, value changes, owner changes, won/lost).
+4. Click a card to open the deal panel: edit details (changes you typed are saved together with a stage move or **Mark as won** / **Mark as lost**), **Open chat** with the contact, add notes for your team and read the **Activity** history (stage moves, value changes, owner changes, won/lost).
 
-The summary shows **Open deals**, **Pipeline value**, the **Weighted forecast** (each deal's value × its win probability) and how many open deals your plan allows. The board shows up to 500 deals; use filters to narrow it.
+The summary shows **Open deals**, **Pipeline value**, the **Weighted forecast** (each deal's value × its win probability) and how many open deals your plan allows. The amounts count every deal that matches the filters, with one amount per currency. The board shows the first 500 deals; use the filters or the list, which has pages and sorts by any column, to see the others.
 
 You can also create a deal from a conversation: the customer panel in **Conversations** has a **Deals** section with **New deal** (source *Inbox*).
 

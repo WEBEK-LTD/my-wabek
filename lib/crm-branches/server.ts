@@ -89,41 +89,77 @@ export async function assignBranch(db: DB, ownerId: string, entity: BranchEntity
   return data?.length || 0
 }
 
+export interface BranchStats {
+  contacts: number; open_deals: number; open_value: number; won_value: number
+  orders: number; revenue: number; upcoming: number; no_shows: number; past_appointments: number
+  /** Every currency, the account's first. The plain amounts above are the account's currency alone. */
+  open_totals: CurrencyAmount[]; won_totals: CurrencyAmount[]; revenue_totals: CurrencyAmount[]
+}
+export interface CurrencyAmount { currency: string; value: number }
+
 /**
  * Per-branch report for the last `days` days (and a "no branch" bucket):
  * contacts, open deals (count / value), won deals value, orders (count /
- * revenue in base currency), upcoming appointments and no-shows in the period.
- * It counts the records the person may see.
+ * revenue), upcoming appointments and no-shows in the period. It counts all
+ * records the person may see. Shop orders are in `currency` (the shop's own);
+ * deals and cash-on-delivery orders keep theirs and are never added across currencies.
  */
-export async function branchReport(db: DB, ownerId: string, access: RecordAccess, days = 30) {
+export async function branchReport(db: DB, ownerId: string, access: RecordAccess, days = 30, currency = 'USD') {
   const since = new Date(Date.now() - days * 86_400_000).toISOString()
   const nowIso = new Date().toISOString()
-  const [contacts, deals, won, orders, cod, appts] = await Promise.all([
-    applyAccess(db.from('contacts').select('branch_id').eq('user_id', ownerId).not('branch_id', 'is', null), access, 'contact').limit(50000),
-    applyAccess(db.from('crm_deals').select('branch_id, value').eq('user_id', ownerId).eq('status', 'open'), access, 'deal').limit(20000),
-    applyAccess(db.from('crm_deals').select('branch_id, value').eq('user_id', ownerId).eq('status', 'won').gte('closed_at', since), access, 'deal').limit(20000),
-    applyAccess(db.from('commerce_orders').select('branch_id, total, exchange_rate').eq('user_id', ownerId).not('status', 'in', '(cancelled,returned)').gte('created_at', since), access, 'order').limit(20000),
-    applyCodAccess(db.from('crm_orders').select(codSelect('branch_id, total', access)).eq('user_id', ownerId).not('status', 'in', '(cancelled,failed,flagged,no_answer)').gte('created_at', since), access).limit(20000),
-    applyAccess(db.from('appointments').select('branch_id, status, starts_at').eq('user_id', ownerId).gte('starts_at', since), access, 'appointment').limit(20000),
-  ])
-  for (const r of [contacts, deals, won, orders, cod, appts] as Array<{ error: unknown }>) if (r.error) throw r.error
-  type Row = { contacts: number; open_deals: number; open_value: number; won_value: number; orders: number; revenue: number; upcoming: number; no_shows: number; past_appointments: number }
-  const by = new Map<string, Row>()
-  const row = (id: string | null) => { const k = id || 'none'; let r = by.get(k); if (!r) { r = { contacts: 0, open_deals: 0, open_value: 0, won_value: 0, orders: 0, revenue: 0, upcoming: 0, no_shows: 0, past_appointments: 0 }; by.set(k, r) } return r }
-  type R = Record<string, unknown>
-  for (const c of (contacts.data || []) as R[]) row(c.branch_id as string).contacts++
-  for (const d of (deals.data || []) as R[]) { const r = row(d.branch_id as string | null); r.open_deals++; r.open_value += num(d.value) }
-  for (const d of (won.data || []) as R[]) row(d.branch_id as string | null).won_value += num(d.value)
-  for (const o of (orders.data || []) as R[]) { const r = row(o.branch_id as string | null); r.orders++; r.revenue += num(o.total) / (num(o.exchange_rate) || 1) }
-  for (const o of (cod.data || []) as unknown as R[]) { const r = row(o.branch_id as string | null); r.orders++; r.revenue += num(o.total) }
-  for (const a of (appts.data || []) as R[]) {
-    const r = row(a.branch_id as string | null)
-    if (String(a.starts_at) >= nowIso && ['pending', 'confirmed'].includes(String(a.status))) r.upcoming++
-    else if (String(a.starts_at) < nowIso && ['completed', 'no_show'].includes(String(a.status))) { r.past_appointments++; if (a.status === 'no_show') r.no_shows++ }
+  const branches = await selectAll<{ id: string }>(db.from('crm_branches').select('id').eq('user_id', ownerId).order('id'))
+  type Counted = { branch: string | null; n: number }
+  const contactsOf = async (branch: string | null): Promise<Counted> => {
+    const q = applyAccess(db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', ownerId), access, 'contact')
+    const { count, error } = await (branch ? q.eq('branch_id', branch) : q.is('branch_id', null))
+    if (error) throw error
+    return { branch, n: count || 0 }
   }
-  const out: Record<string, Row> = {}
-  by.forEach((v, k) => { out[k] = { ...v, open_value: Math.round(v.open_value * 100) / 100, won_value: Math.round(v.won_value * 100) / 100, revenue: Math.round(v.revenue * 100) / 100 } })
-  return { days, since, branches: out }
+  type R = Record<string, unknown>
+  const [contacts, open, won, orders, cod, appts] = await Promise.all([
+    Promise.all([null, ...branches.map(b => b.id)].map(contactsOf)),
+    selectAll<R>(applyAccess(db.from('crm_deals').select('branch_id, value, currency').eq('user_id', ownerId).eq('status', 'open'), access, 'deal').order('id')),
+    selectAll<R>(applyAccess(db.from('crm_deals').select('branch_id, value, currency').eq('user_id', ownerId).eq('status', 'won').gte('closed_at', since), access, 'deal').order('id')),
+    selectAll<R>(applyAccess(db.from('commerce_orders').select('branch_id, total, exchange_rate').eq('user_id', ownerId).not('status', 'in', '(cancelled,returned)').gte('created_at', since), access, 'order').order('id')),
+    selectAll<R>(applyCodAccess(db.from('crm_orders').select(codSelect('branch_id, total, currency', access)).eq('user_id', ownerId).not('status', 'in', '(cancelled,failed,flagged,no_answer)').gte('created_at', since), access).order('id')),
+    selectAll<R>(applyAccess(db.from('appointments').select('branch_id, status, starts_at').eq('user_id', ownerId).gte('starts_at', since), access, 'appointment').order('id')),
+  ])
+
+  type Sums = Record<'open' | 'won' | 'revenue', Map<string, number>>
+  const by = new Map<string, { s: BranchStats; sums: Sums }>()
+  const row = (id: unknown) => {
+    const k = id ? String(id) : 'none'
+    let r = by.get(k)
+    if (!r) {
+      r = {
+        s: { contacts: 0, open_deals: 0, open_value: 0, won_value: 0, orders: 0, revenue: 0, upcoming: 0, no_shows: 0, past_appointments: 0, open_totals: [], won_totals: [], revenue_totals: [] },
+        sums: { open: new Map(), won: new Map(), revenue: new Map() },
+      }
+      by.set(k, r)
+    }
+    return r
+  }
+  const add = (m: Map<string, number>, cur: unknown, v: number) => { const c = String(cur || currency); m.set(c, (m.get(c) || 0) + v) }
+  for (const c of contacts) if (c.n) row(c.branch).s.contacts = c.n
+  for (const d of open) { const r = row(d.branch_id); r.s.open_deals++; add(r.sums.open, d.currency, num(d.value)) }
+  for (const d of won) add(row(d.branch_id).sums.won, d.currency, num(d.value))
+  for (const o of orders) { const r = row(o.branch_id); r.s.orders++; add(r.sums.revenue, currency, num(o.total) / (num(o.exchange_rate) || 1)) }
+  for (const o of cod) { const r = row(o.branch_id); r.s.orders++; add(r.sums.revenue, o.currency, num(o.total)) }
+  for (const a of appts) {
+    const { s } = row(a.branch_id)
+    const past = Date.parse(String(a.starts_at)) < Date.parse(nowIso)
+    if (!past && ['pending', 'confirmed'].includes(String(a.status))) s.upcoming++
+    else if (past && ['completed', 'no_show'].includes(String(a.status))) { s.past_appointments++; if (a.status === 'no_show') s.no_shows++ }
+  }
+  const list = (m: Map<string, number>): CurrencyAmount[] => Array.from(m, ([c, value]) => ({ currency: c, value: Math.round(value * 100) / 100 }))
+    .filter(x => x.value).sort((a, b) => Number(b.currency === currency) - Number(a.currency === currency) || b.value - a.value)
+  const own = (l: CurrencyAmount[]) => l.find(x => x.currency === currency)?.value || 0
+  const out: Record<string, BranchStats> = {}
+  by.forEach(({ s, sums }, k) => {
+    const [o, w, r] = [list(sums.open), list(sums.won), list(sums.revenue)]
+    out[k] = { ...s, open_value: own(o), won_value: own(w), revenue: own(r), open_totals: o, won_totals: w, revenue_totals: r }
+  })
+  return { days, since, currency, branches: out }
 }
 
 export function branchErrorStatus(e: unknown): { status: number; body: Record<string, unknown> } | null {

@@ -1,5 +1,5 @@
 // Create / edit a task (title, details, due date, reminder, priority, assignee).
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useQueryClient } from 'react-query'
@@ -21,6 +21,8 @@ export interface TaskLike {
   deal_id?: string | null
   conversation_id?: string | null
   contact?: { id: string; name: string | null; phone: string } | null
+  /** `former`: left the team since. */
+  assignee?: { id: string; name: string; former?: boolean } | null
 }
 
 type RemMode = 'none' | 'at_due' | '15m' | '1h' | '1d' | 'custom'
@@ -79,7 +81,12 @@ export function TaskModal({ open, onClose, task, defaults, contactLabel }: {
     setAssignee(task ? task.assignee_id || '' : '')
   }, [open, task, defaults?.title])
 
-  useEffect(() => { if (open && !task && !assignee && me) setAssignee(me) }, [open, task, me, assignee])
+  // A new task is for the person who writes it, once: "Unassigned" can be chosen after that.
+  const suggested = useRef(false)
+  useEffect(() => {
+    if (!open) suggested.current = false
+    else if (!task && me && !suggested.current) { suggested.current = true; setAssignee(me) }
+  }, [open, task, me])
 
   const remindIso = useMemo(() => {
     if (rem === 'none') return null
@@ -173,7 +180,7 @@ export function TaskModal({ open, onClose, task, defaults, contactLabel }: {
           </Field>
           <Field label={t('task_assignee')}>
             <Select value={assignee} onChange={e => setAssignee(e.target.value)}
-              options={[{ value: '', label: t('unassigned') }, ...people.map(p => ({ value: p.id, label: p.id === me ? t('me_suffix', { name: p.name }) : p.name })), ...formerMember(people, assignee, t('former_member'))]} />
+              options={[{ value: '', label: t('unassigned') }, ...people.map(p => ({ value: p.id, label: p.id === me ? t('me_suffix', { name: p.name }) : p.name })), ...formerMember(people, assignee, task?.assignee?.name ? t('former_named', { name: task.assignee.name }) : t('former_member'))]} />
           </Field>
         </div>
         {err && title.trim() && <p role="alert" className="text-sm text-danger">{err}</p>}

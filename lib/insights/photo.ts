@@ -52,9 +52,9 @@ export interface PhotoInbound {
 }
 
 /**
- * Queue a picture for reading. Returns true only in 'auto' mode (a product
- * reply will follow, so the bots stay quiet for this message). Skips
- * pictures the payment-receipt reader already took. Never throws.
+ * Queue a picture for reading. Returns true only in 'auto' mode when it will
+ * be read: the bots wait, and answer after all when no product cards were sent
+ * (botsInstead). Skips pictures the payment-receipt reader already took. Never throws.
  */
 export async function queuePhoto(m: PhotoInbound): Promise<boolean> {
   try {
@@ -73,13 +73,16 @@ export async function queuePhoto(m: PhotoInbound): Promise<boolean> {
     // An account without products has nothing to match.
     const { count } = await db.from('commerce_products').select('id', { count: 'exact', head: true }).eq('user_id', m.userId).eq('is_active', true)
     if (!count) return false
+    // A picture that cannot be read is only noted: the bots answer it like any other message.
+    const noReading = !underLimit(plan.limits.max_photo_reco_month, await photosThisMonth(db, m.userId)) ? { status: 'quota', error: 'plan_limit' }
+      : !(await visionProvider()) ? { status: 'failed', error: 'ai_not_configured' } : null
     const { error } = await db.from('crm_photo_requests').insert({
       user_id: m.userId, contact_id: m.contactId, instance_id: m.instanceId, message_id: m.messageRowId,
       phone: m.from.replace(/\D/g, ''), media_url: m.mediaUrl, media_mime_type: m.mimeType, source: 'whatsapp',
-      mode: settings.photo_mode === 'auto' ? 'auto' : 'suggest', status: 'queued',
+      mode: settings.photo_mode === 'auto' ? 'auto' : 'suggest', ...(noReading || { status: 'queued' }),
     })
     if (error) return false
-    return settings.photo_mode === 'auto'
+    return !noReading && settings.photo_mode === 'auto'
   } catch (e) {
     console.error('[insights/photo] queue error:', (e as Error)?.message)
     return false
@@ -194,6 +197,37 @@ export async function sendProductCards(p: {
 
 interface PhotoRow { id: string; user_id: string; contact_id: string | null; instance_id: string | null; message_id: string | null; phone: string; media_url: string; media_mime_type: string | null; mode: 'suggest' | 'auto'; attempts: number; status: string }
 
+/** An answer to a picture this long after it was sent is no answer any more: the team has been told that the customer waits. */
+const ANSWER_WITHIN_MS = 15 * 60_000
+
+/**
+ * The bots kept quiet for a picture ('auto' mode), but the customer got no
+ * product cards: they answer it now, as if the option were off. Not when
+ * somebody answered in the meantime or the customer wrote again (then the bots
+ * had that message).
+ */
+export async function botsInstead(db: DB, r: PhotoRow): Promise<string | null> {
+  if (r.mode !== 'auto' || !r.message_id || !r.instance_id || !r.contact_id) return null
+  const { data: msg, error } = await db.from('messages').select('id, content, created_at').eq('id', r.message_id).eq('user_id', r.user_id).maybeSingle()
+  if (error) throw error
+  if (!msg || Date.now() - Date.parse(msg.created_at) > ANSWER_WITHIN_MS) return null
+  const [later, inst, contact] = await Promise.all([
+    db.from('messages').select('id').eq('user_id', r.user_id).eq('contact_id', r.contact_id).gt('created_at', msg.created_at).limit(1),
+    db.from('whatsapp_instances').select('*').eq('id', r.instance_id).eq('user_id', r.user_id).maybeSingle(),
+    db.from('contacts').select('name, opted_out, is_blocked').eq('id', r.contact_id).eq('user_id', r.user_id).maybeSingle(),
+  ])
+  for (const x of [later, inst, contact]) if (x.error) throw x.error
+  if (later.data?.length || !inst.data) return null
+  const caption = /^\[\w+\]$/.test(msg.content || '') ? null : (msg.content as string)
+  const { handleJourneyReply } = await import('@/lib/journeys/inbound')
+  if (await handleJourneyReply({ userId: r.user_id, from: r.phone, text: caption, contactId: r.contact_id })) { await endWatchOf(r.message_id); return 'journey' }
+  const { runInboundBots } = await import('@/lib/bot-orchestrator')
+  return runInboundBots({
+    instance: inst.data, from: r.phone, message: msg.content || '[image]', contactId: r.contact_id, contactName: contact.data?.name || null,
+    deadline: Date.now() + 8_000,
+  })
+}
+
 /** Read one claimed request; returns the updated row. */
 export async function processPhoto(db: DB, r: PhotoRow, now = new Date()): Promise<Record<string, unknown> | null> {
   const [plan, settings] = await Promise.all([getIbPlan(r.user_id), loadInsightSettings(r.user_id)])
@@ -249,9 +283,14 @@ export async function processPhotoQueue(deadline: number): Promise<{ processed: 
       const { data: claimed } = await db.from('crm_photo_requests').update({ status: 'processing', updated_at: new Date().toISOString() })
         .eq('id', row.id).eq('status', 'queued').select('id').maybeSingle()
       if (!claimed) continue
-      try { await processPhoto(db, row) } catch (e) {
+      let done: Record<string, unknown> | null = null
+      try { done = await processPhoto(db, row) } catch (e) {
         console.error('[insights/photo] process failed:', (e as Error)?.message)
         await db.from('crm_photo_requests').update({ status: 'failed', error: 'internal_error', updated_at: new Date().toISOString() }).eq('id', row.id)
+      }
+      // 'queued' again: another try to read it follows.
+      if (row.mode === 'auto' && !done?.replied_at && done?.status !== 'queued') {
+        await botsInstead(db, row).catch(e => console.error('[insights/photo] bots failed:', (e as Error)?.message))
       }
       processed++
     }

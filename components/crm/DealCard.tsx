@@ -5,6 +5,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/deals/deals'
 import type { CrmDeal, CrmStage } from '@/lib/crm/types'
 import { effectiveProbability } from '@/lib/crm/logic'
+import { contactLabel } from '@/lib/channels/phone-display'
 import { useMoney, isOverdue, dateOnly } from './format'
 import { SampleBadge } from '@/components/onboarding/SampleBadge'
 
@@ -27,7 +28,7 @@ export const DealCard = forwardRef<HTMLDivElement, DealCardProps>(function DealC
   const { money } = useMoney()
   const overdue = isOverdue(deal.expected_close_date, deal.status)
   const prob = effectiveProbability(deal, stage)
-  const contactName = deal.contact?.name || deal.contact?.phone || null
+  const contactName = contactLabel(deal.contact) || null
   const owner = deal.owner_member?.name || deal.owner_member?.email || null
 
   return (

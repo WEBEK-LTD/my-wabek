@@ -17,7 +17,7 @@ import { Button, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/deals/deals'
 import type { CrmDeal, CrmStage } from '@/lib/crm/types'
-import type { StageTotal } from '@/lib/crm/logic'
+import { currencyTotals, type DealSum } from '@/lib/crm/logic'
 import { DealCard } from './DealCard'
 import { useMoney } from './format'
 
@@ -27,7 +27,8 @@ export interface KanbanBoardProps {
   stages: CrmStage[]
   /** Deals of the shown pipeline, any order (sorted by position here). */
   deals: CrmDeal[]
-  totals: Record<string, StageTotal & { otherCurrencies: number }>
+  /** Totals of all deals the filters name, also of those not loaded. */
+  sums: DealSum[]
   currency: string
   canEdit: boolean
   onMove: (m: BoardMove) => void
@@ -53,7 +54,7 @@ const MOUSE_SLOP = 5
 const TOUCH_SLOP = 8
 const EDGE = 64
 
-export function KanbanBoard({ stages, deals, totals, currency, canEdit, onMove, onCloseDeal, onOpen, onAdd }: KanbanBoardProps) {
+export function KanbanBoard({ stages, deals, sums, currency, canEdit, onMove, onCloseDeal, onOpen, onAdd }: KanbanBoardProps) {
   const { t, fmtNumber, isRTL } = useT(messages)
   const { money, moneyCompact } = useMoney()
   const scroller = useRef<HTMLDivElement>(null)
@@ -275,14 +276,15 @@ export function KanbanBoard({ stages, deals, totals, currency, canEdit, onMove, 
       >
         {stages.map(stage => {
           const list = view[stage.id] || []
-          const tot = totals[stage.id] || { count: 0, value: 0, weighted: 0, otherCurrencies: 0 }
+          const [main = { currency, count: 0, value: 0, weighted: 0 }, ...others] = currencyTotals(sums.filter(x => x.stage_id === stage.id), currency)
+          const count = others.reduce((n, x) => n + x.count, main.count)
           const isOver = !!drag && drag.overStage === stage.id && drag.overStage !== drag.fromStage
           return (
             <section
               key={stage.id}
               role="listitem"
               data-crm-stage={stage.id}
-              aria-label={t('stage_aria', { stage: stage.name, n: tot.count })}
+              aria-label={t('stage_aria', { stage: stage.name, n: count })}
               className={cn(
                 'flex w-[84vw] max-w-[300px] shrink-0 snap-center flex-col rounded-panel border bg-surface-2/70 transition-colors sm:w-[280px]',
                 isOver ? 'border-brand-teal/60 bg-chip/50' : 'border-line-soft',
@@ -293,16 +295,21 @@ export function KanbanBoard({ stages, deals, totals, currency, canEdit, onMove, 
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: stage.color }} aria-hidden="true" />
                   <h3 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-ink" dir="auto">{stage.name}</h3>
-                  <span className="tabular rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-muted ring-1 ring-line-soft">{fmtNumber(tot.count)}</span>
+                  <span className="tabular rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-muted ring-1 ring-line-soft">{fmtNumber(count)}</span>
                   {canEdit && (
                     <Button size="icon-sm" variant="ghost" icon={PlusIcon} aria-label={t('add_to_stage', { stage: stage.name })} onClick={() => onAdd(stage.id)} className="-me-1.5 h-7 w-7" />
                   )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 ps-[18px]">
-                  <span className="tabular text-sm font-bold text-ink" title={money(tot.value, currency)}><bdi>{moneyCompact(tot.value, currency)}</bdi></span>
-                  <span className="tabular text-[11px] text-muted">{t('weighted_short', { v: moneyCompact(tot.weighted, currency) })} · {t('pct', { n: stage.probability })}</span>
-                  {tot.otherCurrencies > 0 && <span className="text-[11px] text-muted">{t('other_currencies', { n: tot.otherCurrencies })}</span>}
+                  <span className="tabular text-sm font-bold text-ink" title={money(main.value, main.currency)}><bdi>{moneyCompact(main.value, main.currency)}</bdi></span>
+                  <span className="tabular text-[11px] text-muted">{t('weighted_short', { v: moneyCompact(main.weighted, main.currency) })} · {t('pct', { n: stage.probability })}</span>
                 </div>
+                {others.map(x => (
+                  <p key={x.currency} className="mt-0.5 flex flex-wrap items-baseline gap-x-2 ps-[18px]">
+                    <span className="tabular text-xs font-semibold text-body" title={money(x.value, x.currency)}><bdi>{moneyCompact(x.value, x.currency)}</bdi></span>
+                    <span className="tabular text-[11px] text-muted">{t('weighted_short', { v: moneyCompact(x.weighted, x.currency) })}</span>
+                  </p>
+                ))}
               </header>
 
               <div className="flex min-h-[120px] flex-1 flex-col gap-2 px-2.5 pb-3" role="list" aria-label={stage.name}>

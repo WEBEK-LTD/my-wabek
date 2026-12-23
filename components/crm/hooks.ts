@@ -1,6 +1,7 @@
 // Data hooks for the CRM pages (react-query + axios, same as the other dashboard pages).
 import { useQuery } from 'react-query'
 import axios from 'axios'
+import type { DealSum } from '@/lib/crm/logic'
 import type { CrmDeal, CrmDealActivity, CrmLimits, CrmPersonRef, CrmPipeline, CrmStage, CrmUsage } from '@/lib/crm/types'
 
 export type StageWithCount = CrmStage & { deal_count?: number }
@@ -34,8 +35,11 @@ export function usePipelines(opts: { counts?: boolean; enabled?: boolean } = {})
   )
 }
 
+/** `sums` and `no_deals` only when asked for with sums=1. */
+export interface DealsData { deals: CrmDeal[]; total: number; sums?: DealSum[]; no_deals?: boolean }
+
 export function useDeals(params: Record<string, string>, enabled = true) {
-  return useQuery<{ deals: CrmDeal[]; total: number }>(
+  return useQuery<DealsData>(
     crmKeys.deals(params),
     () => axios.get('/api/crm/deals', { params }).then(r => r.data),
     { keepPreviousData: true, retry: noRetryOn4xx, enabled },

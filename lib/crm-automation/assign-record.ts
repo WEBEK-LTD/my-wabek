@@ -6,6 +6,7 @@
 // Logged in crm_assignment_log; the member gets the "lead assigned" bell + push.
 import { isUuidLike as isUuid } from '@/lib/crm/core'
 import { teamAudience } from '@/lib/team-recipients'
+import { contactLabel } from '@/lib/channels/phone-display'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { automationPlanFor, type DB } from './server'
 import { clip, notifyPerson } from './notify'
@@ -58,7 +59,7 @@ export async function assignRecordToMember(db: DB, p: {
   if (logErr && !isMissingDbObject(logErr)) console.error('[crm-automation] assign log failed:', logErr.message)
 
   if (p.notify !== false && p.memberId !== p.ownerId) {
-    const name = p.kind === 'contact' ? String(r.name || (r.phone ? `+${r.phone}` : '')) : String(r.title || '')
+    const name = p.kind === 'contact' ? contactLabel(r as { name?: string | null; phone?: string | null }) : String(r.title || '')
     await notifyPerson({
       ownerId: p.ownerId, to: p.memberId, channels: ['in_app', 'push'], code: 'crm_lead_assigned',
       params: { contact: clip(name, 80), reason: p.reason ? ` · ${clip(p.reason, 80)}` : '' },

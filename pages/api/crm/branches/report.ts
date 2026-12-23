@@ -11,6 +11,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const days = [7, 30, 90].includes(Number(str(req.query.days))) ? Number(str(req.query.days)) : 30
   try {
     const [access, settings] = await Promise.all([recordAccess(ctx.user), getCommerceSettings(ctx.ownerId, ctx.db).catch(() => null)])
-    return res.status(200).json({ ...(await branchReport(ctx.db, ctx.ownerId, access, days)), currency: settings?.base_currency || 'USD' })
+    return res.status(200).json(await branchReport(ctx.db, ctx.ownerId, access, days, settings?.base_currency || 'USD'))
   } catch (e) { return ibDbError(res, e, 'branch report') }
 }

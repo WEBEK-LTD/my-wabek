@@ -19,16 +19,18 @@ export interface TaskRowData extends TaskLike {
   kind?: string
   reminder_sent_at?: string | null
   completed_at?: string | null
-  assignee?: { id: string; name: string; avatar_url: string | null } | null
+  assignee?: { id: string; name: string; avatar_url: string | null; former?: boolean } | null
 }
 
-export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact }: {
+export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact, full }: {
   task: TaskRowData
   me: string
   canEdit: boolean
   onEdit: (t: TaskRowData) => void
   hideContact?: boolean
   compact?: boolean
+  /** The whole description, not only its first lines. */
+  full?: boolean
 }) {
   const { t, fmtTime, fmtDate, fmtDateTime, fmtRelative } = useCrmT()
   const refresh = useRefreshTasks()
@@ -110,7 +112,7 @@ export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact }: {
           )}
           {!compact && <PersonChip person={task.assignee} former={!!task.assignee_id} me={me} />}
         </div>
-        {!compact && task.description && <p className="mt-1.5 line-clamp-2 text-xs text-body" dir="auto">{task.description}</p>}
+        {!compact && task.description && <p className={cn('mt-1.5 text-xs text-body', full ? 'whitespace-pre-wrap' : 'line-clamp-2')} dir="auto">{task.description}</p>}
       </div>
       {(canEdit || own) && (
         <Dropdown label={t('task_actions', { title: task.title })} align="end"

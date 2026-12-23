@@ -4,10 +4,14 @@ import { sendWinBack } from '@/lib/insights/winback'
 import { getGrowthPlan } from '@/lib/growth/plan'
 import { idsInAccess, recordAccess } from '@/lib/governance/scope'
 
+export const config = { maxDuration: 26 }
+
 /**
  * POST /api/crm/insights/winback { contact_ids: [] (≤ 50) }
  * Sends the growth win-back message (and its coupon when enabled) now —
- * one per customer per day. → { results: [{ contact_id, status, code? }], sent }
+ * one per customer per day. → { results: [{ contact_id, status, code? }], sent, left, stopped }
+ * `left`: ids nobody wrote to yet because the time was up (send them again) or
+ * because nobody can be reached now (`stopped`: the reason).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await requireArea(req, res, 'insights', { feature: 'allow_churn_forecast', methods: ['POST'] })
@@ -19,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!growth.features.allow_auto_campaigns) {
       return res.status(403).json({ error: 'Win-back messages need the automatic campaigns feature.', code: 'plan_feature', feature: 'allow_auto_campaigns', upgrade_required: true })
     }
-    const results = await sendWinBack(ctx.ownerId, ids)
-    return res.status(200).json({ results, sent: results.filter(r => r.status === 'sent').length })
+    const run = await sendWinBack(ctx.ownerId, ids)
+    return res.status(200).json({ ...run, sent: run.results.filter(r => r.status === 'sent').length })
   } catch (e) { return ibDbError(res, e, 'insights win-back') }
 }

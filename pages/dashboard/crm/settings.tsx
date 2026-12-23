@@ -7,7 +7,7 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import {
-  Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Textarea, cn,
+  Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, NumberInput, PageHeader, Select, Skeleton, Switch, Textarea, cn,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { Notice } from '@/components/settings/Shared'
@@ -134,14 +134,14 @@ function ScoringCard({ enabled, canEdit }: { enabled: boolean; canEdit: boolean 
                     <p className="text-xs text-muted">{ts(`rule_${k}_desc` as SKey)}</p>
                   </div>
                   <div className="order-last flex basis-full items-center gap-2 sm:order-none sm:basis-auto">
-                    <div className="w-20 shrink-0"><Input size="sm" type="number" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
-                      onChange={e => set(k, { points: Math.max(-100, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="tabular" dir="ltr" />
+                    <div className="w-20 shrink-0"><NumberInput size="sm" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
+                      onChange={n => set(k, { points: Math.round(n) })} className="tabular" />
                     </div>
                     <span className="w-12 text-xs text-muted">{per ? t('per_item') : ''}</span>
                     <div className={cn('flex items-center gap-2', !per && 'invisible')} aria-hidden={!per || undefined}>
                       <span className="whitespace-nowrap text-xs text-muted">{t('col_cap')}</span>
-                      <div className="w-20 shrink-0"><Input size="sm" type="number" min={0} max={100} value={r.cap} tabIndex={per ? undefined : -1} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
-                        onChange={e => set(k, { cap: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="tabular" dir="ltr" /></div>
+                      <div className="w-20 shrink-0"><NumberInput size="sm" min={0} max={100} value={r.cap} tabIndex={per ? undefined : -1} aria-label={t('cap_aria', { rule: ts(`rule_${k}` as SKey) })}
+                        onChange={n => set(k, { cap: Math.round(n) })} className="tabular" /></div>
                     </div>
                   </div>
                   <Switch size="sm" checked={r.enabled} onChange={v => set(k, { enabled: v })} label={<span className="sr-only">{t('col_on')}</span>} />

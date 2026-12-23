@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, paging, str, likeTerm } from '@/lib/insights/server'
+import { toLatinDigits } from '@/lib/bot-text'
 import { isRfmSegment } from '@/lib/insights/core'
 import { applyBranch } from '@/lib/crm-branches/scope'
 import { applyContactAccess, recordAccess } from '@/lib/governance/scope'
@@ -35,7 +36,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (isRfmSegment(segment)) query = query.eq('rfm_segment', segment)
     if (level === 'low' || level === 'medium' || level === 'high') query = query.eq('churn_level', level)
-    if (search) query = query.or(`name.ilike.%${search}%,phone.ilike.%${search.replace(/\D/g, '') || search}%`, { foreignTable: 'contacts' })
+    if (search) {
+      // Numbers are searched only when the text is one: "Ali 2" is a name.
+      const number = /^\+?[\d\s()-]+$/.test(toLatinDigits(str(q.search)).trim()) ? toLatinDigits(search).replace(/\D/g, '') : ''
+      query = query.or(`name.ilike.%${search}%${number ? `,phone.ilike.%${number}%` : ''}`, { referencedTable: 'contact' })
+    }
     const branch = str(q.branch)
     query = applyBranch(query, null, branch === 'none' || /^[0-9a-f-]{36}$/i.test(branch) ? branch : null, 'contact.branch_id')
     query = applyContactAccess(query, await recordAccess(ctx.user), 'contact')

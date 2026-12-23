@@ -14,6 +14,7 @@
 // answer in the inbox on that number, deals to people who may edit the CRM.
 import { countryOfPhone } from '@/lib/number-health/countries'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
+import { contactLabel } from '@/lib/channels/phone-display'
 import { NO_NUMBER, teamAudience } from '@/lib/team-recipients'
 import { activePeople } from '@/lib/team-people'
 import { loadSettingsSafe, type AutomationSettings, type DB } from './server'
@@ -154,7 +155,7 @@ export async function routeConversation(p: {
         if (!upd?.length) return out // assigned meanwhile (by hand or another message)
         await db.from('crm_routing_rules').update({ rr_cursor: member }).eq('id', rule.id)
         await logAssignment(db, { user_id: ownerId, conversation_id: conv.id, contact_id: p.contact?.id || null, member_id: member, reason: 'rule', rule_id: rule.id })
-        await tellAssignee(ownerId, member, p.contact ? p.contact.name || `+${p.contact.phone}` : '', p.contact?.id || null, rule.name)
+        await tellAssignee(ownerId, member, contactLabel(p.contact), p.contact?.id || null, rule.name)
         return { assignedTo: member, ruleId: rule.id }
       }
     }
@@ -170,7 +171,7 @@ export async function routeConversation(p: {
     if (!upd?.length) return out
     await db.from('crm_automation_settings').update({ rr_cursor: member }).eq('user_id', ownerId)
     await logAssignment(db, { user_id: ownerId, conversation_id: conv.id, contact_id: p.contact?.id || null, member_id: member, reason: settings.assign_strategy })
-    await tellAssignee(ownerId, member, p.contact ? p.contact.name || `+${p.contact.phone}` : '', p.contact?.id || null, '')
+    await tellAssignee(ownerId, member, contactLabel(p.contact), p.contact?.id || null, '')
     return { assignedTo: member, ruleId: null }
   } catch (e) {
     if (isMissingDbObject(e)) warnMissingOnce('crm_routing_rules (migration 191)', e)

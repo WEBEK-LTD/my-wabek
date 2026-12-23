@@ -17,7 +17,7 @@ import dealMessages from '@/locales/dashboard/deals/deals'
 import common from '@/locales/dashboard/common-a'
 import { COMMON_CURRENCIES, moveInList } from '@/lib/crm/logic'
 import { STAGE_COLORS, MAX_STAGES_PER_PIPELINE } from '@/lib/crm/types'
-import { usePipelines, useCrmMeta, httpStatus, errCode, type PipelineWithStages } from '@/components/crm/hooks'
+import { crmKeys, usePipelines, useCrmMeta, httpStatus, errCode, type PipelineWithStages } from '@/components/crm/hooks'
 import { useCrmErrorText } from '@/components/crm/errors'
 
 type DraftStage = { key: string; id?: string; name: string; color: string; probability: string; deal_count: number }
@@ -98,7 +98,7 @@ export default function PipelinesPage() {
                 )}
               </Card>
 
-              <PipelineEditor key={`${current.id}:${current.updated_at}:${current.stages.map(s => s.id + s.updated_at).join()}`}
+              <PipelineEditor key={current.id}
                 pipeline={current} canEdit={canEdit} isOnly={pipelines.length <= 1} onDeleted={() => setSelected(null)} refreshCounts={q.refetch} refreshing={q.isFetching} />
             </div>
           )}
@@ -107,6 +107,9 @@ export default function PipelinesPage() {
     </DashboardLayout>
   )
 }
+
+/** The stages as they would be saved, to compare. */
+const stageText = (list: DraftStage[]) => JSON.stringify(list.map(({ key, deal_count, ...r }) => r)) // eslint-disable-line @typescript-eslint/no-unused-vars
 
 function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted, refreshCounts, refreshing }: { pipeline: PipelineWithStages; canEdit: boolean; isOnly: boolean; onDeleted: () => void; refreshCounts: () => void; refreshing: boolean }) {
   const { t, fmtNumber } = useT(messages)
@@ -117,6 +120,8 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted, refreshCounts, r
   const [name, setName] = useState(pipeline.name)
   const [currency, setCurrency] = useState(pipeline.currency)
   const [stages, setStages] = useState<DraftStage[]>(toDraft(pipeline))
+  /** The pipeline as the form got it last: what still equals it was not changed here. */
+  const base = useRef(pipeline)
   const [moves, setMoves] = useState<Record<string, string>>({})
   const [removing, setRemoving] = useState<DraftStage | null>(null)
   const [removeTarget, setRemoveTarget] = useState('')
@@ -130,12 +135,31 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted, refreshCounts, r
   const invalidStage = stages.find(s => !s.name.trim() || s.probability === '' || Number(s.probability) > 100)
   const totalDeals = pipeline.stages.reduce((n, s) => n + (s.deal_count || 0), 0)
 
+  const fill = (p: PipelineWithStages) => { base.current = p; setName(p.name); setCurrency(p.currency); setStages(toDraft(p)); setMoves({}) }
+  // Loaded again (deals moved, a teammate's change, "Make default"): unsaved changes stay, the numbers of deals are taken over.
+  useEffect(() => {
+    const old = base.current
+    if (old === pipeline) return
+    base.current = pipeline
+    setName(v => (v === old.name ? pipeline.name : v))
+    setCurrency(v => (v === old.currency ? pipeline.currency : v))
+    const counts = new Map(pipeline.stages.map(s => [s.id, s.deal_count || 0]))
+    setStages(list => (stageText(list) === stageText(toDraft(old)) ? toDraft(pipeline) : list.map(s => (s.id ? { ...s, deal_count: counts.get(s.id) ?? s.deal_count } : s))))
+  }, [pipeline])
+
   const save = useMutation(() => axios.put(`/api/crm/pipelines/${pipeline.id}`, {
     name: name.trim(), currency,
     stages: stages.map(s => ({ ...(s.id ? { id: s.id } : {}), name: s.name.trim(), color: s.color, probability: Number(s.probability) })),
     stage_moves: moves,
-  }), {
-    onSuccess: () => { qc.invalidateQueries(['crm']); setMoves({}); toast.success(t('saved')) },
+  }).then(r => r.data.pipeline as PipelineWithStages), {
+    // New stages get their ids: saving once more must not add them again.
+    onSuccess: p => {
+      const now = { ...pipeline, ...p, stages: p.stages.map(s => ({ ...s, deal_count: stages.find(x => x.id === s.id)?.deal_count ?? 0 })) }
+      qc.setQueryData<PipelineWithStages[]>(crmKeys.pipelines(true), old => (old || []).map(x => (x.id === now.id ? now : x)))
+      fill(now)
+      qc.invalidateQueries(['crm'])
+      toast.success(t('saved'))
+    },
     onError: (e: unknown) => void toast.error(errText(e, t('save_failed'))),
   })
   const makeDefault = useMutation(() => axios.put(`/api/crm/pipelines/${pipeline.id}`, { is_default: true }), {
@@ -158,9 +182,13 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted, refreshCounts, r
     const last = stages[stages.length - 1]
     setStages(list => [...list, { key: newKey(), name: '', color, probability: String(Math.min(100, (Number(last?.probability) || 0) + 10)), deal_count: 0 }])
   }
+  /** Deals that need a place when this stage goes: its own and those of removed stages that move to it. */
+  const dealsFor = (s: DraftStage) => (s.deal_count || 0) + Object.entries(moves).filter(([, to]) => to === s.id)
+    .reduce((n, [from]) => n + (pipeline.stages.find(x => x.id === from)?.deal_count || 0), 0)
   const askRemove = (s: DraftStage) => {
     if (stages.length <= 1) { toast.error(t('min_stage')); return }
-    if (!s.id || !s.deal_count) { setStages(list => list.filter(x => x.key !== s.key)); return }
+    // Also the deals of a stage removed before that were to come here.
+    if (!s.id || !dealsFor(s)) { setStages(list => list.filter(x => x.key !== s.key)); return }
     const i = stages.findIndex(x => x.key === s.key)
     const fallback = stages.filter(x => x.key !== s.key && x.id)[Math.max(0, i - 1)] || stages.find(x => x.key !== s.key && x.id)
     setRemoveTarget(fallback?.id || '')
@@ -287,19 +315,19 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted, refreshCounts, r
           <Button variant="ghost" size="sm" icon={TrashIcon} className="text-danger hover:bg-danger-bg hover:text-danger" disabled={isOnly}
             title={isOnly ? t('last_pipeline') : undefined} onClick={() => { setConfirmDelete(true); refreshCounts() }}>{t('delete_pipeline')}</Button>
           <span className="ms-auto text-xs font-medium text-warning">{dirty ? t('unsaved') : ''}</span>
-          {dirty && <Button size="sm" variant="secondary" onClick={() => { setName(pipeline.name); setCurrency(pipeline.currency); setStages(toDraft(pipeline)); setMoves({}) }}>{t('discard')}</Button>}
+          {dirty && <Button size="sm" variant="secondary" onClick={() => fill(pipeline)}>{t('discard')}</Button>}
           <Button size="sm" disabled={!dirty || !!invalidStage || !name.trim()} loading={save.isLoading} onClick={() => save.mutate()}>{t('save_changes')}</Button>
         </div>
       )}
 
       <Modal open={!!removing} onClose={() => setRemoving(null)} size="sm" icon={TrashIcon} sheetOnMobile={false}
         title={t('remove_stage_title', { name: removing?.name || '' })}
-        description={t('remove_stage_desc', { n: fmtNumber(removing?.deal_count || 0) })}
+        description={t('remove_stage_desc', { n: fmtNumber(removing ? dealsFor(removing) : 0) })}
         footer={<>
           <Button variant="secondary" onClick={() => setRemoving(null)}>{tc('cancel')}</Button>
           <Button variant="danger" disabled={!removeTarget} onClick={() => {
             if (!removing) return
-            if (removing.id) setMoves(m => ({ ...m, [removing.id as string]: removeTarget }))
+            if (removing.id) setMoves(m => ({ ...Object.fromEntries(Object.entries(m).map(([from, to]) => [from, to === removing.id ? removeTarget : to])), [removing.id as string]: removeTarget }))
             setStages(list => list.filter(x => x.key !== removing.key)); setRemoving(null)
           }}>{t('remove')}</Button>
         </>}>

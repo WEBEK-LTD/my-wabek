@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, check, qstr } from '@/lib/crm-automation/server'
 import { applyAccess, applyScope, branchContact, recordAccess } from '@/lib/governance/scope'
 import { applyBranch } from '@/lib/crm-branches/scope'
+import { contactLabel } from '@/lib/channels/phone-display'
 
 // GET /api/crm/automation/assignments?before= — recent automatic assignments (50 per page)
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,7 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       dealIds.length ? applyAccess(db.from('crm_deals').select('id, title').eq('user_id', ownerId).in('id', dealIds), access, 'deal') : Promise.resolve({ data: [] as Record<string, unknown>[] }),
       ruleIds.length ? db.from('crm_routing_rules').select('id, name').eq('user_id', ownerId).in('id', ruleIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     ])
-    const c = new Map((contacts.data || []).map(x => [x.id as string, (x.name as string) || `+${x.phone}`]))
+    const c = new Map((contacts.data || []).map(x => [x.id as string, contactLabel(x as { name?: string | null; phone?: string | null }) || null]))
     const d = new Map((deals.data || []).map(x => [x.id as string, x.title as string]))
     const r = new Map((rules.data || []).map(x => [x.id as string, x.name as string]))
     return res.status(200).json({

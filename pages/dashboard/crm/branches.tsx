@@ -11,21 +11,25 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { Notice } from '@/components/settings/Shared'
 import { usePeople } from '@/components/crm/shared'
 import { BranchForm, type Branch } from '@/components/insights/branches/BranchForm'
-import { insErrorText, useAreaAccess, useInsT, useMoney } from '@/components/insights/shared'
+import { insErrorText, useAreaAccess, useInsT } from '@/components/insights/shared'
+import { useMoney } from '@/components/crm/format'
 import { errorBody } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
 import { isOpenAt } from '@/lib/crm-branches/core'
 import dict from '@/locales/dashboard/insights/branches'
 
-type Stats = { contacts: number; open_deals: number; open_value: number; won_value: number; orders: number; revenue: number; upcoming: number; no_shows: number; past_appointments: number }
+type Total = { currency: string; value: number }
+type Stats = { contacts: number; open_deals: number; open_value: number; won_value: number; orders: number; revenue: number; upcoming: number; no_shows: number; past_appointments: number; open_totals?: Total[]; revenue_totals?: Total[] }
 const EMPTY: Stats = { contacts: 0, open_deals: 0, open_value: 0, won_value: 0, orders: 0, revenue: 0, upcoming: 0, no_shows: 0, past_appointments: 0 }
 
-function StatsGrid({ s, money }: { s: Stats; money: (v: number, c?: boolean) => string }) {
+function StatsGrid({ s }: { s: Stats }) {
   const { t, fmtNumber } = useT(dict)
+  const { moneyCompact } = useMoney()
+  const amounts = (list?: Total[]) => (list?.length ? list.map(x => <bdi key={x.currency} className="me-2 inline-block">{moneyCompact(x.value, x.currency)}</bdi>) : fmtNumber(0))
   const rate = s.past_appointments ? Math.round((s.no_shows / s.past_appointments) * 100) : null
   const cells: Array<[string, React.ReactNode, React.ReactNode?]> = [
-    [t('kpi_revenue'), money(s.revenue, true), t('kpi_orders', { n: fmtNumber(s.orders) })],
-    [t('kpi_open_deals'), money(s.open_value, true), fmtNumber(s.open_deals)],
+    [t('kpi_revenue'), amounts(s.revenue_totals), t('kpi_orders', { n: fmtNumber(s.orders) })],
+    [t('kpi_open_deals'), amounts(s.open_totals), fmtNumber(s.open_deals)],
     [t('kpi_contacts'), fmtNumber(s.contacts)],
     [t('kpi_upcoming'), fmtNumber(s.upcoming), rate === null ? undefined : `${t('kpi_no_show')} ${fmtNumber(rate)}%`],
   ]
@@ -53,9 +57,8 @@ export default function BranchesPage() {
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<Branch | null>(null)
   const q = useQuery<{ branches: Branch[]; scope: string[] | null; managed: string[] | null; max: number; is_admin: boolean }>('crm-branches', () => axios.get('/api/crm/branches').then(r => r.data), { retry: false })
-  const report = useQuery<{ branches: Record<string, Stats>; currency: string }>(['crm-branches-report', days], () => axios.get(`/api/crm/branches/report?days=${days}`).then(r => r.data), { retry: false, enabled: !!q.data })
+  const report = useQuery<{ branches: Record<string, Stats> }>(['crm-branches-report', days], () => axios.get(`/api/crm/branches/report?days=${days}`).then(r => r.data), { retry: false, enabled: !!q.data })
   const inst = useQuery<{ instances: Array<{ id: string; display_name?: string; name?: string; phone_number?: string }> }>('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data), { retry: false })
-  const money = useMoney(report.data?.currency)
   const del = useMutation((id: string) => axios.delete(`/api/crm/branches/${id}`), {
     onSuccess: () => { toast.success(t('deleted')); setDeleting(null); qc.invalidateQueries('crm-branches'); qc.invalidateQueries('crm-branches-report') },
     onError: (e: unknown) => { toast.error(insErrorText(e, ti)) },
@@ -116,7 +119,7 @@ export default function BranchesPage() {
                       {b.phone && <li className="flex items-center gap-2"><PhoneIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span dir="ltr">{b.phone}</span></li>}
                       {b.instance_id && <li className="flex items-center gap-2"><ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><span dir="auto">{instName(b.instance_id) || '—'}</span></li>}
                     </ul>
-                    {report.isLoading ? <Skeleton className="h-28 w-full" /> : <StatsGrid s={report.data?.branches?.[b.id] || EMPTY} money={money} />}
+                    {report.isLoading ? <Skeleton className="h-28 w-full" /> : <StatsGrid s={report.data?.branches?.[b.id] || EMPTY} />}
                     <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
                       <UsersIcon className="h-4 w-4 text-muted" aria-hidden="true" />
                       {team.length ? <AvatarGroup size="xs" max={5} people={team.map(p => ({ name: p.name, src: p.avatar_url }))} /> : <span className="text-xs text-muted">{t('no_team')}</span>}
@@ -132,7 +135,7 @@ export default function BranchesPage() {
               {isAdmin && noBranch && (
                 <Card as="article" variant="muted" className="flex flex-col gap-4">
                   <div><h2 className="font-semibold text-ink">{t('no_branch')}</h2><p className="text-xs text-muted">{t('no_branch_desc')}</p></div>
-                  <StatsGrid s={noBranch} money={money} />
+                  <StatsGrid s={noBranch} />
                   <Link href="/dashboard/crm/contacts?branch=none" className="mt-auto text-xs font-medium text-link hover:underline">{t('view_contacts')}</Link>
                 </Card>
               )}

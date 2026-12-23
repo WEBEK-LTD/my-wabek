@@ -3,6 +3,7 @@ import { requireAutomation, autoDbError, fieldErrors, check, qstr } from '@/lib/
 import { isUuid, sanitizeRule, type RuleAction, type RuleInput } from '@/lib/crm-automation/logic'
 import { checkRuleRefs, idleStart, withActivePerson, withWebhookSecrets } from '@/lib/crm-automation/rules-api'
 import { activePeople } from '@/lib/team-people'
+import { contactLabel } from '@/lib/channels/phone-display'
 import { applyAccess, applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 // GET    /api/crm/automation/rules/:id?status=&before= — the rule + its execution log (50 per page)
@@ -36,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         contactIds.length ? db.from('contacts').select('id, name, phone').eq('user_id', ownerId).in('id', contactIds) : Promise.resolve({ data: [] as { id: string; name: string | null; phone: string }[] }),
       ])
       const dMap = new Map((deals.data || []).map(d => [d.id, d.title]))
-      const cMap = new Map((contacts.data || []).map(c => [c.id, c.name || `+${c.phone}`]))
+      const cMap = new Map((contacts.data || []).map(c => [c.id, contactLabel(c) || null]))
       const people = await activePeople(db, ownerId)
       return res.status(200).json({
         rule: { ...rule, actions: ((rule.actions || []) as RuleAction[]).map(a => withActivePerson(a, ownerId, people)) },
