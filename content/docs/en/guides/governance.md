@@ -56,7 +56,7 @@ Erase and anonymise need the owner or a team admin and the last 4 digits of the 
 
 ## Login security
 
-- **Sessions** — see every device signed in to your login and sign any of them out. The owner also sees and ends team members' sessions (Business).
+- **Sessions** — see every device signed in to your login and sign any of them out. A phone you sign out here also stops getting notifications. The owner also sees and ends team members' sessions (Business).
 - **Require two-step verification for team members** — members who have not turned it on get a code by WhatsApp or email when they sign in on a new device.
 - **IP allow-list** — only allow sign-ins and dashboard use from your offices or VPN (single addresses or ranges such as `203.0.113.0/24`). An empty list allows everyone. You cannot save a list that would block yourself. The owner can always sign in unless you turn that off; if the owner is locked out anyway, **Blocked by your IP allow-list?** on the sign-in page emails the owner a 30-minute link that turns the list off. API keys are only covered when you tick **Also apply to API keys**.
 

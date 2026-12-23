@@ -10,11 +10,12 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { createHash, randomBytes } from 'crypto'
 import { supabaseAdmin } from '../supabase'
-import { issueSession, type JWTPayload } from '../auth'
+import { issueSession, verifyToken, type JWTPayload } from '../auth'
 import { audit, govPlanOf } from './audit'
 import { forgetWorkspaceAccess, workspaceAccess } from './guard'
 import { govSettings } from './settings'
 import { revokeSessions } from './sessions'
+import { movePushTokens } from '../push-tokens'
 import { sendGovEmail, appUrl } from './emails'
 
 export const INVITE_DAYS = 14
@@ -211,8 +212,12 @@ export async function switchWorkspace(req: NextApiRequest, res: NextApiResponse,
     }
   }
   const ws = target && target !== home ? target : null
-  await issueSession(res, { ...self, sub_account_of: null } as never, { req, method: ws ? 'workspace' : 'home', ws })
-  if (user.sid) { try { await revokeSessions({ ids: [user.sid], userId: home, by: home }) } catch { /* best effort */ } }
+  const token = await issueSession(res, { ...self, sub_account_of: null } as never, { req, method: ws ? 'workspace' : 'home', ws })
+  if (user.sid) {
+    // A phone stays signed in: its notifications go on under the new session.
+    await movePushTokens(user.sid, (await verifyToken(token))?.sid || null)
+    try { await revokeSessions({ ids: [user.sid], userId: home, by: home }) } catch { /* best effort */ }
+  }
   const from = user.ws || home
   const to = ws || home
   await audit(req, actor, home, { action: 'switch', entity_type: 'workspace', entity_id: to, summary: ws ? 'entered client workspace' : 'returned to own workspace' })

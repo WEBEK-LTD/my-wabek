@@ -48,6 +48,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<Status>('loading')
   const [me, setMe] = useState<Me | null>(null)
   const signingOut = useRef(false)
+  /** Started without network: notifications are registered when the app comes back to the front. */
+  const pushPending = useRef(false)
 
   const signOut = useCallback(async () => {
     if (signingOut.current) return
@@ -92,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const token = await loadToken()
       if (!token) {
         setStatus('signedOut')
+        void unregisterPush()
         return
       }
       try {
@@ -103,8 +106,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
           await saveToken(null)
           setStatus('signedOut')
+          void unregisterPush()
         } else {
           // Offline start: keep the session, screens show their own errors.
+          pushPending.current = true
           setStatus('signedIn')
         }
       }
@@ -113,7 +118,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', s => {
-      if (s === 'active' && status === 'signedIn') void maybeRefreshToken()
+      if (s !== 'active') return
+      if (status === 'signedOut') void unregisterPush()
+      if (status !== 'signedIn') return
+      void maybeRefreshToken()
+      if (pushPending.current) void registerPush().then(r => { pushPending.current = r === 'unavailable' })
     })
     return () => sub.remove()
   }, [status, maybeRefreshToken])

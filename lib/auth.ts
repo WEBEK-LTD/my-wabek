@@ -198,6 +198,9 @@ export async function bumpTokenVersion(userId: string): Promise<number | null> {
   try {
     const { revokeAllSessionsQuietly } = await import('./governance/sessions')
     await revokeAllSessionsQuietly(userId, userId)
+    // So do the notifications on the phones that were signed in.
+    const { forgetPushTokens } = await import('./push-tokens')
+    await forgetPushTokens({ personId: userId })
   } catch { /* best effort */ }
   try {
     const { data, error } = await db.rpc('bump_token_version', { p_user_id: userId })

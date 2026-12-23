@@ -1,0 +1,114 @@
+// Who keeps access when an account or a team member is suspended, a session
+// ends or an agency loses its place: requests, sign-in, API keys, single
+// sign-on and notifications on phones, against an in-memory PostgREST. (What a
+// suspended account sends: tests/number-health/suspended-account.test.ts.)
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { randomUUID, createHash } from 'node:crypto'
+import { startFakeDb, type FakeDb, type Row } from './fake-postgrest'
+
+let db: FakeDb
+let auth: typeof import('../../lib/auth')
+let apiKeys: typeof import('../../lib/api-key-auth')
+const mails: { to: string; subject: string; text: string }[] = []
+
+const users: Row[] = []
+const tables: Record<string, Row[]> = {
+  users,
+  plans: [{ id: 'biz', name: 'Business', allow_login_security: true, allow_sso: true, allow_agency_mode: true, max_linked_workspaces: -1 }],
+  team_members: [], api_keys: [], wix_user_links: [], system_settings: [], system_logs: [],
+  auth_sessions: [], governance_settings: [], workspace_links: [], mobile_push_tokens: [],
+}
+const SUSPENDED = { error: 'Account suspended', code: 'account_suspended' }
+
+function user(p: Partial<Row> = {}): Row {
+  const r = { id: randomUUID(), email: `${randomUUID().slice(0, 8)}@example.com`, role: 'user', is_active: true, is_verified: true, sub_account_of: null, token_version: 0, plan_id: 'biz', otp_mode: 'disabled', ...p }
+  users.push(r)
+  return r
+}
+function member(owner: Row, role = 'agent', p: Partial<Row> = {}): { m: Row; link: Row } {
+  const m = user({ sub_account_of: owner.id, ...p })
+  const link = { id: randomUUID(), owner_id: owner.id, user_id: m.id, status: 'active', role, permissions: null }
+  tables.team_members.push(link)
+  return { m, link }
+}
+function agencyLink(agency: Row, client: Row, role: string): Row {
+  const link = { id: randomUUID(), agency_id: agency.id, client_id: client.id, status: 'active', role, permissions: null }
+  tables.workspace_links.push(link)
+  return link
+}
+function apiKey(owner: Row, creator: Row): { key: string; row: Row } {
+  const key = `wbk_${randomUUID().replace(/-/g, '')}`
+  const row = { id: randomUUID(), user_id: owner.id, key_hash: createHash('sha256').update(key).digest('hex'), is_active: true, permissions: null, created_by: creator.id }
+  tables.api_keys.push(row)
+  return { key, row }
+}
+const phoneToken = () => randomUUID().replace(/-/g, '').repeat(2)
+const tokens = () => tables.mobile_push_tokens.map(r => r.token)
+
+const sign = (u: Row, extra: Record<string, unknown> = {}) =>
+  auth.signToken({ userId: String(u.id), email: String(u.email), role: 'user', tv: Number(u.token_version), ...extra } as never)
+const req = (token: string | null, p: Record<string, unknown> = {}) =>
+  ({ headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'x-forwarded-for': '203.0.113.10' }, cookies: {}, socket: {}, url: '/api/test', method: 'GET', query: {}, body: {}, ...p }) as never
+const resMock = () => ({
+  code: 200, body: null as unknown, headers: {} as Record<string, unknown>,
+  getHeader(k: string) { return this.headers[k] }, setHeader(k: string, v: unknown) { this.headers[k] = v; return this },
+  status(n: number) { this.code = n; return this }, json(b: unknown) { this.body = b; return this },
+})
+async function call(route: string, token: string | null, p: Record<string, unknown>) {
+  const res = resMock()
+  await (await import(`../../pages/api/${route}`)).default(req(token, p), res)
+  return { code: res.code, body: res.body as Record<string, unknown> }
+}
+const worksWithKey = async (key: string) => !!(await apiKeys.lookupApiKey(key))
+
+before(async () => {
+  createRequire(import.meta.url)('nodemailer').createTransport = () => ({ sendMail: async (m: (typeof mails)[number]) => { mails.push(m) } })
+  db = await startFakeDb(tables)
+  Object.assign(process.env, {
+    NEXT_PUBLIC_SUPABASE_URL: db.url, SUPABASE_SERVICE_ROLE_KEY: 'service-role-test', JWT_SECRET: 'governance-test-secret-0123456789abcdef',
+    SMTP_HOST: 'smtp.example.com',
+  })
+  auth = await import('../../lib/auth')
+  apiKeys = await import('../../lib/api-key-auth')
+})
+after(async () => { await db.close() })
+
+test('notifications end with the session, the person or the account they belong to', async () => {
+  const o = user()
+  const { m } = member(o)
+  const phone = async (u: Row, method = 'password') => {
+    const session = await auth.issueSession(resMock() as never, u as never, { req: req(null), method })
+    const token = phoneToken()
+    assert.equal((await call('mobile/push-token', session, { method: 'POST', body: { token, provider: 'apns', platform: 'ios' } })).code, 200)
+    return { token, sid: (await auth.verifyToken(session))?.sid, session }
+  }
+  const old = (u: Row) => {
+    const token = phoneToken()
+    tables.mobile_push_tokens.push({ token, provider: 'apns', user_id: o.id, actual_user_id: u === o ? null : u.id })
+    return token
+  }
+  const [lost, kept, his] = [await phone(o), await phone(o), await phone(m)]
+  const registeredBefore = old(o)
+  const end = (session: string, body: unknown) => call('governance/security/sessions', session, { method: 'DELETE', body })
+
+  assert.equal((await end(kept.session, { id: lost.sid })).code, 200)
+  assert.deepEqual(tokens(), [kept.token, his.token, registeredBefore])
+  assert.equal((await end(kept.session, { all_others: true })).code, 200)
+  assert.deepEqual(tokens(), [kept.token, his.token], 'phones that never told their session go too')
+
+  const his2 = old(m)
+  await auth.bumpTokenVersion(String(o.id))
+  assert.deepEqual(tokens(), [his.token, his2], 'password change, log out everywhere')
+  await auth.bumpTokenVersion(String(m.id))
+  assert.deepEqual(tokens(), [])
+})
+
+test('the app takes its phone off the list after its session has ended', async () => {
+  const token = phoneToken()
+  tables.mobile_push_tokens.push({ token, provider: 'apns', user_id: randomUUID() })
+  assert.equal((await call('mobile/push-token', null, { method: 'PUT', body: { token, locale: 'ar' } })).code, 401)
+  assert.equal((await call('mobile/push-token', null, { method: 'DELETE', body: { token } })).code, 200)
+  assert.deepEqual(tokens(), [])
+})
