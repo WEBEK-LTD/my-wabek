@@ -71,8 +71,9 @@ Templates are tried in `template_language` first (when given), then `ar`, `en` a
 | `success` | boolean | `true` when the message was accepted for sending |
 | `message_id` | string or null | WhatsApp's message ID (may be `null` for some WhatsApp Web messages) |
 | `idempotent_replay` | boolean | Only present (`true`) when this is the stored result of an earlier request with the same `Idempotency-Key` |
+| `warning` | string | Only present when it applies: `recipient_unreachable` means that the last message to this number in the past 24 hours could not be delivered |
 
-The message is saved as an outbound message and, when the number is one of your contacts, shows in that customer’s chat. A verification code is not stored: the message reads `[OTP]`.
+The message is saved as an outbound message and, when the number is one of your contacts, shows in that customer’s chat. A verification code is not stored: the message reads `[OTP]`, and no `message_sent` webhook is sent for it.
 
 ## Errors
 

@@ -42,7 +42,7 @@ GET /api/v1/instances
 GET /api/v1/message-status?id=wamid.HBgMOTY2NTAwMDAwMDAw…
 ```
 
-الصلاحية `send`. قيمة `id` هي `message_id` التي وصلتك عند إرسال الرسالة.
+الصلاحية `send`. قيمة `id` هي `message_id` التي وصلتك عند إرسال الرسالة، أو `messageId` الخاصة [برمز تحقق](/docs/api/send-otp).
 
 ```json
 { "id": "wamid.HBgMOTY2NTAwMDAwMDAw…", "status": "delivered", "error": null }

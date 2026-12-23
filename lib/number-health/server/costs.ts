@@ -2,7 +2,7 @@
 // monthly budget (server only).
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
-import { monthStartInTz } from '@/lib/tz-dates'
+import { monthStartInTz, dayKeyInTz } from '@/lib/tz-dates'
 import { SEED_RATES, rateBook, costFromStatus, priceFor, budgetCheck, normCategory, type Rate, type RateBook, type StatusPricing, type PricingCategory } from '../pricing'
 import { marketOfPhone } from '../countries'
 import { hasFeature } from './access'
@@ -129,9 +129,9 @@ export async function runBudgetAlerts(limit = 300): Promise<number> {
     const spent = await monthSpent(db, row.user_id)
     const r = budgetCheck(budget, spent)
     const fmt = (v: number) => `${v.toFixed(2)} ${row.budget_currency || 'USD'}`
-    const month = new Date().toISOString().slice(0, 7)
-    if (spent >= budget) { if (await raiseAlert({ userId: row.user_id, kind: 'budget_reached', vars: { spent: fmt(spent), budget: fmt(budget) }, details: { month } })) n++ }
-    else if ((r.pct || 0) >= (row.budget_alert_pct || 80)) { if (await raiseAlert({ userId: row.user_id, kind: 'budget_near', vars: { pct: r.pct || 0, spent: fmt(spent), budget: fmt(budget) }, details: { month } })) n++ }
+    const same = { month: dayKeyInTz(new Date(), await ownerTz(db, row.user_id)).slice(0, 7), budget }
+    if (spent >= budget) { if (await raiseAlert({ userId: row.user_id, kind: 'budget_reached', vars: { spent: fmt(spent), budget: fmt(budget) }, same })) n++ }
+    else if ((r.pct || 0) >= (row.budget_alert_pct || 80)) { if (await raiseAlert({ userId: row.user_id, kind: 'budget_near', vars: { pct: r.pct || 0, spent: fmt(spent), budget: fmt(budget) }, same })) n++ }
   }
   return n
 }

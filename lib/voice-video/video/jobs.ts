@@ -205,7 +205,7 @@ export async function sendVideo(db: DB, v: VideoRow): Promise<{ ok: boolean; err
       // Approved template: VIDEO header (when sending the video), body {{1}} name, {{2}} landing link.
       const r = await smartSend({
         userId: v.user_id, instanceId: instance.id, phoneNumberId: String(instance.phone_number_id || ''), accessToken: String(instance.access_token || ''),
-        to, text: caption, contactId: v.contact_id, source: 'automation', forceTemplate: true,
+        to, text: caption, contactId: v.contact_id, source: 'automation', extraMeta: { video_id: v.id }, forceTemplate: true,
         templateNameOverride: c.wa_template_name, templateLanguage: c.wa_template_lang || 'en',
         templateComponents: [
           ...(mediaUrl ? [{ type: 'header', parameters: [{ type: 'video', video: { link: mediaUrl } }] }] : []),
@@ -215,10 +215,10 @@ export async function sendVideo(db: DB, v: VideoRow): Promise<{ ok: boolean; err
       return done({ ok: !r.error, error: r.error, messageId: r.messageId })
     }
     if (mediaUrl && inWindow) {
-      const r = await smartSendMedia({ userId: v.user_id, instance, to, mediaUrl, mediaType: 'video', mimeType: 'video/mp4', caption, contactId: v.contact_id, source: 'automation' })
+      const r = await smartSendMedia({ userId: v.user_id, instance, to, mediaUrl, mediaType: 'video', mimeType: 'video/mp4', caption, contactId: v.contact_id, source: 'automation', extraMeta: { video_id: v.id } })
       if (!r.error) return done({ ok: true, messageId: r.messageId })
     }
-    const r = await sendCustomerText({ db, userId: v.user_id, instance, phone: to, text: caption, contactId: v.contact_id })
+    const r = await sendCustomerText({ db, userId: v.user_id, instance, phone: to, text: caption, contactId: v.contact_id, extraMeta: { video_id: v.id } })
     return done(r)
   } catch (e) {
     return done({ ok: false, error: (e as Error)?.message || 'send_failed' })

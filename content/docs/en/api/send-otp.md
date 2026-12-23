@@ -59,9 +59,16 @@ The code is always sent from **your own** connected numbers:
 ```json
 {
   "success": true,
-  "otpId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  "otpId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "messageId": "wamid.HBgMOTY2NTAwMDAwMDAwFQIAERgSQzE2..."
 }
 ```
+
+| Field | Description |
+|---|---|
+| `otpId` | ID of the code, for [Verify a code](/docs/api/verify-otp) |
+| `messageId` | WhatsApp's message ID (may be `null` on WhatsApp Web numbers). Use it with [message status](/docs/api/numbers-status-opt-out) |
+| `warning` | Only present when it applies: `recipient_unreachable` means that the last message to this number in the past 24 hours could not be delivered. The code is sent all the same |
 
 > **Note:** The response field is named `otpId`; the verify endpoint accepts it as `otp_id` or `otpId`.
 
@@ -77,8 +84,13 @@ The code is always sent from **your own** connected numbers:
 | `429` | `{"error": "Too many requests", ...}` + `Retry-After` | Request limit exceeded (per number, or per key per hour) |
 | `500` | `{"success": false, "error": "Failed to send verification code", "code": "internal"}` | The code could not be created |
 | `502` | `{"success": false, "error": "Failed to send verification code", "code": "template_failed"}` | WhatsApp refused the message. `code` is `template_failed` (no approved Authentication template worked), `outside_window` (no template configured and the recipient is outside the 24-hour window) or `send_failed` |
+| `502` | `{"success": false, "error": "This WhatsApp number has no approved authentication template. …", "code": "template_failed", "reason": "otp_template_missing", "templates": ["wabek_otp", "digits", …]}` | The Cloud API number has no template under any of the names tried. Create one and wait for Meta's approval; `status` and `code` are the same as for other template errors |
 
 When sending fails the code is invalidated, so it can never be verified.
+
+## When the code does not arrive
+
+`200` means that WhatsApp took the message. WhatsApp can report afterwards that it could not be delivered, most often because the number has no WhatsApp (error `131026`). To hear about it, subscribe to the `message_status` [outgoing webhook](/docs/api/outgoing-webhooks): for a code the event carries `otp_id`. When `status` is `failed`, offer the person another way, such as SMS or email. The failure is also listed in **Message logs**.
 
 ## Examples
 

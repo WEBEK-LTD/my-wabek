@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useLayoutEffect, useRef } from 'react'
 import Link from 'next/link'
 import { ArrowTrendingDownIcon, ArrowTrendingUpIcon } from '@heroicons/react/20/solid'
 import { cn } from './utils'
@@ -41,6 +41,28 @@ const subTones = {
   brand: 'text-link',
 }
 
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
+/** The number of the card, made smaller when it is wider than the card (a long amount on a phone). */
+function FittedValue({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useBeforePaint(() => {
+    const el = ref.current
+    if (!el) return
+    const fit = () => {
+      el.style.fontSize = ''
+      if (el.scrollWidth > el.clientWidth + 1) el.style.fontSize = `${Math.max(16, Math.floor((30 * el.clientWidth) / el.scrollWidth))}px`
+    }
+    fit()
+    if (typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const watch = new ResizeObserver(() => { if (el.clientWidth !== width) { width = el.clientWidth; fit() } })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [children])
+  return <span ref={ref} className="tabular min-w-0 text-[30px] font-bold leading-tight tracking-tight text-ink">{children}</span>
+}
+
 /**
  * StatCard — KPI tile from the dashboard mock.
  *
@@ -68,7 +90,7 @@ export function StatCard({
       {loading ? (
         <Skeleton className="h-9 w-28" />
       ) : (
-        <span className="tabular text-[30px] font-bold leading-tight tracking-tight text-ink">{value}</span>
+        <FittedValue>{value}</FittedValue>
       )}
       {sparkline && sparkline.length > 1 && !loading && <Sparkline data={sparkline} color={sparklineColor} height={34} />}
       {progress !== undefined && !loading && <ProgressBar value={progress} max={progressMax} size="sm" aria-label={typeof label === 'string' ? label : undefined} />}

@@ -89,6 +89,8 @@ export interface SendResult { ok: boolean; error?: string; messageId?: string | 
 export async function sendCustomerText(p: {
   db: DB; userId: string; instance: Instance | null; phone: string; text: string; contactId?: string | null
   template?: { name?: string | null; lang?: string | null; params: string[] }; messageKind?: KindMessage
+  /** Merged into messages.meta. */
+  extraMeta?: Record<string, unknown>
 }): Promise<SendResult> {
   const inst = p.instance
   if (!inst) return { ok: false, error: 'no_instance' }
@@ -96,13 +98,13 @@ export async function sendCustomerText(p: {
   if (to.length < 7) return { ok: false, error: 'invalid_phone' }
   try {
     if (resolveProvider(inst) === 'wa_web') {
-      const r = await smartSendWAWeb({ userId: p.userId, instanceId: inst.id, to, text: p.text, contactId: p.contactId, source: 'appointments' })
+      const r = await smartSendWAWeb({ userId: p.userId, instanceId: inst.id, to, text: p.text, contactId: p.contactId, source: 'appointments', extraMeta: p.extraMeta })
       return { ok: !r.error, error: r.error, messageId: r.messageId }
     }
     const tpl = p.template?.name ? p.template : null
     const r = await smartSend({
       userId: p.userId, instanceId: inst.id, phoneNumberId: String(inst.phone_number_id || ''), accessToken: String(inst.access_token || ''),
-      to, text: p.text, contactId: p.contactId, source: 'automation', extraMeta: { source: 'appointments' }, messageKind: p.messageKind,
+      to, text: p.text, contactId: p.contactId, source: 'automation', extraMeta: { source: 'appointments', ...p.extraMeta }, messageKind: p.messageKind,
       ...(tpl ? {
         templateNameOverride: tpl.name as string,
         templateLanguage: tpl.lang || 'en',

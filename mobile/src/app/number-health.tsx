@@ -77,6 +77,7 @@ function NumberCard({ n, onChanged }: { n: HealthNumber; onChanged: () => void }
   const { busy, run } = useRunner(toast)
   const tier = parseTier(n.messaging_limit_tier)
   const w = n.warmup
+  const offline = !!n.state && !['connected', 'activating', 'reconnecting'].includes(n.state)
   return (
     <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -86,11 +87,12 @@ function NumberCard({ n, onChanged }: { n: HealthNumber; onChanged: () => void }
         </View>
         <Badge label={o(`nh_sev_${n.severity}` as OpsKey)} tone={severityTone(n.severity)} dot />
       </View>
+      {offline ? <T size={12.5} color={C.danger}>{o('nh_offline')}</T> : null}
       <View>
         {n.type === 'cloud_api' ? (
           <>
             <InfoRow icon="shieldCheck" label={o('nh_quality')} value={n.quality_rating ? o(`nh_q_${n.quality_rating}` as OpsKey) : '—'} valueColor={n.quality_rating ? toneColor(qualityTone(n.quality_rating)) : undefined} />
-            <InfoRow icon="trend" label={o('nh_tier')} value={tier ? (tier.unlimited ? o('nh_tier_unlimited') : o('nh_tier_day', { n: fmtNumber(tier.perDay) })) : '—'} />
+            <InfoRow icon="trend" label={o('nh_tier')} value={tier ? (tier.unlimited ? o('nh_tier_unlimited') : o('nh_tier_day', { n: fmtNumber(tier.perDay) })) : o('nh_tier_unknown')} />
             {n.usage ? <InfoRow icon="users" label={o('nh_usage')} value={n.usage.pct !== null ? `${fmtNumber(n.usage.recipients)} · ${n.usage.pct}%` : fmtNumber(n.usage.recipients)} /> : null}
           </>
         ) : n.web ? (

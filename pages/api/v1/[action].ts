@@ -1,4 +1,5 @@
-import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed, contactIdByPhone, phoneVariants } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed, contactIdByPhone, phoneVariants, CODE_TEXT } from '@/lib/wa-smart-send'
+import { noCodeTemplate, type OtpTemplateAttempt } from '@/lib/otp-template'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey, checkPlanLimit, contactLimitError } from '@/lib/middleware'
@@ -200,12 +201,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(200).json(payload)
     }
 
+    const { unreachableLately } = await import('@/lib/otp-delivery')
+    const unreachable = unreachableLately(db, auth.userId, to) // read now, before this message is the last one
     try {
       let result: { messageId?: string | null; error?: string; errorCode?: string } | undefined
       // true when smartSend / smartSendWAWeb already stored the message row
       let saved = false
       // A verification code is never kept in the chat or the logs.
-      let stored = otpCode(body) ? '[OTP]' : message
+      let stored = otpCode(body) ? CODE_TEXT : message
       if (resolveProvider(instance) === 'wa_web') {
         result = await smartSendWAWeb({ userId: auth.userId, instanceId: instance.id, to, text: stored, recipientText: message, source: 'api', apiKeyId: auth.keyId, bypassLimits: true /* checked above */ })
         saved = true
@@ -228,10 +231,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         } else {
           const inWindow = await isInWindow((instance as any)?.user_id || (instance as any)?.userId || '', to, (instance as any)?.id || '')
           if (!inWindow) {
-            const lastAttempt = otpResult.attempts[otpResult.attempts.length - 1]
+            logCtx.errorCode = lastCode(otpResult.attempts) || 'template_failed'
             await releaseIdem(); return res.status(422).json({
               error: 'Failed to deliver the verification code',
-              detail: `Tried the Authentication template(s), but all attempts failed. Last error: ${lastAttempt?.error || 'Unknown error'}. Configure "OTP Template Name" in Settings → Security & OTP to match an Approved Authentication template in Meta Business Manager.`,
+              detail: codeNotSentText(otpResult.attempts),
+              code: 'template_failed', ...(noCodeTemplate(otpResult.attempts) ? { reason: 'otp_template_missing' } : {}),
               attempts: otpResult.attempts,
             })
           }
@@ -262,7 +266,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             : null
           if (codeMatch) {
             const { otpTemplateName, sendOtpTemplate } = await import('@/lib/otp-template')
-
             const otpResult = await sendOtpTemplate({
               phoneNumberId: instance.phone_number_id,
               accessToken:   instance.access_token,
@@ -273,13 +276,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
             if (otpResult.sent) {
               result = { messageId: otpResult.messageId }
-              stored = '[OTP]'
+              stored = CODE_TEXT
             } else {
-              const lastAttempt = otpResult.attempts[otpResult.attempts.length - 1]
+              logCtx.errorCode = lastCode(otpResult.attempts) || 'outside_window'
               await releaseIdem(); return res.status(422).json({
                 error: 'Failed to deliver message outside the 24h window',
                 code: 'outside_window',
-                detail: `Detected a verification code (${codeMatch[1]}) and tried sending via Authentication template(s), but all attempts failed. Last error: ${lastAttempt?.error || 'Unknown error'}. Configure "OTP Template Name" in Settings → Security & OTP to match an Approved Authentication template in Meta Business Manager.`,
+                detail: codeNotSentText(otpResult.attempts),
+                ...(noCodeTemplate(otpResult.attempts) ? { reason: 'otp_template_missing' } : {}),
                 attempts: otpResult.attempts,
               })
             }
@@ -416,14 +420,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       if (!saved) {
         const contactId = await contactIdByPhone(auth.userId, to)
         const row = await insertMessage({ user_id: auth.userId, instance_id: instance.id, contact_id: contactId, direction: 'outbound', type: 'text', content: stored, wa_message_id: result?.messageId || null, status: 'sent', to_phone: String(to).replace(/[^0-9]/g, '') || null, meta: { source: 'api', ...(auth.keyId ? { api_key_id: auth.keyId } : {}) } })
-        if (!row.error) {
+        if (!row.error && stored !== CODE_TEXT) {
           await emitWebhookEvent(auth.userId, 'message_sent', {
             message_id: result?.messageId || null, id: row.id, to: String(to).replace(/[^0-9]/g, ''), instance_id: instance.id,
             contact_id: contactId, type: 'text', message: stored, source: 'api', method: 'template', campaign_id: null,
           })
         }
       }
-      return respondSent({ success: true, message_id: result?.messageId })
+      return respondSent({ success: true, message_id: result?.messageId, ...((await unreachable) ? { warning: 'recipient_unreachable' } : {}) })
     } catch (err: unknown) {
       const e = err as { message?: string; response?: { data?: unknown } }
       console.error('[v1/send] error:', e?.message, e?.response?.data)
@@ -547,9 +551,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
-    if (!data) return res.status(404).json({ error: 'Message not found' })
+    if (!data) {
+      // A one-time code of /api/v1/otp has no message row.
+      const { data: sentCode } = await db.from('otp_codes').select('delivery_status, delivery_error').eq('user_id', auth.userId).eq('wa_message_id', id).limit(1).maybeSingle()
+      if (!sentCode) return res.status(404).json({ error: 'Message not found' })
+      const why = sentCode.delivery_error as { message?: string } | null
+      return res.status(200).json({ id, status: sentCode.delivery_status || 'sent', error: sentCode.delivery_status === 'failed' ? why?.message || null : null })
+    }
     const meta = (data.meta || {}) as Record<string, unknown>
-    return res.status(200).json({ id, status: data.status, error: data.status === 'failed' ? (meta.error_title || meta.error || null) : null })
+    return res.status(200).json({ id, status: data.status, error: data.status === 'failed' ? (meta.error_msg || meta.error_title || meta.error || null) : null })
   }
 
   // GET /api/v1/instances - List this account's WhatsApp numbers (safe fields only)
@@ -586,6 +596,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(403).json({ success: false, error: guard.error, code: guard.code })
     }
     const { sendOTP, OtpSendError } = await import('@/lib/otp')
+    const { unreachableLately } = await import('@/lib/otp-delivery')
+    const unreachable = await unreachableLately(db, auth.userId, phone)
     try {
       const result = await sendOTP({
         userId: auth.userId,
@@ -594,12 +606,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         instanceId: typeof instance_id === 'string' ? instance_id : undefined,
         brandName: typeof brand_name === 'string' ? brand_name : undefined,
       })
-      return res.status(200).json(result)
+      return res.status(200).json({ ...result, ...(unreachable ? { warning: 'recipient_unreachable' } : {}) })
     } catch (e: unknown) {
       if (e instanceof OtpSendError) {
         const status = e.code === 'no_instance' ? 409 : e.code === 'internal' ? 500 : 502
         console.error('[v1/otp]', e.code, e.message)
-        return res.status(status).json({ success: false, error: 'Failed to send verification code', code: e.code })
+        logCtx.errorCode = e.detail.errorCode || e.code
+        return res.status(status).json({
+          success: false, error: e.detail.noTemplate ? NO_CODE_TEMPLATE : 'Failed to send verification code', code: e.code,
+          ...(e.detail.noTemplate ? { reason: 'otp_template_missing' } : {}), ...(e.detail.templates ? { templates: e.detail.templates } : {}),
+        })
       }
       console.error('[v1/otp] unexpected:', (e as Error)?.message)
       return res.status(500).json({ success: false, error: 'Failed to send verification code', code: 'internal' })
@@ -639,6 +655,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   return res.status(404).json({ error: 'Unknown action' })
+}
+
+const NO_CODE_TEMPLATE = 'This WhatsApp number has no approved authentication template. Create one in WhatsApp Manager (or with the template assistant in WABEK), wait until Meta approves it, then try again.'
+
+const lastCode = (attempts: OtpTemplateAttempt[]) => attempts[attempts.length - 1]?.code
+
+/** Why a code could not be sent, never with the code itself. */
+function codeNotSentText(attempts: OtpTemplateAttempt[]): string {
+  if (noCodeTemplate(attempts)) return NO_CODE_TEMPLATE
+  return `No authentication template could be sent. Last error: ${attempts[attempts.length - 1]?.error || 'Unknown error'}. Check in WhatsApp Manager that the template is approved.`
 }
 
 const CURSOR_TIME = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d(:?\d\d)?)$/

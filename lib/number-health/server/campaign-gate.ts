@@ -21,6 +21,7 @@ import { priceFor, budgetCheck, type RateBook } from '../pricing'
 import { marketOfPhone } from '../countries'
 import { nhAccess } from './access'
 import { loadSettings } from './settings'
+import { bulkSentSince } from './health'
 import { loadRates, monthSpent, ownerTz, forgetBudget } from './costs'
 
 type Db = ReturnType<typeof supabaseAdmin>
@@ -87,9 +88,7 @@ export async function createCampaignGate(p: {
       const { data: plan } = await must(db.from('number_warmup_plans').select('*').eq('instance_id', instance.id).maybeSingle())
       cap = capToday(plan as WarmupPlan | null, dayKeyInTz(new Date(), tz)).cap
       if (cap !== null) {
-        sentToday = (await must(db.from('messages').select('id', { count: 'exact', head: true })
-          .eq('user_id', userId).eq('instance_id', instance.id).eq('direction', 'outbound').neq('status', 'failed')
-          .gte('created_at', dayStartInTz(new Date(), tz).toISOString()))).count
+        sentToday = await bulkSentSince(db, userId, instance.id, dayStartInTz(new Date(), tz))
       }
     }
 

@@ -58,3 +58,8 @@ export function capToday(p: WarmupPlan | null | undefined, todayKey: string): { 
   if (day > p.days) return { cap: null, day }
   return { cap: capForDay(p, Math.max(1, day)), day: Math.max(0, day) }
 }
+
+/** The status as it is today: an active plan whose days are over is completed. */
+export function warmupStatus(p: Pick<WarmupPlan, 'status' | 'start_date' | 'days'>, todayKey: string): WarmupPlan['status'] {
+  return p.status === 'active' && planDay(p.start_date, todayKey) > p.days ? 'completed' : p.status
+}

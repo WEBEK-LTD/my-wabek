@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { memberMayUseInstance } from '@/lib/inbox-access'
 import { hitRateLimit } from '@/lib/middleware'
 import { requireFeature } from '@/lib/number-health/server/access'
 import { checkLimitUsage, isWebInstance, refreshCloudNumber, refreshWebNumber } from '@/lib/number-health/server/health'
@@ -16,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'instance_id required', code: 'invalid_instance' })
   const db = supabaseAdmin()
   const { data: inst } = await db.from('whatsapp_instances').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
-  if (!inst) return res.status(404).json({ error: 'Number not found', code: 'not_found' })
+  if (!inst || !(await memberMayUseInstance(db, user, id))) return res.status(404).json({ error: 'Number not found', code: 'not_found' })
   if (!(await hitRateLimit(`nh-refresh:${id}`, 1, 60))) return res.status(429).json({ error: 'Checked a moment ago — try again in a minute', code: 'rate_limited' })
   if (isWebInstance(inst)) {
     try { await refreshWebNumber(inst) } catch (e) { return res.status(500).json({ error: 'Check failed', code: 'check_failed', detail: (e as Error)?.message }) }

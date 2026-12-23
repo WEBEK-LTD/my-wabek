@@ -24,10 +24,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const now = new Date()
   let start = monthStartInTz(now, tz)
   let end = now
+  const month = dayKeyInTz(now, tz).slice(0, 7) // the account's month, not the server's
+  let current = true
   const m = typeof req.query.month === 'string' ? req.query.month.match(/^(\d{4})-(\d{2})$/) : null
   if (m) {
-    const back = (now.getUTCFullYear() - Number(m[1])) * 12 + (now.getUTCMonth() + 1 - Number(m[2]))
-    if (back > 0 && back < 24) { start = monthStartInTz(now, tz, back); end = monthStartInTz(now, tz, back - 1) }
+    const back = (Number(month.slice(0, 4)) - Number(m[1])) * 12 + (Number(month.slice(5)) - Number(m[2]))
+    if (back > 0 && back < 24) { current = false; start = monthStartInTz(now, tz, back); end = monthStartInTz(now, tz, back - 1) }
   }
 
   const rows: Array<{ campaign_id: string | null; contact_id: string | null; category: string | null; market: string | null; amount: number; billable: boolean; created_at: string }> = []
@@ -77,7 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { fromDb, rates } = await loadRates()
   return res.status(200).json({
     access,
-    period: { start: start.toISOString(), end: end.toISOString(), timezone: tz },
+    period: { start: start.toISOString(), end: end.toISOString(), timezone: tz, month: dayKeyInTz(start, tz).slice(0, 7), current, this_month: month },
     total, messages: rows.length, billable: rows.filter(r => r.billable).length, currency: 'USD',
     budget: { amount: settings.monthly_budget, block: settings.budget_block, alert_pct: settings.budget_alert_pct, ...budgetCheck(settings.monthly_budget, total) },
     by_category: group(r => r.category),

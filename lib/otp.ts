@@ -1,6 +1,7 @@
 import { smartSendWAWeb, phoneVariants } from '@/lib/wa-smart-send'
 import { supabaseAdmin } from './supabase'
-import { otpTemplateName, sendOtpTemplate } from './otp-template'
+import { noCodeTemplate, otpTemplateName, sendOtpTemplate } from './otp-template'
+import { noteCodeSent } from './otp-delivery'
 import { createHash, createHmac } from 'crypto'
 import { randomDigits, safeEqual, getJwtSecret } from './security'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
@@ -93,7 +94,7 @@ async function takeAttempt(table: 'otp_codes' | 'otp_pending', id: string, curre
 export class OtpSendError extends Error {
   constructor(message: string, public code: 'no_instance' | 'template_failed' | 'outside_window' | 'send_failed' | 'internal',
     /** For the account's own pages: the sender's error, and the templates that were tried. */
-    public detail: { error?: string; templates?: string[] } = {}) {
+    public detail: { error?: string; templates?: string[]; /** Error code of the sender (Meta's number, wa_web_*). */ errorCode?: string | number; /** The number has no approved authentication template at all. */ noTemplate?: boolean } = {}) {
     super(message)
     this.name = 'OtpSendError'
   }
@@ -114,7 +115,9 @@ export async function sendOTP(params: {
   instanceId?: string
   /** Shown in the WhatsApp Web text message, e.g. the tenant's store name. */
   brandName?: string
-}): Promise<{ success: boolean; otpId: string }> {
+  /** Who asked for the code (default: the API). */
+  source?: 'api' | 'portal'
+}): Promise<{ success: boolean; otpId: string; messageId: string | null }> {
   const db = supabaseAdmin()
 
   const otp = randomDigits(6)
@@ -167,17 +170,19 @@ export async function sendOTP(params: {
     await db.from('otp_codes').update({ is_used: true }).eq('id', data.id)
     throw new OtpSendError('No connected WhatsApp number found for this account', 'no_instance')
   }
+  let messageId: string | null
   try {
-    await deliverOtp(instance, params.userId, params.phone, otp, sanitizeOtpBrand(params.brandName))
+    messageId = await deliverOtp(instance, params.userId, params.phone, otp, sanitizeOtpBrand(params.brandName))
   } catch (e) {
     // The code never reached the user: it must not stay verifiable.
     await db.from('otp_codes').update({ is_used: true }).eq('id', data.id)
     throw e
   }
-  return { success: true, otpId: data.id }
+  await noteCodeSent(db, data.id, { messageId, instanceId: instance.id, source: params.source || 'api' })
+  return { success: true, otpId: data.id, messageId }
 }
 
-async function deliverOtp(instance: Record<string, any>, userId: string, phone: string, otp: string, brand: string): Promise<void> {
+async function deliverOtp(instance: Record<string, any>, userId: string, phone: string, otp: string, brand: string): Promise<string | null> {
   const params = { userId, phone }
   const minutes = otpExpiryMinutes()
   const message = brand
@@ -191,7 +196,8 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
   if (isWAWeb) {
     // OTP is a system message (bypassLimits) and is never stored in the inbox.
     const r = await smartSendWAWeb({ userId: instance.user_id || params.userId, instanceId: instance.id, to: params.phone, text: message, source: 'notification', bypassLimits: true, persist: false, logFailure: false /* the caller gets OtpSendError */ })
-    if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed', { error: r.error })
+    if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed', { error: r.error, errorCode: r.errorCode })
+    return r.messageId || null
   } else {
     // Cloud API: only an Authentication template carries a code outside the 24-hour window.
     const result = await sendOtpTemplate({
@@ -210,8 +216,9 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
       const errMsg = lastAttempt?.error || 'Unknown error'
       const triedNames = Array.from(new Set(result.attempts.map(a => a.templateName)))
       console.error('[otp] all template attempts failed:', JSON.stringify(result.attempts))
-      throw new OtpSendError(`Failed to send OTP. Tried templates: ${triedNames.join(', ')}. Last error: ${errMsg}. Go to Settings → Security & OTP and set "OTP Template Name" to an Approved Authentication template that exists in your Meta Business Manager.`, 'template_failed', { error: errMsg, templates: triedNames })
+      throw new OtpSendError(`Failed to send OTP. Tried templates: ${triedNames.join(', ')}. Last error: ${errMsg}. Go to Settings → Security & OTP and set "OTP Template Name" to an Approved Authentication template that exists in your Meta Business Manager.`, 'template_failed', { error: errMsg, templates: triedNames, errorCode: lastAttempt?.code, noTemplate: noCodeTemplate(result.attempts) })
     }
+    return result.messageId || null
   }
 }
 
@@ -226,6 +233,8 @@ export async function verifyOTP(params: {
 
   if (!data) return { valid: false, reason: 'OTP not found' }
   if (params.userId && data.user_id !== params.userId) return { valid: false, reason: 'OTP not found' }
+  // Closed by wrong guesses, not by the right code.
+  if (data.is_used && !data.used_at && Number(data.attempts) >= API_CODE_ATTEMPTS) return { valid: false, reason: 'Too many attempts' }
   if (data.is_used) return { valid: false, reason: 'OTP already used' }
   if (new Date(data.expires_at) < new Date()) return { valid: false, reason: 'OTP expired' }
 

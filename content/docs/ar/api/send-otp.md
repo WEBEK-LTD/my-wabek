@@ -59,9 +59,16 @@ POST /api/v1/otp
 ```json
 {
   "success": true,
-  "otpId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  "otpId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "messageId": "wamid.HBgMOTY2NTAwMDAwMDAwFQIAERgSQzE2..."
 }
 ```
+
+| الحقل | الوصف |
+|---|---|
+| `otpId` | معرّف الرمز، يُستخدم في [التحقق من الرمز](/docs/api/verify-otp) |
+| `messageId` | معرّف الرسالة لدى واتساب (قد يكون `null` على أرقام واتساب ويب). استخدمه مع [حالة الرسالة](/docs/api/numbers-status-opt-out) |
+| `warning` | يظهر عند الحاجة فقط: `recipient_unreachable` يعني أن آخر رسالة إلى هذا الرقم خلال 24 ساعة الماضية تعذّر تسليمها. يُرسل الرمز في كل الأحوال |
 
 > **ملاحظة:** اسم الحقل في الاستجابة `otpId`، وتقبله نقطة التحقق باسم `otp_id` أو `otpId`.
 
@@ -77,8 +84,13 @@ POST /api/v1/otp
 | `429` | `{"error": "Too many requests", ...}` مع `Retry-After` | تجاوزت حد الطلبات (للرقم، أو للمفتاح في الساعة) |
 | `500` | `{"success": false, "error": "Failed to send verification code", "code": "internal"}` | تعذّر إنشاء الرمز |
 | `502` | `{"success": false, "error": "Failed to send verification code", "code": "template_failed"}` | رفض واتساب الرسالة. قيمة `code`: إما `template_failed` (لم ينجح أي قالب Authentication معتمد)، أو `outside_window` (لا قالب مُعدّ والمستلم خارج نافذة 24 ساعة)، أو `send_failed` |
+| `502` | `{"success": false, "error": "This WhatsApp number has no approved authentication template. …", "code": "template_failed", "reason": "otp_template_missing", "templates": ["wabek_otp", "digits", …]}` | لا يوجد على رقم Cloud API أي قالب بالأسماء المجرَّبة. أنشئ قالبًا وانتظر موافقة ميتا. الحالة و`code` كما في بقية أخطاء القوالب |
 
 عند فشل الإرسال يُلغى الرمز فلا يمكن التحقق منه أبدًا.
+
+## عندما لا يصل الرمز
+
+الاستجابة `200` تعني أن واتساب استلم الرسالة. قد يُبلغ واتساب لاحقًا أن التسليم تعذّر، وغالبًا لأن الرقم ليس عليه واتساب (الخطأ `131026`). لتعرف ذلك اشترك في حدث `message_status` من [Webhooks الصادرة](/docs/api/outgoing-webhooks): يحمل الحدث `otp_id` عندما تكون الرسالة رمزًا. عندما تكون `status` هي `failed` اعرض على الشخص طريقة أخرى مثل SMS أو البريد. ويظهر الفشل أيضًا في **سجل الرسائل**.
 
 ## أمثلة
 

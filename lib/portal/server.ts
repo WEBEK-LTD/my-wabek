@@ -212,7 +212,7 @@ export async function requestCode(db: DB, portal: PublicPortal, rawPhone: string
     try {
       const r = await sendOTP({
         userId: portal.userId, phone: phoneDigits(customer.phone), purpose: 'login',
-        instanceId: portal.settings.instance_id || undefined, brandName: portal.settings.business_name || undefined,
+        instanceId: portal.settings.instance_id || undefined, brandName: portal.settings.business_name || undefined, source: 'portal',
       })
       otpId = r.otpId
     } catch (e) {

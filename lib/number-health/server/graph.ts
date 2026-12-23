@@ -38,9 +38,19 @@ export async function fetchPhoneHealth(phoneNumberId: string, token: string): Pr
     if (e instanceof GraphError && e.code === 100) j = await get(`/${encodeURIComponent(phoneNumberId)}?fields=${MINIMAL}`, token)
     else throw e
   }
+  // Meta moved the limit to the business and gave it a new field. Asked on its own: an answer
+  // that refuses the field must not cost the rest of the check.
+  let limit = j.messaging_limit_tier ?? null
+  try {
+    const l = await get(`/${encodeURIComponent(phoneNumberId)}?fields=whatsapp_business_manager_messaging_limit`, token)
+    const v = l.whatsapp_business_manager_messaging_limit
+    limit = (typeof v === 'object' && v ? v.current_limit ?? v.tier : v) || limit
+  } catch (e) {
+    if (!(e instanceof GraphError)) console.error('[number-health] messaging limit not read:', (e as Error)?.message)
+  }
   return {
     quality_rating: j.quality_rating ?? null,
-    messaging_limit_tier: j.messaging_limit_tier ?? null,
+    messaging_limit_tier: limit === null ? null : String(limit),
     status: j.status ?? null,
     name_status: j.name_status ?? null,
     throughput_level: j.throughput?.level ?? null,

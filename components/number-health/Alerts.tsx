@@ -3,7 +3,8 @@ import { useMutation, useQuery } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { BellAlertIcon, BellSlashIcon, CheckIcon, ExclamationTriangleIcon, InformationCircleIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, Switch, cn } from '@/components/ui'
+import { Badge, Button, Card, EmptyState, Field, Modal, NumberInput, Switch, cn } from '@/components/ui'
+import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/number-health/health'
 import alertMessages from '@/locales/dashboard/number-health/alerts'
@@ -14,7 +15,7 @@ export interface AlertRow { id: string; instance_id: string | null; kind: string
 const ICON = { info: InformationCircleIcon, warning: ExclamationTriangleIcon, critical: ShieldExclamationIcon }
 const TONE = { info: 'bg-chip text-brand-ink', warning: 'bg-warning-bg text-warning', critical: 'bg-danger-bg text-danger' }
 
-export function AlertList({ alerts, canEdit, onChanged }: { alerts: AlertRow[]; canEdit: boolean; onChanged: () => void }) {
+export function AlertList({ alerts, onChanged }: { alerts: AlertRow[]; onChanged: () => void }) {
   const { t, fmtDateTime } = useT(messages)
   const { t: ta } = useT(alertMessages)
   const unread = alerts.filter(a => !a.read_at).length
@@ -22,7 +23,7 @@ export function AlertList({ alerts, canEdit, onChanged }: { alerts: AlertRow[]; 
   if (!alerts.length) return <EmptyState variant="card" icon={BellSlashIcon} title={t('al_empty_title')} description={t('al_empty_desc')} />
   return (
     <Card padding="none">
-      {canEdit && unread > 0 && (
+      {unread > 0 && (
         <div className="flex justify-end border-b border-line-soft px-4 py-2.5">
           <Button size="sm" variant="ghost" icon={CheckIcon} loading={markAll.isLoading} onClick={() => markAll.mutate()}>{t('al_mark_all')}</Button>
         </div>
@@ -60,18 +61,18 @@ interface AlertSettings { alert_in_app: boolean; alert_email: boolean; alert_pus
 export function AlertSettingsModal({ open, onClose, canEdit }: { open: boolean; onClose: () => void; canEdit: boolean }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
-  const { data, refetch } = useQuery<{ settings: AlertSettings }>('nh-settings', () => axios.get('/api/number-health/settings').then(r => r.data), { enabled: open })
+  const { data, isError, isFetchedAfterMount, refetch } = useQuery<{ settings: AlertSettings }>('nh-settings', () => axios.get('/api/number-health/settings').then(r => r.data), { enabled: open, refetchOnMount: 'always' })
   const [s, setS] = useState<AlertSettings | null>(null)
-  useEffect(() => { if (data?.settings) setS(data.settings) }, [data])
+  // Filled once: a later refresh must not undo what was changed here.
+  useEffect(() => { if (data?.settings && isFetchedAfterMount) setS(cur => cur ?? data.settings) }, [data, isFetchedAfterMount])
   const save = useMutation(() => axios.put('/api/number-health/settings', {
     alert_in_app: s!.alert_in_app, alert_email: s!.alert_email, alert_push: s!.alert_push,
     limit_alert_pct: s!.limit_alert_pct, web_score_alert: s!.web_score_alert,
   }), { onSuccess: () => { toast.success(tc('saved')); refetch(); onClose() }, onError: () => { toast.error(tc('save_failed')) } })
-  const clamp = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, parseInt(v || '0', 10) || 0))
   return (
     <Modal open={open} onClose={onClose} title={t('alert_settings')} description={t('al_settings_desc')} icon={BellAlertIcon}
       footer={canEdit ? <><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={save.isLoading} disabled={!s} onClick={() => save.mutate()}>{tc('save')}</Button></> : <Button variant="secondary" onClick={onClose}>{tc('close')}</Button>}>
-      {!s ? <div className="h-48 animate-pulse rounded-card bg-surface-2" /> : (
+      {!s && isError ? <LoadError size="sm" onRetry={() => refetch()} /> : !s ? <div className="h-48 animate-pulse rounded-card bg-surface-2" /> : (
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-4">
             <Switch checked={s.alert_in_app} disabled={!canEdit} onChange={v => setS({ ...s, alert_in_app: v })} label={t('al_in_app')} description={t('al_in_app_desc')} />
@@ -79,8 +80,8 @@ export function AlertSettingsModal({ open, onClose, canEdit }: { open: boolean; 
             <Switch checked={s.alert_push} disabled={!canEdit} onChange={v => setS({ ...s, alert_push: v })} label={t('al_push')} description={t('al_push_desc')} />
           </div>
           <div className="grid gap-4 border-t border-line-soft pt-5 sm:grid-cols-2">
-            <Field label={t('al_limit_pct')}><Input type="number" min={50} max={100} disabled={!canEdit} endAdornment="%" value={s.limit_alert_pct} onChange={e => setS({ ...s, limit_alert_pct: clamp(e.target.value, 50, 100) })} /></Field>
-            <Field label={t('al_web_score')}><Input type="number" min={0} max={100} disabled={!canEdit} endAdornment="/100" value={s.web_score_alert} onChange={e => setS({ ...s, web_score_alert: clamp(e.target.value, 0, 100) })} /></Field>
+            <Field label={t('al_limit_pct')}><NumberInput min={50} max={100} disabled={!canEdit} endAdornment="%" value={s.limit_alert_pct} onChange={v => setS({ ...s, limit_alert_pct: Math.round(v) })} /></Field>
+            <Field label={t('al_web_score')}><NumberInput min={0} max={100} disabled={!canEdit} endAdornment="/100" value={s.web_score_alert} onChange={v => setS({ ...s, web_score_alert: Math.round(v) })} /></Field>
           </div>
         </div>
       )}

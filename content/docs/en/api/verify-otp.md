@@ -54,7 +54,7 @@ Incorrect code:
 | `Invalid OTP` | Wrong code (counts as an attempt) |
 | `OTP expired` | The code has expired |
 | `OTP already used` | The code was already used |
-| `Too many attempts` | More than 5 wrong attempts; the code was invalidated |
+| `Too many attempts` | 5 wrong attempts were made; the code was invalidated. Ask for a new one |
 
 After one successful verification, the code is used and cannot be verified again.
 

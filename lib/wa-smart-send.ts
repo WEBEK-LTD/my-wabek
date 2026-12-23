@@ -83,6 +83,9 @@ export async function sendTemplateWithFallback(p: {
   throw lastErr
 }
 
+/** The text stored in place of a message that carries a one-time code. */
+export const CODE_TEXT = '[OTP]'
+
 /**
  * Fire the `message_sent` outgoing webhook (never throws). Campaign batches
  * keep running for many seconds, so their deliveries are not awaited (a slow
@@ -95,6 +98,7 @@ export async function emitMessageSent(d: {
   contactId?: string | null; type: string; content: string; source: string; method: string
   campaignId?: string | null; template?: string
 }): Promise<void> {
+  if (d.content === CODE_TEXT) return // one-time codes are not reported to webhooks
   const p = emitWebhookEvent(d.userId, 'message_sent', {
     message_id: d.messageId, id: d.rowId || null, to: d.to, instance_id: d.instanceId,
     contact_id: d.contactId || null, type: d.type, message: d.content, source: d.source,

@@ -313,6 +313,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         console.log(`[message_status] id=${data.messageId} status=${newStatus} updated=${changedRow ? 1 : 0}`)
 
+        if (!rows?.length) {
+          const { data: own } = await db.from('whatsapp_instances').select('user_id').eq('id', instanceId).maybeSingle()
+          if (own && await (await import('@/lib/otp-delivery')).recordCodeStatus(db, { userId: own.user_id, instanceIds: [instanceId], messageId: data.messageId, status: newStatus })) break
+        }
         if (!rows?.length && newStatus === 'failed') await (await import('@/lib/wa-groups/inbound')).failWaGroupMessage(instanceId, data.messageId)
 
         if (changedRow && ['delivered', 'read', 'failed'].includes(newStatus)) {

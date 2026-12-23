@@ -88,6 +88,8 @@ export interface VideoItem {
 
 // ── Number health (/api/number-health, /api/messaging-costs) — perm send_quality ──
 export interface HealthNumber {
+  /** lib/number-state.ts of the website */
+  state?: string
   id: string
   name: string | null
   phone_number: string | null

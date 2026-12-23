@@ -28,3 +28,6 @@ export function numberState(n: NumberStateInput): string {
   if (n.status === 'disconnected' && n.offline_since && !n.lost_notified_at) return 'reconnecting'
   return n.status
 }
+
+/** The number neither sends nor receives, and does not come back by itself. */
+export const isOffline = (state: string | null | undefined) => !!state && !['connected', 'activating', 'reconnecting'].includes(state)

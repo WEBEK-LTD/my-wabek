@@ -56,3 +56,6 @@ export async function requireFeature(res: NextApiResponse, userId: string, f: Nh
   res.status(403).json({ error: 'Upgrade required', code: 'plan_feature', feature: f, tier: FEATURE_TIER[f], upgrade_required: true })
   return false
 }
+
+/** Filter for number_health_alerts: alerts of these numbers and of the whole account. */
+export const alertsOfNumbers = (ids: string[]) => `instance_id.is.null${ids.length ? `,instance_id.in.(${ids.join(',')})` : ''}`

@@ -8,7 +8,7 @@ import { StarIcon as StarSolid } from '@heroicons/react/20/solid'
 import UpgradeWall from '@/components/UpgradeWall'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
-import { Button, Input, Tabs, Textarea, cn, type InputProps } from '@/components/ui'
+import { Button, NumberInput, Tabs, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import { currencyDecimals } from '@/lib/commerce/money'
 import common from '@/locales/dashboard/growth/common'
@@ -170,22 +170,7 @@ export function Amounts({ items }: { items: Array<{ currency?: string | null; va
   )
 }
 
-/**
- * Number field for a value that always has one (days, delays): it can be emptied and typed over,
- * `onChange` gets numbers from `min` to `max` only, and leaving the field shows the number in use.
- */
-export function NumberInput({ value, onChange, min, max, ...rest }: Omit<InputProps, 'type' | 'value' | 'onChange' | 'onBlur' | 'min' | 'max'> & {
-  value: number; onChange: (n: number) => void; min: number; max: number
-}) {
-  const [text, setText] = useState<string | null>(null)
-  return (
-    <Input {...rest} type="number" dir="ltr" min={min} max={max} value={text ?? value} onBlur={() => setText(null)}
-      onChange={e => {
-        setText(e.target.value)
-        if (e.target.value) onChange(Math.min(max, Math.max(min, Number(e.target.value))))
-      }} />
-  )
-}
+export { NumberInput }
 
 /** `value` once it has not changed for `ms` (search boxes that ask the server). */
 export function useDebounced<T>(value: T, ms = 300): T {

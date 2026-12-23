@@ -9,6 +9,7 @@
 //   messages (statuses[].pricing) value.statuses[]: { id, recipient_id, status, pricing: { billable, pricing_model, category, type } }
 import { supabaseAdmin } from '@/lib/supabase'
 import { digitsOnly } from '../countries'
+import { isBanned, isReinstated } from '../tiers'
 import { applyCloudSnapshot, phoneLabel, type Instance } from './health'
 import { recordStatusCosts } from './costs'
 import { raiseAlert } from './alerts'
@@ -52,18 +53,22 @@ export async function handleNumberHealthWebhook(body: unknown): Promise<void> {
           }
         } else if (change?.field === 'account_update' && wabaId) {
           const event = String(v.event || '').toUpperCase()
-          const restriction = v.restriction_info || v.violation_info || v.ban_info
+          const banState = v.ban_info?.waba_ban_state
+          const back = isReinstated(event, banState)
+          const restriction = !back && (v.restriction_info || v.violation_info || v.ban_info)
             ? {
               event,
               violation_type: v.violation_info?.violation_type,
               restriction_type: Array.isArray(v.restriction_info) ? v.restriction_info.map((r: any) => r?.restriction_type).filter(Boolean).join(',') : undefined,
               expiration: Array.isArray(v.restriction_info) ? v.restriction_info[0]?.expiration : undefined,
-              ban_state: v.ban_info?.waba_ban_state,
+              ban_state: banState,
+              since: new Date().toISOString(),
             }
             : null
           const insts = await instancesFor(wabaId, v.phone_number)
           for (const inst of insts) {
-            if (restriction) await applyCloudSnapshot(inst, { restriction, ...(v.ban_info ? { number_status: 'BANNED' } : {}) }, 'webhook', event)
+            if (back) await applyCloudSnapshot(inst, { restriction: null, reinstated: true }, 'webhook', event)
+            else if (restriction) await applyCloudSnapshot(inst, { restriction, ...(isBanned(banState) ? { number_status: 'BANNED' } : {}) }, 'webhook', event)
             else {
               await applyCloudSnapshot(inst, {}, 'webhook', event)
               if (['DISABLED_UPDATE', 'ACCOUNT_DELETED', 'PARTNER_REMOVED'].includes(event)) {

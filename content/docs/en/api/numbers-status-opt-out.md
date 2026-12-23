@@ -42,7 +42,7 @@ Permission `send`. Use an `id` from the answer as `instance_id` when you send. O
 GET /api/v1/message-status?id=wamid.HBgMOTY2NTAwMDAwMDAw…
 ```
 
-Permission `send`. `id` is the `message_id` you received when you sent the message.
+Permission `send`. `id` is the `message_id` you received when you sent the message, or the `messageId` of a [verification code](/docs/api/send-otp).
 
 ```json
 { "id": "wamid.HBgMOTY2NTAwMDAwMDAw…", "status": "delivered", "error": null }

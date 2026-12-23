@@ -5,7 +5,9 @@ import toast from 'react-hot-toast'
 import {
   ArrowPathIcon, CloudIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, FireIcon, InformationCircleIcon, ShieldExclamationIcon, SignalSlashIcon,
 } from '@heroicons/react/24/outline'
+import { usePermissions } from '@/components/layout/usePermissions'
 import { Button, Card, Donut, ProgressBar, cn } from '@/components/ui'
+import { isOffline } from '@/lib/number-state'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/number-health/health'
 import common from '@/locales/dashboard/number-health/common'
@@ -43,11 +45,12 @@ function useEventLabel() {
 
 const KNOWN_STATUS = ['CONNECTED', 'FLAGGED', 'RESTRICTED', 'BANNED', 'PENDING', 'DISCONNECTED', 'RATE_LIMITED', 'UNVERIFIED']
 
-export function HealthCard({ n, canEdit, onChanged }: { n: NumberHealth; canEdit: boolean; onChanged: () => void }) {
+export function HealthCard({ n, onChanged }: { n: NumberHealth; onChanged: () => void }) {
   const { t, fmtNumber, fmtRelative, fmtDate } = useT(messages)
   const { t: tc } = useT(common)
   const tierLabel = useTierLabel()
   const eventLabel = useEventLabel()
+  const canConnect = usePermissions().can('numbers', 'edit')
   const web = n.type === 'wa_web'
   const title = n.name || n.phone_number || '—'
 
@@ -62,8 +65,8 @@ export function HealthCard({ n, canEdit, onChanged }: { n: NumberHealth; canEdit
   const usagePct = n.usage?.pct ?? null
   return (
     <Card as="article" padding="none" className="flex flex-col overflow-hidden">
-      <div className="flex items-start justify-between gap-3 p-5">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 p-5">
+        <div className="flex min-w-0 max-w-full items-center gap-3">
           <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl', web ? 'bg-violet-bg text-violet' : 'bg-chip text-brand-ink')}>
             {web ? <DevicePhoneMobileIcon className="h-5 w-5" aria-hidden="true" /> : <CloudIcon className="h-5 w-5" aria-hidden="true" />}
           </span>
@@ -77,6 +80,11 @@ export function HealthCard({ n, canEdit, onChanged }: { n: NumberHealth; canEdit
         </div>
         <SeverityBadge severity={n.severity} />
       </div>
+
+      {isOffline(n.state) && n.state !== 'unregistered' && (
+        <p className="mx-5 -mt-1 mb-4 flex items-start gap-2 rounded-xl bg-danger-bg px-3 py-2 text-sm text-danger"><SignalSlashIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{t('offline_note')}{canConnect && <> <Link href={`/dashboard/instances?reconnect=${n.id}`} className="font-semibold underline">{t('offline_cta')}</Link></>}</span></p>
+      )}
 
       {n.warmup && n.warmup.status === 'active' && n.warmup.today.cap !== null && (
         <div className="mx-5 -mt-1 mb-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning">
@@ -98,15 +106,15 @@ export function HealthCard({ n, canEdit, onChanged }: { n: NumberHealth; canEdit
             <p className="flex items-start gap-2 rounded-xl bg-danger-bg px-3 py-2 text-sm text-danger"><ShieldExclamationIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               {t('restricted_note', { detail: [n.restriction.violation_type, n.restriction.restriction_type, n.restriction.event].filter(Boolean).join(', ').toLowerCase().replace(/_/g, ' ') })}</p>
           )}
-          <dl className="grid grid-cols-3 gap-2">
+          <dl className="flex flex-wrap gap-2">
             {[
               { k: t('quality'), v: <QualityLabel quality={n.quality_rating} /> },
-              { k: t('limit'), v: tierLabel(n.messaging_limit_tier, true) },
+              { k: t('limit'), v: n.messaging_limit_tier ? tierLabel(n.messaging_limit_tier, true) : <span className="whitespace-normal font-normal text-muted">{t('limit_unknown')}</span> },
               { k: t('status'), v: n.number_status ? (KNOWN_STATUS.includes(n.number_status) ? tc(`st_${n.number_status}` as never) : n.number_status.toLowerCase().replace(/_/g, ' ')) : '—' },
             ].map((m, i) => (
-              <div key={i} className="rounded-xl bg-surface-2 px-3 py-2.5">
+              <div key={i} className="min-w-0 flex-1 basis-auto rounded-xl bg-surface-2 px-2.5 py-2.5">
                 <dt className="text-2xs text-muted">{m.k}</dt>
-                <dd className="mt-1 truncate text-sm font-semibold text-ink first-letter:uppercase">{m.v}</dd>
+                <dd className="mt-1 text-sm font-semibold text-ink first-letter:uppercase">{m.v}</dd>
               </div>
             ))}
           </dl>
@@ -144,9 +152,7 @@ export function HealthCard({ n, canEdit, onChanged }: { n: NumberHealth; canEdit
 
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-line-soft bg-surface-2 px-5 py-3">
         <p className="text-xs text-muted">{n.last_checked_at ? t('checked', { time: fmtRelative(n.last_checked_at) }) : t('never_checked')}</p>
-        {canEdit && (
-          <Button size="sm" variant="ghost" icon={ArrowPathIcon} loading={refresh.isLoading} onClick={() => refresh.mutate()}>{t('check_now')}</Button>
-        )}
+        <Button size="sm" variant="ghost" icon={ArrowPathIcon} loading={refresh.isLoading} onClick={() => refresh.mutate()}>{t('check_now')}</Button>
       </div>
     </Card>
   )

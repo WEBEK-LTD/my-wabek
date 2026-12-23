@@ -4,7 +4,7 @@ import { useMutation, useQuery } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ArrowPathIcon, CheckCircleIcon, ClipboardDocumentIcon, CodeBracketIcon, EyeIcon, EyeSlashIcon, KeyIcon,
+  ArrowPathIcon, CheckCircleIcon, ClipboardDocumentIcon, CodeBracketIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, KeyIcon,
   PaperAirplaneIcon, PhoneIcon, ShieldCheckIcon, CheckIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
@@ -36,6 +36,9 @@ const VERIFY_REASONS: Record<string, Key> = {
 
 const SEND_ERRORS: Record<string, Key> = {
   no_instance: 'err_no_instance',
+  send_failed: 'err_send_failed',
+  internal: 'err_internal',
+  template_failed: 'err_template_failed',
 }
 
 function CodeBlock({ code, label }: { code: string; label: string }) {
@@ -59,6 +62,9 @@ function CodeBlock({ code, label }: { code: string; label: string }) {
     </div>
   )
 }
+
+/** Names the server looks for (lib/otp-template.ts; the first one is the usual setting). */
+const TEMPLATE_NAMES = ['wabek_otp', 'digits', 'otp_verification', 'authentication']
 
 const LANGS = [
   { id: 'curl', label: 'cURL' },
@@ -138,7 +144,9 @@ data = res.json()  # {"valid": True} or {"valid": False, "reason": "..."}`,
   const whmcs = `<?php
 // WHMCS Hook: Send OTP on client login
 add_hook('ClientLogin', 1, function($vars) {
-  $phone  = $vars['client']['phonenumber'];
+  $client = localAPI('GetClientsDetails', ['clientid' => $vars['userid'], 'stats' => false]);
+  $phone  = preg_replace('/\\D/', '', $client['client']['phonenumberformatted'] ?? '');  // +90.5551234567 → 905551234567
+  if ($phone === '') return;
   $apiKey = '${key}';
 
   $ch = curl_init('${appUrl}/api/v1/otp');
@@ -202,7 +210,7 @@ export default function OTPPage() {
   const { can, isPlatformAdmin } = usePermissions()
   const canEdit = can('campaigns', 'edit')
   // The default API key is fetched on demand (owner-only), not from the user object.
-  const { data: defaultKeyData, isLoading: keyLoading } = useQuery<{ api_key: string | null }>('default-api-key',
+  const { data: defaultKeyData, isLoading: keyLoading } = useQuery<{ api_key: string | null; hashed?: boolean; disabled?: boolean }>('default-api-key',
     () => axios.get('/api/settings/default-api-key').then(r => r.data), { retry: false, staleTime: Infinity })
   const apiKey = defaultKeyData?.api_key || null
   // Real server-side OTP settings (OTP_EXPIRY_MINUTES).
@@ -215,6 +223,9 @@ export default function OTPPage() {
   const [otp, setOtp] = useState('')
   const [step, setStep] = useState<Step>('send')
   const [verifyError, setVerifyError] = useState('')
+  const [sendError, setSendError] = useState<{ text: string; noTemplate: boolean } | null>(null)
+  /** The last message to this number could not be delivered. */
+  const [unreachable, setUnreachable] = useState(false)
   const [lang, setLang] = useState('curl')
   const [docTab, setDocTab] = useState('send')
   const [showKey, setShowKey] = useState(false)
@@ -228,15 +239,18 @@ export default function OTPPage() {
   const sendMut = useMutation(
     () => axios.post('/api/v1/otp', { phone, purpose }).then(r => r.data),
     {
-      onSuccess: (data: { otpId: string }) => {
+      onSuccess: (data: { otpId: string; warning?: string }) => {
         setOtpId(data.otpId)
-        setOtp(''); setVerifyError('')
+        setOtp(''); setVerifyError(''); setSendError(null)
         setStep('verify')
         toast.success(t('sent_toast'))
+        setUnreachable(data.warning === 'recipient_unreachable')
       },
       onError: (e: unknown) => {
-        const errCode = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-        toast.error((errCode && SEND_ERRORS[errCode] ? t(SEND_ERRORS[errCode]) : '') || apiError(e, t('send_failed')))
+        const d = (e as { response?: { data?: { code?: string; reason?: string } } })?.response?.data
+        const noTemplate = d?.reason === 'otp_template_missing'
+        const text = noTemplate ? t('err_no_template') : (d?.code && SEND_ERRORS[d.code] ? t(SEND_ERRORS[d.code]) : '') || apiError(e, t('send_failed'))
+        setSendError({ text, noTemplate: noTemplate || d?.code === 'template_failed' })
       },
     },
   )
@@ -291,7 +305,7 @@ export default function OTPPage() {
                 </div>
               )}
               {step === 'send' && canEdit && (
-                <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); if (phone) sendMut.mutate() }}>
+                <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); if (phone) { setSendError(null); sendMut.mutate() } }}>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label={t('phone')} hint={t('phone_hint')} required>
                       <Input dir="ltr" type="tel" icon={PhoneIcon} value={phone} onChange={e => setPhone(e.target.value)} placeholder="+905551234567" />
@@ -300,6 +314,23 @@ export default function OTPPage() {
                       <Select value={purpose} onChange={e => setPurpose(e.target.value)} options={PURPOSES.map(p => ({ value: p.value, label: t(p.label) }))} />
                     </Field>
                   </div>
+                  {sendError && (
+                    <div className="flex items-start gap-3 rounded-card bg-danger-bg p-4 text-sm text-danger" role="alert">
+                      <ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p>{sendError.text}</p>
+                        {sendError.noTemplate && (
+                          <>
+                            <p className="mt-1.5 text-body">{rich(t('template_names'), { names: <code dir="ltr" className="font-mono text-ink">{TEMPLATE_NAMES.join(', ')}</code> })}</p>
+                            <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                              <Link href="/dashboard/template-assistant?category=AUTHENTICATION&name=wabek_otp" className="font-semibold underline">{t('create_template')}</Link>
+                              <Link href="/docs/api/send-otp" className="font-semibold underline">{t('read_guide')}</Link>
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <Button type="submit" icon={PaperAirplaneIcon} loading={sendMut.isLoading} disabled={!phone}>{t('send_btn')}</Button>
                   </div>
@@ -312,6 +343,7 @@ export default function OTPPage() {
                     <CheckCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
                     <p>{rich(t('sent_to'), { phone: <strong dir="ltr">{phone}</strong> })}</p>
                   </div>
+                  {unreachable && <p className="rounded-card bg-warning-bg p-4 text-sm text-warning" role="status">{t('unreachable')}</p>}
                   <Field label={t('otp_id')} hint={t('otp_id_hint')}>
                     <Input dir="ltr" readOnly value={otpId} className="font-mono text-xs text-muted" />
                   </Field>
@@ -352,7 +384,7 @@ export default function OTPPage() {
                     <Button size="icon" variant="secondary" icon={ClipboardDocumentIcon} aria-label={t('copy_key')} onClick={copyKey} />
                   </div>
                 ) : (
-                  <p className="text-sm text-muted">{rich(t('key_owner_only'), { link: <Link href="/dashboard/api-keys" className="text-link hover:text-link-hover">{t('api_keys')}</Link> })}</p>
+                  <p className="text-sm text-muted">{rich(t(defaultKeyData?.disabled ? 'key_disabled' : defaultKeyData?.hashed ? 'key_hashed' : 'key_owner_only'), { link: <Link href="/dashboard/api-keys" className="text-link hover:text-link-hover">{t('api_keys')}</Link> })}</p>
                 )}
                 {apiKey && (
                   <Switch size="sm" className="mt-4" checked={showKey} onChange={setShowKey}
@@ -418,6 +450,7 @@ export default function OTPPage() {
               </>
             ) : (
               <>
+                <p className="text-sm text-body">{rich(t('whmcs_addon'), { link: <Link href="/dashboard/whmcs" className="font-semibold text-link hover:text-link-hover">{t('whmcs_addon_link')}</Link> })}</p>
                 <p className="text-sm text-muted">{rich(t('whmcs_note'), { dir: <code dir="ltr" className="font-mono text-ink">/includes/hooks/</code>, file: <code dir="ltr" className="font-mono text-ink">wabek_otp.php</code> })}</p>
                 <CodeBlock label={t('whmcs_file')} code={code.whmcs} />
               </>

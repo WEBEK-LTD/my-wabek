@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -6,7 +6,7 @@ import { BanknotesIcon, ChevronDownIcon, CurrencyDollarIcon, GiftIcon, ReceiptPe
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import {
-  AreaChart, Button, Card, CardHeader, Donut, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, Skeleton, StatCard, Switch,
+  AreaChart, Button, Card, CardHeader, Donut, EmptyState, Field, Input, Modal, NumberInput, PageHeader, ProgressBar, Select, Skeleton, StatCard, Switch,
   Table, TBody, TD, TH, THead, TR, cn,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
@@ -20,7 +20,7 @@ import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 interface Row { key: string; messages: number; billable: number; amount: number }
 interface CostsResp {
   access: NhAccess; locked?: boolean; not_migrated?: boolean
-  period: { start: string; end: string; timezone: string }
+  period: { start: string; end: string; timezone: string; month?: string; current?: boolean; this_month?: string }
   total: number; messages: number; billable: number
   budget: { amount: number | null; block: boolean; alert_pct: number; capped: boolean; remaining: number | null; pct: number | null }
   by_category: Row[]; by_market: Row[]
@@ -36,28 +36,33 @@ const CAT_COLOR: Record<string, string> = { marketing: '#12B5BE', utility: '#8BE
 function BudgetModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
-  const { data } = useQuery<{ settings: { monthly_budget: number | null; budget_block: boolean; budget_alert_pct: number } }>('nh-settings', () => axios.get('/api/number-health/settings').then(r => r.data), { enabled: open })
+  const { data, isError, isFetchedAfterMount, refetch } = useQuery<{ settings: { monthly_budget: number | null; budget_block: boolean; budget_alert_pct: number } }>('nh-settings', () => axios.get('/api/number-health/settings').then(r => r.data), { enabled: open, refetchOnMount: 'always' })
   const [amount, setAmount] = useState('')
   const [block, setBlock] = useState(true)
   const [alertPct, setAlertPct] = useState(80)
+  // Filled once: a later refresh must not undo what was typed here.
+  const [ready, setReady] = useState(false)
+  const filled = useRef(false)
   useEffect(() => {
-    if (!data?.settings) return
+    if (!data?.settings || !isFetchedAfterMount || filled.current) return
+    filled.current = true; setReady(true)
     setAmount(data.settings.monthly_budget === null ? '' : String(data.settings.monthly_budget))
     setBlock(data.settings.budget_block); setAlertPct(data.settings.budget_alert_pct)
-  }, [data])
+  }, [data, isFetchedAfterMount])
+  const limit = Math.max(0, Number(amount) || 0) || null
   const save = useMutation(() => axios.put('/api/number-health/settings', {
-    monthly_budget: amount.trim() === '' ? null : Math.max(0, Number(amount) || 0), budget_block: block, budget_alert_pct: alertPct,
+    monthly_budget: limit, no_budget: limit === null, budget_block: block, budget_alert_pct: alertPct,
   }), { onSuccess: () => { toast.success(t('budget_saved')); onSaved(); onClose() }, onError: () => { toast.error(tc('save_failed')) } })
   return (
     <Modal open={open} onClose={onClose} title={t('budget_title')} description={t('budget_desc')} icon={WalletIcon}
-      footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={save.isLoading} onClick={() => save.mutate()}>{tc('save')}</Button></>}>
-      <div className="flex flex-col gap-5">
+      footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button loading={save.isLoading} disabled={!ready} onClick={() => save.mutate()}>{tc('save')}</Button></>}>
+      {!ready ? (isError ? <LoadError size="sm" onRetry={() => refetch()} /> : <Skeleton lines={4} />) : <div className="flex flex-col gap-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('budget_amount')} hint={t('budget_none_hint')}><Input type="number" min={0} step="1" inputMode="decimal" dir="ltr" startAdornment="$" value={amount} onChange={e => setAmount(e.target.value)} /></Field>
-          <Field label={t('budget_alert')}><Input type="number" min={10} max={100} endAdornment="%" value={alertPct} onChange={e => setAlertPct(Math.max(10, Math.min(100, parseInt(e.target.value || '0', 10) || 0)))} /></Field>
+          <Field label={t('budget_alert')}><NumberInput min={10} max={100} endAdornment="%" value={alertPct} onChange={v => setAlertPct(Math.round(v))} /></Field>
         </div>
         <Switch checked={block} onChange={setBlock} label={t('budget_block')} description={t('budget_block_desc')} />
-      </div>
+      </div>}
     </Modal>
   )
 }
@@ -74,17 +79,21 @@ export default function MessagingCostsPage() {
   const { data, isLoading, isError, refetch } = useQuery<CostsResp>(['messaging-costs', month], () => axios.get(`/api/messaging-costs${month ? `?month=${month}` : ''}`).then(r => r.data), { keepPreviousData: true })
   const { data: rates } = useQuery<{ rates: Rate[] }>('messaging-rates', () => axios.get('/api/messaging-costs/rates').then(r => r.data), { enabled: showRates })
 
+  const thisMonth = data?.period?.this_month
   const months = useMemo(() => {
     const out: Array<{ value: string; label: string }> = [{ value: '', label: t('this_month') }]
-    const d = new Date()
+    // The months of the account's time zone.
+    const [y, m] = (thisMonth || new Date().toISOString()).split('-').map(Number)
     for (let i = 1; i <= 6; i++) {
-      const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 15))
+      const x = new Date(Date.UTC(y, m - 1 - i, 15))
       let label = `${x.getUTCFullYear()}-${x.getUTCMonth() + 1}`
       try { label = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(x) } catch { /* plain */ }
       out.push({ value: `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}`, label })
     }
     return out
-  }, [locale, t])
+  }, [locale, t, thisMonth])
+
+  const monthName = (value: string) => months.find(x => x.value === value)?.label || value
 
   const rateRows = useMemo(() => {
     const by = new Map<string, Record<string, number>>()
@@ -93,7 +102,9 @@ export default function MessagingCostsPage() {
   }, [rates, market, locale])
 
   const locked = data?.locked
-  const b = data?.budget
+  // The budget is for the current month; a past one only shows what was spent.
+  const past = data?.period?.current === false
+  const b = past ? undefined : data?.budget
   const free = data ? data.messages - data.billable : 0
 
   return (
@@ -116,9 +127,9 @@ export default function MessagingCostsPage() {
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)]">
                 <Card variant="deep" padding="lg" className="flex flex-col justify-between gap-5">
                   <div>
-                    <p className="text-sm text-deep-muted">{t('spent')}</p>
+                    <p className="text-sm text-deep-muted">{past ? t('spent_in', { month: monthName(data.period.month || month) }) : t('spent')}</p>
                     <p className="mt-1 text-4xl font-bold tabular text-deep-ink"><bdi dir="ltr">{money(data.total)}</bdi></p>
-                    <p className="mt-1 text-sm text-deep-muted">{b?.amount ? t('spent_of', { budget: money(b.amount) }) : t('no_budget')}</p>
+                    {!past && <p className="mt-1 text-sm text-deep-muted">{b?.amount ? t('spent_of', { budget: money(b.amount) }) : t('no_budget')}</p>}
                   </div>
                   {b?.amount ? (
                     <div>
@@ -128,7 +139,7 @@ export default function MessagingCostsPage() {
                         <span>{b.block ? t('blocking') : t('not_blocking')}</span>
                       </div>
                     </div>
-                  ) : canEdit ? (
+                  ) : canEdit && !past ? (
                     <Button variant="on-deep" size="sm" icon={WalletIcon} className="self-start" onClick={() => setBudgetOpen(true)}>{t('set_budget')}</Button>
                   ) : null}
                 </Card>

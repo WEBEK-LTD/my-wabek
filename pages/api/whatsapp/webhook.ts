@@ -279,7 +279,13 @@ async function handleStatus(status: WebhookStatus, instances: Map<string, Resolv
   const msgRow = msgRows?.[0]
 
   console.log(`[webhook status] phone=${maskPhone(recipientPhone)} msgId=${logId(status.messageId)} status=${status.status} campaign_id=${msgRow?.campaign_id || 'none'} found=${!!msgRow} error_code=${errorCode || 'none'}`)
-  if (!msgRow) return
+  if (!msgRow) {
+    // A one-time code has no message row: its reports are kept with the code.
+    await (await import('@/lib/otp-delivery')).recordCodeStatus(db, {
+      userId: instance.user_id, instanceIds: resolved.ids, messageId: status.messageId, status: status.status, error: { code: errorCode, message: errorMsg },
+    })
+    return
+  }
 
   // Forward-only, compare-and-set on the current status: a late 'delivered'
   // never overwrites 'read', a Meta retry of the same receipt changes nothing
