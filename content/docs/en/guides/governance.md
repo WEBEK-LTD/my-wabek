@@ -87,4 +87,4 @@ One login can manage several client accounts. Each workspace stays a separate ac
 2. The client opens the link (or **Invitations for you** on the same page), chooses what the agency may do — full access, day-to-day work or view only — and accepts.
 3. The agency switches into the client's workspace from the top bar. Inside it they work like a team member with that access; billing and the team stay the client's.
 
-Every switch is in both audit trails. The client can change the access level or remove it at any time, which ends the agency's sessions there. If the client requires two-step verification or uses an IP allow-list, those rules apply to the agency too.
+Every switch is in both audit trails. The client can change the access level or remove it at any time, which ends the agency's sessions there. Removing the agency or giving it less access also revokes the API keys it created in the workspace. If the client requires two-step verification or uses an IP allow-list, those rules apply to the agency too.

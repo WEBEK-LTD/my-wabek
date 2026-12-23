@@ -100,7 +100,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (member.user_id && updates.status === 'suspended') {
       // Access stops immediately: requireAuth only maps active memberships,
-      // and outstanding tokens are revoked.
+      // and outstanding tokens are revoked. API keys the member created are
+      // refused until they are active again (lib/api-key-auth.ts lookupApiKey).
       await bumpTokenVersion(member.user_id)
     }
     if (member.user_id && updates.status === 'active') {

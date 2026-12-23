@@ -88,6 +88,39 @@ test('a suspended account: its team gets the owner\'s answer on every request an
   for (const method of ['password', 'sso'] as const) assert.deepEqual(await signInGuard(req(null), m as never, method), { status: 403, body: SUSPENDED })
 })
 
+test('API keys rest while the member who made them is suspended', async () => {
+  const o = user()
+  const { m, link } = member(o)
+  const [own, theirs] = [apiKey(o, o), apiKey(o, m)]
+  link.status = 'suspended'
+  assert.deepEqual([await worksWithKey(own.key), await worksWithKey(theirs.key)], [true, false])
+  link.status = 'active'
+  assert.equal(await worksWithKey(theirs.key), true)
+  o.is_active = false
+  assert.deepEqual([await worksWithKey(own.key), await worksWithKey(theirs.key)], [false, false])
+})
+
+test('an agency\'s API keys end with its access; the client\'s own stay', async () => {
+  const ws = await import('../../lib/governance/workspaces')
+  const [agency, client] = [user(), user()]
+  const own = apiKey(client, client)
+  const link = agencyLink(agency, client, 'agent')
+  const first = apiKey(client, agency)
+  await ws.setLinkRole(String(client.id), String(link.id), 'admin')
+  assert.equal(await worksWithKey(first.key), true, 'more access')
+  await ws.setLinkRole(String(client.id), String(link.id), 'viewer')
+  assert.equal(await worksWithKey(first.key), false, 'less access')
+  const second = apiKey(client, agency)
+  const invite = { id: randomUUID(), agency_id: agency.id, client_id: null, invite_email: client.email, status: 'pending', role: 'viewer' }
+  tables.workspace_links.push(invite)
+  await ws.acceptInvite(String(client.id), { id: invite.id }, 'admin')
+  assert.equal(await worksWithKey(second.key), false, 'link replaced')
+  const third = apiKey(client, agency)
+  await ws.endLink(String(client.id), invite.id)
+  assert.equal(await worksWithKey(third.key), false, 'access ended')
+  assert.equal(await worksWithKey(own.key), true)
+})
+
 test('notifications end with the session, the person or the account they belong to', async () => {
   const o = user()
   const { m } = member(o)

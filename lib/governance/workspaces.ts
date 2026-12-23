@@ -16,9 +16,11 @@ import { forgetWorkspaceAccess, workspaceAccess } from './guard'
 import { govSettings } from './settings'
 import { revokeSessions } from './sessions'
 import { movePushTokens } from '../push-tokens'
+import { revokeMemberCreatedKeys } from '../api-key-auth'
 import { sendGovEmail, appUrl } from './emails'
 
 export const INVITE_DAYS = 14
+/** Most access first. */
 export const WS_ROLES = ['admin', 'agent', 'viewer'] as const
 export type WsRole = (typeof WS_ROLES)[number]
 
@@ -154,9 +156,10 @@ export async function acceptInvite(clientId: string, ref: { token?: string; id?:
     throw new WsError(403, 'invite_other_email', 'This invitation was sent to another email address')
   }
   if (found.row.agency_id === clientId) throw new WsError(400, 'self_invite', 'You cannot link your own account')
-  // An earlier active link between the same two accounts is replaced.
-  await db.from('workspace_links').update({ status: 'revoked', revoked_at: new Date().toISOString(), revoked_by: clientId })
-    .eq('agency_id', String(found.row.agency_id)).eq('client_id', clientId).eq('status', 'active')
+  // An earlier active link between the same two accounts is replaced; the API keys made under it end with it.
+  const { data: replaced } = await db.from('workspace_links').update({ status: 'revoked', revoked_at: new Date().toISOString(), revoked_by: clientId })
+    .eq('agency_id', String(found.row.agency_id)).eq('client_id', clientId).eq('status', 'active').select('id')
+  if (replaced?.length) await revokeMemberCreatedKeys(clientId, String(found.row.agency_id))
   const { data, error } = await db.from('workspace_links').update({
     client_id: clientId, status: 'active', role: (WS_ROLES as readonly string[]).includes(role) ? role : 'viewer',
     accepted_at: new Date().toISOString(), invite_token_hash: null,
@@ -178,16 +181,22 @@ export async function endLink(home: string, id: string): Promise<Record<string, 
   const status = row.status === 'pending' && row.agency_id !== home ? 'declined' : 'revoked'
   await db.from('workspace_links').update({ status, revoked_at: new Date().toISOString(), revoked_by: home, invite_token_hash: null }).eq('id', id)
   if (row.client_id) forgetWorkspaceAccess(String(row.agency_id), String(row.client_id))
+  // The API keys and Wix links the agency made in the client's account stop with its access.
+  if (row.status === 'active') await revokeMemberCreatedKeys(String(row.client_id), String(row.agency_id))
   return row
 }
 
-/** The client changes the access level of an agency. */
+/** The client changes the access level of an agency. Less access also ends the API keys it made. */
 export async function setLinkRole(clientId: string, id: string, role: WsRole): Promise<void> {
   if (!(WS_ROLES as readonly string[]).includes(role)) throw new WsError(400, 'invalid_role', 'Invalid role')
-  const { data, error } = await supabaseAdmin().from('workspace_links').update({ role }).eq('id', id).eq('client_id', clientId).eq('status', 'active').select('agency_id')
+  const db = supabaseAdmin()
+  const { data: before } = await db.from('workspace_links').select('role').eq('id', id).eq('client_id', clientId).eq('status', 'active').maybeSingle()
+  const { data, error } = await db.from('workspace_links').update({ role }).eq('id', id).eq('client_id', clientId).eq('status', 'active').select('agency_id')
   if (error) throw error
   if (!data?.length) throw new WsError(404, 'not_found', 'Not found')
-  forgetWorkspaceAccess(String((data[0] as { agency_id: string }).agency_id), clientId)
+  const agencyId = String((data[0] as { agency_id: string }).agency_id)
+  forgetWorkspaceAccess(agencyId, clientId)
+  if (WS_ROLES.indexOf(role) > WS_ROLES.indexOf(before?.role as WsRole)) await revokeMemberCreatedKeys(clientId, agencyId)
 }
 
 /**

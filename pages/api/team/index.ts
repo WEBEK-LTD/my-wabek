@@ -74,6 +74,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    // API keys that stop while their creator is suspended (named in the suspend dialog, which only the owner has).
+    const keyCount: Record<string, number> = {}
+    if (isOwner && memberIds.length > 0) {
+      const { data: keys } = await db.from('api_keys').select('created_by')
+        .eq('user_id', user.userId).eq('is_active', true).in('created_by', memberIds)
+      for (const k of keys || []) keyCount[k.created_by] = (keyCount[k.created_by] || 0) + 1
+    }
+
     // Get owner's instances for the inbox permissions UI
     const { data: instances } = await db.from('whatsapp_instances')
       .select('id, phone_number, display_name, status')
@@ -83,6 +91,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const enriched = members.map(m => ({
       ...m,
       allowed_instances: m.user_id ? (permsMap[m.user_id] || []) : m.pending_instances,
+      ...(isOwner ? { api_keys: keyCount[m.user_id] || 0 } : {}),
     }))
 
     // Plan seats (team members, owner not counted) for the invite button / counter.

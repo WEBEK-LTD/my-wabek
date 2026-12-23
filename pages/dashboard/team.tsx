@@ -49,7 +49,7 @@ const ROLE_CAPS = [
 const RANGES = ['1d', '7d', '30d']
 
 export default function TeamPage() {
-  const { t, fmtDate } = useT(messages)
+  const { t, fmtDate, fmtNumber } = useT(messages)
   const qc = useQueryClient()
   const { user } = useAuthStore()
   const isOwner = !user?.sub_account_of  // owner has no parent account
@@ -389,7 +389,7 @@ export default function TeamPage() {
         loading={updateMut.isLoading}
         title={toSuspend?.status === 'suspended' ? t('suspendTitle') : t('reactivateTitle')}
         description={toSuspend?.status === 'suspended'
-          ? t('suspendDesc')
+          ? [t('suspendDesc'), toSuspend.member.api_keys > 0 && t(toSuspend.member.api_keys === 1 ? 'suspendKeysOne' : 'suspendKeysMany', { n: fmtNumber(toSuspend.member.api_keys) })].filter(Boolean).join(' ')
           : t('reactivateDesc')}
         confirmLabel={toSuspend?.status === 'suspended' ? t('suspendConfirm') : t('reactivateConfirm')}
       />

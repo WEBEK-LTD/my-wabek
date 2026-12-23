@@ -50,7 +50,7 @@ Roles are enforced by the server, not only hidden in the interface. A blocked ch
 
 These actions are available only to the account owner, whatever the member's role:
 
-- Creating, viewing and revoking API keys.
+- Seeing, replacing or disabling the default API key.
 - Managing sub-accounts.
 - Reseller program and payout settings.
 
@@ -78,6 +78,8 @@ If you select none, the member can access **all** inboxes.
 
 Reviews are written in the language you use WABEK in. The suggested reply is in the customer's language.
 
-## Removing a member
+## Suspending or removing a member
 
-Delete the member from the list. They lose access to your account immediately.
+**Suspend member** signs the member out immediately. Until you reactivate them they cannot sign in, their phone gets no notifications, and the API keys they created do not work. The confirmation tells you how many keys that is.
+
+To remove a member, delete them from the list. They lose access to your account immediately, and the API keys they created are revoked.
