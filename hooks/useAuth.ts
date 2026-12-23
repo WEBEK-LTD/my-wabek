@@ -52,6 +52,10 @@ export function useAuth({ required = true, adminOnly = false } = {}) {
 
   useEffect(() => {
     if (!checked || !router.isReady) return
+    if (useAuthStore.getState().maintenance) { // shown by the dashboard, not a reason to sign in again
+      if (adminOnly) router.replace('/dashboard')
+      return
+    }
     if (required && !user) {
       router.replace(`/auth/login?redirect=${encodeURIComponent(router.asPath)}`)
       return

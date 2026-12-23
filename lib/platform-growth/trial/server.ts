@@ -21,6 +21,7 @@ import {
   sanitizeTrialSettings, trialEligibility, trialOutcome,
   type LimitedKind, type ResellerTrialMode, type TrialSettings,
 } from './core'
+import { planCodeOf, planRefs } from '@/lib/plan-codes'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -52,8 +53,8 @@ export async function activePlans(db: DB): Promise<Row[]> {
 }
 
 async function freePlanIds(db: DB): Promise<Set<string>> {
-  const { data } = await db.from('plans').select('id').ilike('name', 'free')
-  return new Set((data || []).map((p: Row) => String(p.id)))
+  const plans = await planRefs(db).catch(() => [])
+  return new Set(plans.filter(p => planCodeOf(p) === 'free').map(p => String(p.id)))
 }
 
 /* ── Reseller choice ──────────────────────────────────────────────────────── */

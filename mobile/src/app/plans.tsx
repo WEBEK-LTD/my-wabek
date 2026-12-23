@@ -22,7 +22,7 @@ type Status = {
   cycle: 'monthly' | 'yearly' | null
   renews: boolean
   expires_at: string | null
-  plan: { id: string; name: string } | null
+  plan: { id: string; name: string; code?: string | null } | null
   plans: { key: 'starter' | 'pro' | 'business'; name: string; max_messages_month: number; max_instances: number; max_team_members: number }[]
   android?: { configured: boolean; account_id: string | null; current_product_id: string | null; manage_url: string }
 }
@@ -62,7 +62,7 @@ export default function Plans() {
   }, [])
 
   const offerFor = (key: string) => (products || []).find(o => o.plan === key && o.cycle === cycle)
-  const currentKey = s?.plan ? s.plan.name.toLowerCase() : null
+  const currentKey = s?.plan ? s.plan.code || s.plan.name.toLowerCase() : null
   const android = storePlatform === 'android'
   // Where the live plan is billed; older servers only send `source`.
   const billing = s?.billing_source || (s?.source === 'apple' ? 'apple' : s?.source === 'web' ? 'web' : s?.source === 'other' ? 'manual' : 'none')

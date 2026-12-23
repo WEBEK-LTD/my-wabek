@@ -2,6 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { monthStartInTz } from './tz-dates'
+import { pickPlan, planRefs } from './plan-codes'
+import { BUILTIN_FREE_PLAN } from './plan-fields'
 
 // ── Rate Limiter ──────────────────────────────────────────────────────────────
 // Serverless-safe: Upstash Redis REST (if configured) → Supabase
@@ -426,22 +428,18 @@ export async function checkPlanLimit(
     // users with no plan_id (e.g. before any purchase webhook) had NO
     // campaign limit at all.
     if (!planId || expired) {
-      const { data: freePlans, error: freeErr } = await db.from('plans').select('id').ilike('name', 'free').order('id')
-      if (freeErr) throw freeErr
-      const freePlan = freePlans?.[0]
-      if (!freePlan) return ALLOW() // no Free plan configured → don't block
-      planId = freePlan.id
+      planId = null
     }
 
     // 2. Get plan
-    const { data: plan, error: planErr } = await db
-      .from('plans')
-      .select('*')
-      .eq('id', planId)
-      .maybeSingle()
-    if (planErr) throw planErr
+    let plan: Record<string, unknown> | null
+    if (planId) {
+      const { data, error: planErr } = await db.from('plans').select('*').eq('id', planId).maybeSingle()
+      if (planErr) throw planErr
+      plan = data
+    } else plan = await getFreePlan(db)
 
-    // Plan not found → allow
+    // No plans at all → allow
     if (!plan) return ALLOW()
 
     // 3. Parse limit value — always convert to integer
@@ -616,11 +614,8 @@ async function checkOwnPlanFeature(userId: string, feature: PlanFeature): Promis
     const expired = isPlanExpired(user)
 
     if (!planId || expired) {
-      const { data: freePlans, error: freeErr } = await db.from('plans').select('id').ilike('name', 'free').order('id')
-      if (freeErr) throw freeErr
-      const freePlan = freePlans?.[0]
-      if (!freePlan) return true // no Free plan configured → don't block
-      planId = freePlan.id
+      const free = await getFreePlan(db)
+      return !free || free[feature] !== false
     }
 
     const { data: plan, error: planErr } = await db.from('plans').select(feature).eq('id', planId).maybeSingle()
@@ -637,8 +632,8 @@ async function checkOwnPlanFeature(userId: string, feature: PlanFeature): Promis
 /**
  * The plan whose limits apply to `userId` (a sub-account: its owner's). No
  * plan, an expired plan or a plan id that no longer exists → the Free plan,
- * like checkPlanLimit / checkPlanFeature. null only when no Free plan is
- * configured. Throws on database errors (callers that enforce a limit must
+ * like checkPlanLimit / checkPlanFeature. null only when there are no plans
+ * at all. Throws on database errors (callers that enforce a limit must
  * fail closed).
  */
 export async function getUserPlanOrThrow(userId: string): Promise<Record<string, unknown> | null> {
@@ -653,9 +648,21 @@ export async function getUserPlanOrThrow(userId: string): Promise<Record<string,
     if (planErr) throw planErr
     if (plan) return plan
   }
-  const { data: freePlans, error: freeErr } = await db.from('plans').select('*').ilike('name', 'free').order('id').limit(1)
-  if (freeErr) throw freeErr
-  return freePlans?.[0] || null
+  return getFreePlan(db)
+}
+
+/**
+ * The Free plan (whatever the admin calls it). Not there → small built-in
+ * limits; null only when there are no plans at all. Throws on database errors.
+ */
+export async function getFreePlan(db: ReturnType<typeof supabaseAdmin>): Promise<Record<string, unknown> | null> {
+  const refs = await planRefs(db)
+  if (!refs.length) return null
+  const free = pickPlan(refs, 'free')
+  if (!free) return BUILTIN_FREE_PLAN
+  const { data, error } = await db.from('plans').select('*').eq('id', free.id).maybeSingle()
+  if (error) throw error
+  return data || BUILTIN_FREE_PLAN
 }
 
 /** getUserPlanOrThrow, but null on errors too (display / best-effort use). */

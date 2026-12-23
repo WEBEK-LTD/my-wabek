@@ -33,6 +33,7 @@ import {
 } from './AppShell'
 import { WorkspaceSwitcher } from '@/components/governance/WorkspaceSwitcher'
 import { ImpersonationBannerSlot } from '@/components/governance/ImpersonationBanner'
+import MaintenanceScreen from './MaintenanceScreen'
 
 export interface DashboardLayoutProps {
   children: React.ReactNode
@@ -84,7 +85,7 @@ interface NotificationRow {
 }
 
 export default function DashboardLayout({ children, title: rawTitle, titleKey, bleed, hideSubnav }: DashboardLayoutProps) {
-  const { user, logout, setUser } = useAuthStore()
+  const { user, logout, setUser, maintenance } = useAuthStore()
   const router = useRouter()
   const { t, lang, dir } = useTranslation()
   const titleProp = titleKey ? t(titleKey) : rawTitle
@@ -277,6 +278,8 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
       <Link href="/dashboard/billing" className="font-semibold text-inherit underline-offset-4 hover:text-inherit hover:underline">{t('shell_renew')}</Link>
     </div>
   ) : null
+
+  if (maintenance) return <MaintenanceScreen dir={dir} onSignOut={() => { logout() }} />
 
   if (!ready) {
     return (

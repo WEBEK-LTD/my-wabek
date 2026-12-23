@@ -14,6 +14,7 @@
 // daily cron (lib/billing/manual-reminders.ts).
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { LIVE_SUB_STATUSES, upsertSubscriptionRow } from '../stripe'
+import { planCodeOf } from '@/lib/plan-codes'
 
 type DB = SupabaseClient
 
@@ -84,13 +85,13 @@ export function defaultPeriodEnd(cycle: 'monthly' | 'yearly', from = new Date())
 export async function activateManualPlan(db: DB, input: ManualActivationInput, adminId: string): Promise<{ payment_id: string | null; plan_name: string }> {
   const [{ data: user }, { data: plan }, { data: live }] = await Promise.all([
     db.from('users').select('id, wix_instance_id, sub_account_of').eq('id', input.user_id).maybeSingle(),
-    db.from('plans').select('id, name, price_monthly').eq('id', input.plan_id).maybeSingle(),
+    db.from('plans').select('*').eq('id', input.plan_id).maybeSingle(),
     db.from('subscriptions').select('stripe_subscription_id, status')
       .eq('user_id', input.user_id).not('stripe_subscription_id', 'is', null).in('status', [...LIVE_SUB_STATUSES]).limit(1),
   ])
   if (!user) throw new ManualActivationError('User not found', 404, 'not_found')
   if (!plan) throw new ManualActivationError('Plan not found', 400, 'plan_not_found')
-  if (!(Number((plan as { price_monthly?: number }).price_monthly) > 0) && String((plan as { name: string }).name).toLowerCase() === 'free') {
+  if (!(Number((plan as { price_monthly?: number }).price_monthly) > 0) && planCodeOf(plan) === 'free') {
     throw new ManualActivationError('Choose a paid plan', 400, 'plan_required')
   }
   if ((user as { sub_account_of?: string | null }).sub_account_of) {

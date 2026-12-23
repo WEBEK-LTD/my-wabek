@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { getUserPlan } from '@/lib/middleware'
+import { getFreePlan, getUserPlan } from '@/lib/middleware'
 import { v4 as uuidv4 } from 'uuid'
 import crypto from 'crypto'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
@@ -20,12 +20,8 @@ type DB = ReturnType<typeof supabaseAdmin>
  * PLAN_LIMIT_ZERO=none).
  */
 async function teamInviteLimit(db: DB, ownerId: string): Promise<{ seats: number; invites: number }> {
-  let plan = await getUserPlan(ownerId)
-  if (!plan) {
-    const { data: free } = await db.from('plans').select('*').ilike('name', 'free').order('id').limit(1)
-    plan = free?.[0] || null
-  }
-  if (!plan) return { seats: -1, invites: -1 } // no Free plan configured → don't block
+  const plan = await getUserPlan(ownerId) || await getFreePlan(db)
+  if (!plan) return { seats: -1, invites: -1 } // no plans at all → don't block
   const n = parseInt(String(plan.max_team_members ?? 1), 10)
   if (!Number.isFinite(n) || n < 0) return { seats: -1, invites: -1 }
   if (n === 0) return process.env.PLAN_LIMIT_ZERO === 'none' ? { seats: 0, invites: 0 } : { seats: -1, invites: -1 }

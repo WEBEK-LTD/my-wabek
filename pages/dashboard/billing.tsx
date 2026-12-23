@@ -17,6 +17,7 @@ import { HowToUpgradePanel, RequestPlanDialog } from '@/components/billing/HowTo
 import { googleManageUrl } from '@/lib/store-iap/products'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/billing'
+import { planCodeOf } from '@/lib/plan-codes'
 
 export default function BillingPage() {
   const { t, fmtDate } = useT(messages)
@@ -286,7 +287,7 @@ export default function BillingPage() {
                 plan={plan}
                 cycle={cycle}
                 isCurrent={currentPlanId === plan.id}
-                isPopular={plan.sort_order === 1 || plan.name?.toLowerCase() === 'pro'}
+                isPopular={plan.sort_order === 1 || planCodeOf(plan) === 'pro'}
                 hasSub={!!sub}
                 readOnly={isMember || isApple || isGoogle}
                 requestOnly={checkoutOff}

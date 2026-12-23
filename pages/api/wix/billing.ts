@@ -2,17 +2,18 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { verifyWixWebhook, parseMaybeJson, reactivateWixInstallation } from '@/lib/wix-auth'
 import { readRawBody } from '@/lib/raw-body'
+import { pickPlan, planByCode, planRefs, type PlanCode } from '@/lib/plan-codes'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
 export const config = { api: { bodyParser: false } }
 
-// Map Wix vendorProductId → WABEK plan name
+// Map Wix vendorProductId → WABEK plan code
 const WIX_PLAN_MAP: Record<string, string> = {
-  'basic':    'Free',
-  'starter':  'Starter',
-  'pro':      'Pro',
-  'business': 'Business',
+  'basic':    'free',
+  'starter':  'starter',
+  'pro':      'pro',
+  'business': 'business',
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -86,12 +87,7 @@ async function processBillingEvent(req: NextApiRequest, root: Record<string, any
     if (event === 'plan_purchased' || event === 'plan_upgraded') {
       // Find matching WABEK plan
       const wabPlanName = WIX_PLAN_MAP[vendorProductId] || vendorProductId
-      const { data: plans } = await db
-        .from('plans')
-        .select('id, name')
-        .ilike('name', wabPlanName)
-        .limit(1)
-      const plan = plans?.[0]
+      const plan = await wixPlan(db, wabPlanName)
 
       if (plan) {
         // Assign plan to user
@@ -129,12 +125,7 @@ async function processBillingEvent(req: NextApiRequest, root: Record<string, any
       await reactivateWixInstallation(instanceId)
 
       // Assign free plan on install
-      const { data: freePlan } = await db
-        .from('plans')
-        .select('id')
-        .ilike('name', 'Free')
-        .limit(1)
-        .maybeSingle()
+      const freePlan = await planByCode(db, 'free')
 
       if (freePlan) {
         await db.from('users').update({
@@ -150,17 +141,20 @@ async function processBillingEvent(req: NextApiRequest, root: Record<string, any
   }
 }
 
+/** The WABEK plan sold on Wix under this code, or else one with exactly this name. */
+async function wixPlan(db: DB, name: string) {
+  const want = name.trim().toLowerCase()
+  if (!want) return null
+  const plans = await planRefs(db)
+  return pickPlan(plans, want as PlanCode) || plans.find(p => p.name.trim().toLowerCase() === want) || null
+}
+
 const planSourceKey = (userId: string) => `wix_plan_source_${userId}`
 
 /** plan_cancelled semantics: back to the Free plan, no expiry. */
 async function endWixPlan(db: DB, userId: string): Promise<void> {
   // Downgrade to Free
-  const { data: freePlan } = await db
-    .from('plans')
-    .select('id')
-    .ilike('name', 'Free')
-    .limit(1)
-    .maybeSingle()
+  const freePlan = await planByCode(db, 'free')
 
   if (freePlan) {
     await db.from('users').update({
@@ -194,8 +188,7 @@ async function planCameFromWix(db: DB, userId: string, instanceId: string): Prom
   if (!last) return false
   const name = WIX_PLAN_MAP[String(last.vendorProductId || '')] || String(last.vendorProductId || '')
   if (!name) return false
-  const { data: plans } = await db.from('plans').select('id').ilike('name', name).limit(1)
-  if (plans?.[0]?.id !== user.plan_id) return false
+  if ((await wixPlan(db, name))?.id !== user.plan_id) return false
   const { data: liveSub } = await db.from('subscriptions').select('id')
     .eq('user_id', userId).not('stripe_subscription_id', 'is', null)
     .in('status', ['active', 'trialing', 'past_due']).limit(1).maybeSingle()

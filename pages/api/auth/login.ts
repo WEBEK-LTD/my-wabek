@@ -5,6 +5,8 @@ import { ACCOUNT_SUSPENDED_ERROR, comparePassword } from '@/lib/auth'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
 import { getSetting } from '@/lib/settings'
 import { completeSignIn, maskEmail, requireSecondFactor, sendVerificationCode } from '@/lib/auth-flows'
+import { maintenanceError, maintenanceOn } from '@/lib/maintenance'
+import { pickLang } from '@/lib/impersonation/policy'
 
 const schema = z.object({
   email: z.string().email().max(254),
@@ -79,6 +81,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Password is correct — only now reveal account state.
     if (user.is_active === false) return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
+
+    if (user.role !== 'admin' && await maintenanceOn()) return res.status(503).json(maintenanceError(pickLang(req.cookies?.wabek_lang, req.headers['accept-language'])))
 
     await db.from('users').update({ failed_login_attempts: 0, locked_until: null }).eq('id', user.id)
 

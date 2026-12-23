@@ -13,6 +13,7 @@ import type { AdminPlanRef, AdminUser, AdminUserDetail, UserUpdateBody } from '.
 import { ManualActivationModal } from './ManualActivation'
 import messages from '@/locales/admin/user-drawer'
 import impMessages from '@/locales/admin/impersonation'
+import { planCodeOf } from '@/lib/plan-codes'
 
 interface Props {
   user: AdminUser | null
@@ -66,7 +67,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   const expiryChanged = expiry !== dayOnly(user.plan_expires_at)
   const roleChanged = role !== (user.role === 'admin' ? 'admin' : 'user')
   // Owners always have a plan: "no plan" is the Free plan (DB trigger, migration 044).
-  const freePlan = plans.find(p => String(p.name).trim().toLowerCase() === 'free')
+  const freePlan = plans.find(p => planCodeOf(p) === 'free')
   const planOptions = [
     ...(freePlan ? [] : [{ value: '', label: t('noPlanFree') }]),
     ...plans.map(p => ({ value: p.id, label: `${p.name} — $${p.price_monthly ?? 0}${t('mo')}` })),

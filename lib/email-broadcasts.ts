@@ -7,6 +7,7 @@ import { supabaseAdmin } from './supabase'
 import { emailTemplate, sendEmail } from './email'
 import { escapeHtml, getJwtSecret, safeEqual } from './security'
 import { getSetting } from './settings'
+import { planCodeOf, planRefs } from './plan-codes'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -223,7 +224,7 @@ export function unsubscribeUrl(userId: string, lang: BroadcastLang): string | nu
 
 export const SEGMENTS = ['all', 'paying', 'trial', 'expiring', 'expired'] as const
 export type Segment = (typeof SEGMENTS)[number]
-export const SOURCES = ['any', 'stripe', 'apple'] as const
+export const SOURCES = ['any', 'stripe', 'apple', 'google', 'reseller', 'manual'] as const
 export type PaySource = (typeof SOURCES)[number]
 export const AUDIENCE_LANGS = ['en', 'ar', 'fr', 'tr'] as const
 
@@ -234,13 +235,13 @@ export const AUDIENCE_LANGS = ['en', 'ar', 'fr', 'tr'] as const
  * unless include_team_members is true. Emails are de-duplicated.
  */
 export interface Audience {
-  /** all = every active account · paying = active/past_due subscription with a billing id ·
-   *  trial = trialing subscription or no plan with a running trial · expiring = plan ends within N days ·
-   *  expired = plan_expires_at in the past */
+  /** all = every active account · paying = active/past_due subscription, billed by a store, Stripe, a reseller or support ·
+   *  trial = running platform trial or trialing subscription · expiring = plan ends within N days and does not renew by itself ·
+   *  expired = back on Free after a paid plan or trial (users.plan_ended_at, migration 500) */
   segment: Segment
   source: PaySource          // segment = paying
   expiring_days: number      // segment = expiring (1–365)
-  plans: string[]            // plan ids and/or 'free' (no plan); empty = any plan
+  plans: string[]            // plan ids and/or 'free' (the Free plan or no plan); empty = any plan
   languages: string[]        // users.language (NULL counts as en); empty = any
   signup_from: string | null // YYYY-MM-DD (inclusive)
   signup_to: string | null   // YYYY-MM-DD (inclusive)
@@ -284,13 +285,16 @@ export interface Recipient {
 
 interface UserRow {
   id: string; email: string | null; name: string | null; language: string | null
-  plan_id: string | null; trial_ends_at: string | null
+  plan_id: string | null
 }
 
 /** Loaded once per request: plan names, the subscription-based user sets, schema support. */
 export interface AudienceContext {
   planNames: Map<string, string>
   subUsers: Set<string> | null
+  /** Subscriptions that renew by themselves (segment = expiring). */
+  renewing: Set<string> | null
+  freePlans: Set<string>
   optOutSupported: boolean
 }
 
@@ -307,43 +311,61 @@ const PAGE = 1000
 
 export async function loadAudienceContext(db: DB, a: Audience): Promise<AudienceContext> {
   const planNames = new Map<string, string>()
-  const { data: plans, error: pErr } = await db.from('plans').select('id, name')
-  if (pErr) throw new AudienceError(`plans: ${pErr.message}`)
-  for (const p of plans || []) planNames.set(String(p.id), String(p.name || ''))
-
-  let subUsers: Set<string> | null = null
-  if (a.segment === 'paying' || a.segment === 'trial') {
-    subUsers = new Set()
-    for (let from = 0; ; from += PAGE) {
-      let q = db.from('subscriptions').select('user_id').order('id', { ascending: true }).range(from, from + PAGE - 1)
-      if (a.segment === 'trial') q = q.eq('status', 'trialing')
-      else {
-        q = q.in('status', ['active', 'past_due']).not('stripe_subscription_id', 'is', null).neq('stripe_subscription_id', '')
-        if (a.source === 'apple') q = q.like('stripe_subscription_id', 'apple:%')
-        else if (a.source === 'stripe') q = q.not('stripe_subscription_id', 'like', 'apple:%').not('stripe_subscription_id', 'like', 'google:%')
-      }
-      const { data, error } = await q
-      if (error) throw new AudienceError(`subscriptions: ${error.message}`)
-      for (const r of data || []) if (r.user_id) subUsers.add(String(r.user_id))
-      if (!data || data.length < PAGE) break
+  const freePlans = new Set<string>()
+  try {
+    for (const p of await planRefs(db)) {
+      planNames.set(String(p.id), String(p.name || ''))
+      if (planCodeOf(p) === 'free') freePlans.add(String(p.id))
     }
+  } catch (e) { throw new AudienceError(`plans: ${(e as Error)?.message}`) }
+
+  // Every page of the user ids of a query on a table with an id.
+  const userIds = async (table: string, page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, into: Set<string>) => {
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await page(from, from + PAGE - 1)
+      if (error) throw new AudienceError(`${table}: ${error.message}`)
+      const rows = (data || []) as { user_id: string | null }[]
+      for (const r of rows) if (r.user_id) into.add(String(r.user_id))
+      if (rows.length < PAGE) return
+    }
+  }
+  const nowIso = new Date().toISOString()
+  let subUsers: Set<string> | null = null
+  let renewing: Set<string> | null = null
+  if (a.segment === 'paying') {
+    subUsers = new Set()
+    await userIds('subscriptions', (from, to) => {
+      let q = db.from('subscriptions').select('user_id').in('status', ['active', 'past_due'])
+      if (a.source === 'manual') q = q.not('manual_payment_id', 'is', null)
+      else if (a.source === 'apple') q = q.like('stripe_subscription_id', 'apple:%')
+      else if (a.source === 'google') q = q.like('stripe_subscription_id', 'google:%')
+      else if (a.source === 'reseller') q = q.like('stripe_subscription_id', 'rs:%')
+      else if (a.source === 'stripe') q = q.like('stripe_subscription_id', 'sub_%')
+      else q = q.or('stripe_subscription_id.not.is.null,manual_payment_id.not.is.null')
+      return q.order('id', { ascending: true }).range(from, to)
+    }, subUsers)
+  } else if (a.segment === 'trial') {
+    subUsers = new Set()
+    await userIds('platform_trials', (from, to) => db.from('platform_trials').select('user_id').eq('status', 'active').gt('ends_at', nowIso).order('id', { ascending: true }).range(from, to), subUsers)
+    await userIds('subscriptions', (from, to) => db.from('subscriptions').select('user_id').eq('status', 'trialing').order('id', { ascending: true }).range(from, to), subUsers)
+  } else if (a.segment === 'expiring') {
+    renewing = new Set()
+    await userIds('subscriptions', (from, to) => db.from('subscriptions').select('user_id').in('status', ['active', 'trialing'])
+      .not('stripe_subscription_id', 'is', null).not('cancel_at_period_end', 'is', true).order('id', { ascending: true }).range(from, to), renewing)
   }
 
   const { error: colErr } = await db.from('users').select('marketing_opt_out').limit(1)
   if (colErr && !isMissingRelation(colErr, 'marketing_opt_out')) throw new AudienceError(`users: ${colErr.message}`)
-  return { planNames, subUsers, optOutSupported: !colErr }
+  return { planNames, subUsers, renewing, freePlans, optOutSupported: !colErr }
 }
 
-function matches(u: UserRow, a: Audience, ctx: AudienceContext, now: number): boolean {
+function matches(u: UserRow, a: Audience, ctx: AudienceContext): boolean {
   if (!u.email || !u.email.includes('@')) return false
-  if (a.segment === 'paying' && !ctx.subUsers?.has(u.id)) return false
-  if (a.segment === 'trial') {
-    const ownTrial = !u.plan_id && !!u.trial_ends_at && Date.parse(u.trial_ends_at) > now
-    if (!ctx.subUsers?.has(u.id) && !ownTrial) return false
-  }
+  if ((a.segment === 'paying' || a.segment === 'trial') && !ctx.subUsers?.has(u.id)) return false
+  if (a.segment === 'expiring' && ctx.renewing?.has(u.id)) return false
   if (a.plans.length) {
-    const key = u.plan_id || 'free'
-    if (!a.plans.includes(key)) return false
+    const free = !u.plan_id || ctx.freePlans.has(u.plan_id)
+    if (!(free && a.plans.includes('free')) && !(u.plan_id && a.plans.includes(u.plan_id))) return false
   }
   if (a.languages.length && !a.languages.includes(u.language || 'en')) return false
   return true
@@ -365,7 +387,7 @@ export async function scanRecipients(
   let after = opts.afterId || null
   for (;;) {
     let q = db.from('users')
-      .select('id, email, name, language, plan_id, trial_ends_at')
+      .select('id, email, name, language, plan_id')
       .not('is_active', 'is', false)
       .order('id', { ascending: true })
       .limit(PAGE)
@@ -379,13 +401,13 @@ export async function scanRecipients(
         .gte('plan_expires_at', new Date(now).toISOString())
         .lte('plan_expires_at', new Date(now + a.expiring_days * 86400000).toISOString())
     } else if (a.segment === 'expired') {
-      q = q.lt('plan_expires_at', new Date(now).toISOString())
+      q = q.or(`plan_ended_at.not.is.null,plan_expires_at.lt.${new Date(now).toISOString()}`)
     }
     const { data, error } = await q
     if (error) throw new AudienceError(`users: ${error.message}`)
     const rows = (data || []) as UserRow[]
     for (const u of rows) {
-      if (!matches(u, a, ctx, now)) continue
+      if (!matches(u, a, ctx)) continue
       const email = String(u.email).trim().toLowerCase()
       if (seen.has(email)) continue
       seen.add(email)

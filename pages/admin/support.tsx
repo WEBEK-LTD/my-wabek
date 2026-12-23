@@ -55,8 +55,13 @@ export default function AdminSupportPage() {
   const [active, setActive] = useState<Ticket | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingMsgs, setLoadingMsgs] = useState(false)
-  const [reply, setReply] = useState('')
-  const [sending, setSending] = useState(false)
+  // One draft per ticket: what is written for one customer never goes to another.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const reply = (active && drafts[active.id]) || ''
+  const setReply = (ticketId: string, v: string) => setDrafts(d => ({ ...d, [ticketId]: v }))
+  const [sendingId, setSendingId] = useState<string | null>(null)
+  const sending = !!sendingId
+  const openId = useRef<string | null>(null)
   const [filterStatus, setFilterStatus] = useState<'all' | Status>('all')
   const [q, setQ] = useState('')
   const [showKnowledge, setShowKnowledge] = useState(false)
@@ -71,7 +76,7 @@ export default function AdminSupportPage() {
 
   useEffect(() => { loadTickets() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [filterStatus])
   useEffect(() => { axios.get('/api/admin/support/knowledge').then(r => setKnowledge(r.data.knowledge || '')).catch(() => {}) }, [])
-  useEffect(() => { if (active) loadMessages(active.id) /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [active?.id])
+  useEffect(() => { openId.current = active?.id || null; setMessages([]); if (active) loadMessages(active.id) /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [active?.id])
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages])
 
   async function loadTickets() {
@@ -100,16 +105,17 @@ export default function AdminSupportPage() {
     setLoadingMsgs(true)
     try {
       const r = await axios.get(`/api/admin/support/messages?ticket_id=${ticketId}`)
-      setMessages(r.data.messages || [])
-    } catch { setMessages([]) }
-    setLoadingMsgs(false)
+      if (openId.current === ticketId) setMessages(r.data.messages || [])
+    } catch (e) { if (openId.current === ticketId) { setMessages([]); toast.error(apiError(e, t('couldNotLoadTickets'))) } }
+    if (openId.current === ticketId) setLoadingMsgs(false)
   }
 
   async function sendReply() {
-    if (!reply.trim() || !active) return
-    setSending(true)
+    if (!reply.trim() || !active || sending) return
+    const id = active.id
+    setSendingId(id)
     try {
-      const r = await axios.post('/api/admin/support/reply', { ticket_id: active.id, content: reply })
+      const r = await axios.post('/api/admin/support/reply', { ticket_id: id, content: reply })
       const res: ReplyResults = r.data?.results || {}
       const parts = [
         res.email === 'sent' ? t('notifyEmailSent') : res.email === 'failed' ? t('notifyEmailFailed') : t('notifyEmailNone'),
@@ -120,11 +126,11 @@ export default function AdminSupportPage() {
       const msg = `${t('replySaved')} — ${parts.join(' · ')}`
       if (res.email === 'failed' || res.whatsapp === 'failed') toast(msg, { icon: '⚠️', duration: 7000 })
       else toast.success(msg, { duration: 5000 })
-      setReply('')
-      await loadMessages(active.id)
+      setReply(id, '')
+      if (openId.current === id) await loadMessages(id)
       await loadTickets()
     } catch (e) { toast.error(apiError(e, t('failedSend'))) }
-    setSending(false)
+    setSendingId(null)
   }
 
   async function updateStatus(id: string, status: Status) {
@@ -300,14 +306,15 @@ export default function AdminSupportPage() {
                     <Textarea
                       aria-label={t('reply')}
                       value={reply}
-                      onChange={e => setReply(e.target.value)}
+                      onChange={e => setReply(active.id, e.target.value)}
+                      disabled={sendingId === active.id}
                       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply() } }}
                       placeholder={t('typeReplyEnterSend')}
                       rows={2}
                       maxLength={10000}
                       className="flex-1 resize-none"
                     />
-                    <Button icon={PaperAirplaneIcon} className="rtl:[&_svg]:-scale-x-100" loading={sending} disabled={!reply.trim()} onClick={sendReply}>{t('send')}</Button>
+                    <Button icon={PaperAirplaneIcon} className="rtl:[&_svg]:-scale-x-100" loading={sendingId === active.id} disabled={!reply.trim() || sending} onClick={sendReply}>{t('send')}</Button>
                   </div>
                   <p className="mt-1.5 text-2xs text-muted">{t('customerGetsReplyEmail')}</p>
                 </div>

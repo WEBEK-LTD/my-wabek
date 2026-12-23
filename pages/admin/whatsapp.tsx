@@ -178,7 +178,7 @@ export default function AdminWhatsAppPage() {
                 ) : (
                   <ul className="space-y-2.5">
                     {instances.map(inst => {
-                      const isOtp = otpInstanceId ? otpInstanceId === inst.id : inst.id === connected[0]?.id
+                      const isOtp = otpInstanceId === inst.id
                       return (
                         <li key={inst.id} className={cn('flex flex-wrap items-center gap-3 rounded-xl border p-3.5 transition-colors',
                           inst.status === 'connected' ? 'border-brand-teal/30 bg-chip/30' : 'border-line')}>

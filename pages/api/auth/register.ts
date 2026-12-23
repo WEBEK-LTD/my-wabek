@@ -9,6 +9,7 @@ import { simulatePendingOtpSend } from '@/lib/otp'
 import { applyInvite, findInvite } from '@/lib/reseller-invites'
 import { pickLang } from '@/lib/impersonation/policy'
 import { onSignup } from '@/lib/platform-growth/hooks'
+import { maintenanceError, maintenanceOn } from '@/lib/maintenance'
 
 const schema = z.object({
   email: z.string().email().max(254),
@@ -48,6 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (allowReg === 'false' || allowReg === false) {
       return res.status(403).json({ error: 'Registration is currently disabled' })
     }
+    if (await maintenanceOn()) return res.status(503).json(maintenanceError(pickLang(req.cookies?.wabek_lang, req.headers['accept-language'])))
 
     const pending = (userId: string, codeSent: boolean) => res.status(201).json({
       success: true,

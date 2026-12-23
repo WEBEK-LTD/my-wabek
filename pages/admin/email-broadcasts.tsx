@@ -16,6 +16,7 @@ import { useAuthStore } from '@/lib/store'
 import { useApiError, useAdminT } from '@/components/admin/i18n'
 import { ErrorState, Pagination } from '@/components/admin/shared'
 import messages from '@/locales/admin/email-broadcasts'
+import { planCodeOf } from '@/lib/plan-codes'
 
 const API = '/api/admin/email-broadcasts'
 const LIST_KEY = 'admin-email-broadcasts'
@@ -23,7 +24,7 @@ const PAGE = 20
 const LANGS = ['en', 'ar', 'fr', 'tr'] as const
 type Lang = (typeof LANGS)[number]
 type Segment = 'all' | 'paying' | 'trial' | 'expiring' | 'expired'
-type Source = 'any' | 'stripe' | 'apple'
+type Source = 'any' | 'stripe' | 'apple' | 'google' | 'reseller' | 'manual'
 type BroadcastStatus = 'draft' | 'sending' | 'sent' | 'failed' | 'cancelled'
 const VARS = ['name', 'email', 'plan'] as const
 
@@ -146,7 +147,7 @@ export default function AdminEmailBroadcastsPage() {
     setAudience(a => ({ ...a, [k]: a[k].includes(v) ? a[k].filter(x => x !== v) : [...a[k], v] }))
   const [showSample, setShowSample] = useState(false)
 
-  const { data: plansData } = useQuery<{ plans: { id: string; name: string }[] }>('admin-plans-list', () => axios.get('/api/admin/plans').then(r => r.data))
+  const { data: plansData } = useQuery<{ plans: { id: string; name: string; code?: string | null }[] }>('admin-plans-list', () => axios.get('/api/admin/plans').then(r => r.data))
   const plans = useMemo(() => plansData?.plans || [], [plansData])
 
   const audienceKey = useDebounced(JSON.stringify(toAudience(audience)), 400)
@@ -285,7 +286,7 @@ export default function AdminEmailBroadcastsPage() {
     { value: 'expiring', label: t('segExpiring') },
     { value: 'expired', label: t('segExpired') },
   ]
-  const sourceLabel: Record<Source, string> = { any: t('sourceAny'), stripe: t('sourceStripe'), apple: t('sourceApple') }
+  const sourceLabel: Record<Source, string> = { any: t('sourceAny'), stripe: t('sourceStripe'), apple: t('sourceApple'), google: t('sourceGoogle'), reseller: t('sourceReseller'), manual: t('sourceManual') }
   const statusLabel: Record<BroadcastStatus, string> = {
     draft: t('statusDraft'), sending: t('statusSending'), sent: t('statusSent'), failed: t('statusFailed'), cancelled: t('statusCancelled'),
   }
@@ -524,7 +525,7 @@ export default function AdminEmailBroadcastsPage() {
               {audience.segment === 'paying' && (
                 <Field label={t('source')}>
                   <Select value={audience.source} onChange={e => setA('source', e.target.value as Source)}
-                    options={(['any', 'stripe', 'apple'] as Source[]).map(s => ({ value: s, label: sourceLabel[s] }))} />
+                    options={(Object.keys(sourceLabel) as Source[]).map(s => ({ value: s, label: sourceLabel[s] }))} />
                 </Field>
               )}
               {audience.segment === 'expiring' && (
@@ -538,7 +539,7 @@ export default function AdminEmailBroadcastsPage() {
                 <legend className="mb-1.5 text-sm font-medium text-ink">{t('plansLabel')}</legend>
                 <div className="flex max-h-40 flex-col gap-2 overflow-y-auto rounded-xl border border-line-soft p-3">
                   <Checkbox label={t('freePlan')} checked={audience.plans.includes('free')} onChange={() => toggleIn('plans', 'free')} />
-                  {plans.map(p => <Checkbox key={p.id} label={p.name} checked={audience.plans.includes(p.id)} onChange={() => toggleIn('plans', p.id)} />)}
+                  {plans.filter(p => planCodeOf(p) !== 'free').map(p => <Checkbox key={p.id} label={p.name} checked={audience.plans.includes(p.id)} onChange={() => toggleIn('plans', p.id)} />)}
                 </div>
                 <p className="mt-1.5 text-xs text-muted">{t('plansHint')}</p>
               </fieldset>

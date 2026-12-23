@@ -327,6 +327,11 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
     if (u.sub_account_of || u.role === 'admin') return { ok: false, status: 401, error: 'Invalid or expired token' }
   }
 
+  if (!imp && u.role !== 'admin') {
+    const { maintenanceError, maintenanceOn } = await import('./maintenance')
+    if (await maintenanceOn()) return { ok: false, status: 503, ...maintenanceError(pickLang(req.cookies?.['wabek_lang'], req.headers?.['accept-language'])) }
+  }
+
   const base: JWTPayload = {
     userId: u.id,
     email: u.email,
@@ -620,7 +625,9 @@ export async function createUserAccount(f: NewUserFields): Promise<{ ok: true; u
   const { v4: uuidv4 } = await import('uuid')
   const db = supabaseAdmin()
 
-  const { data: freePlan } = await db.from('plans').select('id').eq('name', 'Free').limit(1)
+  const { planByCode } = await import('./plan-codes')
+  // Not found or no answer: the database puts the account on the Free plan itself.
+  const freePlan = await planByCode(db, 'free').catch(() => null)
   const rawDays = Number(await getSetting('default_trial_days', 14))
   const trialDays = Number.isFinite(rawDays) && rawDays >= 0 ? rawDays : 14
 
@@ -631,7 +638,7 @@ export async function createUserAccount(f: NewUserFields): Promise<{ ok: true; u
     phone: f.phone || null,
     password_hash: f.passwordHash,
     role: 'user',
-    plan_id: freePlan?.[0]?.id || null,
+    plan_id: freePlan?.id || null,
     api_key: generateApiKey().key,
     is_active: true,
     is_verified: f.isVerified,
@@ -749,6 +756,9 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser, signUp
   if (allowReg === 'false' || allowReg === false) {
     return { ok: false, status: 403, error: 'Registration is currently disabled', code: 'registration_disabled' }
   }
+
+  const { maintenanceError, maintenanceOn } = await import('./maintenance')
+  if (await maintenanceOn()) return { ok: false, status: 503, ...maintenanceError('en') }
 
   // The provider verified the address, so the account is verified from the start.
   const created = await createUserAccount({ email, name, passwordHash: '', isVerified: true, avatarUrl: avatar || undefined, ...signUp })

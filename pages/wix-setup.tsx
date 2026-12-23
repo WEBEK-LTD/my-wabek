@@ -10,6 +10,7 @@ import { Badge, Button, Card, CardHeader, EmptyState, Field, Logo, Spinner, Stat
 import { cn } from '@/components/ui/utils'
 import { localeFor, useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/wix-setup'
+import { planCodeOf } from '@/lib/plan-codes'
 
 type Key = keyof typeof messages.en
 type Check = { k: Key; ok: boolean; d: Key | null; v?: Record<string, string | number>; raw?: string }
@@ -447,13 +448,13 @@ export default function WixSetupPage() {
               const plan = {
                 id: p.id,
                 name: String(p.name || ''),
-                label: String(p.name || '').toLowerCase() === 'free' ? t('p_free_name') : String(p.name || ''),
+                label: planCodeOf(p) === 'free' && /^free$/i.test(String(p.name || '').trim()) ? t('p_free_name') : String(p.name || ''),
                 price: price > 0 ? fmtPrice(price, p.currency) : t('free'),
                 mo: price > 0 ? t('per_mo') : '',
                 msgs: limitText(p.max_messages_month, 'lim_msgs_unl', 'lim_msgs'),
                 feat: limitText(p.max_instances, 'lim_inst_unl', 'lim_inst'),
               }
-              const isCurrent = userPlan?.id ? userPlan.id === p.id : (userPlan?.name || 'Free').toLowerCase() === plan.name.toLowerCase()
+              const isCurrent = userPlan?.id ? userPlan.id === p.id : userPlan?.name ? userPlan.name.toLowerCase() === plan.name.toLowerCase() : planCodeOf(p) === 'free'
               return (
                 <li key={plan.id} className={cn('rounded-card border bg-surface px-4 py-3.5 shadow-card', isCurrent ? 'border-brand-teal ring-2 ring-brand-teal/20' : 'border-line')}>
                   <div className="flex items-center justify-between gap-3">

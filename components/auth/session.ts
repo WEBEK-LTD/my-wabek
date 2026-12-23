@@ -27,6 +27,7 @@ export function describeAuthError(err: any): AuthErrorView {
   if (/suspended/i.test(msg)) return { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' }
   const locked = msg.match(/locked\. Try again in (\d+)/i)
   if (locked) return { title: 'err_locked_t', body: 'err_locked_d', vars: { mins: Number(locked[1]) }, tone: 'warning' }
+  if (err.response.data?.code === 'maintenance') return QUERY_ERRORS.maintenance
   if (/locked/i.test(msg)) return { title: 'err_locked_t', body: 'err_locked_d_generic', tone: 'warning' }
   // Five wrong codes: that code is dead, but a new one can be requested right away.
   if (err.response.data?.code === 'otp_exhausted' || /request a new code/i.test(msg)) return { body: 'err_otp_exhausted', tone: 'danger' }
@@ -44,6 +45,7 @@ const QUERY_ERRORS: Record<string, AuthErrorView> = {
   invalid_link: { body: 'err_magic', tone: 'danger' },
   oauth_unverified: { title: 'err_oauth_unverified_t', body: 'err_oauth_unverified', tone: 'warning' },
   registration_disabled: { body: 'reg_err_disabled', tone: 'warning' },
+  maintenance: { body: 'err_maintenance', tone: 'warning' },
   no_code: { body: 'err_oauth_no_code', tone: 'danger' },
   no_token: { body: 'err_oauth_no_code', tone: 'danger' },
   exchange_failed: { body: 'err_oauth_no_code', tone: 'danger' },

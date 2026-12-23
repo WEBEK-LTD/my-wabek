@@ -20,10 +20,10 @@ export function isReservedSettingKey(key: string): boolean {
  * table also holds one row per message sent to Wix shoppers, and a query without a
  * key stops at the API's row limit, so settings behind it looked as if not saved.
  */
-export async function getSetting(key: string, defaultValue: unknown = null): Promise<unknown> {
+export async function getSetting(key: string, defaultValue: unknown = null, maxAgeMs = CACHE_TTL): Promise<unknown> {
   if (isReservedSettingKey(key)) return defaultValue
   let entry = cache.get(key)
-  if (!entry || Date.now() - entry.at > CACHE_TTL) {
+  if (!entry || Date.now() - entry.at > maxAgeMs) {
     try {
       const { data, error } = await supabaseAdmin().from('system_settings').select('value').eq('key', key).maybeSingle()
       if (error) throw error

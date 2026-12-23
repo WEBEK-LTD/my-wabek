@@ -115,6 +115,12 @@ function SettingsCard({ initial, onSaved }: { initial: ServiceSettings; onSaved:
   )
 }
 
+/** A stored time as the date-and-time field shows it: the admin's own time. */
+function localInput(iso: string | null | undefined): string {
+  const d = iso ? new Date(iso) : null
+  return d && !isNaN(d.getTime()) ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
+}
+
 function ProjectModal({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   const { t, fmtDate, fmtDateTime } = useAdminT(messages)
   const { t: tf } = useAdminT(formMessages)
@@ -124,7 +130,7 @@ function ProjectModal({ id, onClose, onChanged }: { id: string | null; onClose: 
   const [f, setF] = useState({ status: '', scheduled_at: '', customer_note: '', admin_note: '', billing: 'paid', price: 0, link_email: '', note: '', internal: false })
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (p) setF({ status: p.status, scheduled_at: p.scheduled_at ? new Date(p.scheduled_at).toISOString().slice(0, 16) : '', customer_note: p.customer_note || '', admin_note: p.admin_note || '', billing: p.billing, price: Number(p.price), link_email: '', note: '', internal: false })
+    if (p) setF({ status: p.status, scheduled_at: localInput(p.scheduled_at), customer_note: p.customer_note || '', admin_note: p.admin_note || '', billing: p.billing, price: Number(p.price), link_email: '', note: '', internal: false })
   }, [p])
 
   const patch = async (body: Record<string, unknown>) => {
@@ -132,7 +138,7 @@ function ProjectModal({ id, onClose, onChanged }: { id: string | null; onClose: 
     try { await axios.patch(`/api/admin/migrations/${id}`, body); toast.success(t('saved')); refetch(); onChanged() } catch (e) { toast.error(apiError(e)) } finally { setBusy(false) }
   }
   const save = () => patch({
-    status: f.status, scheduled_at: f.scheduled_at ? new Date(f.scheduled_at).toISOString() : null, customer_note: f.customer_note, admin_note: f.admin_note,
+    status: f.status, ...(f.scheduled_at !== localInput(p?.scheduled_at) ? { scheduled_at: f.scheduled_at ? new Date(f.scheduled_at).toISOString() : null } : {}), customer_note: f.customer_note, admin_note: f.admin_note,
     billing: f.billing, price: f.price, ...(f.link_email.trim() ? { link_email: f.link_email.trim() } : {}), ...(f.note.trim() ? { note: f.note, internal: f.internal } : {}),
   })
   const next = p ? [p.status, ...(TRANSITIONS[p.status as MigrationStatus] || [])] : []

@@ -72,6 +72,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           updates.phone = newPhone || null
           phoneStatus = newPhone ? 'updated' : 'removed'
         } else {
+          if (!(await getSetting('otp_instance_id', ''))) {
+            return res.status(503).json({ error: 'Changing the phone number is not available at the moment. Contact support to change it.', code: 'phone_code_not_set_up' })
+          }
           if (!(await hitRateLimit(`otp-send:${selfId}`, 5, 15 * 60))) {
             return res.status(429).json({ error: 'Too many verification codes requested. Please try again later.', code: 'rate_limited' })
           }

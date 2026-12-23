@@ -5,6 +5,7 @@ import { IAP_PRODUCT_IDS } from '@/lib/apple-iap'
 import { APP_PACKAGE, googleManageUrl, googleProducts } from '@/lib/store-iap/products'
 import { googleAccountHash } from '@/lib/store-iap/google-state'
 import { googlePlayConfigured } from '@/lib/store-iap/google-play-api'
+import { planCodeOf } from '@/lib/plan-codes'
 
 /**
  * GET — what the app's plans screen needs on iOS and Android: store product ids,
@@ -25,7 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.from('users').select('plan_id, plan_expires_at, wix_instance_id').eq('id', user.userId).maybeSingle(),
     db.from('subscriptions').select('plan_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, billing_cycle')
       .eq('user_id', user.userId).order('created_at', { ascending: false }).limit(1),
-    db.from('plans').select('id, name, max_messages_month, max_instances, max_team_members, is_active').eq('is_active', true),
+    db.from('plans').select('*').eq('is_active', true),
   ])
   const sub = subs?.[0] || null
   const sid = String(sub?.stripe_subscription_id || '')
@@ -60,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     cycle: live ? sub!.billing_cycle : null,
     renews: live ? !sub!.cancel_at_period_end : false,
     expires_at: account?.plan_expires_at || null,
-    plan: current ? { id: current.id, name: current.name } : null,
+    plan: current ? { id: current.id, name: current.name, code: planCodeOf(current) || null } : null,
     android: {
       configured: await googlePlayConfigured(),
       package: APP_PACKAGE,
@@ -70,8 +71,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       current_product_id: googleProductId,
       manage_url: googleManageUrl(googleProductId),
     },
-    plans: (plans || []).filter(p => ['starter', 'pro', 'business'].includes(String(p.name).toLowerCase())).map(p => ({
-      key: String(p.name).toLowerCase(), name: p.name,
+    plans: (plans || []).filter(p => ['starter', 'pro', 'business'].includes(planCodeOf(p))).map(p => ({
+      key: planCodeOf(p), name: p.name,
       max_messages_month: p.max_messages_month, max_instances: p.max_instances, max_team_members: p.max_team_members,
     })),
   })

@@ -7,7 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 // allow_* flag) hasn't been migrated yet. Only the fields below are returned —
 // Stripe ids and any internal columns stay server-side.
 const PUBLIC_FIELDS = [
-  'id', 'name', 'description', 'price_monthly', 'price_yearly', 'currency',
+  'id', 'code', 'name', 'description', 'price_monthly', 'price_yearly', 'currency',
   'features', 'is_active', 'is_popular', 'sort_order', 'trial_days',
 ]
 

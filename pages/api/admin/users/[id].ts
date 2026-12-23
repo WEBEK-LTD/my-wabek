@@ -5,6 +5,7 @@ import { stopSuspendedAccount } from '@/lib/account-state'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { pick } from '@/lib/security'
 import { cancelStripeSubscription, upsertSubscriptionRow, LIVE_SUB_STATUSES } from '@/lib/stripe'
+import { planByCode } from '@/lib/plan-codes'
 
 const SENSITIVE_USER_FIELDS = ['password_hash', 'api_key', 'api_key_hash', 'otp_secret', 'two_factor_secret', 'totp_secret', 'reset_token', 'reset_token_expires', 'token_version']
 
@@ -83,8 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Choosing the Free plan = removing the paid plan (cancels billing below); the DB
       // trigger (migration 044) then puts the account on Free.
       if (newPlanId) {
-        const { data: freeRows } = await db.from('plans').select('id, name').ilike('name', 'free').limit(1)
-        if (freeRows?.[0]?.id === newPlanId && current.plan_id !== newPlanId) newPlanId = null
+        if ((await planByCode(db, 'free'))?.id === newPlanId && current.plan_id !== newPlanId) newPlanId = null
       }
 
       if (newPlanId) {

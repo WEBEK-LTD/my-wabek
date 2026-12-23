@@ -6,12 +6,13 @@
 // (applySubscriptionState), with the subscription id `apple:<originalTransactionId>`.
 //
 // Product ids: com.webek.wabek.<plan>.<monthly|yearly>, plan = starter | pro | business
-// (matched to plans.name). Every product has a 3-day free trial (set in App Store Connect).
+// (matched to plans.code). Every product has a 3-day free trial (set in App Store Connect).
 import { X509Certificate, createPublicKey } from 'crypto'
 import { compactVerify, decodeProtectedHeader } from 'jose'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { applySubscriptionState, type BillingCycle } from './stripe'
 import { STORE_PLANS, appleProductIds, parseAppleProductId, type StorePlan } from './store-iap/products'
+import { planByCode } from './plan-codes'
 
 export const APPLE_BUNDLE_ID = process.env.APNS_BUNDLE_ID || 'com.webek.wabek'
 export const IAP_PLANS = STORE_PLANS
@@ -88,9 +89,7 @@ export function parseProductId(productId: string): { plan: IapPlan; cycle: Billi
 type DB = SupabaseClient
 
 export async function planIdFor(db: DB, plan: IapPlan): Promise<string | null> {
-  const { data } = await db.from('plans').select('id, name, is_active').ilike('name', plan)
-  const row = (data || []).find(p => p.is_active !== false) || (data || [])[0]
-  return row?.id || null
+  return (await planByCode(db, plan))?.id || null
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

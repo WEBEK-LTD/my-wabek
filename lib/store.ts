@@ -56,6 +56,8 @@ interface AuthState {
   token: string | null
   deviceFingerprint: string | null
   loading: boolean
+  /** The platform is in maintenance mode: the dashboard shows only that. */
+  maintenance: boolean
   setUser: (user: User | null) => void
   setToken: (token: string | null) => void
   logout: () => Promise<void>
@@ -70,6 +72,7 @@ export const useAuthStore = create<AuthState>()(
       token: null,
       deviceFingerprint: null,
       loading: false,
+      maintenance: false,
 
       setUser: (user) => set({ user }),
       setToken: (token) => set({ token }),
@@ -149,6 +152,7 @@ if (typeof window !== 'undefined') {
       return r
     },
     (err) => {
+      if (err.response?.status === 503 && err.response.data?.code === 'maintenance') useAuthStore.setState({ maintenance: true })
       if (err.response?.status === 401 && window.location.pathname.startsWith('/dashboard') && supportSessionMarked()) {
         // An expired or ended support session: back to the admin, cleanly.
         import('./impersonation/client').then(m => m.leaveSupportSession())

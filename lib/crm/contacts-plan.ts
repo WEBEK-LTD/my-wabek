@@ -4,6 +4,8 @@
 // has none of them, so the tier defaults below apply (by plan name, like
 // migration 110 sets them; other / custom plans get everything).
 
+import { planCodeOf } from '../plan-codes'
+
 export interface CrmPlanFeatures {
   /** Customers / tasks / notes (Starter+); also needs the plan's allow_crm (migration 100). */
   allow_crm_customers: boolean
@@ -32,7 +34,7 @@ const intOr = (v: unknown, def: number) => {
 
 export function crmPlanFeatures(plan: Record<string, unknown> | null | undefined): CrmPlanFeatures {
   if (!plan) return ALL // no plan catalogue configured: nothing to gate on (same as checkPlanFeature)
-  const def = TIER_DEFAULTS[String(plan.name || '').trim().toLowerCase()] || ALL
+  const def = TIER_DEFAULTS[planCodeOf(plan)] || ALL
   const flag = (k: keyof CrmPlanFeatures) => (typeof plan[k] === 'boolean' ? (plan[k] as boolean) : (def[k] as boolean))
   // allow_crm (migration 100) switches the whole CRM; allow_crm_customers (110) these features.
   const allowCrm = plan.allow_crm !== false && flag('allow_crm_customers')
