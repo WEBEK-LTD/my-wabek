@@ -2,7 +2,9 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, fieldErrors, check } from '@/lib/crm-automation/server'
 import { sanitizeSequence } from '@/lib/crm-automation/logic'
 import { withinLimit } from '@/lib/crm-automation/plan-fields'
-import { enrollmentCounts, saveSteps, stepRefsOk } from '@/lib/crm-automation/sequences-api'
+import { enrollmentCounts, saveSteps } from '@/lib/crm-automation/sequences-api'
+import { withActivePerson } from '@/lib/crm-automation/rules-api'
+import { activePeople } from '@/lib/team-people'
 
 // GET  /api/crm/automation/sequences — sequences with step count + enrollment counts
 // POST /api/crm/automation/sequences — create with steps (plan: allow_sequences, max_sequences)
@@ -30,15 +32,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const parsed = sanitizeSequence(req.body)
     if (!parsed.ok) return fieldErrors(res, parsed.errors)
-    if (!(await stepRefsOk(db, ownerId, parsed.steps || []))) return fieldErrors(res, [{ field: 'steps', code: 'assignee_not_found' }])
     const { count } = await db.from('crm_sequences').select('id', { count: 'exact', head: true }).eq('user_id', ownerId)
     if (!withinLimit(plan.max_sequences, count || 0)) return res.status(403).json({ error: `Your plan allows ${plan.max_sequences} sequences.`, code: 'plan_limit', limit: plan.max_sequences, upgrade_required: true })
     if (parsed.seq.instance_id) {
       const { data: inst } = await db.from('whatsapp_instances').select('id').eq('id', parsed.seq.instance_id).eq('user_id', ownerId).maybeSingle()
       if (!inst) return fieldErrors(res, [{ field: 'instance_id', code: 'not_found' }])
     }
+    const people = await activePeople(db, ownerId)
     const row = check(await db.from('crm_sequences').insert({ ...parsed.seq, is_active: parsed.seq.is_active ?? true, user_id: ownerId, created_by: ctx.actorId }).select('*').single())
-    await saveSteps(db, ownerId, row.id as string, parsed.steps || [])
+    await saveSteps(db, ownerId, row.id as string, (parsed.steps || []).map(s => ({ ...s, config: withActivePerson(s.config, ownerId, people) })))
     return res.status(201).json({ sequence: row })
   } catch (e) {
     return autoDbError(res, e, 'sequences')

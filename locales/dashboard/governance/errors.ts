@@ -17,6 +17,7 @@ export default defineMessages({
     plan_feature: 'Your plan does not include this feature.', member_forbidden: 'Your team role does not allow this action.',
     invalid_days: 'Choose a number of days in the allowed range.', invalid_keep: 'Keep between 1 and 30 backups.', not_migrated: 'This feature is being set up. Try again shortly.',
     invalid_contact: 'Choose a contact or enter a phone number.',
+    invalid_name: 'Enter a team name.', invalid_members: 'A team can have up to 200 members.',
   },
   ar: {
     would_lock_out: 'سيمنعك هذا من الوصول. أضف عنوان IP الحالي أولًا.',
@@ -33,6 +34,7 @@ export default defineMessages({
     plan_feature: 'باقتك لا تتضمن هذه الميزة.', member_forbidden: 'دورك في الفريق لا يسمح بهذا الإجراء.',
     invalid_days: 'اختر عدد أيام ضمن النطاق المسموح.', invalid_keep: 'احتفظ بين 1 و30 نسخة.', not_migrated: 'يجري إعداد هذه الميزة. حاول بعد قليل.',
     invalid_contact: 'اختر جهة اتصال أو أدخل رقم هاتف.',
+    invalid_name: 'أدخل اسم الفريق.', invalid_members: 'يمكن أن يضم الفريق 200 عضو كحد أقصى.',
   },
   fr: {
     would_lock_out: 'Cela bloquerait votre propre accès. Ajoutez d’abord votre adresse IP actuelle.',
@@ -49,6 +51,7 @@ export default defineMessages({
     plan_feature: 'Votre offre n’inclut pas cette fonctionnalité.', member_forbidden: 'Votre rôle ne permet pas cette action.',
     invalid_days: 'Choisissez un nombre de jours dans la plage autorisée.', invalid_keep: 'Conservez entre 1 et 30 sauvegardes.', not_migrated: 'Cette fonctionnalité est en cours d’installation. Réessayez bientôt.',
     invalid_contact: 'Choisissez un contact ou saisissez un numéro.',
+    invalid_name: 'Saisissez un nom d’équipe.', invalid_members: 'Une équipe peut compter jusqu’à 200 membres.',
   },
   tr: {
     would_lock_out: 'Bu, kendi erişiminizi engeller. Önce mevcut IP adresinizi ekleyin.',
@@ -65,5 +68,6 @@ export default defineMessages({
     plan_feature: 'Paketiniz bu özelliği içermiyor.', member_forbidden: 'Ekip rolünüz bu işleme izin vermiyor.',
     invalid_days: 'İzin verilen aralıkta bir gün sayısı seçin.', invalid_keep: '1 ile 30 arasında yedek tutun.', not_migrated: 'Bu özellik kuruluyor. Birazdan tekrar deneyin.',
     invalid_contact: 'Bir kişi seçin veya bir telefon numarası girin.',
+    invalid_name: 'Bir ekip adı girin.', invalid_members: 'Bir ekipte en fazla 200 üye olabilir.',
   },
 })

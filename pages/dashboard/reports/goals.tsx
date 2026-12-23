@@ -149,7 +149,7 @@ function PlanModal({ open, onClose, plan, members, products }: { open: boolean; 
           <legend className="mb-1 text-sm font-medium text-ink">{t('p_members')}</legend>
           <p className="mb-2 text-xs text-muted">{t('p_members_hint')}</p>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {members.map(m => <Checkbox key={m.id} label={m.name} checked={f.member_ids.includes(m.id)} onChange={e => setF(s => ({ ...s, member_ids: e.target.checked ? [...s.member_ids, m.id] : s.member_ids.filter(x => x !== m.id) }))} />)}
+            {[...members, ...(plan?.member_ids || []).filter(id => !members.some(m => m.id === id)).map(id => ({ id, name: t('inactive_member') }))].map(m => <Checkbox key={m.id} label={m.name} checked={f.member_ids.includes(m.id)} onChange={e => setF(s => ({ ...s, member_ids: e.target.checked ? [...s.member_ids, m.id] : s.member_ids.filter(x => x !== m.id) }))} />)}
           </div>
         </fieldset>
         <Switch checked={f.is_active} onChange={v => setF(s => ({ ...s, is_active: v }))} label={t('p_active')} />
@@ -201,7 +201,7 @@ export default function GoalsPage() {
 
   const cur = goals.data?.currency || st.data?.currency || 'USD'
   const members = goals.data?.members || []
-  const nameOfMember = (id: string) => (plans.data?.members || members).find(m => m.id === id)?.name || '—'
+  const nameOfMember = (id: string) => (plans.data?.members || members).find(m => m.id === id)?.name || t('inactive_member')
   const planSummary = (p: CommissionPlan) => p.kind === 'percent' ? t('summary_rate', { rate: f.num(p.rules.rate ?? 0) }) : p.kind === 'tiered' ? t('summary_tiers', { n: f.num((p.rules.tiers || []).length) }) : t('summary_products', { n: f.num((p.rules.products || []).length), rate: f.num(p.rules.rate ?? 0) })
   const myId = (me as { id?: string } | null)?.id
 

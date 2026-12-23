@@ -85,3 +85,9 @@ Reviews are written in the language you use WABEK in. The suggested reply is in 
 ## Removing a member
 
 Delete the member from the list. They lose access to your account immediately.
+
+- **Settings:** WABEK takes them out of lead assignment, routing rules, escalations, the AI agent's hand-off, branches and record-access teams.
+- **Their work:** deals, tasks, tickets and customers stay in the former member's name until you give them to someone else. You can edit them at any time. With **Hand over open work when someone leaves the team** on (CRM → Assignment & alerts), open conversations and deals move to the next person by themselves.
+- **Record access:** members who see only their teams' records no longer see what the former member owned until you hand it over. You and team admins still see everything.
+
+A **suspended** member is skipped in the same places, and no longer listed there. If you save one of these settings while they are suspended, add them again after you reactivate them.

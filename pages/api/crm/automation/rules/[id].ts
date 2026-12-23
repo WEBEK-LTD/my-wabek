@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, fieldErrors, check, qstr } from '@/lib/crm-automation/server'
 import { isUuid, sanitizeRule, type RuleAction } from '@/lib/crm-automation/logic'
-import { checkRuleRefs, withWebhookSecrets } from '@/lib/crm-automation/rules-api'
+import { checkRuleRefs, withActivePerson, withWebhookSecrets } from '@/lib/crm-automation/rules-api'
+import { activePeople } from '@/lib/team-people'
 
 // GET    /api/crm/automation/rules/:id?status=&before= — the rule + its execution log (50 per page)
 // PATCH  /api/crm/automation/rules/:id — update (any field; is_active to pause / resume)
@@ -34,8 +35,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ])
       const dMap = new Map((deals.data || []).map(d => [d.id, d.title]))
       const cMap = new Map((contacts.data || []).map(c => [c.id, c.name || `+${c.phone}`]))
+      const people = await activePeople(db, ownerId)
       return res.status(200).json({
-        rule,
+        rule: { ...rule, actions: ((rule.actions || []) as RuleAction[]).map(a => withActivePerson(a, ownerId, people)) },
         runs: runs.map(r => ({ ...r, deal_title: r.deal_id ? dMap.get(r.deal_id as string) ?? null : null, contact_label: r.contact_id ? cMap.get(r.contact_id as string) ?? null : null })),
       })
     }
@@ -55,7 +57,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'Your plan does not include follow-up sequences.', code: 'plan_feature', feature: 'allow_sequences', upgrade_required: true })
     }
     const patch: Record<string, unknown> = { ...parsed.rule, updated_at: new Date().toISOString() }
-    if (parsed.rule.actions) patch.actions = withWebhookSecrets(body.actions, parsed.rule.actions, (rule.actions || []) as RuleAction[])
+    if (parsed.rule.actions) {
+      const people = await activePeople(db, ownerId)
+      patch.actions = withWebhookSecrets(body.actions, parsed.rule.actions.map(a => withActivePerson(a, ownerId, people)), (rule.actions || []) as RuleAction[])
+    }
     const row = check(await db.from('crm_automation_rules').update(patch).eq('id', id).eq('user_id', ownerId).select('*').single())
     return res.status(200).json({ rule: row })
   } catch (e) {

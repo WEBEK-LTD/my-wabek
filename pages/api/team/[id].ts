@@ -3,6 +3,7 @@ import { requireOwnerOrRole, bumpTokenVersion } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { revokeMemberCreatedKeys } from '@/lib/api-key-auth'
+import { forgetMember } from '@/lib/team-people'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
 import { auditChange, audit } from '@/lib/governance/audit'
 
@@ -157,7 +158,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await revokeMemberCreatedKeys(user.userId, member.user_id)
     }
 
-    await db.from('team_members').delete().eq('id', id).eq('owner_id', user.userId)
+    const { error: delErr } = await db.from('team_members').delete().eq('id', id).eq('owner_id', user.userId)
+    if (delErr) {
+      console.error('[team DELETE] failed:', delErr.message)
+      return res.status(500).json({ error: 'Could not remove the member' })
+    }
+    if (member.user_id) await forgetMember(db, user.userId, member.user_id)
     await audit(req, user, { action: 'delete', entity_type: 'team', entity_id: id, summary: member.email, before: { email: member.email, role: member.role, status: member.status } })
     return res.status(200).json({ success: true })
   }

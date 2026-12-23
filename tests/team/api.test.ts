@@ -1,6 +1,7 @@
-// Team members through the API routes (session → route → database stand-in).
-// Limited to one WhatsApp number (Team → Inboxes): what they get about a
-// customer who also wrote to another number.
+// Team members through the API routes (session → route → database stand-in):
+// what a member limited to one WhatsApp number (Team → Inboxes) gets about a
+// customer who also wrote to another number, who gets new work, and what happens
+// to settings and records when someone leaves.
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,16 +12,36 @@ const B = '22222222-2222-4222-8222-222222222222'
 const owner = randomUUID(), limited = randomUUID(), contact = randomUUID()
 const onA = randomUUID(), onB = randomUUID(), fileA = randomUUID(), fileB = randomUUID(), upload = randomUUID()
 
+// The second account: `agent` works on every number, `onlyB` on B2, `reader` may
+// look at everything, `books` has no inbox and no CRM, `gone` is suspended.
+const A2 = '33333333-3333-4333-8333-333333333333'
+const B2 = '44444444-4444-4444-8444-444444444444'
+const boss = randomUUID(), agent = randomUUID(), onlyB = randomUUID(), reader = randomUUID(), books = randomUUID(), gone = randomUUID()
+const team = randomUUID(), rule = randomUUID(), stage = randomUUID(), pipeline = randomUUID()
+const can = (areas: Row) => ({ preset: 'custom', areas })
+
 let db: FakeDb
 let signToken: typeof import('../../lib/auth').signToken
 
 const tables: Record<string, Row[]> = {
-  users: [{ id: owner, plan_id: 'biz', sub_account_of: null }, { id: limited, plan_id: null, sub_account_of: owner }]
-    .map(u => ({ ...u, email: `${u.id.slice(0, 8)}@example.com`, role: 'user', is_active: true, token_version: 0, otp_mode: 'disabled' })),
-  plans: [{ id: 'biz', name: 'Business', allow_contact_files: true, max_file_storage_mb: -1 }],
+  users: [
+    { id: owner, plan_id: 'biz', sub_account_of: null }, { id: limited, plan_id: null, sub_account_of: owner },
+    { id: boss, plan_id: 'biz', sub_account_of: null }, ...[agent, onlyB, reader, books].map(id => ({ id, plan_id: null, sub_account_of: boss })),
+  ].map(u => ({ ...u, email: `${u.id.slice(0, 8)}@example.com`, role: 'user', is_active: true, token_version: 0, otp_mode: 'disabled' })),
+  plans: [{
+    id: 'biz', name: 'Business', allow_contact_files: true, max_file_storage_mb: -1, allow_crm: true, max_open_deals: -1, allow_record_scopes: true,
+    allow_lead_assignment: true, allow_routing_rules: true, allow_noreply_alerts: true,
+  }],
   contacts: [{ id: contact, user_id: owner, phone: '966500000001', name: 'Customer', created_at: '2026-01-01T00:00:00Z' }],
   whatsapp_instances: [{ id: A, user_id: owner, status: 'connected' }, { id: B, user_id: owner, status: 'connected' }],
-  team_members: [{ id: randomUUID(), owner_id: owner, user_id: limited, status: 'active', role: 'admin', permissions: null, numbers_limited: true }],
+  team_members: [
+    { owner_id: owner, user_id: limited, role: 'admin', permissions: null, numbers_limited: true },
+    { owner_id: boss, user_id: agent, role: 'agent', permissions: can({ inbox: 'edit', crm: 'edit' }) },
+    { owner_id: boss, user_id: onlyB, role: 'agent', permissions: can({ inbox: 'edit', crm: 'edit' }), numbers_limited: true },
+    { owner_id: boss, user_id: reader, role: 'viewer', permissions: null },
+    { owner_id: boss, user_id: books, role: 'agent', permissions: can({ reports: 'edit' }) },
+    { owner_id: boss, user_id: gone, role: 'agent', permissions: null, status: 'suspended' },
+  ].map(m => ({ id: randomUUID(), status: 'active', numbers_limited: false, ...m })),
   messages: [
     { id: onA, instance_id: A, direction: 'inbound', content: 'to A', created_at: '2026-01-02T00:00:00Z' },
     { id: onB, instance_id: B, direction: 'inbound', content: 'to B', created_at: '2026-01-03T00:00:00Z' },
@@ -32,6 +53,12 @@ const tables: Record<string, Row[]> = {
     { id: upload, source: 'upload', message_id: null, created_at: '2026-01-01T00:00:00Z' },
   ].map(f => ({ ...f, user_id: owner, contact_id: contact, name: 'file.pdf', mime_type: 'application/pdf', size_bytes: 1, category: 'document', storage_path: null, external_url: 'https://files.example.com/f.pdf' })),
   team_member_instances: [], system_settings: [], sub_accounts: [], conversation_assignments: [],
+  crm_pipelines: [{ id: pipeline, user_id: boss, name: 'Sales', is_default: true, position: 0 }],
+  crm_stages: [{ id: stage, user_id: boss, pipeline_id: pipeline, name: 'New', position: 0, probability: 10, kind: 'open' }],
+  crm_deals: [], crm_deal_activities: [], crm_automation_settings: [], crm_routing_rules: [], crm_assignment_log: [],
+  crm_member_presence: [], crm_member_shifts: [], crm_noreply_watch: [], crm_branch_members: [],
+  governance_teams: [], governance_team_members: [], governance_member_scopes: [], governance_settings: [],
+  notifications: [], mobile_push_tokens: [], api_keys: [], webhooks: [],
 }
 
 before(async () => {
@@ -42,17 +69,23 @@ before(async () => {
   signToken = (await import('../../lib/auth')).signToken
 })
 after(async () => { await db.close() })
-beforeEach(() => { tables.team_member_instances = [{ member_user_id: limited, instance_id: A }] })
+beforeEach(() => {
+  tables.team_member_instances = [{ member_user_id: limited, instance_id: A }, { member_user_id: onlyB, instance_id: B2 }]
+  tables.crm_automation_settings = [{ user_id: boss, assign_enabled: true, assign_pool: [], noreply_enabled: true, rr_cursor: null }]
+  tables.crm_routing_rules = []
+  tables.conversation_assignments = []
+  tables.crm_deals = []
+})
 
 type Handler = (req: never, res: never) => unknown
-async function call(handler: Handler, as: string, query: Row): Promise<{ status: number; body: Row; to?: string }> {
+async function call(handler: Handler, as: string, query: Row, method = 'GET', body: Row = {}): Promise<{ status: number; body: Row; to?: string }> {
   const token = await signToken({ userId: as, email: 'x@example.com', role: 'user', tv: 0 } as never)
   const out: { status: number; body: Row; to?: string } = { status: 0, body: {} }
   const res = {
     status(s: number) { out.status = s; return res }, json(b: Row) { out.body = b; return res },
     redirect(s: number, to: string) { out.status = s; out.to = to; return res }, setHeader() { return res }, getHeader() { return undefined },
   }
-  await handler({ method: 'GET', headers: { authorization: `Bearer ${token}` }, cookies: {}, query, body: {}, socket: {}, url: '/api/x' } as never, res as never)
+  await handler({ method, headers: { authorization: `Bearer ${token}` }, cookies: {}, query, body, socket: {}, url: '/api/x' } as never, res as never)
   return out
 }
 const ids = (rows: unknown) => (rows as Row[]).map(r => r.id)
@@ -78,4 +111,57 @@ test('customer files: media of a chat on another number is neither listed nor op
   assert.equal((await call(open, limited, { id: fileA })).status, 302)
   assert.equal((await call(open, limited, { id: upload })).status, 302)
   assert.equal((await call(open, limited, { id: fileB })).status, 404)
+})
+
+/* ── Someone leaves ──────────────────────────────────────────────── */
+
+test('removing a member takes them out of the settings; their deals keep the name', async () => {
+  const handler = (await import('../../pages/api/team/[id]')).default as Handler
+  const former = randomUUID(), member = randomUUID(), other = randomUUID()
+  tables.users.push({ ...tables.users.find(u => u.id === agent), id: former })
+  tables.team_members.push({ id: member, owner_id: boss, user_id: former, status: 'active', role: 'agent', permissions: null, numbers_limited: false })
+  tables.governance_teams = [{ id: team, user_id: boss, name: 'Sales', lead_id: former }, { id: other, user_id: boss, name: 'Support', lead_id: agent }]
+  tables.governance_team_members = [former, agent].map(id => ({ team_id: team, user_id: boss, member_id: id }))
+  tables.governance_member_scopes = [former, agent].map(id => ({ user_id: boss, member_id: id, scope: 'own' }))
+  tables.crm_branch_members = [former, agent].map(id => ({ user_id: boss, member_id: id }))
+  Object.assign(tables.crm_automation_settings[0], { assign_pool: [former, agent], escalate_to: former })
+  tables.crm_routing_rules = [{ id: rule, user_id: boss, target_members: [former] }]
+  tables.crm_deals = [{ id: randomUUID(), user_id: boss, owner_member_id: former, status: 'open' }]
+
+  assert.equal((await call(handler, boss, { id: member }, 'DELETE')).status, 200)
+  assert.equal(tables.team_members.some(m => m.user_id === former), false)
+  assert.deepEqual(tables.governance_teams.map(t => t.lead_id), [null, agent])
+  for (const t of ['governance_team_members', 'governance_member_scopes', 'crm_branch_members']) assert.deepEqual(tables[t].map(r => r.member_id), [agent], t)
+  assert.deepEqual([tables.crm_automation_settings[0].assign_pool, tables.crm_automation_settings[0].escalate_to], [[agent], null])
+  assert.deepEqual(tables.crm_routing_rules[0].target_members, [])
+  assert.equal(tables.crm_deals[0].owner_member_id, former)
+})
+
+test('settings that name someone who left are shown and saved without them', async () => {
+  const settings = (await import('../../pages/api/crm/automation/settings')).default as Handler
+  Object.assign(tables.crm_automation_settings[0], { assign_pool: [gone, agent], escalate_to: gone })
+  const shown = (await call(settings, boss, {})).body.settings as Row
+  assert.deepEqual([shown.assign_pool, shown.escalate_to], [[agent], null])
+  // The form of a page opened before they left.
+  const put = await call(settings, boss, {}, 'PUT', { assign_enabled: false, assign_pool: [gone, agent], escalate_to: gone })
+  const saved = put.body.settings as Row
+  assert.deepEqual([put.status, saved.assign_enabled, saved.assign_pool, saved.escalate_to], [200, false, [agent], null])
+
+  const routing = (await import('../../pages/api/crm/automation/routing/[id]')).default as Handler
+  tables.crm_routing_rules = [{ id: rule, user_id: boss, name: 'English', match_type: 'language', match_config: { languages: ['en'] }, target_members: [gone] }]
+  assert.deepEqual((await call(routing, boss, { id: rule }, 'PATCH', { target_members: [gone] })).body.fields, [{ field: 'target_members', code: 'required' }])
+  assert.equal((await call(routing, boss, { id: rule }, 'PATCH', { target_members: [gone, agent] })).status, 200)
+  assert.deepEqual(tables.crm_routing_rules[0].target_members, [agent])
+})
+
+test('a record access team still saves when a member or the lead is suspended', async () => {
+  const page = (await import('../../pages/api/governance/record-access/index')).default as Handler
+  const save = (await import('../../pages/api/governance/record-access/teams/[id]')).default as Handler
+  tables.governance_teams = [{ id: team, user_id: boss, name: 'Sales', lead_id: gone, governance_team_members: [{ member_id: gone }, { member_id: agent }] }]
+  tables.governance_team_members = [gone, agent].map(id => ({ team_id: team, user_id: boss, member_id: id }))
+  const [shown] = (await call(page, boss, {})).body.teams as Row[]
+  assert.deepEqual([shown.lead_id, shown.member_ids], [null, [agent]])
+  assert.equal((await call(save, boss, { id: team }, 'PUT', { name: 'Riyadh', lead_id: gone, member_ids: [gone, agent] })).status, 200)
+  assert.deepEqual([tables.governance_teams[0].name, tables.governance_teams[0].lead_id], ['Riyadh', null])
+  assert.deepEqual(tables.governance_team_members.map(m => m.member_id), [agent])
 })

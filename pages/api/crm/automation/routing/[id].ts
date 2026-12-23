@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { requireAutomation, autoDbError, fieldErrors, check, peopleIds, qstr } from '@/lib/crm-automation/server'
+import { requireAutomation, autoDbError, fieldErrors, check, qstr } from '@/lib/crm-automation/server'
 import { BASIC_MATCH_TYPES, isUuid, sanitizeRoutingRule, type RoutingMatchType } from '@/lib/crm-automation/logic'
+import { activePeople } from '@/lib/team-people'
 
 // PATCH  /api/crm/automation/routing/:id
 // DELETE /api/crm/automation/routing/:id
@@ -28,8 +29,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'Your plan does not include routing rules.', code: 'plan_feature', feature: 'allow_routing_rules', upgrade_required: true })
     }
     if (r.target_members) {
-      const people = new Set(await peopleIds(db, ownerId))
-      if (r.target_members.some(x => !people.has(x))) return fieldErrors(res, [{ field: 'target_members', code: 'not_found' }])
+      const people = await activePeople(db, ownerId)
+      r.target_members = r.target_members.filter(x => people.has(x))
+      if (!r.target_members.length) return fieldErrors(res, [{ field: 'target_members', code: 'required' }])
     }
     const row = check(await db.from('crm_routing_rules').update({ ...r, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', ownerId).select('*').single())
     return res.status(200).json({ rule: row })

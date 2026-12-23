@@ -105,15 +105,18 @@ export async function memberStatement(db: DB, ownerId: string, memberId: string,
   return { ...computeStatement(plan, lines), unconverted }
 }
 
-/** Validated commission plan body. */
-export async function parsePlan(db: DB, ownerId: string, b: Record<string, unknown>) {
+/**
+ * Validated commission plan body. `current`: the people the saved plan names. They
+ * may stay when they left the team: a plan without its last name is one for everyone.
+ */
+export async function parsePlan(db: DB, ownerId: string, b: Record<string, unknown>, current: string[] = []) {
   const name = str(b.name, 80)
   if (!name) return { error: 'invalid_name' }
   const r = sanitizeRules(b.kind, b.rules)
   if (!r.ok) return { error: r.error }
   const ids = Array.from(new Set((Array.isArray(b.member_ids) ? b.member_ids : []).filter(isUuid))).slice(0, 200)
   if (ids.length) {
-    const known = new Set((await people(db, ownerId)).map(p => p.id))
+    const known = new Set([...(await people(db, ownerId)).map(p => p.id), ...current])
     if (ids.some(id => !known.has(id))) return { error: 'invalid_member' }
   }
   return { name, kind: r.kind, rules: r.rules, member_ids: ids, is_active: b.is_active !== false }
