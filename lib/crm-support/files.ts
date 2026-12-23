@@ -1,10 +1,12 @@
 // Customer file library (roadmap #79) — server side.
+import type { NextApiResponse } from 'next'
 import { supabaseAdmin } from '../supabase'
 import { isMissingDbObject } from '../db-compat'
 import { contentMatchesMime } from '../media-storage'
 import { getUserPlan } from '../middleware'
-import { categoryForMime, cleanFileName } from './file-types'
-import { planAllows, planLimit } from './server'
+import { FILE_MIME_EXT, categoryForMime, cleanFileName, fitsQuota, isCategory } from './file-types'
+import { removePrivateFiles } from './files-storage'
+import { type CrmCaller, dbFail, planAllows, planLimit, str } from './server'
 
 /** Magic-byte check for library uploads (media-storage rules + HEIC / CSV). */
 export function fileContentOk(buf: Buffer, mime: string): boolean {
@@ -27,6 +29,44 @@ export async function storageUsedBytes(ownerId: string): Promise<number> {
 /** Storage allowance and use of an account (limitMb -1 = unlimited). */
 export async function storageQuota(ownerId: string, plan: Record<string, unknown> | null): Promise<{ usedBytes: number; limitMb: number }> {
   return { usedBytes: await storageUsedBytes(ownerId), limitMb: planLimit(plan, 'max_file_storage_mb') }
+}
+
+export const FILE_COLUMNS = 'id, contact_id, name, mime_type, size_bytes, category, source, note, contract_id, message_id, uploaded_by, created_at, storage_path, external_url'
+export const FILE_TYPE_ERROR = { error: 'File type not supported. Allowed: images, PDF, Word, Excel, PowerPoint, text and CSV.', code: 'file_type' }
+export const FILE_CONTENT_ERROR = { error: 'File content does not match its type', code: 'file_type' }
+
+/** Answers 404 unless the contact belongs to the account, and 403 when `bytes` more do not fit in its storage. */
+export async function canStoreFile(res: NextApiResponse, caller: CrmCaller, contactId: string, bytes: number): Promise<boolean> {
+  const { data: contact, error } = await supabaseAdmin().from('contacts').select('id').eq('id', contactId).eq('user_id', caller.ownerId).maybeSingle()
+  if (error) { dbFail(res, 'files.contact', error); return false }
+  if (!contact) { res.status(404).json({ error: 'Contact not found' }); return false }
+  const quota = await storageQuota(caller.ownerId, caller.plan)
+  if (fitsQuota(quota.usedBytes, bytes, quota.limitMb)) return true
+  res.status(403).json({ error: 'Your file storage is full. Delete files or upgrade your plan.', code: 'storage_full', limit_mb: quota.limitMb, used_bytes: quota.usedBytes })
+  return false
+}
+
+/** Adds a stored object to the contact's library and answers 201 { file }. */
+export async function addStoredFile(res: NextApiResponse, caller: CrmCaller, f: {
+  contactId: string; path: string; name: unknown; mime: string; size: number; category: unknown; note: unknown
+}) {
+  const { data, error } = await supabaseAdmin().from('contact_files').insert({
+    user_id: caller.ownerId,
+    contact_id: f.contactId,
+    name: cleanFileName(f.name, `file.${FILE_MIME_EXT[f.mime]}`),
+    mime_type: f.mime,
+    size_bytes: f.size,
+    category: isCategory(f.category) ? f.category : categoryForMime(f.mime),
+    source: 'upload',
+    storage_path: f.path,
+    note: str(f.note, 500),
+    uploaded_by: caller.actorId,
+  }).select(FILE_COLUMNS).single()
+  if (error) {
+    await removePrivateFiles([f.path])
+    return dbFail(res, 'files.insert', error)
+  }
+  return res.status(201).json({ file: fileOut(data as Record<string, unknown>) })
 }
 
 /**
