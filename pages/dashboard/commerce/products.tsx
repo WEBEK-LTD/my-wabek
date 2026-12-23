@@ -59,11 +59,29 @@ export default function ProductsPage() {
   const { data: sdata } = useCommerceSettings()
   const settings = sdata?.settings
 
-  const sync = useMutation((source: string) => axios.post('/api/commerce/products/sync', { source }).then(r => r.data.result), {
+  const [syncDone, setSyncDone] = useState(0)
+  const sync = useMutation(async (source: string) => {
+    const sum = { created: 0, updated: 0, skipped_count: 0, total: 0 }
+    setSyncDone(0)
+    for (let page: number | null = 1, failed = 0; page;) {
+      try {
+        const r: typeof sum & { next: number | null } = (await axios.post('/api/commerce/products/sync', { source, page })).data.result
+        for (const k of ['created', 'updated', 'skipped_count', 'total'] as const) sum[k] += r[k]
+        setSyncDone(sum.total)
+        page = r.next
+        failed = 0
+      } catch (e) {
+        // A part that did not get through is asked for again; what was imported stays.
+        const status = axios.isAxiosError(e) ? e.response?.status : 0
+        if (page === 1 || (status && status < 500) || ++failed > 2) throw e
+      }
+    }
+    return sum
+  }, {
+    onSettled: () => { qc.invalidateQueries('commerce-products'); qc.invalidateQueries('commerce-settings') },
     onSuccess: (r) => {
       toast.success(t('synced', { created: fmtNumber(r.created), updated: fmtNumber(r.updated) }))
       if (r.skipped_count) toast(t('sync_skipped', { n: fmtNumber(r.skipped_count) }))
-      qc.invalidateQueries('commerce-products'); qc.invalidateQueries('commerce-settings')
     },
     onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
   })
@@ -91,13 +109,15 @@ export default function ProductsPage() {
             <PageHeader eyebrow={tc('eyebrow')} title={t('title')} description={t('description')}
               actions={canEdit ? <>
                 <Dropdown label={t('sync')} align="end"
-                  trigger={<span className="inline-flex h-11 items-center gap-2 rounded-btn border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-2"><ArrowPathIcon className={sync.isLoading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} aria-hidden="true" />{t('sync')}</span>}
+                  trigger={<span className="inline-flex h-11 items-center gap-2 rounded-btn border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-2"><ArrowPathIcon className={sync.isLoading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} aria-hidden="true" />{sync.isLoading && syncDone ? t('syncing', { n: fmtNumber(syncDone) }) : t('sync')}</span>}
                   items={[
                     { label: t('sync_woo'), hint: lastSync?.woocommerce?.at ? t('last_sync', { date: fmtDateTime(lastSync.woocommerce.at) }) : undefined, onClick: () => sync.mutate('woocommerce'), disabled: sync.isLoading },
                     { label: t('sync_wix'), hint: lastSync?.wix?.at ? t('last_sync', { date: fmtDateTime(lastSync.wix.at) }) : undefined, onClick: () => sync.mutate('wix'), disabled: sync.isLoading },
                   ]} />
                 <Button icon={PlusIcon} onClick={() => setEditing('new')}>{t('new_product')}</Button>
               </> : <Badge>{tc('view_only')}</Badge>} />
+
+            {sync.isLoading && <p role="status" className="rounded-card border border-line bg-surface-2 px-4 py-3 text-sm text-body">{t('sync_wait', { n: fmtNumber(syncDone) })}</p>}
 
             <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4">
               <StatCard loading={!allData} label={t('stat_products')} value={fmtNumber(allData?.total ?? 0)} icon={CubeIcon}

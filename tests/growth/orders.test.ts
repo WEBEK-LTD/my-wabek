@@ -8,7 +8,7 @@ import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest
 const USER = '11111111-1111-4111-8111-111111111111'
 const PHONE = '201000000000'
 const EMPTY = [
-  'commerce_orders', 'commerce_order_items', 'commerce_order_events', 'commerce_payments', 'commerce_installments', 'commerce_products', 'commerce_delivery_zones',
+  'commerce_orders', 'commerce_order_items', 'commerce_order_events', 'commerce_payments', 'commerce_installments', 'commerce_products', 'commerce_delivery_zones', 'commerce_subscriptions', 'commerce_stock_alerts', 'commerce_price_lists',
   'contacts', 'notifications', 'team_members', 'quotes', 'growth_settings',
 ]
 const tables: Record<string, Row[]> = {
@@ -85,6 +85,52 @@ test('the reminder job asks for what is open, and for nothing on a paid order', 
   assert.equal(sent.length, 1)
   assert.match(sent[0], /60\.00/)
   assert.deepEqual([old.status, next.status], ['paid', 'due'])
+})
+
+test('reminders wait for the day where the shop is, follow their switch, and old rows never block new ones', async () => {
+  const { runCommerceCron } = await import('../../lib/commerce/cron')
+  const order = await newOrder(100)
+  const [open] = plan(order, [100])
+  // Finished reminders of other customers, all older.
+  tables.commerce_installments.push(...Array.from({ length: 1200 }, () => ({ id: randomUUID(), order_id: randomUUID(), user_id: USER, seq: 9, amount: 1, currency: 'USD', status: 'due', reminder_count: 7, due_date: '2025-01-01' })))
+  tables.users[0].timezone = 'Asia/Riyadh'
+  const run = async (at: string) => (await runCommerceCron(new Date(at))).installments
+  try {
+    assert.equal(await run('2026-01-02T00:10:00Z'), 0) // 03:10
+    settings({ status_notifications: { installment_overdue: { enabled: false } } })
+    assert.equal(await run('2026-01-02T06:10:00Z'), 0)
+    assert.equal(open.reminder_count, 0)
+    settings()
+    assert.equal(await run('2026-01-02T06:10:00Z'), 1) // 09:10
+    assert.equal(await run('2026-01-02T19:10:00Z'), 0) // 22:10
+  } finally { delete tables.users[0].timezone }
+})
+
+test('a recurring order leaves out what is gone and the shop is told', async () => {
+  const { runCommerceCron } = await import('../../lib/commerce/cron')
+  const product = (name: string, more: Row = {}) => ({ id: randomUUID(), user_id: USER, name, price: 10, currency: 'USD', is_active: true, track_inventory: true, stock_qty: 5, vat_rate: null, ...more })
+  const [water, cups] = [product('Water', { stock_qty: 0 }), product('Cups')]
+  tables.commerce_products.push(water, cups)
+  const sub = (items: Row[]) => {
+    const row: Row = { id: randomUUID(), user_id: USER, customer_name: 'Mona', customer_phone: PHONE, language: 'en', items, interval_unit: 'week', interval_count: 1, next_run_on: '2026-01-05', remind_days_before: 1, auto_create_order: true, status: 'active', cycles_done: 3, last_reminded_for: null }
+    tables.commerce_subscriptions.push(row)
+    return row
+  }
+  const one = sub([{ product_id: water.id, quantity: 1 }])
+  const two = sub([{ product_id: water.id, quantity: 1 }, { product_id: cups.id, quantity: 2 }])
+  const out = await runCommerceCron(new Date('2026-01-05T09:00:00Z'))
+  assert.deepEqual([out.subscriptions_ordered, tables.commerce_orders.length, tables.commerce_orders[0].total], [1, 1, 20])
+  assert.deepEqual([one.cycles_done, one.next_run_on, two.cycles_done, two.next_run_on], [3, '2026-01-12', 4, '2026-01-12'])
+  const told = tables.notifications.filter(n => String(n.code).startsWith('commerce_recurring'))
+  assert.deepEqual(told.map(n => [n.code, (n.params as Row).products]).sort(), [['commerce_recurring_missing', 'Water'], ['commerce_recurring_partial', 'Water']])
+})
+
+test('a store catalog is written in one go, updated in place, and stops at the plan limit', async () => {
+  const { upsertProducts } = await import('../../lib/commerce/catalog')
+  const items = Array.from({ length: 250 }, (_, i) => ({ external_id: `p${i}`, name: `Product ${i}`, price: i + 1, currency: 'USD' }))
+  assert.deepEqual(await upsertProducts(USER, 'woocommerce', items, { room: 240 }).then(r => [r.created, r.updated, r.skipped.length, r.skipped[0].error]), [240, 0, 10, 'plan_limit'])
+  assert.deepEqual(await upsertProducts(USER, 'woocommerce', [{ ...items[0], price: 99 }, items[245]], { room: 0 }).then(r => [r.created, r.updated, r.skipped.length]), [0, 1, 1])
+  assert.equal(tables.commerce_products.find(p => p.external_id === 'p0')!.price, 99)
 })
 
 test('a cancelled order closes its installments without calling them paid', async () => {

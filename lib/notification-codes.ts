@@ -10,6 +10,7 @@ import { isMissingDbObject, warnMissingOnce } from './db-compat'
 
 export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_failed' | 'reseller_client_payment_failed'
   | 'commerce_low_stock' | 'commerce_out_of_stock' | 'commerce_order_new' | 'commerce_order_paid' | 'commerce_discount_approval'
+  | 'commerce_recurring_partial' | 'commerce_recurring_missing' | 'commerce_recurring_failed'
   | 'quote_accept_failed'
   | 'crm_task_reminder' | 'crm_task_assigned' | 'crm_mention'
   | 'reports_weekly' | 'reports_brief' | 'reports_team_brief'

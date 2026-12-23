@@ -5,6 +5,7 @@ export default defineMessages({
   en: {
     title: 'Products', description: 'Your catalog for WhatsApp: send products in chats, take orders, track stock and let customers ask to be notified.',
     new_product: 'New product', sync: 'Sync store', sync_woo: 'Import from WooCommerce', sync_wix: 'Import from Wix Stores', synced: 'Store synced: {created} new, {updated} updated',
+    syncing: 'Importing: {n}', sync_wait: 'Importing products: {n} so far. Keep this page open until it is done.',
     sync_skipped: '{n} skipped (plan limit or invalid data)', last_sync: 'Last sync {date}',
     tab_products: 'Products', tab_alerts: 'Customer alerts',
     filter_all: 'All', filter_active: 'Active', filter_inactive: 'Hidden', filter_low: 'Low stock', filter_out: 'Out of stock',
@@ -37,6 +38,7 @@ export default defineMessages({
   ar: {
     title: 'المنتجات', description: 'كتالوجك على واتساب: أرسل المنتجات في المحادثات، واستقبل الطلبات، وتابع المخزون، ودع العملاء يطلبون التنبيه.',
     new_product: 'منتج جديد', sync: 'مزامنة المتجر', sync_woo: 'استيراد من WooCommerce', sync_wix: 'استيراد من متجر Wix', synced: 'تمت المزامنة: {created} جديد، {updated} محدَّث',
+    syncing: 'جارٍ الاستيراد: {n}', sync_wait: 'جارٍ استيراد المنتجات: {n} حتى الآن. اترك هذه الصفحة مفتوحة حتى ينتهي.',
     sync_skipped: 'تم تخطي {n} (حد الباقة أو بيانات غير صالحة)', last_sync: 'آخر مزامنة {date}',
     tab_products: 'المنتجات', tab_alerts: 'تنبيهات العملاء',
     filter_all: 'الكل', filter_active: 'نشطة', filter_inactive: 'مخفية', filter_low: 'مخزون منخفض', filter_out: 'نفد المخزون',
@@ -66,6 +68,7 @@ export default defineMessages({
   fr: {
     title: 'Produits', description: 'Votre catalogue pour WhatsApp : envoyez des produits en discussion, prenez des commandes, suivez le stock et laissez les clients demander une alerte.',
     new_product: 'Nouveau produit', sync: 'Synchroniser', sync_woo: 'Importer depuis WooCommerce', sync_wix: 'Importer depuis Wix Stores', synced: 'Boutique synchronisée : {created} nouveaux, {updated} mis à jour',
+    syncing: 'Import : {n}', sync_wait: 'Import des produits : {n} pour l’instant. Gardez cette page ouverte jusqu’à la fin.',
     sync_skipped: '{n} ignorés (limite du forfait ou données invalides)', last_sync: 'Dernière synchro {date}',
     tab_products: 'Produits', tab_alerts: 'Alertes clients',
     filter_all: 'Tous', filter_active: 'Actifs', filter_inactive: 'Masqués', filter_low: 'Stock faible', filter_out: 'Rupture',
@@ -95,6 +98,7 @@ export default defineMessages({
   tr: {
     title: 'Ürünler', description: 'WhatsApp kataloğunuz: sohbette ürün gönderin, sipariş alın, stoğu izleyin, müşteriler haber almak istesin.',
     new_product: 'Yeni ürün', sync: 'Mağazayı eşitle', sync_woo: 'WooCommerce’den içe aktar', sync_wix: 'Wix Stores’tan içe aktar', synced: 'Mağaza eşitlendi: {created} yeni, {updated} güncellendi',
+    syncing: 'Aktarılıyor: {n}', sync_wait: 'Ürünler içe aktarılıyor: şu ana kadar {n}. Bitene kadar bu sayfayı açık tutun.',
     sync_skipped: '{n} atlandı (paket limiti veya geçersiz veri)', last_sync: 'Son eşitleme {date}',
     tab_products: 'Ürünler', tab_alerts: 'Müşteri uyarıları',
     filter_all: 'Tümü', filter_active: 'Aktif', filter_inactive: 'Gizli', filter_low: 'Düşük stok', filter_out: 'Stokta yok',

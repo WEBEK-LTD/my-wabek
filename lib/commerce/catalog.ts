@@ -138,38 +138,50 @@ export interface UpsertResult { created: number; updated: number; skipped: { ext
 /**
  * Creates or updates products from an external source (connectors). Before /
  * after values are compared so price drops and restocks notify the customers
- * who asked. Does not enforce max_products: the caller (sync endpoint) does.
+ * who asked. `room`: how many new products still fit in the plan (default: any number).
  */
-export async function upsertProducts(userId: string, source: string, items: ProductInput[], opts: { baseCurrency?: string } = {}): Promise<UpsertResult> {
+export async function upsertProducts(userId: string, source: string, items: ProductInput[], opts: { baseCurrency?: string; room?: number } = {}): Promise<UpsertResult> {
   if (!SOURCE_RE.test(source)) throw new Error('invalid source')
   const db = supabaseAdmin()
   const out: UpsertResult = { created: 0, updated: 0, skipped: [] }
   const now = new Date().toISOString()
+  let room = opts.room ?? Infinity
+  const insert = async (rows: Record<string, unknown>[]) => (await db.from('commerce_products').insert(rows)).error
   for (let i = 0; i < items.length; i += 200) {
     const chunk = items.slice(i, i + 200)
     const ids = chunk.map(p => str(p.external_id, 200)).filter((x): x is string => !!x)
     const { data: existing, error } = await db.from('commerce_products').select('*').eq('user_id', userId).eq('external_source', source).in('external_id', ids.length ? ids : ['-'])
     if (error) throw new Error(error.message)
     const byId = new Map((existing || []).map(r => [String(r.external_id), r as ProductRow]))
+    const changed: { before: ProductRow; extId: string; values: Record<string, unknown> }[] = []
+    const added = new Map<string, Record<string, unknown>>()
     for (const item of chunk) {
       const extId = str(item.external_id, 200)
       if (!extId) { out.skipped.push({ external_id: '', error: 'external_id required' }); continue }
       const before = byId.get(extId)
       const v = validateProduct({ track_inventory: false, is_active: true, ...item }, { partial: !!before, baseCurrency: opts.baseCurrency })
       if (!v.ok) { out.skipped.push({ external_id: extId, error: v.error }); continue }
-      if (before) {
+      if (before) changed.push({ before, extId, values: v.values })
+      else if (added.has(extId) || room-- > 0) added.set(extId, { ...v.values, user_id: userId, external_source: source, external_id: extId, synced_at: now })
+      else out.skipped.push({ external_id: extId, error: 'plan_limit' })
+    }
+    for (let n = 0; n < changed.length; n += 10) {
+      await Promise.all(changed.slice(n, n + 10).map(async ({ before, extId, values }) => {
         const { data: after, error: upErr } = await db.from('commerce_products')
-          .update({ ...v.values, synced_at: now, updated_at: now }).eq('id', before.id).select('*').maybeSingle()
-        if (upErr || !after) { out.skipped.push({ external_id: extId, error: upErr?.message || 'update failed' }); continue }
+          .update({ ...values, synced_at: now, updated_at: now }).eq('id', before.id).select('*').maybeSingle()
+        if (upErr || !after) { out.skipped.push({ external_id: extId, error: upErr?.message || 'update failed' }); return }
         out.updated++
         await onProductChanged(db, before, after as ProductRow)
-      } else {
-        const { error: insErr } = await db.from('commerce_products')
-          .insert({ ...v.values, user_id: userId, external_source: source, external_id: extId, synced_at: now })
-        if (insErr) { out.skipped.push({ external_id: extId, error: insErr.message }); continue }
-        out.created++
-      }
+      }))
     }
+    // All at once; one by one only to find the row that is refused.
+    if (added.size && await insert([...added.values()])) {
+      for (const [extId, row] of added) {
+        const insErr = await insert([row])
+        if (insErr) out.skipped.push({ external_id: extId, error: insErr.message })
+        else out.created++
+      }
+    } else out.created += added.size
   }
   return out
 }

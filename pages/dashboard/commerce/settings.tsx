@@ -210,7 +210,8 @@ function MessageCard({ kind, value, onChange }: { kind: string; value: S; onChan
           {defaults && <p className="mt-0.5 line-clamp-1 text-xs text-muted">{value.text?.[lang] || defaults[lang] || defaults.en}</p>}
         </div>
         {value.meta_template && <Badge size="sm" tone="brand" icon={CheckBadgeIcon}><span dir="ltr">{value.meta_template}</span></Badge>}
-        <Switch size="sm" checked={value.enabled !== false} onChange={v => onChange({ ...value, enabled: v })} aria-label={t('msg_enabled')} />
+        {/* Whether a payment link is sent is chosen when it is created. */}
+        {kind !== 'payment_link' && <Switch size="sm" checked={value.enabled !== false} onChange={v => onChange({ ...value, enabled: v })} aria-label={t('msg_enabled')} />}
         <Button size="sm" variant="ghost" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? tc('close') : tc('edit')}</Button>
       </div>
       {open && (
