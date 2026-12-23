@@ -63,7 +63,8 @@ export function dbCheck<T>(r: { data: T; error: unknown }, what: string): T {
 
 /** Settings as the dashboard sees them (no key material, no build map). */
 export function flowOut(f: FlowRow) {
-  const { _endpoint, _built, ...settings } = (f.settings || {}) as Record<string, unknown>
+  const { _endpoint, ...settings } = (f.settings || {}) as Record<string, unknown>
+  for (const k of Object.keys(settings)) if (k.startsWith('_')) delete settings[k]
   return {
     id: f.id, instance_id: f.instance_id, kind: f.kind, name: f.name, language: f.language, settings,
     flow_json: f.flow_json, meta_flow_id: f.meta_flow_id, status: f.status, validation_errors: f.validation_errors || [],
@@ -175,20 +176,31 @@ async function saveFlow(db: DB, flow: FlowRow, patch: Partial<FlowRow>): Promise
   return dbCheck(r, 'save the flow') as FlowRow
 }
 
+/** Settings the server keeps for itself (keys, build map, the version being published): never sent out, never taken from a request. */
+export const internalSettings = (settings: Record<string, unknown> | null | undefined): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(settings || {}).filter(([k]) => k.startsWith('_')))
+
+/** Customers can open this flow right now. */
+const isLive = (f: Pick<FlowRow, 'status' | 'meta_flow_id'>) => f.status === 'published' && !!f.meta_flow_id
+
 /**
  * Build → (endpoint key) → create on Meta when needed → upload flow.json →
  * publish. A published flow cannot be edited on Meta, so publishing again
- * creates a new Meta flow and deprecates the old one. Meta's validation
- * errors are stored on the row (status 'error').
+ * creates a new Meta flow and deprecates the old one afterwards. Until the new
+ * one is really published the live one stays as it is (status, Meta id, build
+ * map): the new id waits in `settings._pending` and Meta's validation errors
+ * are stored on the row. A flow that is not live gets the status 'error'.
  */
 export async function publishOnMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
+  const live = isLive(flow)
   const inst = await getCloudInstance(db, flow.user_id, flow.instance_id)
   const token = String(inst.access_token)
   const defs = await loadCustomDefs(db, flow.user_id)
   const { json, built } = buildFlow(flow.kind, flow.language, flow.settings, defs)
   const local = validateFlowJson(json)
   if (local.length) {
-    return saveFlow(db, flow, { status: 'error', flow_json: json, validation_errors: local.map(message => ({ error: 'LOCAL', message })) })
+    const validation_errors = local.map(message => ({ error: 'LOCAL', message }))
+    return saveFlow(db, flow, live ? { validation_errors } : { status: 'error', flow_json: json, validation_errors })
   }
   if (flow.kind === 'booking') {
     const access = await planAccess(flow.user_id).catch(() => null)
@@ -200,14 +212,18 @@ export async function publishOnMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
     throw new FlowError(400, 'endpoint_not_https', 'Booking flows need the app to run on an https address (NEXT_PUBLIC_APP_URL)')
   }
 
-  const settings = { ...(flow.settings || {}), _built: built } as Record<string, unknown>
+  const { _pending, ...kept } = (flow.settings || {}) as Record<string, unknown>
+  const waiting = live ? (_pending as { meta_flow_id?: string } | undefined)?.meta_flow_id || null : null
+  // What the row keeps while the live version is still the old one (the key pair is shared by both).
+  const settings: Record<string, unknown> = live ? kept : { ...kept, _built: built }
+  const publishedSettings = (): Record<string, unknown> => ({ ...settings, _built: built })
   try {
     if (flow.kind === 'booking') settings._endpoint = await ensureEndpointKey(db, flow, inst)
 
     const oldMetaId = flow.meta_flow_id
-    let metaId = flow.meta_flow_id
-    const needsNew = !metaId || flow.status === 'published' || flow.status === 'deprecated'
-    if (needsNew) {
+    // Only a version that was never published can still take a new form.
+    let metaId = live ? waiting : flow.published_at || flow.status === 'deprecated' ? null : flow.meta_flow_id
+    if (!metaId) {
       metaId = await createFlow(String(inst.waba_id), token, {
         name: `${flow.name} · ${flow.id.slice(0, 8)}${oldMetaId ? `-${Date.now().toString(36)}` : ''}`,
         category: META_CATEGORY[flow.kind],
@@ -215,25 +231,30 @@ export async function publishOnMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
       })
     }
     if (flow.kind === 'booking') {
-      await updateFlowMetadata(metaId as string, token, { endpointUri: endpointUrl(flow.id), applicationId: (await platformKey('META_APP_ID')) || undefined })
+      await updateFlowMetadata(metaId, token, { endpointUri: endpointUrl(flow.id), applicationId: (await platformKey('META_APP_ID')) || undefined })
         .catch(e => console.warn('[wa-flows] endpoint metadata update:', (e as Error)?.message))
     }
     // Remember the Meta id right away (a later step failing must not orphan it).
-    flow = await saveFlow(db, flow, { meta_flow_id: metaId, flow_json: json, settings, status: 'uploaded', validation_errors: [] })
+    flow = await saveFlow(db, flow, live
+      ? { settings: { ...settings, _pending: { meta_flow_id: metaId } }, validation_errors: [] }
+      : { meta_flow_id: metaId, flow_json: json, settings, status: 'uploaded', validation_errors: [] })
 
-    const errors = await uploadFlowJson(metaId as string, token, json)
-    if (errors.length) return saveFlow(db, flow, { status: 'error', validation_errors: metaErrors(errors) })
+    const errors = await uploadFlowJson(metaId, token, json)
+    if (errors.length) return saveFlow(db, flow, { ...(live ? {} : { status: 'error' as const }), validation_errors: metaErrors(errors) })
 
-    await publishFlow(metaId as string, token)
-    flow = await saveFlow(db, flow, { status: 'published', published_at: new Date().toISOString(), validation_errors: [] })
+    await publishFlow(metaId, token)
+    flow = await saveFlow(db, flow, {
+      status: 'published', meta_flow_id: metaId, flow_json: json, settings: publishedSettings(),
+      published_at: new Date().toISOString(), validation_errors: [],
+    })
     if (oldMetaId && oldMetaId !== metaId) await deprecateFlow(oldMetaId, token).catch(() => {})
     return flow
   } catch (e) {
     if (e instanceof GraphError) {
       const details = (e as GraphError & { validationErrors?: unknown }).validationErrors
       const list = Array.isArray(details) ? metaErrors(details as MetaValidationError[]) : [{ error: 'META', message: e.message }]
-      flow = await saveFlow(db, flow, { status: 'error', validation_errors: list, settings })
-      return flow
+      // Live: the next try starts with a fresh Meta flow (this one may be the reason).
+      return saveFlow(db, flow, { ...(live ? {} : { status: 'error' as const }), validation_errors: list, settings })
     }
     throw e
   }
@@ -249,7 +270,9 @@ export async function refreshFromMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
     const s = await getFlowStatus(flow.meta_flow_id, String(inst.access_token))
     const status = (s.status && META_STATUS[s.status]) || flow.status
     const errors = s.status === 'BLOCKED' ? [{ error: 'BLOCKED', message: 'Meta blocked this flow (endpoint health or policy).' }] : metaErrors(s.validation_errors)
-    return saveFlow(db, flow, { status, validation_errors: errors })
+    // A live flow keeps the reasons why its changes could not be published.
+    const keep = isLive(flow) && status === 'published' && !errors.length
+    return saveFlow(db, flow, { status, ...(keep ? {} : { validation_errors: errors }) })
   } catch (e) {
     if (e instanceof GraphError) throw new FlowError(502, 'meta_error', e.message)
     throw e

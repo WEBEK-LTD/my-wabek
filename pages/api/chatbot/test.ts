@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import {
-  buttonEdge, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, matchButton, nodeMessageText, renderFlowText,
+  BUTTONS_REPEATED, buttonsOutcome, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, nodeMessageText, renderFlowText,
 } from '@/lib/chatbot-engine'
 
 interface FlowNode {
@@ -100,14 +100,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       triggeredNodes.push(`Answer saved as {{${varName}}}`)
       current = byId(firstEdge(edges, paused.id)?.target)
     } else {
-      const buttons = (paused.data?.buttons as Array<{ id?: string; text: string }>) || []
-      const matched = matchButton(buttons, message)
+      const out = buttonsOutcome(edges, paused, message, variables)
+      const matched = 'matched' in out ? out.matched : undefined
       triggeredNodes.push(matched ? `Button: ${matched.text}` : 'Button: (no match)')
-      current = byId(buttonEdge(edges, paused.id, matched)?.target)
-      if (!current) {
-        // The engine re-sends the buttons and keeps waiting.
+      if ('repeat' in out) {
         say(paused)
+        variables[BUTTONS_REPEATED] = paused.id
         return reply({ node_id: paused.id })
+      }
+      delete variables[BUTTONS_REPEATED]
+      if ('go' in out) current = byId(out.go.target)
+      if (!current) {
+        triggeredNodes.push('End')
+        return res.status(200).json({ response: matched ? '(The flow stops here)' : '(The flow stops here and the team answers)', triggered_nodes: triggeredNodes, triggered: true, flow_name: flowName, state: null })
       }
     }
     if (!current) return reply(null)

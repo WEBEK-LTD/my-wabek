@@ -36,8 +36,8 @@ The chatbot builder lets you draw a conversation flow from connected nodes. When
 | **Start** | The entry point. |
 | **Send Message** | Sends text, then moves straight to the next node. |
 | **Ask Question** | Sends a question, waits for the customer's reply, and saves it in a variable. |
-| **Quick Replies** | Shows options and waits for the customer's choice. |
-| **Condition** | Branches on a variable's value: `equals`, `contains`, `starts with`, `is not empty`. Connect both the `true` and `false` branches. |
+| **Quick Replies** | Shows options and waits for the customer's choice. A choice that is not connected ends the flow. If the reply matches no option, the options are sent once more; after a second such reply the chat is left to your team. |
+| **Condition** | Branches on a variable's value: `equals`, `contains`, `starts with`, `is not empty`. Connect both the `true` and `false` branches: a result that is not connected ends the flow. |
 | **Delay** | Waits a number of seconds (up to 10 seconds per node). |
 | **Add Tag** | Adds one or more tags to the contact. |
 | **Assign** | Assigns the conversation to a teammate. |

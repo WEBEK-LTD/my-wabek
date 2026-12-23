@@ -1,13 +1,17 @@
 // One block's settings in the landing-page editor.
-import React from 'react'
+import React, { useRef } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, DocumentDuplicateIcon, PlusIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { StarIcon } from '@heroicons/react/24/solid'
-import { Button, Field, Input, Select, Switch, Textarea, cn } from '@/components/ui'
+import { Button, Field, Input, ParsedInput, Select, Switch, Textarea, cn } from '@/components/ui'
+import { toLatinDigits } from '@/lib/bot-text'
 import { useT } from '@/lib/i18n-local'
 import { SOCIAL_NETWORKS, type Block, type FormField } from '@/lib/journeys/landing-blocks'
 import messages from '@/locales/dashboard/journeys/landing'
 import { BLOCK_ICON } from './blockMeta'
 import { ImageField } from './ImageField'
+
+const formatOptions = (v: string[]) => v.join(', ')
+const parseOptions = (text: string) => text.split(/[,،]/).map(o => o.trim()).filter(Boolean)
 
 export interface Sources {
   products: Array<{ id: string; name: string; price: number; currency: string; image_url: string | null }>
@@ -23,7 +27,10 @@ export function BlockEditor({ block, open, onToggle, onChange, onMove, onDuplica
 }) {
   const { t } = useT(messages)
   const Icon = BLOCK_ICON[block.type]
-  const set = (patch: Record<string, unknown>) => onChange({ ...block, ...patch })
+  // The newest block: an upload ends long after the click that started it.
+  const latest = useRef(block)
+  latest.current = block
+  const set = (patch: Record<string, unknown>) => onChange({ ...latest.current, ...patch })
   const s = (k: string) => (typeof block[k] === 'string' ? (block[k] as string) : '')
   const dis = readOnly
   const text = (k: string, label: string, opts: { dir?: 'ltr' | 'auto'; placeholder?: string; hint?: string; max?: number } = {}) => (
@@ -139,8 +146,8 @@ export function BlockEditor({ block, open, onToggle, onChange, onMove, onDuplica
                   options={['text', 'email', 'tel', 'textarea', 'select'].map(v => ({ value: v, label: t(`ft_${v}` as 'ft_text') }))} />
                 <Switch size="sm" checked={f.required} disabled={dis || f.key === 'phone'} onChange={v => set({ fields: fields.map((x, j) => (j === i ? { ...x, required: v } : x)) })} label={t('b_required')} />
                 {f.key !== 'phone' && <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('remove')} disabled={dis} onClick={() => set({ fields: fields.filter((_, j) => j !== i) })} />}
-                {f.type === 'select' && <Input size="sm" className="w-full" value={(f.options || []).join(', ')} disabled={dis} dir="auto" placeholder={t('b_options')} aria-label={t('b_options')}
-                  onChange={e => set({ fields: fields.map((x, j) => (j === i ? { ...x, options: e.target.value.split(',').map(o => o.trim()).filter(Boolean) } : x)) })} />}
+                {f.type === 'select' && <ParsedInput size="sm" className="w-full" value={f.options || []} format={formatOptions} parse={parseOptions} disabled={dis} dir="auto" placeholder={t('b_options')} aria-label={t('b_options')}
+                  onChange={options => set({ fields: fields.map((x, j) => (j === i ? { ...x, options } : x)) })} />}
                 <span className="w-full font-mono text-2xs text-muted" dir="ltr">{'{{'}{f.key}{'}}'}</span>
               </li>
             ))}
@@ -151,6 +158,7 @@ export function BlockEditor({ block, open, onToggle, onChange, onMove, onDuplica
           set({ fields: [...fields, { key: `field_${n}`, label: t('new_field'), type: 'text', required: false }] })
         }}>{t('add_field')}</Button>
         <div className="grid gap-3 sm:grid-cols-2">{text('submit_label', t('b_submit'), { max: 40 })}{text('tag', t('b_tag'), { max: 60, hint: t('b_tag_hint') })}</div>
+        <Field label={t('b_country')} hint={t('b_country_hint')}><Input value={s('country_code')} disabled={dis} dir="ltr" inputMode="numeric" className="w-32" maxLength={4} placeholder="20" onChange={e => set({ country_code: toLatinDigits(e.target.value).replace(/[^0-9]/g, '').replace(/^0+/, '').slice(0, 3) })} /></Field>
         {area('success_message', t('b_success'), 300)}
         {area('consent_text', t('b_consent'), 300)}
         <Switch checked={block.create_deal === true} disabled={dis} onChange={v => set({ create_deal: v })} label={t('b_create_deal')} description={t('b_create_deal_hint')} />

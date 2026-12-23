@@ -53,6 +53,7 @@ export default defineMessages({
     seo_noindex: 'Hide from search engines', seo_noindex_hint: 'The page still works for anyone with the link.', search_preview: 'Search preview', no_description: 'Add a description to show it here.', chars: '{n}/{max}',
     period: 'Period', last_days: '{n} days', chart_title: 'Visits, clicks and leads', no_data: 'No visits in this period', no_data_desc: 'Share your link to start getting visits.', no_data_unpublished: 'Publish the page to start collecting visits.',
     top_sources: 'Where visitors come from', direct: 'Direct', top_clicks: 'Most clicked', removed_block: 'Removed block',
+    b_country: 'Country code for local numbers', b_country_hint: 'Added when a visitor types a number without its country code, for example 20 for Egypt. Empty: the country of your WhatsApp number.', delete_page: 'Delete page', delete_title: 'Delete “{name}”?', delete_desc: 'The page, its link and its statistics are deleted for good. People who filled in its form stay in Contacts.', deleted_ok: 'Page deleted',
     source_note: 'Leads are saved as contacts with the source “Form” and this page, so they show in CRM reports and can start journeys (“Submits a form”).',
   },
   ar: {
@@ -106,6 +107,7 @@ export default defineMessages({
     seo_noindex: 'إخفاء عن محركات البحث', seo_noindex_hint: 'تبقى الصفحة متاحة لكل من لديه الرابط.', search_preview: 'معاينة نتيجة البحث', no_description: 'أضف وصفًا لعرضه هنا.', chars: '{n}/{max}',
     period: 'الفترة', last_days: '{n} يومًا', chart_title: 'الزيارات والنقرات والعملاء المحتملون', no_data: 'لا زيارات في هذه الفترة', no_data_desc: 'شارك رابطك لتبدأ الزيارات.', no_data_unpublished: 'انشر الصفحة لبدء تسجيل الزيارات.',
     top_sources: 'من أين يأتي الزوار', direct: 'مباشر', top_clicks: 'الأكثر نقرًا', removed_block: 'كتلة محذوفة',
+    b_country: 'رمز الدولة للأرقام المحلية', b_country_hint: 'يُضاف عندما يكتب الزائر رقمه بدون رمز الدولة، مثل 20 لمصر. إن تُرك فارغًا يُستخدم رمز دولة رقم واتساب الخاص بك.', delete_page: 'حذف الصفحة', delete_title: 'حذف «{name}»؟', delete_desc: 'تُحذف الصفحة ورابطها وإحصاءاتها نهائيًا. يبقى من ملأوا نموذجها في جهات الاتصال.', deleted_ok: 'تم حذف الصفحة',
     source_note: 'يُحفظ العملاء المحتملون كجهات اتصال بمصدر «نموذج» وهذه الصفحة، فيظهرون في تقارير إدارة العملاء ويمكنهم بدء رحلات («يرسل نموذجًا»).',
   },
   fr: {
@@ -159,6 +161,7 @@ export default defineMessages({
     seo_noindex: 'Masquer des moteurs de recherche', seo_noindex_hint: 'La page reste accessible avec le lien.', search_preview: 'Aperçu dans les résultats', no_description: 'Ajoutez une description pour l’afficher ici.', chars: '{n}/{max}',
     period: 'Période', last_days: '{n} jours', chart_title: 'Visites, clics et prospects', no_data: 'Aucune visite sur la période', no_data_desc: 'Partagez votre lien pour recevoir des visites.', no_data_unpublished: 'Publiez la page pour mesurer les visites.',
     top_sources: 'Provenance des visiteurs', direct: 'Direct', top_clicks: 'Les plus cliqués', removed_block: 'Bloc supprimé',
+    b_country: 'Indicatif des numéros locaux', b_country_hint: 'Ajouté quand un visiteur saisit son numéro sans indicatif, par exemple 20 pour l’Égypte. Vide : le pays de votre numéro WhatsApp.', delete_page: 'Supprimer la page', delete_title: 'Supprimer « {name} » ?', delete_desc: 'La page, son lien et ses statistiques sont supprimés définitivement. Les personnes qui ont rempli son formulaire restent dans les contacts.', deleted_ok: 'Page supprimée',
     source_note: 'Les prospects sont enregistrés comme contacts avec la source « Formulaire » et cette page : ils apparaissent dans les rapports CRM et peuvent démarrer des parcours.',
   },
   tr: {
@@ -212,6 +215,7 @@ export default defineMessages({
     seo_noindex: 'Arama motorlarından gizle', seo_noindex_hint: 'Bağlantıya sahip herkes sayfayı açabilir.', search_preview: 'Arama önizlemesi', no_description: 'Burada göstermek için açıklama ekleyin.', chars: '{n}/{max}',
     period: 'Dönem', last_days: '{n} gün', chart_title: 'Ziyaret, tıklama ve adaylar', no_data: 'Bu dönemde ziyaret yok', no_data_desc: 'Ziyaret almak için bağlantınızı paylaşın.', no_data_unpublished: 'Ziyaretleri ölçmek için sayfayı yayınlayın.',
     top_sources: 'Ziyaretçiler nereden geliyor', direct: 'Doğrudan', top_clicks: 'En çok tıklanan', removed_block: 'Silinmiş blok',
+    b_country: 'Yerel numaralar için ülke kodu', b_country_hint: 'Ziyaretçi numarasını ülke kodu olmadan yazarsa eklenir; örneğin Mısır için 20. Boşsa WhatsApp numaranızın ülkesi kullanılır.', delete_page: 'Sayfayı sil', delete_title: '“{name}” silinsin mi?', delete_desc: 'Sayfa, bağlantısı ve istatistikleri kalıcı olarak silinir. Formu dolduran kişiler Kişiler’de kalır.', deleted_ok: 'Sayfa silindi',
     source_note: 'Adaylar “Form” kaynağı ve bu sayfayla kişi olarak kaydedilir; CRM raporlarında görünür ve yolculuk başlatabilir (“Form gönderir”).',
   },
 })

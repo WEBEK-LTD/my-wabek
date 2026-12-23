@@ -105,9 +105,16 @@ export function evaluateCondition(data: Record<string, unknown>, variables: Reco
   return false
 }
 
-/** Edge labelled 'true' / 'false' for the result, else the first edge. */
+/**
+ * The unlabelled edge out of a branching step: "any other case" of older
+ * flows. A labelled edge belongs to its own choice and is never a fallback.
+ */
+const otherEdge = <E extends EdgeLike>(edges: E[], nodeId: string): E | undefined =>
+  edges.find(e => e.source === nodeId && !e.label)
+
+/** Edge labelled 'true' / 'false' for the result, else the unlabelled one. None: the flow stops there. */
 export function conditionEdge<E extends EdgeLike>(edges: E[], nodeId: string, result: boolean): E | undefined {
-  return edges.find(e => e.source === nodeId && e.label === (result ? 'true' : 'false')) || firstEdge(edges, nodeId)
+  return edges.find(e => e.source === nodeId && e.label === (result ? 'true' : 'false')) || otherEdge(edges, nodeId)
 }
 
 /**
@@ -126,11 +133,29 @@ export function matchButton<B extends ChatbotButton>(buttons: B[], input: string
   )
 }
 
-/** Edge labelled with the picked button's text or id, else the first edge. */
+/** Edge labelled with the picked button's text or id, else the unlabelled one. */
 export function buttonEdge<E extends EdgeLike>(edges: E[], nodeId: string, matched: ChatbotButton | undefined): E | undefined {
-  return matched
-    ? edges.find(e => e.source === nodeId && (e.label === matched.text || (matched.id !== undefined && e.label === matched.id))) || firstEdge(edges, nodeId)
-    : firstEdge(edges, nodeId)
+  const own = matched && (
+    edges.find(e => e.source === nodeId && !!e.label && (e.label === matched.text || (matched.id !== undefined && e.label === matched.id)))
+    || edges.find(e => e.source === nodeId && !!e.label && normalizeText(e.label) === normalizeText(matched.text)))
+  return own || otherEdge(edges, nodeId)
+}
+
+/** Session variable: the step whose buttons were already sent again after a reply that matched none. */
+export const BUTTONS_REPEATED = '_repeated'
+
+/**
+ * What follows a reply to a buttons step: a branch; the end when the picked
+ * button leads nowhere; the buttons again, once, when the reply matches none
+ * of them, then the chat is left to the team.
+ */
+export function buttonsOutcome<E extends EdgeLike>(edges: E[], node: { id: string; data?: Record<string, unknown> }, reply: string, variables: Record<string, unknown>):
+  { matched?: ChatbotButton; go: E } | { matched?: ChatbotButton; stop: 'picked' | 'unknown' } | { repeat: true } {
+  const matched = matchButton((node.data?.buttons as ChatbotButton[]) || [], reply)
+  const edge = buttonEdge(edges, node.id, matched)
+  if (edge) return { matched, go: edge }
+  if (matched) return { matched, stop: 'picked' }
+  return variables[BUTTONS_REPEATED] === node.id ? { stop: 'unknown' } : { repeat: true }
 }
 
 /** Replace {{variable}} placeholders with session variables. */
@@ -426,14 +451,21 @@ async function continueFlow(
 
   // Handle button selection
   if (currentNode.type === 'buttons') {
-    const buttons = (currentNode.data.buttons as Array<{ id: string; text: string }>) || []
-    const matched = matchButton(buttons, userInput)
-    const r = await goTo(buttonEdge(edges, currentNode.id, matched))
-    if (r !== null) return r
-    // Re-send buttons
-    await sendMsg(currentNode, session, env)
-    await saveSession(session)
-    return true
+    const out = buttonsOutcome(edges, currentNode, userInput, session.variables)
+    if ('repeat' in out) {
+      await sendMsg(currentNode, session, env)
+      await saveSession(session, { variables: { ...session.variables, [BUTTONS_REPEATED]: currentNode.id } })
+      return true
+    }
+    if ('go' in out) {
+      const { [BUTTONS_REPEATED]: _done, ...rest } = session.variables
+      session.variables = rest
+      const r = await goTo(out.go)
+      if (r !== null) return r
+    }
+    // The picked button leads nowhere, or a second reply matched none: the flow is over.
+    await saveSession(session, { is_active: false })
+    return !('stop' in out && out.stop === 'unknown')
   }
 
   // Default: move to next node

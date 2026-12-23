@@ -36,7 +36,7 @@ WhatsApp Flows are interactive forms that open inside the chat. Instead of typin
 7. Check the **preview**: the message, every screen as the customer sees it, and the Flow JSON.
 8. Click **Save and publish**.
 
-Publishing uploads the flow to Meta. If Meta finds a problem, the flow shows **Needs attention** with Meta's explanation; fix it and publish again. A published flow cannot be edited on Meta: when you change it, **Publish changes** creates a new version and retires the old one.
+Publishing uploads the flow to Meta. If Meta finds a problem, the flow shows **Needs attention** with Meta's explanation; fix it and publish again. A published flow cannot be edited on Meta: when you change it, **Publish changes** creates a new version and retires the old one. If Meta refuses the new version, the old one stays live for your customers and the reasons are shown on the flow.
 
 ## Send a flow
 

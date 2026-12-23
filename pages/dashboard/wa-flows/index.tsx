@@ -81,9 +81,10 @@ function FlowCard({ f, numberName, canEdit, busy, onSend, onAction }: {
             <p className="text-xs text-muted">{t('stat_responses')}</p>
           </div>
         </div>
-        {f.status === 'error' && errors.length > 0 && (
+        {(f.status === 'error' || f.status === 'published') && errors.length > 0 && (
           <div className="rounded-xl border border-danger/25 bg-danger-bg p-3 text-xs text-danger">
             <p className="mb-1 flex items-center gap-1.5 font-semibold"><ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />{t('validation_title', { n: errors.length })}</p>
+            {f.status === 'published' && <p className="mb-1">{t('live_kept')}</p>}
             <ul className="flex flex-col gap-0.5">
               {errors.slice(0, 4).map((e, i) => <li key={i} className="break-words" dir="ltr">{e.message || e.error}{e.line ? ` (${t('validation_line', { n: e.line })})` : ''}</li>)}
             </ul>
@@ -183,7 +184,7 @@ function FlowsHome({ o }: { o: FlowsOverview }) {
     onSuccess: ({ a, data }) => {
       qc.invalidateQueries('wa-flows'); qc.invalidateQueries('wa-flows-overview')
       setConfirm(null)
-      if (a === 'publish') { if (data?.flow?.status === 'published') toast.success(t('toast_published')); else toast.error(t('toast_publish_errors')) }
+      if (a === 'publish') { const live = data?.flow?.status === 'published'; if (live && !data.flow.validation_errors?.length) toast.success(t('toast_published')); else toast.error(t(live ? 'toast_changes_failed' : 'toast_publish_errors')) }
       else toast.success(t(a === 'refresh' ? 'toast_refreshed' : a === 'deprecate' ? 'toast_deprecated' : 'toast_deleted'))
     },
     onError: (e: unknown) => void toast.error(errText(e, t('action_failed'))),

@@ -84,7 +84,7 @@ export function sanitizeBlock(raw: unknown): Block | null {
     case 'booking': return { id, type, title: s(o.title, 120), label: s(o.label, 40) }
     case 'form': return {
       id, type, title: s(o.title, 120), fields: cleanFields(o.fields), submit_label: s(o.submit_label, 40), success_message: s(o.success_message, 300),
-      consent_text: s(o.consent_text, 300), tag: s(o.tag, 60), create_deal: o.create_deal === true,
+      consent_text: s(o.consent_text, 300), country_code: s(o.country_code, 8).replace(/[^0-9]/g, '').replace(/^0+/, '').slice(0, 3), tag: s(o.tag, 60), create_deal: o.create_deal === true,
       pipeline_id: ids([o.pipeline_id], 1)[0] || '', stage_id: ids([o.stage_id], 1)[0] || '',
     }
     case 'whatsapp': return { id, type, label: s(o.label, 40), message: s(o.message, 500), number: s(o.number, 20).replace(/[^0-9]/g, '') }
@@ -232,4 +232,18 @@ export function templateBlocks(t: PageTemplate | 'blank', lang: string): { kind:
     ] }
   }
   return { kind: 'landing', blocks: [nb('hero', { title: '', subtitle: '', image_url: '', cta_label: c.chat, cta_target: 'whatsapp', cta_url: '' })] }
+}
+
+// ── Draft against the live page ──────────────────────────────────────────────
+
+export interface PageContent { title: string; kind: string; language: string; theme: unknown; seo: unknown; blocks: unknown }
+
+/** JSON with sorted keys: the database does not keep the order in which they were written. */
+const stable = (v: unknown): string => JSON.stringify(v, (_k, x) =>
+  x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x)
+
+/** Visitors would see the same page (both as the server stores them). */
+export function samePage(a: PageContent, b: PageContent): boolean {
+  const of = (p: PageContent) => stable([String(p.title || '').trim(), p.kind, p.language, sanitizeTheme(p.theme), sanitizeSeo(p.seo), sanitizeBlocks(p.blocks)])
+  return of(a) === of(b)
 }

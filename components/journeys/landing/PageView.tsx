@@ -7,6 +7,7 @@ import { ArrowTopRightOnSquareIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, C
 import { StarIcon } from '@heroicons/react/24/solid'
 import { translate } from '@/lib/i18n-local'
 import { waLink, type Block, type FormField, type PageTheme } from '@/lib/journeys/landing-blocks'
+import { toLatinDigits } from '@/lib/bot-text'
 import messages from '@/locales/public/landing'
 
 export interface ViewProduct { id: string; name: string; price: number; currency: string; image_url: string | null; product_url: string | null }
@@ -241,7 +242,7 @@ function LeadForm({ block, t, btn, card, mode, onLead }: {
     for (const f of fields) {
       const v = (values[f.key] || '').trim()
       if (f.required && !v) errs[f.key] = t('required')
-      else if (v && (f.type === 'tel' || f.key === 'phone') && v.replace(/[^0-9]/g, '').length < 8) errs[f.key] = t('invalid_phone')
+      else if (v && (f.type === 'tel' || f.key === 'phone') && toLatinDigits(v).replace(/[^0-9]/g, '').length < 7) errs[f.key] = t('invalid_phone')
       else if (v && f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) errs[f.key] = t('invalid_email')
     }
     setErrors(errs)
@@ -251,7 +252,7 @@ function LeadForm({ block, t, btn, card, mode, onLead }: {
     if (r.ok) { setState('done'); setMsg(r.message || '') }
     else {
       setState('error')
-      if (r.fields?.length) setErrors(Object.fromEntries(r.fields.map(k => [k, k === 'phone' ? t('invalid_phone') : t('invalid_value')])))
+      if (r.fields?.length) setErrors(Object.fromEntries(r.fields.map(k => [k, k === 'phone' || fields.find(f => f.key === k)?.type === 'tel' ? t('invalid_phone') : t('invalid_value')])))
       setMsg(r.error || t('error_generic'))
     }
   }

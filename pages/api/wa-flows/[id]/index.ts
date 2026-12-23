@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { dbCheck, flowOut, getCloudInstance, getFlow, deprecateOnMeta, sendOut } from '@/lib/wa-flows/server'
+import { dbCheck, flowOut, getCloudInstance, getFlow, deprecateOnMeta, internalSettings, sendOut } from '@/lib/wa-flows/server'
 import { requireFlows, sendFlowError, str, optText } from '@/lib/wa-flows/api'
 import { isFlowLang, isUuid, sanitizeSettings } from '@/lib/wa-flows/types'
 import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
@@ -43,8 +43,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         patch.status = 'draft'
       }
       if (b.settings !== undefined) {
-        const { _endpoint, _built } = (flow.settings || {}) as Record<string, unknown>
-        patch.settings = { ...sanitizeSettings(flow.kind, b.settings), ...(_endpoint ? { _endpoint } : {}), ...(_built ? { _built } : {}) }
+        patch.settings = { ...sanitizeSettings(flow.kind, b.settings), ...internalSettings(flow.settings) }
       }
       for (const [k, max] of [['header_text', 60], ['body_text', 1024], ['cta_text', 30]] as const) {
         const v = optText(b[k], max)

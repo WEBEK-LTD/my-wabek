@@ -15,7 +15,7 @@
 // cases are the same script plus assertions.
 import { automationTriggerMatches } from '@/lib/automation-engine'
 import {
-  buttonEdge, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, matchButton, nodeMessageText, renderFlowText,
+  BUTTONS_REPEATED, buttonsOutcome, conditionEdge, evaluateCondition, firstEdge, flowTriggerKind, flowTriggerMatches, nodeMessageText, renderFlowText,
 } from '@/lib/chatbot-engine'
 import { delayNodeMs } from '@/lib/bot-jobs'
 import { personalize } from '@/lib/campaign-templates'
@@ -359,13 +359,12 @@ export function simulateChatbot(flow: ChatbotFlowLike, contactIn: SimContact, sc
         return exec(byId(e.target), run)
       }
       if (cur.type === 'buttons') {
-        const buttons = (cur.data.buttons as Array<{ id: string; text: string }>) || []
-        const matched = matchButton(buttons, text)
-        trace.push({ at: clock, nodeId: cur.id, kind: 'branch', detail: { output: matched?.text || null } })
-        const e = buttonEdge(edges, cur.id, matched)
-        const target = e ? byId(e.target) : undefined
-        if (target) return exec(target, run)
-        send(cur) // re-send the buttons
+        const out = buttonsOutcome(edges, cur, text, session.vars)
+        trace.push({ at: clock, nodeId: cur.id, kind: 'branch', detail: { output: ('matched' in out && out.matched?.text) || null } })
+        if ('repeat' in out) { session.vars = { ...session.vars, [BUTTONS_REPEATED]: cur.id }; send(cur); return }
+        const { [BUTTONS_REPEATED]: _done, ...vars } = session.vars
+        session.vars = vars
+        exec('go' in out ? byId(out.go.target) : undefined, run)
         return
       }
       const e = firstEdge(edges, cur.id)

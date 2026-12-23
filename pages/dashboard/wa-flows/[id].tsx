@@ -144,7 +144,7 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
   }, {
     onSuccess: ({ saved, publish }) => {
       qc.invalidateQueries('wa-flows'); qc.invalidateQueries('wa-flows-overview'); qc.setQueryData(['wa-flow', saved.id], { flow: saved })
-      if (publish) { if (saved.status === 'published') toast.success(tc('toast_published')); else toast.error(tc('toast_publish_errors')) }
+      if (publish) { if (saved.status === 'published' && !saved.validation_errors?.length) toast.success(tc('toast_published')); else toast.error(tc(saved.status === 'published' ? 'toast_changes_failed' : 'toast_publish_errors')) }
       else toast.success(t('saved'))
       if (!flow) router.replace(`/dashboard/wa-flows/${saved.id}`)
     },
@@ -158,7 +158,7 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
   }, [f.language])
   const sample: Record<string, string> = { summary: `${firstService || t('sample_service')} · ${sampleDate}`, __service: firstService || t('sample_service'), __slot: '10:30', __date: sampleDate }
   for (const p of QUOTE_FIELDS) sample[p] = ''
-  const metaErrors = flow?.status === 'error' ? flow.validation_errors : []
+  const metaErrors = flow?.status === 'error' || flow?.status === 'published' ? flow.validation_errors || [] : []
   const title = flow ? (flow.name || t('edit_title')) : t(kind === 'booking' ? 'new_booking_title' : 'new_quote_title')
 
   return (
@@ -182,6 +182,7 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
       {metaErrors.length > 0 && (
         <div role="alert" className="rounded-card border border-danger/25 bg-danger-bg p-4 text-sm text-danger">
           <p className="mb-1.5 flex items-center gap-2 font-semibold"><ExclamationTriangleIcon className="h-5 w-5" aria-hidden="true" />{t('errors_title')}</p>
+          {flow?.status === 'published' && <p className="mb-1.5 text-xs">{tc('live_kept')}</p>}
           <ul className="list-inside list-disc text-xs">{metaErrors.slice(0, 10).map((e, i) => <li key={i} dir="ltr" className="break-words">{e.message || e.error}{e.line ? ` (${tc('validation_line', { n: e.line })})` : ''}</li>)}</ul>
         </div>
       )}

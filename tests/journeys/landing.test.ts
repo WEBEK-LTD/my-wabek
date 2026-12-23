@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sanitizeBlocks, sanitizeTheme, sanitizeSeo, templateBlocks, PAGE_TEMPLATES, SLUG_RE, RESERVED_SLUGS, slugify, waLink, type FormField } from '../../lib/journeys/landing-blocks'
+import { sanitizeBlocks, sanitizeTheme, sanitizeSeo, templateBlocks, PAGE_TEMPLATES, SLUG_RE, RESERVED_SLUGS, samePage, slugify, waLink, type FormField } from '../../lib/journeys/landing-blocks'
 import { validateLead, shortName, publicPath } from '../../lib/journeys/landing'
 
 test('every page template is clean and has no made-up testimonials or products', () => {
@@ -60,4 +60,23 @@ test('public names are shortened', () => {
   assert.equal(shortName('Sara Ahmed Ali'), 'Sara A.')
   assert.equal(shortName('Omar'), 'Omar')
   assert.equal(shortName(null), '')
+})
+
+test('lead phone numbers get their country code', () => {
+  const fields: FormField[] = [{ key: 'phone', label: 'WhatsApp', type: 'tel', required: true }]
+  const phone = (v: string, cc?: string) => { const r = validateLead(fields, { phone: v }, cc); return r.ok ? r.values.phone : null }
+  assert.equal(phone('01012345678', '20'), '201012345678')
+  assert.equal(phone('00966512345678', '20'), '966512345678')
+  assert.equal(phone('+٩٦٦ ٥١٢ ٣٤٥ ٦٧٨'), '966512345678')
+  assert.equal(phone('01012345678'), null)
+  assert.equal(phone('12345'), null)
+})
+
+test('a draft differs from the live page in what visitors see, not in key order', () => {
+  const block = { id: 'a', type: 'text', heading: 'Hi', body: 'Text' }
+  const page = { title: 'Offer', kind: 'landing', language: 'en', theme: { color: '#12B5BE', background: 'light' }, seo: { title: 'Offer' }, blocks: [block] }
+  assert.ok(samePage(page, { ...page, theme: { background: 'light', color: '#12B5BE' }, blocks: [{ body: 'Text', heading: 'Hi', type: 'text', id: 'a' }] }))
+  for (const change of [{ title: 'Sale' }, { kind: 'bio' }, { language: 'ar' }, { theme: { color: '#111827' } }, { seo: { title: 'Sale' } }, { blocks: [{ ...block, body: 'New' }] }, { blocks: [] }]) {
+    assert.ok(!samePage(page, { ...page, ...change }), JSON.stringify(change))
+  }
 })

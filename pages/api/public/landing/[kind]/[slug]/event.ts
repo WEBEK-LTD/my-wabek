@@ -18,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   for (const k of ['source', 'medium', 'campaign', 'content', 'term']) if (utmRaw[k]) utm[k] = s(utmRaw[k], 100)
   try {
     await recordPageEvent({
-      kind, slug: String(req.query.slug || ''), event: b.event, blockId: s(b.block_id, 40) || undefined, target: s(b.target, 60) || undefined,
+      slug: String(req.query.slug || ''), event: b.event, blockId: s(b.block_id, 40) || undefined, target: s(b.target, 60) || undefined,
       ip: getClientIp(req), ua: String(req.headers['user-agent'] || ''), referrer: s(b.referrer, 500) || undefined, utm,
     })
   } catch (e) {

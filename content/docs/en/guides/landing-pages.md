@@ -33,6 +33,8 @@ Click **New page**, choose a template for your industry (restaurant, salon & cli
 | Reviews | Only your customers' own reviews — 4 or 5 stars with a comment, from review requests. Names are shortened (for example *Sara A.*) |
 | Links, Social profiles | Buttons to `https://` links; Instagram, TikTok, X, YouTube, LinkedIn, Facebook, Snapchat, Telegram, website |
 
+**Lead form phone numbers** are saved with their country code. When a visitor types a local number such as `01012345678`, the form's *Country code for local numbers* is added (empty: the country of your WhatsApp number). A number that cannot be right is refused with a message at the field.
+
 Reorder blocks with the arrows, duplicate or remove them. The phone preview shows the draft exactly as visitors will see it.
 
 ## 3. Design, link and SEO
@@ -42,7 +44,7 @@ Reorder blocks with the arrows, duplicate or remove them. The phone preview show
 
 ## 4. Publish
 
-The editor saves a draft as you type. **Publish** makes it live; after later changes, **Update live page** publishes them. **Take offline** shows visitors a “not available” page until you publish again.
+The editor saves a draft as you type. **Publish** makes it live; after later changes to anything — blocks, name, design, page type, language or SEO — **Update live page** publishes them, and until then visitors see the published version. If you publish the page as the other type, the old link (`/p/…` or `/bio/…`) leads to the new one. **Take offline** shows visitors a “not available” page until you publish again. **Delete** removes the page, its link and its statistics for good and frees a page in your plan; people who filled in its form stay in **Contacts**.
 
 ## 5. Leads and analytics
 
