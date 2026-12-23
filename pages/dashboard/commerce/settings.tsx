@@ -37,7 +37,11 @@ export default function CommerceSettingsPage() {
   const set = (k: string, v: unknown) => setDraft(d => ({ ...(d || {}), [k]: v }))
 
   const save = useMutation((body: S) => axios.put('/api/commerce/settings', body).then(r => r.data), {
-    onSuccess: (d) => { qc.setQueryData('commerce-settings', d); toast.success(tc('saved')) },
+    onSuccess: (d) => {
+      qc.setQueryData('commerce-settings', d)
+      toast.success(d.fx ? t(d.fx === 'converted' ? 'fx_converted' : 'fx_cleared', { base: d.settings.base_currency }) : tc('saved'), d.fx ? { duration: 8000 } : undefined)
+      if (d.fx === 'cleared') setTab('currency')
+    },
     onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
   })
   const fetchFx = useMutation(() => axios.post('/api/commerce/fx').then(r => r.data), {
@@ -45,6 +49,7 @@ export default function CommerceSettingsPage() {
     onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
   })
 
+  const base = data?.settings.base_currency // the rates belong to the saved base, not to one that is only selected
   const pick = (keys: string[]) => Object.fromEntries(keys.map(k => [k, draft?.[k]]))
   const dirty = (keys: string[]) => !!data && !!draft && keys.some(k => JSON.stringify(draft[k] ?? null) !== JSON.stringify(data.settings[k] ?? null))
   const SaveBar = ({ keys }: { keys: string[] }) => (
@@ -125,12 +130,12 @@ export default function CommerceSettingsPage() {
 
                 {tab === 'currency' && (
                   <Card>
-                    <CardHeader title={t('fx_card')} subtitle={t('fx_desc', { base: draft.base_currency })} icon={CurrencyDollarIcon}
+                    <CardHeader title={t('fx_card')} subtitle={t('fx_desc', { base })} icon={CurrencyDollarIcon}
                       action={<Button size="sm" variant="secondary" icon={ArrowPathIcon} loading={fetchFx.isLoading} onClick={() => fetchFx.mutate()}>{t('fx_fetch')}</Button>} />
                     <p className="mt-2 text-xs text-muted">{draft.fx_updated_at ? t('fx_updated', { date: fmtDateTime(draft.fx_updated_at) }) : t('fx_never')}</p>
                     <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {CURRENCY_CODES.filter(c => c !== draft.base_currency).map(c => (
-                        <Field key={c} label={<span className="tabular">{t('fx_per', { base: draft.base_currency })} <b>{c}</b></span>}>
+                      {CURRENCY_CODES.filter(c => c !== base).map(c => (
+                        <Field key={c} label={<span className="tabular">{t('fx_per', { base })} <b>{c}</b></span>}>
                           <Input type="number" min={0} step="any" value={draft.fx_rates?.[c] ?? ''} onChange={e => set('fx_rates', { ...(draft.fx_rates || {}), [c]: e.target.value === '' ? '' : e.target.value })} endAdornment={c} />
                         </Field>
                       ))}
