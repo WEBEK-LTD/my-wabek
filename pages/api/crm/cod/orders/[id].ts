@@ -42,12 +42,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const actor = actorOf(user)
     if (TRANSITIONS[action]) {
       const updated = await applyOrderAction(db, order, TRANSITIONS[action], { settings, actorType: 'user', actorId: actor.actorId, reason, notifyCustomer: req.body?.notify === true })
-      return res.status(200).json({ order: updated })
+      return res.status(200).json({ order: updated || order })
     }
     if (action === 'send') {
       const plan = await qwPlan(user.userId)
       if (!plan.features.allow_cod_confirm) return res.status(403).json(upgradeError('allow_cod_confirm'))
-      if (['confirmed', 'rescheduled', 'cancelled'].includes(order.status)) return res.status(409).json({ error: 'This order is already decided', code: 'already_decided' })
+      if (['confirmed', 'rescheduled', 'cancelled'].includes(order.status) || order.payment_status === 'paid') return res.status(409).json({ error: 'This order is already decided', code: 'already_decided' })
       const resend = order.status === 'awaiting_reply'
       const updated = await sendConfirmation(db, order, settings, { reminder: resend })
       await audit(db, { userId: user.userId, entity: 'order', entityId: id, action: resend ? 'manual_reminder' : 'manual_send', ...actor })

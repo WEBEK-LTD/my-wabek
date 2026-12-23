@@ -17,6 +17,7 @@ import { uploadCrmFile, signedCrmUrl } from '@/lib/crm-support/crm-storage'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { teamAudience } from '@/lib/team-recipients'
+import { applyStoreNews } from '@/lib/crm-qw/cod'
 import {
   ACTIVE_STATUSES, CANCEL_ON_ORDER_CANCEL, COURIER_STATUSES, OPEN_STATUSES, STATUS_TS, courierShouldHear, OTP_MAX_ATTEMPTS, canMove, checkOtp, cleanPhone, codForCodOrder,
   codForCommerce, dayKey, etaMinutes, isLatLng, missingProof, navigationUrl, newLinkToken, newOtp, num, orderStops, otpHash,
@@ -619,15 +620,16 @@ async function alertTeam(db: DB, j: Row) {
   } catch (e) { console.error('[delivery] alert failed:', (e as Error)?.message) }
 }
 
-/** Cash collected on delivery → payment on the order. */
+/** Cash collected on delivery → payment on the order. A delivered COD order is not asked to be confirmed any more, paid or not. */
 async function recordCash(db: DB, j: Row, actor: Actor) {
   const cash = num(j.cash_collected)
-  if (!(cash > 0)) return
   try {
     if (j.order_kind === 'commerce') {
+      if (!(cash > 0)) return
       await recordPayment(j.user_id, { orderId: j.commerce_order_id, amount: cash, provider: 'cash', method: 'cash_on_delivery', providerRef: `delivery:${j.id}`, actorId: actor.kind === 'staff' ? actor.id : null, raw: { delivery_job_id: j.id } })
-    } else if (cash + 0.0005 >= num(j.cod_amount)) {
-      await db.from('crm_orders').update({ payment_status: 'paid', paid_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', j.cod_order_id).eq('user_id', j.user_id).eq('payment_status', 'unpaid')
+    } else {
+      const order = check(await db.from('crm_orders').select('*').eq('id', j.cod_order_id).eq('user_id', j.user_id).maybeSingle()) as Row | null
+      if (order) await applyStoreNews(db, order, { shipped: true, paid: cash > 0 && cash + 0.0005 >= num(j.cod_amount) }, actor.kind === 'staff' ? { actorType: 'user', actorId: actor.id } : { actorType: 'store' })
     }
   } catch (e) { console.error('[delivery] cash record:', (e as Error)?.message) }
 }

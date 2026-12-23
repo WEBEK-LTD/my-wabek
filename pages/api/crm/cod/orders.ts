@@ -1,9 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { codKpis } from '@/lib/crm-qw/logic'
+import { codKpis, type KpiOrder } from '@/lib/crm-qw/logic'
 import { createOrder, parseOrderInput } from '@/lib/crm-qw/cod'
 import { dateRange } from '@/lib/crm-qw/reports'
 import { actorOf, dbError, loadSettings, monthStartIso, qwPlan, requireQwAccess, upgradeError } from '@/lib/crm-qw/server'
+import { selectAll } from '@/lib/reports/server'
 
 // GET  /api/crm/cod/orders?from&to&status&q&page → orders, KPIs, daily outcomes, plan usage
 // POST /api/crm/cod/orders  → manual order (same fields as POST /api/v1/orders)
@@ -41,18 +42,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const safe = q.replace(/[,()%*]/g, ' ').trim()
       if (safe) list = list.or(`order_number.ilike.%${safe}%,customer_name.ilike.%${safe}%,phone.ilike.%${safe.replace(/\D/g, '') || safe}%`)
     }
-    const { data: orders, count, error } = await list.order('created_at', { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1)
+    const { data: orders, count, error } = await list.order('created_at', { ascending: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1)
     if (error) throw error
 
-    // KPIs over the whole period (light columns, capped)
-    const { data: all, error: kErr } = await db.from('crm_orders').select('status, total, sent_at, created_at, currency, payment_status')
-      .eq('user_id', user.userId).gte('created_at', fromIso).lt('created_at', toIso).limit(20000)
-    if (kErr) throw kErr
+    // KPIs over the whole period (light columns)
+    const all = await selectAll(db.from('crm_orders').select('status, total, sent_at, created_at, currency, payment_status')
+      .eq('user_id', user.userId).gte('created_at', fromIso).lt('created_at', toIso).order('created_at', { ascending: false }).order('id'))
     const settings = await loadSettings(db, user.userId)
-    const kpis = codKpis(all || [], settings.cod.cost_per_failed_delivery)
+    const currency = settings.cod.currency || all.find(o => o.currency)?.currency || ''
+    const kpis = codKpis(all as KpiOrder[], settings.cod.cost_per_failed_delivery, currency)
     const days = new Map<string, { confirmed: number; cancelled: number; waiting: number }>()
     for (let d = Date.parse(fromIso); d < Date.parse(toIso); d += 86400000) days.set(new Date(d).toISOString().slice(0, 10), { confirmed: 0, cancelled: 0, waiting: 0 })
-    for (const o of all || []) {
+    for (const o of all) {
       const d = days.get(String(o.created_at).slice(0, 10))
       if (!d) continue
       if (o.status === 'confirmed' || o.status === 'rescheduled') d.confirmed++
@@ -61,11 +62,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const plan = await qwPlan(user.userId)
     const { count: used } = await db.from('crm_orders').select('id', { count: 'exact', head: true }).eq('user_id', user.userId).not('sent_at', 'is', null).gte('sent_at', monthStartIso())
-    const currency = settings.cod.currency || (all || []).find(o => o.currency)?.currency || ''
     return res.status(200).json({
       orders: orders || [], total: count || 0, page, pageSize: PAGE, from, to,
       kpis, currency, daily: Array.from(days.entries()).map(([date, v]) => ({ date, ...v })),
-      enabled: settings.cod.enabled, paid: (all || []).filter(o => o.payment_status === 'paid').length,
+      enabled: settings.cod.enabled, paid: all.filter(o => o.payment_status === 'paid').length,
       plan: { allowed: plan.features.allow_cod_confirm, limit: plan.limits.max_cod_orders_month, used: used || 0 },
     })
   } catch (e) {

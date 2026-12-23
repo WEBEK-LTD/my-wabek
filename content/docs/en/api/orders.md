@@ -51,6 +51,8 @@ Requires a plan with API access and with the COD confirmation feature (depends o
 - Orders from numbers on your block list, and high-risk orders when "Hold high-risk orders" is on, are stored with `status: "flagged"` and are not messaged.
 - On the WhatsApp Cloud API, a customer who has not written to you in the last 24 hours can only receive an approved template. Set the template in the bot settings, otherwise the order gets `status: "failed"` with `status_reason` explaining why.
 - On WhatsApp Web the message lists numbered options (1 confirm, 2 cancel, 3 another date).
+- Only a clear answer decides an order. After a question, a voice note or anything else that is neither yes nor no, the reminder asks once more; then the order is held for your team (`status: "flagged"`, `status_reason: "unclear_reply"`).
+- An order whose customer asked for another date and did not give one is held for your team too (`status_reason: "no_date"`). It never becomes `no_answer`.
 
 ### Response `201`
 
@@ -86,13 +88,13 @@ Requires a plan with API access and with the COD confirmation feature (depends o
 | `pending` | Being sent |
 | `awaiting_reply` | Message sent, waiting for the customer |
 | `reschedule_requested` | The customer asked for another date and is choosing it |
-| `confirmed` | Confirmed by the customer or your team |
+| `confirmed` | Confirmed by the customer or your team, or paid before an answer came (`status_reason: "paid"`) |
 | `rescheduled` | Confirmed with a new delivery date (`rescheduled_to`) |
-| `cancelled` | Cancelled |
+| `cancelled` | Cancelled by the customer, your team or the store (`status_reason: "store_cancelled"`) |
 | `no_answer` | No answer within the time set in the bot settings |
-| `flagged` | Held for review (block list or high risk) |
+| `flagged` | Held for review: block list, high risk, or an answer your team has to decide on (`status_reason`) |
 | `failed` | Could not be sent (`status_reason`) |
-| `not_required` | Stored without a confirmation (not COD, or the bot is off) |
+| `not_required` | Stored without a confirmation (not COD, or the bot is off), or shipped before the customer answered |
 
 ## List and read orders
 
@@ -100,9 +102,15 @@ Requires a plan with API access and with the COD confirmation feature (depends o
 
 `GET /api/v1/orders/{id}` returns one order. To look it up by your own id: `GET /api/v1/orders/1042?by=external_id&source=api`.
 
-## Cancel or mark paid
+## Cancel, mark paid or complete
 
-`POST /api/v1/orders/{id}` with `{ "action": "cancel" }` or `{ "action": "mark_paid" }` — for example when the order was cancelled or paid in your store. The change is not written back to the store.
+`POST /api/v1/orders/{id}` tells WABEK what happened to the order in your store. The question to the customer ends there: no reminder and no time-out. The change is not written back to the store, and sending the same action again changes nothing.
+
+| Body | Use it when | Result |
+|---|---|---|
+| `{ "action": "cancel" }` | The order was cancelled | `cancelled` |
+| `{ "action": "mark_paid" }` | The order was paid | Marked as paid. An unanswered order becomes `confirmed`; if the customer asked for another date, your team still agrees on it |
+| `{ "action": "complete" }` | The order was delivered and paid | Marked as paid, and nothing is left to decide |
 
 ## Errors
 

@@ -1,11 +1,9 @@
-// Wix "order placed" → COD confirmation bot. Called from /api/wix/webhook.
-// Returns true when the bot took the order (the plain "order received"
-// notification is then not sent: the confirmation replaces it).
+// Wix orders and the COD confirmation bot. Called from /api/wix/webhook.
 import type { WixApiClient } from '@/lib/wix-api'
 import { fetchWixContact, fetchWixMemberContact } from '@/lib/wix-api'
 import { cleanPhone, ecomOrderFromPayload, ecomOrderId, isInternationalPhone, type WixEnvelope, type WixNotice } from '@/lib/wix-events'
 import { supabaseAdmin } from '@/lib/supabase'
-import { createOrder } from './cod'
+import { applyStoreNewsFor, createOrder } from './cod'
 import { loadSettings, qwPlan } from './server'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -13,6 +11,19 @@ type Obj = Record<string, any>
 
 const UNPAID = new Set(['NOT_PAID', 'PENDING', 'UNPAID', 'PARTIALLY_PAID'])
 
+/** Cancelled, paid or shipped in Wix: the bot stops asking the customer. */
+export async function updateWixCodOrder(userId: string, env: WixEnvelope, event: string): Promise<void> {
+  try {
+    await applyStoreNewsFor(userId, 'wix', ecomOrderId(env), { cancelled: event === 'order_cancelled', paid: event === 'order_paid', shipped: event === 'order_shipped' })
+  } catch (e) {
+    console.error('[crm-qw] wix COD update failed:', (e as Error)?.message)
+  }
+}
+
+/**
+ * "Order placed" → confirmation. Returns true when the bot took the order (the
+ * plain "order received" notification is then not sent: the confirmation replaces it).
+ */
 export async function startWixCodOrder(userId: string, env: WixEnvelope, api: WixApiClient, n: WixNotice): Promise<boolean> {
   try {
     const db = supabaseAdmin()

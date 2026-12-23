@@ -57,6 +57,18 @@ test('codKpis', () => {
   assert.equal(codKpis([], 5).confirmationRate, null)
 })
 
+test('codKpis: different currencies are listed, never added', () => {
+  const k = codKpis([
+    { status: 'confirmed', total: '100.10', currency: 'EGP' },
+    { status: 'confirmed', total: 0.2, currency: null }, // stored before the account had a currency
+    { status: 'rescheduled', total: 900, currency: 'SAR' },
+    { status: 'cancelled', total: 40, currency: 'USD' },
+  ], 0, 'EGP')
+  assert.deepEqual(k.confirmedTotals, [{ currency: 'EGP', amount: 100.3 }, { currency: 'SAR', amount: 900 }])
+  assert.deepEqual(k.cancelledTotals, [{ currency: 'USD', amount: 40 }])
+  assert.deepEqual([k.confirmedValue, k.cancelledValue], [100.3, 0])
+})
+
 test('parseAmount', () => {
   assert.equal(parseAmount('1,250.50'), 1250.5)
   assert.equal(parseAmount('1.250,50'), 1250.5)

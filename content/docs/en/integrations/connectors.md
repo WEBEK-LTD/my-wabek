@@ -28,7 +28,7 @@ Each store connection can send these WhatsApp messages. Turn each one on or off 
 | Message | Sent when |
 |---|---|
 | Order received | A new order arrives |
-| Cash-on-delivery confirmation | A new unpaid cash-on-delivery order from Salla, Zid, Shopify or ikas is handed to the COD confirmation bot (**CRM → COD confirmation**) instead of "Order received". The customer confirms or cancels on WhatsApp, and the answer is sent back to the store. Turn this off per store in **Settings** |
+| Cash-on-delivery confirmation | A new unpaid cash-on-delivery order from Salla, Zid, Shopify or ikas is handed to the COD confirmation bot (**CRM → COD confirmation**) instead of "Order received". The customer confirms or cancels on WhatsApp, and the answer is sent back to the store. An order you cancel, mark as paid or ship in the store before the customer answers is not asked about again. Turn this off per store in **Settings** |
 | Order shipped | The order is marked shipped, with the tracking number and link |
 | Order delivered | The order is marked delivered |
 | Order cancelled | An existing order is cancelled |

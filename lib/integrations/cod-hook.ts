@@ -1,12 +1,12 @@
-// Store push-back for COD orders handled by the COD confirmation bot
-// (lib/crm-qw/cod.ts). The bot calls this hook for orders whose source is a
-// connector store (Salla, Zid, Shopify, ikas); it pushes the decision to the
-// store through the connector and updates the sync store. Server-only.
-import type { OrderTransition } from '../crm-qw/cod'
+// COD orders of the connector stores (Salla, Zid, Shopify, ikas) and the COD
+// confirmation bot (lib/crm-qw/cod.ts), both ways: the bot's decision is pushed
+// to the store through the connector and saved in the sync store; what the
+// store did with the order ends the bot's question. Server-only.
+import type { OrderSource, OrderTransition } from '../crm-qw/cod'
 import type { ConnectionRow, Db } from './server'
 import { contextFor, errorText, logEvent } from './server'
 import { STORE_CONNECTORS } from './providers'
-import type { OrderStage } from './types'
+import type { NormalizedOrder, OrderStage } from './types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -42,4 +42,16 @@ export async function pushCodOrderToStore(db: Db, order: any, t: OrderTransition
     stage, data: { ...((rec as any).data || {}), codDecision: stage === 'confirmed' ? 'confirm' : 'cancel', codDecidedAt: new Date().toISOString() },
   }).eq('id', rec.id)
   await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: stage === 'confirmed' ? 'cod.confirm' : 'cod.cancel', externalId: rec.external_id })
+}
+
+/** An order cancelled, paid or shipped in the store is no longer waiting for the customer's answer. Never throws. */
+export async function codOrderChangedInStore(db: Db, row: ConnectionRow, o: NormalizedOrder): Promise<void> {
+  try {
+    const { applyStoreNewsFor } = await import('../crm-qw/cod')
+    await applyStoreNewsFor(row.user_id, row.provider as OrderSource, o.externalId, {
+      cancelled: o.stage === 'cancelled', refunded: o.stage === 'refunded', paid: o.paid, shipped: o.stage === 'shipped' || o.stage === 'delivered',
+    })
+  } catch (e) {
+    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: 'cod.store_change', status: 'error', externalId: o.externalId, detail: errorText(e) })
+  }
 }

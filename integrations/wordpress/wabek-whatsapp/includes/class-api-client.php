@@ -106,6 +106,17 @@ final class Api_Client {
 	}
 
 	/**
+	 * The store cancelled or completed an order of the COD confirmation bot, or it was paid: POST /api/v1/orders/{id}.
+	 *
+	 * @param string $order_id WooCommerce order id.
+	 * @param string $action   cancel|mark_paid|complete.
+	 * @return array
+	 */
+	public function update_order( $order_id, $action ) {
+		return $this->request( 'POST', '/api/v1/orders/' . rawurlencode( $order_id ) . '?by=external_id&source=woocommerce', array( 'action' => $action ) );
+	}
+
+	/**
 	 * Delivery status of a sent message: GET /api/v1/message-status?id=…
 	 *
 	 * @param string $message_id Platform message id.

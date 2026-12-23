@@ -36,7 +36,7 @@ export async function handleQuickWinsInbound(m: QwInbound): Promise<boolean> {
     console.error('[crm-qw] attribution error:', (e as Error)?.message)
   }
   try {
-    if ((m.text || m.buttonPayload) && await handleCodInbound({ userId: m.userId, from: m.from, text: m.text, buttonPayload: m.buttonPayload, buttonText: m.buttonText })) return true
+    if ((m.text || m.buttonPayload || m.mediaUrl) && await handleCodInbound({ userId: m.userId, from: m.from, text: m.text, buttonPayload: m.buttonPayload, buttonText: m.buttonText })) return true
   } catch (e) {
     console.error('[crm-qw] COD reply error:', (e as Error)?.message)
   }

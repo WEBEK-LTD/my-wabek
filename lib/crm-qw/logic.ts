@@ -89,29 +89,45 @@ export function scoreOrderRisk(i: RiskInput): RiskResult {
   return { score, level, reasons }
 }
 
+/* ── Money ───────────────────────────────────────────────────────────────── */
+
+export interface Money { currency: string; amount: number }
+
+const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** Totals per currency, `main` first (it also takes the amounts without a currency). Different currencies are never added. */
+export function moneyTotals(rows: { currency?: string | null; amount: unknown }[], main = ''): Money[] {
+  const sums = new Map<string, number>()
+  for (const r of rows) sums.set(r.currency || main, (sums.get(r.currency || main) || 0) + num(r.amount))
+  return Array.from(sums, ([currency, amount]) => ({ currency, amount: round2(amount) })).filter(m => m.amount)
+    .sort((a, b) => Number(b.currency === main) - Number(a.currency === main) || b.amount - a.amount)
+}
+
 /* ── COD KPIs ────────────────────────────────────────────────────────────── */
 
-export interface KpiOrder { status: string; total: number | string | null; sent_at?: string | null }
+export interface KpiOrder { status: string; total: number | string | null; currency?: string | null; sent_at?: string | null }
 export interface CodKpis {
   orders: number; sent: number; confirmed: number; cancelled: number; noAnswer: number; awaiting: number; flagged: number; failed: number
   /** confirmed / (confirmed + cancelled + no answer); null without any decided order. */
   confirmationRate: number | null
+  /** In the account's currency; the totals list every currency. */
   confirmedValue: number; cancelledValue: number
+  confirmedTotals: Money[]; cancelledTotals: Money[]
   /** Shipping cost not spent on orders that were cancelled or never answered. */
   moneySaved: number
 }
 
-const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
-
-export function codKpis(orders: KpiOrder[], costPerFailedDelivery: number): CodKpis {
-  const k: CodKpis = { orders: 0, sent: 0, confirmed: 0, cancelled: 0, noAnswer: 0, awaiting: 0, flagged: 0, failed: 0, confirmationRate: null, confirmedValue: 0, cancelledValue: 0, moneySaved: 0 }
+export function codKpis(orders: KpiOrder[], costPerFailedDelivery: number, currency = ''): CodKpis {
+  const k: CodKpis = { orders: 0, sent: 0, confirmed: 0, cancelled: 0, noAnswer: 0, awaiting: 0, flagged: 0, failed: 0, confirmationRate: null, confirmedValue: 0, cancelledValue: 0, confirmedTotals: [], cancelledTotals: [], moneySaved: 0 }
+  const totals = (statuses: string[]) => moneyTotals(orders.filter(o => statuses.includes(o.status)).map(o => ({ currency: o.currency, amount: o.total })), currency)
   for (const o of orders) {
     k.orders++
     if (o.sent_at) k.sent++
     switch (o.status) {
-      case 'confirmed': case 'rescheduled': k.confirmed++; k.confirmedValue += num(o.total); break
-      case 'cancelled': k.cancelled++; k.cancelledValue += num(o.total); break
-      case 'no_answer': k.noAnswer++; k.cancelledValue += num(o.total); break
+      case 'confirmed': case 'rescheduled': k.confirmed++; break
+      case 'cancelled': k.cancelled++; break
+      case 'no_answer': k.noAnswer++; break
       case 'awaiting_reply': case 'reschedule_requested': case 'pending': k.awaiting++; break
       case 'flagged': k.flagged++; break
       case 'failed': k.failed++; break
@@ -119,9 +135,11 @@ export function codKpis(orders: KpiOrder[], costPerFailedDelivery: number): CodK
   }
   const decided = k.confirmed + k.cancelled + k.noAnswer
   k.confirmationRate = decided ? Math.round((k.confirmed / decided) * 1000) / 10 : null
-  k.moneySaved = Math.round((k.cancelled + k.noAnswer) * Math.max(0, num(costPerFailedDelivery)) * 100) / 100
-  k.confirmedValue = Math.round(k.confirmedValue * 100) / 100
-  k.cancelledValue = Math.round(k.cancelledValue * 100) / 100
+  k.moneySaved = round2((k.cancelled + k.noAnswer) * Math.max(0, num(costPerFailedDelivery)))
+  k.confirmedTotals = totals(['confirmed', 'rescheduled'])
+  k.cancelledTotals = totals(['cancelled', 'no_answer'])
+  k.confirmedValue = k.confirmedTotals.find(m => m.currency === currency)?.amount || 0
+  k.cancelledValue = k.cancelledTotals.find(m => m.currency === currency)?.amount || 0
   return k
 }
 

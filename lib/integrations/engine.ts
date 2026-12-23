@@ -20,6 +20,7 @@ import type {
   OrderStage, ShipmentRequest, TrackingResult,
 } from './types'
 import { ConnectorError } from './types'
+import { codOrderChangedInStore } from './cod-hook'
 import { isoDate } from './util'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -125,6 +126,7 @@ export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrde
     await db.from('integration_records').update({ stage: 'converted' })
       .eq('connection_id', row.id).eq('kind', 'cart').eq('phone', o.customer.phone).eq('stage', 'open')
   }
+  if (prev && COD_SOURCES.includes(row.provider)) await codOrderChangedInStore(db, row, o)
   // Trendyol forbids contacting buyers off-platform (and hides their phone); Foodics
   // orders are point-of-sale tickets — neither gets customer messages.
   if (!opts.notify || row.provider === 'trendyol' || row.provider === 'foodics') return rec
