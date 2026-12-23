@@ -4,6 +4,7 @@ import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { monthStartInTz } from './tz-dates'
 import { pickPlan, planRefs } from './plan-codes'
 import { BUILTIN_FREE_PLAN } from './plan-fields'
+import { planLimitValue, subAccountLimitValue } from './plan-limits'
 
 // ── Rate Limiter ──────────────────────────────────────────────────────────────
 // Serverless-safe: Upstash Redis REST (if configured) → Supabase
@@ -293,6 +294,18 @@ export async function getSubAccountLink(userId: string): Promise<SubAccountLink 
   return link
 }
 
+/**
+ * The link of an account whose plan is managed by the owner who created it:
+ * the sub-account is active and the owner's plan (still) includes sub-accounts.
+ * null = the account has a plan of its own. Throws when the database does not answer.
+ */
+export async function managedByOwner(userId: string): Promise<SubAccountLink | null> {
+  const link = await getSubAccountLink(userId)
+  if (!link || !link.isActive) return null
+  const plan = await ownPlan(link.ownerId)
+  return !plan || plan.allow_sub_accounts !== false ? link : null
+}
+
 /** Drop the cached link after an owner changes a sub-account's limits. */
 export function forgetSubAccountLink(userId: string) {
   subLinkCache.delete(userId)
@@ -303,14 +316,6 @@ export const SUB_ACCOUNT_DENIED_FEATURES = ['allow_sub_accounts', 'allow_reselle
 export type SubAccountLimits = SubAccountLink['limits']
 const SUB_LIMIT_COLUMNS: Record<keyof SubAccountLimits, string> = {
   messages: 'max_messages_month', contacts: 'max_contacts', instances: 'max_instances', campaigns: 'max_campaigns',
-}
-
-/** One plan limit as checkPlanLimit reads it: -1 = unlimited (0 = unlimited unless PLAN_LIMIT_ZERO=none). */
-function planLimitValue(plan: Record<string, unknown>, column: string): number {
-  const n = parseInt(String(plan[column] ?? '-1'), 10)
-  if (!Number.isFinite(n) || n < 0) return -1
-  if (n === 0) return process.env.PLAN_LIMIT_ZERO === 'none' ? 0 : -1
-  return n
 }
 
 /**
@@ -375,16 +380,12 @@ export function parseSubAccountLimits(
 }
 
 // ── Plan Limit Check ──────────────────────────────────────────────────────────
-// Rules:
-//   -1  → unlimited (always allow)
-//    0  → not set = unlimited (default); PLAN_LIMIT_ZERO=none → none allowed
-//         (sub_accounts: 0 → unlimited only if plan.allow_sub_accounts)
-//   >0  → hard limit (count and compare)
-//   no plan_id → allow (don't block users without a plan)
+// What -1 and 0 mean: lib/plan-limits.ts. Above 0: count and compare.
+// `failed`: the database did not answer (blocked, but not because of the plan).
 export async function checkPlanLimit(
   userId: string,
-  type: 'messages' | 'contacts' | 'instances' | 'campaigns' | 'sub_accounts'
-): Promise<{ allowed: boolean; limit: number; current: number }> {
+  type: LimitType
+): Promise<{ allowed: boolean; limit: number; current: number; failed?: boolean }> {
 
   const ALLOW = (limit = -1, current = 0) => ({ allowed: true,  limit, current })
   const BLOCK = (limit = 0,  current = 0) => ({ allowed: false, limit, current })
@@ -393,9 +394,9 @@ export async function checkPlanLimit(
     const db = supabaseAdmin()
 
     // 0. Sub-account: the limits its owner set (no plan of its own).
-    const link = await getSubAccountLink(userId)
-    if (link && link.isActive && await checkPlanFeature(link.ownerId, 'allow_sub_accounts')) {
-      if (type === 'sub_accounts') return BLOCK(0, 0)
+    const link = await managedByOwner(userId)
+    if (link && type === 'sub_accounts') return BLOCK(0, 0)
+    if (link && (type === 'messages' || type === 'contacts' || type === 'instances' || type === 'campaigns')) {
       // Clamped to the owner's plan: a row saved before (or around) the owner's
       // own limits never grants more than that plan allows.
       const caps = await ownerSubAccountCaps(link.ownerId)
@@ -406,11 +407,11 @@ export async function checkPlanLimit(
       return current >= subLimit ? BLOCK(subLimit, current) : ALLOW(subLimit, current)
     }
 
-    // 1. Get user
+    // 1. Get user (quick replies, segments and links of a sub-account: its owner's plan)
     const { data: user, error: userErr } = await db
       .from('users')
       .select('plan_id, plan_expires_at, trial_ends_at')
-      .eq('id', userId)
+      .eq('id', link ? link.ownerId : userId)
       .maybeSingle()
     if (userErr) throw userErr
 
@@ -442,36 +443,10 @@ export async function checkPlanLimit(
     // No plans at all → allow
     if (!plan) return ALLOW()
 
-    // 3. Parse limit value — always convert to integer
-    const toInt = (v: unknown): number => {
-      const n = parseInt(String(v ?? '-1'), 10)
-      return isNaN(n) ? -1 : n
-    }
-
-    const limitMap: Record<string, number> = {
-      messages:  toInt(plan.max_messages_month),
-      contacts:  toInt(plan.max_contacts),
-      instances: toInt(plan.max_instances),
-      campaigns: toInt(plan.max_campaigns),
-      sub_accounts: toInt(plan.max_sub_accounts ?? -1),
-    }
-
-    const limit = limitMap[type] ?? -1
-
-    // -1 (or any negative) → unlimited.
-    //  0 → by default the PREVIOUS reading: "not set" = unlimited, so no
-    //      existing customer is cut off when this code ships. Set
-    //      PLAN_LIMIT_ZERO=none to make 0 mean "none allowed" (how the Free
-    //      plan is meant to block a feature: migration 018 sets
-    //      max_campaigns = 0). Sub-accounts keep their own rule regardless:
-    //      0 + allow_sub_accounts = true → unlimited, otherwise none.
-    if (type === 'sub_accounts' && plan.allow_sub_accounts === false) return BLOCK(0, 0)
-    if (limit < 0) return ALLOW(limit)
-    if (limit === 0) {
-      if (type === 'sub_accounts') return plan.allow_sub_accounts === true ? ALLOW(-1) : BLOCK(0, 0)
-      if (process.env.PLAN_LIMIT_ZERO === 'none') return BLOCK(0, 0)
-      return ALLOW(limit)
-    }
+    // 3. The limit (lib/plan-limits.ts: how -1 and 0 are read)
+    const limit = type === 'sub_accounts' ? subAccountLimitValue(plan) : planLimitValue(plan, LIMIT_COLUMNS[type])
+    if (limit < 0) return ALLOW()
+    if (limit === 0) return BLOCK(0, 0)
 
     // 4. Count current usage ("this month" = calendar month in the user's time zone)
     const current = await countUsage(db, userId, type)
@@ -483,11 +458,38 @@ export async function checkPlanLimit(
   } catch (err) {
     // Fail CLOSED: an infrastructure error must not grant unlimited usage.
     console.error('[checkPlanLimit] error — blocking:', err)
-    return BLOCK()
+    return { ...BLOCK(), failed: true }
   }
 }
 
-type LimitType = 'messages' | 'contacts' | 'instances' | 'campaigns' | 'sub_accounts'
+type LimitType = 'messages' | 'contacts' | 'instances' | 'campaigns' | 'sub_accounts' | 'quick_replies' | 'segments' | 'links'
+
+const LIMIT_COLUMNS: Record<Exclude<LimitType, 'sub_accounts'>, string> = {
+  messages: 'max_messages_month', contacts: 'max_contacts', instances: 'max_instances', campaigns: 'max_campaigns',
+  quick_replies: 'max_quick_replies', segments: 'max_segments', links: 'max_links',
+}
+
+/** Kinds whose plan limit is simply how many of them exist. */
+const COUNTED_TABLES = { quick_replies: 'quick_replies', segments: 'contact_segments', links: 'tracked_links' } as const
+
+/**
+ * Guard for creating quick replies, segments or tracked links: sends the answer
+ * and returns true when the plan has no room for one more. What exists already is
+ * never touched. Platform admins are not limited.
+ */
+export async function refuseOverPlanLimit(res: NextApiResponse, userId: string, type: keyof typeof COUNTED_TABLES): Promise<boolean> {
+  const r = await checkPlanLimit(userId, type)
+  if (r.allowed) return false
+  if (r.failed) {
+    res.status(500).json({ error: 'Could not check your plan', code: 'server_error' })
+    return true
+  }
+  const { data: account } = await supabaseAdmin().from('users').select('role').eq('id', userId).maybeSingle()
+  if (account?.role === 'admin') return false
+  // PLAN_LIMIT: the spelling the mobile app has a text for.
+  res.status(403).json({ error: `Your plan allows ${r.limit}. Upgrade your plan to add more.`, code: 'PLAN_LIMIT', limit: r.limit, current: r.current, upgrade_required: true })
+  return true
+}
 
 /** Current usage for a plan limit (messages / campaigns: this calendar month). Throws on DB errors. */
 async function countUsage(db: ReturnType<typeof supabaseAdmin>, userId: string, type: LimitType): Promise<number> {
@@ -527,6 +529,11 @@ async function countUsage(db: ReturnType<typeof supabaseAdmin>, userId: string, 
       // A QR code nobody has scanned yet is not a number.
       .or('instance_type.is.null,instance_type.neq.wa_web,phone_number.neq.pending')
     if (count === null) throw new Error('instance count unavailable')
+    return count
+  }
+  if (type === 'quick_replies' || type === 'segments' || type === 'links') {
+    const { count, error } = await db.from(COUNTED_TABLES[type]).select('id', { count: 'exact', head: true }).eq('user_id', userId)
+    if (error || count === null) throw new Error(`${type} count unavailable`)
     return count
   }
   if (type === 'sub_accounts') {
@@ -588,11 +595,10 @@ export async function checkPlanFeature(
 ): Promise<boolean> {
   try {
     // Sub-account: the owner's plan decides (minus what a sub-account never gets).
-    const link = await getSubAccountLink(userId)
-    if (link && link.isActive && link.ownerId !== userId) {
+    // One level only (the owner's own plan) — never follows a chain of links.
+    const link = await managedByOwner(userId)
+    if (link) {
       if ((SUB_ACCOUNT_DENIED_FEATURES as readonly string[]).includes(feature)) return false
-      // One level only (the owner's own plan) — never follows a chain of links.
-      if (!(await checkOwnPlanFeature(link.ownerId, 'allow_sub_accounts'))) return checkOwnPlanFeature(userId, feature)
       return checkOwnPlanFeature(link.ownerId, feature)
     }
     return checkOwnPlanFeature(userId, feature)
@@ -639,10 +645,13 @@ async function checkOwnPlanFeature(userId: string, feature: PlanFeature): Promis
  * fail closed).
  */
 export async function getUserPlanOrThrow(userId: string): Promise<Record<string, unknown> | null> {
-  const db = supabaseAdmin()
   // A sub-account uses its owner's plan.
-  const link = await getSubAccountLink(userId)
-  if (link && link.isActive && link.ownerId !== userId) userId = link.ownerId
+  return ownPlan((await managedByOwner(userId))?.ownerId || userId)
+}
+
+/** The account's own plan, whoever created the account. Throws on database errors. */
+async function ownPlan(userId: string): Promise<Record<string, unknown> | null> {
+  const db = supabaseAdmin()
   const { data: user, error: userErr } = await db.from('users').select('plan_id, plan_expires_at, trial_ends_at').eq('id', userId).maybeSingle()
   if (userErr) throw userErr
   if (user?.plan_id && !isPlanExpired(user)) {

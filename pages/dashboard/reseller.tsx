@@ -21,6 +21,7 @@ import { fmtMoney } from '@/components/settings/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/reseller'
 import OwnStripeCard from '@/components/reseller/OwnStripeCard'
+import { useGiftRedeem } from '@/components/billing/GiftRedeem'
 
 // Labels below are keys of locales/dashboard/reseller.ts.
 const PAYOUT_METHODS = [
@@ -111,17 +112,7 @@ function ResellerContent() {
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
 
-  const redeemGiftMut = useMutation(
-    (code: string) => axios.post('/api/billing/redeem-gift', { code }).then(r => r.data),
-    {
-      onSuccess: (r) => {
-        toast.success(t('giftActivated', { plan: r.plan, days: r.duration_days }))
-        qc.invalidateQueries('reseller-profile')
-        setGiftCode('')
-      },
-      onError: (e: any) => toast.error(e?.response?.status === 404 ? t('giftInvalid') : apiError(e, t('giftInvalid'))),
-    }
-  )
+  const gift = useGiftRedeem()
 
   const { data: profileData, isLoading } = useQuery('reseller-profile', () => axios.get('/api/reseller/profile').then(r => r.data), {
     onSuccess: (d) => { if (!profileForm && d.profile) setProfileForm(d.profile) }
@@ -351,12 +342,13 @@ function ResellerContent() {
               </Card>
               <Card className="h-fit">
                 <SectionTitle icon={GiftIcon} title={t('giftTitle')} subtitle={t('giftSub')} />
-                <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (giftCode) redeemGiftMut.mutate(giftCode) }}>
+                <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (giftCode) gift.redeem(giftCode, () => setGiftCode('')) }}>
                   <Field label={t('giftLabel')} srOnlyLabel className="min-w-0 flex-1">
                     <Input value={giftCode} onChange={e => setGiftCode(e.target.value.toUpperCase())} placeholder="GIFT-XXXX-XXXX" dir="ltr" className="font-mono" />
                   </Field>
-                  <Button type="submit" variant="secondary" loading={redeemGiftMut.isLoading} disabled={!giftCode}>{t('redeem')}</Button>
+                  <Button type="submit" variant="secondary" loading={gift.loading} disabled={!giftCode}>{t('redeem')}</Button>
                 </form>
+                {gift.dialog}
               </Card>
             </div>
           </div>

@@ -87,6 +87,8 @@ export interface DashboardStats {
   stats: {
     total_messages: number
     sent_this_month: number
+    /** What the plan's limit counts (with API verification codes). */
+    messages_used_this_month?: number
     sent_last_month: number
     mom_growth: number
     total_contacts: number

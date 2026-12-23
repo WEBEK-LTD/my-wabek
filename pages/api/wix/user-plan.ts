@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { resolveWixCaller } from '@/lib/wix-auth'
+import { resolvePlanLimits } from '@/lib/plan-limits'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // user_id in the query is ignored: the account comes from the verified caller
@@ -19,6 +20,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq('id', user.plan_id).maybeSingle()
 
   return res.status(200).json({
-    plan: plan ? { ...plan, plan_expires_at: user.plan_expires_at } : null
+    plan: plan ? { ...resolvePlanLimits(plan), plan_expires_at: user.plan_expires_at } : null
   })
 }

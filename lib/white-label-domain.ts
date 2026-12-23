@@ -7,7 +7,7 @@
 // different for every account, so nobody can reuse another account's record.
 import crypto from 'crypto'
 import dns from 'dns'
-import { getJwtSecret } from './security'
+import { getJwtSecret, safeFetch } from './security'
 
 export const VERIFY_LABEL = '_wabek-verify'
 
@@ -84,4 +84,35 @@ export function dnsInstructions(domain: string) {
     apex: host === '@',
     zone: registrableDomain(domain),
   }
+}
+
+export type DnsStatus = 'ok' | 'pending' | 'error'
+
+const addresses = async (host: string): Promise<string[]> => {
+  const r = await Promise.allSettled([dns.promises.resolve4(host), dns.promises.resolve6(host)])
+  return r.flatMap(x => (x.status === 'fulfilled' ? x.value : []))
+}
+
+/** Our server answers under this name (branding endpoint, a fixed shape). */
+async function answersAsUs(domain: string): Promise<boolean> {
+  try {
+    const r = await safeFetch(`https://${domain}/api/white-label/public`, { timeoutMs: 6000, maxBytes: 200_000, maxRedirects: 0, httpsOnly: true })
+    return r.status === 200 && 'settings' in (JSON.parse(r.body.toString('utf8')) as object)
+  } catch { return false }
+}
+
+/**
+ * Whether the customer's domain points to us. A CNAME is the clear case. A root
+ * domain has none (its provider flattens it to addresses), so the addresses are
+ * compared, and as a last word the domain itself is asked.
+ */
+export async function checkDomainDns(domain: string): Promise<{ status: DnsStatus; cname?: string }> {
+  const target = dnsTarget()
+  const appHost = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/^https?:\/\//, '').split('/')[0].toLowerCase()
+  const cnames = (await dns.promises.resolveCname(domain).catch(() => [])).map(c => c.toLowerCase().replace(/\.$/, ''))
+  if (cnames.some(c => c === target || (!!appHost && c === appHost))) return { status: 'ok', cname: cnames[0] }
+  const [mine, ours] = await Promise.all([addresses(domain), addresses(target)])
+  if (!mine.length && !cnames.length) return { status: 'error' }
+  if (mine.some(a => ours.includes(a)) || (mine.length > 0 && await answersAsUs(domain))) return { status: 'ok', cname: cnames[0] }
+  return { status: 'pending', cname: cnames[0] }
 }

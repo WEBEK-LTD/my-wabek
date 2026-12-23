@@ -106,6 +106,10 @@
   /* Names and short previews (dir="auto"): an Arabic name in an English page keeps its place beside the picture. */
   :where(.truncate[dir='auto'], [class*='line-clamp-'][dir='auto']) { text-align: -webkit-match-parent; text-align: match-parent; }
 
+  /* A grid that gets its columns only from a breakpoint on ("grid lg:grid-cols-…") has one
+     automatic column on phones: it must not grow wider than the screen with its content. */
+  :where(.grid[class*='grid-cols-']) { grid-auto-columns: minmax(0, 1fr); }
+
   /* An empty field counts as left-to-right for dir="auto"; its hint belongs to the page's own direction. */
   :is(input, textarea)[dir='auto']:placeholder-shown { direction: inherit; }
 

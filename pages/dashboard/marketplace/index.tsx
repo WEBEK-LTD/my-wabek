@@ -17,6 +17,8 @@ import { AppIcon, StarInput, Stars, scopeLabel, useMktCodes, usePrice, type Publ
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/platform-growth/marketplace'
 import { MKT_CATEGORIES, localized } from '@/lib/platform-growth/marketplace/core'
+import { Notice } from '@/components/settings/Shared'
+import { usePaymentReturn } from '@/hooks/usePaymentReturn'
 
 interface Install { id: string; status: 'active' | 'pending_payment'; granted_scopes: string[]; installed_at: string; connected: boolean; webhook_status: number | null; app: PublicApp }
 interface Review { app_id: string; rating: number; comment: string | null }
@@ -30,13 +32,21 @@ export default function MarketplacePage() {
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
-  const { data, isLoading, error, refetch } = useQuery<Data>('mkt-apps', () => axios.get('/api/platform-growth/marketplace/apps').then(r => r.data))
+  const { data, isLoading, isFetching, error, refetch } = useQuery<Data>('mkt-apps', () => axios.get('/api/platform-growth/marketplace/apps').then(r => r.data))
 
-  // Back from a paid checkout.
+  // Back from a paid checkout: the app is active once the payment is confirmed.
+  const [paidId, setPaidId] = useState<string | null>(null)
+  const payment = usePaymentReturn(!!paidId, async () => {
+    const r = await refetch()
+    return !!r.data?.installs.some(i => i.id === paidId && i.status === 'active')
+  })
+  useEffect(() => {
+    if (payment.state === 'done') { toast.success(t('paid_installed')); payment.dismiss() }
+  }, [payment.state]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!router.isReady || !router.query.installed) return
     setTab('installed')
-    refetch()
+    setPaidId(String(router.query.installed))
     router.replace('/dashboard/marketplace', undefined, { shallow: true })
   }, [router.isReady, router.query.installed]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -57,6 +67,13 @@ export default function MarketplacePage() {
         {error ? <PgLoadState error={error} feature="allow_marketplace" onRetry={() => refetch()} /> : (
           <>
             <ViewOnlyNote show={!canEdit} />
+            {payment.state === 'waiting' && <Notice tone="info" icon={ClockIcon} title={t('confirming_title')}>{t('confirming_body')}</Notice>}
+            {payment.state === 'late' && (
+              <Notice tone="warning" icon={ClockIcon} title={t('confirm_late_title')}
+                action={<Button size="sm" variant="secondary" loading={isFetching} onClick={() => refetch().then(r => { if (r.data?.installs.some(i => i.id === paidId && i.status === 'active')) payment.dismiss() })}>{t('check_again')}</Button>}>
+                {t('confirm_late_body')}
+              </Notice>
+            )}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <Tabs value={tab} onChange={id => setTab(id as 'browse' | 'installed')} variant="segmented"
                 tabs={[{ id: 'browse', label: t('tab_browse'), icon: Squares2X2Icon }, { id: 'installed', label: t('tab_installed'), icon: CheckBadgeIcon, count: activeCount || undefined }]} />

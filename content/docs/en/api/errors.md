@@ -50,7 +50,7 @@ All send endpoints return these with status `403`:
 
 | `code` on `/api/v1` | `code` on `/api/gateway/whatsapp` | Meaning |
 |---|---|---|
-| `plan_limit` | `PLAN_LIMIT` | You reached your plan's monthly message limit |
+| `plan_limit` | `PLAN_LIMIT` | You reached your plan's monthly message limit (sent only while the limit is enforced) |
 | `opted_out` | `OPTED_OUT` | The recipient opted out in your account |
 | `blocked` | `BLOCKED` | The recipient is blocked in your account |
 

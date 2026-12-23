@@ -11,13 +11,15 @@ import {
 import { useRouter } from 'next/router'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '@/components/ui'
 import { ErrorState, Notice, apiError } from '@/components/settings/Shared'
-import { PlanCard, yearlySaving } from '@/components/billing/PlanCard'
+import { PlanCard, popularPlanId, yearlySaving } from '@/components/billing/PlanCard'
 import { UsageMeters, GiftCodeCard } from '@/components/billing/UsageMeters'
 import { HowToUpgradePanel, RequestPlanDialog } from '@/components/billing/HowToUpgrade'
 import { googleManageUrl } from '@/lib/store-iap/products'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/billing'
-import { planCodeOf } from '@/lib/plan-codes'
+import { useGiftRedeem } from '@/components/billing/GiftRedeem'
+import { usePaymentReturn } from '@/hooks/usePaymentReturn'
+import { refreshPlan } from '@/lib/plan-queries'
 
 export default function BillingPage() {
   const { t, fmtDate } = useT(messages)
@@ -38,7 +40,7 @@ export default function BillingPage() {
     }
   }, [me, router])
 
-  const { data, isLoading, isError, error, refetch } = useQuery('billing', () => axios.get('/api/billing').then(r => r.data), {
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery('billing', () => axios.get('/api/billing').then(r => r.data), {
     refetchOnWindowFocus: true, staleTime: 0,
     enabled: !meLoading && !me?.wix_instance_id,
   })
@@ -48,12 +50,15 @@ export default function BillingPage() {
     enabled: !meLoading && !me?.wix_instance_id, staleTime: 60000, retry: false,
   })
   const usage = statsData?.stats ? {
-    messages: statsData.stats.sent_this_month || 0,
+    // What the plan's limit counts: sent messages and API verification codes.
+    messages: statsData.stats.messages_used_this_month ?? statsData.stats.sent_this_month ?? 0,
     contacts: statsData.stats.total_contacts || 0,
-    instances: (statsData.instances || []).length,
+    // A QR code nobody has scanned yet is not a number.
+    instances: (statsData.instances || []).filter(i => i.phone_number !== 'pending').length,
   } : null
 
   const plans = data?.plans || []
+  const popularId = popularPlanId(plans)
   const sub = data?.subscription
   const currentPlanId = sub?.plan_id || null
   // Who bills the subscription: stripe / stripe_connect / reseller (the
@@ -80,8 +85,7 @@ export default function BillingPage() {
 
   useEffect(() => {
     if (router.query.success) {
-      toast.success(t('subActivated'))
-      qc.invalidateQueries('billing')
+      setPaid(true)
       router.replace('/dashboard/billing', undefined, { shallow: true })
     }
     if (router.query.cancelled) {
@@ -89,6 +93,19 @@ export default function BillingPage() {
       router.replace('/dashboard/billing', undefined, { shallow: true })
     }
   }, [router.query])
+
+  // The provider confirms the payment to our server a moment after the visitor is back.
+  const [paid, setPaid] = useState(false)
+  const payment = usePaymentReturn(paid && !meLoading, async () => {
+    const r = await refetch()
+    return !!r.data?.subscription?.stripe_subscription_id
+  })
+  useEffect(() => {
+    if (payment.state !== 'done') return
+    toast.success(t('subActivated'))
+    void refreshPlan(qc)
+    payment.dismiss()
+  }, [payment.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const checkoutMut = useMutation(
     body => axios.post('/api/billing', { action: 'checkout', ...body }).then(r => r.data),
@@ -127,13 +144,7 @@ export default function BillingPage() {
       onError: e => toast.error(apiError(e, t('stripeError'))),
     }
   )
-  const redeemMut = useMutation(
-    code => axios.post('/api/billing/redeem-gift', { code }).then(r => r.data),
-    {
-      onSuccess: r => { toast.success(t('giftActivated', { plan: r.plan, days: r.duration_days })); qc.invalidateQueries('billing') },
-      onError: e => toast.error(apiError(e, t('giftInvalid'))),
-    }
-  )
+  const gift = useGiftRedeem()
 
   if (meLoading || me?.wix_instance_id) {
     return (
@@ -183,6 +194,15 @@ export default function BillingPage() {
         />
 
         {isMember && <Notice tone="info">{t('memberNotice')}</Notice>}
+        {payment.state === 'waiting' && (
+          <Notice tone="info" icon={ArrowPathIcon} title={t('confirmingTitle')}>{t('confirmingBody')}</Notice>
+        )}
+        {payment.state === 'late' && (
+          <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('confirmLateTitle')}
+            action={<Button size="sm" variant="secondary" loading={isFetching} onClick={() => refetch().then(r => { if (r.data?.subscription?.stripe_subscription_id) { payment.dismiss(); void refreshPlan(qc) } })}>{t('checkAgain')}</Button>}>
+            {t('confirmLateBody')}
+          </Notice>
+        )}
         {isApple && (
           <Notice tone="info" icon={DevicePhoneMobileIcon} title={t('appStoreTitle')}>{t('appStoreBody')}</Notice>
         )}
@@ -287,7 +307,7 @@ export default function BillingPage() {
                 plan={plan}
                 cycle={cycle}
                 isCurrent={currentPlanId === plan.id}
-                isPopular={plan.sort_order === 1 || planCodeOf(plan) === 'pro'}
+                isPopular={plan.id === popularId}
                 hasSub={!!sub}
                 readOnly={isMember || isApple || isGoogle}
                 requestOnly={checkoutOff}
@@ -299,7 +319,7 @@ export default function BillingPage() {
         )}
 
         <div className="grid gap-5 md:grid-cols-[minmax(0,420px)_1fr] md:items-start">
-          {!isMember && <GiftCodeCard loading={redeemMut.isLoading} onRedeem={(code, done) => redeemMut.mutate(code, { onSuccess: done })} />}
+          {!isMember && <GiftCodeCard loading={gift.loading} onRedeem={gift.redeem} />}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted md:pt-4">
             <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{checkoutOff ? t('paymentsBy') : t('securePayments')}</span>
             <a href="/legal/refund" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('refundPolicy')}</a>
@@ -308,6 +328,7 @@ export default function BillingPage() {
         </div>
       </div>
 
+      {gift.dialog}
       <RequestPlanDialog plan={requested?.plan || null} cycle={requested?.cycle === 'yearly' ? 'yearly' : 'monthly'} channels={channels} email={me?.email} onClose={() => setRequested(null)} />
 
       <ConfirmDialog

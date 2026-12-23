@@ -1,5 +1,6 @@
 import { NextApiResponse, NextApiRequest } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
+import { resolvePlanLimits } from '@/lib/plan-limits'
 
 // Public plan catalogue (pricing page, billing, plugins).
 // select('*') + an allow-list in code: naming columns in the query would make
@@ -28,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     for (const [k, v] of Object.entries(row as Record<string, unknown>)) {
       if (PUBLIC_FIELDS.includes(k) || k.startsWith('max_') || k.startsWith('allow_')) out[k] = v
     }
-    return out
+    return resolvePlanLimits(out)
   })
   res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
   return res.status(200).json({ plans })

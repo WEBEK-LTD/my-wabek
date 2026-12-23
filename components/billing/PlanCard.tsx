@@ -1,16 +1,19 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { CheckIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, cn } from '@/components/ui'
 import { fmtLimit } from '@/components/settings/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/billing'
 import { localizePlanText } from '@/lib/plan-text'
+import { planCodeOf } from '@/lib/plan-codes'
 
-type T = (key: keyof typeof messages.en, vars?: Record<string, string | number>) => string
+type Key = keyof typeof messages.en
+type T = (key: Key, vars?: Record<string, string | number>) => string
 
 export interface Plan {
   id: string
   name: string
+  code?: string | null
   description?: string | null
   price_monthly: number
   price_yearly?: number | null
@@ -35,20 +38,32 @@ export interface Plan {
 }
 
 export function planFeatures(plan: Plan, t: T, lang: string): string[] {
-  const numbers = plan.max_instances ?? 1
+  // Limits come resolved from the server: negative = unlimited, 0 = none. A column
+  // the plan does not have says nothing about it.
+  const line = (n: number | null | undefined, counted: Key, unlimited: Key, from = 1, endless = Infinity): string | null => {
+    if (n === null || n === undefined) return null
+    if (n < 0 || n >= endless) return t(unlimited)
+    return n >= from ? t(counted, { n: fmtLimit(n, lang) }) : null
+  }
   return [
-    t('featMessages', { n: fmtLimit(plan.max_messages_month, lang) }),
-    t('featContacts', { n: fmtLimit(plan.max_contacts, lang) }),
-    t(numbers > 1 ? 'featNumberMany' : 'featNumberOne', { n: numbers }),
-    (plan.max_team_members ?? 0) > 1 ? t('featTeam', { n: plan.max_team_members as number }) : null,
+    line(plan.max_messages_month, 'featMessages', 'featMessagesUn'),
+    line(plan.max_contacts, 'featContacts', 'featContactsUn'),
+    line(plan.max_instances ?? 1, plan.max_instances !== undefined && Number(plan.max_instances) > 1 ? 'featNumberMany' : 'featNumberOne', 'featNumberUn', 1, MANY),
+    line(plan.max_team_members, 'featTeam', 'featTeamUn', 2, MANY),
     plan.allow_api_access ? t('featApi') : null,
     plan.allow_chatbot ? t('featChatbot') : null,
     plan.allow_automation ? t('featAutomation') : null,
     plan.allow_white_label ? t('featWhiteLabel') : null,
-    plan.allow_sub_accounts && (plan.max_sub_accounts ?? 0) > 0 ? t('featSubAccounts', { n: plan.max_sub_accounts as number }) : null,
+    plan.allow_sub_accounts ? line(plan.max_sub_accounts, 'featSubAccounts', 'featSubAccountsUn', 1, MANY) : null,
     plan.allow_reseller ? t('featReseller') : null,
     ...(plan.features || []).map(f => localizePlanText(String(f), lang)),
   ].filter(Boolean) as string[]
+}
+
+/** The plan marked "Most popular": Pro whatever its name, else the second paid plan. */
+export function popularPlanId(plans: Plan[]): string | null {
+  const paid = plans.filter(p => Number(p.price_monthly) > 0).sort((a, b) => Number(a.price_monthly) - Number(b.price_monthly))
+  return (paid.find(p => planCodeOf(p) === 'pro') || paid[1])?.id ?? null
 }
 
 /** Yearly saving vs 12 × monthly, in whole percent (0 when not cheaper). */
@@ -59,6 +74,12 @@ export function yearlySaving(plan: Plan): number {
   const pct = Math.round((1 - y / (m * 12)) * 100)
   return pct > 0 ? pct : 0
 }
+
+/** A million numbers, people or sub-accounts stands for "no limit" (messages and contacts are shown as they are). */
+const MANY = 1_000_000
+
+/** Feature lines before "Show more". */
+const SHORT = 9
 
 export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, choosing, readOnly, requestOnly }: {
   plan: Plan
@@ -87,6 +108,8 @@ export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, 
   const price = yearly ? Number(plan.price_yearly) : Number(plan.price_monthly)
   const priceId = yearly ? plan.stripe_price_id_yearly : plan.stripe_price_id_monthly
   const features = planFeatures(plan, t, lang)
+  const [all, setAll] = useState(false)
+  const shown = all || features.length <= SHORT + 1 ? features : features.slice(0, SHORT)
   const saving = yearly ? yearlySaving(plan) : 0
   const currency = (plan.currency || 'USD').toUpperCase()
   const fmt = (n: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)
@@ -119,12 +142,19 @@ export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, 
       <p className={cn('mt-1 h-5 text-xs', monthlyOnly ? 'text-muted' : 'text-success')}>{monthlyOnly && price > 0 ? t('monthlyOnly') : saving > 0 ? t('saving', { pct: saving }) : ''}</p>
 
       <ul className="mt-5 flex-1 space-y-2.5">
-        {features.slice(0, 9).map(f => (
-          <li key={f} className="flex items-start gap-2.5 text-sm text-body">
+        {shown.map((f, i) => (
+          <li key={i} className="flex items-start gap-2.5 text-sm text-body">
             <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-chip text-chip-ink"><CheckIcon className="h-3 w-3" aria-hidden="true" /></span>
             {f}
           </li>
         ))}
+        {shown.length < features.length && (
+          <li>
+            <button type="button" onClick={() => setAll(true)} className="rounded text-sm font-medium text-link hover:text-link-hover">
+              {t('showAllFeatures', { n: features.length - shown.length })}
+            </button>
+          </li>
+        )}
       </ul>
 
       <div className="mt-6">

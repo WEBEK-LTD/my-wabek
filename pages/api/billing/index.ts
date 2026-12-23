@@ -1,7 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireAuth } from '@/lib/auth'
-import { getSubAccountLink } from '@/lib/middleware'
+import { managedByOwner } from '@/lib/middleware'
+import { resolvePlanLimits } from '@/lib/plan-limits'
 import {
   BillingError, BillingCycle, LIVE_SUB_STATUSES, cancelAtPeriodEnd, createCheckoutSession, createPortalSession,
   createResellerCheckoutSession, getResellerBilling, isAppleSubscriptionId, isGoogleSubscriptionId, resellerPlansForDisplay,
@@ -25,9 +26,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const isMember = !!user.actualUserId
 
   // Sub-accounts (client accounts created by an owner) have no plan of their
-  // own: the owner's plan and the limits the owner set apply.
-  const subLink = await getSubAccountLink(user.userId)
-  const isSubAccount = !!(subLink && subLink.isActive)
+  // own while the owner's plan includes sub-accounts: that plan and the limits
+  // the owner set apply. Otherwise they are ordinary accounts.
+  let isSubAccount: boolean
+  try {
+    isSubAccount = !!(await managedByOwner(user.userId))
+  } catch (e) {
+    console.error('[billing] account lookup failed:', (e as Error)?.message)
+    return res.status(500).json({ error: 'Could not load billing', code: 'load_failed' })
+  }
 
   if (req.method === 'GET') {
     if (isSubAccount) {
@@ -129,9 +136,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // own Stripe keys keep their checkout; everyone else sees "How to upgrade".
     const webCheckout = await isWebCheckoutEnabled()
     const canCheckout = !checkoutGate({ enabled: webCheckout, resellerMode: rb?.mode || null })
+    // Limits as they are enforced (what 0 means is decided on the server).
+    const shown = effectiveSubscription as Record<string, any> | null
     return res.status(200).json({
-      plans,
-      subscription: effectiveSubscription,
+      plans: plans.map(resolvePlanLimits),
+      subscription: shown?.plans ? { ...shown, plans: resolvePlanLimits(shown.plans) } : shown,
       isResellerBilling: !!rb,
       reseller_billing_mode: rb?.mode || null,
       is_member: isMember,

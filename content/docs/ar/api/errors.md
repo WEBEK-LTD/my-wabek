@@ -50,7 +50,7 @@ slug: api/errors
 
 | `code` في `/api/v1` | `code` في `/api/gateway/whatsapp` | المعنى |
 |---|---|---|
-| `plan_limit` | `PLAN_LIMIT` | بلغت حد الرسائل الشهري لباقتك |
+| `plan_limit` | `PLAN_LIMIT` | بلغت حد الرسائل الشهري لباقتك (تصلك فقط حين يكون الحد مطبَّقًا) |
 | `opted_out` | `OPTED_OUT` | المستلم ألغى اشتراكه في حسابك |
 | `blocked` | `BLOCKED` | المستلم محظور في حسابك |
 

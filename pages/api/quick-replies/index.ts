@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { refuseOverPlanLimit } from '@/lib/middleware'
 import { v4 as uuidv4 } from 'uuid'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -22,6 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!title || !message || typeof title !== 'string' || typeof message !== 'string') return res.status(400).json({ error: 'title and message required' })
     if (title.length > 200 || message.length > 4096) return res.status(400).json({ error: 'Input too long' })
     if (tags !== undefined && (!Array.isArray(tags) || tags.some((t: unknown) => typeof t !== 'string'))) return res.status(400).json({ error: 'Invalid tags' })
+    if (await refuseOverPlanLimit(res, user.userId, 'quick_replies')) return
     const { data, error } = await db.from('quick_replies').insert({
       id: uuidv4(), user_id: user.userId, title, message,
       shortcut: typeof shortcut === 'string' ? shortcut.slice(0, 50) : null,

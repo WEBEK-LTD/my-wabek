@@ -21,8 +21,10 @@ slug: guides/white-label
 | Brand Name | الاسم الذي يظهر بدل WABEK |
 | Logo URL | رابط `https://` للشعار |
 | Primary Color | اللون الأساسي للأزرار والعناصر |
-| Background Color | لون الخلفية |
+| Background Color | لون الخلفية (تُطبَّق الألوان الفاتحة فقط) |
 | Favicon URL | رابط `https://` لأيقونة المتصفح |
+
+اكتب اللون بثلاث أو ست خانات ست عشرية، مع `#` أو دونها (`#00D46A` أو `0D6`).
 
 ## النطاق الخاص
 

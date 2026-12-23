@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import { requireOwnerOrRole, hashPassword, generateApiKey } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getSetting } from '@/lib/settings'
-import { checkPlanLimit, getSubAccountLink, hitRateLimit, ownerSubAccountCaps, parseSubAccountLimits, SubAccountLimits } from '@/lib/middleware'
+import { checkPlanLimit, hitRateLimit, managedByOwner, ownerSubAccountCaps, parseSubAccountLimits, SubAccountLimits } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { getUserEmailLang } from '@/lib/email-templates'
 import { sendAccountInviteLink } from '@/lib/auth-flows'
@@ -96,7 +96,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // A sub-account cannot create sub-accounts of its own.
-    if (await getSubAccountLink(user.userId)) {
+    if (await managedByOwner(user.userId)) {
       return res.status(403).json({ error: 'Sub-accounts cannot create sub-accounts', code: 'sub_account_nested' })
     }
 

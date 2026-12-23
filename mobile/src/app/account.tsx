@@ -55,7 +55,7 @@ export default function Account() {
   useFocusEffect(useCallback(() => { void pushPermission().then(setPerm) }, []))
 
   const method = bio.kind === 'face' ? t('biometric_face') : t('biometric_finger')
-  const used = stats.data?.stats.sent_this_month ?? 0
+  const used = stats.data?.stats.messages_used_this_month ?? stats.data?.stats.sent_this_month ?? 0
   const max = plan.data?.features?.max_messages_month ?? null
   const pct = max && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0
   const renew = me?.plan_expires_at ? t('renews_on', { date: fmtDate(me.plan_expires_at) }) : me?.trial_ends_at ? t('trial_until', { date: fmtDate(me.trial_ends_at) }) : ''

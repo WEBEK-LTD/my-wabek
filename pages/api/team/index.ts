@@ -6,6 +6,7 @@ import { getFreePlan, getUserPlan } from '@/lib/middleware'
 import { v4 as uuidv4 } from 'uuid'
 import crypto from 'crypto'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
+import { planLimitValue } from '@/lib/plan-limits'
 
 const INVITE_TTL_DAYS = 7
 const VALID_ROLES = ['agent', 'admin', 'viewer']
@@ -16,15 +17,12 @@ type DB = ReturnType<typeof supabaseAdmin>
  * How many people the owner may have on the team (active + pending invites),
  * from the plan's max_team_members — the owner is NOT counted: a plan with 3
  * allows 3 team members besides the owner. -1 = unlimited. Expired plan / no plan → the
- * Free plan. Same reading of 0 as checkPlanLimit (not set = unlimited unless
- * PLAN_LIMIT_ZERO=none).
+ * Free plan. 0 is read as everywhere (lib/plan-limits.ts).
  */
 async function teamInviteLimit(db: DB, ownerId: string): Promise<{ seats: number; invites: number }> {
   const plan = await getUserPlan(ownerId) || await getFreePlan(db)
   if (!plan) return { seats: -1, invites: -1 } // no plans at all → don't block
-  const n = parseInt(String(plan.max_team_members ?? 1), 10)
-  if (!Number.isFinite(n) || n < 0) return { seats: -1, invites: -1 }
-  if (n === 0) return process.env.PLAN_LIMIT_ZERO === 'none' ? { seats: 0, invites: 0 } : { seats: -1, invites: -1 }
+  const n = planLimitValue({ max_team_members: plan.max_team_members ?? 1 }, 'max_team_members')
   return { seats: n, invites: n }
 }
 

@@ -24,6 +24,7 @@ import { uniqueSlug } from '@/lib/crm-support/kb-api'
 import { forgetKb } from '@/lib/crm-support/kb'
 import type { IndustryPack, LifecycleKey, PackItemKind, PackLang } from './packs/types'
 import { automationNodes, emptySnapshot, mergeLifecycleLabels, norm, planPack, summarize, type PackCaps, type PackSnapshot, type PlannedItem, type PlanSummary } from './pack-plan'
+import { planLimitValue } from '@/lib/plan-limits'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -41,7 +42,7 @@ export function capsFromPlan(plan: Record<string, unknown> | null): PackCaps {
     maxPipelines: crm.maxPipelines,
     crmCustomers: cf.allow_crm_customers,
     maxFields: cf.max_crm_custom_fields,
-    maxQuickReplies: n(plan?.max_quick_replies, 0),
+    maxQuickReplies: plan ? planLimitValue(plan, 'max_quick_replies') : -1,
     automation: plan ? plan.allow_automation !== false : true,
     appointments: plan?.allow_appointments === true,
     knowledgeBase: plan?.allow_knowledge_base === true,

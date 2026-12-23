@@ -81,6 +81,8 @@ export default function DashboardPage() {
   /* KPIs */
   const maxMonth = Number(planData?.features?.max_messages_month)
   const hasPlanCap = Number.isFinite(maxMonth) && maxMonth > 0
+  // What the plan's limit counts: sent messages and API verification codes.
+  const monthUsed = stats.messages_used_this_month ?? stats.sent_this_month ?? 0
   const sentSpark = chart.slice(-14).map(d => d.sent || 0)
 
   /* Who replies: AI vs team (last 30 days, server head counts), only when data exists */
@@ -141,11 +143,11 @@ export default function DashboardPage() {
               <StatCard
                 loading={isLoading}
                 label={t('kpi_month')}
-                value={fmt(stats.sent_this_month)}
+                value={fmt(hasPlanCap ? monthUsed : stats.sent_this_month)}
                 icon={PaperAirplaneIcon}
                 href="/dashboard/analytics"
                 {...(hasPlanCap
-                  ? { sub: t('kpi_month_plan', { max: fmt(maxMonth) }), progress: Math.min(stats.sent_this_month || 0, maxMonth), progressMax: maxMonth }
+                  ? { sub: t('kpi_month_plan', { max: fmt(maxMonth) }), progress: Math.min(monthUsed, maxMonth), progressMax: maxMonth }
                   : (stats.sent_last_month || 0) > 0
                     ? { trend: stats.mom_growth || 0, trendLabel: t('kpi_month_vs') }
                     : { sparkline: sentSpark.some(Boolean) ? sentSpark : undefined })}

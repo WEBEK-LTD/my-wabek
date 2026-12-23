@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { checkPlanFeature, clampSubLimit, getSubAccountLink, ownerSubAccountCaps, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
+import { clampSubLimit, getFreePlan, managedByOwner, ownerSubAccountCaps, SUB_ACCOUNT_DENIED_FEATURES } from '@/lib/middleware'
 import { LIVE_SUB_STATUSES } from '@/lib/stripe'
 import { growthPlanFrom } from '@/lib/growth/plan'
 import { crmPlanFeatures } from '@/lib/crm/contacts-plan'
@@ -12,11 +12,12 @@ import { automationPlanFrom } from '@/lib/crm-automation/plan-fields'
 import { ibPlanFrom } from '@/lib/insights/plan'
 import { journeyPlanFeatures } from '@/lib/journeys/plan'
 import { FIELD_PLAN_FIELDS } from '@/lib/field-team/plan-fields'
+import { resolvePlanLimits } from '@/lib/plan-limits'
 
 type DB = ReturnType<typeof supabaseAdmin>
 type Features = Record<string, unknown>
 
-// No plan / expired plan — minimal access (same as before for "no plan").
+// No plan / expired plan while there is no Free plan row at all.
 const NO_PLAN_FEATURES: Features = {
   allow_api_access: false,
   allow_chatbot: true,
@@ -83,7 +84,8 @@ const NO_PLAN_FEATURES: Features = {
   allow_message_logs: true,
 }
 
-function planFeatures(plan: Record<string, any>): Features {
+function planFeatures(row: Record<string, any>): Features {
+  const plan = resolvePlanLimits(row) // limits as they are enforced: -1 = unlimited, 0 = none
   return {
     // Every other allow_* / max_* column as stored (newer features, e.g. CRM); the explicit defaults below win.
     ...Object.fromEntries(Object.entries(plan).filter(([k]) => k.startsWith('allow_') || k.startsWith('max_'))),
@@ -153,22 +155,30 @@ function planFeatures(plan: Record<string, any>): Features {
   }
 }
 
+/** Without a (valid) plan the Free plan applies, exactly as the server enforces it. AI replies need a plan. */
+async function withoutPlan(db: DB): Promise<Features> {
+  const free = await getFreePlan(db)
+  return free ? { ...planFeatures(free), max_ai_replies: 0 } : { ...NO_PLAN_FEATURES }
+}
+
 async function accountFeatures(db: DB, userId: string): Promise<{ plan: Record<string, unknown> | null; features: Features }> {
-  const { data: userRecord } = await db.from('users')
+  const { data: userRecord, error: userErr } = await db.from('users')
     .select('plan_id, plan_expires_at, trial_ends_at')
     .eq('id', userId).maybeSingle()
+  if (userErr) throw userErr
 
   // Live subscription (active / trialing / past_due) first, then users.plan_id.
-  const { data: subs } = await db.from('subscriptions')
+  const { data: subs, error: subErr } = await db.from('subscriptions')
     .select('plan_id, status, current_period_end, stripe_subscription_id')
     .eq('user_id', userId)
     .in('status', [...LIVE_SUB_STATUSES])
     .order('created_at', { ascending: false })
     .limit(1)
+  if (subErr) throw subErr
   const sub = subs?.[0] || null
 
   const activePlanId = sub?.plan_id || userRecord?.plan_id
-  if (!activePlanId) return { plan: null, features: { ...NO_PLAN_FEATURES } }
+  if (!activePlanId) return { plan: null, features: await withoutPlan(db) }
 
   // Expired → the no-plan feature set (never "everything allowed").
   // A past_due Stripe subscription keeps its plan during the grace period
@@ -177,11 +187,12 @@ async function accountFeatures(db: DB, userId: string): Promise<{ plan: Record<s
   const openEnded = !!sub && !sub.stripe_subscription_id && !userRecord?.plan_expires_at && userRecord?.plan_id === sub.plan_id
   const expiry = userRecord?.plan_expires_at || (openEnded || sub?.status === 'past_due' ? null : sub?.current_period_end)
   if (expiry && new Date(expiry) < new Date()) {
-    return { plan: null, features: { ...NO_PLAN_FEATURES, expired: true } }
+    return { plan: null, features: { ...await withoutPlan(db), expired: true } }
   }
 
-  const { data: plan } = await db.from('plans').select('*').eq('id', activePlanId).maybeSingle()
-  if (!plan) return { plan: null, features: { ...NO_PLAN_FEATURES } }
+  const { data: plan, error: planErr } = await db.from('plans').select('*').eq('id', activePlanId).maybeSingle()
+  if (planErr) throw planErr
+  if (!plan) return { plan: null, features: await withoutPlan(db) }
 
   return {
     plan: { id: plan.id, name: plan.name, price_monthly: plan.price_monthly },
@@ -196,25 +207,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const db = supabaseAdmin()
 
-  // Sub-account (client account created by an owner): the owner's plan
-  // features, the limits the owner set, never sub-accounts / reselling /
-  // white-label / gift invites of its own.
-  const link = await getSubAccountLink(user.userId)
-  if (link && link.isActive && await checkPlanFeature(link.ownerId, 'allow_sub_accounts')) {
-    const owner = await accountFeatures(db, link.ownerId)
-    const features: Features = { ...owner.features }
-    for (const f of SUB_ACCOUNT_DENIED_FEATURES) features[f] = false
-    features.max_sub_accounts = 0
-    // Same clamp as enforcement (checkPlanLimit): never above the owner's plan.
-    const caps = await ownerSubAccountCaps(link.ownerId).catch(() => null)
-    const cap = (v: number, c?: number) => (caps && c !== undefined ? clampSubLimit(v, c) : v)
-    features.max_messages_month = cap(link.limits.messages, caps?.messages)
-    features.max_contacts = cap(link.limits.contacts, caps?.contacts)
-    features.max_instances = cap(link.limits.instances, caps?.instances)
-    features.max_campaigns = cap(link.limits.campaigns, caps?.campaigns)
-    return res.status(200).json({ plan: owner.plan, features, sub_account: true })
-  }
+  try {
+    // Sub-account (client account created by an owner): the owner's plan
+    // features, the limits the owner set, never sub-accounts / reselling /
+    // white-label / gift invites of its own.
+    const link = await managedByOwner(user.userId)
+    if (link) {
+      const owner = await accountFeatures(db, link.ownerId)
+      const features: Features = { ...owner.features }
+      for (const f of SUB_ACCOUNT_DENIED_FEATURES) features[f] = false
+      features.max_sub_accounts = 0
+      // Same clamp as enforcement (checkPlanLimit): never above the owner's plan.
+      const caps = await ownerSubAccountCaps(link.ownerId).catch(() => null)
+      const cap = (v: number, c?: number) => (caps && c !== undefined ? clampSubLimit(v, c) : v)
+      features.max_messages_month = cap(link.limits.messages, caps?.messages)
+      features.max_contacts = cap(link.limits.contacts, caps?.contacts)
+      features.max_instances = cap(link.limits.instances, caps?.instances)
+      features.max_campaigns = cap(link.limits.campaigns, caps?.campaigns)
+      return res.status(200).json({ plan: owner.plan, features, sub_account: true })
+    }
 
-  const { plan, features } = await accountFeatures(db, user.userId)
-  return res.status(200).json({ plan, features })
+    const { plan, features } = await accountFeatures(db, user.userId)
+    return res.status(200).json({ plan, features })
+  } catch (e) {
+    // Never "locked" because of an unanswered query: the server checks every action itself.
+    console.error('[plan-features] lookup failed:', (e as Error)?.message || e)
+    return res.status(500).json({ error: 'Could not load your plan', code: 'load_failed' })
+  }
 }

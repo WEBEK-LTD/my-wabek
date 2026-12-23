@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { RESELLER_CURRENCY, basePlanPrice, type BillingCycle } from '@/lib/stripe'
 import { loadOwnStripeRow, ownStripeState } from '@/lib/reseller-stripe'
+import { resolvePlanLimits } from '@/lib/plan-limits'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -53,7 +54,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') {
     const { data: resellerPlans } = await db.from('reseller_plans').select('*, base_plan:base_plan_id(*)').eq('reseller_id', user.userId)
     const { data: basePlans } = await db.from('plans').select('*').eq('is_active', true).order('sort_order')
-    return res.status(200).json({ plans: resellerPlans || [], basePlans: basePlans || [] })
+    return res.status(200).json({
+      plans: (resellerPlans || []).map(p => (p.base_plan ? { ...p, base_plan: resolvePlanLimits(p.base_plan) } : p)),
+      basePlans: (basePlans || []).map(resolvePlanLimits),
+    })
   }
 
   if (req.method === 'POST') {

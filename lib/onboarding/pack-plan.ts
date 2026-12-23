@@ -45,7 +45,7 @@ export interface PackCaps {
   maxPipelines: number
   crmCustomers: boolean
   maxFields: number
-  /** <= 0 = unlimited (checkPlanLimit semantics for max_quick_replies). */
+  /** As enforced (lib/plan-limits): -1 = unlimited, 0 = none. */
   maxQuickReplies: number
   automation: boolean
   appointments: boolean
@@ -112,7 +112,7 @@ export function planPack(pack: IndustryPack, lang: PackLang, snap: PackSnapshot,
     if (isInstalled('quick_reply', q.key)) { out.push({ ...base, action: 'installed', refId: inst('quick_reply', q.key) }); continue }
     const existing = snap.quickRepliesByShortcut[norm(q.shortcut)]
     if (existing) { out.push({ ...base, action: 'adopt', refId: existing }); continue }
-    if (caps.maxQuickReplies > 0 && used.quickReplies >= caps.maxQuickReplies) { out.push({ ...base, action: 'skip', reason: 'plan_limit', feature: 'max_quick_replies' }); continue }
+    if (caps.maxQuickReplies >= 0 && used.quickReplies >= caps.maxQuickReplies) { out.push({ ...base, action: 'skip', reason: 'plan_limit', feature: 'max_quick_replies' }); continue }
     used.quickReplies++
     out.push({ ...base, action: 'create' })
   }

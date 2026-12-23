@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { randomCode } from '@/lib/security'
-import { rateLimitByKey } from '@/lib/middleware'
+import { rateLimitByKey, refuseOverPlanLimit } from '@/lib/middleware'
 import { checkLinkDestination, LINK_REJECTION_MESSAGES } from '@/lib/link-safety'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -34,6 +34,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('id', String(campaign_id)).eq('user_id', user.userId).maybeSingle()
       if (!camp) return res.status(400).json({ error: 'Campaign not found' })
     }
+
+    if (await refuseOverPlanLimit(res, user.userId, 'links')) return
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
 

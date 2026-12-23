@@ -13,7 +13,7 @@ function Meter({ icon: Icon, label, used, limit, loading }: {
   loading?: boolean
 }) {
   const { t, lang, fmtNumber } = useT(messages)
-  const unlimited = limit === -1
+  const unlimited = typeof limit === 'number' && limit < 0
   const pct = !unlimited && limit && used !== null ? Math.min(100, Math.round((used / limit) * 100)) : 0
   const tone = pct >= 90 ? 'bg-danger' : pct >= 75 ? 'bg-warning' : 'bg-brand-gradient-x'
   return (

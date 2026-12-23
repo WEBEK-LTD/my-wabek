@@ -6,6 +6,7 @@ import { APP_PACKAGE, googleManageUrl, googleProducts } from '@/lib/store-iap/pr
 import { googleAccountHash } from '@/lib/store-iap/google-state'
 import { googlePlayConfigured } from '@/lib/store-iap/google-play-api'
 import { planCodeOf } from '@/lib/plan-codes'
+import { resolvePlanLimits } from '@/lib/plan-limits'
 
 /**
  * GET — what the app's plans screen needs on iOS and Android: store product ids,
@@ -71,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       current_product_id: googleProductId,
       manage_url: googleManageUrl(googleProductId),
     },
-    plans: (plans || []).filter(p => ['starter', 'pro', 'business'].includes(planCodeOf(p))).map(p => ({
+    plans: (plans || []).filter(p => ['starter', 'pro', 'business'].includes(planCodeOf(p))).map(resolvePlanLimits).map(p => ({
       key: planCodeOf(p), name: p.name,
       max_messages_month: p.max_messages_month, max_instances: p.max_instances, max_team_members: p.max_team_members,
     })),

@@ -25,13 +25,14 @@ Plan features also combine with your team permissions: a member sees a feature o
 
 | Limit | How it is counted | When reached |
 |---|---|---|
-| Monthly messages | Every outbound message from your account since the start of the calendar month (inbox, campaigns, API, automations) | Sending is refused with code `plan_limit` |
+| Monthly messages | Every outbound message from your account since the start of the calendar month (inbox, campaigns, API, automations) and every verification code sent through the API | Sending may be stopped until next month or until you upgrade; a stopped message is refused with code `plan_limit` |
 | Monthly campaigns | Campaigns created since the start of the month | Creating a new campaign is refused with an upgrade message |
 | WhatsApp numbers | Number of connected numbers | Connecting a new number is blocked; existing numbers are not affected |
 | AI replies | AI assistant replies this month | Automatic replies stop until next month |
 | Contacts | Contacts in your account | Creating or importing **new** contacts (dashboard, CSV, API) is refused with `403` `plan_limit`; contacts created by incoming messages are never blocked |
-| Sub-accounts | Sub-accounts you created | Creating another sub-account is refused with `403` `plan_limit` (a plan with `0` and without the Sub-Accounts feature has none) |
-| Team members, chatbot flows, quick replies, segments, links | Per plan | Per plan |
+| Sub-accounts | Sub-accounts you created | Creating another sub-account is refused with `403` `sub_account_limit` (a plan with `0` and without the Sub-Accounts feature has none) |
+| Team members | People on your team and open invitations, without the owner | Inviting another person is refused |
+| Chatbot flows, quick replies, segments, tracked links | How many your account has | Creating another one is refused with `403` `PLAN_LIMIT` (chatbot flows: `plan_limit`); the ones you have keep working and can be edited |
 
 > **Note:** A value of `-1` in a plan means unlimited. For AI replies specifically, `0` means the feature is not included in the plan.
 
@@ -370,4 +371,4 @@ See [Billing](/docs/guides/billing) for each way, managing your subscription and
 }
 ```
 
-HTTP status: `403`. See [Errors](/docs/api/errors).
+HTTP status: `403`. For monthly messages you get this answer only while the limit is being enforced; keep your code ready for it. See [Errors](/docs/api/errors).

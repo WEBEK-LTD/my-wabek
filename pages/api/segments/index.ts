@@ -3,6 +3,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
 import { cleanSegmentConditions as cleanConditions, countSegmentContacts, countSegments } from '@/lib/segments'
+import { refuseOverPlanLimit } from '@/lib/middleware'
 import { recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,6 +25,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const conditions = cleanConditions(req.body?.conditions)
     if (!conditions) return res.status(400).json({ error: 'Invalid conditions' })
     const operator = req.body?.operator === 'OR' ? 'OR' : 'AND'
+
+    if (await refuseOverPlanLimit(res, user.userId, 'segments')) return
 
     // Count matching contacts
     const count = await countSegmentContacts(user.userId, conditions, operator)

@@ -84,6 +84,13 @@ If you subscribed by card on the website before online payments were paused, not
 
 A gift code can't be redeemed while a paid subscription is active; redeem it once that subscription ends.
 
+What a code does to the plan you have now:
+
+- **No plan, or the Free plan** — the gift plan starts today.
+- **The same plan with an end date** — the days are added to that date.
+- **The same plan without an end date** — nothing to add: the code is refused and stays unused.
+- **Another plan** — WABEK first shows both plans with their dates and asks. Your current plan ends only if you confirm, and its remaining time is not given back.
+
 ## When a plan ends
 
 Your account and data are not deleted. The Free plan's limits and features apply until you upgrade again. See [Plans and limits](/docs/getting-started/plans-limits).

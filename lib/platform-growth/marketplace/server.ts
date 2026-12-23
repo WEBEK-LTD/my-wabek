@@ -30,6 +30,7 @@ import {
   type ManifestError, type MktManifest, type ReviewItem,
 } from './core'
 import { INSTALL_TOKEN_TTL_MS, SIGNATURE_HEADER, generateInstallToken, generateWebhookSecret, hashToken, looksLikeInstallToken, signPayload } from './crypto'
+import { checkPlanLimit } from '@/lib/middleware'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 
@@ -193,6 +194,16 @@ export async function installApp(db: DB, ctx: InstallCtx, appId: string, consent
   const live = await countActiveInstalls(db, ctx.userId)
   if (!underLimit(plan.limits.max_marketplace_installs, live)) {
     throw new MktError(403, 'plan_limit', 'You reached the number of apps your plan allows', { limit: plan.limits.max_marketplace_installs, upgrade_required: true })
+  }
+
+  // A template pack brings its own quick replies: checked here, before anything is paid.
+  const packReplies = app.kind === 'template' ? app.manifest?.template?.quick_replies?.length || 0 : 0
+  if (packReplies) {
+    const room = await checkPlanLimit(ctx.userId, 'quick_replies')
+    if (room.failed) throw new Error('quick reply count unavailable')
+    if (!room.allowed || (room.limit >= 0 && room.current + packReplies > room.limit)) {
+      throw new MktError(403, 'quick_reply_limit', `This app adds ${packReplies} quick replies, more than your plan has room for`, { limit: room.limit, upgrade_required: true })
+    }
   }
 
   const { data: existing } = await db.from('marketplace_installs').select('*').eq('app_id', app.id).eq('user_id', ctx.userId).neq('status', 'uninstalled').maybeSingle()
