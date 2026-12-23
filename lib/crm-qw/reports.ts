@@ -1,11 +1,13 @@
 // Ads / sources report and ROI (#24, #25, #28).
 // Leads = contacts whose FIRST touch (crm_attributions.first_touch) falls in
-// the period. Conversions = those leads with a confirmed / paid order (and,
-// when the deals table of the pipeline engineer exists, a won deal) up to the
-// end of the period. Cost = manual / Meta spend, pro rata to the period.
+// the period. Conversions = those leads who bought after that message and up to
+// the end of the period (lib/crm-qw/sales.ts says what counts). Cost = manual /
+// Meta spend, pro rata to the period. Different currencies are never added.
 import axios from 'axios'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
-import { proratedCost, roiRow, type RoiRow } from './logic'
+import { selectAll } from '@/lib/reports/server'
+import { proratedCost, moneyRoiRow, moneyTotals, type Money, type MoneyRoiRow } from './logic'
+import { salesOf } from './sales'
 import type { AdsSettings, DB } from './server'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -13,7 +15,7 @@ type Row = Record<string, any>
 
 export type ReportGroup = 'source' | 'campaign' | 'channel'
 
-export interface ReportRow extends RoiRow {
+export interface ReportRow extends MoneyRoiRow {
   kind: 'ad' | 'post' | 'link' | 'campaign' | 'channel'
   label: string
   sub: string | null
@@ -27,7 +29,7 @@ export interface ReportRow extends RoiRow {
 
 export interface Report {
   from: string; to: string; group: ReportGroup; currency: string
-  totals: RoiRow
+  totals: MoneyRoiRow
   rows: ReportRow[]
   daily: { date: string; ads: number; links: number }[]
   unattributedLeads: number
@@ -42,60 +44,35 @@ export function dateRange(q: { from?: unknown; to?: unknown }): { from: string; 
   return from <= to ? { from, to } : { from: to, to: from }
 }
 
-async function selectAll(q: any, max = 20000): Promise<Row[]> {
-  const out: Row[] = []
-  for (let offset = 0; offset < max; offset += 1000) {
-    const { data, error } = await q.range(offset, offset + 999)
-    if (error) throw error
-    out.push(...(data || []))
-    if (!data || data.length < 1000) break
-  }
-  return out
-}
-
 export async function buildReport(db: DB, userId: string, opts: { from: string; to: string; group: ReportGroup; settings: AdsSettings }): Promise<Report> {
   const fromIso = `${opts.from}T00:00:00.000Z`
   const toIso = new Date(Date.parse(`${opts.to}T00:00:00.000Z`) + 86400000).toISOString()
 
   const [touches, links, ads, costs] = await Promise.all([
     selectAll(db.from('crm_attributions').select('contact_id, kind, source_type, source_id, source_url, headline, link_id, channel, created_at')
-      .eq('user_id', userId).eq('first_touch', true).gte('created_at', fromIso).lt('created_at', toIso).order('created_at')),
-    db.from('crm_wa_links').select('id, name, channel, source_label, code').eq('user_id', userId).then((r: any) => r.data || []),
-    db.from('crm_ads').select('ad_id, ad_name, campaign_id, campaign_name, adset_name').eq('user_id', userId).then((r: any) => r.data || []),
-    db.from('crm_ad_costs').select('source_key, period_start, period_end, amount, currency').eq('user_id', userId)
-      .lte('period_start', opts.to).gte('period_end', opts.from).then((r: any) => r.data || []),
+      .eq('user_id', userId).eq('first_touch', true).gte('created_at', fromIso).lt('created_at', toIso).order('created_at').order('id')),
+    selectAll(db.from('crm_wa_links').select('id, name, channel, source_label, code').eq('user_id', userId).order('id')),
+    selectAll(db.from('crm_ads').select('ad_id, ad_name, campaign_id, campaign_name, adset_name').eq('user_id', userId).order('ad_id')),
+    selectAll<{ source_key: string; period_start: string; period_end: string; amount: number | string; currency: string | null }>(db.from('crm_ad_costs').select('source_key, period_start, period_end, amount, currency').eq('user_id', userId)
+      .lte('period_start', opts.to).gte('period_end', opts.from).order('id')),
   ])
   const linkById = new Map<string, Row>(links.map((l: Row) => [l.id, l]))
   const adById = new Map<string, Row>(ads.map((a: Row) => [a.ad_id, a]))
 
-  // Conversions of the period's leads
-  const contactIds = Array.from(new Set(touches.map(t => t.contact_id).filter(Boolean)))
-  const revenueByContact = new Map<string, number>()
-  for (let i = 0; i < contactIds.length; i += 200) {
-    const chunk = contactIds.slice(i, i + 200)
-    const { data: orders } = await db.from('crm_orders').select('contact_id, total, status, payment_status, created_at')
-      .eq('user_id', userId).in('contact_id', chunk).lt('created_at', toIso)
-    for (const o of orders || []) {
-      const won = opts.settings.conversion === 'paid' ? o.payment_status === 'paid'
-        : o.payment_status === 'paid' || o.status === 'confirmed' || o.status === 'rescheduled'
-      if (won) revenueByContact.set(o.contact_id, (revenueByContact.get(o.contact_id) || 0) + (Number(o.total) || 0))
-    }
-    // Won deals (pipeline feature, other migration): used when the table exists.
-    try {
-      const { data: deals, error } = await db.from('deals').select('*').eq('user_id', userId).in('contact_id', chunk)
-      if (!error) for (const d of deals || []) {
-        const status = String(d.status || d.stage || '').toLowerCase()
-        if (status !== 'won') continue
-        const value = Number(d.value ?? d.amount ?? 0) || 0
-        revenueByContact.set(d.contact_id, (revenueByContact.get(d.contact_id) || 0) + value)
-      }
-    } catch { /* no deals table */ }
-  }
+  // Sales of the period's leads, from their first message on
+  const since = new Map<string, string>()
+  for (const t of touches) if (t.contact_id && !since.has(t.contact_id)) since.set(t.contact_id, t.created_at)
+  const sales = await salesOf(db, userId, since, { conversion: opts.settings.conversion, before: toIso })
+  const salesByContact = new Map<string, Money[]>()
+  for (const s of sales) salesByContact.set(s.contactId, [...(salesByContact.get(s.contactId) || []), s])
+  // Without a currency in the settings: the one most of the money is in.
+  const currency = opts.settings.currency || (moneyTotals(costs).find(m => m.currency) || moneyTotals(sales).find(m => m.currency))?.currency || ''
 
   // Group leads
-  type Acc = { row: Omit<ReportRow, keyof RoiRow>; contacts: Set<string>; leads: number; cost: number }
+  type Base = Omit<ReportRow, keyof MoneyRoiRow>
+  type Acc = { row: Base; contacts: Set<string>; leads: number; spend: Money[] }
   const groups = new Map<string, Acc>()
-  const keyOf = (t: Row): { key: string; base: Omit<ReportRow, keyof RoiRow> } => {
+  const keyOf = (t: Row): { key: string; base: Base } => {
     if (t.kind === 'wa_link') {
       const l = linkById.get(t.link_id) || {}
       if (opts.group === 'channel') return { key: `channel:${l.channel || t.channel || 'other'}`, base: { kind: 'channel', label: l.channel || t.channel || 'other', sub: null, channel: l.channel || t.channel } }
@@ -118,7 +95,7 @@ export async function buildReport(db: DB, userId: string, opts: { from: string; 
   let unattributedLeads = 0
   for (const t of touches) {
     const { key, base } = keyOf(t)
-    const acc = groups.get(key) || { row: base, contacts: new Set<string>(), leads: 0, cost: 0 }
+    const acc = groups.get(key) || { row: base, contacts: new Set<string>(), leads: 0, spend: [] as Money[] }
     acc.leads++
     if (t.contact_id) acc.contacts.add(t.contact_id)
     else unattributedLeads++
@@ -145,36 +122,30 @@ export async function buildReport(db: DB, userId: string, opts: { from: string; 
       const id = key.split(':').slice(1).join(':')
       const ad = key.startsWith('ad:') ? adById.get(id) : null
       const link = key.startsWith('link:') ? linkById.get(id) : null
-      const base: Omit<ReportRow, keyof RoiRow> = key.startsWith('link:')
+      const base: Base = key.startsWith('link:')
         ? { kind: 'link', label: link?.name || '—', sub: link?.source_label || null, link_id: id, channel: link?.channel || null }
         : key.startsWith('campaign:')
           ? { kind: 'campaign', label: ads.find((a: Row) => a.campaign_id === id)?.campaign_name || id, sub: null, campaign_id: id }
           : key.startsWith('channel:') ? { kind: 'channel', label: id === 'ad' ? 'ctwa_ad' : id, sub: null, channel: id }
             : { kind: 'ad', label: ad?.ad_name || id, sub: ad?.campaign_name || null, ad_id: id, campaign_id: ad?.campaign_id || null, campaign_name: ad?.campaign_name || null }
-      acc = { row: base, contacts: new Set(), leads: 0, cost: 0 }
+      acc = { row: base, contacts: new Set(), leads: 0, spend: [] as Money[] }
       groups.set(key, acc)
     }
-    acc.cost += amount
+    acc.spend.push({ currency: String(c.currency || ''), amount })
   }
 
   const rows: ReportRow[] = []
-  let tl = 0, tc = 0, tr = 0, tcost = 0
+  let leads = 0, conversions = 0
   for (const [key, acc] of Array.from(groups.entries())) {
-    let conversions = 0, revenue = 0
-    for (const cid of Array.from(acc.contacts)) {
-      const r = revenueByContact.get(cid)
-      if (r !== undefined) { conversions++; revenue += r }
-    }
-    revenue = Math.round(revenue * 100) / 100
-    const cost = Math.round(acc.cost * 100) / 100
-    rows.push({ ...acc.row, ...roiRow({ key, leads: acc.leads, conversions, revenue, cost }) })
-    tl += acc.leads; tc += conversions; tr += revenue; tcost += cost
+    const buyers = Array.from(acc.contacts).filter(id => salesByContact.has(id))
+    rows.push({ ...acc.row, ...moneyRoiRow({ key, leads: acc.leads, conversions: buyers.length, sales: buyers.flatMap(id => salesByContact.get(id)!), spend: acc.spend }, currency) })
+    leads += acc.leads; conversions += buyers.length
   }
   rows.sort((a, b) => b.leads - a.leads || b.revenue - a.revenue)
   return {
     from: opts.from, to: opts.to, group: opts.group,
-    currency: opts.settings.currency || costs.find((c: Row) => c.currency)?.currency || '',
-    totals: roiRow({ key: 'total', leads: tl, conversions: tc, revenue: Math.round(tr * 100) / 100, cost: Math.round(tcost * 100) / 100 }),
+    currency,
+    totals: moneyRoiRow({ key: 'total', leads, conversions, sales, spend: Array.from(groups.values()).flatMap(g => g.spend) }, currency),
     rows,
     daily: Array.from(daily.entries()).map(([date, v]) => ({ date, ...v })),
     unattributedLeads,

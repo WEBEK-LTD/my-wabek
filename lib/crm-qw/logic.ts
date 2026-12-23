@@ -100,7 +100,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 export function moneyTotals(rows: { currency?: string | null; amount: unknown }[], main = ''): Money[] {
   const sums = new Map<string, number>()
   for (const r of rows) sums.set(r.currency || main, (sums.get(r.currency || main) || 0) + num(r.amount))
-  return Array.from(sums, ([currency, amount]) => ({ currency, amount: round2(amount) })).filter(m => m.amount)
+  // Three decimals: the smallest unit of KWD, BHD, OMR and others.
+  return Array.from(sums, ([currency, amount]) => ({ currency, amount: Math.round(amount * 1000) / 1000 })).filter(m => m.amount)
     .sort((a, b) => Number(b.currency === main) - Number(a.currency === main) || b.amount - a.amount)
 }
 
@@ -375,6 +376,25 @@ export function roiRow(i: RoiInput): RoiRow {
     cpa: i.cost > 0 && i.conversions ? r2(i.cost / i.conversions) : null,
     roas: i.cost > 0 ? r2(i.revenue / i.cost) : null,
     roi: i.cost > 0 ? r2(((i.revenue - i.cost) / i.cost) * 100) : null,
+  }
+}
+
+export interface MoneyRoiRow extends RoiRow { revenueTotals: Money[]; costTotals: Money[] }
+
+/**
+ * The same with sales and spend in any currencies. `revenue` and `cost` are the
+ * part in the report's `currency`, the totals list every currency. A cost per
+ * lead needs all the spend in one currency; ROAS and ROI also the sales in that one.
+ */
+export function moneyRoiRow(i: { key: string; leads: number; conversions: number; sales: Money[]; spend: Money[] }, currency: string): MoneyRoiRow {
+  const revenueTotals = moneyTotals(i.sales, currency), costTotals = moneyTotals(i.spend, currency)
+  const part = (totals: Money[]) => totals.find(m => m.currency === currency)?.amount || 0
+  const spent = costTotals.length === 1 ? costTotals[0] : null
+  const comparable = !!spent && revenueTotals.every(m => m.currency === spent.currency)
+  return {
+    ...roiRow({ key: i.key, leads: i.leads, conversions: i.conversions, revenue: comparable ? revenueTotals[0]?.amount || 0 : 0, cost: spent?.amount || 0 }),
+    ...(comparable ? {} : { roas: null, roi: null }),
+    revenue: part(revenueTotals), cost: part(costTotals), revenueTotals, costTotals,
   }
 }
 

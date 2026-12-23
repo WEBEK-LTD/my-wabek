@@ -2,8 +2,10 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { rateLimitByKey } from '@/lib/middleware'
 import { newLinkCode } from '@/lib/crm-qw/logic'
-import { actorOf, audit, dbError, qwPlan, requireQwAccess, upgradeError, withinLimit } from '@/lib/crm-qw/server'
+import { actorOf, audit, dbError, loadSettings, qwPlan, requireQwAccess, upgradeError, withinLimit } from '@/lib/crm-qw/server'
 import { randomInt } from 'crypto'
+import { selectAll } from '@/lib/reports/server'
+import { salesOf } from '@/lib/crm-qw/sales'
 import { linkFields } from '@/lib/crm-qw/links'
 import { httpsUrl, linkableNumbers, waPhoneDigits } from '@/lib/crm-qw/share-card'
 
@@ -28,22 +30,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const ids = (links || []).map(l => l.id)
       const leads = new Map<string, Set<string>>()
       const messages = new Map<string, number>()
+      const since = new Map<string, string>() // contact → first message from one of the links
       if (ids.length) {
-        const { data: touches } = await db.from('crm_attributions').select('link_id, contact_id, first_touch').eq('user_id', user.userId).in('link_id', ids).limit(20000)
-        for (const t of touches || []) {
+        const touches = await selectAll(db.from('crm_attributions').select('link_id, contact_id, first_touch, created_at').eq('user_id', user.userId).not('link_id', 'is', null).order('created_at').order('id'))
+        for (const t of touches) {
           messages.set(t.link_id, (messages.get(t.link_id) || 0) + 1)
           if (t.first_touch && t.contact_id) {
             if (!leads.has(t.link_id)) leads.set(t.link_id, new Set())
             leads.get(t.link_id)!.add(t.contact_id)
+            if (!since.has(t.contact_id)) since.set(t.contact_id, t.created_at)
           }
         }
       }
-      const allContacts = Array.from(new Set(Array.from(leads.values()).flatMap(s => Array.from(s))))
-      const won = new Set<string>()
-      for (let i = 0; i < allContacts.length; i += 200) {
-        const { data: orders } = await db.from('crm_orders').select('contact_id, status, payment_status').eq('user_id', user.userId).in('contact_id', allContacts.slice(i, i + 200))
-        for (const o of orders || []) if (o.payment_status === 'paid' || o.status === 'confirmed' || o.status === 'rescheduled') won.add(o.contact_id)
-      }
+      const { ads } = await loadSettings(db, user.userId)
+      const won = new Set((await salesOf(db, user.userId, since, { conversion: ads.conversion })).map(x => x.contactId))
       return res.status(200).json({
         links: (links || []).map(l => {
           const set = leads.get(l.id) || new Set<string>()
