@@ -7,8 +7,10 @@
 //           is later: the contact is parked in campaign_deferred_sends and
 //           sent in a "deferred phase" once due (the campaign is rescheduled);
 //   send  — with the A/B variant to use.
-// Everything is loaded once per batch. Any setup error (e.g. migration 130 not
-// applied) makes the gate inactive: campaigns then send exactly as before.
+// Everything is loaded once per batch. Without migration 130 the gate is
+// inactive; any other error is thrown, here and in every hook: the sender then
+// stops and tries again later. Sending without the gate would ignore the rules
+// and, in the deferred phase, start over with everybody.
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { dayKeyInTz, dayStartInTz } from '@/lib/tz-dates'
@@ -50,6 +52,13 @@ const INACTIVE: CampaignGate = {
 
 export interface VariantB { message?: string | null; template_name?: string | null; template_language?: string | null; template_variables?: string[] | null }
 
+/** Rows of a query, or its error thrown ([] when the migration is missing). */
+async function must<T>(q: PromiseLike<{ data: T | null; error: { message: string; code?: string } | null; count?: number | null }>): Promise<{ data: T | null; count: number }> {
+  const { data, error, count } = await q
+  if (error && !isMissingDbObject(error)) throw new Error(`campaign gate: ${error.message}`)
+  return { data: error ? null : data, count: count || 0 }
+}
+
 export function validVariantB(v: unknown): v is VariantB {
   if (!v || typeof v !== 'object') return false
   const b = v as VariantB
@@ -62,7 +71,9 @@ export async function createCampaignGate(p: {
   const { db, userId, campaign, instance, isWAWeb } = p
   try {
     const { data: opt, error: optErr } = await db.from('campaign_send_options').select('*').eq('campaign_id', campaign.id).maybeSingle()
-    if (optErr && isMissingDbObject(optErr)) return INACTIVE
+    // The campaign's own note of the phase: also right when the options row could not be written.
+    let deferredPhase = !!opt?.deferred_phase || campaign.meta?.deferred_phase === true
+    if (optErr && isMissingDbObject(optErr) && !deferredPhase) return INACTIVE
     if (optErr) throw new Error(optErr.message)
     const access = await nhAccess(userId)
     const f = access.features
@@ -73,13 +84,12 @@ export async function createCampaignGate(p: {
     let cap: number | null = null
     let sentToday = 0
     if (f.allow_warmup) {
-      const { data: plan } = await db.from('number_warmup_plans').select('*').eq('instance_id', instance.id).maybeSingle()
+      const { data: plan } = await must(db.from('number_warmup_plans').select('*').eq('instance_id', instance.id).maybeSingle())
       cap = capToday(plan as WarmupPlan | null, dayKeyInTz(new Date(), tz)).cap
       if (cap !== null) {
-        const { count } = await db.from('messages').select('id', { count: 'exact', head: true })
+        sentToday = (await must(db.from('messages').select('id', { count: 'exact', head: true })
           .eq('user_id', userId).eq('instance_id', instance.id).eq('direction', 'outbound').neq('status', 'failed')
-          .gte('created_at', dayStartInTz(new Date(), tz).toISOString())
-        sentToday = count || 0
+          .gte('created_at', dayStartInTz(new Date(), tz).toISOString()))).count
       }
     }
 
@@ -87,7 +97,6 @@ export async function createCampaignGate(p: {
     const rules: SendRules = settings.rules
     const rulesOn = f.allow_send_rules && settings.saved && (opt ? opt.respect_send_rules !== false : settings.rules_enabled)
     const bestOn = f.allow_best_send_time && !!opt?.use_best_time
-    let deferredPhase = !!opt?.deferred_phase
 
     // ── Budget (Cloud API template sends only) ──
     let book: RateBook | null = null
@@ -96,37 +105,37 @@ export async function createCampaignGate(p: {
     if (budgetOn) { book = (await loadRates()).book; spent = await monthSpent(db, userId) }
 
     // ── A/B ──
-    const variantB: VariantB | null = validVariantB(opt?.ab_variant_b) ? opt!.ab_variant_b : null
-    const abOn = f.allow_ab_tests && !!opt?.ab_enabled && !!variantB
+    const abOn = f.allow_ab_tests && !!opt?.ab_enabled && validVariantB(opt?.ab_variant_b)
+    const variantB: VariantB | null = abOn ? opt!.ab_variant_b : null
     let abState: 'testing' | 'waiting' | 'decided' | null = abOn ? (opt!.ab_state || null) : null
     let abWinnerV: Variant | null = (opt?.ab_winner as Variant) || null
     let testSize = Number(opt?.ab_test_size) || 0
     let assigned = 0
     const waitMs = Math.max(1, Number(opt?.ab_wait_hours) || 4) * 3600_000
+    // Saved with the first test message: until then the test can still be edited.
+    let testSaved = !!abState
     if (abOn) {
       if (!abState) {
         testSize = abTestSize(p.totalContacts, Number(opt!.ab_test_percent) || 20)
         abState = 'testing'
-        await db.from('campaign_send_options').update({ ab_state: 'testing', ab_test_size: testSize, updated_at: new Date().toISOString() }).eq('campaign_id', campaign.id)
       }
       if (abState === 'testing') {
-        const { count } = await db.from('campaign_ab_assignments').select('contact_id', { count: 'exact', head: true }).eq('campaign_id', campaign.id).eq('phase', 'test')
-        assigned = count || 0
+        assigned = (await must(db.from('campaign_ab_assignments').select('contact_id', { count: 'exact', head: true }).eq('campaign_id', campaign.id).eq('phase', 'test'))).count
       }
       if (abState === 'waiting') {
         const decideAt = Date.parse(String(opt!.ab_results?.decide_at || '')) || 0
         if (Date.now() >= decideAt) {
-          const { data: stats } = await db.rpc('nh_ab_stats', { p_owner: userId, p_campaign: campaign.id })
+          const { data: stats } = await must<unknown[]>(db.rpc('nh_ab_stats', { p_owner: userId, p_campaign: campaign.id }))
           const row = (v: Variant) => { const r = ((stats || []) as any[]).find(x => x.variant === v); return { sent: Number(r?.sent) || 0, replies: Number(r?.replies) || 0, clicks: Number(r?.clicks) || 0 } }
           const a = row('A'), b = row('B')
           const w = abWinner(a, b, (opt!.ab_metric as AbMetric) || 'reply')
           abWinnerV = w.winner
           abState = 'decided'
-          await db.from('campaign_send_options').update({
+          await must(db.from('campaign_send_options').update({
             ab_state: 'decided', ab_winner: w.winner, ab_decided_at: new Date().toISOString(),
             ab_results: { ...(opt!.ab_results || {}), A: a, B: b, rateA: w.rateA, rateB: w.rateB, confidence: w.confidence },
             updated_at: new Date().toISOString(),
-          }).eq('campaign_id', campaign.id)
+          }).eq('campaign_id', campaign.id))
         }
       }
     }
@@ -143,7 +152,7 @@ export async function createCampaignGate(p: {
 
       async prepare(page) {
         if (!bestOn || deferredPhase || !page.length) return
-        const { data } = await db.rpc('nh_reply_hour_histogram', { p_owner: userId, p_contacts: page.map(c => c.id) })
+        const { data } = await must<unknown[]>(db.rpc('nh_reply_hour_histogram', { p_owner: userId, p_contacts: page.map(c => c.id) }))
         for (const r of (data || []) as Array<{ contact_id: string; hour: number; n: number }>) {
           const h = hist.get(r.contact_id) || Array(24).fill(0)
           h[Number(r.hour)] = Number(r.n) || 0
@@ -163,7 +172,7 @@ export async function createCampaignGate(p: {
         if (cErr) throw new Error(`contacts query failed: ${cErr.message}`)
         const byId = new Map((contacts || []).map(c => [c.id, c]))
         const gone = ids.filter(id => { const c = byId.get(id); return !c || c.is_blocked || c.opted_out })
-        if (gone.length) await db.from('campaign_deferred_sends').update({ done_at: new Date().toISOString() }).eq('campaign_id', campaign.id).in('contact_id', gone)
+        if (gone.length) await must(db.from('campaign_deferred_sends').update({ done_at: new Date().toISOString() }).eq('campaign_id', campaign.id).in('contact_id', gone))
         return ids.filter(id => !gone.includes(id)).map(id => { const c = byId.get(id)!; return { id: c.id, phone: c.phone, name: c.name, variables: c.variables } })
       },
 
@@ -173,7 +182,7 @@ export async function createCampaignGate(p: {
         if (abOn && abState === 'testing' && assigned >= testSize) {
           abState = 'waiting'
           const decideAt = new Date(now.getTime() + waitMs)
-          await db.from('campaign_send_options').update({ ab_state: 'waiting', ab_results: { decide_at: decideAt.toISOString() }, updated_at: now.toISOString() }).eq('campaign_id', campaign.id)
+          await must(db.from('campaign_send_options').update({ ab_state: 'waiting', ab_results: { decide_at: decideAt.toISOString() }, updated_at: now.toISOString() }).eq('campaign_id', campaign.id))
           return { kind: 'stop', reason: 'ab_wait', resumeAt: decideAt }
         }
         if (abOn && abState === 'waiting') {
@@ -190,7 +199,11 @@ export async function createCampaignGate(p: {
           if (at) return { kind: 'defer', notBefore: at, reason: 'best_time' }
         }
         if (budgetOn && budgetCheck(settings.monthly_budget, spent, unitPrice(contact.phone)).capped) return { kind: 'stop', reason: 'budget_cap' }
-        if (abOn && abState === 'testing') return { kind: 'send', variant: abVariantFor(assigned) }
+        if (abOn && abState === 'testing') {
+          if (!testSaved) await must(db.from('campaign_send_options').update({ ab_state: 'testing', ab_test_size: testSize, updated_at: now.toISOString() }).eq('campaign_id', campaign.id))
+          testSaved = true
+          return { kind: 'send', variant: abVariantFor(assigned) }
+        }
         if (abOn && abState === 'decided') return { kind: 'send', variant: abWinnerV || 'A' }
         return { kind: 'send' }
       },
@@ -204,13 +217,13 @@ export async function createCampaignGate(p: {
       },
 
       async afterSend(contact, outcome, variant) {
-        if (deferredPhase) await db.from('campaign_deferred_sends').update({ done_at: new Date().toISOString() }).eq('campaign_id', campaign.id).eq('contact_id', contact.id)
+        if (deferredPhase) await must(db.from('campaign_deferred_sends').update({ done_at: new Date().toISOString() }).eq('campaign_id', campaign.id).eq('contact_id', contact.id))
         if (outcome !== 'sent') return
         sentToday++
         if (budgetOn) spent += unitPrice(contact.phone)
         if (abOn && variant) {
           const phase = abState === 'testing' ? 'test' : 'rollout'
-          await db.from('campaign_ab_assignments').upsert({ campaign_id: campaign.id, contact_id: contact.id, user_id: userId, variant, phase, sent_at: new Date().toISOString() }, { onConflict: 'campaign_id,contact_id', ignoreDuplicates: true })
+          await must(db.from('campaign_ab_assignments').upsert({ campaign_id: campaign.id, contact_id: contact.id, user_id: userId, variant, phase, sent_at: new Date().toISOString() }, { onConflict: 'campaign_id,contact_id', ignoreDuplicates: true }))
           if (phase === 'test') assigned++
         }
       },
@@ -226,17 +239,17 @@ export async function createCampaignGate(p: {
       },
 
       async onExhausted() {
-        const { data } = await db.from('campaign_deferred_sends').select('not_before').eq('campaign_id', campaign.id).is('done_at', null)
-          .order('not_before', { ascending: true }).limit(1)
+        const { data } = await must(db.from('campaign_deferred_sends').select('not_before').eq('campaign_id', campaign.id).is('done_at', null)
+          .order('not_before', { ascending: true }).limit(1))
         const next = data?.[0]?.not_before ? new Date(data[0].not_before) : null
         if (!next) {
-          if (deferredPhase) await db.from('campaign_send_options').update({ deferred_phase: false, updated_at: new Date().toISOString() }).eq('campaign_id', campaign.id)
+          if (deferredPhase) await must(db.from('campaign_send_options').update({ deferred_phase: false, updated_at: new Date().toISOString() }).eq('campaign_id', campaign.id))
           deferredPhase = false
           return null
         }
         if (!deferredPhase) {
           // Needs the options row (a campaign without one gets it here).
-          await db.from('campaign_send_options').upsert({ campaign_id: campaign.id, user_id: userId, deferred_phase: true, updated_at: new Date().toISOString() }, { onConflict: 'campaign_id' })
+          await must(db.from('campaign_send_options').upsert({ campaign_id: campaign.id, user_id: userId, deferred_phase: true, updated_at: new Date().toISOString() }, { onConflict: 'campaign_id' }))
           deferredPhase = true
         }
         return { resumeAt: new Date(Math.max(next.getTime(), Date.now() + 60_000)) }
@@ -245,7 +258,6 @@ export async function createCampaignGate(p: {
     if (budgetOn) forgetBudget(userId)
     return gate
   } catch (e) {
-    console.error(`[campaign-gate] disabled for campaign ${campaign.id}:`, (e as Error)?.message)
-    return INACTIVE
+    throw new Error(`send rules of campaign ${campaign.id} not loaded: ${(e as Error)?.message}`)
   }
 }

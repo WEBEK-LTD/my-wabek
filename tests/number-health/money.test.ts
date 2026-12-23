@@ -74,3 +74,10 @@ test('a/b', () => {
   assert.ok(w.confidence > 0.95)
   assert.equal(abWinner({ sent: 10, replies: 1, clicks: 0 }, { sent: 10, replies: 1, clicks: 0 }, 'reply').winner, 'A')
 })
+
+test('a/b by clicks: the clicks decide, without any click the replies do', () => {
+  const a = { sent: 100, replies: 20, clicks: 1 }, b = { sent: 100, replies: 5, clicks: 9 }
+  assert.deepEqual([abWinner(a, b, 'click').winner, abWinner(a, b, 'click').metric], ['B', 'click'])
+  const none = abWinner({ ...a, clicks: 0 }, { ...b, clicks: 0 }, 'click')
+  assert.deepEqual([none.winner, none.metric, none.rateA], ['A', 'reply', 0.2])
+})

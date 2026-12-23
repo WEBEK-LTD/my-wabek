@@ -26,6 +26,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'cod_order_decide'
   // admin "Log in as user" (lib/impersonation/server.ts)
   | 'support_access'
+  // a campaign the system paused (lib/campaign-hold.ts)
+  | 'campaign_number_down' | 'campaign_late' | 'campaign_incomplete' | 'campaign_interrupted'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

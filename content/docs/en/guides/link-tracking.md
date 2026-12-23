@@ -27,6 +27,8 @@ https://waabek.com/l/Ab3xK9
 
 The page shows the click count for each link. Each click is recorded with its time, the visitor's browser and IP address.
 
+In a campaign, each recipient gets the short link with an addition of their own (`?r=…`), so WABEK knows whose link was opened. The click then shows on the contact's timeline, counts towards the lead score and can decide an [A/B test](/docs/guides/number-health). This works for links in your own text and in the values you fill into a template, not for a link that is part of the template's text. If a customer forwards the message, clicks on it count for that customer.
+
 ## Rules
 
 - Invalid or deleted links redirect visitors to the home page.

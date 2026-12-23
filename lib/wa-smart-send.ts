@@ -259,6 +259,8 @@ interface SmartSendParams {
   apiKeyId?: string | null
   /** false = the caller records the failure itself (campaign worker, API endpoints). */
   logFailure?: boolean
+  /** The text as this recipient gets it, if it is not the stored one (a campaign's short links name the recipient). */
+  recipientText?: string
 }
 
 export interface SmartSendResult {
@@ -467,7 +469,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
       // Send normal text message
       console.log(`[smart-send] IN WINDOW → text message to ${cleanPhone} phoneNumberId=${phoneNumberId}`)
       try {
-        const result = await sendTextMessage({ phoneNumberId, accessToken, to: cleanPhone, text })
+        const result = await sendTextMessage({ phoneNumberId, accessToken, to: cleanPhone, text: params.recipientText ?? text })
         messageId = result.messages?.[0]?.id || null
         method = 'text'
       } catch (sendErr: any) {
@@ -591,6 +593,10 @@ export async function smartSendWAWeb(params: {
   apiKeyId?: string | null
   /** false = the caller records the failure itself (campaign worker, API endpoints). */
   logFailure?: boolean
+  /** Longest wait for the WhatsApp Web server (errorCode wa_web_timeout: it is not known whether the message went out). */
+  timeoutMs?: number
+  /** As in smartSend. */
+  recipientText?: string
 }): Promise<SmartSendResult> {
   // WA Web — no templates, no 24h window restriction
   const db = supabaseAdmin()
@@ -610,7 +616,7 @@ export async function smartSendWAWeb(params: {
 
   console.log(`[smart-send] START instance_id=${instanceId} instance_type=wa_web provider=WA_WEB phone=${cleanPhone} method=text`)
   try {
-    const result = await sendWAWebMessage({ instanceId, to: cleanPhone, text })
+    const result = await sendWAWebMessage({ instanceId, to: cleanPhone, text: params.recipientText ?? text, timeoutMs: params.timeoutMs })
     const messageId = result.messageId || null
     console.log(`[smart-send] WA Web send result: messageId=${messageId}`)
 
@@ -681,6 +687,9 @@ export async function smartSendMedia(params: {
   apiKeyId?: string | null
   /** false = the caller records the failure itself (campaign worker, API endpoints). */
   logFailure?: boolean
+  /** WhatsApp Web only, as in smartSendWAWeb (recipientText: the caption). */
+  timeoutMs?: number
+  recipientText?: string
 }): Promise<SmartSendResult> {
   const { userId, instance, to, caption, contactId, source = 'api', sentBy, campaignId = null, extraMeta } = params
   const provider = resolveProvider(instance)
@@ -707,7 +716,8 @@ export async function smartSendMedia(params: {
     if (provider === 'wa_web') {
       const r = await sendWAWebMedia({
         instanceId: instance.id, to: cleanPhone, mediaUrl, mediaType,
-        caption: caption || undefined, filename: params.filename || undefined, mimetype: params.mimeType || undefined,
+        caption: params.recipientText || caption || undefined, filename: params.filename || undefined, mimetype: params.mimeType || undefined,
+        timeoutMs: params.timeoutMs,
       })
       messageId = r.messageId || null
     } else {

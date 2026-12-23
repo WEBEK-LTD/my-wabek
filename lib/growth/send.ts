@@ -11,7 +11,11 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { resolveProvider, smartSend, smartSendWAWeb, phoneVariants } from '@/lib/wa-smart-send'
 import type { GrowthSettings } from './settings'
 
-export interface GrowthSendResult { ok: boolean; messageId?: string | null; error?: string; code?: string }
+export interface GrowthSendResult {
+  ok: boolean; messageId?: string | null; error?: string; code?: string
+  /** Provider code of a failure, for failureReason() in lib/message-logs/reasons.ts. */
+  errorCode?: string
+}
 
 type Instance = { id: string; user_id: string; status?: string; is_default?: boolean; instance_type?: string; type?: string; phone_number_id?: string; access_token?: string }
 
@@ -43,6 +47,8 @@ export async function sendGrowthMessage(p: {
   reply?: boolean
   instance?: Instance | null
   kind: string
+  /** QR numbers: longest wait for the WhatsApp Web server (as in smartSendWAWeb). */
+  timeoutMs?: number
 }): Promise<GrowthSendResult> {
   const phone = String(p.phone || '').replace(/[^0-9]/g, '')
   if (phone.length < 7) return { ok: false, error: 'Invalid phone number', code: 'invalid_phone' }
@@ -51,8 +57,8 @@ export async function sendGrowthMessage(p: {
   const contactId = p.contactId ?? (await findContact(p.userId, phone))?.id ?? null
   try {
     if (resolveProvider(inst) === 'wa_web') {
-      const r = await smartSendWAWeb({ userId: p.userId, instanceId: inst.id, to: phone, text: p.text, contactId, source: 'automation', extraMeta: { growth: p.kind } })
-      return r.error ? { ok: false, error: r.error, code: r.blocked || 'send_failed' } : { ok: true, messageId: r.messageId }
+      const r = await smartSendWAWeb({ userId: p.userId, instanceId: inst.id, to: phone, text: p.text, contactId, source: 'automation', extraMeta: { growth: p.kind }, timeoutMs: p.timeoutMs })
+      return r.error ? { ok: false, error: r.error, code: r.blocked || 'send_failed', errorCode: r.errorCode } : { ok: true, messageId: r.messageId }
     }
     const tpl = p.reply ? '' : p.settings.messaging.template_name
     const r = await smartSend({
@@ -64,7 +70,7 @@ export async function sendGrowthMessage(p: {
         templateComponents: [{ type: 'body', parameters: [{ type: 'text', text: p.text }] }],
       } : {}),
     })
-    if (r.error) return { ok: false, error: r.error, code: r.blocked || (r.error === 'outside_window' ? 'outside_window' : 'send_failed') }
+    if (r.error) return { ok: false, error: r.error, code: r.blocked || (r.error === 'outside_window' ? 'outside_window' : 'send_failed'), errorCode: r.errorCode }
     return { ok: true, messageId: r.messageId }
   } catch (e) {
     console.error(`[growth/send] ${p.kind} failed:`, (e as Error)?.message)

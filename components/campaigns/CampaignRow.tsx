@@ -9,7 +9,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/campaign-components'
 import common from '@/locales/dashboard/common-a'
 import { DeliveryBar, funnel } from './DeliveryBar'
-import { campaignStatusOf, deliveredCount, isCampaignActive, pct } from './shared'
+import { campaignStatusOf, campaignTrouble, deliveredCount, isCampaignActive, pct } from './shared'
 import { ForwardArrowIcon } from './icons'
 
 export interface CampaignRowData {
@@ -45,10 +45,11 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
   const progress = pct(f.sent + f.failed, f.total)
   // Sending, between two batches, or queued behind another campaign of the same number
   const running = isCampaignActive(c)
-  const startable = ['draft', 'scheduled', 'paused'].includes(c.status) && !running
+  const startable = ['draft', 'scheduled', 'paused'].includes(c.status) && !running && c.meta?.paused_reason !== 'audience_required'
   const stoppable = ['draft', 'scheduled', 'running', 'paused'].includes(c.status)
   const pausedText = c.status !== 'paused' ? null : c.meta?.paused_reason === 'plan_limit' ? tc('err_month_limit')
     : c.meta?.paused_reason === 'account_suspended' ? t('row_suspended') : null
+  const trouble = campaignTrouble(c)
   const href = `/dashboard/campaigns/${c.id}`
 
   return (
@@ -72,6 +73,9 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
             )}
             {pausedText && (
               <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{pausedText}</span>
+            )}
+            {trouble && (
+              <span className="flex items-center gap-1 text-warning"><ExclamationTriangleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t(trouble)}</span>
             )}
             {c.template_name && (
               <span className="flex min-w-0 items-center gap-1"><CheckBadgeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span dir="ltr" className="truncate font-mono">{c.template_name}</span></span>

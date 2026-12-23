@@ -2,6 +2,7 @@ import React from 'react'
 import { RefreshControl, ScrollView, View } from 'react-native'
 import { useI18n } from '@/i18n'
 import { useGT, type GrowthKey } from '@/i18n/growth'
+import { useLogsT, type LogsKey } from '@/i18n/logs'
 import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
 import { C } from '@/lib/theme'
@@ -27,6 +28,7 @@ export default function AutoCampaigns() {
 function Body() {
   const { fmtNumber, fmtRelative } = useI18n()
   const gt = useGT()
+  const lt = useLogsT()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
   const [prompt, ask] = usePrompt()
@@ -37,12 +39,14 @@ function Body() {
 
   const toggle = (c: AutoCampaign, on: boolean) =>
     run(`t:${c.kind}`, () => api(`/api/growth/auto-campaigns/${c.kind}`, { method: 'PUT', body: { enabled: on } }), on ? gt('gr_a_on') : gt('gr_a_off'), d.silentReload)
+  const reasonText = (reason: string) => (reason === 'unknown' ? gt('gr_a_error') : lt(`logs_r_${reason}` as LogsKey))
   const runNow = async (c: AutoCampaign) => {
     const r = await ask({ title: gt('gr_a_run_title', { name: gt(`gr_ak_${c.kind}` as GrowthKey) }), message: gt('gr_a_run_sub'), noInput: true, confirm: gt('gr_a_run') })
     if (!r) return
     await run(`r:${c.kind}`, async () => {
-      const res = await api<{ sent?: number }>(`/api/growth/auto-campaigns/${c.kind}`, { method: 'POST' })
-      toast(gt('gr_a_ran', { n: fmtNumber(res.sent || 0) }))
+      const res = await api<{ sent?: number; more?: boolean; limit_reached?: boolean; reason?: string | null }>(`/api/growth/auto-campaigns/${c.kind}`, { method: 'POST' })
+      if (res.reason && !res.sent) toast(reasonText(res.reason), 'error')
+      else toast(gt(res.more ? 'gr_a_ran_more' : res.limit_reached ? 'gr_a_ran_limit' : 'gr_a_ran', { n: fmtNumber(res.sent || 0) }))
     }, undefined, d.silentReload)
   }
 
@@ -66,7 +70,8 @@ function Body() {
             <InfoRow label={gt('gr_a_failed_30d')} value={fmtNumber(c.failed_30d)} ltr valueColor={c.failed_30d ? C.danger : undefined} />
             <InfoRow label={gt('gr_a_last_run')} value={c.last_run_at ? `${fmtRelative(c.last_run_at)} · ${gt('gr_a_sent_n', { n: fmtNumber(c.last_run_sent) })}` : gt('gr_a_never')} last />
           </View>
-          {canEdit && c.id ? <Btn title={gt('gr_a_run')} icon="send" variant="outline" size="sm" loading={busy === `r:${c.kind}`} onPress={() => void runNow(c)} /> : null}
+          {c.run_state ? <T size={12.5} color={c.run_state === 'sending' ? C.muted : C.danger}>{c.run_state === 'sending' ? gt('gr_a_sending') : reasonText(c.run_state)}</T> : null}
+          {canEdit && c.id ? <Btn title={gt('gr_a_run')} icon="send" variant="outline" size="sm" disabled={c.run_state === 'sending'} loading={busy === `r:${c.kind}`} onPress={() => void runNow(c)} /> : null}
         </Panel>
       ))}
       {prompt}

@@ -74,6 +74,7 @@ The table shows the reason in plain words; the details show the raw code and mes
 | opted_out / blocked | The contact opted out or is blocked | — |
 | outside_window | Outside the 24-hour window | Use a template. |
 | no_instance | No connected number | Connect a number. |
+| not_confirmed | Sending was cut off, so the message may or may not have arrived | Check the chat before you send it again. |
 
 ## Details
 

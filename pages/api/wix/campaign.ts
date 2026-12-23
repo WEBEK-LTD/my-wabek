@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireWixCaller } from '@/lib/wix-auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { checkPlanLimit } from '@/lib/middleware'
+import { campaignBlanks, openPlaceholdersError } from '@/lib/campaign-templates'
 
 // POST { message, wa_instance_id } — "send to all my contacts" from the Wix
 // app. It no longer sends in this request (that blocked a function for
@@ -66,6 +67,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (install?.site_name) shop = String(install.site_name).slice(0, 100)
   }
   const text = message.replace(/\{\{\s*customer_name\s*\}\}/g, '{{name}}').replace(/\{\{\s*shop_name\s*\}\}/g, shop)
+  const open = await campaignBlanks(db, userId, { message: text }, true)
+  if (open.length) return res.status(400).json(openPlaceholdersError(open))
 
   const now = new Date().toISOString()
   const campaignId = uuidv4()

@@ -158,7 +158,7 @@ export default function ContactDetailPage() {
   const [sendingMsg, setSendingMsg] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
-  const { canWrite, roleLabel, role } = useTeamRole()
+  const { canWrite, role } = useTeamRole()
   const canEdit = canWrite('contacts')
   // Quick send = an inbox action: owner, team admin, or a member with Inbox edit.
   const me = useAuthStore(s => s.user)
@@ -353,7 +353,7 @@ export default function ContactDetailPage() {
         />
 
         {!canEdit && (
-          <Notice tone="info" icon={LockClosedIcon}>{t('role_note', { role: roleLabel })}</Notice>
+          <Notice tone="info" icon={LockClosedIcon}>{t('role_note')}</Notice>
         )}
         {contact.is_blocked && (
           <Notice tone="danger" icon={NoSymbolIcon} title={t('blocked_title')}
@@ -526,7 +526,7 @@ export default function ContactDetailPage() {
                                     ) : msg.status === 'sent' ? (
                                       <CheckIcon className="h-3.5 w-3.5" aria-label={tc('ms_sent')} />
                                     ) : msg.status === 'failed' ? (
-                                      <span className="text-danger">{tc('ms_failed')}</span>
+                                      <span className="text-danger">{messageStatus(msg.status, tc, msg.meta?.code).label}</span>
                                     ) : msg.status ? <span>{messageStatus(msg.status, tc).label}</span> : null)}
                                   </p>
                                 </div>

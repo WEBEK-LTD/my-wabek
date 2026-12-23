@@ -1,15 +1,9 @@
 // Shared words for the campaigns, contacts, automation, integrations and
-// analytics pages (statuses, team roles, API error messages, generic actions).
+// analytics pages (statuses, API error messages, generic actions).
 import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
-    // Team roles
-    role_viewer: 'Viewer',
-    role_agent: 'Support agent',
-    role_admin: 'Admin',
-    role_owner: 'Owner',
-
     // Campaign statuses
     cs_draft: 'Draft',
     cs_scheduled: 'Scheduled',
@@ -25,6 +19,7 @@ export default defineMessages({
     ms_failed: 'Failed',
     ms_pending: 'Pending',
     ms_received: 'Received',
+    ms_not_confirmed: 'Not confirmed',
 
     // Generic
     retry: 'Try again',
@@ -85,7 +80,6 @@ export default defineMessages({
     err_timeout: 'Timed out (5 seconds) with no response from the URL.',
     err_http_status: 'The URL responded with {code} instead of a 2xx success code.',
     err_failed_to_load: 'Couldn’t load the data.',
-    err_campaign_internal_stop: 'The campaign stopped because of an internal error.',
 
     // Campaign start results
     start_started: 'The campaign has started sending',
@@ -107,14 +101,16 @@ export default defineMessages({
     err_media_not_allowed: 'The media link isn’t allowed. Use a public https link.',
     err_media_failed: 'The media couldn’t be sent.',
     start_queued: 'Another campaign is sending from this number. This one will start right after it.',
+    start_waiting: 'Sending is interrupted right now. We try again every minute; nobody gets the message twice.',
+    err_cut_off: 'Sending was cut off: the message may or may not have arrived. It is not sent again by itself.',
+    err_audience_required: 'Choose who receives the campaign: all contacts, tags or a segment.',
+    err_segment_without_rules: 'This segment has no rules, so it would reach every contact. Add a rule to it, or choose “All contacts”.',
+    err_scheduled_in_past: 'The send time has passed. Choose a later time.',
+    err_open_placeholders: 'Fill in these blanks first, or remove them: {list}',
+    err_gate_failed: 'The send rules could not be loaded, so nothing was sent. Try again.',
     start_plan_limit: 'Your plan’s monthly message limit was reached, so the campaign was paused at {offset} of {total}. Upgrade your plan (or wait for next month), then resume it.',
   },
   ar: {
-    role_viewer: 'مشاهد',
-    role_agent: 'موظف دعم',
-    role_admin: 'مسؤول',
-    role_owner: 'المالك',
-
     cs_draft: 'مسودة',
     cs_scheduled: 'مجدولة',
     cs_running: 'قيد الإرسال',
@@ -128,6 +124,7 @@ export default defineMessages({
     ms_failed: 'فشلت',
     ms_pending: 'قيد الانتظار',
     ms_received: 'مستلمة',
+    ms_not_confirmed: 'غير مؤكدة',
 
     retry: 'إعادة المحاولة',
     load_error_title: 'تعذّر تحميل البيانات',
@@ -186,7 +183,6 @@ export default defineMessages({
     err_timeout: 'انتهت المهلة (5 ثوانٍ) دون رد من الرابط.',
     err_http_status: 'أجاب الرابط بالرمز {code} بدل رمز نجاح 2xx.',
     err_failed_to_load: 'تعذّر تحميل البيانات.',
-    err_campaign_internal_stop: 'توقفت الحملة بسبب خطأ داخلي.',
 
     start_started: 'بدأ إرسال الحملة',
     start_no_contacts: 'لا توجد جهات اتصال مطابقة؛ اكتملت الحملة دون إرسال.',
@@ -207,14 +203,16 @@ export default defineMessages({
     err_media_not_allowed: 'رابط الوسائط غير مسموح به. استخدم رابط https عامًا.',
     err_media_failed: 'تعذر إرسال الوسائط.',
     start_queued: 'هناك حملة أخرى ترسل من هذا الرقم. ستبدأ هذه الحملة بعدها مباشرة.',
+    start_waiting: 'الإرسال متوقف حاليًا. نحاول مرة أخرى كل دقيقة، ولا يستلم أحد الرسالة مرتين.',
+    err_cut_off: 'انقطع الإرسال: قد تكون الرسالة وصلت أو لم تصل. لا تُرسل مرة أخرى تلقائيًا.',
+    err_audience_required: 'اختر من يستلم الحملة: كل جهات الاتصال أو وسومًا أو شريحة.',
+    err_segment_without_rules: 'هذه الشريحة بلا قواعد، فستصل إلى جميع جهات الاتصال. أضف لها قاعدة أو اختر «جميع جهات الاتصال».',
+    err_scheduled_in_past: 'فات موعد الإرسال. اختر وقتًا لاحقًا.',
+    err_open_placeholders: 'املأ هذه الخانات أولًا أو احذفها: {list}',
+    err_gate_failed: 'تعذّر تحميل قواعد الإرسال، فلم يُرسل شيء. حاول مرة أخرى.',
     start_plan_limit: 'تم الوصول إلى الحد الشهري للرسائل في باقتك، لذا أُوقفت الحملة مؤقتًا عند {offset} من {total}. رقِّ باقتك (أو انتظر الشهر القادم) ثم استأنفها.',
   },
   fr: {
-    role_viewer: 'Lecteur',
-    role_agent: 'Agent support',
-    role_admin: 'Administrateur',
-    role_owner: 'Propriétaire',
-
     cs_draft: 'Brouillon',
     cs_scheduled: 'Programmée',
     cs_running: 'En cours d’envoi',
@@ -228,6 +226,7 @@ export default defineMessages({
     ms_failed: 'Échec',
     ms_pending: 'En attente',
     ms_received: 'Reçu',
+    ms_not_confirmed: 'Non confirmé',
 
     retry: 'Réessayer',
     load_error_title: 'Impossible de charger les données',
@@ -286,7 +285,6 @@ export default defineMessages({
     err_timeout: 'Délai dépassé (5 secondes) sans réponse de l’URL.',
     err_http_status: 'L’URL a répondu avec le code {code} au lieu d’un code de succès 2xx.',
     err_failed_to_load: 'Impossible de charger les données.',
-    err_campaign_internal_stop: 'La campagne s’est arrêtée suite à une erreur interne.',
 
     start_started: 'L’envoi de la campagne a commencé',
     start_no_contacts: 'Aucun contact correspondant ; la campagne s’est terminée sans envoi.',
@@ -307,14 +305,16 @@ export default defineMessages({
     err_media_not_allowed: 'Ce lien de média n’est pas autorisé. Utilisez un lien https public.',
     err_media_failed: 'Le média n’a pas pu être envoyé.',
     start_queued: 'Une autre campagne est en cours d’envoi depuis ce numéro. Celle-ci démarrera juste après.',
+    start_waiting: 'L’envoi est interrompu pour le moment. Nous réessayons chaque minute ; personne ne reçoit le message deux fois.',
+    err_cut_off: 'L’envoi a été interrompu : le message est peut-être arrivé ou non. Il n’est pas renvoyé automatiquement.',
+    err_audience_required: 'Choisissez qui reçoit la campagne : tous les contacts, des étiquettes ou un segment.',
+    err_segment_without_rules: 'Ce segment n’a aucune règle : il toucherait tous les contacts. Ajoutez-lui une règle ou choisissez « Tous les contacts ».',
+    err_scheduled_in_past: 'L’heure d’envoi est passée. Choisissez une heure ultérieure.',
+    err_open_placeholders: 'Remplissez d’abord ces champs ou supprimez-les : {list}',
+    err_gate_failed: 'Les règles d’envoi n’ont pas pu être chargées : rien n’a été envoyé. Réessayez.',
     start_plan_limit: 'La limite mensuelle de messages de votre forfait est atteinte : la campagne a été mise en pause à {offset} sur {total}. Passez à un forfait supérieur (ou attendez le mois prochain), puis reprenez-la.',
   },
   tr: {
-    role_viewer: 'İzleyici',
-    role_agent: 'Destek temsilcisi',
-    role_admin: 'Yönetici',
-    role_owner: 'Sahip',
-
     cs_draft: 'Taslak',
     cs_scheduled: 'Zamanlandı',
     cs_running: 'Gönderiliyor',
@@ -328,6 +328,7 @@ export default defineMessages({
     ms_failed: 'Başarısız',
     ms_pending: 'Bekliyor',
     ms_received: 'Alındı',
+    ms_not_confirmed: 'Onaylanmadı',
 
     retry: 'Tekrar dene',
     load_error_title: 'Veriler yüklenemedi',
@@ -386,7 +387,6 @@ export default defineMessages({
     err_timeout: 'Zaman aşımı (5 saniye): URL yanıt vermedi.',
     err_http_status: 'URL, 2xx başarı kodu yerine {code} koduyla yanıt verdi.',
     err_failed_to_load: 'Veriler yüklenemedi.',
-    err_campaign_internal_stop: 'Kampanya dahili bir hata nedeniyle durdu.',
 
     start_started: 'Kampanya gönderimi başladı',
     start_no_contacts: 'Eşleşen kişi yok; kampanya gönderim yapılmadan tamamlandı.',
@@ -407,6 +407,13 @@ export default defineMessages({
     err_media_not_allowed: 'Bu medya bağlantısına izin verilmiyor. Herkese açık bir https bağlantısı kullanın.',
     err_media_failed: 'Medya gönderilemedi.',
     start_queued: 'Bu numaradan başka bir kampanya gönderiliyor. Bu kampanya hemen ardından başlayacak.',
+    start_waiting: 'Gönderim şu anda kesildi. Her dakika yeniden deniyoruz; kimse mesajı iki kez almaz.',
+    err_cut_off: 'Gönderim kesildi: mesaj ulaşmış da olabilir ulaşmamış da. Kendiliğinden yeniden gönderilmez.',
+    err_audience_required: 'Kampanyayı kimin alacağını seçin: tüm kişiler, etiketler veya bir segment.',
+    err_segment_without_rules: 'Bu segmentin kuralı yok, bu yüzden tüm kişilere ulaşır. Bir kural ekleyin veya “Tüm kişiler”i seçin.',
+    err_scheduled_in_past: 'Gönderim zamanı geçti. Daha ileri bir zaman seçin.',
+    err_open_placeholders: 'Önce bu boş alanları doldurun veya silin: {list}',
+    err_gate_failed: 'Gönderim kuralları yüklenemedi, bu yüzden hiçbir şey gönderilmedi. Tekrar deneyin.',
     start_plan_limit: 'Planınızın aylık mesaj limitine ulaşıldı, bu yüzden kampanya {total} içinden {offset} noktasında duraklatıldı. Planınızı yükseltin (veya gelecek ayı bekleyin), ardından devam ettirin.',
   },
 })

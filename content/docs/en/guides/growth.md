@@ -127,7 +127,11 @@ The customer gets a link to a short page that asks for a 1–5 rating. At or abo
 | **Renewal reminders** | Contacts whose date variable (default `renewal_date`) is a set number of days away — up to three values, default 7 and 1 |
 | **Win back inactive customers** | Customers with no order (loyalty purchases) or no WhatsApp message for a set number of days (default 60) — once per inactive period |
 
-Each runs once a day at the **Send at** hour in your account's time zone, with **At most … messages per day**. Birthday and win-back can include a one-time personal discount code (needs **Loyalty & coupons**). Opted-out and blocked contacts are skipped. **Run now** runs a campaign immediately; **Latest messages** shows what was sent and what was not delivered.
+Each runs once a day at the **Send at** hour in your account's time zone. Birthday and win-back can include a one-time personal discount code (needs **Loyalty & coupons**). Opted-out and blocked contacts are skipped.
+
+- **At most … messages per day** counts every message of the day, **Run now** included. Win-back starts with the customers who went quiet most recently and goes on with the next ones the following day.
+- **When nothing can be sent** (no connected number, no approved template for a Cloud API number, message limit reached), nobody is marked as contacted. The card shows the reason, and we try again every 30 minutes until the evening, during the hours shown there.
+- **Run now** sends the first messages while you wait and the rest in the background. **Latest messages** shows what was sent and why a message was not delivered. **Not confirmed** means that sending was cut off and the message may have arrived, so it is not sent again.
 
 ## 7. Abandoned-cart recovery
 

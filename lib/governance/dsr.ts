@@ -125,6 +125,14 @@ export async function collectContactData(ownerId: string, contactId: string): Pr
     }
     if (rows.length || t.file) tables[name] = rows.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
   })
+  // Clicks on the account's short links: no contact column, campaign links name the recipient by phone.
+  if (s.person.phones.length) {
+    const clicks = await s.db.from('link_clicks').select('id, clicked_at, country, user_agent, tracked_links!inner(user_id, short_code, original_url)')
+      .eq('tracked_links.user_id', ownerId).in('contact_phone', s.person.phones).order('id').limit(PAGE)
+    if (clicks.error) throw failure('link_clicks', clicks.error)
+    if (clicks.data.length) tables.link_clicks = clicks.data
+    if (clicks.data.length === PAGE) more.push('link_clicks')
+  }
   return { contact: s.contact, tables, more }
 }
 

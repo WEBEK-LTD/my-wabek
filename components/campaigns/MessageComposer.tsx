@@ -34,7 +34,7 @@ export const BLOCK_TYPES: Array<{ type: string; labelKey: Key; icon: React.Eleme
 // Emoji are message content here (inserted into the text), not UI icons.
 const EMOJIS = ['😀','😊','👋','💪','🎯','⭐','💡','📢','🛒','📦','✨','🤝','💼','🔥','❤️','✅','⚡','💬','📱','🚀','💰','🙏','🎉','👍','💎','🌟','🎁','🛍️','📝','📊','⚠️','🔔','💯','🏆','🎊']
 
-export const VARIABLES = ['{{name}}', '{{phone}}', '{{email}}', '{{company}}', '{{amount}}', '{{date}}', '{{link}}']
+const VARIABLES = ['{{name}}', '{{phone}}']
 
 const uid = () => `${Date.now()}${Math.random().toString(36).slice(2, 7)}`
 

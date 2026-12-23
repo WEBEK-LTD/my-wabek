@@ -17,7 +17,7 @@ WABEK supports two ways to connect a number. Choose before you start, because th
 | **Operated by** | Meta's official business API | A WhatsApp Web session linked to your phone |
 | **Requirements** | A Meta Business account and a WhatsApp Business Account (WABA) | A phone with WhatsApp or WhatsApp Business |
 | **24-hour window** | Applies: outside it an approved template is required | Template rules do not apply |
-| **Campaigns** | Always sent as an approved template | Sent as plain text |
+| **Campaigns** | An approved template reaches everyone; your own text only customers who wrote to you in the last 24 hours | Sent as plain text |
 | **Verification codes (OTP)** | Through an Authentication-category template | Plain text |
 | **Ban risk** | Low, as long as you follow Meta's policies | **High** for bulk sending or messaging unsaved numbers |
 | **Stability** | Does not depend on your phone | The session must stay connected; it can drop and need a rescan |

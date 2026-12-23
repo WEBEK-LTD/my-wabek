@@ -1,7 +1,8 @@
 // Campaign helpers shared by the campaign API (create / update / send).
 import { z } from 'zod'
 import { supabaseAdmin } from './supabase'
-import { CampaignContactFilter, cleanSegmentConditions } from './segments'
+import { CampaignContactFilter, cleanSegmentConditions, segmentRulesUsable } from './segments'
+import { emptyTemplateValues, openPlaceholders } from './campaign-text'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { cleanTemplateText } from './whatsapp'
 
@@ -20,27 +21,35 @@ export const campaignTemplateFields = {
   template_param_names: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).max(20).optional(),
 }
 
+export type AudienceError = { error: string; code: 'segment_not_found' | 'segment_without_rules' | 'audience_required' }
+
+/** Answer for a campaign that names no audience (hasCampaignAudience in lib/segments.ts). */
+export const AUDIENCE_REQUIRED: AudienceError = { error: 'Choose who receives the campaign', code: 'audience_required' }
+
 /**
  * Resolve a campaign audience filter: a segment id is turned into a copy of
- * that segment's rules (the segment must belong to the account).
+ * that segment's rules (the segment must belong to the account). Everybody
+ * only with `all: true`; an empty choice is an error, never everybody.
  */
 export async function resolveContactFilter(
   db: ReturnType<typeof supabaseAdmin>,
   userId: string,
   raw: { tags?: string[]; all?: boolean; segment_id?: string; tag_operator?: 'any' | 'all' },
   segmentId?: string
-): Promise<{ filter: CampaignContactFilter } | { error: string }> {
+): Promise<{ filter: CampaignContactFilter } | AudienceError> {
   const sid = segmentId || raw.segment_id
   if (sid) {
-    const { data: seg } = await db.from('contact_segments').select('id, name, conditions, operator')
+    const { data: seg, error } = await db.from('contact_segments').select('id, name, conditions, operator')
       .eq('id', sid).eq('user_id', userId).maybeSingle()
-    if (!seg) return { error: 'Segment not found' }
-    const conditions = cleanSegmentConditions(seg.conditions) || []
+    if (error) throw new Error(`segment lookup failed: ${error.message}`)
+    if (!seg) return { error: 'Segment not found', code: 'segment_not_found' }
+    const conditions = cleanSegmentConditions(seg.conditions)
+    if (!segmentRulesUsable(conditions)) return { error: 'The segment has no usable rules, so it would reach every contact', code: 'segment_without_rules' }
     return { filter: { segment_id: seg.id, conditions, operator: seg.operator === 'OR' ? 'OR' : 'AND' } }
   }
   const tags = (raw.tags || []).map(t => t.trim()).filter(Boolean)
-  if (!tags.length) return { filter: { all: true } }
-  return { filter: raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags } }
+  if (tags.length) return { filter: raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags } }
+  return raw.all === true ? { filter: { all: true } } : AUDIENCE_REQUIRED
 }
 
 export async function userTimeZone(db: ReturnType<typeof supabaseAdmin>, userId: string): Promise<string | null> {
@@ -96,6 +105,9 @@ export function parseScheduledAt(value: unknown, timeZone?: string | null): stri
   return new Date(utc).toISOString()
 }
 
+/** A send time that has clearly passed (a few minutes are allowed for filling in the form). */
+export const scheduledInPast = (iso: string, now = Date.now()): boolean => Date.parse(iso) < now - 5 * 60_000
+
 // ── Template variables ────────────────────────────────────────────────────────
 export interface CampaignContactVars {
   name: string | null
@@ -137,6 +149,46 @@ export function buildTemplateBodyParams(values: string[], c: CampaignContactVars
     const name = paramNames?.[i]
     return name ? { type: 'text', parameter_name: name, text } : { type: 'text', text }
   })
+}
+
+/** The names of the contact variables that at least one contact of the account has a value for. */
+export async function contactVariableNames(db: ReturnType<typeof supabaseAdmin>, userId: string): Promise<string[]> {
+  const { data, error } = await db.rpc('contact_variable_names', { p_owner: userId })
+  if (!error) return ((data || []) as Array<{ name: string }>).map(r => r.name)
+  if (!isMissingDbObject(error)) throw new Error(`contact variables failed: ${error.message}`)
+  // Before migration 428: the newest contacts only.
+  warnMissingOnce('contact_variable_names (migration 428)', error)
+  const { data: rows, error: rowsErr } = await db.from('contacts').select('variables').eq('user_id', userId)
+    .order('created_at', { ascending: false }).limit(1000)
+  if (rowsErr) throw new Error(`contact variables failed: ${rowsErr.message}`)
+  return Array.from(new Set((rows || []).flatMap(r => Object.entries((r.variables as Record<string, unknown> | null) || {})
+    .filter(([, v]) => String(v ?? '').trim()).map(([k]) => k))))
+}
+
+export const openPlaceholdersError = (names: string[]) => ({
+  error: `Fill in or remove: ${names.map(n => `{{${n}}}`).join(', ')}`, code: 'open_placeholders' as const, placeholders: names,
+})
+
+/**
+ * What a campaign would send blank: {{placeholders}} that no contact has a
+ * value for, and template values left empty. Looks only at the texts that are
+ * really sent, with those of A/B variant B (`b`).
+ */
+export async function campaignBlanks(
+  db: ReturnType<typeof supabaseAdmin>, userId: string,
+  c: { message?: string | null; template_name?: string | null; template_variables?: unknown; meta?: Record<string, any> | null },
+  isWAWeb: boolean,
+  b: { message?: string | null; templateName?: string | null; templateVariables?: string[] | null } = {},
+): Promise<string[]> {
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v : [])
+  const template = !isWAWeb && !!c.template_name
+  const values = template ? list(c.template_variables).map(v => String(v ?? '')) : []
+  const texts = [
+    ...(template ? [...values, ...list(c.meta?.template_header_params), ...list(c.meta?.template_button_params).map(p => p?.text)] : [c.message]),
+    ...(!isWAWeb && (template || b.templateName) ? b.templateVariables || [] : [b.message]),
+  ]
+  const open = openPlaceholders(texts).length ? openPlaceholders(texts, await contactVariableNames(db, userId)) : []
+  return Array.from(new Set([...emptyTemplateValues(values, c.meta?.template_param_names), ...open]))
 }
 
 // ── Pre-032 databases (no campaigns.template_* columns) ───────────────────────

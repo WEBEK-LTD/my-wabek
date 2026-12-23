@@ -90,6 +90,23 @@ export interface CampaignContactFilter {
   operator?: 'AND' | 'OR'
 }
 
+/** Every rule narrows the audience (a rule without a usable value would be ignored and reach more people). */
+export function segmentRulesUsable(conditions: unknown): conditions is SegmentCondition[] {
+  return Array.isArray(conditions) && conditions.length > 0 && conditions.every(c => orFragment(c) !== null)
+}
+
+/**
+ * Whether a stored filter names an audience: everybody on purpose (`all: true`),
+ * at least one tag, or a segment with usable rules. applyCampaignFilter() adds
+ * no condition for anything else, so such a filter must never be sent to.
+ */
+export function hasCampaignAudience(f: CampaignContactFilter | null | undefined): boolean {
+  if (!f || typeof f !== 'object') return false
+  if (f.segment_id || f.conditions) return segmentRulesUsable(f.conditions)
+  if (Array.isArray(f.tags) && f.tags.length) return f.tags.some(t => String(t || '').trim() !== '')
+  return f.all === true
+}
+
 export function applyCampaignFilter<Q>(query: Q, filter: CampaignContactFilter | null | undefined): Q {
   let q: any = query
   const f = filter || {}

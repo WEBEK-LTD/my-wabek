@@ -61,7 +61,7 @@ export function WebhooksPanel() {
   const fmtNum = (n: number | null | undefined) => fmtNumber(Number(n) || 0)
   const evLabel = (v: string) => { const m = eventMeta(v); return m ? t(m.labelKey) : v }
   const qc = useQueryClient()
-  const { canWrite, roleLabel } = useTeamRole()
+  const { canWrite } = useTeamRole()
   const canManage = canWrite('integrations')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ target_url: '', events: ['message_received'] as string[], label: '' })
@@ -216,7 +216,7 @@ export function WebhooksPanel() {
 
         {!canManage && (
           <div className="px-5 pt-4 sm:px-6">
-            <Notice tone="info" icon={LockClosedIcon}>{t('role_note', { role: roleLabel })}</Notice>
+            <Notice tone="info" icon={LockClosedIcon}>{t('role_note')}</Notice>
           </div>
         )}
 

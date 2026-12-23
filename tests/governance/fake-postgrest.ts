@@ -1,6 +1,6 @@
 // A tiny in-memory stand-in for PostgREST, enough for the auth-path tests:
-// GET with eq / neq / in / is / gt / lt / gte / lte filters, order, limit, offset
-// and exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
+// GET with eq / neq / in / is / like / gt / lt / gte / lte filters (also on a JSON
+// path such as meta->>rev), order, limit, offset and exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
 // tables answer like a database without the migration (PGRST205), so "table
 // missing" fallbacks are exercised too.
 import { createServer, type Server } from 'node:http'
@@ -17,13 +17,13 @@ function match(row: Row, key: string, raw: string): boolean {
   const i = raw.indexOf('.')
   const op = raw.slice(0, i)
   const val = raw.slice(i + 1)
-  const [col, path] = key.split('->>')
-  const v = path ? (row[col] as Row | undefined)?.[path] : row[col]
+  const v = key.split(/->>?/).reduce<unknown>((o, k) => (o as Row | null | undefined)?.[k], row)
   switch (op) {
     case 'eq': return String(v) === val
     case 'neq': return String(v) !== val
     case 'in': return val.replace(/^\(|\)$/g, '').split(',').includes(String(v))
     case 'is': return val === 'null' ? v === null || v === undefined : String(v) === val
+    case 'like': return v !== null && v !== undefined && new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')}$`).test(String(v))
     case 'gt': return v !== null && v !== undefined && String(v) > val
     case 'lt': return v !== null && v !== undefined && String(v) < val
     case 'gte': return v !== null && v !== undefined && String(v) >= val
@@ -38,6 +38,8 @@ export interface FakeDbOptions {
   rpc?: Record<string, (args: Row) => unknown>
   /** Unique columns per table: a second row answers 409 / 23505. */
   unique?: Record<string, string[]>
+  /** Tables that cannot be read or written right now (500). */
+  down?: Set<string>
 }
 
 export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOptions = {}): Promise<FakeDb> {
@@ -53,6 +55,7 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     if (fn) { const r = fn(JSON.parse(body || '{}')); return send(200, Array.isArray(r) ? r.slice(0, MAX_ROWS) : r) }
     if (!m) return send(404, { message: 'not found' })
     const name = m[1]
+    if (opts.down?.has(name)) return send(500, { code: 'XX000', message: 'database error' })
     if (!(name in tables)) return send(404, { code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` })
     const filters = [...u.searchParams.entries()].filter(([k]) => !RESERVED.has(k))
     const rows = tables[name]
