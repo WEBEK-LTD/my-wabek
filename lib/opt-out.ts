@@ -44,9 +44,11 @@ export async function onSubscriptionChanged(p: {
   /** Where the keyword arrived (default WhatsApp); the other channels also pass their channel account. */
   channel?: 'whatsapp' | 'sms' | 'instagram' | 'messenger' | 'telegram' | 'email'
   channelAccountId?: string | null
+  /** The caller writes the consent log itself. */
+  logged?: boolean
 }): Promise<void> {
   try {
-    await (await import('./governance/consent')).recordConsentChange(p) // consent log (governance #100)
+    if (!p.logged) await (await import('./governance/consent')).recordConsentChange(p) // consent log (governance #100)
     await emitWebhookEvent(p.userId, p.optedOut ? 'opt_out' : 'opt_in', {
       phone: p.phone, contact_id: p.contactId || null, opted_out: p.optedOut, source: p.source,
       instance_id: p.instanceId || null,

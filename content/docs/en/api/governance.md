@@ -57,10 +57,10 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 ```
 
 ```json
-{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10" }
+{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10", "opted_out": false }
 ```
 
-The entry is linked to the contact with that phone number when it exists. The log is append-only: to record a withdrawal, post a new entry with `"status": "withdrawn"`.
+The entry is linked to the contact with that phone number when it exists. For the purposes `marketing` and `all`, `withdrawn` also unsubscribes the contact (a new number is saved as an unsubscribed contact) and `granted` subscribes it again, unless the customer unsubscribed with STOP or the opt-out was set another way. `opted_out` is the state afterwards. The log is append-only: to record a withdrawal, post a new entry with `"status": "withdrawn"`.
 
 ## Read the consent log
 
@@ -93,7 +93,7 @@ Newest first. Opt-out keywords on WhatsApp and the opt-out switch in the dashboa
 
 | Query | |
 |---|---|
-| `entity_type` | `deal`, `contact`, `task`, `ticket`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
+| `entity_type` | `deal`, `pipeline`, `contact`, `task`, `ticket`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
 | `action` | `create`, `update`, `delete`, `restore`, `export`, `erase`, `anonymise`, `grant`, `withdraw`, `enable`, `disable`, `revoke`, `login`, `switch`, `invite`, `accept`, `download` |
 | `actor_id` | Who did it (user id) |
 | `entity_id` | One record |

@@ -138,10 +138,15 @@ test('phone masking, erase confirmation, anonymised patch', () => {
   assert.equal(eraseConfirmationOk('966501234567', '4568'), false)
   assert.equal(eraseConfirmationOk('966501234567', 4567), false)
   assert.equal(eraseConfirmationOk('12', '12'), false)
+  // Without a number: the name, or a fixed word when there is no name either.
+  assert.equal(eraseConfirmationOk(null, ' mona ali', 'Mona Ali'), true)
+  assert.equal(eraseConfirmationOk('anon-abcdefghijklmnopqrst', 'Mona', 'Mona Ali'), false)
+  assert.equal(eraseConfirmationOk(null, 'DELETE'), true)
+  assert.equal(eraseConfirmationOk(null, ''), false)
   const p = anonymisedContactPatch('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee')
   assert.equal(p.name, null)
   assert.equal(p.opted_out, true)
-  assert.match(String(p.phone), /^anon-[0-9a-f]{20}$/)
+  assert.match(String(p.phone), /^anon-[a-z]{20}$/)
 })
 
 // ── SSO / OIDC ───────────────────────────────────────────────────────────────

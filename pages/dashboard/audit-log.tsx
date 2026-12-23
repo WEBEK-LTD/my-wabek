@@ -23,7 +23,7 @@ interface AuditEvent {
 }
 interface Data { events: AuditEvent[]; total: number; page: number; limit: number; people: { id: string; name: string; email: string }[]; can_export: boolean }
 
-const ENTITIES = ['deal', 'contact', 'task', 'ticket', 'order', 'settings', 'permissions', 'team', 'export', 'privacy', 'consent', 'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation'] as const
+const ENTITIES = ['deal', 'pipeline', 'contact', 'task', 'ticket', 'order', 'settings', 'permissions', 'team', 'export', 'privacy', 'consent', 'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation'] as const
 const ACTIONS = ['create', 'update', 'delete', 'restore', 'export', 'erase', 'anonymise', 'grant', 'withdraw', 'enable', 'disable', 'revoke', 'login', 'switch', 'invite', 'accept', 'download', 'start', 'extend', 'stop', 'request'] as const
 
 const ICONS: Record<string, React.ElementType> = {

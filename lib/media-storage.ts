@@ -205,6 +205,12 @@ export async function uploadMediaBuffer(
   }
 }
 
+/** Bucket and path behind one of our public media URLs; null for any other address. */
+export function storedMedia(url: unknown): { bucket: string; path: string } | null {
+  const path = typeof url === 'string' && url.startsWith('http') ? url.match(/\/object\/public\/wa-media\/([A-Za-z0-9/._-]+)(?:\?[^/]*)?$/)?.[1] : null
+  return path && !path.includes('..') ? { bucket: BUCKET, path } : null
+}
+
 /** Decode a `data:<mime>;base64,<payload>` URL. Returns null if it is not one. */
 export function parseDataUrl(raw: unknown): { mimeType: string; buffer: Buffer } | null {
   if (typeof raw !== 'string' || !raw.startsWith('data:')) return null

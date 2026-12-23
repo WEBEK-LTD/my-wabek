@@ -13,6 +13,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import UpgradeWall from '@/components/UpgradeWall'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/deals/pipelines'
+import dealMessages from '@/locales/dashboard/deals/deals'
 import common from '@/locales/dashboard/common-a'
 import { COMMON_CURRENCIES, moveInList } from '@/lib/crm/logic'
 import { STAGE_COLORS, MAX_STAGES_PER_PIPELINE } from '@/lib/crm/types'
@@ -98,7 +99,7 @@ export default function PipelinesPage() {
               </Card>
 
               <PipelineEditor key={`${current.id}:${current.updated_at}:${current.stages.map(s => s.id + s.updated_at).join()}`}
-                pipeline={current} canEdit={canEdit} isOnly={pipelines.length <= 1} onDeleted={() => setSelected(null)} />
+                pipeline={current} canEdit={canEdit} isOnly={pipelines.length <= 1} onDeleted={() => setSelected(null)} refreshCounts={q.refetch} refreshing={q.isFetching} />
             </div>
           )}
       </div>
@@ -107,8 +108,9 @@ export default function PipelinesPage() {
   )
 }
 
-function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: PipelineWithStages; canEdit: boolean; isOnly: boolean; onDeleted: () => void }) {
+function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted, refreshCounts, refreshing }: { pipeline: PipelineWithStages; canEdit: boolean; isOnly: boolean; onDeleted: () => void; refreshCounts: () => void; refreshing: boolean }) {
   const { t, fmtNumber } = useT(messages)
+  const { t: td } = useT(dealMessages)
   const { t: tc } = useT(common)
   const errText = useCrmErrorText()
   const qc = useQueryClient()
@@ -283,7 +285,7 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: Pi
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line-soft px-5 py-4 sm:px-6">
           <Button variant="ghost" size="sm" icon={TrashIcon} className="text-danger hover:bg-danger-bg hover:text-danger" disabled={isOnly}
-            title={isOnly ? t('last_pipeline') : undefined} onClick={() => setConfirmDelete(true)}>{t('delete_pipeline')}</Button>
+            title={isOnly ? t('last_pipeline') : undefined} onClick={() => { setConfirmDelete(true); refreshCounts() }}>{t('delete_pipeline')}</Button>
           <span className="ms-auto text-xs font-medium text-warning">{dirty ? t('unsaved') : ''}</span>
           {dirty && <Button size="sm" variant="secondary" onClick={() => { setName(pipeline.name); setCurrency(pipeline.currency); setStages(toDraft(pipeline)); setMoves({}) }}>{t('discard')}</Button>}
           <Button size="sm" disabled={!dirty || !!invalidStage || !name.trim()} loading={save.isLoading} onClick={() => save.mutate()}>{t('save_changes')}</Button>
@@ -307,10 +309,13 @@ function PipelineEditor({ pipeline, canEdit, isOnly, onDeleted }: { pipeline: Pi
         </Field>
         <p className="mt-3 text-xs text-muted">{t('remove_applies_on_save')}</p>
       </Modal>
-      <ConfirmDialog destructive open={confirmDelete} onClose={() => setConfirmDelete(false)} loading={del.isLoading} onConfirm={() => del.mutate()}
+      <ConfirmDialog destructive open={confirmDelete && !pipeline.hidden_deals} onClose={() => setConfirmDelete(false)} loading={del.isLoading || refreshing} onConfirm={() => del.mutate()}
         title={t('delete_pipeline_title', { name: pipeline.name })}
-        description={totalDeals ? t('delete_pipeline_desc', { n: fmtNumber(totalDeals) }) : t('delete_pipeline_desc_empty')}
+        description={!totalDeals ? t('delete_pipeline_desc_empty') : pipeline.bin_days ? t('delete_pipeline_desc_bin', { n: fmtNumber(totalDeals), days: fmtNumber(pipeline.bin_days) }) : t('delete_pipeline_desc', { n: fmtNumber(totalDeals) })}
         confirmLabel={tc('delete')} />
+      <Modal open={confirmDelete && !!pipeline.hidden_deals} onClose={() => setConfirmDelete(false)} size="sm" sheetOnMobile={false}
+        title={t('delete_pipeline')} description={td('err_hidden_deals', { n: fmtNumber(pipeline.hidden_deals || 0) })}
+        footer={<Button variant="secondary" onClick={() => setConfirmDelete(false)}>{tc('close')}</Button>} />
     </Card>
   )
 }

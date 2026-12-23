@@ -11,12 +11,13 @@
 // backups (recycle bin). Server-side only.
 import type { NextApiRequest } from 'next'
 import { supabaseAdmin } from '../supabase'
-import { getUserPlan } from '../middleware'
+import { getUserPlan, getUserPlanOrThrow } from '../middleware'
 import { isMissingDbObject, warnMissingOnce } from '../db-compat'
 import type { JWTPayload } from '../auth'
 import { govPlanFrom, govSettings, type GovPlan } from './settings'
 import { auditDiff, redact, type AuditEntityType } from './audit-logic'
 import { requestIp } from './guard'
+import { selectAll } from '../reports/server'
 
 type Actor = Pick<JWTPayload, 'userId' | 'actualUserId' | 'email'> & { ws?: string; impersonatedBy?: string }
 
@@ -25,13 +26,14 @@ const planCache = new Map<string, { v: GovPlan; exp: number }>()
 let auditMissingUntil = 0
 let binMissingUntil = 0
 
-/** Plan flags of an account (cached a minute). Failures → everything off. */
+/** Plan flags of an account (cached a minute). Failures → everything off, asked again next time. */
 export async function govPlanOf(ownerId: string): Promise<GovPlan> {
   const now = Date.now()
   const hit = planCache.get(ownerId)
   if (hit && hit.exp > now) return hit.v
-  const v = govPlanFrom(await getUserPlan(ownerId))
-  planCache.set(ownerId, { v, exp: now + PLAN_TTL_MS })
+  const plan = await getUserPlan(ownerId)
+  const v = govPlanFrom(plan)
+  if (plan) planCache.set(ownerId, { v, exp: now + PLAN_TTL_MS })
   if (planCache.size > 5000) planCache.forEach((x, k) => { if (x.exp <= now) planCache.delete(k) })
   return v
 }
@@ -118,11 +120,20 @@ export async function auditChange(
 // ── Recycle bin ──────────────────────────────────────────────────────────────
 export type BinEntity = 'deal' | 'contact' | 'task' | 'ticket'
 
-export const BIN_TABLES: Record<BinEntity, { table: string; label: string[]; children: { table: string; column: string }[] }> = {
-  deal: { table: 'crm_deals', label: ['title'], children: [{ table: 'crm_deal_activities', column: 'deal_id' }] },
-  contact: { table: 'contacts', label: ['name', 'phone'], children: [] },
+// children = rows the database deletes with the record; `order` makes paging stable.
+// Migrations 448 (restore) and 449 (pipelines) use the same children.
+export const BIN_TABLES: Record<BinEntity, { table: string; label: string[]; children: { table: string; column: string; order: string }[] }> = {
+  deal: { table: 'crm_deals', label: ['title'], children: [{ table: 'crm_deal_activities', column: 'deal_id', order: 'id' }, { table: 'crm_notes', column: 'deal_id', order: 'id' }] },
+  // The journeys that already know the contact: without these rows they would take it for a new one.
+  contact: { table: 'contacts', label: ['name', 'phone'], children: [{ table: 'journey_seen', column: 'contact_id', order: 'journey_id' }] },
   task: { table: 'crm_tasks', label: ['title'], children: [] },
-  ticket: { table: 'helpdesk_tickets', label: ['subject'], children: [{ table: 'helpdesk_ticket_events', column: 'ticket_id' }] },
+  ticket: { table: 'helpdesk_tickets', label: ['subject'], children: [{ table: 'helpdesk_ticket_events', column: 'ticket_id', order: 'id' }] },
+}
+
+/** Days a deleted record can be restored; null = the plan has no recycle bin. Throws when the plan cannot be read. */
+export async function recycleBinDays(ownerId: string): Promise<number | null> {
+  if (!govPlanFrom(await getUserPlanOrThrow(ownerId)).allow_backups) return null
+  return (await govSettings(ownerId)).recycle_bin_days
 }
 
 /** The raw row of a record of the account (null when missing / on errors). */
@@ -152,8 +163,7 @@ export async function governDelete(req: NextApiRequest | null | undefined, actor
       const db = supabaseAdmin()
       const children: Record<string, unknown[]> = {}
       for (const c of cfg.children) {
-        const { data: rows } = await db.from(c.table).select('*').eq(c.column, id).limit(2000)
-        if (rows?.length) children[c.table] = rows
+        try { children[c.table] = await selectAll(db.from(c.table).select('*').eq(c.column, id).order(c.order)) } catch (e) { console.error(`[recycle-bin] copy of ${c.table} failed:`, (e as { message?: string })?.message) }
       }
       const days = (await govSettings(ownerId)).recycle_bin_days || 30
       const { error } = await db.from('recycle_bin').insert({

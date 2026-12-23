@@ -4,7 +4,8 @@ import axios from 'axios'
 import type { CrmDeal, CrmDealActivity, CrmLimits, CrmPersonRef, CrmPipeline, CrmStage, CrmUsage } from '@/lib/crm/types'
 
 export type StageWithCount = CrmStage & { deal_count?: number }
-export type PipelineWithStages = Omit<CrmPipeline, 'stages'> & { stages: StageWithCount[] }
+/** With counts, for people who may change pipelines: deals hidden from them, and the days deleted deals can be restored (null = never). */
+export type PipelineWithStages = Omit<CrmPipeline, 'stages'> & { stages: StageWithCount[]; hidden_deals?: number; bin_days?: number | null }
 
 export interface CrmMeta { limits: CrmLimits; usage: CrmUsage; members: CrmPersonRef[] }
 

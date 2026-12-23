@@ -19,6 +19,8 @@ import {
 } from './logic'
 import { getCrmLimits, getCrmUsage, crmApiAllowed } from './plan'
 import { applyScope, SCOPE_COLUMNS, type RecordScope } from '@/lib/governance/scope-logic'
+import { recycleBinDays } from '@/lib/governance/audit'
+import { runLimited } from '@/lib/contacts-query'
 import {
   MAX_STAGES_PER_PIPELINE, DEAL_STATUSES,
   type CrmDeal, type CrmPipeline, type CrmStage, type CrmDealActivity, type CrmErrorCode, type DealStatus,
@@ -287,21 +289,28 @@ export async function reorderPipelines(ownerId: string, ids: unknown): Promise<v
   }
 }
 
-/** Deletes a pipeline with its stages and deals. The last pipeline cannot be deleted. */
-export async function deletePipeline(ownerId: string, id: string): Promise<void> {
-  const p = await getPipeline(ownerId, id)
+/**
+ * Deletes a pipeline with its stages and deals, all or nothing. The deals go to
+ * the recycle bin when the plan has one. Refused for the last pipeline and,
+ * with `viewer` (what the caller may see), while deals in it are hidden from them.
+ */
+export async function deletePipeline(ownerId: string, id: string, opts: { actorId?: string; viewer?: DealViewer } = {}): Promise<{ pipeline: CrmPipeline; deals: number }> {
+  const pipeline = await getPipeline(ownerId, id)
   const db = supabaseAdmin()
-  const { data: all, error } = await db.from('crm_pipelines').select('id, position').eq('user_id', ownerId).order('position')
+  const { count, error } = await db.from('crm_pipelines').select('id', { count: 'exact', head: true }).eq('user_id', ownerId)
   if (error) dbFail(error, 'load pipelines')
-  if ((all || []).length <= 1) throw new CrmError(409, 'last_stage', 'An account keeps at least one pipeline')
-  const { error: dErr } = await db.from('crm_deals').delete().eq('user_id', ownerId).eq('pipeline_id', id)
-  if (dErr) dbFail(dErr, 'delete the pipeline deals')
-  const { error: pErr } = await db.from('crm_pipelines').delete().eq('user_id', ownerId).eq('id', id)
-  if (pErr) dbFail(pErr, 'delete the pipeline')
-  if (p.is_default) {
-    const next = (all || []).find(x => x.id !== id)
-    if (next) await db.from('crm_pipelines').update({ is_default: true }).eq('id', next.id).eq('user_id', ownerId)
+  if ((count || 0) <= 1) throw new CrmError(409, 'last_stage', 'An account keeps at least one pipeline')
+  if (opts.viewer) {
+    const [all, seen] = await Promise.all([dealCounts(ownerId, 'pipeline_id', [id]), dealCounts(ownerId, 'pipeline_id', [id], opts.viewer)])
+    const hidden = all[id] - seen[id]
+    if (hidden > 0) throw new CrmError(403, 'hidden_deals', `This pipeline has ${hidden} deals you cannot see. Ask the account owner or a team admin to delete it.`, { hidden })
   }
+  const { data: deals, error: dErr } = await db.rpc('crm_delete_pipeline', {
+    p_user: ownerId, p_pipeline: id, p_by: opts.actorId || null, p_bin_days: await recycleBinDays(ownerId),
+  })
+  if (dErr) dbFail(dErr, 'delete the pipeline')
+  if (deals === null) throw new CrmError(404, 'not_found', 'Pipeline not found')
+  return { pipeline, deals: deals as number }
 }
 
 // ── People & contacts (display joins) ────────────────────────────────────────
@@ -639,16 +648,18 @@ export async function dealsForContact(ownerId: string, contactId: string): Promi
   return deals
 }
 
-/** Number of deals (any status) per stage of the account, keyed by stage id (pipeline settings page). */
-export async function stageDealCounts(ownerId: string, stageIds: string[], opts: { scope?: RecordScope | null; branchScope?: string[] | null } = {}): Promise<Record<string, number>> {
+/** What a person may see of the account's deals: record scope (#99) and branches (#98). */
+export interface DealViewer { scope?: RecordScope | null; branchScope?: string[] | null }
+
+/** Number of deals (any status) per stage or pipeline, keyed by its id; with `viewer` only those the person may see. */
+export async function dealCounts(ownerId: string, column: 'stage_id' | 'pipeline_id', ids: string[], viewer: DealViewer = {}): Promise<Record<string, number>> {
   const db = supabaseAdmin()
   const out: Record<string, number> = {}
-  await Promise.all(stageIds.slice(0, 200).map(async id => {
-    let q = db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('stage_id', id)
-    q = applyBranch(applyScope(q, opts.scope, SCOPE_COLUMNS.deal), opts.branchScope ?? null, null)
-    const { count, error } = await q
+  await runLimited(ids, 50, async id => {
+    const q = db.from('crm_deals').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq(column, id)
+    const { count, error } = await applyBranch(applyScope(q, viewer.scope, SCOPE_COLUMNS.deal), viewer.branchScope ?? null, null)
     if (error) dbFail(error, 'count deals')
     out[id] = count || 0
-  }))
+  })
   return out
 }
