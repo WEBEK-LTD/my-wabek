@@ -156,14 +156,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
       if (subscriptionAction === 'assign' && newPlanId) {
-        const expires = (update.plan_expires_at as string | null) || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
         await upsertSubscriptionRow(db, {
           user_id: id,
           plan_id: newPlanId,
           status: 'active',
           billing_cycle: 'monthly',
           current_period_start: new Date().toISOString(),
-          current_period_end: expires,
+          current_period_end: (update.plan_expires_at as string | null) || null,
           cancel_at_period_end: false,
           stripe_subscription_id: null,
           updated_at: new Date().toISOString(),

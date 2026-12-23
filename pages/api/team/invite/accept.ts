@@ -4,6 +4,7 @@ import { ACCOUNT_SUSPENDED_ERROR, hashPassword, issueSession, generateApiKey, ge
 import { isAccountSuspended } from '@/lib/account-state'
 import { authRateLimitAsync } from '@/lib/middleware'
 import { v4 as uuidv4 } from 'uuid'
+import { pickLang } from '@/lib/impersonation/policy'
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -110,6 +111,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     is_active: true,
     is_verified: true,
     sub_account_of: invite.owner_id,
+    language: pickLang(req.cookies?.wabek_lang, req.headers['accept-language']),
   }).select('*').single()
 
   if (error || !user) {

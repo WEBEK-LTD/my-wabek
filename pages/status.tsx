@@ -3,10 +3,10 @@ import axios from 'axios'
 import { useRouter } from 'next/router'
 import {
   ArrowPathIcon, BellAlertIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, CheckIcon, CircleStackIcon,
-  ClockIcon, ComputerDesktopIcon, CpuChipIcon, DevicePhoneMobileIcon, EnvelopeIcon, ExclamationTriangleIcon,
+  ClockIcon, ComputerDesktopIcon, CpuChipIcon, EnvelopeIcon, ExclamationTriangleIcon,
   LinkIcon, PaperAirplaneIcon, ServerStackIcon, ShieldCheckIcon, Squares2X2Icon, WrenchScrewdriverIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, TabPanel, Tabs, Textarea, Tooltip } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Skeleton, Textarea, Tooltip } from '@/components/ui'
 import type { Tone } from '@/components/ui'
 import { cn } from '@/components/ui/utils'
 import { MarketingPage, PageHero } from '@/components/marketing/MarketingPage'
@@ -17,22 +17,6 @@ import { withSeo } from '@/lib/seo/server'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { parseServiceStatuses } from '@/lib/service-status'
 import { apiErrorCode, isValidEmail } from '@/components/marketing/forms'
-
-// Country codes for phone subscription (names come from Intl.DisplayNames in the page language).
-const COUNTRIES = [
-  { code: '+966', region: 'SA' },
-  { code: '+971', region: 'AE' },
-  { code: '+965', region: 'KW' },
-  { code: '+974', region: 'QA' },
-  { code: '+973', region: 'BH' },
-  { code: '+968', region: 'OM' },
-  { code: '+20', region: 'EG' },
-  { code: '+90', region: 'TR' },
-  { code: '+1', region: 'US' },
-  { code: '+44', region: 'GB' },
-  { code: '+33', region: 'FR' },
-  { code: '+49', region: 'DE' },
-]
 
 type Key = keyof typeof messages.en
 
@@ -74,22 +58,16 @@ const isOpen = (inc: { status?: string }) => !!inc?.status && inc.status !== 're
 const ERROR_KEYS: Record<string, Key> = {
   missing_fields: 'required',
   invalid_email: 'err_invalid_email',
-  invalid_phone: 'err_invalid_phone',
   too_long: 'err_too_long',
   rate_limited: 'err_rate_limited',
 }
 
 export default function StatusPage() {
-  const { t, lang, dir, locale, fmtDate, fmtDateTime } = useT(messages)
+  const { t, lang, dir, fmtDate, fmtDateTime } = useT(messages)
   const { brandName } = useWhiteLabel()
   const T = (key: Key) => t(key, { name: brandName || 'WABEK' })
   const router = useRouter()
   const subscription = router.query.subscription === 'confirmed' ? 'confirmed' : router.query.subscription === 'invalid' ? 'invalid' : null
-  const countryName = useMemo(() => {
-    let dn: Intl.DisplayNames | null = null
-    try { dn = new Intl.DisplayNames([locale, 'en'], { type: 'region' }) } catch { /* old browser */ }
-    return (region: string) => dn?.of(region) || region
-  }, [locale])
 
   const [svcStatus, setSvcStatus] = useState<Record<string, string>>({})
   const [incidents, setIncidents] = useState<any[]>([])
@@ -98,10 +76,7 @@ export default function StatusPage() {
   const [checkedAt, setCheckedAt] = useState<Date | null>(null)
 
   // Subscribe state
-  const [subType, setSubType] = useState<'email' | 'phone'>('email')
   const [subEmail, setSubEmail] = useState('')
-  const [subPhone, setSubPhone] = useState('')
-  const [subCountry, setSubCountry] = useState('+966')
   const [subLoading, setSubLoading] = useState(false)
   const [subDone, setSubDone] = useState<false | 'pending' | 'done'>(false)
   const [subError, setSubError] = useState('')
@@ -129,16 +104,12 @@ export default function StatusPage() {
 
   async function subscribe(e: React.FormEvent) {
     e.preventDefault()
-    const value = subType === 'email' ? subEmail.trim() : `${subCountry}${subPhone.trim()}`
-    if (subType === 'email' ? !isValidEmail(subEmail) : !/^[0-9 ()-]{5,18}$/.test(subPhone.trim())) {
-      setSubError(T(subType === 'email' ? 'err_invalid_email' : 'err_invalid_phone')); return
-    }
+    if (!isValidEmail(subEmail)) { setSubError(T('err_invalid_email')); return }
     setSubLoading(true); setSubError('')
     try {
       const r = await axios.post('/api/status/subscribe', {
-        type: subType,
-        value,
-        country_code: subType === 'phone' ? subCountry : null,
+        type: 'email',
+        value: subEmail.trim(),
         lang,
       })
       setSubDone(r.data?.pending ? 'pending' : 'done')
@@ -359,34 +330,12 @@ export default function StatusPage() {
               </p>
             ) : (
               <form onSubmit={subscribe} noValidate className="flex flex-col gap-3">
-                <div className="w-fit rounded-btn bg-surface p-0.5">
-                  <Tabs
-                    variant="segmented"
-                    size="sm"
-                    idPrefix="status-sub"
-                    aria-label={T('sub_title')}
-                    value={subType}
-                    onChange={v => { setSubType(v as 'email' | 'phone'); setSubError('') }}
-                    tabs={[{ id: 'email', label: T('email'), icon: EnvelopeIcon }, { id: 'phone', label: T('phone'), icon: DevicePhoneMobileIcon }]}
-                  />
-                </div>
-                <TabPanel idPrefix="status-sub" id={subType} active={subType} tabIndex={-1} className="flex flex-col gap-2 sm:flex-row">
-                  {subType === 'email' ? (
-                    <Field label={T('email')} srOnlyLabel className="flex-1">
-                      <Input type="email" dir="ltr" value={subEmail} onChange={e => setSubEmail(e.target.value)} placeholder="your@email.com" autoComplete="email" />
-                    </Field>
-                  ) : (
-                    <div className="flex flex-1 gap-2" dir="ltr">
-                      <Field label={T('country')} srOnlyLabel className="w-36 shrink-0">
-                        <Select value={subCountry} onChange={e => setSubCountry(e.target.value)} options={COUNTRIES.map(c => ({ value: c.code, label: `${c.code} ${countryName(c.region)}` }))} />
-                      </Field>
-                      <Field label={T('phone')} srOnlyLabel className="flex-1">
-                        <Input type="tel" inputMode="tel" value={subPhone} onChange={e => setSubPhone(e.target.value)} placeholder="501234567" autoComplete="tel-national" />
-                      </Field>
-                    </div>
-                  )}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Field label={T('email')} srOnlyLabel className="flex-1">
+                    <Input type="email" dir="ltr" value={subEmail} onChange={e => setSubEmail(e.target.value)} placeholder="your@email.com" autoComplete="email" />
+                  </Field>
                   <Button type="submit" loading={subLoading} className="shrink-0">{T('subscribe')}</Button>
-                </TabPanel>
+                </div>
                 {subError && <p role="alert" className="text-sm text-[#FDA4AF]">{subError}</p>}
               </form>
             )}

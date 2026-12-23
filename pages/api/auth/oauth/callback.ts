@@ -2,6 +2,9 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { createClient } from '@supabase/supabase-js'
 import { findOrCreateOAuthUser } from '@/lib/auth'
 import { onSignup } from '@/lib/platform-growth/hooks'
+import { applyInvite, findInvite } from '@/lib/reseller-invites'
+import { pickLang } from '@/lib/impersonation/policy'
+import { supabaseAdmin } from '@/lib/supabase'
 import { OAUTH_STORAGE_KEY, completeSignIn, memoryAuthStorage, requireSecondFactor, takeOAuthStateCookie } from '@/lib/auth-flows'
 
 // GET /api/auth/oauth/callback?code=… — finishes the PKCE sign-in started by
@@ -39,9 +42,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return fail('oauth_failed')
     }
 
-    const result = await findOrCreateOAuthUser(data.user)
+    // Only a new account uses the invitation it was opened with.
+    const db = supabaseAdmin()
+    const { invite } = state.i ? await findInvite(db, state.i) : { invite: null }
+    const result = await findOrCreateOAuthUser(data.user, {
+      referredBy: invite?.reseller_id || null,
+      language: pickLang(req.cookies?.wabek_lang, req.headers['accept-language']),
+    })
     if (!result.ok) return fail(result.code)
-    if (result.created) await onSignup(req, { id: result.user.id, email: result.user.email }) // platform growth: affiliate + trial
+    if (result.created) {
+      if (invite) await applyInvite(db, invite, result.user.id)
+      await onSignup(req, { id: result.user.id, email: result.user.email, referred_by: invite?.reseller_id || null }) // platform growth: affiliate + trial
+    }
 
     // Same two-step verification as a password sign-in: the code is entered
     // on the sign-in page, then /api/auth/verify-otp issues the session.

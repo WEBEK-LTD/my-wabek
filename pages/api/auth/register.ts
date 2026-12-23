@@ -6,10 +6,9 @@ import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/
 import { getSetting } from '@/lib/settings'
 import { maskEmail, placeholderUserId, sendPasswordResetLink, sendVerificationCode } from '@/lib/auth-flows'
 import { simulatePendingOtpSend } from '@/lib/otp'
-import { v4 as uuidv4 } from 'uuid'
+import { applyInvite, findInvite } from '@/lib/reseller-invites'
+import { pickLang } from '@/lib/impersonation/policy'
 import { onSignup } from '@/lib/platform-growth/hooks'
-
-const MAX_INVITE_TRIAL_DAYS = 30
 
 const schema = z.object({
   email: z.string().email().max(254),
@@ -17,6 +16,8 @@ const schema = z.object({
   name: z.string().trim().min(2).max(100),
   phone: z.string().trim().regex(/^\+?[0-9 ()-]{6,24}$/).optional().or(z.literal('')),
   invite_code: z.string().trim().max(64).optional(),
+  /** Language of the form (the phone app; browsers send the wabek_lang cookie). */
+  language: z.string().max(5).optional(),
 })
 
 /**
@@ -83,24 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const passwordHash = await hashPassword(body.password)
 
-    // Handle reseller invite code
-    let inviteRecord: any = null
-    if (body.invite_code) {
-      const { data: invite } = await db.from('reseller_invites')
-        .select('*, reseller_plan:reseller_plan_id(id, reseller_id, base_plan_id, is_active)')
-        .eq('code', body.invite_code.toUpperCase().trim())
-        .eq('is_active', true)
-        .maybeSingle()
-
-      if (invite && (!invite.expires_at || new Date(invite.expires_at) > new Date())) {
-        if (!invite.max_uses || invite.use_count < invite.max_uses) {
-          // Only approved resellers can refer users / grant trials.
-          const { data: rp } = await db.from('reseller_profiles')
-            .select('is_approved').eq('user_id', invite.reseller_id).maybeSingle()
-          if (rp?.is_approved) inviteRecord = invite
-        }
-      }
-    }
+    const { invite } = body.invite_code ? await findInvite(db, body.invite_code) : { invite: null }
 
     const created = await createUserAccount({
       email,
@@ -109,48 +93,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       passwordHash,
       // Usable only after the emailed code is entered.
       isVerified: false,
-      referredBy: inviteRecord?.reseller_id || null,
+      referredBy: invite?.reseller_id || null,
+      language: pickLang(body.language || req.cookies?.wabek_lang, req.headers['accept-language']),
     })
     if (!created.ok) return res.status(500).json({ error: 'Registration failed' })
     const user = created.user
 
-    // Activate reseller invite
-    if (inviteRecord) {
-      await db.from('reseller_invites').update({
-        use_count: (inviteRecord.use_count || 0) + 1,
-      }).eq('id', inviteRecord.id)
-
-      await db.from('reseller_referrals').insert({
-        id: uuidv4(),
-        reseller_id: inviteRecord.reseller_id,
-        referred_user_id: user.id,
-        invite_code: inviteRecord.code,
-        total_earned: 0,
-      }).select().maybeSingle()
-
-      // If invite has a plan, activate it with a (capped) trial — but only if
-      // the reseller plan really belongs to this reseller and both it and the
-      // base plan are active.
-      const rplan = inviteRecord.reseller_plan
-      const trialDays = Math.min(Math.max(parseInt(String(inviteRecord.trial_days || 0), 10) || 0, 0), MAX_INVITE_TRIAL_DAYS)
-      if (rplan?.base_plan_id && rplan.reseller_id === inviteRecord.reseller_id && rplan.is_active !== false && trialDays > 0) {
-        const { data: basePlan } = await db.from('plans').select('id, is_active').eq('id', rplan.base_plan_id).maybeSingle()
-        if (basePlan && basePlan.is_active !== false) {
-          const planExpiry = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000)
-          await db.from('users').update({
-            plan_id: basePlan.id,
-            plan_expires_at: planExpiry.toISOString(),
-          }).eq('id', user.id)
-        }
-      }
-    }
+    if (invite) await applyInvite(db, invite, user.id)
 
     await logAction({ userId: user.id, action: 'register', ipAddress: getClientIp(req) })
-    await onSignup(req, { id: user.id, email: user.email, referred_by: inviteRecord?.reseller_id || null }) // platform growth: affiliate + trial
+    await onSignup(req, { id: user.id, email: user.email, referred_by: invite?.reseller_id || null }) // platform growth: affiliate + trial
 
-    // A brand-new account still has the default language; the UI language
-    // the visitor registered in (wabek_lang cookie) is the better signal.
-    const sent = await sendVerificationCode(user, req.cookies?.wabek_lang || user.language)
+    const sent = await sendVerificationCode(user, user.language)
     return pending(user.id, sent.sent)
   } catch (err) {
     if (err instanceof z.ZodError) {

@@ -6,6 +6,7 @@ import * as pgHooks from './platform-growth/hooks'
 import {
   loadOwnStripeRow, ownKeysCustomer, ownStripeState, parseOwnKeysSubscriptionId, resellerOwnStripe, stripeErrorSummary,
 } from './reseller-stripe'
+import { reverseResellerEarning } from './reseller-reversal'
 
 type DB = ReturnType<typeof supabaseAdmin>
 export type BillingCycle = 'monthly' | 'yearly'
@@ -782,6 +783,8 @@ const HANDLED_EVENTS = new Set([
   // Platform growth: affiliate commission reversal / marketplace refunds (lib/platform-growth/hooks.ts)
   'charge.refunded',
   'charge.dispute.created',
+  // Reseller earnings: a dispute that is won gives the earning back
+  'charge.dispute.closed',
 ])
 
 export type WebhookOutcome = 'processed' | 'duplicate' | 'ignored'
@@ -871,14 +874,19 @@ async function processEvent(db: DB, event: Stripe.Event, idempotent: boolean): P
     }
 
     case 'charge.refunded':
-    case 'charge.dispute.created': {
-      // Platform growth: reverse affiliate commissions / refund marketplace revenue (never throws).
+    case 'charge.dispute.created':
+    case 'charge.dispute.closed': {
       let charge: Stripe.Charge
+      let dispute: Stripe.Dispute | null = null
       if (event.type === 'charge.refunded') charge = event.data.object as Stripe.Charge
       else {
-        const d = event.data.object as Stripe.Dispute
-        charge = typeof d.charge === 'string' ? await stripe.charges.retrieve(d.charge) : d.charge
+        // Read again: "created" may arrive after "closed".
+        dispute = await stripe.disputes.retrieve((event.data.object as Stripe.Dispute).id)
+        charge = typeof dispute.charge === 'string' ? await stripe.charges.retrieve(dispute.charge) : dispute.charge
       }
+      await reverseResellerEarning(db, charge, dispute)
+      if (event.type === 'charge.dispute.closed') return
+      // Platform growth: reverse affiliate commissions / refund marketplace revenue (never throws).
       await pgHooks.onChargeReversed(db, { kind: event.type === 'charge.refunded' ? 'refund' : 'dispute', charge })
       return
     }
@@ -1034,7 +1042,9 @@ export async function applySubscriptionState(db: DB, p: {
 
 type SubscriptionRow = {
   user_id: string; plan_id: string; stripe_subscription_id: string | null; status: string
-  billing_cycle: BillingCycle; current_period_start: string; current_period_end: string
+  billing_cycle: BillingCycle; current_period_start: string
+  /** null = no end date (a plan the admin gave without one). */
+  current_period_end: string | null
   cancel_at_period_end: boolean; updated_at?: string
   /** Connected account of a reseller (Connect) subscription — migration 043. */
   stripe_account_id?: string | null

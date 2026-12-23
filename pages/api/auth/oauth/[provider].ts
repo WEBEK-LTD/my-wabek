@@ -1,9 +1,10 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { createClient } from '@supabase/supabase-js'
 import { ALLOWED_OAUTH_PROVIDERS, type OAuthProvider } from '@/lib/auth'
+import { INVITE_CODE_RE } from '@/lib/reseller-invites'
 import { OAUTH_STORAGE_KEY, memoryAuthStorage, safeRedirectPath, setOAuthStateCookie } from '@/lib/auth-flows'
 
-// GET /api/auth/oauth/<google|facebook|github>?redirect=/path
+// GET /api/auth/oauth/<google|facebook|github>?redirect=/path&invite=CODE
 // Starts a PKCE sign-in: the code verifier is kept in an HttpOnly cookie of
 // this browser (see lib/auth-flows.ts) and Supabase sends the browser back to
 // /auth/oauth-callback?code=… which hands the code to /api/auth/oauth/callback.
@@ -48,7 +49,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.redirect(`${appUrl}/auth/login?error=oauth_init_failed`)
     }
 
-    setOAuthStateCookie(res, { v: verifier, r: safeRedirectPath(req.query.redirect), p: provider, t: Date.now() })
+    setOAuthStateCookie(res, { v: verifier, r: safeRedirectPath(req.query.redirect), p: provider, t: Date.now(),
+      ...(typeof req.query.invite === 'string' && INVITE_CODE_RE.test(req.query.invite) ? { i: req.query.invite } : {}),
+    })
     return res.redirect(data.url)
   } catch (e) {
     console.error('[oauth/start] error:', e)

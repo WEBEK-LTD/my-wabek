@@ -600,6 +600,8 @@ export interface NewUserFields {
   isVerified: boolean
   avatarUrl?: string
   referredBy?: string | null
+  /** Language the person signed up in (en, ar, fr, tr). */
+  language?: string
 }
 
 export type CreatedUser = {
@@ -635,6 +637,7 @@ export async function createUserAccount(f: NewUserFields): Promise<{ ok: true; u
     is_verified: f.isVerified,
     trial_ends_at: new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString(),
     referred_by: f.referredBy || null,
+    ...(f.language ? { language: f.language } : {}),
     ...(f.avatarUrl ? { avatar_url: f.avatarUrl } : {}),
   }
   let { data, error } = await db.from('users').insert(row).select().single()
@@ -686,7 +689,7 @@ export interface SupabaseOAuthUser {
  *    chosen at sign-up are removed, pending codes and sessions are revoked, and
  *    the account becomes verified. Whoever set that password can't use it any more.
  */
-export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promise<
+export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser, signUp: { referredBy?: string | null; language?: string } = {}): Promise<
   | { ok: true; user: CreatedUser; avatar: string; claimed?: boolean; created?: boolean }
   | { ok: false; status: number; error: string; code: string }
 > {
@@ -748,7 +751,7 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
   }
 
   // The provider verified the address, so the account is verified from the start.
-  const created = await createUserAccount({ email, name, passwordHash: '', isVerified: true, avatarUrl: avatar || undefined })
+  const created = await createUserAccount({ email, name, passwordHash: '', isVerified: true, avatarUrl: avatar || undefined, ...signUp })
   if (!created.ok) return { ok: false, status: 500, error: 'Failed to create user', code: 'server_error' }
   return { ok: true, user: created.user, avatar, created: true }
 }

@@ -36,7 +36,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data } = await db.from('reseller_profiles').select('*').eq('user_id', user.userId).maybeSingle()
     const { data: referrals } = await db.from('reseller_referrals').select('*, referred_user:referred_user_id(name, email, created_at)').eq('reseller_id', user.userId)
     const { data: payouts } = await db.from('reseller_payouts').select('*').eq('reseller_id', user.userId).order('created_at', { ascending: false }).limit(10)
-    return res.status(200).json({ profile: sanitize(data), referrals: referrals || [], payouts: payouts || [] })
+    // Earnings taken back after a refund or dispute (migration 496; none before it).
+    const { data: reversals } = await db.from('reseller_earnings').select('id, amount, source, created_at, referred_user:referred_user_id(name, email)')
+      .eq('reseller_id', user.userId).not('reverses_id', 'is', null).lt('amount', 0).order('created_at', { ascending: false }).limit(50)
+    return res.status(200).json({ profile: sanitize(data), referrals: referrals || [], payouts: payouts || [], reversals: reversals || [] })
   }
 
   if (req.method === 'PUT') {

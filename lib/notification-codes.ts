@@ -33,6 +33,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'campaign_number_down' | 'campaign_late' | 'campaign_incomplete' | 'campaign_interrupted'
   // WhatsApp numbers (lib/notifications.ts)
   | 'number_connected' | 'number_disconnected' | 'number_restored' | 'number_not_active'
+  // a client's refund or payment dispute (lib/reseller-reversal.ts)
+  | 'reseller_earning_reversed' | 'reseller_earning_restored'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

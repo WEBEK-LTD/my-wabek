@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
-import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { LANGUAGES, getStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { changeLanguage } from '@/lib/change-language'
 import { translate } from '@/lib/i18n-local'
 import marketing from '@/locales/public/marketing'
 import { Logo } from '@/components/ui/Logo'
@@ -32,15 +33,7 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
     return () => window.removeEventListener('langchange', handler)
   }, [])
 
-  // Switches once the dictionary is loaded (right away when it already is).
-  const changeLang = (code: string) => {
-    whenLangLoaded(code, () => {
-      setLang(code)
-      setStoredLang(code)
-      onLangChange?.(code)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    })
-  }
+  const changeLang = (code: string) => changeLanguage(code, () => { setLang(code); onLangChange?.(code) })
 
   const deep = variant === 'deep'
   const muted = deep ? 'text-[#B5D3D0] hover:text-white' : 'text-muted hover:text-ink'

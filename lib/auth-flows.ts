@@ -406,7 +406,8 @@ const OAUTH_COOKIE_PATH = '/api/auth/oauth'
 export const OAUTH_STORAGE_KEY = 'wabek-oauth'
 const OAUTH_MAX_AGE = 10 * 60
 
-export interface OAuthState { v: string; r: string; p: string; t: number }
+/** v = PKCE verifier, r = where to land, p = provider, t = started at, i = reseller invitation code. */
+export interface OAuthState { v: string; r: string; p: string; t: number; i?: string }
 
 /** In-memory storage for a server-side Supabase client (holds the PKCE verifier). */
 export function memoryAuthStorage(initial: Record<string, string> = {}) {
@@ -438,7 +439,7 @@ export function takeOAuthStateCookie(req: NextApiRequest, res: NextApiResponse):
     const s = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Partial<OAuthState>
     if (typeof s.v !== 'string' || !s.v || typeof s.p !== 'string' || typeof s.t !== 'number') return null
     if (Date.now() - s.t > OAUTH_MAX_AGE * 1000) return null
-    return { v: s.v, p: s.p, t: s.t, r: safeRedirectPath(s.r) }
+    return { v: s.v, p: s.p, t: s.t, r: safeRedirectPath(s.r), ...(typeof s.i === 'string' ? { i: s.i } : {}) }
   } catch {
     return null
   }

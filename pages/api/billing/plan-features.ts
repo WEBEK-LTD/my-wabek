@@ -160,7 +160,7 @@ async function accountFeatures(db: DB, userId: string): Promise<{ plan: Record<s
 
   // Live subscription (active / trialing / past_due) first, then users.plan_id.
   const { data: subs } = await db.from('subscriptions')
-    .select('plan_id, status, current_period_end')
+    .select('plan_id, status, current_period_end, stripe_subscription_id')
     .eq('user_id', userId)
     .in('status', [...LIVE_SUB_STATUSES])
     .order('created_at', { ascending: false })
@@ -173,7 +173,9 @@ async function accountFeatures(db: DB, userId: string): Promise<{ plan: Record<s
   // Expired → the no-plan feature set (never "everything allowed").
   // A past_due Stripe subscription keeps its plan during the grace period
   // (users.plan_expires_at decides, like the expiry cron).
-  const expiry = userRecord?.plan_expires_at || (sub?.status === 'past_due' ? null : sub?.current_period_end)
+  // A plan the admin gave without an end date has none, whatever its row says.
+  const openEnded = !!sub && !sub.stripe_subscription_id && !userRecord?.plan_expires_at && userRecord?.plan_id === sub.plan_id
+  const expiry = userRecord?.plan_expires_at || (openEnded || sub?.status === 'past_due' ? null : sub?.current_period_end)
   if (expiry && new Date(expiry) < new Date()) {
     return { plan: null, features: { ...NO_PLAN_FEATURES, expired: true } }
   }

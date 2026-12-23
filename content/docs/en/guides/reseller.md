@@ -36,7 +36,7 @@ The reseller program lets you resell WABEK plans to your clients at prices you s
 | Label | Internal name for the link |
 | Custom Code | A custom code (optional) |
 | Plan | The custom plan attached to the invite |
-| Free Trial Days | Free trial length |
+| Free Trial Days | Free trial length. A trial opens one plan, so it needs a **Plan** on the link |
 | Discount % | Discount percentage |
 | Max Uses | Maximum uses (empty = unlimited) |
 
@@ -57,6 +57,8 @@ To connect Stripe, click the connect button and follow Stripe's steps. WABEK nev
 ## 4. Payouts
 
 In **Settings → Payout Settings**, set the payout schedule, method (bank transfer or PayPal) and account details. Payment history is in the **Payouts** tab.
+
+When a client's payment is refunded or disputed, your earning on it is taken back in the same proportion and listed in the **Payouts** tab. A dispute that is won gives it back. If the earning was already paid out, your next earnings cover it first.
 
 ## Tracking
 

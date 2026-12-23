@@ -4,7 +4,8 @@ import { useRouter } from 'next/router'
 import { Bars3Icon, XMarkIcon, LanguageIcon } from '@heroicons/react/24/outline'
 import { useWhiteLabel } from '@/hooks/useWhiteLabel'
 import { useAuthStore } from '@/lib/store'
-import { LANGUAGES, getStoredLang, setStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { LANGUAGES, getStoredLang, t, isRtlLang, whenLangLoaded } from '@/lib/i18n'
+import { changeLanguage } from '@/lib/change-language'
 import { Logo } from '@/components/ui/Logo'
 import { Button } from '@/components/ui/Button'
 import { Dropdown } from '@/components/ui/Dropdown'
@@ -64,15 +65,7 @@ export default function PublicNav({ active = '', lang: langProp = '', onLangChan
     return () => window.removeEventListener('keydown', onKey)
   }, [menuOpen])
 
-  // Switches once the dictionary is loaded (right away when it already is).
-  const changeLang = (code: string) => {
-    whenLangLoaded(code, () => {
-      setLang(code)
-      setStoredLang(code)
-      onLangChange?.(code)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    })
-  }
+  const changeLang = (code: string) => changeLanguage(code, () => { setLang(code); onLangChange?.(code) })
 
   const deep = variant === 'deep'
   const dir = isRtlLang(lang) ? 'rtl' : 'ltr'

@@ -256,7 +256,7 @@ export default function RegisterPage() {
         </div>
       )}
 
-      <OAuthButtons providers={['google', 'facebook', 'github']} redirect={redirectTo} />
+      <OAuthButtons providers={['google', 'facebook', 'github']} redirect={redirectTo} invite={inviteState === 'valid' ? inviteCode.trim() : undefined} />
       <AuthDivider>{t('or_email')}</AuthDivider>
 
       <form onSubmit={e => { e.preventDefault(); handleRegister() }} noValidate className="flex flex-col gap-4">

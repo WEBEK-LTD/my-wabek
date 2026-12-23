@@ -72,6 +72,7 @@ const STATUSES = ['active', 'inactive', 'completed', 'sending', 'scheduled', 'fa
 // before the USD-only rule show their own currency until edited).
 const money = (n, currency = 'USD') => fmtMoney(Number(n || 0), currency || 'USD')
 const MAX_INVITE_TRIAL_DAYS = 30 // same cap as POST /api/reseller/invites
+const EMPTY_INVITE = { label: '', reseller_plan_id: '', trial_days: 14, discount_pct: 0, max_uses: '', custom_code: '' }
 
 export default function ResellerPage() {
   return <PlanGate feature="allow_reseller"><ResellerContent /></PlanGate>
@@ -101,7 +102,7 @@ function ResellerContent() {
   }, [router.query])
   const [showInviteForm, setShowInviteForm] = useState(false)
   const [showPlanForm, setShowPlanForm] = useState(false)
-  const [inviteForm, setInviteForm] = useState({ label: '', reseller_plan_id: '', trial_days: 14, discount_pct: 0, max_uses: '', custom_code: '' })
+  const [inviteForm, setInviteForm] = useState(EMPTY_INVITE)
   const EMPTY_PLAN = { id: '', base_plan_id: '', custom_name: '', custom_price_monthly: '', custom_price_yearly: '' }
   const [planForm, setPlanForm] = useState(EMPTY_PLAN)
   const [profileForm, setProfileForm] = useState(null)
@@ -132,6 +133,7 @@ function ResellerContent() {
   const profile = profileData?.profile
   const referrals = profileData?.referrals || []
   const payouts = profileData?.payouts || []
+  const reversals = profileData?.reversals || []
   const plans = plansData?.plans || []
   const basePlans = plansData?.basePlans || []
   const invites = invitesData?.invites || []
@@ -206,7 +208,7 @@ function ResellerContent() {
       onSuccess: (r) => {
         qc.invalidateQueries('reseller-invites')
         setShowInviteForm(false)
-        setInviteForm({ label: '', reseller_plan_id: '', trial_days: 14, discount_pct: 0, max_uses: '', custom_code: '' })
+        setInviteForm(EMPTY_INVITE)
         navigator.clipboard.writeText(r.data.url).catch(() => {})
         toast.success(t('inviteCreated'))
       },
@@ -430,7 +432,7 @@ function ResellerContent() {
                           </div>
                           <CopyField value={url} />
                           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                            {invite.trial_days > 0 && <span>{t('trialDays', { n: invite.trial_days })}</span>}
+                            {invite.trial_days > 0 && invite.reseller_plan && <span>{t('trialDays', { n: invite.trial_days })}</span>}
                             {invite.discount_pct > 0 && <span>{t('discount', { n: invite.discount_pct })}</span>}
                             <span className="tabular">{t('uses', { n: `${invite.use_count}${invite.max_uses ? `/${invite.max_uses}` : ''}` })}</span>
                             {invite.reseller_plan && <span>{t('planName', { name: invite.reseller_plan.custom_name || invite.reseller_plan.base_plan?.name })}</span>}
@@ -527,7 +529,7 @@ function ResellerContent() {
                 <div aria-hidden="true" className="pointer-events-none absolute -end-10 -top-10 h-32 w-32 rounded-full bg-brand-green/25 blur-2xl" />
                 <p className="relative text-[13px] text-deep-muted">{t('nextPayout')}</p>
                 <p className="relative mt-1 text-3xl font-bold text-deep-ink tabular">{money(profile?.balance_pending)}</p>
-                <p className="relative mt-1 text-xs text-deep-muted">{t('paidNextCycle', { schedule: scheduleLabel(profile?.payout_schedule) })}</p>
+                <p className="relative mt-1 text-xs text-deep-muted">{Number(profile?.balance_pending) < 0 ? t('balanceNegative') : t('paidNextCycle', { schedule: scheduleLabel(profile?.payout_schedule) })}</p>
                 <div className="relative mt-3">
                   {openPayoutRequest ? (
                     <Badge tone="warning" size="sm" dot>{t('payoutRequestPending')}</Badge>
@@ -540,6 +542,24 @@ function ResellerContent() {
               <StatCard label={t('statPaid')} value={money(profile?.balance_paid)} icon={CheckIcon} />
               <StatCard label={t('statTotal')} value={money(profile?.balance_total)} icon={CurrencyDollarIcon} />
             </div>
+            {reversals.length > 0 && (
+              <Card padding="none">
+                <CardHeader title={t('reversalsTitle')} subtitle={t('reversalsSub')} divider />
+                <Table minWidth={520} caption={t('reversalsTitle')}>
+                  <THead><TR><TH>{t('th_date')}</TH><TH>{t('th_client')}</TH><TH>{t('th_reason')}</TH><TH align="end">{t('th_amount')}</TH></TR></THead>
+                  <TBody>
+                    {reversals.map(r => (
+                      <TR key={r.id}>
+                        <TD className="text-sm text-muted">{fmtDate(r.created_at)}</TD>
+                        <TD className="text-sm text-ink">{r.referred_user?.name || r.referred_user?.email || '—'}</TD>
+                        <TD className="text-sm text-muted">{t(r.source === 'dispute' ? 'reasonDispute' : 'reasonRefund')}</TD>
+                        <TD align="end" className="font-semibold text-danger tabular"><span dir="ltr">{money(r.amount)}</span></TD>
+                      </TR>
+                    ))}
+                  </TBody>
+                </Table>
+              </Card>
+            )}
             <Card padding="none">
               <CardHeader title={t('payoutLog')} subtitle={t('schedule', { schedule: scheduleLabel(profile?.payout_schedule) })} divider />
               {payouts.length === 0 ? (
@@ -690,7 +710,7 @@ function ResellerContent() {
       <Modal open={showInviteForm} onClose={() => setShowInviteForm(false)} size="lg" icon={LinkIcon} title={t('inviteFormTitle')}
         description={t('inviteFormDesc')}
         footer={<><Button variant="secondary" onClick={() => setShowInviteForm(false)}>{t('cancel')}</Button>
-          <Button icon={LinkIcon} loading={createInviteMut.isLoading} onClick={() => createInviteMut.mutate({ ...inviteForm, max_uses: inviteForm.max_uses ? parseInt(inviteForm.max_uses) : null })}>{t('createAndCopy')}</Button></>}>
+          <Button icon={LinkIcon} loading={createInviteMut.isLoading} onClick={() => createInviteMut.mutate({ ...inviteForm, trial_days: inviteForm.reseller_plan_id ? inviteForm.trial_days : 0, max_uses: inviteForm.max_uses ? parseInt(inviteForm.max_uses) : null })}>{t('createAndCopy')}</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('internalLabel')}>
             <Input value={inviteForm.label} onChange={e => setInviteForm(f => ({ ...f, label: e.target.value }))} placeholder={t('internalLabelPh')} />
@@ -702,8 +722,8 @@ function ResellerContent() {
             <Select value={inviteForm.reseller_plan_id} onChange={e => setInviteForm(f => ({ ...f, reseller_plan_id: e.target.value }))}
               options={[{ value: '', label: t('anyPlan') }, ...plans.filter(p => p.is_active !== false).map(p => ({ value: p.id, label: t('planOption', { name: p.custom_name || p.base_plan?.name, price: money(p.custom_price_monthly) }) }))]} />
           </Field>
-          <Field label={t('trialDaysLabel')}>
-            <Input type="number" min={0} max={MAX_INVITE_TRIAL_DAYS} dir="ltr" value={inviteForm.trial_days} onChange={e => setInviteForm(f => ({ ...f, trial_days: Math.min(Math.max(parseInt(e.target.value) || 0, 0), MAX_INVITE_TRIAL_DAYS) }))} />
+          <Field label={t('trialDaysLabel')} hint={inviteForm.reseller_plan_id ? undefined : t('trialNeedsPlan')}>
+            <Input type="number" min={0} max={MAX_INVITE_TRIAL_DAYS} dir="ltr" disabled={!inviteForm.reseller_plan_id} value={inviteForm.reseller_plan_id ? inviteForm.trial_days : 0} onChange={e => setInviteForm(f => ({ ...f, trial_days: Math.min(Math.max(parseInt(e.target.value) || 0, 0), MAX_INVITE_TRIAL_DAYS) }))} />
           </Field>
           <Field label={t('discountLabel')}>
             <Input type="number" min={0} max={100} dir="ltr" value={inviteForm.discount_pct} onChange={e => setInviteForm(f => ({ ...f, discount_pct: parseFloat(e.target.value) || 0 }))} />

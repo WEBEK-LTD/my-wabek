@@ -2,9 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { randomCode } from '@/lib/security'
+import { MAX_INVITE_TRIAL_DAYS } from '@/lib/reseller-invites'
 import { v4 as uuidv4 } from 'uuid'
-
-const MAX_TRIAL_DAYS = 30
 
 function generateCode(name: string): string {
   const prefix = name.slice(0, 4).toUpperCase().replace(/[^A-Z]/g, 'X').padEnd(4, 'X')
@@ -36,9 +35,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const trial = parseInt(String(trial_days ?? 0), 10)
-    if (!Number.isFinite(trial) || trial < 0 || trial > MAX_TRIAL_DAYS) {
-      return res.status(400).json({ error: `trial_days must be between 0 and ${MAX_TRIAL_DAYS}`, code: 'invalid_trial_days', max: MAX_TRIAL_DAYS })
+    if (!Number.isFinite(trial) || trial < 0 || trial > MAX_INVITE_TRIAL_DAYS) {
+      return res.status(400).json({ error: `trial_days must be between 0 and ${MAX_INVITE_TRIAL_DAYS}`, code: 'invalid_trial_days', max: MAX_INVITE_TRIAL_DAYS })
     }
+    // A trial opens one plan: the client has not chosen any at sign-up.
+    if (trial > 0 && !reseller_plan_id) return res.status(400).json({ error: 'Choose the plan of the free trial', code: 'trial_needs_plan' })
     const discount = parseFloat(String(discount_pct ?? 0))
     if (!Number.isFinite(discount) || discount < 0 || discount > 100) return res.status(400).json({ error: 'Invalid discount', code: 'invalid_discount' })
     const maxUses = max_uses === undefined || max_uses === null || max_uses === '' ? null : parseInt(String(max_uses), 10)

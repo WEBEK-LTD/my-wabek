@@ -28,14 +28,18 @@ const PROVIDERS = {
 
 /**
  * OAuth buttons — plain links to /api/auth/oauth/<provider> (server-side
- * redirect). `redirect` (a same-site path) is where to land after sign-in.
+ * redirect). `redirect` (a same-site path) is where to land after sign-in,
+ * `invite` a reseller invitation code for a new account.
  * Side by side from `sm` up; stacked with the full label on narrow phones.
  */
-export function OAuthButtons({ providers, redirect }: { providers: (keyof typeof PROVIDERS)[]; redirect?: string }) {
+export function OAuthButtons({ providers, redirect, invite }: { providers: (keyof typeof PROVIDERS)[]; redirect?: string; invite?: string }) {
   const { t } = useT(messages)
   const [pending, setPending] = useState<string | null>(null)
   const compact = providers.length > 1
-  const query = redirect && redirect !== '/dashboard' ? `?redirect=${encodeURIComponent(redirect)}` : ''
+  const query = new URLSearchParams({
+    ...(redirect && redirect !== '/dashboard' ? { redirect } : {}),
+    ...(invite ? { invite } : {}),
+  }).toString()
   return (
     <div className={cn('grid gap-2.5', providers.length === 2 && 'sm:grid-cols-2', providers.length === 3 && 'sm:grid-cols-3')}>
       {providers.map(p => {
@@ -43,7 +47,7 @@ export function OAuthButtons({ providers, redirect }: { providers: (keyof typeof
         return (
           <a
             key={p}
-            href={`/api/auth/oauth/${p}${query}`}
+            href={`/api/auth/oauth/${p}${query ? `?${query}` : ''}`}
             onClick={() => setPending(p)}
             aria-busy={pending === p || undefined}
             aria-label={compact ? t(label) : undefined}
