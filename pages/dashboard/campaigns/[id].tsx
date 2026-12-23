@@ -56,7 +56,7 @@ export default function CampaignDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [confirmStop, setConfirmStop] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const { canWrite, roleLabel } = useTeamRole()
+  const { canWrite } = useTeamRole()
   const canManage = canWrite('campaigns')
   // Latest list request wins (filter / search / polling can overlap).
   const listSeq = useRef(0)
@@ -270,7 +270,7 @@ export default function CampaignDetailPage() {
 
         {!canManage && (
           <Notice tone="info" icon={LockClosedIcon}>
-            {t('role_note', { role: roleLabel })}
+            {t('role_note')}
           </Notice>
         )}
         {loadError && <Notice tone="warning">{t('stale_note', { error: friendlyError(loadError) })}</Notice>}

@@ -39,7 +39,7 @@ export default function CampaignsPage() {
   const [search, setSearch] = useState('')
   const [toDelete, setToDelete] = useState<CampaignRowData | null>(null)
   const [toStop, setToStop] = useState<CampaignRowData | null>(null)
-  const { canWrite, roleLabel } = useTeamRole()
+  const { canWrite } = useTeamRole()
   const canManage = canWrite('campaigns')
 
   // /dashboard/campaigns?new=1 opens the builder directly
@@ -124,7 +124,7 @@ export default function CampaignsPage() {
         />
 
         {!canManage && (
-          <Notice tone="info" icon={LockClosedIcon} title={t('role_title', { role: roleLabel })}>
+          <Notice tone="info" icon={LockClosedIcon} title={t('role_title')}>
             {t('role_body')}
           </Notice>
         )}

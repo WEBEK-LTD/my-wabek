@@ -1,15 +1,9 @@
 // Shared words for the campaigns, contacts, automation, integrations and
-// analytics pages (statuses, team roles, API error messages, generic actions).
+// analytics pages (statuses, API error messages, generic actions).
 import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
-    // Team roles
-    role_viewer: 'Viewer',
-    role_agent: 'Support agent',
-    role_admin: 'Admin',
-    role_owner: 'Owner',
-
     // Campaign statuses
     cs_draft: 'Draft',
     cs_scheduled: 'Scheduled',
@@ -110,11 +104,6 @@ export default defineMessages({
     start_plan_limit: 'Your plan’s monthly message limit was reached, so the campaign was paused at {offset} of {total}. Upgrade your plan (or wait for next month), then resume it.',
   },
   ar: {
-    role_viewer: 'مشاهد',
-    role_agent: 'موظف دعم',
-    role_admin: 'مسؤول',
-    role_owner: 'المالك',
-
     cs_draft: 'مسودة',
     cs_scheduled: 'مجدولة',
     cs_running: 'قيد الإرسال',
@@ -210,11 +199,6 @@ export default defineMessages({
     start_plan_limit: 'تم الوصول إلى الحد الشهري للرسائل في باقتك، لذا أُوقفت الحملة مؤقتًا عند {offset} من {total}. رقِّ باقتك (أو انتظر الشهر القادم) ثم استأنفها.',
   },
   fr: {
-    role_viewer: 'Lecteur',
-    role_agent: 'Agent support',
-    role_admin: 'Administrateur',
-    role_owner: 'Propriétaire',
-
     cs_draft: 'Brouillon',
     cs_scheduled: 'Programmée',
     cs_running: 'En cours d’envoi',
@@ -310,11 +294,6 @@ export default defineMessages({
     start_plan_limit: 'La limite mensuelle de messages de votre forfait est atteinte : la campagne a été mise en pause à {offset} sur {total}. Passez à un forfait supérieur (ou attendez le mois prochain), puis reprenez-la.',
   },
   tr: {
-    role_viewer: 'İzleyici',
-    role_agent: 'Destek temsilcisi',
-    role_admin: 'Yönetici',
-    role_owner: 'Sahip',
-
     cs_draft: 'Taslak',
     cs_scheduled: 'Zamanlandı',
     cs_running: 'Gönderiliyor',

@@ -2,7 +2,8 @@
 import { useAuthStore } from '@/lib/store'
 import type { Tone } from '@/components/ui'
 import { getStoredLang } from '@/lib/i18n'
-import { localeFor, translate, useT } from '@/lib/i18n-local'
+import { localeFor, translate } from '@/lib/i18n-local'
+import { usePermissions } from '@/components/layout/usePermissions'
 import common from '@/locales/dashboard/common-a'
 
 /* ── Numbers ──────────────────────────────────────────────── */
@@ -40,21 +41,14 @@ const fmtN = (n: unknown) => {
 export type TeamArea = 'campaigns' | 'contacts' | 'integrations'
 
 /**
- * Mirrors the server rule in lib/auth.ts (memberCan): owners and team admins
- * may write everywhere, agents only in contacts / inbox, viewers nowhere.
- * Used to hide write actions up front; the API still enforces it (403
- * `member_forbidden`), which friendlyError() explains.
+ * The person's own level per section decides, not the role name: a member with
+ * the Marketing preset is stored as an agent and may edit campaigns. Used to
+ * hide write actions up front; the API enforces the same rule (lib/auth.ts
+ * memberCan, 403 `member_forbidden`), which friendlyError() explains.
  */
 export function useTeamRole() {
-  const role = useAuthStore(s => s.user?.member_role) || null
-  const { t } = useT(common)
-  const canWrite = (area: TeamArea) => {
-    if (!role || role === 'admin') return true
-    if (role === 'agent') return area === 'contacts'
-    return false
-  }
-  const roleLabel = role === 'viewer' ? t('role_viewer') : role === 'agent' ? t('role_agent') : role === 'admin' ? t('role_admin') : t('role_owner')
-  return { role, canWrite, roleLabel }
+  const { me, can } = usePermissions()
+  return { role: me?.member_role || null, canWrite: (area: TeamArea) => can(area, 'edit') }
 }
 
 /* ── API errors → the UI language ─────────────────────────── */
