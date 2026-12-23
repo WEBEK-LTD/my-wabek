@@ -1,9 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireCron } from '@/lib/security'
-import { runJourneyCron } from '@/lib/journeys/runtime'
+import { runJourneyCron } from '@/lib/journeys/runner'
+
+export const config = { maxDuration: 26 }
 
 // POST /api/journeys/cron — every minute from netlify/functions/journeys-runner.mts.
-// Due journey steps, waiting enrolments (goals, polled events), polled entry triggers.
+// Due journey steps, contacts who enter a journey, waiting contacts whose goal or event happened.
 // Auth: x-cron-secret header.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })

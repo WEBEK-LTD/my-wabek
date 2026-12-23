@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { v1JourneysAuth, cleanPhone } from '@/lib/journeys/api-v1'
 import { fireJourneyEvent, loadContact } from '@/lib/journeys/runtime'
-import { isUuid } from '@/lib/journeys/server'
+import { isUuid, sendError } from '@/lib/journeys/server'
 
 /**
  * POST /api/v1/journeys/events
@@ -27,8 +27,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (typeof v === 'string') data[k] = v.slice(0, 500)
     else if (typeof v === 'number' || typeof v === 'boolean') data[k] = v
   }
-  const contact = await loadContact(ctx.db, ctx.userId, { contactId, phone: phone || null })
-  if (!contact) return res.status(404).json({ error: 'No contact with this phone or id', code: 'contact_not_found' })
-  const r = await fireJourneyEvent(ctx.userId, { type: 'api_event', name: event, data }, { contactId: contact.id, phone: contact.phone })
-  return res.status(202).json({ ok: true, contact_id: contact.id, enrolled: r.enrolled, moved: r.moved })
+  try {
+    const contact = await loadContact(ctx.db, ctx.userId, { contactId, phone: phone || null })
+    if (!contact) return res.status(404).json({ error: 'No contact with this phone or id', code: 'contact_not_found' })
+    const r = await fireJourneyEvent(ctx.userId, { type: 'api_event', name: event, data }, { contactId: contact.id, phone: contact.phone })
+    return res.status(202).json({ ok: true, contact_id: contact.id, enrolled: r.enrolled, moved: r.moved })
+  } catch (e) { return sendError(res, e) }
 }

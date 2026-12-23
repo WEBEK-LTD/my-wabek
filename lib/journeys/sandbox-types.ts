@@ -28,6 +28,13 @@ export const DEFAULT_SIM_CONTACT: SimContact = {
   name: '', phone: '', email: '', tags: [], lifecycle_stage: 'lead', lead_score: 0, fields: {}, segments: [], opted_out: false,
 }
 
+// The contact's tags ("vip, new") and custom fields ("city=Riyadh, plan=gold") as text.
+export const formatTags = (tags: string[]) => tags.join(', ')
+export const parseTags = (text: string) => text.split(/[,،]/).map(x => x.trim()).filter(Boolean)
+export const formatFields = (fields: Record<string, string>) => Object.entries(fields).map(([k, v]) => (v ? `${k}=${v}` : k)).join(', ')
+export const parseFields = (text: string): Record<string, string> => Object.fromEntries(
+  text.split(/[,،]/).map(p => { const at = p.indexOf('='); return at < 0 ? [p.trim(), ''] : [p.slice(0, at).trim(), p.slice(at + 1).trim()] }).filter(p => p[0]))
+
 export interface SimMessage {
   dir: 'in' | 'out' | 'system'
   text: string
@@ -35,7 +42,7 @@ export interface SimMessage {
   nodeId?: string | null
   /** out: whatsapp · template · products · email · sms · instagram; system: what would have happened. */
   channel?: string
-  /** system messages: a code for the UI (task, deal, webhook, handoff, flow, tag, field, lifecycle, sequence, skipped, deferred). */
+  /** system messages: a code for the UI (task, deal, webhook, handoff, flow, tag, field, lifecycle, sequence, skipped, failed, deferred). */
   code?: string
   detail?: Record<string, unknown>
 }
@@ -72,6 +79,8 @@ export interface SimOptions {
   rules?: SendRules | null
   /** Names for product ids (products step). */
   products?: Record<string, string>
+  /** false: the account sends from a QR number and has no official one, so template steps fail. */
+  templates?: boolean
   /** Journeys: values the trigger provides (order total, form fields…). */
   triggerVars?: Record<string, unknown>
 }

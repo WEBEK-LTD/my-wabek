@@ -10,9 +10,9 @@ function cronSecret(): string | null {
   return createHmac('sha256', jwt).update('wabek-cron-v1').digest('hex')
 }
 
-// Runs every minute: CRM journeys: due steps, waiting
-// enrolments (goals, polled events) and polled entry triggers —
-// /api/journeys/cron (lib/journeys/runtime.ts).
+// Runs every minute: CRM journeys: due steps, contacts who enter,
+// waiting contacts whose goal or event happened —
+// /api/journeys/cron (lib/journeys/runner.ts).
 // Auth: `x-cron-secret` header only (never a query string).
 export default async () => {
   const baseUrl = process.env.URL || process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'

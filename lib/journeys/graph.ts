@@ -114,9 +114,10 @@ function hasLoopWithoutWait(g: JGraph): string | null {
  *   errors: no_trigger, many_triggers, unknown_type, config (per node: <code>),
  *           bad_handle, duplicate_output, loop_without_wait, trigger_has_input, empty
  *   warnings: unreachable, open_output (a branch output with no next step ends the journey there),
- *             adapter (node implemented by another area, skipped until it is connected)
+ *             adapter (node implemented by another area, skipped until it is connected),
+ *             template_needs_official (WhatsApp template on a QR number, `templates: false`: the step will fail)
  */
-export function validateGraph(g: JGraph, opts: { availableAdapters?: ReadonlySet<string> } = {}): GraphCheck {
+export function validateGraph(g: JGraph, opts: { availableAdapters?: ReadonlySet<string>; templates?: boolean } = {}): GraphCheck {
   const errors: GraphIssue[] = []
   const warnings: GraphIssue[] = []
   if (!g.nodes.length) return { errors: [{ code: 'empty' }], warnings }
@@ -129,6 +130,7 @@ export function validateGraph(g: JGraph, opts: { availableAdapters?: ReadonlySet
     if (!def) { errors.push({ code: 'unknown_type', nodeId: nd.id }); continue }
     for (const c of def.validate(nd.config)) errors.push({ code: c, nodeId: nd.id })
     if (def.adapter && opts.availableAdapters && !opts.availableAdapters.has(def.adapter)) warnings.push({ code: 'adapter', nodeId: nd.id })
+    if (nd.type === 'act.wa_template' && opts.templates === false) warnings.push({ code: 'template_needs_official', nodeId: nd.id })
     const outs = def.outputs(nd.config)
     const used = new Set<string>()
     for (const e of g.edges.filter(x => x.source === nd.id)) {

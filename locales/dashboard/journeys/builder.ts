@@ -58,7 +58,7 @@ export default defineMessages({
     enrol_refused_reentry: 'This contact is already in the journey (or already went through it).', enrol_refused_cooldown: 'This contact went through it recently.',
     enrol_refused_opted_out: 'This contact opted out.', enrol_refused_max_enrolments: 'The journey reached its maximum number of contacts.', enrol_refused_max_active: 'The journey has its maximum of contacts in progress.',
     enrol_refused_month_cap: 'Your plan’s monthly enrolments are used up.', enrol_refused_plan: 'Your plan does not include journeys.', enrol_refused_inactive: 'The journey is not live.',
-    enrol_refused_no_contact: 'This contact has no phone number.', enrol_refused_no_version: 'Publish the journey first.', enrol_refused_not_found: 'Contact not found.',
+    enrol_refused_no_version: 'Publish the journey first.', enrol_refused_not_found: 'Contact not found.',
   },
   ar: {
     page_title: 'رحلات العملاء', title: 'رحلات العملاء',
@@ -116,7 +116,7 @@ export default defineMessages({
     enrol_refused_reentry: 'هذا العميل موجود في الرحلة بالفعل (أو مرّ بها من قبل).', enrol_refused_cooldown: 'مرّ هذا العميل بالرحلة مؤخرًا.',
     enrol_refused_opted_out: 'ألغى هذا العميل الاشتراك.', enrol_refused_max_enrolments: 'بلغت الرحلة الحد الأقصى للعملاء.', enrol_refused_max_active: 'بلغت الرحلة الحد الأقصى للعملاء قيد التنفيذ.',
     enrol_refused_month_cap: 'استُنفدت التسجيلات الشهرية في باقتك.', enrol_refused_plan: 'باقتك لا تتضمن الرحلات.', enrol_refused_inactive: 'الرحلة لا تعمل.',
-    enrol_refused_no_contact: 'لا يوجد رقم هاتف لهذا العميل.', enrol_refused_no_version: 'انشر الرحلة أولًا.', enrol_refused_not_found: 'لم يتم العثور على العميل.',
+    enrol_refused_no_version: 'انشر الرحلة أولًا.', enrol_refused_not_found: 'لم يتم العثور على العميل.',
   },
   fr: {
     page_title: 'Parcours', title: 'Parcours clients',
@@ -174,7 +174,7 @@ export default defineMessages({
     enrol_refused_reentry: 'Ce contact est déjà dans le parcours (ou l’a déjà fait).', enrol_refused_cooldown: 'Ce contact l’a fait récemment.',
     enrol_refused_opted_out: 'Ce contact est désinscrit.', enrol_refused_max_enrolments: 'Le parcours a atteint son maximum de contacts.', enrol_refused_max_active: 'Le parcours a atteint son maximum de contacts en cours.',
     enrol_refused_month_cap: 'Les inscriptions mensuelles de votre offre sont épuisées.', enrol_refused_plan: 'Votre offre n’inclut pas les parcours.', enrol_refused_inactive: 'Le parcours n’est pas en ligne.',
-    enrol_refused_no_contact: 'Ce contact n’a pas de numéro.', enrol_refused_no_version: 'Publiez d’abord le parcours.', enrol_refused_not_found: 'Contact introuvable.',
+    enrol_refused_no_version: 'Publiez d’abord le parcours.', enrol_refused_not_found: 'Contact introuvable.',
   },
   tr: {
     page_title: 'Yolculuklar', title: 'Müşteri yolculukları',
@@ -232,6 +232,6 @@ export default defineMessages({
     enrol_refused_reentry: 'Bu kişi zaten yolculukta (veya daha önce geçti).', enrol_refused_cooldown: 'Bu kişi yakın zamanda geçti.',
     enrol_refused_opted_out: 'Bu kişi abonelikten çıktı.', enrol_refused_max_enrolments: 'Yolculuk en fazla kişi sayısına ulaştı.', enrol_refused_max_active: 'Yolculukta devam eden kişi sınırı doldu.',
     enrol_refused_month_cap: 'Paketinizin aylık kayıt hakkı doldu.', enrol_refused_plan: 'Paketiniz yolculukları içermiyor.', enrol_refused_inactive: 'Yolculuk yayında değil.',
-    enrol_refused_no_contact: 'Bu kişinin telefon numarası yok.', enrol_refused_no_version: 'Önce yolculuğu yayınlayın.', enrol_refused_not_found: 'Kişi bulunamadı.',
+    enrol_refused_no_version: 'Önce yolculuğu yayınlayın.', enrol_refused_not_found: 'Kişi bulunamadı.',
   },
 })

@@ -10,9 +10,9 @@ import {
   ArrowPathIcon, BoltIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ForwardIcon, PaperAirplaneIcon, PlayIcon, PlusIcon,
   TrashIcon, XCircleIcon, BookmarkIcon, UserCircleIcon, ListBulletIcon, VariableIcon, ClipboardDocumentCheckIcon, InformationCircleIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, buttonClasses, Dropdown, EmptyState, Field, Input, Modal, Select, Skeleton, Spinner, Switch, Tabs, cn } from '@/components/ui'
+import { Badge, Button, buttonClasses, Dropdown, EmptyState, Field, Input, Modal, ParsedInput, Select, Skeleton, Spinner, Switch, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
-import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimResult, type SimStep } from '@/lib/journeys/sandbox-types'
+import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, formatFields, formatTags, parseFields, parseTags, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimResult, type SimStep } from '@/lib/journeys/sandbox-types'
 import messages from '@/locales/dashboard/journeys/sandbox'
 import nodeMsgs from '@/locales/dashboard/journeys/nodes'
 import { typeLabel } from '../nodeMeta'
@@ -21,8 +21,6 @@ import { useJourneyError } from '../Gate'
 export interface SandboxTarget { type: 'journey' | 'automation' | 'chatbot'; id: string; name?: string }
 interface RunResponse { result: SimResult; checks: Array<{ assertion: Assertion; passed: boolean; actual?: string }>; passed: boolean; nodes: Array<{ id: string; type: string; label: string }> }
 interface TestCase { id: string; name: string; contact: SimContact; script: ScriptStep[]; assertions: Assertion[]; last_run_at: string | null; last_passed: boolean | null }
-
-
 
 export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocusNode, segments = [] }: {
   target: SandboxTarget
@@ -129,7 +127,7 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
           m.dir === 'system' ? (
             <div key={i} className="flex justify-center">
               <span className="max-w-[90%] rounded-lg bg-[#FFF5C4] px-2.5 py-1 text-center text-2xs text-[#54656F] shadow-sm dark:bg-[#2A3A1E] dark:text-[#D9E8B8]" dir="auto">
-                {`sys_${m.code}` in messages.en ? t(`sys_${m.code}` as 'sys_task', { v: m.code === 'deferred' || m.code === 'skipped' ? reasonText(m.text) : m.text }) : m.text}
+                {`sys_${m.code}` in messages.en ? t(`sys_${m.code}` as 'sys_task', { v: m.code === 'deferred' || m.code === 'skipped' || m.code === 'failed' ? reasonText(m.text) : m.text }) : m.text}
               </span>
             </div>
           ) : (
@@ -278,10 +276,9 @@ export function SandboxRunner({ target, layout = 'wide', canSave = true, onFocus
         <Field label={t('c_lifecycle')}><Select value={contact.lifecycle_stage} onChange={e => setContact({ ...contact, lifecycle_stage: e.target.value })}
           options={['lead', 'qualified', 'customer', 'repeat', 'vip', 'at_risk'].map(s => ({ value: s, label: tn(`lc_${s}` as 'lc_lead') }))} /></Field>
       </div>
-      <Field label={t('c_tags')} hint={t('c_tags_hint')}><Input value={contact.tags.join(', ')} dir="auto" onChange={e => setContact({ ...contact, tags: e.target.value.split(/[,،]/).map(x => x.trim()).filter(Boolean) })} /></Field>
+      <Field label={t('c_tags')} hint={t('c_tags_hint')}><ParsedInput value={contact.tags} format={formatTags} parse={parseTags} dir="auto" onChange={tags => setContact({ ...contact, tags })} /></Field>
       <Field label={t('c_fields')} hint={t('c_fields_hint')}>
-        <Input value={Object.entries(contact.fields).map(([k, v]) => `${k}=${v}`).join(', ')} dir="ltr"
-          onChange={e => setContact({ ...contact, fields: Object.fromEntries(e.target.value.split(',').map(p => p.split('=').map(x => x.trim())).filter(p => p[0]).map(([k, ...v]) => [k, v.join('=')])) })} />
+        <ParsedInput value={contact.fields} format={formatFields} parse={parseFields} dir="ltr" onChange={fields => setContact({ ...contact, fields })} />
       </Field>
       {segments.length > 0 && (
         <Field label={t('c_segments')}>

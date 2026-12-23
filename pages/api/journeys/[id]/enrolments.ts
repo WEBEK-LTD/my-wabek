@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireJourneys, sendError, isUuid, check } from '@/lib/journeys/server'
 import { getJourney } from '@/lib/journeys/store'
-import { enrolContact, loadContact, type JourneyRow } from '@/lib/journeys/runtime'
+import { enrolMany, processEnrolment, type JourneyRow } from '@/lib/journeys/runtime'
 
 /**
  * GET    /api/journeys/:id/enrolments?status=&enrolment=   recent enrolments (or one enrolment's step trace)
@@ -40,14 +40,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const ids = Array.isArray((req.body || {}).contact_ids) ? ((req.body.contact_ids as unknown[]).filter(isUuid) as string[]).slice(0, 100) : []
       if (!ids.length) return res.status(400).json({ error: 'Pick at least one contact', code: 'invalid_fields', fields: ['contact_ids'] })
       if (j.status !== 'active') return res.status(409).json({ error: 'Publish and start the journey first', code: 'not_active' })
+      // A few start right away, as far as the time goes; the runner takes the first step of the others.
+      const later = ids.length > 10
+      const rows = await enrolMany(db, j as unknown as JourneyRow, ids.map(contact_id => ({ contact_id })), { source: 'manual', later })
       const out: Record<string, number> = { enrolled: 0 }
-      for (const cid of ids) {
-        const c = await loadContact(db, userId, { contactId: cid })
-        if (!c) { out.not_found = (out.not_found || 0) + 1; continue }
-        const r = await enrolContact(db, j as unknown as JourneyRow, c, { source: 'manual', run: ids.length <= 10 })
-        if (r.ok) out.enrolled++
-        else out[r.reason] = (out[r.reason] || 0) + 1
+      for (const r of rows) {
+        const k = r.id ? 'enrolled' : r.result === 'no_contact' ? 'not_found' : r.result
+        out[k] = (out[k] || 0) + 1
       }
+      const until = Date.now() + 5000
+      for (const r of rows) if (r.id && !later && Date.now() < until) await processEnrolment(db, r.id, { kind: 'start' }, until)
       return res.status(200).json(out)
     }
     if (req.method === 'DELETE') {

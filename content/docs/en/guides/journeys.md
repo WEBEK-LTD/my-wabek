@@ -44,11 +44,11 @@ The draft saves itself a moment after each change. Steps that need fixing are ou
 
 | Step | Starts when |
 |---|---|
-| Enters a segment | A contact matches one of your segments (Contacts → Segments). Optionally include contacts who already match when you publish |
+| Enters a segment | A contact matches one of your segments (Contacts → Segments). Contacts who already match when you publish do not enter, unless you turn on *Also enrol contacts who already match*. Whoever leaves the segment and comes back may enter again (see re-entry below) |
 | Submits a form | A landing-page form (or any form) is sent. Form answers are available as `{{trigger.<field>}}` |
 | Deal reaches a stage | A deal linked to a contact is created in, or moved to, a pipeline stage |
-| Order paid | A commerce order is paid (optionally above a minimum total) |
-| Tag added | A contact gets a tag |
+| Order paid | An order is paid: Commerce, cash on delivery or a connected store (optionally above a minimum total). The same store order counts once |
+| Tag added | A contact gets a tag, whoever adds it: your team, a bot, the API or an import |
 | Date (birthday…) | A date custom field (format `YYYY-MM-DD`) matches today, every year or once, with an offset in days |
 | API event | Your system calls `POST /api/v1/journeys/events` with this event name — see [Journeys API](/docs/api/journeys) |
 | Added by hand | You enrol contacts from the journey or through the API |
@@ -59,7 +59,7 @@ The draft saves itself a moment after each change. Steps that need fixing are ou
 |---|---|
 | Wait | A fixed time: minutes, hours or days (up to 365 days) |
 | Wait for a time window | Until the next moment inside chosen days and hours, in the contact's time zone (from their phone number) |
-| Wait for an event | Until the contact replies, an order is paid, a deal is won, a tag is added, a form is sent or an API event arrives — or until the timeout. **Happened** and **Timed out** are two separate paths |
+| Wait for an event | Until the contact replies, an order is paid, a deal is won, a tag is added, a form is sent or an API event arrives — or until the timeout. **Happened** and **Timed out** are two separate paths; an event in the last minute still counts as **Happened** |
 
 ### Branches
 
@@ -75,9 +75,11 @@ The draft saves itself a moment after each change. Steps that need fixing are ou
 | Step | Notes |
 |---|---|
 | WhatsApp message | Free text with placeholders. On the WhatsApp Cloud API, free text is only delivered inside the 24-hour window |
-| WhatsApp template | An approved template with body variables — use it for messages outside the 24-hour window |
+| WhatsApp template | An approved template with body variables — use it for messages outside the 24-hour window. A number linked by QR code sends the template's text, if your account also has a WhatsApp Cloud API number to read it from; otherwise the step fails, and the publish dialog warns you |
 | Send products | Up to 10 products from your catalog (Commerce → Products), with image, price and link |
 | Email, SMS, Instagram | Run once those channels are connected to your account. Until then the step is skipped and logged. Instagram accepts automatic messages only within 24 hours of the customer's last message; after that the step fails and the journey continues |
+
+Contacts without a phone number (from Instagram, Messenger, Telegram or email) can be in a journey too. WhatsApp and SMS steps are skipped for them, with the reason in the trace.
 
 Placeholders: `{{name}}`, `{{phone}}`, `{{email}}`, any custom field such as `{{city}}`, trigger values such as `{{trigger.order_total}}`, and `{{last_reply}}`.
 
@@ -96,12 +98,13 @@ A **Goal** (order paid, deal won, contact replied, has a tag, lifecycle stage, f
 Click **Publish**. Publishing is blocked while a step needs fixing; the dialog lists each problem and jumps to the step. Every publish creates a new **version**:
 
 - New contacts enter the latest version.
+- Publishing never messages old contacts by surprise. Choosing another segment, tag or date field makes the start step begin anew; contacts who already match enter only if you ask for them.
 - Contacts already in the journey finish on the version they started — editing never breaks a running enrolment.
-- **Pause** keeps contacts where they are (replies are not claimed while paused); **Resume** continues. **Archive** stops everyone and keeps the history.
+- **Pause** keeps contacts where they are (replies are not claimed while paused); **Resume** continues with the time that was left. A wait that ended during the pause goes on right away, but messages keep to the journey's time window. Contacts who enter the segment during a pause do not start later. **Archive** stops everyone and keeps the history.
 
 ## 5. Limits, re-entry and sending rules
 
-**Settings → This journey**: whether a contact can go through the journey again (never, after finishing, or even while still in it), days before re-entry, a maximum number of contacts in total and at the same time, a per-journey daily message cap, and whether to skip opted-out contacts.
+**Settings → This journey**: whether a contact can go through the journey again (never, after finishing, or even while still in it), days before re-entry, a maximum number of contacts in total and at the same time, a per-journey daily message cap, and whether to skip opted-out contacts. Contacts who find no room because of a maximum enter as soon as there is room.
 
 **Settings → All journeys**: messages per contact per day and per week across all journeys, quiet hours and Ramadan windows (your **Send rules** in the contact's time zone), the monthly messaging budget (paid template messages are skipped once it is reached), and the number to send from. A message that would break a cap or quiet hours waits until it is allowed.
 

@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireJourneys, sendError, isUuid } from '@/lib/journeys/server'
 import { publishJourney } from '@/lib/journeys/store'
 
+export const config = { maxDuration: 26 }
+
 /** POST /api/journeys/:id/publish { note? } — the draft becomes version n+1; running enrolments stay on theirs. */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'Method not allowed' }) }
