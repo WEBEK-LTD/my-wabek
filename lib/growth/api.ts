@@ -5,7 +5,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
 import { requireGrowthFeature, type GrowthFeature, type GrowthPlan } from './plan'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { typedPhone } from '@/lib/country-code'
+import { accountCountryCode, typedPhone } from '@/lib/country-code'
+import { normalizePhone, phoneProblem } from '@/lib/integrations/util'
 import { supabaseAdmin } from '@/lib/supabase'
 import { digits } from './core/loyalty-core'
 
@@ -33,6 +34,13 @@ export function dbFail(res: NextApiResponse, err: unknown, what: string) {
 export async function enteredPhone(ownerId: string, raw: unknown): Promise<string> {
   const d = digits(raw)
   return /^0[1-9]/.test(d) ? await typedPhone(supabaseAdmin(), ownerId, d) || '' : d.replace(/^00/, '')
+}
+
+/** The same for a list of numbers. */
+export async function enteredPhones(ownerId: string, raw: unknown[]): Promise<string[]> {
+  const all = raw.map(digits)
+  const cc = all.some(d => /^0[1-9]/.test(d)) ? (await accountCountryCode(supabaseAdmin(), ownerId)) || undefined : undefined
+  return all.map(d => (/^0[1-9]/.test(d) ? (phoneProblem(d, cc) ? '' : normalizePhone(d, cc) || '') : d.replace(/^00/, '')))
 }
 
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')

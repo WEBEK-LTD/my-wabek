@@ -226,6 +226,7 @@ export function emailErrorCode(error: unknown): string {
       return 'provider_rejected'
     }
     if (low === 'invalid_recipient') return 'invalid_address'
+    if (low === 'provider_timeout') return 'provider_unreachable'
     if (low === 'provider' || low === 'smtp_host_not_allowed') return 'not_configured'
     return low
   }

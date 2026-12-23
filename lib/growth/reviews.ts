@@ -121,7 +121,7 @@ export async function sendReviewRequest(row: ReviewRequestRow, settings: GrowthS
   // While it waits, sent_at keeps the first try.
   const first = row.sent_at || new Date(now).toISOString()
   const retry = !isFinalFailure(r.code && r.code !== 'send_failed' ? r.code : r.errorCode || r.error) && now - Date.parse(first) < RETRY_FOR
-  await db().from('review_requests').update(retry ? { status: 'scheduled', error, sent_at: first, send_at: new Date(now + RETRY_EVERY).toISOString() } : { status: 'failed', error })
+  await db().from('review_requests').update(retry ? { status: 'scheduled', error, sent_at: first, send_at: new Date(now + RETRY_EVERY).toISOString() } : { status: 'failed', error, sent_at: null })
     .eq('id', row.id).eq('status', 'sent')
   return { ...r, retry }
 }

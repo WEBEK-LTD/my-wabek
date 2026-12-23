@@ -31,12 +31,14 @@ Then fill in the **sender identity**: your company name and postal address. They
 
 Use **Send a test** to check that everything works before your first campaign.
 
+The provider and the sender identity are saved separately, so you can correct your address without typing the key again. When you change the provider, the webhook signing key of the old one is removed: paste the key of the new one (see [Bounces and complaints](#bounces-and-complaints)).
+
 ## 2. Write a campaign
 
 Press **New campaign**. The editor has three parts:
 
 - **Message** — subject, preview text (shown after the subject in most inboxes), an optional from name and the email language. Arabic emails are laid out right-to-left.
-- **Content** — build the email from blocks: heading, text, image, button, divider and space. Move blocks up and down; the preview on the side updates as you type. Check it at desktop and phone width, in light and dark mode.
+- **Content** — build the email from blocks: heading, text, image, button, divider and space. Move blocks up and down; the preview on the side updates as you type. Check it at desktop and phone width, in light and dark mode. `https://` is added to links when it's missing. A link that can't work and a button without a label stay as you typed them and are marked at the block; the campaign can't be sent until they are corrected.
 - **Recipients** — see below.
 
 Personalize the subject and text with `{{first_name}}`, `{{name}}` or `{{email}}`. Add a fallback for contacts without a name: `{{first_name|there}}`.
@@ -71,9 +73,17 @@ The **Audiences** tab shows how many customers are in each group.
 
 ## 4. Send or schedule
 
-The checklist on the side tells you what is missing. Press **Review & send**, then send right away or pick a date and time. Sending starts within five minutes and runs in batches. The audience is fixed when sending starts: contacts added later do not receive the campaign.
+The checklist on the side tells you what is missing. Press **Review & send**, then send right away or pick a date and time. Sending starts within five minutes and runs in batches: about 400 emails a minute through SendGrid, Mailgun or Amazon SES, about 100 through a mailbox (SMTP). The audience is fixed when sending starts: contacts added later do not receive the campaign.
 
 A scheduled campaign can be moved back to draft until it starts. A campaign that is sending can be stopped: emails already sent stay sent.
+
+### When sending stops
+
+- **Your provider is busy, has reached its limit or doesn't answer** — the campaign waits and tries again every 15 minutes. The page says why. After five days without success it stops.
+- **Your provider refuses the login, or your domain isn't verified there** — the campaign stops at once, so no recipient is used up. Correct the settings, open the campaign and press **Resume sending**: only those who have not received it yet get it.
+- **Nobody could be reached** — the campaign ends as **Failed**, with the reason next to each recipient.
+
+Whoever unsubscribes or opts out while a campaign is being sent gets nothing more from it.
 
 ## 5. Results
 
@@ -87,6 +97,8 @@ Open a sent campaign to see recipients, sent, opens, clicks, bounces and unsubsc
 Every email has an **Unsubscribe** link in the footer and the `List-Unsubscribe` header, so Gmail, Outlook and Apple Mail show their own one-click unsubscribe button. People who unsubscribe are added to the **suppression list** and never receive another campaign. WhatsApp and order messages are not affected.
 
 The suppression list also collects **hard bounces** and **spam complaints** reported by your provider (see below). You can add addresses yourself — paste up to 5,000 at once — and remove an address if the person asked to be subscribed again.
+
+Who unsubscribed by mistake can press **Subscribe again** on the same page. That isn't possible for addresses that bounced, reported spam or were added by you: the page then asks them to contact you.
 
 ## Bounces and complaints
 

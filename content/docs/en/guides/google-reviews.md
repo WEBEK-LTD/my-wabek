@@ -22,11 +22,13 @@ slug: guides/google-reviews
 
 1. Open **CRM → Google review monitoring** and click **Connect with Google**.
 2. Sign in with the Google account that **owns or manages** your business on Google, and allow WABEK to manage your business profile. WABEK uses this permission only to read reviews and to post the replies you write.
-3. Choose the location to follow. WABEK imports its existing reviews — no alert or ticket is created for reviews that were already there.
+3. Choose the location to follow. WABEK imports its existing reviews — no alert or ticket is created for reviews that were already there. With many reviews the import takes a few minutes; it runs on its own and the page shows its progress.
 
 To follow another location later, use **⋯ → Change location**. **⋯ → Disconnect** stops the checks and removes WABEK's access to your Google account; the reviews already imported stay visible.
 
 Signed in with the wrong Google account? Press **Use another Google account** under the list of locations. If the connection was interrupted, WABEK reads everything it missed once you reconnect; reviews older than 14 days are added without an alert or a ticket.
+
+Reviews that were deleted on Google leave the list as well: WABEK compares the whole list about once a week, and right away when you reply to a review that no longer exists.
 
 If the page says Google sign-in is not set up yet, the platform has not added its Google keys — there is nothing to do on your side.
 

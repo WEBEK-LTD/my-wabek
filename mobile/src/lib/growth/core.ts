@@ -78,6 +78,18 @@ export function emailRates(s: EmailStats | null | undefined): { delivered: numbe
 }
 
 /** What the campaign screen may do in its state (mirrors the API's checks). */
+/** The word list for why an email campaign stopped or waits (`last_error` of the server). */
+export function emailTrouble(code: string): 'segment_missing' | 'no_recipients' | 'nothing_sent' | 'not_configured' | 'plan_feature' | 'account_suspended' | 'start_failed' | 'auth' | 'domain' | 'limit' | 'unreachable' | 'other' {
+  switch (code) {
+    case 'segment_missing': case 'no_recipients': case 'nothing_sent': case 'not_configured': case 'plan_feature': case 'account_suspended': case 'start_failed': return code
+    case 'provider_auth': case 'smtp_auth': return 'auth'
+    case 'domain_not_verified': return 'domain'
+    case 'provider_rate_limit': case 'provider_quota': return 'limit'
+    case 'provider_unreachable': case 'provider_unavailable': return 'unreachable'
+    default: return 'other'
+  }
+}
+
 export function emailActions(status: string): { send: boolean; schedule: boolean; cancel: boolean; test: boolean } {
   const editable = status === 'draft' || status === 'scheduled'
   return { send: editable, schedule: editable, cancel: ['scheduled', 'sending', 'paused_limit'].includes(status), test: true }

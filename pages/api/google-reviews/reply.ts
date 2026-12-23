@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireChannels, chDbError } from '@/lib/channels/plan'
 import { REPLY_MAX, v4LocationPath } from '@/lib/google-reviews/core'
-import { GoogleAuthError, accessToken, deleteReply, googleErrText, putReply } from '@/lib/google-reviews/google'
+import { GoogleAuthError, accessToken, deleteReply, googleErrText, putReply, reviewExists } from '@/lib/google-reviews/google'
 import { loadConnection } from '@/lib/google-reviews/server'
 
 // POST   /api/google-reviews/reply { id, comment } → publish / edit the public reply on Google
@@ -25,15 +25,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!review || review.location_name !== conn.location_name) return res.status(404).json({ error: 'Review not found' })
     try {
       const token = await accessToken(conn)
+      // 404: the review was deleted on Google (or, when deleting, only the reply).
+      const gone = async (e: unknown) => {
+        if ((e as { response?: { status?: number } })?.response?.status !== 404) throw e
+        if (await reviewExists(token, path, review.review_id)) return false
+        await db.from('google_reviews').update({ deleted_at: new Date().toISOString() }).eq('id', id)
+        res.status(404).json({ error: 'This review is no longer on Google', code: 'review_gone' })
+        return true
+      }
       const now = new Date().toISOString()
       if (req.method === 'POST') {
-        const r = await putReply(token, path, review.review_id, comment)
+        let r
+        try { r = await putReply(token, path, review.review_id, comment) } catch (e) { if (await gone(e)) return; throw e }
         const { data, error: uErr } = await db.from('google_reviews').update({ reply: r.comment, reply_updated_at: r.updateTime || now, replied_by: ctx.actorId, updated_at: now })
           .eq('id', id).select('id, reply, reply_updated_at').single()
         if (uErr) throw uErr
         return res.status(200).json({ review: data })
       }
-      await deleteReply(token, path, review.review_id)
+      try { await deleteReply(token, path, review.review_id) } catch (e) { if (await gone(e)) return }
       await db.from('google_reviews').update({ reply: null, reply_updated_at: null, replied_by: null, updated_at: now }).eq('id', id)
       return res.status(200).json({ ok: true })
     } catch (e) {

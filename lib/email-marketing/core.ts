@@ -338,3 +338,15 @@ export function audienceComplete(a: AudienceSpec): boolean {
     default: return true
   }
 }
+
+// ── Why a campaign stopped, how long it takes ───────────────────────────────
+
+/** The provider refuses the account itself: every further email would fail too. */
+export const REFUSED = new Set(['provider_auth', 'smtp_auth', 'not_configured', 'domain_not_verified'])
+/** Nobody's address is at fault: the same emails go out later. */
+export const WAIT = new Set(['provider_rate_limit', 'provider_quota', 'provider_unreachable', 'provider_unavailable'])
+/** Reasons after which the owner can put something right and go on. */
+export const RESUMABLE = new Set([...Array.from(REFUSED), ...Array.from(WAIT), 'plan_feature', 'account_suspended', 'start_failed'])
+
+/** Minutes for `n` emails: a mailbox (SMTP) takes about 100 a minute, a sending service about 400. */
+export const sendingMinutes = (provider: string | null | undefined, n: number) => Math.max(1, Math.ceil(n / (provider === 'smtp' ? 100 : 400)))

@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireChannels, chDbError } from '@/lib/channels/plan'
 import { parseFilter, parseSettings } from '@/lib/google-reviews/core'
+import { totalPastEnd } from '@/lib/contacts-query'
 import { gbpConfig } from '@/lib/google-reviews/google'
 import { loadConnection, publicConnection, requestsSummary, reviewStats } from '@/lib/google-reviews/server'
 
@@ -26,16 +27,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(200).json({ configured: !!(await gbpConfig()), connection: pub, stats: null, summary: null, reviews: [], has_more: false, templates: templates || [] })
       }
       const filter = parseFilter(req.query.filter)
-      const page = Math.min(Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1), 200)
+      const page = Math.min(Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1), 10_000)
       let q = db.from('google_reviews').select(REVIEW_COLS, { count: 'exact' })
         .eq('user_id', ownerId).eq('location_name', conn.location_name)
-        .order('review_created_at', { ascending: false, nullsFirst: false })
+        .is('deleted_at', null).order('review_created_at', { ascending: false, nullsFirst: false }).order('id')
         .range((page - 1) * PAGE, page * PAGE - 1)
       if (filter === 'unanswered') q = q.is('reply', null)
       if (filter === 'negative') q = q.lte('star', conn.negative_threshold)
       if (typeof req.query.review === 'string' && req.query.review.length <= 300) q = q.eq('review_id', req.query.review)
       const { data: reviews, error, count } = await q
-      if (error) throw error
+      if (error && !totalPastEnd(error)) throw error
       const [stats, summary] = await Promise.all([reviewStats(db, conn), requestsSummary(db, conn)])
       // Ticket numbers for the linked tickets (help desk, lib/crm-support).
       const ticketIds = (reviews || []).map(r => r.ticket_id).filter(Boolean) as string[]

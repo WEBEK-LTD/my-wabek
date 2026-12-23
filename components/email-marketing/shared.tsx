@@ -29,6 +29,11 @@ export interface Campaign {
 
 export interface CampaignsResponse {
   campaigns: CampaignListItem[]
+  total: number
+  page: number
+  has_more: boolean
+  /** over all campaigns */
+  totals: { sent: number; opened: number; clicked: number }
   usage: { sent_this_month: number; limit: number }
   ready: boolean
   provider_set: boolean
@@ -64,6 +69,13 @@ export function errText<K extends string>(e: unknown, t: (k: K, v?: Record<strin
 export function emailErrorText(error: string, lang: string): string {
   const reason = emailFailureReason(emailErrorCode(error), error)
   return reason === 'email_unknown' ? error : translate(logCopy, lang, `r_${reason}` as 'r_email_smtp_auth')
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** A form after its data came back from the server: what was not touched since `from` takes the value of `to`, what was typed meanwhile stays. */
+export function rebase<T extends object>(cur: T, from: T, to: T): T {
+  return Object.fromEntries((Object.keys(to) as (keyof T)[]).map(k => [k, same(cur[k], from[k]) ? to[k] : cur[k]])) as unknown as T
 }
 
 /** Upgrade wall for a plan error, a retryable error otherwise. */

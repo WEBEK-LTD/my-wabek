@@ -3,11 +3,21 @@
 // removed, and lines left empty by an empty placeholder are dropped.
 
 const PLACEHOLDER = /\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi
-const GAP = '\u0001'
+/** Marks a missing value until fillGaps() has closed the text around it. */
+export const GAP = '\u0001'
 /** A sentence says nothing without these ("Valid until ."): it is left out when they are empty. */
 const NEEDED = new Set(['valid_until', 'expires', 'date', 'total', 'link'])
 /** Up to a full stop or question mark that ends a word: the dots of a link or an amount end nothing. */
 const SENTENCE = /(?:[^.!?؟]|[.!?؟](?!\s|$))+(?:[.!?؟]+(?=\s|$))?\s*/g
+
+/** One line whose missing values are marked with GAP, the punctuation around them put right. */
+export function fillGaps(line: string): string {
+  return line
+    .replace(/^\s*\u0001\s*[,،!:]\s*/, '')
+    .replace(/[ \t]*[,،]\s*\u0001(?=\s*(?:[!?؟.:,،]|$))/g, '')
+    .replace(/[ \t]+يا\s+\u0001/g, '')
+    .replace(/[ \t]*\u0001/g, '')
+}
 
 /** The text around empty placeholders put right, before the values go in ("Thank you, {{name}}!" → "Thank you!"). */
 function closeGaps(text: string, empty: (key: string) => boolean): string {
@@ -21,11 +31,7 @@ function closeGaps(text: string, empty: (key: string) => boolean): string {
     const open = line.replace(/[ \t]*\(\s*\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}\s*\)/gi, (m, k: string) => (empty(k.toLowerCase()) ? '' : m))
     const kept = (open.match(SENTENCE) || [open]).filter(part =>
       !Array.from(part.matchAll(needed)).some(m => NEEDED.has(m[1].toLowerCase()) && empty(m[1].toLowerCase()))).join('')
-    return kept.replace(PLACEHOLDER, (m, k: string) => (empty(k.toLowerCase()) ? GAP : m))
-      .replace(/^\s*\u0001\s*[,،!:]\s*/, '')
-      .replace(/[ \t]*[,،]\s*\u0001(?=\s*(?:[!?؟.:,،]|$))/g, '')
-      .replace(/[ \t]+يا\s+\u0001/g, '')
-      .replace(/[ \t]*\u0001/g, '')
+    return fillGaps(kept.replace(PLACEHOLDER, (m, k: string) => (empty(k.toLowerCase()) ? GAP : m)))
   }).join('\n')
 }
 

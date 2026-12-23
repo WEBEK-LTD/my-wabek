@@ -5,7 +5,8 @@ import {
 import { Button, Dropdown, Field, Input, Select, Tabs, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/email-editor'
-import { BLOCK_TYPES, cleanUrl, defaultBlock, type Align, type Block, type BlockType } from '@/lib/email-marketing/blocks'
+import { hexColor } from '@/lib/hex-color'
+import { blockProblems, BLOCK_TYPES, cleanUrl, defaultBlock, type Align, type Block, type BlockType } from '@/lib/email-marketing/blocks'
 
 const ICON: Record<BlockType, React.ElementType> = {
   heading: H1Icon, text: Bars3BottomLeftIcon, image: PhotoIcon, button: CursorArrowRaysIcon, divider: MinusIcon, spacer: ArrowsUpDownIcon,
@@ -52,7 +53,7 @@ export function BlockEditor({ blocks, onChange, brandColor, disabled }: { blocks
               )}
             </div>
             <fieldset disabled={disabled} className="flex flex-col gap-3 p-3">
-              <BlockFields block={b} onChange={p => update(i, p)} />
+              <BlockFields block={b} brandColor={brandColor} onChange={p => update(i, p)} />
             </fieldset>
           </section>
         )
@@ -72,18 +73,23 @@ function AlignPicker({ value, onChange }: { value: Align; onChange: (a: Align) =
   )
 }
 
-function UrlInput({ label, value, onChange, httpsOnly, placeholder }: { label: string; value: string; onChange: (v: string) => void; httpsOnly?: boolean; placeholder?: string }) {
-  const { t } = useT(messages)
-  const bad = !!value && !cleanUrl(value, httpsOnly)
+function UrlInput({ label, value, onChange, httpsOnly, placeholder, error }: { label: string; value: string; onChange: (v: string) => void; httpsOnly?: boolean; placeholder?: string; error?: string }) {
+  const bad = !!error
   return (
-    <Field label={label} error={bad ? t('url_invalid') : undefined}>
-      <Input type="url" dir="ltr" inputMode="url" value={value} placeholder={placeholder || 'https://'} onChange={e => onChange(e.target.value)} invalid={bad} />
+    <Field label={label} error={error}>
+      <Input type="url" dir="ltr" inputMode="url" value={value} placeholder={placeholder || 'https://'} onChange={e => onChange(e.target.value)} invalid={bad}
+        onBlur={() => { const u = cleanUrl(value, httpsOnly); if (u && u !== value) onChange(u) }} />
     </Field>
   )
 }
 
-function BlockFields({ block: b, onChange }: { block: Block; onChange: (p: Partial<Block>) => void }) {
+function BlockFields({ block: b, brandColor, onChange }: { block: Block; brandColor: string; onChange: (p: Partial<Block>) => void }) {
   const { t } = useT(messages)
+  // The same rules that decide whether the email can go out.
+  const err = (field: 'url' | 'link' | 'label' | 'color') => {
+    const p = blockProblems([b]).find(x => x.field === field)
+    return p ? t(p.code) : undefined
+  }
   switch (b.type) {
     case 'heading':
       return (
@@ -108,7 +114,7 @@ function BlockFields({ block: b, onChange }: { block: Block; onChange: (p: Parti
     case 'image':
       return (
         <>
-          <UrlInput label={t('f_image_url')} value={b.url} onChange={url => onChange({ url })} httpsOnly placeholder="https://…/image.jpg" />
+          <UrlInput label={t('f_image_url')} value={b.url} onChange={url => onChange({ url })} httpsOnly error={err('url')} placeholder="https://…/image.jpg" />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('f_image_alt')}><Input dir="auto" value={b.alt} maxLength={200} onChange={e => onChange({ alt: e.target.value })} /></Field>
             <Field label={t('f_width')}>
@@ -116,23 +122,23 @@ function BlockFields({ block: b, onChange }: { block: Block; onChange: (p: Parti
                 tabs={[{ id: 'full', label: t('width_full') }, { id: 'half', label: t('width_half') }]} />
             </Field>
           </div>
-          <UrlInput label={t('f_image_link')} value={b.link} onChange={link => onChange({ link })} />
+          <UrlInput label={t('f_image_link')} value={b.link} onChange={link => onChange({ link })} error={err('link')} />
         </>
       )
     case 'button':
       return (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('f_label')}><Input dir="auto" value={b.label} maxLength={80} placeholder={t('f_label_ph')} onChange={e => onChange({ label: e.target.value })} /></Field>
-            <UrlInput label={t('f_url')} value={b.url} onChange={url => onChange({ url })} />
+            <Field label={t('f_label')} error={err('label')}><Input dir="auto" value={b.label} maxLength={80} placeholder={t('f_label_ph')} onChange={e => onChange({ label: e.target.value })} /></Field>
+            <UrlInput label={t('f_url')} value={b.url} onChange={url => onChange({ url })} error={err('url')} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <AlignPicker value={b.align} onChange={align => onChange({ align })} />
-            <Field label={t('f_color')}>
+            <Field label={t('f_color')} error={err('color')}>
               <div className="flex items-center gap-2">
-                <input type="color" value={b.color} onChange={e => onChange({ color: e.target.value })} aria-label={t('f_color')}
+                <input type="color" value={hexColor(b.color) || hexColor(brandColor) || '#0b8a92'} onChange={e => onChange({ color: e.target.value })} aria-label={t('f_color')}
                   className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1" />
-                <Input dir="ltr" value={b.color} maxLength={7} onChange={e => onChange({ color: e.target.value })} className="font-mono" />
+                <Input dir="ltr" value={b.color} maxLength={7} invalid={!!err('color')} onChange={e => onChange({ color: e.target.value })} onBlur={() => { const c = hexColor(b.color); if (c && c !== b.color) onChange({ color: c }) }} className="font-mono" />
               </div>
             </Field>
           </div>

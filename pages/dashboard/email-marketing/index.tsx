@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useRouter } from 'next/router'
-import { useQuery, useQueryClient } from 'react-query'
+import { useInfiniteQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
@@ -30,7 +30,9 @@ export default function EmailMarketingPage() {
   const canEdit = usePermissions().can('email_marketing', 'edit')
   const tab: Tab = TABS.includes(router.query.tab as Tab) ? router.query.tab as Tab : 'campaigns'
   const setTab = (id: string) => { void router.replace({ pathname: router.pathname, query: id === 'campaigns' ? {} : { tab: id } }, undefined, { shallow: true }) }
-  const q = useQuery<CampaignsResponse>('email-mkt-campaigns', () => axios.get('/api/email-marketing/campaigns').then(r => r.data))
+  const q = useInfiniteQuery<CampaignsResponse>(['email-mkt-campaigns', 'list'],
+    ({ pageParam = 1 }) => axios.get('/api/email-marketing/campaigns', { params: { page: pageParam } }).then(r => r.data),
+    { getNextPageParam: l => (l.has_more ? l.page + 1 : undefined) })
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<CampaignListItem | null>(null)
 
@@ -55,11 +57,10 @@ export default function EmailMarketingPage() {
     setDeleting(null)
   }
 
-  const d = q.data
-  const sentCampaigns = (d?.campaigns || []).filter(c => c.stats.sent > 0)
-  const sentTotal = sentCampaigns.reduce((a, c) => a + c.stats.sent, 0)
-  const openTotal = sentCampaigns.reduce((a, c) => a + c.stats.opened, 0)
-  const clickTotal = sentCampaigns.reduce((a, c) => a + c.stats.clicked, 0)
+  const d = q.data?.pages[0]
+  // A campaign that moved to the next page meanwhile is listed once.
+  const rows = q.data ? Array.from(new Map(q.data.pages.flatMap(p => p.campaigns).map(c => [c.id, c])).values()) : undefined
+  const { sent: sentTotal, opened: openTotal, clicked: clickTotal } = d?.totals || { sent: 0, opened: 0, clicked: 0 }
   const limit = d?.usage.limit ?? 0
   const used = d?.usage.sent_this_month ?? 0
 
@@ -69,7 +70,7 @@ export default function EmailMarketingPage() {
         <PageHeader eyebrow={t('eyebrow')} title={t('title')} description={t('description')}
           actions={canEdit && !q.error ? <Button icon={PlusIcon} loading={creating} onClick={create}>{t('new_campaign')}</Button> : undefined} />
 
-        {q.error ? <EmailLoadState error={q.error} onRetry={() => q.refetch()} notMigrated={t('err_not_migrated')} /> : (
+        {q.error && !q.data ? <EmailLoadState error={q.error} onRetry={() => q.refetch()} notMigrated={t('err_not_migrated')} /> : (
           <>
             {!canEdit && (
               <div className="rounded-card border border-line bg-surface-2 px-4 py-3 text-sm text-body">{t('view_only')}</div>
@@ -96,13 +97,13 @@ export default function EmailMarketingPage() {
 
             <div className="-mx-1 overflow-x-auto px-1">
               <Tabs value={tab} onChange={setTab} aria-label={t('title')} idPrefix="email-mkt"
-                tabs={TABS.map(id => ({ id, label: t(`tab_${id}` as Key), ...(id === 'campaigns' && d ? { count: d.campaigns.length } : {}), ...(id === 'suppression' && d?.suppressed ? { count: d.suppressed } : {}) }))} />
+                tabs={TABS.map(id => ({ id, label: t(`tab_${id}` as Key), ...(id === 'campaigns' && d ? { count: d.total } : {}), ...(id === 'suppression' && d?.suppressed ? { count: d.suppressed } : {}) }))} />
             </div>
 
             {tab === 'campaigns' && (
               <Card padding="none">
                 <SectionHeader title={t('tab_campaigns')} icon={EnvelopeIcon} />
-                <DataTable<CampaignListItem> rows={d?.campaigns} loading={q.isLoading} rowKey={r => r.id} minWidth={720} caption={t('tab_campaigns')}
+                <DataTable<CampaignListItem> rows={rows} loading={q.isLoading} rowKey={r => r.id} minWidth={720} caption={t('tab_campaigns')}
                   onRowClick={r => router.push(`/dashboard/email-marketing/${r.id}`)}
                   empty={<EmptyState icon={EnvelopeIcon} title={t('empty_title')} description={t('empty_desc')}
                     action={canEdit ? <Button icon={PlusIcon} loading={creating} onClick={create}>{t('new_campaign')}</Button> : undefined} />}
@@ -136,6 +137,7 @@ export default function EmailMarketingPage() {
                       </div>
                     ) },
                   ]} />
+                {q.hasNextPage && <div className="flex justify-center border-t border-line-soft p-3"><Button size="sm" variant="secondary" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>{t('load_more')}</Button></div>}
               </Card>
             )}
             {tab === 'audiences' && <AudiencesPanel />}

@@ -14,28 +14,38 @@ import messages from '@/locales/dashboard/growth/reviews'
 import common from '@/locales/dashboard/growth/common'
 import commonA from '@/locales/dashboard/common-a'
 import { canUseWhatsApp, phoneText } from '@/lib/channels/phone-display'
+import { toLatinDigits } from '@/lib/bot-text'
+import { sendErrorText } from '@/lib/send-error-text'
+import { Pagination } from '@/components/commerce/shared'
+import { LoadError } from '@/components/analytics/LoadError'
 import type { GrowthSettings } from '@/lib/growth/settings'
 
 type RStatus = 'scheduled' | 'sent' | 'opened' | 'rated' | 'clicked' | 'feedback' | 'failed' | 'skipped'
 interface Req { id: string; phone: string; name: string | null; trigger: 'manual' | 'purchase' | 'conversation_closed' | 'api'; status: RStatus; rating: number | null; feedback: string | null; send_at: string; sent_at: string | null; feedback_at: string | null; created_at: string; error: string | null }
-interface Data { stats: { sent: number; opened: number; rated: number; clicked: number; feedback: number; scheduled: number; average: number | null }; requests: Req[] }
+interface Data { stats: { sent: number; opened: number; rated: number; clicked: number; feedback: number; scheduled: number; average: number | null }; requests: Req[]; total: number }
 
+const PAGE = 50, FB_PAGE = 20
 const TONE: Record<RStatus, 'neutral' | 'info' | 'violet' | 'brand' | 'success' | 'warning' | 'danger'> = {
   scheduled: 'neutral', sent: 'info', opened: 'violet', rated: 'brand', clicked: 'success', feedback: 'warning', failed: 'danger', skipped: 'neutral',
 }
 
 export default function ReviewsPage() {
-  const { t, fmtNumber, fmtRelative } = useT(messages)
+  const { t, lang, fmtNumber, fmtRelative } = useT(messages)
   const { t: tc } = useT(common)
   const canEdit = usePermissions().can('growth', 'edit')
   const settingsQ = useGrowthSettings()
   const save = useSaveGrowthSettings()
-  const { data, isLoading, error, refetch } = useQuery<Data>('growth-reviews', () => axios.get('/api/growth/reviews').then(r => r.data))
+  const [page, setPage] = useState(1)
+  const [fbPage, setFbPage] = useState(1)
+  const { data, isLoading, error, refetch } = useQuery<Data>(['growth-reviews', 'list', page], () => axios.get('/api/growth/reviews', { params: { page, limit: PAGE } }).then(r => r.data), { keepPreviousData: true })
+  const fb = useQuery<Data>(['growth-reviews', 'feedback', fbPage], () => axios.get('/api/growth/reviews', { params: { feedback: 1, page: fbPage, limit: FB_PAGE } }).then(r => r.data), { keepPreviousData: true })
   const [askOpen, setAskOpen] = useState(false)
   const rv = settingsQ.data?.settings.reviews
   const s = data?.stats
   const pct = (n: number) => (s?.sent ? Math.round((n / s.sent) * 100) : 0)
-  const feedback = (data?.requests || []).filter(r => r.feedback)
+  const feedback = fb.data?.requests || []
+  // Why a request did not go out (yet).
+  const why = (r: Req) => (r.status === 'skipped' ? t('skipped_why') : !r.error ? null : r.status === 'failed' ? sendErrorText(r.error, lang) : r.status === 'scheduled' ? t('retry_why', { reason: sendErrorText(r.error, lang) }) : null)
 
   return (
     <DashboardLayout title={t('page_title')}>
@@ -69,14 +79,15 @@ export default function ReviewsPage() {
                     columns={[
                       { key: 'c', header: t('col_customer'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name || '—'}</p><p className="text-xs text-muted"><bdi dir="ltr">{phoneText(r.phone)}</bdi></p></div> },
                       { key: 't', header: t('col_trigger'), hideBelow: 'md', cell: r => <span className="text-[13px] text-muted">{t(`tr_${r.trigger}`)}</span> },
-                      { key: 's', header: t('col_status'), cell: r => <Badge tone={TONE[r.status]} dot>{t(`rs_${r.status}`)}</Badge> },
+                      { key: 's', header: t('col_status'), cell: r => <><Badge tone={TONE[r.status]} dot>{t(`rs_${r.status}`)}</Badge>{why(r) && <p className={cn('mt-1 max-w-[260px] text-xs', r.status === 'skipped' ? 'text-muted' : 'text-warning')}>{why(r)}</p>}</> },
                       { key: 'r', header: t('col_rating'), cell: r => (r.rating ? <Stars value={r.rating} /> : <span className="text-muted">—</span>) },
                       { key: 'w', header: t('col_when'), hideBelow: 'lg', cell: r => <span className="text-[13px] text-muted">{fmtRelative(r.status === 'scheduled' ? r.send_at : r.sent_at || r.send_at)}</span> },
                     ]} />
+                  <Pagination page={page} total={data?.total || 0} limit={PAGE} onChange={setPage} />
                 </Card>
                 <Card padding="none">
                   <SectionHeader title={t('feedback_title')} subtitle={t('feedback_sub')} icon={ChatBubbleBottomCenterTextIcon} tone="violet" />
-                  {isLoading ? <div className="p-5"><Skeleton lines={3} /></div> : feedback.length === 0 ? <p className="px-5 py-6 text-sm text-muted sm:px-6">{t('feedback_empty')}</p> : (
+                  {fb.isLoading ? <div className="p-5"><Skeleton lines={3} /></div> : fb.error && !fb.data ? <div className="p-5"><LoadError size="sm" onRetry={() => fb.refetch()} /></div> : feedback.length === 0 ? <p className="px-5 py-6 text-sm text-muted sm:px-6">{t('feedback_empty')}</p> : (
                     <ul className="divide-y divide-line-soft">
                       {feedback.map(r => (
                         <li key={r.id} className="flex flex-col gap-1.5 px-5 py-4 sm:px-6">
@@ -90,6 +101,7 @@ export default function ReviewsPage() {
                       ))}
                     </ul>
                   )}
+                  <Pagination page={fbPage} total={fb.data?.total || 0} limit={FB_PAGE} onChange={setFbPage} />
                 </Card>
               </div>
               {settingsQ.data && <ReviewSettings settings={settingsQ.data.settings} defaults={settingsQ.data.defaults.review_request} company={settingsQ.data.company} canEdit={canEdit} />}
@@ -145,12 +157,13 @@ function AskModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const settingsQ = useGrowthSettings()
   const [phones, setPhones] = useState('')
   useEffect(() => { if (open) setPhones('') }, [open])
-  const list = Array.from(new Set(phones.split(/[\n,;]+/).map(p => p.replace(/\D/g, '')).filter(p => p.length >= 7)))
+  const list = Array.from(new Set(phones.split(/[\n,;]+/).map(p => toLatinDigits(p).replace(/\D/g, '')).filter(Boolean)))
   const tooMany = list.length > MAX_ASK
-  const m = useMutation(() => axios.post('/api/growth/reviews', { phones: list }).then(r => r.data as { sent: number; failed: number; waiting: number; recent: number }), {
+  const m = useMutation(() => axios.post('/api/growth/reviews', { phones: list }).then(r => r.data as { sent: number; failed: number; waiting: number; recent: number; invalid: number }), {
     onSuccess: r => {
       if (r.sent || r.waiting) toast.success(r.waiting ? t('ask_waiting', { sent: r.sent, n: r.waiting }) : t('ask_done', { sent: r.sent, total: list.length }))
       if (r.recent) toast(t('ask_recent', { n: r.recent }))
+      if (r.invalid) toast.error(t('ask_invalid', { n: r.invalid }))
       if (r.failed) toast.error(t('ask_failed', { n: r.failed }))
       qc.invalidateQueries('growth-reviews'); onClose()
     },

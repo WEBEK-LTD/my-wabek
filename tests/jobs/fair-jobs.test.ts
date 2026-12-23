@@ -177,10 +177,10 @@ test('Google reviews: everything since the last sync that worked is read, only r
   const asked = { since: '' }
   const review = (id: string, days: number) => ({ reviewId: id, starRating: 'ONE', comment: 'bad', createTime: ago(days * DAY), updateTime: ago(days * DAY), reviewer: { displayName: 'R' } })
   Object.defineProperty(google, 'accessToken', { value: async () => 'token' })
-  Object.defineProperty(google, 'fetchReviews', { value: async (_t: string, _p: string, since: string | null) => { asked.since = since || ''; return { pages: [[review('new', 2), review('old', 30)]], average: 3, total: 2 } } })
+  Object.defineProperty(google, 'fetchReviews', { value: async (_t: string, _p: string, since: string | null) => { asked.since = since || ''; return { pages: [[review('new', 2), review('old', 30)]], average: 3, total: 2, next: null } } })
   const c = {
     user_id: OWNER, refresh_token: 'x', account_name: 'accounts/1', location_name: 'locations/2', location_title: 'Shop', alerts_enabled: true, negative_threshold: 3, auto_ticket: false,
-    initial_sync_done: true, last_synced_at: ago(60_000), last_success_at: ago(40 * DAY), last_sync_error: 'google_auth',
+    initial_sync_done: true, last_pass_at: ago(DAY), last_synced_at: ago(60_000), last_success_at: ago(40 * DAY), last_sync_error: 'google_auth',
   }
   db.tables.google_review_connections = [c]
   db.tables.notifications = []

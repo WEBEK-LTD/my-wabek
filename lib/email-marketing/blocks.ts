@@ -6,6 +6,9 @@
 // Mail) with a light palette by default and a prefers-color-scheme: dark
 // variant; plus a plain-text alternative.
 
+import { hexColor } from '../hex-color'
+import { fillGaps, GAP } from '../growth/core/text'
+
 export const BLOCK_TYPES = ['heading', 'text', 'image', 'button', 'divider', 'spacer'] as const
 export type BlockType = (typeof BLOCK_TYPES)[number]
 export type Align = 'start' | 'center' | 'end'
@@ -25,14 +28,16 @@ const ALIGNS: Align[] = ['start', 'center', 'end']
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v : '').slice(0, max)
 const align = (v: unknown): Align => (ALIGNS.includes(v as Align) ? v as Align : 'start')
 
-/** http(s) URL (https only when `httpsOnly`), or '' when unusable. */
+/** http(s) URL (https only when `httpsOnly`), or '' when unusable. "shop.com/sale" gets its https://. */
 export function cleanUrl(v: unknown, httpsOnly = false): string {
-  const s = str(v, 2000).trim()
+  let s = str(v, 2000).trim()
   if (!s) return ''
+  if (/^[^\s<>"'/:?#@]+\.[^\s<>"'/:?#@.]{2,}(?::\d{2,5})?(?:[/?#][^\s<>"']*)?$/.test(s)) s = `https://${s}`
   try {
     const u = new URL(s)
     if (u.username || u.password) return ''
     if (httpsOnly ? u.protocol !== 'https:' : !['http:', 'https:'].includes(u.protocol)) return ''
+    if (!u.hostname.includes('.')) return ''
     return u.toString()
   } catch { return '' }
 }
@@ -52,8 +57,37 @@ export function defaultBlock(type: BlockType, brandColor = '#0B8A92'): Block {
   }
 }
 
-/** Sanitize blocks from a request / storage. Unknown blocks are dropped. */
-export function cleanBlocks(raw: unknown): Block[] {
+export interface BlockProblem { id: string; field: 'url' | 'link' | 'label' | 'color'; code: 'url_invalid' | 'image_url_invalid' | 'url_missing' | 'label_missing' | 'color_invalid' }
+
+/** What has to be put right before the email can go out (links that would be dropped, a button without a link …). */
+export function blockProblems(blocks: Block[]): BlockProblem[] {
+  const out: BlockProblem[] = []
+  for (const b of blocks) {
+    if (b.type === 'image') {
+      if (b.url.trim() && !cleanUrl(b.url, true)) out.push({ id: b.id, field: 'url', code: 'image_url_invalid' })
+      if (b.link.trim() && !cleanUrl(b.link)) out.push({ id: b.id, field: 'link', code: 'url_invalid' })
+    }
+    if (b.type === 'button') {
+      const label = !!b.label.trim(), url = !!b.url.trim()
+      if (url && !cleanUrl(b.url)) out.push({ id: b.id, field: 'url', code: 'url_invalid' })
+      if (label && !url) out.push({ id: b.id, field: 'url', code: 'url_missing' })
+      if (url && !label) out.push({ id: b.id, field: 'label', code: 'label_missing' })
+      if (!hexColor(b.color)) out.push({ id: b.id, field: 'color', code: 'color_invalid' })
+    }
+  }
+  return out
+}
+
+/** Blocks as the editor stores them: complete links in their final form, unfinished ones as typed. */
+export const draftBlocks = (raw: unknown): Block[] => cleanBlocks(raw, true)
+
+/**
+ * Sanitize blocks from a request / storage. Unknown blocks are dropped, and so
+ * are links and colours that cannot be used, except in a draft: only what
+ * cleanBlocks(…) without `draft` returns may be rendered or sent.
+ */
+export function cleanBlocks(raw: unknown, draft = false): Block[] {
+  const link = (v: unknown, httpsOnly?: boolean) => cleanUrl(v, httpsOnly) || (draft ? str(v, 2000).trim() : '')
   if (!Array.isArray(raw)) return []
   const out: Block[] = []
   const ids = new Set<string>()
@@ -66,8 +100,8 @@ export function cleanBlocks(raw: unknown): Block[] {
     switch (b.type) {
       case 'heading': out.push({ id, type: 'heading', text: str(b.text, 300), level: b.level === 2 ? 2 : 1, align: align(b.align) }); break
       case 'text': out.push({ id, type: 'text', text: str(b.text, 5000), align: align(b.align) }); break
-      case 'image': out.push({ id, type: 'image', url: cleanUrl(b.url, true), alt: str(b.alt, 200), link: cleanUrl(b.link), width: b.width === 'half' ? 'half' : 'full' }); break
-      case 'button': out.push({ id, type: 'button', label: str(b.label, 80), url: cleanUrl(b.url), align: align(b.align), color: HEX.test(String(b.color)) ? String(b.color) : '#0B8A92' }); break
+      case 'image': out.push({ id, type: 'image', url: link(b.url, true), alt: str(b.alt, 200), link: link(b.link), width: b.width === 'half' ? 'half' : 'full' }); break
+      case 'button': out.push({ id, type: 'button', label: str(b.label, 80), url: link(b.url), align: align(b.align), color: hexColor(b.color) || (draft && b.color ? str(b.color, 20) : '#0b8a92') }); break
       case 'divider': out.push({ id, type: 'divider' }); break
       case 'spacer': out.push({ id, type: 'spacer', height: Math.max(8, Math.min(96, Math.round(Number(b.height) || 24))) }); break
     }
@@ -139,11 +173,18 @@ export function escapeHtml(s: string): string {
 
 export interface MergeData { name?: string | null; email?: string | null }
 
-/** {{name}} / {{first_name}} / {{email}} with fallbacks: {{first_name|there}}. Escaped by the caller when needed. */
+/**
+ * {{name}} / {{first_name}} / {{email}} with fallbacks: {{first_name|there}}. Escaped by the caller when needed.
+ * Without a value and a fallback the text closes up: "Hi {{first_name}}, …" → "Hi, …". Used by the subject, the
+ * preview text, the body and the editor's preview alike.
+ */
 export function applyMerge(s: string, d: MergeData): string {
   const name = String(d.name || '').trim()
   const vals: Record<string, string> = { name, first_name: name.split(/\s+/)[0] || '', email: String(d.email || '') }
-  return s.replace(/\{\{\s*(name|first_name|email)\s*(?:\|\s*([^}]{0,40}))?\}\}/g, (_m, k: string, fb?: string) => vals[k] || (fb || '').trim())
+  return s.split('\n').map(line => {
+    const filled = line.replace(/\{\{\s*(name|first_name|email)\s*(?:\|\s*([^}]{0,80}))?\}\}/gi, (_m, k: string, fb?: string) => vals[k.toLowerCase()] || (fb || '').trim() || GAP)
+    return filled.includes(GAP) ? fillGaps(filled) : filled
+  }).join('\n')
 }
 
 export interface FooterText {

@@ -115,7 +115,7 @@ In **CRM → Google reviews → Request settings**:
 3. Set **Ask the same customer at most once every** (default 90 days) and edit the request message.
 4. Turn on **Send review requests automatically**.
 
-The customer gets a link to a short page that asks for a 1–5 rating. At or above your threshold they go straight to Google; below it they write private feedback first (shown under **Private feedback**) and can still continue to Google. **Ask for a review** takes up to 1,000 numbers at a time: the first requests go out at once, the rest in the next minutes. Customers you asked within the time set in **Ask the same customer at most once every (days)** are left out, and WABEK tells you how many.
+The customer gets a link to a short page that asks for a 1–5 rating. At or above your threshold they go straight to Google; below it they write private feedback first (shown under **Private feedback**) and can still continue to Google. Everyone who rated is offered the link to Google. Requests that could not be sent are listed with the reason and don't count as sent. **Ask for a review** takes up to 1,000 numbers at a time, also local ones without the country code; numbers it can't use are counted for you: the first requests go out at once, the rest in the next minutes. Customers you asked within the time set in **Ask the same customer at most once every (days)** are left out, and WABEK tells you how many.
 
 ## 6. Auto campaigns
 

@@ -84,9 +84,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     try { events = parseSesNotification(JSON.parse(m.Message)) } catch { events = [] }
   }
 
-  let applied = 0
+  let applied = 0, failed = 0
   for (const ev of events.slice(0, 500)) {
-    try { await applyProviderEvent(s.user_id, provider, ev); applied++ } catch (e) { console.error('[email-marketing] event:', (e as Error)?.message) }
+    try { await applyProviderEvent(s.user_id, provider, ev); applied++ } catch (e) { failed++; console.error('[email-marketing] event:', (e as Error)?.message) }
   }
+  // A complaint or bounce that was not stored: the provider sends its events again.
+  if (failed) return res.status(500).json({ ok: false, applied })
   return res.status(200).json({ ok: true, applied })
 }

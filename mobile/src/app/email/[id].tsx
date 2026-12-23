@@ -7,7 +7,7 @@ import { useGT, type GrowthKey } from '@/i18n/growth'
 import { api } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
 import { C } from '@/lib/theme'
-import { EMAIL_TONE, emailActions, emailRates, scheduleIso } from '@/lib/growth/core'
+import { EMAIL_TONE, emailActions, emailRates, emailTrouble, scheduleIso } from '@/lib/growth/core'
 import type { EmailCampaign } from '@/lib/growth/types'
 import { Btn, Field, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { ActionBar, GateView, InfoRow, usePrompt, useRunner } from '@/components/CrmKit'
@@ -74,7 +74,7 @@ function Body() {
           <ToneBadge label={gt(`gr_es_${c.status}` as GrowthKey)} tone={EMAIL_TONE[c.status] || 'neutral'} />
           {c.scheduled_at && c.status === 'scheduled' ? <T size={12.5} color={C.muted}>{`${fmtDate(c.scheduled_at)} ${fmtTime(c.scheduled_at)}`}</T> : null}
         </View>
-        {c.last_error ? <Notice tone="danger" text={c.last_error} /> : null}
+        {c.last_error ? <Notice tone={c.status === 'failed' ? 'danger' : 'warning'} text={gt(c.status === 'failed' ? 'gr_e_stopped' : 'gr_e_waiting', { reason: gt(`gr_ee_${emailTrouble(c.last_error)}`) })} /> : null}
         {s.total > 0 ? <Tiles items={[
           { label: gt('gr_e_recipients'), value: fmtNumber(s.total) },
           { label: gt('gr_e_delivered'), value: fmtNumber(r.delivered), tone: 'brand' },

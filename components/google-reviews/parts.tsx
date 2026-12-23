@@ -22,7 +22,7 @@ export interface GReview {
 export interface GConnection {
   google_email: string | null; account_name: string | null; location_name: string | null; location_title: string | null; location_address: string | null
   review_url: string | null; maps_url: string | null; alerts_enabled: boolean; negative_threshold: number; auto_ticket: boolean
-  total_review_count: number | null; average_rating: number | null; last_synced_at: string | null; last_sync_error: string | null; connected_at: string | null
+  total_review_count: number | null; average_rating: number | null; last_synced_at: string | null; last_sync_error: string | null; connected_at: string | null; importing: boolean
 }
 export interface GTemplate { id: string; name: string; body: string }
 export interface GStats { total: number; average: number | null; byStar: Record<string, number>; replied: number; responseRate: number | null; unanswered: number; newThisMonth: number; negative: number }
@@ -115,7 +115,7 @@ export function LocationPicker({ email, current, canEdit, onCancel, onReconnect,
   useEffect(() => { if (!chosen && data?.locations?.length) setChosen(current && data.locations.some(l => l.name === current) ? current : data.locations[0].name) }, [data, current, chosen])
   const save = useMutation((l: Loc) => axios.post('/api/google-reviews/locations', { account: l.account, location: l.name }), {
     onSuccess: () => { toast.success(t('pick_saved')); qc.invalidateQueries(QK); onCancel?.() },
-    onError: () => void toast.error(t('pick_failed')),
+    onError: e => void toast.error(errCode(e) === 'google_auth' ? t('err_google_auth') : t('pick_save_failed')),
   })
   const pick = data?.locations.find(l => l.name === chosen)
   return (
@@ -176,13 +176,18 @@ export function ReviewItem({ r, conn, templates, canEdit }: { r: GReview; conn: 
   const name = r.is_anonymous || !r.reviewer_name ? t('anonymous') : r.reviewer_name
   const edited = !!r.review_updated_at && !!r.review_created_at && Date.parse(r.review_updated_at) - Date.parse(r.review_created_at) > 60_000
 
+  const refused = (e: unknown) => {
+    const code = errCode(e)
+    toast.error(code === 'review_gone' ? t('review_gone') : code === 'google_auth' ? t('err_google_auth') : t('reply_failed'))
+    if (code === 'review_gone') { setEditing(false); setConfirmDel(false); qc.invalidateQueries(QK) }
+  }
   const publish = useMutation(() => axios.post('/api/google-reviews/reply', { id: r.id, comment: text.trim() }), {
     onSuccess: () => { toast.success(t('reply_published')); setEditing(false); qc.invalidateQueries(QK) },
-    onError: () => void toast.error(t('reply_failed')),
+    onError: refused,
   })
   const remove = useMutation(() => axios.delete('/api/google-reviews/reply', { params: { id: r.id } }), {
     onSuccess: () => { toast.success(t('reply_deleted')); setConfirmDel(false); qc.invalidateQueries(QK) },
-    onError: () => void toast.error(t('reply_failed')),
+    onError: refused,
   })
   const open = (initial: string) => { setText(initial); setEditing(true); setTimeout(() => areaRef.current?.focus(), 0) }
   const insert = (tpl: GTemplate) => {

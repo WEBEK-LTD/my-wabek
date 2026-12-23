@@ -147,11 +147,13 @@ export async function listLocations(token: string): Promise<GbpLocation[]> {
 
 /**
  * Reviews of a location, newest update first, until a page reaches `since`
- * (or `maxPages` × 50). Also returns the location's average and total.
+ * (or `maxPages` × 50), from page `start` on. Also returns the location's average and
+ * total, and `next`: the page to go on with when reviews are left (null: all read).
  */
-export async function fetchReviews(token: string, path: string, since: string | null, maxPages = 10, until = Infinity): Promise<{ pages: ApiReview[][]; average: number | null; total: number | null }> {
+export async function fetchReviews(token: string, path: string, since: string | null, maxPages = 10, until = Infinity, start = ''): Promise<{ pages: ApiReview[][]; average: number | null; total: number | null; next: string | null }> {
   const pages: ApiReview[][] = []
-  let pageToken = ''
+  let pageToken = start
+  let next: string | null = null
   let average: number | null = null
   let total: number | null = null
   for (;;) {
@@ -165,9 +167,10 @@ export async function fetchReviews(token: string, path: string, since: string | 
     if (average === null && typeof data?.averageRating === 'number') average = data.averageRating
     if (total === null && typeof data?.totalReviewCount === 'number') total = data.totalReviewCount
     pageToken = data?.nextPageToken || ''
-    if (!pageToken || Date.now() > until || !needMorePages(page, since, pages.length, maxPages)) break
+    if (!pageToken || !needMorePages(page, since, 0, 1)) break // everything, or everything since `since`
+    if (Date.now() > until || pages.length >= maxPages) { next = pageToken; break }
   }
-  return { pages, average, total }
+  return { pages, average, total, next }
 }
 
 export async function putReply(token: string, path: string, reviewId: string, comment: string): Promise<{ comment: string; updateTime: string | null }> {
@@ -177,4 +180,15 @@ export async function putReply(token: string, path: string, reviewId: string, co
 
 export async function deleteReply(token: string, path: string, reviewId: string): Promise<void> {
   await axios.delete(`${V4_API}/${path}/reviews/${encodeURIComponent(reviewId)}/reply`, { headers: auth(token), timeout: 15000 })
+}
+
+/** Whether the review itself is still on Google (a reply to a deleted review answers 404). */
+export async function reviewExists(token: string, path: string, reviewId: string): Promise<boolean> {
+  try {
+    await axios.get(`${V4_API}/${path}/reviews/${encodeURIComponent(reviewId)}`, { headers: auth(token), timeout: 15000 })
+    return true
+  } catch (e) {
+    if ((e as { response?: { status?: number } })?.response?.status === 404) return false
+    throw e
+  }
 }
