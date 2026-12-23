@@ -166,6 +166,8 @@ export interface InvoiceLine { description: string; quantity: number; unitPrice:
 export interface InvoiceRequest {
   reference: string // order number / deal id
   customer: NormalizedCustomer
+  /** The customer's id in the program, when an earlier invoice went to it. */
+  customerId?: string
   currency: string
   issueDate: string // YYYY-MM-DD
   dueDate?: string
@@ -183,6 +185,8 @@ export type InvoicePaymentStatus = 'draft' | 'unpaid' | 'partial' | 'paid' | 'vo
 
 export interface InvoiceResult {
   externalId: string
+  /** The program's id of the customer it is made out to. */
+  customerId?: string
   number?: string
   url?: string
   status: InvoicePaymentStatus
@@ -295,7 +299,8 @@ export interface ShippingConnector {
 
 export interface AccountingConnector {
   verify(ctx: ConnectorContext): Promise<{ accountId: string; accountName: string }>
-  upsertCustomer(ctx: ConnectorContext, c: NormalizedCustomer): Promise<{ externalId: string }>
+  /** Finds the program's customer or creates it. `known`: its id there, when an earlier invoice went to it. */
+  upsertCustomer(ctx: ConnectorContext, c: NormalizedCustomer, known?: string): Promise<{ externalId: string }>
   listCustomers?(ctx: ConnectorContext, cursor?: string | null): Promise<Page<NormalizedCustomer>>
   createInvoice?(ctx: ConnectorContext, inv: InvoiceRequest): Promise<InvoiceResult>
   getInvoice?(ctx: ConnectorContext, externalId: string): Promise<InvoiceResult>

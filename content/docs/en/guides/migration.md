@@ -32,7 +32,7 @@ Tokens are used for that import only and are never stored.
 
 ### Mapping and duplicates
 
-WABEK recognises the column names of each tool's export (for example *Person - Phone*, *Phone 1 - Value*, *Account Name*). Check the mapping, pick a default country code for local numbers and an optional tag. The phone number is the contact key: a row whose number already exists **updates** that contact (merge, overwrite or skip — your choice); a new number whose email belongs to another contact is shown and not imported; repeated numbers in the file keep the first row.
+WABEK recognises the column names of each tool's export (for example *Person - Phone*, *Phone 1 - Value*, *Account Name*). Check the mapping, check the default country code for local numbers (your account's country is preselected) and an optional tag. The phone number is the contact key: a row whose number already exists **updates** that contact (merge, overwrite or skip — your choice); a new number whose email belongs to another contact is shown and not imported; repeated numbers in the file keep the first row.
 
 ### Dry run
 
@@ -40,11 +40,11 @@ WABEK recognises the column names of each tool's export (for example *Person - P
 
 ### Rollback
 
-Every import is a batch. In the import history, **Roll back** undoes a batch for 30 days: contacts it created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. A contact that has been used since stays: one with messages, notes, tasks, deals, orders, files or an owner, and one you edited. On contacts the import changed, only what the import wrote is taken back; a tag or value added later stays. You see the counts before you confirm. If your plan includes backups, the deleted contacts go to the **recycle bin** first.
+Every import is a batch. In the import history, **Roll back** undoes a batch for 30 days: contacts it created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. A contact that has been used since stays: one with messages, notes, tasks, deals, orders, files or an owner, and one you edited. On contacts the import changed, only what the import wrote is taken back; a tag or value added later stays. You see the counts before you confirm. If your plan includes backups, the deleted contacts go to the **recycle bin** first. An import that failed half way can be rolled back too.
 
 ### WhatsApp chats
 
-In the WhatsApp Business app open the chat → ⋮ → More → **Export chat** → **Without media**. Upload the file, choose which participant is the customer, enter their WhatsApp number and the phone's time zone. Each chat day becomes one note on the customer's timeline (long days are split). Android and iPhone exports in any language and date format are supported.
+In the WhatsApp Business app open the chat → ⋮ → More → **Export chat** → **Without media**. Upload the file, choose which participant is the customer, enter their WhatsApp number and the phone's time zone. Each chat day becomes one note on the customer's timeline (long days are split). Android and iPhone exports in any language and date format are supported. Importing a newer export of the same chat adds only what is new: days that got more messages are replaced, notes you edited stay. Up to 400 notes are added; from a longer chat the newest part is kept, and you see which period before you confirm.
 
 ## Migration service
 

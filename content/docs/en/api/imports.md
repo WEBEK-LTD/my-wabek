@@ -55,7 +55,7 @@ Team members calling with their dashboard session need the **Contacts** section 
 
 `POST /api/v1/imports/{id}/rollback`
 
-Contacts the batch created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. Contacts used or edited after the import (messages, notes, tasks, deals, orders, files…) are kept (`kept`). Possible within 30 days of the import.
+Contacts the batch created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. Contacts used or edited after the import (messages, notes, tasks, deals, orders, files…) are kept (`kept`). Possible within 30 days of the import, also for one that failed half way: what it saved is taken back.
 
 ```json
 { "data": { "deleted": 1702, "restored": 96, "notes": 0, "kept": 3, "done": true, "bin_days": 30 } }
@@ -68,7 +68,7 @@ Contacts the batch created are deleted, contacts it changed get their earlier na
 | 404 | `not_found` | No such batch in this account |
 | 409 | `rollback_already` | Already rolled back |
 | 409 | `rollback_expired` | Older than 30 days |
-| 409 | `rollback_not_finished` | The import failed or is still running |
+| 409 | `rollback_not_finished` | The import is still running, or it failed before anything was saved. One that was cut off can be rolled back a few minutes later |
 | 403 | `plan_feature_required` | The plan has no contact import |
 
 ## Migration projects

@@ -1,7 +1,7 @@
 // More import sources on /dashboard/crm/import (#130): Pipedrive, Salesforce,
 // Bitrix24, Kommo / amoCRM, Zoho Bigin (REST with the account's own token, never
 // stored), Google Contacts / vCard files and WhatsApp Business chat exports.
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import axios from 'axios'
 import {
   ChatBubbleLeftRightIcon, CloudArrowDownIcon, DevicePhoneMobileIcon, DocumentArrowUpIcon, LockClosedIcon,
@@ -10,13 +10,14 @@ import { Button, Card, Field, Input, Select, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/whitelabel-migrate/importers'
 import { IMPORT_HEADERS, type ImportRow, type ImportSource, type RestSource } from '@/lib/integrations/importers'
-import { parseVcards } from '@/lib/integrations/importers/vcard'
+import { decodeFile, type FileEncoding } from '@/lib/csv-file'
+import { textFileRows } from './file-rows'
 import { parseWhatsAppChat, type ParsedChat } from '@/lib/integrations/importers/whatsapp-chat'
 import { ZOHO_DCS } from '@/lib/integrations/importers/hosts'
 import { MAX_IMPORT_ROWS } from '@/lib/integrations/import'
 
 type Key = keyof typeof messages.en
-export interface LoadedRows { source: ImportSource; name: string; headers: string[]; rows: Record<string, string>[]; truncated?: boolean }
+export interface LoadedRows { source: ImportSource; name: string; headers: string[]; rows: Record<string, string>[]; truncated?: boolean; /** Its encoding was guessed: the bytes, to read them another way. */ file?: { bytes: Uint8Array; encoding: FileEncoding } }
 
 interface FieldDef { key: 'token' | 'instance_url' | 'webhook_url' | 'account' | 'dc'; label: Key; hint?: Key; secret?: boolean; placeholder?: string }
 const REST: { id: RestSource; name: string; desc: Key; fields: FieldDef[] }[] = [
@@ -42,14 +43,14 @@ const REST: { id: RestSource; name: string; desc: Key; fields: FieldDef[] }[] = 
   },
 ]
 
-async function readChatFile(file: File): Promise<string | null> {
+async function readChatFile(file: File, lang: string): Promise<string | null> {
   if (/\.zip$/i.test(file.name) || file.type === 'application/zip') {
     const JSZip = (await import('jszip')).default
     const zip = await JSZip.loadAsync(await file.arrayBuffer())
     const entry = Object.values(zip.files).find(f => !f.dir && /\.txt$/i.test(f.name) && !/__MACOSX/.test(f.name))
-    return entry ? entry.async('string') : null
+    return entry ? decodeFile(await entry.async('uint8array'), lang).text : null
   }
-  return file.text()
+  return decodeFile(new Uint8Array(await file.arrayBuffer()), lang).text
 }
 
 export function ImportMoreSources({ disabled, onRows, onChat, onError }: {
@@ -58,12 +59,10 @@ export function ImportMoreSources({ disabled, onRows, onChat, onError }: {
   onChat: (chat: ParsedChat, fileName: string) => void
   onError: (msg: string | null, e?: unknown) => void
 }) {
-  const { t, fmtNumber } = useT(messages)
+  const { t, lang, fmtNumber } = useT(messages)
   const [values, setValues] = useState<Record<string, Record<string, string>>>({ zoho_bigin: { dc: 'com' } })
   const [busy, setBusy] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
-  const vcfRef = useRef<HTMLInputElement>(null)
-  const chatRef = useRef<HTMLInputElement>(null)
 
   const set = (src: string, key: string, v: string) => setValues(p => ({ ...p, [src]: { ...p[src], [key]: v } }))
   const ready = (s: (typeof REST)[number]) => s.fields.every(f => (values[s.id]?.[f.key] || '').trim())
@@ -84,26 +83,16 @@ export function ImportMoreSources({ disabled, onRows, onChat, onError }: {
     finally { setBusy(null) }
   }
 
-  const readVcf = async (file: File) => {
+  const readContacts = async (file: File) => {
     onError(null)
-    if (file.size > 5 * 1024 * 1024) { onError(t('err_vcf_empty')); return }
-    if (/\.vcf$/i.test(file.name) || /vcard/i.test(file.type)) {
-      const { rows, truncated } = parseVcards(await file.text())
-      if (!rows.length) { onError(t('err_vcf_empty')); return }
-      onRows({ source: 'vcard', name: file.name, headers: [...IMPORT_HEADERS], rows, truncated })
-      return
-    }
-    // A Google Contacts CSV: the regular CSV path (headers are recognised by guessMapping).
-    const Papa = (await import('papaparse')).default
-    Papa.parse<Record<string, string>>(file, {
-      header: true, skipEmptyLines: true, transformHeader: h => h.trim(),
-      complete: res => {
-        const headers = (res.meta.fields || []).filter(Boolean)
-        if (!headers.length || !res.data.length) { onError(t('err_vcf_empty')); return }
-        onRows({ source: 'google_contacts', name: file.name, headers, rows: res.data.slice(0, MAX_IMPORT_ROWS), truncated: res.data.length > MAX_IMPORT_ROWS })
-      },
-      error: () => onError(t('err_vcf_empty')),
-    })
+    if (file.size > 5 * 1024 * 1024) { onError(t('err_vcf_too_big')); return }
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      // A Google Contacts CSV is read like any other (its headers are recognised by guessMapping).
+      const loaded = textFileRows(/\.vcf$/i.test(file.name) || /vcard/i.test(file.type) ? 'vcard' : 'google_contacts', file.name, bytes, lang)
+      if (loaded) onRows(loaded)
+      else onError(t('err_vcf_empty'))
+    } catch { onError(t('err_vcf_empty')) }
   }
 
   const readChat = async (file: File) => {
@@ -111,13 +100,13 @@ export function ImportMoreSources({ disabled, onRows, onChat, onError }: {
     if (!/\.(txt|zip)$/i.test(file.name) || file.size > 20 * 1024 * 1024) { onError(t('err_chat_type')); return }
     setBusy('chat')
     try {
-      const text = await readChatFile(file)
+      const text = await readChatFile(file, lang)
       if (text === null) { onError(t('err_chat_zip')); return }
       const chat = parseWhatsAppChat(text)
       if (!chat.messages.length) { onError(t('err_chat_empty')); return }
       onChat(chat, file.name)
     } catch { onError(t('err_chat_type')) }
-    finally { setBusy(null); if (chatRef.current) chatRef.current.value = '' }
+    finally { setBusy(null) }
   }
 
   return (
@@ -156,17 +145,17 @@ export function ImportMoreSources({ disabled, onRows, onChat, onError }: {
         ))}
 
         <FileCard icon={DevicePhoneMobileIcon} title={t('s_google_contacts')} desc={t('src_google_desc')} drop={t('google_drop')} accept=".vcf,.csv,text/vcard,text/x-vcard,text/csv"
-          inputRef={vcfRef} disabled={disabled || !!busy} onFile={readVcf} />
+          disabled={disabled || !!busy} onFile={readContacts} />
         <FileCard icon={ChatBubbleLeftRightIcon} title={t('s_whatsapp_chat')} desc={t('src_chat_desc')} drop={busy === 'chat' ? '…' : t('chat_drop')} note={t('chat_how')}
-          accept=".txt,.zip,text/plain,application/zip" inputRef={chatRef} disabled={disabled || !!busy} onFile={readChat} />
+          accept=".txt,.zip,text/plain,application/zip" disabled={disabled || !!busy} onFile={readChat} />
       </div>
     </section>
   )
 }
 
-function FileCard({ icon: Icon, title, desc, drop, note, accept, inputRef, disabled, onFile }: {
+function FileCard({ icon: Icon, title, desc, drop, note, accept, disabled, onFile }: {
   icon: React.ElementType; title: string; desc: string; drop: string; note?: string; accept: string
-  inputRef: React.RefObject<HTMLInputElement>; disabled?: boolean; onFile: (f: File) => void
+  disabled?: boolean; onFile: (f: File) => void
 }) {
   const [over, setOver] = useState(false)
   return (
@@ -182,7 +171,7 @@ function FileCard({ icon: Icon, title, desc, drop, note, accept, inputRef, disab
         <DocumentArrowUpIcon className="h-8 w-8 text-brand-ink" aria-hidden="true" />
         <span className="text-sm font-medium text-ink">{drop}</span>
         {note && <span className="text-xs text-muted">{note}</span>}
-        <input ref={inputRef} type="file" accept={accept} className="sr-only" disabled={disabled} onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f) }} />
+        <input type="file" accept={accept} className="sr-only" disabled={disabled} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f) }} />
       </label>
     </Card>
   )

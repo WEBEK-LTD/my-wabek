@@ -12,7 +12,7 @@ import { SectionHeader } from '@/components/growth/shared'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/channels/zapier'
-import { apiCode, errKey, sheetUrl, type Connection, type Job, type Key, type SheetsData } from './shared'
+import { SHEET_ROWS, apiCode, errKey, isRunning, sheetUrl, type Connection, type Job, type Key, type SheetsData } from './shared'
 
 const DATASETS = ['contacts', 'deals', 'orders'] as const
 const SCHEDULES = ['hourly', 'daily'] as const
@@ -58,10 +58,11 @@ export function SheetsPanel({ canEdit }: { canEdit: boolean }) {
   }
 
   const statusBadge = (j: Job) => {
-    if (j.last_status === 'running') return <Badge tone="info" dot pulse>{t('js_running')}</Badge>
+    if (isRunning(j)) return <Badge tone="info" dot pulse>{t('js_running')}</Badge>
     if (!j.is_active) return <Badge tone="neutral" dot>{t('js_paused')}</Badge>
     if (j.last_status === 'error') return <Badge tone="danger" dot>{t('js_error')}</Badge>
     if (j.last_status === 'ok') return <Badge tone="success" dot>{t('js_ok', { n: fmtNumber(j.last_rows || 0) })}</Badge>
+    if (j.last_status === 'running') return <Badge tone="danger" dot>{t('js_error')}</Badge>
     return <Badge tone="neutral">{t('js_never')}</Badge>
   }
 
@@ -150,12 +151,13 @@ export function SheetsPanel({ canEdit }: { canEdit: boolean }) {
                 { key: 'status', header: t('col_job_status'), cell: j => (
                   <div className="flex flex-col items-start gap-1">
                     {statusBadge(j)}
+                    {j.last_status === 'ok' && (j.last_rows || 0) >= SHEET_ROWS && <span className="max-w-[240px] text-xs leading-snug text-muted">{t('js_newest', { n: fmtNumber(SHEET_ROWS) })}</span>}
                     {j.last_status === 'error' && j.last_error && <span className="max-w-[240px] text-xs leading-snug text-danger">{t(errKey(j.last_error))}</span>}
                   </div>
                 ) },
                 { key: 'actions', header: <span className="sr-only">{t('more')}</span>, align: 'end', cell: j => canEdit ? (
                   <span className="inline-flex items-center gap-1">
-                    <Button size="xs" variant="secondary" icon={ArrowPathIcon} loading={run.isLoading && run.variables?.id === j.id} disabled={j.last_status === 'running'} onClick={() => run.mutate(j)}>
+                    <Button size="xs" variant="secondary" icon={ArrowPathIcon} loading={run.isLoading && run.variables?.id === j.id} disabled={isRunning(j)} onClick={() => run.mutate(j)}>
                       <span className="hidden sm:inline">{t('run_now')}</span><span className="sr-only sm:hidden">{t('run_now')}</span>
                     </Button>
                     <Dropdown align="end" label={t('more')} trigger={<EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />} items={[
@@ -218,7 +220,7 @@ function ServiceAccountModal({ open, onClose, onSaved }: { open: boolean; onClos
 }
 
 function JobModal({ job, connections, onClose, onSaved }: { job: Job | null; connections: Connection[]; onClose: () => void; onSaved: () => void }) {
-  const { t } = useT(messages)
+  const { t, fmtNumber } = useT(messages)
   const [f, setF] = useState(() => ({
     name: job?.name || '', dataset: job?.dataset || 'contacts', spreadsheet: job ? sheetUrl(job.spreadsheet_id) : '',
     sheet_name: job?.sheet_name || '', schedule: job?.schedule || 'daily', connection_id: job?.connection_id || connections[0]?.id || '',
@@ -245,7 +247,7 @@ function JobModal({ job, connections, onClose, onSaved }: { job: Job | null; con
         {err && !field && <p className="rounded-xl border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">{t(err)}</p>}
         <Field label={t('f_name')} error={fe('name')}><Input value={f.name} maxLength={120} placeholder={t('f_name_ph')} onChange={e => set({ name: e.target.value })} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('f_dataset')} error={fe('dataset')}>
+          <Field label={t('f_dataset')} hint={t('f_dataset_hint', { n: fmtNumber(SHEET_ROWS) })} error={fe('dataset')}>
             <Select value={f.dataset} onChange={e => set({ dataset: e.target.value as Job['dataset'] })} options={DATASETS.map(d => ({ value: d, label: t(`ds_${d}` as Key) }))} />
           </Field>
           <Field label={t('f_schedule')} error={fe('schedule')}>

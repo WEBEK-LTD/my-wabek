@@ -122,7 +122,7 @@ export const connector: CrmConnector = {
 
   async createSaleOrder(ctx, deal: NormalizedDeal, lines: InvoiceLine[]) {
     const s = ctx.settings as Record<string, string>
-    if (!deal.contact) throw new ConnectorError('invalid_input', 'The deal has no contact')
+    if (!deal.contact) throw new ConnectorError('invalid_input', 'deal_no_contact')
     const partner = await partnerFor(ctx, deal.contact)
     const productId = Number(s.product_id) || undefined // verify: Odoo 16+ requires product_id on sale.order.line
     if (s.deal_target === 'invoice') {
@@ -145,11 +145,31 @@ export const connector: CrmConnector = {
     // crm.lead "won" = probability 100 / stage is_won. verify: is_won on crm.stage.
     const domain: unknown[] = [['type', '=', 'opportunity'], ['stage_id.is_won', '=', true]]
     if (since) domain.push(['date_closed', '>', since.replace('T', ' ').slice(0, 19)])
-    const rows: any[] = await execute(ctx, 'crm.lead', 'search_read', [domain], { fields: ['name', 'expected_revenue', 'partner_id', 'email_from', 'phone', 'date_closed', 'company_currency'], limit: 200 }) || [] // eslint-disable-line @typescript-eslint/no-explicit-any
+    const rows: any[] = [] // eslint-disable-line @typescript-eslint/no-explicit-any
+    for (let offset = 0; offset < 5000; offset += 200) {
+      const page = await execute(ctx, 'crm.lead', 'search_read', [domain], {
+        fields: ['name', 'expected_revenue', 'partner_id', 'email_from', 'phone', 'date_closed', 'company_currency'], limit: 200, offset, order: 'date_closed asc, id asc',
+      }) || []
+      rows.push(...page)
+      if (page.length < 200) break
+    }
+    // An opportunity often has only its customer, whose own record has the number.
+    const ids = Array.from(new Set(rows.filter(r => !r.phone && Array.isArray(r.partner_id)).map(r => Number(r.partner_id[0]))))
+    const people = new Map<string, NormalizedCustomer>()
+    for (let i = 0; i < ids.length; i += 200) {
+      const found = await execute(ctx, 'res.partner', 'search_read', [[['id', 'in', ids.slice(i, i + 200)]]], { fields: await fields(ctx) }) || []
+      for (const p of found) people.set(String(p.id), toCustomer(p, ctx.countryCode))
+    }
+    const contact = (r: any): NormalizedCustomer | undefined => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      const [id, name] = Array.isArray(r.partner_id) ? r.partner_id : ['', '']
+      const known = people.get(String(id))
+      const c = { externalId: String(id), name: str(name), phone: normalizePhone(r.phone, ctx.countryCode) || known?.phone || '', email: (r.email_from ? str(r.email_from) : '') || known?.email }
+      return c.name || c.phone || c.email ? c : undefined
+    }
     return rows.map(r => ({
       externalId: String(r.id), title: str(r.name), won: true, stage: 'won', closedAt: r.date_closed ? str(r.date_closed) : undefined,
       amount: { amount: Number(r.expected_revenue) || 0, currency: Array.isArray(r.company_currency) ? str(r.company_currency[1]) : '' },
-      contact: { externalId: Array.isArray(r.partner_id) ? String(r.partner_id[0]) : '', name: Array.isArray(r.partner_id) ? str(r.partner_id[1]) : '', phone: normalizePhone(r.phone, ctx.countryCode), email: r.email_from ? str(r.email_from) : undefined },
+      contact: contact(r),
     }))
   },
 }

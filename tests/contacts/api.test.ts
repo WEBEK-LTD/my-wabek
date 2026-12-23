@@ -135,3 +135,27 @@ test('CRM import: another account\'s or an undone batch is not continued', async
   assert.equal((await call(commit, 'POST', part(['966500000009'], { job_id: 'x' }))).status, 409)
   assert.equal(mine().length, 0)
 })
+
+test('both imports name the rows they left out, keep where the contacts came from and name new fields', async () => {
+  const { sanitizeFieldDefinition } = await import('../../lib/crm/core')
+  assert.equal(sanitizeFieldDefinition({ key: 'field_1', label: 'المدينة', type: 'text' }).ok, true)
+  Object.defineProperty(await import('../../lib/crm/server'), 'crmPlanFor', { value: async () => ({ max_crm_custom_fields: 1 }) })
+  tables.crm_field_definitions = []
+  saved('966500000009', { email: 'taken@example.com' })
+  limit.limit = 3
+  const labels = { field_1: 'المدينة', field_2: 'over the limit' }
+  const r = await call(commit, 'POST', {
+    rows: [{ T: '966500000001', M: 'taken@example.com' }, { T: '966500000002', C: 'الرياض' }, { T: '966500000003' }, { T: '966500000004' }], mapping: { T: 'phone', M: 'email', C: 'var:field_1' },
+    strategy: 'merge', source: 'xlsx', field_labels: labels,
+  })
+  assert.deepEqual(r.json.left_out, [{ row: 1, reason: 'email_match' }, { row: 4, reason: 'limited' }])
+  const made = mine().find(c => c.phone === '966500000002')!
+  assert.deepEqual([made.source, made.source_detail, made.variables], ['import', { from: 'xlsx', job_id: r.json.job_id }, { field_1: 'الرياض' }])
+  assert.deepEqual(tables.crm_field_definitions.map(d => [d.key, d.label]), [['field_1', 'المدينة']])
+
+  limit.limit = 4
+  const csv = await call(contacts, 'PUT', { csv_data: 'phone,name\n966500000001,A\n966500000002,B\n966500000005,C', up_to_limit: true })
+  assert.deepEqual(csv.json.left_out, [{ row: 3, reason: 'limited' }])
+  assert.deepEqual(mine().find(c => c.phone === '966500000001')!.source_detail, { from: 'csv' })
+  assert.deepEqual(mine().find(c => c.phone === '966500000002')!.source_detail, made.source_detail)
+})

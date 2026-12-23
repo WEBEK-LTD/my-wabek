@@ -5,6 +5,7 @@ import { connectorAuth, sendError, str } from '@/lib/integrations/api'
 import { CATEGORY_FEATURE, getProvider } from '@/lib/integrations/registry'
 import { OAUTH_SPECS } from '@/lib/integrations/providers'
 import { canAddConnection, categoryAllowed, integrationGate, listConnections, oauthClientFor, planError } from '@/lib/integrations/server'
+import { safeReturnPath } from '@/lib/integrations/return-path'
 import { appBaseUrl } from '@/lib/integrations/engine'
 
 // POST /api/integrations/oauth/start { provider, settings?, import_only?, return_to? } → { url }
@@ -32,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (v && (!f.options || f.options.some(o => o.value === v))) settings[f.key] = v
     }
     if (def.id === 'zoho_crm' && !settings.dc) settings.dc = 'com'
-    const returnTo = typeof req.body?.return_to === 'string' && /^\/dashboard\/[\w/-]*$/.test(req.body.return_to) ? req.body.return_to : null
+    const returnTo = safeReturnPath(req.body?.return_to)
     const state = signState({ u: user.userId, m: user.actualUserId || null, p: def.id, s: settings, io: importOnly, r: returnTo }, 900)
     const url = spec.authorizeUrl({
       clientId: client.clientId, redirectUri: `${appBaseUrl()}/api/integrations/oauth/callback/${def.id}`, state, settings,

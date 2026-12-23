@@ -2,7 +2,7 @@
 // settings.dc = com | eu | in | com.au | sa | ae …; api_domain from the token answer.
 import type { ConnectorContext, CrmConnector, InvoiceLine, NormalizedCustomer, NormalizedDeal, OAuthSpec } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, fullName, nameless, normalizePhone, str, withQuery } from '../util'
+import { ensureOk, fullName, missingPermission, nameless, normalizePhone, str, withQuery } from '../util'
 import { accessToken, expiresAt } from './_oauth'
 
 const DCS = new Set(['com', 'eu', 'in', 'com.au', 'jp', 'ca', 'sa', 'ae', 'com.cn'])
@@ -71,6 +71,18 @@ async function findContact(ctx: ConnectorContext, c: NormalizedCustomer): Promis
   return c.email ? (await read('/search', { email: c.email }))[0] : undefined
 }
 
+/** A deal only names its contact: phone and email are read from the contact itself. */
+async function dealContacts(ctx: ConnectorContext, all: string[]): Promise<Map<string, NormalizedCustomer>> {
+  const ids = Array.from(new Set(all.filter(Boolean)))
+  const out = new Map<string, NormalizedCustomer>()
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await ctx.http<any>({ url: `${api(ctx)}/Contacts`, headers: await headers(ctx), query: { ids: ids.slice(i, i + 100).join(','), fields: FIELDS } }) // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (r.status === 204 || missingPermission(r)) continue // deleted, or this user may see deals only: the deal comes without a number
+    for (const c of ensureOk(r, 'Zoho contacts').data?.data || []) out.set(str(c.id), toCustomer(c, ctx.countryCode))
+  }
+  return out
+}
+
 /** Body of a new contact (Last_Name is mandatory in Zoho). */
 export function contactBody(c: NormalizedCustomer) {
   const parts = str(c.name).trim().split(/\s+/)
@@ -137,14 +149,21 @@ export const connector: CrmConnector = {
   },
 
   async listWonDeals(ctx, since) {
-    const r = await ctx.http<any>({ url: `${api(ctx)}/Deals/search`, headers: await headers(ctx), query: { criteria: '(Stage:equals:Closed Won)', per_page: 200 } }) // eslint-disable-line @typescript-eslint/no-explicit-any
-    if (r.status === 204) return []
-    ensureOk(r, 'Zoho deals')
-    const rows: any[] = r.data?.data || [] // eslint-disable-line @typescript-eslint/no-explicit-any
+    // Only the deals changed since the last time: a search never gives more than the first 2,000.
+    const after = since ? `and(Modified_Time:greater_than:${new Date(since).toISOString().slice(0, 19)}+00:00)` : ''
+    const rows: any[] = [] // eslint-disable-line @typescript-eslint/no-explicit-any
+    for (let page = 1; page <= 10; page++) {
+      const r = await ctx.http<any>({ url: `${api(ctx)}/Deals/search`, headers: await headers(ctx), query: { criteria: after ? `((Stage:equals:Closed Won)${after})` : '(Stage:equals:Closed Won)', page, per_page: 200 } }) // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (r.status === 204) break
+      ensureOk(r, 'Zoho deals')
+      rows.push(...(r.data?.data || []))
+      if (!r.data?.info?.more_records) break
+    }
+    const people = await dealContacts(ctx, rows.map(d => str(d.Contact_Name?.id)))
     return rows.filter(d => !since || !(Date.parse(str(d.Modified_Time || d.Closing_Date)) <= Date.parse(since))).map(d => ({
       externalId: str(d.id), title: str(d.Deal_Name), won: true, stage: str(d.Stage), closedAt: str(d.Closing_Date) || undefined,
       amount: { amount: Number(d.Amount) || 0, currency: str(d.Currency) },
-      contact: d.Contact_Name?.id ? { externalId: str(d.Contact_Name.id), name: str(d.Contact_Name.name), phone: '' } : undefined,
+      contact: d.Contact_Name?.id ? people.get(str(d.Contact_Name.id)) || { externalId: str(d.Contact_Name.id), name: str(d.Contact_Name.name), phone: '' } : undefined,
     }))
   },
 

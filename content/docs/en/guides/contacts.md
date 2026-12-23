@@ -36,9 +36,9 @@ phone,name,email,tags
 ```
 
 2. In **Contacts**, click **Import CSV** and choose the file.
-3. Match the columns. If the numbers are written without a country code (for example `0500000001`), choose it under **Country code for local numbers**. Tick other columns to save them as custom fields.
+3. Match the columns. If the numbers are written without a country code (for example `0500000001`), check **Country code for local numbers**: your account's country is preselected. Tick other columns to save them as custom fields, and choose the field each one goes to. A column whose name has no Latin letters gets a key such as `field_1` and keeps its name as the label.
 4. Check how many rows are ready and why others are not, then click **Import**. Keep the window open while the contacts are sent. If the connection drops, click **Continue import**: saved contacts are not added twice.
-5. The result shows how many contacts were added, updated and ignored, with the reasons.
+5. The result shows how many contacts were added, updated and ignored, with the reasons and the first rows of the file each reason applies to.
 
 | Limit | Value |
 |---|---|
@@ -46,9 +46,12 @@ phone,name,email,tags
 | Maximum rows per file | 20,000 |
 | Rows without a full, valid number | Ignored |
 | The same number twice in the file | The last row is used |
+| An email address that is not valid | The contact is saved without it |
 | New contacts over your plan's contact limit | Not added; contacts you already have are still updated |
 
 > **Excel:** a number shown as `9.66501E+11` has lost its last digits, so WABEK ignores it. Open the original file, format the phone column as text, save it as CSV again and import that file.
+
+> **Names look wrong?** Excel often saves CSV files in a Windows encoding instead of UTF-8. WABEK recognises Arabic, Turkish and Western European ones; if the preview still looks wrong, choose another one under **Letters in the file**.
 
 > **Note:** If a number already exists, the import **updates** its record with the file's values. Empty cells keep the saved value, and tags are added to the ones the contact has.
 

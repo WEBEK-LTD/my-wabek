@@ -143,11 +143,11 @@ Odoo and Zoho CRM connections (Business plan) offer:
 | Odoo (Online, Odoo.sh or self-hosted on a public https address) | Your Odoo URL, database name, login email and an API key (**Preferences → Account security → New API key**) |
 | Zoho CRM | Choose your Zoho data centre, then **Continue to Zoho** and approve access |
 
-Zoho CRM can also be connected on the Starter plan for contact import only: see [Import contacts](#import-contacts).
+Zoho CRM can also be connected on the Starter plan for contact import only: see [Import contacts](#import-contacts). When your plan includes CRM connectors, click **Turn on sync** on that connection to start the two-way sync.
 
 ### Won deals
 
-Set **When a deal is won** on a CRM or accounting connection's **Settings** tab. When a deal is won in WABEK (or reported through the API, see [CRM connectors API](/docs/api/integrations)), WABEK creates one sale order or invoice per connection. A deal is never processed twice for the same connection.
+Set **When a deal is won** on a CRM or accounting connection's **Settings** tab. When a deal is won in WABEK (or reported through the API, see [CRM connectors API](/docs/api/integrations)), WABEK creates one sale order or invoice per connection. A deal is never processed twice for the same connection. An order or invoice needs a customer: a deal without a contact creates none, and the connection's **Activity** says so.
 
 ## Import contacts
 
@@ -159,11 +159,11 @@ Set **When a deal is won** on a CRM or accounting connection's **Settings** tab.
 
 The import runs in three steps:
 
-1. **Map columns**: choose what each column holds (phone, full name, first and last name, email, tags, company, or a custom field). Choose a country code for numbers written without one.
-2. **Check duplicates**: before anything is saved, WABEK shows how many rows are new contacts, already exist (same phone number), share an email with another contact, are repeated in the file, or are invalid. Numbers without a country code and numbers that Excel shortened (such as `9.66501E+11`) are invalid.
+1. **Map columns**: choose what each column holds (phone, full name, first and last name, email, tags, company, or a custom field: an existing one or a new one). Check the country code for numbers written without one.
+2. **Check duplicates**: before anything is saved, WABEK shows how many rows are new contacts, already exist (same phone number), share an email with another contact, are repeated in the file, or are invalid. Numbers without a country code and numbers that Excel shortened (such as `9.66501E+11`) are invalid. A row whose email address is not valid is imported without it.
 3. **Import**: choose what happens to contacts that already exist: *Fill in blanks* (default), *Overwrite*, or *Skip*. The rows are sent in parts; if the connection drops, click **Continue import** and saved contacts are not added twice.
 
-New contacts count toward your plan's contact limit; rows over the limit are skipped and reported.
+New contacts count toward your plan's contact limit; rows over the limit are skipped and reported. The result lists every reason a row was left out, with the first rows it applies to.
 
 ## Troubleshooting
 

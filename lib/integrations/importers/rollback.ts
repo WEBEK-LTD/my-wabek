@@ -8,12 +8,17 @@
 // nobody changed it since: a tag a chatbot added later stays.
 export const ROLLBACK_DAYS = 30
 const GRACE_MS = 2 * 60 * 1000
+/** A request ends after 26 seconds: an import that still says "running" by then was cut off. */
+const CUT_OFF_MS = 5 * 60 * 1000
 
 export interface RollbackItem { contact_id: string | null; note_id: string | null; action: 'created' | 'updated' | 'note'; before: unknown }
 export interface ContactFields { name: string | null; email: string | null; tags: string[]; variables: Record<string, unknown> }
 export interface ContactState extends Partial<{ [K in keyof ContactFields]: ContactFields[K] | null }> { id: string; updated_at: string | null }
 /** contact_import_items.before of a changed contact: its earlier values, and in `set` what the import wrote (missing on older batches). */
 type Before = Partial<ContactFields> & { set?: Partial<ContactFields> }
+
+/** contact_import_items.before of a note: the notes of an earlier import of the same chat it took the place of (`item`: their item). */
+export interface NoteBefore { replaced?: Array<{ item: string; body: string; created_at: string; author_id: string | null }> }
 
 export interface RollbackPlan {
   deleteContacts: string[]
@@ -44,13 +49,26 @@ function restorePatch(before: Before, set: Partial<ContactFields>, now: ContactS
   return Object.keys(patch).length ? patch : null
 }
 
-export function rollbackAllowed(job: { status: string; dry_run?: boolean | null; finished_at: string | null; rolled_back_at?: string | null; created_count?: number | null; updated_count?: number | null }, now = Date.now()): { ok: boolean; reason?: 'not_finished' | 'dry_run' | 'already' | 'expired' } {
+interface JobState {
+  status: string; dry_run?: boolean | null; created_at?: string | null; finished_at: string | null; rolled_back_at?: string | null
+  created_count?: number | null; updated_count?: number | null; notes_count?: number | null
+}
+
+/** When the import wrote its last row; null while it may still be writing. */
+export function batchEnd(job: Pick<JobState, 'finished_at' | 'created_at'>, now = Date.now()): string | null {
+  if (job.finished_at) return job.finished_at
+  const cut = job.created_at ? Date.parse(job.created_at) + CUT_OFF_MS : NaN
+  return cut < now ? new Date(cut).toISOString() : null
+}
+
+export function rollbackAllowed(job: JobState, now = Date.now()): { ok: boolean; reason?: 'not_finished' | 'dry_run' | 'already' | 'expired' } {
   if (job.rolled_back_at || job.status === 'rolled_back') return { ok: false, reason: 'already' }
   if (job.dry_run) return { ok: false, reason: 'dry_run' }
-  // An import that failed half way has saved some rows: those can be taken back.
-  const wrote = job.status === 'done' || (job.status === 'failed' && !!(job.created_count || job.updated_count))
-  if (!wrote || !job.finished_at) return { ok: false, reason: 'not_finished' }
-  if (now - Date.parse(job.finished_at) > ROLLBACK_DAYS * 86400000) return { ok: false, reason: 'expired' }
+  // An import that failed half way has saved some rows: those can be taken back. One that was cut off could not say how many.
+  const wrote = job.status !== 'failed' || !!(job.created_count || job.updated_count || job.notes_count)
+  const end = batchEnd(job, now)
+  if (!wrote || !end) return { ok: false, reason: 'not_finished' }
+  if (now - Date.parse(end) > ROLLBACK_DAYS * 86400000) return { ok: false, reason: 'expired' }
   return { ok: true }
 }
 

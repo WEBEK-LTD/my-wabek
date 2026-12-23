@@ -7,7 +7,7 @@ import { integrationGate, planError } from './server'
 import { type Candidate, type ExistingContact, type Strategy, classify, mergePatch } from './import'
 import { isMissingDbObject } from '../db-compat'
 import { storedForms } from './util'
-import { type ContactState, type RollbackItem, planRollback, rollbackAllowed } from './importers/rollback'
+import { type ContactState, type NoteBefore, type RollbackItem, batchEnd, planRollback, rollbackAllowed } from './importers/rollback'
 import { govPlanOf } from '../governance/audit'
 import { govSettings } from '../governance/settings'
 import { newContactFields, rowInAccess, type RecordAccess } from '../governance/scope'
@@ -47,13 +47,18 @@ export async function existingFor(db: Db, userId: string, cands: Candidate[], ac
   return Array.from(out.values())
 }
 
-export interface CommitResult { created: number; updated: number; skipped: number; invalid: number; limited: number }
+/** A row that was not saved: its e-mail is another contact's, the customer is not open to the person, the plan is full, or saving failed. */
+export interface LeftOut { row: number; reason: 'email_match' | 'hidden' | 'limited' | 'not_saved' }
+
+export interface CommitResult { created: number; updated: number; skipped: number; invalid: number; limited: number; left_out: LeftOut[] }
 
 export interface CommitOptions {
   /** What the person who imports may see: other customers stay as they are, new ones become theirs. */
   access: RecordAccess
   /** Count what would happen; write nothing. */
   dryRun?: boolean
+  /** Where the rows come from (csv, xlsx, hubspot …), kept on the new contacts. */
+  source?: string
   /** Record what this batch created / changed (contact_import_items) so it can be rolled back. */
   jobId?: string | null
   /** When the batch began: rows sent in an earlier part of the same file are not "another contact with this e-mail". */
@@ -68,7 +73,7 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
   const existing = await existingFor(db, userId, cands, opts.access, opts.startedAt)
   const list = classify(cands, existing)
   const byId = new Map(existing.map(e => [e.id, e]))
-  const result: CommitResult & { room?: number | null; changes?: DryRunChange[]; contactIds?: Map<string, string> } = { created: 0, updated: 0, skipped: 0, invalid: 0, limited: 0 }
+  const result: CommitResult & { room?: number | null; changes?: DryRunChange[]; contactIds?: Map<string, string> } = { created: 0, updated: 0, skipped: 0, invalid: 0, limited: 0, left_out: [] }
   const contactIds = new Map<string, string>() // phone → contact id (created or updated)
   type Item = { job_id: string; user_id: string; contact_id: string; action: 'created' | 'updated'; before?: unknown }
   // Right after each write, so that an import that stops half way can still be undone.
@@ -83,10 +88,12 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
   const room = !limit.allowed ? 0 : limit.limit <= 0 ? null : Math.max(0, limit.limit - limit.current) // null = no limit
   const toInsert = room === null ? fresh : fresh.slice(0, room)
   result.limited = fresh.length - toInsert.length
+  for (const c of fresh.slice(toInsert.length)) result.left_out.push({ row: c.row, reason: 'limited' })
+  const source_detail = { ...(opts.source ? { from: opts.source } : {}), ...(opts.jobId ? { job_id: opts.jobId } : {}) }
   if (opts.dryRun) { result.created = toInsert.length; result.room = room }
   else for (let i = 0; i < toInsert.length; i += 500) {
     const chunk = toInsert.slice(i, i + 500).map(c => ({
-      user_id: userId, phone: c.phone, name: c.name || null, email: c.email || null, tags: c.tags, variables: c.vars, ...newContactFields(opts.access), source: 'import',
+      user_id: userId, phone: c.phone, name: c.name || null, email: c.email || null, tags: c.tags, variables: c.vars, ...newContactFields(opts.access), source: 'import', source_detail,
     }))
     const { data, error } = await db.from('contacts').upsert(chunk, { onConflict: 'user_id,phone', ignoreDuplicates: true }).select('id, phone')
     if (error) throw error
@@ -113,7 +120,7 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
         return
       }
       const { error } = await db.from('contacts').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', e!.id).eq('user_id', userId)
-      if (error) result.skipped++
+      if (error) { result.skipped++; result.left_out.push({ row: c.row, reason: 'not_saved' }) }
       else {
         result.updated++
         if (opts.jobId) items.push({ job_id: opts.jobId, user_id: userId, contact_id: e!.id, action: 'updated', before: { name: e!.name, email: e!.email, tags: e!.tags || [], variables: e!.variables || {}, set: patch } })
@@ -121,11 +128,30 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
     }))
     await record(items)
   }
+  for (const c of list) if (c.verdict === 'email_match' || c.verdict === 'hidden') result.left_out.push({ row: c.row, reason: c.verdict })
+  result.left_out.sort((a, b) => a.row - b.row)
   result.skipped += list.filter(c => ['email_match', 'duplicate_in_file', 'hidden'].includes(c.verdict)).length
   result.invalid = list.filter(c => c.verdict === 'invalid').length
   if (opts.dryRun) result.changes = changes
   result.contactIds = contactIds
   return result
+}
+
+/** Puts back the notes this chat import replaced, unless the import they came from was undone meanwhile. */
+async function restoreNotes(db: Db, userId: string, items: RollbackItem[]) {
+  const back = items.flatMap(i => (i.action === 'note' && i.note_id && i.contact_id ? ((i.before as NoteBefore | null)?.replaced || []).map(n => ({ ...n, contact_id: i.contact_id! })) : []))
+  for (let i = 0; i < back.length; i += 100) {
+    const part = back.slice(i, i + 100)
+    const { data: old, error } = await db.from('contact_import_items').select('id, contact_import_jobs!inner(status)').eq('user_id', userId).in('id', part.map(n => n.item)).is('note_id', null)
+    if (error) throw error
+    const open = new Set((old || []).filter(o => (o.contact_import_jobs as unknown as { status: string }).status !== 'rolled_back').map(o => o.id as string))
+    for (const n of part.filter(x => open.has(x.item))) {
+      const { data, error: failed } = await db.from('crm_notes').insert({ user_id: userId, contact_id: n.contact_id, author_id: n.author_id, body: n.body, created_at: n.created_at }).select('id').single()
+      if (failed) throw failed
+      const { error: linkErr } = await db.from('contact_import_items').update({ note_id: data.id }).eq('id', n.item)
+      if (linkErr) throw linkErr
+    }
+  }
 }
 
 /** Imports of the account; a limited person sees and undoes only their own. */
@@ -160,6 +186,17 @@ export async function rollbackImport(db: Db, userId: string, jobId: string, acto
     items.push(...((data || []) as Array<RollbackItem & { id: string }>))
     if (!data || data.length < 1000) break
   }
+  // Contacts of a part that was cut off after saving them and before noting it down.
+  const listed = new Set(items.map(i => i.contact_id))
+  const { data: made, error: madeErr } = await db.from('contacts').select('id').eq('user_id', userId).eq('source', 'import').eq('source_detail->>job_id', jobId)
+    .gte('created_at', String((job as { created_at: string }).created_at)).order('created_at', { ascending: false }).limit(1000)
+  if (madeErr) throw madeErr
+  const unlisted = (made || []).filter(c => !listed.has(c.id)).map(c => ({ job_id: jobId, user_id: userId, contact_id: c.id as string, action: 'created' as const }))
+  if (unlisted.length && !opts.preview) {
+    const { error } = await db.from('contact_import_items').insert(unlisted)
+    if (error) throw error
+  }
+  items.push(...unlisted.map(i => ({ ...i, id: '', note_id: null, before: null })))
   const ids = Array.from(new Set(items.map(i => i.contact_id).filter(Boolean) as string[]))
   const contacts: ContactState[] = []
   for (let i = 0; i < ids.length; i += 200) {
@@ -167,7 +204,7 @@ export async function rollbackImport(db: Db, userId: string, jobId: string, acto
     if (error) throw error
     contacts.push(...((data || []) as ContactState[]))
   }
-  const plan = planRollback(items, contacts, (job as { finished_at: string }).finished_at)
+  const plan = planRollback(items, contacts, batchEnd(job as never)!)
   const binDays = (await govPlanOf(userId)).allow_backups ? (await govSettings(userId)).recycle_bin_days || 30 : null
   const result: RollbackResult = { deleted: 0, restored: 0, notes: 0, kept: plan.kept, done: true, bin_days: binDays }
 
@@ -211,6 +248,8 @@ export async function rollbackImport(db: Db, userId: string, jobId: string, acto
     if (error) throw error
     result.restored += part.length
   }
+  // Notes that a newer copy of the same chat replaced come back first.
+  await restoreNotes(db, userId, items)
   for (let i = 0; i < plan.deleteNotes.length; i += 200) {
     const { error } = await db.from('crm_notes').delete().eq('user_id', userId).in('id', plan.deleteNotes.slice(i, i + 200))
     if (error) throw error

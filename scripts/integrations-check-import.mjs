@@ -59,7 +59,8 @@ test('candidates: international numbers kept, 00 prefix dropped', () => {
 })
 test('candidates: errors', () => {
   const cs = I.toCandidates([{ Phone: '' }, { Phone: '12' }, { Phone: '+966501234567', Mail: 'not-an-email' }], mapping)
-  assert.deepEqual(cs.map(c => c.error), ['missing_phone', 'invalid_phone', 'invalid_email'])
+  assert.deepEqual(cs.map(c => c.error), ['missing_phone', 'invalid_phone', undefined])
+  assert.deepEqual([cs[2].phone, cs[2].email, cs[2].badEmail], ['966501234567', '', true]) // saved, without the address
 })
 test('candidates: capped at MAX_IMPORT_ROWS', () => {
   const rows = Array.from({ length: I.MAX_IMPORT_ROWS + 5 }, (_, i) => ({ Phone: `+9665${String(10000000 + i)}` }))

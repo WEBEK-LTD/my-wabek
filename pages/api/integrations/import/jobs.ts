@@ -2,7 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { sendError } from '@/lib/integrations/api'
-import { integrationGate, listConnections, publicConnection } from '@/lib/integrations/server'
+import { getProvider } from '@/lib/integrations/registry'
+import { integrationGate, listConnections, oauthClientFor, publicConnection } from '@/lib/integrations/server'
 import { importJobs } from '@/lib/integrations/import-server'
 import { ROLLBACK_DAYS, rollbackAllowed } from '@/lib/integrations/importers'
 import { recordAccess } from '@/lib/governance/scope'
@@ -14,16 +15,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!user) return
   const db = supabaseAdmin()
   try {
-    const [gate, conns, jobs] = await Promise.all([
+    const [gate, conns, zohoApp, jobs] = await Promise.all([
       integrationGate(user.userId, db),
       listConnections(user.userId, db),
+      oauthClientFor(getProvider('zoho_crm')!),
       importJobs(db, user.userId, await recordAccess(user)).order('created_at', { ascending: false }).limit(20),
     ])
     if (jobs.error) throw jobs.error
     return res.status(200).json({
       allowed: gate.features.allow_contact_import,
       zoho: conns.filter(c => c.provider === 'zoho_crm').map(publicConnection),
-      zoho_oauth_ready: !!(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET),
+      zoho_oauth_ready: !!zohoApp,
       // Older rows (before migration 321) have no dry_run / rollback columns.
       jobs: (jobs.data || []).map((j: Record<string, unknown>) => ({
         id: j.id, source: j.source, file_name: j.file_name, status: j.status, strategy: j.strategy, total_rows: j.total_rows,

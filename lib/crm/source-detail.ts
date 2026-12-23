@@ -7,7 +7,7 @@ export const OWN_CHANNELS = ['chat_widget', 'phone_call'] as const
 
 const BRANDS: Record<string, string> = {
   woocommerce: 'WooCommerce', youcan: 'YouCan', easyorders: 'EasyOrders', easy_orders: 'EasyOrders', hubspot: 'HubSpot', instagram: 'Instagram', messenger: 'Messenger',
-  tiktok: 'TikTok', google_sheets: 'Google Sheets', gosms: 'GoSMS', whmcs: 'WHMCS', wordpress: 'WordPress', quickbooks: 'QuickBooks', api: 'API',
+  tiktok: 'TikTok', google_sheets: 'Google Sheets', gosms: 'GoSMS', whmcs: 'WHMCS', csv: 'CSV', xlsx: 'Excel', vcard: 'vCard', whatsapp_chat: 'WhatsApp', zoho_crm: 'Zoho CRM', zoho_bigin: 'Zoho Bigin', wordpress: 'WordPress', quickbooks: 'QuickBooks', api: 'API',
 }
 const brand = (code: string) => BRANDS[code] || code.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
 /** Keys that only programs need. */

@@ -92,3 +92,16 @@ test('a very large batch stops in time and the next call goes on', async () => {
   assert.deepEqual([second.done, second.deleted, second.kept], [true, 700, 0])
   assert.equal(jobRow(job).status, 'rolled_back')
 })
+
+test('an import cut off before it noted down its last contacts takes those back too', async () => {
+  const { job, ids } = batch(2, 0)
+  const created = new Date(Date.now() - 3 * 3600_000).toISOString()
+  Object.assign(jobRow(job), { status: 'running', finished_at: null, created_at: created })
+  const lost = randomUUID()
+  tables.contacts.push({ id: lost, user_id: OWNER, phone: '966577777777', name: 'N', email: null, tags: [], variables: {}, source: 'import', source_detail: { from: 'csv', job_id: job }, created_at: created, updated_at: created })
+  for (const c of tables.contacts) if (ids.includes(String(c.id))) c.updated_at = created
+  assert.equal((await server.rollbackImport(client, OWNER, job, OWNER, { preview: true, access: scope.FULL_ACCESS })).deleted, 3)
+  assert.equal(tables.contact_import_items.some(i => i.contact_id === lost), false, 'looking changes nothing')
+  assert.equal((await server.rollbackImport(client, OWNER, job, OWNER, { access: scope.FULL_ACCESS })).deleted, 3)
+  assert.equal(tables.contacts.some(c => c.id === lost), false)
+})

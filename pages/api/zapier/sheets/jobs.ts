@@ -3,6 +3,8 @@ import { requireChannels, chDbError, underLimit } from '@/lib/channels/plan'
 import { validateJobInput } from '@/lib/automation-hooks/sheets-core'
 import { accessTokenFor, runJob, spreadsheetTitle, type ConnectionRow, type JobRow } from '@/lib/automation-hooks/sheets'
 
+export const config = { maxDuration: 26 }
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FIELDS = 'id, connection_id, name, dataset, spreadsheet_id, sheet_name, schedule, is_active, last_run_at, next_run_at, last_status, last_error, last_rows, created_at'
 

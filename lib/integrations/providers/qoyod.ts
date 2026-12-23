@@ -57,7 +57,11 @@ export const connector: AccountingConnector = {
     return { items: list.map(c => toCustomer(c, ctx.countryCode)), next: list.length >= 100 ? String(page + 1) : null }
   },
 
-  async upsertCustomer(ctx, c) {
+  async upsertCustomer(ctx, c, known) {
+    if (known) {
+      const r = await ctx.http({ url: `${BASE}/customers/${encodeURIComponent(known)}`, headers: headers(ctx) })
+      if (r.status !== 404 && ensureOk(r, 'Qoyod customer').ok) return { externalId: known }
+    }
     const searches: Record<string, string>[] = []
     if (c.phone) searches.push({ 'q[phone_number_cont]': c.phone.slice(-9) }) // verify: ransack filters
     if (c.email) searches.push({ 'q[email_eq]': c.email })
@@ -77,7 +81,7 @@ export const connector: AccountingConnector = {
 
   async createInvoice(ctx, inv) {
     const s = ctx.settings as Record<string, string>
-    const contact = await connector.upsertCustomer(ctx, inv.customer)
+    const contact = await connector.upsertCustomer(ctx, inv.customer, inv.customerId)
     const productId = str(s.product_id) || await firstId(ctx, 'products', 'products')
     const inventoryId = str(s.inventory_id) || await firstId(ctx, 'inventories', 'inventories')
     // Qoyod adds the tax to the prices it gets.
@@ -94,7 +98,7 @@ export const connector: AccountingConnector = {
     }), 'Qoyod create invoice')
     const created = r.data?.invoice
     if (!created?.id) throw new ConnectorError('provider_error', 'Qoyod did not return an invoice', r.status, r.text.slice(0, 300))
-    return mapQoyodInvoice(created)
+    return { ...mapQoyodInvoice(created), customerId: contact.externalId }
   },
 
   async getInvoice(ctx, id) {

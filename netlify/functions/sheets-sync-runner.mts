@@ -10,7 +10,7 @@ function cronSecret(): string | null {
   return createHmac('sha256', jwt).update('wabek-cron-v1').digest('hex')
 }
 
-// Every hour: Google Sheets syncs that are due (lib/automation-hooks/sheets.ts) —
+// Every ten minutes: Google Sheets syncs that are due (lib/automation-hooks/sheets.ts) —
 // hourly or daily export of contacts / deals / orders to the account's spreadsheet.
 export default async () => {
   const baseUrl = process.env.URL || process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com'
@@ -29,5 +29,5 @@ export default async () => {
 }
 
 export const config: Config = {
-  schedule: "7 * * * *"
+  schedule: "7-57/10 * * * *" // the run after the full hour takes the due ones, the others what it had no time for
 }

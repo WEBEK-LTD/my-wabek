@@ -38,6 +38,9 @@ function toCustomer(c: any, cc?: string): NormalizedCustomer { // eslint-disable
 
 const sub = (ctx: ConnectorContext) => base(ctx).replace(/^https:\/\/|\.daftra\.com\/api2$/g, '')
 
+const isClient = (x: any, c: NormalizedCustomer) => // eslint-disable-line @typescript-eslint/no-explicit-any
+  (!!c.phone && [x?.phone1, x?.phone2].some(p => p && str(p).replace(/\D/g, '').endsWith(c.phone.slice(-9)))) || (!!c.email && str(x?.email).toLowerCase() === c.email.toLowerCase())
+
 export const connector: AccountingConnector = {
   async verify(ctx) {
     ensureOk(await ctx.http({ url: `${base(ctx)}/clients.json`, headers: headers(ctx), query: { limit: 1 } }), 'Daftra login')
@@ -52,13 +55,19 @@ export const connector: AccountingConnector = {
     return { items, next: page < pages ? String(page + 1) : null }
   },
 
-  async upsertCustomer(ctx, c) {
+  async upsertCustomer(ctx, c, known) {
+    if (known) {
+      const r = await ctx.http<any>({ url: `${base(ctx)}/clients/${encodeURIComponent(known)}.json`, headers: headers(ctx) }) // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (r.status !== 404 && ensureOk(r, 'Daftra client').data?.data) return { externalId: known }
+    }
     const filters: Record<string, string>[] = []
-    if (c.phone) filters.push({ 'filter[phone1]': c.phone }) // verify: filter param
+    // A number is found only the way it is written there: with "+" as WABEK writes it, or as somebody typed it.
+    if (c.phone) for (const form of [`+${c.phone}`, c.phone]) filters.push({ 'filter[phone1]': form }) // verify: filter param
     if (c.email) filters.push({ 'filter[email]': c.email })
     for (const q of filters) {
-      const r = await ctx.http<any>({ url: `${base(ctx)}/clients.json`, headers: headers(ctx), query: { ...q, limit: 1 } }) // eslint-disable-line @typescript-eslint/no-explicit-any
-      const hit = r.ok ? r.data?.data?.[0]?.Client : null
+      const r = await ctx.http<any>({ url: `${base(ctx)}/clients.json`, headers: headers(ctx), query: { ...q, limit: 20 } }) // eslint-disable-line @typescript-eslint/no-explicit-any
+      // A filter the account does not know is left out by Daftra: the answer is then any client.
+      const hit = r.ok ? (r.data?.data || []).map((x: any) => x.Client || x).find((x: any) => isClient(x, c)) : null // eslint-disable-line @typescript-eslint/no-explicit-any
       if (hit?.id) return { externalId: str(hit.id) }
     }
     const [first, ...rest] = str(c.name).split(/\s+/)
@@ -72,7 +81,7 @@ export const connector: AccountingConnector = {
   },
 
   async createInvoice(ctx, inv) {
-    const client = await connector.upsertCustomer(ctx, inv.customer)
+    const client = await connector.upsertCustomer(ctx, inv.customer, inv.customerId)
     const r = ensureOk(await ctx.http<any>({ // eslint-disable-line @typescript-eslint/no-explicit-any
       method: 'POST', url: `${base(ctx)}/invoices.json`, headers: headers(ctx),
       json: {
@@ -82,7 +91,8 @@ export const connector: AccountingConnector = {
     }), 'Daftra create invoice')
     const id = str(r.data?.id)
     if (!id) throw new ConnectorError('provider_error', 'Daftra did not return an invoice id', r.status, r.text.slice(0, 300))
-    try { return await connector.getInvoice!(ctx, id) } catch { return { externalId: id, status: 'unpaid' } }
+    const customerId = client.externalId
+    try { return { ...await connector.getInvoice!(ctx, id), customerId } } catch { return { externalId: id, status: 'unpaid', customerId } }
   },
 
   async getInvoice(ctx, id) {

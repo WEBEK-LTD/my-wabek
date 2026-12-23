@@ -734,7 +734,7 @@ export async function createInvoiceForOrder(db: Db, acct: ConnectionRow, orderRe
   }
   let inv: InvoiceResult
   try {
-    inv = await conn.createInvoice(await contextFor(acct, db), invoiceFromOrder(o, opts.eInvoice, await accountLang(db, acct)))
+    inv = await conn.createInvoice(await contextFor(acct, db), { ...invoiceFromOrder(o, opts.eInvoice, await accountLang(db, acct)), customerId: await knownCustomer(db, acct, o.customer) })
   } catch (e) {
     // After 1, 2, 4 … hours, for about three days.
     const age = opts.again ? Date.now() - opts.again.first : 0
@@ -782,12 +782,24 @@ export async function retryInvoices(db: Db, budgetMs = 3000): Promise<number> {
   return made
 }
 
+/** The program's own id of this person: from their last invoice there, or from the customers read from it. */
+async function knownCustomer(db: Db, acct: ConnectionRow, c: NormalizedCustomer): Promise<string | undefined> {
+  if (!c.phone && !c.email) return undefined
+  const q = db.from('integration_records').select('kind, external_id, data').eq('connection_id', acct.id)
+  const { data } = await (c.phone ? q.in('kind', ['invoice', 'customer']).eq('phone', c.phone) : q.eq('kind', 'invoice').eq('data->customer->>email', c.email!))
+    .order('synced_at', { ascending: false }).limit(20)
+  return (data || []).map(r => (r.kind === 'customer' ? r.external_id as string : (r.data as InvoiceResult | null)?.customerId)).find(Boolean)
+}
+
 export async function createInvoiceForDeal(db: Db, acct: ConnectionRow, deal: NormalizedDeal, opts: { eInvoice: boolean }): Promise<InvoiceResult> {
   const conn = ACCOUNTING_CONNECTORS[acct.provider]
   if (!conn?.createInvoice) throw new ConnectorError('not_supported', 'This provider does not create invoices')
   const amount = deal.amount?.amount || 0
+  const customer = deal.contact
+  // An invoice needs somebody to pay it: the deal's title is not a customer.
+  if (!customer || !(customer.name || customer.phone || customer.email)) throw new ConnectorError('invalid_input', 'deal_no_contact')
   const inv = await conn.createInvoice(await contextFor(acct, db), {
-    reference: deal.externalId, customer: deal.contact || { externalId: '', name: deal.title, phone: '' },
+    reference: deal.externalId, customer, customerId: await knownCustomer(db, acct, customer),
     currency: deal.amount?.currency || 'SAR', issueDate: isoDate(), lines: [{ description: deal.title, quantity: 1, unitPrice: amount }],
     notes: deal.title, eInvoice: opts.eInvoice,
   })
@@ -957,8 +969,9 @@ export async function pullWonDeals(db: Db, row: ConnectionRow): Promise<number> 
   const startedAt = new Date().toISOString()
   const deals = await conn.listWonDeals(await contextFor(row, db), since)
   for (const d of deals) {
-    const { data: prev } = await db.from('integration_records').select('id, local_ref').eq('connection_id', row.id).eq('kind', 'deal').eq('external_id', d.externalId).maybeSingle()
-    const localRef = prev?.local_ref || await recordWonDealInCrm(db, row, d)
+    const { data: prev } = await db.from('integration_records').select('id, local_ref, stage').eq('connection_id', row.id).eq('kind', 'deal').eq('external_id', d.externalId).maybeSingle()
+    const done = prev?.stage === 'won' && prev.local_ref
+    const localRef = done || await recordWonDealInCrm(db, row, d, prev?.local_ref)
     await upsertRecord(db, row, 'deal', d.externalId, d, { stage: 'won', phone: d.contact?.phone, localRef })
   }
   await saveCursor(db, row, { deals_since: startedAt })
@@ -969,17 +982,20 @@ export async function pullWonDeals(db: Db, row: ConnectionRow): Promise<number> 
  * A deal won in Zoho / Odoo → a won deal in WABEK's CRM (lib/crm/deals.ts),
  * when the plan includes the CRM. Returns the WABEK deal id, or null.
  */
-async function recordWonDealInCrm(db: Db, row: ConnectionRow, d: NormalizedDeal): Promise<string | null> {
+async function recordWonDealInCrm(db: Db, row: ConnectionRow, d: NormalizedDeal, started?: string | null): Promise<string | null> {
   try {
     const crm = await import('../crm/deals')
     let contactId: string | undefined
     if (d.contact?.phone) contactId = (await upsertContactFromCustomer(db, row.user_id, { phone: d.contact.phone, name: d.contact.name, email: d.contact.email }, { tag: getProvider(row.provider)?.name, ...sourceOf(row) })) || undefined
-    const created = await crm.createDeal(row.user_id, null, {
+    // A run that was cut off left the deal open.
+    const id = started || (await crm.createDeal(row.user_id, null, {
       title: d.title.slice(0, 200), value: d.amount?.amount ?? 0, ...(d.amount?.currency ? { currency: d.amount.currency } : {}),
       ...(contactId ? { contact_id: contactId } : {}),
-    }, { source: row.provider })
-    await crm.updateDeal(row.user_id, null, created.id, { status: 'won' })
-    return created.id
+    }, { source: row.provider })).id
+    // Kept first: the invoice of the won deal reads the customer from here when WABEK has no contact for it.
+    await upsertRecord(db, row, 'deal', d.externalId, d, { stage: 'open', phone: d.contact?.phone, localRef: id })
+    await crm.updateDeal(row.user_id, null, id, { status: 'won' })
+    return id
   } catch (e) {
     // No CRM in the plan, open-deal limit, or CRM tables not migrated: the deal stays in the sync store.
     await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: 'deal.won', status: 'skipped', externalId: d.externalId, detail: errorText(e) })

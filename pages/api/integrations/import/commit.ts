@@ -6,6 +6,7 @@ import { commitImport, importJobs, importAuth } from '@/lib/integrations/import-
 import { MAX_IMPORT_ROWS, toCandidates, type ImportTarget, type Strategy } from '@/lib/integrations/import'
 import { isImportSource } from '@/lib/integrations/importers'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { nameFields } from '@/lib/crm/import-fields'
 import { linkImportToProject } from '@/lib/migration/server'
 import { recordAccess } from '@/lib/governance/scope'
 
@@ -14,7 +15,9 @@ export const config = { api: { bodyParser: { sizeLimit: '8mb' } }, maxDuration: 
 interface Job { id: string; created_at: string; total_rows: number; invalid_count: number; created_count: number; updated_count: number }
 
 // POST /api/integrations/import/commit { rows, mapping, strategy, source, file_name?, default_cc?, tag?, dry_run?, project_id?,
-//                                        total_rows?, invalid_rows?, job_id?, more? }
+//                                        total_rows?, invalid_rows?, job_id?, more?, field_labels? }
+//   field_labels: { field_1: 'header of the column' } names new custom fields.
+//   → { created, updated, skipped, limited, left_out: [{ row, reason }] …, batch }  (row: place in `rows`, from 1)
 //   dry_run: count what would be created / updated (with the changed fields of a sample) and write nothing.
 //   Every real import is a batch that can be rolled back (POST /api/integrations/import/rollback).
 //   A file is sent in parts: the first one opens the batch (total_rows and invalid_rows describe the whole file),
@@ -34,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const cands = toCandidates(rows, mapping, { defaultCc: str(req.body?.default_cc, 4).replace(/\D/g, '') || undefined, extraTags: tag ? [tag] : [] })
   if (dryRun) {
     try {
-      const { contactIds: _ids, ...r } = await commitImport(db, user.userId, cands, strategy, { dryRun: true, access: await recordAccess(user) }) // eslint-disable-line @typescript-eslint/no-unused-vars
+      const { contactIds: _ids, ...r } = await commitImport(db, user.userId, cands, strategy, { dryRun: true, source, access: await recordAccess(user) }) // eslint-disable-line @typescript-eslint/no-unused-vars
       return res.status(200).json({ dry_run: true, ...r })
     } catch (e) { return sendError(res, e, 'import.dry_run') }
   }
@@ -67,7 +70,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (error && !isMissingDbObject(error)) throw error
       job = data as Job | null
     }
-    const { contactIds: _ids, changes: _c, ...r } = await commitImport(db, user.userId, cands, strategy, { jobId: job?.id, startedAt: job?.created_at, access }) // eslint-disable-line @typescript-eslint/no-unused-vars
+    if (!jobId) await nameFields(db, user.userId, req.body?.field_labels)
+    const { contactIds: _ids, changes: _c, ...r } = await commitImport(db, user.userId, cands, strategy, { source, jobId: job?.id, startedAt: job?.created_at, access }) // eslint-disable-line @typescript-eslint/no-unused-vars
     let batch = { created: r.created, updated: r.updated }
     if (job) {
       const done = await saved(job.id)
@@ -79,7 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (req.body?.more !== true) {
       if (job && req.body?.project_id) await linkImportToProject(db, user.userId, String(req.body.project_id), job.id, source, batch.created + batch.updated)
-      await logAction({ userId: user.actualUserId || user.userId, action: 'contacts_imported', resource: 'contacts', details: { source, ...r, ...batch } })
+      await logAction({ userId: user.actualUserId || user.userId, action: 'contacts_imported', resource: 'contacts', details: { source, skipped: r.skipped, invalid: r.invalid, limited: r.limited, ...batch } })
     }
     return res.status(200).json({ job_id: job?.id || null, ...r, batch })
   } catch (e) {

@@ -7,11 +7,16 @@ import {
 import { Badge, Button, Checkbox, Field, Modal, ProgressBar, Select, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
 import { apiError, downloadCSV } from '@/components/analytics/format'
 import { checkRows } from '@/lib/contacts-import'
+import { decodeFile, readCsv, type FileEncoding } from '@/lib/csv-file'
+import { columnKeys, fieldLabels } from '@/lib/integrations/import'
 import { importParts } from '@/lib/import-parts'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/import-wizard'
 import common from '@/locales/dashboard/common-a'
+import { EncodingChoice } from './EncodingChoice'
+import { LeftOutList } from './LeftOutList'
 import { useCountryCodes } from './useCountryCodes'
+import { useImportInfo } from './useImportInfo'
 
 type Key = keyof typeof messages.en
 
@@ -39,21 +44,15 @@ const GUESS: Record<Target, RegExp> = {
  * var_<key> (as in a contacts export) are pre-selected.
  */
 const VAR_PREFIX = 'var_'
-const RESERVED_KEYS = ['__proto__', 'constructor', 'prototype']
-export function customFieldKey(header: string): string {
-  const raw = header.toLowerCase().startsWith(VAR_PREFIX) ? header.slice(VAR_PREFIX.length) : header
-  const key = raw.trim().replace(/\s+/g, '_').replace(/[^\w.-]/g, '').slice(0, 64)
-  return RESERVED_KEYS.includes(key) ? '' : key
-}
 const MAX_CUSTOM = 50
 
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_ROWS = 20000
 
 type Step = 'upload' | 'map' | 'result'
-interface Parsed { fileName: string; headers: string[]; rows: Record<string, string>[] }
+interface Parsed { fileName: string; headers: string[]; rows: Record<string, string>[]; /** Not UTF-8: kept to read it another way. */ guess?: { bytes: Uint8Array; encoding: FileEncoding } }
 /** What the server has answered so far; `parts` is where a stopped import goes on. */
-interface Sent { parts: number; rows: number; inserted: number; updated: number; limited: number; hidden: number }
+interface Sent { parts: number; rows: number; inserted: number; updated: number; limited: number; hidden: number; leftOut: Array<{ row: number; reason: string }> }
 
 export interface ImportWizardProps {
   open: boolean
@@ -77,7 +76,7 @@ function StepPill({ n, label, active, done }: { n: number; label: string; active
  * sent in parts to PUT /api/contacts, which upserts by phone.
  */
 export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
-  const { t, fmtNumber, locale } = useT(messages)
+  const { t, lang, fmtNumber, locale } = useT(messages)
   const { t: tc } = useT(common)
   const countryCodes = useCountryCodes(locale, t('cc_none'))
   const formatNumber = (n: number) => fmtNumber(Number(n) || 0)
@@ -90,53 +89,65 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
   const [importing, setImporting] = useState(false)
   const [sent, setSent] = useState<Sent | null>(null)
   const [custom, setCustom] = useState<string[]>([])
-  const [cc, setCc] = useState('')
+  const { countryCode, fields } = useImportInfo(open)
+  const [pickedCc, setCc] = useState<string | null>(null)
+  const cc = pickedCc ?? countryCode
+  const [chosen, setChosen] = useState<Record<string, string>>({})
 
   const reset = () => {
     setStep('upload'); setParsed(null); setError(''); setImporting(false)
     setMapping({ phone: '', name: '', email: '', tags: '' })
-    setCustom([]); setCc('')
+    setCustom([]); setChosen({}); setCc(null)
     if (fileRef.current) fileRef.current.value = ''
   }
   const close = () => { if (importing) return; onClose(); setTimeout(reset, 250) }
 
-  const readFile = (file: File) => {
+  const readFile = async (file: File) => {
     setError('')
     if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') { setError(t('err_not_csv')); return }
     if (file.size > MAX_BYTES) { setError(t('err_too_big')); return }
-    Papa.parse<Record<string, string>>(file, {
-      header: true,
-      skipEmptyLines: true,
-      transformHeader: h => h.trim(),
-      complete: (res) => {
-        const headers = (res.meta.fields || []).filter(Boolean)
-        if (!headers.length || !res.data.length) { setError(t('err_empty')); return }
-        const guess = { phone: '', name: '', email: '', tags: '' } as Record<Target, string>
-        for (const tg of TARGETS) guess[tg.key] = headers.find(h => GUESS[tg.key].test(h)) || ''
-        setMapping(guess)
-        const used = new Set(Object.values(guess).filter(Boolean))
-        setCustom(headers.filter(h => !used.has(h) && h.toLowerCase().startsWith(VAR_PREFIX) && customFieldKey(h)).slice(0, MAX_CUSTOM))
-        setParsed({ fileName: file.name, headers, rows: res.data })
-        setStep('map')
-      },
-      error: () => setError(t('err_read')),
-    })
+    try { accept(file.name, new Uint8Array(await file.arrayBuffer())) } catch { setError(t('err_read')) }
+  }
+  const accept = (fileName: string, bytes: Uint8Array, choice?: FileEncoding) => {
+    const { text, encoding, guessed } = decodeFile(bytes, lang, choice)
+    const table = readCsv(text)
+    if (!table?.rows.length) { setError(t('err_empty')); return }
+    const { headers, rows } = table
+    const guess = { phone: '', name: '', email: '', tags: '' } as Record<Target, string>
+    for (const tg of TARGETS) guess[tg.key] = headers.find(h => GUESS[tg.key].test(h)) || ''
+    setMapping(guess)
+    const used = new Set(Object.values(guess).filter(Boolean))
+    setCustom(headers.filter(h => !used.has(h) && h.toLowerCase().startsWith(VAR_PREFIX)).slice(0, MAX_CUSTOM))
+    setChosen({})
+    setParsed({ fileName, headers, rows, guess: guessed ? { bytes, encoding } : undefined })
+    setStep('map')
   }
 
   // Columns not mapped to a core field can become custom fields (unique keys).
-  const { customOptions, customCols } = useMemo(() => {
+  const { customOptions, customCols, keyOf } = useMemo(() => {
     const mappedCols = new Set(Object.values(mapping).filter(Boolean))
-    const customOptions = (parsed?.headers || []).filter(h => !mappedCols.has(h) && customFieldKey(h))
+    const own = columnKeys(parsed?.headers || [], fields)
+    const keyOf = (h: string) => chosen[h] || own[h] || ''
+    const customOptions = (parsed?.headers || []).filter(h => !mappedCols.has(h) && own[h])
     const customCols: Array<{ column: string; key: string }> = []
     for (const h of customOptions) {
-      const key = customFieldKey(h)
+      const key = keyOf(h)
       if (custom.includes(h) && !customCols.some(c => c.key === key) && customCols.length < MAX_CUSTOM) customCols.push({ column: h, key })
     }
-    return { customOptions, customCols }
-  }, [parsed, mapping, custom])
+    return { customOptions, customCols, keyOf }
+  }, [parsed, mapping, custom, chosen, fields])
+  /** Where a ticked column can go: its own key or a field no other column fills. */
+  const fieldOptions = (h: string) => {
+    const own = columnKeys(parsed?.headers || [], fields)[h]
+    const taken = new Set(customCols.filter(c => c.column !== h).map(c => c.key))
+    return [
+      ...(fields.some(f => f.key === own) ? [] : [{ value: own, label: t('new_field', { key: own }) }]),
+      ...fields.filter(f => !taken.has(f.key)).map(f => ({ value: f.key, label: f.label })),
+    ]
+  }
   const toggleCustom = (h: string) => setCustom(cs => (cs.includes(h) ? cs.filter(x => x !== h) : [...cs, h]))
 
-  const { ready, problems, repeated, over, preview } = useMemo(
+  const { ready, places, badEmails, leftOut, problems, repeated, over, preview } = useMemo(
     () => checkRows(parsed?.rows || [], { ...mapping, vars: customCols.map(c => c.column) }, MAX_ROWS, cc),
     [parsed, mapping, customCols, cc])
   const noNumber = problems.missing_phone + problems.invalid_phone
@@ -147,14 +158,17 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
   const runImport = async () => {
     if (!ready.length) return
     const parts = importParts(ready.map(r => [r.phone, r.name, r.email, r.tags, ...r.vars]), 1000)
-    let sum: Sent = sent || { parts: 0, rows: 0, inserted: 0, updated: 0, limited: 0, hidden: 0 }
+    let sum: Sent = sent || { parts: 0, rows: 0, inserted: 0, updated: 0, limited: 0, hidden: 0, leftOut: [] }
     setSent(sum); setImporting(true); setError('')
     try {
       while (sum.parts < parts.length) {
         const data = parts[sum.parts]
         const csv_data = Papa.unparse({ fields: ['phone', 'name', 'email', 'tags', ...customCols.map(c => VAR_PREFIX + c.key)], data })
-        const { data: r } = await axios.put('/api/contacts', { csv_data, up_to_limit: true })
-        sum = { parts: sum.parts + 1, rows: sum.rows + data.length, inserted: sum.inserted + r.inserted, updated: sum.updated + r.updated, limited: sum.limited + r.limited, hidden: sum.hidden + (r.skipped || 0) }
+        const { data: r } = await axios.put('/api/contacts', {
+          csv_data, up_to_limit: true, field_labels: sum.parts ? undefined : fieldLabels(customCols.map(c => ({ header: c.column, key: c.key })), fields),
+        })
+        sum = { parts: sum.parts + 1, rows: sum.rows + data.length, inserted: sum.inserted + r.inserted, updated: sum.updated + r.updated, limited: sum.limited + r.limited, hidden: sum.hidden + (r.skipped || 0),
+          leftOut: [...sum.leftOut, ...((r.left_out || []) as Sent['leftOut']).map(x => ({ row: places[sum.rows + x.row - 1], reason: x.reason }))] }
         setSent(sum)
       }
       setStep('result')
@@ -193,12 +207,18 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
     noNumber > 0 && t('skipped_n', { n: formatNumber(noNumber) }),
     problems.local_phone > 0 && t('w_local', { n: formatNumber(problems.local_phone) }),
     problems.excel_phone > 0 && t('w_excel', { n: formatNumber(problems.excel_phone) }),
+    badEmails > 0 && t('w_bad_email', { n: formatNumber(badEmails) }),
     repeated > 0 && t('w_repeated', { n: formatNumber(repeated) }),
     over > 0 && t('limit_n', { n: formatNumber(MAX_ROWS) }),
   ].filter(Boolean) as string[]
-  const reasons = ([
-    ['x_missing', noNumber], ['x_local', problems.local_phone], ['x_excel', problems.excel_phone], ['x_repeated', repeated], ['x_over', over], ['x_limited', sent?.limited || 0], ['x_hidden', sent?.hidden || 0],
-  ] as Array<[Key, number]>).filter(([, n]) => n > 0)
+  // Line numbers as a spreadsheet shows them: the first line holds the column names.
+  const groups = ([
+    ['x_missing', ['missing_phone', 'invalid_phone']], ['x_local', ['local_phone']], ['x_excel', ['excel_phone']], ['x_repeated', ['repeated']], ['x_over', ['over']], ['x_limited', ['limited']], ['x_hidden', ['hidden']],
+  ] as Array<[Key, string[]]>).map(([k, reasons]) => ({
+    text: t(k, { max: formatNumber(MAX_ROWS) }),
+    rows: [...leftOut, ...(sent?.leftOut || [])].filter(x => reasons.includes(x.reason)).map(x => x.row + 1),
+    ...(k === 'x_limited' ? { n: sent?.limited || 0 } : k === 'x_hidden' ? { n: sent?.hidden || 0 } : {}),
+  }))
 
   return (
     <Modal open={open} onClose={close} size="xl" icon={TableCellsIcon} title={t('title')}
@@ -230,7 +250,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
             </span>
             <span className="text-base font-semibold text-ink">{t('drop')}</span>
             <span className="text-sm text-muted">{t('drop_hint', { n: formatNumber(MAX_ROWS) })}</span>
-            <input ref={fileRef} type="file" accept=".csv,text/csv" className="sr-only" onChange={e => { const f = e.target.files?.[0]; if (f) readFile(f) }} />
+            <input ref={fileRef} type="file" accept=".csv,text/csv" className="sr-only" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) readFile(f) }} />
           </label>
         </div>
       )}
@@ -258,6 +278,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
                 <Field label={t('cc')} hint={t('cc_hint')} className="sm:col-span-2">
                   <Select value={cc} onChange={e => setCc(e.target.value)} options={countryCodes} />
                 </Field>
+                {parsed.guess && <EncodingChoice value={parsed.guess.encoding} onChange={v => accept(parsed.fileName, parsed.guess!.bytes, v)} className="sm:col-span-2" />}
               </div>
 
               {customOptions.length > 0 && (
@@ -267,7 +288,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
                   <div className="flex flex-wrap gap-x-5 gap-y-2.5">
                     {customOptions.map(h => {
                       const on = custom.includes(h)
-                      const key = customFieldKey(h)
+                      const key = keyOf(h)
                       return (
                         <Checkbox key={h} checked={on} onChange={() => toggleCustom(h)}
                           disabled={!on && customCols.length >= MAX_CUSTOM}
@@ -276,6 +297,15 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
                       )
                     })}
                   </div>
+                  {fields.length > 0 && customCols.length > 0 && (
+                    <div className="mt-4 grid gap-3 border-t border-line-soft pt-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {customCols.map(c => (
+                        <Field key={c.column} label={t('save_as', { col: `\u2068${c.column}\u2069` })}>
+                          <Select size="sm" value={c.key} options={fieldOptions(c.column)} onChange={e => setChosen(m => ({ ...m, [c.column]: e.target.value }))} />
+                        </Field>
+                      ))}
+                    </div>
+                  )}
                 </fieldset>
               )}
 
@@ -336,15 +366,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
               </div>
             ))}
           </dl>
-          {reasons.length > 0 && (
-            <ul className="w-full max-w-md divide-y divide-line-soft rounded-card border border-line text-sm">
-              {reasons.map(([k, n]) => (
-                <li key={k} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="text-start text-body">{t(k, { max: formatNumber(MAX_ROWS) })}</span><span className="tabular font-medium text-ink">{formatNumber(n)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <LeftOutList groups={groups} className="w-full max-w-md" />
           {problems.excel_phone > 0 && <p className="w-full max-w-md rounded-card bg-warning-bg p-3 text-start text-sm text-warning">{t('w_excel', { n: formatNumber(problems.excel_phone) })}</p>}
           {sent.limited > 0 && (
             <div className="flex w-full max-w-md flex-col items-start gap-3 rounded-card bg-warning-bg p-3 text-start text-sm text-warning">

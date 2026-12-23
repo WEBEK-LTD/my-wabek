@@ -72,8 +72,12 @@ export const connector: AccountingConnector = {
     return { items: list.map(c => toCustomer(c, ctx.countryCode)), next: list.length >= 100 ? String(page + 1) : null }
   },
 
-  async upsertCustomer(ctx, c) {
+  async upsertCustomer(ctx, c, known) {
     const h = await headers(ctx)
+    if (known) {
+      const r = await ctx.http<any>({ url: `${API}/Contacts/${encodeURIComponent(known)}`, headers: h }) // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (r.status !== 404 && ensureOk(r, 'Xero contact').data?.Contacts?.[0]?.ContactStatus !== 'ARCHIVED') return { externalId: known }
+    }
     for (const term of [c.email, c.phone ? c.phone.slice(-9) : ''].filter(Boolean) as string[]) {
       const r = await ctx.http<any>({ url: `${API}/Contacts`, headers: h, query: { searchTerm: term } }) // eslint-disable-line @typescript-eslint/no-explicit-any
       const hit = r.ok ? r.data?.Contacts?.[0] : null
@@ -89,7 +93,7 @@ export const connector: AccountingConnector = {
 
   async createInvoice(ctx, inv) {
     const s = ctx.settings as Record<string, string>
-    const contact = await connector.upsertCustomer(ctx, inv.customer)
+    const contact = await connector.upsertCustomer(ctx, inv.customer, inv.customerId)
     const r = ensureOk(await ctx.http<any>({ // eslint-disable-line @typescript-eslint/no-explicit-any
       method: 'POST', url: `${API}/Invoices`, headers: await headers(ctx), query: { unitdp: 4 }, // prices of one piece with 4 decimals
       json: { Invoices: [{
@@ -99,7 +103,7 @@ export const connector: AccountingConnector = {
         LineItems: inv.lines.map(l => ({ Description: l.sku ? `${l.description} (${l.sku})` : l.description, Quantity: l.quantity, UnitAmount: l.unitPrice, AccountCode: str(s.account_code) || '200' })),
       }] },
     }), 'Xero create invoice')
-    return mapInvoice(r.data?.Invoices?.[0])
+    return { ...mapInvoice(r.data?.Invoices?.[0]), customerId: contact.externalId }
   },
 
   async getInvoice(ctx, id) {

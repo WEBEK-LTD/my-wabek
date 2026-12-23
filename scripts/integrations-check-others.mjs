@@ -178,7 +178,7 @@ await test('invoice status mapping', async () => {
 const invReq = { reference: 'ORD-1042', customer: { externalId: 'w1', name: 'Sara Ali', phone: '966501234567', email: 'sara@example.com' }, currency: 'SAR', issueDate: '2026-12-10', lines: [{ description: 'Abaya', quantity: 2, unitPrice: 125 }], eInvoice: true }
 await test('daftra createInvoice: finds client, posts invoice', async () => {
   const { http, calls } = mockHttp([
-    [(r, u) => u.includes('/clients.json') && u.includes('filter%5Bphone1%5D'), { data: { data: [{ Client: { id: 77 } }] } }],
+    [(r, u) => u.includes('/clients.json') && u.includes('filter%5Bphone1%5D'), { data: { data: [{ Client: { id: 76, phone1: '+966555555555' } }, { Client: { id: 77, phone1: '+966 50 123 4567' } }] } }],
     [(r, u) => r.method === 'POST' && u.includes('/invoices.json'), { data: { result: 'successful', id: 501 } }],
     ['/invoices/501.json', { data: { data: { Invoice: { id: 501, no: '0001', payment_status: '0' } } } }],
   ])

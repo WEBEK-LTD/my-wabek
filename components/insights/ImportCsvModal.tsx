@@ -4,6 +4,9 @@ import axios from 'axios'
 import { ArrowUpTrayIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import { Button, Modal, ProgressBar, cn } from '@/components/ui'
 import { COMPANY_SIZES, parseCsv } from '@/lib/crm-companies/core'
+import { decodeFile, type FileEncoding } from '@/lib/csv-file'
+import { EncodingChoice } from '@/components/contacts/EncodingChoice'
+import { LeftOutList } from '@/components/contacts/LeftOutList'
 import { importParts } from '@/lib/import-parts'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/insights/import-csv'
@@ -12,12 +15,11 @@ import { insErrorText, useInsT } from './shared'
 export interface ImportCsvLabels { title: string; desc: string; pick: string; rows: (n: number) => string; run: string; done: (r: { created: number; updated: number; skipped: number }) => string; cancel: string }
 
 type Row = Record<string, unknown>
-interface CsvFile { name: string; key: string; rows: Row[]; total: number; lines: number[] }
+interface CsvFile { name: string; key: string; rows: Row[]; total: number; lines: number[]; /** Not UTF-8: the first rows are shown with a choice of the encoding. */ guess?: { bytes: Uint8Array; encoding: FileEncoding; sample: string[] } }
 /** What the server has answered so far; `parts` is where a stopped import goes on. */
 interface Sent { parts: number; rows: number; created: number; updated: number; skipped: Array<{ row: number; error: string; field?: string }> }
 
 const MAX_ROWS = 20000
-const SHOWN_ROWS = 8
 /** The server keeps at most 10,000 characters of a cell; a file with an open quote is one endless cell. */
 const MAX_CELL = 10001
 /** Empty where the browser has no crypto.subtle (a page without https). */
@@ -25,7 +27,7 @@ const sha256 = async (text: string) => (crypto.subtle ? Array.from(new Uint8Arra
 
 /** `toRow` turns a row of the file into what the endpoint takes (default: the columns as they are). */
 export function ImportCsvModal({ open, onClose, endpoint, labels, onDone, toRow }: { open: boolean; onClose: () => void; endpoint: string; labels: ImportCsvLabels; onDone: () => void; toRow?: (row: Record<string, string>) => Row }) {
-  const { t, fmtNumber } = useT(dict)
+  const { t, lang, fmtNumber } = useT(dict)
   const { t: ti } = useInsT()
   const [file, setFile] = useState<CsvFile | null>(null)
   const [sent, setSent] = useState<Sent | null>(null)
@@ -36,12 +38,19 @@ export function ImportCsvModal({ open, onClose, endpoint, labels, onDone, toRow 
   const onFile = async (f: File | undefined) => {
     if (!f) return
     setFile(null); setSent(null); setError('')
-    const text = await f.text().catch(() => '')
+    try { await read(f.name, new Uint8Array(await f.arrayBuffer())) } catch { setError(t('err_empty')) }
+  }
+  const read = async (name: string, bytes: Uint8Array, choice?: FileEncoding) => {
+    const { text, encoding, guessed } = decodeFile(bytes, lang, choice)
     const lines: number[] = []
     const all = parseCsv(text, Infinity, lines)
     if (!all.length || text.includes('\u0000')) return setError(t('err_empty')) // zero bytes: an Excel file, not text
-    const rows = all.slice(0, MAX_ROWS).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.slice(0, MAX_CELL)])))
-    setFile({ name: f.name, key: await sha256(text), rows: toRow ? rows.map(toRow) : rows, total: all.length, lines })
+    const cut = all.slice(0, MAX_ROWS).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.slice(0, MAX_CELL)])))
+    setSent(null)
+    setFile({
+      name, key: await sha256(text), rows: toRow ? cut.map(toRow) : cut, total: all.length, lines,
+      guess: guessed ? { bytes, encoding, sample: cut.slice(0, 3).map(r => Object.values(r).filter(Boolean).join(' · ').slice(0, 160)) } : undefined,
+    })
   }
 
   const run = async () => {
@@ -76,7 +85,7 @@ export function ImportCsvModal({ open, onClose, endpoint, labels, onDone, toRow 
       g.rows.push(file?.lines[s.row - 1] || s.row)
       groups.set(text, g)
     }
-    return Array.from(groups.values()).sort((a, b) => b.rows.length - a.rows.length)
+    return Array.from(groups.values())
   }, [sent, file, t])
   const saved = !!sent && sent.created + sent.updated > 0
   const planLimit = !!sent?.skipped.some(s => s.error === 'plan_limit')
@@ -98,6 +107,12 @@ export function ImportCsvModal({ open, onClose, endpoint, labels, onDone, toRow 
             <input type="file" accept=".csv,text/csv" className="sr-only" disabled={running} onChange={e => { void onFile(e.target.files?.[0]); e.target.value = '' }} />
           </label>
         )}
+        {file?.guess && !finished && !running && !sent?.parts && (
+          <div className="space-y-3 rounded-card border border-line-soft p-3">
+            <ul className="space-y-1 text-sm text-body">{file.guess.sample.map((l, i) => <li key={i} dir="auto" className="truncate">{l}</li>)}</ul>
+            <EncodingChoice value={file.guess.encoding} onChange={v => void read(file.name, file.guess!.bytes, v)} />
+          </div>
+        )}
         {error && (
           <div role="alert" className="flex items-start gap-2 rounded-xl bg-danger-bg px-3.5 py-3 text-sm text-danger">
             <ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" /><span className="whitespace-pre-line">{error}</span>
@@ -113,29 +128,7 @@ export function ImportCsvModal({ open, onClose, endpoint, labels, onDone, toRow 
             <span>{labels.done({ created: sent.created, updated: sent.updated, skipped: sent.skipped.length + over })}</span>
           </div>
         )}
-        {finished && (reasons.length > 0 || over > 0) && (
-          <div>
-            <p className="mb-2 text-sm font-medium text-ink">{t('left_out')}</p>
-            <ul className="divide-y divide-line-soft rounded-card border border-line text-sm">
-              {reasons.map(r => (
-                <li key={r.text} className="flex items-start justify-between gap-3 px-3 py-2">
-                  <span className="min-w-0">
-                    <span className="block text-body">{r.text}</span>
-                    <span className="block text-xs text-muted">
-                      {t(r.rows.length > SHOWN_ROWS ? 'rows_more' : 'rows', { list: r.rows.slice(0, SHOWN_ROWS).join(', '), n: fmtNumber(r.rows.length - SHOWN_ROWS) })}
-                    </span>
-                  </span>
-                  <span className="font-medium tabular text-ink">{fmtNumber(r.rows.length)}</span>
-                </li>
-              ))}
-              {over > 0 && (
-                <li className="flex items-start justify-between gap-3 px-3 py-2">
-                  <span className="text-body">{t('x_over', { max: fmtNumber(MAX_ROWS) })}</span><span className="font-medium tabular text-ink">{fmtNumber(over)}</span>
-                </li>
-              )}
-            </ul>
-          </div>
-        )}
+        {finished && <LeftOutList groups={[...reasons, ...(over > 0 ? [{ text: t('x_over', { max: fmtNumber(MAX_ROWS) }), n: over }] : [])]} />}
         {finished && planLimit && (
           <div className="flex flex-col items-start gap-3 rounded-card bg-warning-bg p-3 text-sm text-warning">
             <p>{t('limit_note')}</p>

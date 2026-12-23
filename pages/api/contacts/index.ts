@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from 'uuid'
 import Papa from 'papaparse'
 import { applyContactFilter, orderContacts, parseContactFilter, scanContacts, totalPastEnd } from '@/lib/contacts-query'
 import { VAR_PREFIX, unescapeFormula } from '@/lib/contacts-export'
+import { nameFields } from '@/lib/crm/import-fields'
 import { recordContactSource } from '@/lib/crm/source'
 import { applyAccess, newContactFields, recordAccess, rowInAccess, type RecordAccess } from '@/lib/governance/scope'
 import { cleanEmail, contactFieldError } from '@/lib/contact-input'
@@ -97,10 +98,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  // Bulk import via CSV: { csv_data, up_to_limit? }. Over the plan's contact limit
+  // Bulk import via CSV: { csv_data, up_to_limit?, field_labels? }. Over the plan's contact limit
   // the import is refused, or with up_to_limit the first new contacts that fit are added.
+  // field_labels: { field_1: 'header of the column' } names new custom fields.
   if (req.method === 'PUT') {
-    const { csv_data, up_to_limit } = req.body || {}
+    const { csv_data, up_to_limit, field_labels } = req.body || {}
     if (!csv_data || typeof csv_data !== 'string') return res.status(400).json({ error: 'csv_data required' })
     if (csv_data.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'CSV too large' })
 
@@ -122,9 +124,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // One row per normalized phone (the last occurrence in the file wins), so
     // the upsert never touches the same (user_id, phone) twice.
     type Row = { phone: string; name: string; email: string; tags: string[]; vars: Record<string, string> }
-    const byPhone = new Map<string, Row>()
+    const byPhone = new Map<string, Row & { at: number }>()
     let invalid = 0, repeated = 0
-    for (const row of (parsed.data as Array<Record<string, string>>)) {
+    for (const [i, row] of Array.from((parsed.data as Array<Record<string, string>>).entries())) {
       if (phoneProblem(row?.phone)) { invalid++; continue }
       const phone = normalizePhone(row.phone)
       if (byPhone.has(phone)) repeated++
@@ -136,6 +138,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       byPhone.delete(phone) // keep insertion order = last occurrence
       byPhone.set(phone, {
+        at: i + 1,
         phone,
         name: clean(row.name, 200),
         email: cleanEmail(clean(row.email, 254)),
@@ -150,12 +153,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Existing contacts for these phones: an empty CSV cell must not erase a
     // saved name/email, and imported tags are added to the saved ones.
-    type Prev = { name: string | null; email: string | null; source: string | null; tags: string[] | null; variables: Record<string, unknown> | null; owner_id: string | null; branch_id: string | null }
+    type Prev = { name: string | null; email: string | null; source: string | null; source_detail: unknown; tags: string[] | null; variables: Record<string, unknown> | null; owner_id: string | null; branch_id: string | null }
     type Saved = Prev & { phone: string }
     const existing = new Map<string, Saved>()
     for (let i = 0; i < phones.length; i += 125) {
       const { data: found, error: findErr } = await db.from('contacts')
-        .select('phone, name, email, source, tags, variables, owner_id, branch_id')
+        .select('phone, name, email, source, source_detail, tags, variables, owner_id, branch_id')
         .eq('user_id', user.userId).in('phone', phones.slice(i, i + 125).flatMap(storedForms))
       if (findErr) {
         console.error('[contacts] import lookup error:', findErr.message)
@@ -201,12 +204,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         name: r.name || prev?.name || null,
         email: r.email || prev?.email || null,
         source: prev ? prev.source : 'import', // from the start: an import starts no "tag added" rules
+        source_detail: prev ? prev.source_detail : { from: 'csv' },
         tags: Array.from(new Set([...prevTags, ...r.tags])).slice(0, 100),
         variables,
         ...('owner_id' in added ? { owner_id: prev ? prev.owner_id : added.owner_id } : {}),
         ...('branch_id' in added ? { branch_id: prev ? prev.branch_id : added.branch_id } : {}),
       }
     })
+
+    if (payload.length) await nameFields(db, user.userId, field_labels)
 
     let imported = 0
     for (let i = 0; i < payload.length; i += 1000) {
@@ -232,6 +238,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       invalid,
       repeated,
       limited: leftOut.size,
+      // Rows of csv_data (from 1) that were left out by the two checks above.
+      left_out: rows.filter(r => leftOut.has(r.phone) || hidden.has(r.phone)).slice(0, 1000).map(r => ({ row: r.at, reason: hidden.has(r.phone) ? 'hidden' : 'limited' })),
     })
   }
 
