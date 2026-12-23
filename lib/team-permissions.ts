@@ -2,7 +2,7 @@
 // No server-only imports here.
 //
 // Every dashboard section has one level per member: none (hidden) · view · edit.
-// The account owner always has everything. Billing, team, sub-accounts,
+// The account owner always has everything. Billing, team management, sub-accounts,
 // white label and reseller stay owner-only (see OWNER_ONLY_HREFS).
 
 export type PermLevel = 'none' | 'view' | 'edit'
@@ -173,9 +173,12 @@ export const HREF_GROUPS: Record<string, PermGroup> = {
   '/dashboard/events': 'appointments',
 }
 
-/** Owner-only pages (never shown to team members). */
+/**
+ * Owner-only pages (never shown to team members). /dashboard/team is not one of them:
+ * members open it read-only, with their own performance and AI reviews.
+ */
 export const OWNER_ONLY_HREFS = [
-  '/dashboard/team', '/dashboard/billing', '/dashboard/sub-accounts', '/dashboard/white-label', '/dashboard/reseller',
+  '/dashboard/billing', '/dashboard/sub-accounts', '/dashboard/white-label', '/dashboard/reseller',
 ]
 
 const under = (path: string, href: string) => path === href || path.startsWith(href + '/')

@@ -47,6 +47,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
     const reply = completion.choices[0]?.message?.content?.trim()
+    if (!reply) {
+      console.error('AI test: empty answer:', completion.choices[0]?.finish_reason)
+      return res.status(502).json({ error: 'AI request failed' })
+    }
     return res.status(200).json({ reply, model: ai.model })
   } catch (e: any) {
     console.error('AI test error:', e?.message)

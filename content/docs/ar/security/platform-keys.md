@@ -42,7 +42,7 @@ slug: security/platform-keys
 | تقويم Google | `GOOGLE_CALENDAR_CLIENT_ID` و`GOOGLE_CALENDAR_CLIENT_SECRET` | مزامنة المواعيد |
 | جداول Google | `GOOGLE_SHEETS_CLIENT_ID` و`GOOGLE_SHEETS_CLIENT_SECRET` | مزامنة الجداول بتسجيل الدخول من Google |
 | OpenAI | `OPENAI_API_KEY` | تفريغ الرسائل الصوتية، وقراءة الإيصالات والصور |
-| Anthropic | `ANTHROPIC_API_KEY` | أدوات SEO، وكتابة الحملات بالذكاء الاصطناعي، والبديل لميزات الذكاء الاصطناعي |
+| Anthropic | `ANTHROPIC_API_KEY` | البديل لميزات الذكاء الاصطناعي وأدوات SEO |
 | DeepSeek | `DEEPSEEK_API_KEY` | مزوّد الذكاء الاصطناعي الافتراضي عندما لا يُحفظ مفتاح في **إعدادات الذكاء الاصطناعي** |
 | تحويل الكلام إلى نص | `AI_STT_BASE_URL` و`AI_STT_API_KEY` | أي خدمة متوافقة مع Whisper عند غياب مفتاح OpenAI |
 | خدمة الصوت بالذكاء الاصطناعي | `VOICE_SERVICE_URL` و`VOICE_SERVICE_SECRET` | بوت الهاتف الفوري وفيديوهات التراكب |

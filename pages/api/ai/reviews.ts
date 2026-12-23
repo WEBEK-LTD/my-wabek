@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { getReviewQueue } from '@/lib/ai-review-engine'
+import { getReviewQueue, reviewsEnabled } from '@/lib/ai-review-engine'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'inbox')
@@ -56,8 +56,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!memberStats[mid]) memberStats[mid] = {
           member_user_id: mid,
           member_name: item.member_name,
-          scores: [], issues: [], strengths: [],
+          reviews: 0, scores: [], issues: [], strengths: [],
         }
+        memberStats[mid].reviews++
         if (item.score_overall !== null) memberStats[mid].scores.push(Number(item.score_overall))
         if (item.issues) memberStats[mid].issues.push(...item.issues)
         if (item.strengths) memberStats[mid].strengths.push(...item.strengths)
@@ -69,7 +70,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         avg_score: m.scores.length > 0
           ? Math.round((m.scores.reduce((a: number, b: number) => a + b, 0) / m.scores.length) * 10) / 10
           : null,
-        review_count: m.scores.length,
+        review_count: m.reviews,
         top_issues: getTopN(m.issues, 5),
         top_strengths: getTopN(m.strengths, 5),
       })).sort((a: any, b: any) => (b.avg_score || 0) - (a.avg_score || 0))
@@ -118,9 +119,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({
         items,
         total: count,
+        queue: { enabled: await reviewsEnabled() },
         stats: {
           avg_score: avgScore,
-          review_count: scores.length,
+          review_count: (allItems || []).length,
           top_issues: getTopN((allItems || []).flatMap(i => i.issues || []), 5),
           top_strengths: getTopN((allItems || []).flatMap(i => i.strengths || []), 5),
           trend,
@@ -158,13 +160,12 @@ function failed(res: NextApiResponse, error: { message: string } | null) {
 }
 
 function getTopN(arr: string[], n: number): { text: string; count: number }[] {
-  const freq: Record<string, number> = {}
+  const freq = new Map<string, { text: string; count: number }>()
   for (const item of arr) {
-    const key = item.trim().toLowerCase()
-    freq[key] = (freq[key] || 0) + 1
+    const text = item.trim()
+    const seen = freq.get(text.toLowerCase())
+    if (seen) seen.count++
+    else freq.set(text.toLowerCase(), { text, count: 1 })
   }
-  return Object.entries(freq)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, n)
-    .map(([text, count]) => ({ text, count }))
+  return [...freq.values()].sort((a, b) => b.count - a.count).slice(0, n)
 }

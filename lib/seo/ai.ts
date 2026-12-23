@@ -10,7 +10,7 @@ export const PRODUCT_BRIEF = 'a WhatsApp-first CRM: shared team inbox (QR or the
 
 export async function aiComplete(system: string, prompt: string, maxTokens: number): Promise<string> {
   if (await getAIConfig()) {
-    const ai = await getAIClient()
+    const ai = await getAIClient({ timeoutMs: 24000 })
     const r = await ai.client.chat.completions.create({
       model: ai.model,
       max_tokens: maxTokens,

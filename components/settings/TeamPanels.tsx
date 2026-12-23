@@ -200,37 +200,44 @@ function ItemNotes({ item, member }) {
 
 /**
  * "Review new chats": the server reviews one batch per request, so ask again
- * until nothing is waiting. `onBatch` reloads the list after each batch.
+ * until every waiting chat was tried once. `onBatch` reloads the list after each batch.
  */
-export function useReviewNow(onBatch) {
+export function useReviewNow({ onStart, onBatch }) {
   const { t, fmtNumber } = useT(messages)
   const [run, setRun] = useState<{ done: number; total: number } | null>(null)
 
   const start = async (waiting = 0) => {
     if (run) return
+    if (waiting) onStart()
     setRun({ done: 0, total: waiting })
     let reviewed = 0
+    let failed = 0
     let last = null
+    let error = null
     try {
       do {
         last = (await axios.post('/api/ai/reviews/run')).data
         reviewed += last.reviewed
+        failed += last.failed
         setRun({ done: reviewed, total: reviewed + last.remaining })
         await onBatch()
-      } while (last.status === 'ok' && last.reviewed > 0 && last.remaining > 0)
+        // Chats that failed earlier today come last: go on with those only while they succeed.
+      } while (last.status === 'ok' && last.reviewed + last.failed > 0 && last.remaining > failed && (last.untried || last.reviewed))
     } catch (e) {
-      toast.error(apiError(e, t('reviewRunError')))
-      return
-    } finally {
-      setRun(null)
+      error = e
+      onBatch()
     }
+    setRun(null)
 
     if (reviewed) toast.success(t(reviewed === 1 ? 'reviewedOne' : 'reviewedMany', { n: fmtNumber(reviewed) }))
-    if (last.status === 'disabled' || last.status === 'unavailable') toast.error(t('reviewsOff'))
+    if (error) return void toast.error(reviewed ? t('reviewStopped') : apiError(error, t('reviewRunError')))
+    const failing = last.remaining - last.untried
+    if (last.status === 'disabled') toast.error(t('reviewsOff'))
+    else if (last.status === 'unavailable') toast.error(t('reviewUnavailable'))
     else if (last.status === 'limit') toast.error(t('reviewLimit'))
     else if (last.status === 'provider_error') toast.error(t('reviewProviderError'))
-    else if (last.failed) toast.error(t(last.failed === 1 ? 'reviewFailedOne' : 'reviewFailedMany', { n: fmtNumber(last.failed) }))
-    else if (!reviewed) toast(t(last.remaining ? 'reviewBusy' : 'reviewNothingNew'))
+    else if (failing) toast.error(t(failing === 1 ? 'reviewFailedOne' : 'reviewFailedMany', { n: fmtNumber(failing) }))
+    else if (!reviewed) toast(t(last.running ? 'reviewBusy' : 'reviewNothingNew'))
   }
   return { run, start }
 }
@@ -249,7 +256,7 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, reviewsErro
     <div className="space-y-4">
       <div className="flex items-start gap-2 rounded-card bg-chip/50 px-4 py-2.5 text-xs leading-relaxed text-chip-ink">
         <InformationCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-        {!isOwner ? t('reviewsInfoMember') : queue && !queue.enabled ? t('reviewsOff') : t('reviewsInfo', { hours: quiet })}
+        {queue && !queue.enabled ? t('reviewsOff') : isOwner ? t('reviewsInfo', { hours: quiet }) : t('reviewsInfoMember')}
       </div>
 
       {reviewsLoading ? (
@@ -285,10 +292,11 @@ export function ReviewsPanel({ isOwner, reviewsData, reviewsLoading, reviewsErro
             <div className="min-w-0 text-sm text-muted">
               <p>{t((reviewsData?.total || 0) === 1 ? 'completedOne' : 'completedMany', { n: fmtNumber(reviewsData?.total || 0) })}</p>
               {waiting > 0 && <p className="text-xs">{t(waiting === 1 ? 'waitingOne' : 'waitingMany', { n: fmtNumber(waiting) })}</p>}
+              {queue?.running > 0 && !run && <p className="text-xs">{t('reviewBusy')}</p>}
             </div>
             <Button size="sm" variant={waiting ? 'primary' : 'secondary'} icon={ArrowPathIcon} loading={!!run || refreshing}
-              onClick={() => (queue?.enabled ? start(waiting) : refresh())}>
-              {run ? t('reviewing', { done: fmtNumber(run.done), total: fmtNumber(run.total) }) : waiting ? t('reviewNew') : t('refresh')}
+              onClick={() => (queue && !queue.enabled ? refresh() : start(waiting))}>
+              {run?.total ? t('reviewing', { done: fmtNumber(run.done), total: fmtNumber(run.total) }) : waiting ? t('reviewNew') : t('refresh')}
             </Button>
           </div>
 

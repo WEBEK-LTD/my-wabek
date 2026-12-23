@@ -1,8 +1,6 @@
-// AI drafting for the template writing assistant (server only). Uses the
-// platform's AI provider (admin AI settings / DEEPSEEK_API_KEY, OpenAI-
-// compatible); falls back to ANTHROPIC_API_KEY when that is the only key.
-import { getAIConfig, getAIClient } from '@/lib/ai-engine'
-import { platformKey } from '@/lib/platform-keys'
+// AI drafting for the template writing assistant (server only), with the
+// platform's AI provider (lib/ai-crm/provider.ts).
+import { aiComplete } from '@/lib/ai-crm/provider'
 import type { TemplateCategory, TemplateDraft, TemplateButton } from '../template-lint'
 
 const LANG_NAMES: Record<string, string> = { en: 'English', en_US: 'English (US)', en_GB: 'English (UK)', ar: 'Arabic', fr: 'French', tr: 'Turkish', es: 'Spanish', de: 'German', pt_BR: 'Portuguese (Brazil)', id: 'Indonesian', ur: 'Urdu', hi: 'Hindi' }
@@ -55,28 +53,7 @@ Write the template itself in ${lang}. Write "explanation" in ${explainLang}: 2-4
     ? `Improve this ${p.category} template so Meta approves it, keeping its meaning:\n${JSON.stringify({ header: p.draft?.header || null, body: p.draft?.body || '', footer: p.draft?.footer || null, buttons: p.draft?.buttons || [], samples: p.draft?.samples || {} })}`
     : `Write a ${p.category} template for: ${String(p.brief || '').slice(0, 1500)}`
 
-  let text = ''
-  let anthropicKey = ''
-  const cfg = await getAIConfig()
-  if (cfg) {
-    const { client, model } = await getAIClient({ timeoutMs: 25000 })
-    const r = await client.chat.completions.create({
-      model, temperature: 0.4, max_tokens: 900,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-    })
-    text = r.choices?.[0]?.message?.content || ''
-  } else if ((anthropicKey = await platformKey('ANTHROPIC_API_KEY'))) {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST', signal: AbortSignal.timeout(25000),
-      headers: { 'Content-Type': 'application/json', 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: process.env.TEMPLATE_ASSISTANT_MODEL || 'claude-sonnet-4-20250514', max_tokens: 900, system, messages: [{ role: 'user', content: user }] }),
-    })
-    if (!r.ok) throw new Error(`AI provider returned ${r.status}`)
-    const j = await r.json() as { content?: Array<{ type: string; text?: string }> }
-    text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('')
-  } else {
-    throw new Error('ai_not_configured')
-  }
+  const { text } = await aiComplete({ system, user, json: true, maxTokens: 1200, temperature: 0.4, timeoutMs: 24000 })
   const out = parse(text)
   if (!out || !out.draft.body) throw new Error('ai_bad_output')
   return out

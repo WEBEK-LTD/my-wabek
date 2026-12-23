@@ -1,7 +1,6 @@
 import { supabaseAdmin } from './supabase'
 
-let cache: Record<string, unknown> = {}
-let cacheTime = 0
+const cache = new Map<string, { found: boolean; value: unknown; at: number }>()
 const CACHE_TTL = 60 * 1000 // 1 minute
 
 // ── Keys that are internal state, not configuration ──────────────────────────
@@ -16,31 +15,32 @@ export function isReservedSettingKey(key: string): boolean {
   return RESERVED_KEYS.has(key) || RESERVED_PREFIXES.some(p => key.startsWith(p))
 }
 
+/**
+ * One setting, or `defaultValue` when it is not saved. Reads its own row only: the
+ * table also holds one row per message sent to Wix shoppers, and a query without a
+ * key stops at the API's row limit, so settings behind it looked as if not saved.
+ */
 export async function getSetting(key: string, defaultValue: unknown = null): Promise<unknown> {
   if (isReservedSettingKey(key)) return defaultValue
-  const now = Date.now()
-  if (now - cacheTime > CACHE_TTL) {
+  let entry = cache.get(key)
+  if (!entry || Date.now() - entry.at > CACHE_TTL) {
     try {
-      const db = supabaseAdmin()
-      let q = db.from('system_settings').select('key, value')
-      for (const p of RESERVED_PREFIXES) q = q.not('key', 'like', `${p}%`)
-      const { data } = await q
-      cache = {}
-      for (const row of data || []) {
-        if (isReservedSettingKey(row.key)) continue
-        try { cache[row.key] = JSON.parse(row.value) } catch { cache[row.key] = row.value }
-      }
-      cacheTime = now
-    } catch { return defaultValue }
+      const { data, error } = await supabaseAdmin().from('system_settings').select('value').eq('key', key).maybeSingle()
+      if (error) throw error
+      let value: unknown = data?.value
+      try { value = JSON.parse(value as string) } catch { /* not JSON text: the value as it is */ }
+      entry = { found: !!data, value, at: Date.now() }
+      cache.set(key, entry)
+    } catch (e) {
+      // The database did not answer: the last value we know is better than the default.
+      console.error(`[settings] reading ${key} failed:`, (e as { message?: string })?.message)
+    }
   }
-  return key in cache ? cache[key] : defaultValue
+  return entry?.found ? entry.value : defaultValue
 }
 
-export async function getSettings(keys: string[]): Promise<Record<string, unknown>> {
-  const result: Record<string, unknown> = {}
-  for (const key of keys) result[key] = await getSetting(key)
-  return result
-}
+/** After saving settings: this server instance reads them again (others within CACHE_TTL). */
+export function clearSettingsCache() { cache.clear() }
 
 // ── Secret redaction for values sent to the browser ──────────────────────────
 export const REDACTED_PREFIX = '••••'

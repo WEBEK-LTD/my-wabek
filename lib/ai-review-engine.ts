@@ -1,10 +1,10 @@
 /**
  * AI Quality Review Engine (Team → AI reviews)
- * Uses DeepSeek (default) to analyze conversations and score team members.
+ * Uses the platform's AI provider (lib/ai-client.ts) to score team members.
  * READ-ONLY: never sends messages or interacts with customers.
  *
  * What is waiting for a review comes from the messages (ai_review_pending(),
- * migration 395): replies a person sent after the end of the contact's last
+ * migration 395): replies a person wrote after the end of the contact's last
  * completed review. The hourly scheduler waits until the chat has been quiet
  * for a while; "review now" on the page does not wait.
  */
@@ -12,7 +12,8 @@
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
-import { CONTEXT_MESSAGES, buildReviewInput, parseReview, reviewSystemPrompt, senderOf, type ReviewMessage } from './ai-review-core'
+import { getAIClient, getAIConfig, isTimeoutError } from './ai-client'
+import { CONTEXT_MESSAGES, buildReviewInput, parseReview, reviewSystemPrompt, writtenBy, type ReviewMessage } from './ai-review-core'
 
 // JSONB values come back as JSON strings — strip outer quotes.
 // (Semantics intentionally unchanged from the original helper, including
@@ -24,7 +25,6 @@ function jsonVal(v: any): any {
 
 interface AISettings {
   provider: string
-  apiKey: string
   maxMessages: number
   dailyLimit: number
   quietHours: number
@@ -41,6 +41,7 @@ interface PendingRow {
   retry_id: string | null
   attempts: number
   total: number
+  untried: number
 }
 
 const LOOKBACK_DAYS = 60          // older replies are never reviewed
@@ -51,84 +52,46 @@ const MANUAL_BATCH = 3            // chats per "review now" request; the page as
 const SCHEDULED_BATCH = 5
 const RUN_TIME_BUDGET_MS = 22_000
 const MIN_BATCH_MS = 8_000        // do not start another batch with less time than this
+/** What one account can use of the daily limit with "review now", so the others keep theirs. */
+const ownerShare = (dailyLimit: number) => Math.min(dailyLimit, Math.max(10, Math.ceil(dailyLimit / 4)))
 
 const num = (v: unknown, fallback: number) => {
   const n = parseFloat(String(jsonVal(v)))
   return Number.isFinite(n) ? n : fallback
 }
 
-// Load AI settings from system_settings table (not env vars)
 async function getAISettings(): Promise<AISettings> {
-  const db = supabaseAdmin()
-  const { data } = await db.from('system_settings')
-    .select('key, value')
-    .in('key', ['ai_provider', 'ai_deepseek_api_key', 'ai_reviews_enabled', 'ai_max_messages', 'ai_daily_limit', 'ai_inactivity_hours'])
-
+  const [{ data }, ai] = await Promise.all([
+    supabaseAdmin().from('system_settings').select('key, value')
+      .in('key', ['ai_reviews_enabled', 'ai_max_messages', 'ai_daily_limit', 'ai_inactivity_hours']),
+    getAIConfig(),
+  ])
   const s: Record<string, unknown> = {}
   for (const row of data || []) s[row.key] = row.value
-
-  const apiKey = String(jsonVal(s['ai_deepseek_api_key']) || '')
   return {
-    provider:    String(jsonVal(s['ai_provider']) || 'deepseek'),
-    apiKey,
+    provider:    ai?.provider || '',
     maxMessages: Math.min(Math.max(Math.floor(num(s['ai_max_messages'], 100)), 2), 200),
     dailyLimit:  num(s['ai_daily_limit'], 500) || 500,
     quietHours:  num(s['ai_inactivity_hours'], 2) || 2,
-    enabled:     String(jsonVal(s['ai_reviews_enabled'])) === 'true' && !!apiKey,
+    enabled:     String(jsonVal(s['ai_reviews_enabled'])) === 'true' && !!ai,
   }
 }
 
 /** The provider itself is failing (key, balance, rate limit, outage), not this conversation. */
 class ProviderError extends Error {}
 
-// Call DeepSeek API (swappable for other providers)
-async function callAI(settings: AISettings, system: string, user: string, opts: { maxTokens: number; timeoutMs: number }): Promise<string> {
-  const endpoints: Record<string, string> = {
-    deepseek: 'https://api.deepseek.com/v1/chat/completions',
-    openai:   'https://api.openai.com/v1/chat/completions',
-  }
-  const models: Record<string, string> = {
-    deepseek: 'deepseek-chat',
-    openai:   'gpt-4o-mini',
-  }
-
-  const endpoint = endpoints[settings.provider] || endpoints.deepseek
-  const model    = models[settings.provider]    || models.deepseek
-
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs)
-  try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      signal: ctrl.signal,
-      headers: {
-        'Content-Type':  'application/json',
-        'Authorization': `Bearer ${settings.apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        temperature: 0.3,
-        max_tokens: opts.maxTokens,
-        response_format: { type: 'json_object' },
-      }),
-    }).catch(e => { throw e?.name === 'AbortError' ? e : new ProviderError(`AI API unreachable: ${e?.message || e}`) })
-
-    if (!response.ok) {
-      const err = await response.text().catch(() => '')
-      const text = `AI API error: ${response.status} ${err.slice(0, 200)}`
-      // 400 / 413 / 422 are about this request; anything else is about the provider.
-      throw [400, 413, 422].includes(response.status) ? new Error(text) : new ProviderError(text)
-    }
-
-    const data = await response.json()
-    return data.choices?.[0]?.message?.content || '{}'
-  } finally {
-    clearTimeout(timer)
-  }
+async function callAI(system: string, user: string, opts: { maxTokens: number; timeoutMs: number }): Promise<string> {
+  const { client, model } = await getAIClient({ timeoutMs: opts.timeoutMs, maxRetries: 0 })
+  const answer = await client.chat.completions.create({
+    model, temperature: 0.3, max_tokens: opts.maxTokens, response_format: { type: 'json_object' },
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+  }).catch(e => {
+    // 400 / 413 / 422 are about this request; anything else is about the provider.
+    throw isTimeoutError(e) || [400, 413, 422].includes(e?.status) ? e : new ProviderError(e?.message || 'The AI service cannot be reached')
+  })
+  const text = answer.choices?.[0]?.message?.content
+  if (!text) throw new Error(`The AI service returned an empty answer (${answer.choices?.[0]?.finish_reason || 'no reason given'})`)
+  return text
 }
 
 /** Chats waiting for a review; null while migration 395 is missing. */
@@ -147,9 +110,19 @@ async function pendingReviews(p: { ownerId?: string; quietBefore?: string; maxFa
   return (data || []) as PendingRow[]
 }
 
-const pendingCount = async (ownerId: string): Promise<number | null> => {
+/** How many chats of the account wait, and how many of them did not just fail. Null while migration 395 is missing. */
+async function waitingCounts(ownerId: string): Promise<{ remaining: number; untried: number } | null> {
   const rows = await pendingReviews({ ownerId, limit: 1 })
-  return rows && Number(rows[0]?.total || 0)
+  return rows && { remaining: Number(rows[0]?.total || 0), untried: Number(rows[0]?.untried || 0) }
+}
+
+const staleBefore = () => new Date(Date.now() - STALE_AFTER_MS).toISOString()
+
+/** Chats of the account that are being reviewed right now. */
+async function runningCount(ownerId: string): Promise<number> {
+  const { count } = await supabaseAdmin().from('ai_reviews').select('id', { count: 'exact', head: true })
+    .eq('owner_id', ownerId).in('status', ['processing', 'pending']).gte('created_at', staleBefore())
+  return count || 0
 }
 
 /** Reviews left "processing" by a run that was cut off can be tried again. */
@@ -157,13 +130,13 @@ async function releaseStale(ownerId?: string): Promise<void> {
   let q = supabaseAdmin().from('ai_reviews')
     .update({ status: 'failed', error: 'The review was interrupted' })
     .in('status', ['processing', 'pending'])
-    .lt('created_at', new Date(Date.now() - STALE_AFTER_MS).toISOString())
+    .lt('created_at', staleBefore())
   if (ownerId) q = q.eq('owner_id', ownerId)
   const { error } = await q
   if (error) console.error('[ai-review] releasing interrupted reviews failed:', error.message)
 }
 
-type Outcome = 'completed' | 'failed' | 'provider_error' | 'skipped'
+type Outcome = 'completed' | 'failed' | 'timeout' | 'provider_error' | 'skipped'
 
 const MESSAGE_COLUMNS = 'direction, content, type, created_at, meta'
 
@@ -186,7 +159,7 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
   if (!messages.length) return 'skipped'
 
   // Only the owner or the owner's sub-accounts count as members
-  const senders = [...new Set([...context, ...messages].map(senderOf).filter(Boolean) as string[])]
+  const senders = [...new Set([...context, ...messages].map(writtenBy).filter(Boolean) as string[])]
   const { data: people } = await db.from('users')
     .select('id, name, email, sub_account_of, language').in('id', [...new Set([row.owner_id, ...senders])])
   const members: Record<string, string> = {}
@@ -222,11 +195,11 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
   const reviewId = claim.data?.[0]?.id as string | undefined
   if (!reviewId) return 'skipped'
 
+  const timeoutMs = Math.max(1000, Math.min(AI_TIMEOUT_MS, deadline - Date.now()))
   try {
     const language = (people || []).find(u => u.id === row.owner_id)?.language
-    const raw = await callAI(settings, reviewSystemPrompt(language), input.userTurn, {
-      maxTokens: Math.min(4000, 1300 + 700 * input.memberIds.length),
-      timeoutMs: Math.max(1000, Math.min(AI_TIMEOUT_MS, deadline - Date.now())),
+    const raw = await callAI(reviewSystemPrompt(language), input.userTurn, {
+      maxTokens: Math.min(4000, 1300 + 700 * input.memberIds.length), timeoutMs,
     })
     const review = parseReview(raw, members, input.replies)
 
@@ -247,14 +220,16 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
     return 'completed'
   } catch (err: any) {
     const provider = err instanceof ProviderError
-    const reason = err?.name === 'AbortError' ? 'The AI service took too long' : String(err?.message || err)
+    const timedOut = isTimeoutError(err)
+    const reason = timedOut ? 'The AI service took too long' : String(err?.message || err)
     console.error('[ai-review] Review failed:', reason)
     await db.from('ai_reviews').update({
       status: 'failed', error: reason.slice(0, 500),
-      // An outage says nothing about this chat: it must not end up skipped for a day.
-      ...(provider ? { attempts: row.attempts } : {}),
+      // An outage, or an answer we did not wait for long enough, says nothing about
+      // this chat: it must not end up skipped for a day.
+      ...(provider || (timedOut && timeoutMs < AI_TIMEOUT_MS) ? { attempts: row.attempts } : {}),
     }).eq('id', reviewId)
-    return provider ? 'provider_error' : 'failed'
+    return provider ? 'provider_error' : timedOut ? 'timeout' : 'failed'
   }
 }
 
@@ -263,17 +238,27 @@ async function reviewBatch(rows: PendingRow[], settings: AISettings, deadline: n
     console.error('[ai-review] conversation error:', err?.message)
     return 'failed'
   })))
+  // No chat of the batch got its answer in time: that is the provider, not the chats.
+  const slow = rows.filter((_, i) => outcomes[i] === 'timeout')
+  if (slow.length > 1 && slow.length === outcomes.filter(o => o !== 'skipped').length) {
+    await Promise.all(slow.map(r => supabaseAdmin().from('ai_reviews').update({ attempts: r.attempts })
+      .eq('owner_id', r.owner_id).eq('contact_id', r.contact_id).eq('review_version', r.next_version)))
+    for (const r of slow) outcomes[rows.indexOf(r)] = 'provider_error'
+  }
   await recordUsage()
   return outcomes
 }
 
 const today = () => new Date().toISOString().split('T')[0]
 
-/** Model calls today, over all accounts. */
-async function usedToday(): Promise<number> {
-  const { count } = await supabaseAdmin().from('ai_reviews')
-    .select('id', { count: 'exact', head: true }).gte('created_at', `${today()}T00:00:00.000Z`)
-  return count || 0
+/** Model calls today, retries included: over all accounts, or of one. */
+async function usedToday(ownerId?: string): Promise<number> {
+  const reviews = () => {
+    const q = supabaseAdmin().from('ai_reviews').select('attempts', { count: 'exact' }).gte('created_at', `${today()}T00:00:00.000Z`)
+    return ownerId ? q.eq('owner_id', ownerId) : q
+  }
+  const [all, retried] = await Promise.all([reviews().limit(1), reviews().gt('attempts', 1)])
+  return (all.count || 0) + (retried.data || []).reduce((n, r) => n + r.attempts - 1, 0)
 }
 
 /** Daily counter shown in Admin → AI settings. */
@@ -284,45 +269,62 @@ async function recordUsage(): Promise<void> {
 
 // ── The page: Team → AI reviews ──────────────────────────────────────────────
 
-export interface ReviewQueue { enabled: boolean; pending: number; quiet_hours: number }
+export interface ReviewQueue { enabled: boolean; pending: number; running: number; quiet_hours: number }
 
 /** What the owner sees above the list. Null when it cannot be told (migration 395 missing). */
 export async function getReviewQueue(ownerId: string): Promise<ReviewQueue | null> {
   try {
-    const [settings, pending] = await Promise.all([getAISettings(), pendingCount(ownerId)])
-    return pending === null ? null : { enabled: settings.enabled, pending, quiet_hours: settings.quietHours }
+    const [settings, waiting, running] = await Promise.all([getAISettings(), waitingCounts(ownerId), runningCount(ownerId)])
+    return waiting && { enabled: settings.enabled, pending: waiting.remaining, running, quiet_hours: settings.quietHours }
   } catch (err) {
     console.error('[ai-review] queue error:', (err as Error)?.message)
     return null
   }
 }
 
+export const reviewsEnabled = async (): Promise<boolean> => (await getAISettings()).enabled
+
 export interface ReviewNowResult {
-  /** limit = the platform's daily limit is used up; unavailable = migration 395 missing. */
+  /** limit = the daily limit (or this account's share of it) is used up; unavailable = migration 395 missing. */
   status: 'ok' | 'disabled' | 'limit' | 'provider_error' | 'unavailable'
   reviewed: number
   failed: number
+  /** Chats still waiting, and those of them that did not fail in the last 24 hours. */
   remaining: number
+  untried: number
+  /** Chats another run is reviewing at this moment. */
+  running: number
 }
 
 /** Review the account's waiting chats now, newest first: one batch per call. */
 export async function reviewNow(ownerId: string): Promise<ReviewNowResult> {
   const deadline = Date.now() + RUN_TIME_BUDGET_MS
-  const result = (status: ReviewNowResult['status'], remaining = 0, reviewed = 0, failed = 0): ReviewNowResult => ({ status, reviewed, failed, remaining })
+  const result = (status: ReviewNowResult['status'], more: Partial<ReviewNowResult> = {}): ReviewNowResult =>
+    ({ status, reviewed: 0, failed: 0, remaining: 0, untried: 0, running: 0, ...more })
 
   const settings = await getAISettings()
   if (!settings.enabled) return result('disabled')
   await releaseStale(ownerId)
 
-  const room = settings.dailyLimit - await usedToday()
+  const [used, usedHere] = await Promise.all([usedToday(), usedToday(ownerId)])
+  const room = Math.min(settings.dailyLimit - used, ownerShare(settings.dailyLimit) - usedHere)
   const rows = await pendingReviews({ ownerId, limit: Math.max(1, Math.min(MANUAL_BATCH, room)) })
   if (!rows) return result('unavailable')
-  if (!rows.length) return result('ok')
-  if (room <= 0) return result('limit', Number(rows[0].total))
+  if (!rows.length) return result('ok', { running: await runningCount(ownerId) })
+  const remaining = Number(rows[0].total)
+  const untried = Number(rows[0].untried)
+  if (room <= 0) return result('limit', { remaining, untried })
 
-  const outcomes = await reviewBatch(rows, settings, deadline)
-  const of = (o: Outcome) => outcomes.filter(x => x === o).length
-  return result(of('provider_error') ? 'provider_error' : 'ok', (await pendingCount(ownerId)) || 0, of('completed'), of('failed') + of('provider_error'))
+  // The new ones first; chats that failed today only once nothing else is left.
+  const outcomes = await reviewBatch(rows.slice(0, untried || rows.length), settings, deadline)
+  const reviewed = outcomes.filter(o => o === 'completed').length
+  const failed = outcomes.filter(o => o !== 'completed' && o !== 'skipped').length
+  // The reviews are saved by now: a count that fails must not look like a failed run.
+  const waiting = await waitingCounts(ownerId).catch(() => null)
+  return result(outcomes.includes('provider_error') ? 'provider_error' : 'ok', {
+    reviewed, failed, running: await runningCount(ownerId),
+    ...(waiting || { remaining: remaining - reviewed, untried: Math.max(0, untried - reviewed - failed) }),
+  })
 }
 
 // ── The hourly scheduler ─────────────────────────────────────────────────────
@@ -367,20 +369,25 @@ export async function runScheduledReviews(): Promise<ReviewRunResult> {
 
   const quietBefore = new Date(startedAt - settings.quietHours * 3600_000).toISOString()
   const tried = new Set<string>()
-  while (deadline - Date.now() > MIN_BATCH_MS) {
+  let needed = MIN_BATCH_MS
+  while (deadline - Date.now() > needed) {
     const room = settings.dailyLimit - await usedToday()
     if (room <= 0) {
       console.log(`[ai-review] Daily limit reached (${settings.dailyLimit})`)
       break
     }
-    const rows = await pendingReviews({ quietBefore, maxFailures: MAX_FAILURES, limit: Math.min(SCHEDULED_BATCH, room) })
+    // Each chat once per run: one that failed, or is reviewed in parts, comes back in the
+    // list and waits for the next run. Ask for enough rows to get past those.
+    const rows = await pendingReviews({ quietBefore, maxFailures: MAX_FAILURES, limit: SCHEDULED_BATCH + tried.size })
     if (!tried.size) console.log(`[ai-review] ${rows?.[0]?.total || 0} conversations to review`)
-    // A chat that failed in this run waits for the next one.
-    const batch = (rows || []).filter(r => !tried.has(`${r.owner_id}:${r.contact_id}`))
+    const batch = (rows || []).filter(r => !tried.has(`${r.owner_id}:${r.contact_id}`)).slice(0, Math.min(SCHEDULED_BATCH, room))
     if (!batch.length) break
     for (const r of batch) tried.add(`${r.owner_id}:${r.contact_id}`)
+    const batchStart = Date.now()
     const outcomes = await reviewBatch(batch, settings, deadline)
     if (outcomes.includes('provider_error')) break
+    // Another batch only when it has as much time as the slowest one took.
+    needed = Math.max(needed, Date.now() - batchStart + 2000)
   }
   return 'ran'
 }

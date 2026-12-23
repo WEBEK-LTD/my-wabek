@@ -135,7 +135,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ],
     })
     const raw = completion.choices?.[0]?.message?.content?.trim()
-    if (!raw) return res.status(502).json({ error: 'AI returned no suggestion' })
+    if (!raw) {
+      console.error('[ai/suggest] empty answer:', completion.choices?.[0]?.finish_reason)
+      return res.status(502).json({ error: 'AI returned no suggestion' })
+    }
     const reply = finishKbAnswer(raw, kb)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json({ suggestion: reply, reply })

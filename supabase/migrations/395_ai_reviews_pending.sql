@@ -7,10 +7,10 @@
 -- one answer was marked "reviewed" without a review, and chats on the other
 -- channels were reviewed once at most.
 --
--- Now "waiting" comes from the messages themselves: a contact with a reply sent
--- by a person (messages.meta.sent_by = the owner or a team member) that is newer
--- than the end of the contact's last COMPLETED review. The two columns above
--- stay in place but nothing reads them any more.
+-- Now "waiting" comes from the messages themselves: a contact with a reply written
+-- by the owner or a team member that is newer than the end of the contact's last
+-- COMPLETED review. The two columns above stay in place but nothing reads them any
+-- more.
 --
 -- messages is a large table: on production create idx_messages_human_replies on
 -- its own first, outside a transaction, with CREATE INDEX CONCURRENTLY.
@@ -42,7 +42,10 @@ CREATE INDEX IF NOT EXISTS idx_ai_review_items_review
 -- One account: newest first. Every account: one chat per account at a time, so a
 -- busy account cannot hold up the others.
 -- `retry_id` / `attempts`: the failed review to run again, if any. `total`: the
--- count before p_limit.
+-- count before p_limit; `untried`: those of them that did not fail in the last 24
+-- hours.
+-- plpgsql with force_custom_plan, because the plan has to know p_owner: with a
+-- generic plan one account's count reads the messages of every account.
 CREATE OR REPLACE FUNCTION public.ai_review_pending(
   p_owner        uuid        DEFAULT NULL,
   p_since        timestamptz DEFAULT now() - interval '60 days',
@@ -60,12 +63,17 @@ RETURNS TABLE (
   next_version   integer,
   retry_id       uuid,
   attempts       integer,
-  total          bigint
+  total          bigint,
+  untried        bigint
 )
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SET search_path = public
+SET plan_cache_mode = force_custom_plan
 AS $$
+#variable_conflict use_column
+BEGIN
+  RETURN QUERY
   WITH done AS (
     SELECT r.owner_id, r.contact_id,
            max(r.message_range_end) AS reviewed_to,
@@ -100,6 +108,10 @@ AS $$
       LEFT JOIN done d ON d.owner_id = m.user_id AND d.contact_id = m.contact_id
      WHERE m.direction = 'outbound'
        AND (m.meta->>'sent_by') IS NOT NULL
+       -- Written by that person: an inbox or ticket reply, not a status text or a
+       -- payment link they sent with a click (same rule: writtenBy(), lib/ai-review-core.ts)
+       AND m.meta->>'source' IN ('live_chat', 'support_reply')
+       AND m.meta->>'automated' IS DISTINCT FROM 'true'
        AND m.contact_id IS NOT NULL
        AND m.status IS DISTINCT FROM 'failed'
        AND m.created_at >= p_since
@@ -113,7 +125,9 @@ AS $$
            CASE WHEN f.version > w.done_version THEN f.version ELSE w.done_version + 1 END AS next_version,
            CASE WHEN f.version > w.done_version THEN f.id END AS retry_id,
            CASE WHEN f.version > w.done_version THEN f.attempts::integer ELSE 0 END AS attempts,
-           COALESCE(f.version > w.done_version AND f.status = 'failed' AND f.created_at > now() - interval '24 hours', false) AS failed_today
+           -- failed in the last 24 hours: after the others, longest ago first
+           CASE WHEN f.version > w.done_version AND f.status = 'failed' AND f.created_at > now() - interval '24 hours'
+                THEN f.created_at END AS failed_at
       FROM waiting w
       LEFT JOIN unfinished f ON f.owner_id = w.owner_id AND f.contact_id = w.contact_id
      WHERE
@@ -135,17 +149,19 @@ AS $$
   ranked AS (
     SELECT r.*,
            row_number() OVER (PARTITION BY r.owner_id ORDER BY r.last_reply_at) AS turn,
-           count(*) OVER () AS total
+           count(*) OVER () AS total,
+           count(*) FILTER (WHERE r.failed_at IS NULL) OVER () AS untried
       FROM ready r
   )
   SELECT k.owner_id, k.contact_id, k.first_reply_at, k.last_reply_at, k.reply_count,
-         k.reviewed_to, k.next_version, k.retry_id, k.attempts, k.total
+         k.reviewed_to, k.next_version, k.retry_id, k.attempts, k.total, k.untried
     FROM ranked k
-   ORDER BY k.failed_today,
+   ORDER BY k.failed_at NULLS FIRST,
             CASE WHEN p_owner IS NULL THEN k.turn END,
             CASE WHEN p_owner IS NULL THEN k.last_reply_at END,
             k.last_reply_at DESC
-   LIMIT GREATEST(p_limit, 0)
+   LIMIT GREATEST(p_limit, 0);
+END
 $$;
 
 REVOKE ALL ON FUNCTION public.ai_review_pending(uuid, timestamptz, timestamptz, integer, integer) FROM PUBLIC, anon, authenticated;

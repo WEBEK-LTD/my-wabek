@@ -131,7 +131,7 @@ const API_ERRORS: Record<string, ApiErrorKey> = {
   'port must be 25, 465, 587 or 2525': 'smtpPort',
   'refresh failed': 'refreshFailed',
   'not connected to google search console': 'gscNotConnected',
-  'no api key configured': 'aiNoKey', 'could not reach the ai provider': 'aiUnreachable',
+  'no api key configured': 'aiNoKey', 'could not reach the ai provider': 'aiUnreachable', 'the ai provider returned an empty answer': 'aiEmptyAnswer',
 }
 
 /**

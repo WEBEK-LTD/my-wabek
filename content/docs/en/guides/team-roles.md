@@ -71,7 +71,7 @@ If you select none, the member can access **all** inboxes.
 
 **Team → AI reviews** scores the replies you and your team send: accuracy, professionalism, clarity, empathy, helpfulness and language, with strengths, points to improve and a better suggested reply.
 
-- **What is reviewed:** replies a person sends from WABEK, on any channel. Automatic replies (chatbot, campaigns), and replies typed on the phone itself, are not reviewed.
+- **What is reviewed:** replies a person sends from WABEK, on any channel. Automatic replies (chatbot, campaigns), group messages, and replies typed on the phone itself are not reviewed.
 - **When:** automatically, once a chat has gone quiet (after two hours by default). To review new chats right away, click **Review new chats**. The page shows how many chats are waiting.
 - **Follow-up reviews:** when you reply again in a reviewed chat, only the new replies are scored. The next review uses the earlier messages as context.
 - **Who sees what:** the account owner sees every review and can add a note. Each member sees only the reviews of their own replies, including your note.

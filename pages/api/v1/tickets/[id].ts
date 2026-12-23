@@ -36,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (b.priority !== undefined && !parsePriority(b.priority)) return res.status(400).json({ error: 'Invalid priority' })
     const comment = str(b.comment, 4000)
     if (comment) {
-      const c = await commentTicket(ownerId, actorId, ticket.id, comment, { sendToCustomer: b.send_to_customer === true })
+      const c = await commentTicket(ownerId, actorId, ticket.id, comment, { sendToCustomer: b.send_to_customer === true, viaApi: true })
       if (!c.ok) return res.status(c.status).json({ error: c.error })
     }
     if (b.status !== undefined || b.priority !== undefined) {

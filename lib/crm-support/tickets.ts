@@ -250,9 +250,10 @@ export async function updateTicket(ownerId: string, actorId: string | null, id: 
 /**
  * Comment on a ticket. `internal` = note visible to the team only; otherwise
  * it is a reply, optionally sent to the customer on WhatsApp, and counts as
- * the first response.
+ * the first response. With `viaApi` the message is not signed with the person
+ * who created the API key: they did not write it.
  */
-export async function commentTicket(ownerId: string, actorId: string | null, id: string, body: string, opts: { internal?: boolean; sendToCustomer?: boolean } = {}):
+export async function commentTicket(ownerId: string, actorId: string | null, id: string, body: string, opts: { internal?: boolean; sendToCustomer?: boolean; viaApi?: boolean } = {}):
   Promise<{ ok: true; sent: boolean; error?: string } | { ok: false; status: number; error: string }> {
   const db = supabaseAdmin()
   const { data: cur } = await db.from('helpdesk_tickets').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
@@ -262,7 +263,7 @@ export async function commentTicket(ownerId: string, actorId: string | null, id:
   if (!opts.internal && opts.sendToCustomer && t.contact_id) {
     const { data: contact } = await db.from('contacts').select('phone').eq('id', t.contact_id).maybeSingle()
     if (contact?.phone) {
-      const r = await sendCrmText({ ownerId, to: contact.phone, text: body, instanceId: t.instance_id, contactId: t.contact_id, sentBy: actorId || undefined })
+      const r = await sendCrmText({ ownerId, to: contact.phone, text: body, instanceId: t.instance_id, contactId: t.contact_id, sentBy: opts.viaApi ? undefined : actorId || undefined, typed: true })
       sent = r.ok
       sendError = r.ok ? undefined : r.error
     }

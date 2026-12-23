@@ -52,6 +52,7 @@ export default defineMessages({
     aiNoKey: 'No API key configured.',
     aiUnreachable: 'Couldn’t reach the AI provider.',
     aiApiError: 'The AI provider returned an error ({status}).',
+    aiEmptyAnswer: 'The AI provider returned an empty answer.',
   },
   ar: {
     methodNotAllowed: 'هذا الإجراء غير مسموح.',
@@ -101,6 +102,7 @@ export default defineMessages({
     aiNoKey: 'لم يُضبط مفتاح API.',
     aiUnreachable: 'تعذّر الوصول إلى مزوّد الذكاء الاصطناعي.',
     aiApiError: 'أعاد مزوّد الذكاء الاصطناعي خطأً ({status}).',
+    aiEmptyAnswer: 'أعاد مزوّد الذكاء الاصطناعي إجابة فارغة.',
   },
   fr: {
     methodNotAllowed: 'Cette action n’est pas autorisée.',
@@ -150,6 +152,7 @@ export default defineMessages({
     aiNoKey: 'Aucune clé API configurée.',
     aiUnreachable: 'Impossible de joindre le fournisseur d’IA.',
     aiApiError: 'Le fournisseur d’IA a renvoyé une erreur ({status}).',
+    aiEmptyAnswer: 'Le fournisseur d’IA a renvoyé une réponse vide.',
   },
   tr: {
     methodNotAllowed: 'Bu işleme izin verilmiyor.',
@@ -199,5 +202,6 @@ export default defineMessages({
     aiNoKey: 'API anahtarı yapılandırılmamış.',
     aiUnreachable: 'Yapay zekâ sağlayıcısına ulaşılamadı.',
     aiApiError: 'Yapay zekâ sağlayıcısı bir hata döndürdü ({status}).',
+    aiEmptyAnswer: 'Yapay zekâ sağlayıcısı boş bir yanıt döndürdü.',
   },
 })

@@ -37,9 +37,16 @@ export interface ReviewItem {
 
 export interface ParsedReview { summary: string | null; score: number | null; items: ReviewItem[] }
 
-/** The team member who sent the message, or null (bots, campaigns, the customer). */
-export const senderOf = (m: ReviewMessage): string | null =>
-  m.direction === 'outbound' && m.meta?.sent_by ? String(m.meta.sent_by) : null
+/**
+ * The team member who wrote the message in the inbox or as a ticket reply, else null.
+ * sent_by alone is not enough: status texts and payment links carry the person whose
+ * click sent them. ai_review_pending() (migration 395) has the same rule.
+ */
+export function writtenBy(m: ReviewMessage): string | null {
+  const meta = m.meta || {}
+  const typed = m.direction === 'outbound' && (meta.source === 'live_chat' || meta.source === 'support_reply') && meta.automated !== true
+  return typed && meta.sent_by ? String(meta.sent_by) : null
+}
 
 /** `lang`: the language the account uses the dashboard in. */
 export function reviewSystemPrompt(lang: string | null | undefined): string {
@@ -93,9 +100,9 @@ Write overall_summary, strengths, issues and coaching_notes in ${language}. Writ
 Be specific, constructive, and fair. Base everything ONLY on what appears in the conversation. Only use member_user_id values from the agents list.`
 }
 
-// Strip characters that could close our delimiter tags inside the transcript
+// Without angle brackets a message cannot open or close our <agents> / <transcript> tags.
 function sanitizeLine(s: string, max = 2000): string {
-  return s.replace(/<\/?(transcript|agents)>/gi, '').replace(/\s+/g, ' ').trim().slice(0, max)
+  return s.replace(/</g, '‹').replace(/>/g, '›').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 
 /**
@@ -113,7 +120,7 @@ export function buildReviewInput(p: {
 }): { userTurn: string; replies: Record<string, number>; memberIds: string[]; messageCount: number } {
   const replies: Record<string, number> = {}
   for (const m of p.messages) {
-    const by = senderOf(m)
+    const by = writtenBy(m)
     if (by && p.members[by]) replies[by] = (replies[by] || 0) + 1
   }
   const memberIds = Object.keys(replies)
@@ -122,7 +129,7 @@ export function buildReviewInput(p: {
   const perMessage = Math.min(2000, Math.max(200, Math.floor(MAX_TRANSCRIPT_CHARS / Math.max(1, total))))
   const customer = sanitizeLine(p.customer, 200)
   const line = (m: ReviewMessage, earlier: boolean) => {
-    const by = senderOf(m)
+    const by = writtenBy(m)
     const who = m.direction === 'inbound'
       ? `Customer (${customer})`
       : by
@@ -150,6 +157,12 @@ function score(v: unknown): number | null {
   return Math.round(Math.min(Math.max(n, 0), 10) * 100) / 100
 }
 
+/** Of the scores that were given; null when none was. */
+function average(scores: (number | null)[]): number | null {
+  const given = scores.filter((s): s is number => s !== null)
+  return given.length ? Math.round((given.reduce((a, b) => a + b, 0) / given.length) * 100) / 100 : null
+}
+
 function strList(v: unknown, max = 10): string[] {
   if (!Array.isArray(v)) return []
   return v.filter(x => typeof x === 'string' && x.trim()).slice(0, max).map(x => (x as string).trim().slice(0, 500))
@@ -160,8 +173,10 @@ function str(v: unknown, max = 2000): string | null {
 }
 
 /**
- * Read the model's answer. Throws when it is not usable (not JSON, or no score
+ * Read the model's answer. Throws when it is not usable (not JSON, or no scores
  * for any of the agents), so the review counts as failed and is tried again.
+ * Scores given as null are an answer too: these replies (a photo, a voice note)
+ * leave nothing to judge.
  */
 export function parseReview(raw: string, members: Record<string, string>, replies: Record<string, number>): ParsedReview {
   const parsed = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''))
@@ -196,19 +211,17 @@ export function parseReview(raw: string, members: Record<string, string>, replie
       coaching_notes: str(m.coaching_notes),
     }
     if (item.score_overall === null) {
-      const parts = Object.entries(item).filter(([k, v]) => k.startsWith('score_') && typeof v === 'number').map(([, v]) => v as number)
-      if (!parts.length) continue
-      item.score_overall = Math.round((parts.reduce((a, b) => a + b, 0) / parts.length) * 100) / 100
+      item.score_overall = average(Object.entries(item).filter(([k]) => k.startsWith('score_')).map(([, v]) => v as number | null))
+      if (item.score_overall === null && !Object.entries(m).some(([k, v]) => k.startsWith('score_') && v === null)) continue
     }
     seen.add(id)
     items.push(item)
   }
   if (!items.length) throw new Error('The model returned no score for any agent')
 
-  const average = items.reduce((a, i) => a + (i.score_overall as number), 0) / items.length
   return {
     summary: str(parsed?.overall_summary, 4000),
-    score: score(parsed?.overall_score) ?? Math.round(average * 100) / 100,
+    score: score(parsed?.overall_score) ?? average(items.map(i => i.score_overall)),
     items,
   }
 }

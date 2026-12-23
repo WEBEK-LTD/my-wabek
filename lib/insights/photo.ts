@@ -10,10 +10,9 @@
 // Vision provider: the one the receipt reader uses (lib/crm-qw/vision.ts
 // visionProvider: admin AI settings when OpenAI, else OPENAI_API_KEY, else
 // ANTHROPIC_API_KEY). PHOTO_VISION_MODEL overrides the model.
-import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
-import { visionProvider } from '@/lib/crm-qw/vision'
+import { askVision, visionProvider } from '@/lib/crm-qw/vision'
 import { sendInteractive, sendImage, sendText } from '@/lib/commerce/messaging'
 import { getCommerceSettings } from '@/lib/commerce/settings'
 import { productCaption } from '@/lib/commerce/cards'
@@ -108,32 +107,8 @@ export async function describePhoto(image: { base64: string; mime: string }, cat
   const p = await visionProvider()
   if (!p) return { attrs: null, model: '', error: 'ai_not_configured' }
   const model = (process.env.PHOTO_VISION_MODEL || '').trim() || p.model
-  const prompt = PHOTO_PROMPT(categories)
   try {
-    let out = ''
-    if (p.kind === 'openai') {
-      const { data } = await axios.post(`${p.baseURL}/chat/completions`, {
-        model, temperature: 0, max_tokens: 500, response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: prompt },
-          { role: 'user', content: [
-            { type: 'text', text: 'Describe the item in this picture.' },
-            { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}`, detail: 'low' } },
-          ] },
-        ],
-      }, { headers: { Authorization: `Bearer ${p.apiKey}` }, timeout: 45000 })
-      out = String(data?.choices?.[0]?.message?.content || '')
-    } else {
-      const { data } = await axios.post('https://api.anthropic.com/v1/messages', {
-        model, max_tokens: 500, system: prompt,
-        messages: [{ role: 'user', content: [
-          { type: 'image', source: { type: 'base64', media_type: image.mime, data: image.base64 } },
-          { type: 'text', text: 'Describe the item in this picture. Answer with the JSON object only.' },
-        ] }],
-      }, { headers: { 'x-api-key': p.apiKey, 'anthropic-version': '2023-06-01' }, timeout: 45000 })
-      out = (data?.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('')
-    }
-    const attrs = parsePhotoJson(out)
+    const attrs = parsePhotoJson(await askVision(p, { model, system: PHOTO_PROMPT(categories), ask: 'Describe the item in this picture.', image, detail: 'low', maxTokens: 500 }))
     return { attrs, model, error: attrs ? undefined : 'unparseable' }
   } catch (e: unknown) {
     const err = e as { response?: { status?: number } }

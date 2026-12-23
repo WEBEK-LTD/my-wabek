@@ -42,7 +42,7 @@ Core infrastructure secrets can't be managed on this page and stay environment-o
 | Google Calendar | `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` | Appointment sync |
 | Google Sheets | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | Sheets sync with Google sign-in |
 | OpenAI | `OPENAI_API_KEY` | Voice-note transcription, receipt and photo reading |
-| Anthropic | `ANTHROPIC_API_KEY` | SEO tools, AI campaign writing, and the fallback for AI features |
+| Anthropic | `ANTHROPIC_API_KEY` | The fallback for AI features and SEO tools |
 | DeepSeek | `DEEPSEEK_API_KEY` | Default AI provider when no key is saved in **AI settings** |
 | Speech to text | `AI_STT_BASE_URL`, `AI_STT_API_KEY` | Any Whisper-compatible service, when there is no OpenAI key |
 | AI voice service | `VOICE_SERVICE_URL`, `VOICE_SERVICE_SECRET` | Real-time AI phone bot and overlay videos |

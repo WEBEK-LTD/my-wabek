@@ -45,19 +45,22 @@ export async function sendCrmText(p: {
   instanceId?: string | null
   contactId?: string | null
   sentBy?: string
+  /** A person wrote this text. Without it the message is stored as automated (status update, survey, link): AI reviews skip it. */
+  typed?: boolean
 }): Promise<CrmSendResult> {
+  const extraMeta = p.typed ? undefined : { automated: true }
   try {
     const inst = await pickInstance(p.ownerId, p.instanceId)
     if (!inst) return { ok: false, messageId: null, error: 'no_instance' }
     const channel = providerOf(inst)
     let r: SmartSendResult
     if (channel === 'wa_web') {
-      r = await smartSendWAWeb({ userId: p.ownerId, instanceId: inst.id, to: p.to, text: p.text, contactId: p.contactId || null, source: 'support_reply', sentBy: p.sentBy })
+      r = await smartSendWAWeb({ userId: p.ownerId, instanceId: inst.id, to: p.to, text: p.text, contactId: p.contactId || null, source: 'support_reply', sentBy: p.sentBy, extraMeta })
     } else {
       if (!inst.phone_number_id || !inst.access_token) return { ok: false, messageId: null, error: 'instance_not_configured', instanceId: inst.id, channel }
       r = await smartSend({
         userId: p.ownerId, instanceId: inst.id, phoneNumberId: inst.phone_number_id, accessToken: inst.access_token,
-        to: p.to, text: p.text, contactId: p.contactId || null, source: 'support_reply', sentBy: p.sentBy,
+        to: p.to, text: p.text, contactId: p.contactId || null, source: 'support_reply', sentBy: p.sentBy, extraMeta,
       })
     }
     return { ok: !r.error && !r.blocked, messageId: r.messageId, error: r.error, instanceId: inst.id, channel }
@@ -105,7 +108,7 @@ export async function sendCloudList(p: {
     const waId = json.messages[0].id
     const row = await insertMessage({
       user_id: p.ownerId, instance_id: inst.id, contact_id: p.contactId || null, wa_message_id: waId,
-      direction: 'outbound', type: 'interactive', content: p.body, status: 'sent', meta: { method: 'interactive', source: 'support_reply' },
+      direction: 'outbound', type: 'interactive', content: p.body, status: 'sent', meta: { method: 'interactive', source: 'support_reply', automated: true },
     })
     return { ok: true, messageId: row.id || waId, instanceId: inst.id, channel: 'cloud_api' }
   } catch (e) {

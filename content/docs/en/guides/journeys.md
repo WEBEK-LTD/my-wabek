@@ -77,7 +77,7 @@ The draft saves itself a moment after each change. Steps that need fixing are ou
 | WhatsApp message | Free text with placeholders. On the WhatsApp Cloud API, free text is only delivered inside the 24-hour window |
 | WhatsApp template | An approved template with body variables — use it for messages outside the 24-hour window |
 | Send products | Up to 10 products from your catalog (Commerce → Products), with image, price and link |
-| Email, SMS, Instagram | Run once those channels are connected to your account. Until then the step is skipped and logged |
+| Email, SMS, Instagram | Run once those channels are connected to your account. Until then the step is skipped and logged. Instagram accepts automatic messages only within 24 hours of the customer's last message; after that the step fails and the journey continues |
 
 Placeholders: `{{name}}`, `{{phone}}`, `{{email}}`, any custom field such as `{{city}}`, trigger values such as `{{trigger.order_total}}`, and `{{last_reply}}`.
 

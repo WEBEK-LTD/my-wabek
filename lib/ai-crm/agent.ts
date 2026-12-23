@@ -28,6 +28,7 @@ import {
 import { buildAgentPrompt, type PromptField, type PromptProduct, type PromptService, type PromptStage } from './agent-prompt'
 import { looksLikeInjection, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
+import { isTimeoutError } from '@/lib/ai-client'
 import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, type DB } from './server'
 import { executeAction, type ExecCtx } from './agent-tools'
 import { sendAiText } from './send'
@@ -123,7 +124,10 @@ export async function runAgentTurn(p: {
   let timeoutMs = 25000
   if (p.deadline) {
     const remaining = p.deadline - Date.now() - 1500
-    if (remaining < AGENT_MIN_MS) return p.allowQueue ? { handled: false, sent: false, queue: true } : { handled: true, sent: false }
+    if (remaining < AGENT_MIN_MS) {
+      if (p.allowQueue) return { handled: false, sent: false, queue: true }
+      throw new Error('No time left for the AI agent') // the job runner tries again
+    }
     timeoutMs = Math.min(timeoutMs, remaining)
   }
 
@@ -157,8 +161,10 @@ export async function runAgentTurn(p: {
     })
   } catch (e) {
     const msg = (e as Error)?.message || 'ai_error'
-    if (p.deadline && p.allowQueue && /timeout|abort/i.test(msg)) return { handled: false, sent: false, queue: true }
+    const outOfTime = !!p.deadline && isTimeoutError(e)
+    if (outOfTime && p.allowQueue) return { handled: false, sent: false, queue: true }
     await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200) }])
+    if (outOfTime) throw e // the job runner tries again
     return { handled: true, sent: false }
   }
 

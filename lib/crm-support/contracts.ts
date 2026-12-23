@@ -100,7 +100,7 @@ export async function sendContractLink(c: ContractRow, opts: { actorId?: string;
   const business = await businessName(c.user_id)
   const text = (opts.message && opts.message.includes('{link}') ? opts.message.replace('{link}', link) : null)
     || (opts.message ? `${opts.message}\n\n${link}` : SEND_TEXT[lang(c)]({ business, title: c.title, link, days }))
-  const sent = await sendCrmText({ ownerId: c.user_id, to: c.signer_phone, text, instanceId: c.instance_id, contactId: c.contact_id, sentBy: opts.actorId })
+  const sent = await sendCrmText({ ownerId: c.user_id, to: c.signer_phone, text, instanceId: c.instance_id, contactId: c.contact_id, sentBy: opts.actorId, typed: !!opts.message })
   await logContractEvent(c, 'sent', opts.meta, { delivered: sent.ok, error: sent.error || null, channel: sent.channel || null, expires_at: expiresAt })
   return { contract: updated as ContractRow, link, delivered: sent.ok, error: sent.error || null }
 }

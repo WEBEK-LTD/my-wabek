@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto'
 export type Row = Record<string, unknown>
 export interface FakeDb { tables: Record<string, Row[]>; url: string; close: () => Promise<void>; calls: string[] }
 
+/** Supabase answers at most this many rows, also when no limit was asked for. */
+const MAX_ROWS = 1000
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or'])
 
 function match(row: Row, key: string, raw: string): boolean {
@@ -60,8 +62,7 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
       const found = rows.filter(hit)
       const [col, dir] = (u.searchParams.get('order') || '').split('.')
       if (col) found.sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : String(a[col]) > String(b[col]) ? 1 : 0) * (dir === 'desc' ? -1 : 1))
-      const limit = u.searchParams.get('limit')
-      const list = limit === null ? found : found.slice(0, Number(limit))
+      const list = found.slice(0, Math.min(Number(u.searchParams.get('limit') ?? MAX_ROWS), MAX_ROWS))
       return send(200, single ? (list[0] ?? null) : list, { 'Content-Range': `0-${Math.max(0, list.length - 1)}/${found.length}` })
     }
     if (req.method === 'POST') {

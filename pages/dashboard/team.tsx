@@ -19,7 +19,7 @@ import { PerformancePanel, ReviewsPanel, NoteModal, REVIEWS_PER_PAGE, useReviewN
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/team'
 import PermissionsEditor, { presetValue } from '@/components/settings/PermissionsEditor'
-import { PERM_GROUPS, PERM_PRESETS, PRESET_MAPS } from '@/lib/team-permissions'
+import { PERM_GROUPS, PERM_PRESETS, PRESET_MAPS, userCan } from '@/lib/team-permissions'
 
 // Labels are dictionary keys (locales/dashboard/team.ts).
 const ROLE_META = {
@@ -79,10 +79,10 @@ export default function TeamPage() {
   const { data: reviewsData, isLoading: reviewsLoading, isError: reviewsError, refetch: refetchReviews } = useQuery(
     ['ai-reviews', isOwner ? 'owner' : 'member', reviewPage],
     () => axios.get('/api/ai/reviews', { params: { page: reviewPage, limit: REVIEWS_PER_PAGE } }).then(r => r.data),
-    // The hourly run adds reviews too: keep an open tab current.
-    { enabled: tab === 'reviews', staleTime: 15 * 1000, refetchInterval: 60 * 1000, keepPreviousData: true }
+    // The hourly run adds reviews too: keep an open tab current, sooner while one is running.
+    { enabled: tab === 'reviews', staleTime: 15 * 1000, refetchInterval: (d: any) => (d?.queue?.running ? 10 : 60) * 1000, keepPreviousData: true }
   )
-  const reviewNow = useReviewNow(() => { setReviewPage(1); return qc.invalidateQueries('ai-reviews') })
+  const reviewNow = useReviewNow({ onStart: () => setReviewPage(1), onBatch: () => qc.invalidateQueries('ai-reviews') })
 
   const [commentModal, setCommentModal] = useState<{ itemId: string; current: string } | null>(null)
   const [commentText, setCommentText] = useState('')
@@ -156,7 +156,7 @@ export default function TeamPage() {
             <Tabs idPrefix="team" aria-label={t('tabsLabel')} value={tab} onChange={v => setTab(v as typeof tab)} tabs={[
               { id: 'members', label: t('tab_members'), icon: UsersIcon, count: members.length || undefined },
               { id: 'performance', label: t('tab_performance'), icon: ChartBarIcon },
-              { id: 'reviews', label: t('tab_reviews'), icon: SparklesIcon },
+              ...(userCan(user, 'inbox', 'view') ? [{ id: 'reviews', label: t('tab_reviews'), icon: SparklesIcon }] : []),
             ]} />
             {tab === 'performance' && (
               <Tabs variant="segmented" size="sm" idPrefix="team-range" aria-label={t('periodLabel')} value={range} onChange={v => setRange(v as typeof range)} tabs={RANGES.map(id => ({ id, label: t(`range_${id}`) }))} />

@@ -10,11 +10,13 @@ import { ErrorState, Notice, SecretField } from '@/components/admin/shared'
 import messages from '@/locales/admin/ai-settings'
 
 const REVIEW_FIELDS = (t: AdminT<typeof messages.en>) => [
-  { key: 'ai_review_interval_hours', label: t('reviewInterval'), def: '1', suffix: t('h'), hint: t('howOftenSchedulerRuns') },
-  { key: 'ai_inactivity_hours', label: t('inactivityThreshold'), def: '2', suffix: t('h'), hint: t('conversationCountsAsEnded') },
-  { key: 'ai_max_messages', label: t('maxMessagesAnalysed'), def: '100', suffix: '', hint: t('perConversationControlCost') },
-  { key: 'ai_daily_limit', label: t('dailyRequestLimit'), def: '500', suffix: '', hint: t('maxAiCallsPer') },
+  { key: 'ai_review_interval_hours', label: t('reviewInterval'), def: '1', min: 1, max: 168, suffix: t('h'), hint: t('howOftenSchedulerRuns') },
+  { key: 'ai_inactivity_hours', label: t('inactivityThreshold'), def: '2', min: 1, max: 168, suffix: t('h'), hint: t('conversationCountsAsEnded') },
+  { key: 'ai_max_messages', label: t('maxMessagesAnalysed'), def: '100', min: 2, max: 200, suffix: '', hint: t('perConversationControlCost') },
+  { key: 'ai_daily_limit', label: t('dailyRequestLimit'), def: '500', min: 1, max: 100_000, suffix: '', hint: t('maxAiCallsPer') },
 ]
+
+const PROVIDER_NAME: Record<string, string> = { deepseek: 'DeepSeek', openai: 'OpenAI' }
 
 export default function AISettingsPage() {
   const { t, fmtShort, fmtNumber } = useAdminT(messages)
@@ -35,6 +37,7 @@ export default function AISettingsPage() {
   }, [settings, fields])
   useEffect(() => { setForm(initial) }, [initial])
   const changed = Object.keys(form).filter(k => form[k] !== initial[k])
+  const outOfRange = (f: { key: string; min: number; max: number }) => !/^\d+$/.test(form[f.key] || '') || +form[f.key] < f.min || +form[f.key] > f.max
 
   const saveMut = useMutation((body: Record<string, string>) => axios.put('/api/admin/ai-settings', body), {
     onSuccess: () => { qc.invalidateQueries('admin-ai-settings'); toast.success(t('settingsSaved')) },
@@ -57,6 +60,7 @@ export default function AISettingsPage() {
 
   const enabled = settings.ai_reviews_enabled === 'true'
   const hasKey = settings.has_ai_deepseek_api_key === 'true'
+  const platformKey = settings.key_source === 'env' // may belong to another provider than the one chosen here
   const today = new Date().toISOString().split('T')[0]
   const dailyUsage = parseInt(settings[`ai_usage_${today}`] || '0') || 0
   const monthlyUsage = parseInt(settings.ai_monthly_usage || '0') || 0
@@ -97,12 +101,12 @@ export default function AISettingsPage() {
             </Card>
 
             <Card className="space-y-4">
-              <CardHeader icon={CpuChipIcon} title={t('provider')} action={<Badge tone={hasKey ? 'success' : 'warning'} dot>{hasKey ? t('keySet') : t('noKey')}</Badge>} />
+              <CardHeader icon={CpuChipIcon} title={t('provider')} action={<Badge tone={hasKey || (platformKey && settings.key_provider === initial.ai_provider) ? 'success' : 'warning'} dot>{hasKey ? t('keySet') : platformKey ? `${t('platformKey')}: ${PROVIDER_NAME[settings.key_provider]}` : t('noKey')}</Badge>} />
               {isLoading ? <Skeleton lines={3} /> : (
                 <>
                   <Field label={t('aiProvider')} hint={t('deepseekDefaultSystemSupports')}>
                     <Select value={form.ai_provider || 'deepseek'} onChange={e => setForm(f => ({ ...f, ai_provider: e.target.value }))}
-                      options={[{ value: 'deepseek', label: t('deepseekDefault') }, { value: 'openai', label: 'OpenAI' }]} />
+                      options={[{ value: 'deepseek', label: t('deepseekDefault') }, { value: 'openai', label: PROVIDER_NAME.openai }]} />
                   </Field>
                   <Field label={t('apiKey')} hint={t('storedDatabaseNeverShown')}>
                     <SecretField stored={hasKey ? settings.ai_deepseek_api_key_masked : ''} value={newKey || (hasKey ? settings.ai_deepseek_api_key_masked : '')}
@@ -127,15 +131,15 @@ export default function AISettingsPage() {
                 <>
                   <div className="grid gap-4 sm:grid-cols-2">
                     {fields.map(fl => (
-                      <Field key={fl.key} label={fl.label} hint={fl.hint}>
-                        <Input type="number" dir="ltr" min={1} value={form[fl.key] || ''} onChange={e => setForm(f => ({ ...f, [fl.key]: e.target.value }))}
+                      <Field key={fl.key} label={fl.label} hint={fl.hint} error={form[fl.key] !== undefined && outOfRange(fl) ? t('numberBetween', { min: fmtNumber(fl.min), max: fmtNumber(fl.max) }) : undefined}>
+                        <Input type="number" dir="ltr" min={fl.min} max={fl.max} value={form[fl.key] || ''} onChange={e => setForm(f => ({ ...f, [fl.key]: e.target.value }))}
                           endAdornment={fl.suffix ? <span className="text-xs text-muted">{fl.suffix}</span> : undefined} />
                       </Field>
                     ))}
                   </div>
                   <div className="flex items-center justify-end gap-2 border-t border-line-soft pt-4">
                     {changed.length > 0 && <Button variant="ghost" onClick={() => setForm(initial)}>{t('discard')}</Button>}
-                    <Button loading={saveMut.isLoading} disabled={!changed.length} onClick={() => save(Object.fromEntries(changed.map(k => [k, form[k]])))}>{t('save')}</Button>
+                    <Button loading={saveMut.isLoading} disabled={!changed.length || fields.some(outOfRange)} onClick={() => save(Object.fromEntries(changed.map(k => [k, form[k]])))}>{t('save')}</Button>
                   </div>
                 </>
               )}

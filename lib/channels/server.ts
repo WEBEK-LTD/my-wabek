@@ -464,12 +464,12 @@ export interface SendInput {
   /** Language of the opt-out line (default: contact's language → account default → en). */
   lang?: string | null
   /**
-   * Automated reply (chatbot / AI / AI agent, ./bots.ts): stored with this
-   * meta.source (the inbox shows the bot / AI badge), no sender, the thread is
+   * Automated message (chatbot / AI / AI agent, ./bots.ts; journeys): stored with
+   * this meta.source (the inbox shows the bot / AI badge), no sender, the thread is
    * not marked read, and on Instagram / Messenger only inside the standard 24 h
    * window (the HUMAN_AGENT tag is for people only).
    */
-  source?: 'chatbot' | 'ai_assistant' | 'notification'
+  source?: 'chatbot' | 'ai_assistant' | 'notification' | 'journey'
   extraMeta?: Record<string, unknown>
   /** Email: quote the customer's last message under the reply ("On …, X wrote:"). */
   quoteLast?: boolean
@@ -541,9 +541,10 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
 
   let providerId: string | null = null
   let mode: string | undefined
-  let meta: Record<string, unknown> = automated
-    ? { source: input.source, sent_by: null, ...(input.extraMeta || {}) }
-    : { source: 'live_chat', sent_by: input.actorId, ...(input.marketing ? { marketing: true } : {}), ...(input.extraMeta || {}) }
+  let meta: Record<string, unknown> = {
+    ...(automated ? { source: input.source, sent_by: null } : { source: 'live_chat', sent_by: input.actorId }),
+    ...(input.marketing ? { marketing: true } : {}), ...(input.extraMeta || {}),
+  }
   if (files.length > 1 || (acc.channel === 'email' && files.length)) {
     meta = { ...meta, attachments: files.map(f => ({ url: f.url, mime: f.mime || 'application/octet-stream', filename: f.filename || null, size: 0 })) }
   }
@@ -631,13 +632,21 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
     return { ok: false, code: 'provider_error', error: errText, id: saved.id }
   }
 
+  if (providerId) meta = { ...meta, channel_message_id: providerId }
   const saved = await insertMessage({
     user_id: input.ownerId, instance_id: null, contact_id: contact.id,
     wa_message_id: providerId ? storedMessageId(acc.id, providerId) : null, direction: 'outbound',
     type: media ? media.type : 'text', content: text, status: 'sent',
     media_url: media?.url || null, media_mime_type: media?.mime || null, media_filename: media?.filename || null,
-    meta: { ...meta, ...(providerId ? { channel_message_id: providerId } : {}) }, channel: acc.channel, channel_account_id: acc.id,
+    meta, channel: acc.channel, channel_account_id: acc.id,
   })
+  if (saved.duplicate && providerId) {
+    // Instagram / Messenger echo our own message back. When handleChannelInbound stored
+    // the echo first, that row does not say who sent it: complete it.
+    const { data: echo } = await db.from('messages').update({ meta }).eq('user_id', input.ownerId)
+      .eq('wa_message_id', storedMessageId(acc.id, providerId)).select('id').maybeSingle()
+    if (echo) saved.id = echo.id
+  }
   await db.from('conversation_assignments').update({ last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', conv.id)
   // A bot answering does not mean a person read the thread.
   if (!automated) await markConversationRead(db, input.ownerId, { id: conv.id })

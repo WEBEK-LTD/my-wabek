@@ -7,6 +7,7 @@ import { botRepliesRateLimited, createPlanCheck, isWAWebInstance, PlanCheck } fr
 import { enqueueBotJob } from './bot-jobs'
 import { finishKbAnswer, kbForMessage } from './crm-support/kb'
 import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
+import { getAIClient, isTimeoutError } from './ai-client'
 
 // ── Cost guards ───────────────────────────────────────────────────────────────
 export const AI_MAX_TOKENS_CAP = 500
@@ -49,44 +50,9 @@ export async function consumeAiQuota(userId: string): Promise<boolean> {
   return data === true
 }
 
-const AI_PROVIDERS: Record<string, { baseURL: string; defaultModel: string }> = {
-  deepseek: { baseURL: 'https://api.deepseek.com', defaultModel: 'deepseek-v4-flash' },
-  openai: { baseURL: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
-}
-
-export interface AIClientConfig { provider: string; apiKey: string; baseURL: string; model: string; source: 'admin' | 'env' }
-
-/**
- * Provider / key / model for the AI features (auto-replies, AI test, reply
- * suggestions, support AI). The key saved in /admin/ai-settings wins, with the
- * admin's provider and optional `ai_model` setting; otherwise DEEPSEEK_API_KEY
- * (platform key: /admin/platform-keys, else the environment). Server-side only: the key never leaves the server.
- */
-export async function getAIConfig(): Promise<AIClientConfig | null> {
-  const { getSetting } = await import('./settings')
-  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-  const adminKey = str(await getSetting('ai_deepseek_api_key', ''))
-  if (adminKey) {
-    const provider = str(await getSetting('ai_provider', 'deepseek')) || 'deepseek'
-    const p = AI_PROVIDERS[provider] || AI_PROVIDERS.deepseek
-    const model = str(await getSetting('ai_model', '')) || p.defaultModel
-    return { provider: AI_PROVIDERS[provider] ? provider : 'deepseek', apiKey: adminKey, baseURL: p.baseURL, model, source: 'admin' }
-  }
-  const { platformKey } = await import('./platform-keys')
-  const envKey = str(await platformKey('DEEPSEEK_API_KEY'))
-  if (!envKey) return null
-  return { provider: 'deepseek', apiKey: envKey, baseURL: AI_PROVIDERS.deepseek.baseURL, model: str(process.env.DEEPSEEK_MODEL) || AI_PROVIDERS.deepseek.defaultModel, source: 'env' }
-}
-
-/** OpenAI-compatible client for getAIConfig(); throws when AI is not configured. */
-export async function getAIClient(opts: { maxRetries?: number; timeoutMs?: number } = {}) {
-  const cfg = await getAIConfig()
-  if (!cfg) throw new Error('AI is not configured (no key in admin AI settings or DEEPSEEK_API_KEY)')
-  const { default: OpenAI } = await import('openai')
-  const timeout = Math.max(1000, Math.min(opts.timeoutMs ?? 20000, 60000))
-  const client = new OpenAI({ apiKey: cfg.apiKey, baseURL: cfg.baseURL, timeout, maxRetries: opts.maxRetries ?? 1 })
-  return { client, model: cfg.model, provider: cfg.provider }
-}
+// Provider, key and client live in lib/ai-client.ts.
+export { getAIConfig, getAIClient } from './ai-client'
+export type { AIClientConfig } from './ai-client'
 
 type ChatTurn = { role: 'user' | 'assistant'; content: string }
 
@@ -167,12 +133,6 @@ export async function loadInstanceAISettings(userId: string, instanceId: string)
 }
 
 export const DEFAULT_ESCALATION_KEYWORDS = 'agent,human,انسان,موظف,بشري'
-
-function isTimeoutError(e: unknown): boolean {
-  const err = e as { name?: string; message?: string; constructor?: { name?: string } } | null
-  const name = String(err?.name || err?.constructor?.name || '')
-  return /timeout/i.test(name) || /timed? ?out/i.test(String(err?.message || ''))
-}
 
 // The model call needs this much of the request's budget to be worth trying
 // inline; otherwise the reply is handed to the scheduler.
@@ -280,7 +240,10 @@ export async function processAIReply(params: {
     const remaining = params.deadline - Date.now() - AI_SEND_RESERVE_MS
     if (remaining < AI_MIN_INLINE_MS) {
       if (allowQueue && await queueAIReply(params)) return true
-      if (remaining < 1500) return false
+      if (remaining < 1500) {
+        if (!allowQueue) throw new Error('No time left for the AI reply') // the job runner tries again
+        return false
+      }
     }
     timeoutMs = Math.max(1000, Math.min(timeoutMs, remaining))
     maxRetries = 0
@@ -315,8 +278,11 @@ export async function processAIReply(params: {
     aiReply = completion.choices[0]?.message?.content?.trim() ?? undefined
   } catch (e: any) {
     console.error(`[AI] error: ${e.message}`)
-    // Out of time inside the webhook: let the scheduler try once more.
-    if (params.deadline && allowQueue && isTimeoutError(e)) return await queueAIReply(params)
+    // Out of time: the scheduler tries again, and the job runner retries a scheduled reply.
+    if (params.deadline && isTimeoutError(e)) {
+      if (allowQueue) return await queueAIReply(params)
+      throw e
+    }
     return false
   }
 
