@@ -92,11 +92,11 @@ export async function kbForMessage(ownerId: string, message: string, opts: { lim
   return { hits, context: kbPromptContext(hits, { publicUrl: d => urlOf(d as KbArticleDoc) }), urlOf }
 }
 
-/** Final WhatsApp text of an AI reply: [KBn] markers become titles/links; cited articles counted. */
-export function finishKbAnswer(answer: string, kb: KbRetrieval | null): string {
+/** Final WhatsApp text of an AI reply: [KBn] markers become titles/links; cited articles counted (not in a test). */
+export function finishKbAnswer(answer: string, kb: KbRetrieval | null, opts: { count?: boolean } = {}): string {
   if (!kb || !kb.hits.length) return answer.replace(/\s*\[KB\d{1,2}\]/g, '').trim()
   const cited = Array.from((answer || '').matchAll(/\[KB(\d{1,2})\]/g)).map(m => kb.hits[Number(m[1]) - 1]?.doc.id).filter(Boolean) as string[]
-  if (cited.length) void bumpArticles(Array.from(new Set(cited)), 'ai_uses')
+  if (cited.length && opts.count !== false) void bumpArticles(Array.from(new Set(cited)), 'ai_uses')
   return renderCitations(answer, kb.hits, kb.urlOf)
 }
 

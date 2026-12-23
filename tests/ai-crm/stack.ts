@@ -29,17 +29,19 @@ const weOpenAt9 = (r: ModelRequest) => r.response_format ? JSON.stringify({ repl
 export const model = { slow: false, answer: weOpenAt9, reset() { this.answer = weOpenAt9 } }
 /** Units of AI quota in use. */
 export const quota = { used: 0 }
-/** Texts sent to customers. */
+/** Texts sent to customers; `whatsapp.error`: nothing can be sent. */
 export const sent: string[] = []
+export const whatsapp: { error: string | null } = { error: null }
 
 async function start() {
-  const db = await startFakeDb(tables, { rpc: {
-    increment_ai_usage: () => null, ai_add_tokens: () => null,
+  const db = await startFakeDb(tables, { or: true, rpc: {
+    increment_ai_usage: a => { const r = tables.ai_settings.find(x => x.id === a.p_settings_id)!; r.replies_this_month = Number(r.replies_this_month) + 1; return null }, ai_add_tokens: () => null,
     ai_consume_quota: a => { quota.used += Number(a.p_amount); return true },
     ai_release_quota: a => { quota.used -= Number(a.p_amount); return null },
   } })
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
+  process.env.JWT_SECRET = 'test-secret-test-secret-test-secret'
   const provider = createServer((req, res) => {
     let raw = ''
     req.on('data', c => { raw += c }).on('end', () => {
@@ -54,7 +56,7 @@ async function start() {
   globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) =>
     realFetch(String(url).startsWith('https://api.deepseek.com') ? `http://127.0.0.1:${port}/` : url, init)) as typeof fetch
   const wa = await import('../../lib/wa-smart-send')
-  Object.defineProperty(wa, 'smartSend', { value: async (p: { text: string }) => { sent.push(p.text); return { messageId: 'wamid' } } })
+  Object.defineProperty(wa, 'smartSend', { value: async (p: { text: string }) => { if (whatsapp.error) return { messageId: null, error: whatsapp.error }; sent.push(p.text); return { messageId: 'wamid' } } })
   return async () => { provider.closeAllConnections(); provider.close(); await db.close() }
 }
 let running: ReturnType<typeof start> | undefined

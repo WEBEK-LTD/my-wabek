@@ -37,7 +37,8 @@ export default function AiReview() {
       r.setData(d => (d ? { ...d, actions: d.actions.filter(a => a.run_id !== run.runId), pending_reviews: Math.max(0, (d.pending_reviews || 1) - 1) } : d))
     } catch (e) {
       const code = e instanceof ApiError ? e.code : ''
-      toast(code === 'expired' ? ti('ib_review_expired') : code === 'already_decided' || code === 'gone' ? ti('ib_review_decided') : errText(e), 'error')
+      toast(code === 'expired' ? ti('ib_review_expired') : code === 'already_decided' || code === 'not_found' ? ti('ib_review_decided') : code === 'gone' ? ti('ib_review_gone')
+        : code === 'reply_limit' ? ti('ib_review_limit') : code === 'send_failed' ? ti('ib_review_not_sent') : errText(e), 'error')
       void r.silentReload()
     } finally {
       setBusy(null)

@@ -8,10 +8,11 @@ import {
   AdjustmentsHorizontalIcon, BoltIcon, CheckCircleIcon, ClockIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, HandRaisedIcon,
   ShieldCheckIcon, WrenchScrewdriverIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, Switch, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, Select, Skeleton, Switch, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/ai-crm/agent'
+import { timeZones } from '@/components/crm-automation/shared'
 import { AiNotMigrated, AiPlanLock } from './shared'
 
 type Key = keyof typeof messages.en
@@ -39,16 +40,19 @@ interface AgentResp {
   modules: { book: boolean; products: boolean; quotes: boolean; payments: boolean; deals: boolean }
 }
 
-const TIMEZONES = ['UTC', 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Africa/Cairo', 'Africa/Casablanca', 'Africa/Algiers', 'Africa/Tunis', 'Asia/Amman', 'Asia/Beirut', 'Asia/Baghdad', 'Europe/Istanbul', 'Europe/Paris', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Karachi', 'Asia/Kolkata', 'Asia/Jakarta', 'Asia/Kuala_Lumpur']
+const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } }
+/** Every zone, and the chosen one when the browser knows it by another name. */
+const zoneOptions = (current: string) => {
+  const all = timeZones()
+  return (all.includes(current) ? all : [current, ...all]).map(z => ({ value: z, label: z.replace(/_/g, ' ') }))
+}
 
 function defaults(instanceId: string): Config {
-  let tz = 'UTC'
-  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { /* keep UTC */ }
   const nine = [{ start: '09:00', end: '18:00' }]
   return {
     instance_id: instanceId, enabled: false, review_mode: 'review', business_brief: '', allowed_topics: [], blocked_topics: [],
     max_discount_pct: 0, confidence_threshold: 0.65, hours_mode: 'always', working_hours: { mon: nine, tue: nine, wed: nine, thu: nine, sun: nine },
-    timezone: TIMEZONES.includes(tz) ? tz : 'UTC', qualify_enabled: true, qualify_fields: {},
+    timezone: browserZone(), qualify_enabled: true, qualify_fields: {},
     can_book: false, can_send_products: false, can_send_quotes: false, can_payment_links: false, can_manage_deals: false,
     pipeline_id: null, handoff_vip: true, handoff_negative: true, handoff_low_confidence: true, handoff_assign_to: null, max_turns_per_day: 30,
   }
@@ -89,11 +93,15 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
 
   useEffect(() => { if (d && !instanceId && d.instances[0]) setInstanceId(d.instances[0].id) }, [d, instanceId])
   const saved = useMemo(() => d?.configs.find(c => c.instance_id === instanceId) || null, [d, instanceId])
-  useEffect(() => {
-    if (!instanceId) return
+  const initial = useMemo(() => {
+    if (!instanceId) return null
     const base = defaults(instanceId)
-    setCfg(saved ? { ...base, ...saved, business_brief: saved.business_brief || '', max_discount_pct: Number(saved.max_discount_pct), confidence_threshold: Number(saved.confidence_threshold) } : base)
+    return saved ? { ...base, ...saved, business_brief: saved.business_brief || '', max_discount_pct: Number(saved.max_discount_pct), confidence_threshold: Number(saved.confidence_threshold) } : base
   }, [instanceId, saved])
+  useEffect(() => { setCfg(initial) }, [initial])
+  const dirty = !!cfg && cfg.instance_id === instanceId && JSON.stringify(cfg) !== JSON.stringify(initial)
+  const [switchTo, setSwitchTo] = useState<string | null>(null)
+  const zones = useMemo(() => zoneOptions(cfg?.timezone || 'UTC'), [cfg?.timezone])
 
   const save = useMutation(() => axios.put('/api/ai-crm/agent', cfg), {
     onSuccess: () => { toast.success(t('agent_saved')); qc.invalidateQueries('ai-agent-config') },
@@ -126,10 +134,12 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
 
   return (
     <div className="space-y-4">
+      <ConfirmDialog destructive open={!!switchTo} onClose={() => setSwitchTo(null)} onConfirm={() => { if (switchTo) setInstanceId(switchTo); setSwitchTo(null) }}
+        title={t('discard_title')} description={t('discard_desc')} confirmLabel={t('discard')} />
       <Card>
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <Field label={t('number')}>
-            <Select value={instanceId} onChange={e => setInstanceId(e.target.value)}
+            <Select value={instanceId} onChange={e => (dirty ? setSwitchTo(e.target.value) : setInstanceId(e.target.value))}
               options={d.instances.map(i => ({ value: i.id, label: `${i.display_name || i.phone_number || i.id.slice(0, 8)}${d.configs.find(c => c.instance_id === i.id)?.enabled ? ' · ✓' : ''}` }))} />
           </Field>
           {canEdit && <Button icon={CheckCircleIcon} loading={save.isLoading} onClick={() => save.mutate()}>{t('save')}</Button>}
@@ -243,7 +253,7 @@ export function AgentTab({ canEdit }: { canEdit: boolean }) {
               </Field>
               <Field label={t('timezone')}>
                 <Select size="sm" disabled={ro || cfg.hours_mode === 'always'} value={cfg.timezone} onChange={e => set({ timezone: e.target.value })}
-                  options={TIMEZONES.map(z => ({ value: z, label: z.replace(/_/g, ' ') }))} />
+                  options={zones} />
               </Field>
             </div>
             {cfg.hours_mode !== 'always' && (

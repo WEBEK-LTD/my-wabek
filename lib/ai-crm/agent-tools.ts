@@ -10,7 +10,7 @@
 //
 // Each module keeps enforcing its own plan flags and limits.
 import { supabaseAdmin } from '@/lib/supabase'
-import type { AgentAction } from './core'
+import { normalizeExtracted, type AgentAction } from './core'
 
 export interface ExecCtx {
   ownerId: string
@@ -32,17 +32,31 @@ export async function executeAction(ctx: ExecCtx, a: AgentAction): Promise<ExecR
   try {
     switch (a.type) {
       case 'set_field': {
-        const { data: c } = await db.from('contacts').select('variables').eq('id', ctx.contactId).eq('user_id', ctx.ownerId).maybeSingle()
-        const vars = { ...((c?.variables as Record<string, string> | null) || {}) }
-        const previous = vars[a.field] ?? null
-        vars[a.field] = a.value
+        const [{ data: c, error: cErr }, { data: def, error: dErr }] = await Promise.all([
+          db.from('contacts').select('variables').eq('id', ctx.contactId).eq('user_id', ctx.ownerId).maybeSingle(),
+          db.from('crm_field_definitions').select('label, type, options').eq('user_id', ctx.ownerId).eq('key', a.field).maybeSingle(),
+        ])
+        if (cErr || dErr || !c) return fail('db_error')
+        if (!def) return fail('unknown_field')
+        const value = normalizeExtracted(a.field, a.value, { type: def.type, options: Array.isArray(def.options) ? def.options.map(String) : [] } as never)
+        if (!value) return fail('invalid_value')
+        const vars = { ...((c.variables as Record<string, string> | null) || {}) }
+        const previous = String(vars[a.field] ?? '').trim() || null
+        if (previous && previous.toLowerCase() === value.toLowerCase()) return { ok: true, result: { field: a.field, unchanged: true } }
+        // A value somebody entered is not replaced: a person decides.
+        if (previous) {
+          const { suggestValue } = await import('./analysis')
+          const suggested = await suggestValue(db, { user_id: ctx.ownerId, contact_id: ctx.contactId, field_key: a.field, field_label: def.label, value, previous_value: previous, confidence: 1, evidence: null, source: 'agent' })
+          return { ok: true, result: { field: a.field, value, suggested, previous } }
+        }
+        vars[a.field] = value
         const { error } = await db.from('contacts').update({ variables: vars }).eq('id', ctx.contactId).eq('user_id', ctx.ownerId)
         if (error) return fail('db_error')
         await db.from('ai_field_suggestions').insert({
-          user_id: ctx.ownerId, contact_id: ctx.contactId, field_key: a.field, value: a.value, previous_value: previous,
+          user_id: ctx.ownerId, contact_id: ctx.contactId, field_key: a.field, field_label: def.label, value, previous_value: previous,
           confidence: 1, status: 'auto_applied', source: 'agent', decided_at: new Date().toISOString(), decided_by: ctx.actorId,
         }).then(() => undefined, () => undefined)
-        return { ok: true, result: { field: a.field, previous } }
+        return { ok: true, result: { field: a.field, value, previous } }
       }
 
       case 'book': {
@@ -116,9 +130,11 @@ export async function executeAction(ctx: ExecCtx, a: AgentAction): Promise<ExecR
 
       case 'create_deal': {
         const { createDeal } = await import('@/lib/crm/deals')
+        // The chosen pipeline was deleted: the deal goes to the default one.
+        const { data: pipeline } = ctx.pipelineId ? await db.from('crm_pipelines').select('id').eq('id', ctx.pipelineId).eq('user_id', ctx.ownerId).maybeSingle() : { data: null }
         const deal = await createDeal(ctx.ownerId, ctx.actorId, {
           title: a.title, ...(a.value !== null ? { value: a.value } : {}), contact_id: ctx.contactId,
-          ...(ctx.pipelineId ? { pipeline_id: ctx.pipelineId } : {}), source: 'inbox', notes: 'Created by the AI agent',
+          ...(pipeline ? { pipeline_id: pipeline.id } : {}), source: 'inbox', notes: 'Created by the AI agent',
         })
         return { ok: true, result: { deal_id: deal.id, stage_id: deal.stage_id } }
       }

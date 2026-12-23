@@ -7,6 +7,7 @@ import { ArrowPathIcon, ChatBubbleBottomCenterTextIcon, MicrophoneIcon, Sparkles
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, SearchInput, Skeleton } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
+import { contactLabel } from '@/lib/channels/phone-display'
 import messages from '@/locales/dashboard/ai-crm/agent'
 import { AiPlanLock, aiErrorCode, type AiSettingsResp } from './shared'
 
@@ -47,7 +48,7 @@ export function VoiceTab({ settings }: { settings: AiSettingsResp }) {
                     <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-[#04282C]"><MicrophoneIcon className="h-4 w-4" aria-hidden="true" /></span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        {x.contact_id ? <a href={`/dashboard/chat?contact=${x.contact_id}`} className="truncate text-sm font-semibold text-ink hover:underline" dir="auto">{c ? c.name || `+${c.phone}` : '—'}</a> : null}
+                        {x.contact_id ? <a href={`/dashboard/chat?contact=${x.contact_id}`} className="truncate text-sm font-semibold text-ink hover:underline" dir="auto">{c ? contactLabel(c, '—') : '—'}</a> : null}
                         {x.audio_seconds ? <Badge size="sm" tone="neutral">{t('seconds', { n: fmtNumber(Math.round(x.audio_seconds)) })}</Badge> : null}
                         {x.transcript_lang && <Badge size="sm" tone="neutral">{x.transcript_lang.toUpperCase()}</Badge>}
                       </div>

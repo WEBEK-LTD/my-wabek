@@ -8,8 +8,9 @@ import {
   CheckCircleIcon, ArrowLeftIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
+import { usePermissions } from '@/components/layout/usePermissions'
 import {
-  Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, ProgressBar, Skeleton, StatCard, Switch, Textarea, cn,
+  Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, PageHeader, ProgressBar, Skeleton, StatCard, Switch, Textarea, cn,
 } from '@/components/ui'
 import { ChatPreview, ChatMessage } from '@/components/automation/ChatPreview'
 import { KeywordInput } from '@/components/automation/KeywordInput'
@@ -81,6 +82,8 @@ export default function AISettingsPage() {
   const [selectedInstance, setSelectedInstance] = useState('')
   const [form, setForm] = useState<FormState>(() => defaultForm(t))
   const [dirty, setDirty] = useState(false)
+  const [switchTo, setSwitchTo] = useState<string | null>(null)
+  const canEdit = usePermissions().can('automation', 'edit')
   const [testMsg, setTestMsg] = useState('')
   const [chat, setChat] = useState<ChatMessage[]>([])
   const [testing, setTesting] = useState(false)
@@ -115,7 +118,7 @@ export default function AISettingsPage() {
         model: existing.model || 'WABEK AI-v4-flash',
         max_tokens: Math.min(existing.max_tokens || 300, MAX_TOKENS_CAP),
         temperature: existing.temperature ?? 0.7,
-        escalation_keywords: existing.escalation_keywords || t('default_escalation'),
+        escalation_keywords: existing.escalation_keywords ?? t('default_escalation'),
       })
     } else {
       setForm(defaultForm(t))
@@ -175,12 +178,14 @@ export default function AISettingsPage() {
 
   return (
     <DashboardLayout title={t('page_title')}>
+      <ConfirmDialog destructive open={!!switchTo} onClose={() => setSwitchTo(null)} onConfirm={() => { if (switchTo) loadInstance(switchTo); setSwitchTo(null) }}
+        title={t('discard_title')} description={t('discard_desc')} confirmLabel={t('discard')} />
       <div className="flex flex-col gap-6">
         <PageHeader
           eyebrow={t('eyebrow')}
           title={t('title')}
           description={t('description')}
-          actions={selectedInstance && (
+          actions={selectedInstance && canEdit && (
             <Button icon={CheckCircleIcon} loading={saveMut.isLoading} onClick={() => saveMut.mutate()}>{t('save')}</Button>
           )}
         />
@@ -252,7 +257,7 @@ export default function AISettingsPage() {
                   const s = aiSettings.find(a => a.instance_id === inst.id)
                   const active = selectedInstance === inst.id
                   return (
-                    <button key={inst.id} type="button" role="radio" aria-checked={active} onClick={() => loadInstance(inst.id)}
+                    <button key={inst.id} type="button" role="radio" aria-checked={active} onClick={() => (dirty && !active ? setSwitchTo(inst.id) : active || loadInstance(inst.id))}
                       className={cn('flex items-center gap-3 rounded-card border p-3.5 text-start transition',
                         active ? 'border-brand-teal bg-chip/50 shadow-ring' : 'border-line bg-surface hover:border-line-strong hover:shadow-card')}>
                       <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', inst.status === 'connected' ? 'bg-success' : 'bg-line-strong')} aria-hidden="true" />
@@ -270,8 +275,9 @@ export default function AISettingsPage() {
         </Card>
 
         {selectedInstance && (
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <div className="flex flex-col gap-5">
+          <div className={cn('grid grid-cols-1 items-start gap-5', canEdit && 'lg:grid-cols-[minmax(0,1fr)_380px]')}>
+            <fieldset disabled={!canEdit} className="flex min-w-0 flex-col gap-5">
+              {!canEdit && <p className="rounded-xl bg-surface-2 px-4 py-2.5 text-sm text-muted">{t('view_only')}</p>}
               <SectionCard icon={SparklesIcon} title={t('identity_title')} subtitle={current ? t('settings_for', { name: current.display_name || current.phone_number || '' }) : undefined}>
                 <Switch checked={form.is_enabled} onChange={v => set('is_enabled', v)}
                   label={t('enable_label')}
@@ -349,16 +355,17 @@ export default function AISettingsPage() {
                 <Field label={t('escalation_label')} srOnlyLabel>
                   <KeywordInput value={escalationWords} onChange={v => set('escalation_keywords', v.join(','))} placeholder={t('escalation_ph')} />
                 </Field>
+                {!escalationWords.length && <p className="text-xs text-warning">{t('escalation_empty')}</p>}
               </SectionCard>
 
-              <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface/95 px-4 py-3 shadow-dropdown backdrop-blur">
+              {canEdit && <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface/95 px-4 py-3 shadow-dropdown backdrop-blur">
                 <p className="text-sm text-muted">{dirty ? t('unsaved') : t('all_saved')}</p>
                 <Button icon={CheckCircleIcon} loading={saveMut.isLoading} onClick={() => saveMut.mutate()}>{t('save')}</Button>
-              </div>
-            </div>
+              </div>}
+            </fieldset>
 
             {/* Playground */}
-            <div className="flex flex-col gap-3 lg:sticky lg:top-24">
+            {canEdit && <div className="flex flex-col gap-3 lg:sticky lg:top-24">
               <ChatPreview
                 title={form.company_name || t('assistant')}
                 subtitle={t('playground_sub')}
@@ -377,7 +384,7 @@ export default function AISettingsPage() {
                 <ArrowLeftIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 ltr:rotate-180" aria-hidden="true" />
                 {t('playground_note')}
               </p>
-            </div>
+            </div>}
           </div>
         )}
       </div>

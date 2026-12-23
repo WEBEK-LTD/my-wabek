@@ -135,6 +135,9 @@ export async function loadInstanceAISettings(userId: string, instanceId: string)
 
 export const DEFAULT_ESCALATION_KEYWORDS = 'agent,human,انسان,موظف,بشري'
 
+/** Words that hand the customer to the team: the default ones until the number has its own list, which may be empty. */
+export const escalationWords = (s: { escalation_keywords?: string | null }) => splitList(s.escalation_keywords ?? DEFAULT_ESCALATION_KEYWORDS)
+
 // The model call needs this much of the request's budget to be worth trying
 // inline; otherwise the reply is handed to the scheduler.
 const AI_MIN_INLINE_MS = 4000
@@ -223,7 +226,7 @@ export async function processAIReply(params: {
   }
 
   // 5. Escalation (comma or Arabic comma separated; normalised whole words)
-  const escWords = splitList(settings.escalation_keywords || DEFAULT_ESCALATION_KEYWORDS)
+  const escWords = escalationWords(settings)
   if (anyKeywordMatches(message, escWords)) {
     console.log(`[AI] escalation triggered`)
     if (contactId) await setAiPause(db, userId, contactId, 'explicit_request').catch(e => console.error('[AI] pause failed:', e?.message))

@@ -5,9 +5,9 @@
 // sent to customers; managers see everyone, members only their own scores.
 import { supabaseAdmin } from '@/lib/supabase'
 import { kbForMessage } from '@/lib/crm-support/kb'
-import { overallScore, parseCoaching, speedScore } from './core'
+import { LANG_NAMES, normLang, overallScore, parseCoaching, speedScore } from './core'
 import { cleanCustomerText, fenceText, redactSensitive } from './safety'
-import { meteredComplete, planAccess, type DB } from './server'
+import { check, meteredComplete, planAccess, type DB } from './server'
 
 export async function scoreReply(ownerId: string, messageId: string): Promise<'done' | 'skip'> {
   const db = supabaseAdmin()
@@ -30,14 +30,14 @@ export async function scoreReply(ownerId: string, messageId: string): Promise<'d
   const seconds = Math.max(0, Math.round((Date.parse(reply.created_at) - Date.parse(firstWaiting.created_at)) / 1000))
   const question = waiting.reverse().map(x => String(x.content || '')).join('\n').trim()
 
-  const access = await planAccess(ownerId)
+  const [access, { data: owner }] = await Promise.all([planAccess(ownerId), db.from('users').select('language').eq('id', ownerId).maybeSingle()])
   const kb = await kbForMessage(ownerId, question).catch(() => null)
   const out = await meteredComplete(ownerId, 'coaching', access, {
     system: `You coach a customer-support agent of a business on WhatsApp. Score ONE reply.
 - tone_score 0-100: polite, warm, clear, fitting the customer's mood and language
 - accuracy_score 0-100: correct and complete versus the KNOWLEDGE BASE (when it covers the question; otherwise judge plausibility and completeness)
 - upsell_missed: true only when there was a clear, natural opportunity to offer a relevant product, upgrade or booking and the agent missed it
-- coaching: ONE short, kind, concrete tip for the agent (in English)
+- coaching: ONE short, kind, concrete tip for the agent, written in ${LANG_NAMES[normLang(owner?.language) || 'en'] || 'English'}
 - flags: up to 3 of: no_greeting, too_short, too_long, wrong_info, no_question_answered, rude, missed_upsell, great_reply
 JSON: {"tone_score": n, "accuracy_score": n, "upsell_missed": bool, "coaching": "", "flags": []}
 ${kb?.context ? `\n${kb.context}` : ''}`,
@@ -60,10 +60,17 @@ ${kb?.context ? `\n${kb.context}` : ''}`,
 export async function unscoredReplies(db: DB, ownerId: string, hours: number, limit: number): Promise<string[]> {
   const since = new Date(Date.now() - hours * 3600_000).toISOString()
   const { data } = await db.from('messages').select('id').eq('user_id', ownerId).eq('direction', 'outbound')
-    .eq('meta->>source', 'live_chat').gte('created_at', since).order('created_at', { ascending: false }).limit(Math.min(limit * 2, 400))
+    .eq('meta->>source', 'live_chat').gte('created_at', since).order('created_at', { ascending: false }).limit(200)
   const ids = ((data || []) as { id: string }[]).map(r => r.id)
   if (!ids.length) return []
-  const { data: done } = await db.from('ai_reply_scores').select('message_id').in('message_id', ids)
-  const scored = new Set(((done || []) as { message_id: string }[]).map(r => r.message_id))
-  return ids.filter(id => !scored.has(id)).slice(0, limit)
+  // A reply gets one job, also when there was nothing to score in it.
+  const [scores, jobs] = await Promise.all([
+    db.from('ai_reply_scores').select('message_id').in('message_id', ids),
+    db.from('ai_jobs').select('dedupe_key').eq('user_id', ownerId).eq('kind', 'score_reply').in('dedupe_key', ids.map(id => `score:${id}`)),
+  ])
+  const known = new Set([
+    ...(check(scores) as { message_id: string }[]).map(r => r.message_id),
+    ...(check(jobs) as { dedupe_key: string }[]).map(r => r.dedupe_key.slice('score:'.length)),
+  ])
+  return ids.filter(id => !known.has(id)).slice(0, limit)
 }

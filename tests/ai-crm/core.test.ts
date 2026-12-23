@@ -7,6 +7,7 @@ import {
   normalizeExtracted, overallScore, parseAgentDecision, parseCoaching, parseInsight, parseSummary, parseToneProfile,
   preHandoff, routedPriority, selectToneExamples, speedScore, toneBlock, underLimit, unsupportedAmounts, validateAction,
   type AgentContext,
+  currentMood, normLang,
 } from '../../lib/ai-crm/core'
 import {
   budgetTurns, cleanCustomerText, extractJson, fenceConversation, fenceText, isSensitiveMessage, looksLikeInjection, redactSensitive,
@@ -98,6 +99,20 @@ test('agent hours: always / within / outside', () => {
   assert.equal(agentActiveNow('within', wh, 'UTC', monNight), false)
   assert.equal(agentActiveNow('outside', wh, 'UTC', monNight), true)
   assert.equal(agentActiveNow('outside', wh, 'Bad/Zone', monNoon), false)
+})
+
+test('language codes: names first, two letters only when it is a code', () => {
+  assert.deepEqual(['turkish', 'Spanish', 'tr', 'pt-BR', 'Arabic (Egypt)', 'klingon', ''].map(normLang), ['tr', 'es', 'tr', 'pt', 'ar', null, null])
+})
+
+test('only a current mood counts', () => {
+  const now = Date.parse('2026-03-01T12:00:00Z')
+  const ins = { sentiment: 'angry', analyzed_at: '2026-03-01T10:00:00Z' }
+  assert.equal(currentMood(ins, null, now), 'angry')
+  assert.equal(currentMood(ins, '2026-03-01T09:00:00Z', now), 'angry')
+  assert.equal(currentMood(ins, '2026-03-01T10:30:00Z', now), null, 'a person has answered since')
+  assert.equal(currentMood({ ...ins, analyzed_at: '2026-03-01T05:00:00Z' }, null, now), null, 'too old')
+  assert.equal(currentMood(null, null, now), null)
 })
 
 test('pre hand-off rules', () => {

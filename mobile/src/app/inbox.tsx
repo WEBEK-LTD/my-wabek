@@ -81,7 +81,7 @@ export default function Inbox() {
   // Header badges: unread team chat, replies waiting for review.
   const tc = useApi<{ channels: { unread?: number }[] }>(teamChatOn ? '/api/team-chat/channels' : null, { pollMs: 30000 })
   const tcUnread = (tc.data?.channels || []).reduce((n, c) => n + (Number(c.unread) || 0), 0)
-  const review = useApi<{ pending_reviews?: number }>(ai.review ? '/api/ai-crm/actions' : null, { query: { status: 'pending_review', limit: 1 }, pollMs: 30000 })
+  const review = useApi<{ pending_reviews?: number }>(ai.review ? '/api/ai-crm/actions' : null, { query: { status: 'pending_review', limit: 1, count_only: 1 }, pollMs: 30000 })
   const pending = Number(review.data?.pending_reviews) || 0
 
   const viewItems: { key: View2; label: string }[] = [

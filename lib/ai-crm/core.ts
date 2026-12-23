@@ -36,16 +36,18 @@ export function monthStart(d = new Date()): string {
 export const LANG_NAMES: Record<string, string> = {
   en: 'English', ar: 'Arabic', fr: 'French', tr: 'Turkish', es: 'Spanish', de: 'German', it: 'Italian', pt: 'Portuguese',
   ru: 'Russian', ur: 'Urdu', hi: 'Hindi', id: 'Indonesian', ms: 'Malay', fa: 'Persian', bn: 'Bengali', zh: 'Chinese', nl: 'Dutch',
+  pl: 'Polish', sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish', cs: 'Czech', hu: 'Hungarian', ro: 'Romanian', bg: 'Bulgarian', uk: 'Ukrainian',
+  sr: 'Serbian', hr: 'Croatian', el: 'Greek', he: 'Hebrew', ja: 'Japanese', ko: 'Korean', vi: 'Vietnamese', th: 'Thai', tl: 'Tagalog', sw: 'Swahili',
+  so: 'Somali', am: 'Amharic', ha: 'Hausa', ku: 'Kurdish', az: 'Azerbaijani', uz: 'Uzbek', kk: 'Kazakh', pa: 'Punjabi', ta: 'Tamil', te: 'Telugu', sq: 'Albanian', bs: 'Bosnian',
 }
 export const langName = (code: string | null | undefined) => LANG_NAMES[String(code || '').slice(0, 2).toLowerCase()] || 'the customer’s language'
 
-/** ISO 639-1 code (2 letters) or null. */
+/** ISO 639-1 code (2 letters) of a code ("tr", "pt-BR") or an English name ("turkish"), else null. */
 export function normLang(v: unknown): string | null {
   const s = String(v || '').trim().toLowerCase()
-  const m = s.match(/^[a-z]{2}/)
-  if (m) return m[0]
-  const byName = Object.entries(LANG_NAMES).find(([, n]) => n.toLowerCase() === s)
-  return byName ? byName[0] : null
+  const byName = Object.entries(LANG_NAMES).find(([, n]) => s === n.toLowerCase() || s.startsWith(`${n.toLowerCase()} `))
+  if (byName) return byName[0]
+  return s.match(/^([a-z]{2})(?:[-_][a-z0-9]{2,8})*$/)?.[1] || null
 }
 
 // Everyday words that (nearly) only one of the languages has.
@@ -106,6 +108,15 @@ export function preHandoff(p: PreHandoffInput): HandoffReason | null {
   if (p.injection) return 'injection'
   if (p.turnsToday >= p.maxTurnsPerDay) return 'daily_cap'
   return null
+}
+
+const MOOD_MS = 6 * 3600_000
+
+/** The stored mood, unless it is old or a person of the team has answered since. */
+export function currentMood(ins: { sentiment?: string | null; analyzed_at?: string | null } | null | undefined, lastHumanReply: string | null, now = Date.now()): string | null {
+  const at = Date.parse(String(ins?.analyzed_at || ''))
+  if (Number.isFinite(at) && (now - at > MOOD_MS || at < Date.parse(lastHumanReply || ''))) return null
+  return ins?.sentiment || null
 }
 
 /** VIP: lifecycle stage `vip` or a `vip` tag. */
@@ -361,6 +372,8 @@ export function parseAgentDecision(rawText: string, ctx: AgentContext): AgentDec
 }
 
 export type ReviewMode = 'auto' | 'review' | 'actions_review'
+/** A turn waits this long for a person; the conversation has moved on after that. */
+export const REVIEW_HOURS = 24
 /** Actions with consequences for the customer (money, bookings). */
 export const CONSEQUENTIAL: readonly AgentActionType[] = ['book', 'send_quote', 'payment_link']
 

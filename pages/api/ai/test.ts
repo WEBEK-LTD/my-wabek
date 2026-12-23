@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanFeature } from '@/lib/middleware'
+import { finishKbAnswer, kbForMessage } from '@/lib/crm-support/kb'
 import { clampMaxTokens, clampTemperature, consumeAiQuota, getAIConfig, getAIClient } from '@/lib/ai-engine'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -39,11 +40,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const systemPrompt = system_prompt ||
       `You are a helpful customer support assistant for ${String(company_name || 'our company').slice(0, 200)}. Be friendly, concise. Reply in the same language the customer uses.`
 
+    // The same sources as a real reply (lib/ai-engine.ts).
+    const kb = await kbForMessage(user.userId, message).catch(() => null)
     const completion = await ai.client.chat.completions.create({
       model: ai.model,
       max_tokens: clampMaxTokens(max_tokens),
       temperature: clampTemperature(temperature),
-      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: message }],
+      messages: [{ role: 'system', content: kb?.context ? `${systemPrompt}\n\n${kb.context}` : systemPrompt }, { role: 'user', content: message }],
     })
 
     const reply = completion.choices[0]?.message?.content?.trim()
@@ -51,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('AI test: empty answer:', completion.choices[0]?.finish_reason)
       return res.status(502).json({ error: 'AI request failed' })
     }
-    return res.status(200).json({ reply, model: ai.model })
+    return res.status(200).json({ reply: finishKbAnswer(reply, kb, { count: false }), model: ai.model })
   } catch (e: any) {
     console.error('AI test error:', e?.message)
     return res.status(500).json({ error: 'AI request failed' })

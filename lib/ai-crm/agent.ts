@@ -16,7 +16,8 @@ import { randomUUID } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { anyKeywordMatches, isMediaPlaceholder, splitList } from '@/lib/bot-text'
+import { anyKeywordMatches, isMediaPlaceholder } from '@/lib/bot-text'
+import { escalationWords } from '@/lib/ai-engine'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { mayOpenConversation, NO_NUMBER } from '@/lib/team-recipients'
@@ -24,9 +25,9 @@ import { accountTz } from '@/lib/reports/server'
 import { dayStartInTz } from '@/lib/tz-dates'
 import { dateKeyIn, localTimeIn } from '@/lib/appointments/core'
 import { kbForMessage, finishKbAnswer } from '@/lib/crm-support/kb'
-import { rankArticles } from '@/lib/crm-support/kb-search'
+import { rankArticles, tokenize } from '@/lib/crm-support/kb-search'
 import {
-  agentActiveNow, guessLanguage, isVipContact, needsReview, parseAgentDecision, preHandoff, selectToneExamples, toneBlock,
+  agentActiveNow, currentMood, guessLanguage, isVipContact, needsReview, parseAgentDecision, preHandoff, selectToneExamples, toneBlock,
   type AgentAction, type AgentDecision, type HandoffReason, type HoursMode, type ReviewMode,
 } from './core'
 import { buildAgentPrompt, serviceDay, type PromptField, type PromptProduct, type PromptService, type PromptStage } from './agent-prompt'
@@ -120,15 +121,20 @@ export async function runAgentTurn(p: {
 
   const [{ data: contact }, insightRes, turnsRes] = await Promise.all([
     db.from('contacts').select('id, name, phone, email, variables, lifecycle_stage, tags').eq('id', p.contactId).eq('user_id', p.userId).maybeSingle(),
-    db.from('ai_conversation_insights').select('sentiment').eq('user_id', p.userId).eq('contact_id', p.contactId).maybeSingle(),
+    cfg.handoff_negative
+      ? db.from('ai_conversation_insights').select('sentiment, analyzed_at').eq('user_id', p.userId).eq('contact_id', p.contactId).maybeSingle()
+      : { data: null },
     db.from('ai_agent_actions').select('id', { count: 'exact', head: true }).eq('user_id', p.userId).eq('contact_id', p.contactId).eq('kind', 'reply').gte('created_at', today),
   ])
+  const { data: person } = insightRes.data ? await db.from('messages').select('created_at').eq('user_id', p.userId).eq('contact_id', p.contactId)
+    .eq('direction', 'outbound').eq('meta->>source', 'live_chat').order('created_at', { ascending: false }).limit(1) : { data: null }
+  const mood = currentMood(insightRes.data as { sentiment: string | null; analyzed_at: string | null } | null, (person?.[0] as { created_at: string } | undefined)?.created_at || null)
   const c = (contact || {}) as { name?: string | null; email?: string | null; variables?: Record<string, string> | null; lifecycle_stage?: string | null; tags?: unknown }
 
   // 2. Free hand-off checks
   const pre = preHandoff({
-    explicitRequest: anyKeywordMatches(p.message, splitList(p.aiSettings.escalation_keywords || 'agent,human,انسان,موظف,بشري')),
-    isVip: isVipContact(c), sentiment: (insightRes.data as { sentiment?: string } | null)?.sentiment || null,
+    explicitRequest: anyKeywordMatches(p.message, escalationWords(p.aiSettings)),
+    isVip: isVipContact(c), sentiment: mood,
     handoffVip: cfg.handoff_vip, handoffNegative: cfg.handoff_negative, injection: looksLikeInjection(p.message),
     turnsToday: turnsRes.count || 0, maxTurnsPerDay: cfg.max_turns_per_day,
   })
@@ -169,6 +175,7 @@ export async function runAgentTurn(p: {
     products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: ctxData.stages,
     hasOpenDeal: ctxData.hasOpenDeal, customerName: c.name || p.contactName || null, timezone: ctxData.tz,
     now: ctxData.now, tone: ctxData.tone, history: ctxData.history, message: p.message,
+    handoffUpset: cfg.handoff_negative, handoffUnsure: cfg.handoff_low_confidence,
   })
 
   let decision: AgentDecision
@@ -351,9 +358,19 @@ async function loadHistory(db: DB, userId: string, contactId: string, instanceId
 }
 
 async function loadProducts(db: DB, userId: string, message: string): Promise<PromptProduct[]> {
-  const { data, error } = await db.from('commerce_products').select('id, name, description, category, price, currency, track_inventory, stock_qty')
-    .eq('user_id', userId).eq('is_active', true).order('updated_at', { ascending: false }).limit(300)
-  if (error || !data?.length) return []
+  // The words of the message are looked up in the whole catalog; without a match the newest products are shown.
+  // A word loses its last letter, so "shirts" also finds "shirt" (the ranking below decides).
+  const words = Array.from(new Set(tokenize(message).map(w => (w.length > 4 ? w.slice(0, -1) : w)))).slice(0, 24)
+  const found = words.length ? await db.rpc('ai_search_products', { p_user: userId, p_words: words, p_limit: 60 }) : null
+  if (found?.error) console.error('[ai-agent] product search:', found.error.message)
+  let data = found?.data as unknown[] | null | undefined
+  if (!data?.length) {
+    const r = await db.from('commerce_products').select('id, name, description, category, price, currency, track_inventory, stock_qty')
+      .eq('user_id', userId).eq('is_active', true).order('updated_at', { ascending: false }).limit(300)
+    if (r.error) console.error('[ai-agent] products:', r.error.message)
+    data = r.data
+  }
+  if (!data?.length) return []
   const rows = data as { id: string; name: string; description: string | null; category: string | null; price: number; currency: string; track_inventory: boolean; stock_qty: number }[]
   const hits = rankArticles(rows.map(r => ({ id: r.id, title: r.name, body: `${r.category || ''} ${r.description || ''}` })), message, { limit: 8, minScore: 0 })
   const chosen = hits.length ? hits.map(h => rows.find(r => r.id === h.doc.id)!) : rows.slice(0, 5)
@@ -401,10 +418,10 @@ async function loadFields(db: DB, userId: string, cfg: AgentConfig, values: Reco
   const map = cfg.qualify_fields || {}
   const keys = Object.values(map).filter((k): k is string => typeof k === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(k))
   if (!keys.length) return []
-  const { data } = await db.from('crm_field_definitions').select('key, label').eq('user_id', userId).in('key', keys)
-  const labels = new Map(((data || []) as { key: string; label: string }[]).map(d => [d.key, d.label]))
-  return (Object.entries(map) as [keyof typeof ROLE_LABEL, string][]).filter(([, k]) => labels.has(k)).map(([role, k]) => ({
-    key: k, label: labels.get(k) || ROLE_LABEL[role] || k, role: (role in ROLE_LABEL ? role : 'other') as PromptField['role'], value: values[k] ? String(values[k]) : null,
+  const { data } = await db.from('crm_field_definitions').select('key, label, type, options').eq('user_id', userId).in('key', keys)
+  const defs = new Map(((data || []) as { key: string; label: string; type: string; options: unknown }[]).map(d => [d.key, d]))
+  return (Object.entries(map) as [keyof typeof ROLE_LABEL, string][]).filter(([, k]) => defs.has(k)).map(([role, k]) => ({
+    key: k, label: defs.get(k)!.label || ROLE_LABEL[role] || k, type: defs.get(k)!.type, options: Array.isArray(defs.get(k)!.options) ? (defs.get(k)!.options as unknown[]).map(String) : [], role: (role in ROLE_LABEL ? role : 'other') as PromptField['role'], value: values[k] ? String(values[k]) : null,
   }))
 }
 
@@ -560,6 +577,7 @@ export async function startAgentForContact(p: {
       products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: [],
       hasOpenDeal: ctxData.hasOpenDeal, customerName: c.name || null, timezone: ctxData.tz,
       now: ctxData.now, tone: ctxData.tone, history: ctxData.history, message: '', opening: true,
+      handoffUpset: cfg.handoff_negative, handoffUnsure: cfg.handoff_low_confidence,
     })
     let decision: AgentDecision
     try {

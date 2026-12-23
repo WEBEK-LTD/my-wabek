@@ -24,7 +24,7 @@ The **AI Auto-Reply** page turns on an assistant that replies to customers autom
 | System Prompt | The instructions the assistant follows: who you are, what it answers, what it declines |
 | Max Reply Length (tokens) | Maximum reply length |
 | Temperature (0–1) | Lower values give more consistent replies, higher values more varied ones |
-| Escalation Keywords | Words that stop the assistant and notify you (default: `agent,human,انسان,موظف,بشري`) |
+| Escalation Keywords | Words that stop the assistant and notify you (default: `agent,human,انسان,موظف,بشري`). If you remove every word, no word hands a chat over |
 
 4. Save.
 

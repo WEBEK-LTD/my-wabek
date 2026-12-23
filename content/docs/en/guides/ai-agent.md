@@ -34,7 +34,7 @@ The agent answers customers on one of your WhatsApp numbers. It replaces the num
 
 What it can do (each switch is off until you turn it on):
 
-- **Answer and qualify** — answers from your knowledge base, catalog and services only, and asks one question at a time for the lead's budget, need and timeline. Choose which custom fields receive the answers.
+- **Answer and qualify** — answers from your knowledge base, catalog and services only, and asks one question at a time for the lead's budget, need and timeline. Choose which custom fields receive the answers. A value that does not fit the field is not saved, and a value your team already entered is never replaced: the new one waits as a suggestion on the contact.
 - **Book appointments** — offers any free time of the next 7 days, in the time zone of your appointment settings, and books the one the customer confirms.
 - **Send products** — product cards from your catalog.
 - **Send quotes** — never with a discount above the maximum you set.
@@ -50,7 +50,7 @@ What it can do (each switch is off until you turn it on):
 
 ### Hand-off to your team
 
-The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI is paused for that customer. The inbox shows **AI paused** with the reason above the conversation.
+The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. You can turn the VIP, angry and not-sure rules off; asking for a person always works. An angry mood counts for 6 hours, or until someone on your team has answered. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI is paused for that customer. The inbox shows **AI paused** with the reason above the conversation.
 
 - The AI answers the customer again once you mark the conversation as **resolved**, or press **Turn AI back on** above it.
 - A customer who **asked for a person** stays with your team until you turn the AI back on yourself, in the conversation or with the **AI auto-reply** switch on the contact's page.
@@ -63,7 +63,7 @@ The agent stops and hands the conversation to your team when the customer asks f
 - **Ask me before bookings, quotes and payment links** — everyday answers go out; anything with money or a booking waits.
 - **Send automatically**.
 
-Suggestions not reviewed within 24 hours expire.
+An approved reply counts as one AI reply of your plan. If it cannot be sent (for example the number is disconnected), it stays in **Review** with the reason and your edited text. Suggestions not reviewed within 24 hours expire and leave the list.
 
 ### Working hours
 
@@ -87,7 +87,7 @@ Opt in from **Features**, then **Writing style → Learn my style**. The style i
 
 ## Reply coaching
 
-Business accounts can score the replies your team sends from the inbox: speed, tone, accuracy against the knowledge base, missed upsells, and one tip per reply. Owners and team admins see everyone; other members see only their own scores. Scores are never shown to customers.
+Business accounts can score the replies your team sends from the inbox: speed, tone, accuracy against the knowledge base, missed upsells, and one tip per reply, written in the account owner's language. The averages cover every scored reply of the chosen period; the list below them shows the newest 50. Owners and team admins see everyone; other members see only their own scores. Scores are never shown to customers.
 
 ## AI provider
 

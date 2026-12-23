@@ -5,6 +5,7 @@ import { checkPlanFeature } from '@/lib/middleware'
 import { clampMaxTokens, clampTemperature, consumeAiQuota, getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { finishKbAnswer, kbForMessage } from '@/lib/crm-support/kb'
+import { normalizeBotSettings } from '@/lib/channels/bot-routing'
 import { isExtraChannel } from '@/lib/channels/types'
 import { messageFilter, recordAccess, recordVisible } from '@/lib/governance/scope'
 
@@ -101,14 +102,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(422).json({ error: 'No customer message to reply to', code: 'no_inbound' })
   }
 
-  // Settings of this number, else the account-wide row, else the first one.
+  // Settings of this number (another channel: of the number chosen for its bots), else the first one.
   let cfg: { system_prompt?: string | null; company_name?: string | null; temperature?: number | null } = {}
   try {
     const { data: settings } = await db.from('ai_settings')
       .select('instance_id, system_prompt, company_name, temperature')
       .eq('user_id', ownerId)
     const list = settings || []
-    cfg = list.find(s => instanceId && s.instance_id === instanceId) || list.find(s => !s.instance_id) || list[0] || {}
+    let number = instanceId
+    if (isExtraChannel(channel) && channelAccountId) {
+      const { data: acc } = await db.from('channel_accounts').select('bot_settings').eq('id', channelAccountId).eq('user_id', ownerId).maybeSingle()
+      number = normalizeBotSettings(acc?.bot_settings).config_instance_id
+    }
+    cfg = list.find(s => number && s.instance_id === number) || list.find(s => !s.instance_id) || list[0] || {}
   } catch { /* table missing → defaults */ }
 
   if (!(await consumeAiQuota(user.userId))) {

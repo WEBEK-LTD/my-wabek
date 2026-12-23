@@ -59,6 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (b.allowed_topics) row.allowed_topics = Array.from(new Set(b.allowed_topics.map(t => t.toLowerCase())))
       if (b.blocked_topics) row.blocked_topics = Array.from(new Set(b.blocked_topics.map(t => t.toLowerCase())))
       if (b.handoff_assign_to && !(await activePeople(db, ownerId)).has(b.handoff_assign_to)) row.handoff_assign_to = null // left the team
+      if (b.pipeline_id && !check(await db.from('crm_pipelines').select('id').eq('id', b.pipeline_id).eq('user_id', ownerId).maybeSingle())) row.pipeline_id = null // deleted
       const saved = check(await db.from('ai_agent_configs').upsert(row, { onConflict: 'user_id,instance_id' }).select('*').single())
       return res.status(200).json({ config: saved })
     }

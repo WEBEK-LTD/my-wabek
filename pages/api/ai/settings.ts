@@ -86,7 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       model: cfg?.model || 'deepseek-v4-flash',
       max_tokens: clampMaxTokens(max_tokens, AI_DEFAULT_MAX_TOKENS),
       temperature: clampTemperature(temperature),
-      escalation_keywords: escalation_keywords || DEFAULT_ESCALATION_KEYWORDS,
+      escalation_keywords: escalation_keywords ?? DEFAULT_ESCALATION_KEYWORDS, // '' = no words
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id,instance_id' }).select().single()
 

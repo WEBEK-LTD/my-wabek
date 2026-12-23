@@ -11,7 +11,7 @@ import { recordVisible, type RecordAccess } from '@/lib/governance/scope'
 import { BUILTIN_FIELDS, decideFieldUpdate, normalizeExtracted, parseInsight, routedPriority, type Insight } from './core'
 import { fenceConversation, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
-import { addTokens, consumeQuota, featureOn, loadSettings, planAccess, recentMessages, releaseQuota, type DB } from './server'
+import { addTokens, check, consumeQuota, featureOn, loadSettings, planAccess, recentMessages, releaseQuota, type DB } from './server'
 
 interface FieldDef { key: string; label: string; type: string; options: string[] }
 
@@ -134,8 +134,13 @@ async function storeFieldValues(
   fields: FieldDef[], insight: Insight, settings: Awaited<ReturnType<typeof loadSettings>>,
 ): Promise<{ suggested: number; applied: number }> {
   let suggested = 0, applied = 0
+  // The model took a while: what the team entered meanwhile stays.
+  const fresh = check(await db.from('contacts').select('id, name, email, variables').eq('id', contact.id).eq('user_id', ownerId).maybeSingle())
+  if (!fresh) return { suggested, applied }
+  contact = fresh as typeof contact
   const vars = { ...(contact.variables || {}) }
   const contactPatch: Record<string, unknown> = {}
+  const auto: Record<string, unknown>[] = []
   for (const f of insight.fields) {
     const def = fields.find(d => d.key === f.key)
     if (!def) continue
@@ -144,25 +149,46 @@ async function storeFieldValues(
     const current = f.key === 'email' ? contact.email : f.key === 'name' ? contact.name : vars[f.key]
     const decision = decideFieldUpdate({ mode: settings.extract_mode, threshold: settings.extract_threshold, confidence: f.confidence, current, value })
     if (decision === 'skip') continue
+    const row = {
+      user_id: ownerId, contact_id: contact.id, field_key: f.key, field_label: def.label, value, previous_value: current || null,
+      confidence: Math.round(f.confidence * 100) / 100, evidence: f.evidence || null, source: 'analysis' as const,
+    }
+    if (await wasDismissed(db, row)) continue
     if (decision === 'auto') {
       if (f.key === 'email') contactPatch.email = value
       else if (f.key === 'name') contactPatch.name = value
       else vars[f.key] = value
+      auto.push({ ...row, status: 'auto_applied', decided_at: new Date().toISOString() })
       applied++
-    } else suggested++
-    // One pending suggestion per field: the newest replaces the previous one.
-    if (decision === 'suggest') await db.from('ai_field_suggestions').update({ status: 'superseded' }).eq('contact_id', contact.id).eq('field_key', f.key).eq('status', 'pending')
-    await db.from('ai_field_suggestions').insert({
-      user_id: ownerId, contact_id: contact.id, field_key: f.key, field_label: def.label, value, previous_value: current || null,
-      confidence: Math.round(f.confidence * 100) / 100, evidence: f.evidence || null, status: decision === 'auto' ? 'auto_applied' : 'pending',
-      source: 'analysis', decided_at: decision === 'auto' ? new Date().toISOString() : null,
-    })
+    } else if (await suggestValue(db, row)) suggested++
   }
   if (applied) {
     const patch = { ...contactPatch, ...(Object.keys(vars).length ? { variables: vars } : {}) }
-    await db.from('contacts').update(patch).eq('id', contact.id).eq('user_id', ownerId)
+    check(await db.from('contacts').update(patch).eq('id', contact.id).eq('user_id', ownerId))
+    await db.from('ai_field_suggestions').insert(auto)
   }
   return { suggested, applied }
+}
+
+export interface FieldValueFound {
+  user_id: string; contact_id: string; field_key: string; field_label: string | null; value: string; previous_value: string | null
+  confidence: number; evidence: string | null; source: 'analysis' | 'agent'
+}
+
+/** The team already said no to this value for this field of the customer. */
+async function wasDismissed(db: DB, r: Pick<FieldValueFound, 'user_id' | 'contact_id' | 'field_key' | 'value'>): Promise<boolean> {
+  const rows = check(await db.from('ai_field_suggestions').select('value').eq('user_id', r.user_id).eq('contact_id', r.contact_id).eq('field_key', r.field_key).eq('status', 'rejected').limit(200)) as { value: string }[]
+  return rows.some(x => x.value.trim().toLowerCase() === r.value.trim().toLowerCase())
+}
+
+/** Asks the team to accept a value: one open suggestion per field, the newest. False when it was dismissed before or already waits. */
+export async function suggestValue(db: DB, r: FieldValueFound): Promise<boolean> {
+  if (await wasDismissed(db, r)) return false
+  const open = check(await db.from('ai_field_suggestions').select('id, value').eq('contact_id', r.contact_id).eq('field_key', r.field_key).eq('status', 'pending')) as { id: string; value: string }[]
+  if (open.some(x => x.value === r.value)) return false
+  if (open.length) check(await db.from('ai_field_suggestions').update({ status: 'superseded' }).in('id', open.map(x => x.id)))
+  check(await db.from('ai_field_suggestions').insert({ ...r, status: 'pending', decided_at: null }))
+  return true
 }
 
 /** Accept (optionally edited) or reject a suggestion. */
@@ -175,12 +201,13 @@ export async function decideSuggestion(db: DB, ownerId: string, actorId: string,
     let value = typeof editedValue === 'string' && editedValue.trim() ? editedValue.trim().slice(0, 500) : row.value
     const { data: c } = await db.from('contacts').select('variables').eq('id', row.contact_id).eq('user_id', ownerId).maybeSingle()
     if (!c) return { ok: false, code: 'not_found' }
+    let set: Record<string, unknown>
     if (row.field_key === 'email') {
       const v = normalizeExtracted('email', value)
       if (!v) return { ok: false, code: 'invalid_value' }
-      await db.from('contacts').update({ email: v }).eq('id', row.contact_id).eq('user_id', ownerId)
+      set = { email: v }
     } else if (row.field_key === 'name') {
-      await db.from('contacts').update({ name: value.slice(0, 120) }).eq('id', row.contact_id).eq('user_id', ownerId)
+      set = { name: value.slice(0, 120) }
     } else {
       const { data: def } = await db.from('crm_field_definitions').select('type, options').eq('user_id', ownerId).eq('key', row.field_key).maybeSingle()
       if (def) {
@@ -189,11 +216,12 @@ export async function decideSuggestion(db: DB, ownerId: string, actorId: string,
         value = v
       }
       const vars = { ...(((c as { variables?: Record<string, string> | null }).variables) || {}), [row.field_key]: value }
-      await db.from('contacts').update({ variables: vars }).eq('id', row.contact_id).eq('user_id', ownerId)
+      set = { variables: vars }
     }
-    await db.from('ai_field_suggestions').update({ status: 'accepted', value, decided_by: actorId, decided_at: new Date().toISOString() }).eq('id', id)
+    check(await db.from('contacts').update(set).eq('id', row.contact_id).eq('user_id', ownerId))
+    check(await db.from('ai_field_suggestions').update({ status: 'accepted', value, decided_by: actorId, decided_at: new Date().toISOString() }).eq('id', id))
   } else {
-    await db.from('ai_field_suggestions').update({ status: 'rejected', decided_by: actorId, decided_at: new Date().toISOString() }).eq('id', id)
+    check(await db.from('ai_field_suggestions').update({ status: 'rejected', decided_by: actorId, decided_at: new Date().toISOString() }).eq('id', id))
   }
   return { ok: true }
 }

@@ -44,7 +44,12 @@ export function ContactAiCard({ contactId, instanceId, canEdit, compact, bare, c
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
   const analyse = useMutation(() => axios.post('/api/ai-crm/insights', { contact_id: contactId }), {
-    onSuccess: () => { toast.success(t('analysed')); qc.invalidateQueries(['ai-insight', contactId]); qc.invalidateQueries(['ai-suggestions', contactId]) },
+    onSuccess: ({ data }: { data: { skipped: string | null } }) => {
+      const why = data.skipped
+      if (!why || why === 'unchanged') toast.success(t('analysed'))
+      else toast.error(t(why === 'no_messages' ? 'no_messages' : why === 'off' ? 'off_note' : 'failed'))
+      qc.invalidateQueries(['ai-insight', contactId]); qc.invalidateQueries(['ai-suggestions', contactId]); qc.invalidateQueries('ai-insights-list')
+    },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
   const decide = useMutation((p: { id: string; accept: boolean; value?: string }) => axios.post('/api/ai-crm/suggestions', p), {

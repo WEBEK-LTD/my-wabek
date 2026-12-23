@@ -9,7 +9,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { waAddress } from '@/lib/channels/types'
 import { parseDataUrl } from '@/lib/media-storage'
 import { normLang } from './core'
-import { MAX_AUDIO_BYTES, sttProvider, transcribeAudio } from './provider'
+import { aiDeadline, MAX_AUDIO_BYTES, sttProvider, transcribeAudio } from './provider'
 import { consumeQuota, featureOn, loadSettings, planAccess, releaseQuota } from './server'
 
 export type TranscribeOutcome = 'done' | 'off' | 'quota' | 'too_large' | 'failed' | 'not_audio' | 'not_configured' | 'exists'
@@ -96,6 +96,6 @@ async function answerVoiceNote(ownerId: string, msg: { id: string; instance_id: 
   if (!aiSettings?.is_enabled) return
   await processAIReply({
     userId: ownerId, instanceId: msg.instance_id, instance: inst as Record<string, unknown>, from: waAddress(c.phone),
-    message: text, contactName: c.name || undefined, contactId: msg.contact_id, allowQueue: false, repliedSinceSkip: msg.created_at, settings: aiSettings,
+    message: text, contactName: c.name || undefined, contactId: msg.contact_id, deadline: aiDeadline(), allowQueue: true, repliedSinceSkip: msg.created_at, settings: aiSettings,
   })
 }
