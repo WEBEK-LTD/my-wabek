@@ -8,6 +8,7 @@ export const customerLang = (v: unknown): CustomerLang => (v === 'ar' || v === '
 
 const TEXT: Record<CustomerLang, Record<string, string>> = {
   en: {
+    state_open: 'received', state_pending: 'waiting for your reply', state_on_hold: 'on hold', state_resolved: 'resolved', state_closed: 'closed',
     status_open: 'We received your request #{{number}} ({{subject}}). Our team will get back to you shortly.',
     status_pending: 'Your request #{{number}} is waiting for your reply. Please send us the details we asked for.',
     status_on_hold: 'Your request #{{number}} is on hold for now. We will update you as soon as it moves forward.',
@@ -24,6 +25,7 @@ const TEXT: Record<CustomerLang, Record<string, string>> = {
     survey_thanks: 'Thank you for your feedback! 🙏',
   },
   ar: {
+    state_open: 'تم الاستلام', state_pending: 'بانتظار ردك', state_on_hold: 'معلّق', state_resolved: 'تم الحل', state_closed: 'مغلق',
     status_open: 'استلمنا طلبك رقم #{{number}} ({{subject}}). سيتواصل معك فريقنا قريبًا.',
     status_pending: 'طلبك رقم #{{number}} بانتظار ردك. أرسل لنا التفاصيل التي طلبناها من فضلك.',
     status_on_hold: 'طلبك رقم #{{number}} معلّق حاليًا، وسنخبرك فور حدوث أي تقدّم.',
@@ -40,6 +42,7 @@ const TEXT: Record<CustomerLang, Record<string, string>> = {
     survey_thanks: 'شكرًا لتقييمك! 🙏',
   },
   fr: {
+    state_open: 'reçue', state_pending: 'en attente de votre réponse', state_on_hold: 'en attente', state_resolved: 'résolue', state_closed: 'clôturée',
     status_open: 'Nous avons bien reçu votre demande n°{{number}} ({{subject}}). Notre équipe vous répondra rapidement.',
     status_pending: 'Votre demande n°{{number}} attend votre réponse. Merci de nous envoyer les informations demandées.',
     status_on_hold: 'Votre demande n°{{number}} est en attente pour le moment. Nous vous tiendrons informé dès qu’elle avance.',
@@ -56,6 +59,7 @@ const TEXT: Record<CustomerLang, Record<string, string>> = {
     survey_thanks: 'Merci pour votre avis ! 🙏',
   },
   tr: {
+    state_open: 'alındı', state_pending: 'yanıtınızı bekliyor', state_on_hold: 'beklemede', state_resolved: 'çözüldü', state_closed: 'kapatıldı',
     status_open: '#{{number}} numaralı talebinizi ({{subject}}) aldık. Ekibimiz kısa süre içinde size dönecek.',
     status_pending: '#{{number}} numaralı talebiniz yanıtınızı bekliyor. Lütfen istediğimiz bilgileri bize gönderin.',
     status_on_hold: '#{{number}} numaralı talebiniz şu an beklemede. İlerleme olduğunda sizi bilgilendireceğiz.',

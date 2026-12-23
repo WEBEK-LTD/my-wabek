@@ -6,6 +6,14 @@ import { CONTRACT_STATUSES } from '@/lib/crm-support/contracts-core'
 import { contractSummary, createContract, requestMeta, sendContractLink, type ContractRow } from '@/lib/crm-support/contracts'
 import { applyAccess, branchContact, recordAccess } from '@/lib/governance/scope'
 
+/** Rows of one filter chip: a sent contract past its date counts as expired. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function withStatus<Q extends { in: any; eq: any; or: any }>(q: Q, status: string, nowIso: string): Q {
+  if (status === 'awaiting') return q.in('status', ['sent', 'viewed']).or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+  if (status === 'expired') return q.or(`status.eq.expired,and(status.in.(sent,viewed),expires_at.lte.${nowIso})`)
+  return (CONTRACT_STATUSES as readonly string[]).includes(status) ? q.eq('status', status) : q
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const caller = await requireCrm(req, res, 'allow_esign')
   if (!caller) return
@@ -18,26 +26,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let q = applyAccess(db.from('contracts').select(branchContact('*', access), { count: 'exact' }).eq('user_id', caller.ownerId), access, 'contract')
     const status = String(req.query.status || '')
     const nowIso = new Date().toISOString()
-    if (status === 'awaiting') q = q.in('status', ['sent', 'viewed']).gt('expires_at', nowIso)
-    else if (status === 'expired') q = q.or(`status.eq.expired,and(status.in.(sent,viewed),expires_at.lte.${nowIso})`)
-    else if ((CONTRACT_STATUSES as readonly string[]).includes(status)) q = q.eq('status', status)
+    q = withStatus(q, status, nowIso)
     if (isUuid(req.query.contact_id)) q = q.eq('contact_id', req.query.contact_id)
     const search = String(req.query.q || '').trim().replace(/[%,()*]/g, ' ').slice(0, 80)
     if (search) q = q.or(`title.ilike.%${search}%,signer_name.ilike.%${search}%,signer_phone.ilike.%${search.replace(/\D/g, '') || search}%`)
-    const { data: rows, error, count } = await q.order('created_at', { ascending: false }).range((page - 1) * limit, page * limit - 1)
+    const { data: rows, error, count } = await q.order('created_at', { ascending: false }).order('id').range((page - 1) * limit, page * limit - 1)
     if (error) return dbFail(res, 'contracts', error)
 
     // Counters for the filter chips
-    const { data } = await applyAccess(db.from('contracts').select(branchContact('status, expires_at', access)).eq('user_id', caller.ownerId), access, 'contract').limit(5000)
-    const all = data as unknown as { status: string; expires_at: string | null }[] | null
-    const counts: Record<string, number> = { all: all?.length || 0, awaiting: 0, signed: 0, draft: 0, declined: 0, expired: 0, void: 0 }
-    for (const c of all || []) {
-      const open = (c.status === 'sent' || c.status === 'viewed')
-      const expired = c.status === 'expired' || (open && c.expires_at && c.expires_at <= nowIso)
-      if (expired) counts.expired++
-      else if (open) counts.awaiting++
-      else if (counts[c.status] !== undefined) counts[c.status]++
-    }
+    if (page > 1 || req.query.contact_id) return res.status(200).json({ contracts: (rows || []).map(c => contractSummary(c as unknown as ContractRow)), total: count || 0 })
+    const counted = await Promise.all(['all', 'awaiting', 'signed', 'draft', 'declined', 'expired', 'void'].map(async s => {
+      const r = await withStatus(applyAccess(db.from('contracts').select(branchContact('id', access), { count: 'exact', head: true }).eq('user_id', caller.ownerId), access, 'contract'), s, nowIso)
+      return [s, r.count || 0] as const
+    }))
+    const counts = Object.fromEntries(counted)
     return res.status(200).json({ contracts: (rows || []).map(c => contractSummary(c as unknown as ContractRow)), total: count || 0, counts })
   }
 

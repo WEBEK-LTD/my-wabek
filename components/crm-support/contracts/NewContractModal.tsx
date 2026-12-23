@@ -61,6 +61,9 @@ export default function NewContractModal({ open, onClose, templates, presetConta
   })
 
   const custom = useMemo(() => (template ? templateVariables(template.body).filter(v => !(BUILTIN_VARS as readonly string[]).includes(v)) : []), [template])
+  // Built-in values of the text that this customer does not have: typed here, for this contract only.
+  const used = template ? templateVariables(template.body) : []
+  const asked = [...(contact && !contact.name ? ['contact_name'] : []), ...(contact ? !contact.email : true) ? ['contact_email'] : []].filter(v => used.includes(v))
   const auto: Record<string, string> = {
     contact_name: contact?.name || signerName,
     contact_phone: contact ? displayPhone(contact.phone) : phone ? displayPhone(phone) : '',
@@ -68,10 +71,12 @@ export default function NewContractModal({ open, onClose, templates, presetConta
     date: fmtDate(new Date()),
   }
   const all = { ...auto, ...values }
-  const missing = template ? missingVariables(template.body, { ...all, company_name: 'x', contact_email: all.contact_email || 'x' }).filter(v => custom.includes(v) || v === 'contact_name') : []
+  const missing = template ? missingVariables(template.body, { ...all, company_name: 'x', contact_phone: all.contact_phone || 'x' }) : []
   const phoneOk = !!contact || /^\+?\d[\d\s-]{6,18}$/.test(phone.trim())
   const ready = !!template && phoneOk && !!title.trim() && missing.length === 0
   const dir = template?.language === 'ar' ? 'rtl' : 'ltr'
+
+  const name = (v: string) => (v === 'contact_name' ? t('nc_signer_name') : v === 'contact_email' ? t('nc_email') : v)
 
   const submit = async (send: boolean) => {
     if (!template) return
@@ -79,7 +84,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
     try {
       const r = await axios.post('/api/crm/contracts', {
         template_id: template.id, title: title.trim(), contact_id: contact?.id, phone: contact ? undefined : phone.replace(/[^\d]/g, ''),
-        signer_name: contact?.name || signerName.trim() || undefined, variables: values, send,
+        signer_name: contact?.name || (contact ? values.contact_name : signerName)?.trim() || undefined, variables: values, send,
         expires_days: Number(days), message: message.trim() || undefined,
       })
       if (!send) toast.success(t('nc_created'))
@@ -115,7 +120,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                     <p className="truncate text-sm font-medium text-ink">{contact.name || displayPhone(contact.phone)}</p>
                     <p className="text-xs text-muted" dir="ltr">{displayPhone(contact.phone)}</p>
                   </div>
-                  {!presetContact && <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('nc_contact')} onClick={() => setContact(null)} />}
+                  {!presetContact && <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('nc_contact')} onClick={() => { setContact(null); setValues(({ contact_name, contact_email, ...rest }) => rest) }} />}
                 </div>
               ) : (
                 <div ref={searchBox} className="relative">
@@ -124,7 +129,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                     <Floating open anchor={searchBox} matchWidth gap={4} as="ul" className="max-h-60 overflow-y-auto rounded-card border border-line bg-surface p-1 shadow-lg">
                       {found.map(c => (
                         <li key={c.id}>
-                          <button type="button" onClick={() => { setContact(c); setSearch('') }} className="flex w-full items-center gap-3 rounded-[10px] px-2.5 py-2 text-start hover:bg-surface-2">
+                          <button type="button" onClick={() => { setContact(c); setSearch(''); setValues(({ contact_name, contact_email, ...rest }) => rest) }} className="flex w-full items-center gap-3 rounded-[10px] px-2.5 py-2 text-start hover:bg-surface-2">
                             <Avatar name={c.name || c.phone} size="sm" />
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm text-ink">{c.name || displayPhone(c.phone)}</span>
@@ -150,6 +155,17 @@ export default function NewContractModal({ open, onClose, templates, presetConta
               <Input value={title} maxLength={200} onChange={e => setTitle(e.target.value)} />
             </Field>
 
+            {asked.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {asked.map(v => (
+                  <Field key={v} label={name(v)} hint={t('nc_only_here')} required>
+                    <Input type={v === 'contact_email' ? 'email' : 'text'} dir={v === 'contact_email' ? 'ltr' : 'auto'} value={values[v] || ''} maxLength={v === 'contact_email' ? 254 : 120}
+                      onChange={e => setValues(s => ({ ...s, [v]: e.target.value }))} />
+                  </Field>
+                ))}
+              </div>
+            )}
+
             {custom.length > 0 && (
               <div className="flex flex-col gap-3">
                 <p className="text-sm font-medium text-ink">{t('nc_values')}</p>
@@ -171,7 +187,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                 <Textarea rows={2} maxLength={1500} value={message} onChange={e => setMessage(e.target.value)} />
               </Field>
             </div>
-            {missing.length > 0 && <p className="text-xs text-warning">{t('nc_missing', { list: missing.join(', ') })}</p>}
+            {missing.length > 0 && <p className="text-xs text-warning">{t('nc_missing', { list: missing.map(name).join(', ') })}</p>}
           </div>
 
           <div className="flex min-w-0 flex-col gap-2">

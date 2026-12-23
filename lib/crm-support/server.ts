@@ -185,3 +185,14 @@ export async function isAccountPerson(ownerId: string, personId: string): Promis
 export function appBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL || process.env.URL || 'https://waabek.com').replace(/\/$/, '')
 }
+
+/** Name shown to signers: the AI assistant's company name, else the account name. */
+export async function businessName(ownerId: string): Promise<string> {
+  try {
+    const { data } = await supabaseAdmin().from('ai_settings').select('company_name').eq('user_id', ownerId).not('company_name', 'is', null).limit(1)
+    const n = (data?.[0] as { company_name?: string } | undefined)?.company_name?.trim()
+    if (n) return n.slice(0, 120)
+  } catch { /* optional */ }
+  const { data: u } = await supabaseAdmin().from('users').select('name, email').eq('id', ownerId).maybeSingle()
+  return String(u?.name || u?.email || 'WABEK').slice(0, 120)
+}

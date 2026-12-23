@@ -27,8 +27,10 @@ async function guard(req: NextApiRequest, res: NextApiResponse, area: Area): Pro
       const ctx = await requireDelivery(req, res)
       return ctx && { user: ctx.user, canEdit: isManager(ctx.user) }
     }
-    case 'support': {
-      const ctx = await requireCrm(req, res, 'allow_warranties')
+    case 'support':
+    case 'helpdesk':
+    case 'contracts': {
+      const ctx = await requireCrm(req, res, area === 'support' ? 'allow_warranties' : area === 'helpdesk' ? 'allow_helpdesk' : 'allow_esign')
       return ctx && { user: ctx.user, canEdit: supportLevelOk(ctx.user, 'edit') }
     }
     case 'kiosk': {

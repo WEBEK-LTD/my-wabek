@@ -6,6 +6,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import { BellAlertIcon, ClockIcon, ShieldExclamationIcon, TagIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, CardHeader, Field, Input, Select, Skeleton, Switch, Textarea, cn } from '@/components/ui'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { apiError } from '@/components/analytics/format'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
 import { CATEGORY_DOT, useTicketText, type Category, type Person } from './shared'
@@ -199,6 +200,8 @@ export default function TicketSettings() {
           </div>
         </Card>
       </div>
+
+      <OfficialTemplates area="helpdesk" />
 
       {/* Sticky save bar */}
       <div className={cn('sticky bottom-4 z-10 flex justify-end transition', dirty ? 'opacity-100' : 'pointer-events-none opacity-0')}>

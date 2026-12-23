@@ -9,7 +9,7 @@
 // that kind is then used (lib/wa-message-templates.ts). `params` are the
 // values of {{1}}, {{2}} … in the order listed here.
 
-export const AREAS = ['delivery', 'appointments', 'events', 'queue', 'support', 'kiosk', 'stores', 'wix'] as const
+export const AREAS = ['delivery', 'appointments', 'events', 'queue', 'support', 'helpdesk', 'contracts', 'kiosk', 'stores', 'wix'] as const
 /** The settings page a kind belongs to. */
 export type Area = (typeof AREAS)[number]
 
@@ -51,6 +51,11 @@ const KINDS = {
   support_warranty_reminder: { area: 'support', params: ['customer', 'product', 'date', 'business'], min: 2 },
   support_maintenance_reminder: { area: 'support', params: ['customer', 'plan', 'date', 'business'], min: 2 },
   support_warranty_registered: { area: 'support', params: ['customer', 'product', 'date', 'business'] },
+
+  // lib/crm-support/tickets.ts, contracts.ts
+  helpdesk_ticket: { area: 'helpdesk', params: ['customer', 'ticket', 'status', 'business'], min: 3 },
+  contracts_link: { area: 'contracts', params: ['customer', 'contract', 'link', 'business'], min: 3 },
+  contracts_signed: { area: 'contracts', params: ['customer', 'contract', 'business'], min: 2 },
 
   // lib/field-team/kiosk.ts
   kiosk_welcome: { area: 'kiosk', params: ['customer', 'store'], category: 'marketing' },

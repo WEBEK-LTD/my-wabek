@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import axios from 'axios'
-import { useQuery, useQueryClient } from 'react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from 'react-query'
 import toast from 'react-hot-toast'
 import {
   DocumentDuplicateIcon, DocumentTextIcon, HashtagIcon, PencilSquareIcon, PlusIcon, TrashIcon, MagnifyingGlassIcon, ChevronRightIcon,
@@ -18,11 +18,13 @@ import NewContractModal from '@/components/crm-support/contracts/NewContractModa
 import SentLinkModal from '@/components/crm-support/contracts/SentLinkModal'
 import TemplateEditorModal from '@/components/crm-support/contracts/TemplateEditorModal'
 import { ContractStatusBadge, displayPhone, lastActivity, type ContractSummary, type ContractTemplate, type SendResult } from '@/components/crm-support/contracts/shared'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-support/contracts'
 import crm from '@/locales/dashboard/crm-support/common'
 import common from '@/locales/dashboard/common-a'
 
+const PAGE = 50
 const FILTERS = ['all', 'awaiting', 'signed', 'draft', 'declined', 'expired', 'void'] as const
 type Filter = (typeof FILTERS)[number]
 
@@ -50,10 +52,13 @@ export default function ContractsPage() {
     if (typeof router.query.open === 'string') setOpenId(router.query.open)
   }, [router.query.tab, router.query.open])
 
-  const list = useQuery(['contracts', filter, q], () => axios.get('/api/crm/contracts', { params: { status: filter === 'all' ? undefined : filter, q: q || undefined } }).then(r => r.data as { contracts: ContractSummary[]; total: number; counts: Record<string, number> }), { keepPreviousData: true, retry: false })
+  const list = useInfiniteQuery(['contracts', filter, q],
+    ({ pageParam = 1 }) => axios.get('/api/crm/contracts', { params: { status: filter === 'all' ? undefined : filter, q: q || undefined, page: pageParam, limit: PAGE } })
+      .then(r => r.data as { contracts: ContractSummary[]; total: number; counts?: Record<string, number> }),
+    { keepPreviousData: true, retry: false, getNextPageParam: (last, all) => (last.contracts.length && all.length * PAGE < last.total ? all.length + 1 : undefined) })
   const templates = useQuery('contract-templates', () => axios.get('/api/crm/contracts/templates').then(r => r.data.templates as ContractTemplate[]), { retry: false })
   const tpls = templates.data || []
-  const counts = list.data?.counts
+  const counts = list.data?.pages[0].counts
   const refresh = () => { qc.invalidateQueries('contracts'); qc.invalidateQueries('contract-templates') }
 
   const deleteTemplate = async () => {
@@ -64,7 +69,7 @@ export default function ContractsPage() {
     } catch (e) { toast.error(apiError(e, t('action_failed'))) } finally { setToDelete(null) }
   }
 
-  const loadError = list.error || templates.error
+  const loadError = (list.isFetchingNextPage || list.data ? null : list.error) || templates.error
   const noData = !list.isLoading && (counts?.all || 0) === 0
 
   const contractsView = useMemo(() => {
@@ -75,7 +80,9 @@ export default function ContractsPage() {
           ? <Button icon={PlusIcon} onClick={() => setComposer(true)}>{t('new_contract')}</Button>
           : <Button icon={PlusIcon} onClick={() => setEditing('new')}>{t('empty_action')}</Button>) : undefined} />
     }
-    const rows = list.data?.contracts || []
+    // A contract made meanwhile moves the pages by one: every contract once.
+    const rows = Array.from(new Map((list.data?.pages || []).flatMap(p => p.contracts).map(c => [c.id, c])).values())
+    const more = () => list.fetchNextPage().then(r => { if (r.isError) toast.error(apiError(r.error, t('action_failed'))) })
     return (
       <Card padding="none">
         <div className="flex flex-col gap-3 border-b border-line-soft px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
@@ -113,9 +120,14 @@ export default function ContractsPage() {
             ))}
           </ul>
         )}
+        {list.hasNextPage && (
+          <div className="flex justify-center border-t border-line-soft px-4 py-3">
+            <Button size="sm" variant="secondary" loading={list.isFetchingNextPage} onClick={more}>{t('load_more')}</Button>
+          </div>
+        )}
       </Card>
     )
-  }, [list.isLoading, list.data, noData, filter, search, counts, tpls.length, canEdit, t, fmtNumber, fmtRelative])
+  }, [list.isLoading, list.data, list.hasNextPage, list.isFetchingNextPage, noData, filter, search, counts, tpls.length, canEdit, t, fmtNumber, fmtRelative])
 
   const templatesView = templates.isLoading
     ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <Card key={i}><Skeleton lines={4} /></Card>)}</div>
@@ -171,6 +183,7 @@ export default function ContractsPage() {
 
         {loadError ? <Card><CrmErrorState error={loadError} onRetry={() => { list.refetch(); templates.refetch() }} /></Card>
           : <div role="tabpanel" id={`contracts-panel-${tab}`} aria-labelledby={`contracts-tab-${tab}`}>{tab === 'contracts' ? contractsView : templatesView}</div>}
+        {!loadError && <OfficialTemplates area="contracts" />}
       </div>
 
       <NewContractModal open={composer} onClose={() => { setComposer(false); setComposerTemplate(null) }} templates={tpls} initialTemplateId={composerTemplate}

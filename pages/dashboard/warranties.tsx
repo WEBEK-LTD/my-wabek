@@ -13,6 +13,7 @@ import { CrmErrorState } from '@/components/crm-support/StateViews'
 import { MaintenanceRow, WarrantyRow, useMaintenanceEditor, useWarrantyEditor } from '@/components/crm-support/warranties/lists'
 import QrPagesTab from '@/components/crm-support/warranties/QrPagesTab'
 import type { MaintenancePlan, Warranty } from '@/components/crm-support/warranties/shared'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-support/warranties'
 import common from '@/locales/dashboard/crm-support/common'
@@ -110,7 +111,7 @@ export default function WarrantiesPage() {
                 <EmptyState size="sm" icon={MagnifyingGlassIcon} title={t('no_results')} description={t('no_results_desc')} />
               ) : (
                 <ul className="divide-y divide-line-soft border-t border-line-soft">
-                  {shown.map(w => <WarrantyRow key={w.id} w={w} today={today} canEdit={canEdit} showContact onEdit={() => wEd.openEdit(w)} onDelete={() => wEd.openDelete(w)} />)}
+                  {shown.map(w => <WarrantyRow key={w.id} w={w} today={today} canEdit={canEdit} showContact onEdit={() => wEd.openEdit(w)} onDelete={() => wEd.openDelete(w)} onRemind={() => wEd.remind(w)} />)}
                 </ul>
               )}
             </Card>
@@ -125,10 +126,11 @@ export default function WarrantiesPage() {
         ) : (
           <Card padding="none">
             <ul className="divide-y divide-line-soft">
-              {plans.map(p => <MaintenanceRow key={p.id} p={p} canEdit={canEdit} showContact onEdit={() => mEd.openEdit(p)} onDelete={() => mEd.openDelete(p)} onDone={() => mEd.markDone(p)} doneLoading={mEd.doneId === p.id} />)}
+              {plans.map(p => <MaintenanceRow key={p.id} p={p} canEdit={canEdit} showContact onEdit={() => mEd.openEdit(p)} onDelete={() => mEd.openDelete(p)} onRemind={() => mEd.remind(p)} onDone={() => mEd.markDone(p)} doneLoading={mEd.doneId === p.id} />)}
             </ul>
           </Card>
         )}
+        {ws.isSuccess && <OfficialTemplates area="support" />}
       </div>
       {wEd.ui}
       {mEd.ui}

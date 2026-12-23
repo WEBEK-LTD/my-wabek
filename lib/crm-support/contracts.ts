@@ -20,7 +20,7 @@ import { sendOtpTemplate } from '../otp-template'
 import { sendTextMessage } from '../whatsapp'
 import { isInWindow, phoneVariants, smartSendWAWeb } from '../wa-smart-send'
 import { getSetting } from '../settings'
-import { appBaseUrl } from './server'
+import { appBaseUrl, businessName } from './server'
 import { newToken, sha256Hex } from './hash'
 import { pickInstance, providerOf, sendCrmText } from './messaging'
 import { newContactFields, recordVisible, type RecordAccess } from '../governance/scope'
@@ -52,17 +52,6 @@ export async function logContractEvent(c: { id: string; user_id: string }, type:
     contract_id: c.id, user_id: c.user_id, type, ip: meta.ip || null, user_agent: meta.user_agent || null, data: data || null,
   })
   if (error) console.error('[contracts] event insert failed:', error.message)
-}
-
-/** Name shown to signers: the AI assistant's company name, else the account name. */
-export async function businessName(ownerId: string): Promise<string> {
-  try {
-    const { data } = await db().from('ai_settings').select('company_name').eq('user_id', ownerId).not('company_name', 'is', null).limit(1)
-    const n = (data?.[0] as { company_name?: string } | undefined)?.company_name?.trim()
-    if (n) return n.slice(0, 120)
-  } catch { /* optional */ }
-  const { data: u } = await db().from('users').select('name, email').eq('id', ownerId).maybeSingle()
-  return String(u?.name || u?.email || 'WABEK').slice(0, 120)
 }
 
 /** Values for the built-in {{variables}}. */
@@ -103,7 +92,8 @@ export async function sendContractLink(c: ContractRow, opts: { actorId?: string;
   const business = await businessName(c.user_id)
   const text = (opts.message && opts.message.includes('{link}') ? opts.message.replace('{link}', link) : null)
     || (opts.message ? `${opts.message}\n\n${link}` : SEND_TEXT[lang(c)]({ business, title: c.title, link, days }))
-  const sent = await sendCrmText({ ownerId: c.user_id, to: c.signer_phone, text, instanceId: c.instance_id, contactId: c.contact_id, sentBy: opts.actorId, typed: !!opts.message })
+  const sent = await sendCrmText({ ownerId: c.user_id, to: c.signer_phone, text, instanceId: c.instance_id, contactId: c.contact_id, sentBy: opts.actorId, typed: !!opts.message,
+    messageKind: { kind: 'contracts_link', params: [c.signer_name || '', c.title, link, business] } })
   await logContractEvent(c, 'sent', opts.meta, { delivered: sent.ok, error: sent.error || null, channel: sent.channel || null, expires_at: expiresAt })
   return { contract: updated as ContractRow, link, delivered: sent.ok, error: sent.error || null }
 }
@@ -261,7 +251,8 @@ export async function signContract(c: ContractRow, input: {
     console.error('[contracts] signed PDF failed:', e instanceof Error ? e.message : e)
   }
   const business = await businessName(signed.user_id)
-  await sendCrmText({ ownerId: signed.user_id, to: signed.signer_phone, text: SIGNED_TEXT[lang(signed)]({ business, title: signed.title }), instanceId: signed.instance_id, contactId: signed.contact_id })
+  await sendCrmText({ ownerId: signed.user_id, to: signed.signer_phone, text: SIGNED_TEXT[lang(signed)]({ business, title: signed.title }), instanceId: signed.instance_id, contactId: signed.contact_id,
+    messageKind: { kind: 'contracts_signed', params: [input.name, signed.title, business] } })
   await createNotification({ userId: signed.user_id, type: 'success', title: `Contract "${signed.title}" was signed`, body: `${input.name} · ${maskPhone(signed.signer_phone)}`, link: '/dashboard/contracts' })
   if (signed.created_by && signed.created_by !== signed.user_id) {
     await createNotification({ userId: signed.created_by, type: 'success', title: `Contract "${signed.title}" was signed`, body: input.name, link: '/dashboard/contracts' })

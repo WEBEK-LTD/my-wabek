@@ -4,7 +4,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getClientIp, hitRateLimit } from '@/lib/middleware'
-import { loadRegistrationPage, normalizePhone, upsertContactForRegistration } from '@/lib/crm-support/warranties'
+import { businessName } from '@/lib/crm-support/server'
+import { loadRegistrationPage, normalizePhone, reminderParams, upsertContactForRegistration } from '@/lib/crm-support/warranties'
 import { daysBetween, expiryFromMonths, fillReminder, isIsoDate, todayIn } from '@/lib/crm-support/warranty-dates'
 import { sendCrmText } from '@/lib/crm-support/messaging'
 import { checkSerialForRegistration, claimSerial, recordScan } from '@/lib/field-team/serials'
@@ -75,8 +76,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (page.welcome_message) {
       const text = fillReminder(page.welcome_message, { name, product: page.product_name, date: expires })
-      // Best-effort (never throws); a new number may be outside the 24h window on the Cloud API.
-      await sendCrmText({ ownerId: page.user_id, to: phone, text, instanceId: page.instance_id, contactId: contact.id })
+      const { data: owner } = await db.from('users').select('language').eq('id', page.user_id).maybeSingle()
+      // Best-effort (never throws).
+      await sendCrmText({ ownerId: page.user_id, to: phone, text, instanceId: page.instance_id, contactId: contact.id,
+        messageKind: { kind: 'support_warranty_registered', params: reminderParams(owner?.language, name, page.product_name, expires, await businessName(page.user_id)) } })
     }
     return res.status(201).json({ ok: true, product_name: page.product_name, starts_on: starts, expires_on: expires })
   } catch (e) {

@@ -80,3 +80,9 @@ test('sla state: ok → at risk → breached, met when resolved in time', () => 
   const r = { status: 'resolved', created_at: t.created_at, first_response_at: '2026-12-14T09:05:00Z', resolution_due_at: '2026-12-14T17:00:00Z', resolved_at: '2026-12-14T12:00:00Z' }
   assert.equal(slaState(r).state, 'met')
 })
+
+test('a first response that was escalated does not hide the missed resolution', () => {
+  const t = { status: 'open', first_response_due_at: '2026-12-14T10:00:00Z', resolution_due_at: '2026-12-14T17:00:00Z', escalation_level: 1 }
+  assert.equal(breachKind(t, new Date('2026-12-14T16:00:00Z')), null)
+  assert.equal(breachKind(t, new Date('2026-12-14T17:01:00Z')), 'resolution')
+})

@@ -8,7 +8,7 @@ import {
   DEFAULT_SLA, TICKET_PRIORITIES, breachKind, computeDueDates, isPriority, isStatus,
   type SlaTarget, type TicketPriority, type TicketStatus,
 } from './sla'
-import { getHelpdeskSettings, isAccountPerson, planAllows, type HelpdeskSettings } from './server'
+import { businessName, getHelpdeskSettings, isAccountPerson, planAllows, type HelpdeskSettings } from './server'
 import { sendCrmText } from './messaging'
 import { customerLang, customerText } from './customer-text'
 import { maybeSendSurvey } from './surveys'
@@ -78,11 +78,12 @@ async function accountLang(db: DB, ownerId: string) {
 /** WhatsApp status update to the ticket's contact (when enabled on the ticket and the account). */
 async function notifyCustomerStatus(db: DB, t: TicketRow, settings: HelpdeskSettings, actorId: string | null) {
   if (!t.notify_customer || !settings.notify_customer || !t.contact_id) return
-  const { data: contact } = await db.from('contacts').select('phone').eq('id', t.contact_id).maybeSingle()
+  const { data: contact } = await db.from('contacts').select('name, phone').eq('id', t.contact_id).maybeSingle()
   if (!contact?.phone) return
   const lang = await accountLang(db, t.user_id)
   const text = customerText(lang, `status_${t.status}`, { number: t.number, subject: t.subject }, settings.status_messages?.[t.status])
-  const r = await sendCrmText({ ownerId: t.user_id, to: contact.phone, text, instanceId: t.instance_id, contactId: t.contact_id, sentBy: actorId || undefined })
+  const r = await sendCrmText({ ownerId: t.user_id, to: contact.phone, text, instanceId: t.instance_id, contactId: t.contact_id, sentBy: actorId || undefined,
+    messageKind: { kind: 'helpdesk_ticket', params: [contact.name || '', `#${t.number}`, customerText(lang, `state_${t.status}`), await businessName(t.user_id)] } })
   await addEvent(db, { ticket_id: t.id, user_id: t.user_id, actor_id: null, type: 'customer_notified', body: r.ok ? text : null, data: { status: t.status, ok: r.ok, error: r.error || null } })
 }
 

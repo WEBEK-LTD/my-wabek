@@ -232,9 +232,9 @@ test('settings card: one wrong entry and nothing is saved', async () => {
 })
 
 test('settings card: the rights of the page it is on', async () => {
-  const section: Record<Area, PermGroup> = { delivery: 'delivery', appointments: 'appointments', events: 'appointments', queue: 'appointments', support: 'support', kiosk: 'field_team', stores: 'connectors', wix: 'integrations' }
+  const section: Record<Area, PermGroup> = { delivery: 'delivery', appointments: 'appointments', events: 'appointments', queue: 'appointments', support: 'support', helpdesk: 'support', contracts: 'support', kiosk: 'field_team', stores: 'connectors', wix: 'integrations' }
   const plan = tables.plans[0]
-  plan.allow_events = true
+  Object.assign(plan, { allow_events: true, allow_helpdesk: true, allow_esign: true })
   try {
     for (const area of AREAS) {
       const kinds = [{ kind: kindsOf(area)[0], template_name: '' }]

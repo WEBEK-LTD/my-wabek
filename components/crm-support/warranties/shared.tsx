@@ -24,6 +24,9 @@ export interface Warranty {
   source: 'dashboard' | 'qr' | 'api'
   remind_days_before: number
   reminder_sent_at: string | null
+  reminder_error?: string | null
+  /** Empty after a failure: it is not tried again by itself. */
+  reminder_retry_at?: string | null
   notes: string | null
   state: WarrantyState
   contacts?: ContactRef | ContactRef[] | null
@@ -38,6 +41,9 @@ export interface MaintenancePlan {
   last_done_on: string | null
   ends_on: string | null
   remind_days_before: number
+  reminder_sent_for?: string | null
+  reminder_error?: string | null
+  reminder_retry_at?: string | null
   is_active: boolean
   notes: string | null
   state: MaintenanceState

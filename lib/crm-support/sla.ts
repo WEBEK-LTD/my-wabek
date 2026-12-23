@@ -126,15 +126,17 @@ export interface SlaTicket {
   first_response_due_at?: string | null
   resolution_due_at?: string | null
   resolved_at?: string | null
+  /** 1 = the first response was escalated, 2 = the resolution. */
+  escalation_level?: number | null
 }
 
 export type SlaState = 'none' | 'ok' | 'at_risk' | 'breached' | 'met'
 
-/** Which SLA clock was breached at `now` (null = none). */
+/** Which SLA clock was breached at `now` and is not escalated yet (null = none). */
 export function breachKind(t: SlaTicket, now: Date = new Date()): 'first_response' | 'resolution' | null {
   if (DONE_STATUSES.includes(t.status as TicketStatus)) return null
   const n = now.getTime()
-  if (!t.first_response_at && t.first_response_due_at && Date.parse(t.first_response_due_at) <= n) return 'first_response'
+  if (!t.escalation_level && !t.first_response_at && t.first_response_due_at && Date.parse(t.first_response_due_at) <= n) return 'first_response'
   if (t.resolution_due_at && Date.parse(t.resolution_due_at) <= n) return 'resolution'
   return null
 }

@@ -33,7 +33,7 @@ Customer sends a message ──► [ 24 hours: free text allowed ] ──► aft
 | Campaigns with an approved template | The template is sent | The template is sent |
 | Campaigns with your own text | Your text is sent | Sent inside your approved template for free text, if you have one; otherwise not sent. See [Campaigns](/docs/guides/campaigns) |
 | `POST /api/v1/send` | Your text is sent | Tries to send a template (see below); if that fails, returns `422` |
-| Automatic messages of delivery, appointments, events, queues, warranties, shop tablets, connected stores and Wix | Your text is sent | The approved template you chose for that message; without one nothing is sent: `outside_window` (see [below](#messages-outside-24-hours)) |
+| Automatic messages of delivery, appointments, events, queues, tickets, contracts, warranties, shop tablets, connected stores and Wix | Your text is sent | The approved template you chose for that message; without one nothing is sent: `outside_window` (see [below](#messages-outside-24-hours)) |
 | `/api/gateway/whatsapp`, `/api/webhooks/trigger`, WHMCS webhook, automations without a template | Your text is sent | Nothing is sent: `outside_window` (Gateway sends a code it finds in the text through your Authentication template) |
 | Verification codes (OTP) | Through an Authentication template | Through an Authentication template |
 
@@ -43,7 +43,7 @@ Customer sends a message ──► [ 24 hours: free text allowed ] ──► aft
 
 WABEK sends many messages on its own: an order is on the way, an appointment was cancelled, it is the customer's turn. The customer has often not written for days, so an official number can only deliver them as an approved template. Choose that template once per message.
 
-The card **Messages outside 24 hours** is in the settings of deliveries, appointments, events, queues, warranties, shop tablets, connected stores and Wix. It is shown when your account has an official (Cloud API) number. **WhatsApp Web** numbers need no template.
+The card **Messages outside 24 hours** is in the settings of deliveries, appointments, events, queues, tickets, contracts, warranties, shop tablets, connected stores and Wix. It is shown when your account has an official (Cloud API) number. **WhatsApp Web** numbers need no template.
 
 1. Open a message in the card. *Only reaches people who wrote to you in the last 24 hours* means that no template is chosen yet.
 2. Choose one of your approved templates. Templates that do not fit are greyed out with the reason, for example because they have more variables than the message has values.
