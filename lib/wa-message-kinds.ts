@@ -31,6 +31,7 @@ const KINDS = {
   // To the courier, not the customer.
   delivery_courier_link: { area: 'delivery', params: ['courier', 'store', 'link'], min: 3 },
   delivery_courier_cancelled: { area: 'delivery', params: ['courier', 'order', 'customer'], min: 2 },
+  delivery_courier_changed: { area: 'delivery', params: ['courier', 'order', 'address', 'amount'], min: 4 },
 
   // lib/appointments/server.ts, waitlist.ts. Reminders and booking confirmations use the reminder template of the appointment settings.
   appointments_cancelled: { area: 'appointments', params: ['customer', 'service', 'date_time', 'business'] },

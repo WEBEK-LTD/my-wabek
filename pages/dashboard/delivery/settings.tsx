@@ -8,6 +8,7 @@ import { Button, Card, Field, Input, PageHeader, Select, Switch, Tabs, Textarea 
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/delivery/manage'
 import common from '@/locales/dashboard/delivery/common'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { DeliveryGate, DeliveryTabs, useDeliveryError, type DeliverySettings, type SettingsResponse } from '@/components/delivery/shared'
 
 const TZS = ['UTC', 'Africa/Cairo', 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Amman', 'Asia/Baghdad', 'Asia/Beirut',
@@ -89,6 +90,7 @@ function SettingsView({ s }: { s: SettingsResponse }) {
           </div>
         </Section>
       </div>
+      <OfficialTemplates area="delivery" />
     </div>
   )
 }

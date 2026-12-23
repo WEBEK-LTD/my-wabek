@@ -5,7 +5,7 @@ import { allow, body, q } from '@/lib/delivery/api'
 
 /**
  * GET   /api/delivery/jobs/:id   job + timeline + proof
- * PATCH /api/delivery/jobs/:id   { status, reason?, note?, notify? } | { courier_id (uuid|null), route_date? } | { cash_collected } | { notes }
+ * PATCH /api/delivery/jobs/:id   { status, reason?, note?, notify?, without_code? (why, for delivered without the required code) } | { courier_id (uuid|null), route_date? } | { cash_collected } | { notes }
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'PATCH'])) return
@@ -27,7 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (b.notes !== undefined) job = check(await ctx.db.from('delivery_jobs').update({ notes: str(b.notes, 1000) || null, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', ctx.ownerId).select('*').single()) || job
       if (b.status !== undefined) {
         if (!isJobStatus(b.status)) return res.status(400).json({ error: 'Unknown status', code: 'invalid_status' })
-        job = await changeStatus(ctx.db, job, { to: b.status, reason: isFailureReason(b.reason) ? b.reason : null, note: b.note || null, notify: b.notify !== false }, actor)
+        job = await changeStatus(ctx.db, job, { to: b.status, reason: isFailureReason(b.reason) ? b.reason : null, note: b.note || null, withoutCode: b.without_code || null, notify: b.notify !== false }, actor)
       }
     }
     return res.status(200).json({ job: await jobDetail(ctx.db, job) })

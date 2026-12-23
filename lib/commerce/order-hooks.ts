@@ -6,7 +6,10 @@ import type { OrderRow } from './orders'
 export type OrderChange = 'created' | 'status' | 'payment' | 'address' | 'total'
 type Handler = (order: OrderRow, reason: OrderChange) => Promise<void>
 
-const handlers: Handler[] = []
+const handlers: Handler[] = [
+  // The courier's stop follows its order. Loaded here because deliveries themselves change orders.
+  async order => (await import('@/lib/delivery/server')).followOrder(order.user_id, 'commerce', order.id),
+]
 
 /** Never throws: the order is already saved when this runs. */
 export async function orderChanged(order: OrderRow, reason: OrderChange): Promise<void> {

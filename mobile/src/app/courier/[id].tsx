@@ -32,7 +32,9 @@ export default function StopScreen() {
   const [sig, setSig] = useState<Strokes>([])
   const [reason, setReason] = useState<string>('no_answer')
   const [note, setNote] = useState('')
-  useEffect(() => { if (stop && cash === '' && stop.cod_amount) setCash(String(stop.cash_collected ?? stop.cod_amount)) }, [stop?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Again when the order was paid or changed while the stop was open.
+  useEffect(() => { setCash(stop?.cod_amount ? String(stop.cash_collected ?? stop.cod_amount) : '') }, [stop?.id, stop?.cod_amount]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setLocal(null) }, [q.data])
 
   const act = (key: string, body: Record<string, unknown>, ok?: string, after?: () => void) =>
     run(key, async () => { const r = await stopAction(String(id), body); setLocal(r.job) }, ok, () => { after?.(); void q.silentReload() })

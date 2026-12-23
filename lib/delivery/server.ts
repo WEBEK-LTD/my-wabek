@@ -12,6 +12,7 @@ import { phoneSearch } from '@/lib/security'
 import { orderSearch } from '@/lib/commerce/api'
 import { getCommerceSettings } from '@/lib/commerce/settings'
 import { matchZone, type ZoneLike } from '@/lib/commerce/geo'
+import { formatMoney } from '@/lib/commerce/money'
 import { canTransition } from '@/lib/commerce/status'
 import { updateOrderStatus, recordPayment } from '@/lib/commerce/orders'
 import type { OrderStatus } from '@/lib/commerce/constants'
@@ -22,7 +23,7 @@ import { teamAudience } from '@/lib/team-recipients'
 import { applyStoreNews } from '@/lib/crm-qw/cod'
 import { applyAccess, applyCodAccess, codSelect, idsInAccess, recordAccess, type RecordAccess } from '@/lib/governance/scope'
 import {
-  ACTIVE_STATUSES, CANCEL_ON_ORDER_CANCEL, COURIER_STATUSES, OPEN_STATUSES, STATUS_TS, courierShouldHear, OTP_MAX_ATTEMPTS, canMove, checkOtp, cleanPhone, codForCodOrder,
+  ACTIVE_STATUSES, CANCEL_ON_ORDER_CANCEL, cancelsWithOrder, COURIER_STATUSES, OPEN_STATUSES, STATUS_TS, courierShouldHear, OTP_MAX_ATTEMPTS, canMove, checkOtp, cleanPhone, codForCodOrder,
   codForCommerce, dayKey, etaMinutes, isLatLng, missingProof, navigationUrl, newLinkToken, newOtp, num, orderStops, otpHash,
   pickCourier, round3, settlementDifference, sha256, signatureSvg, telUrl, validTz, whatsappUrl, cashSummary,
   type CashJob, type FailureReason, type JobStatus, type LatLng,
@@ -98,7 +99,8 @@ export const isManager = (user: JWTPayload) => !user.actualUserId || user.member
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 export interface Settings {
-  user_id: string; timezone: string; instance_id: string | null
+  /** timezone_chosen: false = nobody chose one here; `timezone` is then the account's, or UTC. */
+  user_id: string; timezone: string; timezone_chosen: boolean; instance_id: string | null
   require_photo: boolean; require_signature: boolean; require_otp: boolean
   notify_on_the_way: boolean; notify_failed: boolean
   minutes_per_stop: number; avg_speed_kmh: number
@@ -108,7 +110,7 @@ export interface Settings {
 
 export function defaultSettings(userId: string): Settings {
   return {
-    user_id: userId, timezone: 'UTC', instance_id: null, require_photo: false, require_signature: false, require_otp: false,
+    user_id: userId, timezone: 'UTC', timezone_chosen: false, instance_id: null, require_photo: false, require_signature: false, require_otp: false,
     notify_on_the_way: true, notify_failed: true, minutes_per_stop: 20, avg_speed_kmh: 25, auto_assign_by_zone: true,
     sync_commerce_status: true, messages: {},
   }
@@ -117,8 +119,12 @@ export function defaultSettings(userId: string): Settings {
 export async function getSettings(db: DB, ownerId: string): Promise<Settings> {
   const row = check(await db.from('delivery_settings').select('*').eq('user_id', ownerId).maybeSingle()) as Row | null
   const d = defaultSettings(ownerId)
+  if (!row?.timezone) {
+    const account = check(await db.from('users').select('timezone').eq('id', ownerId).maybeSingle()) as Row | null
+    d.timezone = validTz(account?.timezone)
+  }
   if (!row) return d
-  return { ...d, ...row, timezone: validTz(row.timezone), messages: row.messages && typeof row.messages === 'object' ? row.messages : {} }
+  return { ...d, ...row, timezone: row.timezone ? validTz(row.timezone) : d.timezone, timezone_chosen: !!row.timezone, messages: row.messages && typeof row.messages === 'object' ? row.messages : {} }
 }
 
 const clampInt = (v: unknown, min: number, max: number, d: number) => { const n = Math.round(num(v, d)); return Math.min(max, Math.max(min, n)) }
@@ -146,7 +152,7 @@ export async function saveSettings(db: DB, ownerId: string, b: Row): Promise<Set
   }
   const row = {
     user_id: ownerId,
-    timezone: b.timezone !== undefined ? validTz(b.timezone) : cur.timezone,
+    timezone: b.timezone !== undefined ? validTz(b.timezone) : cur.timezone_chosen ? cur.timezone : null,
     instance_id: instanceId,
     require_photo: bool('require_photo'), require_signature: bool('require_signature'), require_otp: bool('require_otp'),
     notify_on_the_way: bool('notify_on_the_way'), notify_failed: bool('notify_failed'),
@@ -245,7 +251,8 @@ export async function rotateCourierLink(ctx: Ctx, id: string, opts: { send?: boo
     const settings = await getSettings(db, ownerId)
     const store = await storeName(db, ownerId)
     const lang = langOf(c.language)
-    sent = await sendWhatsApp({ userId: ownerId, phone: c.phone, text: render('courier_link', lang, { name: c.name, store, link: url }), instanceId: settings.instance_id, sentBy: ctx.actorId })
+    sent = await sendWhatsApp({ userId: ownerId, phone: c.phone, text: render('courier_link', lang, { name: c.name, store, link: url }), instanceId: settings.instance_id, sentBy: ctx.actorId,
+      messageKind: { kind: 'delivery_courier_link', params: [c.name || '', store || 'WABEK', url] } })
   }
   return { url, sent }
 }
@@ -296,25 +303,38 @@ export async function jobsInAccess<T extends Row>(access: RecordAccess, jobs: T[
   return jobs.filter(j => open.has(j.commerce_order_id || j.cod_order_id))
 }
 
+/** Orders on their way whose delivery failed or was cancelled; with a search also those that never had one. */
+async function shippedAgain(db: DB, ownerId: string, search: boolean, shipped: () => PromiseLike<{ data: unknown; error: unknown }>, ofOrders: (ids: string[]) => PromiseLike<{ data: unknown; error: unknown }>): Promise<Row[]> {
+  if (search) return (check(await shipped()) || []) as Row[]
+  const ended = check(await db.from('delivery_jobs').select('commerce_order_id').eq('user_id', ownerId).not('commerce_order_id', 'is', null).in('status', ['failed', 'cancelled'])
+    .order('updated_at', { ascending: false }).limit(200)) as Row[] | null
+  const ids = [...new Set((ended || []).map(j => String(j.commerce_order_id)))]
+  return ids.length ? (check(await ofOrders(ids)) || []) as Row[] : []
+}
+
 /** Orders ready for delivery without an open job (newest first). */
 export async function assignableOrders(db: DB, ownerId: string, q: string, access: RecordAccess) {
   const search = str(q, 60).replace(/[%,()]/g, '')
-  let cq = applyAccess(db.from('commerce_orders').select('id, number, customer_name, customer_phone, status, payment_status, total, amount_paid, currency, address, delivery_zone_id, created_at')
-    .eq('user_id', ownerId).in('status', COMMERCE_READY), access, 'order').order('created_at', { ascending: false }).limit(150)
   const find = orderSearch(search)
-  if (find) cq = cq.or(find)
+  const store = (statuses: OrderStatus[], ids?: string[]) => {
+    let cq = applyAccess(db.from('commerce_orders').select('id, number, customer_name, customer_phone, status, payment_status, total, amount_paid, currency, address, delivery_zone_id, created_at')
+      .eq('user_id', ownerId).in('status', statuses), access, 'order').order('created_at', { ascending: false }).limit(150)
+    if (find) cq = cq.or(find)
+    return ids ? cq.in('id', ids) : cq
+  }
   let dq = applyCodAccess(db.from('crm_orders').select(codSelect('id, order_number, customer_name, phone, status, payment_status, total, currency, shipping_address, created_at', access))
     .eq('user_id', ownerId).in('status', COD_READY), access).order('created_at', { ascending: false }).limit(150)
   if (search) dq = dq.or(`order_number.ilike.%${search}%,customer_name.ilike.%${search}%,phone.ilike.%${phoneSearch(search) || search}%`)
-  const [c, d] = await Promise.all([cq, dq])
-  const commerce = (c.error ? (isMissingDbObject(c.error) ? [] : check(c)) : c.data || []) as Row[]
+  const [c, d, again] = await Promise.all([store(['confirmed', 'paid']), dq,
+    shippedAgain(db, ownerId, !!find, () => store(['shipped']), ids => store(['shipped'], ids)).catch(e => { if (e instanceof NotMigrated) return []; throw e })])
+  const commerce = [...(c.error ? (isMissingDbObject(c.error) ? [] : check(c)) : c.data || []) as Row[], ...again]
   const cod = (d.error ? (isMissingDbObject(d.error) ? [] : check(d)) : d.data || []) as Row[]
   const [openC, openD] = await Promise.all([
     openJobOrderIds(db, ownerId, 'commerce', commerce.map(o => o.id)),
     openJobOrderIds(db, ownerId, 'cod', cod.map(o => o.id)),
   ])
   const out = [
-    ...commerce.filter(o => !openC.has(o.id) && o.status !== 'shipped').map(o => ({
+    ...commerce.filter(o => !openC.has(o.id)).map(o => ({
       kind: 'commerce' as const, id: o.id, ref: String(o.number), customer_name: o.customer_name, phone: o.customer_phone, status: o.status,
       address: [o.address?.text, o.address?.city].filter(Boolean).join(', ') || null, has_location: isLatLng(o.address?.lat, o.address?.lng),
       zone_id: o.delivery_zone_id || null, cod_amount: codForCommerce(o), total: num(o.total), currency: o.currency, created_at: o.created_at,
@@ -329,32 +349,38 @@ export async function assignableOrders(db: DB, ownerId: string, q: string, acces
   return out
 }
 
-/** Order → job snapshot (customer, address, cash to collect). */
-async function snapshot(db: DB, ownerId: string, ref: OrderRef, zones: ZoneLike[]): Promise<Row | null> {
-  if (ref.kind === 'commerce') {
-    const o = check(await db.from('commerce_orders').select('*').eq('id', ref.id).eq('user_id', ownerId).maybeSingle()) as Row | null
-    if (!o) return null
-    if (!COMMERCE_READY.includes(o.status)) throw new DeliveryError('order_not_ready', `Order #${o.number} is ${o.status}`, 409, { ref: String(o.number) })
+/** What a delivery copies from its order. It follows the order until it is delivered (followOrders). */
+function orderCopy(kind: OrderRef['kind'], o: Row, zones: ZoneLike[]): Row {
+  if (kind === 'commerce') {
     const a = o.address || {}
     return {
-      order_kind: 'commerce', commerce_order_id: o.id, order_ref: String(o.number), contact_id: o.contact_id, instance_id: o.instance_id,
       customer_name: o.customer_name, customer_phone: cleanPhone(o.customer_phone), language: langOf(o.language),
       address_text: a.text || null, city: a.city || null, lat: isLatLng(a.lat, a.lng) ? a.lat : null, lng: isLatLng(a.lat, a.lng) ? a.lng : null,
       delivery_zone_id: o.delivery_zone_id || (matchZone(zones, a) as Row | null)?.id || null,
       currency: o.currency || 'USD', cod_amount: codForCommerce(o),
     }
   }
-  const o = check(await db.from('crm_orders').select('*').eq('id', ref.id).eq('user_id', ownerId).maybeSingle()) as Row | null
-  if (!o) return null
-  if (!COD_READY.includes(o.status)) throw new DeliveryError('order_not_ready', `Order ${o.order_number || ''} is ${o.status}`, 409, { ref: String(o.order_number || '') })
   const text = o.shipping_address ? String(o.shipping_address) : null
   return {
-    order_kind: 'cod', cod_order_id: o.id, order_ref: String(o.order_number || o.id.slice(0, 8)), contact_id: o.contact_id, instance_id: o.instance_id,
     customer_name: o.customer_name, customer_phone: cleanPhone(o.phone), language: langOf(o.language),
     address_text: text, city: null, lat: null, lng: null,
     delivery_zone_id: text ? (matchZone(zones, { text, city: text.split(',').pop()?.trim() || null }) as Row | null)?.id || null : null,
     currency: o.currency || 'USD', cod_amount: codForCodOrder(o),
   }
+}
+
+/** Order → job snapshot (customer, address, cash to collect). */
+async function snapshot(db: DB, ownerId: string, ref: OrderRef, zones: ZoneLike[]): Promise<Row | null> {
+  if (ref.kind === 'commerce') {
+    const o = check(await db.from('commerce_orders').select('*').eq('id', ref.id).eq('user_id', ownerId).maybeSingle()) as Row | null
+    if (!o) return null
+    if (!COMMERCE_READY.includes(o.status)) throw new DeliveryError('order_not_ready', `Order #${o.number} is ${o.status}`, 409, { ref: String(o.number) })
+    return { order_kind: 'commerce', commerce_order_id: o.id, order_ref: String(o.number), contact_id: o.contact_id, instance_id: o.instance_id, ...orderCopy('commerce', o, zones) }
+  }
+  const o = check(await db.from('crm_orders').select('*').eq('id', ref.id).eq('user_id', ownerId).maybeSingle()) as Row | null
+  if (!o) return null
+  if (!COD_READY.includes(o.status)) throw new DeliveryError('order_not_ready', `Order ${o.order_number || ''} is ${o.status}`, 409, { ref: String(o.order_number || '') })
+  return { order_kind: 'cod', cod_order_id: o.id, order_ref: String(o.order_number || o.id.slice(0, 8)), contact_id: o.contact_id, instance_id: o.instance_id, ...orderCopy('cod', o, zones) }
 }
 
 async function loadZones(db: DB, ownerId: string): Promise<ZoneLike[]> {
@@ -483,7 +509,13 @@ export async function jobDetail(db: DB, job: Row) {
 
 export interface Actor { kind: 'staff' | 'courier' | 'api'; id: string | null; courierId?: string | null }
 
-export interface StatusInput { to: JobStatus; reason?: FailureReason | null; note?: string | null; lat?: number | null; lng?: number | null; notify?: boolean }
+export interface StatusInput { to: JobStatus; reason?: FailureReason | null; note?: string | null; /** Staff: why it is finished without the customer's code. */ withoutCode?: string | null; lat?: number | null; lng?: number | null; notify?: boolean }
+
+/** A retried delivery whose order is already out with another one. */
+function takenOr(error: { code?: string; message?: string }): Error {
+  if (error.code === '23505') return new DeliveryError('already_out', 'This order already has another delivery', 409)
+  return isMissingDbObject(error) ? new NotMigrated() : new Error(error.message || 'db error')
+}
 
 /** Moves a job: proof checks, timestamps, order sync, customer message, alerts. */
 export async function changeStatus(db: DB, job: Row, input: StatusInput, actor: Actor): Promise<Row> {
@@ -494,7 +526,8 @@ export async function changeStatus(db: DB, job: Row, input: StatusInput, actor: 
   if (to === 'failed' && !input.reason) throw new DeliveryError('reason_required', 'Choose why the delivery failed', 400, { fields: ['reason'] })
   const settings = await getSettings(db, job.user_id)
   if (to === 'delivered') {
-    const missing = missingProof(settings, job)
+    const why = actor.kind === 'courier' ? '' : str(input.withoutCode, 500)
+    const missing = missingProof(settings, job).filter(m => m !== 'otp' || !why)
     if (missing.length) throw new DeliveryError('proof_missing', 'Proof of delivery is missing', 409, { missing })
   }
   const now = new Date().toISOString()
@@ -506,10 +539,10 @@ export async function changeStatus(db: DB, job: Row, input: StatusInput, actor: 
   if (to === 'assigned' && job.status === 'failed') { patch.failure_reason = null; patch.failure_note = null; patch.route_date = dayKey(Date.now(), settings.timezone) }
   if (to === 'on_the_way') patch.eta_at = await computeEta(db, job, settings, input)
   const { data: updated, error } = await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', job.user_id).eq('status', job.status).select('*').maybeSingle()
-  if (error) check({ data: null, error })
+  if (error) throw takenOr(error)
   if (!updated) throw new DeliveryError('conflict', 'The delivery changed meanwhile, reload it', 409)
   const j = updated as Row
-  await logEvent(db, j, 'status', { from: job.status, to, actorKind: actor.kind, actorId: actor.courierId || actor.id, lat: input.lat, lng: input.lng, details: input.reason ? { reason: input.reason, note: patch.failure_note || null } : {} })
+  await logEvent(db, j, 'status', { from: job.status, to, actorKind: actor.kind, actorId: actor.courierId || actor.id, lat: input.lat, lng: input.lng, details: input.reason ? { reason: input.reason, note: patch.failure_note || null } : to === 'delivered' && settings.require_otp && !job.otp_verified_at ? { without_code: str(input.withoutCode, 500) } : {} })
   if (actor.courierId && isLatLng(input.lat, input.lng)) await saveLocation(db, actor.courierId, input.lat!, input.lng!)
   await afterStatus(db, j, job.status, settings, actor, input)
   return j
@@ -557,14 +590,17 @@ async function afterStatus(db: DB, j: Row, from: JobStatus, s: Settings, actor: 
   if (j.status === 'delivered') await recordCash(db, j, actor)
 
   if (j.status === 'on_the_way' && s.notify_on_the_way && j.customer_phone && input.notify !== false) {
-    const text = render('on_the_way', lang, { ...msgVars, courier: await courierName(db, j.courier_id), eta: j.eta_at ? fmtEta(j.eta_at, lang, s.timezone) : '', link: trackUrl(j.track_token) }, s.messages)
-    const r = await sendWhatsApp({ userId: j.user_id, phone: j.customer_phone, text, instanceId: s.instance_id || j.instance_id, contactId: j.contact_id, sentBy })
+    const courier = await courierName(db, j.courier_id)
+    const text = render('on_the_way', lang, { ...msgVars, courier, eta: j.eta_at ? fmtEta(j.eta_at, lang, s.timezone) : '', link: trackUrl(j.track_token) }, s.messages)
+    const r = await sendWhatsApp({ userId: j.user_id, phone: j.customer_phone, text, instanceId: s.instance_id || j.instance_id, contactId: j.contact_id, sentBy,
+      messageKind: { kind: 'delivery_on_the_way', params: [msgVars.name, `#${msgVars.number}`, courier || (await storeName(db, j.user_id)), trackUrl(j.track_token)] } })
     await logEvent(db, j, 'message', { to: 'on_the_way', actorKind: 'system', details: { ok: r.ok, error: r.error || null } })
   }
   if (j.status === 'failed') {
     if (s.notify_failed && j.customer_phone && input.notify !== false) {
       const reason = REASON_TEXT[(j.failure_reason as FailureReason) || 'other']?.[lang] || ''
-      const r = await sendWhatsApp({ userId: j.user_id, phone: j.customer_phone, text: render('failed', lang, { ...msgVars, reason }, s.messages), instanceId: s.instance_id || j.instance_id, contactId: j.contact_id, sentBy })
+      const r = await sendWhatsApp({ userId: j.user_id, phone: j.customer_phone, text: render('failed', lang, { ...msgVars, reason }, s.messages), instanceId: s.instance_id || j.instance_id, contactId: j.contact_id, sentBy,
+        messageKind: { kind: 'delivery_failed', params: [msgVars.name, `#${msgVars.number}`, reason] } })
       await logEvent(db, j, 'message', { to: 'failed', actorKind: 'system', details: { ok: r.ok, error: r.error || null } })
     }
     if (actor.kind === 'courier') await alertTeam(db, j)
@@ -572,55 +608,94 @@ async function afterStatus(db: DB, j: Row, from: JobStatus, s: Settings, actor: 
   void from
 }
 
+const FOLLOWED = ['customer_name', 'customer_phone', 'language', 'address_text', 'city', 'lat', 'lng', 'currency', 'cod_amount'] as const
+const ADDRESS = ['address_text', 'city', 'lat', 'lng']
+
 /**
- * The order behind open delivery jobs was cancelled (commerce or COD; crm/gaps):
- * cancel each job, log it on the job, tell the courier (bell for a courier with
- * a team login, WhatsApp to the courier's phone otherwise). Never throws;
- * accounts without delivery (or before its migration) are left alone.
+ * The order changed (status, payment, address, total): its delivery follows
+ * until it is delivered, and the courier is told. Accounts without delivery
+ * (or before its migration) are left alone.
  */
-export async function cancelJobsForOrder(ownerId: string, kind: 'commerce' | 'cod', orderId: string, opts: { actorId?: string | null; reason?: string | null } = {}): Promise<number> {
-  let cancelled = 0
-  try {
-    const db = supabaseAdmin()
-    const col = kind === 'commerce' ? 'commerce_order_id' : 'cod_order_id'
-    const { data, error } = await db.from('delivery_jobs').select('*').eq('user_id', ownerId).eq(col, orderId).in('status', CANCEL_ON_ORDER_CANCEL)
-    if (error) { if (!isMissingDbObject(error)) console.error('[delivery] order-cancel lookup:', error.message); return 0 }
-    for (const job of (data || []) as Row[]) {
-      const now = new Date().toISOString()
-      const patch: Row = { status: 'cancelled', updated_at: now }
-      const ts = STATUS_TS.cancelled
-      if (ts) patch[ts] = now
-      const { data: upd } = await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', ownerId).eq('status', job.status).select('*').maybeSingle()
-      if (!upd) continue
-      cancelled++
-      const j = upd as Row
-      await logEvent(db, j, 'status', { from: job.status, to: 'cancelled', actorKind: 'system', actorId: opts.actorId || null, details: { reason: 'order_cancelled', order_kind: kind, note: opts.reason ? String(opts.reason).slice(0, 300) : null } })
-      if (courierShouldHear(job)) await tellCourierCancelled(db, j, job.courier_id)
-    }
-  } catch (e) {
-    console.error('[delivery] order-cancel failed:', (e as Error)?.message)
-  }
-  return cancelled
+export async function followOrder(ownerId: string, kind: OrderRef['kind'], orderId: string): Promise<void> {
+  const db = supabaseAdmin()
+  const r = await db.from('delivery_jobs').select('*').eq('user_id', ownerId).eq(kind === 'commerce' ? 'commerce_order_id' : 'cod_order_id', orderId).in('status', CANCEL_ON_ORDER_CANCEL)
+  if (r.error && isMissingDbObject(r.error)) return
+  await followOrders(db, (check(r) || []) as Row[], { tell: true })
 }
 
-async function tellCourierCancelled(db: DB, j: Row, courierId: string) {
+/** Brings deliveries of one account in line with their orders. Returns them as they are now, without the cancelled ones. */
+async function followOrders(db: DB, jobs: Row[], opts: { tell?: boolean } = {}): Promise<Row[]> {
+  const open = jobs.filter(j => cancelsWithOrder(j.status))
+  if (!open.length) return jobs
+  const ownerId = open[0].user_id
+  const load = async (table: string, ids: string[]) => (ids.length ? check(await db.from(table).select('*').eq('user_id', ownerId).in('id', ids)) || [] : []) as Row[]
+  const [commerce, cod] = await Promise.all([
+    load('commerce_orders', open.map(j => j.commerce_order_id).filter(Boolean)), load('crm_orders', open.map(j => j.cod_order_id).filter(Boolean)),
+  ])
+  const orders = new Map([...commerce, ...cod].map(o => [String(o.id), o]))
+  let zones: ZoneLike[] | null = null
+  const out: Row[] = []
+  for (const job of jobs) {
+    const order = cancelsWithOrder(job.status) ? orders.get(String(job.commerce_order_id || job.cod_order_id)) : null
+    if (!order) { out.push(job); continue }
+    if (order.status === 'cancelled' || (order.status === 'returned' && job.status !== 'failed')) {
+      if (!(await cancelWithOrder(db, job))) out.push(job)
+      continue
+    }
+    const copy = orderCopy(job.order_kind, order, [])
+    const same = (k: string) => (k === 'cod_amount' ? num(job[k]) === num(copy[k]) : (job[k] ?? null) === (copy[k] ?? null))
+    const changed: string[] = FOLLOWED.filter(k => !same(k))
+    if (!changed.length) { out.push(job); continue }
+    const moved = changed.some(k => ADDRESS.includes(k))
+    const patch: Row = { ...Object.fromEntries(changed.map(k => [k, copy[k] ?? null])), updated_at: new Date().toISOString() }
+    if (moved) patch.delivery_zone_id = orderCopy(job.order_kind, order, (zones ||= await loadZones(db, ownerId))).delivery_zone_id
+    const now = check(await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', ownerId).eq('status', job.status).select('*').maybeSingle()) as Row | null
+    if (!now) { out.push(job); continue }
+    out.push(now)
+    const paid = changed.includes('cod_amount')
+    if (!moved && !paid) continue
+    await logEvent(db, now, 'order_changed', { actorKind: 'system', details: { address: moved, ...(paid ? { from: num(job.cod_amount), amount: num(now.cod_amount), currency: now.currency } : {}) } })
+    if (opts.tell && courierShouldHear(now)) await tellCourier(db, now, 'changed')
+  }
+  return out
+}
+
+/** The order was cancelled: so is its delivery. False when the delivery changed in the meantime. */
+async function cancelWithOrder(db: DB, job: Row): Promise<boolean> {
+  const now = new Date().toISOString()
+  const j = check(await db.from('delivery_jobs').update({ status: 'cancelled', cancelled_at: now, updated_at: now }).eq('id', job.id).eq('user_id', job.user_id).eq('status', job.status).select('*').maybeSingle()) as Row | null
+  if (!j) return false
+  await logEvent(db, j, 'status', { from: job.status, to: 'cancelled', actorKind: 'system', details: { reason: 'order_cancelled' } })
+  if (courierShouldHear(job)) await tellCourier(db, j, 'cancelled')
+  return true
+}
+
+/** The order of a stop on the route changed: bell for a courier with a team login, WhatsApp to their phone otherwise. */
+async function tellCourier(db: DB, j: Row, what: 'cancelled' | 'changed') {
   try {
-    const c = (check(await db.from('delivery_couriers').select('id, name, phone, language, member_user_id, is_active').eq('id', courierId).eq('user_id', j.user_id).maybeSingle()) || null) as Row | null
+    const c = check(await db.from('delivery_couriers').select('id, name, phone, language, member_user_id, is_active').eq('id', j.courier_id).eq('user_id', j.user_id).maybeSingle()) as Row | null
     if (!c) return
     const number = String(j.order_ref || '')
     if (c.member_user_id) {
-      await insertCodedNotification({ userId: c.member_user_id, type: 'warning', code: 'delivery_cancelled', params: { number }, title: `Delivery #${number} cancelled`, body: 'The order was cancelled, so the stop was removed from your route.', link: '/dashboard/delivery' })
+      if (what === 'cancelled') await insertCodedNotification({ userId: c.member_user_id, type: 'warning', code: 'delivery_cancelled', params: { number }, title: `Delivery #${number} cancelled`, body: 'The order was cancelled, so the stop was removed from your route.', link: '/dashboard/delivery' })
+      else await insertCodedNotification({ userId: c.member_user_id, type: 'warning', code: 'delivery_changed', params: { number }, title: `Delivery #${number} changed`, body: 'The address or the amount to collect changed. Open the stop before you deliver it.', link: '/dashboard/delivery' })
       await logEvent(db, j, 'courier_notified', { actorKind: 'system', details: { via: 'bell', courier_id: c.id } })
       return
     }
     if (c.is_active && c.phone) {
       const settings = await getSettings(db, j.user_id)
-      const text = render('courier_cancelled', langOf(c.language), { number, customer: j.customer_name || '' })
-      const r = await sendWhatsApp({ userId: j.user_id, phone: c.phone, text, instanceId: settings.instance_id || j.instance_id })
+      const lang = langOf(c.language)
+      const customer = String(j.customer_name || '')
+      const address = [j.address_text, j.city].filter(Boolean).join(', ') || navigationUrl(j) || '-'
+      const amount = formatMoney(num(j.cod_amount), j.currency, lang)
+      const r = await sendWhatsApp({
+        userId: j.user_id, phone: c.phone, instanceId: settings.instance_id || j.instance_id, text: render(`courier_${what}`, lang, { number, customer, address, amount }),
+        messageKind: what === 'cancelled' ? { kind: 'delivery_courier_cancelled', params: [c.name || '', `#${number}`, customer] } : { kind: 'delivery_courier_changed', params: [c.name || '', `#${number}`, address, amount] },
+      })
       await logEvent(db, j, 'courier_notified', { actorKind: 'system', details: { via: 'whatsapp', courier_id: c.id, ok: r.ok, error: r.error || null } })
     }
   } catch (e) {
-    console.error('[delivery] courier cancel notice:', (e as Error)?.message)
+    console.error('[delivery] courier notice:', (e as Error)?.message)
   }
 }
 
@@ -662,17 +737,19 @@ export async function reassign(db: DB, job: Row, p: { courierId: string | null; 
   }
   const now = new Date().toISOString()
   const patch: Row = { updated_at: now }
-  if (p.routeDate) patch.route_date = p.routeDate
+  // A failed delivery of an earlier day is tried again today.
+  const date = p.routeDate || (job.status === 'failed' && p.courierId ? dayKey(Date.now(), (await getSettings(db, job.user_id)).timezone) : job.route_date)
+  if (date !== job.route_date) patch.route_date = date
   if (p.courierId) {
     const c = check(await db.from('delivery_couriers').select('id').eq('id', p.courierId).eq('user_id', job.user_id).eq('is_active', true).maybeSingle())
     if (!c) throw new DeliveryError('courier_not_found', 'Courier not found or inactive', 404)
-    const date = p.routeDate || job.route_date
     const last = check(await db.from('delivery_jobs').select('sequence').eq('courier_id', p.courierId).eq('route_date', date).order('sequence', { ascending: false }).limit(1)) as Row[] | null
     Object.assign(patch, { courier_id: p.courierId, status: 'assigned', assigned_at: now, sequence: (last?.[0]?.sequence ?? 0) + 1, failure_reason: null, failure_note: null })
   } else {
     Object.assign(patch, { courier_id: null, status: 'unassigned', assigned_at: null })
   }
-  const r = check(await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', job.user_id).eq('status', job.status).select('*').maybeSingle()) as Row | null
+  const { data: r, error } = await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', job.user_id).eq('status', job.status).select('*').maybeSingle()
+  if (error) throw takenOr(error)
   if (!r) throw new DeliveryError('conflict', 'The delivery changed meanwhile, reload it', 409)
   await logEvent(db, r, 'assign', { from: job.status, to: r.status, actorId, details: { courier_id: p.courierId, from_courier_id: job.courier_id || null, route_date: r.route_date } })
   if (p.courierId && p.courierId !== job.courier_id) await notifyCouriers(db, job.user_id, [r])
@@ -710,7 +787,8 @@ export async function sendOtp(db: DB, job: Row, actor: Actor) {
   const code = newOtp()
   const s = await getSettings(db, job.user_id)
   const lang = langOf(job.language)
-  const r = await sendWhatsApp({ userId: job.user_id, phone: job.customer_phone, text: render('otp', lang, { number: job.order_ref || '', code }, s.messages), instanceId: s.instance_id || job.instance_id, contactId: job.contact_id, sentBy: actor.kind === 'staff' && actor.id ? actor.id : undefined })
+  const r = await sendWhatsApp({ userId: job.user_id, phone: job.customer_phone, text: render('otp', lang, { number: job.order_ref || '', code }, s.messages), instanceId: s.instance_id || job.instance_id, contactId: job.contact_id, sentBy: actor.kind === 'staff' && actor.id ? actor.id : undefined,
+    messageKind: { kind: 'delivery_code', params: [code] } })
   if (!r.ok) throw new DeliveryError('otp_send_failed', 'The code could not be sent on WhatsApp', 502, { reason: r.error || null })
   check(await db.from('delivery_jobs').update({ otp_hash: otpHash(job.id, code), otp_sent_at: new Date().toISOString(), otp_attempts: 0, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', job.user_id))
   await logEvent(db, job, 'otp_sent', { actorKind: actor.kind, actorId: actor.courierId || actor.id })
@@ -787,7 +865,7 @@ export async function courierRoute(db: DB, courier: Row, date: string) {
     db.from('delivery_jobs').select('*').eq('courier_id', courier.id).eq('user_id', courier.user_id).eq('route_date', date).neq('status', 'cancelled').order('sequence'),
     db.from('delivery_jobs').select('*').eq('courier_id', courier.id).eq('user_id', courier.user_id).lt('route_date', date).in('status', ACTIVE_STATUSES).order('route_date').order('sequence').limit(50),
   ])
-  const jobs = [...((check(carried) || []) as Row[]), ...((check(today) || []) as Row[])]
+  const jobs = await followOrders(db, [...((check(carried) || []) as Row[]), ...((check(today) || []) as Row[])])
   const s = await getSettings(db, courier.user_id)
   const store = await storeName(db, courier.user_id)
   return {
@@ -802,7 +880,11 @@ export async function courierRoute(db: DB, courier: Row, date: string) {
 /** Courier action on one of their jobs (secret link or app). */
 export async function courierAction(db: DB, courier: Row, jobId: string, b: Row) {
   if (!isUuid(jobId)) throw new DeliveryError('not_found', 'Delivery not found', 404)
-  const job = check(await db.from('delivery_jobs').select('*').eq('id', jobId).eq('user_id', courier.user_id).eq('courier_id', courier.id).maybeSingle()) as Row | null
+  let job = check(await db.from('delivery_jobs').select('*').eq('id', jobId).eq('user_id', courier.user_id).eq('courier_id', courier.id).maybeSingle()) as Row | null
+  if (job && b.action === 'status') {
+    job = (await followOrders(db, [job]))[0]
+    if (!job) throw new DeliveryError('conflict', 'The order was cancelled', 409)
+  }
   if (!job) throw new DeliveryError('not_found', 'Delivery not found', 404)
   const actor: Actor = { kind: 'courier', id: courier.member_user_id || null, courierId: courier.id }
   const lat = typeof b.lat === 'number' ? b.lat : null
@@ -872,20 +954,43 @@ export async function settle(ctx: Ctx, courierId: string, date: string, received
 
 // ── Dashboard board ───────────────────────────────────────────────────────────
 
+/** Failed deliveries of earlier days whose order still waits: nobody planned them again. */
+async function earlierFailed(db: DB, ownerId: string, date: string): Promise<Row[]> {
+  const failed = (check(await db.from('delivery_jobs').select('*').eq('user_id', ownerId).eq('status', 'failed').lt('route_date', date).order('route_date', { ascending: false }).limit(200)) || []) as Row[]
+  const out: Row[] = []
+  for (const kind of ['commerce', 'cod'] as const) {
+    const id = (j: Row) => String(j.commerce_order_id || j.cod_order_id)
+    const mine = failed.filter(j => j.order_kind === kind)
+    if (!mine.length) continue
+    const ids = [...new Set(mine.map(id))]
+    const [planned, waiting] = await Promise.all([
+      openJobOrderIds(db, ownerId, kind, ids),
+      db.from(kind === 'commerce' ? 'commerce_orders' : 'crm_orders').select('id').eq('user_id', ownerId).in('id', ids).in('status', kind === 'commerce' ? COMMERCE_READY : COD_READY),
+    ])
+    const open = new Set(((check(waiting) || []) as Row[]).map(o => String(o.id)))
+    const seen = new Set<string>()
+    for (const j of mine) if (open.has(id(j)) && !planned.has(id(j)) && !seen.has(id(j))) { seen.add(id(j)); out.push(j) }
+  }
+  return out
+}
+
 export async function board(db: DB, ownerId: string, date: string, access: RecordAccess) {
-  const [jobs, couriers] = await Promise.all([
+  const [jobs, couriers, failed] = await Promise.all([
     db.from('delivery_jobs').select('*').eq('user_id', ownerId).or(`route_date.eq.${date},and(route_date.lt.${date},status.in.(unassigned,assigned,picked_up,on_the_way))`).order('sequence').limit(1000),
     db.from('delivery_couriers').select('*').eq('user_id', ownerId).order('name'),
+    earlierFailed(db, ownerId, date),
   ])
-  const list = (await jobsInAccess(access, (check(jobs) || []) as Row[])).map(j => jobOut(j, { carried: j.route_date < date }))
+  const list = (await jobsInAccess(access, [...(check(jobs) || []) as Row[], ...failed])).map(j => jobOut(j, { carried: j.route_date < date }))
   const cs = ((check(couriers) || []) as Row[]).map(courierOut)
-  const count = (st: string) => list.filter(j => j.status === st).length
+  // Failed deliveries of earlier days are listed to be planned again, not counted in this day.
+  const day = list.filter(j => j.status !== 'failed' || j.route_date === date)
+  const count = (st: string) => day.filter(j => j.status === st).length
   return {
     date, jobs: list, couriers: cs,
     stats: {
-      total: list.filter(j => j.status !== 'cancelled').length, unassigned: count('unassigned'), assigned: count('assigned'),
+      total: day.filter(j => j.status !== 'cancelled').length, unassigned: count('unassigned'), assigned: count('assigned'),
       out: count('picked_up') + count('on_the_way'), delivered: count('delivered'), failed: count('failed'),
-      cash: cashSummary(list.map(j => ({ status: j.status, cod_amount: j.cod_amount, cash_collected: j.cash_collected, settlement_id: j.settlement_id, currency: j.currency }))),
+      cash: cashSummary(day.map(j => ({ status: j.status, cod_amount: j.cod_amount, cash_collected: j.cash_collected, settlement_id: j.settlement_id, currency: j.currency }))),
     },
   }
 }

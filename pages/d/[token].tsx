@@ -49,6 +49,8 @@ function StopCard({ stop, n, proof, call, onChanged, onError }: {
   const [note, setNote] = useState('')
   const [info, setInfo] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  // The order was paid or changed while the page was open.
+  useEffect(() => { setCash(stop.cod_amount ? String(stop.cod_amount) : '') }, [stop.cod_amount])
   const open = ['assigned', 'picked_up', 'on_the_way'].includes(stop.status)
   const pos = () => new Promise<{ lat?: number; lng?: number }>(res => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return res({})

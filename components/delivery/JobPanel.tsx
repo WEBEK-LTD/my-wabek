@@ -10,6 +10,7 @@ import {
 import { Badge, Button, Card, ConfirmDialog, Field, Input, Modal, Select, Skeleton, Switch, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
+import { sendErrorText } from '@/lib/send-error-text'
 import messages from '@/locales/dashboard/delivery/board'
 import common from '@/locales/dashboard/delivery/common'
 import { FAILURE_REASONS, StatusBadge, useDeliveryError, useMoney, type Courier, type Job, type JobStatus } from './shared'
@@ -38,7 +39,7 @@ export function JobPanel({ jobId, couriers, proofRules, canEdit, onClose }: {
   jobId: string | null; couriers: Courier[]; proofRules: { require_photo: boolean; require_signature: boolean; require_otp: boolean }
   canEdit: boolean; onClose: () => void
 }) {
-  const { t, fmtDateTime } = useT(messages)
+  const { t, lang, fmtDateTime } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const errText = useDeliveryError()
@@ -51,14 +52,16 @@ export function JobPanel({ jobId, couriers, proofRules, canEdit, onClose }: {
   const [note, setNote] = useState('')
   const [notify, setNotify] = useState(true)
   const [cancelOpen, setCancelOpen] = useState(false)
+  const [noCodeOpen, setNoCodeOpen] = useState(false)
+  const [noCode, setNoCode] = useState('')
   const [cash, setCash] = useState('')
   const [code, setCode] = useState('')
   const [sig, setSig] = useState<Strokes>([])
   const [sigOpen, setSigOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { setFailOpen(false); setNote(''); setCode(''); setSig([]); setSigOpen(false); setNotify(true) }, [jobId])
-  useEffect(() => { if (job) setCash(job.cash_collected === null ? (job.cod_amount ? String(job.cod_amount) : '') : String(job.cash_collected)) }, [job?.id, job?.cash_collected]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setFailOpen(false); setNote(''); setNoCodeOpen(false); setNoCode(''); setCode(''); setSig([]); setSigOpen(false); setNotify(true) }, [jobId])
+  useEffect(() => { if (job) setCash(job.cash_collected === null ? (job.cod_amount ? String(job.cod_amount) : '') : String(job.cash_collected)) }, [job?.id, job?.cash_collected, job?.cod_amount]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = (data: { job: Job }) => { qc.setQueryData(key, data); qc.invalidateQueries('delivery-board'); qc.invalidateQueries('delivery-assignable') }
   const onErr = (e: unknown) => { toast.error(errText(e)); if ((e as { response?: { data?: { code?: string } } })?.response?.data?.code === 'conflict') q.refetch() }
@@ -68,13 +71,22 @@ export function JobPanel({ jobId, couriers, proofRules, canEdit, onClose }: {
   const move = (to: JobStatus) => {
     if (to === 'failed') { setFailOpen(true); return }
     if (to === 'cancelled') { setCancelOpen(true); return }
+    if (to === 'delivered' && proofRules.require_otp && !job?.otp_verified_at) { setNoCodeOpen(true); return }
     patch.mutate({ status: to })
   }
   const actorLabel = (k: string) => (k === 'courier' ? t('by_courier') : k === 'system' ? t('by_system') : '')
   const evText = (e: NonNullable<Job['events']>[number]) => {
-    if (e.type === 'status') return t('ev_status', { to: tc(`st_${e.to_status as JobStatus}`) })
+    if (e.type === 'status') {
+      const more = e.details?.reason === 'order_cancelled' ? t('ev_order_cancelled') : e.details?.without_code ? t('ev_without_code', { note: String(e.details.without_code) }) : ''
+      return `${t('ev_status', { to: tc(`st_${e.to_status as JobStatus}`) })}${more ? ` (${more})` : ''}`
+    }
+    if (e.type === 'order_changed') {
+      return [e.details?.address && t('ev_order_address'), e.details?.amount !== undefined && t('ev_order_cash', { amount: money(Number(e.details.amount), String(e.details.currency || job?.currency || '')) })].filter(Boolean).join(' · ')
+    }
+    const sendError = e.details?.error ? `: ${sendErrorText(e.details.error, lang)}` : ''
+    if (e.type === 'courier_notified') return e.details?.ok === false ? `${t('ev_courier_not_told')}${sendError}` : t('ev_courier_told')
     if (e.type === 'assign') { const c = couriers.find(x => x.id === (e.details?.courier_id as string)); return c ? `${t('ev_assign')} · ${c.name}` : tc(`st_${(e.to_status || 'unassigned') as JobStatus}`) }
-    if (e.type === 'message') return e.details?.ok ? t('ev_message') : t('ev_message_failed')
+    if (e.type === 'message') return e.details?.ok ? t('ev_message') : `${t('ev_message_failed')}${sendError}`
     if (e.type === 'otp_sent') return t('ev_otp_sent')
     if (e.type === 'otp_failed') return t('ev_otp_failed')
     if (e.type === 'proof') return t('ev_proof', { kind: tc(`proof_${String(e.details?.kind || 'photo')}` as 'proof_photo') })
@@ -144,6 +156,16 @@ export function JobPanel({ jobId, couriers, proofRules, canEdit, onClose }: {
                   <div className="flex justify-end gap-2">
                     <Button size="sm" variant="ghost" onClick={() => setFailOpen(false)}>{tc('cancel')}</Button>
                     <Button size="sm" variant="danger" loading={patch.isLoading} onClick={() => patch.mutate({ status: 'failed', reason, note, notify }, { onSuccess: () => setFailOpen(false) })}>{t('confirm_fail')}</Button>
+                  </div>
+                </Card>
+              )}
+              {noCodeOpen && (
+                <Card padding="sm" className="flex flex-col gap-3">
+                  <p className="text-sm font-semibold text-ink">{t('no_code_title')}</p>
+                  <Field label={t('no_code_why')} hint={t('no_code_hint')}><Textarea rows={2} value={noCode} onChange={e => setNoCode(e.target.value)} maxLength={500} /></Field>
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setNoCodeOpen(false)}>{tc('cancel')}</Button>
+                    <Button size="sm" disabled={!noCode.trim()} loading={patch.isLoading} onClick={() => patch.mutate({ status: 'delivered', without_code: noCode.trim() }, { onSuccess: () => setNoCodeOpen(false) })}>{t('no_code_confirm')}</Button>
                   </div>
                 </Card>
               )}

@@ -22,7 +22,7 @@ const CODES = [
   'crm_no_reply_escalated', 'crm_lead_assigned', 'crm_automation_notify', 'team_chat_mention', 'team_chat_dm',
   'delivery_assigned', 'delivery_failed', 'field_challenge_started', 'field_challenge_lead', 'field_challenge_ended',
   'field_reward_pending', 'field_reward_approved', 'field_reward_rejected', 'vv_voice_usage', 'vv_video_usage',
-  'ticket_customer_reply', 'delivery_cancelled', 'migration_request_new', 'support_access', 'cod_order_decide',
+  'ticket_customer_reply', 'delivery_cancelled', 'delivery_changed', 'migration_request_new', 'support_access', 'cod_order_decide',
   'campaign_number_down', 'campaign_late', 'campaign_incomplete', 'campaign_interrupted',
   'connector_refused', 'number_connected', 'number_disconnected', 'number_restored', 'number_not_active',
   'reseller_earning_reversed', 'reseller_earning_restored', 'reseller_campaign_stopped'] as const

@@ -337,6 +337,9 @@ export async function applyOrderAction(db: DB, order: Row, t: OrderTransition, c
   if (!updated) return null
   await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: t, actorType: ctx.actorType, actorId: ctx.actorId, detail: { from: order.status, to: updated.status, reply: ctx.replyText || null, date: ctx.date || null, reason: ctx.reason || null } })
 
+  // The courier's stop follows its order (cancelled, paid).
+  try { await (await import('@/lib/delivery/server')).followOrder(String(order.user_id), 'cod', String(order.id)) } catch (e) { console.error('[cod] delivery:', (e as Error)?.message) }
+
   if (ctx.notifyCustomer) {
     if (t === 'confirm') await replyToCustomer(db, updated, ctx.settings, 'ack_confirmed')
     if (t === 'cancel') await replyToCustomer(db, updated, ctx.settings, 'ack_cancelled')

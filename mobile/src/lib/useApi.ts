@@ -77,6 +77,11 @@ export function useErrorText() {
     if (e.code === 'pairing_failed') return t('err_pairing')
     if (e.code === 'WA_WEB_NOT_CONFIGURED') return t('err_server_not_ready')
     if (e.code === 'wrong_password') return t('err_wrong_password')
+    // Proof of delivery (app/courier/[id].tsx)
+    if (e.code === 'otp_send_failed') return t('courier_code_failed')
+    if (e.code === 'otp_wrong') return t('courier_code_wrong')
+    if (e.code === 'otp_expired' || e.code === 'otp_locked') return t('courier_code_old')
+    if (e.code === 'proof_missing') return t('courier_proof_missing')
     // Server messages are English: show them as-is in English only.
     return lang === 'en' && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : t('error_generic')
   }
