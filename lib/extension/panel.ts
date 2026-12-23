@@ -100,9 +100,8 @@ export async function repliesFor(ctx: ExtCtx): Promise<ReplyItem[]> {
       .filter(i => (i.instance_type || i.type) === 'cloud_api' && i.waba_id && i.access_token)
     const out: ReplyItem[] = []
     const seen = new Set<string>()
-    for (const n of nums.slice(0, 2)) {
-      const r = await getMessageTemplates(n.waba_id, n.access_token)
-      for (const t of (r?.data || []) as Row[]) {
+    for (const r of await Promise.all(nums.slice(0, 2).map(n => getMessageTemplates(n.waba_id, n.access_token)))) {
+      for (const t of r.data as Row[]) {
         if (t.status !== 'APPROVED') continue
         const body = ((t.components || []) as Row[]).find(c => c.type === 'BODY')?.text
         const key = `${t.name}:${t.language}`
@@ -111,7 +110,7 @@ export async function repliesFor(ctx: ExtCtx): Promise<ReplyItem[]> {
         out.push({ id: key, kind: 'template', title: String(t.name), text: String(body), language: t.language || null })
       }
     }
-    return out.slice(0, 100)
+    return out
   }, [] as ReplyItem[])
   return [...quick, ...templates]
 }

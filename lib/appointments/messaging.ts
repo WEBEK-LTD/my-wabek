@@ -5,13 +5,15 @@
 // opt-out / blocked contacts):
 //   WhatsApp Web → plain text (numbered menus)
 //   Cloud API    → text / interactive list inside the 24 h window; outside it
-//                  only the approved template set in settings (wa_template_name,
-//                  body {{1}} name, {{2}} service, {{3}} date+time) can be sent.
+//                  only an approved template can be sent: the one set in
+//                  settings (wa_template_name, body {{1}} name, {{2}} service,
+//                  {{3}} date+time) or the account's template of `messageKind`.
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, isInWindow } from '@/lib/wa-smart-send'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { insertMessage } from '@/lib/message-insert'
+import type { KindMessage } from '@/lib/wa-message-kinds'
 import { appBaseUrl } from '@/lib/email'
 import { WA_TEXT, type WaKey } from '@/locales/dashboard/appointments/whatsapp'
 
@@ -79,11 +81,12 @@ export interface SendResult { ok: boolean; error?: string; messageId?: string | 
 
 /**
  * Sends `text` to a customer. `template` = values for the account's
- * out-of-window template (Cloud API only).
+ * out-of-window template, `messageKind` = the same for a message that has its
+ * own template (both Cloud API only).
  */
 export async function sendCustomerText(p: {
   db: DB; userId: string; instance: Instance | null; phone: string; text: string; contactId?: string | null
-  template?: { name?: string | null; lang?: string | null; params: string[] }
+  template?: { name?: string | null; lang?: string | null; params: string[] }; messageKind?: KindMessage
 }): Promise<SendResult> {
   const inst = p.instance
   if (!inst) return { ok: false, error: 'no_instance' }
@@ -97,11 +100,11 @@ export async function sendCustomerText(p: {
     const tpl = p.template?.name ? p.template : null
     const r = await smartSend({
       userId: p.userId, instanceId: inst.id, phoneNumberId: String(inst.phone_number_id || ''), accessToken: String(inst.access_token || ''),
-      to, text: p.text, contactId: p.contactId, source: 'automation', extraMeta: { source: 'appointments' },
+      to, text: p.text, contactId: p.contactId, source: 'automation', extraMeta: { source: 'appointments' }, messageKind: p.messageKind,
       ...(tpl ? {
         templateNameOverride: tpl.name as string,
         templateLanguage: tpl.lang || 'en',
-        templateComponents: [{ type: 'body', parameters: tpl.params.map(v => ({ type: 'text', text: (v || '-').slice(0, 1000) })) }],
+        templateComponents: [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }],
       } : {}),
     })
     return { ok: !r.error, error: r.error, messageId: r.messageId }
@@ -173,9 +176,12 @@ export async function sendCustomerMenu(p: {
 
 /** An image (e.g. a ticket QR) with a caption; falls back to the caption text. */
 export async function sendCustomerImage(p: {
-  db: DB; userId: string; instance: Instance | null; phone: string; imageUrl: string; caption: string; contactId?: string | null
+  db: DB; userId: string; instance: Instance | null; phone: string; imageUrl: string; caption: string; contactId?: string | null; messageKind?: KindMessage
 }): Promise<SendResult> {
   if (!p.instance) return { ok: false, error: 'no_instance' }
+  const text = { db: p.db, userId: p.userId, instance: p.instance, phone: p.phone, text: p.caption, contactId: p.contactId, messageKind: p.messageKind }
+  // Outside the window an official number cannot send the image, only the account's template.
+  if (p.messageKind && resolveProvider(p.instance) === 'cloud_api' && !(await isInWindow(p.userId, p.phone, p.instance.id))) return sendCustomerText(text)
   try {
     const r = await smartSendMedia({
       userId: p.userId, instance: p.instance as Parameters<typeof smartSendMedia>[0]['instance'], to: p.phone, mediaUrl: p.imageUrl,
@@ -185,5 +191,5 @@ export async function sendCustomerImage(p: {
   } catch (e) {
     console.error('[appointments] image send failed:', (e as Error)?.message)
   }
-  return sendCustomerText({ db: p.db, userId: p.userId, instance: p.instance, phone: p.phone, text: p.caption, contactId: p.contactId })
+  return sendCustomerText(text)
 }

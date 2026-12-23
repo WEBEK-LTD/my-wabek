@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireExtension, sendError } from '@/lib/extension/server'
 import { repliesFor } from '@/lib/extension/panel'
 
+export const config = { maxDuration: 26 }
+
 /**
  * GET /api/extension/replies — quick replies + approved template texts.
  * The extension only puts the text into WhatsApp Web's message box; the

@@ -82,6 +82,41 @@ export async function sendTextMessage({
   }
 }
 
+/**
+ * A text value for a template variable. Meta refuses line breaks, tabs, more
+ * than four spaces in a row and empty values: lines are joined with " - " (a
+ * space after punctuation), an empty value becomes "-", a text over `max`
+ * characters ends at a word.
+ */
+export function cleanTemplateText(value: unknown, max = 1024): string {
+  let out = ''
+  for (const raw of String(value ?? '').split(/[\r\n\u2028\u2029]+/)) {
+    const line = raw.replace(/\t+/g, ' ').replace(/ {5,}/g, ' ').trim()
+    if (line) out += out ? `${/[.,:;!?…،؛؟]$/.test(out) ? ' ' : ' - '}${line.replace(/^[-•*]\s+/, '')}` : line
+  }
+  if (out.length > max) {
+    const cut = out.slice(0, max - 1)
+    const space = cut.lastIndexOf(' ')
+    out = `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\uD800-\uDBFF]$/, '')}…`
+  }
+  return out || '-'
+}
+
+// Meta's limits for one text value; a button's value is part of a link or a code and is never reworded.
+const TEMPLATE_TEXT_MAX: Record<string, number> = { header: 60, body: 1024 }
+
+/** Every text value of a template in a form Meta accepts. Media, currency, date, payload and coupon values stay as they are. */
+function cleanTemplateComponents(components: unknown[]): unknown[] {
+  return (components as { type?: string; parameters?: { type?: string; text?: unknown }[] }[]).map(c => {
+    if (!Array.isArray(c?.parameters)) return c
+    const max = TEMPLATE_TEXT_MAX[String(c.type).toLowerCase()]
+    return {
+      ...c,
+      parameters: c.parameters.map(p => (p?.type !== 'text' ? p : { ...p, text: max ? cleanTemplateText(p.text, max) : String(p.text ?? '').replace(/[\r\n\t]+/g, '') })),
+    }
+  })
+}
+
 export async function sendTemplateMessage({
   phoneNumberId,
   accessToken,
@@ -98,7 +133,7 @@ export async function sendTemplateMessage({
     template: {
       name: templateName,
       language: { code: languageCode },
-      components,
+      components: cleanTemplateComponents(components),
     },
   })
   return data
@@ -208,13 +243,27 @@ export async function getBusinessProfile(
   return data
 }
 
+/**
+ * The templates of a WhatsApp Business Account: every page of Meta's list, up
+ * to 2,000 or 15 seconds (then `complete` is false). `name` narrows it down to
+ * the templates with that name.
+ */
 export async function getMessageTemplates(
   wabaId: string,
-  accessToken: string
-): Promise<{ data: unknown[] }> {
+  accessToken: string,
+  name?: string
+): Promise<{ data: unknown[]; complete: boolean }> {
   const client = waAxios(accessToken)
-  const { data } = await client.get(`/${wabaId}/message_templates`)
-  return data
+  const all: unknown[] = []
+  const end = Date.now() + 15_000
+  let after: string | undefined
+  for (let page = 0; page < 20 && Date.now() < end; page++) {
+    const { data } = await client.get(`/${wabaId}/message_templates`, { params: { limit: 100, name, after }, timeout: 10_000 })
+    all.push(...(data?.data || []))
+    after = data?.paging?.next ? data.paging.cursors?.after : undefined
+    if (!after) return { data: all, complete: true }
+  }
+  return { data: all, complete: false }
 }
 
 /** Platform keys (dashboard /admin/platform-keys, else env) — loaded lazily, server only. */

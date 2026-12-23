@@ -54,12 +54,15 @@ const META_CODES: Record<string, FailureReason> = {
 // WABEK / gateway / bridge codes (case-insensitive) → reason.
 const APP_CODES: Record<string, FailureReason> = {
   plan_limit: 'plan_limit', opted_out: 'opted_out', blocked: 'blocked_contact', budget_cap: 'budget_cap',
-  outside_window: 'outside_window', no_instance: 'no_instance', instance_not_connected: 'disconnected',
-  missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', invalid_request: 'validation',
+  outside_window: 'outside_window', no_template: 'outside_window', no_instance: 'no_instance', no_connected_number: 'no_instance',
+  instance_not_connected: 'disconnected', instance_not_configured: 'disconnected', not_cloud_api: 'unsupported_type',
+  missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', no_phone: 'invalid_recipient', invalid_request: 'validation',
   plan_no_api: 'api_plan', api_not_in_plan: 'api_plan', permission_denied: 'api_permission', member_forbidden: 'api_permission', api_key_permission: 'api_permission',
   rate_limited: 'rate_limited_api', too_many_requests: 'rate_limited_api', idempotency_in_progress: 'duplicate_request',
   wa_web_disconnected: 'disconnected', wa_web_unreachable: 'wa_web_unreachable', wa_web_rate_limit: 'rate_limit',
   wa_web_not_on_whatsapp: 'not_on_whatsapp', wa_web_failed: 'unknown', send_failed: 'unknown',
+  // Senders that only pass on the text of the check.
+  'recipient is blocked': 'blocked_contact', 'no connected whatsapp number': 'no_instance',
 }
 
 // Text patterns for errors that only come with a message (WhatsApp Web, older rows).

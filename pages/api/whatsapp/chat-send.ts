@@ -122,7 +122,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let body = ''
     if (instance.waba_id) {
       try {
-        const list = await getMessageTemplates(instance.waba_id, instance.access_token)
+        const list = await getMessageTemplates(instance.waba_id, instance.access_token, parsed.name)
         const found = ((list?.data || []) as any[]).find(t => t?.name === parsed.name && t?.language === parsed.language)
         if (!found || found.status !== 'APPROVED') {
           return res.status(400).json({ error: 'Template not found or not approved for this number', code: 'template_not_approved' })
