@@ -4,7 +4,7 @@ import { getClientIp } from '@/lib/middleware'
 import { loadSeoConfig } from '@/lib/seo/server'
 import { requestOrigin } from '@/lib/seo/fetch-page'
 import { parseFixSpec } from '@/lib/seo/doctor/fixes'
-import { applyFix, applySafeFixes, currentJob, loadDoctorState, previewFix, startJob, stepJob, undoFix, DOCTOR_KEYS } from '@/lib/seo/doctor/store'
+import { applyFix, applySafeFixes, currentJob, listSafeFixes, loadDoctorState, previewFix, startJob, stepJob, undoFix, DOCTOR_KEYS } from '@/lib/seo/doctor/store'
 import { supabaseAdmin } from '@/lib/supabase'
 
 /**
@@ -16,7 +16,8 @@ import { supabaseAdmin } from '@/lib/supabase'
  * POST { action: 'cancel' } stop the scan in progress
  * POST { action: 'preview', fix, ai? }    before/after of a fix (AI text for page titles/descriptions)
  * POST { action: 'apply', fix, values?, issueId?, check? }
- * POST { action: 'apply_safe' }           every safe fix of the last scan
+ * POST { action: 'preview_safe' }         what 'apply_safe' would change now
+ * POST { action: 'apply_safe' }           every safe fix of the last scan that is still needed
  * POST { action: 'undo', id, force? }
  */
 export const config = { maxDuration: 26, api: { bodyParser: { sizeLimit: '1mb' } } }
@@ -67,6 +68,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (r.plan.error) return res.status(400).json({ error: r.plan.error, code: 'fix_invalid' })
         return res.status(200).json({ entry: r.entry || null, noop: !!r.plan.noop })
       }
+      case 'preview_safe':
+        return res.status(200).json(await listSafeFixes())
       case 'apply_safe':
         return res.status(200).json(await applySafeFixes(admin.userId, ip))
       case 'undo': {

@@ -22,7 +22,7 @@ A `200` response means the message was accepted for sending, not that it was del
 
 ## Can I send images or files through the API?
 
-The current public API endpoints send text only. Attachments (media up to 16 MB, documents up to 50 MB) can be sent from the inbox.
+[`POST /api/v1/send`](/docs/api/send-message) sends WhatsApp text and templates only. For Instagram, Messenger, Telegram and email, [`POST /api/v1/channels/messages`](/docs/api/channels) also takes a file link where the channel supports it. Attachments (media up to 16 MB, documents up to 50 MB) can be sent from the inbox.
 
 ## Are Arabic templates supported?
 

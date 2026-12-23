@@ -7,17 +7,23 @@ import { Button, Card, CardHeader, Field, Input } from '@/components/ui'
 import { useApiError, useAdminT } from '../i18n'
 import { Notice, SettingRow } from '../shared'
 import { Bound, ToggleRow, asBool } from './controls'
+import { LangPills } from '../seo/ui'
+import { SEO_LANGS, type PageOverride, type SeoLang } from '@/lib/seo/config'
+import { PAGE_META } from '@/lib/seo/page-meta'
 import messages from '@/locales/admin/settings/general'
 
 type Brand = Record<string, string>
 
-export function GeneralSection({ settings, set, brand: brandIn, seo, loaded, onSeoSaved, onBrandSaved }: Bound & {
-  brand: Brand; seo: Record<string, unknown>; loaded: boolean; onSeoSaved: (next: Record<string, unknown>) => void; onBrandSaved: () => void
+export function GeneralSection({ settings, set, brand: brandIn, homePage, loaded, onSaved }: Bound & {
+  /** SEO texts the admin wrote for the home page (seo_pages['/']). */
+  brand: Brand; homePage?: PageOverride; loaded: boolean; onSaved: () => void
 }) {
-  const { t } = useAdminT(messages)
+  const { t, lang: uiLang } = useAdminT(messages)
   const apiError = useApiError()
   const b = { settings, set }
   const [brand, setBrand] = useState<Brand>({})
+  const [homeTitle, setHomeTitle] = useState<Partial<Record<SeoLang, string>>>({})
+  const [titleLang, setTitleLang] = useState<SeoLang>(uiLang as SeoLang)
   const [busy, setBusy] = useState<string | null>(null)
   // Filled once with what is stored: each field saves on its own, and the reload
   // after one of them must not take back what is typed in the others.
@@ -25,24 +31,23 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, loaded, onS
   useEffect(() => {
     if (filled.current || !loaded) return
     filled.current = true
-    setBrand({ ...brandIn, site_title: (seo?.site_title as string) || brandIn?.site_title || '' })
-  }, [brandIn, seo, loaded])
+    setBrand({ ...brandIn })
+    setHomeTitle({ ...(homePage?.title || {}) })
+  }, [brandIn, homePage, loaded])
 
   const saveBrandField = async (field: string, url: string, okMsg: string) => {
     setBusy(field)
-    try { await axios.post('/api/admin/save-brand-url', { url, field }); toast.success(okMsg); onBrandSaved() }
+    try { await axios.post('/api/admin/save-brand-url', { url, field }); toast.success(okMsg); onSaved() }
     catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setBusy(null)
   }
 
-  const saveSiteTitle = async () => {
-    setBusy('site_title')
+  const saveHomeTitle = async () => {
+    setBusy('home_title')
     try {
-      // seo_settings is replaced as a whole — send the full object, not just the title.
-      const next = { ...seo, site_title: brand.site_title || '' }
-      await axios.put('/api/admin/seo', { seo: next })
-      onSeoSaved(next)
-      toast.success(t('browserTabTitleSaved'))
+      await axios.put('/api/admin/seo', { page: { path: '/', title: Object.fromEntries(SEO_LANGS.map(l => [l, (homeTitle[l] || '').trim()])) } })
+      onSaved()
+      toast.success(t('homeTitleSaved'))
     } catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setBusy(null)
   }
@@ -60,7 +65,7 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, loaded, onS
         const r = await axios.post('/api/admin/upload-logo', { imageBase64: b64, field })
         if (r.data?.url) setBrand(f => ({ ...f, [field]: r.data.url }))
         toast.success(t('uploaded', { label }))
-        onBrandSaved()
+        onSaved()
       } catch (err) {
         toast.error(apiError(err, t('uploadFailed')))
         setBrand(f => ({ ...f, [field]: prev || '' }))
@@ -102,19 +107,20 @@ export function GeneralSection({ settings, set, brand: brandIn, seo, loaded, onS
               <Button size="md" variant="secondary" loading={busy === 'app_name'} onClick={() => saveBrandField('app_name', brand.app_name || '', t('nameSaved'))}>{t('save')}</Button>
             </div>
           </Field>
-          <Field label={t('browserTabTitle')} hint={t('leaveEmptyUseApp')}>
-            <div className="flex gap-2">
-              <Input wrapperClassName="flex-1" value={brand.site_title || ''} onChange={e => setBrand(f => ({ ...f, site_title: e.target.value }))} placeholder={t('siteTitlePlaceholder')} />
-              <Button size="md" variant="secondary" loading={busy === 'site_title'} onClick={saveSiteTitle}>{t('save')}</Button>
-            </div>
-          </Field>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-2">
           <Field label={t('supportEmail')} hint={t('supportEmailWhere')}>
             <div className="flex gap-2">
               <Input wrapperClassName="flex-1" type="email" dir="ltr" value={brand.support_email || ''} onChange={e => setBrand(f => ({ ...f, support_email: e.target.value }))} placeholder="support@waabek.com" />
               <Button size="md" variant="secondary" loading={busy === 'support_email'} onClick={() => saveBrandField('support_email', (brand.support_email || '').trim(), t('supportEmailSaved'))}>{t('save')}</Button>
+            </div>
+          </Field>
+        </div>
+
+        <div className="space-y-2">
+          <LangPills value={titleLang} onChange={setTitleLang} langs={SEO_LANGS} label={t('homeTitleLang')} filled={l => !!homeTitle[l]} />
+          <Field label={t('homeTitle')} hint={t('homeTitleHint')}>
+            <div className="flex gap-2">
+              <Input wrapperClassName="flex-1" dir="auto" lang={titleLang} maxLength={200} value={homeTitle[titleLang] || ''} onChange={e => setHomeTitle(f => ({ ...f, [titleLang]: e.target.value }))} placeholder={PAGE_META['/'][titleLang].title} />
+              <Button size="md" variant="secondary" loading={busy === 'home_title'} disabled={!loaded} onClick={saveHomeTitle}>{t('save')}</Button>
             </div>
           </Field>
         </div>

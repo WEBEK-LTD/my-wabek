@@ -22,5 +22,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // On by default (as in the admin form); only the configured domain's www / http variants are redirected.
     redirectWww: seo.redirect_www !== false,
     forceHttps: seo.force_https !== false,
+    noindex: !config.indexSite,
   })
 }

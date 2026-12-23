@@ -86,7 +86,7 @@ export const privacyFr: LegalContent = {
         '**wabek_oauth** — protège une connexion Google, Facebook ou GitHub en cours (HttpOnly, 10 minutes).',
         '**wabek_lang** et le stockage local — votre langue, le thème et des préférences similaires.',
       ] },
-      { p: 'Sur notre site public, l’exploitant peut activer des outils d’analyse et de publicité (Google Analytics 4, Google Tag Manager, Meta Pixel, Hotjar, Microsoft Clarity), qui déposent leurs propres cookies. Lorsque le bandeau cookies s’affiche, ils ne se chargent qu’après votre accord et vous pouvez les refuser. Votre choix est enregistré dans votre navigateur (wabek_consent).' },
+      { p: 'Sur notre site public, l’exploitant peut activer des outils d’analyse et de publicité (Google Analytics 4, Google Tag Manager, Meta Pixel, Hotjar, Microsoft Clarity), qui déposent leurs propres cookies. Lorsque le bandeau cookies s’affiche, ils ne se chargent qu’après votre accord et vous pouvez les refuser. Votre choix est enregistré dans votre navigateur (wabek_consent). Si vous ouvrez le lien d’un partenaire, nous déposons aussi **wabek_aff** (HttpOnly, 60 jours par défaut), qui lui attribue votre inscription.' },
     ] },
     { h: 'Durée de conservation', blocks: [
       { ul: [
@@ -287,7 +287,7 @@ export const refundFr: LegalContent = {
       { ul: [
         'l’adresse e-mail de votre compte WABEK ;',
         'la formule et la date du paiement ;',
-        'le numéro de facture (Facturation → Factures) ou les 4 derniers chiffres de la carte débitée ;',
+        'le numéro de facture (Facturation → Gérer la facturation) ou les 4 derniers chiffres de la carte débitée ;',
         'le motif de la demande.',
       ] },
       { p: 'Nous répondons sous 3 jours ouvrés. Les remboursements acceptés sont versés sur le moyen de paiement d’origine, généralement sous 5 à 10 jours ouvrés.' },

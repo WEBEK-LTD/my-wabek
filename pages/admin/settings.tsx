@@ -15,6 +15,7 @@ import { SmtpSection } from '@/components/admin/settings/SmtpSection'
 import { PaymentsSection } from '@/components/admin/settings/PaymentsSection'
 import { IntegrationsSection } from '@/components/admin/settings/IntegrationsSection'
 import { settingProblem } from '@/lib/setting-limits'
+import type { PageOverride } from '@/lib/seo/config'
 import messages from '@/locales/admin/settings/page'
 
 type SectionId = 'general' | 'security' | 'smtp' | 'payments' | 'integrations'
@@ -23,7 +24,7 @@ const LEGACY: Record<string, SectionId> = { billing: 'payments', platform: 'gene
 
 const EMPTY_OBJ: Record<string, never> = {}
 
-interface SeoBundle { seo?: Record<string, unknown>; brand?: Record<string, string>; smtp?: Record<string, string>; push?: Record<string, unknown>; webmaster?: Record<string, unknown> }
+interface SeoBundle { seo?: Record<string, unknown>; brand?: Record<string, string>; smtp?: Record<string, string>; push?: Record<string, unknown>; webmaster?: Record<string, unknown>; pages?: Record<string, PageOverride>; env?: { site_url?: string } }
 
 export default function AdminSettingsPage() {
   const { t, tn } = useAdminT(messages)
@@ -38,8 +39,6 @@ export default function AdminSettingsPage() {
   const [instances, setInstances] = useState<{ id: string; display_name?: string; phone_number?: string; instance_type?: string }[]>([])
 
   const seoQ = useQuery<SeoBundle>('admin-seo', () => axios.get('/api/admin/seo').then(r => r.data))
-  const [seoLocal, setSeoLocal] = useState<Record<string, unknown> | null>(null)
-  const seo = seoLocal || seoQ.data?.seo || EMPTY_OBJ
 
   useEffect(() => {
     const q = router.query.tab
@@ -130,14 +129,14 @@ export default function AdminSettingsPage() {
           ) : (
             <>
               {section === 'general' && (
-                <GeneralSection settings={settings} set={set} brand={seoQ.data?.brand || EMPTY_OBJ} seo={seo} loaded={seoQ.isSuccess} onSeoSaved={next => { setSeoLocal(next); seoQ.refetch() }} onBrandSaved={() => seoQ.refetch()} />
+                <GeneralSection settings={settings} set={set} brand={seoQ.data?.brand || EMPTY_OBJ} homePage={seoQ.data?.pages?.['/']} loaded={seoQ.isSuccess} onSaved={() => seoQ.refetch()} />
               )}
               {section === 'security' && <SecuritySection settings={settings} set={set} instances={instances} dirty={dirty} />}
               {section === 'smtp' && (seoQ.isLoading ? <Skeleton className="h-96 rounded-card" /> : seoQ.isError ? <ErrorState onRetry={() => seoQ.refetch()} /> :
                 <SmtpSection smtp={seoQ.data?.smtp} onSaved={() => seoQ.refetch()} />)}
               {section === 'payments' && <PaymentsSection settings={settings} set={set} />}
               {section === 'integrations' && (seoQ.isLoading ? <Skeleton className="h-96 rounded-card" /> : seoQ.isError ? <ErrorState onRetry={() => seoQ.refetch()} /> :
-                <IntegrationsSection seo={seo} webmaster={seoQ.data?.webmaster} push={seoQ.data?.push} onSaved={() => { setSeoLocal(null); seoQ.refetch() }} />)}
+                <IntegrationsSection seo={seoQ.data?.seo || EMPTY_OBJ} siteUrl={seoQ.data?.env?.site_url} webmaster={seoQ.data?.webmaster} push={seoQ.data?.push} onSaved={() => seoQ.refetch()} />)}
             </>
           )}
 

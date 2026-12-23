@@ -73,8 +73,7 @@ function ApiSnippet() {
         </p>
         <pre className="mt-2 whitespace-pre-wrap break-all font-mono"><span className={p}>{'{'}</span>{'\n'}
 {'  '}{k('to')}<span className={p}>: </span>{v('+20100…')}<span className={p}>,</span>{'\n'}
-{'  '}{k('template')}<span className={p}>: </span>{v('order_update')}<span className={p}>,</span>{'\n'}
-{'  '}{k('language')}<span className={p}>: </span>{v('ar')}{'\n'}
+{'  '}{k('message')}<span className={p}>: </span>{v('Your order is on its way')}{'\n'}
 <span className={p}>{'}'}</span></pre>
       </div>
       <div className="border-t border-white/[0.08] bg-white/[0.03] px-4 py-3 sm:px-5">
@@ -82,7 +81,7 @@ function ApiSnippet() {
           <span className="rounded-full bg-[#28C840]/15 px-2 py-0.5 font-semibold text-[#7BE38A]">200 OK</span>
           <span className="text-[#8FB3AF]">42 ms</span>
         </p>
-        <pre className="whitespace-pre-wrap break-all font-mono"><span className={p}>{'{ '}</span>{k('id')}<span className={p}>: </span>{v('msg_8f2c…')}<span className={p}>, </span>{k('status')}<span className={p}>: </span>{v('queued')}<span className={p}>{' }'}</span></pre>
+        <pre className="whitespace-pre-wrap break-all font-mono"><span className={p}>{'{ '}</span>{k('success')}<span className={p}>: true, </span>{k('message_id')}<span className={p}>: </span>{v('wamid.HBgM…')}<span className={p}>{' }'}</span></pre>
       </div>
     </div>
   )

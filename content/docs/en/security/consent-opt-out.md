@@ -45,9 +45,9 @@ When a contact sends a message that is **exactly** one of these words (spaces ar
 
 ## Opting a contact out or in manually
 
-On the contact's page in **Contacts**, click **Mark as opted out** (or **Re-subscribe**). Integrations can do the same through [`POST /api/v1/contacts-opt-out`](/docs/api/create-contact) with `{"phone": "...", "opted_out": true|false}`; recording `opted_out: false` counts as an opt-in (webhook and opt-in automations).
+On the contact's page in **Contacts**, turn the **Subscribed to messages** switch off (or on again). Integrations can do the same through [`POST /api/v1/contacts-opt-out`](/docs/api/create-contact) with `{"phone": "...", "opted_out": true|false}`; recording `opted_out: false` counts as an opt-in (webhook and opt-in automations).
 
-**Block Contact** remains available for numbers you never want to message or hear from.
+**Block contact** remains available for numbers you never want to message or hear from.
 
 > **Warning:** Ignoring stop requests raises block and report rates, lowers your number's quality rating with Meta, and can lead to sending restrictions or the number being disconnected.
 

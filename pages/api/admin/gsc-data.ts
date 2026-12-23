@@ -2,6 +2,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { keywordFilters, keywordList } from '@/lib/seo/gsc-keywords'
 
 const GSC_KEY = 'gsc_oauth'
 const API = 'https://www.googleapis.com/webmasters/v3'
@@ -84,6 +85,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const d = await query({ dimensions: ['query'], rowLimit: limit })
       const rows = (d?.rows || []).map((row: any) => ({ query: row.keys[0], clicks: row.clicks, impressions: row.impressions, ctr: pct(row.ctr), position: pos(row.position) }))
       return res.status(200).json({ rows, connected: true })
+    }
+
+    // Figures of named keywords: the list above only holds the site's most clicked queries.
+    if (req.method === 'POST' && type === 'keywords') {
+      const wanted = keywordList(q.keywords)
+      const rows: { query: string; clicks: number; impressions: number; ctr: number; position: number }[] = []
+      for (const expression of keywordFilters(wanted)) {
+        const d = await query({ dimensions: ['query'], rowLimit: 1000, dimensionFilterGroups: [{ filters: [{ dimension: 'query', operator: 'includingRegex', expression }] }] })
+        for (const row of d?.rows || []) rows.push({ query: row.keys[0], clicks: row.clicks, impressions: row.impressions, ctr: pct(row.ctr), position: pos(row.position) })
+      }
+      return res.status(200).json({ rows })
     }
 
     if (req.method === 'GET' && type === 'pages') {

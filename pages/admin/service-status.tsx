@@ -12,13 +12,20 @@ import {
 } from '@/components/ui'
 import type { Column, Tone } from '@/components/ui'
 import { useApiError, useAdminT, useEnumLabel } from '@/components/admin/i18n'
-import { ErrorState } from '@/components/admin/shared'
+import { ErrorState, Pagination } from '@/components/admin/shared'
 import messages from '@/locales/admin/service-status'
 import { parseServiceStatuses } from '@/lib/service-status'
 
 type SvcStatus = 'operational' | 'degraded' | 'outage' | 'maintenance'
-interface Incident { id: string; title: string; status: string; duration?: string | null; incident_date: string }
-interface Subscriber { id: string; type: 'email' | 'phone' | string; value: string; created_at: string }
+interface Incident {
+  id: string; title: string; status: string; duration?: string | null; incident_date: string
+  notify_change?: string | null; notify_total?: number; notify_sent?: number; notify_failed?: number; notify_finished_at?: string | null
+}
+interface Subscriber { id: string; type: 'email' | 'phone' | string; value: string; language: string | null; created_at: string; confirmed_at: string | null }
+interface Subscribers { subscribers: Subscriber[]; total: number; confirmed: number; page: number; pageSize: number }
+const NO_SUBSCRIBERS: Subscribers = { subscribers: [], total: 0, confirmed: 0, page: 1, pageSize: 50 }
+const LANGUAGE_NAMES: Record<string, string> = { en: 'English', ar: 'العربية', fr: 'Français', tr: 'Türkçe' }
+const mailing = (i: Incident) => !!i.notify_change && !i.notify_finished_at
 interface ContactMsg { id: string; name: string; email: string; subject?: string; message: string; status: string; created_at: string }
 
 const SERVICES: { key: string; icon: React.ElementType; label: keyof typeof messages.en }[] = [
@@ -35,7 +42,8 @@ const STATUSES: SvcStatus[] = ['operational', 'degraded', 'outage', 'maintenance
 const S_TONE: Record<SvcStatus, Tone> = { operational: 'success', degraded: 'warning', outage: 'danger', maintenance: 'violet' }
 const S_ICON: Record<SvcStatus, React.ElementType> = { operational: CheckCircleIcon, degraded: ExclamationTriangleIcon, outage: SignalIcon, maintenance: WrenchScrewdriverIcon }
 const INC_STATUSES = ['resolved', 'investigating', 'identified', 'monitoring']
-const today = () => new Date().toISOString().split('T')[0]
+/** Today on the admin's own calendar. */
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) }
 const EMPTY_INC = { title: '', status: 'resolved', duration: '', incident_date: today(), notify: true }
 
 export default function ServiceStatusPage() {
@@ -49,7 +57,9 @@ export default function ServiceStatusPage() {
   const [error, setError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [incidents, setIncidents] = useState<Incident[]>([])
-  const [subscribers, setSubscribers] = useState<Subscriber[]>([])
+  const [since, setSince] = useState<Record<string, string>>({})
+  const [subs, setSubs] = useState<Subscribers>(NO_SUBSCRIBERS)
+  const [subsError, setSubsError] = useState(false)
   const [contactMessages, setContactMessages] = useState<ContactMsg[]>([])
   const [incEditor, setIncEditor] = useState<null | { id?: string; title: string; status: string; duration: string; incident_date: string; notify: boolean; prevStatus?: string }>(null)
   const [replyTo, setReplyTo] = useState<ContactMsg | null>(null)
@@ -63,6 +73,9 @@ export default function ServiceStatusPage() {
   const sLabel = (s: SvcStatus) => ({ operational: t('operational'), degraded: t('degraded'), outage: t('outage'), maintenance: t('maintenance') })[s]
   const incLabel = (s: string) => ({ resolved: t('resolved'), investigating: t('investigating'), identified: t('identified'), monitoring: t('monitoringAlt') } as Record<string, string>)[s] || s
 
+  const loadIncidents = () => axios.get('/api/status/incidents', { params: { manage: 1 } }).then(r => setIncidents(r.data.incidents || [])).catch(() => {})
+  const loadSubscribers = (page: number) => axios.get('/api/admin/status-subscribers', { params: { page } })
+    .then(r => { setSubs({ ...NO_SUBSCRIBERS, ...r.data }); setSubsError(false) }).catch(() => setSubsError(true))
   const load = () => {
     setLoading(true); setError(false)
     axios.get('/api/admin/service-status').then(r => {
@@ -70,13 +83,19 @@ export default function ServiceStatusPage() {
       const data = parseServiceStatuses(r.data?.services)
       const map: Record<string, SvcStatus> = {}
       SERVICES.forEach(s => { map[s.key] = data[s.key] || 'operational' })
-      setServices(map); setPublished(map)
+      setServices(map); setPublished(map); setSince(r.data?.since || {})
     }).catch(() => setError(true)).finally(() => setLoading(false))
-    axios.get('/api/status/incidents').then(r => setIncidents(r.data.incidents || [])).catch(() => {})
-    axios.get('/api/admin/status-subscribers').then(r => setSubscribers(r.data.subscribers || [])).catch(() => {})
+    loadIncidents(); loadSubscribers(1)
     axios.get('/api/status/contact').then(r => setContactMessages(r.data.messages || [])).catch(() => {})
   }
   useEffect(load, [])
+  // While e-mails are going out, their numbers are kept up to date.
+  const sending = incidents.some(mailing)
+  useEffect(() => {
+    if (!sending) return
+    const timer = setInterval(loadIncidents, 5000)
+    return () => clearInterval(timer)
+  }, [sending])
 
   const dirty = JSON.stringify(services) !== JSON.stringify(published)
   const allOk = SERVICES.every(s => (services[s.key] || 'operational') === 'operational')
@@ -86,8 +105,8 @@ export default function ServiceStatusPage() {
   const saveServices = async () => {
     setSaving(true)
     try {
-      await axios.post('/api/admin/service-status', { services })
-      setPublished(services)
+      const r = await axios.post('/api/admin/service-status', { services })
+      setPublished(services); setSince(r.data?.since || {})
       toast.success(t('statusPublished'))
     } catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setSaving(false)
@@ -98,22 +117,21 @@ export default function ServiceStatusPage() {
     if (!incEditor.title.trim()) { toast.error(t('titleRequired')); return }
     setSavingInc(true)
     try {
-      const { prevStatus: _p, ...payload } = incEditor
-      void _p
-      const notifiedMsg = (n?: { sent?: number; failed?: number; pending?: boolean } | null) =>
-        !n ? '' : n.pending ? ` · ${t('subscribersBeingNotified')}` : (n.sent || n.failed) ? ` · ${t('subscribersNotified', { n: fmtNumber(n.sent || 0) })}` : ''
+      const { prevStatus, ...payload } = incEditor
+      // What the e-mails did follows below the incident; here only that they are on their way.
+      const told = incEditor.notify && (!incEditor.id || incEditor.status !== prevStatus)
+      const notifiedMsg = (n?: { total?: number } | null) => !told ? '' : !n ? ` · ${t('mailNotStarted')}` : n.total ? ` · ${t('subscribersBeingNotified')}` : ''
       if (incEditor.id) {
         const r = await axios.put('/api/status/incidents', payload)
-        setIncidents(list => list.map(i => (i.id === incEditor.id ? { ...i, ...(r.data.incident || payload) } as Incident : i)))
         toast.success(t('incidentUpdated') + notifiedMsg(r.data.notified))
       } else {
         const { id: _id, ...body } = payload
         void _id
         const r = await axios.post('/api/status/incidents', body)
-        setIncidents(i => [r.data.incident, ...i])
         toast.success(t('incidentAddedLiveStatus') + notifiedMsg(r.data.notified))
       }
       setIncEditor(null)
+      loadIncidents()
     } catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setSavingInc(false)
   }
@@ -156,6 +174,8 @@ export default function ServiceStatusPage() {
   const subCols: Column<Subscriber>[] = [
     { key: 't', header: t('type'), cell: s => <Badge tone={s.type === 'email' ? 'brand' : 'success'} icon={s.type === 'email' ? EnvelopeIcon : PhoneIcon} size="sm">{s.type === 'email' ? t('email') : t('phone')}</Badge> },
     { key: 'v', header: t('value'), cell: s => <span dir="ltr" className="font-mono text-xs text-ink">{s.value}</span> },
+    { key: 'l', header: t('language'), cell: s => <span className="text-xs text-muted">{LANGUAGE_NAMES[s.language || 'en'] || s.language}</span> },
+    { key: 'c', header: t('status'), cell: s => <Badge tone={s.confirmed_at ? 'success' : 'warning'} size="sm">{s.confirmed_at ? t('confirmedOnes') : t('waitingConfirm')}</Badge> },
     { key: 'd', header: t('date'), cell: s => <span className="text-xs text-muted">{fmtDate(s.created_at)}</span> },
   ]
 
@@ -170,7 +190,7 @@ export default function ServiceStatusPage() {
         <Tabs idPrefix="status" value={tab} onChange={setTab} tabs={[
           { id: 'status', label: t('components'), icon: SignalIcon },
           { id: 'incidents', label: t('incidents'), icon: ExclamationTriangleIcon, count: incidents.length || undefined },
-          { id: 'subscribers', label: t('subscribers'), icon: BellAlertIcon, count: subscribers.length || undefined },
+          { id: 'subscribers', label: t('subscribers'), icon: BellAlertIcon, count: subs.total || undefined },
           { id: 'messages', label: t('messages'), icon: EnvelopeIcon, count: newMsgs || undefined },
         ]} />
       </PageHeader>
@@ -205,7 +225,10 @@ export default function ServiceStatusPage() {
                     <li key={svc.key} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-center">
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink"><svc.icon className="h-4 w-4" aria-hidden="true" /></span>
-                        <span className="font-medium text-ink">{t(svc.label)}</span>
+                        <span className="min-w-0">
+                          <span className="block font-medium text-ink">{t(svc.label)}</span>
+                          {since[svc.key] && !changed && <span className="block text-xs text-muted">{t('since', { date: fmtDate(since[svc.key]) })}</span>}
+                        </span>
                         {changed && <Badge tone="warning" size="sm">{t('unpublished')}</Badge>}
                       </div>
                       <div role="radiogroup" aria-label={t(svc.label)} className="flex flex-wrap gap-1.5">
@@ -257,7 +280,14 @@ export default function ServiceStatusPage() {
                       <p className="font-medium text-ink">{inc.title}</p>
                       <Badge tone={inc.status === 'resolved' ? 'success' : 'warning'} size="sm">{incLabel(inc.status)}</Badge>
                     </div>
-                    <p className="mt-0.5 text-xs text-muted">{fmtDate(inc.incident_date)}{inc.duration ? ` · ${inc.duration}` : ''}</p>
+                    <p className="mt-0.5 text-xs text-muted">{fmtDate(`${inc.incident_date.slice(0, 10)}T00:00:00`) /* a calendar day, not a moment */}{inc.duration ? ` · ${inc.duration}` : ''}</p>
+                    {!!inc.notify_change && !!inc.notify_total && (
+                      <p className="mt-0.5 text-xs text-muted">
+                        {t('mailProgress', { sent: fmtNumber(inc.notify_sent || 0), total: fmtNumber(inc.notify_total) })}
+                        {!!inc.notify_failed && <span className="text-danger"> · {t('mailFailed', { n: fmtNumber(inc.notify_failed) })}</span>}
+                        {mailing(inc) && ` · ${t('mailRunning')}`}
+                      </p>
+                    )}
                     <div className="mt-2 flex gap-1">
                       <Button size="xs" variant="ghost" icon={PencilSquareIcon} onClick={() => setIncEditor({ id: inc.id, title: inc.title, status: inc.status, duration: inc.duration || '', incident_date: inc.incident_date, notify: true, prevStatus: inc.status })}>{t('edit')}</Button>
                       <Button size="xs" variant="ghost" icon={TrashIcon} className="text-danger" onClick={() => setToDelete(inc)}>{t('delete')}</Button>
@@ -270,19 +300,21 @@ export default function ServiceStatusPage() {
         </Card>
       )}
 
-      {tab === 'subscribers' && (
+      {tab === 'subscribers' && (subsError ? <ErrorState onRetry={() => loadSubscribers(subs.page)} /> : (
         <div className="space-y-5">
-          <div className="grid grid-cols-3 gap-3.5">
-            <StatCard icon={BellAlertIcon} label={t('total')} value={fmtNumber(subscribers.length)} />
-            <StatCard icon={EnvelopeIcon} label={t('email')} value={fmtNumber(subscribers.filter(s => s.type === 'email').length)} />
-            <StatCard icon={PhoneIcon} label={t('phone')} value={fmtNumber(subscribers.filter(s => s.type === 'phone').length)} />
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <StatCard icon={BellAlertIcon} label={t('total')} value={fmtNumber(subs.total)} />
+            <StatCard icon={CheckCircleIcon} label={t('confirmedOnes')} value={fmtNumber(subs.confirmed)} />
+            <StatCard icon={EnvelopeIcon} label={t('waitingConfirm')} value={fmtNumber(Math.max(0, subs.total - subs.confirmed))} />
           </div>
+          <p className="text-sm text-muted">{t('onlyConfirmedGetMail')}</p>
           <Card padding="none">
-            <DataTable rows={subscribers} rowKey={s => s.id} columns={subCols} minWidth={420} caption={t('statusSubscribers')}
+            <DataTable rows={subs.subscribers} rowKey={s => s.id} columns={subCols} minWidth={620} caption={t('statusSubscribers')}
               empty={<EmptyState size="sm" icon={BellAlertIcon} title={t('noSubscribersYet')} />} />
           </Card>
+          <Pagination page={subs.page} total={subs.total} pageSize={subs.pageSize} onChange={loadSubscribers} />
         </div>
-      )}
+      ))}
 
       {tab === 'messages' && (
         <Card padding="none">
@@ -330,7 +362,7 @@ export default function ServiceStatusPage() {
             </div>
             <Switch checked={incEditor.notify} onChange={v => setIncEditor(i => i && ({ ...i, notify: v }))}
               label={t('emailSubscribers')}
-              description={incEditor.id ? t('emailSubscribersOnStatusChange') : t('emailSubscribersHint', { n: fmtNumber(subscribers.filter(s => s.type === 'email').length) })} />
+              description={incEditor.id ? t('emailSubscribersOnStatusChange') : t('emailSubscribersHint', { n: fmtNumber(subs.confirmed) })} />
           </div>
         )}
       </Modal>

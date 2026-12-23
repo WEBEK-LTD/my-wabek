@@ -104,7 +104,7 @@ const privacyEn: LegalContent = {
         '**wabek_oauth** — protects a Google, Facebook or GitHub sign-in in progress (HttpOnly, 10 minutes).',
         '**wabek_lang** and local storage — your language, theme and similar preferences.',
       ] },
-      { p: 'On our public website, the operator can enable analytics and advertising tools (Google Analytics 4, Google Tag Manager, Meta Pixel, Hotjar, Microsoft Clarity). They set their own cookies. When the cookie banner is shown they load only after you accept, and you can decline. Your choice is stored in your browser (wabek_consent).' },
+      { p: 'On our public website, the operator can enable analytics and advertising tools (Google Analytics 4, Google Tag Manager, Meta Pixel, Hotjar, Microsoft Clarity). They set their own cookies. When the cookie banner is shown they load only after you accept, and you can decline. Your choice is stored in your browser (wabek_consent). If you open a partner’s link, we also set **wabek_aff** (HttpOnly, 60 days by default), which credits that partner when you sign up.' },
     ] },
     { h: 'How long we keep data', blocks: [
       { ul: [
@@ -305,7 +305,7 @@ const refundEn: LegalContent = {
       { ul: [
         'the email address of your WABEK account;',
         'the plan and the payment date;',
-        'the invoice number (Billing → Invoices) or the last 4 digits of the card charged;',
+        'the invoice number (Billing → Manage billing) or the last 4 digits of the card charged;',
         'the reason for the request.',
       ] },
       { p: 'We reply within 3 business days. Approved refunds go back to the original payment method, usually within 5–10 business days.' },

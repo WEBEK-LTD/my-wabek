@@ -126,7 +126,7 @@ const en: Record<string, string> = {
   faq1_q: 'What is this platform?',
   faq1_a: 'An all-in-one WhatsApp Business platform. Send bulk campaigns, build AI chatbots, manage conversations, automate workflows, and integrate with your store or CRM.',
   faq2_q: 'Do I need a WhatsApp Business account?',
-  faq2_a: 'Yes. Connect by scanning a QR code (30 seconds) or use the official Meta Cloud API for enterprise scale.',
+  faq2_a: 'No. Any WhatsApp number connects by scanning a QR code. Only the official Meta Cloud API needs a Meta business account.',
   faq3_q: 'Will I get banned?',
   faq3_a: 'WhatsApp Web works for low-to-medium volume. For campaigns, use the official Meta Cloud API — fully compliant, zero ban risk.',
   faq4_q: 'Does it work with Wix or WordPress?',

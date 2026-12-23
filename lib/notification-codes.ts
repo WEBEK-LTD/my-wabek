@@ -39,6 +39,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'job_stalled'
   // support tickets nobody answered for a day (lib/support-reminder.ts)
   | 'support_waiting'
+  // the status page has shown a problem for a day or longer (lib/service-status-reminder.ts)
+  | 'service_status_old'
   // customer journeys stopped because the plan no longer has them (lib/journeys/runtime.ts)
   | 'journeys_plan_paused'
   // landing page answers without room for another contact (lib/journeys/landing.ts)

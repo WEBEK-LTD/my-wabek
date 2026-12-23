@@ -5,11 +5,10 @@ import { ChevronRightIcon, DocumentTextIcon, MagnifyingGlassIcon } from '@heroic
 import { EmptyState } from '@/components/ui'
 import { ErrorScreen } from '@/components/marketing/ErrorScreen'
 import HelpLayout from '@/components/crm-support/kb/HelpLayout'
-import { useT } from '@/lib/i18n-local'
-import messages from '@/locales/dashboard/crm-support/kb'
+import { useHelpT } from '@/components/crm-support/kb/useHelpT'
 import type { HelpArticleSummary, HelpCenter } from '@/lib/crm-support/kb-public'
 
-type Props = { notFound: true } | { notFound?: false; center: HelpCenter; q: string; results: HelpArticleSummary[] | null }
+type Props = { notFound: true; lang: string } | { notFound?: false; center: HelpCenter; q: string; results: HelpArticleSummary[] | null }
 
 function ArticleRow({ slug, a }: { slug: string; a: HelpArticleSummary }) {
   return (
@@ -28,7 +27,8 @@ function ArticleRow({ slug, a }: { slug: string; a: HelpArticleSummary }) {
 }
 
 export default function HelpCenterPage(props: Props) {
-  const { t, fmtNumber, lang, dir } = useT(messages)
+  const help = useHelpT(props.notFound ? props.lang : props.center.lang)
+  const { t, fmtNumber, lang, dir } = help
   if (props.notFound) return <ErrorScreen lang={lang} dir={dir} title={t('help_not_found_title')} body={t('help_not_found_desc')} />
   const { center, q, results } = props
   const title = center.title || t('help_title_default')
@@ -38,7 +38,7 @@ export default function HelpCenterPage(props: Props) {
   ].filter(g => g.items.length)
 
   return (
-    <HelpLayout slug={center.slug} title={title} initialQuery={q}>
+    <HelpLayout help={help} slug={center.slug} title={title} initialQuery={q}>
       {results ? (
         <section aria-labelledby="results">
           <h2 id="results" className="mb-3 text-lg font-semibold text-ink">{t('help_results_for', { q })}</h2>
@@ -66,13 +66,14 @@ export default function HelpCenterPage(props: Props) {
   )
 }
 
-export const getServerSideProps: GetServerSideProps<Props> = async ({ params, query, res }) => {
+export const getServerSideProps: GetServerSideProps<Props> = async ({ params, query, req, res }) => {
   const { loadHelpCenter } = await import('@/lib/crm-support/kb-public')
   const q = typeof query.q === 'string' ? query.q.slice(0, 200) : ''
   const data = await loadHelpCenter(params?.slug, q).catch(() => null)
   if (!data) {
     res.statusCode = 404
-    return { props: { notFound: true } }
+    const { pickLang } = await import('@/lib/impersonation/policy')
+    return { props: { notFound: true, lang: pickLang(req.cookies.wabek_lang, req.headers['accept-language']) } }
   }
   res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300')
   return { props: { center: data.center, q, results: data.results } }

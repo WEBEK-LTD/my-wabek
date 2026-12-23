@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React from 'react'
+import React, { useMemo } from 'react'
 import {
   ArrowPathIcon, ArrowTopRightOnSquareIcon, BoltIcon, BugAntIcon, DocumentMagnifyingGlassIcon, ExclamationTriangleIcon, GlobeAltIcon, LinkIcon, MagnifyingGlassIcon, ShareIcon,
 } from '@heroicons/react/24/outline'
@@ -7,6 +7,11 @@ import { Badge, Button, Card, EmptyState, ProgressBar, Select, StatCard, Tooltip
 import { useAdminT } from '../../i18n'
 import { Notice, ScoreRing } from '../../shared'
 import { PUBLIC_PAGES, type PublicPage } from '../data'
+import { SEO_LANGS } from '@/lib/seo/config'
+import { KEYWORD_MAP } from '@/lib/seo/keywords'
+import { mentionsTopic, topicWords } from '@/lib/seo/words'
+import type { SpeedError } from '@/lib/seo/pagespeed'
+import pageNames from '@/locales/admin/seo/pages'
 import { scoreKey, type AuditBase, type SeoState } from '../useSeoAdmin'
 import type { SeoLang } from '@/lib/seo/config'
 import { Check, ListRow, Meter, ScoreBadge, SeoCard, SerpPreview, useIssueText, usePageLabel } from '../ui'
@@ -281,6 +286,8 @@ export function CrawlTab({ s }: { s: SeoState }) {
 /* ── Core Web Vitals ── */
 export function SpeedTab({ s }: { s: SeoState }) {
   const { t } = useAdminT(messages)
+  const speedProblem = (d: SpeedError) => (d.reason === 'quota' ? t(s.env.pagespeed_key ? 'speedQuotaKey' : 'speedQuota') : d.reason === 'key' ? t('speedKeyRefused')
+    : <>{t('couldNotGetPagespeed')}{d.message ? <> <bdi className="break-words">{d.message}</bdi></> : null}</>)
   const guide = [
     { check: t('useNextImageAutomatic'), impact: 'HIGH', effort: 'LOW' },
     { check: t('enableNetlifyAssetOptimization'), impact: 'HIGH', effort: 'LOW' },
@@ -304,7 +311,7 @@ export function SpeedTab({ s }: { s: SeoState }) {
                 <PageHead page={page}>
                   <Button size="sm" variant="secondary" icon={d ? ArrowPathIcon : BoltIcon} loading={s.speedLoading === page.path} onClick={() => s.checkSpeed(page.path)}>{d ? t('reCheck') : t('analyze')}</Button>
                 </PageHead>
-                {d?.error && <Notice tone="danger" icon={ExclamationTriangleIcon}>{t('couldNotGetPagespeed')}{d.status ? ` (HTTP ${d.status})` : ''}</Notice>}
+                {d?.error && <Notice tone="danger" icon={ExclamationTriangleIcon}>{speedProblem(d)}</Notice>}
                 {d && !d.error && (
                   <>
                     <div className="grid grid-cols-4 gap-2">
@@ -351,6 +358,11 @@ export function LinksTab({ s }: { s: SeoState }) {
   const parsed = s.parsedPages
   const has = Object.keys(parsed).length > 0
 
+  // Pages are read in the visitor's language, so a subject is known by its words in all of them.
+  const topics = useMemo(() => Object.fromEntries(CONTENT_PAGES.map(p => [p.path, topicWords([
+    ...SEO_LANGS.map(l => (pageNames[l] as Record<string, string>)[p.path] || ''), ...Object.values(KEYWORD_MAP[p.path] || {}).flat(),
+  ])])), [])
+
   const opportunities: { from: string; to: string }[] = []
   pages.forEach(fromPage => {
     const fromData = parsed[fromPage.path]
@@ -359,9 +371,7 @@ export function LinksTab({ s }: { s: SeoState }) {
       if (fromPage.path === toPage.path) return
       const linked = fromData.links?.some((l: any) => linksTo(l.href, toPage.path))
       if (linked) return
-      const fromKws = Object.keys(fromData.keywords || {}).slice(0, 10)
-      const toLabel = toPage.label.toLowerCase()
-      if (fromKws.some(kw => toLabel.includes(kw) || kw.includes(toLabel.split(' ')[0]))) opportunities.push({ from: fromPage.path, to: toPage.path })
+      if (mentionsTopic(Object.keys(fromData.keywords || {}).slice(0, 10), topics[toPage.path])) opportunities.push({ from: fromPage.path, to: toPage.path })
     })
   })
   const externals = Object.entries(parsed).flatMap(([path, d]: [string, any]) => (d?.links || []).filter((l: any) => l.isExternal).slice(0, 3).map((l: any) => ({ path, l }))).slice(0, 10)

@@ -7,17 +7,21 @@ import {
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Field, Input, Switch, Textarea } from '@/components/ui'
 import { useApiError, useAdminT } from '../i18n'
 import { Notice, SecretField, Steps } from '../shared'
+import { CopyField } from '@/components/settings/Shared'
+import { DEFAULT_SITE_URL, cleanOrigin, defaultRobotsTxt } from '@/lib/seo/config'
 import messages from '@/locales/admin/settings/integrations'
 
 type Obj = Record<string, unknown>
-const SEO_DEFAULTS = { meta_title: '', meta_description: '', og_image: '', ga_id: '', fb_pixel: '', custom_head_code: '' }
+/** The SEO fields of this form; only these are saved, everything else belongs to the SEO page. */
+const SEO_DEFAULTS = { og_image: '', ga_id: '', fb_pixel: '', custom_head_code: '' }
+const seoFields = (seo: Obj) => Object.fromEntries(Object.entries(SEO_DEFAULTS).map(([k, empty]) => [k, seo?.[k] ?? empty]))
 const WEB_DEFAULTS = {
   google_site_verification: '', bing_site_verification: '', pinterest_verification: '', yandex_verification: '', baidu_verification: '', norton_verification: '',
-  sitemap_url: '', robots_txt: 'User-agent: *\nAllow: /\nSitemap: https://waabek.com/sitemap.xml',
+  robots_txt: '',
 }
 const PUSH_DEFAULTS = { vapid_public: '', vapid_private: '', enabled: false }
 
-export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Obj; webmaster?: Obj; push?: Obj; onSaved: () => void }) {
+export function IntegrationsSection({ seo, siteUrl, webmaster, push, onSaved }: { seo: Obj; siteUrl?: string; webmaster?: Obj; push?: Obj; onSaved: () => void }) {
   const { t, tn } = useAdminT(messages)
   const apiError = useApiError()
   const [seoForm, setSeoForm] = useState<Obj>({ ...SEO_DEFAULTS })
@@ -30,7 +34,7 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
   const [pushSend, setPushSend] = useState({ title: '', body: '', url: '/dashboard' })
   const [pushSending, setPushSending] = useState(false)
 
-  useEffect(() => { setSeoForm({ ...SEO_DEFAULTS, ...seo }) }, [seo])
+  useEffect(() => { setSeoForm(seoFields(seo)) }, [seo])
   useEffect(() => { if (webmaster) setWebForm(f => ({ ...f, ...(webmaster as Record<string, string>) })) }, [webmaster])
   const loadCount = () => axios.get('/api/push/count').then(r => setPushStats({ total: r.data.count, ready: r.data.ready, enabled: r.data.enabled })).catch(() => {})
   useEffect(() => { if (push) setPushForm({ ...PUSH_DEFAULTS, ...(push as typeof PUSH_DEFAULTS) }); loadCount() }, [push])
@@ -41,6 +45,7 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
     catch (e) { toast.error(apiError(e, t('failedSave'))) }
     setSaving(null)
   }
+  const site = cleanOrigin(seo.canonical) || cleanOrigin(siteUrl) || DEFAULT_SITE_URL
   const sv = (k: string) => (seoForm[k] as string) || ''
 
   const sendPush = async () => {
@@ -76,12 +81,6 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
       <Card className="space-y-4">
         <CardHeader icon={ChartBarIcon} title={t('trackingMetaTags')} subtitle={t('deeperToolsLiveSeo')}
           action={<Button size="sm" variant="ghost" href="/admin/seo" iconEnd={ArrowTopRightOnSquareIcon}>SEO</Button>} />
-        <Field label={t('metaTitle')} hint={t('up60CharactersLeave')}>
-          <Input value={sv('meta_title')} onChange={e => setSeoForm(f => ({ ...f, meta_title: e.target.value }))} maxLength={120} />
-        </Field>
-        <Field label={t('metaDescription')} hint={t('up160Characters')}>
-          <Textarea rows={3} showCount maxLength={320} value={sv('meta_description')} onChange={e => setSeoForm(f => ({ ...f, meta_description: e.target.value }))} />
-        </Field>
         <Field label={t('shareImageOg')} hint="1200×630"><Input dir="ltr" value={sv('og_image')} onChange={e => setSeoForm(f => ({ ...f, og_image: e.target.value }))} placeholder="https://cdn.example.com/og-image.png" /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('googleAnalyticsId')}><Input dir="ltr" className="font-mono" value={sv('ga_id')} onChange={e => setSeoForm(f => ({ ...f, ga_id: e.target.value }))} placeholder="G-XXXXXXXXXX" /></Field>
@@ -108,8 +107,8 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
             <Input dir="ltr" className="font-mono" value={webForm[w.key] || ''} onChange={e => setWebForm(f => ({ ...f, [w.key]: e.target.value }))} />
           </Field>
         ))}
-        <Field label={t('sitemapUrl')}><Input dir="ltr" value={webForm.sitemap_url} onChange={e => setWebForm(f => ({ ...f, sitemap_url: e.target.value }))} placeholder="https://waabek.com/sitemap.xml" /></Field>
-        <Field label="robots.txt"><Textarea rows={4} dir="ltr" className="font-mono text-xs" value={webForm.robots_txt} onChange={e => setWebForm(f => ({ ...f, robots_txt: e.target.value }))} /></Field>
+        <CopyField label={t('sitemapUrl')} value={site + '/sitemap.xml'} />
+        <Field label="robots.txt" hint={t('robotsHint')}><Textarea rows={8} dir="ltr" className="font-mono text-xs" placeholder={defaultRobotsTxt(site)} value={webForm.robots_txt || ''} onChange={e => setWebForm(f => ({ ...f, robots_txt: e.target.value }))} /></Field>
         <div className="flex flex-wrap gap-2">
           {[
             { label: t('submitSitemapGoogle'), href: 'https://search.google.com/search-console/sitemaps' },
@@ -118,7 +117,7 @@ export function IntegrationsSection({ seo, webmaster, push, onSaved }: { seo: Ob
             { label: t('richResultsTest'), href: 'https://search.google.com/test/rich-results' },
           ].map(a => <Button key={a.href} size="xs" variant="secondary" href={a.href} external iconEnd={ArrowTopRightOnSquareIcon}>{a.label}</Button>)}
         </div>
-        <div className="flex justify-end"><Button variant="secondary" loading={saving === 'web'} onClick={() => put('web', { webmaster: webForm }, t('webmasterSettingsSaved'))}>{t('save')}</Button></div>
+        <div className="flex justify-end"><Button variant="secondary" loading={saving === 'web'} onClick={() => put('web', { webmaster: Object.fromEntries(Object.keys(WEB_DEFAULTS).map(k => [k, webForm[k] || ''])) }, t('webmasterSettingsSaved'))}>{t('save')}</Button></div>
       </Card>
 
       {/* Push */}

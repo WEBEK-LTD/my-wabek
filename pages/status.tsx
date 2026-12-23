@@ -64,12 +64,17 @@ const ERROR_KEYS: Record<string, Key> = {
 
 export default function StatusPage() {
   const { t, lang, dir, fmtDate, fmtDateTime } = useT(messages)
-  const { brandName } = useWhiteLabel()
+  const { brandName, isCustomDomain, supportEmail } = useWhiteLabel()
+  // On a reseller's domain the message goes to the reseller; without an address nobody would read it.
+  const contactForm = !isCustomDomain || !!supportEmail
   const T = (key: Key) => t(key, { name: brandName || 'WABEK' })
   const router = useRouter()
   const subscription = router.query.subscription === 'confirmed' ? 'confirmed' : router.query.subscription === 'invalid' ? 'invalid' : null
 
+  const stopToken = typeof router.query.unsubscribe === 'string' ? router.query.unsubscribe : ''
+  const [stopState, setStopState] = useState<'ask' | 'busy' | 'done' | 'invalid' | 'failed'>('ask')
   const [svcStatus, setSvcStatus] = useState<Record<string, string>>({})
+  const [since, setSince] = useState<Record<string, string>>({})
   const [incidents, setIncidents] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -95,12 +100,21 @@ export default function StatusPage() {
       axios.get('/api/status/incidents'),
     ]).then(([s, i]) => {
       setSvcStatus(parseServiceStatuses(s.data?.services))
+      setSince(s.data?.since || {})
       setIncidents(i.data.incidents || [])
       setCheckedAt(new Date())
     }).catch(() => setLoadError(true))
       .finally(() => setLoading(false))
   }
   useEffect(() => { load() }, [])
+
+  async function stopMails() {
+    setStopState('busy')
+    try {
+      await axios.post('/api/status/subscribe', {}, { params: { unsubscribe: stopToken } })
+      setStopState('done')
+    } catch (err) { setStopState(apiErrorCode(err) === 'invalid_link' ? 'invalid' : 'failed') }
+  }
 
   async function subscribe(e: React.FormEvent) {
     e.preventDefault()
@@ -204,6 +218,21 @@ export default function StatusPage() {
       }
     >
       <div className="relative mx-auto -mt-20 flex max-w-[860px] flex-col gap-6 px-4 pb-20 sm:px-8">
+        {/* From the link in an incident e-mail */}
+        {stopToken && (
+          <Card className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <p role="status" className="text-sm font-semibold text-ink">
+              {T(stopState === 'done' ? 'stop_done' : stopState === 'invalid' ? 'stop_invalid' : stopState === 'failed' ? 'stop_failed' : 'stop_ask')}
+            </p>
+            {stopState !== 'done' && stopState !== 'invalid' && (
+              <span className="flex shrink-0 flex-wrap gap-2">
+                <Button size="sm" loading={stopState === 'busy'} onClick={stopMails}>{T('stop_yes')}</Button>
+                <Button size="sm" variant="secondary" onClick={() => router.replace('/status', undefined, { shallow: true })}>{T('stop_no')}</Button>
+              </span>
+            )}
+          </Card>
+        )}
+
         {/* Services */}
         <Card padding="none">
           <CardHeader
@@ -243,7 +272,10 @@ export default function StatusPage() {
                       <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-chip text-chip-ink" aria-hidden="true"><Icon className="h-[18px] w-[18px]" /></span>
                       <span className="text-sm font-medium text-ink">{T(`svc_${svc.key}`)}</span>
                     </span>
-                    <Badge tone={meta.tone} dot>{T(`st_${getStatus(svc.key)}` as Key)}</Badge>
+                    <span className="flex flex-wrap items-center gap-2.5">
+                      {since[svc.key] && <span className="text-xs text-muted">{t('since', { date: fmtDate(since[svc.key]) })}</span>}
+                      <Badge tone={meta.tone} dot>{T(`st_${getStatus(svc.key)}` as Key)}</Badge>
+                    </span>
                   </li>
                 )
               })}
@@ -343,7 +375,7 @@ export default function StatusPage() {
         </Card>
 
         {/* Contact Form */}
-        <Card padding="lg">
+        {contactForm && <Card padding="lg">
           <CardHeader title={T('contact_title')} subtitle={T('contact_desc')} icon={EnvelopeIcon} className="!p-0 [&_p]:whitespace-normal" />
           {formDone ? (
             <div role="status" className="flex flex-col items-center gap-3 py-6 text-center">
@@ -364,7 +396,7 @@ export default function StatusPage() {
               </Button>
             </form>
           )}
-        </Card>
+        </Card>}
       </div>
     </MarketingPage>
   </>)

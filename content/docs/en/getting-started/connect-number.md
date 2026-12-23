@@ -69,14 +69,14 @@ When WABEK registers a number, it sets a two-step verification PIN. The account 
 
 ### Before sending through the Cloud API
 
-- Create your templates in Meta Business Manager and wait for approval (status `APPROVED`).
+- Create your templates in Meta Business Manager or, on plans with the Template assistant, inside WABEK, and wait for approval (status `APPROVED`).
 - Approved templates appear automatically when you create a campaign.
 - Read [24-hour window and templates](/docs/getting-started/messaging-window).
 
 ## Option 2: WhatsApp Web via QR code
 
 1. Open **WhatsApp**, then the **WhatsApp Web** tab.
-2. Click **Connect via QR Code**. A QR code appears within seconds.
+2. Click **Connect with a QR code**. A QR code appears within seconds.
 3. On your phone open WhatsApp → **Linked devices** → **Link a device**, and scan the code.
 4. The page refreshes automatically. On success the status changes to **connected** and your number appears.
 

@@ -121,7 +121,7 @@ const tr: Record<string, string> = {
   faq1_q: 'Bu platform nedir?',
   faq1_a: 'Hepsi bir arada WhatsApp Business platformu. Toplu kampanyalar gönderin, yapay zeka chatbotları oluşturun, konuşmaları yönetin, iş akışlarını otomatikleştirin.',
   faq2_q: 'WhatsApp Business hesabına ihtiyacım var mı?',
-  faq2_a: "Evet. QR kod tarayarak (30 saniye) veya kurumsal ölçek için resmi Meta Cloud API'yi kullanarak bağlanın.",
+  faq2_a: 'Hayır. Her WhatsApp numarası QR kod taranarak bağlanır. Yalnızca resmi Meta Cloud API için bir Meta işletme hesabı gerekir.',
   faq3_q: 'Yasaklanır mıyım?',
   faq3_a: "WhatsApp Web düşük-orta hacim için çalışır. Kampanyalar için resmi Meta Cloud API'yi kullanın — tamamen uyumlu, sıfır yasak riski.",
   faq4_q: "Wix veya WordPress ile çalışır mı?",

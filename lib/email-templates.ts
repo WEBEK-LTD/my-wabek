@@ -794,6 +794,49 @@ const T: EmailTemplateDef[] = [
       },
     },
   },
+  {
+    key: 'contact_reseller_alert', group: 'status', audience: 'customer', button: false,
+    description: 'Sent to a reseller’s support address for a contact message written on the reseller’s own domain.',
+    vars: ['name', 'email', 'subject', 'message'],
+    defaults: {
+      en: {
+        subject: 'New message from {{name}}: {{subject}}',
+        heading: 'New message from your website',
+        body: p(
+          '> **From:** {{name}} ({{email}})\n> **Subject:** {{subject}}',
+          '{{message}}',
+          'Somebody used the contact form on your own domain. Answer by writing to {{email}}.',
+        ),
+      },
+      ar: {
+        subject: 'رسالة جديدة من {{name}}: {{subject}}',
+        heading: 'رسالة جديدة من موقعك',
+        body: p(
+          '> **من:** {{name}} ({{email}})\n> **الموضوع:** {{subject}}',
+          '{{message}}',
+          'كتبها زائر في نموذج التواصل على نطاقك الخاص. للرد عليه اكتب إلى {{email}}.',
+        ),
+      },
+      fr: {
+        subject: 'Nouveau message de {{name}} : {{subject}}',
+        heading: 'Nouveau message depuis votre site',
+        body: p(
+          '> **De :** {{name}} ({{email}})\n> **Objet :** {{subject}}',
+          '{{message}}',
+          'Un visiteur a utilisé le formulaire de contact de votre propre domaine. Répondez-lui à l’adresse {{email}}.',
+        ),
+      },
+      tr: {
+        subject: '{{name}} adlı kişiden yeni mesaj: {{subject}}',
+        heading: 'Web sitenizden yeni mesaj',
+        body: p(
+          '> **Gönderen:** {{name}} ({{email}})\n> **Konu:** {{subject}}',
+          '{{message}}',
+          'Bir ziyaretçi kendi alan adınızdaki iletişim formunu kullandı. Yanıtlamak için {{email}} adresine yazın.',
+        ),
+      },
+    },
+  },
 
   /* ── System ── */
   {
@@ -1132,7 +1175,7 @@ export const EMAIL_TEMPLATE_KEYS = T.map(t => t.key)
 export type EmailTemplateKey =
   | 'password_reset' | 'verification_code' | 'login_code' | 'welcome' | 'account_invite' | 'team_invite'
   | 'ticket_opened' | 'ticket_reply' | 'ticket_admin_alert'
-  | 'incident_created' | 'incident_updated' | 'contact_reply' | 'contact_admin_alert' | 'smtp_test'
+  | 'incident_created' | 'incident_updated' | 'contact_reply' | 'contact_admin_alert' | 'contact_reseller_alert' | 'smtp_test'
   | 'task_reminder'
   | 'weekly_report'
   | 'crm_alert'
@@ -1281,6 +1324,8 @@ export interface RenderOptions {
   draft?: Partial<EmailTemplateContent>
   /** Keep unknown {{tokens}} visible (preview) instead of removing them. */
   keepUnknown?: boolean
+  /** Personal link that ends these emails; shown in the footer. */
+  stopUrl?: string
 }
 
 /** Field value: draft → override(lang) → default(lang) → override(en) → default(en). */
@@ -1498,12 +1543,12 @@ export function renderEmailSync(key: string, rawLang: unknown, vars: EmailVars =
   const preheader = (body.blocks.find((b, i) => !(i === 0 && /[,،:]$/.test(b.trim()) && b.length < 60)) || heading || subject)
     .replace(/\s+/g, ' ').trim()
 
-  const html = emailLayout({ lang, brand, title: subject, preheader, heading, bodyHtml: body.html, button })
+  const html = emailLayout({ lang, brand, title: subject, preheader, heading, bodyHtml: body.html, button, stopUrl: opts.stopUrl })
   const text = [
     heading,
     body.text,
     button ? `${button.label}: ${button.url}` : '',
-    emailTextFooter(lang, brand),
+    emailTextFooter(lang, brand, opts.stopUrl),
   ].filter(Boolean).join('\n\n')
 
   return { subject, html, text }

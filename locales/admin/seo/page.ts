@@ -4,7 +4,9 @@ import common from '../common'
 export default defineMessages({
   en: {
     ...common.en,
-    loadError: "The SEO settings could not be loaded. Saving is disabled until the page is reloaded.",
+    listsNotLoaded: 'Some saved lists (scores, keywords, competitors or link data) could not be loaded. Changes to them are not saved until they are.',
+    retryLoad: 'Try again',
+    loadError: "The SEO settings could not be loaded. Saving is off until they are loaded.",
     pagesIndexable: "Indexable pages",
     pageSeo: "Page SEO",
     audit: 'Audit',
@@ -41,7 +43,9 @@ export default defineMessages({
   },
   ar: {
     ...common.ar,
-    loadError: "تعذر تحميل إعدادات SEO. الحفظ معطل حتى إعادة تحميل الصفحة.",
+    listsNotLoaded: 'تعذر تحميل بعض القوائم المحفوظة (الدرجات أو الكلمات المفتاحية أو المنافسين أو بيانات الروابط). لن تُحفظ تغييراتها حتى يتم تحميلها.',
+    retryLoad: 'حاول مرة أخرى',
+    loadError: "تعذر تحميل إعدادات SEO. الحفظ متوقف حتى يتم تحميلها.",
     pagesIndexable: "صفحات قابلة للفهرسة",
     pageSeo: "SEO الصفحات",
     audit: 'التدقيق',
@@ -78,7 +82,9 @@ export default defineMessages({
   },
   fr: {
     ...common.fr,
-    loadError: "Impossible de charger les réglages SEO. L’enregistrement est désactivé jusqu’au rechargement.",
+    listsNotLoaded: 'Certaines listes enregistrées (scores, mots-clés, concurrents ou liens) n’ont pas pu être chargées. Leurs modifications ne sont pas enregistrées d’ici là.',
+    retryLoad: 'Réessayer',
+    loadError: "Impossible de charger les réglages SEO. L’enregistrement est désactivé tant qu’ils ne sont pas chargés.",
     pagesIndexable: "Pages indexables",
     pageSeo: "SEO des pages",
     audit: 'Audit',
@@ -115,7 +121,9 @@ export default defineMessages({
   },
   tr: {
     ...common.tr,
-    loadError: "SEO ayarları yüklenemedi. Sayfa yeniden yüklenene kadar kaydetme devre dışı.",
+    listsNotLoaded: 'Kayıtlı bazı listeler (puanlar, anahtar kelimeler, rakipler veya bağlantı verileri) yüklenemedi. Yüklenene kadar değişiklikleri kaydedilmez.',
+    retryLoad: 'Tekrar dene',
+    loadError: "SEO ayarları yüklenemedi. Yüklenene kadar kaydetme kapalı.",
     pagesIndexable: "Dizinlenebilir sayfalar",
     pageSeo: "Sayfa SEO’su",
     audit: 'Denetim',

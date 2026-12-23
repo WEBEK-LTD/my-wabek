@@ -14,9 +14,11 @@ export interface PublicFooterProps {
   onLangChange?: ((code: string) => void) | null
   /** light (default) on the canvas background, deep on a deep-teal section. */
   variant?: 'light' | 'deep'
+  /** Only these languages in the switch (the docs exist in two). */
+  languages?: readonly string[]
 }
 
-export default function PublicFooter({ lang: langProp = '', onLangChange = null, variant = 'light' }: PublicFooterProps) {
+export default function PublicFooter({ lang: langProp = '', onLangChange = null, variant = 'light', languages }: PublicFooterProps) {
   const { brandName, customLogo, hidePoweredBy } = useWhiteLabel()
   const name = brandName || 'WABEK'
   // The page's language wins when it passes one (derived during render, so the
@@ -84,7 +86,7 @@ export default function PublicFooter({ lang: langProp = '', onLangChange = null,
             ))}
           </nav>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t(lang, 'shell_language')}>
-            {LANGUAGES.map(l => (
+            {LANGUAGES.filter(l => !languages || languages.includes(l.code)).map(l => (
               <button
                 key={l.code}
                 type="button"

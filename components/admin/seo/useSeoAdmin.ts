@@ -4,7 +4,9 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useAdminT, useApiError } from '../i18n'
 import { DEFAULT_FORM, PUBLIC_PAGES, SCHEMA_TEMPLATES } from './data'
-import { trackedKeywordDefaults } from '@/lib/seo/keywords'
+import { KEYWORD_MAP, trackedKeywordDefaults } from '@/lib/seo/keywords'
+import { keywordKey } from '@/lib/seo/gsc-keywords'
+import { pagespeedError, pagespeedUrl, readPagespeed, type SpeedError, type SpeedResult } from '@/lib/seo/pagespeed'
 import { SETTING_FIELD_RE } from '@/lib/seo/settings-repair'
 import { DEFAULT_SITE_URL, cleanOrigin, type PageOverride, type SeoLang } from '@/lib/seo/config'
 import type { RedirectRule } from '@/lib/seo/redirects'
@@ -48,9 +50,13 @@ export function useSeoAdmin() {
   const [loadError, setLoadError] = useState(false)
   const [auditLang, setAuditLang] = useState<SeoLang | null>(null)
   const [auditBase, setAuditBase] = useState<AuditBase>('site')
-  // Auto-save effects only run after the stored data has been loaded, so the
-  // defaults never overwrite what is in the database on first render.
-  const hydrated = useRef(false)
+  // Lists whose stored data has been read. A list that could not be loaded is
+  // never saved: what is on the screen would replace everything stored.
+  const loaded = useRef(new Set<string>())
+  /** What each auto-saved list looked like when it was last loaded or saved. */
+  const known = useRef<Record<string, unknown>>({})
+  const [listsFailed, setListsFailed] = useState(false)
+  const [doctorAt, setDoctorAt] = useState<string | null>(null)
 
   const setTab = useCallback((id: string) => {
     setTabState(id)
@@ -65,21 +71,34 @@ export function useSeoAdmin() {
   const siteUrl = cleanOrigin(form.canonical) || cleanOrigin(env.site_url) || DEFAULT_SITE_URL
 
   /* ── Persistence helpers ── */
-  const loadSeoData = async (type: string) => {
-    try { const { data } = await axios.get('/api/admin/seo-data?type=' + type); return data.data } catch { return null }
+  const loadSeoData = async (type: string, use: (stored: any) => void) => {
+    const { data } = await axios.get('/api/admin/seo-data?type=' + type)
+    if (data.data) { known.current[type] = data.data; use(data.data) }
+    loaded.current.add(type)
   }
-  /** `notify`: show a toast when the save fails (user-triggered saves). */
-  const saveSeoData = async (type: string, data: any, notify = false) => {
+  const saveSeoData = async (type: string, data: any) => {
+    // One notice per list, however many saves fail in a row.
+    if (!loaded.current.has(type)) { toast.error(t('listNotLoaded'), { id: 'seo-' + type }); return false }
     try { await axios.post('/api/admin/seo-data', { type, data }); return true } catch (e) {
-      if (notify) toast.error(apiError(e, t('saveFailed')))
+      toast.error(apiError(e, t('saveFailed')), { id: 'seo-' + type })
       return false
     }
+  }
+  /** Saves a list when it is changed here (not when it has just been loaded). */
+  const useAutoSave = (type: string, value: unknown) => {
+    useEffect(() => {
+      const before = known.current[type]
+      known.current[type] = value
+      if (before !== undefined && before !== value) saveSeoData(type, value)
+    }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
   }
 
   /* ── Google Search Console ── */
   const [gscStatus, setGscStatus] = useState<any>(null)
   const [gscLoading, setGscLoading] = useState(false)
   const [gscData, setGscData] = useState<any[] | null>(null)
+  /** Figures of the keywords we follow, by keyword (null = Google has none in this period). */
+  const [gscKeywords, setGscKeywords] = useState<Record<string, { position: number; impressions: number } | null>>({})
   const [gscPages, setGscPages] = useState<any[]>([])
   const [gscSummary, setGscSummary] = useState<any>(null)
   const [gscSites, setGscSites] = useState<any[]>([])
@@ -108,6 +127,7 @@ export function useSeoAdmin() {
       await axios.post('/api/admin/gsc-oauth', { action: 'disconnect' })
       setGscStatus((s: any) => ({ ...s, connected: false }))
       setGscData(null)
+      setGscKeywords({})
       setGscSummary(null)
       setGscSitemaps(null)
       toast.success(t('disconnectedGoogleSearchConsole'))
@@ -129,6 +149,7 @@ export function useSeoAdmin() {
         axios.get('/api/admin/gsc-data?type=queries&limit=250&' + params),
         axios.get('/api/admin/gsc-data?type=pages&' + params),
       ])
+      setGscKeywords({})
       setGscSummary(summaryRes.data)
       setGscData(queriesRes.data.rows || [])
       setGscPages(pagesRes.data.rows || [])
@@ -306,6 +327,8 @@ export function useSeoAdmin() {
       hreflang: (r.hreflang || []).length, htmlLang: r.htmlLang || '', codes: (r.issues || []).map((i: any) => i.code),
     }))
     setCrawlResults(rows)
+    // A crawl covers every page, so it replaces whatever was stored.
+    loaded.current.add('crawl')
     saveSeoData('crawl', rows)
     setCrawling(false)
     toast.success(t('crawlComplete'))
@@ -317,33 +340,23 @@ export function useSeoAdmin() {
   const [speedStrategy, setSpeedStrategy] = useState<'mobile' | 'desktop'>('mobile')
   const checkSpeed = async (path: string) => {
     setSpeedLoading(path)
-    try {
-      const target = (auditBase === 'current' ? window.location.origin : siteUrl) + path
-      const apiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(target)}&strategy=${speedStrategy}&category=performance&category=seo&category=accessibility&category=best-practices`
-      const res = await fetch(apiUrl)
-      if (res.ok) {
-        const data = await res.json()
-        const cats = data.lighthouseResult?.categories
-        const audits = data.lighthouseResult?.audits || {}
-        const field = data.loadingExperience?.metrics || {}
-        setSpeedData(prev => ({ ...prev, [path]: {
-          performance: Math.round((cats?.performance?.score || 0) * 100),
-          seo: Math.round((cats?.seo?.score || 0) * 100),
-          accessibility: Math.round((cats?.accessibility?.score || 0) * 100),
-          bestPractices: Math.round((cats?.['best-practices']?.score || 0) * 100),
-          lcp: audits['largest-contentful-paint']?.displayValue || '—',
-          cls: audits['cumulative-layout-shift']?.displayValue || '—',
-          tbt: audits['total-blocking-time']?.displayValue || '—',
-          // Real-user (CrUX) INP when Google has field data for the URL.
-          inp: field.INTERACTION_TO_NEXT_PAINT?.percentile != null ? `${field.INTERACTION_TO_NEXT_PAINT.percentile} ms` : null,
-          strategy: speedStrategy,
-        } }))
-      } else {
-        setSpeedData(prev => ({ ...prev, [path]: { error: true, status: res.status } }))
-      }
-    } catch {
-      setSpeedData(prev => ({ ...prev, [path]: { error: true } }))
+    let result: SpeedResult | SpeedError | null = null
+    // With a key on the server Google allows far more measurements than a browser without one.
+    if (env.pagespeed_key) {
+      try { result = (await axios.post('/api/admin/seo-speed', { path, strategy: speedStrategy, base: auditBase })).data }
+      catch (e) { result = { error: true, reason: 'other', message: apiError(e, '') } }
     }
+    // A server run ends after 26 seconds; the browser can wait longer for a slow page.
+    if (!result || ('error' in result && result.reason === 'slow')) {
+      try {
+        const target = (auditBase === 'current' ? window.location.origin : siteUrl) + path
+        const res = await fetch(pagespeedUrl(target, speedStrategy))
+        const body = await res.json().catch(() => null)
+        result = (res.ok && readPagespeed(body, speedStrategy)) || pagespeedError(res.status, body)
+      } catch { result = { error: true, reason: 'other', message: '' } }
+    }
+    const shown = result
+    setSpeedData(prev => ({ ...prev, [path]: shown }))
     setSpeedLoading(null)
   }
 
@@ -356,36 +369,42 @@ export function useSeoAdmin() {
     setRedirects(r.data?.redirects || [])
     setSavedRedirects(r.data?.redirects || [])
     setEnv(r.data?.env || {})
+    setDoctorAt(r.data?.doctor_scan_at || null)
     setFormLoaded(true)
   })
   const reload = () => {
     loadSettings().catch(() => { /* the toast on first load covers errors */ })
-    loadSeoData('keywords').then(d => { if (Array.isArray(d)) setTrackingKws(d) })
+    loadSeoData('keywords', d => { if (Array.isArray(d)) setTrackingKws(d) }).catch(() => { /* the list on the screen stays */ })
+  }
+
+  /** Everything the page works on; also the "Try again" of a failed load. */
+  const loadAll = async () => {
+    setLoadError(false)
+    const lists: [string, (d: any) => void][] = [
+      ['page_scores', d => { if (typeof d === 'object') setPageScores(d) }],
+      ['crawl', d => {
+        const arr = Array.isArray(d) ? d : Object.values(d)
+        setCrawlResults(arr.filter((r: any) => r && typeof r === 'object'))
+      }],
+      ['keywords', d => { if (Array.isArray(d)) setTrackingKws(d) }],
+      ['competitors', d => { if (Array.isArray(d)) setCompetitors(d) }],
+      ['ranks', setRankHistory],
+      ['parsed_pages', setParsedPages],
+    ]
+    const results = await Promise.allSettled([
+      ...lists.filter(([type]) => !loaded.current.has(type)).map(([type, use]) => loadSeoData(type, use)),
+      ...(formLoaded ? [] : [loadSettings().catch(e => { setLoadError(true); toast.error(apiError(e, t('loadFailed'))) })]),
+    ])
+    setListsFailed(results.some(r => r.status === 'rejected'))
   }
 
   /* ── Initial load ── */
-  useEffect(() => {
-    const tasks: Promise<unknown>[] = [
-      loadSettings().catch(e => { setLoadError(true); toast.error(apiError(e, t('loadFailed'))) }),
-      loadSeoData('page_scores').then(d => { if (d && typeof d === 'object') setPageScores(d) }),
-      loadSeoData('crawl').then(d => {
-        if (!d) return
-        const arr = Array.isArray(d) ? d : Object.values(d)
-        setCrawlResults(arr.filter((r: any) => r && typeof r === 'object'))
-      }),
-      loadSeoData('keywords').then(d => { if (Array.isArray(d)) setTrackingKws(d) }),
-      loadSeoData('competitors').then(d => { if (Array.isArray(d)) setCompetitors(d) }),
-      loadSeoData('ranks').then(d => { if (d) setRankHistory(d) }),
-      loadSeoData('parsed_pages').then(d => { if (d) setParsedPages(d) }),
-    ]
-    Promise.allSettled(tasks).then(() => { setTimeout(() => { hydrated.current = true }, 0) })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  useEffect(() => { loadAll() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* ── Auto-save of working data (after hydration) ── */
-  useEffect(() => { if (hydrated.current && Object.keys(pageScores).length > 0) saveSeoData('page_scores', pageScores) }, [pageScores]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (hydrated.current) saveSeoData('keywords', trackingKws) }, [trackingKws]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (hydrated.current) saveSeoData('competitors', competitors) }, [competitors]) // eslint-disable-line react-hooks/exhaustive-deps
+  /* ── Auto-save of working data ── */
+  useAutoSave('page_scores', pageScores)
+  useAutoSave('keywords', trackingKws)
+  useAutoSave('competitors', competitors)
 
   /* ── Analyzer ── */
   const analyzePage = async (path: string) => {
@@ -415,7 +434,10 @@ export function useSeoAdmin() {
 
   /* ── Saving settings ── */
   /** Saves the SEO settings object (merged server-side); pass `next` when the state update hasn't landed yet. */
+  /** Nothing is saved before the stored settings are here: the form would replace them with its defaults. */
+  const notReady = () => { if (!formLoaded) toast.error(t('loadFailed')); return !formLoaded }
   const save = async (next?: SeoForm) => {
+    if (notReady()) return false
     setSaving(true)
     try {
       await axios.put('/api/admin/seo', { seo: cleanFields(next || form) })
@@ -427,6 +449,7 @@ export function useSeoAdmin() {
   const applyAndSave = (patch: Partial<SeoForm>) => { const next = { ...form, ...patch } as SeoForm; setForm(next); return save(next) }
 
   const saveWebmaster = async (next: Webmaster = webmaster) => {
+    if (notReady()) return
     setSaving(true)
     try {
       await axios.put('/api/admin/seo', { webmaster: next })
@@ -438,6 +461,7 @@ export function useSeoAdmin() {
 
   /** Saves every per-page override (title/description per language, OG image, noindex, canonical). */
   const savePages = async (next: Record<string, PageOverride> = pages) => {
+    if (notReady()) return false
     setSaving(true)
     try {
       const { data } = await axios.put('/api/admin/seo', { pages: next })
@@ -449,6 +473,7 @@ export function useSeoAdmin() {
   }
 
   const saveRedirects = async (next: Redirect[] = redirects) => {
+    if (notReady()) return
     setSavingRedirects(true)
     try {
       const { data } = await axios.put('/api/admin/seo', { redirects: next })
@@ -462,12 +487,14 @@ export function useSeoAdmin() {
   }
 
   const saveSchema = async (type: string, code: string) => {
+    if (notReady()) return
     try { JSON.parse(code) } catch { toast.error(t('invalidJsonPleaseFix')); return }
     const next = { ...form, ['schema_' + type.toLowerCase()]: code } as SeoForm
     setForm(next)
     if (await save(next)) toast.success(t('schemaSavedWillInjected', { type }))
   }
   const removeSchema = async (type: string) => {
+    if (notReady()) return
     const next = { ...form, ['schema_' + type.toLowerCase()]: '' } as SeoForm
     setForm(next)
     await save(next)
@@ -492,17 +519,18 @@ export function useSeoAdmin() {
   /** Writes the generated title/description into the page's override for the AI language and saves. */
   const applyMetaToPage = async () => {
     if (!metaResult) return
-    const cur = pages[metaPage] || {}
-    const next = {
-      ...pages,
-      [metaPage]: {
-        ...cur,
-        title: { ...(cur.title || {}), [aiLang]: metaResult.title },
-        description: { ...(cur.description || {}), [aiLang]: metaResult.description },
-      },
-    }
-    setPages(next)
-    await savePages(next)
+    if (notReady()) return
+    setSaving(true)
+    try {
+      // Only this page's texts are sent: edits of other pages that are not saved yet stay as they are.
+      const { data } = await axios.put('/api/admin/seo', { page: { path: metaPage, title: { [aiLang]: metaResult.title }, description: { [aiLang]: metaResult.description } } })
+      const stored = data.pages?.[metaPage] || {}
+      setPages(prev => ({ ...prev, [metaPage]: { ...(prev[metaPage] || {}),
+        title: { ...(prev[metaPage]?.title || {}), [aiLang]: stored.title?.[aiLang] || metaResult.title },
+        description: { ...(prev[metaPage]?.description || {}), [aiLang]: stored.description?.[aiLang] || metaResult.description } } }))
+      toast.success(t('pageSeoSaved'))
+    } catch (e) { toast.error(apiError(e, t('saveFailed'))) }
+    setSaving(false)
   }
 
   const optimizeContent = async () => {
@@ -559,13 +587,34 @@ export function useSeoAdmin() {
   const indexed = analyzedEntries.filter(([, p]) => p.indexed).length
   const issues = analyzedEntries.reduce((a, [, p]) => a + (Array.isArray(p.issues) ? p.issues.filter((i: any) => i.severity !== 'notice').length : 0), 0)
 
-  /** Real positions from GSC for tracked keywords (null when unknown): exact query, else the best query containing it. */
+  // The query list holds the 250 most clicked searches; the keywords we follow are asked for by name.
+  useEffect(() => {
+    if (!gscData || !gscSite) return
+    const all = [...trackingKws.map(k => k.kw), ...Object.values(KEYWORD_MAP).flatMap(byLang => Object.values(byLang).flat())]
+    const missing = Array.from(new Set(all.map(keywordKey))).filter(k => k && !(k in gscKeywords))
+    if (!missing.length) return
+    let stopped = false
+    const timer = setTimeout(async () => {
+      try {
+        const params = Object.fromEntries(new URLSearchParams(gscParams(gscSite)))
+        const { data } = await axios.post('/api/admin/gsc-data', { type: 'keywords', ...params, keywords: missing })
+        if (stopped) return
+        const rows = new Map<string, { position: number; impressions: number }>((data.rows || []).map((r: any) => [keywordKey(String(r.query)), r]))
+        setGscKeywords(prev => ({ ...prev, ...Object.fromEntries(missing.map(k => [k, rows.get(k) || null])) }))
+      } catch (e) { toast.error(apiError(e, t('failedLoadGscData')), { id: 'gsc-keywords' }) }
+    }, 400)
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [gscData, trackingKws]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Google's figures for exactly this search (null = none in this period, or not loaded). */
+  const gscKeyword = (kw: string): { position: number; impressions: number } | null =>
+    gscKeywords[keywordKey(kw)] || gscData?.find((r: any) => keywordKey(String(r.query)) === keywordKey(kw)) || null
+  /** Position of a tracked keyword (null when unknown): exact query, else the best query containing it. */
   const gscRank = (kw: string): number | null => {
     if (!gscData) return null
-    const k = kw.toLowerCase().trim()
-    const exact = gscData.find((r: any) => String(r.query).toLowerCase() === k)
+    const exact = gscKeyword(kw)
     if (exact) return Math.round(exact.position)
-    const close = gscData.filter((r: any) => String(r.query).toLowerCase().includes(k)).sort((a: any, b: any) => b.impressions - a.impressions)[0]
+    const close = gscData.filter((r: any) => keywordKey(String(r.query)).includes(keywordKey(kw))).sort((a: any, b: any) => b.impressions - a.impressions)[0]
     return close ? Math.round(close.position) : null
   }
   const saveRankSnapshot = async () => {
@@ -576,17 +625,17 @@ export function useSeoAdmin() {
     if (!Object.keys(snapshot).length) { toast.error(t('noKnownPositionsTracked')); return }
     const updated = { ...rankHistory, [date]: snapshot }
     setRankHistory(updated)
-    if (await saveSeoData('ranks', updated, true)) toast.success(t('snapshotSaved'))
+    if (await saveSeoData('ranks', updated)) toast.success(t('snapshotSaved'))
   }
 
   return {
-    tab, setTab, form, setForm, formLoaded, loadError, saving, save, applyAndSave, siteUrl, env, reload,
+    tab, setTab, form, setForm, formLoaded, loadError, listsFailed, retryLoad: loadAll, doctorAt, setDoctorAt, saving, save, applyAndSave, siteUrl, env, reload,
     webmaster, setWebmaster, saveWebmaster, pages, setPages, savePages,
     auditLang, setAuditLang, auditBase, setAuditBase,
     pageScores, analyzing, analyzeAll, analyzePage, runAnalyzeAll, analyzed, avgScore, indexed, issues,
     selectedSchema, setSelectedSchema, schemaCode, setSchemaCode, saveSchema, removeSchema,
     gscStatus, gscLoading, gscData, gscPages, gscSummary, gscSites, gscSite, setGscSite, gscRange, setGscRange, gscConnecting,
-    connectGsc, disconnectGsc, loadGscData, loadGscSites, gscRank, gscSitemaps, loadGscSitemaps, submitSitemap, gscSubmitting,
+    connectGsc, disconnectGsc, loadGscData, loadGscSites, gscRank, gscKeyword, gscSitemaps, loadGscSitemaps, submitSitemap, gscSubmitting,
     inspections, inspecting, inspectUrl,
     parsedPages, parsing, parseAll, parsePage, runParseAll,
     aiLoading, aiLang, setAiLang, metaPage, setMetaPage, metaInput, setMetaInput, metaResult, applyMetaToPage,

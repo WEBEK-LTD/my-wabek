@@ -57,7 +57,13 @@ export function translate<M extends Messages>(dict: LocaleDict<M>, lang: string,
 }
 
 export function useT<M extends Messages>(dict: LocaleDict<M>) {
-  const { lang, dir, isRTL } = useTranslation()
+  return useLangT(dict, useTranslation().lang)
+}
+
+/** useT in a given language: pages that belong to a business, not to the visitor's account. */
+export function useLangT<M extends Messages>(dict: LocaleDict<M>, lang: string) {
+  const isRTL = lang === 'ar'
+  const dir: 'rtl' | 'ltr' = isRTL ? 'rtl' : 'ltr'
   const locale = localeFor(lang)
 
   const t = useCallback((key: keyof M, vars?: Vars) => translate(dict, lang, key, vars), [dict, lang])

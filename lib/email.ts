@@ -10,6 +10,9 @@ export interface EmailOptions {
   subject: string
   html: string
   text?: string
+  /** Where an answer goes (default: the sender address). */
+  replyTo?: string
+  headers?: Record<string, string>
 }
 
 interface SmtpConfig {
@@ -84,24 +87,8 @@ export async function sendEmail(opts: EmailOptions): Promise<boolean> {
   }
 
   try {
-    const nodemailer = await import('nodemailer')
-    const transporter = nodemailer.createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      requireTLS: !config.secure && config.port === 587,
-      auth: { user: config.username, pass: config.password },
-      tls: { rejectUnauthorized: false },
-    })
-
-    await transporter.sendMail({
-      from: `"${config.from_name}" <${config.from_email}>`,
-      to,
-      subject: opts.subject,
-      html: opts.html,
-      text: opts.text,
-    })
-
+    const transporter = await transportFor(config)
+    await transporter.sendMail(messageFor(config, to, opts))
     return true
   } catch (e) {
     console.error('Email send error:', e)
@@ -109,61 +96,52 @@ export async function sendEmail(opts: EmailOptions): Promise<boolean> {
   }
 }
 
-/**
- * One email to many recipients, sent in BCC chunks over a single SMTP
- * connection (recipients never see each other). Best-effort: returns how many
- * recipients were in chunks that were accepted / failed. Stops starting new
- * chunks once `budgetMs` has elapsed (the rest count as failed).
- */
-export async function sendEmailBatch(
-  recipients: string[],
-  opts: { subject: string; html: string; text?: string; chunkSize?: number; budgetMs?: number },
-): Promise<{ sent: number; failed: number }> {
-  const list = Array.from(new Set((await Promise.all(recipients.map(r => mailboxOf(r.trim().toLowerCase())))).filter((r): r is string => !!r)))
-  if (!list.length) return { sent: 0, failed: 0 }
+async function transportFor(config: SmtpConfig, pool = false) {
+  const nodemailer = await import('nodemailer')
+  const options = {
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    requireTLS: !config.secure && config.port === 587,
+    auth: { user: config.username, pass: config.password },
+    tls: { rejectUnauthorized: false },
+  }
+  return pool ? nodemailer.createTransport({ ...options, pool: true, maxConnections: 3 }) : nodemailer.createTransport(options)
+}
+
+const messageFor = (config: SmtpConfig, to: string, opts: Omit<EmailOptions, 'to'>) => ({
+  from: `"${config.from_name}" <${config.from_email}>`,
+  to,
+  subject: opts.subject,
+  html: opts.html,
+  text: opts.text,
+  ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+  ...(opts.headers ? { headers: opts.headers } : {}),
+})
+
+/** 'refused': this one address or message; 'down': the mail server itself (no connection, login refused, busy). */
+export type MailResult = 'sent' | 'refused' | 'down'
+
+/** One open connection for many personal emails. null = no SMTP settings. */
+export async function openMailer(): Promise<{ send: (opts: EmailOptions) => Promise<MailResult>; close: () => void } | null> {
   const config = await getSmtpConfig()
-  if (!config) {
-    console.warn('SMTP not configured — batch email not sent')
-    return { sent: 0, failed: list.length }
-  }
-  const started = Date.now()
-  const chunkSize = Math.min(Math.max(opts.chunkSize || 50, 1), 100)
-  let sent = 0
-  let failed = 0
-  try {
-    const nodemailer = await import('nodemailer')
-    const transporter = nodemailer.createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      requireTLS: !config.secure && config.port === 587,
-      auth: { user: config.username, pass: config.password },
-      tls: { rejectUnauthorized: false },
-    })
-    for (let i = 0; i < list.length; i += chunkSize) {
-      const chunk = list.slice(i, i + chunkSize)
-      if (opts.budgetMs && Date.now() - started > opts.budgetMs) { failed += list.length - i; break }
+  if (!config) { console.warn('SMTP not configured — emails wait'); return null }
+  const transporter = await transportFor(config, true)
+  return {
+    async send(opts) {
       try {
-        await transporter.sendMail({
-          from: `"${config.from_name}" <${config.from_email}>`,
-          to: config.from_email,
-          bcc: chunk,
-          subject: opts.subject,
-          html: opts.html,
-          text: opts.text,
-        })
-        sent += chunk.length
+        const to = await mailboxOf(opts.to)
+        if (!to) return 'refused'
+        await transporter.sendMail(messageFor(config, to, opts))
+        return 'sent'
       } catch (e) {
-        console.error('Batch email chunk error:', e instanceof Error ? e.message : e)
-        failed += chunk.length
+        const err = e as { message?: string; responseCode?: number }
+        console.error('[email] personal email failed:', err?.message)
+        return (err?.responseCode || 0) >= 500 && err?.responseCode !== 535 && err?.responseCode !== 530 ? 'refused' : 'down'
       }
-    }
-    transporter.close()
-  } catch (e) {
-    console.error('Batch email error:', e instanceof Error ? e.message : e)
-    failed = list.length - sent
+    },
+    close: () => transporter.close(),
   }
-  return { sent, failed }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -241,13 +219,14 @@ export async function platformBrand(): Promise<EmailBrand> {
   return resolveEmailBrand(settingObject(await getSetting('brand_settings', null)))
 }
 
-const LAYOUT_TEXT: Record<EmailLang, { linkHint: string; needHelp: string; contactSupport: string; rights: string; automated: string }> = {
+const LAYOUT_TEXT: Record<EmailLang, { linkHint: string; needHelp: string; contactSupport: string; rights: string; automated: string; stop: string }> = {
   en: {
     linkHint: 'Button not working? Copy and paste this link into your browser:',
     needHelp: 'Need help?',
     contactSupport: 'Contact our support team',
     rights: 'All rights reserved.',
     automated: 'This is an automated message, please do not reply to it.',
+    stop: 'Stop these emails',
   },
   ar: {
     linkHint: 'إذا لم يعمل الزر، فانسخ الرابط التالي والصقه في متصفحك:',
@@ -255,6 +234,7 @@ const LAYOUT_TEXT: Record<EmailLang, { linkHint: string; needHelp: string; conta
     contactSupport: 'تواصل مع فريق الدعم',
     rights: 'جميع الحقوق محفوظة.',
     automated: 'هذه رسالة آلية، يُرجى عدم الرد عليها.',
+    stop: 'إيقاف هذه الرسائل',
   },
   fr: {
     linkHint: 'Le bouton ne fonctionne pas ? Copiez et collez ce lien dans votre navigateur :',
@@ -262,6 +242,7 @@ const LAYOUT_TEXT: Record<EmailLang, { linkHint: string; needHelp: string; conta
     contactSupport: 'Contactez notre équipe d’assistance',
     rights: 'Tous droits réservés.',
     automated: 'Ce message est envoyé automatiquement, merci de ne pas y répondre.',
+    stop: 'Ne plus recevoir ces e-mails',
   },
   tr: {
     linkHint: 'Düğme çalışmıyor mu? Bu bağlantıyı kopyalayıp tarayıcınıza yapıştırın:',
@@ -269,6 +250,7 @@ const LAYOUT_TEXT: Record<EmailLang, { linkHint: string; needHelp: string; conta
     contactSupport: 'Destek ekibimizle iletişime geçin',
     rights: 'Tüm hakları saklıdır.',
     automated: 'Bu otomatik bir iletidir, lütfen yanıtlamayın.',
+    stop: 'Bu e-postaları durdur',
   },
 }
 
@@ -348,6 +330,8 @@ export interface EmailLayoutInput {
   /** Trusted HTML built from the blocks above. */
   bodyHtml: string
   button?: { label: string; url: string } | null
+  /** Personal link that ends these emails; shown in the footer. */
+  stopUrl?: string
 }
 
 export function emailLayout(input: EmailLayoutInput): string {
@@ -360,6 +344,7 @@ export function emailLayout(input: EmailLayoutInput): string {
   const siteHost = site ? escapeHtml(site.replace(/^https?:\/\//, '').replace(/\/.*$/, '')) : ''
   const support = escapeHtml(brand.supportEmail)
   const year = new Date().getFullYear()
+  const stop = safeEmailUrl(input.stopUrl)
   const btnUrl = input.button ? safeEmailUrl(input.button.url) : ''
   const button = input.button && btnUrl && input.button.label
     ? `${emailButton(input.button.label, btnUrl, lang)}
@@ -444,7 +429,7 @@ ${button}
 
 <tr><td align="center" style="padding:24px 24px 4px">
 <p class="em-muted" style="margin:0 0 6px;font-family:${FONT_LTR};font-size:13px;line-height:1.6;font-weight:700;color:${BRAND.muted}"><span class="em-ink" style="color:${BRAND.ink}">${name}</span>${siteHost ? ` &nbsp;&middot;&nbsp; <a href="${escapeHtml(site)}" target="_blank" rel="noopener" style="color:${BRAND.link};text-decoration:none;font-weight:600">${siteHost}</a>` : ''}</p>
-<p class="em-muted" dir="${d.dir}" style="margin:0;font-family:${d.font};font-size:12px;line-height:1.6;color:${BRAND.muted}">${escapeHtml(tx.automated)}<br><span dir="ltr">&copy; ${year} ${name}</span> &middot; ${escapeHtml(tx.rights)}</p>
+<p class="em-muted" dir="${d.dir}" style="margin:0;font-family:${d.font};font-size:12px;line-height:1.6;color:${BRAND.muted}">${escapeHtml(tx.automated)}<br><span dir="ltr">&copy; ${year} ${name}</span> &middot; ${escapeHtml(tx.rights)}${stop ? `<br><a href="${escapeHtml(stop)}" target="_blank" rel="noopener" style="color:${BRAND.link};text-decoration:underline">${escapeHtml(tx.stop)}</a>` : ''}</p>
 </td></tr>
 
 </table>
@@ -456,9 +441,9 @@ ${button}
 }
 
 /** Plain-text footer matching the HTML layout. */
-export function emailTextFooter(lang: EmailLang, brand: EmailBrand): string {
+export function emailTextFooter(lang: EmailLang, brand: EmailBrand, stopUrl?: string): string {
   const tx = LAYOUT_TEXT[lang]
-  return `--\n${tx.needHelp} ${tx.contactSupport}: ${brand.supportEmail}\n${brand.name} · ${brand.siteUrl}\n© ${new Date().getFullYear()} ${brand.name}. ${tx.rights}`
+  return `--\n${tx.needHelp} ${tx.contactSupport}: ${brand.supportEmail}\n${brand.name} · ${brand.siteUrl}\n© ${new Date().getFullYear()} ${brand.name}. ${tx.rights}${stopUrl ? `\n${tx.stop}: ${stopUrl}` : ''}`
 }
 
 /* ── Backwards-compatible helpers ─────────────────────────────────────────────

@@ -51,9 +51,9 @@ export default function SupportPage() {
     ...(waDigits.length >= 8
       ? [{ icon: ChatBubbleLeftRightIcon, tone: 'success' as const, title: t('support_whatsapp_title'), desc: t('support_whatsapp_desc'), cta: t('support_whatsapp_cta'), href: `https://wa.me/${waDigits}` }]
       : []),
-    email
-      ? { icon: EnvelopeIcon, tone: 'violet', title: t('support_email_title'), desc: t('support_email_desc', { email }), cta: t('support_email_cta'), href: `mailto:${email}` }
-      : { icon: EnvelopeIcon, tone: 'violet', title: t('support_email_title'), desc: t('support_email_desc_form'), cta: t('support_form_cta'), href: '#contact' },
+    ...(email
+      ? [{ icon: EnvelopeIcon, tone: 'violet' as const, title: t('support_email_title'), desc: t('support_email_desc', { email }), cta: t('support_email_cta'), href: `mailto:${email}` }]
+      : []),
   ]
 
   const faqAnswer = (n: number) => n === 6
@@ -125,8 +125,8 @@ export default function SupportPage() {
           </nav>
         </Section>
 
-        {/* Contact form */}
-        <Section id="contact" title={t('support_form_title')} subtitle={t('support_form_subtitle')} narrow className="scroll-mt-24 pt-4">
+        {/* Contact form: on a reseller's domain it goes to the reseller's address, so without one there is none */}
+        {email && <Section id="contact" title={t('support_form_title')} subtitle={t('support_form_subtitle')} narrow className="scroll-mt-24 pt-4">
           <div className="mx-auto max-w-2xl rounded-panel border border-line bg-surface p-6 shadow-card sm:p-8">
             {formDone ? (
               <div className="flex flex-col items-center gap-3 py-8 text-center" role="status">
@@ -159,7 +159,7 @@ export default function SupportPage() {
               </form>
             )}
           </div>
-        </Section>
+        </Section>}
       </MarketingPage>
     </>
   )

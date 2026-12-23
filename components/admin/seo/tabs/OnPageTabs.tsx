@@ -9,7 +9,7 @@ import { CheckCircleIcon, XCircleIcon } from '@heroicons/react/20/solid'
 import { Badge, Button, Field, Input, Select, Switch, Textarea, cn } from '@/components/ui'
 import { useAdminT, useApiError } from '../../i18n'
 import { CopyButton, JsonViewer, Notice } from '../../shared'
-import { PUBLIC_PAGES, SCHEMA_TEMPLATES } from '../data'
+import { PUBLIC_PAGES, SCHEMA_TEMPLATES, SCHEMA_TYPES } from '../data'
 import type { SeoState } from '../useSeoAdmin'
 import { CharCount, LangPills, ListRow, SeoCard, SerpPreview, usePageLabel } from '../ui'
 import {
@@ -69,12 +69,6 @@ export function MetaTab({ s }: { s: SeoState }) {
               <Input dir="ltr" value={str(s, 'title_template')} onChange={e => set('title_template', e.target.value)} placeholder="%page% | %site%" />
             </Field>
           </div>
-          <Field label={t('fallbackTitle')} hint={t('fallbackTitleHint')} labelAction={<CharCount n={str(s, 'site_title').length} max={60} />}>
-            <Input value={str(s, 'site_title')} onChange={e => set('site_title', e.target.value)} placeholder={t('siteTitlePlaceholder')} />
-          </Field>
-          <Field label={t('fallbackDescription')} hint={t('fallbackTitleHint')} labelAction={<CharCount n={str(s, 'site_description').length} max={160} />}>
-            <Textarea rows={2} value={str(s, 'site_description')} onChange={e => set('site_description', e.target.value)} placeholder={t('describePlatform')} />
-          </Field>
           <Field label={t('canonicalDomain')} hint={t('usedCanonicalLinkTags')}>
             <Input dir="ltr" value={str(s, 'canonical')} onChange={e => set('canonical', e.target.value)} placeholder="https://waabek.com" />
           </Field>
@@ -264,6 +258,10 @@ export function OgTab({ s }: { s: SeoState }) {
 export function SchemaTab({ s }: { s: SeoState }) {
   const { t } = useAdminT(messages)
   const saved = (k: string) => !!(s.form as Record<string, unknown>)['schema_' + k.toLowerCase()]
+  // Every saved schema is on the site, also the types that only the AI assistant offers.
+  const types = [...Object.keys(SCHEMA_TEMPLATES), ...Object.keys(s.form)
+    .filter(k => k.startsWith('schema_') && saved(k.slice(7)) && !Object.keys(SCHEMA_TEMPLATES).some(x => x.toLowerCase() === k.slice(7)))
+    .map(k => SCHEMA_TYPES.find(x => x.toLowerCase() === k.slice(7)) || k.slice(7))]
   const set = (k: string, v: string) => s.setForm(f => ({ ...f, [k]: v }))
   const sameAs = Array.isArray(s.form.org_same_as) ? (s.form.org_same_as as string[]).join('\n') : str(s, 'org_same_as')
   const auto = [
@@ -307,7 +305,7 @@ export function SchemaTab({ s }: { s: SeoState }) {
       <div className="grid gap-5 xl:grid-cols-5">
         <SeoCard className="xl:col-span-3" icon={CodeBracketIcon} title={t('jsonLdStructuredData')} subtitle={t('customSchemaHint')}>
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('schemaType')}>
-            {Object.keys(SCHEMA_TEMPLATES).map(k => (
+            {types.map(k => (
               <button key={k} type="button" role="radio" aria-checked={s.selectedSchema === k}
                 onClick={() => { s.setSelectedSchema(k); s.setSchemaCode(str(s, 'schema_' + k.toLowerCase()) || SCHEMA_TEMPLATES[k]) }}
                 className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
@@ -319,7 +317,7 @@ export function SchemaTab({ s }: { s: SeoState }) {
           <Textarea rows={14} dir="ltr" className="font-mono text-xs" value={s.schemaCode} onChange={e => s.setSchemaCode(e.target.value)} aria-label="JSON-LD" />
           <div className="flex flex-wrap gap-2">
             <Button loading={s.saving} onClick={() => s.saveSchema(s.selectedSchema, s.schemaCode)}>{t('saveInjectSite')}</Button>
-            {saved(s.selectedSchema) && <Button variant="danger-soft" icon={TrashIcon} onClick={() => { s.removeSchema(s.selectedSchema); s.setSchemaCode(SCHEMA_TEMPLATES[s.selectedSchema]) }}>{t('removeCustom')}</Button>}
+            {saved(s.selectedSchema) && <Button variant="danger-soft" icon={TrashIcon} onClick={() => { s.removeSchema(s.selectedSchema); const next = SCHEMA_TEMPLATES[s.selectedSchema] ? s.selectedSchema : 'Organization'; s.setSelectedSchema(next); s.setSchemaCode(next === s.selectedSchema ? SCHEMA_TEMPLATES[next] : str(s, 'schema_' + next.toLowerCase()) || SCHEMA_TEMPLATES[next]) }}>{t('removeCustom')}</Button>}
             <CopyButton size="sm" text={s.schemaCode} label={t('copyJsonLd')} />
             <Button variant="secondary" size="sm" icon={BeakerIcon} href={'https://search.google.com/test/rich-results?url=' + encodeURIComponent(s.siteUrl + '/')} external>{t('testGoogle')}</Button>
           </div>

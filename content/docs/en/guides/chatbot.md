@@ -24,7 +24,7 @@ The chatbot builder lets you draw a conversation flow from connected nodes. When
 | 💬 Any Message | On any message that does not match a keyword flow |
 | 👋 First Message | Only the contact's first ever message to that number (later messages do not start it) |
 
-4. Choose the **number**, or leave **All instances** to run the flow on all your numbers.
+4. Choose the **number**, or leave **All numbers** to run the flow on all your numbers.
 5. Add nodes, connect them, then save and activate the flow.
 
 > **Note:** If more than one flow matches, keyword flows take priority over Any Message flows.
@@ -34,14 +34,14 @@ The chatbot builder lets you draw a conversation flow from connected nodes. When
 | Node | What it does |
 |---|---|
 | **Start** | The entry point. |
-| **Send Message** | Sends text, then moves straight to the next node. |
-| **Ask Question** | Sends a question, waits for the customer's reply, and saves it in a variable. |
-| **Quick Replies** | Shows options and waits for the customer's choice. A choice that is not connected ends the flow. If the reply matches no option, the options are sent once more; after a second such reply the chat is left to your team. |
+| **Send message** | Sends text, then moves straight to the next node. |
+| **Ask a question** | Sends a question, waits for the customer's reply, and saves it in a variable. |
+| **Choice buttons** | Shows options and waits for the customer's choice. A choice that is not connected ends the flow. If the reply matches no option, the options are sent once more; after a second such reply the chat is left to your team. |
 | **Condition** | Branches on a variable's value: `equals`, `contains`, `starts with`, `is not empty`. Connect both the `true` and `false` branches: a result that is not connected ends the flow. |
-| **Delay** | Waits about this number of seconds (1 to 60). Short waits are exact; a longer one can take up to a minute more. |
-| **Add Tag** | Adds one or more tags to the contact. |
-| **Assign** | Assigns the conversation to a teammate. |
-| **End Flow** | Ends the session. |
+| **Wait** | Waits about this number of seconds (1 to 60). Short waits are exact; a longer one can take up to a minute more. |
+| **Add tag** | Adds one or more tags to the contact. |
+| **Assign to agent** | Assigns the conversation to a teammate. |
+| **End** | Ends the session. |
 
 ## Execution limits
 

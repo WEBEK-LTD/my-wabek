@@ -1,6 +1,7 @@
 import Head from 'next/head'
 import { DEFAULT_OG_IMAGE, normalizeSeoConfig } from '@/lib/seo/config'
 import { breadcrumbLd, jsonLdText, techArticleLd } from '@/lib/seo/head'
+import { useSeo } from '@/components/seo/SeoContext'
 import { SITE_URL, docsHref, type DocsLang } from './lib/manifest'
 import { docsStrings } from './lib/strings'
 
@@ -20,6 +21,9 @@ const CONFIG = normalizeSeoConfig({}, SITE_URL)
 
 export default function DocsSeo({ lang, slug, title, description, trail = [], modified }: DocsSeoProps) {
   const s = docsStrings(lang)
+  // The files are built once: the "Index site" switch reaches them through the header
+  // middleware.ts adds, and through this tag once the settings have loaded.
+  const { config } = useSeo()
   const url = SITE_URL + docsHref(lang, slug)
   // API reference pages share their name with a guide ("Email marketing"): mark them so titles stay unique.
   const name = slug && slug.startsWith('api/') && !/\bAPI\b/.test(title) ? `${title} (API)` : title
@@ -34,7 +38,7 @@ export default function DocsSeo({ lang, slug, title, description, trail = [], mo
     <Head>
       <title>{fullTitle}</title>
       <meta key="description" name="description" content={description} />
-      <meta key="robots" name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+      <meta key="robots" name="robots" content={config.indexSite ? 'index, follow, max-image-preview:large, max-snippet:-1' : 'noindex, follow'} />
       <link key="canonical" rel="canonical" href={url} />
       <link key="alt-ar" rel="alternate" hrefLang="ar" href={SITE_URL + docsHref('ar', slug)} />
       <link key="alt-en" rel="alternate" hrefLang="en" href={SITE_URL + docsHref('en', slug)} />

@@ -187,7 +187,9 @@ export function planFix(state: FixState, spec: FixSpec, values?: { title?: strin
     case 'add_redirect': {
       const rule = normalizeRedirect({ from: spec.from, to: spec.to, status: 301, active: true })
       if (!rule) return { spec, changes, preview, error: 'invalid redirect' }
-      push(change(state, 'seo_redirects', [FROM + rule.from], rule), `${rule.from} → ${rule.to}`)
+      push(change(state, 'seo_redirects', [FROM + rule.from], rule), rule.from)
+      // The stored rule is an object: show only where the address leads.
+      preview.forEach(p => { if (p.label === rule.from) p.after = rule.to })
       break
     }
     case 'page_flag': {

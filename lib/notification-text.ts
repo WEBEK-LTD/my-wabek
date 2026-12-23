@@ -26,7 +26,7 @@ export const CODES = [
   'campaign_number_down', 'campaign_late', 'campaign_incomplete', 'campaign_interrupted', 'journeys_plan_paused', 'landing_leads_waiting',
   'connector_refused', 'wix_number_down', 'number_connected', 'number_disconnected', 'number_restored', 'number_not_active',
   'appointments_refund_due', 'appointments_payment_down', 'appointments_payment_orphan', 'events_refund_due', 'events_over_capacity',
-  'reseller_earning_reversed', 'reseller_earning_restored', 'reseller_campaign_stopped', 'job_stalled', 'support_waiting',
+  'reseller_earning_reversed', 'reseller_earning_restored', 'reseller_campaign_stopped', 'job_stalled', 'support_waiting', 'service_status_old',
   'campaign_done', 'message_new', 'webhook_paused', 'ticket_assigned', 'ticket_late_reply', 'ticket_late_solution',
   'contract_opened', 'contract_signed', 'contract_declined', 'account_deletion', 'reseller_approved', 'payout_sent', 'payout_declined'] as const
 type Code = typeof CODES[number]
