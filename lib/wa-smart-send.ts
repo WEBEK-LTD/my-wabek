@@ -18,6 +18,8 @@ import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { checkPlanLimit } from '@/lib/middleware'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
+import { templateForKind } from '@/lib/wa-message-templates'
+import type { KindMessage } from '@/lib/wa-message-kinds'
 import { v4 as uuidv4 } from 'uuid'
 
 // ── Template language fallback ────────────────────────────────
@@ -248,6 +250,8 @@ interface SmartSendParams {
   templateNameOverride?: string
   templateComponents?: unknown[]
   templateLanguage?: string
+  /** Automatic message: outside the window the account's own template for this kind is sent. */
+  messageKind?: KindMessage
   forceTemplate?: boolean
   messageType?: string
   source?: 'support_reply' | 'campaign' | 'ai_assistant' | 'chatbot' | 'flow' | 'automation' | 'api' | 'notification' | 'live_chat'
@@ -484,9 +488,11 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
       // templateNameOverride). Without one we do NOT substitute a generic
       // template — that would deliver a different message than the caller's
       // text — and report `outside_window` instead.
-      // The flow's window default (/admin/wa-templates "Window behaviour")
-      // counts as the caller's choice when it is set.
-      if (!templateKey && !templateNameOverride && !windowDefault) {
+      // The account's template for this kind of message, else the flow's window
+      // default (/admin/wa-templates "Window behaviour"), counts as the
+      // caller's choice when it is set.
+      const own = params.messageKind && !templateKey && !templateNameOverride ? await templateForKind(userId, params.messageKind) : null
+      if (!templateKey && !templateNameOverride && !windowDefault && !own) {
         console.log(`[smart-send] OUTSIDE WINDOW and no template given → not sending (outside_window) to ${cleanPhone}`)
         return fail({ messageId: null, method: 'template', inWindow: false, error: 'outside_window', errorCode: 'outside_window' })
       }
@@ -495,13 +501,14 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
         console.log(`[SEND] blocked source=${source} instance_id=${instanceId} reason=budget_cap`)
         return fail({ messageId: null, method: 'template', inWindow: false, error: 'Monthly messaging budget reached', blocked: 'budget_cap', errorCode: 'budget_cap' })
       }
-      templateUsed = templateName
+      templateUsed = own?.name || templateName
+      const components: unknown[] = own?.components || templateComponents
 
       console.log(`[smart-send] OUTSIDE WINDOW → template "${templateUsed}" to ${cleanPhone}`)
 
       // Only send components if they have actual parameters
-      const hasComponents = Array.isArray(templateComponents) && templateComponents.length > 0 &&
-        (templateComponents as any[]).some((c: any) => c?.parameters?.length > 0)
+      const hasComponents = Array.isArray(components) && components.length > 0 &&
+        (components as any[]).some((c: any) => c?.parameters?.length > 0)
 
       try {
         const { result, language } = await sendTemplateWithFallback({
@@ -509,8 +516,8 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
           accessToken,
           to: cleanPhone,
           templateName: templateUsed,
-          language: templateLanguage,
-          components: hasComponents ? templateComponents : [],
+          language: own?.language || templateLanguage,
+          components: hasComponents ? components : [],
         })
         messageId = result?.messages?.[0]?.id || null
         method = 'template'

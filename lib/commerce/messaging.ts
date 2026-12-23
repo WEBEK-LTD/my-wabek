@@ -6,11 +6,13 @@
 // text inside the 24-hour window; outside it only an approved template can be
 // delivered — the account picks one per message kind in Commerce settings
 // (body variables {{1}} customer name, {{2}} order number, {{3}} amount,
-// {{4}} link or date). Without a template the send returns 'outside_window'
+// {{4}} link or date), or on the settings page of the area that passes a
+// `messageKind`. Without a template the send returns 'outside_window'
 // and the dashboard shows it on the order timeline.
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, isInWindow } from '@/lib/wa-smart-send'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
+import type { KindMessage } from '@/lib/wa-message-kinds'
 import { insertMessage } from '@/lib/message-insert'
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { teamAudience } from '@/lib/team-recipients'
@@ -38,7 +40,7 @@ export interface TemplateChoice { name: string; language?: string; params: strin
 /** Text to a customer (template outside the Cloud API window when one is configured). */
 export async function sendText(p: {
   userId: string; phone: string; text: string; instanceId?: string | null; contactId?: string | null
-  template?: TemplateChoice | null; sentBy?: string
+  template?: TemplateChoice | null; messageKind?: KindMessage; sentBy?: string
 }): Promise<SendResult> {
   const inst = await pickInstance(p.userId, p.instanceId)
   if (!inst) return { ok: false, error: 'no_instance' }
@@ -52,10 +54,10 @@ export async function sendText(p: {
     const tpl = p.template && /^[a-z0-9_]{1,512}$/.test(p.template.name) ? p.template : null
     const r = await smartSend({
       userId: p.userId, instanceId: inst.id, phoneNumberId: String(inst.phone_number_id || ''), accessToken: String(inst.access_token || ''),
-      to: phone, text: p.text, contactId: p.contactId, source: 'notification', sentBy: p.sentBy,
+      to: phone, text: p.text, contactId: p.contactId, source: 'notification', sentBy: p.sentBy, messageKind: p.messageKind,
       ...(tpl ? {
         templateNameOverride: tpl.name, templateLanguage: tpl.language || 'en',
-        templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(v => ({ type: 'text', text: String(v || '-').slice(0, 1000) })) }] : [],
+        templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }] : [],
       } : {}),
     })
     return { ok: !r.error, messageId: r.messageId, method: r.method, error: r.error }
@@ -66,9 +68,13 @@ export async function sendText(p: {
 }
 
 /** Image with caption (product card). Falls back to text when the image cannot be sent. */
-export async function sendImage(p: { userId: string; phone: string; imageUrl: string; caption: string; instanceId?: string | null; contactId?: string | null; sentBy?: string }): Promise<SendResult> {
+export async function sendImage(p: { userId: string; phone: string; imageUrl: string; caption: string; instanceId?: string | null; contactId?: string | null; messageKind?: KindMessage; sentBy?: string }): Promise<SendResult> {
   const inst = await pickInstance(p.userId, p.instanceId)
   if (!inst) return { ok: false, error: 'no_instance' }
+  // Outside the window an official number cannot send the image, only the account's template.
+  if (p.messageKind && resolveProvider(inst) === 'cloud_api' && !(await isInWindow(p.userId, p.phone, inst.id))) {
+    return sendText({ userId: p.userId, phone: p.phone, text: p.caption, instanceId: inst.id, contactId: p.contactId, messageKind: p.messageKind, sentBy: p.sentBy })
+  }
   const r = await smartSendMedia({ userId: p.userId, instance: inst, to: p.phone, mediaUrl: p.imageUrl, mediaType: 'image', caption: p.caption, contactId: p.contactId, source: 'commerce', sentBy: p.sentBy })
   if (!r.error) return { ok: true, messageId: r.messageId, method: 'media' }
   if (r.error === 'outside_window') return { ok: false, error: 'outside_window' }

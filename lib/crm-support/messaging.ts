@@ -5,6 +5,7 @@ import { supabaseAdmin } from '../supabase'
 import { GRAPH_BASE_URL } from '../whatsapp'
 import { checkSendAllowed, isInWindow, resolveProvider, smartSend, smartSendWAWeb, type SmartSendResult } from '../wa-smart-send'
 import { insertMessage } from '../message-insert'
+import type { KindMessage } from '../wa-message-kinds'
 
 export interface CrmInstance {
   id: string
@@ -42,6 +43,8 @@ export async function sendCrmText(p: {
   ownerId: string
   to: string
   text: string
+  /** Automatic message: outside the 24h window the account's template for this kind is sent (official numbers). */
+  messageKind?: KindMessage
   instanceId?: string | null
   contactId?: string | null
   sentBy?: string
@@ -60,7 +63,7 @@ export async function sendCrmText(p: {
       if (!inst.phone_number_id || !inst.access_token) return { ok: false, messageId: null, error: 'instance_not_configured', instanceId: inst.id, channel }
       r = await smartSend({
         userId: p.ownerId, instanceId: inst.id, phoneNumberId: inst.phone_number_id, accessToken: inst.access_token,
-        to: p.to, text: p.text, contactId: p.contactId || null, source: 'support_reply', sentBy: p.sentBy, extraMeta,
+        to: p.to, text: p.text, contactId: p.contactId || null, source: 'support_reply', messageKind: p.messageKind, sentBy: p.sentBy, extraMeta,
       })
     }
     return { ok: !r.error && !r.blocked, messageId: r.messageId, error: r.error, instanceId: inst.id, channel }
