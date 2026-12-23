@@ -4,7 +4,7 @@ import { sendError, str } from '@/lib/integrations/api'
 import { existingFor, importAuth } from '@/lib/integrations/import-server'
 import { MAX_IMPORT_ROWS, classify, summarize, toCandidates, type ImportTarget } from '@/lib/integrations/import'
 
-export const config = { api: { bodyParser: { sizeLimit: '8mb' } } }
+export const config = { api: { bodyParser: { sizeLimit: '8mb' } }, maxDuration: 26 }
 
 // POST /api/integrations/import/preview { rows, mapping, default_cc? } → counts per verdict + samples.
 // Nothing is written.

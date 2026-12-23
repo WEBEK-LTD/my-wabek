@@ -157,8 +157,8 @@ Set **When a deal is won** on a CRM or accounting connection's **Settings** tab.
 The import runs in three steps:
 
 1. **Map columns**: choose what each column holds (phone, full name, first and last name, email, tags, company, or a custom field). Choose a country code for numbers written without one.
-2. **Check duplicates**: before anything is saved, WABEK shows how many rows are new contacts, already exist (same phone number), share an email with another contact, are repeated in the file, or are invalid.
-3. **Import**: choose what happens to contacts that already exist: *Fill in blanks* (default), *Overwrite*, or *Skip*.
+2. **Check duplicates**: before anything is saved, WABEK shows how many rows are new contacts, already exist (same phone number), share an email with another contact, are repeated in the file, or are invalid. Numbers without a country code and numbers that Excel shortened (such as `9.66501E+11`) are invalid.
+3. **Import**: choose what happens to contacts that already exist: *Fill in blanks* (default), *Overwrite*, or *Skip*. The rows are sent in parts; if the connection drops, click **Continue import** and saved contacts are not added twice.
 
 New contacts count toward your plan's contact limit; rows over the limit are skipped and reported.
 

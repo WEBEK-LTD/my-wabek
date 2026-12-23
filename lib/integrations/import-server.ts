@@ -6,6 +6,7 @@ import type { Db } from './server'
 import { integrationGate, planError } from './server'
 import { type Candidate, type ExistingContact, type Strategy, classify, mergePatch } from './import'
 import { isMissingDbObject } from '../db-compat'
+import { storedForms } from './util'
 import { type ContactState, type RollbackItem, planRollback, rollbackAllowed } from './importers/rollback'
 import { govPlanOf } from '../governance/audit'
 import { govSettings } from '../governance/settings'
@@ -22,18 +23,21 @@ export async function importAuth(req: NextApiRequest, res: NextApiResponse, db: 
   return user
 }
 
-export async function existingFor(db: Db, userId: string, cands: Candidate[]): Promise<ExistingContact[]> {
+/** Contacts with a number or an e-mail of the file. `emailsBefore`: only match e-mails of contacts made before that time. */
+export async function existingFor(db: Db, userId: string, cands: Candidate[], emailsBefore?: string): Promise<ExistingContact[]> {
   const phones = Array.from(new Set(cands.filter(c => !c.error).map(c => c.phone)))
   const emails = Array.from(new Set(cands.filter(c => !c.error && c.email).map(c => c.email)))
   const out = new Map<string, ExistingContact>()
   const sel = 'id, phone, name, email, tags, variables'
-  for (let i = 0; i < phones.length; i += 300) {
-    const { data, error } = await db.from('contacts').select(sel).eq('user_id', userId).in('phone', phones.slice(i, i + 300))
+  for (let i = 0; i < phones.length; i += 125) {
+    const { data, error } = await db.from('contacts').select(sel).eq('user_id', userId).in('phone', phones.slice(i, i + 125).flatMap(storedForms))
     if (error) throw error
     for (const r of data || []) out.set(r.id, r as ExistingContact)
   }
-  for (let i = 0; i < emails.length; i += 300) {
-    const { data, error } = await db.from('contacts').select(sel).eq('user_id', userId).in('email', emails.slice(i, i + 300))
+  for (let i = 0; i < emails.length; i += 150) {
+    let q = db.from('contacts').select(sel).eq('user_id', userId).in('email', emails.slice(i, i + 150))
+    if (emailsBefore) q = q.lt('created_at', emailsBefore)
+    const { data, error } = await q
     if (error) throw error
     for (const r of data || []) out.set(r.id, r as ExistingContact)
   }
@@ -47,27 +51,34 @@ export interface CommitOptions {
   dryRun?: boolean
   /** Record what this batch created / changed (contact_import_items) so it can be rolled back. */
   jobId?: string | null
+  /** When the batch began: rows sent in an earlier part of the same file are not "another contact with this e-mail". */
+  startedAt?: string
 }
 
 /** Sample of the field changes a dry run found for existing contacts. */
 export interface DryRunChange { row: number; phone: string; name: string; fields: string[] }
 
 /** Write the classified rows: inserts in batches (contact limit respected), patches per strategy. */
-export async function commitImport(db: Db, userId: string, cands: Candidate[], strategy: Strategy, opts: CommitOptions = {}): Promise<CommitResult & { changes?: DryRunChange[]; contactIds?: Map<string, string> }> {
-  const existing = await existingFor(db, userId, cands)
+export async function commitImport(db: Db, userId: string, cands: Candidate[], strategy: Strategy, opts: CommitOptions = {}): Promise<CommitResult & { room?: number | null; changes?: DryRunChange[]; contactIds?: Map<string, string> }> {
+  const existing = await existingFor(db, userId, cands, opts.startedAt)
   const list = classify(cands, existing)
   const byId = new Map(existing.map(e => [e.id, e]))
-  const result: CommitResult & { changes?: DryRunChange[]; contactIds?: Map<string, string> } = { created: 0, updated: 0, skipped: 0, invalid: 0, limited: 0 }
+  const result: CommitResult & { room?: number | null; changes?: DryRunChange[]; contactIds?: Map<string, string> } = { created: 0, updated: 0, skipped: 0, invalid: 0, limited: 0 }
   const contactIds = new Map<string, string>() // phone → contact id (created or updated)
-  const items: Array<{ job_id: string; user_id: string; contact_id: string; action: 'created' | 'updated'; before?: unknown }> = []
+  type Item = { job_id: string; user_id: string; contact_id: string; action: 'created' | 'updated'; before?: unknown }
+  // Right after each write, so that an import that stops half way can still be undone.
+  const record = async (items: Item[]) => {
+    if (!items.length) return
+    const { error } = await db.from('contact_import_items').insert(items)
+    if (error && !isMissingDbObject(error)) throw error
+  }
 
   const fresh = list.filter(c => c.verdict === 'new')
   const limit = await checkPlanLimit(userId, 'contacts')
-  let room = limit.limit < 0 ? fresh.length : limit.limit === 0 && limit.allowed ? fresh.length : Math.max(0, limit.limit - limit.current)
-  if (!limit.allowed) room = 0
-  const toInsert = fresh.slice(0, room)
+  const room = !limit.allowed ? 0 : limit.limit <= 0 ? null : Math.max(0, limit.limit - limit.current) // null = no limit
+  const toInsert = room === null ? fresh : fresh.slice(0, room)
   result.limited = fresh.length - toInsert.length
-  if (opts.dryRun) result.created = toInsert.length
+  if (opts.dryRun) { result.created = toInsert.length; result.room = room }
   else for (let i = 0; i < toInsert.length; i += 500) {
     const chunk = toInsert.slice(i, i + 500).map(c => ({
       user_id: userId, phone: c.phone, name: c.name || null, email: c.email || null, tags: c.tags, variables: c.vars,
@@ -76,15 +87,14 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
     if (error) throw error
     result.created += (data || []).length
     result.skipped += chunk.length - (data || []).length
-    for (const r of (data || []) as { id: string; phone: string }[]) {
-      contactIds.set(r.phone, r.id)
-      if (opts.jobId) items.push({ job_id: opts.jobId, user_id: userId, contact_id: r.id, action: 'created' })
-    }
+    for (const r of (data || []) as { id: string; phone: string }[]) contactIds.set(r.phone, r.id)
+    if (opts.jobId) await record((data || []).map(r => ({ job_id: opts.jobId!, user_id: userId, contact_id: r.id, action: 'created' })))
   }
 
   const updates = list.filter(c => c.verdict === 'update')
   const changes: DryRunChange[] = []
   for (let i = 0; i < updates.length; i += 20) {
+    const items: Item[] = []
     await Promise.all(updates.slice(i, i + 20).map(async c => {
       const e = byId.get(c.existingId!)
       if (e) contactIds.set(c.phone, e.id)
@@ -102,15 +112,12 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
         if (opts.jobId) items.push({ job_id: opts.jobId, user_id: userId, contact_id: e!.id, action: 'updated', before: { name: e!.name, email: e!.email, tags: e!.tags || [], variables: e!.variables || {}, set: patch } })
       }
     }))
+    await record(items)
   }
   result.skipped += list.filter(c => c.verdict === 'email_match' || c.verdict === 'duplicate_in_file').length
   result.invalid = list.filter(c => c.verdict === 'invalid').length
   if (opts.dryRun) result.changes = changes
   result.contactIds = contactIds
-  for (let i = 0; i < items.length; i += 500) {
-    const { error } = await db.from('contact_import_items').insert(items.slice(i, i + 500))
-    if (error && !isMissingDbObject(error)) throw error
-  }
   return result
 }
 
@@ -128,7 +135,7 @@ export interface RollbackResult {
  */
 export async function rollbackImport(db: Db, userId: string, jobId: string, actorId: string | null, opts: { preview?: boolean } = {}): Promise<RollbackResult> {
   const deadline = Date.now() + 18_000
-  const { data: job, error: jobErr } = await db.from('contact_import_jobs').select('id, status, dry_run, finished_at, rolled_back_at, rollback_result').eq('id', jobId).eq('user_id', userId).maybeSingle()
+  const { data: job, error: jobErr } = await db.from('contact_import_jobs').select('id, status, dry_run, finished_at, rolled_back_at, rollback_result, created_count, updated_count').eq('id', jobId).eq('user_id', userId).maybeSingle()
   if (jobErr) throw jobErr
   if (!job) throw Object.assign(new Error('Import not found'), { status: 404, code: 'not_found' })
   const ok = rollbackAllowed(job as never)

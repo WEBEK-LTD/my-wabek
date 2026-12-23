@@ -44,10 +44,12 @@ function restorePatch(before: Before, set: Partial<ContactFields>, now: ContactS
   return Object.keys(patch).length ? patch : null
 }
 
-export function rollbackAllowed(job: { status: string; dry_run?: boolean | null; finished_at: string | null; rolled_back_at?: string | null }, now = Date.now()): { ok: boolean; reason?: 'not_finished' | 'dry_run' | 'already' | 'expired' } {
+export function rollbackAllowed(job: { status: string; dry_run?: boolean | null; finished_at: string | null; rolled_back_at?: string | null; created_count?: number | null; updated_count?: number | null }, now = Date.now()): { ok: boolean; reason?: 'not_finished' | 'dry_run' | 'already' | 'expired' } {
   if (job.rolled_back_at || job.status === 'rolled_back') return { ok: false, reason: 'already' }
   if (job.dry_run) return { ok: false, reason: 'dry_run' }
-  if (job.status !== 'done' || !job.finished_at) return { ok: false, reason: 'not_finished' }
+  // An import that failed half way has saved some rows: those can be taken back.
+  const wrote = job.status === 'done' || (job.status === 'failed' && !!(job.created_count || job.updated_count))
+  if (!wrote || !job.finished_at) return { ok: false, reason: 'not_finished' }
   if (now - Date.parse(job.finished_at) > ROLLBACK_DAYS * 86400000) return { ok: false, reason: 'expired' }
   return { ok: true }
 }
