@@ -21,6 +21,7 @@ import common from '@/locales/dashboard/governance/common'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 import { eraseConfirmation, eraseConfirmationOk, type EraseArea } from '@/lib/governance/privacy-logic'
 import { useCsvExport } from '@/components/governance/useCsvExport'
+import { toLatinDigits } from '@/lib/bot-text'
 
 const CHANNELS = ['whatsapp', 'sms', 'email', 'web', 'in_person', 'phone_call', 'import', 'api'] as const
 const PURPOSES = ['marketing', 'service', 'transactional', 'profiling', 'all'] as const
@@ -90,7 +91,7 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
   const filtered = !!(status || channel || phone)
   const { exporting, exportCsv } = useCsvExport()
   // Fewer digits are not searched: say so instead of showing everything as the result.
-  const digits = phone.replace(/[^0-9٠-٩]/g, '').length
+  const digits = toLatinDigits(phone).replace(/\D/g, '').length
   const tooShort = !!phone.trim() && digits < 4
   if (q.isError) return <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
   return (
@@ -104,7 +105,7 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
           <option value="">{t('all_channels')}</option>
           {CHANNELS.map(c => <option key={c} value={c}>{t(`ch_${c}`)}</option>)}
         </Select>
-        <SearchInput size="sm" value={phone} onChange={v => { setPhone(v); setPage(1) }} placeholder={t('phone_ph')} aria-label={t('phone_aria')} wrapperClassName="lg:w-64" />
+        <SearchInput size="sm" value={phone} onChange={v => { setPhone(toLatinDigits(v)); setPage(1) }} placeholder={t('phone_ph')} aria-label={t('phone_aria')} wrapperClassName="lg:w-64" />
         <div className="lg:ms-auto">
           {canExport
             ? <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} loading={exporting}
