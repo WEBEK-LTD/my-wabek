@@ -87,7 +87,7 @@ export interface CreateOrderInput {
 }
 
 /** Price list the customer buys with: explicit, else the one assigned to the contact. */
-async function resolvePriceList(db: DB, userId: string, contactId: string | null | undefined, explicitId: string | null | undefined) {
+async function resolvePriceList(db: DB, userId: string, contactId: string | null | undefined, explicitId: string | null | undefined, productIds: string[]) {
   let listId = explicitId || null
   if (!listId && contactId) {
     const { data } = await db.from('commerce_customer_price_lists').select('price_list_id').eq('user_id', userId).eq('contact_id', contactId).maybeSingle()
@@ -96,7 +96,8 @@ async function resolvePriceList(db: DB, userId: string, contactId: string | null
   if (!listId) return null
   const { data: list } = await db.from('commerce_price_lists').select('*').eq('id', listId).eq('user_id', userId).eq('is_active', true).maybeSingle()
   if (!list) return null
-  const { data: fixed } = await db.from('commerce_price_list_items').select('product_id, price').eq('price_list_id', listId)
+  const { data: fixed, error } = await db.from('commerce_price_list_items').select('product_id, price').eq('price_list_id', listId).in('product_id', productIds)
+  if (error) throw error
   return { list, fixed: new Map((fixed || []).map(r => [String(r.product_id), num(r.price)])) }
 }
 
@@ -167,7 +168,7 @@ async function priceOrder(db: DB, s: CommerceSettings, input: CreateOrderInput) 
   const currency = String(input.currency || firstProduct?.currency || s.base_currency).toUpperCase()
   if (!isCurrency(currency)) throw new CommerceError('invalid_currency', 'Unsupported currency')
 
-  const pl = input.priceListsAllowed ? await resolvePriceList(db, input.userId, input.contactId, input.priceListId) : null
+  const pl = input.priceListsAllowed ? await resolvePriceList(db, input.userId, input.contactId, input.priceListId, productIds) : null
 
   const lines: Omit<OrderItemRow, 'id' | 'order_id' | 'line_total'>[] = []
   const stockMoves: { productId: string; delta: number }[] = []

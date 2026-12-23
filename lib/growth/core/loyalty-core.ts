@@ -52,12 +52,6 @@ export const digits = (s: unknown): string => String(s ?? '').replace(/\D/g, '')
 
 const latinDigits = (s: string): string => s.replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15))
 
-/** The digits to find in a stored phone when a search text is a number (+966 50…, 00966…, 050…, ٠٥٠…), else ''. */
-export function phoneTerm(search: string): string {
-  const t = latinDigits(search)
-  return /^[\d\s()+\-./]+$/.test(t) ? digits(t).replace(/^0+/, '') : ''
-}
-
 /** Points earned for an order: floor(amount × pointsPerUnit); 0 below the minimum order. */
 export function pointsForPurchase(amount: number, rules: { points_per_unit: number; min_order?: number }): number {
   const a = Number(amount) || 0

@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce, orderLimitReached, ORDER_LIMIT_ERROR, isManager } from '@/lib/commerce/access'
 import { createOrder } from '@/lib/commerce/orders'
 import { ORDER_STATUSES, PAYMENT_STATUSES } from '@/lib/commerce/constants'
-import { allow, body, q, page, likeTerm, isUuid, sendError } from '@/lib/commerce/api'
+import { allow, body, q, page, orderSearch, isUuid, sendError } from '@/lib/commerce/api'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
@@ -18,10 +18,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
       const pg = page(req, 25)
       const scope = await recordScopeFor(c.user) // governance #99
-      let query = applyScope(db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.ownerId), scope, SCOPE_COLUMNS.order)
       // &branch=<id>|none; members assigned to branches see their branches only (crm/insights-b2b)
       const branch = q(req, 'branch')
-      query = applyBranch(query, await branchScope(db, c.ownerId, c.user), isUuid(branch) || branch === 'none' ? branch : null)
+      const branches = await branchScope(db, c.ownerId, c.user)
+      const visible = (cols: string, opts: { count: 'exact'; head?: boolean }) =>
+        applyBranch(applyScope(db.from('commerce_orders').select(cols, opts).eq('user_id', c.ownerId), scope, SCOPE_COLUMNS.order), branches, isUuid(branch) || branch === 'none' ? branch : null)
+      let query = visible('*', { count: 'exact' })
       const status = q(req, 'status')
       if ((ORDER_STATUSES as readonly string[]).includes(status)) query = query.eq('status', status)
       if (status === 'open') query = query.in('status', ['new', 'confirmed', 'paid', 'shipped'])
@@ -32,20 +34,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (isUuid(contact)) query = query.eq('contact_id', contact)
       const phone = q(req, 'phone').replace(/\D/g, '')
       if (phone.length >= 7) query = query.eq('customer_phone', phone)
-      const term = likeTerm(q(req, 'q'))
-      if (term) {
-        const n = parseInt(term.replace(/^#/, ''), 10)
-        query = /^#?\d{1,9}$/.test(term) ? query.or(`number.eq.${n},customer_phone.ilike.%${term.replace(/\D/g, '')}%`) : query.or(`customer_name.ilike.%${term}%,payment_reference.ilike.%${term}%`)
-      }
+      const search = orderSearch(q(req, 'q'))
+      if (search) query = query.or(search)
       const from = q(req, 'from'); const to = q(req, 'to')
       if (/^\d{4}-\d{2}-\d{2}$/.test(from)) query = query.gte('created_at', `${from}T00:00:00Z`)
       if (/^\d{4}-\d{2}-\d{2}$/.test(to)) query = query.lte('created_at', `${to}T23:59:59Z`)
       const { data, count, error } = await query.order('created_at', { ascending: false }).range(pg.from, pg.to)
       if (error) throw error
-      // Counts per status for the tabs.
-      const { data: all } = await applyScope(db.from('commerce_orders').select('status, approval_status').eq('user_id', c.ownerId), scope, SCOPE_COLUMNS.order).limit(10000)
-      const counts: Record<string, number> = { all: 0, approval: 0 }
-      for (const r of all || []) { counts.all++; counts[r.status] = (counts[r.status] || 0) + 1; if (r.approval_status === 'pending') counts.approval++ }
+      // Counts for the tabs, whatever is searched or filtered in the list.
+      const countOf = async (col: string, value: string) => {
+        const { count: n, error: e } = await visible('id', { count: 'exact', head: true }).eq(col, value)
+        if (e) throw e
+        return n || 0
+      }
+      const [approval, ...perStatus] = await Promise.all([countOf('approval_status', 'pending'), ...ORDER_STATUSES.map(s => countOf('status', s))])
+      const counts: Record<string, number> = { all: perStatus.reduce((a, n) => a + n, 0), approval, ...Object.fromEntries(ORDER_STATUSES.map((s, i) => [s, perStatus[i]])) }
       return res.status(200).json({ orders: data || [], total: count || 0, page: pg.page, limit: pg.limit, counts })
     }
 

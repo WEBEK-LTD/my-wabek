@@ -1,10 +1,11 @@
 // GET/PUT/DELETE /api/commerce/price-lists/:id
-// PUT { ...list, items?: [{ product_id, price }] } (items replaces the fixed prices)
+// PUT { ...list, items?: [{ product_id, price }], removed_items?: [product_id] } (fixed prices to set and to delete; the others stay)
 // POST { action: 'assign' | 'unassign', contact_ids: [] } — customers who buy with this list
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce } from '@/lib/commerce/access'
-import { validatePriceList } from '@/lib/commerce/validate'
+import { fixedPrices, saveFixedPrices } from '@/lib/commerce/price-lists'
+import { validateFixedPrices, validatePriceList } from '@/lib/commerce/validate'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -48,24 +49,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'PUT') {
       const v = validatePriceList({ ...list, ...b })
       if (!v.ok) return res.status(400).json({ error: v.error, field: v.field, code: 'invalid' })
+      const fixed = validateFixedPrices(b)
+      if (!fixed.ok) return res.status(400).json({ error: fixed.error, field: fixed.field, code: 'invalid' })
       const { error } = await db.from('commerce_price_lists').update({ ...v.values, updated_at: new Date().toISOString() }).eq('id', id)
       if (error) throw error
-      if (Array.isArray(b.items)) {
-        const items = b.items.filter((i: any) => isUuid(i?.product_id) && Number(i?.price) >= 0).slice(0, 2000)
-        const { data: owned } = items.length ? await db.from('commerce_products').select('id').eq('user_id', c.ownerId).in('id', items.map((i: any) => i.product_id)) : { data: [] }
-        const ok = new Set((owned || []).map(r => r.id))
-        await db.from('commerce_price_list_items').delete().eq('price_list_id', id)
-        const rows = items.filter((i: any) => ok.has(i.product_id)).map((i: any) => ({ user_id: c.ownerId, price_list_id: id, product_id: i.product_id, price: Number(i.price) }))
-        if (rows.length) { const { error: e2 } = await db.from('commerce_price_list_items').insert(rows); if (e2) throw e2 }
-      }
+      await saveFixedPrices(db, c.ownerId, id, fixed)
     }
-    const [{ data: fresh }, { data: items }, { data: customers }] = await Promise.all([
+    const [{ data: fresh }, items, { data: customers }] = await Promise.all([
       db.from('commerce_price_lists').select('*').eq('id', id).maybeSingle(),
-      db.from('commerce_price_list_items').select('product_id, price').eq('price_list_id', id),
+      fixedPrices(db, id),
       db.from('commerce_customer_price_lists').select('contact_id').eq('price_list_id', id).limit(1000),
     ])
     const contactIds = (customers || []).map(r => r.contact_id)
     const { data: contacts } = contactIds.length ? await db.from('contacts').select('id, name, phone').in('id', contactIds) : { data: [] }
-    return res.status(200).json({ price_list: fresh, items: items || [], customers: contacts || [] })
+    return res.status(200).json({ price_list: fresh, items, customers: contacts || [] })
   } catch (e) { return sendError(res, e, 'price list') }
 }

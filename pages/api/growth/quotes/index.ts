@@ -4,7 +4,7 @@ import { growthGuard, dbFail, pageRange, str } from '@/lib/growth/api'
 import { createQuote, quotesThisMonth, whereLiveStatus, withLiveStatus, type QuoteRow } from '@/lib/growth/quotes'
 import { quoteFigures } from '@/lib/growth/core/quote-math'
 import { underLimit } from '@/lib/growth/plan'
-import { escapeFilterValue } from '@/lib/security'
+import { escapeFilterValue, phoneSearch } from '@/lib/security'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 import { selectAll } from '@/lib/reports/server'
@@ -38,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (status) q = whereLiveStatus(q, status)
       if (search) {
         const v = escapeFilterValue(search)
-        q = q.or(`number.ilike.%${v}%,customer_name.ilike.%${v}%,customer_company.ilike.%${v}%,customer_phone.ilike.%${v}%,title.ilike.%${v}%`)
+        q = q.or(`number.ilike.%${v}%,customer_name.ilike.%${v}%,customer_company.ilike.%${v}%,customer_phone.ilike.%${phoneSearch(search) || v}%,title.ilike.%${v}%`)
       }
       return q
     }

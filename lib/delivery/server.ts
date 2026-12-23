@@ -8,6 +8,8 @@ import { requireAuth, requireMemberAccess, type JWTPayload } from '@/lib/auth'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { appBaseUrl } from '@/lib/email'
+import { phoneSearch } from '@/lib/security'
+import { orderSearch } from '@/lib/commerce/api'
 import { getCommerceSettings } from '@/lib/commerce/settings'
 import { matchZone, type ZoneLike } from '@/lib/commerce/geo'
 import { canTransition } from '@/lib/commerce/status'
@@ -283,10 +285,11 @@ export async function assignableOrders(db: DB, ownerId: string, q = '') {
   const search = str(q, 60).replace(/[%,()]/g, '')
   let cq = db.from('commerce_orders').select('id, number, customer_name, customer_phone, status, payment_status, total, amount_paid, currency, address, delivery_zone_id, created_at')
     .eq('user_id', ownerId).in('status', COMMERCE_READY).order('created_at', { ascending: false }).limit(150)
-  if (search) cq = /^\d+$/.test(search) ? cq.or(`number.eq.${search},customer_phone.ilike.%${search}%`) : cq.ilike('customer_name', `%${search}%`)
+  const find = orderSearch(search)
+  if (find) cq = cq.or(find)
   let dq = db.from('crm_orders').select('id, order_number, customer_name, phone, status, payment_status, total, currency, shipping_address, created_at')
     .eq('user_id', ownerId).in('status', COD_READY).order('created_at', { ascending: false }).limit(150)
-  if (search) dq = /^\d+$/.test(search) ? dq.or(`order_number.ilike.%${search}%,phone.ilike.%${search}%`) : dq.ilike('customer_name', `%${search}%`)
+  if (search) dq = dq.or(`order_number.ilike.%${search}%,customer_name.ilike.%${search}%,phone.ilike.%${phoneSearch(search) || search}%`)
   const [c, d] = await Promise.all([cq, dq])
   const commerce = (c.error ? (isMissingDbObject(c.error) ? [] : check(c)) : c.data || []) as Row[]
   const cod = (d.error ? (isMissingDbObject(d.error) ? [] : check(d)) : d.data || []) as Row[]

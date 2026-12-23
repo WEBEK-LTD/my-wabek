@@ -3,8 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail, pageRange, str } from '@/lib/growth/api'
 import { applyPoints, getOrCreateAccount } from '@/lib/growth/loyalty'
 import { recordPurchase } from '@/lib/growth/purchase'
-import { digits, phoneTerm } from '@/lib/growth/core/loyalty-core'
-import { escapeFilterValue } from '@/lib/security'
+import { digits } from '@/lib/growth/core/loyalty-core'
+import { escapeFilterValue, phoneSearch } from '@/lib/security'
 
 // GET  /api/growth/loyalty/members?q=&page=&limit=  — customers, the most points first
 // POST /api/growth/loyalty/members                  — { action: 'adjust', phone, points, note }
@@ -20,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const matching = (cols: string, opts?: { count: 'exact'; head: true }) => {
         const q = db.from('loyalty_accounts').select(cols, opts).eq('user_id', ctx.ownerId)
         if (!search) return q
-        const v = escapeFilterValue(search), phone = phoneTerm(search)
+        const v = escapeFilterValue(search), phone = phoneSearch(search)
         return q.or(`name.ilike.%${v}%${phone && `,phone.ilike.%${phone}%`}`)
       }
       const [list, count] = await Promise.all([

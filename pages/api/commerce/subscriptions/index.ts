@@ -5,6 +5,7 @@ import { requireCommerce } from '@/lib/commerce/access'
 import { validateSubscription } from '@/lib/commerce/validate'
 import { isoDay } from '@/lib/commerce/schedule'
 import { allow, body, isUuid, q, page, likeTerm, sendError } from '@/lib/commerce/api'
+import { phoneSearch } from '@/lib/security'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -18,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const status = q(req, 'status')
       if (['active', 'paused', 'cancelled'].includes(status)) query = query.eq('status', status)
       const term = likeTerm(q(req, 'q'))
-      if (term) query = query.or(`customer_name.ilike.%${term}%,customer_phone.ilike.%${term.replace(/\D/g, '') || term}%`)
+      if (term) query = query.or(`customer_name.ilike.%${term}%,customer_phone.ilike.%${phoneSearch(term) || term}%`)
       if (isUuid(q(req, 'contact_id'))) query = query.eq('contact_id', q(req, 'contact_id'))
       const { data, count, error } = await query.order('next_run_on').range(pg.from, pg.to)
       if (error) throw error

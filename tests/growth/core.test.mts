@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { computeQuoteTotals, formatQuoteNumber, isExpired, quoteFigures, sanitizeItems } from '../../lib/growth/core/quote-math.ts'
 import { cartReport } from '../../lib/growth/core/cart-report.ts'
-import { checkCoupon, normalizeCode, parseLoyaltyCommand, phoneTerm, pointsForPurchase, randomCouponCode } from '../../lib/growth/core/loyalty-core.ts'
+import { checkCoupon, normalizeCode, parseLoyaltyCommand, pointsForPurchase, randomCouponCode } from '../../lib/growth/core/loyalty-core.ts'
 import {
   daysUntil, isBirthdayToday, isInactive, nextCartReminderAt, parseMonthDay, partsInZone, reviewRoute, sanitizeCartSteps,
 } from '../../lib/growth/core/schedule.ts'
@@ -128,10 +128,6 @@ test('loyalty: the words an account added mean "balance", however they are writt
   assert.deepEqual(parseLoyaltyCommand('استبدال #٢', own), { kind: 'redeem', index: 2 })
 })
 
-test('a phone in a search box, as people write it', () => {
-  assert.deepEqual(['+966 50 000-0001', '00966500000001', '0500000001', '٠٥٠ ٠٠٠'].map(phoneTerm), ['966500000001', '966500000001', '500000001', '50000'])
-  assert.deepEqual(['Sara', 'Shop 24', '000', ''].map(phoneTerm), ['', '', '', ''])
-})
 
 test('cart reminder schedule', () => {
   const steps = sanitizeCartSteps([{ delay_minutes: 60 }, { delay_minutes: 30 }, { delay_minutes: 1440 }, { delay_minutes: 4320 }, { delay_minutes: 9000 }])
