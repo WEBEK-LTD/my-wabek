@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getMessageTemplates } from '@/lib/whatsapp'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 
+export const config = { maxDuration: 26 }
+
 /**
  * What a campaign must supply besides the body variables:
  *  - headerFormat TEXT (with headerVariableCount {{1}}), IMAGE, VIDEO or DOCUMENT

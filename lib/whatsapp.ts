@@ -206,13 +206,27 @@ export async function getBusinessProfile(
   return data
 }
 
+/**
+ * The templates of a WhatsApp Business Account: every page of Meta's list, up
+ * to 2,000 or 15 seconds (then `complete` is false). `name` narrows it down to
+ * the templates with that name.
+ */
 export async function getMessageTemplates(
   wabaId: string,
-  accessToken: string
-): Promise<{ data: unknown[] }> {
+  accessToken: string,
+  name?: string
+): Promise<{ data: unknown[]; complete: boolean }> {
   const client = waAxios(accessToken)
-  const { data } = await client.get(`/${wabaId}/message_templates`)
-  return data
+  const all: unknown[] = []
+  const end = Date.now() + 15_000
+  let after: string | undefined
+  for (let page = 0; page < 20 && Date.now() < end; page++) {
+    const { data } = await client.get(`/${wabaId}/message_templates`, { params: { limit: 100, name, after }, timeout: 10_000 })
+    all.push(...(data?.data || []))
+    after = data?.paging?.next ? data.paging.cursors?.after : undefined
+    if (!after) return { data: all, complete: true }
+  }
+  return { data: all, complete: false }
 }
 
 /** Platform keys (dashboard /admin/platform-keys, else env) — loaded lazily, server only. */
