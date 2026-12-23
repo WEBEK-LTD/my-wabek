@@ -3,7 +3,7 @@
 // the STOP/START keywords, before the bots. Returns true when it answered the
 // message (the bots then stay quiet for it).
 import { supabaseAdmin } from '@/lib/supabase'
-import { MAX_COMMAND, digits, parseLoyaltyCommand } from './core/loyalty-core'
+import { MAX_COMMAND, commandLang, digits, parseLoyaltyCommand } from './core/loyalty-core'
 import { firstName, renderTemplate } from './core/text'
 import { activeRewards, findAccount, redeemReward } from './loyalty'
 import { textFor, type GrowthLang } from './messages'
@@ -13,12 +13,12 @@ import { sendGrowthMessage, findContact } from './send'
 import { balanceWords, customerLang, loadSettings } from './settings'
 import { isArabicText } from './core/text'
 
-function langOf(text: string, fallback: GrowthLang): GrowthLang {
+/** Language of the prefilled message of a referral link (referral_friend_message). */
+function inviteLang(text: string): GrowthLang | null {
   if (isArabicText(text)) return 'ar'
-  if (/[çğıöşüÇĞİÖŞÜ]|puan|ödül|kullan|davet/i.test(text)) return 'tr'
-  if (/[éèêàù]|solde|récompense|echanger|échanger|parrainage/i.test(text)) return 'fr'
-  if (/^[\x00-\x7F]+$/.test(text)) return 'en'
-  return fallback
+  if (/\(\s*kod\b|arkadaş/i.test(text)) return 'tr'
+  if (/bonjour|invité/i.test(text)) return 'fr'
+  return /invited me/i.test(text) ? 'en' : null
 }
 
 const moneyText = (v: number) => (Math.round(v * 100) / 100).toString()
@@ -29,8 +29,7 @@ export async function handleGrowthInbound(p: { userId: string; instance: Record<
   const phone = digits(p.from)
   if (p.from.includes('@') || phone.length < 7 || phone.length > 15) return false // groups / @lid JIDs are not customers we can key by phone
   let cmd = parseLoyaltyCommand(text)
-  const ownWord = !cmd && text.length <= MAX_COMMAND
-  if (ownWord) cmd = parseLoyaltyCommand(text, { balance: await balanceWords(p.userId) })
+  if (!cmd && text.length <= MAX_COMMAND) cmd = parseLoyaltyCommand(text, { balance: await balanceWords(p.userId) })
   const maybeReferral = !cmd && text.length <= 300 && REFERRAL_CODE_RE.test(text)
   if (!cmd && !maybeReferral) return false
 
@@ -43,7 +42,7 @@ export async function handleGrowthInbound(p: { userId: string; instance: Record<
     const code = text.match(REFERRAL_CODE_RE)?.[1]?.toUpperCase()
     if (code) {
       try {
-        await registerReferral({ userId: p.userId, settings, code, friendPhone: phone, friendName: p.contactName, friendContactId: p.contactId, viaChat: true })
+        await registerReferral({ userId: p.userId, settings, code, friendPhone: phone, friendName: p.contactName, friendContactId: p.contactId, viaChat: true, lang: inviteLang(text) })
       } catch (e) { console.error('[growth/inbound] referral:', (e as Error)?.message) }
     }
     return false
@@ -51,9 +50,7 @@ export async function handleGrowthInbound(p: { userId: string; instance: Record<
   if (!cmd) return false
 
   const contact = await findContact(p.userId, phone)
-  const customer = customerLang(settings, contact?.variables)
-  // A word the account chose does not tell the language, only its script does.
-  const lang = ownWord && customer !== 'ar' && !isArabicText(text) ? customer : langOf(text, customer)
+  const lang = commandLang(text, customerLang(settings, contact?.variables))
   const reply = (body: string, kind: string) => sendGrowthMessage({
     userId: p.userId, phone, text: body, settings, contactId: p.contactId || contact?.id, reply: true, instance: p.instance as never, kind,
   })
@@ -95,7 +92,11 @@ export async function handleGrowthInbound(p: { userId: string; instance: Record<
   }
   const r = await redeemReward({ userId: p.userId, settings, account, reward })
   if (!r.ok) {
-    await reply(renderTemplate(textFor('loyalty_not_enough', lang), { reward: rewardLabel(reward), cost: reward.points_cost, points: balance, missing: Math.max(0, reward.points_cost - balance) }), 'loyalty_redeem')
+    // Somebody else may have spent the points a moment ago; anything else is our problem, not a lack of points.
+    const now = r.reason === 'insufficient' ? (await findAccount(p.userId, phone))?.points_balance || 0 : 0
+    await reply(r.reason === 'insufficient'
+      ? renderTemplate(textFor('loyalty_not_enough', lang), { reward: rewardLabel(reward), cost: reward.points_cost, points: now, missing: Math.max(1, reward.points_cost - now) })
+      : textFor('loyalty_redeem_failed', lang), 'loyalty_redeem')
     return true
   }
   const expires = r.coupon.expires_at ? new Date(r.coupon.expires_at).toISOString().slice(0, 10) : ''

@@ -5,6 +5,9 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
 import { requireGrowthFeature, type GrowthFeature, type GrowthPlan } from './plan'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { typedPhone } from '@/lib/country-code'
+import { supabaseAdmin } from '@/lib/supabase'
+import { digits } from './core/loyalty-core'
 
 export interface GrowthCtx { user: JWTPayload; ownerId: string; actorId: string; plan: GrowthPlan | null }
 
@@ -24,6 +27,12 @@ export function dbFail(res: NextApiResponse, err: unknown, what: string) {
   if (isMissingDbObject(err)) return res.status(503).json({ error: 'This feature is being set up. Please try again shortly.', code: 'not_migrated' })
   console.error(`[growth] ${what}:`, (err as { message?: string })?.message || err)
   return res.status(500).json({ error: `Failed to ${what}` })
+}
+
+/** A number typed into a form → digits with the country code, '' when it cannot be one. A local number ("0100…") gets the account's country. */
+export async function enteredPhone(ownerId: string, raw: unknown): Promise<string> {
+  const d = digits(raw)
+  return /^0[1-9]/.test(d) ? await typedPhone(supabaseAdmin(), ownerId, d) || '' : d.replace(/^00/, '')
 }
 
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')

@@ -50,10 +50,10 @@ export async function scheduleReviewRequest(p: {
       .eq('user_id', p.userId).eq('phone', phone).neq('status', 'failed').neq('status', 'skipped').gte('created_at', since)
     if ((count || 0) > 0) return { ok: false, reason: 'cooldown' }
   }
-  const contact = p.contactId ? { id: p.contactId, name: p.name || null, variables: null } : await findContact(p.userId, phone)
+  const contact = await findContact(p.userId, phone)
   const delay = p.delayHours ?? s.delay_hours
   const { data, error } = await db().from('review_requests').insert({
-    user_id: p.userId, token: randomCode(10), phone, name: p.name || contact?.name || null, contact_id: contact?.id || null,
+    user_id: p.userId, token: randomCode(10), phone, name: p.name || contact?.name || null, contact_id: contact?.id || p.contactId || null,
     trigger: p.trigger, order_ref: p.orderRef || null, language: customerLang(p.settings, contact?.variables),
     status: 'scheduled', send_at: new Date(Date.now() + Math.max(0, delay) * 3_600_000).toISOString(),
   }).select('id').single()

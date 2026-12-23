@@ -182,3 +182,40 @@ test('bidi runs for the quote PDF', async () => {
   // Arabic-Indic digits become Latin digits; bidi marks are dropped.
   assert.deepEqual(bidiRuns('‏١٢٣'), [{ text: '123', rtl: false }])
 })
+
+test('empty placeholders leave no gap', () => {
+  const none = { name: '', points: 5, link: 'https://x.co/a.b?c=1' }
+  assert.equal(renderTemplate('Hello {{name}}, you have {{points}} points.', none), 'Hello, you have 5 points.')
+  assert.equal(renderTemplate('Thank you, {{name}}! Bye.', none), 'Thank you! Bye.')
+  assert.equal(renderTemplate('شكرًا يا {{name}}! رصيدك {{points}}، نراك.', none), 'شكرًا! رصيدك 5، نراك.')
+  assert.equal(renderTemplate('{{name}}, look: {{link}}', none), 'look: https://x.co/a.b?c=1')
+  assert.equal(renderTemplate('Quote ({{total}}). Valid until {{valid_until}}. Open {{link}}', none), 'Quote. Open https://x.co/a.b?c=1')
+  assert.equal(renderTemplate('In your cart:\n{{items}}\n\nOrder: {{link}}', none), 'In your cart.\n\nOrder: https://x.co/a.b?c=1')
+  // Nothing changes when the values are there, whatever they contain.
+  assert.equal(renderTemplate('Hi {{name}}! Until {{expires}}.', { name: 'A. {{b}}', expires: '2027-01-02' }), 'Hi A. {{b}}! Until 2027-01-02.')
+})
+
+test('a keyword is answered in its own language, a word of two languages in the customer’s', async () => {
+  const { commandLang } = await import('../../lib/growth/core/loyalty-core.ts')
+  assert.deepEqual(['mes points', 'cadeaux', 'échanger 2'].map(w => commandLang(w, 'en')), ['fr', 'fr', 'fr'])
+  assert.deepEqual(['bakiye', 'odul', 'kullan 1'].map(w => commandLang(w, 'en')), ['tr', 'tr', 'tr'])
+  assert.deepEqual([commandLang('points', 'fr'), commandLang('points', 'en'), commandLang('points', 'ar'), commandLang('نقاط', 'fr'), commandLang('stars', 'tr')], ['fr', 'en', 'en', 'ar', 'tr'])
+})
+
+test('digits: only of phone numbers; made-up order numbers are not shown', async () => {
+  const { digits, madeUpRef, shownEntry } = await import('../../lib/growth/core/loyalty-core.ts')
+  assert.deepEqual(['+20 100-555', '٠١٠٠', '123456789012345@lid', '966500000001@s.whatsapp.net', 'x-ig-17841400', null].map(digits), ['20100555', '0100', '', '966500000001', '', ''])
+  assert.deepEqual([madeUpRef('a-1'), 'manual:1734950000000', 'manual:77', 'woocommerce:5'].map(order_ref => shownEntry({ order_ref }).order_ref), [null, null, 'manual:77', 'woocommerce:5'])
+})
+
+test('cart plan: order of the reminders, the end, and a late reminder', async () => {
+  const { cartReminderAfter, cartStepsProblem } = await import('../../lib/growth/core/schedule.ts')
+  const steps = (...m: number[]) => m.map(delay_minutes => ({ delay_minutes, message: {} }))
+  assert.equal(cartStepsProblem(steps(60, 1440), 7), null)
+  assert.deepEqual(cartStepsProblem(steps(60, 1440, 1440), 7), { code: 'cart_steps_order', step: 3 })
+  assert.deepEqual(cartStepsProblem(steps(60, 7 * 1440), 7), { code: 'cart_step_after_stop', step: 2 })
+  const at = (s: string) => new Date(`2026-01-0${s}:00Z`), next = (now: string, step = 0) => cartReminderAfter(at('1T10:00'), step, steps(60, 1440, 4320), 3, at(now))?.toISOString()
+  assert.equal(next('1T11:05'), '2026-01-02T10:00:00.000Z') // on time: as planned
+  assert.equal(next('2T09:00'), '2026-01-03T08:00:00.000Z') // 22 hours late: the same pause again
+  assert.equal(next('5T09:00', 2), undefined)
+})

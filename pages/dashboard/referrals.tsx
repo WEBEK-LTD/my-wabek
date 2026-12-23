@@ -7,8 +7,10 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Avatar, Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatCard, Switch, cn } from '@/components/ui'
-import { GrowthLoadState, SectionHeader, SendingFrom, ViewOnlyNote, copyToClipboard, growthError, sendCodeText, useGrowthSettings, useMoney, useSaveGrowthSettings } from '@/components/growth/shared'
+import { Avatar, Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Skeleton, StatCard, Switch, cn } from '@/components/ui'
+import { GrowthLoadState, SectionHeader, SendingFrom, ViewOnlyNote, copyToClipboard, growthError, sendCodeText, useDebounced, useGrowthSettings, useMoney, usePage, useSaveGrowthSettings, useSettingsForm } from '@/components/growth/shared'
+import { Pagination } from '@/components/commerce/shared'
+import { digits } from '@/lib/growth/core/loyalty-core'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/referrals'
 import common from '@/locales/dashboard/growth/common'
@@ -17,7 +19,8 @@ import type { GrowthSettings } from '@/lib/growth/settings'
 
 interface Code { id: string; code: string; phone: string; name: string | null; clicks: number; signups: number; conversions: number; points_earned: number; revenue: number; link: string }
 interface Ref { id: string; friend_phone: string; friend_name: string | null; status: 'signed_up' | 'converted' | 'rewarded' | 'rejected'; order_amount: number | null; created_at: string; code?: { code: string; name: string | null; phone: string } | null }
-interface Data { stats: { codes: number; clicks: number; signups: number; conversions: number; points: number; revenue: number }; leaderboard: Code[]; referrals: Ref[] }
+interface Data { stats: { codes: number; clicks: number; signups: number; conversions: number; points: number; revenue: number }; leaderboard: Code[]; total: number; referrals: Ref[]; referrals_total: number }
+const PAGE = 50, FIRST_REFS = 8, MORE_REFS = 25, MAX_REFS = 300 // the most the server gives
 
 const RS_TONE = { signed_up: 'info', converted: 'violet', rewarded: 'success', rejected: 'danger' } as const
 
@@ -28,7 +31,12 @@ export default function ReferralsPage() {
   const canEdit = usePermissions().can('growth', 'edit')
   const settingsQ = useGrowthSettings()
   const save = useSaveGrowthSettings()
-  const { data, isLoading, error, refetch } = useQuery<Data>('growth-referrals', () => axios.get('/api/growth/referrals').then(r => r.data))
+  const [search, setSearch] = useState('')
+  const q = useDebounced(search.trim())
+  const [page, setPage] = usePage(q)
+  const [refs, setRefs] = useState(FIRST_REFS)
+  const { data, isLoading, isFetching, error, refetch } = useQuery<Data>(['growth-referrals', q, page, refs],
+    () => axios.get('/api/growth/referrals', { params: { page, limit: PAGE, refs, ...(q && { q }) } }).then(r => r.data), { keepPreviousData: true })
   const [inviteOpen, setInviteOpen] = useState(false)
   const program = settingsQ.data?.settings.referrals
   const currency = settingsQ.data?.settings.quotes.currency
@@ -57,13 +65,15 @@ export default function ReferralsPage() {
 
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
               <Card padding="none">
-                <SectionHeader title={t('leaderboard')} subtitle={t('leaderboard_sub')} icon={TrophyIcon} tone="warning" />
+                <SectionHeader title={t('leaderboard')} subtitle={t('leaderboard_sub')} icon={TrophyIcon} tone="warning"
+                  action={q || (data?.total || 0) > 0 ? <SearchInput value={search} onChange={setSearch} placeholder={t('search')} size="sm" wrapperClassName="w-full sm:w-64" aria-label={tc('search')} /> : undefined} />
                 <DataTable<Code> rows={data?.leaderboard} loading={isLoading} rowKey={c => c.id} minWidth={680} caption={t('leaderboard')}
-                  empty={<EmptyState icon={LinkIcon} title={t('empty_title')} description={t('empty_desc')} action={canEdit ? <Button icon={UserPlusIcon} onClick={() => setInviteOpen(true)}>{t('invite')}</Button> : undefined} />}
+                  empty={q ? <EmptyState size="sm" icon={LinkIcon} title={t('no_results')} description={t('no_results_desc')} /> : <EmptyState icon={LinkIcon} title={t('empty_title')} description={t('empty_desc')} action={canEdit ? <Button icon={UserPlusIcon} onClick={() => setInviteOpen(true)}>{t('invite')}</Button> : undefined} />}
                   columns={[
-                    { key: 'rank', header: t('col_rank'), cell: (_c, i) => (
-                      <span className={cn('flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold', i === 0 ? 'bg-warning-bg text-warning' : i === 1 ? 'bg-surface-3 text-ink' : i === 2 ? 'bg-chip text-chip-ink' : 'text-muted')}>{i + 1}</span>
-                    ) },
+                    // A search shows some of the links: their place in it would not be their rank.
+                    ...(q ? [] : [{ key: 'rank', header: t('col_rank'), cell: (_c: Code, k: number) => { const i = (page - 1) * PAGE + k; return (
+                      <span className={cn('flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold', i === 0 ? 'bg-warning-bg text-warning' : i === 1 ? 'bg-surface-3 text-ink' : i === 2 ? 'bg-chip text-chip-ink' : 'text-muted')}>{fmtNumber(i + 1)}</span>
+                    ) } }]),
                     { key: 'cust', header: t('col_customer'), cell: c => (
                       <div className="flex min-w-0 items-center gap-2.5">
                         <Avatar name={c.name || c.phone} size="sm" />
@@ -81,6 +91,7 @@ export default function ReferralsPage() {
                     { key: 'conv', header: t('col_conv'), align: 'end', cell: c => <span className="tabular font-bold text-ink">{fmtNumber(c.conversions)}</span> },
                     { key: 'pts', header: t('col_points'), align: 'end', hideBelow: 'md', cell: c => <span className="tabular text-success">{fmtNumber(c.points_earned)}</span> },
                   ]} />
+                <Pagination page={page} total={data?.total || 0} limit={PAGE} onChange={setPage} />
               </Card>
 
               <div className="flex flex-col gap-6">
@@ -88,7 +99,7 @@ export default function ReferralsPage() {
                   <SectionHeader title={t('recent')} icon={UsersIcon} />
                   {isLoading ? <div className="p-5"><Skeleton lines={4} /></div> : (data?.referrals || []).length === 0 ? <p className="px-5 py-6 text-sm text-muted">{t('recent_empty')}</p> : (
                     <ul className="divide-y divide-line-soft">
-                      {(data?.referrals || []).slice(0, 8).map(r => (
+                      {(data?.referrals || []).map(r => (
                         <li key={r.id} className="flex items-center gap-3 px-5 py-3">
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-ink">{r.friend_name || <span dir="ltr">+{r.friend_phone}</span>}</p>
@@ -99,8 +110,11 @@ export default function ReferralsPage() {
                       ))}
                     </ul>
                   )}
+                  {data && data.referrals_total > data.referrals.length && refs < MAX_REFS && (
+                    <div className="border-t border-line-soft px-5 py-3"><Button size="sm" variant="ghost" loading={isFetching} onClick={() => setRefs(n => Math.min(MAX_REFS, n + MORE_REFS))}>{t('show_more')}</Button></div>
+                  )}
                 </Card>
-                {program && <ReferralSettings value={program} canEdit={canEdit} saving={save.isLoading} onSave={v => save.mutate({ referrals: v })} />}
+                {settingsQ.data && <ReferralSettings settings={settingsQ.data.settings} canEdit={canEdit} />}
               </div>
             </div>
           </>
@@ -111,15 +125,14 @@ export default function ReferralsPage() {
   )
 }
 
-function ReferralSettings({ value, canEdit, saving, onSave }: { value: GrowthSettings['referrals']; canEdit: boolean; saving: boolean; onSave: (v: GrowthSettings['referrals']) => void }) {
+function ReferralSettings({ settings, canEdit }: { settings: GrowthSettings; canEdit: boolean }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
-  const [f, setF] = useState(value)
-  useEffect(() => setF(value), [value])
-  const dirty = JSON.stringify(f) !== JSON.stringify(value)
+  const { form, set, dirty, save, saving } = useSettingsForm(settings, ['referrals'])
+  const f = form.referrals, setF = (v: GrowthSettings['referrals']) => set('referrals', v)
   return (
     <Card padding="none">
-      <SectionHeader title={t('settings')} icon={Cog6ToothIcon} tone="violet" action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => onSave(f)}>{tc('save')}</Button> : undefined} />
+      <SectionHeader title={t('settings')} icon={Cog6ToothIcon} tone="violet" action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => save()}>{tc('save')}</Button> : undefined} />
       <fieldset disabled={!canEdit} className="flex flex-col gap-4 p-5">
         <Switch checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} label={t('s_enabled')} />
         <div role="radiogroup" aria-label={t('s_reward_on')} className="flex flex-col gap-2">
@@ -163,7 +176,7 @@ function InviteModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   })
   return (
     <Modal open={open} onClose={onClose} icon={UserPlusIcon} title={t('invite')} description={t('invite_desc')}
-      footer={result ? <Button onClick={onClose}>{tca('close')}</Button> : <><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button type="submit" form="invite-form" loading={m.isLoading} disabled={f.phone.replace(/\D/g, '').length < 7}>{t('create')}</Button></>}>
+      footer={result ? <Button onClick={onClose}>{tca('close')}</Button> : <><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button type="submit" form="invite-form" loading={m.isLoading} disabled={digits(f.phone).length < 7}>{t('create')}</Button></>}>
       {result ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted">{t('link')}</p>

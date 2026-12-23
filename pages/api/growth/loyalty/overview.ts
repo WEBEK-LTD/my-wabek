@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail } from '@/lib/growth/api'
+import { shownEntry } from '@/lib/growth/core/loyalty-core'
 import { customerRowsInAccess, recordAccess } from '@/lib/governance/scope'
 
 // GET /api/growth/loyalty/overview — program totals + latest ledger entries.
@@ -19,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ])
     const error = totals.error || recent.error || coupons.error
     if (error) throw error
-    type Entry = { account: { contact_id: string | null; phone: string | null; name: string | null } | null }
+    type Entry = { order_ref: string | null; note: string | null; account: { contact_id: string | null; phone: string | null; name: string | null } | null }
     const latest = ((recent.data || []) as unknown as Entry[]).map(r => ({ row: r, contact_id: r.account?.contact_id, phone: r.account?.phone }))
     const shown = (await customerRowsInAccess(access, latest)).slice(0, 25)
     const s = totals.data[0]
@@ -33,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         coupon_uses_30d: s.coupon_uses,
         coupon_discount_30d: Number(s.coupon_discount),
       },
-      recent: shown.map(({ row: { account, ...r } }) => ({ ...r, account: account && { phone: account.phone, name: account.name } })),
+      recent: shown.map(({ row: { account, ...r } }) => ({ ...shownEntry(r), account: account && { phone: account.phone, name: account.name } })),
     })
   } catch (e) {
     return dbFail(res, e, 'load loyalty overview')

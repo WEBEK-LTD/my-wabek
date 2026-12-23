@@ -8,7 +8,7 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, DataTable, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, StatCard, Switch, Textarea, cn } from '@/components/ui'
-import { GrowthLoadState, LangTextEditor, SectionHeader, Stars, SendingFrom, ViewOnlyNote, growthError, useGrowthSettings, useSaveGrowthSettings } from '@/components/growth/shared'
+import { GrowthLoadState, LangTextEditor, SectionHeader, Stars, SendingFrom, ViewOnlyNote, growthError, useGrowthSettings, useSaveGrowthSettings, useSettingsForm } from '@/components/growth/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/reviews'
 import common from '@/locales/dashboard/growth/common'
@@ -92,7 +92,7 @@ export default function ReviewsPage() {
                   )}
                 </Card>
               </div>
-              {rv && settingsQ.data && <ReviewSettings value={rv} defaults={settingsQ.data.defaults.review_request} company={settingsQ.data.company} canEdit={canEdit} saving={save.isLoading} onSave={v => save.mutate({ reviews: v })} />}
+              {settingsQ.data && <ReviewSettings settings={settingsQ.data.settings} defaults={settingsQ.data.defaults.review_request} company={settingsQ.data.company} canEdit={canEdit} />}
             </div>
           </>
         )}
@@ -102,18 +102,17 @@ export default function ReviewsPage() {
   )
 }
 
-function ReviewSettings({ value, defaults, company, canEdit, saving, onSave }: { value: GrowthSettings['reviews']; defaults: Partial<Record<string, string>>; company: string; canEdit: boolean; saving: boolean; onSave: (v: GrowthSettings['reviews']) => void }) {
+function ReviewSettings({ settings, defaults, company, canEdit }: { settings: GrowthSettings; defaults: Partial<Record<string, string>>; company: string; canEdit: boolean }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
-  const [f, setF] = useState(value)
-  useEffect(() => setF(value), [value])
-  const dirty = JSON.stringify(f) !== JSON.stringify(value)
+  const { form, set, dirty, save, saving, error } = useSettingsForm(settings, ['reviews'])
+  const f = form.reviews, setF = (v: GrowthSettings['reviews']) => set('reviews', v)
   return (
     <Card padding="none" className="xl:sticky xl:top-20">
-      <SectionHeader title={t('settings')} icon={Cog6ToothIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => onSave(f)}>{tc('save')}</Button> : undefined} />
+      <SectionHeader title={t('settings')} icon={Cog6ToothIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty} onClick={() => save()}>{tc('save')}</Button> : undefined} />
       <fieldset disabled={!canEdit} className="flex flex-col gap-4 p-5">
         <Switch checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} label={t('s_enabled')} />
-        <Field label={t('s_link')} hint={t('s_link_hint')}><Input type="url" dir="ltr" value={f.google_review_url} placeholder="https://g.page/r/…/review" onChange={e => setF({ ...f, google_review_url: e.target.value })} /></Field>
+        <Field label={t('s_link')} hint={t('s_link_hint')} error={error('reviews.google_review_url')}><Input inputMode="url" dir="ltr" value={f.google_review_url} placeholder="https://g.page/r/…/review" onChange={e => setF({ ...f, google_review_url: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('s_threshold')} hint={t('s_threshold_hint')}>
             <Select value={f.threshold} onChange={e => setF({ ...f, threshold: Number(e.target.value) })} options={[5, 4, 3].map(n => ({ value: n, label: t('stars', { n }) }))} />

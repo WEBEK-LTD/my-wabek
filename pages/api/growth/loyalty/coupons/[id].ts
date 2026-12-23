@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail, idParam } from '@/lib/growth/api'
 import { couponFields } from '@/lib/growth/validate'
+import { couponLimitReached } from '@/lib/growth/plan-coupons'
 
 // GET    /api/growth/loyalty/coupons/:id — coupon + its latest uses
 // PUT    /api/growth/loyalty/coupons/:id — edit / { is_active }
@@ -29,6 +30,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const onlyToggle = Object.keys(body).length === 1 && typeof body.is_active === 'boolean'
     const f = onlyToggle ? { is_active: body.is_active } : couponFields(body)
     if ('error' in f) return res.status(400).json(f)
+    if (f.is_active) {
+      // Taking a paused code up again counts like a new one.
+      const { data: before, error } = await db.from('coupons').select('is_active, source').eq('id', id).eq('user_id', ctx.ownerId).maybeSingle()
+      if (error) throw error
+      const full = before && !before.is_active && before.source === 'manual' && await couponLimitReached(ctx.ownerId, ctx.plan!)
+      if (full) return res.status(403).json(full)
+    }
     const { data, error } = await db.from('coupons').update({ ...f, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', ctx.ownerId).select('*').maybeSingle()
     if (error) {
       if (error.code === '23505') return res.status(409).json({ error: 'This code already exists', code: 'code_taken' })

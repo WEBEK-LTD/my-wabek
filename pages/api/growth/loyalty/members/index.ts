@@ -1,9 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
+import { randomUUID } from 'node:crypto'
 import { supabaseAdmin } from '@/lib/supabase'
-import { growthGuard, dbFail, pageRange, str } from '@/lib/growth/api'
-import { applyPoints, getOrCreateAccount } from '@/lib/growth/loyalty'
+import { growthGuard, dbFail, enteredPhone, pageRange, str } from '@/lib/growth/api'
+import { applyPoints, getOrCreateAccount, orderIsUsed, validateCoupon } from '@/lib/growth/loyalty'
 import { recordPurchase } from '@/lib/growth/purchase'
-import { digits } from '@/lib/growth/core/loyalty-core'
+import { digits, madeUpRef } from '@/lib/growth/core/loyalty-core'
 import { escapeFilterValue, phoneSearch } from '@/lib/security'
 import { CUSTOMER_NOT_OPEN, customerRowsInAccess, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
@@ -41,14 +42,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ members: list.data || [], total: count.count || 0 })
     }
     const b = (req.body || {}) as Record<string, unknown>
-    const phone = digits(b.phone)
+    const phone = b.action === 'purchase' ? await enteredPhone(ctx.ownerId, b.phone) : digits(b.phone)
     if (phone.length < 7) return res.status(400).json({ error: 'Enter a valid phone number with country code', code: 'invalid_phone' })
     if (await recipientOutOfScope(access, { phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
     if (b.action === 'purchase') {
       const amount = Number(b.amount)
       if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Enter the order amount', code: 'invalid_amount' })
-      const ref = str(b.order_ref, 100) || `manual:${Date.now()}`
-      const r = await recordPurchase({ userId: ctx.ownerId, phone, name: str(b.name, 120) || null, amount, orderRef: ref, source: 'api', couponCode: str(b.coupon_code, 40) || null })
+      const ref = str(b.order_ref, 100), coupon = str(b.coupon_code, 40)
+      // Somebody types this at the counter: a used order number or a refused code books nothing, so that they can put it right.
+      if (ref && await orderIsUsed(ctx.ownerId, ref)) return res.status(409).json({ error: 'This order number was already recorded', code: 'order_used', field: 'order_ref' })
+      if (coupon) {
+        const v = await validateCoupon(ctx.ownerId, coupon, amount, phone)
+        if (!v.ok) return res.status(400).json({ error: `The coupon was refused: ${v.reason}`, code: `coupon_${v.reason}`, field: 'coupon_code' })
+      }
+      const r = await recordPurchase({ userId: ctx.ownerId, phone, name: str(b.name, 120) || null, amount, orderRef: ref || madeUpRef(randomUUID()), source: 'api', couponCode: coupon || null })
+      if (r.points_balance === null) return res.status(500).json({ error: 'The purchase could not be recorded', code: 'not_recorded' })
       return res.status(200).json({ result: r })
     }
     const points = Math.trunc(Number(b.points))

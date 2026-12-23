@@ -136,9 +136,11 @@ const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidd
 
 export function DataTable<T>({ columns, rows, rowKey, loading, skeletonRows = 4, empty, onRowClick, minWidth, caption, dense, className }: DataTableProps<T>) {
   const list = rows || []
+  // Nothing to scroll to: on phones the empty state gets the width of the card, not of the columns.
+  const nothing = !loading && !list.length && !!empty
   return (
-    <Table minWidth={minWidth} caption={caption} dense={dense} className={className} aria-busy={loading || undefined}>
-      <THead>
+    <Table minWidth={nothing ? 0 : minWidth} caption={caption} dense={dense} className={className} aria-busy={loading || undefined}>
+      <THead className={nothing ? 'max-lg:sr-only' : undefined}>
         <TR>
           {columns.map(c => (
             <TH key={c.key} align={c.align} className={cn(c.hideBelow && hide[c.hideBelow], c.headerClassName)}>{c.header}</TH>

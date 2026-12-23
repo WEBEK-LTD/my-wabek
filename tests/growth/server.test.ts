@@ -28,12 +28,18 @@ const tables: Record<string, Row[]> = {
 let db: FakeDb
 let token: string
 let saveLoyalty: (loyalty: Row) => Promise<unknown>
-let customerWrites: (text: string) => Promise<{ handled: boolean; answer?: string }>
+let customerWrites: (text: string, from?: string) => Promise<{ handled: boolean; answer?: string }>
 const routes: Record<string, NextApiHandler> = {}
 const realFetch = globalThis.fetch
 
 before(async () => {
-  db = await startFakeDb(tables)
+  db = await startFakeDb(tables, { rpc: {
+    loyalty_apply_points: a => {
+      const row = tables.loyalty_accounts.find(x => x.id === a.p_account)!
+      if (Number(row.points_balance) + Number(a.p_points) < 0) return null
+      return (row.points_balance = Number(row.points_balance) + Number(a.p_points))
+    },
+  } })
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
   process.env.JWT_SECRET = 'growth-test-secret-0123456789abcdef'
@@ -53,9 +59,9 @@ before(async () => {
   const { handleGrowthInbound } = await import('../../lib/growth/inbound')
   const { saveSettings } = await import('../../lib/growth/settings')
   saveLoyalty = loyalty => saveSettings(OWNER, { loyalty })
-  customerWrites = async text => {
+  customerWrites = async (text, from = PHONE) => {
     sent.length = 0
-    const handled = await handleGrowthInbound({ userId: OWNER, instance: { id: 'wa1', user_id: OWNER, instance_type: 'wa_web' }, from: PHONE, text, contactId: CONTACT })
+    const handled = await handleGrowthInbound({ userId: OWNER, instance: { id: 'wa1', user_id: OWNER, instance_type: 'wa_web' }, from, text, contactId: CONTACT })
     return { handled, answer: sent[0] }
   }
 })
@@ -101,4 +107,22 @@ test('other words and "off" count at once in the process that saved them', async
   assert.equal((await customerWrites('Gems')).handled, true)
   await saveLoyalty({ keywords_enabled: false })
   assert.equal((await customerWrites('gems')).handled, false)
+})
+
+test('a hidden number (@lid) is left to the bots: it is not a phone', async () => {
+  assert.deepEqual(await customerWrites('points', '123456789012345@lid'), { handled: false, answer: undefined })
+})
+
+test('the code could not be created: points come back and the text does not speak of too few points', async () => {
+  const me = tables.loyalty_accounts.find(a => a.user_id === OWNER && a.phone === PHONE)!, had = me.points_balance
+  tables.loyalty_rewards = [{ id: randomUUID(), user_id: OWNER, name: 'Gift', points_cost: 1, discount_type: 'percent', discount_value: 10, valid_days: 30, is_active: true, created_at: new Date().toISOString() }]
+  me.points_balance = 5
+  tables.loyalty_transactions = []
+  delete tables.coupons
+  await saveLoyalty({ keywords_enabled: true })
+  const r = await customerWrites('redeem 1')
+  assert.equal(r.handled, true)
+  assert.match(String(r.answer), /points are still there|نقاطك كما هي/)
+  assert.equal(tables.loyalty_accounts.find(a => a.phone === PHONE && a.user_id === OWNER)!.points_balance, 5)
+  me.points_balance = had
 })

@@ -73,7 +73,7 @@ export async function recordPurchase(p: PurchaseInput): Promise<PurchaseResult> 
   if (plan.features.allow_cart_recovery) {
     const cartSource: CartSource | undefined = p.source === 'wix' || p.source === 'woocommerce' || p.source === 'api' ? p.source : undefined
     try {
-      out.carts_recovered = await closeCartsForOrder({ userId: p.userId, phone, source: cartSource, externalId: p.cartExternalId, orderRef, amount })
+      out.carts_recovered = await closeCartsForOrder({ userId: p.userId, phone, source: cartSource, externalId: p.cartExternalId, orderRef, amount, settings })
     } catch (e) { console.error('[growth/purchase] carts:', (e as Error)?.message) }
   }
   if (p.followUps === 'carts') return out

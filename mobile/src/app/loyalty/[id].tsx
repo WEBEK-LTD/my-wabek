@@ -66,7 +66,7 @@ function Body() {
           <View style={{ marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: C.lineSoft }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14}>{gt(`gr_lk_${item.kind}` as GrowthKey)}</T>
-              <T size={12} color={C.muted} numberOfLines={2}>{[item.note, item.order_ref, fmtDate(item.created_at)].filter(Boolean).join(' · ')}</T>
+              <T size={12} color={C.muted} numberOfLines={2}>{[item.note, item.order_ref?.replace(/^\w+:/, '#'), fmtDate(item.created_at)].filter(Boolean).join(' · ')}</T>
             </View>
             <Ltr w="bold" size={15} color={item.points >= 0 ? C.success : C.danger}>{`${item.points >= 0 ? '+' : ''}${fmtNumber(item.points)}`}</Ltr>
           </View>

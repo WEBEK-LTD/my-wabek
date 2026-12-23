@@ -1,5 +1,5 @@
 // Building blocks shared by the CRM growth pages.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -44,7 +44,62 @@ export function useSaveGrowthSettings() {
   })
 }
 
-type ErrBody = { code?: string; error?: string } | undefined
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const isGroup = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** What is typed, with the newly saved values for everything nobody has changed. */
+function followSaved<T>(typed: T, before: T, saved: T): T {
+  if (same(typed, before)) return saved
+  if (!isGroup(typed) || !isGroup(before) || !isGroup(saved)) return typed
+  return Object.fromEntries(Object.keys({ ...saved, ...typed }).map(k => [k, followSaved(typed[k], before[k], saved[k])])) as T
+}
+
+/**
+ * Form over some sections of the CRM settings. A save made elsewhere on the page ("Turn on")
+ * keeps what is typed here, and a value the server refuses stays with the reason at its field:
+ * `error('brand.logo_url')`.
+ */
+export function useSettingsForm<K extends keyof GrowthSettings>(settings: GrowthSettings, sections: readonly K[]) {
+  const qc = useQueryClient()
+  const { t } = useT(common)
+  const pick = (s: GrowthSettings) => Object.fromEntries(sections.map(k => [k, s[k]])) as Pick<GrowthSettings, K>
+  const saved = pick(settings)
+  const [form, setForm] = useState(saved)
+  const [problem, setProblem] = useState<{ field: string; text: string } | null>(null)
+  const last = useRef(saved)
+  useEffect(() => {
+    const before = last.current
+    last.current = saved
+    if (!same(before, saved)) setForm(f => followSaved(f, before, saved))
+  }) // `saved` is made on every render; only a different content counts
+  const m = useMutation((patch: Partial<GrowthSettings>) => axios.put('/api/growth/settings', patch).then(r => r.data as { settings: GrowthSettings }), {
+    onSuccess: data => {
+      last.current = pick(data.settings)
+      setForm(last.current)
+      setProblem(null)
+      qc.setQueryData<GrowthSettingsResponse | undefined>('growth-settings', old => (old ? { ...old, settings: data.settings } : old))
+      toast.success(t('saved'))
+    },
+    onError: (e: unknown) => {
+      const field = errBody(e)?.field, text = growthError(e, t('save_failed'))
+      if (field) setProblem({ field, text })
+      toast.error(text)
+    },
+  })
+  return {
+    form,
+    set: <S extends K>(section: S, patch: Partial<GrowthSettings[S]>) => {
+      setForm(f => ({ ...f, [section]: { ...f[section], ...patch } }))
+      if (problem && Object.keys(patch).some(k => problem.field === `${String(section)}.${k}`)) setProblem(null)
+    },
+    dirty: !same(form, saved),
+    save: (patch: Partial<GrowthSettings> = form) => m.mutate(patch),
+    saving: m.isLoading,
+    error: (field: string) => (problem?.field === field ? problem.text : undefined),
+  }
+}
+
+type ErrBody = { code?: string; error?: string; field?: string } | undefined
 const errBody = (e: unknown): ErrBody => (e as { response?: { data?: ErrBody } })?.response?.data
 
 export function isPlanError(e: unknown): boolean {
@@ -55,6 +110,13 @@ export function isPlanError(e: unknown): boolean {
 const CODE_KEYS: Record<string, keyof typeof common.en> = {
   outside_window: 'err_outside_window', no_instance: 'err_no_instance', opted_out: 'err_opted_out', blocked: 'err_blocked',
   plan_limit: 'err_plan_limit', invalid_phone: 'err_invalid_phone', no_phone: 'err_no_phone', no_items: 'err_no_items',
+  link_https: 'err_link_https', link_invalid: 'err_link_invalid', color_invalid: 'err_color_invalid', template_name_invalid: 'err_template_name_invalid',
+  too_many_words: 'err_too_many_words', cart_steps_order: 'err_cart_steps_order', cart_step_after_stop: 'err_cart_step_after_stop', cart_closed: 'err_cart_closed',
+  order_used: 'err_order_used', not_recorded: 'err_not_recorded', coupon_not_found: 'err_coupon_not_found', coupon_inactive: 'err_coupon_inactive',
+  coupon_not_started: 'err_coupon_not_started', coupon_expired: 'err_coupon_expired', coupon_used_up: 'err_coupon_used_up',
+  coupon_customer_limit: 'err_coupon_customer_limit', coupon_min_order: 'err_coupon_min_order', coupon_not_yours: 'err_coupon_not_yours',
+  coupon_code_invalid: 'err_coupon_code_invalid', code_taken: 'err_code_taken', invalid_value: 'err_invalid_value', invalid_dates: 'err_invalid_dates',
+  invalid_name: 'err_invalid_name', invalid_points: 'err_invalid_points', invalid_amount: 'err_invalid_amount', insufficient: 'err_insufficient', too_many_rewards: 'err_too_many_rewards',
   send_failed: 'err_send_failed', not_migrated: 'err_not_migrated', plan_feature: 'err_plan_feature',
 }
 
@@ -67,6 +129,12 @@ export function growthError(e: unknown, fallback?: string): string {
     return dict[CODE_KEYS[code]] || common.en[CODE_KEYS[code]]
   }
   return apiError(e, fallback)
+}
+
+/** The form field an error belongs to: named by the server, else by its code. */
+export function errorField(e: unknown, byCode: Record<string, string> = {}): string | undefined {
+  const d = errBody(e)
+  return d?.field || (d?.code ? byCode[d.code] : undefined)
 }
 
 /** Error code (from a send result) → translated text. */

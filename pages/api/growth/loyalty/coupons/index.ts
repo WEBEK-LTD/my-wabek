@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail, pageRange } from '@/lib/growth/api'
-import { underLimit } from '@/lib/growth/plan'
+import { activeCodes, couponLimitReached } from '@/lib/growth/plan-coupons'
 import { couponFields } from '@/lib/growth/validate'
 
 // GET  /api/growth/loyalty/coupons?source=manual|all&page=&limit= — coupon codes, the newest first
@@ -11,7 +11,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await growthGuard(req, res, { feature: 'allow_loyalty' })
   if (!ctx) return
   const db = supabaseAdmin()
-  const activeCodes = () => db.from('coupons').select('id', { count: 'exact', head: true }).eq('user_id', ctx.ownerId).eq('source', 'manual').eq('is_active', true)
   try {
     if (req.method === 'GET') {
       const matching = (cols: string, opts?: { count: 'exact'; head: true }) => {
@@ -21,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const [list, count, active] = await Promise.all([
         matching('*').order('created_at', { ascending: false }).order('id').range(...pageRange(req)),
         matching('id', { count: 'exact', head: true }),
-        activeCodes(),
+        activeCodes(ctx.ownerId),
       ])
       const error = list.error || count.error || active.error
       if (error) throw error
@@ -29,9 +28,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const f = couponFields(req.body || {})
     if ('error' in f) return res.status(400).json(f)
-    const { count } = await activeCodes()
-    const limit = ctx.plan!.limits.max_coupons
-    if (!underLimit(limit, count || 0)) return res.status(403).json({ error: `Your plan allows ${limit} active coupon codes.`, code: 'plan_limit', limit, upgrade_required: true })
+    const full = f.is_active && await couponLimitReached(ctx.ownerId, ctx.plan!)
+    if (full) return res.status(403).json(full)
     const { data, error } = await db.from('coupons').insert({ user_id: ctx.ownerId, ...f, source: 'manual' }).select('*').single()
     if (error) {
       if (error.code === '23505') return res.status(409).json({ error: 'This code already exists', code: 'code_taken' })

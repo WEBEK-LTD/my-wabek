@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail } from '@/lib/growth/api'
-import { companyName, loadSettings, saveSettings } from '@/lib/growth/settings'
+import { companyName, loadSettings, saveSettings, settingsProblem } from '@/lib/growth/settings'
 import { getGrowthPlan } from '@/lib/growth/plan'
 import { DEFAULT_TEXTS } from '@/lib/growth/messages'
 import { resolveProvider } from '@/lib/wa-smart-send'
@@ -15,6 +15,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   try {
     if (req.method === 'PUT') {
+      const problem = settingsProblem(req.body, await loadSettings(ctx.ownerId))
+      if (problem) return res.status(400).json(problem)
       const settings = await saveSettings(ctx.ownerId, req.body || {})
       return res.status(200).json({ settings })
     }

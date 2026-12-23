@@ -72,6 +72,12 @@ export const DEFAULT_TEXTS = {
     fr: '{{reward}} nécessite {{cost}} points — vous en avez {{points}}. Plus que {{missing}} !',
     tr: '{{reward}} için {{cost}} puan gerekiyor — {{points}} puanınız var. Sadece {{missing}} puan kaldı!',
   },
+  loyalty_redeem_failed: {
+    en: 'We couldn’t create your code just now. Your points are still there — please try again in a few minutes.',
+    ar: 'تعذّر إنشاء رمزك الآن. نقاطك كما هي، حاول مرة أخرى بعد دقائق.',
+    fr: 'Impossible de créer votre code pour le moment. Vos points sont conservés — réessayez dans quelques minutes.',
+    tr: 'Kodunuz şu anda oluşturulamadı. Puanlarınız duruyor — lütfen birkaç dakika sonra tekrar deneyin.',
+  },
   loyalty_bad_choice: {
     en: 'Please send a reward number from the list. Reply REWARDS to see it again.',
     ar: 'يُرجى إرسال رقم مكافأة من القائمة. أرسل «مكافآت» لعرضها مرة أخرى.',
@@ -106,6 +112,8 @@ export const DEFAULT_TEXTS = {
     fr: 'Bienvenue chez {{company}}, {{name}} ! {{referrer}} vous a invité.{{bonus}}',
     tr: '{{company}}’e hoş geldiniz {{name}}! Sizi {{referrer}} davet etti.{{bonus}}',
   },
+  /** In place of the name of somebody without one. */
+  referral_a_friend: { en: 'A friend', ar: 'صديقك', fr: 'Un ami', tr: 'bir arkadaşınız' },
   referral_friend_bonus: {
     en: ' You received {{points}} welcome points.',
     ar: ' حصلت على {{points}} نقطة ترحيبية.',

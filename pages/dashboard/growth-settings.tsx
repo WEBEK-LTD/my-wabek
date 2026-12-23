@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { BuildingStorefrontIcon, DocumentTextIcon, PaperAirplaneIcon, PhotoIcon } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Button, Card, Field, Input, PageHeader, Select, Skeleton, Switch, Textarea } from '@/components/ui'
-import { GrowthLoadState, NumberInput, SectionHeader, LangTextEditor, LANGS, ViewOnlyNote, useGrowthSettings, useSaveGrowthSettings } from '@/components/growth/shared'
+import { GrowthLoadState, NumberInput, SectionHeader, LangTextEditor, LANGS, ViewOnlyNote, useGrowthSettings, useSettingsForm, type GrowthSettingsResponse } from '@/components/growth/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/settings'
 import common from '@/locales/dashboard/growth/common'
@@ -15,25 +15,33 @@ export default function GrowthSettingsPage() {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const canEdit = usePermissions().can('growth', 'edit')
-  const { data, isLoading, error, refetch } = useGrowthSettings()
-  const save = useSaveGrowthSettings()
-  const [form, setForm] = useState<GrowthSettings | null>(null)
-  const [logoBroken, setLogoBroken] = useState(false)
-  useEffect(() => { if (data?.settings) setForm(data.settings) }, [data?.settings])
-
-  const set = <K extends keyof GrowthSettings>(section: K, patch: Partial<GrowthSettings[K]>) => setForm(f => (f ? { ...f, [section]: { ...f[section], ...patch } } : f))
-  const dirty = useMemo(() => !!form && !!data && JSON.stringify(form) !== JSON.stringify(data.settings), [form, data])
-  const submit = (e: React.FormEvent) => { e.preventDefault(); if (form) save.mutate({ brand: form.brand, quotes: form.quotes, messaging: form.messaging }) }
-
+  const { data, error, refetch } = useGrowthSettings()
   return (
     <DashboardLayout title={t('page_title')}>
+      {data && !error ? <SettingsForm data={data} canEdit={canEdit} /> : (
+        <div className="flex flex-col gap-6">
+          <PageHeader eyebrow={tc('eyebrow')} title={t('title')} description={t('description')} />
+          {error ? <GrowthLoadState error={error} feature="allow_quotes" onRetry={() => refetch()} /> : (
+            <div className="grid gap-6 lg:grid-cols-2"><Skeleton className="h-96 w-full" /><Skeleton className="h-96 w-full" /></div>
+          )}
+        </div>
+      )}
+    </DashboardLayout>
+  )
+}
+
+function SettingsForm({ data, canEdit }: { data: GrowthSettingsResponse; canEdit: boolean }) {
+  const { t } = useT(messages)
+  const { t: tc } = useT(common)
+  const { form, set, dirty, save, saving, error } = useSettingsForm(data.settings, ['brand', 'quotes', 'messaging'])
+  const [logoBroken, setLogoBroken] = useState(false)
+  const submit = (e: React.FormEvent) => { e.preventDefault(); save() }
+
+  return (
       <form onSubmit={submit} className="flex flex-col gap-6">
         <PageHeader eyebrow={tc('eyebrow')} title={t('title')} description={t('description')}
-          actions={canEdit ? <Button type="submit" loading={save.isLoading} disabled={!dirty}>{tc('save')}</Button> : undefined} />
+          actions={canEdit ? <Button type="submit" loading={saving} disabled={!dirty}>{tc('save')}</Button> : undefined} />
         <ViewOnlyNote show={!canEdit} />
-        {error ? <GrowthLoadState error={error} feature="allow_quotes" onRetry={() => refetch()} /> : isLoading || !form || !data ? (
-          <div className="grid gap-6 lg:grid-cols-2"><Skeleton className="h-96 w-full" /><Skeleton className="h-96 w-full" /></div>
-        ) : (
           <fieldset disabled={!canEdit} className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             {/* Brand */}
             <Card padding="none">
@@ -42,10 +50,10 @@ export default function GrowthSettingsPage() {
                 <Field label={t('f_company')} hint={t('f_company_hint')} className="sm:col-span-2">
                   <Input value={form.brand.company_name} maxLength={120} placeholder={data.company} onChange={e => set('brand', { company_name: e.target.value })} />
                 </Field>
-                <Field label={t('f_logo')} hint={logoBroken ? undefined : t('f_logo_hint')} error={logoBroken ? t('logo_error') : undefined} className="sm:col-span-2">
-                  <Input type="url" dir="ltr" value={form.brand.logo_url} placeholder="https://…/logo.png" onChange={e => { setLogoBroken(false); set('brand', { logo_url: e.target.value }) }} />
+                <Field label={t('f_logo')} hint={logoBroken ? undefined : t('f_logo_hint')} error={error('brand.logo_url') || (logoBroken ? t('logo_error') : undefined)} className="sm:col-span-2">
+                  <Input inputMode="url" dir="ltr" value={form.brand.logo_url} placeholder="https://…/logo.png" onChange={e => { setLogoBroken(false); set('brand', { logo_url: e.target.value }) }} />
                 </Field>
-                <Field label={t('f_color')}>
+                <Field label={t('f_color')} error={error('brand.color')}>
                   <div className="flex items-center gap-2">
                     <input type="color" aria-label={t('f_color')} value={/^#[0-9a-f]{6}$/i.test(form.brand.color) ? form.brand.color : '#0B8A92'} onChange={e => set('brand', { color: e.target.value.toUpperCase() })}
                       className="h-11 w-14 cursor-pointer rounded-field border border-line-strong bg-surface p-1" />
@@ -55,7 +63,7 @@ export default function GrowthSettingsPage() {
                 <Field label={t('f_tax_id')}><Input dir="ltr" value={form.brand.tax_id} maxLength={60} onChange={e => set('brand', { tax_id: e.target.value })} /></Field>
                 <Field label={t('f_phone')}><Input dir="ltr" value={form.brand.phone} maxLength={40} onChange={e => set('brand', { phone: e.target.value })} /></Field>
                 <Field label={t('f_email')}><Input type="email" dir="ltr" value={form.brand.email} maxLength={160} onChange={e => set('brand', { email: e.target.value })} /></Field>
-                <Field label={t('f_website')} className="sm:col-span-2"><Input type="url" dir="ltr" value={form.brand.website} placeholder="https://" onChange={e => set('brand', { website: e.target.value })} /></Field>
+                <Field label={t('f_website')} error={error('brand.website')} className="sm:col-span-2"><Input inputMode="url" dir="ltr" value={form.brand.website} placeholder="https://" onChange={e => set('brand', { website: e.target.value })} /></Field>
                 <Field label={t('f_address')} className="sm:col-span-2"><Textarea rows={2} value={form.brand.address} maxLength={400} onChange={e => set('brand', { address: e.target.value })} /></Field>
                 <Field label={t('f_footer')} className="sm:col-span-2"><Input value={form.brand.footer} maxLength={500} placeholder={t('f_footer_ph')} onChange={e => set('brand', { footer: e.target.value })} /></Field>
                 {/* Live preview of the document header */}
@@ -125,7 +133,7 @@ export default function GrowthSettingsPage() {
                     <Select value={form.messaging.default_language} onChange={e => set('messaging', { default_language: e.target.value as GrowthSettings['messaging']['default_language'] })}
                       options={LANGS.map(l => ({ value: l, label: tc(`lang_${l}` as 'lang_en') }))} />
                   </Field>
-                  <Field label={t('f_template')} hint={t('f_template_hint')} className="sm:col-span-2">
+                  <Field label={t('f_template')} hint={t('f_template_hint')} error={error('messaging.template_name')} className="sm:col-span-2">
                     <Input dir="ltr" value={form.messaging.template_name} placeholder="crm_update" onChange={e => set('messaging', { template_name: e.target.value })} />
                   </Field>
                   <Field label={t('f_template_lang')}>
@@ -135,13 +143,11 @@ export default function GrowthSettingsPage() {
               </Card>
             </div>
           </fieldset>
-        )}
-        {canEdit && form && dirty && (
+        {canEdit && dirty && (
           <div className="sticky bottom-4 z-10 flex justify-end">
-            <Button type="submit" loading={save.isLoading} disabled={!dirty} className="shadow-card-hover">{tc('save')}</Button>
+            <Button type="submit" loading={saving} disabled={!dirty} className="shadow-card-hover">{tc('save')}</Button>
           </div>
         )}
       </form>
-    </DashboardLayout>
   )
 }

@@ -14,6 +14,30 @@ export function nextCartReminderAt(abandonedAt: string | Date, sent: number, ste
   return new Date(base + delay * 60_000)
 }
 
+/** A reminder sent up to this late still counts as on time. */
+const LATE_MS = 30 * 60_000
+
+/**
+ * When the reminder after `step` is due, once `step` was dealt with at `now`. Usually as
+ * planned; after a late one (number offline, reminders off for a while) the customer gets the
+ * same pause between the two messages as in the plan.
+ */
+export function cartReminderAfter(abandonedAt: string | Date, step: number, steps: CartStep[], maxSteps: number, now = new Date()): Date | null {
+  const planned = nextCartReminderAt(abandonedAt, step + 1, steps, maxSteps)
+  const last = nextCartReminderAt(abandonedAt, step, steps, maxSteps)
+  if (!planned || !last || now.getTime() - last.getTime() < LATE_MS) return planned
+  return new Date(now.getTime() + Math.max(15 * 60_000, planned.getTime() - last.getTime()))
+}
+
+/** Why a reminder plan cannot work: a reminder that is not later than the one before it, or that is due when the cart is already given up. `step` counts from 1. */
+export function cartStepsProblem(steps: CartStep[], expireDays: number): { code: 'cart_steps_order' | 'cart_step_after_stop'; step: number } | null {
+  for (let i = 0; i < steps.length; i++) {
+    if (i > 0 && steps[i].delay_minutes <= steps[i - 1].delay_minutes) return { code: 'cart_steps_order', step: i + 1 }
+    if (steps[i].delay_minutes >= expireDays * 1440) return { code: 'cart_step_after_stop', step: i + 1 }
+  }
+  return null
+}
+
 /** Sanitised cart steps: 1–3 steps, increasing delays, ≥ 15 minutes, ≤ 14 days. */
 export function sanitizeCartSteps<T extends CartStep>(steps: T[] | unknown): T[] {
   if (!Array.isArray(steps)) return []

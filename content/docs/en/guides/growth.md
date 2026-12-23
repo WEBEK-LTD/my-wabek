@@ -83,18 +83,18 @@ Open **CRM → Loyalty & coupons** and turn the programme on in **Settings**:
 - **Answer points, rewards and redeem messages automatically**, plus extra words for "balance".
 - How long reward codes stay valid (default 30 days).
 
-**Points are earned** when a purchase is recorded: a Wix order, a WooCommerce or other shop through the API, an order paid in full in **Orders** (not one that a store copies in already paid), a paid cash-on-delivery order, or **Record a purchase** for in-store and phone sales. The same order never earns twice. Use **Adjust points** to add or remove points by hand.
+**Points are earned** when a purchase is recorded: a Wix order, a WooCommerce or other shop through the API, an order paid in full in **Orders** (not one that a store copies in already paid), a paid cash-on-delivery order, or **Record a purchase** for in-store and phone sales. The same order never earns twice: an order number you already recorded, or a coupon that isn't valid, is refused before anything is saved. Use **Adjust points** to add or remove points by hand.
 
-**Rewards** (tab **Rewards → New reward**) set what customers get for their points, e.g. 10% off for 500 points. On WhatsApp customers send the exact word (not inside a sentence):
+**Rewards** (tab **Rewards → New reward**) set what customers get for their points, e.g. 10% off for 500 points. The number on each card is the one customers send; paused rewards have none. On WhatsApp customers send the exact word (not inside a sentence):
 
 | Customer sends | Reply |
 |---|---|
-| `points`, `balance`, `نقاط`, `رصيد` | Their points balance |
+| `points`, `balance`, `نقاط`, `رصيد`, `mes points`, `bakiye` | Their points balance |
 | `rewards`, `مكافآت` | The list of rewards |
 | `redeem 1`, `استبدال 1` | A one-time personal coupon code; the points are deducted |
 | `invite`, `دعوة` | Their referral link (when Referrals is on) |
 
-**Coupons** (tab **Coupons → New coupon**): a code of 3–32 letters or digits, percent or fixed discount, minimum order, total uses, uses per customer, start and end dates. Shops check codes with the API and record their use with each order. Personal codes created by rewards and campaigns aren't listed there and don't count toward `max_coupons`.
+**Coupons** (tab **Coupons → New coupon**): a code of 3–32 letters or digits, percent or fixed discount, minimum order, total uses, uses per customer, start and end dates. Shops check codes with the API and record their use with each order. Personal codes created by rewards and campaigns aren't listed there and don't count toward `max_coupons`. Resuming a paused code counts like creating one.
 
 ## 4. Referral programme
 
@@ -104,13 +104,13 @@ In **CRM → Referrals → Program settings**, turn the programme on and choose:
 - **Points for the customer** and **Welcome points for the friend**.
 - Whether to tell the customer on WhatsApp when they earn points.
 
-Customers get their personal link by sending `invite` on WhatsApp, or you create it with **Invite a customer** (and can send it right away). The link `https://waabek.com/ref/…` shows your brand and a button that opens a WhatsApp chat with the code already typed. A referral is ignored if the friend is the customer themself, was already referred, or has already bought. The **Leaderboard** shows visits, friends who joined, rewarded referrals and points per customer. Points go into the same balance as **Loyalty & coupons**.
+Customers get their personal link by sending `invite` on WhatsApp, or you create it with **Invite a customer** (and can send it right away). The link `https://waabek.com/ref/…` shows your brand and a button that opens a WhatsApp chat with the code already typed. A referral is ignored if the friend is the customer themself, was already referred, or has already bought. The **Leaderboard** shows visits, friends who joined, rewarded referrals and points per customer; search it by name, phone or code. Points go into the same balance as **Loyalty & coupons**.
 
 ## 5. Google review requests
 
 In **CRM → Google reviews → Request settings**:
 
-1. Paste your **Google review link** (from Google Business Profile → Ask for reviews).
+1. Paste your **Google review link** (from Google Business Profile → Ask for reviews). `https://` is added when it's missing; an address that can't work is refused.
 2. Set **Send to Google from** (default 4 stars), **Wait before asking** (default 2 hours), and when to ask: **After a purchase** and/or **After a conversation is marked resolved**.
 3. Set **Ask the same customer at most once every** (default 90 days) and edit the request message.
 4. Turn on **Send review requests automatically**.
@@ -136,10 +136,14 @@ Each runs once a day at the **Send at** hour in your account's time zone. Birthd
 ## 7. Abandoned-cart recovery
 
 1. Connect your store: Wix carts arrive automatically from the WABEK app; for WooCommerce, turn on **Let WABEK send the reminders** in the WABEK WhatsApp plugin; other shops call `POST /api/v1/growth/carts` and `/api/v1/growth/purchases`.
-2. In **CRM → Cart recovery**, set the **Reminder sequence**: up to three reminders, each later than the one before, at least 15 minutes and at most 14 days after the cart was abandoned, with its own message (placeholders for name, items, total and the cart link).
+2. In **CRM → Cart recovery**, set the **Reminder sequence**: up to three reminders, each later than the one before, at least 15 minutes and at most 14 days after the cart was abandoned and before **Stop after**, with its own message (placeholders for name, items, total and the cart link).
 3. Set **Stop after** (default 7 days) and the **Stores** to use, then turn on **Send cart reminders**.
 
-Reminders stop as soon as the customer orders. A cart that got at least one reminder and then ordered counts as **Recovered** (with the order amount); one that ordered before any reminder is just **Ordered**. You can **Stop reminders** for any cart. The page shows recovered revenue, recovery rate and results by store. Amounts in different currencies are shown separately.
+Reminders stop as soon as the customer orders. A cart that got at least one reminder and then ordered counts as **Recovered** (with the order amount); one that ordered before any reminder is just **Ordered**. One order counts once, even when the customer left several carts. You can **Stop reminders** for any cart. The page shows recovered revenue, recovery rate and results by store. Amounts in different currencies are shown separately.
+
+- **A reminder that cannot be sent** (number disconnected, message limit reached, no approved template) is tried again every 20 minutes, up to six times; after that the next reminder has its turn. The list shows the reason under the cart's status.
+- **While reminders are off**, or a store isn't ticked under **Stores**, its carts wait. They go on when you turn them back on, unless **Stop after** has passed by then.
+- **After "Stop after (days)"** a cart that is still open is marked **Stopped**.
 
 ## Ads attribution and WhatsApp short links
 

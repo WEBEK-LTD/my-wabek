@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -9,12 +9,14 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { AreaChart, Badge, Button, Card, Checkbox, DataTable, Dropdown, EmptyState, Field, PageHeader, Select, Skeleton, StatCard, Switch, Tabs, cn } from '@/components/ui'
-import { Amounts, GrowthLoadState, LangTextEditor, NumberInput, SectionHeader, ViewOnlyNote, growthError, useGrowthSettings, useMoney, usePage, useSaveGrowthSettings } from '@/components/growth/shared'
+import { Amounts, GrowthLoadState, LangTextEditor, NumberInput, SectionHeader, ViewOnlyNote, growthError, useGrowthSettings, useMoney, usePage, useSaveGrowthSettings, useSettingsForm } from '@/components/growth/shared'
 import { Pagination } from '@/components/commerce/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/cart-recovery'
 import common from '@/locales/dashboard/growth/common'
-import type { CartSettings } from '@/lib/growth/settings'
+import type { CartSettings, GrowthSettings } from '@/lib/growth/settings'
+import { cartStepsProblem } from '@/lib/growth/core/schedule'
+import { sendErrorText } from '@/lib/send-error-text'
 
 type CStatus = 'open' | 'recovered' | 'converted' | 'expired' | 'opted_out' | 'failed'
 interface Cart { id: string; source: 'woocommerce' | 'wix' | 'api'; phone: string | null; name: string | null; currency: string | null; total: number; items: Array<{ name: string; qty: number }>; cart_url: string | null; status: CStatus; reminders_sent: number; next_reminder_at: string | null; abandoned_at: string; recovered_amount: number | null; last_error: string | null }
@@ -29,7 +31,7 @@ const PAGE = 50
 const TONE: Record<CStatus, 'info' | 'success' | 'neutral' | 'warning' | 'danger' | 'violet'> = { open: 'info', recovered: 'success', converted: 'violet', expired: 'neutral', opted_out: 'warning', failed: 'danger' }
 
 export default function CartRecoveryPage() {
-  const { t, fmtNumber, fmtRelative, locale } = useT(messages)
+  const { t, fmtNumber, fmtRelative, locale, lang } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const canEdit = usePermissions().can('growth', 'edit')
@@ -115,7 +117,12 @@ export default function CartRecoveryPage() {
                       { key: 'cart', header: t('col_cart'), cell: c => <div><p className="tabular font-semibold text-ink">{money(c.total, c.currency || cur)}</p><p className="max-w-[200px] truncate text-xs text-muted">{c.items.length ? c.items.map(i => i.name).join(', ') : t('items_n', { n: 0 })}</p><p className="text-xs text-muted">{fmtRelative(c.abandoned_at)}</p></div> },
                       { key: 'st', header: t('col_status'), cell: c => (
                         <div><Badge tone={TONE[c.status]} dot>{t(`cs_${c.status}`)}</Badge>
-                          {c.status === 'open' && c.next_reminder_at && <p className="mt-1 text-xs text-muted">{t('next_at', { when: fmtRelative(c.next_reminder_at) })}</p>}
+                          {c.status === 'open' && c.next_reminder_at && (
+                            <p className="mt-1 text-xs text-muted">{!cart || (cart.enabled && cart.sources[c.source] !== false) ? t('next_at', { when: fmtRelative(c.next_reminder_at) }) : t('waits_off')}</p>
+                          )}
+                          {c.last_error && (c.status === 'open' || c.status === 'failed' || c.status === 'opted_out') && (
+                            <p className="mt-1 max-w-[260px] text-xs text-warning">{c.status === 'open' ? `${t('last_failed')} ` : ''}{sendErrorText(c.last_error, lang)}</p>
+                          )}
                           {c.status === 'recovered' && c.recovered_amount != null && <p className="mt-1 text-xs font-medium text-success">{money(c.recovered_amount, c.currency || cur)}</p>}
                         </div>
                       ) },
@@ -136,7 +143,7 @@ export default function CartRecoveryPage() {
                 </Card>
               </div>
               <div className="flex flex-col gap-6 xl:sticky xl:top-20">
-                {cart && settingsQ.data && <SequenceSettings value={cart} defaults={settingsQ.data.defaults} maxSteps={maxSteps} canEdit={canEdit} saving={save.isLoading} onSave={v => save.mutate({ cart: v })} />}
+                {cart && settingsQ.data && <SequenceSettings settings={settingsQ.data.settings} defaults={settingsQ.data.defaults} maxSteps={maxSteps} canEdit={canEdit} />}
                 <Card padding="none">
                   <SectionHeader title={t('setup_title')} icon={LinkIcon} tone="violet" />
                   <ul className="flex flex-col gap-3 p-5 text-sm leading-relaxed text-body">
@@ -175,33 +182,39 @@ function DelayFields({ value, onChange }: { value: number; onChange: (minutes: n
   )
 }
 
-function SequenceSettings({ value, defaults, maxSteps, canEdit, saving, onSave }: {
-  value: CartSettings; defaults: Record<string, Partial<Record<string, string>>>; maxSteps: number; canEdit: boolean; saving: boolean; onSave: (v: CartSettings) => void
+function SequenceSettings({ settings, defaults, maxSteps, canEdit }: {
+  settings: GrowthSettings; defaults: Record<string, Partial<Record<string, string>>>; maxSteps: number; canEdit: boolean
 }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
-  const [f, setF] = useState(value)
+  const { form, set, dirty, save, saving } = useSettingsForm(settings, ['cart'])
+  const f = form.cart, setF = (v: CartSettings) => set('cart', v)
   const [tab, setTab] = useState('0')
-  useEffect(() => setF(value), [value])
-  const dirty = JSON.stringify(f) !== JSON.stringify(value)
   const steps = f.steps.slice(0, Math.max(1, maxSteps))
   const setStep = (i: number, patch: Partial<CartSettings['steps'][number]>) => setF({ ...f, steps: f.steps.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
   const idx = Math.min(Number(tab), steps.length - 1)
   const step = steps[idx]
-  // The server sends reminders in this order only and drops one that is not later than the one before it.
-  const early = steps.findIndex((x, i) => i > 0 && x.delay_minutes <= steps[i - 1].delay_minutes)
+  // The server refuses such a plan too.
+  const problem = cartStepsProblem(steps, f.expire_days)
+  const last = steps[steps.length - 1]?.delay_minutes || 60
+  const addStep = () => {
+    const room = f.expire_days * 1440 - 60 // before the cart is given up
+    const next = last * 2 + 60
+    setF({ ...f, steps: [...steps, { delay_minutes: Math.min(MAX_DELAY, room > last ? Math.min(next, room) : next), message: {} }] })
+    setTab(String(steps.length))
+  }
   return (
     <Card padding="none">
-      <SectionHeader title={t('sequence')} subtitle={t('sequence_sub')} icon={Cog6ToothIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty || early > 0} onClick={() => onSave({ ...f, steps })}>{tc('save')}</Button> : undefined} />
+      <SectionHeader title={t('sequence')} subtitle={t('sequence_sub')} icon={Cog6ToothIcon} action={canEdit ? <Button size="sm" loading={saving} disabled={!dirty || !!problem} onClick={() => save({ cart: { ...f, steps } })}>{tc('save')}</Button> : undefined} />
       <fieldset disabled={!canEdit} className="flex flex-col gap-4 p-5">
         <Switch checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} label={t('s_enabled')} />
         <div className="flex flex-wrap items-center gap-2">
           <Tabs size="sm" variant="segmented" value={String(idx)} onChange={setTab} tabs={steps.map((_, i) => ({ id: String(i), label: t('step', { n: i + 1 }) }))} />
-          {canEdit && steps.length < maxSteps && (
-            <Button size="sm" variant="ghost" icon={PlusIcon} onClick={() => { const last = steps[steps.length - 1]?.delay_minutes || 60; setF({ ...f, steps: [...steps, { delay_minutes: Math.min(MAX_DELAY, last * 2 + 60), message: {} }] }); setTab(String(steps.length)) }}>{t('add_step')}</Button>
+          {canEdit && steps.length < maxSteps && last < MAX_DELAY && (
+            <Button size="sm" variant="ghost" icon={PlusIcon} onClick={addStep}>{t('add_step')}</Button>
           )}
         </div>
-        {early > 0 && <p role="alert" className="text-sm font-medium text-danger">{t('step_early', { n: early + 1, prev: early })}</p>}
+        {problem && <p role="alert" className="text-sm font-medium text-danger">{problem.code === 'cart_steps_order' ? t('step_early', { n: problem.step, prev: problem.step - 1 }) : t('step_after_stop', { n: problem.step, days: f.expire_days })}</p>}
         {step && (
           <div className="flex flex-col gap-4 rounded-card border border-line p-4">
             <div className="flex items-end gap-2">

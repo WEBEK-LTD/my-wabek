@@ -32,7 +32,7 @@ When your plan does not include the feature, the answer is `403` with `"code": "
 POST /api/v1/growth/purchases
 ```
 
-Call it when an order is paid. Depending on your plan and CRM settings, WABEK then records the coupon use, adds loyalty points (and sends the customer their new balance), rewards the friend’s referrer on a first purchase, closes the customer’s abandoned carts (counted as recovered revenue when a reminder had been sent) and schedules a Google review request. Every step runs once per `order_id`, so retries are safe.
+Call it when an order is paid. Depending on your plan and CRM settings, WABEK then records the coupon use, adds loyalty points (and sends the customer their new balance), rewards the friend’s referrer on a first purchase, closes the customer’s abandoned carts (when a reminder had been sent, one of them counts as recovered revenue, so `carts_recovered` is `0` or `1`) and schedules a Google review request. Every step runs once per `order_id`, so retries are safe.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -64,7 +64,7 @@ Call it when an order is paid. Depending on your plan and CRM settings, WABEK th
 POST /api/v1/growth/carts
 ```
 
-Send a cart when a shopper leaves a phone number at checkout and does not order. WABEK sends the reminder sequence set in CRM → Cart recovery (up to three messages) until an order arrives for the same phone or `cart_id`. Sending the same `cart_id` again updates the cart.
+Send a cart when a shopper leaves a phone number at checkout and does not order. WABEK sends the reminder sequence set in CRM → Cart recovery (up to three messages) until an order arrives for the same phone or `cart_id`, or until the number of days in **Stop after** has passed. Sending the same `cart_id` again updates the cart.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
