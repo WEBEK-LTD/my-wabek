@@ -70,6 +70,8 @@ Customer messages use the contact's `language` variable when it is set (Arabic, 
 
 The customer page (`https://waabek.com/q/…`) shows your brand, the lines and the terms. The customer can download the PDF, **accept** (typing their name) or **decline** (with an optional reason). The status moves through *Draft → Sent → Opened → Accepted / Declined*; a sent quote past its date becomes *Expired*.
 
+With *Create an order*, the order costs exactly what the customer accepted, tax included. A line with a fraction, such as 2.5 hours, becomes one item with the quantity in its name. If the order cannot be created, you get a notification, and the quote page says why and lets you try again with **Create the order**.
+
 **Tracking** shows when the quote was sent, first and last opened, how many times, and the reading time of each viewing session. A quote the customer has answered can't be edited — use **Duplicate** to make a new version.
 
 ## 3. Loyalty points and coupons
@@ -81,7 +83,7 @@ Open **CRM → Loyalty & coupons** and turn the programme on in **Settings**:
 - **Answer points, rewards and redeem messages automatically**, plus extra words for "balance".
 - How long reward codes stay valid (default 30 days).
 
-**Points are earned** when a purchase is recorded: a Wix order, a WooCommerce or other shop through the API, an order marked *paid* in **Orders**, a paid cash-on-delivery order, or **Record a purchase** for in-store and phone sales. The same order never earns twice. Use **Adjust points** to add or remove points by hand.
+**Points are earned** when a purchase is recorded: a Wix order, a WooCommerce or other shop through the API, an order paid in full in **Orders** (not one that a store copies in already paid), a paid cash-on-delivery order, or **Record a purchase** for in-store and phone sales. The same order never earns twice. Use **Adjust points** to add or remove points by hand.
 
 **Rewards** (tab **Rewards → New reward**) set what customers get for their points, e.g. 10% off for 500 points. On WhatsApp customers send the exact word (not inside a sentence):
 

@@ -8,7 +8,7 @@ import path from 'path'
 import { PDFDocument, rgb, type PDFFont, type PDFPage, type PDFImage, type RGB } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import type { QuoteRow } from './quotes'
-import { formatMoney } from './core/quote-math'
+import { formatMoney } from '@/lib/commerce/money'
 import type { GrowthSettings } from './settings'
 import { publicBaseUrl } from './urls'
 

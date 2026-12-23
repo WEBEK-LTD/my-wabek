@@ -1,4 +1,4 @@
-// Run: node --test tests/growth/*.test.mts  (Node 22.18+: TypeScript types are stripped)
+// Run: node --import ./scripts/ts-test-loader.mjs --test tests/growth/*.test.mts  (Node 22.18+: TypeScript types are stripped)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { computeQuoteTotals, formatQuoteNumber, isExpired, sanitizeItems } from '../../lib/growth/core/quote-math.ts'
@@ -36,6 +36,14 @@ test('quote totals: fixed discount never exceeds subtotal; bad input ignored', (
   assert.equal(t.total, 0)
   assert.deepEqual(sanitizeItems('nope'), [])
   assert.equal(computeQuoteTotals([{ name: 'neg', qty: -3, unit_price: -5 }]).total, 0)
+})
+
+test('quote totals: the decimals of the currency, tax rounded once', () => {
+  const tnd = computeQuoteTotals([{ name: 'Oil', qty: 3, unit_price: 0.125, tax_pct: 19 }], 'fixed', 0.05, 'TND')
+  assert.deepEqual([tnd.subtotal, tnd.discount_total, tnd.tax_total, tnd.total], [0.375, 0.05, 0.062, 0.387])
+  const line = { name: 'A', qty: 1, unit_price: 0.1, tax_pct: 15 } // 0.015 each, 0.045 together
+  const three = computeQuoteTotals([line, line, line])
+  assert.deepEqual([three.tax_total, three.total], [0.05, 0.35])
 })
 
 test('quote number and expiry', () => {

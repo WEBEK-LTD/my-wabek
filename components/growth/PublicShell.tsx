@@ -5,6 +5,7 @@ import Head from 'next/head'
 import { useEffect, useState } from 'react'
 import { BuildingStorefrontIcon } from '@heroicons/react/24/outline'
 import { translate, localeFor } from '@/lib/i18n-local'
+import { currencyDecimals } from '@/lib/commerce/money'
 import messages from '@/locales/public/growth'
 
 export interface PublicBrand { company: string; logo_url: string; color: string; address?: string; phone?: string; email?: string; website?: string; footer?: string; hide_powered_by?: boolean }
@@ -15,7 +16,8 @@ export function usePublicT(lang: PublicLang) {
   return {
     t: (k: keyof typeof messages.en, v?: Record<string, string | number>) => translate(messages, lang, k, v),
     money: (n: number, currency: string) => {
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(n) || 0) } catch { return `${(Number(n) || 0).toFixed(2)} ${currency}` }
+      const d = currencyDecimals(currency)
+      try { return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(n) || 0) } catch { return `${(Number(n) || 0).toFixed(d)} ${currency}` }
     },
     date: (v: string | null | undefined) => {
       if (!v) return '—'

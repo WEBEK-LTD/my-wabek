@@ -1,10 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail, idParam } from '@/lib/growth/api'
+import { orderOfQuote } from '@/lib/growth/adapters'
 import { quoteFields, quoteLink, withLiveStatus, type QuoteRow } from '@/lib/growth/quotes'
 import { loadSettings } from '@/lib/growth/settings'
 
-// GET    /api/growth/quotes/:id  — quote + its view sessions
+// GET    /api/growth/quotes/:id  — quote + its view sessions + the order made from it
 // PUT    /api/growth/quotes/:id  — edit (not after the customer decided)
 // DELETE /api/growth/quotes/:id
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -22,7 +23,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'GET') {
       const { data: views } = await db.from('quote_views').select('id, started_at, last_ping_at, seconds, device').eq('quote_id', id).order('started_at', { ascending: false }).limit(50)
-      return res.status(200).json({ quote, link: quoteLink(quote.public_token), views: views || [] })
+      const order = quote.order_id ? await orderOfQuote(ctx.ownerId, quote.order_id, Number(quote.total)) : null
+      return res.status(200).json({ quote, link: quoteLink(quote.public_token), views: views || [], order })
     }
     if (req.method === 'DELETE') {
       const { error: delErr } = await db.from('quotes').delete().eq('id', id).eq('user_id', ctx.ownerId)

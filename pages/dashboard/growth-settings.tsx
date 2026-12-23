@@ -9,8 +9,7 @@ import messages from '@/locales/dashboard/growth/settings'
 import common from '@/locales/dashboard/growth/common'
 import type { GrowthSettings } from '@/lib/growth/settings'
 import { formatQuoteNumber } from '@/lib/growth/core/quote-math'
-
-const CURRENCIES = ['SAR', 'AED', 'EGP', 'KWD', 'QAR', 'BHD', 'OMR', 'JOD', 'MAD', 'TND', 'DZD', 'IQD', 'TRY', 'USD', 'EUR', 'GBP']
+import { CURRENCY_CODES } from '@/lib/commerce/constants'
 
 export default function GrowthSettingsPage() {
   const { t } = useT(messages)
@@ -91,7 +90,7 @@ export default function GrowthSettingsPage() {
                   </Field>
                   <Field label={t('f_currency')}>
                     <Select value={form.quotes.currency} onChange={e => set('quotes', { currency: e.target.value })}
-                      options={Array.from(new Set([form.quotes.currency, ...CURRENCIES])).map(c => ({ value: c, label: c }))} />
+                      options={Array.from(new Set([form.quotes.currency, ...CURRENCY_CODES])).map(c => ({ value: c, label: c }))} />
                   </Field>
                   <Field label={t('f_tax')}><Input type="number" dir="ltr" min={0} max={100} step="0.01" value={form.quotes.tax_pct} onChange={e => set('quotes', { tax_pct: Number(e.target.value) || 0 })} /></Field>
                   <Field label={t('f_valid')}><Input type="number" dir="ltr" min={1} max={365} value={form.quotes.valid_days} onChange={e => set('quotes', { valid_days: Number(e.target.value) || 14 })} /></Field>

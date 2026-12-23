@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
+import Link from 'next/link'
 import { useRouter } from 'next/router'
 import {
   ArrowDownTrayIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ClipboardDocumentIcon, ClockIcon, DocumentDuplicateIcon,
-  EllipsisHorizontalIcon, EyeIcon, InformationCircleIcon, PaperAirplaneIcon, PlusIcon, TrashIcon, UserIcon, XCircleIcon,
+  EllipsisHorizontalIcon, ExclamationTriangleIcon, EyeIcon, InformationCircleIcon, PaperAirplaneIcon, PlusIcon, TrashIcon, UserIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
@@ -13,12 +14,12 @@ import { Badge, Button, Card, ConfirmDialog, Dropdown, Field, Input, PageHeader,
 import { GrowthLoadState, SectionHeader, SendingFrom, copyToClipboard, growthError, useGrowthSettings, useMoney, LANGS } from '@/components/growth/shared'
 import { STATUS_TONE, type QuoteFull, type QuoteItemForm } from '@/components/growth/quote-types'
 import { computeQuoteTotals } from '@/lib/growth/core/quote-math'
+import type { QuoteOrder } from '@/lib/growth/adapters'
+import { CURRENCY_CODES } from '@/lib/commerce/constants'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/growth/quotes'
 import common from '@/locales/dashboard/growth/common'
 import commonA from '@/locales/dashboard/common-a'
-
-const CURRENCIES = ['SAR', 'AED', 'EGP', 'KWD', 'QAR', 'BHD', 'OMR', 'JOD', 'MAD', 'TND', 'DZD', 'IQD', 'TRY', 'USD', 'EUR', 'GBP']
 
 interface Form {
   title: string; contact_id: string | null; deal_id: string; customer_name: string; customer_phone: string; customer_email: string; customer_company: string
@@ -63,6 +64,36 @@ function ContactPicker({ onPick }: { onPick: (c: { id: string; name: string | nu
   )
 }
 
+/** What accepting the quote did not do, or an order that asks for another total than the customer accepted. */
+function AcceptNotice({ quote, order, canEdit }: { quote: QuoteFull; order: QuoteOrder | null; canEdit: boolean }) {
+  const { t } = useT(messages)
+  const money = useMoney()
+  const qc = useQueryClient()
+  const createMut = useMutation(() => axios.post(`/api/growth/quotes/${quote.id}/order`).then(r => r.data.order as QuoteOrder | null), {
+    onSuccess: o => { if (o) toast.success(t('order_created', { number: o.number })) },
+    onError: () => void toast.error(t('order_failed')),
+    onSettled: () => void qc.invalidateQueries(['growth-quote', quote.id]),
+  })
+  if (quote.status !== 'accepted') return null
+  const missing = quote.accept_action === 'create_order' && !quote.order_id
+  const byHand = quote.accept_error === 'invalid_phone' || quote.accept_error === 'invalid_currency' // trying again cannot help
+  let text = ''
+  if (missing) {
+    text = t('order_missing')
+    if (quote.accept_error === 'invalid_phone') text += ` ${t('order_missing_phone')}`
+    if (quote.accept_error === 'invalid_currency') text += ` ${t('order_missing_currency', { currency: quote.currency })}`
+  } else if (order?.differs) text = t('order_differs', { number: order.number, total: money(order.total, order.currency), accepted: money(quote.total, quote.currency) })
+  else if (quote.accept_action === 'win_deal' && quote.accept_error) text = t(quote.accept_error === 'no_deal' ? 'deal_missing' : 'deal_failed')
+  if (!text) return null
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning">
+      <p className="flex min-w-0 flex-1 basis-64 items-start gap-2.5"><ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" /><span>{text}</span></p>
+      {missing && !byHand && canEdit && <Button size="sm" variant="secondary" loading={createMut.isLoading} onClick={() => createMut.mutate()}>{t('create_order')}</Button>}
+      {order?.differs && <Button size="sm" variant="secondary" href={`/dashboard/commerce/orders/${order.id}`}>{t('open_order')}</Button>}
+    </div>
+  )
+}
+
 export default function QuoteEditorPage() {
   const { t, fmtNumber, fmtDateTime, fmtRelative } = useT(messages)
   const { t: tc } = useT(common)
@@ -74,7 +105,7 @@ export default function QuoteEditorPage() {
   const isNew = id === 'new'
   const canEdit = usePermissions().can('growth', 'edit')
   const settingsQ = useGrowthSettings()
-  const quoteQ = useQuery<{ quote: QuoteFull; link: string; views: Array<{ id: string; started_at: string; seconds: number; device: string | null }> }>(
+  const quoteQ = useQuery<{ quote: QuoteFull; link: string; views: Array<{ id: string; started_at: string; seconds: number; device: string | null }>; order: QuoteOrder | null }>(
     ['growth-quote', id], () => axios.get(`/api/growth/quotes/${id}`).then(r => r.data), { enabled: !!id && !isNew })
   const [form, setForm] = useState<Form | null>(null)
   const [initial, setInitial] = useState<string>('')
@@ -111,9 +142,12 @@ export default function QuoteEditorPage() {
   const decided = quote?.status === 'accepted' || quote?.status === 'declined'
   const editable = canEdit && !decided
   const dirty = !!form && JSON.stringify(form) !== initial
-  const totals = useMemo(() => computeQuoteTotals(form?.items || [], form?.discount_type || 'none', form?.discount_value), [form?.items, form?.discount_type, form?.discount_value])
   const cur = form?.currency || 'USD'
+  const totals = useMemo(() => computeQuoteTotals(form?.items || [], form?.discount_type || 'none', form?.discount_value, cur), [form?.items, form?.discount_type, form?.discount_value, cur])
+  const shown = quote && !dirty ? quote : totals // the saved amounts are what the customer sees
+  const lineTotal = (it: QuoteItemForm) => computeQuoteTotals([{ ...it, name: it.name || '-' }], 'none', 0, cur).subtotal
   const link = quoteQ.data?.link
+  const order = quoteQ.data?.order
 
   const set = (patch: Partial<Form>) => setForm(f => (f ? { ...f, ...patch } : f))
   const setItem = (i: number, patch: Partial<QuoteItemForm>) => setForm(f => (f ? { ...f, items: f.items.map((it, k) => (k === i ? { ...it, ...patch } : it)) } : f))
@@ -203,6 +237,7 @@ export default function QuoteEditorPage() {
           )}
         />
 
+        {quote && !loadError && <AcceptNotice quote={quote} order={order || null} canEdit={canEdit} />}
         {loadError ? <GrowthLoadState error={loadError} feature="allow_quotes" onRetry={() => (isNew ? settingsQ.refetch() : quoteQ.refetch())} /> : loading || !form ? (
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]"><Skeleton className="h-[520px] w-full" /><Skeleton className="h-80 w-full" /></div>
         ) : (
@@ -252,7 +287,7 @@ export default function QuoteEditorPage() {
                             <Input size="sm" type="number" dir="ltr" min={0} max={100} step="any" value={it.tax_pct} className="text-end" onChange={e => setItem(i, { tax_pct: e.target.value })} /></label>
                           <div className="col-span-2 flex items-center justify-between gap-2 md:col-span-1 md:h-9 md:justify-end">
                             <span className="text-xs text-muted md:sr-only">{t('item_total')}</span>
-                            <span className="ms-auto tabular text-sm font-semibold text-ink md:ms-0">{money((Number(it.qty) || 0) * (Number(it.unit_price) || 0) * (1 - (Number(it.discount_pct) || 0) / 100), cur)}</span>
+                            <span className="ms-auto tabular text-sm font-semibold text-ink md:ms-0">{money(lineTotal(it), cur)}</span>
                             {editable && form.items.length > 1 && (
                               <Button size="icon-sm" variant="ghost" icon={TrashIcon} className="md:hidden" aria-label={t('remove_item', { n: i + 1 })} onClick={() => set({ items: form.items.filter((_, k) => k !== i) })} />
                             )}
@@ -297,7 +332,7 @@ export default function QuoteEditorPage() {
                     <Select value={form.language} onChange={e => set({ language: e.target.value as Form['language'] })} options={LANGS.map(l => ({ value: l, label: tc(`lang_${l}` as 'lang_en') }))} />
                   </Field>
                   <Field label={t('f_currency')}>
-                    <Select value={form.currency} onChange={e => set({ currency: e.target.value })} options={Array.from(new Set([form.currency, ...CURRENCIES])).map(c => ({ value: c, label: c }))} />
+                    <Select value={form.currency} onChange={e => set({ currency: e.target.value })} options={Array.from(new Set([form.currency, ...CURRENCY_CODES])).map(c => ({ value: c, label: c }))} />
                   </Field>
                   <Field label={t('f_valid_until')}><Input type="date" dir="ltr" value={form.valid_until} onChange={e => set({ valid_until: e.target.value })} /></Field>
                   <Field label={t('f_accept_action')}>
@@ -324,10 +359,10 @@ export default function QuoteEditorPage() {
               <Card padding="none" className="overflow-hidden">
                 <div className="h-1.5 bg-brand-gradient-x" />
                 <dl className="flex flex-col gap-2.5 p-5 text-sm">
-                  <div className="flex justify-between gap-3"><dt className="text-muted">{t('subtotal')}</dt><dd className="tabular text-ink">{money(totals.subtotal, cur)}</dd></div>
-                  {totals.discount_total > 0 && <div className="flex justify-between gap-3"><dt className="text-muted">{t('discount')}</dt><dd className="tabular text-success">{money(-totals.discount_total, cur)}</dd></div>}
-                  <div className="flex justify-between gap-3"><dt className="text-muted">{t('tax')}</dt><dd className="tabular text-ink">{money(totals.tax_total, cur)}</dd></div>
-                  <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-line-soft pt-3"><dt className="font-semibold text-ink">{t('total')}</dt><dd className="tabular text-2xl font-bold text-ink">{money(totals.total, cur)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-muted">{t('subtotal')}</dt><dd className="tabular text-ink">{money(shown.subtotal, cur)}</dd></div>
+                  {shown.discount_total > 0 && <div className="flex justify-between gap-3"><dt className="text-muted">{t('discount')}</dt><dd className="tabular text-success">{money(-shown.discount_total, cur)}</dd></div>}
+                  <div className="flex justify-between gap-3"><dt className="text-muted">{t('tax')}</dt><dd className="tabular text-ink">{money(shown.tax_total, cur)}</dd></div>
+                  <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-line-soft pt-3"><dt className="font-semibold text-ink">{t('total')}</dt><dd className="tabular text-2xl font-bold text-ink">{money(shown.total, cur)}</dd></div>
                 </dl>
                 {editable && (
                   <div className="flex flex-col gap-2 border-t border-line-soft p-4">
@@ -361,7 +396,8 @@ export default function QuoteEditorPage() {
                     {quote.status === 'accepted' && (
                       <li className="flex items-start gap-3 rounded-xl bg-success-bg p-3 text-success">
                         <CheckCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                        <span><b className="font-semibold">{t('tr_accepted', { name: quote.decision_name || quote.customer_name || '' })}</b><br /><span className="text-xs">{fmtDateTime(quote.accepted_at)}</span></span>
+                        <span><b className="font-semibold">{t('tr_accepted', { name: quote.decision_name || quote.customer_name || '' })}</b><br /><span className="text-xs">{fmtDateTime(quote.accepted_at)}</span>
+                          {order && <><br /><Link href={`/dashboard/commerce/orders/${order.id}`} className="text-xs font-semibold underline">{t('tr_order', { number: order.number })}</Link></>}</span>
                       </li>
                     )}
                     {quote.status === 'declined' && (
@@ -389,7 +425,7 @@ export default function QuoteEditorPage() {
       </div>
 
       <ConfirmDialog open={confirmSend} onClose={() => setConfirmSend(false)} onConfirm={() => sendMut.mutate()} loading={sendMut.isLoading}
-        title={t('send_confirm_title')} description={t('send_confirm_desc', { number: quote?.number || '', total: money(totals.total, cur) })}
+        title={t('send_confirm_title')} description={t('send_confirm_desc', { number: quote?.number || '', total: money(shown.total, cur) })}
         confirmLabel={t('send')} cancelLabel={tca('cancel')} />
       <ConfirmDialog destructive open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => deleteMut.mutate()} loading={deleteMut.isLoading}
         title={t('delete_title')} description={t('delete_desc')} confirmLabel={t('delete')} cancelLabel={tca('cancel')} />

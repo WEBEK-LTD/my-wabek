@@ -1,0 +1,267 @@
+// Orders, payments, store orders and accepted quotes on an in-memory database:
+//   node scripts/run-ts-tests.mjs tests/growth
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest'
+
+const USER = '11111111-1111-4111-8111-111111111111'
+const PHONE = '201000000000'
+const EMPTY = [
+  'commerce_orders', 'commerce_order_items', 'commerce_order_events', 'commerce_payments', 'commerce_installments', 'commerce_products', 'commerce_delivery_zones',
+  'contacts', 'notifications', 'team_members', 'quotes', 'growth_settings',
+]
+const tables: Record<string, Row[]> = {
+  users: [{ id: USER, plan_id: 'pro', role: 'user' }], plans: [{ id: 'pro', name: 'Pro', allow_commerce: true, max_orders_month: 1 }],
+  whatsapp_instances: [{ id: '22222222-2222-4222-8222-222222222222', user_id: USER, status: 'connected', instance_type: 'cloud_api', phone_number_id: '1', access_token: 't' }],
+}
+let db: FakeDb
+let orders: typeof import('../../lib/commerce/orders')
+let payments: typeof import('../../lib/commerce/payments')
+let quotes: typeof import('../../lib/growth/quotes')
+const sent: string[] = []
+const purchases: { orderRef: string; amount: number; followUps?: string }[] = []
+const settings = (s: Row = {}) => { tables.commerce_settings = [{ user_id: USER, base_currency: 'USD', default_language: 'en', prices_include_vat: true, vat_rate: 0, ...s }] }
+const code = (c: string) => (e: unknown) => { assert.equal((e as { code?: string }).code, c); return true }
+const newOrder = async (total: number, more: Record<string, unknown> = {}) =>
+  (await orders.createOrder({ userId: USER, customerPhone: PHONE, source: 'manual', items: [{ name: 'Sofa', unit_price: total, quantity: 1 }], ...more })).order
+const now = (id: string) => tables.commerce_orders.find(o => o.id === id)!
+
+before(async () => {
+  db = await startFakeDb(tables, { unique: { commerce_payments: ['user_id', 'provider', 'provider_ref'] } })
+  process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
+  const wa = await import('../../lib/wa-smart-send')
+  Object.defineProperty(wa, 'smartSend', { value: async (p: { text: string }) => { sent.push(p.text); return { messageId: 'wamid' } } })
+  const purchase = await import('../../lib/growth/purchase')
+  Object.defineProperty(purchase, 'recordPurchase', { value: async (p: (typeof purchases)[number]) => { purchases.push(p) } })
+  orders = await import('../../lib/commerce/orders')
+  payments = await import('../../lib/commerce/payments')
+  quotes = await import('../../lib/growth/quotes')
+})
+beforeEach(() => {
+  for (const t of EMPTY) tables[t] = []
+  settings()
+  sent.length = purchases.length = 0
+})
+after(async () => { await db.close() })
+
+/* ── Payments ─────────────────────────────────────────────── */
+
+const plan = (order: { id: unknown }, amounts: number[]) => {
+  const rows: Row[] = amounts.map((amount, i) => ({ id: randomUUID(), order_id: order.id, user_id: USER, seq: i + 1, amount, currency: 'USD', status: 'due', reminder_count: 0, due_date: `2026-0${i + 1}-01` }))
+  tables.commerce_installments.push(...rows)
+  return rows
+}
+
+test('an order paid in full has no open installment and asks for nothing more', async () => {
+  settings({ manual_methods: { instapay: { enabled: true } } })
+  const order = await newOrder(300)
+  const [first, second, third] = plan(order, [100, 100, 100])
+  await payments.recordReceivedPayment(USER, { orderId: order.id, method: 'cash', installmentId: String(first.id), key: 'a', actorId: USER })
+  assert.deepEqual([first.status, second.status, now(order.id).amount_paid], ['paid', 'due', 100])
+
+  // 40 outside the plan: the next installment asks for the rest of it only.
+  await payments.recordReceivedPayment(USER, { orderId: order.id, method: 'bank', amount: 40, key: 'b', actorId: USER })
+  const link = await payments.createPayment({ userId: USER, orderId: order.id, provider: 'manual', method: 'instapay', installmentId: String(second.id), send: false })
+  assert.equal((link.payment as Row).amount, 60)
+
+  await payments.recordReceivedPayment(USER, { orderId: order.id, method: 'cash', key: 'c', actorId: USER })
+  assert.deepEqual([second.status, third.status, now(order.id).payment_status, now(order.id).amount_paid], ['paid', 'paid', 'paid', 300])
+  for (const installmentId of [undefined, String(third.id)]) {
+    await assert.rejects(payments.createPayment({ userId: USER, orderId: order.id, provider: 'manual', method: 'instapay', installmentId }), code('nothing_due'))
+  }
+})
+
+test('the reminder job asks for what is open, and for nothing on a paid order', async () => {
+  const { runCommerceCron } = await import('../../lib/commerce/cron')
+  const paid = await newOrder(100)
+  const [old] = plan(paid, [100])
+  Object.assign(now(paid.id), { payment_status: 'paid', amount_paid: 100, status: 'paid' })
+  const open = await newOrder(100)
+  const [next] = plan(open, [100])
+  Object.assign(now(open.id), { payment_status: 'partially_paid', amount_paid: 40 })
+  assert.equal((await runCommerceCron(new Date('2026-01-05T09:00:00Z'))).installments, 1)
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /60\.00/)
+  assert.deepEqual([old.status, next.status], ['paid', 'due'])
+})
+
+test('a cancelled order closes its installments without calling them paid', async () => {
+  const order = await newOrder(200)
+  const rows = plan(order, [100, 100])
+  await orders.updateOrderStatus(USER, order.id, { to: 'cancelled', notify: false })
+  assert.deepEqual(rows.map(r => r.status), ['cancelled', 'cancelled'])
+})
+
+test('money received is recorded with every method switched off, and once per form', async () => {
+  const order = await newOrder(80)
+  const pay = () => payments.recordReceivedPayment(USER, { orderId: order.id, method: 'cash', amount: 50, key: 'form-1', actorId: USER })
+  const both = await Promise.all([pay(), pay()])
+  assert.deepEqual(both.map(r => r.counted).sort(), [false, true])
+  assert.equal((await pay()).counted, false)
+  assert.deepEqual([now(order.id).amount_paid, now(order.id).payment_status, tables.commerce_payments.length], [50, 'partially_paid', 1])
+  await assert.rejects(payments.createPayment({ userId: USER, orderId: order.id, provider: 'manual', method: 'instapay' }), code('method_disabled'))
+})
+
+test('payments that arrive together are all counted', async () => {
+  const order = await newOrder(100)
+  await Promise.all([10, 20, 30].map(amount => orders.recordPayment(USER, { orderId: order.id, amount, provider: 'shop', providerRef: `p${amount}` })))
+  assert.equal(now(order.id).amount_paid, 60)
+})
+
+/* ── Large discounts ──────────────────────────────────────── */
+
+const discounted = async () => {
+  settings({ discount_approval_pct: 10, manual_methods: { instapay: { enabled: true } } })
+  const order = await newOrder(100, { discountPct: 20, priceListsAllowed: true })
+  assert.deepEqual([order.total, order.approval_status], [80, 'pending'])
+  return order
+}
+const held = async (id: string, why: string) => {
+  await assert.rejects(orders.sendOrderSummary(USER, id), code(why))
+  await assert.rejects(orders.updateOrderStatus(USER, id, { to: 'confirmed' }), code(why))
+  await assert.rejects(payments.createPayment({ userId: USER, orderId: id, provider: 'manual', method: 'instapay' }), code(why))
+  await assert.rejects(payments.recordReceivedPayment(USER, { orderId: id, method: 'cash', key: 'x', actorId: USER }), code(why))
+  assert.deepEqual([sent, tables.commerce_payments, now(id).status], [[], [], 'new'])
+}
+
+test('a refused discount leaves the price, and the order waits until someone goes on with it', async () => {
+  const { id } = await discounted()
+  await held(id, 'approval_pending')
+  await orders.decideApproval(USER, id, false, USER)
+  assert.deepEqual([now(id).total, now(id).discount_total, now(id).discount_pct, now(id).approval_status], [100, 0, 0, 'rejected'])
+  assert.deepEqual(tables.commerce_order_events.find(e => e.type === 'approval')?.details, { discount_pct: 20, from_total: 80, total: 100 })
+  await held(id, 'approval_rejected')
+  await assert.rejects(orders.decideApproval(USER, id, true, USER), code('not_pending'))
+
+  await orders.continueAtFullPrice(USER, id, USER)
+  await orders.updateOrderStatus(USER, id, { to: 'confirmed' })
+  assert.deepEqual([now(id).total, now(id).status, sent.length], [100, 'confirmed', 1])
+  assert.match(sent[0], /100\.00/)
+})
+
+test('an approved discount keeps the total and frees the order', async () => {
+  const { id } = await discounted()
+  await orders.decideApproval(USER, id, true, USER)
+  await orders.updateOrderStatus(USER, id, { to: 'confirmed' })
+  assert.deepEqual([now(id).total, now(id).approval_status, now(id).status], [80, 'approved', 'confirmed'])
+})
+
+test('cancelling an order that waits writes nothing to the customer and leaves nothing to decide', async () => {
+  const { id } = await discounted()
+  await orders.updateOrderStatus(USER, id, { to: 'cancelled' })
+  assert.deepEqual([now(id).status, now(id).approval_status, sent], ['cancelled', 'not_required', []])
+})
+
+test('an order is refused when its total is not the one on screen', async () => {
+  await assert.rejects(newOrder(100, { expectedTotal: 90 }), code('total_changed'))
+  assert.equal(tables.commerce_orders.length, 0)
+  const preview = await orders.previewOrder({ userId: USER, source: 'manual', items: [{ name: 'Sofa', unit_price: 100, quantity: 2 }], discountPct: 7.5 })
+  assert.equal((await newOrder(0, { items: [{ name: 'Sofa', unit_price: 100, quantity: 2 }], discountPct: 7.5, expectedTotal: preview.total })).total, 185)
+})
+
+/* ── Store orders ─────────────────────────────────────────── */
+
+const store = (o: Record<string, unknown>, notify?: boolean) =>
+  orders.upsertExternalOrder(USER, 'shop', { external_id: 'A1', customer_phone: PHONE, items: [{ name: 'Mug', unit_price: 50, quantity: 2 }], ...o }, { notify })
+
+test('a store order that is already paid writes to nobody', async () => {
+  const r = await store({ payment_status: 'paid', status: 'shipped' })
+  assert.deepEqual([r.created, r.order.status, r.order.payment_status, r.order.amount_paid, r.warnings], [true, 'shipped', 'paid', 100, []])
+  const again = await store({ payment_status: 'paid', status: 'delivered' })
+  assert.deepEqual([again.created, again.order.status, tables.commerce_orders.length, tables.commerce_payments.length], [false, 'delivered', 1, 1])
+  assert.deepEqual(sent, [])
+  assert.deepEqual(purchases.map(p => [p.orderRef, p.followUps]), [['shop:A1', 'carts']])
+})
+
+test('a store that asks for messages gets one, for where the order is now', async () => {
+  await store({ payment_status: 'paid', status: 'shipped' }, true)
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /on its way/)
+  assert.deepEqual(purchases.map(p => p.followUps), ['all'])
+})
+
+test('cash on delivery: a store order goes straight to delivered, and never back', async () => {
+  await store({ status: 'new' })
+  const r = await store({ status: 'delivered' })
+  assert.deepEqual([r.order.status, r.order.payment_status, r.warnings], ['delivered', 'unpaid', []])
+  assert.ok(r.order.confirmed_at && r.order.shipped_at && r.order.delivered_at)
+  const back = await store({ status: 'confirmed' })
+  assert.deepEqual([back.order.status, back.warnings], ['delivered', ['status_not_moved']])
+  assert.deepEqual((await store({ status: 'packed' })).warnings, ['unknown_status'])
+})
+
+test('a refund in the store is a refund here', async () => {
+  const { order } = await store({ payment_status: 'paid' })
+  const rows = plan(order, [50, 50])
+  const r = await store({ payment_status: 'refunded', status: 'returned' })
+  assert.deepEqual([r.order.status, r.order.payment_status, tables.commerce_payments[0].status], ['returned', 'refunded', 'refunded'])
+  assert.deepEqual(rows.map(i => i.status), ['cancelled', 'cancelled'])
+})
+
+/* ── Accepted quotes ──────────────────────────────────────── */
+
+const accept = async (body: Record<string, unknown>) => {
+  const q = await quotes.createQuote(USER, { customer_phone: PHONE, customer_name: 'Customer', currency: 'SAR', accept_action: 'create_order', ...body })
+  Object.assign(tables.quotes.find(r => r.id === q.id)!, { status: 'sent' })
+  await quotes.decideQuote({ ...q, status: 'sent' }, { decision: 'accept' })
+  return tables.quotes.find(r => r.id === q.id)!
+}
+
+test('the order of an accepted quote costs what the customer accepted, whatever the store settings say', async () => {
+  for (const [body, total] of [
+    [{ items: [{ name: 'Design', qty: 1, unit_price: 1000, tax_pct: 15 }] }, 1150],
+    [{ items: [{ name: 'Hours', qty: 2.5, unit_price: 100 }] }, 250],
+    [{ items: [{ name: 'Audit', qty: 0.05, unit_price: 1000, discount_pct: 10 }] }, 45],
+    [{ items: [{ name: 'Set', qty: 3, unit_price: 33.33, discount_pct: 7, tax_pct: 15 }, { name: 'Visit', qty: 1, unit_price: 19.99 }], discount_type: 'percent', discount_value: 12.5 }, 111.07],
+    [{ items: [{ name: 'Oil', qty: 3, unit_price: 0.125, tax_pct: 19 }], currency: 'TND', discount_type: 'fixed', discount_value: 0.05 }, 0.387],
+  ] as [Record<string, unknown>, number][]) for (const s of [{}, { vat_rate: 14 }, { vat_rate: 14, prices_include_vat: false }]) {
+    settings(s)
+    const quote = await accept(body)
+    const order = tables.commerce_orders.find(o => o.id === quote.order_id)
+    assert.deepEqual([quote.total, order?.total, order?.vat_total, order?.discount_total, order?.currency], [total, total, quote.tax_total, quote.discount_total, quote.currency])
+    const { orderOfQuote } = await import('../../lib/growth/adapters')
+    assert.equal((await orderOfQuote(USER, String(quote.order_id), Number(quote.total)))?.differs, false)
+  }
+})
+
+test('an accepted quote whose order cannot be made says so, and makes it once the reason is gone', async () => {
+  const quote = await accept({ customer_phone: '', items: [{ name: 'Design', qty: 1, unit_price: 1000 }] })
+  assert.deepEqual([quote.status, quote.order_id, quote.accept_error], ['accepted', undefined, 'invalid_phone'])
+  assert.deepEqual(tables.notifications.map(n => [n.user_id, n.code, n.link]), [[USER, 'quote_accept_failed', `/dashboard/quotes/${quote.id}`]])
+
+  quote.customer_phone = PHONE
+  for (let i = 0; i < 2; i++) assert.equal((await quotes.runAcceptAction({ ...quote } as never)).error, null)
+  assert.deepEqual([quote.accept_error, tables.commerce_orders.length, tables.commerce_orders[0].id], [null, 1, quote.order_id])
+})
+
+/* ── Routes ───────────────────────────────────────────────── */
+
+const call = async (handler: (req: never, res: never) => unknown, method: string, body: Row) => {
+  const res = { code: 0, body: {} as Row, status(c: number) { this.code = c; return this }, json(b: Row) { this.body = b; return this }, setHeader() {}, getHeader() {} }
+  await handler({ method, body, query: {}, headers: {} } as never, res as never)
+  return res
+}
+
+test('the monthly order limit stops new store orders, not news about the ones already here', async () => {
+  const { getCommerceAccess } = await import('../../lib/commerce/access')
+  Object.defineProperty(await import('../../lib/commerce/v1'), 'v1Commerce', { value: async () => ({ userId: USER, actorId: USER, access: await getCommerceAccess(USER) }) })
+  const { default: handler } = await import('../../pages/api/v1/commerce/orders/index')
+  const send = (external_id: string, status: string) => call(handler, 'POST', { source: 'shop', external_id, status, customer_phone: PHONE, items: [{ name: 'Mug', unit_price: 50 }] })
+  assert.equal((await send('A1', 'new')).code, 201)
+  const blocked = await send('A2', 'new')
+  assert.deepEqual([blocked.code, blocked.body.code], [403, 'plan_limit'])
+  const moved = await send('A1', 'shipped')
+  assert.deepEqual([moved.code, moved.body.created, (moved.body.order as Row).status], [200, false, 'shipped'])
+})
+
+test('another base currency converts the exchange rates, or clears them and says so', async () => {
+  Object.defineProperty(await import('../../lib/commerce/access'), 'requireCommerce', { value: async () => ({ user: { userId: USER }, ownerId: USER, actorId: USER, access: { priceLists: false } }) })
+  const { default: handler } = await import('../../pages/api/commerce/settings')
+  settings({ fx_rates: { EGP: 48, SAR: 3.75 } })
+  const sar = await call(handler, 'PUT', { base_currency: 'SAR' })
+  assert.deepEqual([sar.code, sar.body.fx, (sar.body.settings as Row).fx_rates], [200, 'converted', { EGP: 12.8, USD: 0.2666666667 }])
+  const kwd = await call(handler, 'PUT', { base_currency: 'KWD' })
+  assert.deepEqual([kwd.code, kwd.body.fx, (kwd.body.settings as Row).fx_rates], [200, 'cleared', {}])
+})

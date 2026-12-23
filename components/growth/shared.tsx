@@ -10,6 +10,7 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { Button, Tabs, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
+import { currencyDecimals } from '@/lib/commerce/money'
 import common from '@/locales/dashboard/growth/common'
 import type { GrowthSettings } from '@/lib/growth/settings'
 import type { GrowthPlan } from '@/lib/growth/plan'
@@ -84,7 +85,8 @@ export function useMoney() {
   return (n: number | string | null | undefined, currency?: string | null) => {
     const v = Number(n) || 0
     if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v)
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(v) } catch { return `${v.toFixed(2)} ${currency}` }
+    const d = currencyDecimals(currency)
+    try { return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(v) } catch { return `${v.toFixed(d)} ${currency}` }
   }
 }
 
