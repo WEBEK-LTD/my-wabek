@@ -14,7 +14,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrPermission } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import {
-  filterOptions, listRows, messageLogsAllowed, parseFilters, PLAN_LOCKED, scopeFor, summary, webhookRows,
+  filterOptions, listRows, messageLogsAllowed, parseFilters, PLAN_LOCKED, scopeFor, seesWebhooks, summary, webhookRows,
 } from '@/lib/message-logs/server'
 import {
   channelFeatures, channelOptions, emailRows, emailSummary, FEATURE_LOCKED, groupRows, groupSummary, type ChannelFeatures,
@@ -59,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (f.tab === 'webhooks') {
       const w = await webhookRows(db, f, scope)
-      return res.status(200).json({ tab: f.tab, from: f.from, to: f.to, rows: w.rows, next: w.next, summary: wantSummary ? w.summary : undefined, account_wide: scope.accountWide, options })
+      return res.status(200).json({ tab: f.tab, from: f.from, to: f.to, rows: w.rows, next: w.next, summary: wantSummary ? w.summary : undefined, account_wide: seesWebhooks(scope), options })
     }
     const [list, sum] = await Promise.all([listRows(db, f, scope), wantSummary ? summary(db, f, scope) : Promise.resolve(undefined)])
     return res.status(200).json({

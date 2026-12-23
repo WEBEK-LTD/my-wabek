@@ -5,15 +5,22 @@ type Db = ReturnType<typeof supabaseAdmin>
 
 /**
  * Which WhatsApp instances (inboxes) the acting user may access.
- *   Owner                                   → null (no restriction)
- *   Team member with no team_member_instances rows → null (all of owner's)
- *   Team member with rows                   → only those instance ids
+ *   Owner, or a member not limited to some numbers → null (no restriction)
+ *   Member limited to some numbers (Team → Inboxes) → only those instance ids,
+ *     [] when none of them is left; never a conversation without a number
+ *     (another channel, or a number that was deleted)
+ * Throws when it cannot be read: unknown must never look like "all numbers".
  */
 export async function getAllowedInstances(db: Db, actingUserId: string, ownerId: string): Promise<string[] | null> {
   if (actingUserId === ownerId) return null
-  const { data } = await db.from('team_member_instances').select('instance_id').eq('member_user_id', actingUserId)
-  if (!data || data.length === 0) return null
-  return data.map(r => r.instance_id as string)
+  const { data: rows, error } = await db.from('team_member_instances').select('instance_id').eq('member_user_id', actingUserId)
+  if (error) throw new Error(`numbers of a team member: ${error.message}`)
+  if (rows?.length) return rows.map(r => r.instance_id as string)
+  // select('*'): numbers_limited only exists after migration 404.
+  const { data: member, error: memberErr } = await db.from('team_members').select('*')
+    .eq('owner_id', ownerId).eq('user_id', actingUserId).eq('status', 'active')
+  if (memberErr) throw new Error(`numbers of a team member: ${memberErr.message}`)
+  return (member || []).some(m => m.numbers_limited) ? [] : null
 }
 
 /**

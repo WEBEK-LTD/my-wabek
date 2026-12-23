@@ -10,7 +10,8 @@
 //
 // Scoping (same rules as the inbox APIs):
 //   - the account is the owner (requireAuth resolves sub-accounts / members);
-//   - members limited to some numbers (Team → Inboxes) only see those numbers;
+//   - members limited to some numbers (Team → Inboxes) only see those numbers,
+//     and no webhooks: a delivery carries messages of any number;
 //   - members with a record scope (#99) only see messages of conversations
 //     assigned to their scope (or unassigned), and no rejected sends / webhooks.
 import { supabaseAdmin } from '../supabase'
@@ -55,6 +56,8 @@ export interface LogScope {
   /** Rejected sends and webhooks have no contact: hidden for record-scoped members. */
   accountWide: boolean
 }
+
+export const seesWebhooks = (s: LogScope) => s.accountWide && !s.instances
 
 export async function scopeFor(db: Db, user: Pick<JWTPayload, 'userId' | 'actualUserId' | 'memberRole'>): Promise<LogScope> {
   const ownerId = user.userId
@@ -112,7 +115,7 @@ function failureFilters(q: Q, f: LogFilters, s: LogScope): Q {
   else q = q.neq('source', 'api')
   if (f.channel) q = q.eq('channel', f.channel)
   if (f.instanceId) q = q.eq('instance_id', f.instanceId)
-  if (s.instances) q = q.or(`instance_id.is.null,instance_id.in.(${(s.instances.length ? s.instances : [NONE]).join(',')})`)
+  if (s.instances) q = q.in('instance_id', s.instances.length ? s.instances : [NONE])
   if (f.apiKeyId) q = q.eq('api_key_id', f.apiKeyId)
   if (f.q) q = q.like('to_phone', `%${f.q}%`)
   return q
@@ -235,7 +238,7 @@ function hostOf(url: unknown): string | null {
 }
 
 export async function webhookRows(db: Db, f: LogFilters, s: LogScope, limit = PAGE_SIZE): Promise<{ rows: WebhookRow[]; next: string | null; summary: LogSummary }> {
-  if (!s.accountWide) return { rows: [], next: null, summary: { total: 0, success: 0, pending: 0, failed: 0, rejected: 0, success_rate: null } }
+  if (!seesWebhooks(s)) return { rows: [], next: null, summary: { total: 0, success: 0, pending: 0, failed: 0, rejected: 0, success_rate: null } }
   const map: Record<StatusBucket, string> = { success: 'delivered', pending: 'pending', failed: 'failed' }
   const base = (q: Q) => q.eq('user_id', s.ownerId).gte('created_at', f.from).lte('created_at', f.to)
   let lq = base(db.from('webhook_deliveries').select('id, created_at, event, status, attempts, last_status, last_error, delivered_at, next_attempt_at, zapier_hooks(target_url, label)'))
@@ -282,17 +285,17 @@ export async function detail(db: Db, s: LogScope, kind: string, id: string): Pro
     if (!s.accountWide) return null
     const { data } = await db.from('message_send_failures').select('*').eq('id', id).eq('user_id', s.ownerId).maybeSingle()
     if (!data) return null
-    if (s.instances && data.instance_id && !s.instances.includes(data.instance_id)) return null
+    if (s.instances && !s.instances.includes(data.instance_id)) return null
     return { row: failureToRow(data as FailRow), record: data }
   }
   if (kind === 'webhook') {
-    if (!s.accountWide) return null
+    if (!seesWebhooks(s)) return null
     const { data } = await db.from('webhook_deliveries').select('*, zapier_hooks(target_url, label, event)').eq('id', id).eq('user_id', s.ownerId).maybeSingle()
     return data ? { record: data } : null
   }
   const { data } = await db.from('messages').select(`${MSG_COLS}, wa_message_id, media_url, direction, from_phone`).eq('id', id).eq('user_id', s.ownerId).eq('direction', 'outbound').maybeSingle()
   if (!data) return null
-  if (s.instances && data.instance_id && !s.instances.includes(data.instance_id as string)) return null
+  if (s.instances && !s.instances.includes(data.instance_id as string)) return null
   if (s.contacts && (!data.contact_id || !s.contacts.includes(data.contact_id as string))) return null
   const row = messageToRow(data as unknown as MsgRow)
   const [campaign, conv] = await Promise.all([

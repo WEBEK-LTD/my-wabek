@@ -56,12 +56,16 @@ These actions are available only to the account owner, whatever the member's rol
 
 ## Restricting access to numbers
 
-If you have more than one number:
+A member can use **all** your numbers until you limit them. To limit a member:
 
-1. In **Team**, find the member's **Inbox Access** section.
-2. Select the numbers they may access.
+1. In **Team**, find the member and look at **Inboxes** (when you invite someone, the same choice is in the invitation).
+2. Click the numbers they may use.
 
-If you select none, the member can access **all** inboxes.
+A limited member sees and answers only the chats on those numbers. This applies everywhere: the inbox, a customer's page and files, voice-note transcripts, AI summaries, message logs and notifications. They can also start campaigns only from those numbers.
+
+- Chats on other channels (Instagram, SMS, email…) and chats of a number you deleted stay hidden from them.
+- When the last of their numbers is deleted or deselected, the member shows **No numbers** and sees no chats until you choose another number.
+- **All numbers** removes the limit again, also for numbers you add later.
 
 ## Performance
 

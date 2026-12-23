@@ -14,6 +14,17 @@ async function dropMemberPushTokens(db: ReturnType<typeof supabaseAdmin>, ownerI
   if (error && !isMissingDbObject(error)) console.error('[team] push token cleanup failed:', error.message)
 }
 
+/** Sets the numbers of a member. New ones first: a step that fails never leaves a limited member without a row. */
+async function saveMemberNumbers(db: ReturnType<typeof supabaseAdmin>, memberUserId: string, ids: string[]): Promise<boolean> {
+  const { data, error } = await db.from('team_member_instances').select('instance_id').eq('member_user_id', memberUserId)
+  if (error) return false
+  const had = (data || []).map(r => r.instance_id as string)
+  const added = ids.filter(id => !had.includes(id))
+  const removed = had.filter(id => !ids.includes(id))
+  if (added.length && (await db.from('team_member_instances').insert(added.map(id => ({ member_user_id: memberUserId, instance_id: id })))).error) return false
+  return !removed.length || !(await db.from('team_member_instances').delete().eq('member_user_id', memberUserId).in('instance_id', removed)).error
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Team management is owner-only.
   const user = await requireOwnerOrRole(req, res)
@@ -28,19 +39,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'PUT') {
     let pendingInstances: string[] | null = null
-    const { role, status, toggle_instance, permissions, instances } = req.body || {}
+    const { role, status, toggle_instance, permissions, instances, numbers_limited } = req.body || {}
 
-    // Full list of numbers the member may reply from ([] = all numbers).
+    // Full list of numbers the member may use. An empty list lifts a limit only
+    // together with numbers_limited: false (their numbers may just be gone).
     let instancesSaved = false
+    let limited = member.numbers_limited === true
     if (Array.isArray(instances)) {
       const ids = instances.filter((x: unknown) => typeof x === 'string' && UUID_RE.test(x)).slice(0, 50)
-      const { data: owned } = ids.length
+      const { data: owned, error: ownedErr } = ids.length
         ? await db.from('whatsapp_instances').select('id').eq('user_id', user.userId).in('id', ids)
-        : { data: [] as { id: string }[] }
-      const keep = (owned || []).map(o => o.id)
+        : { data: [] as { id: string }[], error: null }
+      if (ownedErr) return res.status(500).json({ error: 'Could not update member' })
+      limited = typeof numbers_limited === 'boolean' ? numbers_limited : instances.length > 0 || limited
+      const keep = limited ? (owned || []).map(o => o.id as string) : []
       if (member.user_id) {
-        await db.from('team_member_instances').delete().eq('member_user_id', member.user_id)
-        if (keep.length) await db.from('team_member_instances').insert(keep.map(id => ({ member_user_id: member.user_id, instance_id: id })))
+        if (!(await saveMemberNumbers(db, member.user_id, keep))) return res.status(500).json({ error: 'Could not update member' })
       } else {
         pendingInstances = keep // pending invite: applied on accept
       }
@@ -58,16 +72,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .select('id').eq('id', toggle_instance).eq('user_id', user.userId).maybeSingle()
       if (!inst) return res.status(403).json({ error: 'Instance not found or not yours' })
 
-      const { data: existing } = await db.from('team_member_instances')
+      const { data: existing, error: rowErr } = await db.from('team_member_instances')
         .select('id').eq('member_user_id', member.user_id).eq('instance_id', toggle_instance).maybeSingle()
+      if (rowErr) return res.status(500).json({ error: 'Could not update member' })
 
-      if (existing) {
-        await db.from('team_member_instances')
+      // Picking single numbers limits the member to them: taking the last one away leaves none, not all.
+      const { error: limitErr } = await db.from('team_members').update({ numbers_limited: true }).eq('id', id).eq('owner_id', user.userId)
+      if (limitErr && !isMissingDbObject(limitErr)) return res.status(500).json({ error: 'Could not update member' })
+      const { error: toggleErr } = existing
+        ? await db.from('team_member_instances')
           .delete().eq('member_user_id', member.user_id).eq('instance_id', toggle_instance)
-      } else {
-        await db.from('team_member_instances')
+        : await db.from('team_member_instances')
           .insert({ member_user_id: member.user_id, instance_id: toggle_instance })
-      }
+      if (toggleErr) return res.status(500).json({ error: 'Could not update member' })
       return res.status(200).json({ success: true })
     }
 
@@ -79,10 +96,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       updates.role = roleForPreset(p.preset, p.areas)
       updates.permissions = updates.role === 'admin' ? null : p
     }
-    if (pendingInstances) {
-      const base = (updates.permissions !== undefined ? updates.permissions : (member as { permissions?: unknown }).permissions) as Record<string, unknown> | null
-      updates.permissions = { ...(base || {}), instances: pendingInstances }
+    // An open invitation keeps its numbers in `permissions`: a new role or new sections leave them as they are.
+    if (!member.user_id && (pendingInstances || updates.permissions !== undefined)) {
+      const stored = member.permissions as { instances?: string[] } | null
+      const base = (updates.permissions !== undefined ? updates.permissions : stored) as Record<string, unknown> | null
+      updates.permissions = { ...(base || {}), instances: pendingInstances || stored?.instances || [] }
     }
+    if (limited !== (member.numbers_limited === true)) updates.numbers_limited = limited
     if (instancesSaved && Object.keys(updates).length === 0) return res.status(200).json({ success: true })
     if (status && ['active', 'suspended'].includes(status)) updates.status = status
     if (Object.keys(updates).length === 0) return res.status(400).json({ error: 'Nothing to update' })

@@ -59,31 +59,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       preset: presetOf(r.role, r.permissions),
       permissions: effectivePermissions(r.role, r.permissions),
       pending_instances: Array.isArray(r.permissions?.instances) ? r.permissions.instances : [],
+      numbers_limited: r.numbers_limited === true,
     }))
 
-    // Get allowed instances for each member
+    // Get allowed instances for each member, and the owner's for the inbox permissions UI
     const memberIds = members.map(m => m.user_id).filter(Boolean)
-    const permsMap: Record<string, string[]> = {}
-    if (memberIds.length > 0) {
-      const { data: perms } = await db.from('team_member_instances')
-        .select('member_user_id, instance_id')
-        .in('member_user_id', memberIds)
-      for (const p of perms || []) {
-        if (!permsMap[p.member_user_id]) permsMap[p.member_user_id] = []
-        permsMap[p.member_user_id].push(p.instance_id)
-      }
+    const [{ data: perms, error: permsErr }, { data: owned, error: ownedErr }] = await Promise.all([
+      memberIds.length
+        ? db.from('team_member_instances').select('member_user_id, instance_id').in('member_user_id', memberIds)
+        : { data: [] as { member_user_id: string; instance_id: string }[], error: null },
+      db.from('whatsapp_instances').select('id, phone_number, display_name, status').eq('user_id', user.userId),
+    ])
+    if (permsErr || ownedErr) {
+      console.error('[team GET] numbers error:', (permsErr || ownedErr)?.message)
+      return res.status(500).json({ error: 'Could not load the team' })
     }
-
-    // Get owner's instances for the inbox permissions UI
-    const { data: instances } = await db.from('whatsapp_instances')
-      .select('id, phone_number, display_name, status')
-      .eq('user_id', user.userId)
-      .in('status', ['connected', 'active'])
-
-    const enriched = members.map(m => ({
-      ...m,
-      allowed_instances: m.user_id ? (permsMap[m.user_id] || []) : m.pending_instances,
-    }))
+    const enriched = members.map(m => {
+      const ids: string[] = m.user_id ? (perms || []).filter(p => p.member_user_id === m.user_id).map(p => p.instance_id) : m.pending_instances
+      const allowed_instances = ids.filter(id => (owned || []).some(i => i.id === id))
+      return { ...m, allowed_instances, numbers_limited: m.numbers_limited || allowed_instances.length > 0 }
+    })
+    // The connected numbers, and offline ones somebody is limited to.
+    const instances = (owned || []).filter(i => ['connected', 'active'].includes(i.status) || enriched.some(m => m.allowed_instances.includes(i.id)))
 
     // Plan seats (team members, owner not counted) for the invite button / counter.
     const lim = user.role === 'admin' ? { seats: -1, invites: -1 } : await teamInviteLimit(db, user.userId)
@@ -93,7 +90,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: ownerRow } = await db.from('users').select('id, name, email').eq('id', user.userId).maybeSingle()
 
     return res.status(200).json({
-      members: enriched, instances: instances || [], seats: { limit: lim.seats, used: usedSeats },
+      members: enriched, instances, seats: { limit: lim.seats, used: usedSeats },
       owner: ownerRow ? { id: ownerRow.id, name: ownerRow.name || ownerRow.email, email: ownerRow.email } : null,
     })
   }
@@ -102,7 +99,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Team management is owner-only.
     if (!isOwner) return res.status(403).json({ error: 'Only the account owner can do this', code: 'member_forbidden' })
 
-    const { email: rawEmail, name: rawName, role: rawRole = 'agent', permissions: rawPerms, instances: rawInstances } = req.body || {}
+    const { email: rawEmail, name: rawName, role: rawRole = 'agent', permissions: rawPerms, instances: rawInstances, numbers_limited: rawLimited } = req.body || {}
     if (typeof rawEmail !== 'string' || typeof rawName !== 'string' || !rawEmail || !rawName.trim()) {
       return res.status(400).json({ error: 'email and name required', code: 'invalid_input' })
     }
@@ -163,12 +160,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       invite_expires_at: expiresAt,
       status: 'pending',
     }
-    // Numbers the member may reply from (applied when the invite is accepted).
-    const instances = Array.isArray(rawInstances) ? rawInstances.filter((x: unknown) => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)).slice(0, 50) : []
+    // Numbers the member may use (applied when the invite is accepted); numbers_limited says whether an empty list means all or none.
+    const limited = typeof rawLimited === 'boolean' ? rawLimited : Array.isArray(rawInstances) && rawInstances.length > 0
+    const instances = limited && Array.isArray(rawInstances) ? rawInstances.filter((x: unknown) => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)).slice(0, 50) : []
+    if (limited) row.numbers_limited = true
     if ((perms && role !== 'admin') || instances.length) row.permissions = { ...(perms && role !== 'admin' ? perms : {}), ...(instances.length ? { instances } : {}) }
     let { data, error } = await db.from('team_members').insert(row)
       .select('id, owner_id, user_id, name, email, role, status, created_at').single()
-    if (error && (isMissingDbObject(error) || /invite_expires_at|permissions/i.test(error.message || ''))) {
+    if (error && !limited && (isMissingDbObject(error) || /invite_expires_at|permissions/i.test(error.message || ''))) {
       // Migration 027/037 not applied yet — expiry falls back to invited_at/created_at + 7 days,
       // and the member gets the plain role's default sections.
       delete row.invite_expires_at

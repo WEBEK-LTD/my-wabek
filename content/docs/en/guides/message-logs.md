@@ -18,7 +18,7 @@ Open **Reports → Message logs** in the dashboard. The page answers three quest
 |---|---|
 | **API** | Messages sent with your API keys: `POST /api/v1/send`, the WhatsApp gateway (`/api/gateway/whatsapp`), the Zapier / Make trigger (`/api/webhooks/trigger`), `POST /api/v1/channels/messages` and the WhatsApp Flows send API. It also lists **requests rejected before sending** (see below). |
 | **System** | Everything WABEK sent for you: campaigns, auto campaigns, automations, sequences, journeys, chatbot, AI assistant, notifications, inbox replies by your team, WhatsApp Flows, orders, appointments and more. |
-| **Webhooks** | Outgoing webhook deliveries (Integrations → Webhooks) **whose first attempt failed**, with the retries, the last HTTP status and the last error. Deliveries that succeeded on the first try are not stored, so they are not listed. |
+| **Webhooks** | Outgoing webhook deliveries (Integrations → Webhooks) **whose first attempt failed**, with the retries, the last HTTP status and the last error. Deliveries that succeeded on the first try are not stored, so they are not listed. Members limited to some numbers do not see this tab, because a delivery can be about any number. |
 | **Email** | Every marketing email: campaign recipients, emails sent with `POST /api/v1/email-marketing/send` and journey email steps — one row per recipient, with the subject, the campaign or source, the status and the reason when it did not go out. See [Email tab](#email-tab). |
 | **Groups & Channels** | Every message posted to a WhatsApp group (replies from the group inbox, bulk sends to groups, `POST /api/v1/wa-groups/{id}/send`) and every WhatsApp Channel post — one row per group or Channel. See [Groups & Channels tab](#groups--channels-tab). |
 
