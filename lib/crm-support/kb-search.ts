@@ -57,7 +57,7 @@ export function tokenize(s: string): string[] {
   return out
 }
 
-/** Markdown/HTML to plain text for indexing, snippets and AI prompts. */
+/** Words of a Markdown/HTML text, for searching only (dashes and links are lost): people get `readableText`. */
 export function plainText(body: string): string {
   return (body || '')
     .replace(/<[^>]+>/g, ' ')
@@ -68,6 +68,38 @@ export function plainText(body: string): string {
     .replace(/\s+/g, ' ')
     .trim()
 }
+
+/**
+ * Markdown/HTML as the text a person reads: only the markup goes. Dashes, phone
+ * numbers, addresses and line breaks stay; a link becomes "text (address)".
+ */
+export function readableText(body: string): string {
+  return (body || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/<(?:br|\/p|\/li|\/h[1-6]|\/tr|\/div)\s*\/?>/gi, '\n')
+    .replace(/<\/?[a-z][^<>]*>/gi, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/^[ \t]*(?:```|~~~).*$/gm, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\(\s*<?([^)\s>]+)>?[^)]*\)/g, (_m, text: string, url: string) => {
+      const address = url.replace(/^(?:mailto|tel):/i, '')
+      return text.trim() === address || /^[#/]/.test(address) ? text : `${text} (${address})`
+    })
+    .replace(/^[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*(?::?-{3,}:?)?[ \t]*(?:\n|$)/gm, '') // line under a table's head
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_m, row: string) => row.split('|').map(c => c.trim()).join(' | '))
+    .replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm, '')                                  // horizontal rule
+    .replace(/^[ \t]*(?:>[ \t]?)+/gm, '')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*[-*+][ \t]+/gm, '• ')
+    .replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g, '$2')
+    .replace(/(^|[^\p{L}\p{N}*_`])([*_`])(?=[^\s*_`])([^\n*_`]*[^\s*_`])\2(?![\p{L}\p{N}*_`])/gmu, '$1$3')
+    .replace(/\\([\\`*_{}[\]()#+.!|>~-])/g, '$1')
+    .replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/** The same on one line, for lists and previews. */
+export const readableLine = (body: string) => readableText(body).replace(/\s+/g, ' ')
 
 const termMatch = (q: string, t: string) => t === q || (q.length >= 4 && t.startsWith(q) && t.length - q.length <= 3) || (t.length >= 4 && q.startsWith(t) && q.length - t.length <= 3)
 
@@ -114,7 +146,7 @@ export function rankArticles<D extends KbDoc>(docs: D[], query: string, opts: { 
 
 /** ~240 chars of the body around the first matching term. */
 export function snippetFor(body: string, qTerms: string[], size = 240): string {
-  const text = plainText(body)
+  const text = readableLine(body)
   if (text.length <= size) return text
   const norm = normalizeText(text)
   let at = -1
@@ -134,7 +166,7 @@ export function kbPromptContext(hits: KbHit[], opts: { maxCharsPerDoc?: number; 
   const max = opts.maxCharsPerDoc ?? 1500
   const blocks = hits.map((h, i) => {
     const url = opts.publicUrl?.(h.doc)
-    const body = plainText(h.doc.body)
+    const body = readableText(h.doc.body)
     return `[KB${i + 1}] ${h.doc.title}${url ? ` (${url})` : ''}\n${body.length > max ? body.slice(0, max) + ' …' : body}`
   })
   return [

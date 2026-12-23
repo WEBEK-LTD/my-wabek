@@ -33,11 +33,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (action === 'retry') {
       if (v.status !== 'failed') return res.status(409).json({ error: 'Only failed videos can be retried', code: 'not_failed' })
+      const camp = v.campaign_id ? check(await db.from('ai_video_campaigns').select('status, send_when_ready').eq('id', v.campaign_id).maybeSingle()) as { status: string; send_when_ready: boolean } | null : null
+      if (camp?.status === 'cancelled') return res.status(409).json({ error: 'The campaign of this video was cancelled', code: 'campaign_cancelled' })
       const settings = await loadSettings(db, userId)
       const month = monthKey()
       const granted = await reserveUsage(db, userId, 'videos', 1, capsOf(access, settings).videos, { month })
       if (granted < 1) return res.status(403).json({ error: 'This month’s video quota is used up', code: 'quota_reached' })
-      check(await db.from('ai_videos').update({ status: 'queued', attempts: 0, error: null, provider_job_id: null, next_poll_at: null, usage_month: month, updated_at: new Date().toISOString() }).eq('id', id))
+      check(await db.from('ai_videos').update({ status: 'queued', attempts: 0, error: null, provider_job_id: null, next_poll_at: null, usage_month: month, updated_at: new Date().toISOString(), ...(camp ? { send_requested: camp.send_when_ready && !!v.phone } : {}) }).eq('id', id))
+      // A finished campaign runs again until this video is done (after the video: the roll-up must see it waiting).
+      if (camp?.status === 'completed') check(await db.from('ai_video_campaigns').update({ status: 'generating', completed_at: null, updated_at: new Date().toISOString() }).eq('id', v.campaign_id).eq('status', 'completed'))
       return res.status(200).json({ ok: true })
     }
     return res.status(400).json({ error: 'Unknown action' })

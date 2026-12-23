@@ -43,7 +43,7 @@ Each service has a name, description, **duration**, price, optional **buffer** t
 
 ## 3. Staff, working hours and time off
 
-Add each staff member with a colour (used in the calendar). **Working hours** are set per weekday, with up to six ranges per day (for example 09:00–13:00 and 16:00–21:00). New staff start with Monday–Friday, 09:00–17:00. If the person also signs in to WABEK, choose them under **Team member**: their appointments then count on their own **My day** and morning brief. Appointments of staff without a linked team member count for the account owner.
+Add each staff member with a colour (used in the calendar). **Working hours** are set per weekday, with up to six ranges per day (for example 09:00–13:00 and 16:00–21:00). Hours may run past midnight (18:00–02:00). New staff start with Monday–Friday, 09:00–17:00. If the person also signs in to WABEK, choose them under **Team member**: their appointments then count on their own **My day** and morning brief. Appointments of staff without a linked team member count for the account owner.
 
 **Time off** blocks a staff member — or the whole business — for a period (holidays, training). Booked appointments are never double-booked: one staff member cannot have two active appointments at the same time.
 

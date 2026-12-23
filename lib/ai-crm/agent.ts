@@ -22,13 +22,14 @@ import { sendMobilePush } from '@/lib/mobile-push'
 import { mayOpenConversation, NO_NUMBER } from '@/lib/team-recipients'
 import { accountTz } from '@/lib/reports/server'
 import { dayStartInTz } from '@/lib/tz-dates'
+import { dateKeyIn, localTimeIn } from '@/lib/appointments/core'
 import { kbForMessage, finishKbAnswer } from '@/lib/crm-support/kb'
 import { rankArticles } from '@/lib/crm-support/kb-search'
 import {
   agentActiveNow, guessLanguage, isVipContact, needsReview, parseAgentDecision, preHandoff, selectToneExamples, toneBlock,
   type AgentAction, type AgentDecision, type HandoffReason, type HoursMode, type ReviewMode,
 } from './core'
-import { buildAgentPrompt, type PromptField, type PromptProduct, type PromptService, type PromptStage } from './agent-prompt'
+import { buildAgentPrompt, serviceDay, type PromptField, type PromptProduct, type PromptService, type PromptStage } from './agent-prompt'
 import { looksLikeInjection, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
 import { isTimeoutError } from '@/lib/ai-client'
@@ -36,6 +37,7 @@ import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, relea
 import { executeAction, type ExecCtx } from './agent-tools'
 import { sendAiText } from './send'
 import { customerText } from './texts'
+import { customerLanguage } from './translate'
 import { channelTargetOf, CHANNEL_AGENT_ACTIONS, messageScopeColumn } from '@/lib/channels/bot-target'
 import { activeGoal, clearGoal, cleanGoal, setGoal } from './goals'
 import { setAiPause } from './pause'
@@ -166,7 +168,7 @@ export async function runAgentTurn(p: {
     capabilities: ctxData.capabilities, qualify: cfg.qualify_enabled, kbContext: ctxData.kb?.context || '',
     products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: ctxData.stages,
     hasOpenDeal: ctxData.hasOpenDeal, customerName: c.name || p.contactName || null, timezone: ctxData.tz,
-    nowIso: new Date().toISOString(), tone: ctxData.tone, history: ctxData.history, message: p.message,
+    now: ctxData.now, tone: ctxData.tone, history: ctxData.history, message: p.message,
   })
 
   let decision: AgentDecision
@@ -176,9 +178,9 @@ export async function runAgentTurn(p: {
     decision = parseAgentDecision(out.text, {
       capabilities: ctxData.capabilities, maxDiscountPct: cfg.max_discount_pct, confidenceThreshold: cfg.confidence_threshold,
       handoffLowConfidence: cfg.handoff_low_confidence, allowedTopics: cfg.allowed_topics || [], blockedTopics: cfg.blocked_topics || [],
-      products: new Map(ctxData.products.map(x => [x.id, x])), slots: new Set(ctxData.services.flatMap(s => s.slots.map(t => `${s.id}|${t}`))),
+      products: new Map(ctxData.products.map(x => [x.id, x])), slots: ctxData.slots,
       fieldKeys: new Set(ctxData.fields.map(f => f.key)), stageIds: new Set(ctxData.stages.map(s => s.id)), hasOpenDeal: ctxData.hasOpenDeal,
-      groundingText: ctxData.grounding,
+      groundingText: ctxData.grounding, prices: ctxData.prices,
     })
   } catch (e) {
     const msg = (e as Error)?.message || 'ai_error'
@@ -266,7 +268,7 @@ async function handoff(
   // The customer asked for a person: tell them someone is coming.
   let ack: string | null = null
   if (reason === 'explicit_request') {
-    ack = customerText('handoff', guessLanguage(p.message))
+    ack = customerText('handoff', guessLanguage(p.message) || await customerLanguage(db, p.userId, p.contactId).catch(() => null))
     await sendAiText({ userId: p.userId, instance: p.instance, to: p.from, text: ack, contactId: p.contactId })
   }
   await log(db, [{ ...base, kind: 'handoff', status: 'done', reason, payload: { note, draft: decision?.reply || null, flags: decision?.flags || [], conversation_id: (conv as { id: string } | null)?.id || null }, confidence: decision?.confidence ?? null, reply_text: ack }])
@@ -302,7 +304,7 @@ async function buildContext(
     loadHistory(db, p.userId, contactId, p.instanceId, p.message, messageScopeColumn((p as { instance?: unknown }).instance)),
     kbForMessage(p.userId, p.message).catch(() => null),
     capabilities.can_send_products || capabilities.can_send_quotes || capabilities.can_payment_links ? loadProducts(db, p.userId, p.message) : Promise.resolve([] as PromptProduct[]),
-    capabilities.can_book ? loadServices(db, p.userId, p.message) : Promise.resolve({ services: [] as PromptService[], tz: cfg.timezone || 'UTC' }),
+    capabilities.can_book ? loadServices(db, p.userId, p.message) : accountTz(db, p.userId).then(tz => ({ ...NO_SERVICES, tz })),
     loadFields(db, p.userId, cfg, c.variables || {}),
     capabilities.can_manage_deals ? loadDeal(p.userId, contactId, cfg.pipeline_id) : Promise.resolve({ stages: [] as PromptStage[], hasOpenDeal: false }),
     featureOn(access, settings, 'tone') ? loadTone(db, p.userId, p.message) : Promise.resolve(''),
@@ -313,8 +315,13 @@ async function buildContext(
     ...services.services.map(s => `${s.name} ${s.price} ${s.currency} ${s.duration_min}`),
     cfg.business_brief || '',
     `${cfg.max_discount_pct}`,
+    ...fields.map(f => f.value || ''),
+    ...history.map(h => h.text),
+    p.message,
   ].join('\n')
-  return { capabilities, history, kb, products, services: services.services, tz: services.tz, fields, stages: deal.stages, hasOpenDeal: deal.hasOpenDeal, tone, grounding }
+  const at = Date.now()
+  const now = `${new Date(at).toLocaleDateString('en-US', { weekday: 'long', timeZone: services.tz })} ${localTimeIn(at, services.tz)}`
+  return { capabilities, history, kb, products, services: services.services, slots: services.slots, tz: services.tz, now, fields, stages: deal.stages, hasOpenDeal: deal.hasOpenDeal, tone, grounding, prices: [...products, ...services.services].map(x => x.price) }
 }
 
 async function loadHistory(db: DB, userId: string, contactId: string, instanceId: string, current: string, scope: 'instance_id' | 'channel_account_id' = 'instance_id'): Promise<Turn[]> {
@@ -356,25 +363,34 @@ async function loadProducts(db: DB, userId: string, message: string): Promise<Pr
   }))
 }
 
-async function loadServices(db: DB, userId: string, message: string): Promise<{ services: PromptService[]; tz: string }> {
+interface Services { services: PromptService[]; slots: Map<string, string>; tz: string }
+const NO_SERVICES = { services: [] as PromptService[], slots: new Map<string, string>() }
+
+async function loadServices(db: DB, userId: string, message: string): Promise<Services> {
   try {
     const appt = await import('@/lib/appointments/server')
-    const { dateKeyIn } = await import('@/lib/appointments/core')
     const settings = await appt.loadSettings(db, userId)
     const [list, staff] = await Promise.all([appt.loadServices(db, userId, { activeOnly: true, publicOnly: true }), appt.loadStaff(db, userId, { activeOnly: true })])
-    if (!list.length) return { services: [], tz: settings.timezone }
+    if (!list.length) return { ...NO_SERVICES, tz: settings.timezone }
     const ranked = rankArticles(list.map(s => ({ id: s.id, title: s.name, body: s.description || '' })), message, { limit: 3, minScore: 0 })
     const chosen = (ranked.length ? ranked.map(h => list.find(s => s.id === h.doc.id)!) : list.slice(0, 3)).filter(Boolean)
     const from = dateKeyIn(Date.now(), settings.timezone)
     const out: PromptService[] = []
+    const slots = new Map<string, string>()
     for (const s of chosen) {
       const days = await appt.availableSlots(db, userId, settings, { service: s, staff, fromDate: from, days: 7 })
-      out.push({ id: s.id, name: s.name, duration_min: s.duration_min, price: Number(s.price), currency: settings.currency, slots: days.flatMap(d => d.slots.map(x => x.start)).slice(0, 8) })
+      // The model sees and answers with local times only; the start of the slot is looked up here.
+      const local = days.map(d => ({ date: d.date, times: d.slots.map(x => {
+        const at = localTimeIn(Date.parse(x.start), settings.timezone)
+        if (!slots.has(`${s.id}|${at}`)) slots.set(`${s.id}|${at}`, x.start)
+        return at.slice(11)
+      }) }))
+      out.push({ id: s.id, name: s.name, duration_min: s.duration_min, price: Number(s.price), currency: settings.currency, days: local.map(d => serviceDay(d.date, d.times, message)) })
     }
-    return { services: out, tz: settings.timezone }
+    return { services: out, slots, tz: settings.timezone }
   } catch (e) {
     console.error('[ai-agent] services:', (e as Error)?.message)
-    return { services: [], tz: 'UTC' }
+    return { ...NO_SERVICES, tz: await accountTz(db, userId).catch(() => 'UTC') }
   }
 }
 
@@ -543,7 +559,7 @@ export async function startAgentForContact(p: {
       capabilities: ctxData.capabilities, qualify: false, kbContext: ctxData.kb?.context || '',
       products: ctxData.products, services: ctxData.services, fields: ctxData.fields, stages: [],
       hasOpenDeal: ctxData.hasOpenDeal, customerName: c.name || null, timezone: ctxData.tz,
-      nowIso: new Date().toISOString(), tone: ctxData.tone, history: ctxData.history, message: '', opening: true,
+      now: ctxData.now, tone: ctxData.tone, history: ctxData.history, message: '', opening: true,
     })
     let decision: AgentDecision
     try {
@@ -552,8 +568,8 @@ export async function startAgentForContact(p: {
       decision = parseAgentDecision(out.text, {
         capabilities: ctxData.capabilities, maxDiscountPct: cfg.max_discount_pct, confidenceThreshold: cfg.confidence_threshold,
         handoffLowConfidence: cfg.handoff_low_confidence, allowedTopics: cfg.allowed_topics || [], blockedTopics: cfg.blocked_topics || [],
-        products: new Map(), slots: new Set(), fieldKeys: new Set(), stageIds: new Set(), hasOpenDeal: ctxData.hasOpenDeal,
-        groundingText: ctxData.grounding,
+        products: new Map(), slots: new Map(), fieldKeys: new Set(), stageIds: new Set(), hasOpenDeal: ctxData.hasOpenDeal,
+        groundingText: ctxData.grounding, prices: ctxData.prices,
       })
     } catch (e) {
       const msg = (e as Error)?.message || 'ai_error'

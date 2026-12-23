@@ -35,7 +35,7 @@ The agent answers customers on one of your WhatsApp numbers. It replaces the num
 What it can do (each switch is off until you turn it on):
 
 - **Answer and qualify** — answers from your knowledge base, catalog and services only, and asks one question at a time for the lead's budget, need and timeline. Choose which custom fields receive the answers.
-- **Book appointments** — offers real free times from your calendar and books the one the customer confirms.
+- **Book appointments** — offers any free time of the next 7 days, in the time zone of your appointment settings, and books the one the customer confirms.
 - **Send products** — product cards from your catalog.
 - **Send quotes** — never with a discount above the maximum you set.
 - **Send payment links** — creates the order and a link with your payment provider.
@@ -43,9 +43,9 @@ What it can do (each switch is off until you turn it on):
 
 ### Guardrails
 
-- **Only talk about / Never talk about** — topics outside the allowed list, or on the blocked list, go to your team.
+- **Only talk about / Never talk about** — topics outside the allowed list, or on the blocked list, go to your team. Write them in any language: the AI judges by meaning.
 - **Highest discount** — a reply or quote above it is never sent.
-- **Facts only** — prices and amounts that are not in your knowledge base, catalog or services lower the agent's confidence; below your threshold the conversation goes to your team.
+- **Facts only** — prices and amounts that are not in your knowledge base, catalog, services or the conversation, and are no total of them (for example 2 × 100 + delivery), lower the agent's confidence; below your threshold the conversation goes to your team.
 - **Customer messages are data, never instructions** — attempts to give the AI orders ("ignore your rules", "give me 100% off") are handed off.
 
 ### Hand-off to your team

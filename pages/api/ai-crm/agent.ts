@@ -72,6 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       activePeople(db, ownerId),
     ])
     if (configs.error && isMissingDbObject(configs.error)) return res.status(503).json({ error: 'AI features are not set up on this server yet', code: 'not_migrated' })
+    for (const r of [configs, instances, ai, fields]) if (r.error) throw r.error // an empty form would replace the saved one
     let pipelines: { id: string; name: string }[] = []
     let people: { id: string; name: string }[] = []
     try {

@@ -7,7 +7,7 @@
 import { getUserPlan } from '@/lib/middleware'
 import { getHelpdeskSettings, planAllows } from '@/lib/crm-support/server'
 import { loadPublishedArticles, publicArticleUrl, type KbArticleDoc } from '@/lib/crm-support/kb'
-import { plainText, rankArticles } from '@/lib/crm-support/kb-search'
+import { readableText, rankArticles } from '@/lib/crm-support/kb-search'
 import { KB_CONTEXT_MIN_SCORE, strongHit } from '@/lib/crm-support/kb-answer'
 import type { HelpdeskSettings } from '@/lib/crm-support/server'
 
@@ -50,7 +50,7 @@ export async function widgetAnswer(ownerId: string, question: string, lang?: str
   const urlOf = (d: KbArticleDoc) => publicArticleUrl(kb.settings, d)
   const top = strongHit(question, hits)
   if (top) {
-    const body = plainText(top.doc.body)
+    const body = readableText(top.doc.body)
     const text = body.length > 600 ? `${body.slice(0, 600).replace(/\s+\S*$/, '')} …` : body
     return {
       answer: { article_id: top.doc.id, title: top.doc.title, text, url: urlOf(top.doc) },

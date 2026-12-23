@@ -11,7 +11,7 @@ import { createOrder } from '@/lib/commerce/orders'
 import { getCrmLimits } from '@/lib/crm/plan'
 import { createDeal } from '@/lib/crm/deals'
 import { fmtWhen } from '@/lib/appointments/messaging'
-import { addDays, dateKeyIn, isDateKey } from '@/lib/appointments/core'
+import { addDays, dateKeyIn, isDateKey, localTimeIn, parseHHMM } from '@/lib/appointments/core'
 import { ctext, type Lang } from '../texts'
 import type { DB } from '../server'
 
@@ -39,7 +39,7 @@ export async function availableTools(c: ToolCtx): Promise<ToolDef[]> {
   if (appt?.appointments) {
     tools.push(
       { name: 'list_services', description: 'List the services that can be booked (id, name, duration, price).', parameters: { type: 'object', properties: {} } },
-      { name: 'find_free_times', description: 'Free appointment start times for a service on a day.', parameters: { type: 'object', properties: { service_id: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD in the business time zone' } }, required: ['date'] } },
+      { name: 'find_free_times', description: 'Free appointment start times for a service on a day.', parameters: { type: 'object', properties: { service_id: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD in the business time zone' }, around: { type: 'string', description: 'Time of day the caller prefers, HH:MM (24 hours): morning 09:00, afternoon 14:00, evening 18:00. The free times closest to it are returned.' } }, required: ['date'] } },
       { name: 'book_appointment', description: 'Book an appointment after the caller confirmed the service, the time and their name.', parameters: { type: 'object', properties: { service_id: { type: 'string' }, start: { type: 'string', description: 'ISO start time exactly as returned by find_free_times' }, customer_name: { type: 'string' } }, required: ['start', 'customer_name'] } },
     )
   }
@@ -53,6 +53,21 @@ export async function availableTools(c: ToolCtx): Promise<ToolDef[]> {
     tools.push({ name: 'save_lead', description: 'Save the caller as a sales lead with what they are interested in.', parameters: { type: 'object', properties: { customer_name: { type: 'string' }, interest: { type: 'string' }, details: { type: 'string' } }, required: ['interest'] } })
   }
   return tools
+}
+
+const MAX_TIMES = 8
+
+/** Up to 8 free times: the closest to the time asked for, else spread over the day. Says when the day has more. */
+export function freeTimes(slots: { start: string }[], tz: string, around: string, spoken: (start: string) => string) {
+  const minutes = (s: { start: string }) => parseHHMM(localTimeIn(Date.parse(s.start), tz).slice(11)) || 0
+  const want = parseHHMM(around.padStart(5, '0'))
+  const picked = slots.length <= MAX_TIMES ? slots
+    : want !== null ? [...slots].sort((a, b) => Math.abs(minutes(a) - want) - Math.abs(minutes(b) - want)).slice(0, MAX_TIMES).sort((a, b) => a.start.localeCompare(b.start))
+      : Array.from({ length: MAX_TIMES }, (_, i) => slots[Math.round(i * (slots.length - 1) / (MAX_TIMES - 1))])
+  return {
+    times: picked.map(s => ({ start: s.start, spoken: spoken(s.start) })),
+    ...(picked.length < slots.length ? { more_times: true, note: 'The day has more free times: call again with "around" for another time of day.', last_free: spoken(slots[slots.length - 1].start) } : {}),
+  }
 }
 
 export async function runTool(c: ToolCtx, fx: Effects, name: string, args: Record<string, unknown>): Promise<string> {
@@ -79,7 +94,7 @@ export async function runTool(c: ToolCtx, fx: Effects, name: string, args: Recor
           if (d) { slots = d.slots; day = d.date }
         }
         if (!slots.length) return `No free times for ${service.name} in the next week.`
-        return JSON.stringify({ service_id: service.id, service: service.name, date: day, times: slots.slice(0, 8).map(s => ({ start: s.start, spoken: fmtWhen(s.start, settings.timezone, c.lang) })) })
+        return JSON.stringify({ service_id: service.id, service: service.name, date: day, ...freeTimes(slots, settings.timezone, str(args.around, 5), start => fmtWhen(start, settings.timezone, c.lang)) })
       }
       case 'book_appointment': {
         const settings = await apptSettings(c.db, c.ownerId)

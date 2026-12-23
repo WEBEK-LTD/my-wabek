@@ -127,7 +127,7 @@ export async function submitVideo(db: DB, v: VideoRow, f: Fetch = fetch as unkno
   await db.from('ai_videos').update({ status: 'rendering', provider_job_id: r.id, attempts: v.attempts + 1, next_poll_at: new Date(Date.now() + 45_000).toISOString(), error: null, updated_at: now }).eq('id', v.id)
 }
 
-async function retryLater(db: DB, v: VideoRow, error: string) {
+export async function retryLater(db: DB, v: VideoRow, error: string) {
   if (v.attempts + 1 >= MAX_ATTEMPTS) return fail(db, v, error)
   await db.from('ai_videos').update({ attempts: v.attempts + 1, error: error.slice(0, 300), next_poll_at: backoff(v.attempts), updated_at: new Date().toISOString() }).eq('id', v.id)
 }
@@ -226,14 +226,14 @@ export async function sendVideo(db: DB, v: VideoRow): Promise<{ ok: boolean; err
 }
 
 /** Campaigns whose videos are all settled → completed. */
-export async function rollupCampaigns(db: DB): Promise<number> {
-  const { data: camps } = await db.from('ai_video_campaigns').select('id').eq('status', 'generating').limit(50)
+export async function rollupCampaigns(db: DB, ids: string[], timeLeft: () => boolean): Promise<number> {
   let n = 0
-  for (const c of (camps || []) as { id: string }[]) {
-    const { count } = await db.from('ai_videos').select('id', { count: 'exact', head: true }).eq('campaign_id', c.id)
+  for (const id of ids) {
+    if (!timeLeft()) break
+    const { count, error } = await db.from('ai_videos').select('id', { count: 'exact', head: true }).eq('campaign_id', id)
       .or('status.in.(queued,rendering,sending),and(status.eq.ready,send_requested.eq.true)')
-    if (count === 0) {
-      await db.from('ai_video_campaigns').update({ status: 'completed', completed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', c.id).eq('status', 'generating')
+    if (!error && count === 0) {
+      await db.from('ai_video_campaigns').update({ status: 'completed', completed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'generating')
       n++
     }
   }

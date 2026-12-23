@@ -197,7 +197,7 @@ export function MessageAiExtra({ msg, ai }: { msg: Msg; ai: InboxAi }) {
       )
     }
   }
-  if (msg.direction === 'inbound' && ai.translating && a?.translation && a.translation_lang === lang) {
+  if (msg.direction === 'inbound' && ai.translating && a?.translation && a.translation_lang === lang && a.original_lang !== lang) {
     out.push(
       <div key="tl" className="mt-1.5 border-t border-dashed border-line pt-1.5">
         <p className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-violet"><LanguageIcon className="h-3 w-3" aria-hidden="true" />{a.original_lang ? t('translated_from', { lang: ai.langName(a.original_lang) }) : t('translation')}</p>

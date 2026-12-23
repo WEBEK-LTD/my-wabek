@@ -15,7 +15,7 @@ import { appBaseUrl } from '@/lib/email'
 import { resolveProvider, checkSendAllowed, isInWindow } from '@/lib/wa-smart-send'
 import { insertMessage } from '@/lib/message-insert'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { addDays, dateKeyIn, weekdayOf } from '@/lib/appointments/core'
+import { addDays, dateKeyIn, rangesOn } from '@/lib/appointments/core'
 import { availableSlots, loadServices, loadSettings, loadStaff, planAccess, staffForService, type Settings as ApptSettings } from '@/lib/appointments/server'
 import { fmtDay, fmtTime } from '@/lib/appointments/messaging'
 import { buildBookingFlow, buildQuoteFlow, validateFlowJson, BOOKING_FIRST_SCREEN, QUOTE_FIRST_SCREEN, type CustomFieldDef, type FlowJson } from './flow-json'
@@ -297,8 +297,7 @@ export async function bookingContext(db: DB, flow: FlowRow, now = Date.now()): P
       const unavailable: string[] = []
       for (let i = 0; i < days; i++) {
         const d = addDays(today, i)
-        const wd = weekdayOf(d)
-        if (!Array.from(people.values()).some(p => (p.working_hours[wd] || []).length)) unavailable.push(d)
+        if (!Array.from(people.values()).some(p => rangesOn(p.working_hours, d).length)) unavailable.push(d)
       }
       cached = {
         services: services.slice(0, 100).map(sv => ({ id: sv.id, title: sv.name.slice(0, 30), description: flowText(lang, 'b_minutes', { n: sv.duration_min }) })),

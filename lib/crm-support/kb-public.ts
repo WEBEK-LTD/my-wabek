@@ -4,7 +4,7 @@
 import { supabaseAdmin } from '../supabase'
 import { getUserPlan } from '../middleware'
 import { planAllows } from './server'
-import { plainText, rankArticles } from './kb-search'
+import { readableLine, rankArticles } from './kb-search'
 import { parsePublicSlug } from './kb-api'
 
 export interface HelpArticleSummary { slug: string; title: string; excerpt: string; language: string; category: string | null; updated_at: string }
@@ -29,7 +29,7 @@ async function load(slugRaw: unknown): Promise<Loaded | null> {
   const full: HelpArticleFull[] = (rows || []).map((r: Record<string, any>) => ({
     id: r.id, slug: r.slug, title: r.title, body: r.body || '', language: r.language,
     category: r.kb_categories?.name || null, updated_at: r.updated_at,
-    excerpt: plainText(r.body || '').slice(0, 200),
+    excerpt: readableLine(r.body || '').slice(0, 200),
   }))
   const catOrder = new Map<string, number>()
   for (const r of rows || []) { const c = (r as Record<string, any>).kb_categories; if (c?.name && !catOrder.has(c.name)) catOrder.set(c.name, c.sort_order ?? 0) }

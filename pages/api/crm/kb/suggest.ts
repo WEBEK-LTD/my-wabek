@@ -8,7 +8,7 @@ import { getUserPlan } from '@/lib/middleware'
 import { supabaseAdmin } from '@/lib/supabase'
 import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { dbFail, getHelpdeskSettings, isUuid, planAllows, str } from '@/lib/crm-support/server'
-import { plainText, rankArticles } from '@/lib/crm-support/kb-search'
+import { readableText, rankArticles } from '@/lib/crm-support/kb-search'
 import { KB_CONTEXT_MIN_SCORE } from '@/lib/crm-support/kb-answer'
 import { loadPublishedArticles, publicArticleUrl } from '@/lib/crm-support/kb'
 
@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     available: true,
     query: q.slice(0, 300),
     suggestions: hits.map(h => {
-      const body = plainText(h.doc.body)
+      const body = readableText(h.doc.body)
       const url = publicArticleUrl(settings, h.doc)
       return {
         id: h.doc.id,

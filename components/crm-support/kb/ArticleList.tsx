@@ -5,7 +5,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, EmptyState, ProgressBar, SearchInput, Select, StatCard, Tooltip, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
-import { normalizeText, plainText } from '@/lib/crm-support/kb-search'
+import { normalizeText, readableLine } from '@/lib/crm-support/kb-search'
 import messages from '@/locales/dashboard/crm-support/kb'
 import common from '@/locales/dashboard/common-a'
 import { KB_LANGS, langDir, type KbArticle, type KbCategory } from './types'
@@ -93,7 +93,7 @@ export function ArticleList({ articles, categories, limit, canEdit, onNew, onEdi
         ) : (
           <ul className="divide-y divide-line-soft">
             {filtered.map(a => {
-              const excerpt = plainText(a.body).slice(0, 180)
+              const excerpt = readableLine(a.body).slice(0, 180)
               return (
                 <li key={a.id} className="group flex flex-col gap-2 px-4 py-4 transition-colors hover:bg-surface-2/60 sm:flex-row sm:items-start sm:gap-4 sm:px-6">
                   <span className={cn('hidden h-10 w-10 shrink-0 items-center justify-center rounded-[12px] sm:flex',

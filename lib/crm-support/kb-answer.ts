@@ -1,5 +1,5 @@
 // Knowledge base — pure decisions on top of kb-search (browser/test safe).
-import { tokenize, plainText, type KbDoc, type KbHit } from './kb-search'
+import { tokenize, plainText, readableText, type KbDoc, type KbHit } from './kb-search'
 
 /** Share of the question's terms an article contains (0–1). */
 export function termCoverage(query: string, doc: KbDoc): number {
@@ -38,7 +38,7 @@ export function strongHit<D extends KbDoc>(query: string, hits: KbHit<D>[]): KbH
 
 /** WhatsApp text of a direct knowledge-base answer. */
 export function directAnswerText(hit: KbHit, url: string | null, maxBody = 700): string {
-  const body = plainText(hit.doc.body)
+  const body = readableText(hit.doc.body)
   const clipped = body.length > maxBody ? `${body.slice(0, maxBody).replace(/\s+\S*$/, '')} …` : body
   return `*${hit.doc.title}*\n\n${clipped}${url ? `\n\n📄 ${url}` : ''}`
 }

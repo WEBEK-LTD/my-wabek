@@ -22,6 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ctx.db.from('ai_tone_examples').select('id, text, context').eq('user_id', ctx.ownerId).order('created_at', { ascending: false }).limit(5),
     ])
     if (error && isMissingDbObject(error)) return res.status(503).json({ error: 'AI features are not set up on this server yet', code: 'not_migrated' })
+    if (error) throw error
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json({ profile: profile || null, examples: allowed ? [] : examples || [] })
   } catch (e) {

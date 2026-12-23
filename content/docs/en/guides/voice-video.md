@@ -30,7 +30,7 @@ Every call starts with a disclosure: *"You are speaking with an AI assistant"* �
 
 1. **Settings & costs** → connect your **Twilio** (Account SID + Auth token) or **Vonage** (Application ID, private key, signature secret) account.
 2. Review the **cost estimate** and switch the bot on. Set your own **monthly cap** if you want less than your plan's minutes.
-3. **Numbers → Connect a number**: enter a number from that account, its language and voice, greeting, business hours, forward number and what the bot may do.
+3. **Numbers → Connect a number**: enter a number from that account, its language and voice, greeting, business hours, forward number and what the bot may do. Hours may run past midnight (18:00–02:00).
 4. **Twilio**: press **Connect automatically** (WABEK sets the number's Voice URL). **Vonage**: paste the Answer and Event URLs shown in the number's settings into your Vonage application and link the number to it.
 5. Switch **Answer calls on this number** on and call it.
 

@@ -9,10 +9,10 @@ export const MAX_TRANSCRIPT_ENTRIES = 240
 export const MAX_ENTRY_CHARS = 1200
 export const MAX_EMPTY_TURNS = 2
 
-/** Business hours: {} (no day set) = always open. */
+/** Business hours: {} = always open; days without a range are closed. */
 export function isOpen(hours: unknown, tz: string, now = Date.now()): boolean {
+  if (!hours || !Object.keys(hours).length) return true
   const wh: WorkingHours = sanitizeWorkingHours(hours)
-  if (!Object.keys(wh).length) return true
   return withinWorkingHours(now, 1, wh, validTz(tz) ? tz : 'UTC')
 }
 

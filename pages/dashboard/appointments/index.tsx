@@ -66,8 +66,10 @@ function Calendar({ o }: { o: SchedulingOverview }) {
     let lo = 24 * 60, hi = 0
     for (const s of staffList) for (const day of Object.values(s.working_hours || {})) for (const r of day || []) {
       const a = parseHHMM(r.start), b = parseHHMM(r.end)
-      if (a !== null) lo = Math.min(lo, a)
-      if (b !== null) hi = Math.max(hi, b)
+      if (a === null || b === null) continue
+      const overnight = b <= a
+      lo = Math.min(lo, overnight ? 0 : a)
+      hi = Math.max(hi, overnight ? 24 * 60 : b)
     }
     for (const a of list) { const s = wallMinutes(a.starts_at, tz); lo = Math.min(lo, s); hi = Math.max(hi, s + 60) }
     if (lo >= hi) { lo = 8 * 60; hi = 20 * 60 }

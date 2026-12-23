@@ -87,7 +87,7 @@ export default function AISettingsPage() {
   const [hours, setHours] = useState({ days: ['sun', 'mon', 'tue', 'wed', 'thu'], from: '09:00', to: '17:00' })
 
   const { data: instData, isLoading: instLoading, isError: instError, refetch: refetchInst } = useQuery<{ instances: Instance[] }>('instances', () => axios.get('/api/whatsapp/instances').then(r => r.data))
-  const { data: aiData } = useQuery<{ settings: AISetting[] }>('ai-settings', () => axios.get('/api/ai/settings').then(r => r.data))
+  const { data: aiData, isLoading: aiLoading, isError: aiError, refetch: refetchAi } = useQuery<{ settings: AISetting[] }>('ai-settings', () => axios.get('/api/ai/settings').then(r => r.data))
   const { data: statsData, isLoading: statsLoading, refetch: refetchStats } = useQuery<AIStats>('ai-stats', () => axios.get('/api/ai/stats').then(r => r.data))
 
   const instances = instData?.instances || []
@@ -241,7 +241,7 @@ export default function AISettingsPage() {
         <Card padding="lg">
           <CardHeader className="!p-0" icon={DevicePhoneMobileIcon} title={t('pick_title')} subtitle={t('pick_sub')} />
           <div className="mt-5">
-            {instError ? <LoadError size="sm" onRetry={() => refetchInst()} /> : instLoading ? (
+            {instError || (aiError && !aiData) ? <LoadError size="sm" onRetry={() => { if (instError) refetchInst(); if (aiError) refetchAi() }} /> : instLoading || aiLoading ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[0, 1].map(i => <Skeleton key={i} className="h-[68px] w-full rounded-card" />)}</div>
             ) : instances.length === 0 ? (
               <EmptyState size="sm" icon={DevicePhoneMobileIcon} title={t('no_numbers_title')} description={t('no_numbers_desc')}

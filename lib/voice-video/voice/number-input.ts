@@ -1,5 +1,5 @@
 // Validation of a phone-number setup posted by the dashboard (pure).
-import { sanitizeWorkingHours, validTz } from '../../appointments/core'
+import { hoursComplete, sanitizeWorkingHours, validTz } from '../../appointments/core'
 import { isCallLanguage, TWILIO_VOICES, type CallLanguage } from './languages'
 import { toE164, disclosureLooksValid } from './rules'
 
@@ -36,7 +36,12 @@ export function parseNumberInput(b: Record<string, unknown>, opts: { partial: bo
     v.disclosure_text = d || null
   }
   if ('timezone' in b) { if (!validTz(b.timezone)) return { ok: false, field: 'timezone' }; v.timezone = b.timezone }
-  if ('business_hours' in b) v.business_hours = sanitizeWorkingHours(b.business_hours)
+  if ('business_hours' in b) {
+    if (!hoursComplete(b.business_hours)) return { ok: false, field: 'business_hours' }
+    const hours = sanitizeWorkingHours(b.business_hours)
+    // {} means open around the clock; a week with every day switched off keeps its (empty) days.
+    v.business_hours = Object.keys(hours).length || !Object.keys(b.business_hours as object).length ? hours : { mon: [] }
+  }
   if ('after_hours_action' in b) { if (!['ai', 'voicemail', 'forward'].includes(String(b.after_hours_action))) return { ok: false, field: 'after_hours_action' }; v.after_hours_action = b.after_hours_action }
   if ('forward_number' in b) {
     if (b.forward_number === null || b.forward_number === '') v.forward_number = null

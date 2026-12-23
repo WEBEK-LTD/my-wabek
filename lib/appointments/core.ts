@@ -26,7 +26,20 @@ export function parseHHMM(s: unknown): number | null {
   return h * 60 + m
 }
 
-/** Cleans a posted working-hours object; invalid / overlapping ranges are dropped. */
+/** End of a range in minutes from the start of its day: 18:00–02:00 closes at 26:00. Null when it is no range. */
+function rangeEnd(r: Partial<TimeRange> | null | undefined): number | null {
+  const a = parseHHMM(r?.start), b = parseHHMM(r?.end)
+  if (a === null || b === null || a === b || a === 1440) return null
+  return b > a ? b : b + 1440
+}
+
+/** False when a day holds a range that says nothing (start and end alike, or an empty time). */
+export function hoursComplete(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  return WEEKDAYS.every(d => { const list = (raw as Record<string, unknown>)[d]; return !Array.isArray(list) || list.every(r => rangeEnd(r as TimeRange) !== null) })
+}
+
+/** Cleans a posted working-hours object; invalid / overlapping ranges are dropped. A range may end after midnight. */
 export function sanitizeWorkingHours(raw: unknown): WorkingHours {
   const out: WorkingHours = {}
   if (!raw || typeof raw !== 'object') return out
@@ -35,16 +48,32 @@ export function sanitizeWorkingHours(raw: unknown): WorkingHours {
     if (!Array.isArray(list)) continue
     const ranges = list
       .map(r => ({ start: (r as TimeRange)?.start, end: (r as TimeRange)?.end }))
-      .filter(r => { const a = parseHHMM(r.start), b = parseHHMM(r.end); return a !== null && b !== null && b > a })
+      .filter(r => rangeEnd(r) !== null)
       .sort((a, b) => parseHHMM(a.start)! - parseHHMM(b.start)!)
       .slice(0, 6)
     const merged: TimeRange[] = []
     for (const r of ranges) {
       const last = merged[merged.length - 1]
-      if (last && parseHHMM(r.start)! < parseHHMM(last.end)!) continue
+      if (last && parseHHMM(r.start)! < rangeEnd(last)!) continue
       merged.push({ start: r.start as string, end: r.end as string })
     }
     if (merged.length) out[day] = merged
+  }
+  return out
+}
+
+/** Opening ranges that touch a day, in minutes from its midnight: the end of the night before starts below 0. */
+export function rangesOn(wh: WorkingHours, dateKey: string): { from: number; to: number }[] {
+  const of = (key: string, shift: number) => (wh[weekdayOf(key)] || []).flatMap(r => {
+    const end = rangeEnd(r)
+    return end === null ? [] : [{ from: parseHHMM(r.start)! + shift, to: end + shift }]
+  })
+  const list = [...of(addDays(dateKey, -1), -1440).filter(r => r.to > 0), ...of(dateKey, 0)].sort((x, y) => x.from - y.from)
+  const out: { from: number; to: number }[] = []
+  for (const r of list) {
+    const last = out[out.length - 1]
+    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to)
+    else out.push(r)
   }
   return out
 }
@@ -87,6 +116,12 @@ export function dateKeyIn(ms: number, tz: string): string {
   return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`
 }
 
+/** "YYYY-MM-DD HH:MM" of an instant in `tz`. */
+export function localTimeIn(ms: number, tz: string): string {
+  const p = wallParts(ms, validTz(tz) ? tz : 'UTC')
+  return `${dateKeyIn(ms, tz)} ${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`
+}
+
 export function weekdayOf(dateKey: string): Weekday {
   const [y, m, d] = dateKey.split('-').map(Number)
   return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
@@ -122,19 +157,18 @@ export const overlaps = (a: Interval, b: Interval) => a.start < b.end && b.start
 
 /** Free start times (ms) on `dateKey` for one staff member. */
 export function computeSlots(p: SlotInput): number[] {
-  const ranges = p.workingHours[weekdayOf(p.dateKey)] || []
+  const [dayStart, dayEnd] = [wallToUtc(p.dateKey, 0, p.tz), wallToUtc(p.dateKey, 1440, p.tz)]
   const step = Math.max(5, Math.round(p.intervalMin)) * 60_000
   const dur = Math.max(5, Math.round(p.durationMin)) * 60_000
   const before = Math.max(0, p.bufferBeforeMin || 0) * 60_000
   const after = Math.max(0, p.bufferAfterMin || 0) * 60_000
   const earliest = p.now + Math.max(0, p.minNoticeMin || 0) * 60_000
   const out: number[] = []
-  for (const r of ranges) {
-    const a = parseHHMM(r.start), b = parseHHMM(r.end)
-    if (a === null || b === null) continue
-    const open = wallToUtc(p.dateKey, a, p.tz)
-    const close = wallToUtc(p.dateKey, b, p.tz)
-    for (let s = open; s + dur <= close; s += step) {
+  for (const r of rangesOn(p.workingHours, p.dateKey)) {
+    const open = wallToUtc(p.dateKey, r.from, p.tz)
+    const close = wallToUtc(p.dateKey, r.to, p.tz)
+    for (let s = open; s + dur <= close && s < dayEnd; s += step) {
+      if (s < dayStart) continue // belongs to the evening before
       if (s < earliest) continue
       if (p.latestStart !== undefined && s > p.latestStart) continue
       const block = { start: s - before, end: s + dur + after }
@@ -149,11 +183,7 @@ export function computeSlots(p: SlotInput): number[] {
 export function withinWorkingHours(startMs: number, durationMin: number, wh: WorkingHours, tz: string): boolean {
   const key = dateKeyIn(startMs, tz)
   const end = startMs + durationMin * 60_000
-  return (wh[weekdayOf(key)] || []).some(r => {
-    const a = parseHHMM(r.start), b = parseHHMM(r.end)
-    if (a === null || b === null) return false
-    return startMs >= wallToUtc(key, a, tz) && end <= wallToUtc(key, b, tz)
-  })
+  return rangesOn(wh, key).some(r => startMs >= wallToUtc(key, r.from, tz) && end <= wallToUtc(key, r.to, tz))
 }
 
 // ── No-show risk (roadmap #108 lite) ──────────────────────────────────────────
