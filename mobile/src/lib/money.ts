@@ -1,6 +1,9 @@
 // Money and short number formatting in the app's language (Latin digits in Arabic, like the web app).
 import { localeOf, useI18n, type Lang } from '@/i18n'
 
+/** Arabic "10 US$": the mark keeps the sign on the right side of its letters (else "$US"). */
+export const symbolOrder = (amount: string): string => amount.replace(/([A-Za-z][$£¥€])(?!\u200e)/g, '$1\u200e')
+
 const decimalsOf = (currency: string) => (/^(KWD|BHD|OMR|JOD|TND)$/.test(currency) ? 3 : 2)
 
 export function formatMoney(amount: number | string | null | undefined, currency: string | null | undefined, lang: Lang, opts: { compact?: boolean } = {}): string {
@@ -12,12 +15,12 @@ export function formatMoney(amount: number | string | null | undefined, currency
   const fractionDigits = opts.compact || Number.isInteger(n) ? 0 : decimals
   if (/^[A-Z]{3}$/.test(cur)) {
     try {
-      return new Intl.NumberFormat(locale, {
+      return symbolOrder(new Intl.NumberFormat(locale, {
         style: 'currency', currency: cur, currencyDisplay: 'symbol',
         notation: opts.compact && Math.abs(n) >= 10000 ? 'compact' : 'standard',
         minimumFractionDigits: opts.compact && Math.abs(n) >= 10000 ? 0 : fractionDigits,
         maximumFractionDigits: opts.compact && Math.abs(n) >= 10000 ? 1 : decimals,
-      }).format(n)
+      }).format(n))
     } catch { /* unknown currency code */ }
   }
   let s: string

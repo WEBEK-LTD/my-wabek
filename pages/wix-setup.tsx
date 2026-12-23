@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useState, useEffect } from 'react'
 import Head from 'next/head'
 import {
@@ -138,7 +139,7 @@ export default function WixSetupPage() {
 
   const fmtPrice = (n: number, currency?: string) => {
     try {
-      return new Intl.NumberFormat(localeFor(lang), { style: 'currency', currency: (currency || 'USD').toUpperCase(), maximumFractionDigits: 2 }).format(Number(n) || 0)
+      return symbolOrder(new Intl.NumberFormat(localeFor(lang), { style: 'currency', currency: (currency || 'USD').toUpperCase(), maximumFractionDigits: 2 }).format(Number(n) || 0))
     } catch {
       return `${Number(n) || 0} ${(currency || 'USD').toUpperCase()}`
     }

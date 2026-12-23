@@ -1,5 +1,6 @@
 // Money / date helpers for the CRM UI (locale-aware, Arabic keeps Latin digits).
 import { useMemo } from 'react'
+import { symbolOrder } from '@/lib/symbol-order'
 import { localeFor } from '@/lib/i18n-local'
 import { useTranslation } from '@/hooks/useTranslation'
 
@@ -28,10 +29,10 @@ export function useMoney() {
       /** 12,500 US$ / ‎US$12,500 */
       money: (v: number | null | undefined, currency: string) => {
         const n = Number(v) || 0
-        return nf(currency || 'USD', false, Math.round(n * 100) % 100 !== 0).format(n)
+        return symbolOrder(nf(currency || 'USD', false, Math.round(n * 100) % 100 !== 0).format(n))
       },
       /** 12.5K */
-      moneyCompact: (v: number | null | undefined, currency: string) => nf(currency || 'USD', Math.abs(Number(v) || 0) >= 10_000).format(Number(v) || 0),
+      moneyCompact: (v: number | null | undefined, currency: string) => symbolOrder(nf(currency || 'USD', Math.abs(Number(v) || 0) >= 10_000).format(Number(v) || 0)),
     }
   }, [locale])
 }

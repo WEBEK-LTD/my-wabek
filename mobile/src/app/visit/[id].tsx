@@ -143,7 +143,7 @@ export default function VisitScreen() {
                   {c.deals.map((d, i) => (
                     <View key={d.id} style={{ padding: 14, flexDirection: 'row', gap: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.lineSoft }}>
                       <View style={{ flex: 1 }}><T size={14} numberOfLines={1}>{d.title}</T>{d.stage?.name ? <T size={12} color={C.muted}>{d.stage.name}</T> : null}</View>
-                      <T w="semibold" size={14}>{fmtNumber(Number(d.value), { style: 'currency', currency: d.currency, maximumFractionDigits: 0 })}</T>
+                      <T w="semibold" size={14}>{symbolOrder(fmtNumber(Number(d.value), { style: 'currency', currency: d.currency, maximumFractionDigits: 0 }))}</T>
                     </View>
                   ))}
                 </Card>

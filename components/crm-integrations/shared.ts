@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import axios from 'axios'
 import { useQuery } from 'react-query'
 import { apiError } from '@/components/analytics/format'
@@ -67,6 +68,6 @@ export const CATEGORY_TAB: Record<ConnectorCategory, string> = { store: 'store',
 
 export function money(amount: number | undefined, currency: string | undefined, locale: string): string {
   if (amount === undefined || amount === null || Number.isNaN(amount)) return '—'
-  try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(amount) }
+  try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(amount)) }
   catch { return `${amount} ${currency || ''}`.trim() }
 }

@@ -1,6 +1,7 @@
 // Frame of the customer-facing growth pages (quote, review, referral): the
 // account's brand (logo, name, colour), in the page's own language and
 // direction — not the visitor's dashboard language.
+import { symbolOrder } from '@/lib/symbol-order'
 import Head from 'next/head'
 import { useEffect, useState } from 'react'
 import { BuildingStorefrontIcon } from '@heroicons/react/24/outline'
@@ -17,7 +18,7 @@ export function usePublicT(lang: PublicLang) {
     t: (k: keyof typeof messages.en, v?: Record<string, string | number>) => translate(messages, lang, k, v),
     money: (n: number, currency: string) => {
       const d = currencyDecimals(currency)
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(n) || 0) } catch { return `${(Number(n) || 0).toFixed(d)} ${currency}` }
+      try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(n) || 0)) } catch { return `${(Number(n) || 0).toFixed(d)} ${currency}` }
     },
     date: (v: string | null | undefined) => {
       if (!v) return '—'

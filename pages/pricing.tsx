@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import { CreditCardIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
@@ -38,7 +39,7 @@ export default function PricingPage({ trial = null, migration = null }: Props) {
   const saving = maxYearlySaving(plans.plans)
 
   const money = (n: number, currency: string) => {
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n) } catch { return `${n} ${currency}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)) } catch { return `${n} ${currency}` }
   }
   const faqA = (n: (typeof FAQS)[number]): string => {
     // Trial: from the platform trial settings (lib/platform-growth/trial).

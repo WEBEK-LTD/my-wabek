@@ -2,6 +2,7 @@
 // pages (/p/<slug>, /bio/<slug>) and by the editor's live preview, so what the
 // owner sees is exactly what visitors get. Colours come from the page theme,
 // not from the app's light/dark mode.
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useMemo, useRef, useState } from 'react'
 import { ArrowTopRightOnSquareIcon, CalendarDaysIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, GlobeAltIcon, StarIcon as StarOutline } from '@heroicons/react/24/outline'
 import { StarIcon } from '@heroicons/react/24/solid'
@@ -57,7 +58,7 @@ export function themeVars(theme: PageTheme): React.CSSProperties {
 }
 
 function money(n: number, currency: string, lang: string) {
-  try { return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { style: 'currency', currency }).format(n) } catch { return `${n} ${currency}` }
+  try { return symbolOrder(new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { style: 'currency', currency }).format(n)) } catch { return `${n} ${currency}` }
 }
 
 export function PageView({ page, mode, onClick, onLead }: {

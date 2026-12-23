@@ -1,5 +1,6 @@
 // Client-side time helpers for the scheduling screens: everything is shown in
 // the BUSINESS time zone (appointment_settings.timezone), not the browser's.
+import { symbolOrder } from '@/lib/symbol-order'
 import { addDays, dateKeyIn, wallToUtc, weekdayOf, WEEKDAYS } from '@/lib/appointments/core'
 
 export { addDays, dateKeyIn, wallToUtc, weekdayOf, WEEKDAYS }
@@ -70,5 +71,5 @@ export function makeFormatters(locale: string, tz: string) {
 }
 
 export function money(amount: number, currency: string, locale: string) {
-  try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: amount % 1 ? 2 : 0 }).format(amount) } catch { return `${amount} ${currency}` }
+  try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: amount % 1 ? 2 : 0 }).format(amount)) } catch { return `${amount} ${currency}` }
 }

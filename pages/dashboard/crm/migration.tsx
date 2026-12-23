@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import { useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -49,7 +50,7 @@ export default function MigrationPage() {
   const canEdit = perms.can('migration', 'edit')
   const { data, isLoading, error, refetch } = useQuery('crm-migration', () => axios.get('/api/crm/migration').then(r => r.data as Info), { retry: 1 })
   const [showForm, setShowForm] = useState(false)
-  const money = (n: number, c: string) => { try { return new Intl.NumberFormat(locale, { style: 'currency', currency: c, maximumFractionDigits: 0 }).format(n) } catch { return `${n} ${c}` } }
+  const money = (n: number, c: string) => { try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: c, maximumFractionDigits: 0 }).format(n)) } catch { return `${n} ${c}` } }
 
   const atLimit = !!data && data.limit.max >= 0 && data.limit.open >= data.limit.max
   const formOpen = !!data && (showForm || !data.projects.length) && !atLimit && data.enabled && canEdit

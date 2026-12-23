@@ -8,6 +8,7 @@
 //                  only an approved template can be sent: the one set in
 //                  settings (wa_template_name, body {{1}} name, {{2}} service,
 //                  {{3}} date+time) or the account's template of `messageKind`.
+import { symbolOrder } from '@/lib/symbol-order'
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, emitMessageSent, isInWindow } from '@/lib/wa-smart-send'
@@ -53,7 +54,7 @@ export function fmtTime(ms: number, tz: string, lang: Lang): string {
   try { return new Intl.DateTimeFormat(INTL[lang], { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(new Date(ms)) } catch { return '' }
 }
 export function fmtMoney(amount: number, currency: string, lang: Lang): string {
-  try { return new Intl.NumberFormat(INTL[lang], { style: 'currency', currency }).format(amount) } catch { return `${amount} ${currency}` }
+  try { return symbolOrder(new Intl.NumberFormat(INTL[lang], { style: 'currency', currency }).format(amount)) } catch { return `${amount} ${currency}` }
 }
 
 /** Message language: the account setting, else the owner's profile language. */

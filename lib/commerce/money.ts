@@ -1,5 +1,6 @@
 // Money maths for orders: rounding per currency, VAT (inclusive / exclusive),
 // discounts, delivery fees, exchange rates, installments. Pure functions.
+import { symbolOrder } from '../symbol-order'
 import { CURRENCIES } from './constants'
 
 export const currencyDecimals = (currency: string): number => CURRENCIES[String(currency || '').toUpperCase()] ?? 2
@@ -178,7 +179,7 @@ export function formatMoney(amount: number, currency: string, lang = 'en'): stri
   const locale = lang === 'ar' ? 'ar-u-nu-latn' : lang === 'en' ? 'en-GB' : lang
   const d = currencyDecimals(currency)
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(toNumber(amount))
+    return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(toNumber(amount)))
   } catch {
     return `${toNumber(amount).toFixed(d)} ${currency}`
   }

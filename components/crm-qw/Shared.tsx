@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { LockClosedIcon, SparklesIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
@@ -85,7 +86,7 @@ export function useMoney() {
     const n = Number(amount)
     if (amount === null || amount === undefined || !Number.isFinite(n)) return '—'
     if (currency && /^[A-Z]{3}$/.test(currency)) {
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n) } catch { /* unknown code */ }
+      try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n)) } catch { /* unknown code */ }
     }
     const s = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n)
     return currency ? `${s} ${currency}` : s

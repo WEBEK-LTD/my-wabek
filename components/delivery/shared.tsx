@@ -1,5 +1,6 @@
 // Own delivery — gate (plan / setup / access), section tabs, status badge,
 // money and error helpers, shared types.
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useEffect, useRef } from 'react'
 import { useRouter } from 'next/router'
 import { useQuery, useQueryClient } from 'react-query'
@@ -76,7 +77,7 @@ export function useMoney() {
   const { locale } = useT(common)
   return (amount: number | null | undefined, currency?: string | null) => {
     const n = Number(amount || 0)
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(n) } catch { return `${n} ${currency || ''}`.trim() }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 }).format(n)) } catch { return `${n} ${currency || ''}`.trim() }
   }
 }
 

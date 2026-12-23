@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import { useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import axios from 'axios'
@@ -31,7 +32,7 @@ export default function MigratePage({ service }: Props) {
   const { t: tf } = useT(formMessages)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const money = (n: number, c: string) => { try { return new Intl.NumberFormat(locale, { style: 'currency', currency: c, maximumFractionDigits: 0 }).format(n) } catch { return `${n} ${c}` } }
+  const money = (n: number, c: string) => { try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: c, maximumFractionDigits: 0 }).format(n)) } catch { return `${n} ${c}` } }
   const enabled = service?.enabled !== false
   const priceLine = !service ? null : service.price <= 0 ? t('price_free') : service.free_for_annual ? `${t('price_free_annual')} · ${t('price_from', { price: money(service.price, service.currency) })}` : t('price_from', { price: money(service.price, service.currency) })
 

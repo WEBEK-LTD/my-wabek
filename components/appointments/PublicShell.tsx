@@ -1,5 +1,6 @@
 // Standalone branded frame for the public CRM scheduling pages (booking,
 // manage, queue, events). Accent colour = the account's brand_color.
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useMemo } from 'react'
 import Head from 'next/head'
 import { ExclamationTriangleIcon, LinkSlashIcon, ArrowPathIcon } from '@heroicons/react/24/outline'
@@ -73,7 +74,7 @@ export function usePublicFormat(tz?: string | null) {
     const keyRange = wd({ day: 'numeric', month: 'long' })
     const keyLong = wd({ weekday: 'long', day: 'numeric', month: 'long' })
     const money = (amount: number, currency?: string | null) => {
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD' }).format(amount) } catch { return `${amount} ${currency || ''}`.trim() }
+      try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD' }).format(amount)) } catch { return `${amount} ${currency || ''}`.trim() }
     }
     const asDate = (k: string) => new Date(k + 'T12:00:00Z')
     return {

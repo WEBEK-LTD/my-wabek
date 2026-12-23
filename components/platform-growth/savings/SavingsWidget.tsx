@@ -2,6 +2,7 @@
 // own data (GET /api/platform-growth/savings); each metric shows its formula on
 // hover / focus. Hidden when the plan lacks the feature, the team member has no
 // access, or no metric has data.
+import { symbolOrder } from '@/lib/symbol-order'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -63,7 +64,7 @@ export default function SavingsWidget() {
     const arr = Array.isArray(list) ? list : [list]
     return arr.map(x => {
       if (!x.currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(x.amount)
-      try { return new Intl.NumberFormat(locale, { style: 'currency', currency: x.currency, maximumFractionDigits: 0 }).format(x.amount) } catch { return `${fmtNumber(x.amount)} ${x.currency}` }
+      try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: x.currency, maximumFractionDigits: 0 }).format(x.amount)) } catch { return `${fmtNumber(x.amount)} ${x.currency}` }
     }).join(' · ')
   }
 

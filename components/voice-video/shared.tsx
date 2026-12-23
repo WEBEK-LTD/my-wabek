@@ -1,4 +1,5 @@
 // Shared pieces of the AI phone bot and AI videos screens.
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
@@ -60,7 +61,7 @@ export function useUsd() {
     const v = Number(n) || 0
     const digits = small && v > 0 && v < 0.1 ? 4 : 2
     try {
-      return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v)
+      return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v))
     } catch {
       return `$${v.toFixed(digits)}`
     }

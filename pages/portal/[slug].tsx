@@ -2,6 +2,7 @@
 // in with their WhatsApp number + a code sent on WhatsApp, then see only
 // their own orders, invoices, quotes, tickets, appointments, warranties,
 // shared files, loyalty points and profile. Mobile first, LTR + RTL, light + dark.
+import { symbolOrder } from '@/lib/symbol-order'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
@@ -56,7 +57,7 @@ function useMoney() {
   const { locale } = useT(messages)
   return useCallback((v: number | null | undefined, cur: string | null | undefined) => {
     if (v === null || v === undefined) return '—'
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: 2 }).format(v) } catch { return `${v} ${cur || ''}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: 2 }).format(v)) } catch { return `${v} ${cur || ''}` }
   }, [locale])
 }
 

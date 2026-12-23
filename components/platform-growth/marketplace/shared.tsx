@@ -1,4 +1,5 @@
 // Shared pieces of the marketplace pages (account, partner, admin).
+import { symbolOrder } from '@/lib/symbol-order'
 import { useMemo } from 'react'
 import {
   ChartBarIcon, ChatBubbleLeftRightIcon, CreditCardIcon, CubeIcon, MegaphoneIcon, RocketLaunchIcon, ShoppingBagIcon, UsersIcon,
@@ -68,7 +69,7 @@ export function usePrice() {
   return (app: Pick<PublicApp, 'pricing_model' | 'price' | 'currency'>) => {
     if (app.pricing_model !== 'one_time') return t('free')
     let price: string
-    try { price = new Intl.NumberFormat(locale, { style: 'currency', currency: app.currency }).format(app.price) } catch { price = `${app.price.toFixed(2)} ${app.currency}` }
+    try { price = symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: app.currency }).format(app.price)) } catch { price = `${app.price.toFixed(2)} ${app.currency}` }
     return t('one_time', { price })
   }
 }
@@ -77,7 +78,7 @@ export function useMoney() {
   const { locale } = useT(messages)
   return (n: number | string | null | undefined, currency: string) => {
     const v = Number(n) || 0
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(v) } catch { return `${v.toFixed(2)} ${currency}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency }).format(v)) } catch { return `${v.toFixed(2)} ${currency}` }
   }
 }
 

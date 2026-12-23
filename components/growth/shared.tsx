@@ -1,4 +1,5 @@
 // Building blocks shared by the CRM growth pages.
+import { symbolOrder } from '@/lib/symbol-order'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -154,7 +155,7 @@ export function useMoney() {
     const v = Number(n) || 0
     if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v)
     const d = currencyDecimals(currency)
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(v) } catch { return `${v.toFixed(d)} ${currency}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(v)) } catch { return `${v.toFixed(d)} ${currency}` }
   }
 }
 

@@ -1,4 +1,5 @@
 // Shared pieces of the report pages: formatting, state cards, filters.
+import { symbolOrder } from '@/lib/symbol-order'
 import React from 'react'
 import { LockClosedIcon, NoSymbolIcon, SparklesIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
 import { Button, Card, Field, Input, Select, cn } from '@/components/ui'
@@ -23,7 +24,7 @@ export function useFmt() {
   const money = (n: number | null | undefined, currency: string, compact = false) => {
     if (n === null || n === undefined || !Number.isFinite(n)) return '—'
     try {
-      return iso(new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: compact || Math.abs(n) >= 1000 ? 0 : 2, notation: compact && Math.abs(n) >= 10000 ? 'compact' : 'standard' }).format(n))
+      return iso(symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: compact || Math.abs(n) >= 1000 ? 0 : 2, notation: compact && Math.abs(n) >= 10000 ? 'compact' : 'standard' }).format(n)))
     } catch { return iso(`${fmtNumber(Math.round(n))} ${currency}`) }
   }
   const minutes = (m: number | null | undefined) => (m === null || m === undefined ? '—' : m >= 120 ? t('hours', { n: fmtNumber(Math.round(m / 6) / 10) }) : t('minutes', { n: fmtNumber(Math.round(m)) }))

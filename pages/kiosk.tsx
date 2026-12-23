@@ -1,6 +1,7 @@
 // Shop tablet / kiosk mode (field-team #117): /kiosk, full screen, paired
 // with a code from the dashboard. Works offline: the page is cached by
 // /kiosk-sw.js and customer submissions wait in a local queue.
+import { symbolOrder } from '@/lib/symbol-order'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Head from 'next/head'
 import {
@@ -403,7 +404,7 @@ function FeedbackFlow({ onDone, onBack }: { onDone: (o: SubmitOutcome) => void; 
 }
 
 function money(v: number, currency: string, locale: string) {
-  try { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(v) } catch { return `${v} ${currency}` }
+  try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency }).format(v)) } catch { return `${v} ${currency}` }
 }
 
 function Catalog({ cfg, open, onBack }: { cfg: KioskConfig; open: (id: string) => void; onBack: () => void }) {

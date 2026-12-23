@@ -2,6 +2,7 @@
 // Language-aware: every helper formats for the current UI language (the
 // signed-in user's profile language, else the device language) unless an
 // explicit `lang` is passed. Arabic keeps Latin digits (matches the dashboard).
+import { symbolOrder } from '@/lib/symbol-order'
 import { formatDistanceToNow, type Locale } from 'date-fns'
 import { ar, enGB, fr, tr } from 'date-fns/locale'
 import { useAuthStore } from '@/lib/store'
@@ -62,7 +63,7 @@ export function fmtNumber(n: number | null | undefined, lang = currentLang()): s
 /** Money with up to two decimals: "$12.50" (currency placement follows the UI language). */
 export function fmtMoney(n: number | string | null | undefined, currency = 'USD', lang = currentLang()): string {
   const v = Number(n || 0)
-  return new Intl.NumberFormat(localeFor(lang), { style: 'currency', currency: (currency || 'USD').toUpperCase(), maximumFractionDigits: 2 }).format(Number.isFinite(v) ? v : 0)
+  return symbolOrder(new Intl.NumberFormat(localeFor(lang), { style: 'currency', currency: (currency || 'USD').toUpperCase(), maximumFractionDigits: 2 }).format(Number.isFinite(v) ? v : 0))
 }
 
 /** Plan limit: -1 → "Unlimited" / "غير محدود". */

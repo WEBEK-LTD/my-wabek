@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { authenticate, biometricInfo } from '@/lib/lock'
 import { C, F } from '@/lib/theme'
+import { symbolOrder } from '@/lib/money'
 import type { Ticket } from '@/lib/types'
 import { Avatar, Badge, Empty, ErrorView, IconBtn, Loader, Ltr, Segmented, T } from '@/components/ui'
 import { Icon } from '@/components/Icon'
@@ -105,7 +106,7 @@ function Overview({ onUsers }: { onUsers: () => void }) {
   const kpis = [
     { label: t('users_total'), value: fmtNumber(s.total_users), sub: t('users_new_month', { n: fmtNumber(s.new_users_this_month) }) },
     { label: t('paid_subscriptions'), value: fmtNumber(s.active_subscriptions), sub: '' },
-    { label: t('mrr'), value: fmtNumber(s.mrr, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }), sub: '' },
+    { label: t('mrr'), value: symbolOrder(fmtNumber(s.mrr, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })), sub: '' },
     { label: t('messages_month'), value: fmtNumber(s.messages_this_month, { notation: 'compact' }), sub: '' },
   ]
   return (

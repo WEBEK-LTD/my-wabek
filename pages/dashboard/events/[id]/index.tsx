@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import { useMemo, useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
@@ -136,7 +137,7 @@ function EventDetail({ id, o, canEdit }: { id: string; o: SchedulingOverview; ca
 
   const { event: ev, attendance: a } = q.data
   const past = new Date(ev.ends_at || ev.starts_at).getTime() < Date.now()
-  const money = (n: number) => { try { return new Intl.NumberFormat(locale, { style: 'currency', currency: ev.currency }).format(n) } catch { return `${n} ${ev.currency}` } }
+  const money = (n: number) => { try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: ev.currency }).format(n)) } catch { return `${n} ${ev.currency}` } }
   const copy = () => navigator.clipboard?.writeText(ev.url).then(() => toast.success(t('copied')), () => {})
 
   const exportCsv = () => {

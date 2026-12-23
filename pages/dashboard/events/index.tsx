@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
@@ -23,7 +24,7 @@ interface EventRow extends EventRecord { registered: number; checked_in: number;
 function useMoney() {
   const { locale } = useT(messages)
   return (amount: number, currency: string) => {
-    try { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount) } catch { return `${amount} ${currency}` }
+    try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount)) } catch { return `${amount} ${currency}` }
   }
 }
 

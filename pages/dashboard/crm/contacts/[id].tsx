@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import Link from 'next/link'
@@ -71,7 +72,7 @@ function FieldsCard({ contactId, fields, values, canEdit, onSaved }: {
     if (f.type === 'number') return <span className="tabular">{fmtNumber(Number(v))}</span>
     if (f.type === 'currency') {
       let s = v
-      try { s = new Intl.NumberFormat(locale, { style: 'currency', currency: f.currency || 'USD' }).format(Number(v)) } catch { /* keep raw */ }
+      try { s = symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: f.currency || 'USD' }).format(Number(v))) } catch { /* keep raw */ }
       return <span className="tabular" dir="ltr">{s}</span>
     }
     if (f.type === 'date') return <span>{fmtDate(`${v}T12:00:00`)}</span>

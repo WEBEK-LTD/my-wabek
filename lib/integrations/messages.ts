@@ -9,6 +9,8 @@
 // NOTE: non-English strings here are WhatsApp message templates sent to
 // recipients (allowed in lib/** by scripts/i18n-audit.mjs), not UI strings.
 
+import { symbolOrder } from '@/lib/symbol-order'
+
 export type MsgLang = 'en' | 'ar' | 'fr' | 'tr'
 export const MSG_LANGS: MsgLang[] = ['ar', 'en', 'fr', 'tr']
 
@@ -141,7 +143,7 @@ export function pickLang(v: unknown, fallback: MsgLang = 'ar'): MsgLang {
 
 export function formatMoney(amount: number, currency: string, lang: MsgLang): string {
   try {
-    return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { style: 'currency', currency: currency || 'USD' }).format(amount)
+    return symbolOrder(new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { style: 'currency', currency: currency || 'USD' }).format(amount))
   } catch {
     return `${amount.toFixed(2)} ${currency}`.trim()
   }

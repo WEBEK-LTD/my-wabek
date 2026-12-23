@@ -1,4 +1,5 @@
 // Field team → Team challenges and rewards (roadmap #121).
+import { symbolOrder } from '@/lib/symbol-order'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
@@ -43,7 +44,7 @@ function useScore() {
   const { t, fmtNumber, locale } = useT(messages)
   return (metric: Metric, v: number | null, currency?: string | null) => {
     if (v === null) return '—'
-    if (metric === 'revenue') { try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 0 }).format(v) } catch { return fmtNumber(v) } }
+    if (metric === 'revenue') { try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 0 }).format(v)) } catch { return fmtNumber(v) } }
     if (metric === 'response_time') return t('unit_minutes', { v: fmtNumber(Math.round(v * 10) / 10) })
     if (metric === 'csat') return t('unit_score', { v: fmtNumber(Math.round(v * 100) / 100) })
     return fmtNumber(v)

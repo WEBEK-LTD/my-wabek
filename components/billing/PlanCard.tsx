@@ -1,3 +1,4 @@
+import { symbolOrder } from '@/lib/symbol-order'
 import React, { useState } from 'react'
 import { CheckIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, cn } from '@/components/ui'
@@ -112,7 +113,7 @@ export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, 
   const shown = all || features.length <= SHORT + 1 ? features : features.slice(0, SHORT)
   const saving = yearly ? yearlySaving(plan) : 0
   const currency = (plan.currency || 'USD').toUpperCase()
-  const fmt = (n: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)
+  const fmt = (n: number) => symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n))
 
   return (
     <article className={cn(
