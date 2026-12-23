@@ -20,6 +20,15 @@ type Tab = 'backups' | 'bin' | 'retention'
 interface Backup { id: string; status: 'ready' | 'running' | 'failed'; trigger: 'manual' | 'scheduled'; format: 'json' | 'csv'; size_bytes: number | null; counts: Record<string, unknown> | null; created_at: string }
 interface Schedule { backup_schedule: 'off' | 'daily' | 'weekly'; backup_keep: number; backup_next_at: string | null; recycle_bin_days: number }
 
+// Tables of a backup → what the person knows them as (`part_*`).
+const PARTS: Record<string, string> = {
+  contacts: 'contacts', crm_pipelines: 'pipelines', crm_stages: 'pipelines', crm_deals: 'deals',
+  crm_deal_activities: 'deals', crm_tasks: 'tasks', crm_notes: 'notes', crm_field_definitions: 'fields',
+  crm_lifecycle_history: 'history', helpdesk_categories: 'tickets', helpdesk_tickets: 'tickets', helpdesk_ticket_events: 'tickets',
+  commerce_products: 'products', commerce_orders: 'orders', commerce_order_items: 'orders', appointment_services: 'appointments',
+  appointments: 'appointments', quick_replies: 'replies', consent_records: 'consent', messages: 'messages',
+}
+
 export default function BackupsPage() {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
@@ -73,6 +82,7 @@ function BackupsTab() {
   if (q.isError) return <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
   if (q.isLoading || !q.data) return <Card><Skeleton lines={8} /></Card>
   const s = q.data.schedule
+  const missingParts = (b: Backup) => Array.isArray(b.counts?._partial) ? Array.from(new Set((b.counts!._partial as string[]).map(x => (PARTS[x] ? t(`part_${PARTS[x]}` as 'part_messages') : x)))) : []
   const total = (c: Record<string, unknown> | null) => Object.entries(c || {}).filter(([k]) => !k.startsWith('_')).reduce((n, [, v]) => n + (Number(v) || 0), 0)
   return (
     <>
@@ -115,11 +125,14 @@ function BackupsTab() {
                     <Badge size="sm" dot tone={b.status === 'ready' ? 'success' : b.status === 'failed' ? 'danger' : 'warning'}>{t(`st_${b.status}`)}</Badge>
                     <Badge size="sm">{t(`trig_${b.trigger}`)}</Badge>
                     <Badge size="sm">{b.format.toUpperCase()}</Badge>
-                    {Array.isArray(b.counts?._partial) && <Badge size="sm" tone="warning" icon={ExclamationTriangleIcon}>{t('partial')}</Badge>}
+                    {missingParts(b).length > 0 && <Badge size="sm" tone="warning" icon={ExclamationTriangleIcon}>{t('partial')}</Badge>}
                   </p>
-                  <p className="mt-0.5 text-xs text-muted">{fmtBytes(b.size_bytes, fmtNumber)} · {t('records', { n: fmtNumber(total(b.counts)) })}</p>
+                  <p className={b.status === 'ready' ? 'mt-0.5 text-xs text-muted' : 'hidden'}>{fmtBytes(b.size_bytes, fmtNumber)} · {t('records', { n: fmtNumber(total(b.counts)) })}</p>
+                  {missingParts(b).length > 0 && <p className="mt-0.5 text-xs text-warning">{t('partial_what', { what: missingParts(b).join(t('list_sep')) })}</p>}
+                  {b.status === 'failed' && <p className="mt-0.5 text-xs text-danger">{t('failed_what')}</p>}
                 </div>
                 <div className="flex gap-2">
+                  {b.status === 'failed' && <Button size="sm" variant="secondary" loading={run.isLoading} onClick={() => run.mutate()}>{t('start_again')}</Button>}
                   {b.status === 'ready' && <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} loading={download.isLoading && download.variables === b.id} onClick={() => download.mutate(b.id)}>{t('download')}</Button>}
                   <Button size="sm" variant="ghost" icon={TrashIcon} aria-label={tc('delete')} onClick={() => setDeleting(b)} />
                 </div>
@@ -149,8 +162,11 @@ function BinTab() {
     () => axios.get('/api/governance/recycle-bin', { params: { ...(type ? { type } : {}), page } }).then(r => r.data), { retry: false, keepPreviousData: true })
   const sched = useQuery<{ schedule: Schedule }>('gov-backups', () => axios.get('/api/governance/backups').then(r => r.data), { retry: false })
   const days = sched.data?.schedule.recycle_bin_days ?? 30
-  const restore = useMutation((id: string) => axios.post<{ moved_to?: { pipeline: string; stage: string } | null }>(`/api/governance/recycle-bin/${id}`), {
-    onSuccess: ({ data: { moved_to: m } }) => { toast.success(m ? t('restored_moved', { pipeline: m.pipeline, stage: m.stage }) : t('restored'), m ? { duration: 8000 } : undefined); qc.invalidateQueries('gov-bin') },
+  const restore = useMutation((id: string) => axios.post<{ moved_to?: { pipeline: string; stage: string } | null; complete?: boolean }>(`/api/governance/recycle-bin/${id}`), {
+    onSuccess: ({ data: { moved_to: m, complete } }) => {
+      const text = [m ? t('restored_moved', { pipeline: m.pipeline, stage: m.stage }) : t('restored'), complete === false && t('restored_without')].filter(Boolean).join(' ')
+      toast.success(text, m || complete === false ? { duration: 9000 } : undefined); qc.invalidateQueries('gov-bin')
+    },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
   const purge = useMutation((id: string) => axios.delete(`/api/governance/recycle-bin/${id}`), {
@@ -168,7 +184,7 @@ function BinTab() {
       <div className="flex flex-col gap-4 px-5 py-5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h2 className="text-base font-semibold text-ink">{t('bin_title')}</h2>
-          <p className="mt-1 text-sm text-muted">{t('bin_desc', { n: fmtNumber(days) })}</p>
+          <p className="mt-1 text-sm text-muted">{t('bin_desc', { n: fmtNumber(days) })} {t('bin_what')}</p>
         </div>
         <Field label={t('bin_days')} className="w-full lg:w-48">
           <Select size="sm" value={String(days)} disabled={setDays.isLoading || !sched.data} onChange={e => setDays.mutate(Number(e.target.value))}
@@ -252,7 +268,7 @@ function PolicyCard({ p }: { p: Policy }) {
     onSuccess: d => setPreview(d), onError: (e: unknown) => void toast.error(govError(e)),
   })
   const enable = useMutation(() => axios.post('/api/governance/retention', { target: p.target, days: n, action: 'enable', confirm: typed }), {
-    onSuccess: () => { toast.success(t('enabled_toast')); setConfirming(false); setTyped(''); qc.invalidateQueries('gov-retention') },
+    onSuccess: () => { toast.success(t(p.enabled ? 'changed_toast' : 'enabled_toast')); setConfirming(false); setTyped(''); qc.invalidateQueries('gov-retention') },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
   const disable = useMutation(() => axios.post('/api/governance/retention', { target: p.target, action: 'disable' }), {
@@ -279,17 +295,21 @@ function PolicyCard({ p }: { p: Policy }) {
           </p>
         )}
         {p.enabled && <p className="flex items-center gap-1.5 text-xs text-muted"><CheckCircleIcon className="h-4 w-4" aria-hidden="true" />{p.last_run_at ? t('last_run', { when: fmtRelative(p.last_run_at), n: fmtNumber(p.last_deleted) }) : t('never_run')}</p>}
+        {p.enabled && n !== p.days && valid && !preview && <p className="text-xs text-muted">{t('ret_changed', { days: fmtNumber(p.days ?? 0) })}</p>}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" disabled={!valid} loading={prev.isLoading} onClick={() => prev.mutate()}>{t('preview')}</Button>
           {p.enabled
-            ? <Button size="sm" variant="ghost" loading={disable.isLoading} onClick={() => disable.mutate()}>{t('disable')}</Button>
+            ? <>
+              {n !== p.days && <Button size="sm" variant="danger" disabled={!valid || !preview} onClick={() => setConfirming(true)}>{tc('save')}</Button>}
+              <Button size="sm" variant="ghost" loading={disable.isLoading} onClick={() => disable.mutate()}>{t('disable')}</Button>
+            </>
             : <Button size="sm" variant="danger" disabled={!valid || !preview} onClick={() => setConfirming(true)}>{t('enable')}</Button>}
         </div>
       </div>
-      <Modal open={confirming} onClose={() => { setConfirming(false); setTyped('') }} icon={ExclamationTriangleIcon} size="sm" title={t('confirm_title')}
+      <Modal open={confirming} onClose={() => { setConfirming(false); setTyped('') }} icon={ExclamationTriangleIcon} size="sm" title={t(p.enabled ? 'confirm_change_title' : 'confirm_title')}
         description={t('confirm_desc', { target: t(`target_${p.target}`), days: fmtNumber(n) })}
         footer={<><Button variant="secondary" onClick={() => { setConfirming(false); setTyped('') }}>{tc('cancel')}</Button>
-          <Button variant="danger" disabled={typed !== 'DELETE'} loading={enable.isLoading} onClick={() => enable.mutate()}>{t('enable')}</Button></>}>
+          <Button variant="danger" disabled={typed !== 'DELETE'} loading={enable.isLoading} onClick={() => enable.mutate()}>{p.enabled ? tc('save') : t('enable')}</Button></>}>
         <Field label={t('confirm_label')}><Input dir="ltr" value={typed} onChange={e => setTyped(e.target.value)} autoFocus /></Field>
       </Modal>
     </Card>

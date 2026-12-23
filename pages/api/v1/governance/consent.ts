@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireGovApi } from '@/lib/governance/v1'
-import { consentQuery, parseConsentFilter } from '@/lib/governance/consent-query'
+import { consentFilter, consentQuery } from '@/lib/governance/consent-query'
 import { applyMarketingConsent, recordConsent } from '@/lib/governance/consent'
 import { CONSENT_CHANNELS, CONSENT_PURPOSES, PRIVACY_LAWS } from '@/lib/governance/privacy-logic'
 import { requestIp } from '@/lib/governance/guard'
@@ -22,7 +22,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') {
     const limit = Math.min(Math.max(parseInt(String(req.query.limit || '50'), 10) || 50, 1), 200)
     const offset = Math.max(parseInt(String(req.query.offset || '0'), 10) || 0, 0)
-    const { data, error, count } = await consentQuery(c.ownerId, parseConsentFilter(req.query as Record<string, unknown>), PUBLIC_COLS, true).range(offset, offset + limit - 1)
+    let filter: Awaited<ReturnType<typeof consentFilter>>
+    try {
+      filter = await consentFilter(c.ownerId, req.query as Record<string, unknown>)
+    } catch {
+      return res.status(500).json({ error: 'Something went wrong. Try again.' })
+    }
+    const { data, error, count } = await consentQuery(c.ownerId, filter, PUBLIC_COLS, true)
+      .order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + limit - 1)
     if (error) return res.status(500).json({ error: 'Something went wrong. Try again.' })
     const access = await apiRecordAccess(c.auth)
     const records = await customerRowsInAccess(access, (data || []) as unknown as { contact_id: string | null; phone: string | null }[])

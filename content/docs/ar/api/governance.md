@@ -72,7 +72,7 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 | `contact_id` | معرّف جهة الاتصال |
 | `status` | `granted` \| `withdrawn` |
 | `channel` | إحدى القنوات أعلاه |
-| `from` و`to` | `YYYY-MM-DD` |
+| `from` و`to` | `YYYY-MM-DD` بالمنطقة الزمنية للحساب |
 | `limit` و`offset` | ≤ 200، الافتراضي 50 |
 
 ```json
@@ -93,11 +93,11 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 
 | الاستعلام | |
 |---|---|
-| `entity_type` | `deal`، `pipeline`، `contact`، `task`، `ticket`، `settings`، `permissions`، `team`، `export`، `privacy`، `consent`، `security`، `session`، `backup`، `retention`، `recycle_bin`، `workspace` |
+| `entity_type` | `deal`، `pipeline`، `contact`، `task`، `ticket`، `order`، `appointment`، `portal`، `api_key`، `marketplace_app`، `settings`، `permissions`، `team`، `export`، `privacy`، `consent`، `security`، `session`، `backup`، `retention`، `recycle_bin`، `workspace` |
 | `action` | `create`، `update`، `delete`، `restore`، `export`، `erase`، `anonymise`، `grant`، `withdraw`، `enable`، `disable`، `revoke`، `login`، `switch`، `invite`، `accept`، `download` |
 | `actor_id` | من نفّذ الإجراء (معرّف المستخدم) |
 | `entity_id` | سجل واحد |
-| `from` و`to` | `YYYY-MM-DD` |
+| `from` و`to` | `YYYY-MM-DD` بالمنطقة الزمنية للحساب |
 | `limit` و`offset` | ≤ 200، الافتراضي 50 |
 
 ```json

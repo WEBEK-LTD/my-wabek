@@ -1,6 +1,6 @@
 // Recycle bin and pipeline deletion through lib/governance and lib/crm against
 // an in-memory PostgREST: what a copy holds, what a restore answers, and when a
-// pipeline may be deleted. The database functions themselves: migrations 448, 449.
+// pipeline may be deleted. The database functions themselves: migrations 448, 449, 573.
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -27,6 +27,7 @@ before(async () => {
   db = await startFakeDb(tables, {
     rpc: {
       governance_restore_item: args => { rpc.push({ name: 'restore', args }); return restoreAnswer },
+      governance_bin: args => { rpc.push({ name: 'bin', args }); return 1 },
       crm_delete_pipeline: args => { rpc.push({ name: 'pipeline', args }); return tables.crm_deals.filter(d => d.pipeline_id === args.p_pipeline).length },
     },
   })
@@ -41,30 +42,25 @@ before(async () => {
 after(async () => { await db.close() })
 beforeEach(() => { rpc.length = 0; tables.recycle_bin = [] })
 
-test('a deleted contact keeps the journeys that already know it, also when there are none', async () => {
-  const known = randomUUID(), fresh = randomUUID(), journey = randomUUID()
-  tables.contacts.push({ id: known, user_id: OWNER, name: 'A', phone: '100' }, { id: fresh, user_id: OWNER, name: 'B', phone: '200' })
-  tables.journey_seen.push({ journey_id: journey, contact_id: known, key: '' })
-  await auditLib.governDelete(null, actor, 'contact', known)
-  await auditLib.governDelete(null, actor, 'contact', fresh)
-  const kept = tables.recycle_bin.map(r => (r.children as { journey_seen: Row[] }).journey_seen.map(s => s.journey_id))
-  assert.deepEqual(kept, [[journey], []])
-})
-
-test('a deleted deal keeps its timeline and its notes', async () => {
-  const id = randomUUID()
-  tables.crm_deals.push({ id, user_id: OWNER, title: 'Deal' })
-  tables.crm_deal_activities.push({ id: 'a1', deal_id: id, type: 'note' }, { id: 'a2', deal_id: 'other', type: 'note' })
-  tables.crm_notes.push({ id: 'n1', deal_id: id, body: 'x' })
-  await auditLib.governDelete(null, actor, 'deal', id)
-  const c = tables.recycle_bin[0].children as Record<string, Row[]>
-  assert.deepEqual([c.crm_deal_activities.map(a => a.id), c.crm_notes.map(n => n.id)], [['a1'], ['n1']])
+test('a deleted record is copied by the database, for the days of the account', async () => {
+  const id = randomUUID(), plain = randomUUID()
+  tables.contacts.push({ id, user_id: OWNER, name: 'A', phone: '100' }, { id: plain, user_id: PLAIN, name: 'B', phone: '200' })
+  await auditLib.governDelete(null, { userId: OWNER, actualUserId: MEMBER, email: '' }, 'contact', id)
+  const { p_until, ...args } = rpc[0].args
+  assert.deepEqual([rpc[0].name, args], ['bin', { p_user: OWNER, p_entity: 'contact', p_ids: [id], p_by: MEMBER }])
+  assert.equal(Math.round((Date.parse(String(p_until)) - Date.now()) / 86400_000), 14)
+  assert.equal(tables.audit_events.at(-1)!.summary, 'A · 100')
+  // No recycle bin in the plan: no copy.
+  await auditLib.governDelete(null, { userId: PLAIN, email: '' }, 'contact', plain)
+  assert.equal(rpc.length, 1)
 })
 
 test('restore: answers of the database become the API codes', async () => {
   const id = randomUUID()
   restoreAnswer = { entity_type: 'deal', entity_id: 'd', moved_to: { pipeline: 'Main', stage: 'New' } }
-  assert.deepEqual(await recycle.restoreItem(OWNER, id, MEMBER), restoreAnswer)
+  assert.deepEqual(await recycle.restoreItem(OWNER, id, MEMBER), { ...(restoreAnswer as Row), complete: true })
+  restoreAnswer = { ...(restoreAnswer as Row), complete: false } // a copy from before 573
+  assert.equal((await recycle.restoreItem(OWNER, id, MEMBER)).complete, false)
   assert.deepEqual(rpc[0].args, { p_user: OWNER, p_item: id, p_by: MEMBER })
   for (const [error, status] of [['not_found', 404], ['expired', 410], ['restore_conflict', 409]] as const) {
     restoreAnswer = { error }

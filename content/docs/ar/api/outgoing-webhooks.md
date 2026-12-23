@@ -79,7 +79,7 @@ X-WABEK-Signature: sha256=3f6c…e91b
 | `message_status` | `message_id`، `id`، `status` (`delivered` / `read` / `failed`)، `to`، `contact_id`، `campaign_id`، `instance_id`، `error` (`{code, message}` عند الفشل فقط)، `otp_id` (لرموز [إرسال رمز تحقق](/docs/api/send-otp) فقط، وتكون `id` حينها `null`) |
 | `contact_created` | `contact_id`، `phone`، `name`، `email`، `tags`، `source` (`dashboard` أو `api` أو `inbound_message` أو `import` أو `form` أو `appointment` أو `extension` أو اسم المتجر أو الـ CRM المتصل) |
 | `campaign_completed` | `campaign_id`، `name`، `status`، `total`، `sent`، `failed`، `completed_at` |
-| `opt_out` / `opt_in` | `phone`، `contact_id`، `opted_out`، `source` (`keyword` / `dashboard` / `api`)، `instance_id` |
+| `opt_out` / `opt_in` | `phone`، `contact_id`، `opted_out`، `source` (`keyword` / `dashboard` / `api` / `portal`)، `instance_id` |
 | `chatbot_triggered` | `flow_id`، `flow_name`، `trigger_type`، `from`، `message`، `instance_id` |
 | `link_clicked` | `link_id`، `short_code`، `url`، `clicked_at` |
 | `deal.created` / `deal.won` | `deal` ([كائن الصفقة](/docs/api/crm-deals)) |

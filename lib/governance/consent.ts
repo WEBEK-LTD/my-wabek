@@ -64,7 +64,7 @@ export async function recordConsent(c: ConsentInput, opts: { skipPlanCheck?: boo
  * call or a dashboard toggle becomes a consent withdrawal / grant.
  */
 export async function recordConsentChange(p: {
-  userId: string; phone: string; contactId?: string | null; optedOut: boolean; source: 'keyword' | 'api' | 'dashboard'; instanceId?: string | null
+  userId: string; phone: string; contactId?: string | null; optedOut: boolean; source: 'keyword' | 'api' | 'dashboard' | 'portal'; instanceId?: string | null
   channel?: 'whatsapp' | 'sms' | 'instagram' | 'messenger' | 'telegram' | 'email'; channelAccountId?: string | null
 }): Promise<void> {
   // The consent log knows WhatsApp and SMS keywords; another channel's keyword is logged as an SMS-style channel keyword.
@@ -76,7 +76,7 @@ export async function recordConsentChange(p: {
     status: p.optedOut ? 'withdrawn' : 'granted',
     channel: p.source === 'keyword' ? (sms ? 'sms' : 'whatsapp') : p.source === 'api' ? 'api' : 'web',
     purpose: 'marketing',
-    source: p.source === 'keyword' ? (sms ? 'SMS keyword' : 'WhatsApp keyword') : p.source === 'api' ? 'API' : 'Dashboard',
+    source: p.source === 'keyword' ? (sms ? 'SMS keyword' : 'WhatsApp keyword') : p.source === 'api' ? 'API' : p.source === 'portal' ? 'Customer portal' : 'Dashboard',
     textShown: p.source === 'keyword' ? null : undefined,
     evidence: p.instanceId ? { instance_id: p.instanceId } : sms && p.channelAccountId ? { channel_account_id: p.channelAccountId } : null,
   })

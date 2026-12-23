@@ -79,7 +79,7 @@ Every body has the same envelope:
 | `message_status` | `message_id`, `id`, `status` (`delivered` / `read` / `failed`), `to`, `contact_id`, `campaign_id`, `instance_id`, `error` (`{code, message}`, failed only), `otp_id` (only for a code of [Send a verification code](/docs/api/send-otp); `id` is then `null`) |
 | `contact_created` | `contact_id`, `phone`, `name`, `email`, `tags`, `source` (`dashboard`, `api`, `inbound_message`, `import`, `form`, `appointment`, `extension`, or the name of the connected store or CRM) |
 | `campaign_completed` | `campaign_id`, `name`, `status`, `total`, `sent`, `failed`, `completed_at` |
-| `opt_out` / `opt_in` | `phone`, `contact_id`, `opted_out`, `source` (`keyword` / `dashboard` / `api`), `instance_id` |
+| `opt_out` / `opt_in` | `phone`, `contact_id`, `opted_out`, `source` (`keyword` / `dashboard` / `api` / `portal`), `instance_id` |
 | `chatbot_triggered` | `flow_id`, `flow_name`, `trigger_type`, `from`, `message`, `instance_id` |
 | `link_clicked` | `link_id`, `short_code`, `url`, `clicked_at` |
 | `deal.created` / `deal.won` | `deal` (the [deal object](/docs/api/crm-deals)) |

@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { bodyOf, govFail, requireGov } from '@/lib/governance/server'
 import { loadGov, saveGov } from '@/lib/governance/settings'
-import { nextBackupAt, runBackup } from '@/lib/governance/backup'
+import { nextBackupAt, runBackup, settledBackup } from '@/lib/governance/backup'
 import { audit, auditChange } from '@/lib/governance/audit'
 
 export const config = { maxDuration: 26 }
@@ -19,9 +19,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'POST') {
       const b = bodyOf(req)
-      const { count } = await supabaseAdmin().from('account_backups').select('id', { count: 'exact', head: true })
+      const { data: recent, error } = await supabaseAdmin().from('account_backups').select('status, created_at')
         .eq('user_id', c.ownerId).eq('trigger', 'manual').gte('created_at', new Date(Date.now() - 3600_000).toISOString())
-      if ((count || 0) >= 3) return res.status(429).json({ error: 'You can make 3 backups per hour. Try again later.', code: 'rate_limited' })
+      if (error) return govFail(res, 'backups.recent', error)
+      if ((recent || []).filter(r => settledBackup(r).status !== 'failed').length >= 3) return res.status(429).json({ error: 'You can make 3 backups per hour. Try again later.', code: 'rate_limited' })
       const backup = await runBackup(c.ownerId, { trigger: 'manual', format: b.format === 'csv' ? 'csv' : 'json', by: c.actorId })
       await audit(req, c.user, { action: 'create', entity_type: 'backup', entity_id: backup.id, summary: `${backup.format} backup: ${backup.status}` })
       return res.status(backup.status === 'ready' ? 201 : 500).json({ backup })
@@ -57,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ])
     if (list.error) return govFail(res, 'backups.list', list.error)
     return res.status(200).json({
-      backups: list.data || [],
+      backups: (list.data || []).map(settledBackup),
       schedule: { backup_schedule: raw.backup_schedule, backup_keep: raw.backup_keep, backup_next_at: raw.backup_next_at, recycle_bin_days: raw.recycle_bin_days },
     })
   } catch (e) {

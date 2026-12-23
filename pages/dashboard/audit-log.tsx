@@ -14,6 +14,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/audit'
 import common from '@/locales/dashboard/governance/common'
 import impMessages from '@/locales/dashboard/impersonation'
+import { useCsvExport } from '@/components/governance/useCsvExport'
 
 interface AuditEvent {
   id: string; actor_id: string | null; actor_label: string | null; via: string; action: string; entity_type: string; entity_id: string | null
@@ -21,10 +22,16 @@ interface AuditEvent {
   /** Admin "Log in as user": the WABEK admin who made this (migration 385). */
   impersonated_by?: string | null
 }
-interface Data { events: AuditEvent[]; total: number; page: number; limit: number; people: { id: string; name: string; email: string }[]; can_export: boolean }
+interface Data { events: AuditEvent[]; total: number; page: number; limit: number; people: { id: string; name: string; email: string; role: string }[]; can_export: boolean }
 
-const ENTITIES = ['deal', 'pipeline', 'contact', 'task', 'ticket', 'order', 'settings', 'permissions', 'team', 'export', 'privacy', 'consent', 'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation'] as const
+const ENTITIES = ['deal', 'pipeline', 'contact', 'task', 'ticket', 'order', 'appointment', 'portal', 'settings', 'permissions', 'team', 'api_key', 'marketplace_app', 'export', 'privacy', 'consent', 'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation'] as const
 const ACTIONS = ['create', 'update', 'delete', 'restore', 'export', 'erase', 'anonymise', 'grant', 'withdraw', 'enable', 'disable', 'revoke', 'login', 'switch', 'invite', 'accept', 'download', 'start', 'extend', 'stop', 'request'] as const
+
+// Lists with their own names: what customers do in the portal, apps from the marketplace.
+const PORTAL_ACTIONS = ['ticket_created', 'ticket_reply', 'appointment_cancelled', 'profile_updated', 'consent_changed', 'file_downloaded', 'code_failed'] as const
+const APP_ACTIONS = ['marketplace_install', 'marketplace_uninstall'] as const
+/** A name we do not know yet, readable. */
+const plain = (v: string) => { const s = v.replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1) }
 
 const ICONS: Record<string, React.ElementType> = {
   create: PlusCircleIcon, update: PencilSquareIcon, delete: TrashIcon, restore: ArrowPathIcon, export: ArrowDownTrayIcon, download: ArrowDownTrayIcon,
@@ -59,10 +66,11 @@ export default function AuditLogPage() {
   const set = (k: keyof typeof f, v: string) => { setF(p => ({ ...p, [k]: v })); setPage(1) }
   const filtered = Object.values(f).some(Boolean)
   const people = new Map((q.data?.people || []).map(p => [p.id, p]))
-  const exportUrl = `/api/governance/audit/export?${new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v))).toString()}`
+  const { exporting, exportCsv } = useCsvExport()
 
   const exportBtn = q.data?.can_export
-    ? <Button variant="secondary" icon={ArrowDownTrayIcon} href={exportUrl} external>{t('export_csv')}</Button>
+    ? <Button variant="secondary" icon={ArrowDownTrayIcon} loading={exporting}
+      onClick={() => exportCsv('/api/governance/audit/export', Object.fromEntries(Object.entries(f).filter(([, v]) => v)), 'audit-trail')}>{t('export_csv')}</Button>
     : q.data ? <Tooltip content={t('export_locked')}><span><Button variant="secondary" icon={LockClosedIcon} disabled>{t('export_csv')}</Button></span></Tooltip> : null
 
   return (
@@ -73,24 +81,26 @@ export default function AuditLogPage() {
           <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
         ) : (
           <Card padding="none">
-            <div className="grid gap-3 px-5 py-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-6">
-              <SearchInput value={f.q} onChange={v => set('q', v)} placeholder={t('search_ph')} aria-label={t('search_aria')} size="sm" wrapperClassName="sm:col-span-2" />
+            <div className="grid gap-3 px-5 py-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-3 2xl:grid-cols-7">
+              <SearchInput value={f.q} onChange={v => set('q', v)} placeholder={t('search_ph')} aria-label={t('search_aria')} size="sm" wrapperClassName="sm:col-span-2 lg:col-span-3 2xl:col-span-2" />
               <Select size="sm" aria-label={t('all_types')} value={f.entity_type} onChange={e => set('entity_type', e.target.value)}>
                 <option value="">{t('all_types')}</option>
                 {ENTITIES.map(e => <option key={e} value={e}>{tc(`entity_${e}`)}</option>)}
               </Select>
               <Select size="sm" aria-label={t('all_actions')} value={f.action} onChange={e => set('action', e.target.value)}>
                 <option value="">{t('all_actions')}</option>
-                {ACTIONS.map(a => <option key={a} value={a}>{tc(`action_${a}`)}</option>)}
+                {[...ACTIONS, ...PORTAL_ACTIONS, ...APP_ACTIONS].map(a => <option key={a} value={a}>{tc(`action_${a}`)}</option>)}
               </Select>
               <Select size="sm" aria-label={t('all_people')} value={f.actor_id} onChange={e => set('actor_id', e.target.value)}>
                 <option value="">{t('all_people')}</option>
-                {(q.data?.people || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {(q.data?.people || []).map(p => <option key={p.id} value={p.id}>{p.role === 'former' ? t('former', { name: p.name }) : p.name}</option>)}
               </Select>
-              <div className="flex items-center gap-2">
-                <Input size="sm" type="date" aria-label={t('from')} value={f.from} onChange={e => set('from', e.target.value)} />
-                <Input size="sm" type="date" aria-label={t('to')} value={f.to} onChange={e => set('to', e.target.value)} />
-              </div>
+              {(['from', 'to'] as const).map(k => (
+                <label key={k} className="flex min-w-0 items-center gap-2 text-xs text-muted">
+                  <span className="shrink-0">{t(k)}</span>
+                  <Input size="sm" type="date" wrapperClassName="min-w-0 flex-1" value={f[k]} onChange={e => set(k, e.target.value)} />
+                </label>
+              ))}
             </div>
             {q.isLoading ? (
               <div className="border-t border-line-soft p-5 sm:p-6"><Skeleton lines={8} /></div>
@@ -105,6 +115,7 @@ export default function AuditLogPage() {
                     const Icon = ICONS[ev.action] || PencilSquareIcon
                     const who = ev.impersonated_by
                       ? String(ev.actor_label || '').replace(/ \(WABEK support\)$/, '') || ti('audit_tag')
+                      : ev.entity_type === 'portal' ? tc('customer')
                       : ev.actor_id ? people.get(ev.actor_id)?.name || ev.actor_label || tc('unknown_person') : tc('system')
                     const detail = impDetail(ev)
                     const keys = detail ? [] : [...new Set([...Object.keys(ev.before || {}), ...Object.keys(ev.after || {})])]
@@ -117,9 +128,9 @@ export default function AuditLogPage() {
                           <div className="min-w-0 flex-1">
                             <p className="text-sm text-body">
                               <bdi className="font-medium text-ink">{who}</bdi>{' · '}
-                              {actionKey in common.en ? tc(actionKey) : ev.action}{' · '}
-                              <span className="font-medium text-ink">{entityKey in common.en ? tc(entityKey) : ev.entity_type}</span>
-                              {detail ? <> — <span className="text-body">{detail}</span></> : ev.summary && <> — <bdi className="text-body">{ev.summary}</bdi></>}
+                              {actionKey in common.en ? tc(actionKey) : plain(ev.action)}{' · '}
+                              <span className="font-medium text-ink">{entityKey in common.en ? tc(entityKey) : plain(ev.entity_type)}</span>
+                              {detail ? <> — <span className="text-body">{detail}</span></> : ev.summary && ev.entity_type !== 'portal' && <> — <bdi className="text-body">{ev.summary}</bdi></>}
                             </p>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
                               <time dateTime={ev.created_at} title={fmtDateTime(ev.created_at)}>{fmtRelative(ev.created_at)}</time>

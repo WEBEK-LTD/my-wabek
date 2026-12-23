@@ -25,7 +25,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const b = bodyOf(req)
     if (!isRetentionTarget(b.target)) return res.status(400).json({ error: 'Invalid target', code: 'invalid_target' })
     if (b.action === 'disable') {
-      await db.from('retention_policies').update({ enabled: false, updated_at: new Date().toISOString() }).eq('user_id', c.ownerId).eq('target', b.target)
+      const { error } = await db.from('retention_policies').update({ enabled: false, updated_at: new Date().toISOString() }).eq('user_id', c.ownerId).eq('target', b.target)
+      if (error) return govFail(res, 'retention.disable', error)
       await audit(req, c.user, { action: 'disable', entity_type: 'retention', entity_id: b.target })
       return res.status(200).json({ ok: true })
     }

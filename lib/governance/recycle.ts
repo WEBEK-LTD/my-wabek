@@ -35,11 +35,13 @@ export async function listBin(ownerId: string, opts: { entity?: BinEntity | null
 }
 
 /**
- * Puts a deleted record back as it was, with its timeline and notes, in one
- * transaction (migration 448): nothing starts for it as if it were new.
- * moved_to is set when a deal's own stage no longer exists. Throws RestoreError.
+ * Puts a deleted record back as it was, with its chats, timeline, notes and
+ * links, in one transaction (migrations 448, 573): nothing starts for it as if
+ * it were new. moved_to is set when a deal's own stage no longer exists;
+ * complete is false for a copy from before 573 that holds the record alone.
+ * Throws RestoreError.
  */
-export async function restoreItem(ownerId: string, id: string, by: string): Promise<{ entity_type: BinEntity; entity_id: string; moved_to: { pipeline: string; stage: string } | null }> {
+export async function restoreItem(ownerId: string, id: string, by: string): Promise<{ entity_type: BinEntity; entity_id: string; moved_to: { pipeline: string; stage: string } | null; complete: boolean }> {
   const { data, error } = await supabaseAdmin().rpc('governance_restore_item', { p_user: ownerId, p_item: id, p_by: by })
   if (error) {
     if (error.code === '23505') throw new RestoreError(409, 'restore_conflict', 'A record with the same id or phone number already exists')
@@ -47,11 +49,11 @@ export async function restoreItem(ownerId: string, id: string, by: string): Prom
     if (isMissingDbObject(error)) throw error
     throw new RestoreError(500, 'restore_failed', error.message || 'Restore failed')
   }
-  const r = data as { error?: string; entity_type: BinEntity; entity_id: string; moved_to: { pipeline: string; stage: string } | null }
+  const r = data as { error?: string; entity_type: BinEntity; entity_id: string; moved_to: { pipeline: string; stage: string } | null; complete?: boolean }
   if (r.error === 'not_found') throw new RestoreError(404, 'not_found', 'Not found')
   if (r.error === 'expired') throw new RestoreError(410, 'expired', 'This item has expired')
   if (r.error) throw new RestoreError(409, 'restore_conflict', 'Something this record depends on no longer exists')
-  return { entity_type: r.entity_type, entity_id: r.entity_id, moved_to: r.moved_to }
+  return { entity_type: r.entity_type, entity_id: r.entity_id, moved_to: r.moved_to, complete: r.complete !== false }
 }
 
 export async function purgeItem(ownerId: string, id: string): Promise<boolean> {

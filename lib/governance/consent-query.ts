@@ -1,8 +1,9 @@
 // Consent log listing / export filters (dashboard + v1 API).
 import { supabaseAdmin } from '../supabase'
+import { withDays } from './filter-days'
 import { CONSENT_CHANNELS } from './privacy-logic'
 
-export interface ConsentFilter { status?: 'granted' | 'withdrawn'; channel?: string; contact_id?: string; phone?: string; from?: string; to?: string }
+export interface ConsentFilter { status?: 'granted' | 'withdrawn'; channel?: string; contact_id?: string; phone?: string; from?: string; to?: string; since?: string; before?: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function parseConsentFilter(q: Record<string, unknown>): ConsentFilter {
@@ -17,13 +18,16 @@ export function parseConsentFilter(q: Record<string, unknown>): ConsentFilter {
   return f
 }
 
+/** The filter of a request, its days in the account's time zone. */
+export const consentFilter = (ownerId: string, q: Record<string, unknown>) => withDays(ownerId, parseConsentFilter(q))
+
 export function consentQuery(ownerId: string, f: ConsentFilter, select = '*', count = false) {
   let q = supabaseAdmin().from('consent_records').select(select, count ? { count: 'exact' } : undefined).eq('user_id', ownerId)
   if (f.status) q = q.eq('status', f.status)
   if (f.channel) q = q.eq('channel', f.channel)
   if (f.contact_id) q = q.eq('contact_id', f.contact_id)
   if (f.phone) q = q.ilike('phone', `%${f.phone}%`)
-  if (f.from) q = q.gte('created_at', `${f.from}T00:00:00Z`)
-  if (f.to) q = q.lte('created_at', `${f.to}T23:59:59.999Z`)
-  return q.order('created_at', { ascending: false })
+  if (f.since) q = q.gte('created_at', f.since)
+  if (f.before) q = q.lt('created_at', f.before)
+  return q
 }

@@ -3,7 +3,8 @@ import { govFail, isUuid, requireGov } from '@/lib/governance/server'
 import { RestoreError, purgeItem, restoreItem } from '@/lib/governance/recycle'
 import { audit } from '@/lib/governance/audit'
 
-// POST   /api/governance/recycle-bin/:id → restore { entity_type, entity_id, moved_to: { pipeline, stage } | null }
+// POST   /api/governance/recycle-bin/:id → restore { entity_type, entity_id, moved_to: { pipeline, stage } | null, complete }
+//        complete: false = an older copy, made before linked records were kept with it
 // DELETE /api/governance/recycle-bin/:id → delete the copy for good
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const c = await requireGov(req, res, { feature: 'allow_backups', adminOnly: true, methods: ['POST', 'DELETE'] })

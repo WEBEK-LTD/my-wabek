@@ -72,7 +72,7 @@ The entry is linked to the contact with that phone number when it exists. For th
 | `contact_id` | Contact id |
 | `status` | `granted` \| `withdrawn` |
 | `channel` | One of the channels above |
-| `from`, `to` | `YYYY-MM-DD` |
+| `from`, `to` | `YYYY-MM-DD`, in the account's time zone |
 | `limit`, `offset` | ≤ 200, default 50 |
 
 ```json
@@ -93,11 +93,11 @@ Newest first. Opt-out keywords on WhatsApp and the opt-out switch in the dashboa
 
 | Query | |
 |---|---|
-| `entity_type` | `deal`, `pipeline`, `contact`, `task`, `ticket`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
+| `entity_type` | `deal`, `pipeline`, `contact`, `task`, `ticket`, `order`, `appointment`, `portal`, `api_key`, `marketplace_app`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
 | `action` | `create`, `update`, `delete`, `restore`, `export`, `erase`, `anonymise`, `grant`, `withdraw`, `enable`, `disable`, `revoke`, `login`, `switch`, `invite`, `accept`, `download` |
 | `actor_id` | Who did it (user id) |
 | `entity_id` | One record |
-| `from`, `to` | `YYYY-MM-DD` |
+| `from`, `to` | `YYYY-MM-DD`, in the account's time zone |
 | `limit`, `offset` | ≤ 200, default 50 |
 
 ```json

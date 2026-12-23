@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from 'jose'
-import { effectivePermissions, levelAllows, type PermGroup, type PermissionMap } from './team-permissions'
+import { agencyPermissions, effectivePermissions, levelAllows, type PermGroup, type PermissionMap } from './team-permissions'
 import { NextApiRequest, NextApiResponse } from 'next'
 import bcrypt from 'bcryptjs'
 import { randomBytes, createHash } from 'crypto'
@@ -413,7 +413,7 @@ async function resolveAccount(u: UserRow, base: JWTPayload, ws: string | null): 
       const { workspaceAccess } = await import('./governance/guard')
       const access = await workspaceAccess(u.id, ws)
       if (access) {
-        return { ok: true, payload: { ...base, userId: ws, actualUserId: u.id, memberRole: access.role, memberPermissions: effectivePermissions(access.role, access.permissions), ws } }
+        return { ok: true, payload: { ...base, userId: ws, actualUserId: u.id, memberRole: access.role, memberPermissions: agencyPermissions(access.role, access.permissions), ws } }
       }
     } catch { /* fall back to the own account */ }
   }

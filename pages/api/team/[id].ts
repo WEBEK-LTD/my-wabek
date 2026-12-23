@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { revokeMemberCreatedKeys } from '@/lib/api-key-auth'
 import { forgetMember } from '@/lib/team-people'
+import { noSeatLeft } from '@/lib/team-seats'
 import { effectivePermissions, parseStoredPermissions, presetOf, roleForPreset } from '@/lib/team-permissions'
 import { auditChange, audit } from '@/lib/governance/audit'
 
@@ -28,13 +29,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { id } = req.query
   if (typeof id !== 'string' || !UUID_RE.test(id)) return res.status(400).json({ error: 'Invalid member id' })
 
-  const { data: member } = await db.from('team_members')
+  const { data: member, error: memberErr } = await db.from('team_members')
     .select('*').eq('id', id).eq('owner_id', user.userId).maybeSingle()
+  if (memberErr) return res.status(500).json({ error: 'Could not load the member' })
   if (!member) return res.status(404).json({ error: 'Member not found' })
 
   if (req.method === 'PUT') {
     let pendingInstances: string[] | null = null
     const { role, status, toggle_instance, permissions, instances, numbers_limited } = req.body || {}
+
+    // A suspended member gave their seat back: it may be taken by now.
+    if (status === 'active' && member.status === 'suspended') {
+      try {
+        const full = await noSeatLeft(db, user.userId, member.id)
+        if (full) return res.status(403).json(full)
+      } catch (e) {
+        console.error('[team PUT] seat count failed:', (e as Error).message)
+        return res.status(500).json({ error: 'Could not update member' })
+      }
+    }
 
     // Full list of numbers the member may use. An empty list lifts a limit only
     // together with numbers_limited: false (their numbers may just be gone).
@@ -98,8 +111,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       updates.permissions = { ...(base || {}), instances: pendingInstances || stored?.instances || [] }
     }
     if (limited !== (member.numbers_limited === true)) updates.numbers_limited = limited
-    if (instancesSaved && Object.keys(updates).length === 0) return res.status(200).json({ success: true })
     if (status && ['active', 'suspended'].includes(status)) updates.status = status
+    if (instancesSaved && Object.keys(updates).length === 0) return res.status(200).json({ success: true })
     if (Object.keys(updates).length === 0) return res.status(400).json({ error: 'Nothing to update' })
     // A pending invite can only become active by being accepted.
     if (updates.status === 'active' && member.status === 'pending') {
@@ -128,8 +141,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (member.user_id && updates.status === 'active') {
       // Re-link a reactivated member (only if not attached to another account).
-      await db.from('users').update({ sub_account_of: user.userId })
+      const { error: linkErr } = await db.from('users').update({ sub_account_of: user.userId })
         .eq('id', member.user_id).is('sub_account_of', null)
+      if (linkErr) {
+        console.error('[team PUT] linking the member failed:', linkErr.message)
+        return res.status(500).json({ error: 'Could not update member' })
+      }
     }
     // New permissions apply on the member's next request (requireAuth reads them from the DB).
     const m = data as Record<string, any>
@@ -141,22 +158,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
+    // Access ends first; the row goes last, so removing can be repeated when a step in between fails.
+    const failed = (what: string, message?: string) => {
+      console.error(`[team DELETE] ${what} failed:`, message)
+      return res.status(500).json({ error: 'Could not remove the member' })
+    }
     if (member.user_id) {
-      await db.from('team_member_instances').delete().eq('member_user_id', member.user_id)
-      // Detach from this owner's account and revoke all of the member's sessions.
-      await db.from('users').update({ sub_account_of: null })
-        .eq('id', member.user_id).eq('sub_account_of', user.userId)
+      const { error: stopErr } = await db.from('team_members').update({ status: 'suspended' }).eq('id', id).eq('owner_id', user.userId)
+      if (stopErr) return failed('ending access', stopErr.message)
       await bumpTokenVersion(member.user_id)
       // API keys and Wix store links the member created stop working with them.
-      await revokeMemberCreatedKeys(user.userId, member.user_id)
+      if (!(await revokeMemberCreatedKeys(user.userId, member.user_id)).ok) return failed('revoking API keys')
+      const { error: numbersErr } = await db.from('team_member_instances').delete().eq('member_user_id', member.user_id)
+      if (numbersErr) return failed('removing numbers', numbersErr.message)
+      // Detach from this owner's account: they are back in their own.
+      const { error: linkErr } = await db.from('users').update({ sub_account_of: null })
+        .eq('id', member.user_id).eq('sub_account_of', user.userId)
+      if (linkErr) return failed('detaching', linkErr.message)
+      await forgetMember(db, user.userId, member.user_id)
     }
 
     const { error: delErr } = await db.from('team_members').delete().eq('id', id).eq('owner_id', user.userId)
-    if (delErr) {
-      console.error('[team DELETE] failed:', delErr.message)
-      return res.status(500).json({ error: 'Could not remove the member' })
-    }
-    if (member.user_id) await forgetMember(db, user.userId, member.user_id)
+    if (delErr) return failed('delete', delErr.message)
     await audit(req, user, { action: 'delete', entity_type: 'team', entity_id: id, summary: member.email, before: { email: member.email, role: member.role, status: member.status } })
     return res.status(200).json({ success: true })
   }

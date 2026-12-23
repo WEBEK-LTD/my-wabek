@@ -194,7 +194,7 @@ function ApiKeysContent() {
                       <TD>
                         <div className="flex flex-wrap gap-1">
                           {(k.permissions || []).length === 0
-                            ? <span className="text-xs text-muted">—</span>
+                            ? <Badge tone="warning" size="sm">{t('perm_full')}</Badge>
                             : (k.permissions || []).map(p => <Badge key={p} tone="neutral" size="sm">{PERMISSION_LABELS[p] ? t(PERMISSION_LABELS[p]) : p}</Badge>)}
                         </div>
                       </TD>

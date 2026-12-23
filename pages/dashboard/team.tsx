@@ -31,6 +31,7 @@ const STATUS_META = {
   active:    { label: 'status_active', tone: 'success' },
   pending:   { label: 'status_pending', tone: 'warning' },
   suspended: { label: 'status_suspended', tone: 'danger' },
+  expired:   { label: 'status_expired', tone: 'neutral' },
 }
 const ROLE_OPTIONS = [
   { value: 'agent', label: 'role_agent' },
@@ -60,6 +61,9 @@ export default function TeamPage() {
   const [form, setForm] = useState({ name: '', email: '', perms: presetValue('support'), instances: null as string[] | null })
   const [permEdit, setPermEdit] = useState<{ member: any; value: any; instances: string[] | null } | null>(null)
   const [inviteUrl, setInviteUrl] = useState('')
+  const [emailed, setEmailed] = useState(false)
+  /** The invited address belongs to a suspended member: offer to reactivate them. */
+  const [suspendedMember, setSuspendedMember] = useState<any>(null)
   const [roleChange, setRoleChange] = useState<{ member: any; role: string } | null>(null)
   const [toSuspend, setToSuspend] = useState<any>(null)
   const [toRemove, setToRemove] = useState<any>(null)
@@ -74,7 +78,7 @@ export default function TeamPage() {
   )
   const members = data?.members || []
   const activeCount = members.filter(m => m.status === 'active').length
-  const pendingCount = members.filter(m => m.status === 'pending').length
+  const pendingCount = members.filter(m => m.status === 'pending' && !m.invite_expired).length
 
   const [reviewPage, setReviewPage] = useState(1)
   const { data: reviewsData, isLoading: reviewsLoading, isError: reviewsError, refetch: refetchReviews } = useQuery(
@@ -111,10 +115,15 @@ export default function TeamPage() {
       onSuccess: (r) => {
         qc.invalidateQueries('team')
         setInviteUrl(r.data.inviteUrl)
+        setEmailed(!!r.data.emailed)
         setForm({ name: '', email: '', perms: presetValue('support'), instances: null })
         toast.success(t('inviteCreated'))
       },
-      onError: (e) => toast.error(apiError(e, t('inviteError'))),
+      onError: (e: any) => {
+        const d = e?.response?.data
+        if (d?.code === 'member_suspended') setSuspendedMember(members.find(m => m.id === d.member?.id) || { ...d.member, email: form.email })
+        else toast.error(apiError(e, t('inviteError')))
+      },
     }
   )
 
@@ -135,7 +144,7 @@ export default function TeamPage() {
   )
 
   const openInvite = () => { setShowInvite(true); setInviteUrl(''); setForm({ name: '', email: '', perms: presetValue('support'), instances: null }) }
-  const closeInvite = () => { setShowInvite(false); setInviteUrl('') }
+  const closeInvite = () => { setShowInvite(false); setInviteUrl(''); setSuspendedMember(null) }
 
   const instancesList = data?.instances || []
   const showNumbers = isOwner && (instancesList.length > 0 || members.some(m => m.numbers_limited))
@@ -207,7 +216,7 @@ export default function TeamPage() {
                     {members.map(member => {
                       const roleMeta = ROLE_META[member.role]
                       const role = roleMeta ? { ...roleMeta, label: t(roleMeta.label) } : { label: member.role, tone: 'neutral' }
-                      const statusMeta = STATUS_META[member.status]
+                      const statusMeta = STATUS_META[member.invite_expired ? 'expired' : member.status]
                       const status = statusMeta ? { ...statusMeta, label: t(statusMeta.label) } : { label: member.status, tone: 'neutral' }
                       const allowed = member.numbers_limited ? member.allowed_instances || [] : null
                       return (
@@ -321,7 +330,7 @@ export default function TeamPage() {
         size="lg"
         icon={UserPlusIcon}
         title={inviteUrl ? t('inviteReadyTitle') : t('inviteTitle')}
-        description={inviteUrl ? t('inviteReadyDesc') : t('inviteDesc')}
+        description={inviteUrl ? t(emailed ? 'inviteReadyDesc' : 'inviteNotEmailedDesc') : t('inviteDesc')}
         footer={inviteUrl
           ? <><Button variant="secondary" onClick={() => setInviteUrl('')}>{t('inviteAnother')}</Button><Button onClick={closeInvite}>{t('done')}</Button></>
           : <><Button variant="secondary" onClick={closeInvite}>{t('cancel')}</Button><Button type="submit" form="invite-form" loading={inviteMut.isLoading} disabled={!form.name || !form.email}>{t('createInvite')}</Button></>}
@@ -332,7 +341,12 @@ export default function TeamPage() {
             <CopyField value={inviteUrl} className="py-2.5" />
           </div>
         ) : (
-          <form id="invite-form" className="space-y-5" onSubmit={e => { e.preventDefault(); inviteMut.mutate({ name: form.name, email: form.email, permissions: form.perms, instances: form.instances || [], numbers_limited: !!form.instances }) }}>
+          <form id="invite-form" className="space-y-5" onSubmit={e => { e.preventDefault(); setSuspendedMember(null); inviteMut.mutate({ name: form.name, email: form.email, permissions: form.perms, instances: form.instances || [], numbers_limited: !!form.instances }) }}>
+            {suspendedMember && (
+              <Notice tone="warning" action={<Button size="xs" variant="secondary" onClick={() => { closeInvite(); setToSuspend({ member: suspendedMember, status: 'active' }) }}>{t('reactivate')}</Button>}>
+                {t('inviteSuspended', { name: suspendedMember.name || suspendedMember.email })}
+              </Notice>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('fullName')} required>
                 <Input value={form.name} onChange={e => setForm(d => ({ ...d, name: e.target.value }))} placeholder={t('namePlaceholder')} />

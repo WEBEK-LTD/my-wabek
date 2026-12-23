@@ -9,6 +9,7 @@ import { installmentDueDates, parseDay } from '@/lib/commerce/schedule'
 import { INTERVAL_UNITS, type IntervalUnit } from '@/lib/commerce/constants'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
 import { outOfScope } from '@/lib/governance/scope'
+import { audit } from '@/lib/governance/audit'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['POST', 'DELETE'])) return
@@ -26,6 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { error } = await db.from('commerce_installments').delete().eq('order_id', id).eq('user_id', c.ownerId).eq('status', 'due')
       if (error) throw error
       await logEvent(db, order, 'installments', { to: 'removed', actorId: c.actorId })
+      await audit(req, c.user, { action: 'delete', entity_type: 'order', entity_id: id, summary: `#${order.number} installments` })
       return res.status(200).json({ ok: true })
     }
     const b = body(req)
@@ -48,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data, error } = await db.from('commerce_installments').insert(rows).select('*')
     if (error) throw error
     await logEvent(db, order, 'installments', { to: 'created', actorId: c.actorId, details: { count, first_due: b.first_due, unit, every } })
+    await audit(req, c.user, { action: 'create', entity_type: 'order', entity_id: id, summary: `#${order.number} installments`, after: { count, first_due: b.first_due, unit, every } })
     return res.status(201).json({ installments: data })
   } catch (e) { return sendError(res, e, 'installments') }
 }

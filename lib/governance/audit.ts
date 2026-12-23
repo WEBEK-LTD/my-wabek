@@ -19,7 +19,6 @@ import { chunks, runLimited } from '../contacts-query'
 import { govPlanFrom, govSettings, loadGov, type GovPlan } from './settings'
 import { auditDiff, redact, type AuditEntityType } from './audit-logic'
 import { requestIp } from './guard'
-import { selectAll } from '../reports/server'
 
 type Actor = Pick<JWTPayload, 'userId' | 'actualUserId' | 'email'> & { ws?: string; impersonatedBy?: string }
 
@@ -122,14 +121,11 @@ export async function auditChange(
 // ── Recycle bin ──────────────────────────────────────────────────────────────
 export type BinEntity = 'deal' | 'contact' | 'task' | 'ticket'
 
-// children = rows the database deletes with the record; `order` makes paging stable.
-// Migrations 448 (restore) and 449 (pipelines) use the same children.
-export const BIN_TABLES: Record<BinEntity, { table: string; label: string[]; children: { table: string; column: string; order: string }[] }> = {
-  deal: { table: 'crm_deals', label: ['title'], children: [{ table: 'crm_deal_activities', column: 'deal_id', order: 'id' }, { table: 'crm_notes', column: 'deal_id', order: 'id' }] },
-  // The journeys that already know the contact: without these rows they would take it for a new one.
-  contact: { table: 'contacts', label: ['name', 'phone'], children: [{ table: 'journey_seen', column: 'contact_id', order: 'journey_id' }] },
-  task: { table: 'crm_tasks', label: ['title'], children: [] },
-  ticket: { table: 'helpdesk_tickets', label: ['subject'], children: [{ table: 'helpdesk_ticket_events', column: 'ticket_id', order: 'id' }] },
+const BIN_TABLES: Record<BinEntity, { table: string; label: string[] }> = {
+  deal: { table: 'crm_deals', label: ['title'] },
+  contact: { table: 'contacts', label: ['name', 'phone'] },
+  task: { table: 'crm_tasks', label: ['title'] },
+  ticket: { table: 'helpdesk_tickets', label: ['subject'] },
 }
 
 /** Days a deleted record can be restored; null = the plan has no recycle bin. Throws when the plan cannot be read. */
@@ -151,7 +147,9 @@ export async function snapshotRecord(ownerId: string, entity: BinEntity, id: str
 
 /**
  * Call right before deleting a record: keeps a restorable copy in the recycle
- * bin (plan with backups) and records the deletion in the audit trail.
+ * bin (plan with backups) and records the deletion in the audit trail. The
+ * database makes the copy (migration 573): the record, the rows deleted with
+ * it and the ones that would lose their link to it (chats, deals, tickets…).
  */
 export async function governDelete(req: NextApiRequest | null | undefined, actor: Actor, entity: BinEntity, id: string, row?: Record<string, unknown> | null): Promise<void> {
   const ownerId = actor.userId
@@ -162,20 +160,13 @@ export async function governDelete(req: NextApiRequest | null | undefined, actor
     const label = cfg.label.map(k => data[k]).filter(v => typeof v === 'string' && v).join(' · ').slice(0, 200) || null
     const plan = await govPlanOf(ownerId)
     if (plan.allow_backups && binMissingUntil <= Date.now()) {
-      const db = supabaseAdmin()
-      const children: Record<string, unknown[]> = {}
-      for (const c of cfg.children) {
-        try { children[c.table] = await selectAll(db.from(c.table).select('*').eq(c.column, id).order(c.order)) } catch (e) { console.error(`[recycle-bin] copy of ${c.table} failed:`, (e as { message?: string })?.message) }
-      }
       const days = (await govSettings(ownerId)).recycle_bin_days || 30
-      const { error } = await db.from('recycle_bin').insert({
-        user_id: ownerId, entity_type: entity, entity_id: id, label, data,
-        children: Object.keys(children).length ? children : null,
-        deleted_by: actor.actualUserId || actor.userId,
-        expires_at: new Date(Date.now() + days * 86400_000).toISOString(),
+      const { error } = await supabaseAdmin().rpc('governance_bin', {
+        p_user: ownerId, p_entity: entity, p_ids: [id], p_by: actor.actualUserId || actor.userId,
+        p_until: new Date(Date.now() + days * 86400_000).toISOString(),
       })
       if (error) {
-        if (isMissingDbObject(error)) { warnMissingOnce('recycle_bin (240)', error); binMissingUntil = Date.now() + 5 * 60_000 }
+        if (isMissingDbObject(error)) { warnMissingOnce('governance_bin (573)', error); binMissingUntil = Date.now() + 5 * 60_000 }
         else console.error('[recycle-bin] snapshot failed:', error.message)
       }
     }

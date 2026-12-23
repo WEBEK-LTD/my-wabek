@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { bodyOf, govFail, isUuid, requireGov, str } from '@/lib/governance/server'
-import { consentQuery, parseConsentFilter } from '@/lib/governance/consent-query'
+import { consentFilter, consentQuery } from '@/lib/governance/consent-query'
 import { applyMarketingConsent, recordConsent } from '@/lib/governance/consent'
 import { CONSENT_CHANNELS, CONSENT_PURPOSES, PRIVACY_LAWS } from '@/lib/governance/privacy-logic'
 import { audit } from '@/lib/governance/audit'
@@ -20,7 +20,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
       const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1)
       const limit = Math.min(Math.max(parseInt(String(req.query.limit || '50'), 10) || 50, 1), 100)
-      const { data, error, count } = await consentQuery(c.ownerId, parseConsentFilter(req.query as Record<string, unknown>), '*, contact:contacts(id, name, phone)', true)
+      const { data, error, count } = await consentQuery(c.ownerId, await consentFilter(c.ownerId, req.query as Record<string, unknown>), '*, contact:contacts(id, name, phone)', true)
+        .order('created_at', { ascending: false }).order('id', { ascending: false })
         .range((page - 1) * limit, page * limit - 1)
       if (error) return govFail(res, 'consent.list', error)
       return res.status(200).json({ records: data || [], total: count || 0, page, limit })

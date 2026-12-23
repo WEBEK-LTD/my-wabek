@@ -42,7 +42,7 @@ What this means day to day:
 
 ## Audit trail
 
-Records who changed what and when — deals, customers, tasks, tickets, team permissions, security and privacy settings, exports, deletions, restores and workspace switches — with the values before and after (passwords, keys and tokens are never stored). Filter by record type, action, person and date. Business plans can export the trail as CSV.
+Records who changed what and when — deals, customers, tasks, tickets, team permissions, security and privacy settings, exports, deletions, restores and workspace switches — with the values before and after (passwords, keys and tokens are never stored). It also covers orders, API keys, invitations and team changes, installed apps, and what customers do in the customer portal. Filter by record type, action, person (also people who left) and date; days follow the account's time zone. Business plans can export the trail as CSV: up to 100,000 rows per file, newest first. For older ones, choose a date range.
 
 ## Consent log and data requests
 
@@ -52,7 +52,7 @@ Every opt-in and opt-out is logged with its time, channel, source, purpose, the 
 - **Record consent** adds consent captured elsewhere (a signed form, a phone call, a shop visit). **Withdrawn** for marketing also unsubscribes the customer: campaigns, journeys and marketing emails stop. **Granted** subscribes them again if the withdrawal was recorded here or through the API; a customer who unsubscribed with STOP writes START.
 - Your website can record consent with [the Governance API](/docs/api/governance).
 
-The log is append-only: a withdrawal is a new entry, so the history stays complete.
+The log is append-only: a withdrawal is a new entry, so the history stays complete. Changes customers make themselves in the customer portal are logged with the source **Customer portal**. If you enter a **Privacy contact email** under Settings, customers see it in the portal, next to their message settings.
 
 **Data requests** (Privacy & consent → Data requests): find the customer, then
 
@@ -85,16 +85,16 @@ On the sign-in page people choose **Sign in with SSO** and enter their work emai
 
 ## Backups, recycle bin and retention
 
-- **Backups** — a `.zip` (JSON or CSV per table) of your customers, deals, tasks, notes, tickets, orders, appointments, quick replies, consent records and messages. Make one now or schedule daily / weekly backups and keep the latest 1–30. Files are private and downloaded through short-lived links.
-- **Recycle bin** — deleted deals, customers, tasks and tickets can be restored for 1–90 days (30 by default), with their timeline. A restored record comes back as it was: automations and journeys do not treat it as new. If a deal's stage no longer exists, the deal returns to the first stage of its pipeline, or of your default pipeline, and the page tells you where.
-- **Retention** — automatically delete messages, customer files or audit events older than a number of days. Never on by default: preview what would be deleted, then type `DELETE` to confirm. Runs once a day.
+- **Backups** — a `.zip` (JSON or CSV per table) of your customers, deals, tasks, notes, tickets, orders, appointments, quick replies, consent records and messages, up to 20,000 records of each type. If something did not fit or could not be read, the backup shows **Incomplete** and names it. Make one now or schedule daily / weekly backups and keep the latest 1–30. Files are private and downloaded through short-lived links.
+- **Recycle bin** — deleted deals, customers, tasks and tickets can be restored for 1–90 days (30 by default), with their timeline. A customer comes back with their chats, notes, files, tasks, deals and tickets; sequences that were running stay stopped, and the customer signs in to the portal again. A restored record comes back as it was: automations and journeys do not treat it as new. If a deal's stage no longer exists, the deal returns to the first stage of its pipeline, or of your default pipeline, and the page tells you where.
+- **Retention** — automatically delete messages, customer files or audit events older than a number of days. Never on by default: preview what would be deleted, then type `DELETE` to confirm. Changing the number of days of an active rule needs the same preview and confirmation. Runs once a day.
 
 ## Agency workspaces
 
 One login can manage several client accounts. Each workspace stays a separate account with its own data, WhatsApp numbers, plan and billing.
 
 1. The agency (Business plan) opens **Settings → Workspaces → Invite a client** and enters the client's account email.
-2. The client opens the link (or **Invitations for you** on the same page), chooses what the agency may do — full access, day-to-day work or view only — and accepts.
+2. The client opens the link (or **Invitations for you** on the same page), chooses what the agency may do — full access, day-to-day work (chats, contacts, deals, tasks and tickets) or view only — and accepts. An invitation is valid for 14 days; expired ones do not count towards your plan.
 3. The agency switches into the client's workspace from the top bar. Inside it they work like a team member with that access; billing and the team stay the client's.
 
 Every switch is in both audit trails. The client can change the access level or remove it at any time, which ends the agency's sessions there. Removing the agency or giving it less access also revokes the API keys it created in the workspace. If the client requires two-step verification or uses an IP allow-list, those rules apply to the agency too.

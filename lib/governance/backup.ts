@@ -42,17 +42,21 @@ async function collect(ownerId: string, deadline: number): Promise<{ data: Recor
   const partial: string[] = []
   for (const table of BACKUP_TABLES) {
     const rows: Record<string, unknown>[] = []
-    let ok = true
+    let missing = false
     for (let from = 0; from < MAX_ROWS_PER_TABLE; from += PAGE) {
       if (Date.now() > deadline) { partial.push(table); break }
       const { data: page, error } = await db.from(table).select('*').eq('user_id', ownerId)
         .order('id').range(from, from + PAGE - 1)
-      if (error) { if (!isMissingDbObject(error)) console.error(`[backup] ${table}:`, error.message); ok = false; break }
+      if (error) {
+        if (isMissingDbObject(error)) missing = true
+        else { console.error(`[backup] ${table}:`, error.message); partial.push(table) }
+        break
+      }
       rows.push(...((page || []) as Record<string, unknown>[]).map(clean))
       if (!page || page.length < PAGE) break
       if (from + PAGE >= MAX_ROWS_PER_TABLE) partial.push(table)
     }
-    if (!ok && !rows.length) continue
+    if (missing) continue
     data[table] = rows
     counts[table] = rows.length
   }
@@ -78,6 +82,12 @@ export interface BackupRow {
   created_by: string | null; created_at: string; finished_at: string | null
 }
 
+/** A backup takes seconds: one still "running" after this long was cut off and will not finish. */
+export const BACKUP_STUCK_MS = 10 * 60_000
+
+export const settledBackup = <B extends { status: string; created_at: string }>(b: B): B =>
+  b.status === 'running' && Date.now() - Date.parse(b.created_at) > BACKUP_STUCK_MS ? { ...b, status: 'failed' } : b
+
 /** Makes one backup now. Throws on DB errors creating the row; later failures mark the row failed. */
 export async function runBackup(ownerId: string, opts: { trigger: 'manual' | 'scheduled'; format?: 'json' | 'csv'; by?: string | null; budgetMs?: number }): Promise<BackupRow> {
   const db = supabaseAdmin()
@@ -92,9 +102,10 @@ export async function runBackup(ownerId: string, opts: { trigger: 'manual' | 'sc
     const stamp = started.toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const path = `${ownerId}/backups/backup-${stamp}-${String(row.id).slice(0, 8)}.zip`
     if (!(await uploadCrmFile(path, zip, 'application/zip'))) throw new Error('upload failed')
-    const { data: done } = await db.from('account_backups').update({
+    const { data: done, error: doneErr } = await db.from('account_backups').update({
       status: 'ready', path, size_bytes: zip.length, counts: { ...counts, ...(partial.length ? { _partial: partial } : {}) }, finished_at: new Date().toISOString(),
     }).eq('id', row.id).select('*').single()
+    if (doneErr) throw doneErr
     await pruneBackups(ownerId)
     return (done || row) as BackupRow
   } catch (e) {

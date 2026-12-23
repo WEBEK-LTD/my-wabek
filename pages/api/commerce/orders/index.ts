@@ -10,6 +10,7 @@ import { CUSTOMER_NOT_OPEN, applyAccess, hiddenLink, recordAccess } from '@/lib/
 import { applyBranch } from '@/lib/crm-branches/scope'
 import { accountTz } from '@/lib/reports/server'
 import { addDays, isDay, localDay, startOfDayUtc } from '@/lib/reports/core/dates'
+import { auditNewOrder } from '@/lib/commerce/audit'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -69,6 +70,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       priceListsAllowed: c.access.priceLists, canApprove: isManager(c.user), paymentMethod: null,
       expectedTotal: b.expected_total === undefined || b.expected_total === '' ? null : b.expected_total,
     })
+    await auditNewOrder(req, c.user, result.order)
     return res.status(201).json(result)
   } catch (e) { return sendError(res, e, 'orders') }
 }

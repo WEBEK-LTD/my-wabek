@@ -20,10 +20,16 @@ import messages from '@/locales/dashboard/governance/privacy'
 import common from '@/locales/dashboard/governance/common'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 import { eraseConfirmation, eraseConfirmationOk, type EraseArea } from '@/lib/governance/privacy-logic'
+import { useCsvExport } from '@/components/governance/useCsvExport'
 
 const CHANNELS = ['whatsapp', 'sms', 'email', 'web', 'in_person', 'phone_call', 'import', 'api'] as const
 const PURPOSES = ['marketing', 'service', 'transactional', 'profiling', 'all'] as const
 const LAWS = ['sa_pdpl', 'tr_kvkk', 'eg_pdpl', 'gdpr', 'other'] as const
+// Where a consent came from, as the system writes it. Anything else was typed by a person.
+const SOURCES: Record<string, keyof typeof messages.en> = {
+  'WhatsApp keyword': 'src_wa_keyword', 'SMS keyword': 'src_sms_keyword', API: 'ch_api', Dashboard: 'src_dashboard', 'Customer portal': 'src_portal', Kiosk: 'src_kiosk',
+  'Phone call: recording notice': 'src_call_recording', 'Phone call: AI assistant disclosure': 'src_call_ai',
+}
 type Tab = 'consent' | 'requests' | 'settings'
 
 interface Overview { settings: { privacy_laws: string[]; consent_text: string | null; dsr_contact_email: string | null }; stats: { granted_30d: number; withdrawn_30d: number; requests_30d: number }; can_export: boolean; can_manage: boolean }
@@ -82,7 +88,10 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
   const params = Object.fromEntries(Object.entries({ status, channel, phone, page: String(page) }).filter(([, v]) => v))
   const q = useQuery<{ records: ConsentRecord[]; total: number; limit: number }>(['gov-consent', params], () => axios.get('/api/governance/privacy/consent', { params }).then(r => r.data), { retry: false, keepPreviousData: true })
   const filtered = !!(status || channel || phone)
-  const exportUrl = `/api/governance/privacy/consent/export?${new URLSearchParams(Object.fromEntries(Object.entries({ status, channel, phone }).filter(([, v]) => v))).toString()}`
+  const { exporting, exportCsv } = useCsvExport()
+  // Fewer digits are not searched: say so instead of showing everything as the result.
+  const digits = phone.replace(/[^0-9٠-٩]/g, '').length
+  const tooShort = !!phone.trim() && digits < 4
   if (q.isError) return <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
   return (
     <Card padding="none">
@@ -98,11 +107,13 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
         <SearchInput size="sm" value={phone} onChange={v => { setPhone(v); setPage(1) }} placeholder={t('phone_ph')} aria-label={t('phone_aria')} wrapperClassName="lg:w-64" />
         <div className="lg:ms-auto">
           {canExport
-            ? <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} href={exportUrl} external>{t('export_csv')}</Button>
+            ? <Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} loading={exporting}
+                onClick={() => exportCsv('/api/governance/privacy/consent/export', Object.fromEntries(Object.entries({ status, channel, phone: tooShort ? '' : phone }).filter(([, v]) => v)), 'consent-log')}>{t('export_csv')}</Button>
             : <Tooltip content={t('export_locked')}><span><Button size="sm" variant="secondary" icon={LockClosedIcon} disabled>{t('export_csv')}</Button></span></Tooltip>}
         </div>
       </div>
-      {q.isLoading ? <div className="border-t border-line-soft p-6"><Skeleton lines={6} /></div>
+      {tooShort ? <p className="border-t border-line-soft px-5 py-6 text-sm text-muted sm:px-6">{t('phone_short')}</p>
+        : q.isLoading ? <div className="border-t border-line-soft p-6"><Skeleton lines={6} /></div>
         : !q.data?.records.length ? (filtered
           ? <EmptyState size="sm" icon={MagnifyingGlassIcon} title={t('no_results')} />
           : <EmptyState size="sm" icon={ClipboardDocumentCheckIcon} title={t('empty_title')} description={t('empty_desc')} />)
@@ -115,7 +126,7 @@ function ConsentTab({ canExport }: { canExport: boolean }) {
                     <Avatar name={r.contact?.name || r.phone || '?'} size="sm" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-ink">{r.contact?.name || <bdi dir="ltr">{phoneText(r.phone) || '—'}</bdi>}</p>
-                      <p className="text-xs text-muted"><bdi dir="ltr">{r.phone ? `+${r.phone}` : ''}</bdi>{r.source ? ` · ${r.source}` : ''}</p>
+                      <p className="text-xs text-muted">{r.contact?.name && r.phone && <><bdi dir="ltr">{phoneText(r.phone)}</bdi>{r.source ? ' · ' : ''}</>}{r.source && (SOURCES[r.source] ? t(SOURCES[r.source]) : <bdi>{r.source}</bdi>)}</p>
                       {r.text_shown && <p className="mt-1 line-clamp-2 text-xs text-body"><span className="text-muted">{t('text_shown')}: </span>“{r.text_shown}”</p>}
                     </div>
                   </div>
@@ -179,6 +190,8 @@ interface DataRequest { id: string; contact_label: string | null; kind: string; 
 interface ContactSummary { contact: ContactHit & { email: string | null }; counts: Record<string, number>; consent: Record<string, { status: string; at: string }>; history: { id: string; status: string; channel: string; purpose: string; created_at: string }[] }
 
 function RequestsTab({ canManage }: { canManage: boolean }) {
+  const canEdit = usePermissions().can('governance', 'edit')
+  const { exporting, download } = useCsvExport()
   const { t, fmtNumber, fmtDateTime } = useT(messages)
   const { t: tc } = useT(common)
   const govError = useGovError()
@@ -274,13 +287,13 @@ function RequestsTab({ canManage }: { canManage: boolean }) {
                   </div>
                   <div className="mt-6 flex flex-col gap-3">
                     <ActionRow icon={ArrowDownTrayIcon} title={t('r_export')} desc={t('r_export_d')}
-                      action={<Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} href={`/api/governance/privacy/contacts/${s.contact.id}/export`} external
-                        onClick={() => setTimeout(() => qc.invalidateQueries('gov-dsr-log'), 1500)}>{t('r_export')}</Button>} />
+                      action={<Button size="sm" variant="secondary" icon={ArrowDownTrayIcon} disabled={!canEdit} loading={exporting}
+                        onClick={() => download(`/api/governance/privacy/contacts/${s.contact.id}/export`, `contact-data-${s.contact.id.slice(0, 8)}.zip`).then(() => qc.invalidateQueries('gov-dsr-log'))}>{t('r_export')}</Button>} />
                     <ActionRow icon={EyeSlashIcon} title={t('r_anonymise')} desc={t('r_anonymise_d')}
                       action={<Button size="sm" variant="secondary" disabled={!canManage} onClick={() => setConfirm('anonymise')}>{t('r_anonymise')}</Button>} />
                     <ActionRow icon={TrashIcon} title={t('r_erase')} desc={t('r_erase_d')} danger
                       action={<Button size="sm" variant="danger" disabled={!canManage} onClick={() => setConfirm('erase')}>{t('r_erase')}</Button>} />
-                    {!canManage && <p className="text-xs text-muted">{t('r_admin_only')}</p>}
+                    {!canManage && <p className="text-xs text-muted">{!canEdit && `${t('r_export_no')} `}{t('r_admin_only')}</p>}
                   </div>
                 </>
               )}

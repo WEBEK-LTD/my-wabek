@@ -33,6 +33,7 @@ type Row = Record<string, any>
 interface Data {
   profile: { name: string | null; phone: string; email: string | null; opted_out: boolean } | null
   orders?: Row[]; invoices?: Row[]; quotes?: Row[]; tickets?: Row[]; appointments?: Row[]; warranties?: Row[]; files?: Row[]; loyalty?: Row | null
+  privacy_email?: string | null
 }
 type View = 'home' | Exclude<PortalSection, 'profile'> | 'profile'
 
@@ -471,7 +472,7 @@ function Loyalty({ data, brand }: { data: Row | null | undefined; brand: string 
   )
 }
 
-function Profile({ slug, data, onSaved }: { slug: string; data: Data['profile']; onSaved: (p: Data['profile']) => void }) {
+function Profile({ slug, data, privacyEmail, onSaved }: { slug: string; data: Data['profile']; privacyEmail?: string | null; onSaved: (p: Data['profile']) => void }) {
   const { t } = useT(messages)
   const [f, setF] = useState({ name: data?.name || '', email: data?.email || '' })
   const [busy, setBusy] = useState(false)
@@ -496,6 +497,7 @@ function Profile({ slug, data, onSaved }: { slug: string; data: Data['profile'];
       <Card className="flex flex-col gap-3">
         <h3 className="font-semibold text-ink">{t('consent_title')}</h3>
         <Switch checked={!data.opted_out} disabled={busy} onChange={v => void save({ marketing: v })} label={t('consent_marketing')} description={t('consent_desc')} />
+        {privacyEmail && <p className="border-t border-line-soft pt-3 text-sm text-muted">{t('privacy_contact')} <a dir="ltr" href={`mailto:${privacyEmail}`} className="font-medium text-link hover:text-link-hover">{privacyEmail}</a></p>}
       </Card>
     </div>
   )
@@ -656,7 +658,7 @@ export default function PortalPage({ portal }: Props) {
               {view === 'warranties' && <Warranties rows={data.warranties || []} />}
               {view === 'files' && <Files slug={portal.slug} rows={data.files || []} />}
               {view === 'loyalty' && <Loyalty data={data.loyalty} brand={brand} />}
-              {view === 'profile' && <Profile slug={portal.slug} data={data.profile} onSaved={p => setData(d => (d ? { ...d, profile: p } : d))} />}
+              {view === 'profile' && <Profile slug={portal.slug} data={data.profile} privacyEmail={data.privacy_email} onSaved={p => setData(d => (d ? { ...d, profile: p } : d))} />}
             </main>
           </div>
         )}

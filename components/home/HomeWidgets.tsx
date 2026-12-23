@@ -253,7 +253,7 @@ const ACTIONS: { href: string; label: HomeCopyKey; icon: React.ElementType; tone
 export function QuickActions() {
   const { t } = useT(messages)
   const { me, can } = usePermissions()
-  const mine = ACTIONS.filter(a => canOpenPath(a.href.split('?')[0], me?.member_permissions as PermissionMap | undefined) && (a.label !== 'qa_campaign' || can('campaigns', 'edit')))
+  const mine = ACTIONS.filter(a => canOpenPath(a.href.split('?')[0], me?.member_permissions as PermissionMap | undefined, me?.member_role) && (a.label !== 'qa_campaign' || can('campaigns', 'edit')))
   if (!mine.length) return null
   return (
     <Card padding="none" className="flex min-w-0 flex-col">

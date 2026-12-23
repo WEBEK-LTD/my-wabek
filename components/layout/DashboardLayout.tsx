@@ -150,10 +150,11 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
   /* ── Navigation state ─────────────────────────────────── */
   // Team members only see the sections the owner gave them (lib/team-permissions.ts).
   const memberPerms: PermissionMap | null = me?.sub_account_of ? ((me as { member_permissions?: PermissionMap | null }).member_permissions || null) : null
+  const memberRole = me?.member_role as string | null | undefined
   const sections = React.useMemo(() => !memberPerms ? DASHBOARD_SECTIONS : DASHBOARD_SECTIONS
-    .map(sec => ({ ...sec, items: sec.items.filter(it => it.external || canOpenPath(it.href, memberPerms)) }))
-    .filter(sec => sec.items.length > 0), [memberPerms])
-  const denied = !canOpenPath(router.pathname, memberPerms)
+    .map(sec => ({ ...sec, items: sec.items.filter(it => it.external || canOpenPath(it.href, memberPerms, memberRole)) }))
+    .filter(sec => sec.items.length > 0), [memberPerms, memberRole])
+  const denied = !canOpenPath(router.pathname, memberPerms, memberRole)
   const canCreateCampaign = !memberPerms || levelAllows(memberPerms.campaigns, 'edit')
   const { section: activeSection, item: activeItem } = findActive(DASHBOARD_SECTIONS, router.pathname)
   const ctx = { features, isWix }
@@ -197,7 +198,6 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
   }
 
   /* ── Account card ─────────────────────────────────────── */
-  const memberRole = me?.member_role as string | null | undefined
   const roleLabel = me?.role === 'admin'
     ? t('shell_role_platform_admin')
     : memberRole ? t(`shell_role_${memberRole}`, memberRole) : t('shell_role_owner')

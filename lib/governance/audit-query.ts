@@ -1,7 +1,8 @@
 // Audit trail listing / export filters (shared by the dashboard and v1 API).
 import { supabaseAdmin } from '../supabase'
+import { withDays } from './filter-days'
 
-export interface AuditFilter { entity_type?: string; action?: string; actor_id?: string; entity_id?: string; q?: string; from?: string; to?: string }
+export interface AuditFilter { entity_type?: string; action?: string; actor_id?: string; entity_id?: string; q?: string; from?: string; to?: string; since?: string; before?: string }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SAFE = /^[a-z_]{1,40}$/
@@ -18,6 +19,9 @@ export function parseAuditFilter(q: Record<string, unknown>): AuditFilter {
   return f
 }
 
+/** The filter of a request, its days in the account's time zone. */
+export const auditFilter = (ownerId: string, q: Record<string, unknown>) => withDays(ownerId, parseAuditFilter(q))
+
 export function auditQuery(ownerId: string, f: AuditFilter, select = '*', count = false) {
   let q = supabaseAdmin().from('audit_events').select(select, count ? { count: 'exact' } : undefined).eq('user_id', ownerId)
   if (f.entity_type) q = q.eq('entity_type', f.entity_type)
@@ -25,7 +29,7 @@ export function auditQuery(ownerId: string, f: AuditFilter, select = '*', count 
   if (f.actor_id) q = q.eq('actor_id', f.actor_id)
   if (f.entity_id) q = q.eq('entity_id', f.entity_id)
   if (f.q) q = q.or(`summary.ilike.%${f.q}%,actor_label.ilike.%${f.q}%`)
-  if (f.from) q = q.gte('created_at', `${f.from}T00:00:00Z`)
-  if (f.to) q = q.lte('created_at', `${f.to}T23:59:59.999Z`)
-  return q.order('created_at', { ascending: false })
+  if (f.since) q = q.gte('created_at', f.since)
+  if (f.before) q = q.lt('created_at', f.before)
+  return q
 }

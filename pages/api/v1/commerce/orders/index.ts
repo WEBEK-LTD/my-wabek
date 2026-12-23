@@ -14,6 +14,7 @@ import { refuseParams } from '@/lib/api-params'
 import { accountTz } from '@/lib/reports/server'
 import { addDays, startOfDayUtc } from '@/lib/reports/core/dates'
 import { phoneVariants } from '@/lib/wa-smart-send'
+import { auditNewOrder } from '@/lib/commerce/audit'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') return res.status(405).json({ error: 'Method not allowed' })
@@ -83,6 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       address: b.address && typeof b.address === 'object' ? b.address : null, deliveryFee: b.delivery_fee ?? null,
       source: 'api', priceListsAllowed: c.access.priceLists, canApprove: false, awaitAddress: b.ask_location === true,
     })
+    await auditNewOrder(req, { userId: c.userId, actualUserId: access.memberId || undefined, email: '' }, r.order)
     const hold = approvalHold(r.order)
     if (hold) r.warnings.push(hold)
     else if (b.send_summary === true) await sendOrderSummary(c.userId, r.order.id)

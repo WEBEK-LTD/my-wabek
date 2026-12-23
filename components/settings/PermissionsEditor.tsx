@@ -27,7 +27,7 @@ function matchPreset(areas: PermissionMap): PermPreset {
   return 'custom'
 }
 
-export type NumberOption = { id: string; display_name?: string | null; phone_number?: string | null }
+export type NumberOption = { id: string; display_name?: string | null; phone_number?: string | null; connected?: boolean }
 type T = (key: string, vars?: Record<string, unknown>) => string
 
 /** The numbers a member may use. `value`: null = all numbers, [] = none. */
@@ -50,8 +50,10 @@ export function NumberPicker({ t, numbers, value, onAll, onToggle, className }: 
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)} role="group" aria-label={t('permNumbers')}>
       {pill('all', !value, () => { if (value) onAll() }, t('allNumbers'))}
-      {numbers.map(n => pill(n.id, !!value?.includes(n.id), () => onToggle(n.id),
-        n.display_name || (n.phone_number === 'pending' ? t('pendingNumber') : <span dir="ltr">{n.phone_number}</span>)))}
+      {numbers.map(n => pill(n.id, !!value?.includes(n.id), () => onToggle(n.id), <>
+        {n.display_name ? <bdi>{n.display_name}</bdi> : n.phone_number === 'pending' ? t('pendingNumber') : <span dir="ltr">{n.phone_number}</span>}
+        {n.connected === false && <span className="font-normal opacity-80">· {t('notConnected')}</span>}
+      </>))}
       {value?.length === 0 && <Badge tone="warning">{t('noNumbers')}</Badge>}
     </div>
   )

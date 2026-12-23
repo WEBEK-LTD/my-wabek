@@ -3,6 +3,7 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    perm_full: 'Full access',
     perm_send: 'Sending',
     perm_contacts: 'Contacts',
     perm_otp: 'Verification codes',
@@ -96,6 +97,7 @@ export default defineMessages({
     defaultDisabledNote: 'The default key is disabled. Requests using it are refused.',
   },
   ar: {
+    perm_full: 'وصول كامل',
     perm_send: 'الإرسال',
     perm_contacts: 'جهات الاتصال',
     perm_otp: 'رموز التحقق',
@@ -188,6 +190,7 @@ export default defineMessages({
     defaultDisabledNote: 'المفتاح الافتراضي معطّل، وتُرفض الطلبات التي تستخدمه.',
   },
   fr: {
+    perm_full: 'Accès complet',
     perm_send: 'Envoi',
     perm_contacts: 'Contacts',
     perm_otp: 'Codes de vérification',
@@ -280,6 +283,7 @@ export default defineMessages({
     defaultDisabledNote: 'La clé par défaut est désactivée. Les requêtes qui l’utilisent sont refusées.',
   },
   tr: {
+    perm_full: 'Tam erişim',
     perm_send: 'Gönderme',
     perm_contacts: 'Kişiler',
     perm_otp: 'Doğrulama kodları',

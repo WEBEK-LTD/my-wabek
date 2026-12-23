@@ -144,7 +144,7 @@ function PlanModal({ open, onClose, plan, members, products }: { open: boolean; 
               <p className="-mt-1 text-xs text-muted">{t('p_products_hint')}</p>
               {f.products.map((p, i) => (
                 <div key={i} className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[1fr_150px_110px_auto]">
-                  <Field label={t('p_product')} srOnlyLabel={i > 0} error={missing(p.name)}>
+                  <Field label={t('p_product')} srOnlyLabel={i > 0} error={missing(p.name) && t('err_product')}>
                     {products.length ? (
                       <Select value={p.product_id || ''} placeholder={t('p_product')} onChange={e => { const pr = products.find(x => x.id === e.target.value); setF(s => ({ ...s, products: s.products.map((y, j) => (j === i ? { ...y, product_id: pr?.id || null, name: pr?.name || '' } : y)) })) }}
                         options={products.map(x => ({ value: x.id, label: x.name }))} />

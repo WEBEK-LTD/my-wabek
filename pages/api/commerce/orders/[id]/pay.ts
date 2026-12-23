@@ -7,6 +7,9 @@ import { createPayment, recordReceivedPayment } from '@/lib/commerce/payments'
 import { isPaymentProvider } from '@/lib/commerce/constants'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
 import { outOfScope } from '@/lib/governance/scope'
+import { auditOrderChange } from '@/lib/commerce/audit'
+import { getOrder } from '@/lib/commerce/orders'
+import { supabaseAdmin } from '@/lib/supabase'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['POST'])) return
@@ -19,10 +22,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const amount = b.amount === undefined || b.amount === '' ? null : Number(b.amount)
   if (b.received === true) {
     try {
+      const before = (await getOrder(supabaseAdmin(), c.ownerId, id))?.order
       const r = await recordReceivedPayment(c.ownerId, {
         orderId: id, method: String(b.method || ''), amount, installmentId: isUuid(b.installment_id) ? b.installment_id : null,
         key: typeof b.key === 'string' && b.key ? b.key : null, actorId: c.actorId,
       })
+      if (before) await auditOrderChange(req, c.user, before, r.order)
       return res.status(200).json({ order: r.order })
     } catch (e) { return sendError(res, e, 'record payment') }
   }

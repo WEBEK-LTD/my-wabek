@@ -103,10 +103,11 @@ export function apiKeyIsFullScope(auth: Pick<ApiKeyAuth, 'via' | 'permissions'>)
  * client: deactivates the API keys they created on the owner's account and
  * removes the Wix store links they made (needs migration 048's
  * api_keys.created_by / wix_user_links.linked_by; before it, nothing can be
- * attributed and nothing is changed). Never throws.
+ * attributed and nothing is changed). Never throws: `ok` is false when a step
+ * failed and a key may still work.
  */
-export async function revokeMemberCreatedKeys(ownerId: string, memberId: string): Promise<{ keys: number; wixLinks: number }> {
-  const out = { keys: 0, wixLinks: 0 }
+export async function revokeMemberCreatedKeys(ownerId: string, memberId: string): Promise<{ ok: boolean; keys: number; wixLinks: number }> {
+  const out = { ok: true, keys: 0, wixLinks: 0 }
   if (!ownerId || !memberId || ownerId === memberId) return out
   const db = supabaseAdmin()
   try {
@@ -116,7 +117,7 @@ export async function revokeMemberCreatedKeys(ownerId: string, memberId: string)
       .select('id')
     if (error) {
       if (isMissingDbObject(error)) warnMissingOnce('api_keys.created_by (048)', error)
-      else console.error('[api-key] revoking member keys failed:', error.message)
+      else { out.ok = false; console.error('[api-key] revoking member keys failed:', error.message) }
     } else {
       out.keys = data?.length || 0
     }
@@ -125,15 +126,17 @@ export async function revokeMemberCreatedKeys(ownerId: string, memberId: string)
       .delete().eq('user_id', ownerId).eq('linked_by', memberId).select('id')
     if (lErr) {
       if (isMissingDbObject(lErr)) warnMissingOnce('wix_user_links.linked_by (048)', lErr)
-      else console.error('[api-key] removing member Wix links failed:', lErr.message)
+      else { out.ok = false; console.error('[api-key] removing member Wix links failed:', lErr.message) }
     } else {
       out.wixLinks = links?.length || 0
     }
     if (keyIds.length) {
-      const { data: keyLinks } = await db.from('wix_user_links').delete().eq('user_id', ownerId).in('api_key_id', keyIds).select('id')
+      const { data: keyLinks, error: kErr } = await db.from('wix_user_links').delete().eq('user_id', ownerId).in('api_key_id', keyIds).select('id')
+      if (kErr) { out.ok = false; console.error('[api-key] removing Wix links of keys failed:', kErr.message) }
       out.wixLinks += keyLinks?.length || 0
     }
   } catch (e) {
+    out.ok = false
     console.error('[api-key] revokeMemberCreatedKeys error:', (e as Error).message)
   }
   return out

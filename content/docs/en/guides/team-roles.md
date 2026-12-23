@@ -17,7 +17,13 @@ Team members work inside your own account: they see its data and use its numbers
 3. Click send. The member receives an invitation email, and you also see the invite link to copy and send manually if needed.
 4. The member opens the link and sets a password; their status becomes **active**.
 
-> **Note:** Invite links are valid for **7 days**. After that, invite the member again.
+If the email could not be sent, the page says so: copy the link and send it yourself. The invited person counts as a seat of your plan until the invitation is accepted, cancelled or expires.
+
+**The person already has a WABEK account.** They sign in with it and open the link. If that account has its own numbers, contacts or paid plan, they are asked to confirm: from then on signing in opens your account, and their own can only be opened again after they leave the team. To use both, invite another email address.
+
+**The person is on your team but suspended.** Reactivate them instead of inviting them again. This needs a free seat.
+
+> **Note:** Invite links are valid for **7 days**. After that the member shows **Invitation expired** and no longer takes a seat; invite them again.
 
 ## Roles
 
@@ -52,8 +58,14 @@ These actions are available only to the account owner, whatever the member's rol
 
 - Seeing, replacing or disabling the default API key.
 - Setting up single sign-on: the identity provider, client ID, secret and domains.
-- Managing sub-accounts.
+- Billing and the team itself: inviting, changing and removing members.
+- Managing sub-accounts and client workspaces.
+- White label.
 - Reseller program and payout settings.
+
+Login security, backups and record access are open to the owner and team admins only.
+
+Sections added to WABEK later follow the member's template (developer, marketing, support, viewer). Sections with money, keys, exports or private data stay closed until you open them. A member whose levels differ from the template shows **Custom**.
 
 ## Restricting access to numbers
 
@@ -87,7 +99,7 @@ Reviews are written in the language you use WABEK in. The suggested reply is in 
 
 **Suspend member** signs the member out immediately. Until you reactivate them they cannot sign in, their phone gets no notifications, and the API keys they created do not work. The confirmation tells you how many keys that is.
 
-To remove a member, delete them from the list. They lose access to your account immediately, and the API keys they created are revoked.
+To remove a member, delete them from the list. They lose access to your account immediately, and the API keys they created are revoked. If something could not be removed, the page says so and the member stays in the list: remove them again.
 
 - **Settings:** WABEK takes them out of lead assignment, routing rules, escalations, the AI agent's hand-off, branches and record-access teams.
 - **Their work:** deals, tasks, tickets and customers stay in the former member's name until you give them to someone else. You can edit them at any time. With **Hand over open work when someone leaves the team** on (CRM → Assignment & alerts), open conversations and deals move to the next person by themselves.

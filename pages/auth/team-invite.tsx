@@ -19,6 +19,7 @@ const ROLE_KEYS: Record<string, AuthCopyKey> = { admin: 'role_admin', agent: 'ro
 function describeAcceptError(e: any): { key: AuthCopyKey; raw?: string } {
   const msg = String(e?.response?.data?.error || '')
   if (!e?.response) return { key: 'err_network' }
+  if (e?.response?.data?.code === 'team_full') return { key: 'ti_team_full' }
   if (/another team/i.test(msg)) return { key: 'ti_other_team' }
   if (/own team/i.test(msg)) return { key: 'ti_own_team' }
   if (/admin accounts/i.test(msg)) return { key: 'ti_admin' }
@@ -40,6 +41,8 @@ export default function TeamInvitePage() {
   const [errors, setErrors] = useState<{ password?: AuthCopyKey; confirm?: AuthCopyKey }>({})
   const [acceptError, setAcceptError] = useState<{ key: AuthCopyKey; raw?: string } | null>(null)
   const [loading, setLoading] = useState(false)
+  /** What the person has in an account of their own, until they agree to leave it aside. */
+  const [own, setOwn] = useState<{ numbers: number; contacts: number; plan: string | null } | null>(null)
 
   // The session lives in the HttpOnly cookie: load the profile if it isn't cached.
   useEffect(() => { if (!me) fetchMe().catch(() => {}) }, [])
@@ -67,7 +70,7 @@ export default function TeamInvitePage() {
     setLoading(true)
     setAcceptError(null)
     try {
-      const { data } = await axios.post('/api/team/invite/accept', loggedInAsInvitee ? { token } : { token, password: form.password })
+      const { data } = await axios.post('/api/team/invite/accept', loggedInAsInvitee ? { token, ...(own ? { leave_own_account: true } : {}) } : { token, password: form.password })
       setUser(data.user)
       // In-memory only; the HttpOnly cookie is the session.
       if (data.token) setToken(data.token)
@@ -81,6 +84,7 @@ export default function TeamInvitePage() {
         router.push(`/auth/login?redirect=${encodeURIComponent(router.asPath)}`)
         return
       }
+      if (e?.response?.data?.code === 'own_account') { setOwn(e.response.data.own); return }
       setAcceptError(describeAcceptError(e))
     } finally { setLoading(false) }
   }
@@ -154,10 +158,20 @@ export default function TeamInvitePage() {
               </>
             )}
 
+            {own && (
+              <AuthAlert tone="info">
+                <span className="block font-semibold">{t('ti_own_t')}</span>
+                <span className="mt-1 block">{t('ti_own_has', { list: [
+                  own.numbers > 0 && t('ti_own_numbers', { n: own.numbers }), own.contacts > 0 && t('ti_own_contacts', { n: own.contacts }), own.plan && t('ti_own_plan', { plan: '\u2068' + own.plan + '\u2069' }),
+                ].filter(Boolean).join(t('ti_list_sep')) })}</span>
+                <span className="mt-1 block">{t('ti_own_d')}</span>
+              </AuthAlert>
+            )}
+
             {acceptError && <AuthAlert tone="danger">{(lang === 'en' && acceptError.raw) || t(acceptError.key)}</AuthAlert>}
 
             <Button type="submit" size="lg" fullWidth loading={loading} icon={CheckBadgeIcon} disabled={!loggedInAsInvitee && !form.password}>
-              {loading ? t('ti_joining') : t('ti_accept')}
+              {loading ? t('ti_joining') : t(own ? 'ti_own_accept' : 'ti_accept')}
             </Button>
           </form>
 

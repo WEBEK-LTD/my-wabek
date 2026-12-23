@@ -4,7 +4,7 @@
 export const AUDIT_ENTITY_TYPES = [
   'deal', 'pipeline', 'contact', 'task', 'ticket', 'order', 'appointment',
   'settings', 'team', 'permissions', 'api_key', 'export', 'privacy', 'consent',
-  'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation',
+  'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation', 'portal', 'marketplace_app',
 ] as const
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number]
 
@@ -80,11 +80,12 @@ function csvCell(v: unknown): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
-/** CSV text (UTF-8 BOM for Excel) of rows in the given column order. */
-export function toCsv(rows: Record<string, unknown>[], columns: readonly string[]): string {
-  const lines = [columns.join(',')]
+/** CSV text (UTF-8 BOM for Excel) of rows in the given column order; `header: false` = only the lines, to add to a file. */
+export function toCsv(rows: Record<string, unknown>[], columns: readonly string[], opts: { header?: boolean } = {}): string {
+  const header = opts.header !== false
+  const lines = header ? [columns.join(',')] : []
   for (const r of rows) lines.push(columns.map(c => csvCell(r[c])).join(','))
-  return '﻿' + lines.join('\r\n') + '\r\n'
+  return (header ? '﻿' : '') + lines.join('\r\n') + '\r\n'
 }
 
 export const AUDIT_CSV_COLUMNS = ['created_at', 'actor_label', 'actor_id', 'via', 'action', 'entity_type', 'entity_id', 'summary', 'before', 'after', 'ip_address'] as const

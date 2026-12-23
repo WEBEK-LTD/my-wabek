@@ -9,6 +9,7 @@ import { openInstallments, toNumber } from '@/lib/commerce/money'
 import { approvalHold, nextStatuses } from '@/lib/commerce/status'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
 import { outOfScope } from '@/lib/governance/scope'
+import { auditOrderChange } from '@/lib/commerce/audit'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'PATCH'])) return
@@ -20,6 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   try {
     if (req.method === 'PATCH') {
+      const before = (await getOrder(db, c.ownerId, id))?.order
       const b = body(req)
       if (b.approval === 'approve' || b.approval === 'reject') {
         // Not a plan check: an order must not stay on hold for good after a downgrade.
@@ -38,6 +40,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const { error } = await db.from('commerce_orders').update({ notes: String(b.notes || '').slice(0, 2000) || null, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', c.ownerId)
         if (error) throw error
       }
+      const after = (await getOrder(db, c.ownerId, id))?.order
+      if (before && after) await auditOrderChange(req, c.user, before, after)
     }
     const found = await getOrder(db, c.ownerId, id)
     if (!found) return res.status(404).json({ error: 'Order not found' })

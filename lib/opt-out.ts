@@ -39,7 +39,7 @@ export async function onSubscriptionChanged(p: {
   phone: string
   contactId?: string | null
   optedOut: boolean
-  source: 'keyword' | 'api' | 'dashboard'
+  source: 'keyword' | 'api' | 'dashboard' | 'portal'
   instanceId?: string | null
   /** Where the keyword arrived (default WhatsApp); the other channels also pass their channel account. */
   channel?: 'whatsapp' | 'sms' | 'instagram' | 'messenger' | 'telegram' | 'email'

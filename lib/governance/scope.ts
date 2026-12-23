@@ -19,7 +19,7 @@
 import { supabaseAdmin } from '../supabase'
 import type { JWTPayload } from '../auth'
 import type { ApiKeyAuth } from '../api-key-auth'
-import { effectivePermissions, levelAllows } from '../team-permissions'
+import { agencyPermissions, effectivePermissions, levelAllows } from '../team-permissions'
 import { applyBranch, branchScope } from '../crm-branches/scope'
 import { getAllowedInstances } from '../inbox-access'
 import { isMissingDbObject } from '../db-compat'
@@ -28,6 +28,7 @@ import {
   ALL_SCOPE, SCOPE_COLUMNS, isScopeLevel, resolveScope, rowInScope, scopeOrFilter,
   type AudienceLimit, type RecordScope, type ScopedEntity, type ScopeLevel,
 } from './scope-logic'
+import { workspaceAccess } from './guard'
 
 export { ALL_SCOPE, SCOPE_COLUMNS, applyScope, rowInScope, scopeOrFilter } from './scope-logic'
 export type { AudienceLimit, RecordScope, ScopedEntity } from './scope-logic'
@@ -88,6 +89,11 @@ async function personById(ownerId: string, id: string): Promise<Person> {
     .eq('owner_id', ownerId).eq('user_id', id).eq('status', 'active').limit(1)
   if (error) throw new Error(`Record access could not be checked: ${error.message}`)
   const m = data?.[0] as { role?: string; permissions?: unknown } | undefined
+  if (!m) {
+    // Not on the team: an agency the client lets into the account keeps the role it was given.
+    const link = await workspaceAccess(id, ownerId)
+    if (link) return { userId: ownerId, actualUserId: id, memberRole: link.role, memberPermissions: agencyPermissions(link.role, link.permissions) }
+  }
   const role = m?.role === 'admin' || m?.role === 'agent' ? m.role : 'viewer'
   return { userId: ownerId, actualUserId: id, memberRole: role, memberPermissions: effectivePermissions(role, m?.permissions) }
 }

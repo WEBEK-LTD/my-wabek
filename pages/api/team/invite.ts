@@ -1,15 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { authRateLimitAsync } from '@/lib/middleware'
-
-const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
-
-function inviteExpired(invite: { invite_expires_at?: string | null; invited_at?: string | null; created_at?: string | null }): boolean {
-  const explicit = invite.invite_expires_at ? new Date(invite.invite_expires_at).getTime() : null
-  const issued = new Date(invite.invited_at || invite.created_at || 0).getTime()
-  const expiresAt = explicit ?? issued + INVITE_TTL_MS
-  return !Number.isFinite(expiresAt) || expiresAt < Date.now()
-}
+import { inviteExpired } from '@/lib/team-seats'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
@@ -20,9 +12,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const db = supabaseAdmin()
-  const { data: invite } = await db.from('team_members')
+  const { data: invite, error } = await db.from('team_members')
     .select('*, owner:owner_id(name)')
     .eq('invite_token', token).eq('status', 'pending').maybeSingle()
+  if (error) return res.status(500).json({ error: 'Could not load the invitation', code: 'server_error' })
   if (!invite || inviteExpired(invite)) return res.status(404).json({ error: 'Invalid or expired invitation' })
 
   return res.status(200).json({
