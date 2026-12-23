@@ -1,5 +1,5 @@
 // CRM → Warranties & maintenance (#80).
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useQuery } from 'react-query'
 import axios from 'axios'
@@ -31,7 +31,8 @@ export default function WarrantiesPage() {
   const setTab = (id: string) => router.replace({ query: { ...router.query, tab: id } }, undefined, { shallow: true })
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
-  const [pageSignal, setPageSignal] = useState(0)
+  const [newPage, setNewPage] = useState(false)
+  const newPageSeen = useCallback(() => setNewPage(false), [])
 
   const ws = useQuery<WarrantiesResponse>('crm-warranties', () => axios.get('/api/crm/warranties').then(r => r.data), { retry: false })
   const ms = useQuery<{ plans: MaintenancePlan[]; today: string }>('crm-maintenance', () => axios.get('/api/crm/warranties/maintenance').then(r => r.data),
@@ -59,7 +60,7 @@ export default function WarrantiesPage() {
   const action = !canEdit ? null
     : tab === 'warranties' ? <Button icon={PlusIcon} onClick={wEd.openNew}>{t('new_warranty')}</Button>
     : tab === 'maintenance' ? <Button icon={PlusIcon} onClick={mEd.openNew}>{t('new_plan')}</Button>
-    : <Button icon={PlusIcon} onClick={() => setPageSignal(n => n + 1)}>{t('new_page')}</Button>
+    : <Button icon={PlusIcon} onClick={() => setNewPage(true)}>{t('new_page')}</Button>
 
   return (
     <DashboardLayout title={t('page_title')}>
@@ -83,7 +84,7 @@ export default function WarrantiesPage() {
         )}
 
         {tab === 'pages' ? (
-          <QrPagesTab canEdit={canEdit} createSignal={pageSignal} />
+          <QrPagesTab canEdit={canEdit} create={newPage} onCreateSeen={newPageSeen} />
         ) : ws.isError ? (
           <Card><CrmErrorState error={ws.error} onRetry={() => ws.refetch()} /></Card>
         ) : tab === 'warranties' ? (
@@ -93,7 +94,7 @@ export default function WarrantiesPage() {
             <EmptyState variant="card" icon={ShieldCheckIcon} title={t('empty_title')} description={t('empty_desc')}
               action={canEdit ? <>
                 <Button icon={PlusIcon} onClick={wEd.openNew}>{t('new_warranty')}</Button>
-                <Button variant="secondary" icon={QrCodeIcon} onClick={() => { setTab('pages'); setPageSignal(n => n + 1) }}>{t('new_page')}</Button>
+                <Button variant="secondary" icon={QrCodeIcon} onClick={() => { setTab('pages'); setNewPage(true) }}>{t('new_page')}</Button>
               </> : undefined} />
           ) : (
             <Card padding="none">

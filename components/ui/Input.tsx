@@ -6,8 +6,18 @@ import { useFieldControlProps } from './Field'
 
 type ControlSize = 'sm' | 'md' | 'lg'
 
+/**
+ * Width, margin and flex/grid classes from outside belong on the outermost element of a field, the rest on the control.
+ * Tailwind prints `w-full` after `w-28`, so a given width has to replace it instead of standing next to it.
+ */
+const OUTER = /^(?:[\w-]+:)*-?(?:m[trblxyse]?-|(?:min-|max-)?w-|flex-|grow|shrink|basis-|self-|justify-self-|col-|row-|order-|hidden$|block$)/
+function splitClasses(className?: string) {
+  const all = (className || '').split(/\s+/).filter(Boolean).map(c => (c === 'w-auto' ? 'w-fit' : c))
+  return { outer: all.filter(c => OUTER.test(c)).join(' '), inner: all.filter(c => !OUTER.test(c)).join(' ') }
+}
+
 const controlBase =
-  'block w-full rounded-field border bg-surface text-ink outline-none transition-[border-color,box-shadow] duration-150 ' +
+  'block rounded-field border bg-surface text-ink outline-none transition-[border-color,box-shadow] duration-150 ' +
   'placeholder:text-muted/80 hover:border-muted/50 ' +
   'focus:border-brand-teal focus:shadow-ring ' +
   'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted read-only:bg-surface-2'
@@ -46,23 +56,27 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const { isInvalid, controlProps } = useFieldControlProps(props)
   const hasStart = !!Icon || startAdornment !== undefined
   const hasEnd = endAdornment !== undefined
+  const { outer, inner } = splitClasses(className)
+  const alone = !hasStart && !hasEnd
   const input = (
     <input
       ref={ref}
       className={cn(
         controlBase,
+        !(alone && /(^| )w-/.test(outer)) && 'w-full',
         isInvalid ? badBorder : okBorder,
         inputSizes[size],
         hasStart && (Icon && startAdornment ? 'ps-[4.5rem]' : 'ps-10'),
         hasEnd && 'pe-12',
-        className,
+        inner,
+        alone && outer,
       )}
       {...controlProps}
     />
   )
-  if (!hasStart && !hasEnd) return input
+  if (alone) return input
   return (
-    <div className={cn('relative', wrapperClassName)}>
+    <div className={cn('relative', outer, wrapperClassName)}>
       {hasStart && (
         <span className="pointer-events-none absolute inset-y-0 start-0 flex items-center gap-1.5 ps-3.5 text-muted">
           {Icon && <Icon className="h-[18px] w-[18px]" aria-hidden="true" />}
@@ -86,12 +100,13 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea({ className, showCount, rows = 4, ...props }, ref) {
   const { isInvalid, controlProps } = useFieldControlProps(props)
   const len = typeof controlProps.value === 'string' ? controlProps.value.length : undefined
+  const { outer, inner } = splitClasses(className)
   return (
-    <div className="relative">
+    <div className={cn('relative', outer)}>
       <textarea
         ref={ref}
         rows={rows}
-        className={cn(controlBase, isInvalid ? badBorder : okBorder, 'min-h-[88px] resize-y px-3.5 py-3 text-sm leading-relaxed', className)}
+        className={cn(controlBase, 'w-full', isInvalid ? badBorder : okBorder, 'min-h-[88px] resize-y px-3.5 py-3 text-sm leading-relaxed', inner)}
         {...controlProps}
       />
       {showCount && props.maxLength && len !== undefined && (
@@ -125,11 +140,12 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
  */
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({ size = 'md', options, placeholder, className, children, ...props }, ref) {
   const { isInvalid, controlProps } = useFieldControlProps(props)
+  const { outer, inner } = splitClasses(className)
   return (
-    <div className="relative">
+    <div className={cn('relative', outer)}>
       <select
         ref={ref}
-        className={cn(controlBase, isInvalid ? badBorder : okBorder, inputSizes[size], 'cursor-pointer appearance-none pe-10', className)}
+        className={cn(controlBase, 'w-full', isInvalid ? badBorder : okBorder, inputSizes[size], 'cursor-pointer appearance-none pe-10', inner)}
         {...controlProps}
       >
         {placeholder && <option value="" disabled>{placeholder}</option>}

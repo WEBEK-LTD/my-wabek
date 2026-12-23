@@ -5,6 +5,7 @@ import {
   ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, KeyIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, Input, cn } from '@/components/ui'
+import { useDialogLayer } from '@/hooks/useDialogLayer'
 import { useAdminT } from './i18n'
 import messages from '@/locales/admin/shared'
 
@@ -256,9 +257,10 @@ export interface DrawerProps {
 export function Drawer({ open, onClose, title, description, footer, children, width = 'md' }: DrawerProps) {
   const { t, dir } = useAdminT(messages)
   const fromX = dir === 'rtl' ? '-translate-x-full' : 'translate-x-full'
+  const layer = useDialogLayer(open)
   return (
     <Transition show={open} as={Fragment}>
-      <Dialog as="div" className="relative z-modal" onClose={onClose} dir={dir}>
+      <Dialog as="div" {...layer} className="relative z-modal" onClose={onClose} dir={dir}>
         <Transition.Child as={Fragment} enter="ease-out duration-200" enterFrom="opacity-0" enterTo="opacity-100" leave="ease-in duration-150" leaveFrom="opacity-100" leaveTo="opacity-0">
           <div className="fixed inset-0 bg-overlay/55 backdrop-blur-[3px]" aria-hidden="true" />
         </Transition.Child>

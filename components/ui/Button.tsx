@@ -101,9 +101,11 @@ export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonPr
   if ('href' in rest && rest.href !== undefined) {
     const { href, external, disabled, ...anchorProps } = rest as { href: string; external?: boolean; disabled?: boolean } & React.AnchorHTMLAttributes<HTMLAnchorElement>
     const isDisabled = disabled || loading
-    if (external || /^https?:\/\//.test(href)) {
+    const newTab = (external || /^https?:\/\//.test(href)) && !/^(mailto|tel):/.test(href)
+    // Next's Link is for pages of the app: it rewrites "//" inside a data: address, which broke downloaded pictures.
+    if (newTab || anchorProps.download !== undefined || /^(data|blob|mailto|tel):/.test(href)) {
       return (
-        <a ref={ref as React.Ref<HTMLAnchorElement>} href={href} target="_blank" rel="noopener noreferrer" className={classes} aria-disabled={isDisabled || undefined} {...anchorProps}>
+        <a ref={ref as React.Ref<HTMLAnchorElement>} href={href} {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className={classes} aria-disabled={isDisabled || undefined} {...anchorProps}>
           {content}
         </a>
       )

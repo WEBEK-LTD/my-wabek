@@ -1,5 +1,5 @@
 // Warranties → QR registration pages: create pages, show / download / print their QR codes.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -76,14 +76,16 @@ function QrCard({ page, url, canEdit, onEdit, onDelete }: { page: RegPage; url: 
   )
 }
 
-export default function QrPagesTab({ canEdit, createSignal }: { canEdit: boolean; createSignal: number }) {
+export default function QrPagesTab({ canEdit, create, onCreateSeen }: { canEdit: boolean; /** The page's "New QR page" button was pressed. */ create: boolean; onCreateSeen: () => void }) {
   const { t } = useT(messages)
   const qc = useQueryClient()
   const [editing, setEditing] = useState<RegPage | 'new' | null>(null)
   const [deleting, setDeleting] = useState<RegPage | null>(null)
   const [slugError, setSlugError] = useState<string | null>(null)
-  const [lastSignal, setLastSignal] = useState(createSignal)
-  if (createSignal !== lastSignal) { setLastSignal(createSignal); setEditing('new'); setSlugError(null) }
+  useEffect(() => {
+    if (!create) return
+    setEditing('new'); setSlugError(null); onCreateSeen()
+  }, [create, onCreateSeen])
 
   const { data, isLoading, isError, error, refetch } = useQuery<{ pages: RegPage[]; base_url: string }>('crm-wpages',
     () => axios.get('/api/crm/warranties/pages').then(r => r.data), { retry: false })

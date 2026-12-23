@@ -186,7 +186,7 @@ export default function CsatPage() {
                     <CardHeader className="px-5 pt-5 sm:px-6" icon={StarIcon} title={t('distribution')} />
                     <ul className="flex flex-col gap-1.5 px-5 py-4 sm:px-6">
                       {dist.map(r => (
-                        <li key={r.s} className="grid grid-cols-[52px_minmax(0,1fr)_40px] items-center gap-3 text-xs">
+                        <li key={r.s} className={cn('grid items-center gap-3 text-xs', kind === 'csat' ? 'grid-cols-[88px_minmax(0,1fr)_40px]' : 'grid-cols-[20px_minmax(0,1fr)_40px]')}>
                           <span className="text-muted tabular">{kind === 'csat' ? '⭐'.repeat(r.s) : r.s}</span>
                           <span className="h-2.5 overflow-hidden rounded-full bg-surface-3">
                             <span className={cn('block h-full rounded-full', scoreTone(kind, r.s) === 'success' ? 'bg-success' : scoreTone(kind, r.s) === 'danger' ? 'bg-danger' : 'bg-warning')} style={{ width: `${r.w}%` }} />

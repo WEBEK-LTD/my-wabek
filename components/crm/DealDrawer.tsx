@@ -15,6 +15,7 @@ import common from '@/locales/dashboard/common-a'
 import { COMMON_CURRENCIES, effectiveProbability, parseMoney } from '@/lib/crm/logic'
 import { DEAL_SOURCES, type CrmContactRef, type CrmDeal, type CrmDealActivity, type CrmPersonRef } from '@/lib/crm/types'
 import { useDeal, crmKeys, type PipelineWithStages } from './hooks'
+import { useDialogLayer } from '@/hooks/useDialogLayer'
 import { ContactPicker } from './ContactPicker'
 import { LostReasonModal } from './LostReasonModal'
 import { useMoney, dateOnly } from './format'
@@ -51,6 +52,7 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
   const [form, setForm] = useState<Form | null>(null)
   const [lostOpen, setLostOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const layer = useDialogLayer(!!dealId)
   const [note, setNote] = useState('')
 
   useEffect(() => { if (deal) setForm(toForm(deal)) }, [deal?.id, deal?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,7 +83,7 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
     onError: (e: unknown) => void toast.error(errText(e, t('save_failed'))),
   })
   const remove = useMutation(() => axios.delete(`/api/crm/deals/${dealId}`), {
-    onSuccess: () => { setConfirmDelete(false); onClose(); qc.invalidateQueries(['crm']); toast.success(t('deleted')) },
+    onSuccess: () => { setConfirmDelete(false); onClose(); qc.invalidateQueries(['crm'], { predicate: q => q.queryKey[2] !== dealId }); toast.success(t('deleted')) },
     onError: (e: unknown) => void toast.error(errText(e, t('delete_failed'))),
   })
   const addNote = useMutation((body: string) => axios.post(`/api/crm/deals/${dealId}/notes`, { body }), {
@@ -109,7 +111,7 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
   return (
     <>
       <Transition show={!!dealId} as={Fragment}>
-        <Dialog as="div" className="relative z-modal" onClose={() => { if (!lostOpen && !confirmDelete) onClose() }} dir={dir}>
+        <Dialog as="div" {...layer} className="relative z-modal" onClose={onClose} dir={dir}>
           <Transition.Child as={Fragment} enter="ease-out duration-200" enterFrom="opacity-0" enterTo="opacity-100" leave="ease-in duration-150" leaveFrom="opacity-100" leaveTo="opacity-0">
             <div className="fixed inset-0 bg-overlay/45 backdrop-blur-[2px]" aria-hidden="true" />
           </Transition.Child>

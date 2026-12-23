@@ -28,7 +28,7 @@ export function PlanUsage({ used, limit, className }: { used: number; limit: num
   const { t, fmtNumber } = useT(common)
   if (limit < 0) return <p className={cn('text-xs text-muted', className)}>{t('plan_usage_unlimited', { used: fmtNumber(used) })}</p>
   return (
-    <div className={cn('flex min-w-[200px] flex-col gap-1.5', className)}>
+    <div className={cn('flex min-w-[min(200px,100%)] flex-col gap-1.5', className)}>
       <ProgressBar size="xs" value={used} max={Math.max(1, limit)} tone={used >= limit ? 'danger' : 'gradient'} aria-label={t('plan_usage', { used: fmtNumber(used), limit: fmtNumber(limit) })} />
       <p className="text-xs text-muted">{t('plan_usage', { used: fmtNumber(used), limit: fmtNumber(limit) })}</p>
     </div>

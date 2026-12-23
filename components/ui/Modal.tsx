@@ -4,6 +4,7 @@ import { ExclamationTriangleIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { cn } from './utils'
 import { Button } from './Button'
 import { useTranslation } from '@/hooks/useTranslation'
+import { useDialogLayer } from '@/hooks/useDialogLayer'
 import { useT } from '@/lib/i18n-local'
 import uiMessages from '@/locales/ui'
 
@@ -39,9 +40,10 @@ const widths = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl', xl: '
  */
 export function Modal({ open, onClose, title, description, icon: Icon, size = 'md', footer, hideClose, initialFocus, sheetOnMobile = true, className, children }: ModalProps) {
   const { t, dir } = useTranslation()
+  const layer = useDialogLayer(open)
   return (
     <Transition appear show={open} as={Fragment}>
-      <Dialog as="div" className="relative z-modal" onClose={onClose} initialFocus={initialFocus} dir={dir}>
+      <Dialog as="div" {...layer} className="relative z-modal" onClose={onClose} initialFocus={initialFocus} dir={dir}>
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-200" enterFrom="opacity-0" enterTo="opacity-100"
