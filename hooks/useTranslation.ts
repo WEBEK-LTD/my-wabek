@@ -2,7 +2,7 @@
 import { useContext, useEffect, useReducer, useRef, useState } from 'react'
 import { useAuthStore } from '@/lib/store'
 import { SsrLangContext } from '@/lib/i18n-ssr'
-import { translations, Language, TranslationKey, LANGUAGES, getStoredLang, DEFAULT_LANG, isLangLoaded, loadLang, onLangLoaded } from '@/lib/i18n'
+import { translations, type Language, type TranslationKey, LANGUAGES, getStoredLang, DEFAULT_LANG, isLangLoaded, loadLang, onLangLoaded } from '@/lib/i18n'
 
 const SUPPORTED = LANGUAGES.map(l => l.code)
 

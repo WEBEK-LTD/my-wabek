@@ -3,7 +3,7 @@
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { startFakeDb, type FakeDb, type Row } from './fake-postgrest'
+import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest'
 
 const OWNER = randomUUID(), C = randomUUID(), PHONE = '966501234567'
 const tables: Record<string, Row[]> = {

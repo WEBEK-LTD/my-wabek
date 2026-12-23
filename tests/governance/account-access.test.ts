@@ -192,4 +192,3 @@ test('single sign-on: only the owner in person sets the identity provider, and h
   assert.equal(tables.governance_settings[0].sso_enabled, true)
   assert.equal(mails.length, 1)
 })
-
