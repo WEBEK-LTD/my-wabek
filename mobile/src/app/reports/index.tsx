@@ -21,8 +21,9 @@ interface Report {
   series: { bucket: string; value: number; won: number; created: number }[]
   pipeline: { open_count: number; open_value: number; weighted_value: number; by_stage: { stage_id: string; name: string; color: string | null; count: number; value: number }[] }
   win: { won: number; lost: number; win_rate: number | null; lost_reasons: { reason: string; count: number; value: number }[] }
-  funnel: { steps: { stage_id: string; name: string; color: string | null; reached: number; conversion: number | null }[]; won: number; total: number; win_conversion: number | null } | null
+  funnel: { pipeline_id: string; steps: { stage_id: string; name: string; color: string | null; reached: number; conversion: number | null }[]; won: number; total: number; win_conversion: number | null } | null
   by_owner: { key: string; name: string; count: number; value: number }[] | null
+  options: { pipelines: { id: string; name: string }[] }
 }
 interface Board { currency: string; me: string; rows: { member_id: string; name: string; value: number; rank: number }[] }
 
@@ -52,6 +53,11 @@ export default function Reports() {
   const series = squeeze((rep?.series || []).map(p => ({ bucket: p.bucket, value: p.value })), 12)
   const sMax = maxOf(series.map(p => p.value))
   const steps = rep?.funnel?.steps?.length ? rep.funnel.steps.map(s => ({ key: s.stage_id, name: s.name, color: s.color, v: s.reached, sub: s.conversion })) : null
+  const pipelines = rep?.options.pipelines || []
+  const funnelNote = steps ? [
+    pipelines.length > 1 && pipelines.find(p => p.id === rep?.funnel?.pipeline_id)?.name,
+    rep?.funnel?.win_conversion != null && st('rp_win_conversion', { pct: pct(rep.funnel.win_conversion) }),
+  ].filter(Boolean).join(' · ') : ''
   const stages = rep?.pipeline.by_stage || []
   const leaders = board.data?.rows?.length ? board.data.rows.slice(0, 10).map(x => ({ id: x.member_id, name: x.name, value: x.value, rank: x.rank, me: x.member_id === board.data?.me }))
     : (rep?.by_owner || []).slice(0, 10).map((x, i) => ({ id: x.key, name: x.name, value: x.value, rank: i + 1, me: false }))
@@ -100,7 +106,7 @@ export default function Reports() {
               const bMax = maxOf(stages.map(s => s.value))
               return stages.map(s => <BarRow key={s.stage_id} label={s.name} value={m(s.value)} pct={pctOf(s.value, bMax)} color={s.color || C.teal} sub={st('rp_n_deals', { n: n(s.count) })} />)
             })()}
-            {steps && rep.funnel?.win_conversion != null ? <T size={12} color={C.muted} style={{ marginTop: 6 }}>{st('rp_win_conversion', { pct: pct(rep.funnel.win_conversion) })}</T> : null}
+            {funnelNote ? <T size={12} color={C.muted} style={{ marginTop: 6 }}>{funnelNote}</T> : null}
           </Card>
 
           {leaders.length ? (

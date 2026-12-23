@@ -5,7 +5,7 @@ import { Button, Card, Field, Input, Select, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/reports/common'
-import type { ValueKind } from '@/lib/reports/core/widgets'
+import { ignoredFilters, type FilterKey, type MetricKey, type ValueKind } from '@/lib/reports/core/widgets'
 
 export type T = ReturnType<typeof useT<typeof common.en>>['t']
 
@@ -108,6 +108,40 @@ export function filterParams(f: FilterState): Record<string, string> {
   return p
 }
 
+/**
+ * One filter. A chosen value stays in the list when the data no longer has it
+ * (named `gone`): a filter that cannot be seen cannot be cleared.
+ */
+export function FilterSelect({ label, all, gone, items, value, onChange, size, className }: {
+  label: string; all: string; gone: string; items: { id: string; name: string }[]; value: string; onChange: (v: string) => void; size?: 'sm'; className?: string
+}) {
+  if (items.length < 2 && !value) return null
+  const list = value && !items.some(x => x.id === value) ? [...items, { id: value, name: gone }] : items
+  return (
+    <Field label={label} className={className}>
+      <Select size={size} value={value} onChange={e => onChange(e.target.value)} options={[{ value: '', label: all }, ...list.map(x => ({ value: x.id, label: x.name }))]} />
+    </Field>
+  )
+}
+
+/** The names of filters as the page shows them, as one phrase. */
+export function useFilterNames() {
+  const { t, locale } = useT(common)
+  const label = { pipeline_id: t('pipeline_label'), owner_id: t('owner_label'), source: t('source_label') }
+  return (keys: readonly FilterKey[]) => {
+    const names = keys.map(k => label[k])
+    try { return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names) } catch { return names.join(', ') }
+  }
+}
+
+/** Next to a figure that does not follow a chosen filter. */
+export function FilterNote({ metric, filters, className }: { metric: MetricKey; filters?: Partial<Record<FilterKey, string | null>>; className?: string }) {
+  const { t } = useT(common)
+  const names = useFilterNames()
+  const ignored = ignoredFilters(metric, filters || {})
+  return ignored.length ? <p className={cn('text-xs font-normal text-muted', className)}>{t('not_filtered', { filters: names(ignored) })}</p> : null
+}
+
 export function Filters({ value, onChange, pipelines, members, sources, advanced }: {
   value: FilterState; onChange: (f: FilterState) => void
   pipelines: { id: string; name: string }[]; members: { id: string; name: string }[]; sources: string[]; advanced: boolean
@@ -131,23 +165,15 @@ export function Filters({ value, onChange, pipelines, members, sources, advanced
         <Select size="sm" value={value.compare} onChange={e => set({ compare: e.target.value as FilterState['compare'] })}
           options={[{ value: 'previous', label: t('compare_previous') }, { value: 'year', label: t('compare_year') }, { value: 'none', label: t('compare_none') }]} />
       </Field>
-      {pipelines.length > 1 && (
-        <Field label={t('pipeline_label')} className="sm:w-48">
-          <Select size="sm" value={value.pipeline_id} onChange={e => set({ pipeline_id: e.target.value })}
-            options={[{ value: '', label: t('all_pipelines') }, ...pipelines.map(p => ({ value: p.id, label: p.name }))]} />
-        </Field>
-      )}
-      {advanced && members.length > 1 && (
-        <Field label={t('owner_label')} className="sm:w-48">
-          <Select size="sm" value={value.owner_id} onChange={e => set({ owner_id: e.target.value })}
-            options={[{ value: '', label: t('all_owners') }, ...members.map(m => ({ value: m.id, label: m.name }))]} />
-        </Field>
-      )}
-      {advanced && sources.length > 1 && (
-        <Field label={t('source_label')} className="sm:w-52">
-          <Select size="sm" value={value.source} onChange={e => set({ source: e.target.value })}
-            options={[{ value: '', label: t('all_sources') }, ...sources.map(s => ({ value: s, label: sourceLabel(s) }))]} />
-        </Field>
+      <FilterSelect size="sm" className="sm:w-48" label={t('pipeline_label')} all={t('all_pipelines')} gone={t('deleted_pipeline')}
+        items={pipelines} value={value.pipeline_id} onChange={v => set({ pipeline_id: v })} />
+      {advanced && (
+        <>
+          <FilterSelect size="sm" className="sm:w-48" label={t('owner_label')} all={t('all_owners')} gone={t('former_member')}
+            items={members} value={value.owner_id} onChange={v => set({ owner_id: v })} />
+          <FilterSelect size="sm" className="sm:w-52" label={t('source_label')} all={t('all_sources')} gone={sourceLabel(value.source)}
+            items={sources.map(s => ({ id: s, name: sourceLabel(s) }))} value={value.source} onChange={v => set({ source: v })} />
+        </>
       )}
     </div>
   )
