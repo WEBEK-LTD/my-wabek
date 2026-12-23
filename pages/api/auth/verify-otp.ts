@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { issueSession } from '@/lib/auth'
+import { ACCOUNT_SUSPENDED_ERROR, issueSession } from '@/lib/auth'
+import { isLoginSuspended } from '@/lib/account-state'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
 import { verifyPendingOtp } from '@/lib/otp'
 import { insertCodedNotification } from '@/lib/notification-codes'
@@ -58,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const { data: user } = await db.from('users').select('*').eq('id', userId).maybeSingle()
     if (!user) return failed(false)
-    if (user.is_active === false) return res.status(403).json({ error: 'Account suspended' })
+    if (await isLoginSuspended(user)) return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
 
     if (purpose === 'registration') {
       await db.from('users').update({ is_verified: true }).eq('id', userId)

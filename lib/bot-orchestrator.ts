@@ -18,6 +18,7 @@ import { createPlanCheck } from './bot-guard'
 import { emitWebhookEvent } from './outgoing-webhooks'
 import { kbAutoAnswer } from './crm-support/kb-reply'
 import { handleSchedulingReply } from './appointments/wa-inbound'
+import { isAccountSuspended } from './account-state'
 
 export type BotResponder = 'automation' | 'chatbot' | 'ai' | 'kb' | 'appointments' | null
 
@@ -39,6 +40,9 @@ export async function runInboundBots(p: {
   const userId = String(instance.user_id)
   const instanceId = String(instance.id)
   const planCheck = createPlanCheck()
+
+  // Nobody answers for a suspended account (the message itself is stored by the caller).
+  if (await isAccountSuspended(userId)) return null
 
   // 0. Scheduling replies (booking menu, confirm / reschedule / cancel, waitlist offers).
   if (await handleSchedulingReply({ instance, from, text: message, replyId: p.replyId, contactId, contactName: p.contactName })) return 'appointments'

@@ -12,6 +12,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload as JosePayload } from 'j
 import { supabaseAdmin } from '../supabase'
 import { safeFetch } from '../security'
 import { encryptSecret, decryptSecret } from '../secret-box'
+import { isLoginSuspended } from '../account-state'
 import { appUrl } from './emails'
 import { govSettings } from './settings'
 import { authorizeUrl, checkIdClaims, emailDomain, hashState, newNonce, newPkce, newState, type SsoProvider } from './oidc-logic'
@@ -72,7 +73,7 @@ export async function canonicalIssuer(provider: SsoProvider, issuer: string): Pr
 async function accountFor(email: string): Promise<{ userId: string; ownerId: string } | null> {
   const db = supabaseAdmin()
   const { data: u } = await db.from('users').select('id, sub_account_of, is_active').eq('email', email).maybeSingle()
-  if (!u || u.is_active === false) return null
+  if (!u || await isLoginSuspended(u)) return null
   return { userId: u.id, ownerId: u.sub_account_of || u.id }
 }
 
@@ -146,13 +147,14 @@ export async function finishSso(state: string, code: string): Promise<{ user: Re
   if (!checked.ok) throw new SsoError(checked.code)
 
   const { data: user } = await db.from('users').select('*').eq('email', checked.email).maybeSingle()
-  if (!user || user.is_active === false) throw new SsoError('sso_no_member')
+  if (!user) throw new SsoError('sso_no_member')
   // Only this account's owner or its active team members.
   if (user.id !== ownerId) {
     if (user.sub_account_of !== ownerId) throw new SsoError('sso_no_member')
     const { data: m } = await db.from('team_members').select('id').eq('owner_id', ownerId).eq('user_id', user.id).eq('status', 'active').limit(1)
     if (!m?.length) throw new SsoError('sso_no_member')
   }
+  if (await isLoginSuspended(user)) throw new SsoError('account_suspended')
   return { user: user as Record<string, unknown>, ownerId, redirectTo: row.redirect_to }
 }
 

@@ -3,6 +3,7 @@
 // Pure rules live in ./core.ts, ./blocks.ts and ./rfm.ts.
 import { createHmac, randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { appBaseUrl } from '@/lib/email'
 import { getJwtSecret } from '@/lib/security'
 import { applySegmentConditions, cleanSegmentConditions } from '@/lib/segments'
@@ -307,6 +308,7 @@ export async function sendMarketingEmail(db: DB, p: {
     if (p.track) await recordSingleSendFailure(db, { ownerId: p.ownerId, source: p.track.journeyId ? 'journey' : 'other', email: email || p.email, subject: p.subject, contactId: p.track.contactId, track: p.track, code })
     return { ok: false, code }
   }
+  if (await isAccountSuspended(p.ownerId)) return refuse('account_suspended')
   const early = singleSendBlock({ ...base, limit: -1 })
   if (early) return refuse(early)
   const { data: sup, error: supErr } = await db.from('email_mkt_suppressions').select('id').eq('user_id', p.ownerId).eq('email', email!).limit(1)
@@ -678,6 +680,7 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
     if (!claimed) continue
     try {
       const plan = await getChPlan(c.user_id)
+      if (await isAccountSuspended(c.user_id)) { await failCampaign(db, c.id, 'account_suspended'); continue }
       if (!plan.features.allow_email_marketing) { await failCampaign(db, c.id, 'plan_feature'); continue }
       const s = await loadSettings(db, c.user_id)
       if (!readyToSend(s)) { await failCampaign(db, c.id, 'not_configured'); continue }
@@ -699,6 +702,7 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
     if (Date.now() - t0 > TIME_BUDGET_MS) break
     try {
       const plan = await getChPlan(c.user_id)
+      if (await isAccountSuspended(c.user_id)) { await failCampaign(db, c.id, 'account_suspended'); continue }
       if (!plan.features.allow_email_marketing) { await failCampaign(db, c.id, 'plan_feature'); continue }
       const s = await loadSettings(db, c.user_id)
       const provider = providerOf(s)

@@ -16,6 +16,7 @@
 // WhatsApp automation flows (automation-engine: templates, WhatsApp-only
 // steps) do not run on these channels.
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { matchOptKeyword } from '@/lib/opt-out-keywords'
 import { CHANNEL_LIMITS, isPlaceholderPhone } from './types'
 import { anyReplyBot, normalizeBotSettings, routeChannelInbound, splitForChannel, CHANNEL_BOT_KEYS } from './bot-routing'
@@ -117,7 +118,7 @@ export async function runChannelBots(p: {
       const { handleJourneyReply } = await import('@/lib/journeys/inbound')
       if (await handleJourneyReply({ userId: ownerId, from: isPlaceholderPhone(contact.phone) ? '0' : contact.phone, text: msg.text, contactId: contact.id })) return
     }
-    if (!anyReplyBot(settings)) return
+    if (!anyReplyBot(settings) || await isAccountSuspended(ownerId)) return
 
     target.configInstanceId = decision.ai !== 'off' ? await ownInstance(ownerId, settings.config_instance_id) : null
     const instance = channelInstance(ownerId, target)

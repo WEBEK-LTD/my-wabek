@@ -7,6 +7,7 @@
 // cron (/api/reseller/campaigns-run, every minute), so a campaign finishes
 // even when nobody keeps the page open, and scheduled ones start on time.
 import { supabaseAdmin } from './supabase'
+import { isAccountSuspended } from './account-state'
 import { isMissingDbObject } from './db-compat'
 import { smartSend, smartSendWAWeb } from './wa-smart-send'
 import { cleanTemplateParam } from './campaign-templates'
@@ -98,6 +99,8 @@ export async function runResellerCampaign(campaignId: string): Promise<CampaignR
     if (error) console.error('[reseller-campaigns] update failed:', error.message)
     return { ...row, ...patch } as CampaignRow
   }
+
+  if (await isAccountSuspended(row.reseller_id)) return finish({ status: 'failed', error: 'account_suspended', completed_at: nowIso })
 
   const ids = Array.isArray(row.target_user_ids) ? row.target_user_ids : []
   let cursor = Math.max(0, row.cursor || 0)

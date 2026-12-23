@@ -323,7 +323,7 @@ export async function bookingContext(db: DB, flow: FlowRow, now = Date.now()): P
 
 export type SendFailCode =
   | 'not_published' | 'not_cloud' | 'no_instance' | 'contact_not_found' | 'invalid_phone' | 'sample_contact' | 'opted_out'
-  | 'blocked' | 'plan_limit' | 'outside_window' | 'no_services' | 'send_failed'
+  | 'blocked' | 'plan_limit' | 'account_suspended' | 'outside_window' | 'no_services' | 'send_failed'
 
 export type SendResult =
   | { ok: true; send: Record<string, unknown> }
@@ -367,8 +367,8 @@ export async function sendFlow(db: DB, p: { flow: FlowRow; contactId?: string | 
 
   const guard = await checkSendAllowed(flow.user_id, phone)
   if (!guard.allowed) {
-    const code: SendFailCode = guard.code === 'opted_out' ? 'opted_out' : guard.code === 'blocked' ? 'blocked' : 'plan_limit'
-    return fail(code === 'plan_limit' ? 403 : 400, code, guard.error || 'Not allowed')
+    const code: SendFailCode = guard.code === 'opted_out' || guard.code === 'blocked' || guard.code === 'account_suspended' ? guard.code : 'plan_limit'
+    return fail(code === 'opted_out' || code === 'blocked' ? 400 : 403, code, guard.error || 'Not allowed')
   }
   if (!(await isInWindow(flow.user_id, phone, inst.id))) {
     return fail(409, 'outside_window', 'This customer has not written to this number in the last 24 hours. A flow can only be sent inside the 24-hour customer service window.')

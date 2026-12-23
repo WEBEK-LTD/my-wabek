@@ -10,6 +10,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getUserPlanOrThrow, getClientIp, hitRateLimit } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { isLoginSuspended } from '@/lib/account-state'
 import { effectivePermissions, levelAllows, type PermGroup, type PermissionMap } from '@/lib/team-permissions'
 import type { MemberRole } from '@/lib/auth'
 import {
@@ -143,7 +144,7 @@ interface Actor { id: string; email: string; ownerId: string; tokenVersion: numb
 async function loadActor(db: DB, actorId: string): Promise<Actor | null> {
   const { data: u } = await db.from('users').select('id, email, name, is_active, sub_account_of, token_version').eq('id', actorId).maybeSingle()
   const user = u as { id: string; email: string; name?: string | null; is_active?: boolean | null; sub_account_of?: string | null; token_version?: number | null } | null
-  if (!user || user.is_active === false) return null
+  if (!user || await isLoginSuspended(user)) return null
   const tv = typeof user.token_version === 'number' ? user.token_version : 0
   if (!user.sub_account_of) return { id: user.id, email: user.email, ownerId: user.id, tokenVersion: tv, isMember: false, role: null, perms: null, name: user.name || null }
   const { data: m } = await db.from('team_members').select('*').eq('owner_id', user.sub_account_of).eq('user_id', user.id).eq('status', 'active').limit(1)

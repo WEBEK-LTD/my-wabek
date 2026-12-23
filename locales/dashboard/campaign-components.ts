@@ -5,6 +5,7 @@ export default defineMessages({
   en: {
     // CampaignRow
     row_recipients: '{n} recipients',
+    row_suspended: 'Paused because the account was suspended.',
     row_delivered: 'Delivered',
     row_read: 'Read',
     row_failed: '{n} failed',
@@ -44,6 +45,7 @@ export default defineMessages({
   },
   ar: {
     row_recipients: '{n} مستلم',
+    row_suspended: 'أُوقفت مؤقتًا بسبب إيقاف الحساب.',
     row_delivered: 'وصلت',
     row_read: 'قُرئت',
     row_failed: 'فشلت {n}',
@@ -79,6 +81,7 @@ export default defineMessages({
   },
   fr: {
     row_recipients: '{n} destinataires',
+    row_suspended: 'En pause, car le compte a été suspendu.',
     row_delivered: 'Distribués',
     row_read: 'Lus',
     row_failed: '{n} en échec',
@@ -114,6 +117,7 @@ export default defineMessages({
   },
   tr: {
     row_recipients: '{n} alıcı',
+    row_suspended: 'Hesap askıya alındığı için duraklatıldı.',
     row_delivered: 'Teslim',
     row_read: 'Okunma',
     row_failed: '{n} başarısız',

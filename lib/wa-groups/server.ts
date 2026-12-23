@@ -2,6 +2,7 @@
 // account owner (user_id). Only WhatsApp Web (QR / Baileys) numbers: the Cloud
 // API has no groups for ordinary accounts (see the docs).
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { callWAServer, isValidInstanceId } from '@/lib/wa-web'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { getAllowedInstances } from '@/lib/inbox-access'
@@ -143,6 +144,7 @@ export async function sendToGroup(db: DB, p: { group: GroupRow; input: SendInput
 
 async function sendToGroupRaw(db: DB, p: { group: GroupRow; input: SendInput; sentBy: string | null; sendId?: string | null }): Promise<SendOutcome> {
   const { group, input } = p
+  if (await isAccountSuspended(group.user_id)) return { ok: false, error: 'account_suspended' }
   if (group.left_at) return { ok: false, error: 'not_in_group' }
   if (group.announce && !group.is_admin) return { ok: false, error: 'admins_only' }
   if (remainingToday(dailyCap(), await usedToday(db, group.instance_id)) <= 0) return { ok: false, error: 'daily_cap' }
@@ -202,7 +204,8 @@ export async function advanceSendJob(db: DB, jobId: string, deadline: number): P
       userId: job.user_id, groupId, instanceId: job.instance_id, sentBy: job.created_by, sendId: job.id, error, detail: detail || null,
       input: { text: job.text, media_url: job.media_url, media_type: job.media_type, media_mime_type: job.media_mime_type, media_filename: job.media_filename },
     })))
-    if (!(await hasChFeature(job.user_id, 'allow_wa_groups'))) { await finish('failed', 'plan_feature'); await unsent(job.next_index, 'plan_feature'); return out }
+    const stop = await isAccountSuspended(job.user_id) ? 'account_suspended' : await hasChFeature(job.user_id, 'allow_wa_groups') ? null : 'plan_feature'
+    if (stop) { await finish('failed', stop); await unsent(job.next_index, stop); return out }
     // Claim this step (another runner holding it moves next_at forward).
     const claimUntil = new Date(Date.now() + 120_000).toISOString()
     const { data: claimed } = await db.from('wa_group_sends')

@@ -55,7 +55,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (r.ok) return res.status(200).json({ success: true, id: r.id, conversation_id: conversationId })
   // A provider error is already a failed messages row (sendOnChannel): not logged twice.
   if (r.code === 'provider_error') logCtx.record = false
-  const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : ['outside_window', 'opted_out', 'account_disabled'].includes(r.code) ? 403 : 400
+  const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : ['outside_window', 'opted_out', 'account_disabled', 'account_suspended'].includes(r.code) ? 403 : 400
   return res.status(status).json({ success: false, error: r.code, code: r.code, detail: r.error || null, conversation_id: conversationId })
 }
 

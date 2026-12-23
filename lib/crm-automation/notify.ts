@@ -2,6 +2,7 @@
 // (translated code), mobile push to that person's installs, and optionally
 // the "crm_alert" email. Never throws.
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { sendMobilePush, type MobilePushKind } from '@/lib/mobile-push'
 import { renderEmail, normalizeEmailLang } from '@/lib/email-templates'
@@ -38,7 +39,7 @@ export async function notifyPerson(p: {
     }
     if (p.channels.includes('email') && p.email) {
       const { data: person } = await supabaseAdmin().from('users').select('name, email, language, is_active').eq('id', p.to).maybeSingle()
-      if (person?.email && person.is_active !== false) {
+      if (person?.email && person.is_active !== false && !(await isAccountSuspended(p.ownerId))) {
         const lang = normalizeEmailLang(person.language)
         const mail = await renderEmail('crm_alert', lang, {
           name: (person.name as string) || '',

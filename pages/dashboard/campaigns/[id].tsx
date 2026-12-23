@@ -281,6 +281,9 @@ export default function CampaignDetailPage() {
             {t('paused_limit_body', { done: fmtNum(processed), total: fmtNum(f.total) })}
           </Notice>
         )}
+        {campaign.status === 'paused' && meta.paused_reason === 'account_suspended' && (
+          <Notice tone="danger" icon={ExclamationTriangleIcon} title={t('paused_suspended_title')}>{t('paused_suspended_body')}</Notice>
+        )}
         {campaign.status === 'paused' && meta.paused_reason !== 'plan_limit' && processed > 0 && (
           <Notice tone="warning" icon={PauseIcon}>{t('paused_note', { done: fmtNum(processed), total: fmtNum(f.total) })}</Notice>
         )}

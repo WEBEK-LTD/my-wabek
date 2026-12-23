@@ -2,6 +2,7 @@
 // webhooks, the real-time voice-service). Transports only turn the results
 // into TwiML / NCCO / JSON.
 import { randomBytes } from 'crypto'
+import { isAccountSuspended } from '@/lib/account-state'
 import { appBaseUrl } from '@/lib/email'
 import { messageLang } from '@/lib/appointments/messaging'
 import { check, loadSettings, planAccess, minutesLeft, getCredential, findOrCreateContact, type DB } from '../server'
@@ -53,10 +54,10 @@ export async function beginCall(db: DB, n: NumberRow, p: { provider: 'twilio' | 
   // The provider reached us: the number is wired to WABEK (Vonage URLs are pasted by hand).
   if (!n.webhook_configured_at) void db.from('voice_numbers').update({ webhook_configured_at: new Date().toISOString() }).eq('id', n.id).then(() => undefined, () => undefined)
   const existing = await callByProviderId(db, p.provider, p.providerCallId)
-  const [settings, access] = await Promise.all([loadSettings(db, n.user_id), planAccess(n.user_id)])
+  const [settings, access, suspended] = await Promise.all([loadSettings(db, n.user_id), planAccess(n.user_id), isAccountSuspended(n.user_id)])
   const left = existing ? Number(existing.state?.minutes_left_at_start ?? Infinity) : await minutesLeft(db, n.user_id, access, settings)
   const opening = openingDecision({
-    enabled: settings.voice_enabled, numberActive: n.is_active, planAllows: access.voice, minutesLeft: left,
+    enabled: settings.voice_enabled && !suspended, numberActive: n.is_active, planAllows: access.voice, minutesLeft: left,
     open: isOpen(n.business_hours, n.timezone), afterHours: n.after_hours_action, forwardNumber: n.forward_number,
   })
   const business = (n.business_name || '').trim() || n.label || ''

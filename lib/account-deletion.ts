@@ -2,14 +2,15 @@
 // /api/mobile/delete-account). The owner confirms with their password
 // (accounts created with Google / Apple / … without a password: the active
 // session is the proof); the account is suspended immediately, every session
-// is revoked, app push tokens are removed and the admins are told to complete
-// the deletion (subscription, data). Team members cannot delete the owner's
-// account.
+// is revoked, app push tokens are removed, campaigns stop and the admins are
+// told to complete the deletion (subscription, data). Team members cannot
+// delete the owner's account.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { comparePassword, bumpTokenVersion, type JWTPayload } from './auth'
 import { supabaseAdmin } from './supabase'
 import { hitRateLimit, logAction, getClientIp } from './middleware'
 import { sendAdminPush } from './mobile-push'
+import { stopSuspendedAccount } from './account-state'
 
 export async function handleAccountDeletion(
   req: NextApiRequest,
@@ -59,8 +60,7 @@ export async function handleAccountDeletion(
     return
   }
   await bumpTokenVersion(user.userId)
-  const { error: tokErr } = await db.from('mobile_push_tokens').delete().eq('user_id', user.userId)
-  if (tokErr && !/mobile_push_tokens/.test(tokErr.message || '')) console.error('[delete-account] push tokens:', tokErr.message)
+  await stopSuspendedAccount(user.userId)
 
   const { data: admins } = await db.from('users').select('id').eq('role', 'admin').limit(20)
   if (admins?.length) {

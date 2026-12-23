@@ -45,6 +45,7 @@ const en = {
   lc_r_email_provider_rate_limit: 'Your email provider is limiting how fast you send',
   lc_r_email_provider_quota: 'Your email provider’s sending quota is used up',
   lc_r_email_plan: 'Email marketing is not on your plan',
+  lc_r_email_account_suspended: 'Your account was suspended',
   lc_r_email_quota: 'Your plan’s monthly email allowance is used up',
   lc_r_email_invalid_request: 'The subject or text was missing or too long',
   lc_r_email_campaign_cancelled: 'Not sent: the campaign was cancelled',
@@ -61,6 +62,7 @@ const en = {
   lc_r_group_daily_cap: 'The daily group message limit is reached',
   lc_r_group_channel_not_owned: 'Your number is not an admin of this Channel',
   lc_r_group_plan: 'Groups or Channels are not on your plan',
+  lc_r_group_account_suspended: 'Your account was suspended',
   lc_r_group_invalid_content: 'The text was empty or too long',
   lc_r_group_unknown: 'Unknown error',
 } as const
@@ -105,6 +107,7 @@ const ar: { [K in keyof typeof en]: string } = {
   lc_r_email_provider_rate_limit: 'مزوّد البريد يحدّ من سرعة الإرسال',
   lc_r_email_provider_quota: 'استُنفدت حصة الإرسال لدى مزوّد البريد',
   lc_r_email_plan: 'التسويق بالبريد غير متاح في باقتك',
+  lc_r_email_account_suspended: 'كان حسابك موقوفًا',
   lc_r_email_quota: 'استُنفد حد رسائل البريد الشهري في باقتك',
   lc_r_email_invalid_request: 'العنوان أو النص ناقص أو طويل جدًا',
   lc_r_email_campaign_cancelled: 'لم تُرسل: أُلغيت الحملة',
@@ -121,6 +124,7 @@ const ar: { [K in keyof typeof en]: string } = {
   lc_r_group_daily_cap: 'وصل الرقم إلى الحد اليومي لرسائل المجموعات',
   lc_r_group_channel_not_owned: 'رقمك ليس مشرفًا في هذه القناة',
   lc_r_group_plan: 'المجموعات أو القنوات غير متاحة في باقتك',
+  lc_r_group_account_suspended: 'كان حسابك موقوفًا',
   lc_r_group_invalid_content: 'النص فارغ أو طويل جدًا',
   lc_r_group_unknown: 'خطأ غير معروف',
 }

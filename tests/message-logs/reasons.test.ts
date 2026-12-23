@@ -26,6 +26,7 @@ test('WABEK and gateway codes, any case', () => {
   assert.equal(failureReason('OPTED_OUT'), 'opted_out')
   assert.equal(failureReason('blocked'), 'blocked_contact')
   assert.equal(failureReason('budget_cap'), 'budget_cap')
+  assert.equal(failureReason('account_suspended'), 'account_suspended')
   assert.equal(failureReason('NO_INSTANCE'), 'no_instance')
   assert.equal(failureReason('MISSING_TO'), 'validation')
   assert.equal(failureReason('invalid_phone'), 'invalid_recipient')

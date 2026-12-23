@@ -11,6 +11,7 @@ import { startFakeDb, type FakeDb, type Row } from './fake-postgrest'
 let db: FakeDb
 let auth: typeof import('../../lib/auth')
 let apiKeys: typeof import('../../lib/api-key-auth')
+let state: typeof import('../../lib/account-state')
 const mails: { to: string; subject: string; text: string }[] = []
 
 const users: Row[] = []
@@ -72,8 +73,20 @@ before(async () => {
   })
   auth = await import('../../lib/auth')
   apiKeys = await import('../../lib/api-key-auth')
+  state = await import('../../lib/account-state')
 })
 after(async () => { await db.close() })
+
+test('a suspended account: its team gets the owner\'s answer on every request and at sign-in', async () => {
+  const o = user()
+  const { m } = member(o)
+  const { signInGuard } = await import('../../lib/governance/login-guard')
+  assert.equal((await auth.getAuthUser(req(await sign(m)))).ok, true)
+  assert.equal(await signInGuard(req(null), m as never), null)
+  o.is_active = false
+  for (const u of [o, m]) assert.deepEqual(await auth.getAuthUser(req(await sign(u))), { ok: false, status: 403, ...SUSPENDED })
+  for (const method of ['password', 'sso'] as const) assert.deepEqual(await signInGuard(req(null), m as never, method), { status: 403, body: SUSPENDED })
+})
 
 test('notifications end with the session, the person or the account they belong to', async () => {
   const o = user()
@@ -103,6 +116,11 @@ test('notifications end with the session, the person or the account they belong 
   assert.deepEqual(tokens(), [his.token, his2], 'password change, log out everywhere')
   await auth.bumpTokenVersion(String(m.id))
   assert.deepEqual(tokens(), [])
+
+  await phone(m)
+  old(o)
+  await state.stopSuspendedAccount(String(o.id))
+  assert.deepEqual(tokens(), [], 'suspended account')
 })
 
 test('the app takes its phone off the list after its session has ended', async () => {

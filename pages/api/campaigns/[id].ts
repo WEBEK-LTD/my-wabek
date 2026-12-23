@@ -1,7 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
-import { requireMemberAccess } from '@/lib/auth'
+import { ACCOUNT_SUSPENDED_ERROR, requireMemberAccess } from '@/lib/auth'
+import { isAccountSuspended, stopSuspendedAccount } from '@/lib/account-state'
 import { isCronRequest, getCronSecret } from '@/lib/security'
 import { logAction } from '@/lib/middleware'
 import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, resolveProvider } from '@/lib/wa-smart-send'
@@ -266,6 +267,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    // Suspended or deleted account: nothing more goes out, and every campaign of it is paused with the reason.
+    if (await isAccountSuspended(userId, { fresh: true })) {
+      await stopSuspendedAccount(userId)
+      return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
+    }
+
     // The instance must belong to the campaign owner
     const { data: instance } = await db.from('whatsapp_instances').select('*')
       .eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle()
@@ -396,6 +403,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (data?.length) runMeta = nextMeta
       return !!data?.length
     }
+    /** Our progress writes replace the reason stored when the account was suspended, so the last one repeats it. */
+    const suspendedReason = async (): Promise<Meta> => (await isAccountSuspended(userId, { fresh: true })) ? { paused_reason: ACCOUNT_SUSPENDED_ERROR.code } : {}
     const currentState = async (): Promise<{ status: string | null; ours: boolean }> => {
       const { data, error } = await db.from('campaigns').select('status, meta').eq('id', id).maybeSingle()
       if (error) throw new Error(`status read failed: ${error.message}`)
@@ -468,7 +477,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     /** Send to one contact. Returns 'plan_limit' when the plan's monthly limit stops the campaign (nothing recorded). */
-    const sendOne = async (contact: CampaignContact, ov: SendOverride = {}): Promise<'sent' | 'failed' | 'plan_limit' | 'budget_cap'> => {
+    const sendOne = async (contact: CampaignContact, ov: SendOverride = {}): Promise<'sent' | 'failed' | 'plan_limit' | 'budget_cap' | 'account_suspended'> => {
       // A/B variant B overrides the message / template (same header and buttons).
       const campaignTemplate = ov.templateName || campaignTemplateBase
       const templateLang = ov.templateLanguage || templateLangBase
@@ -548,7 +557,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // The plan's monthly message limit: pause the campaign instead of
         // failing every remaining contact (MESSAGE_LIMIT_MODE=enforce only).
         if (r.blocked === 'plan_limit') return 'plan_limit'
-        if (r.blocked === 'budget_cap') return 'budget_cap'
+        if (r.blocked === 'budget_cap' || r.blocked === 'account_suspended') return r.blocked
         // smartSend reports failures via `error` instead of throwing
         if (r.error && !r.messageId) {
           await recordFailure(contact, r.error, payloadType, r.blocked || r.errorCode ? { code: r.blocked || r.errorCode } : {})
@@ -612,7 +621,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           }
           const outcome = await sendOne(contact, gate.overrides(decision.variant))
           if (outcome === 'plan_limit') { stopReason = 'plan_limit'; break outer }
-          if (outcome === 'budget_cap') { stopReason = 'gate'; gateStop = { kind: 'stop', reason: 'budget_cap' }; break outer }
+          if (outcome === 'budget_cap' || outcome === 'account_suspended') { stopReason = 'gate'; gateStop = { kind: 'stop', reason: outcome }; break outer }
           if (gate.active) await gate.afterSend(contact, outcome, decision.variant)
           cursor = contact.id
           processedTotal++
@@ -699,7 +708,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (stopReason === 'status') {
         // Paused or cancelled mid-batch: save the position and release the
         // lease, but keep the status the user chose.
-        await writeMeta({ lock_until: null, continuation: false })
+        await writeMeta({ lock_until: null, continuation: false, ...(await suspendedReason()) })
         const { sent, failed } = await counters()
         return res.status(200).json({
           success: true, sent, failed, done: false, status: externalStatus,
@@ -715,6 +724,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const released = await writeMeta({ lock_until: lockUntil, continuation: true, last_progress_at: new Date().toISOString() }, {}, ['running'])
       console.log(`[Campaign] BATCH DONE id=${id} processed=${processedInBatch} total=${processedTotal}/${totalContacts} — continuing`)
       if (released && (Date.parse(lockUntil) - Date.now()) <= CHAIN_MAX_WAIT_MS) await kickContinuation(id)
+      // Paused in the last moment of the batch.
+      if (!released) await writeMeta({ lock_until: null, continuation: false, ...(await suspendedReason()) }, {}, ['paused'])
       const { sent, failed } = await counters()
       return res.status(200).json({
         success: true, sent, failed, done: false, continuing: true,
