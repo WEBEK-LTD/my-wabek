@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { randomCode } from '@/lib/security'
-import { MAX_INVITE_TRIAL_DAYS } from '@/lib/reseller-invites'
+import { MAX_INVITE_TRIAL_DAYS, resellerCanDiscount } from '@/lib/reseller-invites'
 import { v4 as uuidv4 } from 'uuid'
 
 function generateCode(name: string): string {
@@ -16,12 +16,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('reseller_invites').select('*, reseller_plan:reseller_plan_id(custom_name, custom_price_monthly, base_plan:base_plan_id(name))').eq('reseller_id', user.userId).order('created_at', { ascending: false })
-    return res.status(200).json({ invites: data || [] })
+    const { data, error } = await db.from('reseller_invites').select('*, reseller_plan:reseller_plan_id(custom_name, custom_price_monthly, base_plan:base_plan_id(name))').eq('reseller_id', user.userId).order('created_at', { ascending: false })
+    if (error) {
+      console.error('[reseller/invites] could not be read:', error.message)
+      return res.status(500).json({ error: 'Could not load the invites', code: 'server_error' })
+    }
+    // Discounts need the reseller's own Stripe account; null = could not be checked now.
+    const can_discount = await resellerCanDiscount(db, user.userId).catch(() => null)
+    return res.status(200).json({ invites: data || [], can_discount })
   }
 
   if (req.method === 'POST') {
-    const { data: profile } = await db.from('reseller_profiles').select('is_approved').eq('user_id', user.userId).maybeSingle()
+    const { data: profile, error: profileErr } = await db.from('reseller_profiles').select('is_approved').eq('user_id', user.userId).maybeSingle()
+    if (profileErr) {
+      console.error('[reseller/invites] profile lookup failed:', profileErr.message)
+      return res.status(500).json({ error: 'Could not create invite', code: 'server_error' })
+    }
     if (!profile?.is_approved) return res.status(403).json({ error: 'Your reseller account has not been approved yet', code: 'reseller_not_approved' })
 
     const { reseller_plan_id, label, trial_days, discount_pct, max_uses, expires_at, custom_code } = req.body || {}
@@ -42,6 +52,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (trial > 0 && !reseller_plan_id) return res.status(400).json({ error: 'Choose the plan of the free trial', code: 'trial_needs_plan' })
     const discount = parseFloat(String(discount_pct ?? 0))
     if (!Number.isFinite(discount) || discount < 0 || discount > 100) return res.status(400).json({ error: 'Invalid discount', code: 'invalid_discount' })
+    if (discount > 0) {
+      try {
+        if (!(await resellerCanDiscount(db, user.userId))) {
+          return res.status(400).json({ error: 'A discount needs your own Stripe account: set it up in Settings first.', code: 'discount_needs_own_stripe' })
+        }
+      } catch (e) {
+        console.error('[reseller/invites] own Stripe lookup failed:', (e as Error).message)
+        return res.status(500).json({ error: 'Could not create invite', code: 'server_error' })
+      }
+    }
     const maxUses = max_uses === undefined || max_uses === null || max_uses === '' ? null : parseInt(String(max_uses), 10)
     if (maxUses !== null && (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 1_000_000)) return res.status(400).json({ error: 'Invalid max_uses', code: 'invalid_input' })
     let expiresAt: string | null = null
@@ -80,6 +100,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       expires_at: expiresAt,
     }).select().single()
 
+    if (error?.code === '23505') return res.status(409).json({ error: 'Code already exists, try another', code: 'invite_code_taken' })
     if (error) {
       console.error('[reseller/invites] insert failed:', error.message)
       return res.status(500).json({ error: 'Could not create invite', code: 'server_error' })

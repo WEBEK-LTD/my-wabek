@@ -20,6 +20,7 @@
  *
  * Emitting never throws: a webhook problem must never break the caller.
  */
+import { hooksOfSuspendedApps } from './platform-growth/marketplace/suspended'
 import { createHmac, randomBytes } from 'crypto'
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin } from './supabase'
@@ -249,7 +250,10 @@ async function activeHooks(userId: string, event: WebhookEvent): Promise<HookRow
     .eq('user_id', userId).eq('event', event).eq('is_active', true)
     .limit(MAX_HOOKS_PER_EVENT))
   if (sel.error) throw new Error(`subscriptions could not be read: ${sel.error.message}`)
-  return markLegacy((sel.data as HookRow[] | null) || [], sel.legacy)
+  const hooks = markLegacy((sel.data as HookRow[] | null) || [], sel.legacy)
+  if (!hooks.length) return hooks
+  const resting = await hooksOfSuspendedApps(userId)
+  return resting.size ? hooks.filter(h => !resting.has(h.id)) : hooks
 }
 
 /**
@@ -424,7 +428,8 @@ export async function retryWebhookDeliveries(limit = 40): Promise<{ retried: num
       await db.from('webhook_deliveries').update({ status: 'failed', last_error: 'Webhook removed' }).eq('id', row.id)
       return
     }
-    if (hook.is_active === false) {
+    // Like a paused webhook: the events wait and go out once the app is approved again.
+    if (hook.is_active === false || (await hooksOfSuspendedApps(hook.user_id)).has(hook.id)) {
       if (!pausedSeen.has(hook.id)) { pausedSeen.add(hook.id); await holdPaused(hook.id) }
       return
     }

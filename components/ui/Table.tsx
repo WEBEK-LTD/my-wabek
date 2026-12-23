@@ -26,7 +26,7 @@ const DenseContext = React.createContext(false)
 export function Table({ minWidth = 600, wrapperClassName, caption, dense = false, className, children, ...rest }: TableProps) {
   return (
     <DenseContext.Provider value={dense}>
-      <div className={cn('w-full overflow-x-auto', wrapperClassName)}>
+      <div className={cn('w-full overflow-x-auto first:rounded-t-[inherit] last:rounded-b-[inherit]', wrapperClassName)}>
         <table className={cn('w-full border-collapse text-sm', className)} style={{ minWidth }} {...rest}>
           {caption && <caption className="sr-only">{caption}</caption>}
           {children}

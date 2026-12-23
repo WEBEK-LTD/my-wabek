@@ -429,18 +429,24 @@ export function resellerPlansForDisplay(rb: ResellerBilling): Record<string, unk
   }))
 }
 
-/** discount_pct of the invite the customer signed up with (first payment only). */
+/**
+ * First-payment discount of the invite the customer signed up with: kept with the
+ * customer since migration 569, read from the link for those who came before.
+ */
 async function inviteDiscountPct(db: DB, resellerId: string, userId: string): Promise<number> {
-  const { data: ref } = await db.from('reseller_referrals')
-    .select('invite_id, invite_code').eq('reseller_id', resellerId).eq('referred_user_id', userId).maybeSingle()
+  const clean = (v: unknown) => { const pct = Number(v || 0); return Number.isFinite(pct) && pct > 0 ? Math.min(pct, 100) : 0 }
+  const { data: ref, error } = await db.from('reseller_referrals')
+    .select('invite_id, invite_code, discount_pct').eq('reseller_id', resellerId).eq('referred_user_id', userId).maybeSingle()
+  if (error) throw new Error(`referral lookup failed: ${error.message}`)
   if (!ref) return 0
+  if (ref.discount_pct !== null && ref.discount_pct !== undefined) return clean(ref.discount_pct)
   let q = db.from('reseller_invites').select('discount_pct').eq('reseller_id', resellerId)
   if (ref.invite_id) q = q.eq('id', ref.invite_id)
   else if (ref.invite_code) q = q.eq('code', ref.invite_code)
   else return 0
-  const { data: inv } = await q.maybeSingle()
-  const pct = Number(inv?.discount_pct || 0)
-  return Number.isFinite(pct) && pct > 0 ? Math.min(pct, 100) : 0
+  const { data: inv, error: invErr } = await q.maybeSingle()
+  if (invErr) throw new Error(`invite lookup failed: ${invErr.message}`)
+  return clean(inv?.discount_pct)
 }
 
 /** Whether the user ever had a paid (Stripe / App Store) subscription. */

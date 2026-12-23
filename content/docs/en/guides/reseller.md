@@ -19,7 +19,7 @@ The reseller program lets you resell WABEK plans to your clients at prices you s
 
 | Field | Description |
 |---|---|
-| Base Plan | The underlying plan you pay the platform for |
+| Base Plan | The underlying plan you pay the platform for. You can have one custom plan per base plan |
 | Plan Name | The name your clients see |
 | Your Price / Month | Your monthly price |
 | Your Price / Year | Your yearly price (optional) |
@@ -37,10 +37,10 @@ The reseller program lets you resell WABEK plans to your clients at prices you s
 | Custom Code | A custom code (optional) |
 | Plan | The custom plan attached to the invite |
 | Free Trial Days | Free trial length. A trial opens one plan, so it needs a **Plan** on the link |
-| Discount % | Discount percentage |
+| Discount % | Discount on the client's first payment. It works only while clients pay on **your own Stripe account**; otherwise the field is off and the sign-up page shows no discount |
 | Max Uses | Maximum uses (empty = unlimited) |
 
-3. Copy and share the link. Clients who sign up through it are linked to you as their reseller.
+3. Copy and share the link. Clients who sign up through it are linked to you as their reseller. If you delete the link later, they stay your clients and keep the discount it promised.
 
 ## 3. Payment method
 
@@ -58,6 +58,8 @@ To connect Stripe, click the connect button and follow Stripe's steps. WABEK nev
 
 In **Settings → Payout Settings**, set the payout schedule, method (bank transfer or PayPal) and account details. Payment history is in the **Payouts** tab.
 
+For each payment through the platform you earn **your price minus the platform price** of the plan. You can request a payout of up to your available balance, one request at a time.
+
 When a client's payment is refunded or disputed, your earning on it is taken back in the same proportion and listed in the **Payouts** tab. A dispute that is won gives it back. If the earning was already paid out, your next earnings cover it first.
 
 ## Tracking
@@ -67,5 +69,7 @@ When a client's payment is refunded or disputed, your earning on it is taken bac
 | Overview | Summary of clients and earnings, and gift code redemption |
 | Referrals | Clients who signed up through your links |
 | Campaigns | Send a campaign to your clients. If your number goes offline, the campaign waits for it; after a day offline it stops and you can press **Resume** |
+
+If your plan stops including **Reseller**, selling is paused, but the **Overview** and **Payouts** tabs stay open so that you can still request your balance.
 
 > **Warning:** You are responsible to your clients for the prices and invoices you set, especially when using your own Stripe account.

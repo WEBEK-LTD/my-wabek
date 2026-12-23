@@ -137,7 +137,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const webCheckout = await isWebCheckoutEnabled()
     const canCheckout = !checkoutGate({ enabled: webCheckout, resellerMode: rb?.mode || null })
     // Limits as they are enforced (what 0 means is decided on the server).
-    const shown = effectiveSubscription as Record<string, any> | null
+    let shown = effectiveSubscription as Record<string, any> | null
+    // A reseller's customer sees the name their provider gave the plan.
+    const sold = shown?.plans && rb?.plans.find(p => p.custom_name && p.base_plan_id === (shown!.plans.id || shown!.plan_id))
+    if (shown && sold) shown = { ...shown, plans: { ...shown.plans, name: sold.custom_name } }
     return res.status(200).json({
       plans: plans.map(resolvePlanLimits),
       subscription: shown?.plans ? { ...shown, plans: resolvePlanLimits(shown.plans) } : shown,

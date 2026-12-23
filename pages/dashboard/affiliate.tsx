@@ -174,6 +174,9 @@ function AffiliateDashboard({ data, profile }: { data: MeResponse; profile: MyPr
   const [payoutOpen, setPayoutOpen] = useState(false)
   const s = data.stats
   const pricingLink = `${profile.link}?to=/pricing`
+  const list = tab as 'referrals' | 'commissions' | 'payouts'
+  const shown = data[list]?.length || 0
+  const listTotal = data.totals?.[list] || 0
   const balances = data.balances || []
   return (
     <div className="flex flex-col gap-6">
@@ -220,6 +223,7 @@ function AffiliateDashboard({ data, profile }: { data: MeResponse; profile: MyPr
             {tab === 'referrals' && <ReferralsTable rows={data.referrals || []} />}
             {tab === 'commissions' && <CommissionsTable rows={data.commissions || []} />}
             {tab === 'payouts' && <PayoutsTable rows={data.payouts || []} />}
+            {listTotal > shown && <p className="border-t border-line-soft px-5 py-3 text-xs text-muted">{t('list_newest', { shown: fmtNumber(shown), total: fmtNumber(listTotal) })}</p>}
           </Card>
         </div>
         <div className="flex flex-col gap-6">

@@ -89,6 +89,7 @@ export function useMktCodes(): Record<string, string> {
     already_installed: t('err_already_installed'), plan_limit: t('err_plan_limit'), quick_reply_limit: t('err_quick_reply_limit'), consent_mismatch: t('err_consent_mismatch'),
     partner_unreachable: t('err_partner_unreachable'), payments_unavailable: t('err_payments_unavailable'),
     not_installed: t('err_not_installed'), app_not_found: t('err_app_not_found'), own_app: t('err_own_app'), checkout_failed: t('err_checkout_failed'),
+    already_connected: t('err_already_connected'), reconnect_failed: t('err_reconnect_failed'), app_suspended: t('err_app_suspended'), already_paid: t('err_already_paid'),
   }), [t])
 }
 

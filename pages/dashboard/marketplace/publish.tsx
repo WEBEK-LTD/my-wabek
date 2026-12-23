@@ -26,7 +26,7 @@ interface PApp {
   revenue_share_pct: number; rating_avg: number; rating_count: number; installs_count: number; updated_at: string
 }
 interface Rev { id: string; app_id: string; gross_amount: number; currency: string; partner_share: number; status: 'unpaid' | 'paid' | 'refunded'; created_at: string }
-interface Data { partner: boolean; apps: PApp[]; revenue: Rev[] }
+interface Data { partner: boolean; apps: PApp[]; revenue: Rev[]; revenue_count?: number; totals?: { status: Rev['status']; currency: string; partner_share: number }[] }
 
 const ST_TONE = { draft: 'neutral', in_review: 'info', approved: 'success', rejected: 'warning', suspended: 'danger' } as const
 const RS_TONE = { unpaid: 'warning', paid: 'success', refunded: 'neutral' } as const
@@ -60,8 +60,11 @@ export default function PublishAppsPage() {
 
   const apps = data?.apps || []
   const revenue = data?.revenue || []
-  const currency = revenue[0]?.currency || 'USD'
-  const sum = (s: Rev['status']) => revenue.filter(r => r.status === s && r.currency === currency).reduce((a, r) => a + Number(r.partner_share), 0)
+  // One amount per currency, added up over all sales (the table below holds the newest 200).
+  const sum = (s: Rev['status']) => {
+    const rows = (data?.totals || []).filter(r => r.status === s)
+    return rows.length ? rows.map(r => money(r.partner_share, r.currency)).join(' + ') : money(0, 'USD')
+  }
   const appName = new Map(apps.map(a => [a.id, a.name]))
 
   return (
@@ -79,8 +82,8 @@ export default function PublishAppsPage() {
             <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
               <StatCard icon={CubeIcon} label={t('stat_apps')} value={fmtNumber(apps.length)} />
               <StatCard icon={UsersIcon} label={t('stat_installs')} value={fmtNumber(apps.reduce((a, x) => a + x.installs_count, 0))} />
-              <StatCard icon={BanknotesIcon} label={t('stat_unpaid')} value={money(sum('unpaid'), currency)} />
-              <StatCard icon={BanknotesIcon} label={t('stat_paid')} value={money(sum('paid'), currency)} />
+              <StatCard icon={BanknotesIcon} label={t('stat_unpaid')} value={sum('unpaid')} />
+              <StatCard icon={BanknotesIcon} label={t('stat_paid')} value={sum('paid')} />
             </div>
 
             <Card padding="none">
@@ -105,7 +108,7 @@ export default function PublishAppsPage() {
                             {a.rating_count ? <span className="inline-flex items-center gap-1"><Stars value={a.rating_avg} />({fmtNumber(a.rating_count)})</span> : <span>{tm('no_ratings')}</span>}
                             <span aria-hidden="true">·</span><span>{t('col_updated')}: {fmtDate(a.updated_at)}</span>
                           </p>
-                          {a.review_note && (a.status === 'rejected' || a.status === 'suspended') && (
+                          {a.review_note && (a.status === 'rejected' || a.status === 'suspended' || a.status === 'draft') && (
                             <p className="mt-2 flex items-start gap-2 rounded-xl bg-warning-bg px-3 py-2 text-sm text-warning">
                               <ChatBubbleLeftEllipsisIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                               <span><b className="font-medium">{t('review_note')}:</b> <span dir="auto" className="whitespace-pre-line">{a.review_note}</span></span>
@@ -141,6 +144,7 @@ export default function PublishAppsPage() {
                   { key: 'share', header: t('col_share'), align: 'end', cell: r => <span className="tabular font-semibold text-ink">{money(r.partner_share, r.currency)}</span> },
                   { key: 'st', header: t('col_rstatus'), cell: r => <Badge tone={RS_TONE[r.status]} size="sm" dot>{t(`rs_${r.status}`)}</Badge> },
                 ]} />
+              {(data.revenue_count || 0) > revenue.length && <p className="border-t border-line-soft px-5 py-3 text-xs text-muted">{t('list_newest', { shown: fmtNumber(revenue.length), total: fmtNumber(data.revenue_count || 0) })}</p>}
             </Card>
           </>
         )}
@@ -162,6 +166,7 @@ function EditorModal({ app, onClose, onSecret }: { app: PApp | null; onClose: ()
   const qc = useQueryClient()
   const [draft, setDraft] = useState<Draft>(() => (app ? { ...EMPTY_DRAFT, ...app.manifest } : { ...EMPTY_DRAFT }))
   const [errors, setErrors] = useState<ManifestError[]>([])
+  const [valid, setValid] = useState(true)
   const save = useMutation(() => (app
     ? axios.put(`/api/platform-growth/marketplace/partner/apps/${app.id}`, { manifest: cleanDraft(draft) })
     : axios.post('/api/platform-growth/marketplace/partner/apps', { manifest: cleanDraft(draft) })).then(r => r.data as { app: PApp; webhook_secret?: string }), {
@@ -180,10 +185,10 @@ function EditorModal({ app, onClose, onSecret }: { app: PApp | null; onClose: ()
   return (
     <Modal open onClose={onClose} size="xl" sheetOnMobile icon={PuzzlePieceIcon}
       title={app ? t('editor_edit', { name: app.name }) : t('editor_new')} description={t('editor_desc')}
-      footer={<><Button variant="secondary" onClick={onClose}>{t('cancel')}</Button><Button loading={save.isLoading} onClick={() => { setErrors([]); save.mutate() }}>{t('save')}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>{t('cancel')}</Button><Button loading={save.isLoading} disabled={!valid} onClick={() => { setErrors([]); save.mutate() }}>{t('save')}</Button></>}>
       <div className="flex flex-col gap-4">
         <ManifestErrors errors={errors} />
-        <ManifestEditor value={draft} onChange={setDraft} />
+        <ManifestEditor value={draft} onChange={setDraft} onValid={setValid} />
       </div>
     </Modal>
   )

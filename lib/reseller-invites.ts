@@ -37,6 +37,24 @@ export function inviteTrialDays(i: Pick<ResellerInvite, 'reseller_id' | 'reselle
   return Math.min(Math.max(parseInt(String(i.trial_days || 0), 10) || 0, 0), MAX_INVITE_TRIAL_DAYS)
 }
 
+/**
+ * Whether this reseller can give a first-payment discount: only on their own Stripe
+ * account. Through the platform the price would fall below what the platform charges.
+ * Throws when it can't be looked up.
+ */
+export async function resellerCanDiscount(db: SupabaseClient, resellerId: string): Promise<boolean> {
+  const { loadOwnStripeRow, ownStripeState } = await import('./reseller-stripe')
+  const { row, migrated } = await loadOwnStripeRow(db, { userId: resellerId })
+  return ownStripeState(row, migrated).active
+}
+
+/** The first-payment discount a customer of this link really gets, in percent. */
+export async function inviteDiscount(db: SupabaseClient, invite: Pick<ResellerInvite, 'reseller_id' | 'discount_pct'>): Promise<number> {
+  const pct = Number(invite.discount_pct || 0)
+  if (!Number.isFinite(pct) || pct <= 0) return 0
+  return (await resellerCanDiscount(db, invite.reseller_id)) ? Math.min(pct, 100) : 0
+}
+
 /** A link that can be used now. Only approved resellers refer people. */
 export async function findInvite(db: SupabaseClient, code: unknown): Promise<{ invite: ResellerInvite } | { invite: null; problem: InviteProblem }> {
   if (typeof code !== 'string' || !INVITE_CODE_RE.test(code.trim())) return { invite: null, problem: 'not_found' }
@@ -64,8 +82,13 @@ export async function applyInvite(db: SupabaseClient, invite: ResellerInvite, us
     await db.from('users').update({ referred_by: null }).eq('id', userId)
     return false
   }
+  // The discount is kept with the customer: deleting the link later changes nothing for them.
+  const discount = await inviteDiscount(db, invite).catch(e => {
+    console.error('[invite] discount check failed:', (e as Error).message)
+    return Number(invite.discount_pct || 0)
+  })
   const { error: refErr } = await db.from('reseller_referrals').insert({
-    id: uuidv4(), reseller_id: invite.reseller_id, referred_user_id: userId, invite_code: invite.code, total_earned: 0,
+    id: uuidv4(), reseller_id: invite.reseller_id, referred_user_id: userId, invite_code: invite.code, total_earned: 0, discount_pct: discount,
   })
   if (refErr) console.error('[invite] referral insert failed:', refErr.message)
 

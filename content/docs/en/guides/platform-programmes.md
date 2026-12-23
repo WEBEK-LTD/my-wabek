@@ -45,13 +45,13 @@ The **Admin** preset has edit access to `apps` and the **Viewer** preset has vie
 
 1. A visitor opens your link `https://waabek.com/a/<code>`. You can also use the version that leads to the pricing page. The click is counted, but bots and link previews are skipped. Your browser stores a signed cookie, and **the first affiliate wins**: a later link does not replace an earlier one while its cookie is still valid.
 2. If the visitor creates an account before the cookie expires (with email or with a social sign-in), the sign-up is credited to you. People who sign up through a reseller's invite are never credited to an affiliate.
-3. Each time that customer pays a WABEK subscription invoice through the website checkout, you earn a commission. The commission is a percentage of the amount paid, for a set number of paid months (or for as long as the customer pays). You can earn a higher rate once you have more paying customers, and the platform can give you a personal rate.
+3. Each time that customer pays a WABEK subscription invoice through the website checkout, you earn a commission. The commission is a percentage of the amount paid, for a set number of months counted from the customer's first payment (or for as long as the customer pays). A yearly payment counts as 12 months; if only some of them fall inside the period, only that part earns. You can earn a higher rate once you have more paying customers, and the platform can give you a personal rate.
 4. A new commission stays **In refund period** for a hold period. After that it becomes **Available**.
 5. A refund takes back the same share of the commission (a partial refund takes back part of it). A chargeback cancels the whole commission.
 
-> **Note:** The commission rate, the paid months, the cookie length, the hold period and the minimum payout are set by the platform and can change. The current terms are on the public **Affiliates** page (`/affiliates`) and under **How it works** in your dashboard. Both read the live settings.
+> **Note:** The commission rate, the number of months, the cookie length, the hold period and the minimum payout are set by the platform and can change. The current terms are on the public **Affiliates** page (`/affiliates`) and under **How it works** in your dashboard. Both read the live settings.
 
-Some sign-ups and payments are marked **Under review** and wait for the WABEK team to check them before they can earn you anything. This happens with self-referrals (same account, email, network or device), a card that is yours or that other referred accounts already used, and many sign-ups from one network within a short time. Purchases made through app stores do not earn a commission.
+Some sign-ups and payments are marked **Under review** and wait for the WABEK team to check them before they can earn you anything. This happens with self-referrals (same account, email, network or device), a card that is yours or that other referred accounts already used, and many sign-ups from one network within a short time. Once the team has approved a customer, later payments are not held again for the same reason. Purchases made through app stores do not earn a commission.
 
 ### Join and get paid
 
@@ -74,11 +74,15 @@ If the platform pauses the program, new applications close, links stop tracking 
 4. WABEK creates **a separate API key for this app**. The key has only the permissions you approved, and it is handed to the app's server once. Your other keys are never shared. A **Template pack** adds its quick replies to your account.
 5. A paid app is a **one-time** payment through a secure checkout. It is installed when the payment arrives. If the payment is fully refunded or disputed, the app is uninstalled.
 
-If the app's server doesn't confirm the installation, nothing is installed and you can try again later.
+If the server of a **free** app doesn't confirm the installation, nothing is installed and you can try again later. A **paid** app stays installed: it shows **Waiting for the app to connect**, WABEK asks its server again for a few days, and you can click **Reconnect** yourself.
+
+Changed your mind on the payment page? Click **Cancel purchase** in the **Installed** tab. If you uninstall an app you paid for, you can install it again without paying twice.
 
 ### Manage and uninstall
 
-The **Installed** tab lists your apps with their permissions and when you installed them. **Uninstall** switches the app's key off **immediately**, removes any quick replies a template pack added, and tells the app that it was removed. You can still uninstall apps after your plan stops including the marketplace.
+The **Installed** tab lists your apps with their permissions and when you installed them. **Uninstall** switches the app's key off **immediately**, removes any quick replies a template pack added, and tells the app that it was removed. Webhooks that the app registered are removed too. You can still uninstall apps after your plan stops including the marketplace.
+
+An app marked **Suspended** was paused by the WABEK team. It can't use your account until it is approved again; you don't need to do anything, and you can uninstall it.
 
 Only accounts that installed an app can rate it.
 

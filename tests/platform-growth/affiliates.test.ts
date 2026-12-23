@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  DEFAULT_SETTINGS, balances, canonicalEmail, cardFraudFlags, commissionAmount, earnsForPeriod, landingPath, maskEmail,
+  DEFAULT_SETTINGS, balances, canonicalEmail, cardFraudFlags, commissionAmount, coveredMonths, earningShare, earnsForPeriod, monthNumber, unreviewedFlags, landingPath, maskEmail,
   normalizeCode, payoutProblem, rateFor, reversalTotal, sanitizeSettings, signupFraudFlags,
 } from '@/lib/platform-growth/affiliates/core'
 import { signAffCookie, verifyAffCookie } from '@/lib/platform-growth/affiliates/cookie'
@@ -36,6 +36,28 @@ test('recurring cap: 12 paid months, or lifetime with -1', () => {
   assert.equal(earnsForPeriod(S, 13), false)
   assert.equal(earnsForPeriod({ ...S, recurring_months: -1 }, 400), true)
   assert.equal(earnsForPeriod(S, 0), false)
+})
+
+test('the period is counted in months from the first payment, not in invoices', () => {
+  const at = (d: string) => Date.parse(`${d}T10:00:00Z`)
+  const n = (d: string, first = '2026-01-31') => monthNumber(at(first), at(d))
+  assert.deepEqual(['2026-01-31', '2026-02-15', '2026-02-28', '2026-03-30', '2026-12-31', '2027-01-31'].map(d => n(d)), [1, 1, 2, 3, 12, 13])
+  const day = 86400, month = { amount: 1000, period: { start: day, end: 32 * day } }, year = { amount: 9900, period: { start: day, end: 366 * day } }
+  assert.equal(coveredMonths([month]), 1)
+  assert.equal(coveredMonths([{ amount: -300, period: year.period }, { amount: 500, period: { start: day, end: 13 * day } }]), 1, 'a credit line does not count')
+  assert.equal(coveredMonths([year]), 12)
+  assert.equal(coveredMonths([]), 1)
+  assert.equal(earningShare(S, 1, 12), 1)
+  assert.equal(earningShare(S, 7, 12), 0.5)
+  assert.equal(earningShare(S, 12, 1), 1)
+  assert.equal(earningShare(S, 13, 1), 0)
+  assert.equal(earningShare({ ...S, recurring_months: -1 }, 60, 12), 1)
+})
+
+test('a reviewed warning does not hold the next payment, a new one does', () => {
+  assert.deepEqual(unreviewedFlags(['same_ip'], ['same_ip']), [])
+  assert.deepEqual(unreviewedFlags(['same_ip', 'shared_card'], ['same_ip']), ['shared_card'])
+  assert.deepEqual(unreviewedFlags(['same_ip'], null), ['same_ip'])
 })
 
 test('commission amount rounds to cents', () => {

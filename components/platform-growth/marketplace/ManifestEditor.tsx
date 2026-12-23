@@ -60,7 +60,16 @@ export function ManifestErrors({ errors }: { errors: ManifestError[] }) {
   )
 }
 
-export function ManifestEditor({ value, onChange }: { value: Draft; onChange: (d: Draft) => void }) {
+/** The typed JSON as a manifest; null while it is not a JSON object. */
+export function parseDraft(json: string): Draft | null {
+  try {
+    const v: unknown = JSON.parse(json)
+    return v && typeof v === 'object' && !Array.isArray(v) ? v as Draft : null
+  } catch { return null }
+}
+
+/** onValid(false): the JSON box holds something that cannot be saved. */
+export function ManifestEditor({ value, onChange, onValid }: { value: Draft; onChange: (d: Draft) => void; onValid?: (ok: boolean) => void }) {
   const { t } = useT(messages)
   const { t: tm, lang } = useT(mkt)
   const [mode, setMode] = useState<'form' | 'json'>('form')
@@ -68,6 +77,14 @@ export function ManifestEditor({ value, onChange }: { value: Draft; onChange: (d
   const [jsonErr, setJsonErr] = useState(false)
   const [tl, setTl] = useState<MktLang>((MKT_LANGS as readonly string[]).includes(lang) ? lang as MktLang : 'en')
   useEffect(() => { if (mode === 'json') setJson(JSON.stringify(cleanDraft(value), null, 2)) }, [mode]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { onValid?.(!jsonErr) }, [jsonErr]) // eslint-disable-line react-hooks/exhaustive-deps
+  const takeJson = (text: string) => {
+    const draft = parseDraft(text)
+    setJsonErr(!draft)
+    if (draft) onChange(draft)
+    return !!draft
+  }
 
   const set = (patch: Partial<Draft>) => onChange({ ...value, ...patch })
   const qrs = value.template?.quick_replies || []
@@ -77,16 +94,14 @@ export function ManifestEditor({ value, onChange }: { value: Draft; onChange: (d
   return (
     <div className="flex flex-col gap-5">
       <Tabs size="sm" variant="segmented" value={mode} onChange={id => {
-        if (id === 'form' && mode === 'json') {
-          try { onChange(JSON.parse(json)); setJsonErr(false) } catch { setJsonErr(true); return }
-        }
+        if (id === 'form' && mode === 'json' && !takeJson(json)) return
         setMode(id as 'form' | 'json')
       }} tabs={[{ id: 'form', label: t('tab_form') }, { id: 'json', label: t('tab_json') }]} />
 
       {mode === 'json' ? (
         <Field label={t('tab_json')} hint={t('json_hint')} error={jsonErr ? t('json_invalid') : undefined}>
           <Textarea dir="ltr" rows={20} spellCheck={false} className="font-mono text-xs" value={json}
-            onChange={e => { setJson(e.target.value); try { onChange(JSON.parse(e.target.value)); setJsonErr(false) } catch { setJsonErr(true) } }} />
+            onChange={e => { setJson(e.target.value); takeJson(e.target.value) }} />
         </Field>
       ) : (
         <>

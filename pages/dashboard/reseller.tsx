@@ -16,7 +16,10 @@ import {
   Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader,
   Select, Skeleton, StatCard, StatusPill, Table, TBody, TD, TH, THead, TR, Tabs, Textarea, Tooltip, buttonClasses, cn,
 } from '@/components/ui'
-import { CopyButton, CopyField, Notice, PlanGate, SectionTitle, apiError, rich } from '@/components/settings/Shared'
+import { CopyButton, CopyField, ErrorState, Notice, PlanGate, SectionTitle, apiError, rich } from '@/components/settings/Shared'
+import { Pagination } from '@/components/commerce/shared'
+import UpgradeWall from '@/components/UpgradeWall'
+import { usePlanGuard } from '@/hooks/usePlanFeature'
 import { fmtMoney } from '@/components/settings/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/reseller'
@@ -76,17 +79,20 @@ const MAX_INVITE_TRIAL_DAYS = 30 // same cap as POST /api/reseller/invites
 const EMPTY_INVITE = { label: '', reseller_plan_id: '', trial_days: 14, discount_pct: 0, max_uses: '', custom_code: '' }
 
 export default function ResellerPage() {
+  // A reseller whose plan no longer includes reselling still sees their balance and can ask for it.
+  if (usePlanGuard('allow_reseller').blocked) return <ResellerContent lapsed />
   return <PlanGate feature="allow_reseller"><ResellerContent /></PlanGate>
 }
 
-function ResellerContent() {
-  const { t, fmtDate } = useT(messages)
+function ResellerContent({ lapsed = false }: { lapsed?: boolean }) {
+  const { t, fmtDate, fmtNumber } = useT(messages)
   const statusLabel = (s) => (STATUSES.includes(s) ? t(`st_${s}`) : s)
   const scheduleLabel = (s) => t(SCHEDULE_LABEL[s] || 'sch_monthly')
   const qc = useQueryClient()
   const router = useRouter()
-  const [tab, setTab] = useState(router.query.tab as string || 'overview')
+  const [wantedTab, setTab] = useState(router.query.tab as string || 'overview')
   useEffect(() => { if (router.query.tab) setTab(router.query.tab as string) }, [router.query.tab])
+  const tab = lapsed && wantedTab !== 'payouts' ? 'overview' : wantedTab
 
   // Handle Stripe Connect callback
   useEffect(() => {
@@ -114,20 +120,27 @@ function ResellerContent() {
 
   const gift = useGiftRedeem()
 
-  const { data: profileData, isLoading } = useQuery('reseller-profile', () => axios.get('/api/reseller/profile').then(r => r.data), {
+  const { data: profileData, isLoading, isError: profileFailed, refetch: refetchProfile } = useQuery('reseller-profile', () => axios.get('/api/reseller/profile').then(r => r.data), {
     onSuccess: (d) => { if (!profileForm && d.profile) setProfileForm(d.profile) }
   })
-  const { data: plansData, isLoading: plansLoading } = useQuery('reseller-plans', () => axios.get('/api/reseller/plans').then(r => r.data))
-  const { data: invitesData, isLoading: invitesLoading } = useQuery('reseller-invites', () => axios.get('/api/reseller/invites').then(r => r.data))
-  const { data: campData, refetch: refetchCamp } = useQuery('reseller-campaigns', () => axios.get('/api/reseller/campaigns').then(r => r.data))
+  const { data: plansData, isLoading: plansLoading, isError: plansFailed, refetch: refetchPlans } = useQuery('reseller-plans', () => axios.get('/api/reseller/plans').then(r => r.data), { enabled: !lapsed })
+  const { data: invitesData, isLoading: invitesLoading, isError: invitesFailed, refetch: refetchInvites } = useQuery('reseller-invites', () => axios.get('/api/reseller/invites').then(r => r.data), { enabled: !lapsed })
+  const { data: campData, refetch: refetchCamp } = useQuery('reseller-campaigns', () => axios.get('/api/reseller/campaigns').then(r => r.data), { enabled: !lapsed })
 
   const profile = profileData?.profile
   const referrals = profileData?.referrals || []
+  const clientCount = profileData?.referrals_total ?? referrals.length
+  const [clientsPage, setClientsPage] = useState(1)
+  const clientsQ = useQuery(['reseller-clients', clientsPage], () => axios.get('/api/reseller/profile', { params: { clients_page: clientsPage } }).then(r => r.data),
+    { enabled: clientsPage > 1, keepPreviousData: true })
+  const clients = clientsPage > 1 ? clientsQ.data?.referrals || [] : referrals
   const payouts = profileData?.payouts || []
   const reversals = profileData?.reversals || []
   const plans = plansData?.plans || []
   const basePlans = plansData?.basePlans || []
   const invites = invitesData?.invites || []
+  // Known to be impossible (no own Stripe account); while unknown the server decides.
+  const noDiscount = invitesData?.can_discount === false
   const campInstances = campData?.instances || []
   const campaigns = campData?.campaigns || []
   const referralCount = campData?.referral_count || 0
@@ -231,7 +244,9 @@ function ResellerContent() {
   }
 
   const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://waabek.com'
-  const locked = profile && !profile.is_approved && tab !== 'overview' && tab !== 'settings'
+  // Also before anything was saved: there is no application yet, let alone an approval.
+  const locked = !isLoading && !profileFailed && !profile?.is_approved && tab !== 'overview' && tab !== 'settings'
+  const takenBases = new Set(plans.filter(p => p.id !== planForm.id).map(p => p.base_plan_id))
   const selectedBase = basePlans.find(p => p.id === planForm.base_plan_id)
   const profit = planForm.custom_price_monthly && selectedBase ? parseFloat(planForm.custom_price_monthly) - (selectedBase.price_monthly || 0) : null
   const method = profileForm?.payout_method || 'bank_transfer'
@@ -245,16 +260,19 @@ function ResellerContent() {
     { id: 'overview', label: t('tab_overview'), icon: ChartPieIcon },
     { id: 'plans', label: t('tab_plans'), icon: CubeIcon, count: plans.length || undefined },
     { id: 'invites', label: t('tab_invites'), icon: LinkIcon, count: invites.length || undefined },
-    { id: 'referrals', label: t('tab_referrals'), icon: UserGroupIcon, count: referrals.length || undefined },
+    { id: 'referrals', label: t('tab_referrals'), icon: UserGroupIcon, count: clientCount || undefined },
     { id: 'campaigns', label: t('tab_campaigns'), icon: MegaphoneIcon },
     { id: 'payouts', label: t('tab_payouts'), icon: BanknotesIcon },
     { id: 'settings', label: t('tab_settings'), icon: Cog6ToothIcon },
-  ]
+  ].filter(x => !lapsed || x.id === 'overview' || x.id === 'payouts')
 
   const changeTab = (id) => { setTab(id); router.replace({ pathname: router.pathname, query: { tab: id } }, undefined, { shallow: true }) }
 
+  // Not a reseller and no plan for it: the usual upgrade page.
+  if (lapsed && !isLoading && !profileFailed && !profile) return <DashboardLayout><UpgradeWall feature="allow_reseller" /></DashboardLayout>
+
   return (
-    <DashboardLayout title={t('pageTitle')}>
+    <DashboardLayout title={t('pageTitle')} ownPlanGate={lapsed}>
       <div className="space-y-6">
         <PageHeader
           eyebrow={t('eyebrow')}
@@ -265,15 +283,29 @@ function ResellerContent() {
           <Tabs idPrefix="reseller" aria-label={t('tabsLabel')} value={tab} onChange={changeTab} tabs={tabs} />
         </PageHeader>
 
-        {locked && (
+        {lapsed && profile && (
+          <Notice tone="warning" icon={ClockIcon} title={t('lapsedTitle')}
+            action={<Button size="sm" variant="secondary" href="/dashboard/billing">{t('lapsedAction')}</Button>}>
+            {t('lapsedBody')}
+          </Notice>
+        )}
+
+        {locked && (profile ? (
           <Notice tone="warning" icon={ClockIcon} title={t('lockedTitle')}
             action={<Button size="sm" variant="secondary" onClick={() => changeTab('overview')}>{t('backToOverview')}</Button>}>
             {t('lockedBody')}
           </Notice>
-        )}
+        ) : (
+          <Notice tone="info" icon={RocketLaunchIcon} title={t('joinTitle')}
+            action={<Button size="sm" variant="secondary" onClick={() => changeTab('settings')}>{t('applyNow')}</Button>}>
+            {t('joinBody')}
+          </Notice>
+        ))}
+
+        {profileFailed && ['overview', 'referrals', 'payouts', 'settings'].includes(tab) && <ErrorState onRetry={() => refetchProfile()} />}
 
         {/* ── Overview ───────────────────────────── */}
-        {tab === 'overview' && (
+        {tab === 'overview' && !profileFailed && (
           <div className="space-y-5">
             {isLoading ? <Skeleton className="h-24 w-full rounded-panel" /> : !profile ? (
               <Card variant="deep" padding="lg" className="overflow-hidden">
@@ -296,13 +328,14 @@ function ResellerContent() {
             <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4">
               <StatCard label={t('statPending')} value={money(profile?.balance_pending)} icon={BanknotesIcon} loading={isLoading} />
               <StatCard label={t('statTotal')} value={money(profile?.balance_total)} icon={CurrencyDollarIcon} loading={isLoading} />
-              <StatCard label={t('statReferred')} value={String(referrals.length)} icon={UserGroupIcon} loading={isLoading} />
-              <StatCard label={t('statCommission')} value={profile?.referral_commission_pct ? `${profile.referral_commission_pct}%` : t('setByAdmin')} icon={LinkIcon} loading={isLoading} />
+              <StatCard label={t('statReferred')} value={fmtNumber(clientCount)} icon={UserGroupIcon} loading={isLoading} />
+              <StatCard label={t('statPaid')} value={money(profile?.balance_paid)} icon={CheckIcon} loading={isLoading} />
             </div>
+            <p className="text-sm text-muted">{t('earningRule')}</p>
 
-            <div className="grid gap-3 sm:grid-cols-3">
+            {!lapsed && <div className="grid gap-3 sm:grid-cols-3">
               {[
-                { icon: LinkIcon, title: t('qa_invite'), desc: t('qa_invite_desc'), go: () => { changeTab('invites'); setShowInviteForm(true) } },
+                { icon: LinkIcon, title: t('qa_invite'), desc: t('qa_invite_desc'), go: () => { changeTab('invites'); if (profile?.is_approved) setShowInviteForm(true) } },
                 { icon: CubeIcon, title: t('qa_prices'), desc: t('qa_prices_desc'), go: () => changeTab('plans') },
                 { icon: Cog6ToothIcon, title: t('qa_payment'), desc: t('qa_payment_desc'), go: () => changeTab('settings') },
               ].map(a => (
@@ -315,11 +348,11 @@ function ResellerContent() {
                   </span>
                 </button>
               ))}
-            </div>
+            </div>}
 
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
               <Card padding="none">
-                <CardHeader title={t('latestClients')} action={referrals.length > 5 ? <button className="text-link hover:text-link-hover" onClick={() => changeTab('referrals')}>{t('viewAll')}</button> : undefined} divider />
+                <CardHeader title={t('latestClients')} action={clientCount > 5 && !lapsed ? <button className="text-link hover:text-link-hover" onClick={() => changeTab('referrals')}>{t('viewAll')}</button> : undefined} divider />
                 {referrals.length === 0 ? (
                   <EmptyState size="sm" icon={UserGroupIcon} title={t('noClients')} description={t('noClientsDesc')} />
                 ) : (
@@ -361,7 +394,7 @@ function ResellerContent() {
               <p className="text-sm text-muted">{t('plansIntro')}</p>
               <Button icon={PlusIcon} onClick={openNewPlan}>{t('customPlan')}</Button>
             </div>
-            {plansLoading ? <Skeleton className="h-40 w-full rounded-panel" /> : plans.length === 0 ? (
+            {plansFailed ? <ErrorState onRetry={() => refetchPlans()} /> : plansLoading ? <Skeleton className="h-40 w-full rounded-panel" /> : plans.length === 0 ? (
               <EmptyState variant="card" icon={CubeIcon} title={t('noPlans')}
                 description={t('noPlansDesc')}
                 action={<Button icon={PlusIcon} onClick={openNewPlan}>{t('createPlan')}</Button>} />
@@ -408,10 +441,10 @@ function ResellerContent() {
         {tab === 'invites' && !locked && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-muted">{t(invites.length === 1 ? 'inviteCountOne' : 'inviteCountMany', { n: invites.length })}</p>
+              <p className="text-sm text-muted">{!invitesFailed && t(invites.length === 1 ? 'inviteCountOne' : 'inviteCountMany', { n: invites.length })}</p>
               <Button icon={PlusIcon} onClick={() => setShowInviteForm(true)}>{t('newInvite')}</Button>
             </div>
-            {invitesLoading ? <Skeleton className="h-32 w-full rounded-panel" /> : invites.length === 0 ? (
+            {invitesFailed ? <ErrorState onRetry={() => refetchInvites()} /> : invitesLoading ? <Skeleton className="h-32 w-full rounded-panel" /> : invites.length === 0 ? (
               <EmptyState variant="card" icon={LinkIcon} title={t('noInvites')} description={t('noInvitesDesc')}
                 action={<Button icon={PlusIcon} onClick={() => setShowInviteForm(true)}>{t('createLink')}</Button>} />
             ) : (
@@ -430,7 +463,7 @@ function ResellerContent() {
                           <CopyField value={url} />
                           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
                             {invite.trial_days > 0 && invite.reseller_plan && <span>{t('trialDays', { n: invite.trial_days })}</span>}
-                            {invite.discount_pct > 0 && <span>{t('discount', { n: invite.discount_pct })}</span>}
+                            {invite.discount_pct > 0 && <span className={noDiscount ? 'text-warning' : undefined}>{t(noDiscount ? 'discountPaused' : 'discount', { n: invite.discount_pct })}</span>}
                             <span className="tabular">{t('uses', { n: `${invite.use_count}${invite.max_uses ? `/${invite.max_uses}` : ''}` })}</span>
                             {invite.reseller_plan && <span>{t('planName', { name: invite.reseller_plan.custom_name || invite.reseller_plan.base_plan?.name })}</span>}
                           </div>
@@ -448,17 +481,17 @@ function ResellerContent() {
         )}
 
         {/* ── Referrals ──────────────────────────── */}
-        {tab === 'referrals' && !locked && (
+        {tab === 'referrals' && !locked && !profileFailed && (
           <Card padding="none">
-            <CardHeader icon={UserGroupIcon} title={t('yourClients')} subtitle={t(referrals.length === 1 ? 'clientCountOne' : 'clientCountMany', { n: referrals.length })} divider />
-            {referrals.length === 0 ? (
+            <CardHeader icon={UserGroupIcon} title={t('yourClients')} subtitle={t(clientCount === 1 ? 'clientCountOne' : 'clientCountMany', { n: fmtNumber(clientCount) })} divider />
+            {clientsPage > 1 && clientsQ.isError ? <ErrorState className="m-5" onRetry={() => clientsQ.refetch()} /> : clientsPage > 1 && clientsQ.isLoading ? <div className="p-5"><Skeleton lines={5} /></div> : clients.length === 0 ? (
               <EmptyState size="sm" icon={UserGroupIcon} title={t('noClients')} description={t('noClientsDesc')}
                 action={<Button size="sm" onClick={() => changeTab('invites')}>{t('tab_invites')}</Button>} />
             ) : (
               <Table minWidth={620} caption={t('referredClients')}>
                 <THead><TR><TH>{t('th_client')}</TH><TH>{t('th_joined')}</TH><TH>{t('th_status')}</TH><TH align="end">{t('th_earned')}</TH></TR></THead>
                 <TBody>
-                  {referrals.map(r => (
+                  {clients.map(r => (
                     <TR key={r.id}>
                       <TD>
                         <div className="flex items-center gap-2.5">
@@ -477,6 +510,7 @@ function ResellerContent() {
                 </TBody>
               </Table>
             )}
+            <Pagination page={clientsPage} total={clientCount} limit={profileData?.clients_page_size || 100} onChange={setClientsPage} />
           </Card>
         )}
 
@@ -526,7 +560,7 @@ function ResellerContent() {
         )}
 
         {/* ── Payouts ────────────────────────────── */}
-        {tab === 'payouts' && !locked && (
+        {tab === 'payouts' && !locked && !profileFailed && (
           <div className="space-y-5">
             <div className="grid gap-3.5 sm:grid-cols-3">
               <Card variant="deep" className="overflow-hidden">
@@ -589,7 +623,7 @@ function ResellerContent() {
         )}
 
         {/* ── Settings ───────────────────────────── */}
-        {tab === 'settings' && (
+        {tab === 'settings' && !profileFailed && (
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-5">
               <Card>
@@ -690,7 +724,7 @@ function ResellerContent() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('basePlan')} required>
             <Select value={planForm.base_plan_id} disabled={!!planForm.id} onChange={e => setPlanForm(f => ({ ...f, base_plan_id: e.target.value }))} placeholder={t('choosePlan')}
-              options={basePlans.filter(p => p.price_monthly > 0).map(p => ({ value: p.id, label: t('baseOption', { name: p.name, price: money(p.price_monthly) }) }))} />
+              options={basePlans.filter(p => p.price_monthly > 0).map(p => ({ value: p.id, disabled: takenBases.has(p.id), label: t(takenBases.has(p.id) ? 'baseTaken' : 'baseOption', { name: p.name, price: money(p.price_monthly) }) }))} />
           </Field>
           <Field label={t('clientPlanName')}>
             <Input value={planForm.custom_name} onChange={e => setPlanForm(f => ({ ...f, custom_name: e.target.value }))} placeholder={t('clientPlanNamePh')} />
@@ -714,7 +748,7 @@ function ResellerContent() {
       <Modal open={showInviteForm} onClose={() => setShowInviteForm(false)} size="lg" icon={LinkIcon} title={t('inviteFormTitle')}
         description={t('inviteFormDesc')}
         footer={<><Button variant="secondary" onClick={() => setShowInviteForm(false)}>{t('cancel')}</Button>
-          <Button icon={LinkIcon} loading={createInviteMut.isLoading} onClick={() => createInviteMut.mutate({ ...inviteForm, trial_days: inviteForm.reseller_plan_id ? inviteForm.trial_days : 0, max_uses: inviteForm.max_uses ? parseInt(inviteForm.max_uses) : null })}>{t('createAndCopy')}</Button></>}>
+          <Button icon={LinkIcon} loading={createInviteMut.isLoading} onClick={() => createInviteMut.mutate({ ...inviteForm, discount_pct: noDiscount ? 0 : inviteForm.discount_pct, trial_days: inviteForm.reseller_plan_id ? inviteForm.trial_days : 0, max_uses: inviteForm.max_uses ? parseInt(inviteForm.max_uses) : null })}>{t('createAndCopy')}</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('internalLabel')}>
             <Input value={inviteForm.label} onChange={e => setInviteForm(f => ({ ...f, label: e.target.value }))} placeholder={t('internalLabelPh')} />
@@ -729,8 +763,8 @@ function ResellerContent() {
           <Field label={t('trialDaysLabel')} hint={inviteForm.reseller_plan_id ? undefined : t('trialNeedsPlan')}>
             <Input type="number" min={0} max={MAX_INVITE_TRIAL_DAYS} dir="ltr" disabled={!inviteForm.reseller_plan_id} value={inviteForm.reseller_plan_id ? inviteForm.trial_days : 0} onChange={e => setInviteForm(f => ({ ...f, trial_days: Math.min(Math.max(parseInt(e.target.value) || 0, 0), MAX_INVITE_TRIAL_DAYS) }))} />
           </Field>
-          <Field label={t('discountLabel')}>
-            <Input type="number" min={0} max={100} dir="ltr" value={inviteForm.discount_pct} onChange={e => setInviteForm(f => ({ ...f, discount_pct: parseFloat(e.target.value) || 0 }))} />
+          <Field label={t('discountLabel')} hint={noDiscount ? t('discountNeedsStripe') : undefined}>
+            <Input type="number" min={0} max={100} dir="ltr" disabled={noDiscount} value={noDiscount ? 0 : inviteForm.discount_pct} onChange={e => setInviteForm(f => ({ ...f, discount_pct: parseFloat(e.target.value) || 0 }))} />
           </Field>
           <Field label={t('maxUses')} hint={t('maxUsesHint')}>
             <Input type="number" dir="ltr" value={inviteForm.max_uses} onChange={e => setInviteForm(f => ({ ...f, max_uses: e.target.value }))} placeholder={t('unlimited')} />

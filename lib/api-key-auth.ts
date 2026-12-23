@@ -13,6 +13,7 @@ import { supabaseAdmin } from './supabase'
 import { safeEqual } from './security'
 import { noteAddonClient } from './addon-usage'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { keyOfSuspendedApp } from './platform-growth/marketplace/suspended'
 import type { JWTPayload, MemberArea } from './auth'
 
 export interface ApiKeyAuth {
@@ -190,7 +191,7 @@ async function creatorSuspended(ownerId: string, personId: string): Promise<bool
  * Look up an API key: api_keys.key_hash (sha256), then the account default
  * key — users.api_key_hash (rotated keys), then the legacy plaintext
  * users.api_key (never rotated). Suspended accounts never authenticate, nor
- * do the keys of a suspended team member.
+ * do the keys of a suspended team member or of a suspended marketplace app.
  */
 export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
   if (!apiKey || apiKey.length > 256) return null
@@ -213,11 +214,12 @@ export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
     // A suspended account's keys stop working (same rule as sessions and
     // the legacy key below).
     const creator = keyRecord.created_by
-    const [{ data: owner }, resting] = await Promise.all([
+    const [{ data: owner }, resting, ofSuspendedApp] = await Promise.all([
       db.from('users').select('is_active').eq('id', keyRecord.user_id).maybeSingle(),
       creator && creator !== keyRecord.user_id ? creatorSuspended(keyRecord.user_id, creator) : false,
+      keyOfSuspendedApp(keyRecord.id),
     ])
-    if (!owner || owner.is_active === false || resting) return null
+    if (!owner || owner.is_active === false || resting || ofSuspendedApp) return null
     db.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', keyRecord.id).then(() => {}, () => {})
     return {
       userId: keyRecord.user_id, via: 'api_key', keyId: keyRecord.id,

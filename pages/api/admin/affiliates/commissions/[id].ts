@@ -27,8 +27,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { error: uErr } = await db.from('affiliate_commissions').update(update).eq('id', id)
   if (uErr) return dbFail(res, 'commission update', uErr)
   if (action === 'approve') {
-    // The admin reviewed this customer: clear the referral's flag too.
-    await db.from('affiliate_referrals').update({ status: 'paid' }).eq('id', c.referral_id).eq('status', 'flagged')
+    // The admin has looked at this customer: these warnings are settled for later
+    // payments too. Only a new warning starts another review.
+    const { data: ref, error: refErr } = await db.from('affiliate_referrals').select('status, fraud_flags, reviewed_flags').eq('id', c.referral_id).maybeSingle()
+    if (refErr) return dbFail(res, 'referral lookup', refErr)
+    if (ref) {
+      const { error: rErr } = await db.from('affiliate_referrals').update({
+        reviewed_flags: Array.from(new Set([...(ref.reviewed_flags || []), ...(ref.fraud_flags || [])])),
+        ...(ref.status === 'flagged' ? { status: 'paid' } : {}),
+      }).eq('id', c.referral_id)
+      if (rErr) return dbFail(res, 'referral review', rErr)
+    }
   }
   await logAction({ userId: admin.userId, action: `admin_affiliate_commission_${action}`, resource: 'affiliate_commission', resourceId: id, ipAddress: getClientIp(req) })
   return res.status(200).json({ ok: true, status: update.status })

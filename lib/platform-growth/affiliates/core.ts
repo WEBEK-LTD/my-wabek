@@ -12,7 +12,7 @@ export interface ProgramSettings {
   cookie_days: number
   /** Commission on each paid invoice, percent. */
   base_rate_pct: number
-  /** Paid invoices per referred account that earn a commission; -1 = for as long as they pay. */
+  /** Months from a referred account's first payment that earn a commission; -1 = for as long as they pay. */
   recurring_months: number
   /** Higher rate once the affiliate has `min_paid` paying referred accounts. */
   tiers: Tier[]
@@ -80,10 +80,46 @@ export function rateFor(s: ProgramSettings, paidReferrals: number, overridePct: 
   return rate
 }
 
-/** Whether the n-th paid invoice (1-based) of a referred account still earns a commission. */
+/** Whether the n-th month (1-based, from the first payment) of a referred account still earns a commission. */
 export function earnsForPeriod(s: ProgramSettings, periodIndex: number): boolean {
   if (periodIndex < 1) return false
   return s.recurring_months < 0 || periodIndex <= s.recurring_months
+}
+
+const DAY = 86400_000
+
+/** `at` moved by whole calendar months, at the end of a shorter month when needed (Jan 31 → Feb 28). */
+function plusMonths(at: number, months: number): number {
+  const d = new Date(at)
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0)).getUTCDate()
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, Math.min(d.getUTCDate(), last), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds())
+}
+
+/**
+ * Month of the customer relation a payment falls in: 1 = the month that starts with the
+ * first payment. A renewal may arrive up to a day early and still counts for its month.
+ */
+export function monthNumber(firstPaidAt: number, at: number): number {
+  let n = 1
+  while (n < 1200 && plusMonths(firstPaidAt, n) <= at + DAY) n++
+  return n
+}
+
+/** Months a payment covers: 12 for a yearly one, 1 for a monthly one or the rest of a month after a plan change. */
+export function coveredMonths(lines: { amount?: number | null; period?: { start?: number | null; end?: number | null } | null }[]): number {
+  let months = 1
+  for (const l of lines) {
+    if (!(Number(l.amount) > 0) || !l.period?.start || !l.period.end) continue
+    months = Math.max(months, Math.round((l.period.end - l.period.start) / 86400 / 30.4375))
+  }
+  return months
+}
+
+/** The share (0–1) of a payment that lies inside the months that earn a commission. */
+export function earningShare(s: ProgramSettings, month: number, covered: number): number {
+  if (!earnsForPeriod(s, month)) return 0
+  if (s.recurring_months < 0 || covered <= 1) return 1
+  return Math.min(covered, s.recurring_months - month + 1) / covered
 }
 
 export function commissionAmount(gross: number, ratePct: number): number {
@@ -129,6 +165,11 @@ export function canonicalEmail(e: unknown): string {
   if (domain === 'googlemail.com') domain = 'gmail.com'
   if (domain === 'gmail.com') local = local.replace(/\./g, '')
   return `${local}@${domain}`
+}
+
+/** Warnings an admin has not looked at yet; reviewed ones never start a second review. */
+export function unreviewedFlags(flags: Iterable<string>, reviewed: readonly string[] | null | undefined): string[] {
+  return [...flags].filter(f => !(reviewed || []).includes(f))
 }
 
 export const IP_BURST_LIMIT = 3

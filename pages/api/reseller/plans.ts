@@ -52,8 +52,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data: resellerPlans } = await db.from('reseller_plans').select('*, base_plan:base_plan_id(*)').eq('reseller_id', user.userId)
-    const { data: basePlans } = await db.from('plans').select('*').eq('is_active', true).order('sort_order')
+    const [{ data: resellerPlans, error: ownErr }, { data: basePlans, error: baseErr }] = await Promise.all([
+      db.from('reseller_plans').select('*, base_plan:base_plan_id(*)').eq('reseller_id', user.userId).order('created_at'),
+      db.from('plans').select('*').eq('is_active', true).order('sort_order'),
+    ])
+    if (ownErr || baseErr) {
+      console.error('[reseller/plans] could not be read:', (ownErr || baseErr)!.message)
+      return res.status(500).json({ error: 'Could not load the plans', code: 'server_error' })
+    }
     return res.status(200).json({
       plans: (resellerPlans || []).map(p => (p.base_plan ? { ...p, base_plan: resolvePlanLimits(p.base_plan) } : p)),
       basePlans: (basePlans || []).map(resolvePlanLimits),
@@ -62,7 +68,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'POST') {
     // Only approved resellers on a plan that allows reselling.
-    const { data: profile } = await db.from('reseller_profiles').select('is_approved').eq('user_id', user.userId).maybeSingle()
+    const { data: profile, error: profileErr } = await db.from('reseller_profiles').select('is_approved').eq('user_id', user.userId).maybeSingle()
+    if (profileErr) {
+      console.error('[reseller/plans] profile lookup failed:', profileErr.message)
+      return res.status(500).json({ error: 'Could not save plan', code: 'server_error' })
+    }
     if (!profile?.is_approved) return res.status(403).json({ error: 'Your reseller account has not been approved yet', code: 'reseller_not_approved' })
     if (!(await checkPlanFeature(user.userId, 'allow_reseller'))) {
       return res.status(403).json({ error: 'Your plan does not include reselling', code: 'feature_not_in_plan' })
@@ -90,9 +100,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (floor) return res.status(400).json(floor)
     }
 
-    // No id: a new row gets the DB default, an existing (reseller, plan) row
-    // keeps its id instead of having its primary key rewritten.
-    const { data, error } = await db.from('reseller_plans').upsert({
+    // One plan per platform plan. A second one is refused: it used to replace the
+    // name and the prices of the first without a word.
+    const { data, error } = await db.from('reseller_plans').insert({
       reseller_id: user.userId,
       base_plan_id: basePlan.id,
       custom_name: custom_name || null,
@@ -100,10 +110,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       custom_price_yearly: priceYearly,
       currency: cur,
       is_active: true,
-    }, { onConflict: 'reseller_id,base_plan_id' }).select().single()
+    }).select().single()
 
+    if (error?.code === '23505') {
+      return res.status(409).json({ error: 'You already have a plan based on this one. Edit that plan instead.', code: 'plan_base_taken' })
+    }
     if (error) {
-      console.error('[reseller/plans] upsert failed:', error.message)
+      console.error('[reseller/plans] insert failed:', error.message)
       return res.status(500).json({ error: 'Could not save plan', code: 'server_error' })
     }
     return res.status(201).json({ plan: data })

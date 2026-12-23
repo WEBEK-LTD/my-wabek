@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -7,7 +7,7 @@ import {
   BanknotesIcon, BuildingStorefrontIcon, CalendarDaysIcon, CheckCircleIcon, ClockIcon, CreditCardIcon, DocumentTextIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
 import {
-  Avatar, Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, Input, Modal, PageHeader, Skeleton, StatCard, Tabs, Tooltip,
+  Avatar, Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, Modal, PageHeader, Skeleton, StatCard, Tabs, Tooltip,
 } from '@/components/ui'
 import type { Column } from '@/components/ui'
 import { useApiError, useAdminT, useEnumLabel, usd } from '@/components/admin/i18n'
@@ -16,7 +16,7 @@ import { RESELLER_KEYS, useResellers, type ResellerProfile } from '@/components/
 import messages from '@/locales/admin/resellers'
 
 type Status = 'pending' | 'approved' | 'rejected' | 'revoked'
-type Patch = { user_id: string; status?: Status; commission_pct?: number }
+type Patch = { user_id: string; status?: Status }
 
 const statusOf = (r: ResellerProfile): Status => r.approval_status || (r.is_approved ? 'approved' : 'pending')
 
@@ -38,30 +38,12 @@ function ModeBadge({ r }: { r: ResellerProfile }) {
   )
 }
 
-function CommissionEditor({ value, onSave, saving, label }: { value: number; onSave: (v: number) => void; saving: boolean; label: string }) {
-  const { t } = useAdminT(messages)
-  const [v, setV] = useState(String(value))
-  useEffect(() => { setV(String(value)) }, [value])
-  const num = parseFloat(v)
-  const valid = Number.isFinite(num) && num >= 0 && num <= 100
-  const dirty = valid && num !== value
-  return (
-    <div className="flex items-center gap-1.5">
-      <Input size="sm" type="number" dir="ltr" min={0} max={100} step={0.5} value={v} onChange={e => setV(e.target.value)} invalid={!valid}
-        aria-label={label} wrapperClassName="w-24" endAdornment={<span className="text-xs text-muted">%</span>}
-        onKeyDown={e => { if (e.key === 'Enter' && dirty) onSave(num) }} />
-      {dirty && <Button size="xs" loading={saving} onClick={() => onSave(num)}>{t('save')}</Button>}
-    </div>
-  )
-}
-
 export default function AdminResellersPage() {
   const { t, fmtDate, fmtNumber } = useAdminT(messages)
   const apiError = useApiError()
   const label = useEnumLabel()
   const qc = useQueryClient()
   const [tab, setTab] = useState('pending')
-  const [commission, setCommission] = useState<Record<string, string>>({})
   const [confirm, setConfirm] = useState<null | { r: ResellerProfile; kind: 'reject' | 'revoke' }>(null)
   const [details, setDetails] = useState<ResellerProfile | null>(null)
 
@@ -82,18 +64,11 @@ export default function AdminResellersPage() {
   })
 
   const name = (r: ResellerProfile) => r.user?.name || r.user?.email || t('unknown')
-  const commissionFor = (r: ResellerProfile) => commission[r.user_id] ?? '10'
-  const validPct = (s: string) => { const n = parseFloat(s); return Number.isFinite(n) && n >= 0 && n <= 100 }
 
   const cols: Column<ResellerProfile>[] = [
     {
       key: 'r', header: t('reseller'),
       cell: r => <div className="flex items-center gap-3"><Avatar name={name(r)} size="sm" /><div className="min-w-0"><p className="truncate font-medium text-ink">{r.user?.name || '—'}</p><p dir="ltr" className="truncate text-start text-xs text-muted">{r.user?.email}</p></div></div>,
-    },
-    {
-      key: 'pct', header: t('commission'),
-      cell: r => <CommissionEditor value={Number(r.referral_commission_pct) || 0} saving={mut.isLoading} label={t('commission2', { r: name(r) })}
-        onSave={v => mut.mutate({ user_id: r.user_id, commission_pct: v, msg: t('commissionUpdated') })} />,
     },
     { key: 'mode', header: t('chargedVia'), hideBelow: 'md', cell: r => <ModeBadge r={r} /> },
     { key: 'pending', header: t('pending'), align: 'end', cell: r => <span className="tabular font-semibold text-warning" dir="ltr">{usd(r.balance_pending || 0)}</span> },
@@ -126,7 +101,7 @@ export default function AdminResellersPage() {
       cell: r => (
         <div className="flex justify-end gap-1.5">
           <Button size="xs" variant="secondary" icon={CheckCircleIcon} loading={mut.isLoading}
-            onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', commission_pct: Number(r.referral_commission_pct ?? 10), msg: t('resellerApproved') })}>
+            onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', msg: t('resellerApproved') })}>
             {t('approve')}
           </Button>
           {statusOf(r) === 'rejected' && (
@@ -169,7 +144,6 @@ export default function AdminResellersPage() {
                   description={t('newResellerApplicationsShow')}
                   action={<Button variant="secondary" size="sm" onClick={() => setTab('approved')}>{t('viewApproved')}</Button>} />
               ) : pending.map(r => {
-                const pct = commissionFor(r)
                 return (
                   <Card key={r.id} className="flex flex-col gap-4 lg:flex-row lg:items-center">
                     <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -193,11 +167,8 @@ export default function AdminResellersPage() {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                      <Input size="sm" type="number" dir="ltr" min={0} max={100} step={0.5} value={pct} invalid={!validPct(pct)}
-                        onChange={e => setCommission(p => ({ ...p, [r.user_id]: e.target.value }))}
-                        aria-label={t('commissionRate')} wrapperClassName="w-28" endAdornment={<span className="text-xs text-muted">%</span>} />
-                      <Button size="sm" icon={CheckCircleIcon} disabled={!validPct(pct)} loading={mut.isLoading}
-                        onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', commission_pct: parseFloat(pct), msg: t('resellerApproved') })}>
+                      <Button size="sm" icon={CheckCircleIcon} loading={mut.isLoading}
+                        onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', msg: t('resellerApproved') })}>
                         {t('approve')}
                       </Button>
                       <Tooltip content={t('reject')}>
