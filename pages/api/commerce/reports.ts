@@ -9,6 +9,9 @@ import { getCommerceSettings } from '@/lib/commerce/settings'
 import { roundMoney, toNumber, toBase } from '@/lib/commerce/money'
 import { isoDay, parseDay } from '@/lib/commerce/schedule'
 import { allow, q, sendError } from '@/lib/commerce/api'
+import { selectAll } from '@/lib/reports/server'
+
+export const config = { maxDuration: 26 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET'])) return
@@ -19,10 +22,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const s = await getCommerceSettings(c.ownerId, db)
     const to = parseDay(q(req, 'to')) ? q(req, 'to') : isoDay(new Date())
     const from = parseDay(q(req, 'from')) ? q(req, 'from') : isoDay(new Date(Date.now() - 29 * 86400000))
-    const { data: orders, error } = await db.from('commerce_orders')
-      .select('id, status, payment_status, payment_method, currency, base_currency, exchange_rate, subtotal, discount_total, vat_total, delivery_fee, total, amount_paid, created_at, source')
-      .eq('user_id', c.ownerId).gte('created_at', `${from}T00:00:00Z`).lte('created_at', `${to}T23:59:59Z`).limit(20000)
-    if (error) throw error
+    const orders = await selectAll(db.from('commerce_orders')
+      .select('id, status, payment_method, currency, base_currency, exchange_rate, discount_total, vat_total, delivery_fee, total, amount_paid, created_at, source')
+      .eq('user_id', c.ownerId).gte('created_at', `${from}T00:00:00Z`).lte('created_at', `${to}T23:59:59Z`).order('created_at').order('id'), 200000)
 
     const base = s.base_currency
     const byCurrency: Record<string, { orders: number; sales: number; vat: number; delivery: number; discounts: number; paid: number }> = {}
@@ -33,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let salesBase = 0, vatBase = 0, paidBase = 0, unconverted = 0, count = 0
     for (let d = parseDay(from)!; isoDay(d) <= to; d = new Date(d.getTime() + 86400000)) daily[isoDay(d)] = { orders: 0, sales_base: 0 }
 
-    for (const o of orders || []) {
+    for (const o of orders) {
       byStatus[o.status] = (byStatus[o.status] || 0) + 1
       if (o.status === 'cancelled' || o.status === 'returned') continue
       count++
@@ -51,14 +53,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (daily[day]) daily[day].sales_base += sale
       } else unconverted++
     }
-    for (const v of Object.values(byCurrency)) for (const k of ['sales', 'vat', 'delivery', 'discounts', 'paid'] as const) v[k] = roundMoney(v[k], 'USD')
+    for (const [cur, v] of Object.entries(byCurrency)) for (const k of ['sales', 'vat', 'delivery', 'discounts', 'paid'] as const) v[k] = roundMoney(v[k], cur)
 
     // Top products (by quantity) over the same orders.
-    const ids = (orders || []).filter(o => o.status !== 'cancelled' && o.status !== 'returned').map(o => o.id)
+    const ids = orders.filter(o => o.status !== 'cancelled' && o.status !== 'returned').map(o => o.id)
     const top: Record<string, { name: string; quantity: number; orders: number }> = {}
-    for (let i = 0; i < ids.length; i += 500) {
-      const { data: items } = await db.from('commerce_order_items').select('product_id, name, quantity, order_id').in('order_id', ids.slice(i, i + 500))
-      for (const it of items || []) {
+    const chunks = Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) => ids.slice(i * 200, (i + 1) * 200))
+    for (let i = 0; i < chunks.length; i += 8) {
+      const items = await Promise.all(chunks.slice(i, i + 8).map(part => selectAll(db.from('commerce_order_items').select('product_id, name, quantity').in('order_id', part).order('id'))))
+      for (const it of items.flat()) {
         const key = it.product_id || `name:${it.name}`
         const t = top[key] ||= { name: it.name, quantity: 0, orders: 0 }
         t.quantity += it.quantity; t.orders++
