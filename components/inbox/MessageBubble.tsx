@@ -7,7 +7,8 @@ import {
 import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
-import { MEDIA_PLACEHOLDER, clockTime, isAiMessage, isUnsupported } from './utils'
+import channelMessages from '@/locales/dashboard/channels/inbox'
+import { MEDIA_PLACEHOLDER, clockTime, isAiMessage, isUnsupported, messageFailure } from './utils'
 import { attachmentsOf } from '@/lib/channels/email-attachments'
 
 function docIconFor(mime?: string, filename?: string): React.ElementType {
@@ -176,6 +177,8 @@ export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boo
   const hasText = !!msg.content && !isMediaOnly
   const ai = isAiMessage(msg)
   const bot = msg.meta?.source === 'chatbot'
+  const { t: tc } = useT(channelMessages)
+  const failure = !msg._windowWarning && msg.status === 'failed' ? messageFailure(msg, t, lang, detail => tc('err_provider', { detail })) : ''
 
   return (
     <div className={cn('flex w-full', isOut ? 'justify-end' : 'justify-start', grouped ? 'mt-0.5' : 'mt-3')}>
@@ -213,15 +216,7 @@ export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boo
         {msg._windowWarning && (
           <p className="mt-1 text-[11px] font-medium text-warning">{t('not_delivered_window')}</p>
         )}
-        {!msg._windowWarning && msg.status === 'failed' && msg.meta?.error_code && (
-          <p className="mt-1 text-[11px] font-medium text-danger">
-            {msg.meta.error_code === 131047
-              ? t('err_131047')
-              : msg.meta.error_code === 131026
-                ? t('err_131026')
-                : t('err_failed', { code: msg.meta.error_code, msg: msg.meta.error_msg || t('unknown_error') })}
-          </p>
-        )}
+        {failure && <p className="mt-1 text-[11px] font-medium text-danger" dir="auto">{failure}</p>}
       </div>
     </div>
   )

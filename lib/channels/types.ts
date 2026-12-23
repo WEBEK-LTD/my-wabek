@@ -54,6 +54,12 @@ export function placeholderPhone(channel: ExtraChannel, accountRef: string, exte
   return `x-${PREFIX[channel]}-${body || 'z'}-${salt}`
 }
 
+/** The channel of a placeholder made by placeholderPhone(); null for a phone number. */
+export const channelOfPlaceholder = (phone: unknown): ExtraChannel | null => {
+  const m = typeof phone === 'string' ? /^x-([a-z]{2,3})-/.exec(phone) : null
+  return m ? (Object.keys(PREFIX) as ExtraChannel[]).find(c => PREFIX[c] === m[1]) || null : null
+}
+
 /** Also true for `anon-…`, the phone of an anonymised contact (lib/governance/privacy-logic.ts). */
 export const isPlaceholderPhone = (phone: unknown): boolean => typeof phone === 'string' && /^(x-[a-z]{2,3}|anon)-/.test(phone)
 

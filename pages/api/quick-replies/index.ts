@@ -9,7 +9,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data } = await db.from('quick_replies').select('*').eq('user_id', user.userId).order('use_count', { ascending: false })
+    const { data, error } = await db.from('quick_replies').select('*').eq('user_id', user.userId).order('use_count', { ascending: false })
+    if (error) {
+      console.error('[quick-replies] db error:', error.message)
+      return res.status(500).json({ error: 'Failed to load quick replies', code: 'server_error' })
+    }
     return res.status(200).json({ replies: data || [] })
   }
 

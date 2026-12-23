@@ -38,6 +38,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const search = typeof req.query.search === 'string' ? escapeFilterValue(req.query.search) : ''
     // Deep link from a contact page: only this contact's conversation(s).
     const contactFilter = typeof req.query.contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(req.query.contact_id) ? req.query.contact_id : undefined
+    // Link to one conversation (notifications, tasks): found whatever its status.
+    const conversationId = typeof req.query.conversation_id === 'string' && /^[0-9a-f-]{36}$/i.test(req.query.conversation_id) ? req.query.conversation_id : undefined
     // Unified inbox (lib/channels, migration 250): only this channel's conversations.
     const channelFilter = typeof req.query.channel === 'string' && isChannel(req.query.channel) ? req.query.channel : undefined
     // Comma list, all of them must match. Mood and buying intent only while the account has them.
@@ -68,11 +70,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // branches see conversations of customers in those branches.
     const access = await recordAccess(user)
 
+    // "#tag" → conversations with that tag; anything else is a name or a phone number.
+    const nameSearch = search && !search.startsWith('#') ? search : ''
+
     // ── Build query ─────────────────────────────────────────────
     let query = db.from('conversation_assignments')
       .select(`
         *,
-        contacts${access.branches ? '!inner' : ''}(id, name, phone, tags, branch_id),
+        contacts${access.branches || nameSearch ? '!inner' : ''}(id, name, phone, tags, branch_id),
         assigned_user:assigned_to(id, name, email)
       `, { count: 'exact' })
       .eq('owner_id', ownerId)
@@ -93,28 +98,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     else if (assigned_to === 'me') query = query.eq('assigned_to', actingUserId)
     else if (assigned_to && /^[0-9a-f-]{36}$/i.test(assigned_to)) query = query.eq('assigned_to', assigned_to)
     if (contactFilter) query = query.eq('contact_id', contactFilter)
+    if (conversationId) query = query.eq('id', conversationId)
     if (channelFilter) query = query.eq('channel', channelFilter)
     for (const f of aiFilters) query = query.eq(...AI_FILTERS[f])
-    if (search.startsWith('#')) {
-      // "#tag" → conversations carrying that tag
-      const tag = search.slice(1).trim().replace(/[{}]/g, '')
-      if (tag) query = query.contains('tags', [tag])
-    } else if (search) {
-      // An `or` on the embedded contacts table is not a valid top-level
-      // filter; find the matching contacts first, then filter by contact_id.
-      const { data: matches, error: searchErr } = await db.from('contacts')
-        .select('id')
-        .eq('user_id', ownerId)
-        .or(`name.ilike.%${search}%,phone.ilike.%${phoneSearch(search) || search}%`)
-        .limit(300) // keeps the contact_id=in.(…) URL short
-      if (searchErr) {
-        console.error('[inbox] search error:', searchErr.message)
-        return res.status(500).json({ error: 'Failed to load conversations' })
-      }
-      const ids = (matches || []).map(c => c.id as string)
-      // No match → a filter nothing satisfies, so the response shape stays the same.
-      query = query.in('contact_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])
-    }
+    const tag = search.startsWith('#') ? search.slice(1).trim().replace(/[{}]/g, '') : ''
+    if (tag) query = query.contains('tags', [tag])
+    // Conversations joined with their customer, so the page and the total are those of all matches.
+    if (nameSearch) query = query.or(`name.ilike.%${nameSearch}%,phone.ilike.%${phoneSearch(nameSearch) || nameSearch}%`, { referencedTable: 'contacts' })
 
     const { data, error, count } = await query
     if (error && aiFilters.length && isMissingDbObject(error)) {

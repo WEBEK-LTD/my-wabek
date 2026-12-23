@@ -18,8 +18,10 @@ If you have more than one number, each number has its own inbox. Pick the number
 
 1. Select the conversation from the list.
 2. Type your reply, or insert a **quick reply** with the quick-replies button. See [Quick replies](/docs/guides/quick-replies).
-3. To attach a file, click the attachment button. The maximum file size is **16 MB**.
+3. To attach a file, click the attachment button. Pictures, videos and audio can be up to **16 MB**, documents up to **50 MB**. HEIC photos and MOV videos are not supported: save them as JPG or MP4 first.
 4. Click **Send**.
+
+If a message could not be delivered, the reason is written under it.
 
 What you type, an internal note or a file you chose stays with its conversation: open another one, and it is still there when you come back.
 
@@ -53,6 +55,10 @@ A reply goes out from the number the customer wrote to. If that number is discon
 | Assignee | The account owner, any team member, or a linked sub-account |
 | Tags | Free-text list |
 | Notes | Internal note up to 5,000 characters, never shown to the customer |
+
+When a customer writes in a resolved or pending conversation, it becomes `open` again. Conversations marked `spam` stay there.
+
+Two people can work on the same conversation: tags you both add are all kept, and if a colleague changed the note while you were writing, you see both versions and choose.
 
 Use the status filter at the top of the list to show only open conversations (the default) or any other status.
 

@@ -15,52 +15,12 @@
 import { randomUUID } from 'crypto'
 import { supabaseAdmin } from './supabase'
 import { assertPublicUrl } from './security'
+import { ALLOWED_MIME, MAX_DOCUMENT_BYTES, MAX_MEDIA_BYTES, baseMime, isAllowedMime, maxBytesForMime } from './media-types'
 
 const BUCKET = 'wa-media'
 let bucketEnsured = false
 
-// Meta's own limits are 16MB for media and 100MB for documents; we cap
-// documents lower to keep serverless memory bounded.
-export const MAX_MEDIA_BYTES = 16 * 1024 * 1024
-export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
-
-// MIME → server-chosen extension. Only these are accepted for agent uploads.
-const ALLOWED_MIME: Record<string, string> = {
-  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
-  'video/mp4': 'mp4', 'video/3gpp': '3gp',
-  'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'audio/mp4': 'm4a', 'audio/amr': 'amr',
-  'application/pdf': 'pdf',
-  'application/msword': 'doc',
-  'application/vnd.ms-excel': 'xls',
-  'application/vnd.ms-powerpoint': 'ppt',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-  'text/plain': 'txt',
-}
-
-// Non-standard names some browsers/OSes send for the same formats
-const MIME_ALIASES: Record<string, string> = {
-  'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg',
-  'audio/mp3': 'audio/mpeg', 'audio/x-m4a': 'audio/mp4', 'audio/m4a': 'audio/mp4',
-  'audio/x-aac': 'audio/aac', 'audio/aacp': 'audio/aac', 'audio/opus': 'audio/ogg',
-  'video/3gp': 'video/3gpp',
-}
-
-/** "audio/ogg; codecs=opus" → "audio/ogg" (lower-case, no parameters, aliases resolved). */
-export function baseMime(mime: string | null | undefined): string {
-  const m = String(mime || '').split(';')[0].trim().toLowerCase()
-  return MIME_ALIASES[m] || m
-}
-
-export function isAllowedMime(mime: string): boolean {
-  return Object.prototype.hasOwnProperty.call(ALLOWED_MIME, baseMime(mime))
-}
-
-export function maxBytesForMime(mime: string): number {
-  const m = baseMime(mime)
-  return m.startsWith('image/') || m.startsWith('video/') || m.startsWith('audio/') ? MAX_MEDIA_BYTES : MAX_DOCUMENT_BYTES
-}
+export { MAX_MEDIA_BYTES, MAX_DOCUMENT_BYTES, baseMime, isAllowedMime, maxBytesForMime }
 
 function startsWith(buf: Buffer, bytes: number[], offset = 0): boolean {
   if (buf.length < offset + bytes.length) return false
@@ -203,6 +163,74 @@ export async function uploadMediaBuffer(
     console.error('[media-storage] uploadMediaBuffer error:', err instanceof Error ? err.message : err)
     return null
   }
+}
+
+// ── Files sent straight to storage ──────────────────────────────────────────
+// The host refuses request bodies over about 6 MB, so the browser puts the file into a
+// private bucket with a one-time URL (valid for two hours). The server then checks it
+// and moves it to the public bucket, or deletes it: nothing unchecked is ever public.
+const INCOMING = 'wa-incoming'
+const INCOMING_MAX_MS = 3 * 60 * 60 * 1000
+/** Files of one account that were uploaded and not finished yet. */
+const MAX_INCOMING_BYTES = 200 * 1024 * 1024
+export const isUploadId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}\.[a-z0-9]{2,8}$/.test(v)
+
+let incomingEnsured = false
+async function ensureIncoming(): Promise<void> {
+  if (incomingEnsured) return
+  const db = supabaseAdmin()
+  const { data } = await db.storage.getBucket(INCOMING)
+  if (!data) await db.storage.createBucket(INCOMING, { public: false, fileSizeLimit: '50MB' })
+  incomingEnsured = true
+}
+
+/** One-time URL for a file of this type; 'busy' while too much is on its way, null when storage does not answer. */
+export async function startMediaUpload(userId: string, mimeType: string): Promise<{ uploadId: string; url: string } | 'busy' | null> {
+  await ensureIncoming()
+  const store = supabaseAdmin().storage.from(INCOMING)
+  const { data: waiting } = await store.list(userId, { limit: 1000 })
+  const old = (o: { created_at?: string | null }) => !!o.created_at && Date.now() - Date.parse(o.created_at) > INCOMING_MAX_MS
+  const stale = (waiting || []).filter(old).map(o => `${userId}/${o.name}`)
+  if (stale.length) await store.remove(stale)
+  if ((waiting || []).filter(o => !old(o)).reduce((n, o) => n + (Number(o.metadata?.size) || 0), 0) > MAX_INCOMING_BYTES) return 'busy'
+  const uploadId = `${randomUUID()}.${ALLOWED_MIME[baseMime(mimeType)]}`
+  const { data, error } = await store.createSignedUploadUrl(`${userId}/${uploadId}`)
+  if (error || !data) { console.error('[media-storage] signed upload failed:', error?.message); return null }
+  return { uploadId, url: data.signedUrl }
+}
+
+/** Checks an uploaded file (size, type and content are those of the stored object) and makes it public. */
+export async function finishMediaUpload(userId: string, uploadId: string): Promise<(UploadResult & { size: number }) | { error: 'upload_missing' | 'file_too_large' | 'file_mismatch' | 'upload_failed' }> {
+  const path = `${userId}/${uploadId}`
+  const db = supabaseAdmin()
+  const store = db.storage.from(INCOMING)
+  const { data: signed } = await store.createSignedUrl(path, 60)
+  const r = signed?.signedUrl ? await fetch(signed.signedUrl, { headers: { Range: 'bytes=0-8191' } }) : null
+  if (!r?.ok || !r.body) return { error: 'upload_missing' }
+  const reader = r.body.getReader()
+  const chunks: Uint8Array[] = []
+  for (let n = 0; n < 8192;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    n += value.length
+  }
+  await reader.cancel().catch(() => {})
+  const size = Number(r.headers.get('content-range')?.split('/')[1] || r.headers.get('content-length')) || 0
+  const mime = baseMime(r.headers.get('content-type'))
+  const refused = !size ? 'upload_missing' : !isAllowedMime(mime) || ALLOWED_MIME[mime] !== uploadId.split('.')[1] || !contentMatchesMime(Buffer.concat(chunks).subarray(0, 8192), mime) ? 'file_mismatch'
+    : size > maxBytesForMime(mime) ? 'file_too_large' : null
+  if (refused) { await store.remove([path]); return { error: refused } }
+
+  await ensureBucket()
+  const { error } = await store.move(path, path, { destinationBucket: BUCKET })
+  if (!error) return { url: db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, path, mimeType: mime, size }
+  // A storage server that cannot move between buckets: through this server instead.
+  console.warn('[media-storage] move failed, copying instead:', error.message)
+  const { data: blob } = await store.download(path)
+  const up = blob ? await uploadMediaBuffer(Buffer.from(await blob.arrayBuffer()), { userId, mimeType: mime, strict: true }) : null
+  await store.remove([path])
+  return up ? { ...up, size } : { error: 'upload_failed' }
 }
 
 /** Bucket and path behind one of our public media URLs; null for any other address. */

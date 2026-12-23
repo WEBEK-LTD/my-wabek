@@ -109,6 +109,8 @@ export interface ConversationListProps {
   activeId?: string | null
   /** Unread per conversation id. */
   unreadCounts: Record<string, number>
+  /** Unread of all inboxes, conversations on other channels included. */
+  totalUnread: number
   inboxes: any[]
   canSeeAll: boolean
   selectedInbox: string | null
@@ -144,7 +146,6 @@ export function ConversationList(p: ConversationListProps) {
   // The chosen channel stays in the row when its account is removed: it is the way back.
   const channelChoices = p.canSeeAll && p.onChannelFilter
     ? Array.from(new Set<Channel>(['whatsapp', ...(p.channels || []), ...(p.channelFilter ? [p.channelFilter] : [])])) : []
-  const totalUnread = p.inboxes.reduce((a: number, i: any) => a + (i.unread || 0), 0)
   const filtersActive = !!p.searchQ || p.assignFilter !== 'all' || !!p.channelFilter || (p.canSeeAll && !!p.selectedInbox) || !!p.extraFilters?.some(f => f.active)
 
   return (
@@ -173,8 +174,8 @@ export function ConversationList(p: ConversationListProps) {
               >
                 <InboxStackIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('all_inboxes')}
-                {totalUnread > 0 && p.selectedInbox !== null && (
-                  <span className="tabular rounded-full bg-brand-gradient px-1.5 text-[10px] font-bold text-[#04282C]">{totalUnread}</span>
+                {p.totalUnread > 0 && p.selectedInbox !== null && (
+                  <span className="tabular rounded-full bg-brand-gradient px-1.5 text-[10px] font-bold text-[#04282C]">{p.totalUnread}</span>
                 )}
               </button>
             )}

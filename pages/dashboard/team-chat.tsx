@@ -15,13 +15,18 @@ import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm-automation/team-chat'
 import { autoErrorText, autoRetry, PlanLocked, useAutoT } from '@/components/crm-automation/shared'
 import { usePlanFeatures } from '@/components/crm/shared'
-import { mergeMessages, type ChatRef } from '@/lib/crm-automation/logic'
+import { mentionName, mergeMessages, readableMentions, storedMentions, type ChatRef, type Mentionable } from '@/lib/crm-automation/logic'
 import { errorBody } from '@/components/campaigns/shared'
+import channelsDict from '@/locales/dashboard/channels/channels'
+import { useMinWidth } from '@/hooks/useMinWidth'
 
 interface Channel { id: string; kind: 'channel' | 'dm'; name: string | null; topic: string | null; is_default: boolean; last_message_at: string | null; unread: number; other_id: string | null }
 interface ChatPerson { id: string; name: string; avatar_url: string | null; role: string; status: 'available' | 'away' }
 interface Msg { id: string; channel_id: string; author_id: string | null; body: string; refs: ChatRef[]; mentions: string[]; edited_at: string | null; deleted: boolean; created_at: string }
 
+interface Draft { text: string; refs: ChatRef[]; picked: Mentionable[] }
+
+const MAX_BODY = 4000
 const REF_ICON: Record<ChatRef['type'], React.ElementType> = { conversation: ChatBubbleLeftRightIcon, deal: BriefcaseIcon, contact: UserIcon }
 const refHref = (r: ChatRef) => (r.type === 'deal' ? `/dashboard/crm/deals?deal=${r.id}` : r.type === 'conversation' ? `/dashboard/chat?contact=${r.id}` : `/dashboard/crm/contacts/${r.id}`)
 
@@ -37,7 +42,7 @@ function Body({ text, me }: { text: string; me: string }) {
     last = m.index + m[0].length
   }
   if (last < text.length) parts.push(text.slice(last))
-  return <p className="whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{parts}</p>
+  return <p className="[text-align:-webkit-match-parent] whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{parts}</p>
 }
 
 function RefPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (r: ChatRef) => void }) {
@@ -46,7 +51,8 @@ function RefPicker({ open, onClose, onPick }: { open: boolean; onClose: () => vo
   const [d, setD] = useState('')
   useEffect(() => { if (open) { setQ(''); setD('') } }, [open])
   useEffect(() => { const h = window.setTimeout(() => setD(q.trim()), 250); return () => window.clearTimeout(h) }, [q])
-  const r = useQuery<{ items: (ChatRef & { sub: string | null })[] }>(['team-chat', 'refs', d], () => axios.get('/api/team-chat/refs', { params: { q: d } }).then(x => x.data), { enabled: open && d.length >= 2, retry: false })
+  const { t: tch } = useT(channelsDict)
+  const r = useQuery<{ items: (ChatRef & { sub: string | null; channel?: string | null })[] }>(['team-chat', 'refs', d], () => axios.get('/api/team-chat/refs', { params: { q: d } }).then(x => x.data), { enabled: open && d.length >= 2, retry: false })
   return (
     <Modal open={open} onClose={onClose} size="md" icon={LinkIcon} title={t('link_title')}>
       <div className="flex flex-col gap-3">
@@ -60,11 +66,11 @@ function RefPicker({ open, onClose, onPick }: { open: boolean; onClose: () => vo
                 const I = REF_ICON[it.type]
                 return (
                   <li key={`${it.type}:${it.id}`}>
-                    <button type="button" onClick={() => { onPick({ type: it.type, id: it.id, label: it.label }); onClose() }} className="flex w-full items-center gap-3 px-3 py-2.5 text-start hover:bg-surface-2">
+                    <button type="button" onClick={() => { onPick({ type: it.type, id: it.id, label: it.label || t('ref_contact') }); onClose() }} className="flex w-full items-center gap-3 px-3 py-2.5 text-start hover:bg-surface-2">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-chip text-chip-ink"><I className="h-4 w-4" aria-hidden="true" /></span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-ink" dir="auto">{it.label}</span>
-                        <span className="block truncate text-xs text-muted" dir="ltr">{t(`ref_${it.type}` as 'ref_deal')}{it.sub ? ` · ${it.sub}` : ''}</span>
+                        <span className="block truncate text-sm font-medium text-ink" dir="auto">{it.label || t('ref_contact')}</span>
+                        <span className="block truncate text-xs text-muted">{t(`ref_${it.type}` as 'ref_deal')}{it.sub ? <> · <bdi dir="ltr">{it.sub}</bdi></> : it.channel ? ` · ${tch(`ch_${it.channel}` as 'ch_email')}` : ''}</span>
                       </span>
                     </button>
                   </li>
@@ -102,7 +108,18 @@ function NewChannelModal({ open, onClose, onCreated }: { open: boolean; onClose:
   )
 }
 
-function Thread({ channel, people, me, onBack }: { channel: Channel; people: ChatPerson[]; me: string; onBack: () => void }) {
+/** A person in lists and above messages: "Sara", or "Sara (left the team)". */
+function useNames(people: ChatPerson[], former: Mentionable[]) {
+  const { t } = useT(dict)
+  return (id: string | null): string => {
+    const name = people.find(p => p.id === id)?.name
+    if (name) return name
+    const left = former.find(p => p.id === id)?.name
+    return left ? t('left_team', { name: left }) : t('former_member')
+  }
+}
+
+function Thread({ channel, people, me, former: formerDms, draft, onBack }: { channel: Channel; people: ChatPerson[]; me: string; former: Mentionable[]; draft: Draft; onBack: () => void }) {
   const { t, fmtTime, fmtDate } = useT(dict)
   const { t: tc } = useAutoT()
   const qc = useQueryClient()
@@ -110,47 +127,61 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
-  const [text, setText] = useState('')
-  const [refs, setRefs] = useState<ChatRef[]>([])
+  // What is being written stays with its channel when another one is opened.
+  const [text, setText] = useState(draft.text)
+  const [refs, setRefs] = useState<ChatRef[]>(draft.refs)
+  const [picked, setPicked] = useState<Mentionable[]>(draft.picked)
+  useEffect(() => { Object.assign(draft, { text, refs, picked }) }, [draft, text, refs, picked])
+  const [reload, setReload] = useState(0)
+  const [former, setFormer] = useState<Mentionable[]>(formerDms)
+  const nameOf = useNames(people, former)
+  const addFormer = (more?: Mentionable[]) => { if (more?.length) setFormer(f => [...f, ...more.filter(p => !f.some(x => x.id === p.id))]) }
   const [picking, setPicking] = useState(false)
   const [sending, setSending] = useState(false)
   const [mention, setMention] = useState<{ q: string; start: number } | null>(null)
-  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null)
-  const msgsRef = useRef(msgs)
-  msgsRef.current = msgs
+  const [hi, setHi] = useState(0)
+  const [editing, setEditing] = useState<{ id: string; body: string; mentioned: Mentionable[] } | null>(null)
   // Newest message received by loading or polling. Sending does not move it: a colleague may have written just before.
   const cursor = useRef(new Date(0).toISOString())
+  // Up to when edited and deleted messages are known (time of the server).
+  const since = useRef('')
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const composerRef = useRef<HTMLFormElement>(null)
   const byId = useMemo(() => new Map(people.map(p => [p.id, p])), [people])
   const other = channel.kind === 'dm' ? byId.get(channel.other_id || '') : null
-  const title = channel.kind === 'dm' ? other?.name || '—' : `#${channel.name}`
+  const title = channel.kind === 'dm' ? nameOf(channel.other_id) : channel.name || ''
+  const canWrite = channel.kind !== 'dm' || !!other
 
   const markRead = useCallback((until: string) => { axios.post(`/api/team-chat/channels/${channel.id}/read`, { until }).then(() => qc.invalidateQueries(['team-chat', 'channels'])).catch(() => {}) }, [channel.id, qc])
   const scrollDown = () => window.requestAnimationFrame(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight })
 
   useEffect(() => {
     let alive = true
-    setLoading(true); setError(null); setMsgs([]); setText(''); setRefs([])
+    setLoading(true); setError(null); setMsgs([])
     axios.get(`/api/team-chat/channels/${channel.id}/messages`).then(r => {
       if (!alive) return
-      setMsgs(r.data.messages); setHasMore(r.data.has_more); setLoading(false); scrollDown()
+      setMsgs(r.data.messages); setHasMore(r.data.has_more); addFormer(r.data.former); since.current = r.data.now || ''; setLoading(false); scrollDown()
       const last = r.data.messages[r.data.messages.length - 1]
       if (last) { cursor.current = last.created_at; markRead(last.created_at) }
     }).catch(e => { if (alive) { setError(e); setLoading(false) } })
     return () => { alive = false }
-  }, [channel.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [channel.id, reload]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Poll for new messages every 5 s.
+  // Poll for new, edited and deleted messages every 5 s, while someone can see them.
   useEffect(() => {
     if (loading || error) return
     const i = window.setInterval(async () => {
+      if (document.visibilityState !== 'visible') return
       try {
-        const r = await axios.get(`/api/team-chat/channels/${channel.id}/messages`, { params: { after: cursor.current } })
+        const r = await axios.get(`/api/team-chat/channels/${channel.id}/messages`, { params: { after: cursor.current, ...(since.current ? { since: since.current } : {}) } })
         const got: Msg[] = r.data.messages
-        if (got.length) cursor.current = got[got.length - 1].created_at
-        if (got.some(x => !msgsRef.current.some(y => y.id === x.id))) {
+        const changed = new Map(((r.data.changed || []) as Msg[]).map(x => [x.id, x]))
+        since.current = r.data.now || since.current
+        addFormer(r.data.former)
+        if (changed.size) setMsgs(m => (m.some(x => changed.has(x.id)) ? m.map(x => changed.get(x.id) || x) : m)) // older ones are not on screen
+        if (got.length) {
+          cursor.current = got[got.length - 1].created_at
           const el = listRef.current
           const atBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80
           setMsgs(m => mergeMessages(m, got))
@@ -165,35 +196,48 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
   const older = async () => {
     const first = msgs[0]
     if (!first) return
-    const r = await axios.get(`/api/team-chat/channels/${channel.id}/messages`, { params: { before: first.created_at } })
-    setMsgs(m => mergeMessages(m, r.data.messages)); setHasMore(r.data.has_more)
+    try {
+      const r = await axios.get(`/api/team-chat/channels/${channel.id}/messages`, { params: { before: first.created_at } })
+      setMsgs(m => mergeMessages(m, r.data.messages)); setHasMore(r.data.has_more); addFormer(r.data.former)
+    } catch (e) { toast.error(autoErrorText(e, tc)) }
   }
   const send = async () => {
-    const body = text.trim()
+    const body = storedMentions(text.trim(), picked, others)
     if (!body || sending) return
+    if (body.length > MAX_BODY) { toast.error(t('too_long')); return }
     setSending(true)
     try {
       const r = await axios.post(`/api/team-chat/channels/${channel.id}/messages`, { body, refs })
-      setMsgs(m => mergeMessages(m, [r.data.message])); setText(''); setRefs([]); scrollDown(); qc.invalidateQueries(['team-chat', 'channels'])
-    } catch (e) { toast.error(autoErrorText(e, tc) || t('send_failed')) } finally { setSending(false) }
+      setMsgs(m => mergeMessages(m, [r.data.message])); setText(''); setRefs([]); setPicked([]); scrollDown(); qc.invalidateQueries(['team-chat', 'channels'])
+    } catch (e) { toast.error(errorBody(e)?.code === 'member_left' ? t('left_note') : autoErrorText(e, tc) || t('send_failed')) } finally { setSending(false) }
   }
   const onType = (v: string, caret: number) => {
     setText(v)
     const before = v.slice(0, caret)
     const m = before.match(/(^|\s)@([^\s@]{0,30})$/)
     setMention(m ? { q: m[2].toLowerCase(), start: caret - m[2].length - 1 } : null)
+    setHi(0)
   }
   const pickMention = (p: ChatPerson) => {
     if (!mention) return
     const caret = inputRef.current?.selectionStart ?? text.length
-    const token = `@[${p.name.replace(/[[\]()]/g, '')}](${p.id}) `
-    setText(text.slice(0, mention.start) + token + text.slice(caret)); setMention(null)
-    window.requestAnimationFrame(() => inputRef.current?.focus())
+    const name = mentionName(p.name), end = mention.start + name.length + 2
+    setText(`${text.slice(0, mention.start)}@${name} ${text.slice(caret)}`); setMention(null)
+    // In the order they stand in the text: two people can have the same name.
+    setPicked(list => {
+      const before = Array.from(text.slice(0, mention.start).matchAll(new RegExp(`@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g'))).length
+      const same = list.filter(x => x.name === name)
+      return [...list.filter(x => x.name !== name), ...same.slice(0, before), { id: p.id, name }, ...same.slice(before)]
+    })
+    window.requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(end, end) })
   }
-  const suggestions = mention ? people.filter(p => p.id !== me && p.name.toLowerCase().includes(mention.q)).slice(0, 6) : []
+  const others = people.filter(p => p.id !== me)
+  const suggestions = mention ? others.filter(p => p.name.toLowerCase().includes(mention.q)).slice(0, 6) : []
   const saveEdit = async () => {
     if (!editing) return
-    try { const r = await axios.patch(`/api/team-chat/messages/${editing.id}`, { body: editing.body }); setMsgs(m => m.map(x => (x.id === editing.id ? r.data.message : x))); setEditing(null) }
+    const body = storedMentions(editing.body.trim(), editing.mentioned, others)
+    if (body.length > MAX_BODY) { toast.error(t('too_long')); return }
+    try { const r = await axios.patch(`/api/team-chat/messages/${editing.id}`, { body }); setMsgs(m => m.map(x => (x.id === editing.id ? r.data.message : x))); setEditing(null) }
     catch (e) { toast.error(autoErrorText(e, tc)) }
   }
   const remove = async (id: string) => {
@@ -215,13 +259,13 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
         {channel.kind === 'dm' && other ? <Avatar name={other.name} src={other.avatar_url} size="sm" status={other.status === 'away' ? 'away' : 'online'} />
           : <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-chip text-chip-ink"><HashtagIcon className="h-4 w-4" aria-hidden="true" /></span>}
         <div className="min-w-0">
-          <h2 className="truncate text-[15px] font-semibold text-ink" dir="auto">{channel.kind === 'dm' ? title : channel.name}</h2>
+          <h2 className="truncate text-[15px] font-semibold text-ink" dir="auto">{title}</h2>
           <p className="truncate text-xs text-muted" dir="auto">{channel.kind === 'dm' ? (other ? tc(`status_${other.status}` as 'status_away') : '') : channel.topic || t('members_all')}</p>
         </div>
       </header>
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4" aria-live="polite">
         {loading ? <div className="space-y-4">{[0, 1, 2].map(i => <div key={i} className="flex gap-3"><Skeleton className="h-8 w-8 rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-3 w-32" /><Skeleton className="h-4 w-2/3" /></div></div>)}</div>
-          : error ? <LoadError size="sm" title={t('load_failed')} description={autoErrorText(error, tc)} />
+          : error ? <LoadError size="sm" title={t('load_failed')} description={autoErrorText(error, tc)} onRetry={() => setReload(n => n + 1)} />
           : !msgs.length ? <EmptyState size="sm" icon={ChatBubbleLeftEllipsisIcon} title={t('empty_channel')} description={t('empty_channel_desc')} />
           : (
             <ol className="flex flex-col gap-1">
@@ -235,19 +279,19 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
                   <React.Fragment key={m.id}>
                     {newDay && <li className="my-3 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-line-soft" />{dayLabel(m.created_at)}<span className="h-px flex-1 bg-line-soft" /></li>}
                     <li className={cn('group flex gap-3 rounded-lg px-2 py-1 hover:bg-surface-2', !grouped && 'mt-2')}>
-                      <span className="w-8 shrink-0">{!grouped && <Avatar name={a?.name || '?'} src={a?.avatar_url} size="sm" />}</span>
+                      <span className="w-8 shrink-0">{!grouped && <Avatar name={a?.name || former.find(p => p.id === m.author_id)?.name || '?'} src={a?.avatar_url} size="sm" />}</span>
                       <div className="min-w-0 flex-1">
                         {!grouped && (
                           <p className="flex items-baseline gap-2">
-                            <span className="text-sm font-semibold text-ink" dir="auto">{a?.name || '—'}</span>
+                            <span className="text-sm font-semibold text-ink" dir="auto">{nameOf(m.author_id)}</span>
                             <time className="text-[11px] text-muted" dateTime={m.created_at}>{fmtTime(m.created_at)}</time>
                           </p>
                         )}
                         {m.deleted ? <p className="text-sm italic text-muted">{t('deleted_msg')}</p>
                           : editing?.id === m.id ? (
                             <div className="flex flex-col gap-2">
-                              <Textarea rows={2} dir="auto" value={editing.body} onChange={e => setEditing({ id: m.id, body: e.target.value })} aria-label={t('edit_msg')} />
-                              <div className="flex gap-2"><Button size="xs" onClick={saveEdit}>{t('save_edit')}</Button><Button size="xs" variant="ghost" onClick={() => setEditing(null)}>{tc('cancel')}</Button></div>
+                              <Textarea rows={2} dir="auto" value={editing.body} onChange={e => setEditing({ ...editing, body: e.target.value })} aria-label={t('edit_msg')} />
+                              <div className="flex gap-2"><Button size="xs" disabled={!editing.body.trim()} onClick={saveEdit}>{t('save_edit')}</Button><Button size="xs" variant="ghost" onClick={() => setEditing(null)}>{tc('cancel')}</Button></div>
                             </div>
                           ) : <>
                             <Body text={m.body} me={me} />
@@ -267,7 +311,7 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
                       </div>
                       {!m.deleted && m.author_id === me && editing?.id !== m.id && (
                         <span className="flex shrink-0 items-start gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
-                          <button type="button" aria-label={t('edit_msg')} onClick={() => setEditing({ id: m.id, body: m.body })} className="rounded p-1 text-muted hover:bg-surface-3 hover:text-ink"><PencilIcon className="h-3.5 w-3.5" /></button>
+                          <button type="button" aria-label={t('edit_msg')} onClick={() => { const { text: body, mentioned } = readableMentions(m.body); setEditing({ id: m.id, body, mentioned }) }} className="rounded p-1 text-muted hover:bg-surface-3 hover:text-ink"><PencilIcon className="h-3.5 w-3.5" /></button>
                           <button type="button" aria-label={t('delete_msg')} onClick={() => remove(m.id)} className="rounded p-1 text-muted hover:bg-surface-3 hover:text-danger"><TrashIcon className="h-3.5 w-3.5" /></button>
                         </span>
                       )}
@@ -278,11 +322,12 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
             </ol>
           )}
       </div>
-      <form ref={composerRef} className="relative border-t border-line-soft p-3" onSubmit={e => { e.preventDefault(); send() }}>
+      {!canWrite && <p className="border-t border-line-soft px-4 py-3 text-[13px] text-muted" role="status">{t('left_note')}</p>}
+      <form ref={composerRef} hidden={!canWrite} className="relative border-t border-line-soft p-3" onSubmit={e => { e.preventDefault(); send() }}>
         {suggestions.length > 0 && (
           <Floating open anchor={composerRef} placement="top" gap={4} as="ul" className="ms-3 w-64 overflow-hidden rounded-card border border-line bg-surface shadow-lg" role="listbox" aria-label={t('mention_hint')}>
-            {suggestions.map(p => (
-              <li key={p.id}><button type="button" role="option" aria-selected="false" onMouseDown={e => { e.preventDefault(); pickMention(p) }} className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-surface-2">
+            {suggestions.map((p, i) => (
+              <li key={p.id}><button type="button" role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onMouseDown={e => { e.preventDefault(); pickMention(p) }} className={cn('flex w-full items-center gap-2 px-3 py-2 text-start text-sm', i === hi ? 'bg-chip/60' : 'hover:bg-surface-2')}>
                 <Avatar name={p.name} src={p.avatar_url} size="xs" /><span className="truncate" dir="auto">{p.name}</span>
               </button></li>
             ))}
@@ -304,7 +349,16 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
             placeholder={channel.kind === 'dm' ? t('write_dm', { name: other?.name || '' }) : t('write', { channel: channel.name || '' })}
             aria-label={channel.kind === 'dm' ? t('write_dm', { name: other?.name || '' }) : t('write', { channel: channel.name || '' })}
             onChange={e => onType(e.target.value, e.target.selectionStart)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !suggestions.length) { e.preventDefault(); send() } if (e.key === 'Escape') setMention(null) }}
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing) return
+              if (suggestions.length) {
+                if (e.key === 'ArrowDown') { e.preventDefault(); setHi(i => (i + 1) % suggestions.length); return }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setHi(i => (i - 1 + suggestions.length) % suggestions.length); return }
+                if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickMention(suggestions[hi] || suggestions[0]); return }
+                if (e.key === 'Escape') { setMention(null); return }
+              }
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+            }}
             className="max-h-40 min-h-[44px] flex-1 resize-none rounded-btn border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus:border-brand-teal focus:outline-none" />
           <Button type="submit" size="icon" icon={PaperAirplaneIcon} aria-label={t('send')} loading={sending} disabled={!text.trim()} className="rtl:[&_svg]:-scale-x-100" />
         </div>
@@ -323,21 +377,30 @@ export default function TeamChatPage() {
   const plan = usePlanFeatures()
   const feats = useQuery('plan-features', () => axios.get('/api/billing/plan-features').then(r => r.data), { staleTime: 60_000, retry: false })
   const allowed = (feats.data?.features as Record<string, unknown> | undefined)?.allow_team_chat === true
-  const q = useQuery<{ me: string; channels: Channel[]; people: ChatPerson[] }>(['team-chat', 'channels'], () => axios.get('/api/team-chat/channels').then(r => r.data),
+  const q = useQuery<{ me: string; channels: Channel[]; people: ChatPerson[]; former?: Mentionable[] }>(['team-chat', 'channels'], () => axios.get('/api/team-chat/channels').then(r => r.data),
     { retry: autoRetry, refetchInterval: 15_000, enabled: allowed })
   const [active, setActive] = useState<string | null>(null)
   const [mobileThread, setMobileThread] = useState(false)
   const [creating, setCreating] = useState(false)
-  const channels = q.data?.channels || []
+  const channels = useMemo(() => q.data?.channels || [], [q.data])
   const people = q.data?.people || []
+  const former = q.data?.former || []
   const me = q.data?.me || ''
+  const nameOf = useNames(people, former)
+  // Beside the list the first channel opens by itself. On a phone nothing is open (and read) behind the list.
+  const wide = useMinWidth(768)
+  const drafts = useRef(new Map<string, Draft>())
+  const draftOf = (id: string) => { if (!drafts.current.has(id)) drafts.current.set(id, { text: '', refs: [], picked: [] }); return drafts.current.get(id)! }
+  const linked = useRef('') // the channel of the address, once it was opened
 
   useEffect(() => {
-    const id = typeof router.query.channel === 'string' ? router.query.channel : null
-    if (id && channels.some(c => c.id === id)) { setActive(id); setMobileThread(true) }
+    const id = typeof router.query.channel === 'string' ? router.query.channel : ''
+    if (!id) linked.current = ''
+    if (id && id !== linked.current && channels.some(c => c.id === id)) { linked.current = id; setActive(id); setMobileThread(true) }
     else if (!active && channels.length) setActive(channels[0].id)
   }, [router.query.channel, channels]) // eslint-disable-line react-hooks/exhaustive-deps
-  const open = (id: string) => { setActive(id); setMobileThread(true); router.replace({ pathname: router.pathname, query: { channel: id } }, undefined, { shallow: true }) }
+  const open = (id: string) => { linked.current = id; setActive(id); setMobileThread(true); router.replace({ pathname: router.pathname, query: { channel: id } }, undefined, { shallow: true }) }
+  const back = () => { linked.current = ''; setMobileThread(false); router.replace({ pathname: router.pathname }, undefined, { shallow: true }) }
   const openDm = async (personId: string) => {
     const existing = channels.find(c => c.kind === 'dm' && c.other_id === personId)
     if (existing) return open(existing.id)
@@ -345,7 +408,7 @@ export default function TeamChatPage() {
     catch (e) { toast.error(autoErrorText(e, tc)) }
   }
   const channel = channels.find(c => c.id === active) || null
-  const byId = new Map(people.map(p => [p.id, p]))
+  const formerDms = channels.filter(c => c.kind === 'dm' && former.some(p => p.id === c.other_id))
   const rooms = channels.filter(c => c.kind === 'channel')
   const dmPeople = people.filter(p => p.id !== me)
 
@@ -396,10 +459,22 @@ export default function TeamChatPage() {
                       })}
                     </ul>
                   )}
+                  {formerDms.length > 0 && (
+                    <ul className="mt-0.5 flex flex-col gap-0.5">
+                      {formerDms.map(c => (
+                        <li key={c.id}>
+                          <button type="button" onClick={() => open(c.id)} aria-current={c.id === active ? 'page' : undefined}
+                            className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm', c.id === active ? 'bg-chip text-chip-ink' : 'text-muted hover:bg-surface-2')}>
+                            <Avatar name={former.find(p => p.id === c.other_id)?.name || '?'} size="xs" /><span className="flex-1 truncate" dir="auto">{nameOf(c.other_id)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </nav>
-              <section className={cn('min-h-0', mobileThread ? 'block' : 'hidden md:block')} aria-label={channel ? (channel.kind === 'dm' ? byId.get(channel.other_id || '')?.name : channel.name) || '' : t('pick_channel')}>
-                {channel ? <Thread key={channel.id} channel={channel} people={people} me={me} onBack={() => setMobileThread(false)} />
+              <section className={cn('min-h-0', mobileThread ? 'block' : 'hidden md:block')} aria-label={channel ? (channel.kind === 'dm' ? nameOf(channel.other_id) : channel.name || '') : t('pick_channel')}>
+                {channel ? (wide || mobileThread) && <Thread key={channel.id} channel={channel} people={people} former={former} me={me} draft={draftOf(channel.id)} onBack={back} />
                   : <EmptyState icon={ChatBubbleLeftRightIcon} title={t('pick_channel')} className="h-full" />}
               </section>
             </Card>

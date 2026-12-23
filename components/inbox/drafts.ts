@@ -13,6 +13,8 @@ export interface Draft {
   sending: boolean
   /** The file on its way to the customer. Removing its card while it uploads stops it. */
   uploading: File | null
+  /** Of that upload, in percent. */
+  progress: number
   savingNote: boolean
   suggestion: string | null
   suggesting: boolean
@@ -21,7 +23,7 @@ export interface Draft {
 }
 
 export const EMPTY_DRAFT: Draft = {
-  text: '', mode: 'reply', attachment: null, fromId: null, sending: false, uploading: null,
+  text: '', mode: 'reply', attachment: null, fromId: null, sending: false, uploading: null, progress: 0,
   savingNote: false, suggestion: null, suggesting: false, refused: null,
 }
 

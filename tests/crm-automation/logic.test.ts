@@ -6,7 +6,7 @@ import {
   sanitizeRule, sanitizeAction, sanitizeCondition, eventMatchesRule, triggersForEvent, conditionsHold, fillTemplate, messageVars,
   pickRoundRobin, pickByLoad, eligibleMembers, withinHours, wallClock, effectiveStatus, routingRuleMatches, sanitizeRoutingRule,
   detectLanguage, noReplyDueTimes, isHumanReply, isOurMessage, sanitizeStep, sanitizeSequence, stepDueAt, nextOpenTime, stopReason,
-  dmKey, sanitizeRefs, extractMentions, mergeMessages, dedupe, splitDelay, type DealFacts, type ContactFacts, type BusinessHours,
+  dmKey, sanitizeRefs, extractMentions, mergeMessages, readableMentions, storedMentions, dedupe, splitDelay, type DealFacts, type ContactFacts, type BusinessHours,
 } from '../../lib/crm-automation/logic'
 import { automationPlanFrom, withinLimit, AUTO_PLAN_FIELDS } from '../../lib/crm-automation/plan-fields'
 import { DASHBOARD_SECTIONS, findActive, isItemLocked } from '../../components/layout/nav'
@@ -362,4 +362,21 @@ test('team chat: a colleague who wrote just before me is shown once, in the orde
   const [first, colleague, mine] = ['01', '02.5', '02.512345'].map(s => ({ id: s, created_at: `2026-03-01T10:00:${s}+00:00` }))
   const sent = mergeMessages([first], [mine])
   assert.deepEqual(mergeMessages(sent, [colleague, mine]), [first, colleague, mine])
+  assert.deepEqual(mergeMessages(sent, [{ ...mine, body: 'edited' } as typeof mine]), [first, { ...mine, body: 'edited' }])
+})
+
+test('team chat: people see "@Name", the message keeps who it was', () => {
+  const people = [{ id: U1, name: 'Omar' }, { id: U2, name: 'Omar Saleh' }, { id: U3, name: 'سارة (مبيعات)' }]
+  assert.equal(storedMentions('@Omar Saleh, ask @Omar', [], people), `@[Omar Saleh](${U2}), ask @[Omar](${U1})`)
+  assert.equal(storedMentions('يا @سارة مبيعات ردي', [], people), `يا @[سارة مبيعات](${U3}) ردي`)
+  assert.equal(storedMentions('mail me@Omar or @Omarion', [], people), 'mail me@Omar or @Omarion')
+  // Two people of one name: only the ones chosen from the list, in order.
+  const twins = [{ id: U1, name: 'Nour' }, { id: U2, name: 'Nour' }]
+  assert.equal(storedMentions('@Nour', [], twins), '@Nour')
+  assert.equal(storedMentions('@Nour and @Nour', [{ id: U2, name: 'Nour' }, { id: U1, name: 'Nour' }], twins), `@[Nour](${U2}) and @[Nour](${U1})`)
+  // Editing: out and back without a change, also for someone who left.
+  const body = `hi @[Omar](${U2}) and @[Gone](${ST})`
+  const { text, mentioned } = readableMentions(body)
+  assert.equal(text, 'hi @Omar and @Gone')
+  assert.equal(storedMentions(text, mentioned, people), body)
 })

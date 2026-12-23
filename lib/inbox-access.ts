@@ -124,7 +124,7 @@ export async function touchConversation(
     if (!existing) { console.error('[inbox] conversation insert failed:', error?.message); return null }
   }
   const reopen = opts.reopen && existing.status !== 'open' && existing.status !== 'spam'
-  const { error } = await db.from('conversation_assignments').update({ ...times, ...(reopen ? { status: 'open' } : {}) }).eq('id', existing.id)
+  const { error } = await db.from('conversation_assignments').update({ ...times, ...(reopen ? { status: 'open', resolved_at: null } : {}) }).eq('id', existing.id)
   if (error) console.error('[inbox] conversation update failed:', error.message)
   return existing.id
 }

@@ -171,7 +171,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
     () => axios.get('/api/inbox/inboxes').then(r => r.data),
     { refetchInterval: 60000, staleTime: 30000, retry: false, enabled: ready },
   )
-  const inboxUnread = (inboxData?.inboxes || []).reduce((s: number, i: { unread?: number }) => s + (i.unread || 0), 0)
+  const inboxUnread: number = inboxData?.total_unread || 0
 
   /* ── Navigation state ─────────────────────────────────── */
   // Team members only see the sections the owner gave them (lib/team-permissions.ts).

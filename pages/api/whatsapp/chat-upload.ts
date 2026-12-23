@@ -1,38 +1,35 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireMemberAccess } from '@/lib/auth'
+import { refuseUpload, requireUploader, type UploadRefusal } from '@/lib/media-upload-access'
 import {
   uploadMediaBuffer, isAllowedMime, contentMatchesMime, maxBytesForMime, baseMime,
   sanitizeDisplayFilename, MAX_DOCUMENT_BYTES,
 } from '@/lib/media-storage'
 import Busboy from 'busboy'
 
+// The file itself in the request, for apps up to 1.1.0. The host takes about 6 MB this way:
+// the pages use ./media-upload.
 export const config = { api: { bodyParser: false } }
 
 class UploadError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  constructor(public status: number, message: string, public code?: UploadRefusal) { super(message) }
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  const user = await requireMemberAccess(req, res, 'inbox')
+  const user = await requireUploader(req, res)
   if (!user) return
 
   try {
     const { buffer, mimeType: declared, filename } = await parseUpload(req)
-    if (!buffer || !buffer.length) return res.status(400).json({ error: 'file required' })
+    if (!buffer || !buffer.length) return refuseUpload(res, 'file_empty')
 
     const mimeType = baseMime(declared)
-    if (!isAllowedMime(mimeType)) {
-      return res.status(415).json({ error: 'File type not supported. Allowed: images (jpg, png, webp, gif), video (mp4, 3gp), audio (ogg, mp3, aac, m4a, amr), PDF, Office documents, plain text.' })
-    }
-    const max = maxBytesForMime(mimeType)
-    if (buffer.length > max) return res.status(413).json({ error: `File too large (max ${Math.round(max / 1024 / 1024)}MB)` })
-    if (!contentMatchesMime(buffer, mimeType)) {
-      return res.status(415).json({ error: 'File content does not match its type' })
-    }
+    if (!isAllowedMime(mimeType)) return refuseUpload(res, 'file_type')
+    if (buffer.length > maxBytesForMime(mimeType)) return refuseUpload(res, 'file_too_large', mimeType)
+    if (!contentMatchesMime(buffer, mimeType)) return refuseUpload(res, 'file_mismatch')
 
     const uploaded = await uploadMediaBuffer(buffer, { userId: user.userId, mimeType, strict: true })
-    if (!uploaded) return res.status(500).json({ error: 'Upload failed' })
+    if (!uploaded) return refuseUpload(res, 'upload_failed')
 
     return res.status(200).json({
       url: uploaded.url,
@@ -42,9 +39,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sizeBytes: buffer.length,
     })
   } catch (err: any) {
-    if (err instanceof UploadError) return res.status(err.status).json({ error: err.message })
+    if (err instanceof UploadError) return res.status(err.status).json({ error: err.message, code: err.code })
     console.error('[chat-upload] error:', err?.message)
-    return res.status(500).json({ error: 'Upload failed' })
+    return refuseUpload(res, 'upload_failed')
   }
 }
 
@@ -67,7 +64,7 @@ function parseUpload(req: NextApiRequest): Promise<{ buffer: Buffer; mimeType: s
       mimeType = info.mimeType || mimeType
       filename = info.filename || filename
       stream.on('data', (d: Buffer) => chunks.push(d))
-      stream.on('limit', () => reject(new UploadError(413, `File too large (max ${MAX_DOCUMENT_BYTES / 1024 / 1024}MB)`)))
+      stream.on('limit', () => reject(new UploadError(413, `File too large (max ${MAX_DOCUMENT_BYTES / 1024 / 1024}MB)`, 'file_too_large')))
     })
     bb.on('error', () => reject(new UploadError(400, 'Malformed upload')))
     bb.on('finish', () => {

@@ -13,6 +13,10 @@ export default defineMessages({
     empty_channel: 'No messages yet', empty_channel_desc: 'Say hello, or share a conversation that needs a second look.',
     pick_channel: 'Choose a channel or a person', edited: 'edited', deleted_msg: 'Message deleted', delete_msg: 'Delete', edit_msg: 'Edit', save_edit: 'Save',
     load_older: 'Load earlier messages', back: 'Back', load_failed: 'Could not load the chat.', send_failed: 'Message not sent.',
+    left_team: '{name} (left the team)',
+    former_member: 'Former team member',
+    left_note: 'This person has left the team. You can read the messages, but not write new ones.',
+    too_long: 'The message is too long. Shorten it or send it in two parts.',
     today: 'Today', yesterday: 'Yesterday', unread_n: '{n} unread', members_all: 'Everyone in the team',
   },
   ar: {
@@ -26,6 +30,10 @@ export default defineMessages({
     empty_channel: 'لا توجد رسائل بعد', empty_channel_desc: 'ألقِ التحية، أو شارك محادثة تحتاج إلى رأي ثانٍ.',
     pick_channel: 'اختر قناة أو شخصًا', edited: 'معدّلة', deleted_msg: 'تم حذف الرسالة', delete_msg: 'حذف', edit_msg: 'تعديل', save_edit: 'حفظ',
     load_older: 'عرض الرسائل الأقدم', back: 'رجوع', load_failed: 'تعذر تحميل الدردشة.', send_failed: 'لم تُرسل الرسالة.',
+    left_team: '{name} (غادر الفريق)',
+    former_member: 'عضو سابق في الفريق',
+    left_note: 'غادر هذا الشخص الفريق. يمكنك قراءة الرسائل، لكن لا يمكنك كتابة رسائل جديدة.',
+    too_long: 'الرسالة طويلة جدًا. اختصرها أو أرسلها على جزأين.',
     today: 'اليوم', yesterday: 'أمس', unread_n: '{n} غير مقروءة', members_all: 'كل أعضاء الفريق',
   },
   fr: {
@@ -39,6 +47,10 @@ export default defineMessages({
     empty_channel: 'Aucun message', empty_channel_desc: 'Dites bonjour, ou partagez une conversation qui mérite un second avis.',
     pick_channel: 'Choisissez un canal ou une personne', edited: 'modifié', deleted_msg: 'Message supprimé', delete_msg: 'Supprimer', edit_msg: 'Modifier', save_edit: 'Enregistrer',
     load_older: 'Messages précédents', back: 'Retour', load_failed: 'Impossible de charger le chat.', send_failed: 'Message non envoyé.',
+    left_team: '{name} (a quitté l’équipe)',
+    former_member: 'Ancien membre de l’équipe',
+    left_note: 'Cette personne a quitté l’équipe. Vous pouvez lire les messages, mais pas en écrire de nouveaux.',
+    too_long: 'Le message est trop long. Raccourcissez-le ou envoyez-le en deux fois.',
     today: 'Aujourd’hui', yesterday: 'Hier', unread_n: '{n} non lus', members_all: 'Toute l’équipe',
   },
   tr: {
@@ -52,6 +64,10 @@ export default defineMessages({
     empty_channel: 'Henüz mesaj yok', empty_channel_desc: 'Merhaba deyin veya ikinci bir göz gereken bir sohbeti paylaşın.',
     pick_channel: 'Bir kanal veya kişi seçin', edited: 'düzenlendi', deleted_msg: 'Mesaj silindi', delete_msg: 'Sil', edit_msg: 'Düzenle', save_edit: 'Kaydet',
     load_older: 'Önceki mesajlar', back: 'Geri', load_failed: 'Sohbet yüklenemedi.', send_failed: 'Mesaj gönderilemedi.',
+    left_team: '{name} (ekipten ayrıldı)',
+    former_member: 'Eski ekip üyesi',
+    left_note: 'Bu kişi ekipten ayrıldı. Mesajları okuyabilir ama yeni mesaj yazamazsınız.',
+    too_long: 'Mesaj çok uzun. Kısaltın veya iki parça hâlinde gönderin.',
     today: 'Bugün', yesterday: 'Dün', unread_n: '{n} okunmamış', members_all: 'Tüm ekip',
   },
 })

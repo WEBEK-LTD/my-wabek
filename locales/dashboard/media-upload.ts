@@ -1,0 +1,53 @@
+// Files sent in chats, to groups and in WhatsApp Channels (components/inbox/uploadMedia.ts).
+import { defineMessages } from '@/lib/i18n-local'
+
+export default defineMessages({
+  en: {
+    limits: 'Photos, videos and audio up to 16 MB, documents up to 50 MB',
+    file_type: 'This file type cannot be sent. Use a photo (JPG, PNG, WebP, GIF), video (MP4, 3GP), audio (MP3, M4A, AAC, OGG, AMR), PDF, Word, Excel, PowerPoint or text file.',
+    file_mov: 'WhatsApp does not take MOV videos. Save the video as MP4 and attach it again.',
+    file_heic: 'WhatsApp does not take HEIC photos. Save the photo as JPG and attach it again.',
+    file_empty: 'This file is empty.',
+    file_too_large: 'The file is too large. The limit for this type is {max} MB.',
+    file_mismatch: 'The content of this file does not match its type. Open it, save it again and attach the new file.',
+    upload_missing: 'The upload did not finish. Try again.',
+    uploads_busy: 'Too many files are being uploaded for this account. Try again in a while.',
+    upload_failed: 'The file could not be uploaded. Check your connection and try again.',
+  },
+  ar: {
+    limits: 'الصور والفيديو والصوت حتى 16 ميغابايت، والمستندات حتى 50 ميغابايت',
+    file_type: 'لا يمكن إرسال هذا النوع من الملفات. استخدم صورة (JPG أو PNG أو WebP أو GIF) أو فيديو (MP4 أو 3GP) أو صوتًا (MP3 أو M4A أو AAC أو OGG أو AMR) أو ملف PDF أو Word أو Excel أو PowerPoint أو ملفًا نصيًا.',
+    file_mov: 'لا يقبل واتساب فيديوهات MOV. احفظ الفيديو بصيغة MP4 ثم أرفقه من جديد.',
+    file_heic: 'لا يقبل واتساب صور HEIC. احفظ الصورة بصيغة JPG ثم أرفقها من جديد.',
+    file_empty: 'هذا الملف فارغ.',
+    file_too_large: 'الملف كبير جدًا. الحد الأقصى لهذا النوع هو {max} ميغابايت.',
+    file_mismatch: 'محتوى هذا الملف لا يطابق نوعه. افتحه واحفظه من جديد ثم أرفق الملف الجديد.',
+    upload_missing: 'لم يكتمل الرفع. حاول مرة أخرى.',
+    uploads_busy: 'يجري رفع ملفات كثيرة في هذا الحساب. حاول مرة أخرى بعد قليل.',
+    upload_failed: 'تعذّر رفع الملف. تحقق من اتصالك وحاول مرة أخرى.',
+  },
+  fr: {
+    limits: 'Photos, vidéos et audio jusqu’à 16 Mo, documents jusqu’à 50 Mo',
+    file_type: 'Ce type de fichier ne peut pas être envoyé. Utilisez une photo (JPG, PNG, WebP, GIF), une vidéo (MP4, 3GP), un son (MP3, M4A, AAC, OGG, AMR), un fichier PDF, Word, Excel, PowerPoint ou texte.',
+    file_mov: 'WhatsApp n’accepte pas les vidéos MOV. Enregistrez la vidéo en MP4, puis joignez-la à nouveau.',
+    file_heic: 'WhatsApp n’accepte pas les photos HEIC. Enregistrez la photo en JPG, puis joignez-la à nouveau.',
+    file_empty: 'Ce fichier est vide.',
+    file_too_large: 'Le fichier est trop volumineux. La limite pour ce type est de {max} Mo.',
+    file_mismatch: 'Le contenu de ce fichier ne correspond pas à son type. Ouvrez-le, enregistrez-le à nouveau et joignez le nouveau fichier.',
+    upload_missing: 'L’envoi du fichier ne s’est pas terminé. Réessayez.',
+    uploads_busy: 'Trop de fichiers sont en cours d’envoi pour ce compte. Réessayez dans un moment.',
+    upload_failed: 'Le fichier n’a pas pu être envoyé. Vérifiez votre connexion et réessayez.',
+  },
+  tr: {
+    limits: 'Fotoğraf, video ve ses 16 MB’a kadar, belgeler 50 MB’a kadar',
+    file_type: 'Bu dosya türü gönderilemez. Fotoğraf (JPG, PNG, WebP, GIF), video (MP4, 3GP), ses (MP3, M4A, AAC, OGG, AMR), PDF, Word, Excel, PowerPoint veya metin dosyası kullanın.',
+    file_mov: 'WhatsApp MOV videolarını kabul etmez. Videoyu MP4 olarak kaydedip yeniden ekleyin.',
+    file_heic: 'WhatsApp HEIC fotoğraflarını kabul etmez. Fotoğrafı JPG olarak kaydedip yeniden ekleyin.',
+    file_empty: 'Bu dosya boş.',
+    file_too_large: 'Dosya çok büyük. Bu tür için sınır {max} MB.',
+    file_mismatch: 'Bu dosyanın içeriği türüyle eşleşmiyor. Dosyayı açıp yeniden kaydedin ve yeni dosyayı ekleyin.',
+    upload_missing: 'Yükleme tamamlanmadı. Yeniden deneyin.',
+    uploads_busy: 'Bu hesapta çok fazla dosya yükleniyor. Biraz sonra yeniden deneyin.',
+    upload_failed: 'Dosya yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.',
+  },
+})

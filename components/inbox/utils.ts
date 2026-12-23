@@ -1,6 +1,9 @@
 import { isToday, isYesterday } from 'date-fns'
 import { localeFor } from '@/lib/i18n-local'
 import type { MessageKey as InboxCopyKey } from '@/locales/dashboard/inbox'
+import { isExtraChannel } from '@/lib/channels/types'
+import { errorFromMeta, failureReason } from '@/lib/message-logs/reasons'
+import { sendErrorText } from '@/lib/send-error-text'
 
 type C = (k: InboxCopyKey, v?: Record<string, string | number>) => string
 
@@ -100,19 +103,36 @@ const ERROR_CODES: Record<string, InboxCopyKey> = {
   plan_limit: 'err_plan_limit',
 }
 
+const SEND_FAILED: InboxCopyKey[] = ['send_failed', 'attachment_failed', 'tpl_send_failed']
+
+/** Why WhatsApp or this server did not send a message, in the language of the page. */
+export function sendFailureText(code: unknown, message: unknown, c: C, lang: string): string {
+  const reason = failureReason(code, message)
+  // The shared text sends people to the settings for a template; here the button is next to the box.
+  if (reason === 'outside_window') return c('err_131047')
+  return sendErrorText(failureReason(code) !== 'unknown' ? code : message || code, lang)
+}
+
+/** Text under a message that was not delivered; '' when nothing is known. */
+export function messageFailure(msg: any, c: C, lang: string, channelText: (detail: string) => string): string {
+  if (msg._error) return msg._error
+  const { code, message } = errorFromMeta(msg.meta)
+  if (!code && !message) return ''
+  return isExtraChannel(msg.channel) ? channelText((message || code || '').slice(0, 160)) : sendFailureText(code, message, c, lang)
+}
+
 /**
  * Localized text for a failed inbox API call: known error codes and HTTP
- * statuses are translated; otherwise the server's (English) message is shown
- * only in the English UI and other languages get the translated fallback.
+ * statuses are translated, a failed send says why; otherwise the server's
+ * (English) message is shown only in the English UI and other languages get
+ * the translated fallback.
  */
 export function apiErrorText(e: any, c: C, lang: string, fallback: InboxCopyKey): string {
   const data = e?.response?.data ?? e
   const code = typeof data?.code === 'string' ? data.code : ''
   if (code && ERROR_CODES[code]) return c(ERROR_CODES[code])
-  const status = e?.response?.status
-  if (status === 413) return c('file_too_large')
-  if (status === 415) return c('err_file_type')
-  if (status === 429) return c('err_rate_limit')
+  if (e?.response?.status === 429) return c('err_rate_limit')
   const raw = typeof data?.error === 'string' ? data.error : ''
+  if (raw && SEND_FAILED.includes(fallback)) return sendFailureText(code, raw, c, lang)
   return lang === 'en' && raw ? raw : c(fallback)
 }

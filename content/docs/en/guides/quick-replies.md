@@ -28,7 +28,7 @@ A quick reply is saved text you insert into the message box with one click, so y
 
 1. Open a conversation in **Live Chat**.
 2. Click the quick-replies button next to the message box.
-3. Pick a reply. Its text is inserted into the message box; edit it if needed, then send.
+3. Pick a reply. Its text is inserted where the cursor is, and what you already typed stays; edit it if needed, then send.
 
 The list is sorted by most used.
 

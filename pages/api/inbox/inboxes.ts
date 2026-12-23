@@ -38,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const allowedIds = await getAllowedInstances(db, actingUserId, ownerId)
   const accessible = (instances || []).filter(inst => !allowedIds || allowedIds.includes(inst.id))
 
-  const unreadCounts = await unreadByInbox(db, ownerId, accessible.map(i => i.id), allowedIds, await recordAccess(user))
+  const unread = await unreadByInbox(db, ownerId, accessible.map(i => i.id), allowedIds, await recordAccess(user))
 
   const inboxes = accessible.map(inst => ({
     id: inst.id,
@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     phone_number: inst.phone_number,
     type: inst.instance_type || inst.type,
     status: inst.status,
-    unread: unreadCounts[inst.id] || 0,
+    unread: unread.counts[inst.id] || 0,
   }))
 
   // "All Inboxes" for the owner and members not limited to some numbers.
@@ -55,7 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   return res.status(200).json({
     inboxes,
     can_see_all: canSeeAll,
-    total_unread: inboxes.reduce((s, i) => s + i.unread, 0),
+    total_unread: unread.total,
     last_inbox_id: await getLastInbox(db, user),
   })
 }

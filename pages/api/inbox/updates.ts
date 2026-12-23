@@ -40,12 +40,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const statusIds = await readableMessages(access, (typeof req.query.status_ids === 'string' ? req.query.status_ids.split(',') : [])
     .filter(id => UUID_RE.test(id)).slice(0, 50))
-  let statuses: { id: string; status: string; wa_message_id: string | null }[] = []
+  let statuses: { id: string; status: string; wa_message_id: string | null; meta?: unknown }[] = []
   if (statusIds.length) {
-    let sq = db.from('messages').select('id, status, wa_message_id').eq('user_id', ownerId).in('id', statusIds)
+    let sq = db.from('messages').select('id, status, wa_message_id, meta').eq('user_id', ownerId).in('id', statusIds)
     if (allowed) sq = sq.in('instance_id', allowed)
     const { data } = await sq
-    statuses = (data || []) as typeof statuses
+    // `meta` says why a message failed; the others do not need it.
+    statuses = ((data || []) as typeof statuses).map(({ meta, ...s }) => (s.status === 'failed' ? { ...s, meta } : s))
   }
 
   const afterRaw = typeof req.query.after === 'string' ? req.query.after : ''

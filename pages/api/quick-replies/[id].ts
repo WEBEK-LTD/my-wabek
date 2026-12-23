@@ -36,7 +36,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
-    await db.from('quick_replies').delete().eq('id', id as string).eq('user_id', user.userId)
+    const { error } = await db.from('quick_replies').delete().eq('id', id as string).eq('user_id', user.userId)
+    if (error) {
+      console.error('[quick-replies] db error:', error.message)
+      return res.status(500).json({ error: 'Failed to delete quick reply', code: 'server_error' })
+    }
     return res.status(200).json({ success: true })
   }
 

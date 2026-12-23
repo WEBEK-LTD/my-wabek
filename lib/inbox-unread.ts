@@ -35,23 +35,32 @@ export async function unreadByConversation(db: Db, ownerId: string, allowed: str
   }))
 }
 
-/** Unread per inbox (instance id → count) for the given instances, of the conversations the person may see. */
-export async function unreadByInbox(db: Db, ownerId: string, instanceIds: string[], allowed: string[] | null, access: RecordAccess): Promise<Record<string, number>> {
+/**
+ * Unread per inbox (instance id → count) for the given instances, of the conversations the person may see.
+ * `total` also has those without one of these numbers: other channels, numbers that are offline or were deleted.
+ */
+export async function unreadByInbox(db: Db, ownerId: string, instanceIds: string[], allowed: string[] | null, access: RecordAccess): Promise<{ counts: Record<string, number>; total: number }> {
   const out: Record<string, number> = {}
+  let total = 0
   for (const id of instanceIds) out[id] = 0
   const rows = await unreadByConversation(db, ownerId, allowed)
   if (rows) {
     const seen = new Set(await idsInAccess(access, 'conversation', rows.map(r => r.conversation_id)))
-    for (const r of rows) if (r.instance_id && r.instance_id in out && seen.has(r.conversation_id)) out[r.instance_id] += r.unread
-    return out
+    for (const r of rows) {
+      if (!seen.has(r.conversation_id)) continue
+      total += r.unread
+      if (r.instance_id && r.instance_id in out) out[r.instance_id] += r.unread
+    }
+    return { counts: out, total }
   }
   // Before 047: head-only counts of inbound messages still 'delivered'.
   await Promise.all(instanceIds.map(async id => {
     const { count } = await db.from('messages').select('id', { count: 'exact', head: true })
       .eq('user_id', ownerId).eq('instance_id', id).eq('direction', 'inbound').eq('status', 'delivered')
     out[id] = count || 0
+    total += out[id]
   }))
-  return out
+  return { counts: out, total }
 }
 
 /** Move a conversation's read marker to now (no-op before migration 047). */

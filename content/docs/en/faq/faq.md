@@ -22,7 +22,7 @@ A `200` response means the message was accepted for sending, not that it was del
 
 ## Can I send images or files through the API?
 
-The current public API endpoints send text only. Attachments (up to 16 MB) can be sent from the inbox.
+The current public API endpoints send text only. Attachments (media up to 16 MB, documents up to 50 MB) can be sent from the inbox.
 
 ## Are Arabic templates supported?
 

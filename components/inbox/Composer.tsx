@@ -12,6 +12,8 @@ import type { MessageKey as InboxCopyKey } from '@/locales/dashboard/inbox'
 import type { Attachment } from './drafts'
 import type { WindowState } from './utils'
 import { formatBytes } from './utils'
+import mediaMessages from '@/locales/dashboard/media-upload'
+import { acceptTypes } from '@/lib/media-types'
 
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '✅', '💯', '🎉']
 
@@ -26,7 +28,9 @@ export interface ComposerProps {
   savingNote?: boolean
   textareaRef: React.RefObject<HTMLTextAreaElement>
   // Quick replies
-  quickReplies: { id: string; title: string; message: string; shortcut?: string | null }[]
+  /** null: they could not be loaded. */
+  quickReplies: { id: string; title: string; message: string; shortcut?: string | null }[] | null
+  onReloadQuickReplies: () => void
   showQuickReplies: boolean
   onShowQuickReplies: (v: boolean | ((p: boolean) => boolean)) => void
   showEmoji: boolean
@@ -39,6 +43,8 @@ export interface ComposerProps {
   onCancelAttachment: () => void
   onSendAttachment: () => void
   uploadingAttachment: boolean
+  /** Of the upload, in percent. */
+  uploadProgress: number
   // Window & templates
   windowState: WindowState
   onOpenTemplates: () => void
@@ -65,13 +71,18 @@ export interface ComposerProps {
 
 export function Composer(p: ComposerProps) {
   const { t } = useT(messages)
+  const { t: tm } = useT(mediaMessages)
   const [hi, setHi] = useState(0)
 
-  // "/" at the start opens quick replies filtered by what follows.
-  const slash = p.mode === 'reply' && p.text.startsWith('/')
-  const query = slash ? p.text.slice(1).toLowerCase() : p.text.toLowerCase()
+  // "/" at the start opens quick replies filtered by what follows; the button opens all of them.
+  // Escape closes the list and leaves the text, e.g. for a message that really starts with "/".
+  const [slashClosed, setSlashClosed] = useState(false)
+  const startsWithSlash = p.mode === 'reply' && p.text.startsWith('/')
+  useEffect(() => { if (!startsWithSlash) setSlashClosed(false) }, [startsWithSlash])
+  const slash = startsWithSlash && !slashClosed
+  const query = slash ? p.text.slice(1).trim().toLowerCase() : ''
   const qrOpen = p.mode === 'reply' && (slash || p.showQuickReplies)
-  const qrItems = useMemo(() => p.quickReplies.filter(r =>
+  const qrItems = useMemo(() => (p.quickReplies || []).filter(r =>
     !query || r.shortcut?.replace(/^\//, '').toLowerCase().includes(query) || r.title?.toLowerCase().includes(query) || r.message?.toLowerCase().includes(query))
     // An exact shortcut match ("/hi") comes first.
     .sort((a, b) => Number((b.shortcut || '').replace(/^\//, '').toLowerCase() === query) - Number((a.shortcut || '').replace(/^\//, '').toLowerCase() === query)), [p.quickReplies, query])
@@ -85,15 +96,25 @@ export function Composer(p: ComposerProps) {
     el.style.height = Math.min(el.scrollHeight, 140) + 'px'
   }, [p.text]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Puts text where the cursor is (instead of the selected text), with a space after a word. */
+  const insertAtCursor = (text: string, spaced: boolean) => {
+    const el = p.textareaRef.current
+    const from = el?.selectionStart ?? p.text.length, to = el?.selectionEnd ?? from
+    const before = p.text.slice(0, from)
+    const piece = (spaced && before && !/\s$/.test(before) ? ' ' : '') + text
+    p.onText(before + piece + p.text.slice(to))
+    el?.focus()
+    requestAnimationFrame(() => el?.setSelectionRange(from + piece.length, from + piece.length))
+  }
+
   const pickReply = (r: { id?: string; message: string }) => {
     // Usage counter (sorts the most used replies first); never blocks the composer.
     if (r.id) fetch(`/api/quick-replies/${encodeURIComponent(r.id)}`, {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'use' }),
     }).catch(() => {})
-    p.onText(r.message)
+    if (slash) { p.onText(r.message); p.textareaRef.current?.focus() } else insertAtCursor(r.message, true)
     p.onShowQuickReplies(false)
-    p.textareaRef.current?.focus()
   }
 
   const closed = p.mode === 'reply' && p.windowState.kind === 'closed'
@@ -105,7 +126,9 @@ export function Composer(p: ComposerProps) {
       if (e.key === 'ArrowUp') { e.preventDefault(); setHi(i => (i - 1 + qrItems.length) % qrItems.length); return }
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); pickReply(qrItems[hi] || qrItems[0]); return }
     }
-    if (e.key === 'Escape' && qrOpen) { e.preventDefault(); p.onShowQuickReplies(false); if (slash) p.onText(''); return }
+    if (e.key === 'Escape' && qrOpen) { e.preventDefault(); p.onShowQuickReplies(false); setSlashClosed(startsWithSlash); return }
+    // A shortcut that does not exist is never sent to the customer by Enter.
+    if (e.key === 'Enter' && !e.shiftKey && slash) { e.preventDefault(); return }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       if (isNote) p.onAddNote(); else p.onSend()
@@ -154,9 +177,14 @@ export function Composer(p: ComposerProps) {
       {/* Quick replies */}
       {qrOpen && (
         <div className="mb-2 max-h-56 overflow-y-auto rounded-2xl border border-line bg-surface shadow-dropdown" role="listbox" aria-label={t('quick_replies')}>
-          {qrItems.length === 0 ? (
+          {!p.quickReplies ? (
+            <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-muted" role="alert">
+              <span>{t('qr_failed')}</span>
+              <Button size="xs" variant="secondary" onClick={p.onReloadQuickReplies}>{t('qr_retry')}</Button>
+            </div>
+          ) : qrItems.length === 0 ? (
             <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-muted">
-              <span>{t('no_quick_replies')}</span>
+              <span>{t(p.quickReplies.length ? 'qr_no_match' : 'no_quick_replies')}</span>
               <Link href="/dashboard/quick-replies" className="text-[13px] font-medium text-link hover:text-link-hover">{t('manage_quick_replies')}</Link>
             </div>
           ) : qrItems.map((r, i) => (
@@ -180,7 +208,7 @@ export function Composer(p: ComposerProps) {
       {p.showEmoji && (
         <div className="mb-2 flex flex-wrap gap-1 rounded-2xl border border-line bg-surface p-2 shadow-dropdown">
           {EMOJIS.map(e => (
-            <button key={e} type="button" onClick={() => { p.onText(prev => prev + e); p.onShowEmoji(false) }}
+            <button key={e} type="button" onClick={() => { insertAtCursor(e, false); p.onShowEmoji(false) }}
               className="flex h-9 w-9 items-center justify-center rounded-xl text-xl transition hover:scale-110 hover:bg-surface-3" aria-label={e}>
               {e}
             </button>
@@ -209,19 +237,22 @@ export function Composer(p: ComposerProps) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-ink" dir="auto">{p.attachment.file.name}</p>
               <p className="tabular text-xs text-muted">{formatBytes(p.attachment.file.size)}</p>
-              <input
-                value={p.attachment.caption}
-                onChange={e => p.onAttachmentCaption(e.target.value)}
-                placeholder={t('caption_ph')}
-                aria-label={t('caption_ph')}
-                dir="auto"
-                className="mt-1.5 h-9 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink outline-none focus:border-brand-teal focus:shadow-ring"
-              />
+              {/* WhatsApp has no text with a voice message or a sound file. */}
+              {p.attachment.type !== 'audio' && p.attachment.type !== 'ptt' && (
+                <input
+                  value={p.attachment.caption}
+                  onChange={e => p.onAttachmentCaption(e.target.value)}
+                  placeholder={t('caption_ph')}
+                  aria-label={t('caption_ph')}
+                  dir="auto"
+                  className="mt-1.5 h-9 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink outline-none focus:border-brand-teal focus:shadow-ring"
+                />
+              )}
             </div>
             <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('remove_attachment')} onClick={p.onCancelAttachment} />
           </div>
           <Button size="sm" fullWidth className="mt-2.5" loading={p.uploadingAttachment} disabled={p.attachBlocked} icon={PaperAirplaneIcon} onClick={p.onSendAttachment}>
-            {p.uploadingAttachment ? t('sending') : t('send_attachment', { type: t(typeKey) || p.attachment.type })}
+            {p.uploadingAttachment ? (p.uploadProgress < 100 ? t('uploading_pct', { pct: p.uploadProgress }) : t('sending')) : t('send_attachment', { type: t(typeKey) || p.attachment.type })}
           </Button>
         </div>
       )}
@@ -257,9 +288,9 @@ export function Composer(p: ComposerProps) {
         {!isNote && (
           <>
             <input ref={p.fileInputRef} type="file" className="hidden" onChange={p.onPickAttachment} tabIndex={-1}
-              accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.ppt,.pptx" />
+              accept={acceptTypes()} />
             {!p.noAttachments && (
-              <Tooltip content={t('attach')}>
+              <Tooltip content={`${t('attach')} · ${tm('limits')}`}>
                 <Button size="icon-sm" variant="ghost" icon={PaperClipIcon} aria-label={t('attach')} onClick={() => p.fileInputRef.current?.click()} />
               </Tooltip>
             )}
@@ -269,14 +300,18 @@ export function Composer(p: ComposerProps) {
             </Tooltip>
             <Tooltip content={t('quick_replies')}>
               <Button size="icon-sm" variant="ghost" icon={BoltIcon} aria-label={t('quick_replies')} aria-pressed={p.showQuickReplies}
-                onClick={() => { p.onShowQuickReplies(v => !v); p.onShowEmoji(false) }} />
+                onClick={() => {
+                  p.onShowQuickReplies(v => !v); p.onShowEmoji(false)
+                  // Arrows and Enter work in the list; a phone would open its keyboard over it.
+                  if (window.matchMedia('(pointer: fine)').matches) p.textareaRef.current?.focus()
+                }} />
             </Tooltip>
           </>
         )}
         <textarea
           ref={p.textareaRef}
           value={p.text}
-          onChange={e => p.onText(e.target.value)}
+          onChange={e => { p.onText(e.target.value); if (p.showQuickReplies) p.onShowQuickReplies(false) }}
           onKeyDown={onKeyDown}
           placeholder={isNote ? t('note_ph') : t('reply_ph')}
           aria-label={isNote ? t('mode_note') : t('mode_reply')}

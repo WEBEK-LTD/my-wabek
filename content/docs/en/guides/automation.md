@@ -78,7 +78,7 @@ Enroll contacts by hand (**Enroll contacts**), from an automation rule (action *
 
 ## Team chat
 
-**Conversations → Team chat**. Channels for the whole team (a *general* channel is created for you) and direct messages. Type `@` to mention someone — they get a bell and push notification. Use the link button to attach a customer conversation or a deal so everyone opens the same thing.
+**Conversations → Team chat**. Channels for the whole team (a *general* channel is created for you) and direct messages. Type `@` to mention someone — they get a bell and push notification. Choose the person with the arrow keys and Enter, or keep typing the full name. Edited and deleted messages change for everyone within a few seconds. Use the link button to attach a customer conversation or a deal so everyone opens the same thing. Direct messages with someone who has left the team stay readable, but take no new messages.
 
 ## Limits
 

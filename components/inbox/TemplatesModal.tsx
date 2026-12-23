@@ -6,7 +6,8 @@ import {
   ArrowUturnLeftIcon, ClipboardDocumentIcon, DocumentDuplicateIcon, ExclamationTriangleIcon, PaperAirplaneIcon, PaperClipIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import { Badge, Button, EmptyState, Field, Input, Modal, Skeleton } from '@/components/ui'
-import { uploadAttachment } from '@/components/wa-groups/SendModal'
+import { fileRefusal, uploadErrorText, uploadMedia } from './uploadMedia'
+import { mimeOfFile } from '@/lib/media-types'
 import type { templateExtras } from '@/lib/campaign-templates'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/inbox'
@@ -111,15 +112,15 @@ export function TemplatesModal({ open, onClose, instanceId, onSend, defaults }: 
   const upload = async (chosen?: File) => {
     if (fileRef.current) fileRef.current.value = '' // the same file can be chosen again
     if (!chosen || !file) return
-    if (!HEADER_FILES[file].split(',').includes(chosen.type)) { toast.error(t('err_file_type')); return }
-    const image = file === 'image'
-    if (chosen.size > (image ? 5 : 16) * 1024 * 1024) { toast.error(t(image ? 'tpl_image_5mb' : 'file_too_large')); return }
+    if (!HEADER_FILES[file].split(',').includes(mimeOfFile(chosen.name, chosen.type) || '')) { toast.error(t('err_file_type')); return }
+    const refusal = file === 'image' && chosen.size > 5 * 1024 * 1024 ? t('tpl_image_5mb') : fileRefusal(chosen, lang)
+    if (refusal) { toast.error(refusal, { duration: 8000 }); return }
     const started = round.current
     setUploading(true)
     try {
-      const up = await uploadAttachment(chosen)
+      const up = await uploadMedia(chosen)
       if (started === round.current) setMedia({ url: up.url, filename: up.filename, mime_type: up.mimeType })
-    } catch (e) { toast.error(apiErrorText(e, t, lang, 'tpl_upload_failed')) } finally { setUploading(false) }
+    } catch (e) { toast.error(uploadErrorText(e, lang), { duration: 8000 }) } finally { setUploading(false) }
   }
 
   const copy = async (text: string) => {

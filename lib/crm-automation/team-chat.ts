@@ -31,6 +31,15 @@ export async function loadChannel(db: DB, ownerId: string, id: string): Promise<
   return (data as ChannelRow) || null
 }
 
+/** Names of people who are not in the account any more but wrote messages, or have a direct chat, here. */
+export async function formerPeople(db: DB, people: Person[], ids: (string | null | undefined)[]): Promise<{ id: string; name: string }[]> {
+  const here = new Set(people.map(p => p.id))
+  const gone = Array.from(new Set(ids.filter((id): id is string => !!id && !here.has(id))))
+  if (!gone.length) return []
+  const rows = check(await db.from('users').select('id, name, email').in('id', gone.slice(0, 200))) || []
+  return (rows as { id: string; name: string | null; email: string }[]).map(u => ({ id: u.id, name: u.name || u.email }))
+}
+
 export async function openDm(db: DB, ownerId: string, me: string, other: string): Promise<ChannelRow> {
   const key = dmKey(me, other)
   const { data: existing } = await db.from('team_chat_channels').select('*').eq('user_id', ownerId).eq('kind', 'dm').eq('dm_key', key).maybeSingle()

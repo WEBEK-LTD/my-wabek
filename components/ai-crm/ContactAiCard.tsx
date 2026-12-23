@@ -22,7 +22,10 @@ function Shell({ bare, compact, className, children }: { bare?: boolean; compact
 }
 
 /** `bare` renders it as a plain section (inbox customer panel). */
-export function ContactAiCard({ contactId, instanceId, canEdit, compact, bare, className }: { contactId: string; instanceId?: string | null; canEdit: boolean; compact?: boolean; bare?: boolean; className?: string }) {
+export function ContactAiCard({ contactId, instanceId, canEdit, compact, bare, className, onAccepted }: { contactId: string; instanceId?: string | null; canEdit: boolean; compact?: boolean; bare?: boolean; className?: string
+  /** A value found in the chat was saved on the contact. */
+  onAccepted?: () => void
+}) {
   const { t, fmtDateTime, fmtRelative } = useT(common)
   const { lang } = useTranslation()
   const errText = useAiErrorText()
@@ -57,6 +60,7 @@ export function ContactAiCard({ contactId, instanceId, canEdit, compact, bare, c
       toast.success(p.accept ? t('accepted') : t('dismissed'))
       setEditing(null)
       qc.invalidateQueries(['ai-suggestions', contactId]); qc.invalidateQueries(['crm-contact', contactId]); qc.invalidateQueries(['crm-timeline', contactId])
+      if (p.accept) onAccepted?.()
     },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })

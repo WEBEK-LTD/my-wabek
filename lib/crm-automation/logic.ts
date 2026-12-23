@@ -735,8 +735,8 @@ export function sanitizeRefs(raw: unknown): ChatRef[] {
 
 /** Adds the messages the list does not have yet, in the order they were written. */
 export function mergeMessages<T extends { id: string; created_at: string }>(list: T[], more: T[]): T[] {
-  const have = new Set(list.map(m => m.id))
-  return [...list, ...more.filter(m => !have.has(m.id))].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+  const byId = new Map([...list, ...more].map(m => [m.id, m])) // an edited or deleted one replaces what is on screen
+  return Array.from(byId.values()).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
 }
 
 /** @mentions in a chat message: tokens "@[Name](uuid)". */
@@ -744,4 +744,39 @@ export function extractMentions(body: string): string[] {
   const ids = new Set<string>()
   for (const m of body.matchAll(/@\[[^\]]{1,80}\]\(([0-9a-f-]{36})\)/gi)) if (isUuid(m[1])) ids.add(m[1].toLowerCase())
   return Array.from(ids)
+}
+
+/** Someone who can be mentioned; `name` as it stands in the text, after the "@". */
+export interface Mentionable { id: string; name: string }
+export const mentionName = (name: string): string => name.replace(/[[\]()@]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+
+/** A stored message as people read and edit it: "@Name" for every token, and who that was. */
+export function readableMentions(body: string): { text: string; mentioned: Mentionable[] } {
+  const mentioned: Mentionable[] = []
+  const text = body.replace(/@\[([^\]]{1,80})\]\(([0-9a-f-]{36})\)/gi, (_m, name: string, id: string) => { mentioned.push({ id, name }); return `@${name}` })
+  return { text, mentioned }
+}
+
+/**
+ * The text as it is stored: "@Name" becomes a token. `picked` = chosen from the list, in order; other
+ * people count when their full name was typed and nobody else has it.
+ */
+export function storedMentions(text: string, picked: Mentionable[], people: Mentionable[]): string {
+  const ids = new Map<string, string[]>()
+  for (const p of picked) ids.set(p.name, [...(ids.get(p.name) || []), p.id])
+  for (const p of people) {
+    const name = mentionName(p.name)
+    if (name && !ids.has(name) && people.filter(x => mentionName(x.name) === name).length === 1) ids.set(name, [p.id])
+  }
+  const names = Array.from(ids.keys()).sort((a, b) => b.length - a.length) // "@Omar Saleh" before "@Omar"
+  let out = ''
+  for (let i = 0; i < text.length;) {
+    const name = text[i] === '@' && !/[\p{L}\p{N}]/u.test(text[i - 1] || '')
+      ? names.find(n => text.startsWith(n, i + 1) && !/[\p{L}\p{N}]/u.test(text[i + 1 + n.length] || '')) : undefined
+    if (!name) { out += text[i++]; continue }
+    const left = ids.get(name)!
+    out += `@[${name}](${left.length > 1 ? left.shift() : left[0]})` // two people of one name: in the order they were chosen
+    i += name.length + 1
+  }
+  return out
 }
