@@ -25,7 +25,7 @@ const list = (r: { data: unknown; error: unknown }): Row[] => {
 
 export async function findContactByPhone(ctx: ExtCtx, phone: string): Promise<Row | null> {
   const rows = list(await ctx.db.from('contacts')
-    .select('id, name, phone, email, tags, lifecycle_stage, lead_score, opted_out, is_blocked, owner_id, source, created_at, last_message_at')
+    .select('id, name, phone, email, tags, lifecycle_stage, lead_score, opted_out, is_blocked, owner_id, source, created_at')
     .eq('user_id', ctx.ownerId).in('phone', phoneForms(phone)).limit(1))
   return rows[0] || null
 }
