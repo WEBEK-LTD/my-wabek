@@ -3,6 +3,7 @@ import { rangeBounds } from './core/dates'
 import { computeStatement, planFor, sanitizeRules, type CommissionLine, type CommissionPlan, type Statement, type StatementLine } from './core/commission'
 import type { Converter } from './core/sales'
 import { check, isUuid, people, selectAll, soft, str, type DB } from './server'
+import { TYPED_REPLY } from '@/lib/ai-review-core'
 import { toNumber } from '@/lib/commerce/money'
 
 export interface GoalRow {
@@ -20,7 +21,7 @@ export async function loadGoals(db: DB, ownerId: string): Promise<GoalRow[]> {
  * Actual value of each goal over its own period:
  *   revenue / deals_won → won deals closed in the period (deal owner for member goals)
  *   new_leads           → deals created in the period (deal owner)
- *   messages_sent       → outbound messages a person sent (messages.meta.sent_by)
+ *   messages_sent       → replies a person typed (messages.meta.sent_by, no automatic texts)
  *   conversations       → distinct customers a person replied to
  */
 export async function goalActuals(db: DB, ownerId: string, goals: GoalRow[], tz: string, conv: Converter): Promise<Map<string, number>> {
@@ -34,10 +35,10 @@ export async function goalActuals(db: DB, ownerId: string, goals: GoalRow[], tz:
   const needMsgs = goals.some(g => ['messages_sent', 'conversations'].includes(g.metric))
   const deals = needDeals ? await selectAll<{ status: string; value: number; currency: string; owner_member_id: string | null; created_at: string; closed_at: string | null }>(
     db.from('crm_deals').select('status, value, currency, owner_member_id, created_at, closed_at').eq('user_id', ownerId)
-      .or(`created_at.gte.${minFrom},closed_at.gte.${minFrom}`), 50000) : []
+      .or(`created_at.gte.${minFrom},closed_at.gte.${minFrom}`).order('id'), 50000) : []
   const msgs = needMsgs ? await selectAll<{ contact_id: string | null; created_at: string; sent_by: string | null }>(
     db.from('messages').select('contact_id, created_at, sent_by:meta->>sent_by').eq('user_id', ownerId).eq('direction', 'outbound')
-      .gte('created_at', minFrom).lt('created_at', maxTo).not('meta->>sent_by', 'is', null), 100000) : []
+      .gte('created_at', minFrom).lt('created_at', maxTo).not('meta->>sent_by', 'is', null).or(TYPED_REPLY).order('created_at').order('id'), 100000) : []
 
   for (const g of goals) {
     const b = bounds.get(g.id)!

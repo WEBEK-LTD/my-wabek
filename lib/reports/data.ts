@@ -9,7 +9,7 @@ import {
   pipelineSummary, revenueBy, revenueSeries, round2, sourceKey, stageFunnel, stageVelocity, winSummary,
   type DealRow, type StageChange, type StageRow, type Funnel, type PipelineSummary, type StageVelocity, type WinSummary,
 } from './core/sales'
-import { agentStats, csatBy, type MsgRow, type SurveyRow } from './core/agents'
+import { SENDER_COLUMNS, agentStats, csatBy, typedBy, type MsgRow, type SenderColumns, type SurveyRow } from './core/agents'
 import { accountTz, moneyFor, people, selectAll, soft, type DB, type Person, type ReportSettings, getSettings } from './server'
 import { toNumber, toBase } from '@/lib/commerce/money'
 
@@ -130,10 +130,10 @@ async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: st
 async function loadMessages(db: DB, ownerId: string, fromIso: string, toIso: string): Promise<MsgRow[]> {
   // One day of context before the range so a reply early in the range finds its question.
   const ctxFrom = new Date(Date.parse(fromIso) - 86400000).toISOString()
-  const rows = await selectAll<{ contact_id: string | null; direction: 'inbound' | 'outbound'; created_at: string; sent_by: string | null }>(
-    db.from('messages').select('contact_id, direction, created_at, sent_by:meta->>sent_by').eq('user_id', ownerId)
-      .gte('created_at', ctxFrom).lt('created_at', toIso).order('created_at'), 80000)
-  return rows
+  const rows = await selectAll<SenderColumns & { contact_id: string | null; direction: 'inbound' | 'outbound'; created_at: string }>(
+    db.from('messages').select(`contact_id, direction, created_at, ${SENDER_COLUMNS}`).eq('user_id', ownerId)
+      .gte('created_at', ctxFrom).lt('created_at', toIso).order('created_at').order('id'), 80000)
+  return rows.map(r => ({ contact_id: r.contact_id, direction: r.direction, created_at: r.created_at, sent_by: typedBy(r) }))
 }
 
 async function taskCounts(db: DB, ownerId: string, f: Filters): Promise<{ open: number; overdue: number }> {

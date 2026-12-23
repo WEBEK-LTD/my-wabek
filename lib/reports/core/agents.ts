@@ -1,10 +1,17 @@
 // Agent performance from the message log (pure). A customer "turn" starts with
 // the first inbound message after the last reply; the first outbound message
-// a person sent (messages.meta.sent_by) within 24 hours answers it and is
-// credited to that person. Automated replies (no sent_by: bots, AI, flows)
+// a person typed (typedBy) within 24 hours answers it and is credited to that
+// person. Automated replies (bots, AI, flows, status texts sent by a click)
 // close the turn without crediting anyone.
+import { writtenBy } from '@/lib/ai-review-core'
 
 export interface MsgRow { contact_id: string | null; direction: 'inbound' | 'outbound'; created_at: string; sent_by?: string | null }
+
+/** Columns of messages that say who typed one. */
+export const SENDER_COLUMNS = 'sent_by:meta->>sent_by, source:meta->>source, automated:meta->>automated'
+export interface SenderColumns { sent_by: string | null; source: string | null; automated: string | null }
+export const typedBy = (m: SenderColumns & { direction: string }): string | null =>
+  writtenBy({ direction: m.direction, meta: { sent_by: m.sent_by, source: m.source, automated: m.automated !== 'false' } })
 
 export interface AgentStats {
   member_id: string

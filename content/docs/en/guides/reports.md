@@ -72,7 +72,7 @@ The advanced reports (Pro and Business) add:
 | **Revenue by product** | From confirmed Commerce orders in the period |
 | **Team performance** | Per member: messages sent, conversations, average first response, deals won, revenue and satisfaction (CSAT) |
 
-**Average first response** counts the first reply a person sent to a customer message within 24 hours. Automated replies (bots, AI, flows) are not counted. **CSAT** is the share of 4- and 5-star survey answers.
+**Average first response** counts the first reply a person sent to a customer message within 24 hours. Automated replies (bots, AI, flows, ticket status messages) are not counted. **CSAT** is the share of 4- and 5-star survey answers.
 
 ### Several currencies
 
