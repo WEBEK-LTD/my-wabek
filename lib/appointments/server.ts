@@ -22,6 +22,7 @@ import { typedPhone } from '../country-code'
 import { normalizePhone, phoneProblem, storedForms } from '../integrations/util'
 import { selectAll } from '../reports/server'
 import type { KindMessage } from '../wa-message-kinds'
+import type { ContactSource } from '../crm/core'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 
@@ -448,6 +449,11 @@ export async function depositLink(db: DB, settings: Settings, a: AppointmentRow)
 // ── Booking ───────────────────────────────────────────────────────────────────
 
 export type BookSource = 'dashboard' | 'public' | 'whatsapp' | 'api' | 'waitlist'
+/** The source of a contact that a booking creates. */
+const BOOKED_BY: Record<BookSource, { source: ContactSource; source_detail?: Record<string, string> }> = {
+  dashboard: { source: 'manual' }, api: { source: 'api' }, whatsapp: { source: 'whatsapp' },
+  public: { source: 'form', source_detail: { form: 'booking' } }, waitlist: { source: 'form', source_detail: { form: 'waitlist' } },
+}
 export interface BookInput {
   serviceId: string
   staffId?: string | null
@@ -508,7 +514,7 @@ export async function bookAppointment(db: DB, userId: string, settings: Settings
 
   const name = (input.name || '').trim().slice(0, 120) || null
   const email = typeof input.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()) ? input.email.trim().slice(0, 200) : null
-  const contactId = await findOrCreateContact(db, userId, phone, name, email, input.newContact)
+  const contactId = await findOrCreateContact(db, userId, phone, name, email, { ...input.newContact, ...BOOKED_BY[input.source] })
   const risk = await riskFor(db, userId, phone, start, false, false)
   const level = riskLevel(risk.score, settings.no_show_threshold)
   const highRisk = settings.no_show_protection && input.source !== 'dashboard' && risk.score >= settings.no_show_threshold

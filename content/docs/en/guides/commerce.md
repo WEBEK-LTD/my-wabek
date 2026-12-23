@@ -47,6 +47,8 @@ Move an order through **new → confirmed → paid → shipped → delivered** (
 
 On the order page, **Request payment** sends a payment link, a Fawry code or transfer instructions on WhatsApp. Each order has a **payment reference** (like `WB1048K7`) the customer writes in manual transfers, so receipts can be matched to the order. Provider webhooks mark the order paid automatically; manual payments are confirmed with **Mark as received**. Money you already have, in cash or by transfer, is added with **Record payment**; the method does not have to be turned on in Store settings for that.
 
+With the AI receipt reader on (**CRM → Payment receipts**), a picture of a transfer sent on WhatsApp is matched with your open store orders as well as your cash-on-delivery orders. A clear match is recorded as a payment of the order; anything else waits for your team. If a match was wrong, open the receipt, choose the right order (or **Reject**): the first order goes back to unpaid.
+
 **Installments** split what is left to pay into dates; the customer is reminded before each date and when one is late (with a fresh payment link when a card provider is connected). Money that comes in outside the plan covers the earliest installments, and once the order is paid in full the reminders stop.
 
 ## 5. Recurring orders and alerts

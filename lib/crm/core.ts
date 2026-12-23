@@ -11,6 +11,7 @@
 //   @mentions in notes
 //   CRM list filters (saved views)
 
+import { isCurrencyCode } from '../currencies'
 /* ── Enumerations ─────────────────────────────────────────────────────────── */
 
 export const LIFECYCLE_STAGES = ['lead', 'qualified', 'customer', 'repeat', 'vip', 'at_risk'] as const
@@ -73,7 +74,7 @@ export function sanitizeFieldDefinition(raw: unknown, reserved: string[] = CONTA
   let currency: string | null = null
   if (type === 'currency') {
     currency = typeof r.currency === 'string' ? r.currency.trim().toUpperCase() : ''
-    if (!/^[A-Z]{3}$/.test(currency)) return { ok: false, error: 'invalid_currency' }
+    if (!isCurrencyCode(currency)) return { ok: false, error: 'invalid_currency' }
   }
   return { ok: true, def: { key, label, type: type as FieldType, options, currency } }
 }

@@ -1,11 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { applyOrderAction, orderRisk, sendConfirmation, syncOrderToStore, type OrderTransition } from '@/lib/crm-qw/cod'
+import { applyOrderAction, hasStore, noOutcome, orderRisk, sendConfirmation, storeOutcome, syncOrderToStore, type OrderTransition } from '@/lib/crm-qw/cod'
 import { actorOf, audit, dbError, loadSettings, qwPlan, requireQwAccess, upgradeError } from '@/lib/crm-qw/server'
 import { codOrderVisible, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/crm/cod/orders/:id → order + timeline + receipts
 // POST /api/crm/cod/orders/:id { action, reason? }
+// → { order, outcome: { sent, code, store } }: what the customer and the store got (null = not asked for)
 //   confirm | cancel | mark_paid | mark_unpaid | flag | send (send / resend the confirmation) | sync (push to store again) | block (add phone to blocklist)
 const TRANSITIONS: Record<string, OrderTransition> = { confirm: 'confirm', cancel: 'cancel', mark_paid: 'mark_paid', mark_unpaid: 'mark_unpaid', flag: 'flag' }
 
@@ -42,22 +43,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const settings = (await loadSettings(db, user.userId)).cod
     const actor = actorOf(user)
     if (TRANSITIONS[action]) {
-      const updated = await applyOrderAction(db, order, TRANSITIONS[action], { settings, actorType: 'user', actorId: actor.actorId, reason, notifyCustomer: req.body?.notify === true })
-      return res.status(200).json({ order: updated || order })
+      const outcome = noOutcome()
+      const updated = await applyOrderAction(db, order, TRANSITIONS[action], { outcome, settings, actorType: 'user', actorId: actor.actorId, reason, notifyCustomer: req.body?.notify === true })
+      return res.status(200).json({ order: updated || order, outcome })
     }
     if (action === 'send') {
       const plan = await qwPlan(user.userId)
       if (!plan.features.allow_cod_confirm) return res.status(403).json(upgradeError('allow_cod_confirm'))
       if (['confirmed', 'rescheduled', 'cancelled'].includes(order.status) || order.payment_status === 'paid') return res.status(409).json({ error: 'This order is already decided', code: 'already_decided' })
       const resend = order.status === 'awaiting_reply'
-      const updated = await sendConfirmation(db, order, settings, { reminder: resend })
-      await audit(db, { userId: user.userId, entity: 'order', entityId: id, action: resend ? 'manual_reminder' : 'manual_send', ...actor })
-      return res.status(200).json({ order: updated || order })
+      const { order: updated, sent, code } = await sendConfirmation(db, order, settings, { reminder: resend })
+      if (sent) await audit(db, { userId: user.userId, entity: 'order', entityId: id, action: resend ? 'manual_reminder' : 'manual_send', ...actor })
+      return res.status(200).json({ order: updated || order, outcome: { ...noOutcome(), sent, code } })
     }
     if (action === 'sync') {
-      if (!(order.source === 'woocommerce' || order.source === 'wix') || !order.external_id) return res.status(400).json({ error: 'This order is not from a connected store', code: 'no_store' })
+      if (!hasStore(order)) return res.status(400).json({ error: 'This order is not from a connected store', code: 'no_store' })
       const updated = await syncOrderToStore(db, { ...order, store_sync_attempts: 0 }, settings)
-      return res.status(200).json({ order: updated || order })
+      return res.status(200).json({ order: updated || order, outcome: { ...noOutcome(), store: storeOutcome(updated) } })
     }
     if (action === 'block' || action === 'unblock') {
       if (action === 'block') {

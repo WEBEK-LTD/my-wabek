@@ -27,6 +27,7 @@ import {
 } from '@/components/crm/shared'
 import { LIFECYCLE_STAGES, PER_OCCURRENCE_RULES, scoreBand, type ScoreLine, type ScoreRules } from '@/lib/crm/core'
 import { useT } from '@/lib/i18n-local'
+import { OWN_CHANNELS, OWN_FORMS, sourceDetailText } from '@/lib/crm/source-detail'
 import dict from '@/locales/dashboard/crm/profile'
 import { phoneText } from '@/lib/channels/phone-display'
 import scoreDict from '@/locales/dashboard/crm/score'
@@ -229,11 +230,8 @@ export default function CrmContactPage() {
     try { await axios.post('/api/crm/notes', { contact_id: id, body }); toast.success(tc('note_added')); qc.invalidateQueries(['crm-timeline', id]); return true } catch (e) { toast.error(crmErrorText(e, tc)); return false }
   }
 
-  const sourceDetail = useMemo(() => {
-    const s = c?.source_detail
-    if (!s || typeof s !== 'object') return null
-    return Object.entries(s as Record<string, unknown>).filter(([, v]) => typeof v === 'string' || typeof v === 'number').slice(0, 3).map(([k, v]) => `${k}: ${v}`).join(' · ')
-  }, [c?.source_detail])
+  const sourceDetail = sourceDetailText(c?.source_detail, (kind, code) =>
+    ((kind === 'form' ? OWN_FORMS : OWN_CHANNELS) as readonly string[]).includes(code) ? t(`sd_${code}` as 'sd_booking') : null)
 
   if (!id || q.isLoading) return (
     <DashboardLayout title={t('eyebrow')}>

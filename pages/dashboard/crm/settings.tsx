@@ -14,6 +14,7 @@ import { Notice } from '@/components/settings/Shared'
 import { crmErrorText, useCrmAccess, useCrmT, usePlanFeatures } from '@/components/crm/shared'
 import { DEFAULT_SCORE_RULES, FIELD_TYPES, PER_OCCURRENCE_RULES, SCORE_RULE_KEYS, type ScoreRules } from '@/lib/crm/core'
 import { errorBody } from '@/components/campaigns/shared'
+import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm/settings'
 import scoreDict from '@/locales/dashboard/crm/score'
@@ -85,9 +86,7 @@ function FieldModal({ open, onClose, field, presetKey }: { open: boolean; onClos
           </Field>
         )}
         {type === 'currency' && (
-          <Field label={t('field_currency')}>
-            <Input value={currency} maxLength={3} dir="ltr" className="w-28 uppercase" onChange={e => setCurrency(e.target.value.replace(/[^a-z]/gi, '').toUpperCase())} />
-          </Field>
+          <CurrencyField label={t('field_currency')} value={currency} onChange={setCurrency} wrapperClassName="w-28" />
         )}
         {err && <p role="alert" className="text-sm text-danger">{err}</p>}
       </form>

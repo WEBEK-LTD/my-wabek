@@ -156,6 +156,24 @@ async function hasConnectedNumber(db: DB, userId: string, instanceId: string | n
   return !!data?.length
 }
 
+/** The customer is not told, so the account is: Activity, and a warning on the portal page. Account-wide problems once an hour. */
+async function codeFailed(db: DB, userId: string, contactId: string | null, reason: string, detail: { error?: string; templates?: string[] } = {}) {
+  if (!contactId && !(await hitRateLimit(`portal-code-failed:${userId}:${reason}`, 1, 3600))) return
+  await logActivity(db, userId, contactId, 'code_failed', { reason, ...(detail.error ? { error: String(detail.error).slice(0, 300) } : {}), ...(detail.templates ? { templates: detail.templates.slice(0, 5) } : {}) })
+}
+
+export interface CodeProblem { at: string; count: number; reason: string; error: string | null; templates: string[] }
+
+/** Sign-in codes that could not be sent in the last 7 days, unless a customer signed in after the last of them. */
+export async function codeProblem(db: DB, userId: string): Promise<CodeProblem | null> {
+  const since = new Date(Date.now() - 7 * 86400_000).toISOString()
+  const of = (kind: ActivityKind, opts?: { count: 'exact' }) => db.from('portal_activity').select('meta, created_at', opts).eq('user_id', userId).eq('kind', kind).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
+  const [failed, login] = await Promise.all([of('code_failed', { count: 'exact' }), of('login')])
+  const last = failed.data?.[0] as { meta: { reason?: string; error?: string; templates?: string[] } | null; created_at: string } | undefined
+  if (!last || (login.data?.[0] && login.data[0].created_at > last.created_at)) return null
+  return { at: last.created_at, count: failed.count || 1, reason: last.meta?.reason || 'internal', error: last.meta?.error || null, templates: last.meta?.templates || [] }
+}
+
 export type RequestCodeResult =
   | { ok: true }
   | { ok: false; status: number; code: 'invalid_phone' | 'locked' | 'too_many_codes' | 'rate_limited' | 'unavailable'; retryAfter?: number }
@@ -175,7 +193,7 @@ export async function requestCode(db: DB, portal: PublicPortal, rawPhone: string
   const allowed = canSend(g, now)
   if (!allowed.ok) return { ok: false, status: 429, code: allowed.code, retryAfter: allowed.retryAfter }
   // Account-wide problem (no connected number): same answer for every number.
-  if (!(await hasConnectedNumber(db, portal.userId, portal.settings.instance_id))) return { ok: false, status: 503, code: 'unavailable' }
+  if (!(await hasConnectedNumber(db, portal.userId, portal.settings.instance_id))) { await codeFailed(db, portal.userId, null, 'no_instance'); return { ok: false, status: 503, code: 'unavailable' } }
 
   if (!(await hitRateLimit(`portal-otp-phone:${portal.userId}:${phone}:1m`, 1, 60))) return { ok: false, status: 429, code: 'too_many_codes', retryAfter: 60 }
 
@@ -186,7 +204,7 @@ export async function requestCode(db: DB, portal: PublicPortal, rawPhone: string
     // limit and blocked numbers get nothing. A marketing opt-out does NOT stop a
     // sign-in code the customer asked for (it is not marketing).
     const guard = await checkSendAllowed(portal.userId, customer.phone)
-    if (!guard.allowed && (guard.code === 'plan_limit' || guard.code === 'budget_cap' || guard.code === 'account_suspended')) return { ok: false, status: 503, code: 'unavailable' }
+    if (!guard.allowed && (guard.code === 'plan_limit' || guard.code === 'budget_cap' || guard.code === 'account_suspended')) { await codeFailed(db, portal.userId, null, guard.code); return { ok: false, status: 503, code: 'unavailable' } }
     if (!guard.allowed && guard.code === 'blocked') {
       await saveGuard(db, portal.userId, phone, afterSend(g, now, null))
       return { ok: true }
@@ -200,6 +218,8 @@ export async function requestCode(db: DB, portal: PublicPortal, rawPhone: string
     } catch (e) {
       // Not reported to the caller (it would tell who is a customer).
       console.error('[portal] code not sent:', e instanceof OtpSendError ? e.code : (e as Error)?.message)
+      const known = e instanceof OtpSendError ? e : null
+      await codeFailed(db, portal.userId, customer.id, known?.code || 'internal', known?.detail)
     }
   }
   await saveGuard(db, portal.userId, phone, afterSend(g, now, otpId))
@@ -299,7 +319,7 @@ export async function revokeCustomerSessions(db: DB, userId: string, by: { conta
 
 // ── Activity ──────────────────────────────────────────────────────────────────
 
-export type ActivityKind = 'login' | 'ticket_created' | 'ticket_reply' | 'appointment_cancelled' | 'profile_updated' | 'consent_changed' | 'file_downloaded'
+export type ActivityKind = 'login' | 'ticket_created' | 'ticket_reply' | 'appointment_cancelled' | 'profile_updated' | 'consent_changed' | 'file_downloaded' | 'code_failed'
 
 export async function logActivity(db: DB, userId: string, contactId: string | null, kind: ActivityKind, meta: Record<string, unknown> = {}) {
   const { error } = await db.from('portal_activity').insert({ user_id: userId, contact_id: contactId, kind, meta })

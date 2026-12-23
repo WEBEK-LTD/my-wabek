@@ -30,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!phone) return res.status(400).json({ error: 'phone must be an international number', code: 'invalid_fields', fields: ['phone'] })
     const name = typeof b.name === 'string' ? b.name.trim().slice(0, 80) : ''
     if (!name) return res.status(400).json({ error: 'name is required', code: 'invalid_fields', fields: ['name'] })
-    const contactId = await findOrCreateContact(db, userId, phone.slice(1), name, null, newContactFields(records))
+    const contactId = await findOrCreateContact(db, userId, phone.slice(1), name, null, { ...newContactFields(records), source: 'api' })
     const r = await createVideos(db, userId, records.memberId, t, [{ contact_id: contactId, phone: phone.slice(1), name }], { offer: typeof b.offer === 'string' ? b.offer : null, sendRequested: b.send === true })
     if (!r.created.length) return res.status(403).json({ error: 'This month’s video quota is used up', code: 'quota_reached' })
     const v = r.created[0]

@@ -1,16 +1,18 @@
 // Payment receipts read with AI (#23): queue inbound images, extract,
-// match against open orders, auto-mark paid only above the confidence
-// threshold, otherwise send to the team's review queue.
+// match against open orders (cash on delivery and the shop's own), auto-mark
+// paid only above the confidence threshold, otherwise send to the team's
+// review queue.
 import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { decideReceipt, formatMoney, matchReceipt, renderTemplate, type ReceiptCandidate } from './logic'
 import { applyOrderAction } from './cod'
 import {
-  type DB, type Lang, type ReceiptSettings, LANGS, audit, loadSettings, monthStartIso, pickInstance, qwPlan, sendBotMessage, withinLimit,
+  type CodSettings, type DB, type Lang, type ReceiptSettings, LANGS, audit, loadSettings, monthStartIso, pickInstance, qwPlan, sendBotMessage, withinLimit,
 } from './server'
 import { RECEIPT_TEXTS } from './texts'
-import { readReceiptImage } from './vision'
+import { readReceiptImage, visionProvider } from './vision'
+import { applyCommerceReceipt, commerceOrdersById, openCommerceOrders, undoCommerceReceipt } from '@/lib/commerce/receipts-hook'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>
@@ -23,8 +25,51 @@ async function openOrders(db: DB, userId: string, s: ReceiptSettings, contactId?
   let q = db.from('crm_orders').select('id, order_number, external_id, total, currency, contact_id, customer_name, created_at, phone, status, status_reason, sent_at, user_id, source, payment_status, store_sync_status, instance_id, language')
     .eq('user_id', userId).eq('payment_status', 'unpaid').not('status', 'in', '(cancelled,no_answer)').gte('created_at', since)
   if (contactId) q = q.eq('contact_id', contactId)
-  const { data } = await q.order('created_at', { ascending: false }).limit(200)
-  return data || []
+  const [{ data }, shop] = await Promise.all([
+    q.order('created_at', { ascending: false }).limit(200),
+    openCommerceOrders(userId, { since, contactId }).catch(e => { console.error('[receipts] shop orders:', (e as Error)?.message); return [] }),
+  ])
+  // An order of a connected store can stand in both lists; it is one order.
+  const known = new Set((data || []).filter(o => o.external_id).map(o => `${o.source}:${o.external_id}`))
+  return [...(data || []), ...shop.filter(o => !o.store || !known.has(o.store))]
+}
+
+const matched = (order: Row | null | undefined) => ({
+  matched_order_id: order && order.kind !== 'commerce' ? order.id : null,
+  matched_commerce_order_id: order?.kind === 'commerce' ? order.id : null,
+})
+const matchedId = (r: Row): string | null => r.matched_order_id || r.matched_commerce_order_id || null
+
+/** An order of either kind, as the matcher and the replies need it. */
+export async function payableOrder(db: DB, userId: string, id: string): Promise<Row | null> {
+  const { data, error } = await db.from('crm_orders').select('*').eq('id', id).eq('user_id', userId).maybeSingle()
+  if (error) throw error
+  return data || (await commerceOrdersById(userId, [id]))[0] || null
+}
+
+type By = { actorType: 'system' | 'user'; actorId?: string | null }
+
+/** The order is paid with this receipt. False when it was paid or closed another way. */
+async function payWith(db: DB, r: Row, order: Row, by: By, settings: { cod: CodSettings; receipts: ReceiptSettings }): Promise<boolean> {
+  if (order.kind === 'commerce') {
+    // One message: with the receipt's own answer on, the order does not send its "paid" message too.
+    return !!(await applyCommerceReceipt(r.user_id, order.id, { receiptId: r.id, amount: r.amount === null || r.amount === undefined ? null : Number(r.amount), currency: r.currency, provider: r.provider, actorId: by.actorId, notify: settings.receipts.reply_on_match ? false : undefined }))
+  }
+  if (order.payment_status === 'paid') return false
+  return !!(await applyOrderAction(db, { ...order }, 'mark_paid', { settings: settings.cod, ...by, reason: `receipt:${r.id}` }))
+}
+
+/** Takes the receipt's payment back from the order it was matched to. A payment that came another way stays. */
+async function takeBack(db: DB, r: Row, by: By, settings: { cod: CodSettings }): Promise<void> {
+  if (r.matched_commerce_order_id) { await undoCommerceReceipt(r.user_id, r.id, by.actorId); return }
+  if (!r.matched_order_id) return
+  const [{ data: order, error }, { data: last }] = await Promise.all([
+    db.from('crm_orders').select('*').eq('id', r.matched_order_id).eq('user_id', r.user_id).maybeSingle(),
+    db.from('crm_qw_audit').select('action, detail').eq('user_id', r.user_id).eq('entity_id', r.matched_order_id).in('action', ['mark_paid', 'mark_unpaid']).order('created_at', { ascending: false }).limit(1),
+  ])
+  if (error) throw error
+  const own = last?.[0]?.action === 'mark_paid' && (last[0].detail as Row | null)?.reason === `receipt:${r.id}`
+  if (order?.payment_status === 'paid' && own) await applyOrderAction(db, order, 'mark_unpaid', { settings: settings.cod, ...by, reason: `receipt:${r.id}` })
 }
 
 /**
@@ -104,8 +149,9 @@ export async function samePayment(db: DB, receiptId: string): Promise<SamePaymen
   return (data || []) as SamePayment[]
 }
 
-/** Reads and matches one queued receipt. */
+/** Reads and matches one queued receipt. Without an AI key it stays in the queue and costs no scan. */
 export async function processReceipt(db: DB, r: Row): Promise<Row | null> {
+  if (!(await visionProvider())) return null
   const now = new Date().toISOString()
   const settings = await loadSettings(db, r.user_id)
   const s = settings.receipts
@@ -152,17 +198,18 @@ export async function processReceipt(db: DB, r: Row): Promise<Row | null> {
     openOrders(db, r.user_id, s),
   ])
   // Read before for an order that is no longer open: this payment may be the reason.
-  const used = !!same?.length || (!!r.matched_order_id && !candidates.some(c => c.id === r.matched_order_id))
+  const before = matchedId(r)
+  const used = !!same?.length || (!!before && !candidates.some(c => c.id === before))
   const match = matchReceipt(x, candidates as ReceiptCandidate[], { contactId: r.contact_id, receivedAt: r.created_at })
   const decision = decideReceipt({ isReceipt: x.is_receipt, amount: x.amount, match, extractionConfidence: x.confidence, autoMarkPaid: s.auto_mark_paid, autoThreshold: s.auto_threshold, duplicate: used || !same })
   const order = match.best ? candidates.find(c => c.id === match.best!.orderId) || null : null
   let saved = await save({
-    status: decision.status, match_confidence: decision.confidence, matched_order_id: order?.id || null, candidates: match.ranked,
+    status: decision.status, match_confidence: decision.confidence, ...matched(order), candidates: match.ranked,
     error: used && decision.status !== 'unreadable' ? 'duplicate' : null,
   })
   if (!saved) return null
   if (decision.status === 'auto_matched' && order) {
-    const paid = await applyOrderAction(db, { ...order }, 'mark_paid', { settings: settings.cod, actorType: 'system', reason: `receipt:${r.id}` })
+    const paid = await payWith(db, saved, order, { actorType: 'system' }, settings)
       .catch(e => { console.error('[receipts] mark paid:', (e as Error)?.message); return null })
     // Paid another way in this moment, or not stored: a person has to look at the money.
     if (!paid) saved = (await save({ status: 'needs_review' }, 'auto_matched')) || saved
@@ -179,42 +226,57 @@ export async function processReceipt(db: DB, r: Row): Promise<Row | null> {
   return saved
 }
 
-/** Team decision on a receipt in the review queue. */
-export async function reviewReceipt(db: DB, receipt: Row, decision: { action: 'approve' | 'reject'; orderId?: string | null; note?: string | null; actorId: string; notify?: boolean }): Promise<{ receipt: Row } | { error: 'order_required' | 'order_not_found' | 'already_decided' }> {
+/**
+ * Team decision on a receipt. One that was matched automatically can be
+ * corrected (`correct`): its order goes back to unpaid when the receipt is
+ * rejected or belongs to another order.
+ */
+export async function reviewReceipt(db: DB, receipt: Row, decision: { action: 'approve' | 'reject'; orderId?: string | null; note?: string | null; actorId: string; notify?: boolean; correct?: boolean }): Promise<{ receipt: Row } | { error: 'order_required' | 'order_not_found' | 'already_decided' }> {
+  const automatic = receipt.status === 'auto_matched'
+  if (['approved', 'rejected'].includes(receipt.status) || automatic !== !!decision.correct) return { error: 'already_decided' }
   const settings = await loadSettings(db, receipt.user_id)
   const now = new Date().toISOString()
+  const by: By = { actorType: 'user', actorId: decision.actorId }
   let order: Row | null = null
   if (decision.action === 'approve') {
-    const orderId = decision.orderId || receipt.matched_order_id
+    const orderId = decision.orderId || matchedId(receipt)
     if (!orderId) return { error: 'order_required' }
-    const { data } = await db.from('crm_orders').select('*').eq('id', orderId).eq('user_id', receipt.user_id).maybeSingle()
-    if (!data) return { error: 'order_not_found' }
-    order = data as Row
+    order = await payableOrder(db, receipt.user_id, orderId)
+    if (!order) return { error: 'order_not_found' }
   }
+  const keeps = automatic && !!order && order.id === matchedId(receipt)
   // First come, first served: one receipt never pays two orders, whoever else decides on it at the same time.
-  const { data: saved, error } = await db.from('crm_payment_receipts').update({
-    status: decision.action === 'approve' ? 'approved' : 'rejected',
-    matched_order_id: decision.action === 'approve' ? order!.id : receipt.matched_order_id,
+  let claim = db.from('crm_payment_receipts').update({
+    status: decision.action === 'approve' ? 'approved' : 'rejected', ...(order ? matched(order) : {}),
     reviewed_by: decision.actorId, reviewed_at: now, review_note: decision.note ? decision.note.slice(0, 500) : null, updated_at: now,
-  }).eq('id', receipt.id).eq('user_id', receipt.user_id).not('status', 'in', '(approved,rejected,auto_matched)').select('*').maybeSingle()
+  }).eq('id', receipt.id).eq('user_id', receipt.user_id)
+  claim = automatic ? claim.eq('status', 'auto_matched') : claim.not('status', 'in', '(approved,rejected,auto_matched)')
+  const { data: saved, error } = await claim.select('*').maybeSingle()
   if (error) throw error
   if (!saved) return { error: 'already_decided' }
-  if (order && order.payment_status !== 'paid') {
-    try {
-      await applyOrderAction(db, order, 'mark_paid', { settings: settings.cod, actorType: 'user', actorId: decision.actorId, reason: `receipt:${receipt.id}` })
-    } catch (e) {
-      await db.from('crm_payment_receipts').update({ status: receipt.status, matched_order_id: receipt.matched_order_id, reviewed_by: null, reviewed_at: null }).eq('id', receipt.id)
+  const undo = (p: Row) => db.from('crm_payment_receipts').update({ reviewed_by: null, reviewed_at: null, ...p }).eq('id', receipt.id)
+  if (automatic && !keeps) {
+    try { await takeBack(db, receipt, by, settings) } catch (e) {
+      await undo({ status: receipt.status, matched_order_id: receipt.matched_order_id, matched_commerce_order_id: receipt.matched_commerce_order_id ?? null })
       throw e
     }
   }
-  await audit(db, { userId: receipt.user_id, entity: 'receipt', entityId: receipt.id, action: decision.action === 'approve' ? 'approved' : 'rejected', actorType: 'user', actorId: decision.actorId, detail: { order_id: order?.id || null, note: decision.note || null } })
-  if (decision.action === 'approve' && decision.notify !== false && settings.receipts.reply_on_match) await replyReceipt(db, saved, settings.receipts, 'matched', order)
+  if (order && !keeps) {
+    try { await payWith(db, saved, order, by, settings) } catch (e) {
+      // After a correction the first order is unpaid again: the receipt waits for a new decision.
+      await undo(automatic ? { status: 'needs_review', ...matched(null) } : { status: receipt.status, matched_order_id: receipt.matched_order_id, matched_commerce_order_id: receipt.matched_commerce_order_id ?? null })
+      throw e
+    }
+  }
+  await audit(db, { userId: receipt.user_id, entity: 'receipt', entityId: receipt.id, action: automatic && !keeps ? 'corrected' : decision.action === 'approve' ? 'approved' : 'rejected', actorType: 'user', actorId: decision.actorId, detail: { order_id: order?.id || null, note: decision.note || null, ...(automatic && !keeps ? { from_order_id: matchedId(receipt) } : {}) } })
+  if (order && !keeps && decision.notify !== false && settings.receipts.reply_on_match) await replyReceipt(db, saved, settings.receipts, 'matched', order)
   return { receipt: saved }
 }
 
 /** Reads waiting receipts. None is started after `startWithinMs`: reading one can take another fifteen seconds. */
 export async function runReceiptJobs(startWithinMs = 10000): Promise<{ processed: number }> {
   const db = supabaseAdmin()
+  if (!(await visionProvider())) return { processed: 0 }
   const started = Date.now()
   let processed = 0
   // Stuck in "processing" (the run ended in the middle) for ten minutes: back to the queue, after three times to the team.

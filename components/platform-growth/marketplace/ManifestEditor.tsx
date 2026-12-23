@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { ExclamationTriangleIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { Button, Checkbox, Field, Input, Select, Tabs, Textarea } from '@/components/ui'
+import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/platform-growth/marketplace-publish'
 import mkt from '@/locales/dashboard/platform-growth/marketplace'
@@ -126,7 +127,7 @@ export function ManifestEditor({ value, onChange }: { value: Draft; onChange: (d
             {value.pricing?.model === 'one_time' && (
               <div className="grid max-w-sm grid-cols-2 gap-3">
                 <Field label={t('f_amount')}><Input type="number" dir="ltr" min={MKT_LIMITS.priceMin} max={MKT_LIMITS.priceMax} step="0.01" value={String(value.pricing.amount ?? '')} onChange={e => set({ pricing: { ...value.pricing!, amount: e.target.value } })} /></Field>
-                <Field label={t('f_currency')}><Input dir="ltr" maxLength={3} value={value.pricing.currency || 'USD'} onChange={e => set({ pricing: { ...value.pricing!, currency: e.target.value.toUpperCase() } })} /></Field>
+                <CurrencyField label={t('f_currency')} value={value.pricing.currency ?? 'USD'} onChange={currency => set({ pricing: { ...value.pricing!, currency } })} />
               </div>
             )}
           </fieldset>

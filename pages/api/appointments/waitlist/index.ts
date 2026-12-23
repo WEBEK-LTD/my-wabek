@@ -29,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const name = str(b.name, 120) || null
       // The waitlist belongs to whoever has the customer.
       if (await recipientOutOfScope(seen, { phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
-      const contactId = await findOrCreateContact(db, userId, phone, name, null, newContactFields(seen))
+      const contactId = await findOrCreateContact(db, userId, phone, name, null, { ...newContactFields(seen), source: 'manual' })
       const row = await joinWaitlist(db, userId, { serviceId: b.service_id as string, staffId: isUuid(b.staff_id) ? b.staff_id : null, phone, name, preferredDate: (b.preferred_date as string) || null, notes: str(b.notes, 500) || null, contactId })
       return res.status(201).json({ id: row.id })
     }

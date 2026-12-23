@@ -357,7 +357,7 @@ async function resolveContact(ownerId: string, contactId: unknown, phone: string
   // Respect the plan's contact limit: over it, the contract goes out without a saved contact.
   const room = await checkPlanLimit(ownerId, 'contacts')
   if (!room.allowed) return { id: null, name, phone, email: null }
-  const { data: created, error } = await db().from('contacts').insert({ user_id: ownerId, phone, name: name || null, ...newContactFields(access) }).select('id, name, phone, email').maybeSingle()
+  const { data: created, error } = await db().from('contacts').insert({ user_id: ownerId, phone, name: name || null, ...newContactFields(access), source: 'manual', source_detail: { form: 'contract' } }).select('id, name, phone, email').maybeSingle()
   if (error) console.warn('[contracts] contact create skipped:', error.message)
   if (created) await newContact(ownerId, created, 'contract')
   return created || { id: null, name, phone, email: null }

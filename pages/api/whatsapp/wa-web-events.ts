@@ -19,7 +19,7 @@ import { crmInbound } from '@/lib/crm-support/inbound'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 import { queuePhoto } from '@/lib/insights/photo'
-import { recordContactSource } from '@/lib/crm/source'
+import { recordInboundSource } from '@/lib/crm-qw/attribution'
 import { aiInboundObserve } from '@/lib/ai-crm/inbound'
 import { displayPhone } from '@/lib/channels/types'
 import { inboundContact } from '@/lib/wa-inbound/contact'
@@ -173,8 +173,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             contact_id: contact.id, phone: contact.phone, name: contact.name || null, source: 'inbound_message',
             instance_id: instanceId,
           })
-          await recordContactSource(db, instance.user_id, [contact.id], 'whatsapp', { instance_id: instanceId })
         }
+        await recordInboundSource(db, { userId: instance.user_id, contactId: contact.id, created, instanceId, waMessageId: data.messageId || null, text: data.text || data.caption })
 
         const content = data.text || data.caption || `[${data.type}]`
         console.log(`[wa-web-events] saving message contactId=${contactId} mediaUrl=${data.mediaUrl ? 'yes' : 'no'}`)
@@ -242,7 +242,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // Replies to a scheduling prompt sent in the last 30 min (crm/appointments) win over other pending flows.
         if (await handleRecentSchedulingReply({ instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break
         if (await crmInbound({ ownerId: instance.user_id, from: data.from, text: data.text, contactId, messageId: savedId, mediaUrl, mediaMimeType: data.mimeType || data.mimetype || null, mediaFilename: data.filename || null })) break
-        // CRM: tracked-link attribution, COD order answers (no bot reply), payment receipts
+        // CRM: COD order answers (no bot reply), payment receipts
         if (await handleQuickWinsInbound({
           userId: instance.user_id, instanceId, provider: 'wa_web', from: data.from, contactId,
           waMessageId: data.messageId || null, messageRowId: savedId, type: data.type || 'text',

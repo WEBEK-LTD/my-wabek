@@ -40,7 +40,7 @@ describe('ads report', () => {
   })
   after(() => db.close())
   const report = (currency = 'EGP', conversion: 'confirmed_or_paid' | 'paid' = 'confirmed_or_paid') =>
-    build(client as never, OWNER, { from: '2026-11-01', to: '2026-11-30', group: 'source', settings: { currency, conversion } })
+    build(client as never, OWNER, { from: '2026-11-01', to: '2026-11-30', tz: 'UTC', fromIso: '2026-11-01T00:00:00.000Z', toIso: '2026-12-01T00:00:00.000Z', group: 'source', settings: { currency, conversion } })
 
   test('all spend, and a sale recorded in three places once', async () => {
     const ad1 = (await report()).rows.find(r => r.key === 'ad:ad1')!

@@ -7,16 +7,30 @@ import { ErrorScreen } from '@/components/marketing/ErrorScreen'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/marketing'
 import { hashClickIp, isBotClick } from '@/lib/link-safety'
+import { storeName } from '@/lib/crm-qw/server'
 import { prefilledWithTag, waMeUrl } from '@/lib/crm-qw/logic'
-import { isPreviewCrawler, shareCard, shareCardHtml, waPhoneDigits } from '@/lib/crm-qw/share-card'
+import { currentPhone } from '@/lib/crm-qw/links'
+import { isPreviewCrawler, shareCard, shareCardHtml } from '@/lib/crm-qw/share-card'
 
 // Tracked WhatsApp link (CRM #25): /w/<code> counts the click and opens
 // wa.me with the link's text + "(ref CODE)", so the first message tells us
 // which ad / post / branch / salesperson the customer came from.
 // Link-preview crawlers (WhatsApp, Facebook, Telegram, X, Slack…) get a 200
 // HTML page with the link's share card (Open Graph) instead, and are not counted.
-export default function WaLinkRedirect() {
+// A link that was switched off or deleted says so: a printed code must not end on our home page.
+export default function WaLinkRedirect({ inactive }: { inactive?: { shop: string | null } }) {
   const { t, lang, dir } = useT(messages)
+  if (inactive) {
+    return (
+      <>
+        <Head>
+          <title>{t('mk_link_inactive')}</title>
+          <meta name="robots" content="noindex" />
+        </Head>
+        <ErrorScreen lang={lang} dir={dir} title={t('mk_link_inactive')} body={inactive.shop ? t('mk_link_inactive_shop', { shop: inactive.shop }) : t('mk_link_inactive_note')} />
+      </>
+    )
+  }
   return (
     <>
       <Head>
@@ -56,6 +70,15 @@ function refererHost(raw: unknown): string | null {
 
 const HOME = { redirect: { destination: '/', permanent: false } } as const
 
+async function inactivePage(context: GetServerSidePropsContext, ownerId: string | null) {
+  context.res.statusCode = 404
+  context.res.setHeader('Cache-Control', 'private, no-store')
+  if (!ownerId) return { props: { inactive: { shop: null } } }
+  const { data } = await supabaseAdmin().from('white_label_settings').select('brand_name').eq('user_id', ownerId).maybeSingle()
+  const shop = data?.brand_name || await storeName(supabaseAdmin(), ownerId) || null
+  return { props: { inactive: { shop } } }
+}
+
 /** https://<host> the link was opened on (custom domains included), else the app URL. */
 function originOf(context: GetServerSidePropsContext): string {
   const fwd = context.req.headers['x-forwarded-host']
@@ -88,11 +111,14 @@ async function sendShareCard(context: GetServerSidePropsContext, link: Record<st
 
 async function resolve(context: GetServerSidePropsContext) {
   const code = String((context.params as { code?: string })?.code || '').toUpperCase()
-  if (!/^[A-Z2-9]{6,8}$/.test(code)) return HOME
+  if (!/^[A-Z2-9]{6,8}$/.test(code)) return inactivePage(context, null)
   const db = supabaseAdmin()
-  const { data: link } = await db.from('crm_wa_links').select('*').eq('code', code).maybeSingle()
-  const phone = waPhoneDigits(link?.phone)
-  if (!link || !link.is_active || !phone) return HOME
+  const { data: link, error } = await db.from('crm_wa_links').select('*').eq('code', code).maybeSingle()
+  if (error) throw error
+  if (!link?.is_active) return inactivePage(context, link?.user_id || null)
+  const { data: connection } = link.instance_id ? await db.from('whatsapp_instances').select('phone_number').eq('id', link.instance_id).maybeSingle() : { data: null }
+  const phone = currentPhone(link, connection)
+  if (!phone) return inactivePage(context, link.user_id)
   const waUrl = waMeUrl(phone, prefilledWithTag(link.prefilled_text, code))
   const ua = String(context.req.headers['user-agent'] || '')
   if (isPreviewCrawler(ua)) {

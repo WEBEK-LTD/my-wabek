@@ -1,6 +1,7 @@
 // WhatsApp Flows (#27) — shared types and settings sanitising. Pure (no
 // imports with side effects): used by the server, the dashboard and the tests.
 
+import { isCurrencyCode } from '../currencies'
 export const FLOW_KINDS = ['booking', 'quote'] as const
 export type FlowKind = (typeof FLOW_KINDS)[number]
 export const FLOW_LANGS = ['en', 'ar', 'fr', 'tr'] as const
@@ -123,7 +124,7 @@ export function sanitizeQuoteSettings(raw: unknown): QuoteSettings {
       notes: isMode(f.notes) ? f.notes : 'optional',
     },
     products,
-    currency: /^[A-Z]{3}$/.test(cur) ? cur : 'USD',
+    currency: isCurrencyCode(cur) ? cur : 'USD',
     contact: sanitizeContactCfg(r.contact),
   }
 }

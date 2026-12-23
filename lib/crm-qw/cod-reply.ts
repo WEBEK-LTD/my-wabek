@@ -56,6 +56,12 @@ const RESCHEDULE = words(`reschedule, postpone, later, another day, another date
 const NO = words('no, nope, nah, لا, لاء, كلا, non, hayır, yok')
 /** One letter or an everyday word: an answer only when nothing else is said. */
 const ALONE: Record<string, CodAction | 'no'> = { y: 'confirm', اي: 'confirm', تم: 'confirm', n: 'no' }
+/** Words that name the decision itself: they count also when the question was not the last message of the chat. */
+const NAMED: Record<CodAction, string[]> = {
+  confirm: words(`confirm, confirmed, تأكيد, التأكيد, لتأكيد, أؤكد, أكد, أكدوا, مؤكد, confirmer, confirmez, confirme, confirmé, confirmée, onay, onayla, onaylıyorum, onaylıyoruz, onaylandı`),
+  cancel: CANCEL,
+  reschedule: RESCHEDULE.filter(w => !words('later, لاحقا, بعدين, plus tard, sonra, daha sonra').includes(w)),
+}
 const BUT = words('but, only, except, بس, لكن, ولكن, فقط, إلا, mais, sauf, seulement, ama, fakat, ancak, sadece')
 const DIGIT: Record<string, CodAction> = { 1: 'confirm', 2: 'cancel', 3: 'reschedule' }
 
@@ -89,9 +95,10 @@ function meaningOf(said: string, question: boolean): Meaning {
  * What a customer's reply to a confirmation means. Numbered replies (WhatsApp
  * Web has no buttons): 1 = confirm, 2 = cancel, 3 = new date. Only short,
  * unambiguous replies are read; anything else is null and stays with the team.
- * `explicit`: only words that name the decision count, not a number or a bare "no".
+ * `explicit`: a number or a bare "no" does not count (a date is awaited).
+ * `named`: only words that name the decision count, not "ok" or "1" either (something else was said in the chat since).
  */
-export function parseCodReply(text: unknown, opts: { allowReschedule?: boolean; explicit?: boolean } = {}): CodAction | null {
+export function parseCodReply(text: unknown, opts: { allowReschedule?: boolean; explicit?: boolean; named?: boolean } = {}): CodAction | null {
   if (typeof text !== 'string' || text.length > 300) return null
   const digits = new Set<CodAction>()
   const found = new Set<Meaning>()
@@ -113,17 +120,43 @@ export function parseCodReply(text: unknown, opts: { allowReschedule?: boolean; 
   if (found.has('reschedule')) action = found.has('cancel') ? null : 'reschedule'
   else if (found.has('cancel')) action = 'cancel'
   else if (found.has('confirm')) action = found.has('no') ? null : 'confirm'
-  else if (found.has('no')) action = found.size === 1 && !friendly && !opts.explicit ? 'cancel' : null
+  else if (found.has('no')) action = found.size === 1 && !friendly && !opts.explicit && !opts.named ? 'cancel' : null
 
-  if (digits.size && !opts.explicit) {
+  if (digits.size && !opts.explicit && !opts.named) {
     const [picked, second] = Array.from(digits)
     if (second || (found.size && action !== picked)) return null
     action = picked
   }
+  if (action && opts.named && !statements(text).some(s => has(s.said, NAMED[action!]))) return null
   return action === 'reschedule' && opts.allowReschedule === false ? null : action
 }
 
-/** Whether a reply to "which day suits you?" says more than "ok", "thanks" or "another day". */
+const plain = (text: string) => ` ${foldReply(text).replace(/[^\p{L}\p{N}/.:-]+/gu, ' ').replace(/(\p{L})[-.:/]+/gu, '$1 ').trim()} `
+/** Days, months and spans that name a date on their own. */
+const DAYS = words(`today, tonight, tomorrow, tmrw, tmr, monday, tuesday, wednesday, thursday, friday, saturday, sunday, tue, tues, wed, thu, thur, thurs, fri, sat, sun, weekend, week end, next week, this week, end of the week, end of the month, next month,
+  january, february, march, april, june, july, august, september, october, november, december, jan, feb, apr, jun, jul, aug, sep, sept, oct, nov, dec,
+  النهارده, انهارده, الليلة, بكرة, بكرا, بكره, بكير, غدا, باكر, بعد غد, يومين, أسبوعين, نهاية الأسبوع, آخر الأسبوع, أول الأسبوع, الأسبوع الجاي, الأسبوع القادم, الأسبوع المقبل, آخر الشهر, نهاية الشهر, أول الشهر, الشهر الجاي, الشهر القادم,
+  يناير, فبراير, مارس, أبريل, إبريل, مايو, يونيو, يونيه, يوليو, يوليه, أغسطس, سبتمبر, أكتوبر, نوفمبر, ديسمبر, كانون الأول, كانون الثاني, شباط, آذار, نيسان, أيار, حزيران, تموز, آب, أيلول, تشرين الأول, تشرين الثاني, محرم, رجب, شعبان, رمضان, شوال,
+  aujourd'hui, ce soir, demain, lundi, mardi, mercredi, jeudi, vendredi, samedi, dimanche, semaine prochaine, cette semaine, fin de semaine, fin du mois, janvier, fevrier, mars, avril, mai, juin, juillet, août, septembre, octobre, novembre, décembre,
+  bugün, bu akşam, yarın, öbür gün, ertesi gün, pazartesi, salı, çarşamba, perşembe, cuma, cumartesi, pazar, haftaya, gelecek hafta, önümüzdeki hafta, bu hafta, hafta sonu, ay sonu, ocak, şubat, mart, nisan, mayıs, haziran, temmuz, ağustos, eylül, ekim, kasım, aralık`)
+/** Turkish days with an ending: "cumaya", "pazartesiye". */
+const TURKISH_DAY = /^(pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|yarin|bugun)(y?[ae]|si|den|dan)$/
+/** Arabic days, with "the" and what is written together with it: "للخميس", "والأحد". "احد" alone means "anybody". */
+const ARABIC_DAY = new RegExp(`(?: يوم|^ ?| )(?:و|ف|ب|ل|ع)?(?:ال|لل| )(?:${words('سبت, أحد, حد, اثنين, اتنين, إثنين, ثلاثاء, ثلاثا, تلات, أربعاء, أربعا, أربع, خميس, جمعة, يوم, غد').join('|')})(?= )`, 'u')
+const ASKS = words(`how, what, whats, why, when, where, who, price, cost, كم, بكم, كام, بكام, متى, امتى, إمتى, ليش, ليه, لماذا, وين, فين, أين, كيف, إزاي, شو, إيش, السعر, سعر,
+  combien, quand, pourquoi, comment, prix, kaç, ne kadar, ne zaman, neden, nasıl, nerede, fiyat, fiyatı`)
+const NOT = words('not, cant, cannot, dont, wont, except, مش, مو, غير, إلا, لن, ماينفع, pas, sauf, değil, olmaz, hariç')
+const NUMBER = '(?:\\d{1,2}|one|two|three|a|une?|deux|trois|bir|iki|uc|يوم|كام|ثلاث|ثلاثه|تلات|اربع|خمس)'
+const SPAN = new RegExp(` ${NUMBER} (?:days?|weeks?|ايام|يوم|اسبوع|اسابيع|jours?|semaines?|gun|hafta)(?= )`, 'u')
+
+/** Whether a reply to "which day suits you?" names a day or a date. A question ("how much is delivery?") does not, nor does "not on Friday". */
 export function namesDate(text: string): boolean {
-  return statements(text).some(s => without(s.said, NEUTRAL, RESCHEDULE, OBJECT, REQUEST, CONFIRM, NO))
+  if (statements(text).every(s => !without(s.said, NEUTRAL, RESCHEDULE, OBJECT, REQUEST, CONFIRM, NO))) return false
+  const t = ` ${without(plain(text), NEUTRAL)} `
+  if (has(t.trim(), ASKS) || has(t.trim(), NOT)) return false
+  const tokens = t.trim().split(' ')
+  return has(t.trim(), DAYS) || tokens.some(w => TURKISH_DAY.test(w)) || ARABIC_DAY.test(t) || SPAN.test(t)
+    || / (?:\d{4}-\d{1,2}-\d{1,2}|[0-3]?\d[/-][01]?\d(?:[/-]\d{2,4})?|[0-3]?\d\.(?:[01]\d|[01]?\d\.\d{2,4})) /.test(t)
+    // "the 15th", "15", "يوم 15", "may 5"
+    || /^(?:(?:on|the|le|el|day|يوم|ليوم|تاريخ|بتاريخ|may|ayin) )*(?:[12]?\d|3[01])(?:st|nd|rd|th|er|i)?(?: (?:of )?(?:may|الشهر|gunu))?$/.test(without(t.trim(), REQUEST, OBJECT))
 }

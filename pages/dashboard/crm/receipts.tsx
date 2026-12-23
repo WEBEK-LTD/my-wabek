@@ -26,10 +26,11 @@ type M = typeof messages.en
 interface Receipt {
   id: string; status: string; media_url: string; amount: number | null; currency: string | null; paid_at: string | null
   sender_name: string | null; reference: string | null; provider: string | null; extraction_confidence: number | null; match_confidence: number | null
-  matched_order_id: string | null; contact_id: string | null; phone: string | null; error: string | null; created_at: string
+  matched_order_id: string | null; matched_commerce_order_id?: string | null; contact_id: string | null; phone: string | null; error: string | null; created_at: string
   candidates: { orderId: string; score: number; reasons: string[] }[]
 }
-interface OrderLite { id: string; order_number: string | null; total: number; currency: string | null; customer_name: string | null; phone?: string; created_at?: string; payment_status?: string }
+interface OrderLite { id: string; order_number: string | null; total: number; currency: string | null; customer_name: string | null; phone?: string; created_at?: string; payment_status?: string; kind?: 'commerce' }
+const matchedOf = (r: Receipt) => r.matched_order_id || r.matched_commerce_order_id || null
 interface ListResponse {
   receipts: Receipt[]; total: number; page: number; pageSize: number; counts: Record<string, number>; orders: OrderLite[]; contacts: { id: string; name: string | null; phone: string }[]
   enabled: boolean; aiReady: boolean; plan: { allowed: boolean; limit: number; used: number }
@@ -64,20 +65,24 @@ function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOp
   const [orderId, setOrderId] = useState('')
   const [note, setNote] = useState('')
   const [notify, setNotify] = useState(true)
-  useEffect(() => { setOrderId(data?.receipt.matched_order_id || data?.receipt.candidates?.[0]?.orderId || ''); setNote('') }, [data?.receipt.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOrderId((data && matchedOf(data.receipt)) || data?.receipt.candidates?.[0]?.orderId || ''); setNote('') }, [data?.receipt.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const done = () => { qc.invalidateQueries('crm-receipts'); qc.invalidateQueries(['crm-receipt', id]) }
-  const decide = useMutation((action: 'approve' | 'reject') => axios.post(`/api/crm/receipts/${id}`, { action, order_id: orderId || null, note, notify }), {
-    onSuccess: (_r, action) => { done(); toast.success(action === 'approve' ? t('approved') : t('rejected')); onClose() },
-    onError: (e: unknown) => void toast.error(errorText(e, { order_required: t('err_order_required'), already_decided: t('err_already_decided') }, tc('action_failed'))),
+  const automatic = data?.receipt.status === 'auto_matched'
+  const decide = useMutation((action: 'approve' | 'reject') => axios.post(`/api/crm/receipts/${id}`, { action, order_id: orderId || null, note, notify, correct: automatic || undefined }), {
+    onSuccess: (_r, action) => { done(); toast.success(automatic && !(action === 'approve' && orderId === matchedOf(data!.receipt)) ? t('corrected') : action === 'approve' ? t('approved') : t('rejected')); onClose() },
+    onError: (e: unknown) => void toast.error(errorText(e, { order_required: t('err_order_required'), already_decided: t('err_already_decided'), order_not_found: t('err_order_not_found') }, tc('action_failed'))),
   })
   const reread = useMutation(() => axios.post('/api/crm/receipts', { action: 'process', id }), {
-    onSuccess: () => done(), onError: (e: unknown) => void toast.error(errorText(e, {}, tc('action_failed'))),
+    onSuccess: () => done(), onError: (e: unknown) => void toast.error(errorText(e, { ai_not_configured: t('err_ai_not_configured'), already_decided: t('err_already_decided') }, tc('action_failed'))),
   })
   const r = data?.receipt
   const byId = new Map([...(data?.candidates || []), ...(data?.openOrders || [])].map(o => [o.id, o]))
-  const decided = r ? ['approved', 'rejected', 'auto_matched'].includes(r.status) : true
+  const decided = r ? ['approved', 'rejected'].includes(r.status) : true
   const evLabel = (e: TimelineEvent) => (messages.en as Record<string, string>)[`ev_${e.action}`] ? t(`ev_${e.action}` as keyof M) : t('ev_other')
-  const others = (data?.openOrders || []).filter(o => !(r?.candidates || []).some(c => c.orderId === o.id))
+  const others = [...(data?.openOrders || []).filter(o => !(r?.candidates || []).some(c => c.orderId === o.id)),
+    // The order it was matched to stays in the list, though it is no longer open.
+    ...(data?.candidates || []).filter(o => r && o.id === matchedOf(r) && !(r.candidates || []).some(c => c.orderId === o.id) && !(data?.openOrders || []).some(x => x.id === o.id))]
+  const numberOf = (o: OrderLite) => `#${o.order_number || o.id.slice(0, 8)}`
 
   return (
     <Modal open={!!id} onClose={onClose} size="xl" icon={ReceiptPercentIcon} title={t('review_title')}
@@ -85,7 +90,7 @@ function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOp
       footer={canEdit && r && !decided ? (
         <>
           <Button variant="danger-soft" icon={XCircleIcon} loading={decide.isLoading && decide.variables === 'reject'} onClick={() => decide.mutate('reject')}>{t('reject')}</Button>
-          <Button icon={CheckCircleIcon} loading={decide.isLoading && decide.variables === 'approve'} disabled={!orderId} onClick={() => decide.mutate('approve')}>{t('approve')}</Button>
+          <Button icon={CheckCircleIcon} loading={decide.isLoading && decide.variables === 'approve'} disabled={!orderId} onClick={() => decide.mutate('approve')}>{automatic && orderId === matchedOf(r) ? t('keep_match') : t('approve')}</Button>
         </>
       ) : <Button variant="secondary" onClick={onClose}>{tc('close')}</Button>}>
       {isError ? <LoadError size="sm" onRetry={() => refetch()} /> : isLoading || !r ? <Skeleton lines={8} /> : (
@@ -102,7 +107,7 @@ function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOp
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink"><SparklesIcon className="h-4 w-4 text-violet" aria-hidden="true" />{t('extracted')}</h3>
-                {canEdit && !decided && <Button size="xs" variant="ghost" icon={ArrowPathIcon} loading={reread.isLoading} onClick={() => reread.mutate()}>{t('read_again')}</Button>}
+                {canEdit && !decided && !automatic && <Button size="xs" variant="ghost" icon={ArrowPathIcon} loading={reread.isLoading} onClick={() => reread.mutate()}>{t('read_again')}</Button>}
               </div>
               {r.error && !decided && <p className="mb-2 flex items-center gap-2 rounded-card bg-warning-bg px-3 py-2 text-xs text-warning"><ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />{(messages.en as Record<string, string>)[`err_${r.error}`] ? t(`err_${r.error}` as keyof M) : t('err_generic')}</p>}
               {!!data?.samePayment.length && (
@@ -135,7 +140,7 @@ function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOp
 
             <fieldset disabled={!canEdit || decided}>
               <legend className="text-sm font-semibold text-ink">{t('candidates')}</legend>
-              <p className="mb-2 text-xs text-muted">{t('candidates_desc')}</p>
+              <p className="mb-2 text-xs text-muted">{t(automatic ? 'correct_desc' : 'candidates_desc')}</p>
               {r.candidates?.length ? (
                 <div className="flex flex-col gap-2" role="radiogroup">
                   {r.candidates.slice(0, 4).map(c => {
@@ -146,7 +151,7 @@ function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOp
                       <button key={c.orderId} type="button" role="radio" aria-checked={on} onClick={() => setOrderId(c.orderId)}
                         className={cn('flex flex-col gap-1.5 rounded-card border p-3 text-start transition', on ? 'border-brand-teal bg-chip/40 shadow-ring' : 'border-line hover:border-line-strong')}>
                         <span className="flex items-center justify-between gap-3">
-                          <span className="font-semibold text-ink" dir="ltr">#{o.order_number || o.id.slice(0, 8)}</span>
+                          <span className="flex min-w-0 items-center gap-2"><span className="font-semibold text-ink" dir="ltr">{numberOf(o)}</span>{o.kind === 'commerce' && <Badge size="sm" tone="info">{t('shop_order')}</Badge>}</span>
                           <span className="tabular font-semibold text-ink">{money(o.total, o.currency)}</span>
                         </span>
                         <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
@@ -162,13 +167,13 @@ function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOp
               {others.length > 0 && (
                 <Field label={t('other_order')} className="mt-3">
                   <Select value={others.some(o => o.id === orderId) ? orderId : ''} onChange={e => setOrderId(e.target.value)} placeholder={t('choose_order')}
-                    options={others.map(o => ({ value: o.id, label: `#${o.order_number || o.id.slice(0, 8)} · ${money(o.total, o.currency)} · ${o.customer_name || ''}` }))} />
+                    options={others.map(o => ({ value: o.id, label: [numberOf(o), o.kind === 'commerce' && t('shop_order'), money(o.total, o.currency), o.customer_name].filter(Boolean).join(' · ') }))} />
                 </Field>
               )}
               {canEdit && !decided && (
                 <div className="mt-4 flex flex-col gap-3">
                   <Field label={t('note')}><Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></Field>
-                  <Checkbox label={t('notify')} checked={notify} onChange={e => setNotify(e.target.checked)} />
+                  {!(automatic && orderId === matchedOf(r)) && <Checkbox label={t('notify')} checked={notify} onChange={e => setNotify(e.target.checked)} />}
                 </div>
               )}
             </fieldset>
@@ -307,7 +312,7 @@ export default function ReceiptsPage() {
             ) : (
               <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
                 {data.receipts.map(r => {
-                  const o = r.matched_order_id ? orderById.get(r.matched_order_id) : null
+                  const o = orderById.get(matchedOf(r) || '')
                   const c = r.contact_id ? contactById.get(r.contact_id) : null
                   return (
                     <button key={r.id} type="button" onClick={() => setOpenId(r.id)} className="flex flex-col overflow-hidden rounded-card border border-line bg-surface text-start shadow-card transition hover:shadow-card-hover">

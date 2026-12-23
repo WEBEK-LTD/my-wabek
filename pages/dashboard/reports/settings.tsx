@@ -9,6 +9,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { Badge, Button, Card, CardHeader, Checkbox, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Tabs } from '@/components/ui'
 import { ErrorCard, LockedCard, errorCode } from '@/components/reports/shared'
 import { SubscriptionForm as SubCard, type Sub } from '@/components/reports/SubscriptionForm'
+import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/reports/settings'
 import common from '@/locales/dashboard/reports/common'
@@ -90,9 +91,7 @@ export default function ReportSettingsPage() {
                   <p className="mb-4 text-sm text-muted">{t('account_desc')}</p>
                   <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); saveAcc.mutate() }}>
                     <fieldset disabled={!canAcc} className="grid gap-4 sm:grid-cols-2">
-                      <Field label={t('currency')} hint={t('currency_hint', { base })}>
-                        <Input dir="ltr" maxLength={3} placeholder={base} value={s.report_currency || ''} onChange={e => setS(x => x && ({ ...x, report_currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, '') || null }))} />
-                      </Field>
+                      <CurrencyField label={t('currency')} hint={t('currency_hint', { base })} placeholder={base} value={s.report_currency || ''} onChange={v => setS(x => x && ({ ...x, report_currency: v || null }))} />
                       <div className="text-xs text-muted sm:pt-7">{acc.data.commerce.currencies.length ? t('currency_rates', { list: acc.data.commerce.currencies.join(', ') }) : t('currency_no_rates')}</div>
                       <Field label={t('instance')}>
                         <Select value={s.instance_id || ''} onChange={e => setS(x => x && ({ ...x, instance_id: e.target.value || null }))}

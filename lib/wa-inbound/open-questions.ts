@@ -23,7 +23,7 @@ export async function answerOpenQuestion(p: {
   const tapped = !!parseCodPayload(p.buttonPayload)
   if (!tapped && !(matchOptKeyword(text) === 'opt_out' && isArabicText(text))) return false
   try {
-    if ((tapped || parseCodReply(text)) && await handleCodInbound({ userId, from, text, buttonPayload: p.buttonPayload, buttonText: text })) return true
+    if ((tapped || parseCodReply(text)) && await handleCodInbound({ userId, from, text, buttonPayload: p.buttonPayload, buttonText: text, contactId, instanceId: String(instance.id) })) return true
     if (tapped) return false
     if (keywordOf(text) === 'cancel' && await appointmentWaits(userId, from) && await handleSchedulingReply({ instance, from, text, contactId, contactName: p.contactName })) return true
     return await pauseRemindedSubscription({ userId, instanceId: String(instance.id), from, contactId })

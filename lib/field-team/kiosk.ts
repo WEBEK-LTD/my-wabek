@@ -226,7 +226,7 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
     const patch: Record<string, unknown> = {}
     let contactId: string | null = null
     if (phone && (consent || input.mode === 'checkin')) {
-      contactId = await findOrCreateContact(db, d.user_id, phone, name)
+      contactId = await findOrCreateContact(db, d.user_id, phone, name, null, { source: 'form', source_detail: { form: 'tablet' } })
       patch.contact_id = contactId
     }
     if (consent && phone) await recordConsent(db, { ownerId: d.user_id, contactId, phone, channel: 'whatsapp', source: 'kiosk', text: consentText || '', at: createdAt.toISOString() })

@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkLinkDestination } from '@/lib/link-safety'
 import {
-  actorOf, audit, dbError, loadSettings, qwPlan, requireQwAccess, sanitizeAds, sanitizeCod, sanitizeReceipts, saveSettings, sealSecret,
+  actorOf, audit, dbError, invalidSetting, loadSettings, qwPlan, requireQwAccess, sanitizeAds, sanitizeCod, sanitizeReceipts, saveSettings, sealSecret,
 } from '@/lib/crm-qw/server'
 
 // GET  /api/crm/settings?section=cod|receipts|ads → settings + plan
@@ -23,6 +23,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const current = await loadSettings(db, user.userId)
       const body = (req.body || {}) as Record<string, unknown>
       const patch: Record<string, unknown> = {}
+      const field = invalidSetting(section, body.settings)
+      if (field) return res.status(400).json({ error: `Check the value of ${field}`, code: `invalid_${field}`, field })
       if (section === 'cod') {
         patch.cod = sanitizeCod(body.settings, current.cod)
         const woo = (body.woo || null) as Record<string, unknown> | null

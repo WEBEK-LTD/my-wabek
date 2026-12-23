@@ -19,8 +19,10 @@ export function stageForCodOrder(status: string, t: OrderTransition | null, noAn
   return null
 }
 
-/** Throws on failure so the bot records store_sync_status = failed and retries. */
-export async function pushCodOrderToStore(db: Db, order: any, t: OrderTransition | null, note: string): Promise<void> {
+/** False = the store has no status for this decision. Throws on failure so the bot records store_sync_status = failed and retries. */
+export async function pushCodOrderToStore(db: Db, order: any, t: OrderTransition | null, note: string): Promise<boolean> {
+  const stage = stageForCodOrder(String(order.status), t, order.status_reason === 'no_answer_cancelled' ? 'cancel' : undefined)
+  if (!stage) return false
   const { data: rec } = await db.from('integration_records')
     .select('id, connection_id, external_id, stage, data, integration_connections!inner(*)')
     .eq('user_id', order.user_id).eq('kind', 'order').eq('external_id', String(order.external_id))
@@ -32,8 +34,6 @@ export async function pushCodOrderToStore(db: Db, order: any, t: OrderTransition
   if (!row || row.status === 'disconnected') throw new Error('connector_disconnected')
   const connector = STORE_CONNECTORS[row.provider]
   if (!connector?.pushOrderStatus) throw new Error('connector_no_status_push')
-  const stage = stageForCodOrder(String(order.status), t, order.status_reason === 'no_answer_cancelled' ? 'cancel' : undefined)
-  if (!stage) return
   try {
     await connector.pushOrderStatus(await contextFor(row, db), rec.external_id, stage, { note })
   } catch (e) {
@@ -48,6 +48,7 @@ export async function pushCodOrderToStore(db: Db, order: any, t: OrderTransition
   // The customer has the bot's answer; the invoice waits for exactly this.
   await afterOrderStage(db, row, rec.id, data as NormalizedOrder).catch(e =>
     logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'invoice.create', status: 'error', externalId: rec.external_id, detail: errorText(e) }))
+  return true
 }
 
 /** An order cancelled, paid or shipped in the store is no longer waiting for the customer's answer. Never throws. */

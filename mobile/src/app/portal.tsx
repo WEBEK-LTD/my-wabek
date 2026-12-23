@@ -11,9 +11,9 @@ import { Btn, Empty, Loader, Screen, Segmented, T, Toggle, TopBar, useToast } fr
 import { GateView, InfoRow, usePrompt, useRunner } from '@/components/CrmKit'
 import { Guard, LinkBox, Notice, Panel, Tiles, openWeb, useCanEdit } from '@/components/GrowthKit'
 
-interface SettingsAnswer { access: { allowed: boolean }; migrated: boolean; settings?: PortalSettings; available_sections?: Record<string, boolean>; portal_url?: string | null; stats?: { active_sessions: number; logins_30d: number } }
+interface SettingsAnswer { access: { allowed: boolean }; migrated: boolean; settings?: PortalSettings; available_sections?: Record<string, boolean>; portal_url?: string | null; stats?: { active_sessions: number; logins_30d: number }; code_problem?: { count: number } | null }
 interface ActivityAnswer { migrated: boolean; activity: PortalActivity[]; sessions: PortalSession[] }
-const KINDS = ['login', 'ticket_created', 'ticket_reply', 'appointment_cancelled', 'profile_updated', 'consent_changed', 'file_downloaded']
+const KINDS = ['login', 'ticket_created', 'ticket_reply', 'appointment_cancelled', 'profile_updated', 'consent_changed', 'file_downloaded', 'code_failed']
 
 export default function Portal() {
   const gt = useGT()
@@ -68,6 +68,7 @@ function Body() {
         </View>
         {s.data.portal_url ? <LinkBox url={s.data.portal_url} shareText={gt('gr_p_share_text', { name: st.business_name || '' }).trim()} label={gt('gr_p_link')} /> : <Notice text={gt('gr_p_need_slug')} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/crm/portal') }} />}
       </Panel>
+      {st.enabled && s.data.code_problem ? <Notice text={gt('gr_p_code_problem', { n: fmtNumber(s.data.code_problem.count) })} action={{ label: gt('gr_open_web'), onPress: () => void openWeb('/dashboard/crm/portal') }} /> : null}
       {s.data.stats ? <Tiles items={[{ label: gt('gr_p_active_sessions'), value: fmtNumber(s.data.stats.active_sessions), tone: 'brand' }, { label: gt('gr_p_logins_30d'), value: fmtNumber(s.data.stats.logins_30d) }]} /> : null}
       <View style={{ paddingHorizontal: 16 }}>
         <Segmented value={tab} onChange={setTab} items={[{ key: 'settings', label: gt('gr_p_tab_sections') }, { key: 'people', label: gt('gr_p_tab_people') }, { key: 'activity', label: gt('gr_p_tab_activity') }]} />

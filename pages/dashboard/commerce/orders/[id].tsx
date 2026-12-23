@@ -79,7 +79,7 @@ export default function OrderDetailPage() {
     switch (e.type) {
       case 'created': return t('ev_created')
       case 'status': return t('ev_status', { from: statusLabel(String(e.from_value)), to: statusLabel(String(e.to_value)) })
-      case 'payment': return t('ev_payment', { to: e.to_value === 'link' ? paidBy({ provider: e.details.provider, method: e.details.method }) : e.to_value && ['pending', 'paid', 'partially_paid', 'failed', 'expired', 'refunded'].includes(e.to_value) ? (e.to_value === 'expired' ? t('pst_expired') : tc(`ps_${e.to_value}` as 'ps_paid')) : String(e.to_value) })
+      case 'payment': return t('ev_payment', { to: e.to_value === 'link' ? paidBy({ provider: e.details.provider, method: e.details.method }) : e.to_value && ['unpaid', 'pending', 'paid', 'partially_paid', 'failed', 'expired', 'refunded'].includes(e.to_value) ? (e.to_value === 'expired' ? t('pst_expired') : tc(`ps_${e.to_value}` as 'ps_paid')) : String(e.to_value) })
       case 'notification': return e.details?.ok === false ? t('ev_notification_failed', { error: e.details?.error === 'outside_window' ? tc('outside_window').split('.')[0] : String(e.details?.error || '') }) : t('ev_notification', { to: e.to_value === 'summary' ? t('f_summary') : e.to_value?.startsWith('installment_') ? t('ev_installment_reminder') : statusLabel(String(e.to_value)) })
       case 'address': return t('ev_address')
       case 'approval': return e.to_value === 'approved' ? t('approved') : e.details?.total === undefined || !order ? t('rejected') : t('ev_rejected', { pct: fmtNumber(Number(e.details.discount_pct)), from: money(e.details.from_total, order.currency), to: money(e.details.total, order.currency) })

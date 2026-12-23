@@ -1,5 +1,6 @@
 // CRM quick wins — shared server helpers: plan gating, team access,
 // per-account settings, audit trail, sending (text / buttons / template).
+import { isCurrencyCode } from '@/lib/currencies'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -194,6 +195,25 @@ function langTexts(v: unknown, max: number): Partial<Record<Lang, string>> {
   return out
 }
 
+const codLanguage = (v: unknown) => {
+  const [lang, region] = String(v ?? '').trim().split(/[_-]/)
+  return region ? `${lang.toLowerCase()}_${region.toUpperCase()}` : lang.toLowerCase()
+}
+const wooStatus = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/^wc-/, '')
+const currencyOf = (v: unknown) => text(v, 8).trim().toUpperCase()
+const TEMPLATE_LANGUAGE = /^[a-z]{2,3}(_[A-Z]{2,4})?$/
+
+/** The first field of a settings form that cannot be saved as typed, or null. */
+export function invalidSetting(section: 'cod' | 'receipts' | 'ads', raw: unknown): string | null {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Row
+  if (section === 'receipts') return null
+  if (section === 'cod') {
+    if (codLanguage(r.template_language) && !TEMPLATE_LANGUAGE.test(codLanguage(r.template_language))) return 'template_language'
+    for (const k of ['woo_status_confirmed', 'woo_status_cancelled', 'woo_status_no_answer']) if (r[k] !== undefined && !WOO_STATUS.test(wooStatus(r[k]))) return k
+  }
+  return currencyOf(r.currency) && !isCurrencyCode(currencyOf(r.currency)) ? 'currency' : null
+}
+
 export function sanitizeCod(raw: unknown, base: CodSettings = DEFAULT_COD): CodSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Row
   const src = (r.sources && typeof r.sources === 'object' ? r.sources : {}) as Row
@@ -215,11 +235,11 @@ export function sanitizeCod(raw: unknown, base: CodSettings = DEFAULT_COD): CodS
     no_answer_action: r.no_answer_action === 'cancel' || r.no_answer_action === 'flag' ? r.no_answer_action : base.no_answer_action,
     flag_high_risk: bool(r.flag_high_risk, base.flag_high_risk),
     template_name: r.template_name !== undefined ? text(r.template_name, 512).trim().replace(/[^a-z0-9_]/g, '') : base.template_name,
-    template_language: r.template_language !== undefined ? (/^[a-z]{2,3}(_[A-Z]{2,4})?$/.test(String(r.template_language)) ? String(r.template_language) : '') : base.template_language,
+    template_language: r.template_language !== undefined ? (TEMPLATE_LANGUAGE.test(codLanguage(r.template_language)) ? codLanguage(r.template_language) : '') : base.template_language,
     push_to_store: bool(r.push_to_store, base.push_to_store),
-    woo_status_confirmed: WOO_STATUS.test(String(r.woo_status_confirmed)) ? r.woo_status_confirmed : base.woo_status_confirmed,
-    woo_status_cancelled: WOO_STATUS.test(String(r.woo_status_cancelled)) ? r.woo_status_cancelled : base.woo_status_cancelled,
-    woo_status_no_answer: WOO_STATUS.test(String(r.woo_status_no_answer)) ? r.woo_status_no_answer : base.woo_status_no_answer,
+    woo_status_confirmed: r.woo_status_confirmed !== undefined && WOO_STATUS.test(wooStatus(r.woo_status_confirmed)) ? wooStatus(r.woo_status_confirmed) : base.woo_status_confirmed,
+    woo_status_cancelled: r.woo_status_cancelled !== undefined && WOO_STATUS.test(wooStatus(r.woo_status_cancelled)) ? wooStatus(r.woo_status_cancelled) : base.woo_status_cancelled,
+    woo_status_no_answer: r.woo_status_no_answer !== undefined && WOO_STATUS.test(wooStatus(r.woo_status_no_answer)) ? wooStatus(r.woo_status_no_answer) : base.woo_status_no_answer,
     cost_per_failed_delivery: r.cost_per_failed_delivery !== undefined ? Math.max(0, Math.min(1e6, Number(r.cost_per_failed_delivery) || 0)) : base.cost_per_failed_delivery,
     currency: r.currency !== undefined ? text(r.currency, 8).toUpperCase().replace(/[^A-Z]/g, '') : base.currency,
   }
@@ -311,6 +331,12 @@ export async function pickInstance(db: DB, userId: string, preferredId?: string 
     || rows[0] || null
 }
 
+/** The shop's name for customers: the company, else the person. */
+export async function storeName(db: DB, userId: string): Promise<string> {
+  const { data } = await db.from('users').select('*').eq('id', userId).maybeSingle()
+  return String((data as Row | null)?.company_name || (data as Row | null)?.name || '').slice(0, 80)
+}
+
 /** Finds the contact for a phone, creating it (with the columns in `added`) when missing (never fails the caller). */
 export async function ensureContact(db: DB, userId: string, phone: string, name?: string | null, added: Row = {}): Promise<string | null> {
   try {
@@ -325,21 +351,6 @@ export async function ensureContact(db: DB, userId: string, phone: string, name?
   } catch {
     return null
   }
-}
-
-/**
- * Sets contacts.source / source_detail when those columns exist (added by the
- * contacts engineer's migration); silently does nothing otherwise. Never
- * overwrites a source that is already set.
- */
-export async function setContactSource(db: DB, contactId: string | null, source: string, detail: string | null): Promise<void> {
-  if (!contactId) return
-  try {
-    const { data, error } = await db.from('contacts').select('source').eq('id', contactId).maybeSingle()
-    if (error) return
-    if ((data as Row | null)?.source) return
-    await db.from('contacts').update({ source, source_detail: detail ? detail.slice(0, 300) : null }).eq('id', contactId)
-  } catch { /* columns not there */ }
 }
 
 /* ── Sending ─────────────────────────────────────────────────────────────── */

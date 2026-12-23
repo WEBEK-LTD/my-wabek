@@ -86,7 +86,7 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
   if (opts.dryRun) { result.created = toInsert.length; result.room = room }
   else for (let i = 0; i < toInsert.length; i += 500) {
     const chunk = toInsert.slice(i, i + 500).map(c => ({
-      user_id: userId, phone: c.phone, name: c.name || null, email: c.email || null, tags: c.tags, variables: c.vars, ...newContactFields(opts.access),
+      user_id: userId, phone: c.phone, name: c.name || null, email: c.email || null, tags: c.tags, variables: c.vars, ...newContactFields(opts.access), source: 'import',
     }))
     const { data, error } = await db.from('contacts').upsert(chunk, { onConflict: 'user_id,phone', ignoreDuplicates: true }).select('id, phone')
     if (error) throw error

@@ -27,6 +27,7 @@ import { ConnectorError } from './types'
 import { codOrderChangedInStore } from './cod-hook'
 import { isoDate } from './util'
 import { timeShare } from '../take-turns'
+import type { ContactSource } from '../crm/core'
 import { isHiddenNumber, isPlaceholderPhone } from '../channels/types'
 import { runWixQueue } from '@/lib/wix-notify'
 
@@ -134,10 +135,14 @@ const contactLimitChecker = (userId: string) => {
   }
 }
 
+/** The source of a contact that comes from a connection. */
+const sourceOf = (row: ConnectionRow): { source: ContactSource; sourceDetail: Record<string, string> } =>
+  getProvider(row.provider)?.category === 'store' ? { source: 'store', sourceDetail: { store: row.provider } } : { source: 'import', sourceDetail: { from: row.provider } }
+
 async function contactFor(db: Db, row: ConnectionRow, c: NormalizedCustomer, checkLimit: () => Promise<boolean>, bulk = false): Promise<string | null> {
   if (row.settings?.sync_contacts === false || !c.phone) return null
   try {
-    return await upsertContactFromCustomer(db, row.user_id, { phone: c.phone, name: c.name, email: c.email }, { tag: getProvider(row.provider)?.name, checkLimit, bulk })
+    return await upsertContactFromCustomer(db, row.user_id, { phone: c.phone, name: c.name, email: c.email }, { tag: getProvider(row.provider)?.name, checkLimit, bulk, ...sourceOf(row) })
   } catch (e) {
     console.warn('[integrations] contact upsert failed:', (e as Error).message)
     return null
@@ -968,7 +973,7 @@ async function recordWonDealInCrm(db: Db, row: ConnectionRow, d: NormalizedDeal)
   try {
     const crm = await import('../crm/deals')
     let contactId: string | undefined
-    if (d.contact?.phone) contactId = (await upsertContactFromCustomer(db, row.user_id, { phone: d.contact.phone, name: d.contact.name, email: d.contact.email }, { tag: getProvider(row.provider)?.name })) || undefined
+    if (d.contact?.phone) contactId = (await upsertContactFromCustomer(db, row.user_id, { phone: d.contact.phone, name: d.contact.name, email: d.contact.email }, { tag: getProvider(row.provider)?.name, ...sourceOf(row) })) || undefined
     const created = await crm.createDeal(row.user_id, null, {
       title: d.title.slice(0, 200), value: d.amount?.amount ?? 0, ...(d.amount?.currency ? { currency: d.amount.currency } : {}),
       ...(contactId ? { contact_id: contactId } : {}),

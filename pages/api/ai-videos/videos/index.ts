@@ -44,7 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const e = toE164(b.phone)
       if (!e) return res.status(400).json({ error: 'Invalid phone number', code: 'invalid_field', field: 'phone' })
       phone = e.slice(1)
-      contactId = await findOrCreateContact(db, userId, phone, name || null, null, newContactFields(records))
+      contactId = await findOrCreateContact(db, userId, phone, name || null, null, { ...newContactFields(records), source: 'manual' })
       if (contactId && !(await recordVisible(records, 'contact', contactId))) return res.status(400).json(CUSTOMER_NOT_OPEN)
     }
     if (!name && !contactId) return res.status(400).json({ error: 'A name is required', code: 'invalid_field', field: 'name' })

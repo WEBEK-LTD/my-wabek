@@ -8,7 +8,7 @@ type T = Record<Lang, string>
 export const COD_TEXTS: Record<
   'confirm_request' | 'reminder_prefix' | 'options_numbered' | 'options_numbered_no_reschedule'
   | 'btn_confirm' | 'btn_cancel' | 'btn_reschedule'
-  | 'ack_confirmed' | 'ack_cancelled' | 'ask_date' | 'ack_rescheduled', T> = {
+  | 'ack_confirmed' | 'ack_cancelled' | 'ask_date' | 'ack_rescheduled' | 'late_answer', T> = {
   confirm_request: {
     en: 'Hi {{name}}, thank you for your order #{{order_number}} from {{store}}.\n\n{{items}}Total to pay on delivery: {{total}}\n\nPlease confirm your order so we can ship it.',
     ar: 'مرحبًا {{name}}، شكرًا لطلبك رقم #{{order_number}} من {{store}}.\n\n{{items}}المبلغ المطلوب عند الاستلام: {{total}}\n\nيرجى تأكيد طلبك حتى نتمكن من شحنه.',
@@ -60,6 +60,12 @@ export const COD_TEXTS: Record<
     ar: 'شكرًا لك! سجّلنا موعد التوصيل: {{date}}. تم تأكيد الطلب رقم #{{order_number}}.',
     fr: 'Merci ! Nous avons noté votre date de livraison : {{date}}. La commande n°{{order_number}} est confirmée.',
     tr: 'Teşekkürler! Teslimat tarihinizi not ettik: {{date}}. #{{order_number}} numaralı sipariş onaylandı.',
+  },
+  late_answer: {
+    en: 'Order #{{order_number}} was already closed when your answer arrived. We passed it on to our team and they will get back to you.',
+    ar: 'كان الطلب رقم #{{order_number}} قد أُغلق عندما وصل ردك. أبلغنا فريقنا به وسيتواصل معك.',
+    fr: 'La commande n°{{order_number}} était déjà clôturée à la réception de votre réponse. Nous l’avons transmise à notre équipe, qui vous recontactera.',
+    tr: 'Yanıtınız geldiğinde #{{order_number}} numaralı sipariş kapatılmıştı. Yanıtınızı ekibimize ilettik, size dönüş yapacaklar.',
   },
 }
 

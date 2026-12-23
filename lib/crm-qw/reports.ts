@@ -5,7 +5,8 @@
 // Meta spend, pro rata to the period. Different currencies are never added.
 import axios from 'axios'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
-import { selectAll } from '@/lib/reports/server'
+import { accountTz, selectAll } from '@/lib/reports/server'
+import { addDays, bucketsFor, localDay, parseRange, rangeBounds } from '@/lib/reports/core/dates'
 import { proratedCost, moneyRoiRow, moneyTotals, type Money, type MoneyRoiRow } from './logic'
 import { salesOf } from './sales'
 import type { AdsSettings, DB } from './server'
@@ -35,21 +36,21 @@ export interface Report {
   unattributedLeads: number
 }
 
-const day = (iso: string) => iso.slice(0, 10)
+export interface AccountRange { from: string; to: string; tz: string; fromIso: string; toIso: string }
 
-export function dateRange(q: { from?: unknown; to?: unknown }): { from: string; to: string } {
-  const ok = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
-  const to = ok(q.to) ? String(q.to) : new Date().toISOString().slice(0, 10)
-  const from = ok(q.from) ? String(q.from) : new Date(Date.parse(to) - 29 * 86400000).toISOString().slice(0, 10)
-  return from <= to ? { from, to } : { from: to, to: from }
+/** `days` (the last n days, today included) or from / to → days of the account's time zone and their exact bounds. */
+export async function accountRange(db: DB, userId: string, q: { from?: unknown; to?: unknown; days?: unknown }): Promise<AccountRange> {
+  const tz = await accountTz(db, userId)
+  const today = localDay(Date.now(), tz)
+  const days = Number(q.days)
+  const r = Number.isInteger(days) && days >= 1 && days <= 731 ? { from: addDays(today, 1 - days), to: today } : parseRange(q, today)
+  return { ...r, tz, ...rangeBounds(r, tz) }
 }
 
-export async function buildReport(db: DB, userId: string, opts: { from: string; to: string; group: ReportGroup; settings: AdsSettings }): Promise<Report> {
-  const fromIso = `${opts.from}T00:00:00.000Z`
-  const toIso = new Date(Date.parse(`${opts.to}T00:00:00.000Z`) + 86400000).toISOString()
-
+export async function buildReport(db: DB, userId: string, opts: AccountRange & { group: ReportGroup; settings: AdsSettings }): Promise<Report> {
+  const { fromIso, toIso } = opts
   const [touches, links, ads, costs] = await Promise.all([
-    selectAll(db.from('crm_attributions').select('contact_id, kind, source_type, source_id, source_url, headline, link_id, channel, created_at')
+    selectAll(db.from('crm_attributions').select('contact_id, kind, source_type, source_id, source_url, headline, link_id, source_label, channel, created_at')
       .eq('user_id', userId).eq('first_touch', true).gte('created_at', fromIso).lt('created_at', toIso).order('created_at').order('id')),
     selectAll(db.from('crm_wa_links').select('id, name, channel, source_label, code').eq('user_id', userId).order('id')),
     selectAll(db.from('crm_ads').select('ad_id, ad_name, campaign_id, campaign_name, adset_name').eq('user_id', userId).order('ad_id')),
@@ -76,7 +77,7 @@ export async function buildReport(db: DB, userId: string, opts: { from: string; 
     if (t.kind === 'wa_link') {
       const l = linkById.get(t.link_id) || {}
       if (opts.group === 'channel') return { key: `channel:${l.channel || t.channel || 'other'}`, base: { kind: 'channel', label: l.channel || t.channel || 'other', sub: null, channel: l.channel || t.channel } }
-      return { key: `link:${t.link_id}`, base: { kind: 'link', label: l.name || t.source_label || '—', sub: l.source_label || null, link_id: t.link_id, channel: l.channel || t.channel || null } }
+      return { key: `link:${t.link_id || `deleted:${t.source_label || ''}`}`, base: { kind: 'link', label: l.name || t.source_label || '—', sub: l.source_label || null, link_id: t.link_id, channel: l.channel || t.channel || null } }
     }
     const isPost = t.source_type === 'post'
     const ad = t.source_id ? adById.get(t.source_id) : null
@@ -91,7 +92,7 @@ export async function buildReport(db: DB, userId: string, opts: { from: string; 
     }
   }
   const daily = new Map<string, { ads: number; links: number }>()
-  for (let d = Date.parse(fromIso); d < Date.parse(toIso); d += 86400000) daily.set(new Date(d).toISOString().slice(0, 10), { ads: 0, links: 0 })
+  for (const d of bucketsFor(opts, 'day')) daily.set(d, { ads: 0, links: 0 })
   let unattributedLeads = 0
   for (const t of touches) {
     const { key, base } = keyOf(t)
@@ -100,7 +101,7 @@ export async function buildReport(db: DB, userId: string, opts: { from: string; 
     if (t.contact_id) acc.contacts.add(t.contact_id)
     else unattributedLeads++
     groups.set(key, acc)
-    const dd = daily.get(day(t.created_at))
+    const dd = daily.get(localDay(t.created_at, opts.tz))
     if (dd) { if (t.kind === 'wa_link') dd.links++; else dd.ads++ }
   }
 

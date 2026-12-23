@@ -9,13 +9,6 @@ import type { Money } from '@/lib/crm-qw/logic'
 
 export type RangeId = '7' | '30' | '90'
 
-/** YYYY-MM-DD bounds for the last `days` days (today included). */
-export function rangeDates(days: RangeId): { from: string; to: string } {
-  const to = new Date()
-  const from = new Date(to.getTime() - (Number(days) - 1) * 86400000)
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }
-}
-
 export function RangeTabs({ value, onChange }: { value: RangeId; onChange: (v: RangeId) => void }) {
   const { t } = useT(common)
   return (

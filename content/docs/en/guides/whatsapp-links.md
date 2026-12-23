@@ -24,7 +24,11 @@ Use the row menu to copy the link, show the QR code (download as PNG), see stati
 
 ### Change the number later
 
-Open **Edit** and pick another number. The link and its QR code stay the same, so printed QR codes keep working.
+Open **Edit** and pick another number. The link and its QR code stay the same, so printed QR codes keep working. When a connected number itself changes (you link it to another phone number), its links open the new number by themselves.
+
+### Paused and deleted links
+
+A paused or deleted link opens a small page that says the link is not active, with your business name. The customer is not sent anywhere else.
 
 ## Share card
 

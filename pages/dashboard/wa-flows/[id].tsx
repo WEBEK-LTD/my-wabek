@@ -11,6 +11,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Input, PageHeader, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
+import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/wa-flows/builder'
 import common from '@/locales/dashboard/wa-flows/common'
@@ -258,9 +259,7 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
                     <Select value={f.settings.stage_id || ''} disabled={ro} onChange={e => setS('stage_id', e.target.value || null)}
                       options={[{ value: '', label: t('f_stage_first') }, ...(pipeline?.stages || []).map(s => ({ value: s.id, label: s.name }))]} />
                   </Field>
-                  <Field label={t('f_currency')}>
-                    <Input value={f.settings.currency || ''} maxLength={3} dir="ltr" disabled={ro} onChange={e => setS('currency', e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} />
-                  </Field>
+                  <CurrencyField label={t('f_currency')} value={f.settings.currency || ''} disabled={ro} onChange={v => setS('currency', v)} />
                 </div>
               )}
               <div className="flex flex-col divide-y divide-line-soft rounded-xl border border-line">

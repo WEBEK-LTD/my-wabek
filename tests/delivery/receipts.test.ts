@@ -41,6 +41,7 @@ describe('payment receipts', () => {
       await whileReading?.()
       return { data: { choices: [{ message: { content } }] } }
     }) as typeof axios.post
+    Object.defineProperty(await import('../../lib/commerce/access'), 'getCommerceAccess', { value: async () => ({ commerce: true }) })
     receipts = await import('../../lib/crm-qw/receipts')
   })
   after(async () => {
@@ -54,7 +55,7 @@ describe('payment receipts', () => {
     const settings = { enabled: true, auto_mark_paid: true, auto_threshold: 0.8, reply_on_match: false, reply_on_review: false }
     Object.assign(tables, {
       users: [OWNER, OTHER].map(id => ({ id, language: 'en' })), plans: [], system_settings: [], whatsapp_instances: [], sub_accounts: [], growth_settings: [], crm_qw_audit: [],
-      crm_orders: [], crm_payment_receipts: [], crm_qw_settings: [OWNER, OTHER].map(user_id => ({ user_id, receipts: settings })),
+      crm_orders: [], crm_payment_receipts: [], commerce_orders: [], commerce_order_items: [], commerce_order_events: [], commerce_payments: [], commerce_installments: [], commerce_settings: [], crm_qw_settings: [OWNER, OTHER].map(user_id => ({ user_id, receipts: settings })),
     })
     same(() => [])
     whileReading = null
@@ -74,6 +75,14 @@ describe('payment receipts', () => {
   }
   const paid = (o: Row) => tables.crm_orders.find(x => x.id === o.id)!.payment_status === 'paid'
   const state = (r: Row) => { const x = tables.crm_payment_receipts.find(y => y.id === r.id)!; return [x.status, x.error] }
+
+  function shopOrder(p: Row = {}): Row {
+    const o = { id: crypto.randomUUID(), user_id: OWNER, number: 501 + tables.commerce_orders.length, status: 'confirmed', payment_status: 'unpaid', approval_status: 'not_required', total: 500, amount_paid: 0, currency: 'EGP',
+      payment_reference: null, customer_phone: null, customer_name: null, contact_id: CUSTOMER, external_source: null, external_id: null, source: 'manual', language: 'en', created_at: new Date().toISOString(), ...p }
+    tables.commerce_orders.push(o)
+    return o
+  }
+  const shop = (o: Row) => { const x = tables.commerce_orders.find(y => y.id === o.id)!; return [x.payment_status, Number(x.amount_paid)] }
 
   test('a certain match pays the order; a payment another receipt shows never does', async () => {
     const a = order(), first = receipt()
@@ -115,6 +124,59 @@ describe('payment receipts', () => {
     // and a second decision on an old screen changes nothing
     assert.deepEqual(await receipts.reviewReceipt(client, { ...r }, { action: 'approve', orderId: String(b.id), actorId: OWNER }), { error: 'already_decided' })
     assert.equal(paid(b), false)
+  })
+
+  test('an order of the shop is matched and paid like the others', async () => {
+    const o = shopOrder(), r = receipt()
+    await receipts.processReceipt(client, { ...r })
+    assert.deepEqual([state(r), shop(o)], [['auto_matched', null], ['paid', 500]])
+    const saved = tables.crm_payment_receipts[0]
+    assert.deepEqual([saved.matched_order_id, saved.matched_commerce_order_id], [null, o.id])
+    assert.deepEqual(tables.commerce_payments.map(p => [p.amount, p.status, p.provider_ref]), [[500, 'paid', `receipt:${r.id}`]])
+  })
+
+  test('the same store order in both lists is one order', async () => {
+    const cod = order({ source: 'shopify', external_id: '77' }), copy = shopOrder({ external_source: 'shopify', external_id: '77' }), r = receipt()
+    await receipts.processReceipt(client, { ...r })
+    assert.deepEqual([state(r)[0], paid(cod), shop(copy)[0]], ['auto_matched', true, 'unpaid'])
+  })
+
+  test('a wrong automatic match is corrected: the first order is unpaid again, the right one paid', async () => {
+    const wrong = order(), r = receipt()
+    await receipts.processReceipt(client, { ...r })
+    assert.equal(paid(wrong), true)
+    const right = shopOrder({ total: 700 }), saved = () => ({ ...tables.crm_payment_receipts[0] })
+    // an ordinary decision never touches an automatic match
+    assert.deepEqual(await receipts.reviewReceipt(client, saved(), { action: 'reject', actorId: OWNER }), { error: 'already_decided' })
+    await receipts.reviewReceipt(client, saved(), { action: 'approve', orderId: String(right.id), actorId: OWNER, correct: true })
+    assert.deepEqual([state(r)[0], paid(wrong), shop(right)], ['approved', false, ['partially_paid', 500]])
+    assert.ok(tables.crm_qw_audit.some(a => a.action === 'corrected') && tables.crm_qw_audit.some(a => a.action === 'mark_unpaid'))
+  })
+
+  test('rejecting an automatic match takes the shop payment back, once', async () => {
+    const o = shopOrder(), r = receipt()
+    await receipts.processReceipt(client, { ...r })
+    const seen = { ...tables.crm_payment_receipts[0] }
+    await receipts.reviewReceipt(client, { ...seen }, { action: 'reject', actorId: OWNER, correct: true })
+    assert.deepEqual([state(r)[0], shop(o), tables.commerce_payments[0].status], ['rejected', ['unpaid', 0], 'cancelled'])
+    assert.deepEqual(await receipts.reviewReceipt(client, { ...seen }, { action: 'reject', actorId: OWNER, correct: true }), { error: 'already_decided' })
+  })
+
+  test('an order paid another way stays paid when its receipt is corrected', async () => {
+    const o = order(), r = receipt()
+    await receipts.processReceipt(client, { ...r })
+    tables.crm_qw_audit.push({ id: crypto.randomUUID(), user_id: OWNER, entity_id: o.id, action: 'mark_paid', detail: { reason: 'store' }, created_at: new Date(Date.now() + 5000).toISOString() })
+    await receipts.reviewReceipt(client, { ...tables.crm_payment_receipts[0] }, { action: 'reject', actorId: OWNER, correct: true })
+    assert.equal(paid(o), true)
+  })
+
+  test('without an AI key receipts wait and use nothing', async () => {
+    delete process.env.OPENAI_API_KEY
+    try {
+      const r = receipt()
+      assert.equal(await receipts.processReceipt(client, { ...r }), null)
+      assert.deepEqual([await receipts.runReceiptJobs(), state(r)[0], tables.crm_payment_receipts[0].attempts], [{ processed: 0 }, 'queued', 0])
+    } finally { process.env.OPENAI_API_KEY = 'test' }
   })
 
   test('a saved decision is not reported as an error', async () => {

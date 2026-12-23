@@ -8,6 +8,7 @@
 //   response_time  minutes to the first reply a person typed (messages.meta.sent_by)
 // deals_won / revenue are read from crm/reports (lib/reports/member-metrics.ts,
 // the definitions sales goals use) through adapters.reportsMetricSamples().
+import { isCurrencyCode } from '../currencies'
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { translate } from '@/lib/i18n-local'
 import codeTexts from '@/locales/dashboard/notification-codes'
@@ -41,7 +42,7 @@ export function parseChallengeInput(b: Record<string, unknown>, people: Person[]
   if (out.starts_at && out.ends_at && Date.parse(out.ends_at as string) <= Date.parse(out.starts_at as string)) throw badRequest('invalid_dates', 'The end must be after the start', 'ends_at')
   if (out.starts_at && out.ends_at && Date.parse(out.ends_at as string) - Date.parse(out.starts_at as string) > 366 * 86400_000) throw badRequest('invalid_dates', 'A challenge can last up to one year', 'ends_at')
   if (has('target')) { const n = b.target === null || b.target === '' ? null : Number(b.target); if (n !== null && !(Number.isFinite(n) && n >= 0)) throw badRequest('invalid_target', 'Invalid target', 'target'); out.target = n }
-  if (has('currency')) out.currency = typeof b.currency === 'string' && /^[A-Z]{3}$/.test(b.currency) ? b.currency : null
+  if (has('currency')) out.currency = isCurrencyCode(b.currency) ? b.currency : null
   if (has('participants')) out.participants = Array.isArray(b.participants) ? Array.from(new Set(b.participants.filter((x): x is string => typeof x === 'string' && ids.has(x)))) : []
   if (has('teams')) out.teams = sanitizeTeams(b.teams, ids)
   if (has('prizes')) out.prizes = sanitizePrizes(b.prizes)

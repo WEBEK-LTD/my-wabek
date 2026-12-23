@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { processReceipt } from '@/lib/crm-qw/receipts'
 import { visionProvider } from '@/lib/crm-qw/vision'
+import { commerceOrdersById } from '@/lib/commerce/receipts-hook'
 import { actorOf, audit, dbError, loadSettings, monthStartIso, qwPlan, requireQwAccess, upgradeError } from '@/lib/crm-qw/server'
 import { applyCodAccess, applyContactAccess, codSelect, innerContact, recordAccess, recordVisible } from '@/lib/governance/scope'
 
@@ -31,6 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: r } = await db.from('crm_payment_receipts').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
       if (!r || !(await recordVisible(access, 'contact', r.contact_id))) return res.status(404).json({ error: 'Receipt not found' })
       if (!['queued', 'failed', 'unreadable', 'needs_review'].includes(r.status)) return res.status(409).json({ error: 'Already decided', code: 'already_decided' })
+      if (!(await visionProvider())) return res.status(409).json({ error: 'AI is not configured yet', code: 'ai_not_configured' })
       const fresh = await db.from('crm_payment_receipts').update({ status: 'queued', attempts: 0 }).eq('id', id).select('*').maybeSingle()
       await audit(db, { userId: user.userId, entity: 'receipt', entityId: id, action: 'manual_read', ...actorOf(user) })
       const out = await processReceipt(db, fresh.data || r)
@@ -57,7 +59,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Orders / contacts shown in the list
     const orderIds = Array.from(new Set((data || []).map(r => r.matched_order_id).filter(Boolean)))
     const contactIds = Array.from(new Set((data || []).map(r => r.contact_id).filter(Boolean)))
-    const [{ data: orders }, { data: contacts }] = await Promise.all([
+    const shopIds = Array.from(new Set((data || []).map(r => r.matched_commerce_order_id).filter(Boolean)))
+    const [shopOrders, { data: orders }, { data: contacts }] = await Promise.all([
+      commerceOrdersById(user.userId, shopIds, access),
       orderIds.length ? applyCodAccess(db.from('crm_orders').select(codSelect('id, order_number, total, currency, customer_name, payment_status', access)).in('id', orderIds), access) : Promise.resolve({ data: [] }),
       contactIds.length ? db.from('contacts').select('id, name, phone').in('id', contactIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     ])
@@ -66,7 +70,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const settings = await loadSettings(db, user.userId)
     return res.status(200).json({
       receipts: data || [], total: counts[status], page, pageSize: PAGE, counts,
-      orders: orders || [], contacts: contacts || [],
+      orders: [...(orders || []), ...shopOrders], contacts: contacts || [],
       enabled: settings.receipts.enabled, aiReady: !!(await visionProvider()),
       plan: { allowed: plan.features.allow_receipt_ai, limit: plan.limits.max_receipt_scans_month, used: used || 0 },
     })

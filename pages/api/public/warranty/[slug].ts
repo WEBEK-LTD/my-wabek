@@ -49,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!serialCheck.ok && serialCheck.code !== 'serial_used') return serialError(serialCheck.code)
 
   try {
-    const contact = await upsertContactForRegistration(page.user_id, phone, name, page.tag)
+    const contact = await upsertContactForRegistration(page.user_id, phone, name, page.tag, { source: 'form', source_detail: { form: 'warranty' } })
     if (!contact) return res.status(503).json({ error: 'Registration is temporarily unavailable. Please contact the seller.', code: 'unavailable' })
     const db = supabaseAdmin()
     const starts = purchase || today

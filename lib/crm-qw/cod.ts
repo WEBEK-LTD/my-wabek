@@ -15,12 +15,15 @@ import {
 } from './logic'
 import {
   type CodSettings, type DB, type Lang, DEFAULT_COD, LANGS, audit, ensureContact, loadSettings, monthStartIso, openSecret, pickInstance, qwPlan,
-  sendBotMessage, withinLimit,
+  sendBotMessage, storeName, withinLimit,
 } from './server'
 import { COD_TEXTS, STORE_NOTES } from './texts'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>
+
+/** Orders whose decision can be sent to the store they came from. */
+export const hasStore = (order: Row) => !!order.external_id && (order.source === 'woocommerce' || order.source === 'wix' || !!STORE_PUSH_HOOKS[order.source])
 
 export const ORDER_SOURCES = ['woocommerce', 'wix', 'api', 'manual', 'salla', 'zid', 'shopify', 'ikas'] as const
 export type OrderSource = typeof ORDER_SOURCES[number]
@@ -30,7 +33,11 @@ export type OrderSource = typeof ORDER_SOURCES[number]
  * gets the order and the transition and updates the store). Used by the CRM
  * connectors (lib/integrations/cod-hook.ts) for Salla, Zid, Shopify and ikas.
  */
-export type StorePushHook = (db: DB, order: Row, t: OrderTransition | null, note: string) => Promise<void>
+/** Resolves to false when the store has nothing to learn from the decision. */
+export type StorePushHook = (db: DB, order: Row, t: OrderTransition | null, note: string) => Promise<boolean>
+/** What came out of an action: null = not asked for. `code` says why the message was not sent. */
+export interface ActionOutcome { sent: boolean | null; code: string | null; store: 'updated' | 'nothing' | 'failed' | null }
+export const noOutcome = (): ActionOutcome => ({ sent: null, code: null, store: null })
 const STORE_PUSH_HOOKS: Partial<Record<string, () => Promise<StorePushHook>>> = {
   salla: () => import('@/lib/integrations/cod-hook').then(m => m.pushCodOrderToStore),
   zid: () => import('@/lib/integrations/cod-hook').then(m => m.pushCodOrderToStore),
@@ -99,11 +106,6 @@ async function accountLang(db: DB, userId: string, s: CodSettings, order?: Row |
   return (LANGS as string[]).includes(l) ? (l as Lang) : 'ar'
 }
 
-async function storeName(db: DB, userId: string): Promise<string> {
-  const { data } = await db.from('users').select('*').eq('id', userId).maybeSingle()
-  return String((data as Row | null)?.company_name || (data as Row | null)?.name || '').slice(0, 80)
-}
-
 /** Orders that already used this month's quota. */
 async function codSentThisMonth(db: DB, userId: string): Promise<number> {
   const { count } = await db.from('crm_orders').select('id', { count: 'exact', head: true })
@@ -155,7 +157,10 @@ export async function createOrder(userId: string, input: OrderInput, actor: { ty
   }
 
   if (actor.type === 'user' && await recipientOutOfScope(access, { phone })) return { ok: false, ...CUSTOMER_NOT_OPEN }
-  const contactId = await ensureContact(db, userId, phone, input.customer_name, newContactFields(access))
+  const contactId = await ensureContact(db, userId, phone, input.customer_name, {
+    ...newContactFields(access),
+    ...(input.source === 'manual' || input.source === 'api' ? { source: input.source } : { source: 'store', source_detail: { store: input.source, order: input.order_number || input.external_id || '' } }),
+  })
   const risk = await orderRisk(db, userId, phone, input.total)
   const plan = await qwPlan(userId)
   const isCod = (input.payment_method || 'cod') === 'cod'
@@ -193,8 +198,7 @@ export async function createOrder(userId: string, input: OrderInput, actor: { ty
   await audit(db, { userId, entity: 'order', entityId: order.id, action: 'created', actorType: actor.type, actorId: actor.id, detail: { source: input.source, status, risk: risk.score, reason } })
 
   if (status === 'pending') {
-    const sent = await sendConfirmation(db, order, s)
-    return { ok: true, order: sent || order, created: true }
+    return { ok: true, order: (await sendConfirmation(db, order, s)).order || order, created: true }
   }
   return { ok: true, order, created: true }
 }
@@ -207,10 +211,10 @@ function itemsBlock(items: unknown, currency: string | null): string {
 }
 
 /**
- * Sends (or re-sends as a reminder) the confirmation for an order. Returns
- * the updated order, or null when nothing was stored.
+ * Sends (or re-sends as a reminder) the confirmation for an order. `order` is
+ * the updated order, or null when nothing was stored; `code` why nothing was sent.
  */
-export async function sendConfirmation(db: DB, order: Row, s: CodSettings, opts: { reminder?: boolean } = {}): Promise<Row | null> {
+export async function sendConfirmation(db: DB, order: Row, s: CodSettings, opts: { reminder?: boolean } = {}): Promise<{ order: Row | null; sent: boolean; code: string | null }> {
   const instance = await pickInstance(db, order.user_id, order.instance_id || s.instance_id)
   const now = new Date().toISOString()
   if (!instance) {
@@ -218,7 +222,7 @@ export async function sendConfirmation(db: DB, order: Row, s: CodSettings, opts:
     const { data } = opts.reminder ? { data: null }
       : await db.from('crm_orders').update({ status: 'failed', status_reason: 'no_number', send_error: 'no_number', updated_at: now }).eq('id', order.id).eq('status', order.status).select('*').maybeSingle()
     await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: 'send_failed', detail: { error: 'no_number' } })
-    return data
+    return { order: data, sent: false, code: 'no_number' }
   }
   const lang = await accountLang(db, order.user_id, s, order)
   const vars = {
@@ -248,11 +252,10 @@ export async function sendConfirmation(db: DB, order: Row, s: CodSettings, opts:
     patch.send_error = null
     if (opts.reminder) patch.reminder_sent_at = now
     else { status = 'awaiting_reply'; patch.sent_at = now }
-  } else if (!opts.reminder) {
-    status = 'failed'
-    patch.send_error = r.error === 'outside_window' ? 'outside_window' : (r.error || 'send_failed').slice(0, 300)
   } else {
-    patch.reminder_sent_at = now // do not retry the reminder every minute
+    patch.send_error = (r.error || 'send_failed').slice(0, 300)
+    if (opts.reminder) patch.reminder_sent_at = now // do not retry the reminder every minute
+    else status = 'failed'
   }
   // Decided while the message was on its way: that status stays.
   let { data } = status ? await db.from('crm_orders').update({ ...patch, status, status_reason: patch.send_error }).eq('id', order.id).eq('status', order.status).select('*').maybeSingle() : { data: null }
@@ -260,17 +263,22 @@ export async function sendConfirmation(db: DB, order: Row, s: CodSettings, opts:
   await audit(db, {
     userId: order.user_id, entity: 'order', entityId: order.id,
     action: r.messageId ? (opts.reminder ? 'reminder_sent' : 'confirmation_sent') : 'send_failed',
-    detail: { method: r.method || null, error: r.messageId ? null : patch.send_error || r.error || null },
+    detail: { method: r.method || null, error: patch.send_error },
   })
-  return data
+  return { order: data, sent: !!r.messageId, code: patch.send_error }
 }
 
-async function replyToCustomer(db: DB, order: Row, s: CodSettings, key: 'ack_confirmed' | 'ack_cancelled' | 'ask_date' | 'ack_rescheduled', date?: string) {
+async function replyToCustomer(db: DB, order: Row, s: CodSettings, key: 'ack_confirmed' | 'ack_cancelled' | 'ask_date' | 'ack_rescheduled' | 'late_answer', date?: string): Promise<Pick<ActionOutcome, 'sent' | 'code'>> {
+  const failed = async (code: string) => {
+    await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: 'send_failed', detail: { error: code } })
+    return { sent: false, code }
+  }
   const instance = await pickInstance(db, order.user_id, order.instance_id)
-  if (!instance) return
+  if (!instance) return failed('no_number')
   const lang = await accountLang(db, order.user_id, s, order)
   const text = renderTemplate(COD_TEXTS[key][lang], { order_number: order.order_number || '', date: date || '' })
-  await sendBotMessage({ db, userId: order.user_id, instance, to: order.phone, text, contactId: order.contact_id, source: 'cod_confirmation' })
+  const r = await sendBotMessage({ db, userId: order.user_id, instance, to: order.phone, text, contactId: order.contact_id, source: 'cod_confirmation' })
+  return r.messageId ? { sent: true, code: null } : failed((r.error || 'send_failed').slice(0, 300))
 }
 
 export type OrderTransition = 'confirm' | 'cancel' | 'reschedule_request' | 'rescheduled' | 'no_answer' | 'flag' | 'not_required' | 'mark_paid' | 'mark_unpaid'
@@ -288,6 +296,8 @@ const SETTLED_BY_PAYMENT = ['pending', 'awaiting_reply', 'failed', 'flagged']
 export async function applyOrderAction(db: DB, order: Row, t: OrderTransition, ctx: {
   settings: CodSettings; actorType: 'customer' | 'user' | 'system' | 'api' | 'store'; actorId?: string | null
   notifyCustomer?: boolean; replyText?: string | null; date?: string | null; reason?: string | null
+  /** Filled in with what happened to the customer's message and the store. */
+  outcome?: ActionOutcome
 }): Promise<Row | null> {
   const now = new Date().toISOString()
   const patch: Row = { updated_at: now }
@@ -314,7 +324,7 @@ export async function applyOrderAction(db: DB, order: Row, t: OrderTransition, c
   const unsent = ['pending', 'failed'].includes(order.store_sync_status)
   const storeRelevant = ['confirm', 'cancel', 'rescheduled', 'no_answer'].includes(t)
     || (t === 'mark_paid' && !unsent) // a decision the store has not received yet goes first
-  if (storeRelevant && ctx.settings.push_to_store && (order.source === 'woocommerce' || order.source === 'wix' || STORE_PUSH_HOOKS[order.source]) && order.external_id) {
+  if (storeRelevant && ctx.settings.push_to_store && hasStore(order)) {
     patch.store_sync_status = 'pending'
     patch.store_sync_attempts = 0
     patch.store_sync_error = null
@@ -341,18 +351,23 @@ export async function applyOrderAction(db: DB, order: Row, t: OrderTransition, c
   try { await (await import('@/lib/delivery/server')).followOrder(String(order.user_id), 'cod', String(order.id)) } catch (e) { console.error('[cod] delivery:', (e as Error)?.message) }
 
   if (ctx.notifyCustomer) {
-    if (t === 'confirm') await replyToCustomer(db, updated, ctx.settings, 'ack_confirmed')
-    if (t === 'cancel') await replyToCustomer(db, updated, ctx.settings, 'ack_cancelled')
-    if (t === 'reschedule_request') await replyToCustomer(db, updated, ctx.settings, 'ask_date')
-    if (t === 'rescheduled') await replyToCustomer(db, updated, ctx.settings, 'ack_rescheduled', ctx.date || '')
+    const key = ({ confirm: 'ack_confirmed', cancel: 'ack_cancelled', reschedule_request: 'ask_date', rescheduled: 'ack_rescheduled' } as const)[t as string]
+    const told = key ? await replyToCustomer(db, updated, ctx.settings, key, ctx.date || '') : null
+    if (told && ctx.outcome) Object.assign(ctx.outcome, told)
   }
   // CRM growth: a paid COD order counts as a purchase (points, referrals, review request, cart recovery).
   if (t === 'mark_paid') try { await (await import('@/lib/growth/purchase')).recordPurchase({ userId: String(order.user_id), phone: String(updated.phone || ''), name: (updated.customer_name as string) || null, amount: Number(updated.total) || 0, currency: (updated.currency as string) || null, orderRef: updated.external_id ? `${updated.source}:${updated.external_id}` : `cod:${updated.id}`, source: 'commerce' }) } catch (e) { console.error('[cod] growth purchase hook:', (e as Error)?.message) }
   if (patch.store_sync_status === 'pending') {
-    try { return (await syncOrderToStore(db, updated, ctx.settings, t)) || updated } catch { return updated }
+    const synced = await syncOrderToStore(db, updated, ctx.settings, t).catch(() => null)
+    if (ctx.outcome) ctx.outcome.store = storeOutcome(synced)
+    return synced || updated
   }
   return updated
 }
+
+/** What the last store update came to. */
+export const storeOutcome = (order: Row | null): ActionOutcome['store'] =>
+  order?.store_sync_status === 'synced' ? 'updated' : order?.store_sync_status === 'none' ? 'nothing' : 'failed'
 
 /** What happened to an order outside the chat. */
 export interface StoreNews { cancelled?: boolean; refunded?: boolean; paid?: boolean; shipped?: boolean }
@@ -386,43 +401,68 @@ export async function applyStoreNewsFor(userId: string, source: OrderSource, ext
   if (data) await applyStoreNews(db, data, news)
 }
 
+/** The last message this chat's number sent to the customer. */
+async function lastSent(db: DB, p: { userId: string; contactId?: string | null; instanceId?: string | null }): Promise<string | null> {
+  if (!p.contactId) return null
+  let q = db.from('messages').select('wa_message_id').eq('user_id', p.userId).eq('contact_id', p.contactId).eq('direction', 'outbound')
+  if (p.instanceId) q = q.eq('instance_id', p.instanceId)
+  const { data } = await q.order('created_at', { ascending: false }).limit(1)
+  return (data?.[0]?.wa_message_id as string) || null
+}
+
+/** Cancelled after the time-out: the only "no answer" that is final. On hold means that a late answer still counts. */
+const canAnswer = (o: Row) => ANSWERABLE.includes(o.status) && (!['no_answer', 'flagged'].includes(o.status) || (!!o.sent_at && o.status_reason !== 'no_answer_cancelled'))
+const awaitsDate = (o: Row) => o.status === 'reschedule_requested' || (o.status === 'flagged' && o.status_reason === 'no_date')
+
 /**
  * Inbound hook: a reply (button or text) to a pending confirmation. Returns
- * true when the message was the answer (the bots then stay quiet).
+ * true when the message was the answer (the bots then stay quiet). A typed "1",
+ * "ok" or "no" is only an answer when the confirmation was the last message of
+ * the chat; after anything else (a bot's menu, somebody of the team) the button
+ * or a word that names the decision is needed.
  */
 export async function handleCodInbound(p: {
   userId: string; from: string; text: string | null; buttonPayload?: string | null; buttonText?: string | null
+  contactId?: string | null; instanceId?: string | null
 }): Promise<boolean> {
   const db = supabaseAdmin()
   const payload = parseCodPayload(p.buttonPayload)
   const phone = normalizePhone(p.from) || String(p.from || '').replace(/\D/g, '')
   if (!phone && !payload) return false
-  let order: Row | null = null
+  let order: Row | null = null, asked = true
   if (payload) {
     const { data } = await db.from('crm_orders').select('*').eq('id', payload.orderId).eq('user_id', p.userId).maybeSingle()
     order = data
   } else {
     const since = new Date(Date.now() - 7 * 86400000).toISOString()
     const { data, error } = await db.from('crm_orders').select('*').eq('user_id', p.userId).eq('phone', phone)
-      .in('status', ['awaiting_reply', 'reschedule_requested']).gte('sent_at', since).order('sent_at', { ascending: false }).limit(1)
+      .gte('sent_at', since).order('sent_at', { ascending: false }).limit(20)
     if (error) return false // table missing → not our message
-    order = data?.[0] || null
+    if (!data?.length) return false
+    const last = await lastSent(db, { ...p, contactId: p.contactId || data[0].contact_id })
+    const question = last ? data.find((o: Row) => o.wa_message_id === last) : null
+    asked = !!question
+    order = question || data.find((o: Row) => ['awaiting_reply', 'reschedule_requested'].includes(o.status)) || data.find(canAnswer) || null
   }
   if (!order) return false
-  // A button still answers an order that is on hold since it was asked about; on a decided one the tap is old.
-  const onHold = order.sent_at && order.status_reason !== 'no_answer_cancelled'
-  if (!ANSWERABLE.includes(order.status) || (['no_answer', 'flagged'].includes(order.status) && !onHold)) return !!payload
 
   const settings = (await loadSettings(db, p.userId)).cod
   const said = p.text || p.buttonText || ''
+  const read = { allowReschedule: settings.allow_reschedule, named: !asked }
+  if (!canAnswer(order)) {
+    const wish = payload?.action || parseCodReply(said, read)
+    if (!wish) return false
+    await lateAnswer(db, order, wish, said, settings)
+    return true
+  }
   const answer = async (t: OrderTransition, date?: string) =>
     !!(await applyOrderAction(db, order!, t, { settings, actorType: 'customer', notifyCustomer: true, replyText: said, date })) || !!payload
-  if (order.status === 'reschedule_requested' && !payload) {
-    if (parseCodReply(said, { explicit: true }) === 'cancel') return answer('cancel')
+  if (awaitsDate(order) && !payload) {
+    if (parseCodReply(said, { explicit: true, named: !asked && order.status === 'flagged' }) === 'cancel') return answer('cancel')
     const date = said.trim()
     return date.length <= 200 && namesDate(date) ? answer('rescheduled', date) : false
   }
-  const action = payload?.action || parseCodReply(said, { allowReschedule: settings.allow_reschedule }) || parseCodReply(p.buttonText || '', { allowReschedule: settings.allow_reschedule })
+  const action = payload?.action || parseCodReply(said, read) || parseCodReply(p.buttonText || '', read)
   if (action) return answer(action === 'reschedule' ? 'reschedule_request' : action)
   // Neither yes nor no (or a voice note, a photo): the reminder asks once more, then the team decides.
   if (!p.buttonPayload) {
@@ -430,6 +470,20 @@ export async function handleCodInbound(p: {
     await db.from('crm_orders').update({ ...(said ? { reply_text: said.slice(0, 500) } : {}), replied_at: now, updated_at: now }).eq('id', order.id).eq('user_id', p.userId).eq('status', 'awaiting_reply')
   }
   return false
+}
+
+/** The answer came when the order was already decided: the customer hears so and the team is told, once a day. */
+async function lateAnswer(db: DB, order: Row, wish: CodAction, said: string, settings: CodSettings): Promise<void> {
+  const isSo = wish === 'confirm' ? ['confirmed', 'rescheduled'].includes(order.status) : wish === 'cancel' && (order.status === 'cancelled' || order.status_reason === 'no_answer_cancelled')
+  if (isSo) return
+  const { data: told } = await db.from('crm_qw_audit').select('id').eq('user_id', order.user_id).eq('entity_id', order.id).eq('action', 'late_answer')
+    .gte('created_at', new Date(Date.now() - 86400000).toISOString()).limit(1)
+  const now = new Date().toISOString()
+  await db.from('crm_orders').update({ reply_text: said.slice(0, 500) || null, replied_at: now, updated_at: now }).eq('id', order.id).eq('user_id', order.user_id)
+  await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: 'late_answer', actorType: 'customer', detail: { wish, reply: said.slice(0, 500), status: order.status } })
+  if (told?.length) return
+  await tellTeam(order, 'cod_late_answer', { reply: said.slice(0, 100) || wish })
+  await replyToCustomer(db, order, settings, 'late_answer')
 }
 
 /* ── Store sync ──────────────────────────────────────────────────────────── */
@@ -444,21 +498,22 @@ function wooStatusFor(order: Row, t: OrderTransition | null, s: CodSettings): st
   return null
 }
 
-function noteFor(order: Row, t: OrderTransition | null, s: CodSettings): string {
-  const kind = t === 'mark_paid' ? 'paid' : t === 'rescheduled' || order.status === 'rescheduled' ? 'rescheduled'
-    : t === 'confirm' || order.status === 'confirmed' ? 'confirmed' : t === 'cancel' || order.status === 'cancelled' ? 'cancelled' : 'no_answer'
-  return renderTemplate(STORE_NOTES[kind], { date: order.rescheduled_to || '', hours: s.auto_cancel_after_hours, total: formatMoney(order.total, order.currency), reference: '-' })
+/** The note for the store's order; null while nothing is decided. */
+export function noteFor(order: Row, t: OrderTransition | null, s: CodSettings): string | null {
+  const decided = (['confirmed', 'rescheduled', 'cancelled', 'no_answer'] as const).find(status => status === order.status)
+  const kind = t === 'mark_paid' ? 'paid' : decided || (order.payment_status === 'paid' ? 'paid' : null)
+  return kind && renderTemplate(STORE_NOTES[kind], { date: order.rescheduled_to || '', hours: s.auto_cancel_after_hours, total: formatMoney(order.total, order.currency), reference: '-' })
 }
 
 /** WooCommerce REST API v3: order status + private note. */
-export async function wooUpdateOrder(cfg: { url: string; key: string; secret: string }, orderId: string, status: string | null, note: string): Promise<void> {
+export async function wooUpdateOrder(cfg: { url: string; key: string; secret: string }, orderId: string, status: string | null, note: string | null): Promise<void> {
   const checked = checkLinkDestination(cfg.url)
   if ('reason' in checked || !checked.url.startsWith('https://')) throw new Error('store_url_invalid')
   const base = checked.url.replace(/\/+$/, '')
   const client = axios.create({ baseURL: `${base}/wp-json/wc/v3`, auth: { username: cfg.key, password: cfg.secret }, timeout: 8000, maxRedirects: 0 })
   const id = encodeURIComponent(orderId)
   if (status) await client.put(`/orders/${id}`, { status })
-  await client.post(`/orders/${id}/notes`, { note, customer_note: false })
+  if (note) await client.post(`/orders/${id}/notes`, { note, customer_note: false })
 }
 
 /**
@@ -486,14 +541,16 @@ export async function syncOrderToStore(db: DB, order: Row, s: CodSettings, t: Or
   const now = new Date().toISOString()
   // Confirmed only by the payment: the store gets the note about it, not a new status.
   if (!t && order.status_reason === 'paid') t = 'mark_paid'
+  const nothing = () => done({ store_sync_status: 'none', store_sync_error: null })
   const done = async (patch: Row) => {
     const { data } = await db.from('crm_orders').update({ ...patch, updated_at: now }).eq('id', order.id).select('*').maybeSingle()
-    await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: patch.store_sync_status === 'synced' ? 'store_synced' : 'store_sync_failed', detail: { error: patch.store_sync_error || null } })
+    await audit(db, { userId: order.user_id, entity: 'order', entityId: order.id, action: patch.store_sync_status === 'synced' ? 'store_synced' : patch.store_sync_status === 'none' ? 'store_nothing' : 'store_sync_failed', detail: { error: patch.store_sync_error || null } })
     return data
   }
   const attempts = (order.store_sync_attempts || 0) + 1
   try {
     const note = noteFor(order, t, s)
+    if (!note) return nothing()
     if (order.source === 'woocommerce') {
       const settings = await loadSettings(db, order.user_id)
       const secret = openSecret(order.user_id, 'woo_secret', settings.raw?.woo_consumer_secret_enc)
@@ -504,7 +561,7 @@ export async function syncOrderToStore(db: DB, order: Row, s: CodSettings, t: Or
       await wixUpdateOrder(db, order.user_id, order.external_id, t !== 'mark_paid' && cancel, note)
     } else if (STORE_PUSH_HOOKS[order.source]) {
       const hook = await STORE_PUSH_HOOKS[order.source]!()
-      await hook(db, order, t, note)
+      if (!(await hook(db, order, t, note))) return nothing()
     } else {
       return done({ store_sync_status: 'unsupported' })
     }
@@ -520,15 +577,20 @@ export async function syncOrderToStore(db: DB, order: Row, s: CodSettings, t: Or
 
 /* ── Scheduled work (every few minutes) ──────────────────────────────────── */
 
-/** An order the customer answered, but not with a clear yes, no or date: somebody of the team has to decide. */
-async function askTeam(order: Row) {
+/** What the team hears about an order: `cod_order_decide` = the answer was no clear yes, no or date; `cod_late_answer` = it came after the decision. */
+async function tellTeam(order: Row, code: 'cod_order_decide' | 'cod_late_answer' = 'cod_order_decide', extra: { reply?: string } = {}) {
   const number = order.order_number || String(order.id).slice(0, 8)
   const members = await teamAudience(order.user_id, 'orders', order.instance_id).catch(() => null)
   for (const userId of [order.user_id as string, ...Array.from(members?.allowed || [])]) {
     await insertCodedNotification({
-      userId, type: 'warning', code: 'cod_order_decide', params: { number, customer: order.customer_name || `+${order.phone}` },
-      title: `Order #${number} needs your decision`,
-      body: `${order.customer_name || `+${order.phone}`} replied on WhatsApp, but did not clearly confirm, cancel or give a delivery date.`,
+      userId, type: 'warning', code, params: { number, customer: order.customer_name || `+${order.phone}`, ...extra },
+      ...(code === 'cod_late_answer' ? {
+        title: `Late answer for order #${number}`,
+        body: `${order.customer_name || `+${order.phone}`} answered “${extra.reply}” after the order was already decided.`,
+      } : {
+        title: `Order #${number} needs your decision`,
+        body: `${order.customer_name || `+${order.phone}`} replied on WhatsApp, but did not clearly confirm, cancel or give a delivery date.`,
+      }),
       link: '/dashboard/crm/cod',
     })
   }
@@ -565,7 +627,7 @@ export async function runCodJobs(budgetMs = 20000): Promise<{ reminders: number;
       if ((await syncOrderToStore(db, order, s))?.store_sync_status === 'synced') out.synced++
     } else if (await applyOrderAction(db, order, 'flag', { settings: s, actorType: 'system', reason: todo })) {
       out.review++
-      if (!late) await askTeam(order)
+      if (!late) await tellTeam(order)
     }
   }
 

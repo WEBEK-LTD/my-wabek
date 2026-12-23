@@ -67,7 +67,7 @@ export async function beginCall(db: DB, n: NumberRow, p: { provider: 'twilio' | 
     : openingLine(lang, { business, disclosure: n.disclosure_text, greeting: n.greeting, recording: n.record_calls })
   if (existing) return { call: existing, opening, line, existing: true }
 
-  const contactId = await findOrCreateContact(db, n.user_id, p.from).catch(() => null)
+  const contactId = await findOrCreateContact(db, n.user_id, p.from, null, null, { source: 'other', source_detail: { channel: 'phone_call' } }).catch(() => null)
   const outcome: CallOutcome | null = opening.kind === 'unavailable' ? opening.outcome : opening.kind === 'forward' ? 'forwarded' : null
   let transcript = appendTranscript([], 'bot', line)
   if (opening.kind === 'unavailable') transcript = appendTranscript(transcript, 'system', opening.outcome)

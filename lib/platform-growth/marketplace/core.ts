@@ -4,6 +4,7 @@
 // Shared by the API (lib/platform-growth/marketplace/server.ts), the partner
 // and admin UIs and the unit tests (tests/platform-growth/marketplace.test.ts).
 
+import { isCurrencyCode } from '../../currencies'
 export const MKT_LANGS = ['en', 'ar', 'fr', 'tr'] as const
 export type MktLang = (typeof MKT_LANGS)[number]
 export type LangText = Partial<Record<MktLang, string>>
@@ -116,7 +117,7 @@ export function validateManifest(raw: unknown): { ok: true; manifest: MktManifes
     const amount = Math.round(Number(p.amount) * 100) / 100
     const currency = String(p.currency || 'USD').toUpperCase()
     if (!Number.isFinite(amount) || amount < MKT_LIMITS.priceMin || amount > MKT_LIMITS.priceMax) err('pricing.amount', 'invalid')
-    if (!/^[A-Z]{3}$/.test(currency)) err('pricing.currency', 'invalid')
+    if (!isCurrencyCode(currency)) err('pricing.currency', 'invalid')
     pricing = { model: 'one_time', amount, currency }
   } else if (p.model !== 'free') err('pricing.model', 'invalid')
 

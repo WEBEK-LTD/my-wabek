@@ -14,6 +14,7 @@ import {
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { FieldGate, useFieldErrorText, type Person } from '@/components/field-team/FieldGate'
+import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/field-team/challenges'
 import common from '@/locales/dashboard/field-team/common'
@@ -109,7 +110,7 @@ function ChallengeModal({ open, onClose, people, onSaved }: { open: boolean; onC
           <Field label={t('f_start')} required><Input type="datetime-local" value={f.starts} onChange={e => setF({ ...f, starts: e.target.value })} /></Field>
           <Field label={t('f_end')} required><Input type="datetime-local" value={f.ends} onChange={e => setF({ ...f, ends: e.target.value })} /></Field>
           <Field label={t('f_target')} hint={t('f_target_hint')}><Input type="number" inputMode="decimal" min={0} value={f.target} onChange={e => setF({ ...f, target: e.target.value })} /></Field>
-          {f.metric === 'revenue' && <Field label={t('f_currency')}><Input dir="ltr" maxLength={3} className="uppercase" value={f.currency} onChange={e => setF({ ...f, currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, '') })} /></Field>}
+          {f.metric === 'revenue' && <CurrencyField label={t('f_currency')} value={f.currency} onChange={currency => setF({ ...f, currency })} />}
         </div>
         {f.mode === 'individual' ? (
           <div>

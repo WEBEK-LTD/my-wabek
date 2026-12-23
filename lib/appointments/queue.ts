@@ -45,7 +45,7 @@ export async function takeTicket(db: DB, line: LineRow, p: { name?: string | nul
       .in('customer_phone', forms).in('status', ['waiting', 'called']).limit(1)
     if (mine?.length) return { ...(mine[0] as TicketRow), existing: true }
   }
-  const contactId = phone ? await findOrCreateContact(db, line.user_id, phone, p.name || null) : null
+  const contactId = phone ? await findOrCreateContact(db, line.user_id, phone, p.name || null, null, { source: 'form', source_detail: { form: 'queue' } }) : null
   const id = randomUUID()
   const rows = check(await db.rpc('queue_join', {
     p_line: line.id, p_date: day, p_phones: forms,

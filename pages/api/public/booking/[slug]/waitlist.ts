@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const phone = await typedPhone(db, uid, b.phone)
     if (!phone) return res.status(400).json({ error: 'A valid WhatsApp number with the country code is required', code: 'invalid_phone' })
     if (!(await loadServices(db, uid, { activeOnly: true, publicOnly: true })).some(s => s.id === b.service_id)) return res.status(404).json({ error: 'Service not found' })
-    const contactId = await findOrCreateContact(db, uid, phone, name)
+    const contactId = await findOrCreateContact(db, uid, phone, name, null, { source: 'form', source_detail: { form: 'waitlist' } })
     await joinWaitlist(db, uid, { serviceId: b.service_id, staffId: isUuid(b.staff_id) ? b.staff_id : null, phone, name, preferredDate: isDateKey(b.preferred_date) ? b.preferred_date : null, contactId })
     return res.status(201).json({ ok: true })
   } catch (e) {

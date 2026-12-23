@@ -6,7 +6,7 @@ import { actorOf, audit, dbError, loadSettings, qwPlan, requireQwAccess, upgrade
 import { randomInt } from 'crypto'
 import { selectAll } from '@/lib/reports/server'
 import { salesOf } from '@/lib/crm-qw/sales'
-import { linkFields } from '@/lib/crm-qw/links'
+import { currentPhone, linkFields } from '@/lib/crm-qw/links'
 import { httpsUrl, linkableNumbers, waPhoneDigits } from '@/lib/crm-qw/share-card'
 
 // GET  /api/crm/wa-links → links with clicks, leads, conversions + plan usage + numbers
@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({
         links: (links || []).map(l => {
           const set = leads.get(l.id) || new Set<string>()
-          return { ...l, leads: set.size, messages: messages.get(l.id) || 0, conversions: Array.from(set).filter(c => won.has(c)).length }
+          return { ...l, phone: currentPhone(l, (numbers || []).find(n => n.id === l.instance_id)), leads: set.size, messages: messages.get(l.id) || 0, conversions: Array.from(set).filter(c => won.has(c)).length }
         }),
         numbers: linkableNumbers(numbers),
         // What the share card falls back to (same rules as /w/<code> for crawlers).

@@ -58,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     contactId = data?.[0]?.id || null
     if (contactId && !(await recordVisible(access, 'contact', contactId))) return notFound()
     if (write) {
-      const c = await upsertContactForRegistration(ownerId, phone, typeof q.name === 'string' ? q.name.trim().slice(0, 120) : '', null, newContactFields(access))
+      const c = await upsertContactForRegistration(ownerId, phone, typeof q.name === 'string' ? q.name.trim().slice(0, 120) : '', null, { ...newContactFields(access), source: 'api' })
       if (!c) return res.status(403).json(contactLimitError(0))
       contactId = c.id
     } else if (!contactId) return res.status(200).json({ warranties: [] })

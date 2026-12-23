@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import { CubeTransparentIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { Button, Checkbox, Field, Input, Modal, Select, cn } from '@/components/ui'
 import { errorBody } from '@/components/campaigns/shared'
+import { CurrencyInput } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
 import { FIELD_TYPES, type FieldType } from '@/lib/crm/core'
 import { OBJECT_ICONS, newObjectKey, type ObjectField, type ObjectIcon, type ObjectRelations } from '@/lib/crm-objects/core'
@@ -111,7 +112,7 @@ export function SchemaEditor({ open, onClose, type, takenKeys = [], onSaved }: {
                 {f.type === 'select' ? (
                   <Input size="sm" value={f.options} aria-label={t('field_options')} placeholder={t('field_options_ph')} dir="auto" onChange={e => setField(i, { options: e.target.value })} />
                 ) : f.type === 'currency' ? (
-                  <Input size="sm" value={f.currency} aria-label={t('field_currency')} placeholder="USD" maxLength={3} dir="ltr" onChange={e => setField(i, { currency: e.target.value.toUpperCase() })} />
+                  <CurrencyInput size="sm" value={f.currency} aria-label={t('field_currency')} placeholder="USD" onChange={currency => setField(i, { currency })} />
                 ) : <span className="hidden sm:block" />}
                 <Checkbox label={t('field_required')} checked={f.required} onChange={e => setField(i, { required: e.target.checked })} />
                 <Button type="button" size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('remove_field')} disabled={fields.length === 1} onClick={() => setFields(fs => fs.filter((_, j) => j !== i))} className="hover:text-danger" />

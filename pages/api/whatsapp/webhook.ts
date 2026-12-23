@@ -19,7 +19,7 @@ import { captureSharedLocation } from '@/lib/field-team/geo'
 import { handleRecentSchedulingReply } from '@/lib/appointments/wa-inbound'
 import { handleQuickWinsInbound } from '@/lib/crm-qw/inbound'
 import { queuePhoto } from '@/lib/insights/photo'
-import { recordContactSource } from '@/lib/crm/source'
+import { recordInboundSource } from '@/lib/crm-qw/attribution'
 import { inboundContact } from '@/lib/wa-inbound/contact'
 import { arrival, editMessage, isAnswerable, isNotice, lateColumns, markUnreadFrom } from '@/lib/wa-inbound/message'
 import { answerOpenQuestion } from '@/lib/wa-inbound/open-questions'
@@ -124,8 +124,8 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
         contact_id: contact.id, phone: contact.phone, name: contact.name || null, source: 'inbound_message',
         instance_id: instance.id,
       })
-      await recordContactSource(db, instance.user_id, [contact.id], 'whatsapp', { instance_id: instance.id })
     }
+    await recordInboundSource(db, { userId: instance.user_id, contactId: contact.id, created, instanceId: instance.id, waMessageId: msg.messageId || null, text: msg.text, referral: msg.referral })
   }
 
   const answerable = isAnswerable(msg.type)
@@ -220,11 +220,11 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   if (await handleRecentSchedulingReply({ instance, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, contactName: msg.contactName })) return
   if (msg.flowReply && await (await import('@/lib/wa-flows/inbound')).handleFlowReply({ instance, from: msg.from, flowReply: msg.flowReply, contactId, contactName: msg.contactName })) return
   if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
-  // CRM: ad / link attribution, COD order answers (no bot reply), payment receipts
+  // CRM: COD order answers (no bot reply), payment receipts
   if (await handleQuickWinsInbound({
     userId: instance.user_id, instanceId: instance.id, provider: 'cloud_api', from: msg.from, contactId,
     waMessageId: msg.messageId, messageRowId: inserted.id || null, type: resolvedType, text: msg.text || null,
-    mediaUrl, mimeType: mediaMimeType, referral: msg.referral, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
+    mediaUrl, mimeType: mediaMimeType, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
   })) return
   // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
   if (!tooLate && await queuePhoto({ userId: instance.user_id, instanceId: instance.id, contactId, from: msg.from, messageRowId: inserted.id || null, type: resolvedType, mediaUrl, mimeType: mediaMimeType })) return

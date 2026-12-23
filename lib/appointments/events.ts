@@ -107,7 +107,7 @@ export async function registerForEvent(db: DB, settings: Settings, ev: EventRow,
     const access = await planAccess(ev.user_id)
     if (!access.deposits || !(await paymentsConfigured(db, ev.user_id, settings))) return { ok: false, code: 'payments_unavailable', error: 'Online payment is not available for this event' }
   }
-  const contactId = await findOrCreateContact(db, ev.user_id, phone, p.name, p.email || null)
+  const contactId = await findOrCreateContact(db, ev.user_id, phone, p.name, p.email || null, { source: 'form', source_detail: { form: 'event' } })
   let reg: RegistrationRow | null = null
   for (let i = 0; i < 3 && !reg; i++) {
     // Counted and added in one step, so two people cannot get the last place.

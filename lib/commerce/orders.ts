@@ -648,6 +648,34 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
   return { order, counted: true }
 }
 
+/** Takes back a payment recorded by mistake (a receipt matched to the wrong order). Null when there is none, or it was taken back before. */
+export async function reversePayment(userId: string, p: { provider: string; providerRef: string; actorId?: string | null }): Promise<OrderRow | null> {
+  const db = supabaseAdmin()
+  const now = new Date().toISOString()
+  // Without its reference, so that the same receipt can pay this order again.
+  const { data: payment, error } = await db.from('commerce_payments').update({ status: 'cancelled', provider_ref: null, paid_at: null, updated_at: now })
+    .eq('user_id', userId).eq('provider', p.provider).eq('provider_ref', p.providerRef).eq('status', 'paid').select('id, order_id, amount').maybeSingle()
+  if (error) throw error
+  if (!payment) return null
+  let order: OrderRow
+  try {
+    const found = await getOrder(db, userId, String(payment.order_id))
+    if (!found) return null
+    order = (await updateAmounts(db, found.order, cur => {
+      const paid = Math.max(0, roundMoney(num(cur.amount_paid) - num(payment.amount), cur.currency))
+      const status = cur.payment_status === 'refunded' ? 'refunded' : paymentStatusFor(paid, num(cur.total), cur.currency)
+      return { amount_paid: paid, payment_status: status, updated_at: now, ...(status === 'paid' ? {} : { paid_at: null, ...(cur.status === 'paid' ? { status: 'confirmed' as const } : {}) }) }
+    }))!.order
+  } catch (e) {
+    await db.from('commerce_payments').update({ status: 'paid', provider_ref: p.providerRef, paid_at: now }).eq('id', payment.id).eq('user_id', userId)
+    throw e
+  }
+  await db.from('commerce_installments').update({ status: 'due', paid_at: null, payment_id: null, updated_at: now }).eq('user_id', userId).eq('payment_id', payment.id)
+  await logEvent(db, order, 'payment', { to: order.payment_status, actorId: p.actorId, details: { amount: -num(payment.amount), provider: p.provider, payment_id: payment.id, reversed: true } })
+  await afterChange(db, order, 'payment')
+  return order
+}
+
 /**
  * Approves or rejects a pending large discount (owner or team admin). Rejecting
  * takes the discount off and leaves the order on hold until somebody continues

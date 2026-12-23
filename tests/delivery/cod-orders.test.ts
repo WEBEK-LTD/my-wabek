@@ -31,7 +31,7 @@ describe('cash-on-delivery confirmations', () => {
   beforeEach(() => {
     Object.assign(tables, {
       users: [{ id: OWNER, language: 'en' }], plans: [], system_settings: [], whatsapp_instances: [], team_members: [], notifications: [],
-      crm_orders: [], crm_qw_audit: [], crm_phone_blocklist: [],
+      crm_orders: [], crm_qw_audit: [], crm_phone_blocklist: [], messages: [],
       crm_qw_settings: [{ user_id: OWNER, cod: { enabled: true, no_answer_action: 'cancel' } }],
     })
     due = () => []
@@ -108,17 +108,27 @@ describe('cash-on-delivery confirmations', () => {
     }
   })
 
+  /** The confirmation of `o` is the last message of the chat, or something else is. */
+  const lastMessage = (o: Row | null) => {
+    const id = crypto.randomUUID()
+    if (o) now(o).wa_message_id = id
+    tables.messages.push({ id, user_id: OWNER, contact_id: 'c1', instance_id: 'n1', direction: 'outbound', wa_message_id: id, created_at: new Date(Date.now() + tables.messages.length * 1000).toISOString() })
+  }
+  const say = (text: string | null, buttonPayload?: string) => cod.handleCodInbound({ userId: OWNER, from: PHONE, text, buttonPayload, contactId: 'c1', instanceId: 'n1' })
+
   test('customer answers: another date, unclear words, a voice note, a late button', async () => {
-    const say = (text: string | null, buttonPayload?: string) => cod.handleCodInbound({ userId: OWNER, from: PHONE, text, buttonPayload })
     const o = order()
+    lastMessage(o)
     assert.equal(await say('Another date'), true)
     assert.equal(now(o).status, 'reschedule_requested')
-    assert.equal(await say('No problem, thank you'), false) // not a cancellation, not a date
+    lastMessage(null) // "which day?"
+    for (const t of ['No problem, thank you', 'How much is the delivery?']) assert.equal(await say(t), false, t) // not a cancellation, not a date
     assert.equal(now(o).status, 'reschedule_requested')
     assert.equal(await say('Friday after 5'), true)
     assert.deepEqual([now(o).status, now(o).rescheduled_to], ['rescheduled', 'Friday after 5'])
 
     const unclear = order({ order_number: '1002' })
+    lastMessage(unclear)
     assert.equal(await say('How much is the delivery?'), false)
     assert.deepEqual([now(unclear).status, now(unclear).reply_text], ['awaiting_reply', 'How much is the delivery?'])
     assert.equal(await say(null), false)
@@ -131,6 +141,57 @@ describe('cash-on-delivery confirmations', () => {
     await say('Confirm', `cod:${held.id}:confirm`)
     await say('Confirm', `cod:${cancelled.id}:confirm`)
     assert.deepEqual([now(held).status, now(cancelled).status], ['confirmed', 'no_answer'])
+    // closed: the team is told once, a second tap is only written down
+    await say('Confirm', `cod:${cancelled.id}:confirm`)
+    assert.deepEqual(tables.notifications.map(n => n.code), ['cod_late_answer'])
+    assert.equal(events(cancelled).filter(e => e === 'late_answer').length, 2)
+    // the same answer again is no news
+    await say('Confirm', `cod:${held.id}:confirm`)
+    assert.ok(!events(held).includes('late_answer'))
+  })
+
+  test('"2" or "ok" after another message of the chat does not decide the order', async () => {
+    const o = order()
+    lastMessage(o); lastMessage(null) // the bot showed its menu
+    for (const t of ['2', 'ok', 'لا', '1']) assert.equal(await say(t), false, t)
+    assert.equal(now(o).status, 'awaiting_reply')
+    assert.equal(await say('cancel the order'), true)
+    assert.equal(now(o).status, 'cancelled')
+
+    const held = order({ status: 'no_answer', status_reason: 'no_answer_flagged' })
+    lastMessage(held)
+    assert.equal(await say('yes'), true) // typed the next morning
+    assert.equal(now(held).status, 'confirmed')
+
+    // two open orders: the answer belongs to the one asked last
+    const first = order({ sent_at: hoursAgo(1) }), second = order({ sent_at: hoursAgo(3) })
+    lastMessage(second) // its reminder
+    await say('1')
+    assert.deepEqual([now(first).status, now(second).status], ['awaiting_reply', 'confirmed'])
+
+    // decided in the store in the meantime
+    const gone = order({ status: 'cancelled', status_reason: 'store_cancelled', sent_at: hoursAgo(0.5) })
+    lastMessage(gone)
+    assert.equal(await say('yes'), true)
+    assert.equal(now(gone).status, 'cancelled')
+    assert.deepEqual(tables.notifications.map(n => n.code), ['cod_late_answer'])
+  })
+
+  test('the outcome says what the customer and the store got; no note while nothing is decided', async () => {
+    const s = await settings()
+    const o = order({ source: 'woocommerce' }), outcome = cod.noOutcome()
+    await cod.applyOrderAction(client, { ...o }, 'confirm', { settings: s, actorType: 'user', notifyCustomer: true, outcome })
+    assert.deepEqual(outcome, { sent: false, code: 'no_number', store: 'failed' }) // no number, no store keys
+    assert.ok(events(o).includes('send_failed'))
+    // an order held in a connected store: that store has no status for it
+    const quiet = order({ status: 'no_answer', status_reason: 'no_answer_flagged' })
+    assert.equal(cod.storeOutcome(await cod.syncOrderToStore(client, { ...quiet }, s)), 'nothing')
+    assert.deepEqual(events(quiet), ['store_nothing'])
+    const note = (p: Row) => cod.noteFor({ ...order(), ...p }, null, s)
+    assert.equal(note({}), null)
+    assert.match(note({ payment_status: 'paid' })!, /payment/)
+    assert.match(note({ status: 'no_answer', status_reason: 'no_answer_flagged' })!, /no answer/)
+    assert.match(note({ status: 'rescheduled', rescheduled_to: 'Friday' })!, /Friday/)
   })
 
   test('the job never overrides an answer or a payment that came first', async () => {

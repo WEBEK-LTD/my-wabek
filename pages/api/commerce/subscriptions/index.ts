@@ -48,7 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     // A recurring order belongs to whoever has the customer.
     if (await recipientOutOfScope(access, { contactId, phone: v.values.customer_phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
-    if (!contactId && access.limited) contactId = await ensureContact(db, c.ownerId, v.values.customer_phone as string, v.values.customer_name as string | null, newContactFields(access))
+    if (!contactId && access.limited) contactId = await ensureContact(db, c.ownerId, v.values.customer_phone as string, v.values.customer_name as string | null, { ...newContactFields(access), source: 'manual' })
     const { data, error } = await db.from('commerce_subscriptions').insert({ ...v.values, user_id: c.ownerId, contact_id: contactId }).select('*').maybeSingle()
     if (error) throw error
     return res.status(201).json({ subscription: data })

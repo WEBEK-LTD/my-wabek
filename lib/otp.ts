@@ -87,7 +87,9 @@ async function takeAttempt(table: 'otp_codes' | 'otp_pending', id: string, curre
 
 /** A send failure the API can report to the caller (no internals leaked). */
 export class OtpSendError extends Error {
-  constructor(message: string, public code: 'no_instance' | 'template_failed' | 'outside_window' | 'send_failed' | 'internal') {
+  constructor(message: string, public code: 'no_instance' | 'template_failed' | 'outside_window' | 'send_failed' | 'internal',
+    /** For the account's own pages: the sender's error, and the templates that were tried. */
+    public detail: { error?: string; templates?: string[] } = {}) {
     super(message)
     this.name = 'OtpSendError'
   }
@@ -185,7 +187,7 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
   if (isWAWeb) {
     // OTP is a system message (bypassLimits) and is never stored in the inbox.
     const r = await smartSendWAWeb({ userId: instance.user_id || params.userId, instanceId: instance.id, to: params.phone, text: message, source: 'notification', bypassLimits: true, persist: false, logFailure: false /* the caller gets OtpSendError */ })
-    if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed')
+    if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed', { error: r.error })
   } else {
     // Cloud API — try template first, then text
     const { getSetting } = await import('./settings')
@@ -208,7 +210,7 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
         const errMsg = lastAttempt?.error || 'Unknown error'
         const triedNames = Array.from(new Set(result.attempts.map(a => a.templateName)))
         console.error('[otp] all template attempts failed:', JSON.stringify(result.attempts))
-        throw new OtpSendError(`Failed to send OTP. Tried templates: ${triedNames.join(', ')}. Last error: ${errMsg}. Go to Settings → Security & OTP and set "OTP Template Name" to an Approved Authentication template that exists in your Meta Business Manager.`, 'template_failed')
+        throw new OtpSendError(`Failed to send OTP. Tried templates: ${triedNames.join(', ')}. Last error: ${errMsg}. Go to Settings → Security & OTP and set "OTP Template Name" to an Approved Authentication template that exists in your Meta Business Manager.`, 'template_failed', { error: errMsg, templates: triedNames })
       }
     } else {
       // No OTP template configured — only safe to send if within the 24h window
@@ -218,7 +220,7 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
         throw new OtpSendError('No OTP Template Name configured (Settings → Security & OTP) and the recipient is outside the 24h messaging window. Configure an Authentication template (e.g. "digits") to send OTP codes reliably.', 'outside_window')
       }
       const r = await smartSend({ userId: (instance as any)?.user_id || (instance as any)?.userId || '', instanceId: (instance as any)?.id || '', phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: params.phone, text: message, source: 'notification', forceTemplate: false, bypassLimits: true, logFailure: false /* the caller gets OtpSendError */ })
-      if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed')
+      if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed', { error: r.error })
     }
   }
 }

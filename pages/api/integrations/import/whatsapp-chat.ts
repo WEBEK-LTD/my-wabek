@@ -60,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!contactId) {
       const limit = await checkPlanLimit(user.userId, 'contacts')
       if (!limit.allowed) return res.status(403).json({ error: 'Your plan’s contact limit is reached', code: 'contact_limit' })
-      const { data, error } = await db.from('contacts').insert({ user_id: user.userId, phone, name: name || null, tags: tag ? [tag] : [], variables: {}, ...newContactFields(access) }).select('id').single()
+      const { data, error } = await db.from('contacts').insert({ user_id: user.userId, phone, name: name || null, tags: tag ? [tag] : [], variables: {}, ...newContactFields(access), source: 'import' }).select('id').single()
       if (error) throw error
       contactId = data.id as string
       action = 'created'

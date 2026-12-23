@@ -66,7 +66,14 @@ test('while a date is awaited, only words that name the decision cancel', () => 
   for (const t of ['2', '٢', 'no', 'لا', 'hayır', '2 January']) assert.equal(parseCodReply(t, { explicit: true }), null, t)
 })
 
-test('namesDate: an answer to "which day?" that says more than ok or thanks', () => {
-  for (const t of ['Sunday', 'بكرة العصر', 'تمام الأحد', 'pazar günü', 'dimanche', '12/5', 'tomorrow please', 'اجلوه ليوم الخميس', 'أي يوم بعد الأحد']) assert.equal(namesDate(t), true, t)
-  for (const t of ['ok', 'شكرا', 'تمام', 'another day', 'يوم تاني', 'لا مشكلة', 'later', 'no', '👍', '']) assert.equal(namesDate(t), false, t)
+test('namesDate: a day or a date in the four languages', () => {
+  for (const t of ['Sunday', 'بكرة العصر', 'تمام الأحد', 'pazar günü', 'dimanche', '12/5', 'tomorrow please', 'اجلوه ليوم الخميس', 'أي يوم بعد الأحد', 'للخميس', 'السبت ان شاء الله', 'cumaya', 'yarın öğleden sonra',
+    '15', 'the 15th', 'يوم 15', '15 يناير', '5 may', '2026-12-30', '30.12', 'in 3 days', 'بعد ٣ أيام', 'بعد يومين', 'après-demain', 'semaine prochaine', 'haftaya', 'الأسبوع الجاي', 'Friday after 5', 'Sunday?', 'لا مشكلة، الأحد', 'اليوم']) assert.equal(namesDate(t), true, t)
+  for (const t of ['ok', 'شكرا', 'تمام', 'another day', 'يوم تاني', 'لا مشكلة', 'later', 'no', '👍', '',
+    'How much is delivery?', 'how much is delivery on Sunday', 'بكام التوصيل', 'where is my order', 'I want 2 more pieces', 'ما في أحد بالبيت', 'not on Friday', 'مش الجمعة', '12.50', 'call me', 'كلموني', 'mon adresse a changé', 'may I ask something', 'Sokak 12 daire 3', 'عايز اغير العنوان']) assert.equal(namesDate(t), false, t)
+})
+
+test('after other messages only words that name the decision count', () => {
+  for (const [t, a] of [['confirm', 'confirm'], ['تأكيد الطلب', 'confirm'], ['cancel the order', 'cancel'], ['إلغاء', 'cancel'], ['siparişi onayla', 'confirm'], ['another date', 'reschedule'], ['annuler', 'cancel']]) assert.equal(parseCodReply(t, { named: true }), a, t)
+  for (const t of ['1', '2', 'ok', 'yes', 'لا', 'no', 'تمام', 'نعم', 'مش عايز', 'later', 'بعدين', 'evet', 'oui', "I don't want it"]) assert.equal(parseCodReply(t, { named: true }), null, t)
 })

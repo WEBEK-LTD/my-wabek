@@ -85,8 +85,18 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const { isInvalid, controlProps } = useFieldControlProps(useTypedNumber(props))
   const hasStart = !!Icon || startAdornment !== undefined
   const hasEnd = endAdornment !== undefined
-  const { outer, inner } = splitClasses(className)
   const alone = !hasStart && !hasEnd
+  const { outer, inner } = splitClasses(alone ? cn(className, wrapperClassName) : className)
+  // Icon and adornments stand on the sides of the control's own direction: "+20" stays left of a phone number in Arabic too.
+  const sides = props.dir === 'ltr' ? ['left-0 pl-3.5', 'right-0 pr-3'] : props.dir === 'rtl' ? ['right-0 pr-3.5', 'left-0 pl-3'] : ['start-0 ps-3.5', 'end-0 pe-3']
+  const sideDir = props.dir === 'ltr' || props.dir === 'rtl' ? props.dir : undefined
+  // A long prefix ("/portal/") needs more room than the usual one.
+  const startRef = useRef<HTMLSpanElement>(null)
+  const [room, setRoom] = useState(0)
+  useEffect(() => {
+    const w = startAdornment !== undefined && startRef.current ? startRef.current.offsetWidth + 8 : 0
+    setRoom(w > 40 ? w : 0)
+  }, [startAdornment, Icon])
   const input = (
     <input
       ref={ref}
@@ -101,19 +111,20 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         alone && outer,
       )}
       {...controlProps}
+      style={room ? { ...props.style, paddingInlineStart: room } : props.style}
     />
   )
   if (alone) return input
   return (
     <div className={cn('relative', outer, wrapperClassName)}>
       {hasStart && (
-        <span className="pointer-events-none absolute inset-y-0 start-0 flex items-center gap-1.5 ps-3.5 text-muted">
+        <span ref={startRef} dir={sideDir} className={cn('pointer-events-none absolute inset-y-0 flex items-center gap-1.5 text-muted', sides[0])}>
           {Icon && <Icon className="h-[18px] w-[18px]" aria-hidden="true" />}
           {startAdornment !== undefined && <span className="text-sm">{startAdornment}</span>}
         </span>
       )}
       {input}
-      {hasEnd && <span className="absolute inset-y-0 end-0 flex items-center pe-3 text-sm text-muted">{endAdornment}</span>}
+      {hasEnd && <span className={cn('absolute inset-y-0 flex items-center text-sm text-muted', sides[1])}>{endAdornment}</span>}
     </div>
   )
 })

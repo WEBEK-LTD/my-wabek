@@ -16,6 +16,7 @@ import { OAUTH_SPECS } from './providers'
 import { retryWithNewToken } from './providers/_oauth'
 import { newContact } from '../outgoing-webhooks'
 import { insertCodedNotification } from '../notification-codes'
+import type { ContactSource } from '../crm/core'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Db = ReturnType<typeof supabaseAdmin>
@@ -306,7 +307,7 @@ export async function upsertRecord(db: Db, row: ConnectionRow, kind: 'order' | '
  * plan's contact limit for new contacts; existing ones get name/email/tags
  * filled in (never overwritten with blanks).
  */
-export async function upsertContactFromCustomer(db: Db, userId: string, c: { phone: string; name?: string; email?: string; tags?: string[] }, opts: { tag?: string; checkLimit?: () => Promise<boolean>; bulk?: boolean } = {}): Promise<string | null> {
+export async function upsertContactFromCustomer(db: Db, userId: string, c: { phone: string; name?: string; email?: string; tags?: string[] }, opts: { tag?: string; checkLimit?: () => Promise<boolean>; bulk?: boolean; source?: ContactSource; sourceDetail?: Record<string, string> } = {}): Promise<string | null> {
   const phone = String(c.phone || '').replace(/\D/g, '')
   if (phone.length < 8) return null
   const { data: existing } = await db.from('contacts').select('id, name, email, tags').eq('user_id', userId).eq('phone', phone).maybeSingle()
@@ -322,6 +323,7 @@ export async function upsertContactFromCustomer(db: Db, userId: string, c: { pho
   if (opts.checkLimit && !(await opts.checkLimit())) return null
   const { data, error } = await db.from('contacts').insert({
     user_id: userId, phone, name: c.name?.slice(0, 200) || null, email: c.email?.slice(0, 200) || null, tags,
+    ...(opts.source ? { source: opts.source, source_detail: opts.sourceDetail || null } : {}),
   }).select('id').single()
   if (error) {
     if (error.code === '23505') {
