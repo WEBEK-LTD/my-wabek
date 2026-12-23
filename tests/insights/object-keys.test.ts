@@ -14,7 +14,7 @@ let fake: FakeDb
 let db: ReturnType<typeof createClient<any>> // eslint-disable-line @typescript-eslint/no-explicit-any
 
 before(async () => {
-  fake = await startFakeDb(tables, { unique: { crm_object_types: ['user_id', 'key'] } })
+  fake = await startFakeDb(tables, { unique: { crm_object_types: ['user_id', 'key'] }, rpc: { crm_retitle_records: () => 0 } })
   db = createClient(fake.url, 'service-role-test', { auth: { persistSession: false } })
 })
 beforeEach(() => { tables.crm_object_types.length = 0; tables.crm_object_records.length = 0 })
