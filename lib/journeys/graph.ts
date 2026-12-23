@@ -62,7 +62,21 @@ export function sanitizeGraph(raw: unknown): JGraph | null {
     const h = o.sourceHandle === null || o.sourceHandle === undefined ? null : String(o.sourceHandle).slice(0, 20)
     edges.push({ id, source, target, sourceHandle: h })
   }
-  return { nodes, edges }
+  return dropGoneOutputs({ nodes, edges })
+}
+
+/**
+ * Without the connections of outputs that a setting took away (a removed A/B variant, a goal that
+ * now ends the journey): the canvas cannot draw them, so nobody could delete them.
+ */
+export function dropGoneOutputs(g: JGraph): JGraph {
+  const gone = new Set<string>()
+  for (const nd of g.nodes) {
+    if (nd.type !== 'cond.ab_split' && nd.type !== 'goal') continue
+    const outs = getNodeType(nd.type)?.outputs(nd.config) || []
+    for (const e of g.edges) if (e.source === nd.id && !outs.includes(edgeHandle(e))) gone.add(e.id)
+  }
+  return gone.size ? { ...g, edges: g.edges.filter(e => !gone.has(e.id)) } : g
 }
 
 /** Handle of an edge, with the single-output default. */
@@ -86,6 +100,30 @@ export function reachable(g: JGraph, start: string): Set<string> {
     for (const e of g.edges) if (e.source === id && !seen.has(e.target)) { seen.add(e.target); stack.push(e.target) }
   }
   return seen
+}
+
+/**
+ * Steps a contact can reach without having written: the start steps are not messages of the
+ * customer, so an official number may only send these steps as an approved template.
+ */
+export function beforeAnyReply(g: JGraph): Set<string> {
+  const start = triggerNode(g)
+  if (!start) return new Set()
+  const waitsForReply = new Set(g.nodes.filter(n => n.type === 'wait.event' && (n.config.event || 'reply') === 'reply').map(n => n.id))
+  return reachable({ nodes: g.nodes, edges: g.edges.filter(e => !(waitsForReply.has(e.source) && edgeHandle(e) === 'event')) }, start.id)
+}
+
+/** What validateGraph needs to know about the account. Left out: that check is not made. */
+export interface GraphFacts {
+  availableAdapters?: ReadonlySet<string>
+  /** false: "WhatsApp template" steps cannot go out from the account's numbers. */
+  templates?: boolean
+  /** true: messages go out from a WhatsApp Cloud API number (24-hour window). */
+  official?: boolean
+  /** Stage → its pipeline. */
+  stages?: ReadonlyMap<string, string>
+  /** Sequences and automation flows that are switched off. */
+  paused?: ReadonlySet<string>
 }
 
 /** A cycle that never passes a wait node would run forever without pausing. */
@@ -115,9 +153,11 @@ function hasLoopWithoutWait(g: JGraph): string | null {
  *           bad_handle, duplicate_output, loop_without_wait, trigger_has_input, empty
  *   warnings: unreachable, open_output (a branch output with no next step ends the journey there),
  *             adapter (node implemented by another area, skipped until it is connected),
- *             template_needs_official (WhatsApp template on a QR number, `templates: false`: the step will fail)
+ *             template_needs_official (WhatsApp template on a QR number, `templates: false`: the step will fail),
+ *             outside_window (`official`: a free-form message to somebody who has not written yet),
+ *             paused_target (the sequence or automation flow is switched off: the step does nothing)
  */
-export function validateGraph(g: JGraph, opts: { availableAdapters?: ReadonlySet<string>; templates?: boolean } = {}): GraphCheck {
+export function validateGraph(g: JGraph, opts: GraphFacts = {}): GraphCheck {
   const errors: GraphIssue[] = []
   const warnings: GraphIssue[] = []
   if (!g.nodes.length) return { errors: [{ code: 'empty' }], warnings }
@@ -125,12 +165,19 @@ export function validateGraph(g: JGraph, opts: { availableAdapters?: ReadonlySet
   if (!triggers.length) errors.push({ code: 'no_trigger' })
   if (triggers.length > 1) triggers.slice(1).forEach(t => errors.push({ code: 'many_triggers', nodeId: t.id }))
 
+  const cold = opts.official ? beforeAnyReply(g) : null
   for (const nd of g.nodes) {
     const def = getNodeType(nd.type)
     if (!def) { errors.push({ code: 'unknown_type', nodeId: nd.id }); continue }
     for (const c of def.validate(nd.config)) errors.push({ code: c, nodeId: nd.id })
     if (def.adapter && opts.availableAdapters && !opts.availableAdapters.has(def.adapter)) warnings.push({ code: 'adapter', nodeId: nd.id })
     if (nd.type === 'act.wa_template' && opts.templates === false) warnings.push({ code: 'template_needs_official', nodeId: nd.id })
+    if (cold?.has(nd.id) && (nd.type === 'act.wa_text' || nd.type === 'act.wa_products')) warnings.push({ code: 'outside_window', nodeId: nd.id })
+    if (opts.paused?.has(String((nd.type === 'act.sequence' ? nd.config.sequence_id : nd.type === 'act.run_flow' && nd.config.flow_id) || ''))) warnings.push({ code: 'paused_target', nodeId: nd.id })
+    if (opts.stages && (nd.type === 'trigger.deal_stage' || nd.type === 'act.create_deal') && nd.config.stage_id) {
+      const home = opts.stages.get(String(nd.config.stage_id))
+      if (!home || (nd.config.pipeline_id && nd.config.pipeline_id !== home)) errors.push({ code: 'stage_other_pipeline', nodeId: nd.id })
+    }
     const outs = def.outputs(nd.config)
     const used = new Set<string>()
     for (const e of g.edges.filter(x => x.source === nd.id)) {

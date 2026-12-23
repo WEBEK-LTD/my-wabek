@@ -77,7 +77,7 @@ const CORE: NodeTypeDef[] = [
     defaults: () => ({ segment_id: '', include_existing: false }),
     validate: c => req(UUIDISH.test(s(c.segment_id)), 'segment_required') },
   { type: 'trigger.form_submitted', kind: 'trigger', group: 'triggers', outputs: NEXT,
-    defaults: () => ({ page_id: '' }), // '' = any form / landing page
+    defaults: () => ({ page_id: '', form_id: '' }), // a landing page or a lead form; both empty = any
     validate: () => [] },
   { type: 'trigger.deal_stage', kind: 'trigger', group: 'triggers', outputs: NEXT,
     defaults: () => ({ pipeline_id: '', stage_id: '' }),
@@ -211,6 +211,12 @@ export function abVariants(c: NodeConfig): Array<{ key: string; weight: number }
     if (/^[a-z]$/.test(key) && !out.some(o => o.key === key)) out.push({ key, weight })
   }
   return out
+}
+
+/** The variants plus one more, under the first free letter (null: four is the most). */
+export function addVariant(vs: Array<{ key: string; weight: number }>): Array<{ key: string; weight: number }> | null {
+  const key = ['a', 'b', 'c', 'd'].find(k => !vs.some(v => v.key === k))
+  return key && vs.length < 4 ? [...vs, { key, weight: 0 }] : null
 }
 
 const REGISTRY = new Map<string, NodeTypeDef>(CORE.map(d => [d.type, d]))

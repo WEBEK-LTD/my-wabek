@@ -1,11 +1,11 @@
 // CRM journeys — data access shared by the dashboard API and the public API v1.
-import { graphSummary, sanitizeGraph, triggerNode, validateGraph } from './graph'
+import { graphSummary, sanitizeGraph, triggerNode, validateGraph, type GraphFacts } from './graph'
 import { availableAdapters } from './adapters'
-import { templatesWork } from './effects'
+import { sendingNumber } from './effects'
 import { startState } from './entry'
 import type { JourneyRow } from './runtime'
 import { underLimit, type JourneyAccess } from './plan'
-import { check, HttpError, normalizeJourneySettings, str, type DB } from './server'
+import { check, HttpError, isUuid, normalizeJourneySettings, str, type DB } from './server'
 import { templateGraph, JOURNEY_TEMPLATES, type JourneyTemplate } from './templates'
 import type { JGraph } from './types'
 
@@ -26,7 +26,7 @@ export async function createJourney(db: DB, userId: string, actorId: string, bod
   const name = str(body.name, 120)
   if (!name) throw new HttpError(400, 'invalid_fields', 'Name is required', { fields: ['name'] })
   const template = (JOURNEY_TEMPLATES as readonly string[]).includes(String(body.template)) ? (body.template as JourneyTemplate) : null
-  const graph = template ? templateGraph(template, lang) : templateGraph('blank', lang)
+  const graph = template ? templateGraph(template, lang, { official: (await sendingNumber(db, userId)).official }) : templateGraph('blank', lang)
   const row = check(await db.from('journeys').insert({
     user_id: userId, name, description: str(body.description, 1000) || null, template, draft_graph: graph, created_by: actorId,
     settings: normalizeJourneySettings({}),
@@ -38,6 +38,24 @@ export async function getJourney(db: DB, userId: string, id: string) {
   const j = check(await db.from('journeys').select('*').eq('id', id).eq('user_id', userId).maybeSingle()) as Record<string, unknown> | null
   if (!j) throw new HttpError(404, 'not_found', 'Journey not found')
   return j
+}
+
+/** The account's side of the publish check (lib/journeys/graph validateGraph). */
+export async function graphFacts(db: DB, userId: string, graph: JGraph): Promise<GraphFacts & { official: boolean; templates: boolean }> {
+  const ids = (type: string, key: string) => Array.from(new Set(graph.nodes.filter(n => n.type === type).map(n => n.config[key]).filter(isUuid))) as string[]
+  const stageIds = [...ids('trigger.deal_stage', 'stage_id'), ...ids('act.create_deal', 'stage_id')]
+  const off = async (table: string, list: string[]) => (list.length
+    ? (check(await db.from(table).select('id').eq('user_id', userId).eq('is_active', false).in('id', list)) as Array<{ id: string }>).map(r => r.id) : [])
+  const [sending, stages, sequences, flows] = await Promise.all([
+    sendingNumber(db, userId),
+    stageIds.length ? db.from('crm_stages').select('id, pipeline_id').eq('user_id', userId).in('id', stageIds).then(check) as Promise<Array<{ id: string; pipeline_id: string }>> : [],
+    off('crm_sequences', ids('act.sequence', 'sequence_id')),
+    off('automation_flows', ids('act.run_flow', 'flow_id')),
+  ])
+  return {
+    ...sending, availableAdapters: availableAdapters(), paused: new Set([...sequences, ...flows]),
+    stages: new Map(stages.map(s => [s.id, s.pipeline_id])),
+  }
 }
 
 export async function saveDraft(db: DB, userId: string, id: string, body: Record<string, unknown>) {
@@ -71,7 +89,7 @@ export async function publishJourney(db: DB, userId: string, actorId: string, id
   if (j.status === 'archived') throw new HttpError(409, 'archived', 'This journey is archived')
   const graph = sanitizeGraph(j.draft_graph)
   if (!graph) throw new HttpError(400, 'invalid_graph', 'The journey could not be read')
-  const v = validateGraph(graph, { availableAdapters: availableAdapters(), templates: await templatesWork(db, userId) })
+  const v = validateGraph(graph, await graphFacts(db, userId, graph))
   if (v.errors.length) throw new HttpError(422, 'graph_errors', 'Fix the highlighted steps before publishing', { errors: v.errors })
   await assertJourneyRoom(db, userId, access, id)
   const trig = triggerNode(graph)!

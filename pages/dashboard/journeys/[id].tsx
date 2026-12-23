@@ -1,4 +1,5 @@
 // CRM → Journeys → builder (#114).
+import { useMemo } from 'react'
 import { useRouter } from 'next/router'
 import { useQuery } from 'react-query'
 import axios from 'axios'
@@ -19,6 +20,8 @@ export default function JourneyBuilderPage() {
   const canEdit = usePermissions().can('journeys', 'edit')
   const q = useQuery<JourneyResponse>(['journey', id], () => axios.get(`/api/journeys/${id}`).then(r => r.data), { enabled: !!id, retry: false, refetchOnWindowFocus: false })
   const opts = useQuery<Options>('journey-options', () => axios.get('/api/journeys/options').then(r => r.data), { retry: false, staleTime: 60_000 })
+  const adapters = q.data?.adapters
+  const options = useMemo<Options>(() => ({ ...EMPTY_OPTIONS, ...(opts.data || {}), adapters: adapters || [] }), [opts.data, adapters])
   return (
     <DashboardLayout title={q.data?.journey.name || t('page_title')} hideSubnav>
       {q.isLoading || !id ? (
@@ -26,7 +29,7 @@ export default function JourneyBuilderPage() {
       ) : q.isError || !q.data ? <GateFor error={q.error} feature="journeys" onRetry={() => q.refetch()} /> : (
         <ReactFlowProvider>
           <JourneyBuilder key={q.data.journey.id}
-            journey={q.data.journey} versions={q.data.versions} options={{ ...EMPTY_OPTIONS, ...(opts.data || {}), adapters: q.data.adapters }} templates={q.data.templates} canEdit={canEdit} />
+            data={q.data} options={options} canEdit={canEdit} />
         </ReactFlowProvider>
       )}
     </DashboardLayout>

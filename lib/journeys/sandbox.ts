@@ -26,7 +26,7 @@ import { advance, compareField, eventMatchesKey, fieldValue, newEnrolmentState, 
 import { capDecision } from './caps'
 import { getNodeType } from './registry'
 import type { ContactSnap, JGraph } from './types'
-import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, MAX_SCRIPT_STEPS, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimOptions, type SimResult, type SimStep } from './sandbox-types'
+import { ASSERTION_TYPES, DEFAULT_SIM_CONTACT, MAX_MESSAGES_CHECK, MAX_SCRIPT_STEPS, type Assertion, type ScriptStep, type SimContact, type SimMessage, type SimOptions, type SimResult, type SimStep } from './sandbox-types'
 
 export * from './sandbox-types'
 
@@ -45,6 +45,15 @@ export function sanitizeSimContact(raw: unknown): SimContact {
     lead_score: Math.max(0, Math.min(100, Math.round(Number(r.lead_score) || 0))),
     fields, segments: Array.isArray(r.segments) ? r.segments.map(x => s(x, 40)).filter(Boolean).slice(0, 50) : [],
     opted_out: r.opted_out === true,
+  }
+}
+
+/** The part of a saved test that decides how it runs: with the account's sending rules or not, and from which moment. */
+export function sanitizeRunSettings(b: Record<string, unknown>): { use_rules?: boolean; start_at?: string } {
+  const at = Number(b.start_at)
+  return {
+    ...(typeof b.use_rules === 'boolean' ? { use_rules: b.use_rules } : {}),
+    ...(at > 0 && at < 4e12 ? { start_at: new Date(at).toISOString() } : {}),
   }
 }
 
@@ -71,6 +80,9 @@ const fromSnap = (s: ContactSnap, base: SimContact): SimContact => ({
   ...base, name: s.name || '', email: s.email || '', tags: [...s.tags], lifecycle_stage: s.lifecycle_stage || 'lead',
   fields: Object.fromEntries(Object.entries(s.variables || {}).map(([k, v]) => [k, String(v ?? '')])),
 })
+
+/** Gives every message that came in since the last step the number of this one. */
+const stamp = (transcript: SimMessage[], step: number) => { for (let i = transcript.length - 1; i >= 0 && transcript[i].step === undefined; i--) transcript[i].step = step }
 
 // ── Journeys ─────────────────────────────────────────────────────────────────
 
@@ -155,6 +167,7 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
       if (t.kind === 'deferred') transcript.push({ dir: 'system', code: 'deferred', at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
       if (t.kind === 'skipped' || t.kind === 'failed') transcript.push({ dir: 'system', code: t.kind, at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
     }
+    stamp(transcript, index)
     steps.push({ index, at: clock, input, messages: pending, trace, status: state.status, node: state.node, waitUntil: state.waitUntil, vars: clone(state.vars), contact: fromSnap(contact, contactIn) })
     pending = []
   }
@@ -255,6 +268,7 @@ export function simulateAutomation(flow: AutomationFlowLike, contactIn: SimConta
 
   // Opt-in flows run when the contact subscribes: the sandbox starts there.
   const first = flow.trigger_type === 'opt_in' ? run('opt_in', '') : { messages: [], trace: [] }
+  stamp(transcript, 0)
   steps.push({ index: 0, at: clock, input: { kind: 'start' }, messages: first.messages, trace: first.trace, status, node: null, waitUntil: null, vars: {}, contact: clone(contact) })
   for (let i = 0; i < script.length && i < MAX_SCRIPT_STEPS; i++) {
     const step = script[i]
@@ -265,6 +279,7 @@ export function simulateAutomation(flow: AutomationFlowLike, contactIn: SimConta
     } else if (step.kind === 'wait') clock += step.minutes * 60_000
     else if (step.kind === 'event' && step.event === 'tag_added' && step.tag && !contact.tags.includes(step.tag)) contact.tags.push(step.tag)
     clock += 1000
+    stamp(transcript, i + 1)
     steps.push({ index: i + 1, at: clock, input: step, messages: out.messages, trace: out.trace, status, node: null, waitUntil: null, vars: {}, contact: clone(contact) })
   }
   return { steps, transcript, status, reached: Array.from(reached), contact, vars: {} }
@@ -382,6 +397,7 @@ export function simulateChatbot(flow: ChatbotFlowLike, contactIn: SimContact, sc
     exec(start, { steps: 0, visited: new Set<string>() })
   }
 
+  stamp(transcript, 0)
   steps.push({ index: 0, at: clock, input: { kind: 'start' }, messages: [], trace: [], status, node: null, waitUntil: null, vars: {}, contact: clone(contact) })
   for (let i = 0; i < script.length && i < MAX_SCRIPT_STEPS; i++) {
     const step = script[i]
@@ -390,6 +406,7 @@ export function simulateChatbot(flow: ChatbotFlowLike, contactIn: SimContact, sc
     else if (step.kind === 'wait') clock += step.minutes * 60_000
     clock += 1000
     const s = session as { node: string; vars: Record<string, unknown> } | null
+    stamp(transcript, i + 1)
     steps.push({ index: i + 1, at: clock, input: step, messages, trace, status, node: s?.node || null, waitUntil: null, vars: s ? clone(s.vars) : {}, contact: clone(contact) })
   }
   const last = session as { node: string; vars: Record<string, unknown> } | null
@@ -405,7 +422,7 @@ export function sanitizeAssertions(raw: unknown): Assertion[] | null {
     const o = (x || {}) as Record<string, unknown>
     const t = String(o.type)
     if (!(ASSERTION_TYPES as readonly string[]).includes(t)) return null
-    if (t === 'messages_at_least' || t === 'messages_at_most') { const n = Math.round(Number(o.value)); if (!(n >= 0 && n <= 500)) return null; out.push({ type: t, value: n }) }
+    if (t === 'messages_at_least' || t === 'messages_at_most') { const n = Math.round(Number(o.value)); if (!(n >= 0 && n <= MAX_MESSAGES_CHECK)) return null; out.push({ type: t, value: n }) }
     else if (t === 'field_equals') out.push({ type: t, key: String(o.key || '').slice(0, 64), value: String(o.value ?? '').slice(0, 500) })
     else out.push({ type: t, value: String(o.value ?? '').slice(0, 500) } as Assertion)
   }

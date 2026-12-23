@@ -283,7 +283,8 @@ export async function fireJourneyEvent(userId: string, event: JourneyEvent, who:
     for (const j of starts) {
       const cfg = j.trigger_config || {}
       if (event.type === 'api_event' && String(cfg.event || '').toLowerCase() !== String(event.name || '').toLowerCase()) continue
-      if (event.type === 'form_submitted' && cfg.page_id && cfg.page_id !== (event.data || {}).page_id) continue
+      // One landing page, one lead form, or any of them.
+      if (event.type === 'form_submitted' && ['page_id', 'form_id'].some(k => cfg[k] && cfg[k] !== (event.data || {})[k])) continue
       try {
         const r = await enrolContact(db, j, contact, { source: event.type, vars: { ...(event.data || {}), ...(event.name ? { event: event.name } : {}) }, until })
         if (r.ok) out.enrolled++

@@ -51,7 +51,7 @@ export function Tabs({ tabs, value, onChange, variant = 'underline', size = 'md'
   const [hasPanel, setHasPanel] = useState(false)
   useEffect(() => { setHasPanel(!!document.getElementById(`${idPrefix}-panel-${value}`)) })
 
-  const scrolls = variant === 'underline'
+  const scrolls = variant !== 'pills'
   const [more, setMore] = useState({ start: false, end: false })
   useEffect(() => {
     const list = listRef.current
@@ -120,7 +120,7 @@ export function Tabs({ tabs, value, onChange, variant = 'underline', size = 'md'
   const wrap = {
     underline: 'flex gap-1 overflow-x-auto scrollbar-none border-b border-line',
     pills: 'flex flex-wrap gap-1.5',
-    segmented: 'inline-flex gap-1 rounded-[14px] border border-line bg-surface-2 p-1',
+    segmented: 'inline-flex max-w-full shrink-0 gap-1 overflow-x-auto scrollbar-none rounded-[14px] border border-line bg-surface-2 p-1',
   }[variant]
 
   const item = (active: boolean, disabled?: boolean) => cn(

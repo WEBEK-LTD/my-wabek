@@ -1,9 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireJourneys, sendError, check, isUuid } from '@/lib/journeys/server'
-import { getJourney, saveDraft } from '@/lib/journeys/store'
+import { getJourney, graphFacts, saveDraft } from '@/lib/journeys/store'
 import { validateGraph, sanitizeGraph } from '@/lib/journeys/graph'
 import { availableAdapters } from '@/lib/journeys/adapters'
-import { templatesWork } from '@/lib/journeys/effects'
 
 /**
  * GET    /api/journeys/:id   journey + draft + versions + draft validation
@@ -19,12 +18,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === 'GET' || req.method === 'PUT') {
       const j = req.method === 'PUT' ? await saveDraft(ctx.db, ctx.userId, id, (req.body || {}) as Record<string, unknown>) : await getJourney(ctx.db, ctx.userId, id)
-      const [versions, templates] = await Promise.all([
-        ctx.db.from('journey_versions').select('version, note, published_at, published_by, trigger_type').eq('journey_id', id).order('version', { ascending: false }).limit(50).then(check),
-        templatesWork(ctx.db, ctx.userId),
-      ])
       const graph = sanitizeGraph(j.draft_graph) || { nodes: [], edges: [] }
-      return res.status(200).json({ journey: j, versions, check: validateGraph(graph, { availableAdapters: availableAdapters(), templates }), adapters: Array.from(availableAdapters()), templates })
+      const [versions, facts, inside] = await Promise.all([
+        ctx.db.from('journey_versions').select('version, note, published_at, published_by, trigger_type').eq('journey_id', id).order('version', { ascending: false }).limit(50).then(check),
+        graphFacts(ctx.db, ctx.userId, graph),
+        ctx.db.from('journey_enrolments').select('id', { count: 'exact', head: true }).eq('journey_id', id).in('status', ['active', 'waiting']),
+      ])
+      return res.status(200).json({
+        journey: { ...j, draft_graph: graph }, versions, check: validateGraph(graph, facts), adapters: Array.from(availableAdapters()),
+        templates: facts.templates, official: facts.official, sandbox: ctx.access.sandbox, active_count: inside.count || 0,
+      })
     }
     if (req.method === 'DELETE') {
       const j = await getJourney(ctx.db, ctx.userId, id)

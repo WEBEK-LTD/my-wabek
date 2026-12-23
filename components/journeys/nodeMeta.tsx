@@ -54,6 +54,8 @@ export interface PickLists {
   products?: Array<{ id: string; name: string }>
   flows?: Array<{ id: string; name: string }>
   landing_pages?: Array<{ id: string; title: string }>
+  lead_forms?: Array<{ id: string; name: string }>
+  sequences?: Array<{ id: string; name: string }>
 }
 
 /** One-line description of what a configured node does (shown on the canvas card). */
@@ -64,7 +66,7 @@ export function nodeSummary(n: JNode, t: (k: NodeKey, v?: Record<string, string 
   const find = <T extends { id: string },>(list: T[] | undefined, id: unknown) => list?.find(x => x.id === id)
   switch (n.type) {
     case 'trigger.segment_entered': case 'cond.segment': return find(lists.segments, c.segment_id)?.name || t('sum_empty')
-    case 'trigger.form_submitted': return c.page_id ? find(lists.landing_pages, c.page_id)?.title || t('sum_empty') : t('f_any_page')
+    case 'trigger.form_submitted': return c.form_id ? find(lists.lead_forms, c.form_id)?.name || t('sum_empty') : c.page_id ? find(lists.landing_pages, c.page_id)?.title || t('sum_empty') : t('f_any_page')
     case 'trigger.deal_stage': {
       for (const p of lists.pipelines || []) { const st = p.stages.find(x => x.id === c.stage_id); if (st) return `${p.name} · ${st.name}` }
       return t('sum_empty')
@@ -96,7 +98,7 @@ export function nodeSummary(n: JNode, t: (k: NodeKey, v?: Record<string, string 
     case 'act.set_lifecycle': return t(`lc_${String(c.stage)}` as NodeKey)
     case 'act.handoff': return t(c.to === 'ai' ? 'to_ai' : 'to_human')
     case 'act.webhook': { const u = s(c.url); try { return u ? new URL(u).host : t('sum_empty') } catch { return u || t('sum_empty') } }
-    case 'act.sequence': return s(c.sequence_id) || t('sum_empty')
+    case 'act.sequence': return find(lists.sequences, c.sequence_id)?.name || t('sum_empty')
     case 'act.run_flow': return find(lists.flows, c.flow_id)?.name || t('sum_empty')
     case 'goal': return t(`goal_${String(c.goal || 'order_paid')}` as NodeKey) + (s(c.value) ? ` · ${s(c.value)}` : '')
     default: return ''

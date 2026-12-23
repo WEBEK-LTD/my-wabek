@@ -16,6 +16,7 @@ import { JourneySettingsModal } from '@/components/journeys/builder/JourneySetti
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/journeys/builder'
 import common from '@/locales/dashboard/journeys/common'
+import { ArchiveDialog } from '@/components/journeys/ArchiveDialog'
 
 interface Row {
   id: string; name: string; description: string | null; status: 'draft' | 'active' | 'paused' | 'archived'; published_version: number; trigger_type: string | null
@@ -42,6 +43,10 @@ export default function JourneysPage() {
   const q = useQuery<{ journeys: Row[]; access: { maxJourneys: number } }>('journeys', () => axios.get('/api/journeys').then(r => r.data), { retry: false })
   const create = useMutation(() => axios.post('/api/journeys', { name: name.trim() || t(`tpl_${tpl}` as 'tpl_welcome'), template: tpl === 'blank' ? undefined : tpl, lang }).then(r => r.data as { id: string }), {
     onSuccess: d => { qc.invalidateQueries('journeys'); router.push(`/dashboard/journeys/${d.id}`) },
+    onError: (e: unknown) => { toast.error(errText(e)) },
+  })
+  const pause = useMutation((r: Row) => axios.post(`/api/journeys/${r.id}/status`, { status: 'paused' }), {
+    onSuccess: () => { qc.invalidateQueries('journeys'); setToDelete(null); toast.success(t('status_done_paused')) },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
   const remove = useMutation((r: Row) => (r.enrolled_total > 0 ? axios.post(`/api/journeys/${r.id}/status`, { status: 'archived' }) : axios.delete(`/api/journeys/${r.id}`)), {
@@ -145,10 +150,12 @@ export default function JourneysPage() {
         </div>
       </Modal>
       <JourneySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} journeyId="" settings={{}} canEdit={canEdit} accountOnly />
-      <ConfirmDialog open={!!toDelete} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) remove.mutate(toDelete) }} loading={remove.isLoading} destructive
-        title={toDelete && toDelete.enrolled_total > 0 ? t('archive_title') : t('delete_title')}
-        description={toDelete && toDelete.enrolled_total > 0 ? t('archive_desc') : t('delete_desc')}
-        confirmLabel={toDelete && toDelete.enrolled_total > 0 ? t('archive') : tc('delete')} cancelLabel={tc('cancel')} />
+      <ArchiveDialog open={!!toDelete && toDelete.enrolled_total > 0} onClose={() => setToDelete(null)} inside={toDelete?.active_count || 0} loading={remove.isLoading || pause.isLoading}
+        onArchive={() => { if (toDelete) remove.mutate(toDelete) }} onPause={toDelete?.status === 'active' ? () => pause.mutate(toDelete) : undefined} />
+      <ConfirmDialog open={!!toDelete && !(toDelete.enrolled_total > 0)} onClose={() => setToDelete(null)} onConfirm={() => { if (toDelete) remove.mutate(toDelete) }} loading={remove.isLoading} destructive
+        title={t('delete_title')}
+        description={t('delete_desc')}
+        confirmLabel={tc('delete')} cancelLabel={tc('cancel')} />
     </DashboardLayout>
   )
 }

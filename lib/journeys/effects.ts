@@ -36,11 +36,16 @@ export async function pickInstance(db: DB, userId: string, preferredId?: string 
   return (preferredId && rows.find(r => r.id === preferredId)) || rows.find(r => r.is_default) || rows[0] || null
 }
 
-/** Can "WhatsApp template" steps go out: from an official number, or as text from a QR number next to one? */
-export async function templatesWork(db: DB, userId: string): Promise<boolean> {
+/**
+ * How journey messages go out. `official`: from a WhatsApp Cloud API number. `templates`: "WhatsApp template"
+ * steps can go out, from an official number or as text from a QR number next to one.
+ */
+export async function sendingNumber(db: DB, userId: string): Promise<{ official: boolean; templates: boolean }> {
   const inst = await pickInstance(db, userId, (await loadAccountSettings(db, userId)).instance_id)
-  return !inst || resolveProvider(inst) === 'cloud_api' || (await officialNumbers(db, userId)).length > 0
+  const official = !!inst && resolveProvider(inst) === 'cloud_api'
+  return { official, templates: !inst || official || (await officialNumbers(db, userId)).length > 0 }
 }
+export const templatesWork = async (db: DB, userId: string): Promise<boolean> => (await sendingNumber(db, userId)).templates
 
 /** What happened to the contact while in the journey (journey_enrolments.events, migration 433): wait key → last time (ms), text, data. */
 export type EventNotes = Record<string, { at: number; text?: string; data?: Record<string, unknown> }>

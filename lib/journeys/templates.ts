@@ -1,5 +1,6 @@
 // Starter journeys (pure). Each template is a ready graph with message copy in
 // the account's language; the owner edits everything before publishing.
+import { beforeAnyReply } from './graph'
 import { getNodeType } from './registry'
 import type { JGraph, JNode } from './types'
 
@@ -78,6 +79,14 @@ const COPY: Record<Lang, Record<string, string>> = {
   },
 }
 
+/** What a message is for: the name of the template step that takes its place (`official`). */
+const PURPOSE: Record<Lang, Record<string, string>> = {
+  en: { welcome1: 'Welcome and consent', welcome_nudge: 'Follow-up without a reply', lead1: 'Thanks for your interest', lead2: 'Reminder about the offer', pp1: 'Thanks for the order', pp2: 'Ask for a rating (1–5)', bd1: 'Birthday offer', wb1: 'Win-back offer', wb2: 'Last reminder' },
+  ar: { welcome1: 'الترحيب والموافقة', welcome_nudge: 'متابعة من لم يرد', lead1: 'الشكر على الاهتمام', lead2: 'تذكير بالعرض', pp1: 'الشكر على الطلب', pp2: 'طلب تقييم من 1 إلى 5', bd1: 'عرض عيد الميلاد', wb1: 'عرض العودة', wb2: 'التذكير الأخير' },
+  fr: { welcome1: 'Bienvenue et accord', welcome_nudge: 'Relance sans réponse', lead1: 'Merci de votre intérêt', lead2: 'Rappel de l’offre', pp1: 'Merci pour la commande', pp2: 'Demande de note (1 à 5)', bd1: 'Offre d’anniversaire', wb1: 'Offre de retour', wb2: 'Dernier rappel' },
+  tr: { welcome1: 'Karşılama ve onay', welcome_nudge: 'Yanıt vermeyene hatırlatma', lead1: 'İlgi için teşekkür', lead2: 'Teklif hatırlatması', pp1: 'Sipariş için teşekkür', pp2: 'Puan isteme (1–5)', bd1: 'Doğum günü teklifi', wb1: 'Geri kazanma teklifi', wb2: 'Son hatırlatma' },
+}
+
 const KEYWORDS: Record<Lang, string> = { en: 'yes, ok', ar: 'نعم, اي, ايوه, yes', fr: 'oui, ok, yes', tr: 'evet, tamam, yes' }
 
 let seq = 0
@@ -87,9 +96,27 @@ function node(type: string, x: number, y: number, config: Record<string, unknown
 }
 const link = (a: JNode, b: JNode, h: string | null = null) => ({ id: `e_${a.id}_${b.id}_${h || 'n'}`, source: a.id, target: b.id, sourceHandle: h })
 
-export function templateGraph(t: JourneyTemplate | 'blank', lang: string): JGraph {
+/**
+ * `official`: messages go out from a WhatsApp Cloud API number, which may write first only with an
+ * approved template. Every message before the customer's reply is then a template step, still to be chosen.
+ */
+export function templateGraph(t: JourneyTemplate | 'blank', lang: string, opts: { official?: boolean } = {}): JGraph {
+  const g = starter(t, lang)
+  if (!opts.official) return g
+  const L = langOf(lang)
+  const cold = beforeAnyReply(g)
+  return { ...g, nodes: g.nodes.map(n => {
+    if (n.type !== 'act.wa_text' || !cold.has(n.id)) return n
+    const key = Object.keys(COPY[L]).find(k => COPY[L][k] === n.config.text)
+    return { ...n, type: 'act.wa_template', config: { ...getNodeType('act.wa_template')!.defaults(), language: L }, label: key && PURPOSE[L][key] }
+  }) }
+}
+
+const langOf = (lang: string): Lang => ((['en', 'ar', 'fr', 'tr'] as const).includes(lang as Lang) ? (lang as Lang) : 'en')
+
+function starter(t: JourneyTemplate | 'blank', lang: string): JGraph {
   seq = 0
-  const L: Lang = (['en', 'ar', 'fr', 'tr'] as const).includes(lang as Lang) ? (lang as Lang) : 'en'
+  const L = langOf(lang)
   const c = COPY[L]
   const X = 320, dy = 220
   if (t === 'welcome') {

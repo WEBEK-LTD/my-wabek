@@ -9,10 +9,10 @@ import {
   ArrowUturnLeftIcon, ArrowUturnRightIcon, BeakerIcon, ChartBarIcon, Cog6ToothIcon, EllipsisHorizontalIcon, PauseIcon, PlayIcon, PlusIcon,
   RocketLaunchIcon, UsersIcon, ArchiveBoxIcon, CheckIcon, ExclamationTriangleIcon, Squares2X2Icon, XMarkIcon, ChevronLeftIcon,
 } from '@heroicons/react/24/outline'
-import { Badge, Button, Dropdown, Modal, Select, Spinner, Switch, cn } from '@/components/ui'
+import { Badge, Button, Dropdown, Modal, Select, Spinner, Switch, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import { getNodeType } from '@/lib/journeys/registry'
-import { validateGraph, edgeHandle } from '@/lib/journeys/graph'
+import { dropGoneOutputs, edgeHandle, validateGraph } from '@/lib/journeys/graph'
 import { draftSaver } from '@/lib/journeys/draft-saver'
 import type { JGraph, JNode } from '@/lib/journeys/types'
 import messages from '@/locales/dashboard/journeys/builder'
@@ -24,6 +24,7 @@ import { Inspector, type Options } from './Inspector'
 import { PublishModal } from './PublishModal'
 import { JourneySettingsModal } from './JourneySettingsModal'
 import { EnrolmentsModal } from './EnrolmentsModal'
+import { ArchiveDialog } from '../ArchiveDialog'
 import { SandboxRunner } from '../sandbox/SandboxRunner'
 import { useJourneyError } from '../Gate'
 
@@ -40,9 +41,16 @@ export interface JourneyResponse {
   journey: JourneyRecord; versions: VersionRow[]; adapters: string[]
   /** false: templates cannot go out from the account's numbers. */
   templates: boolean
+  /** Messages go out from a WhatsApp Cloud API number. */
+  official: boolean
+  /** The plan has saved tests. */
+  sandbox: boolean
+  /** Contacts in the journey now. */
+  active_count: number
 }
 
-export function JourneyBuilder({ journey, versions, options, templates, canEdit }: { journey: JourneyRecord; versions: VersionRow[]; options: Options; templates: boolean; canEdit: boolean }) {
+export function JourneyBuilder({ data, options, canEdit }: { data: JourneyResponse; options: Options; canEdit: boolean }) {
+  const { journey, versions, templates, official, active_count: inside } = data
   const { t, fmtNumber, isRTL } = useT(messages)
   const { t: tc } = useT(common)
   const { t: tn } = useT(nodeMsgs)
@@ -56,7 +64,10 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
   const [past, setPast] = useState<JGraph[]>([])
   const [future, setFuture] = useState<JGraph[]>([])
   const [selected, setSelected] = useState<string | null>(null)
-  const [panel, setPanel] = useState<'palette' | 'test' | null>('palette')
+  // Computer: the test stays open (and keeps its run) next to the settings of a step.
+  const [testOpen, setTestOpen] = useState(false)
+  const [side, setSide] = useState<'settings' | 'test'>('settings')
+  const [archiveOpen, setArchiveOpen] = useState(false)
   const [sheet, setSheet] = useState<'palette' | 'inspector' | 'test' | null>(null)
   const [showStats, setShowStats] = useState(journey.published_version > 0)
   const [statsVersion, setStatsVersion] = useState<number>(journey.published_version)
@@ -121,9 +132,9 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
     setGraph(journey.draft_graph); setName(journey.name); setPast([]); setFuture([])
   }, [journey, draftSave])
 
-  const change = useCallback((g: JGraph, opts: { history?: boolean } = { history: true }) => {
+  const change = useCallback((g: JGraph, opts: { history?: boolean; from?: JGraph } = { history: true }) => {
     if (readOnly) return
-    if (opts.history !== false) { setPast(p => [...p.slice(-HISTORY + 1), graphRef.current]); setFuture([]) }
+    if (opts.history !== false) { const before = opts.from || graphRef.current; setPast(p => [...p.slice(-HISTORY + 1), before]); setFuture([]) }
     setGraph(g)
   }, [readOnly])
   const undo = useCallback(() => {
@@ -149,7 +160,12 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
   }, [showStats, stats.data])
 
   // ── Validation (same rules as the server) ──────────────────────────────
-  const check = useMemo(() => validateGraph(graph, { availableAdapters: new Set(options.adapters), templates }), [graph, options.adapters, templates])
+  const check = useMemo(() => validateGraph(graph, {
+    availableAdapters: new Set(options.adapters), templates, official,
+    // Before the pick lists are there, nothing is said about them.
+    stages: options.pipelines.length ? new Map(options.pipelines.flatMap(p => p.stages.map(s => [s.id, p.id] as const))) : undefined,
+    paused: new Set([...options.sequences, ...options.flows].filter(x => x.is_active === false).map(x => x.id)),
+  }), [graph, options, templates, official])
   const issues = useMemo(() => {
     const m: Record<string, 'error' | 'warning'> = {}
     for (const w of check.warnings) if (w.nodeId) m[w.nodeId] = 'warning'
@@ -189,7 +205,7 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
   const updateNode = (id: string, patch: { config?: JNode['config']; label?: string }) => {
     const g = graphRef.current
     // Typing in a field is one undo step per pause, not per key.
-    change({ ...g, nodes: g.nodes.map(n => (n.id === id ? { ...n, ...(patch.config ? { config: patch.config } : {}), ...(patch.label !== undefined ? { label: patch.label || undefined } : {}) } : n)) }, { history: false })
+    change(dropGoneOutputs({ ...g, nodes: g.nodes.map(n => (n.id === id ? { ...n, ...(patch.config ? { config: patch.config } : {}), ...(patch.label !== undefined ? { label: patch.label || undefined } : {}) } : n)) }), { history: false })
   }
   const lastSnap = useRef(0)
   const snapshot = () => { if (Date.now() - lastSnap.current > 1200) { setPast(p => [...p.slice(-HISTORY + 1), graphRef.current]); setFuture([]) } lastSnap.current = Date.now() }
@@ -222,10 +238,11 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
   // ── Status / publish ────────────────────────────────────────────────────
   const status = useMutation(async (s: 'active' | 'paused' | 'archived') => {
     // An archived journey takes no more changes.
-    if (s === 'archived') await saveNow()
-    return axios.post(`/api/journeys/${journey.id}/status`, { status: s })
+    if (s === 'archived' && !(await saveNow())) return false
+    await axios.post(`/api/journeys/${journey.id}/status`, { status: s })
+    return true
   }, {
-    onSuccess: (_r, s) => { toast.success(t(`status_done_${s}`)); qc.invalidateQueries(['journey', journey.id]); qc.invalidateQueries('journeys') },
+    onSuccess: (done, s) => { setArchiveOpen(false); if (!done) return; toast.success(t(`status_done_${s}`)); qc.invalidateQueries(['journey', journey.id]); qc.invalidateQueries('journeys') },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
   const publish = useMutation((note: string) => axios.post(`/api/journeys/${journey.id}/publish`, { note }).then(r => r.data as { version: number }), {
@@ -241,16 +258,17 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
   const saveState = saving ? t('saving') : dirty ? t('unsaved') : t('all_saved')
   const statusTone = journey.status === 'active' ? 'success' : journey.status === 'paused' ? 'warning' : 'neutral'
   const totals = stats.data?.totals || {}
-  const nodeErrors = selectedNode ? check.errors.filter(e => e.nodeId === selectedNode.id).map(e => e.code) : []
+  const codes = (list: typeof check.errors) => (selectedNode ? list.filter(e => e.nodeId === selectedNode.id).map(e => e.code) : [])
+  const showTest = testOpen && (side === 'test' || !selectedNode)
 
   const inspector = selectedNode && (
-    <Inspector node={selectedNode} errors={nodeErrors} options={options} readOnly={readOnly}
+    <Inspector node={selectedNode} errors={codes(check.errors)} warnings={codes(check.warnings).filter(w => w !== 'adapter')} options={options} readOnly={readOnly}
       onChange={patch => { snapshot(); updateNode(selectedNode.id, patch) }}
       onDelete={() => deleteNode(selectedNode.id)} onDuplicate={() => duplicateNode(selectedNode.id)}
       onClose={() => { setSelected(null); setSheet(null) }}
-      onTestSend={() => { if (window.innerWidth >= 1024) setPanel('test'); else setSheet('test') }} />
+      onTestSend={() => { if (window.innerWidth >= 1024) { setTestOpen(true); setSide('test') } else setSheet('test') }} />
   )
-  const testPanel = <SandboxRunner target={{ type: 'journey', id: journey.id, name }} layout="narrow" canSave={canEdit} onFocusNode={setHighlight} segments={options.segments} />
+  const testPanel = <SandboxRunner target={{ type: 'journey', id: journey.id, name }} layout="narrow" canSave={canEdit} savedTests={data.sandbox} revision={journey.draft_updated_at} onFocusNode={setHighlight} segments={options.segments} />
 
   return (
     <div className="flex flex-col gap-3">
@@ -281,7 +299,7 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
             )}
           </div>
         )}
-        <Button size="sm" variant={panel === 'test' ? 'dark' : 'secondary'} icon={BeakerIcon} className="hidden lg:inline-flex" onClick={() => setPanel(p => (p === 'test' ? 'palette' : 'test'))}>{t('test')}</Button>
+        <Button size="sm" variant={showTest ? 'dark' : 'secondary'} icon={BeakerIcon} className="hidden lg:inline-flex" onClick={() => { setTestOpen(!showTest); setSide(showTest ? 'settings' : 'test') }}>{t('test')}</Button>
         <Button size="sm" variant="secondary" icon={BeakerIcon} className="ms-auto sm:ms-0 lg:hidden" onClick={() => setSheet('test')}>{t('test')}</Button>
         {canEdit && journey.status !== 'archived' && <Button size="sm" icon={RocketLaunchIcon} onClick={() => setPublishOpen(true)}>{journey.published_version ? t('publish_changes') : t('publish')}</Button>}
         <Dropdown align="end" label={t('more')} trigger={<EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />} triggerClassName="h-8 w-8 justify-center text-muted hover:bg-surface-3 hover:text-ink"
@@ -294,7 +312,7 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
             { label: t('settings'), icon: Cog6ToothIcon, onClick: () => setSettingsOpen(true) },
             ...(canEdit && journey.status === 'active' ? [{ label: t('pause'), icon: PauseIcon, onClick: () => status.mutate('paused') }] : []),
             ...(canEdit && journey.status === 'paused' ? [{ label: t('resume'), icon: PlayIcon, onClick: () => status.mutate('active') }] : []),
-            ...(canEdit && journey.status !== 'archived' ? [{ label: t('archive'), icon: ArchiveBoxIcon, onClick: () => status.mutate('archived'), danger: true, divider: true }] : []),
+            ...(canEdit && journey.status !== 'archived' ? [{ label: t('archive'), icon: ArchiveBoxIcon, onClick: () => setArchiveOpen(true), danger: true, divider: true }] : []),
           ]} />
       </div>
 
@@ -314,7 +332,7 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
 
       <div className={cn("relative flex min-h-[520px] overflow-hidden rounded-2xl border border-line bg-surface shadow-card", showStats && journey.published_version > 0 ? "h-[calc(100dvh-300px)]" : "h-[calc(100dvh-220px)]")}>
         {/* Start side: palette (desktop) */}
-        {!readOnly && panel === 'palette' && (
+        {!readOnly && !testOpen && (
           <aside className="hidden w-60 shrink-0 border-e border-line-soft bg-surface lg:block" aria-label={t('palette')}>
             <Palette hasTrigger={hasTrigger} adapters={options.adapters} onAdd={type => addNode(type)} />
           </aside>
@@ -322,7 +340,7 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
         <div className="relative min-w-0 flex-1">
           <JourneyCanvas graph={graph} lists={options} selectedId={selected} readOnly={readOnly}
             stats={nodeStats} issues={issues} highlight={highlight}
-            onSelect={id => { setSelected(id); if (id && window.innerWidth < 1024) setSheet('inspector') }}
+            onSelect={id => { setSelected(id); if (id) setSide('settings'); if (id && window.innerWidth < 1024) setSheet('inspector') }}
             onChange={change} onDropType={(type, pos) => addNode(type, pos)} />
           {!graph.nodes.length && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
@@ -340,18 +358,25 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
           )}
         </div>
         {/* End side: step settings or test panel (desktop) */}
-        {(selectedNode || panel === 'test') && (
-          <aside className="hidden w-[380px] shrink-0 border-s border-line-soft bg-surface lg:flex lg:flex-col" aria-label={selectedNode && panel !== 'test' ? t('step_settings') : t('test')}>
-            {panel === 'test' ? (
-              <div className="flex h-full flex-col">
+        {(selectedNode || testOpen) && (
+          <aside className="hidden w-[380px] shrink-0 border-s border-line-soft bg-surface lg:flex lg:flex-col" aria-label={showTest ? t('test') : t('step_settings')}>
+            {selectedNode && testOpen && (
+              <div className="border-b border-line-soft p-2">
+                <Tabs value={showTest ? 'test' : 'settings'} onChange={v => setSide(v as typeof side)} idPrefix="jside" aria-label={t('step_settings')} variant="segmented" size="sm" fullWidth
+                  tabs={[{ id: 'settings', label: t('tab_settings'), icon: Cog6ToothIcon }, { id: 'test', label: t('test'), icon: BeakerIcon }]} />
+              </div>
+            )}
+            {testOpen && (
+              <div className={cn('min-h-0 flex-1 flex-col', showTest ? 'flex' : 'hidden')}>
                 <div className="flex items-center gap-2 border-b border-line-soft p-3">
                   <BeakerIcon className="h-5 w-5 text-muted" aria-hidden="true" />
                   <h2 className="flex-1 text-[15px] font-semibold text-ink">{t('test_title')}</h2>
-                  <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('close_panel')} onClick={() => setPanel('palette')} />
+                  <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('close_panel')} onClick={() => { setTestOpen(false); setSide('settings') }} />
                 </div>
                 <div className="flex-1 overflow-y-auto p-3">{testPanel}</div>
               </div>
-            ) : inspector}
+            )}
+            {!showTest && <div className="min-h-0 flex-1">{inspector}</div>}
           </aside>
         )}
       </div>
@@ -367,9 +392,11 @@ export function JourneyBuilder({ journey, versions, options, templates, canEdit 
       <Modal open={sheet === 'test'} onClose={() => setSheet(null)} size="xl" title={t('test_title')}>{testPanel}</Modal>
 
       <PublishModal open={publishOpen} onClose={() => setPublishOpen(false)} check={check} graph={graph} loading={publish.isLoading || saving}
-        isUpdate={journey.published_version > 0} onSelectNode={id => { setPublishOpen(false); setSelected(id); rf.fitView({ nodes: [{ id }], padding: 1.2, duration: 300, maxZoom: 1.1 }) }}
+        isUpdate={journey.published_version > 0} onSelectNode={id => { setPublishOpen(false); setSelected(id); setSide('settings'); rf.fitView({ nodes: [{ id }], padding: 1.2, duration: 300, maxZoom: 1.1 }) }}
         onPublish={doPublish} />
       <JourneySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} journeyId={journey.id} settings={journey.settings} canEdit={canEdit} />
+      <ArchiveDialog open={archiveOpen} onClose={() => setArchiveOpen(false)} inside={inside} loading={status.isLoading}
+        onArchive={() => status.mutate('archived')} onPause={journey.status === 'active' ? () => status.mutate('paused') : undefined} />
       <EnrolmentsModal open={enrolOpen} onClose={() => setEnrolOpen(false)} journeyId={journey.id} graph={graph} canEdit={canEdit} active={journey.status === 'active'} />
     </div>
   )

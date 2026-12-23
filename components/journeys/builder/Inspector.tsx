@@ -3,7 +3,7 @@ import React from 'react'
 import { DocumentDuplicateIcon, PaperAirplaneIcon, PlusIcon, TrashIcon, XMarkIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Select, Switch, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
-import { abVariants, CONTACT_FIELDS, getNodeType } from '@/lib/journeys/registry'
+import { abVariants, addVariant, CONTACT_FIELDS, getNodeType } from '@/lib/journeys/registry'
 import type { JNode, NodeConfig } from '@/lib/journeys/types'
 import messages from '@/locales/dashboard/journeys/nodes'
 import builderMsgs from '@/locales/dashboard/journeys/builder'
@@ -16,14 +16,17 @@ export interface Options {
   flows: Array<{ id: string; name: string; is_active?: boolean }>
   members: Array<{ id: string; name: string }>
   landing_pages: Array<{ id: string; title: string }>
+  lead_forms: Array<{ id: string; name: string }>
+  sequences: Array<{ id: string; name: string; is_active?: boolean }>
   fields: Array<{ key: string; label: string; type: string }>
   adapters: string[]
 }
-export const EMPTY_OPTIONS: Options = { segments: [], pipelines: [], products: [], flows: [], members: [], landing_pages: [], fields: [], adapters: [] }
+export const EMPTY_OPTIONS: Options = { segments: [], pipelines: [], products: [], flows: [], members: [], landing_pages: [], lead_forms: [], sequences: [], fields: [], adapters: [] }
 
 interface Props {
   node: JNode
   errors: string[]
+  warnings: string[]
   options: Options
   readOnly: boolean
   onChange: (patch: { config?: NodeConfig; label?: string }) => void
@@ -35,7 +38,7 @@ interface Props {
 
 const days = [1, 2, 3, 4, 5, 6, 0]
 
-export function Inspector({ node, errors, options, readOnly, onChange, onDelete, onDuplicate, onClose, onTestSend }: Props) {
+export function Inspector({ node, errors, warnings, options, readOnly, onChange, onDelete, onDuplicate, onClose, onTestSend }: Props) {
   const { t, lang } = useT(messages)
   const { t: tb } = useT(builderMsgs)
   const c = node.config
@@ -74,6 +77,13 @@ export function Inspector({ node, errors, options, readOnly, onChange, onDelete,
     ...options.fields.map(f => ({ value: `var.${f.key}`, label: `${t('cf_custom')}: ${f.label}` })),
   ]
   const opOptions = (ops: string[]) => ops.map(o => ({ value: o, label: t(`op_${o}` as NodeKey) }))
+  // The pipeline shown is the one of the stage; another pipeline takes the stage away.
+  const homeOf = (stage: string) => options.pipelines.find(p => p.stages.some(s => s.id === stage))?.id || ''
+  const pipelineSelect = (pid: string, opts: Array<{ value: string; label: string }>, placeholder?: string) => (
+    <Field label={t('f_pipeline')}><Select value={pid} disabled={dis} onChange={e => set({ pipeline_id: e.target.value, stage_id: '' })} options={opts} placeholder={placeholder} /></Field>
+  )
+  /** Switched-off targets carry "Paused". */
+  const targets = (list: Array<{ id: string; name: string; is_active?: boolean }>) => list.map(x => ({ value: x.id, label: x.is_active === false ? `${x.name} · ${t('paused_mark')}` : x.name }))
   const stagesOf = (pid: string) => (options.pipelines.find(p => p.id === pid) || options.pipelines[0])?.stages || []
   const hint = (k: NodeKey) => <p className="flex gap-2 rounded-xl bg-surface-2 p-3 text-xs leading-5 text-body"><InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />{t(k)}</p>
 
@@ -82,11 +92,20 @@ export function Inspector({ node, errors, options, readOnly, onChange, onDelete,
     case 'trigger.segment_entered':
       body = <>{select('segment_id', t('f_segment'), segmentOpts, t('f_pick'))}{toggle('include_existing', t('f_include_existing'), t('f_include_existing_hint'))}</>; break
     case 'trigger.form_submitted':
-      body = select('page_id', t('f_page'), [{ value: '', label: t('f_any_page') }, ...options.landing_pages.map(p => ({ value: p.id, label: p.title }))]); break
+      body = (
+        <Field label={t('f_page')}>
+          <Select value={str('form_id') ? `form:${str('form_id')}` : str('page_id') ? `page:${str('page_id')}` : ''} disabled={dis}
+            onChange={e => { const [kind, id] = e.target.value.split(':'); set({ page_id: kind === 'page' ? id : '', form_id: kind === 'form' ? id : '' }) }}>
+            <option value="">{t('f_any_page')}</option>
+            {options.lead_forms.length > 0 && <optgroup label={t('f_lead_forms')}>{options.lead_forms.map(f => <option key={f.id} value={`form:${f.id}`}>{f.name}</option>)}</optgroup>}
+            {options.landing_pages.length > 0 && <optgroup label={t('f_landing_pages')}>{options.landing_pages.map(p => <option key={p.id} value={`page:${p.id}`}>{p.title}</option>)}</optgroup>}
+          </Select>
+        </Field>
+      ); break
     case 'trigger.deal_stage': {
-      const pid = str('pipeline_id') || options.pipelines[0]?.id || ''
+      const pid = str('pipeline_id') || homeOf(str('stage_id')) || options.pipelines[0]?.id || ''
       body = <>
-        {select('pipeline_id', t('f_pipeline'), options.pipelines.map(p => ({ value: p.id, label: p.name })), t('f_pick'))}
+        {pipelineSelect(pid, options.pipelines.map(p => ({ value: p.id, label: p.name })), t('f_pick'))}
         <Field label={t('f_stage')}><Select value={str('stage_id')} disabled={dis} onChange={e => set({ stage_id: e.target.value, pipeline_id: pid })} options={stagesOf(pid).map(s => ({ value: s.id, label: s.name }))} placeholder={t('f_pick')} /></Field>
       </>; break
     }
@@ -155,7 +174,7 @@ export function Inspector({ node, errors, options, readOnly, onChange, onDelete,
             ))}
           </ul>
         </Field>
-        {vs.length < 4 && <Button size="sm" variant="secondary" icon={PlusIcon} disabled={dis} onClick={() => set({ variants: [...vs, { key: 'abcd'[vs.length], weight: 0 }] })}>{t('f_add_variant')}</Button>}
+        {vs.length < 4 && <Button size="sm" variant="secondary" icon={PlusIcon} disabled={dis} onClick={() => set({ variants: addVariant(vs) || vs })}>{t('f_add_variant')}</Button>}
         {hint('hint_ab_split')}
       </>; break
     }
@@ -214,10 +233,10 @@ export function Inspector({ node, errors, options, readOnly, onChange, onDelete,
         {area('note', t('f_note'))}
       </>; break
     case 'act.create_deal': {
-      const pid = str('pipeline_id')
+      const pid = str('pipeline_id') || homeOf(str('stage_id'))
       body = <>
         {text('title', t('f_title'), { hint: t('hint_text') })}
-        {select('pipeline_id', t('f_pipeline'), [{ value: '', label: t('f_any_pipeline') }, ...options.pipelines.map(p => ({ value: p.id, label: p.name }))])}
+        {pipelineSelect(pid, [{ value: '', label: t('f_any_pipeline') }, ...options.pipelines.map(p => ({ value: p.id, label: p.name }))])}
         {pid && select('stage_id', t('f_stage'), [{ value: '', label: t('f_first_stage') }, ...stagesOf(pid).map(s => ({ value: s.id, label: s.name }))])}
         {text('value', t('f_deal_value'), { type: 'number', dir: 'ltr' })}
       </>; break
@@ -241,9 +260,9 @@ export function Inspector({ node, errors, options, readOnly, onChange, onDelete,
         </>}
       </>; break
     case 'act.webhook': body = <>{text('url', t('f_url'), { dir: 'ltr', placeholder: 'https://' })}{hint('hint_webhook')}</>; break
-    case 'act.sequence': body = text('sequence_id', t('f_sequence'), { dir: 'ltr', hint: t('f_sequence_hint') }); break
+    case 'act.sequence': body = options.sequences.length ? select('sequence_id', t('f_sequence'), targets(options.sequences), t('f_pick')) : <p className="text-xs text-muted">{t('f_no_sequences')}</p>; break
     case 'act.run_flow':
-      body = <>{options.flows.length ? select('flow_id', t('f_flow'), options.flows.map(f => ({ value: f.id, label: f.name })), t('f_pick')) : <p className="text-xs text-muted">{t('f_no_flows')}</p>}{hint('hint_run_flow')}</>; break
+      body = <>{options.flows.length ? select('flow_id', t('f_flow'), targets(options.flows), t('f_pick')) : <p className="text-xs text-muted">{t('f_no_flows')}</p>}{hint('hint_run_flow')}</>; break
     case 'goal':
       body = <>
         {select('goal', t('f_goal'), ['order_paid', 'deal_won', 'replied', 'tag', 'lifecycle', 'field'].map(g => ({ value: g, label: t(`goal_${g}` as NodeKey) })))}
@@ -274,6 +293,11 @@ export function Inspector({ node, errors, options, readOnly, onChange, onDelete,
         {errors.length > 0 && (
           <ul role="alert" className="space-y-1 rounded-xl border border-danger/30 bg-danger-bg p-3 text-xs text-danger">
             {errors.map(e => <li key={e}>{t(`err_${e}` as NodeKey) === `err_${e}` ? e : t(`err_${e}` as NodeKey)}</li>)}
+          </ul>
+        )}
+        {warnings.length > 0 && (
+          <ul className="space-y-1 rounded-xl border border-warning/30 bg-warning-bg p-3 text-xs leading-5 text-warning">
+            {warnings.map(w => <li key={w}>{t(`warn_${w}` as NodeKey)}</li>)}
           </ul>
         )}
         {adapterName && !options.adapters.includes(adapterName) && (

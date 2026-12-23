@@ -28,6 +28,9 @@ export const DEFAULT_SIM_CONTACT: SimContact = {
   name: '', phone: '', email: '', tags: [], lifecycle_stage: 'lead', lead_score: 0, fields: {}, segments: [], opted_out: false,
 }
 
+/** Most messages a check can count. */
+export const MAX_MESSAGES_CHECK = 500
+
 // The contact's tags ("vip, new") and custom fields ("city=Riyadh, plan=gold") as text.
 export const formatTags = (tags: string[]) => tags.join(', ')
 export const parseTags = (text: string) => text.split(/[,،]/).map(x => x.trim()).filter(Boolean)
@@ -45,6 +48,8 @@ export interface SimMessage {
   /** system messages: a code for the UI (task, deal, webhook, handoff, flow, tag, field, lifecycle, sequence, skipped, failed, deferred). */
   code?: string
   detail?: Record<string, unknown>
+  /** Index of the step of the run it belongs to (times repeat). */
+  step?: number
 }
 
 export interface SimStep {
