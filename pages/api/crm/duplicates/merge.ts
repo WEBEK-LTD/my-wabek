@@ -5,9 +5,10 @@ import { crmDbError, requireCrm } from '@/lib/crm/server'
 /**
  * POST /api/crm/duplicates/merge (Pro) { primary_id, merge_ids: uuid[] (≤ 10) }
  * Each contact in merge_ids is folded into primary_id in its own transaction
- * (crm_merge_contacts): messages, conversations, tasks, notes and lifecycle
- * history move over; tags and custom fields are combined; opt-out / block are
- * kept; the merged contact is deleted and logged on the primary's timeline.
+ * (crm_merge_contacts): every row that points at it moves over; empty details
+ * are filled, tags and custom fields combined; the number WhatsApp can reach
+ * and an opt-out / block are kept; the merged contact is deleted and logged on
+ * the primary's timeline.
  * → { contact, merged: number }
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
