@@ -11,19 +11,17 @@ export interface ImpersonateTarget {
   email: string
   name?: string | null
   role?: string | null
-  is_active?: boolean | null
   sub_account_of?: string | null
 }
 
 /** Why "Log in as user" is unavailable for a row (null = available). The server enforces the same. */
-export function impersonateBlockReason(u: ImpersonateTarget, meId: string | undefined): 'disabledAdmin' | 'disabledSelf' | 'disabledSuspended' | null {
+export function impersonateBlockReason(u: ImpersonateTarget, meId: string | undefined): 'disabledAdmin' | 'disabledSelf' | null {
   if (u.id === meId) return 'disabledSelf'
   if (u.role === 'admin') return 'disabledAdmin'
-  if (u.is_active === false) return 'disabledSuspended'
   return null
 }
 
-const ERR_CODES = ['target_admin', 'self', 'target_suspended', 'target_deleted', 'already_impersonating', 'rate_limited', 'not_migrated', 'not_found', 'owner_not_found', 'invalid_reason', 'bad_origin'] as const
+const ERR_CODES = ['target_admin', 'self', 'target_deleted', 'already_impersonating', 'rate_limited', 'not_migrated', 'not_found', 'owner_not_found', 'invalid_reason', 'bad_origin'] as const
 
 /**
  * Confirm dialog of admin "Log in as user": a required reason (free text or a

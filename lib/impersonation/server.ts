@@ -237,7 +237,6 @@ const REFUSAL_TEXT: Record<string, string> = {
   owner_not_found: 'The account owner of this team member was not found.',
   self: 'You cannot log in as yourself.',
   target_admin: 'You cannot log in as another admin.',
-  target_suspended: 'This account is suspended. Activate it first.',
   target_deleted: 'This account is being deleted.',
   already_impersonating: 'You are already viewing an account. Return to admin first.',
 }

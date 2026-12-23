@@ -314,7 +314,8 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
   if (loaded.failed) return { ok: false, status: 503, error: 'Service unavailable' }
   const u = loaded.row
   if (!u) return { ok: false, status: 401, error: 'Invalid or expired token' }
-  if (u.is_active === false) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
+  // WABEK support may look into a suspended account.
+  if (u.is_active === false && !imp) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
 
   const tokenTv = typeof claims.tv === 'number' ? claims.tv : 0
   const dbTv = typeof u.token_version === 'number' ? u.token_version : 0

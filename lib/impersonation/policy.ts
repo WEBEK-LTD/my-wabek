@@ -118,7 +118,7 @@ export interface TargetRow {
 }
 
 export type StartRefusal =
-  | 'invalid_reason' | 'not_found' | 'self' | 'target_admin' | 'target_suspended'
+  | 'invalid_reason' | 'not_found' | 'self' | 'target_admin'
   | 'target_deleted' | 'already_impersonating' | 'owner_not_found'
 
 export type StartDecision =
@@ -131,9 +131,8 @@ export type StartDecision =
  * null. Team members are mapped to their owner account: support access works
  * on the account, never inside one person's login.
  *
- * Suspended accounts are refused: getAuthUser rejects every session of a
- * suspended account, so a support session could not work, and lifting the
- * suspension is a separate, audited admin action.
+ * A suspended account can be opened without lifting the suspension (it still
+ * sends nothing). An account that asked to be deleted cannot.
  */
 export function decideStart(p: {
   adminId: string
@@ -158,7 +157,6 @@ export function decideStart(p: {
     if (row.role === 'admin') return { ok: false, code: 'target_admin', status: 403 }
   }
   if (account.deletion_requested_at) return { ok: false, code: 'target_deleted', status: 409 }
-  if (account.is_active === false) return { ok: false, code: 'target_suspended', status: 409 }
   return { ok: true, accountId: account.id, viaMember }
 }
 
