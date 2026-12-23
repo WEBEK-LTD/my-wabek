@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {
   sanitizeRule, sanitizeAction, sanitizeCondition, eventMatchesRule, triggersForEvent, conditionsHold, fillTemplate, messageVars,
   pickRoundRobin, pickByLoad, eligibleMembers, withinHours, wallClock, effectiveStatus, routingRuleMatches, sanitizeRoutingRule,
-  detectLanguage, noReplyDueTimes, isHumanReply, sanitizeStep, sanitizeSequence, stepDueAt, nextOpenTime, stopReason,
+  detectLanguage, noReplyDueTimes, isHumanReply, isOurMessage, sanitizeStep, sanitizeSequence, stepDueAt, nextOpenTime, stopReason,
   dmKey, sanitizeRefs, extractMentions, dedupe, splitDelay, type DealFacts, type ContactFacts, type BusinessHours,
 } from '../../lib/crm-automation/logic'
 import { automationPlanFrom, withinLimit, AUTO_PLAN_FIELDS } from '../../lib/crm-automation/plan-fields'
@@ -263,6 +263,11 @@ test('no-reply: only a person’s answer counts', () => {
   assert.equal(isHumanReply({ source: 'chatbot' }), false)
   assert.equal(isHumanReply({ source: 'campaign' }), false)
   assert.equal(isHumanReply({ source: 'crm_sequence' }), false)
+})
+test('no-reply rule: "our last message" is one a person or the API sent', () => {
+  for (const meta of [null, {}, { source: 'live_chat' }, { source: 'inbox', sent_by: U1 }, { source: 'api' }, { source: 'commerce', sent_by: U1 }]) assert.equal(isOurMessage(meta), true, JSON.stringify(meta))
+  for (const source of ['automation', 'crm_sequence', 'chatbot', 'ai_assistant', 'campaign', 'journey', 'commerce', 'cod_confirmation', 'receipt_reader', 'appointments', 'auto_campaign', 'opt_out_confirmation', 'otp', 'wa_flow_dashboard']) assert.equal(isOurMessage({ source }), false, source)
+  assert.equal(isOurMessage({ source: 'support_reply', automated: true }), false) // thanks for a survey answer
 })
 
 /* ── Sequences ────────────────────────────────────────────── */

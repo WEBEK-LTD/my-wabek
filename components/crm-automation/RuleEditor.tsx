@@ -218,7 +218,7 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
               <Field label={t('days')}><Input size="sm" type="number" dir="ltr" min={1} max={r.trigger === 'deal_idle' ? 365 : 90} value={r.trigger_config.days ?? 7} onChange={e => setCfg({ days: Math.max(1, Number(e.target.value) || 1) })} /></Field>
             )}
             {r.trigger === 'customer_no_reply' && (
-              <Field label={t('scope')}><Select size="sm" value={r.trigger_config.scope || 'quote'} onChange={e => setCfg({ scope: e.target.value as 'quote' | 'message' })} options={[{ value: 'quote', label: t('scope_quote') }, { value: 'message', label: t('scope_message') }]} /></Field>
+              <Field label={t('scope')} hint={r.trigger_config.scope === 'message' ? t('scope_message_hint') : undefined}><Select size="sm" value={r.trigger_config.scope || 'quote'} onChange={e => setCfg({ scope: e.target.value as 'quote' | 'message' })} options={[{ value: 'quote', label: t('scope_quote') }, { value: 'message', label: t('scope_message') }]} /></Field>
             )}
             {r.trigger === 'lifecycle_changed' && (
               <Field label={t('lifecycle_to')}><Select size="sm" value={r.trigger_config.lifecycle || ''} onChange={e => setCfg({ lifecycle: e.target.value || null })} options={[{ value: '', label: t('any_lifecycle') }, ...LIFECYCLE_VALUES.map(l => ({ value: l, label: t(`lc_${l}` as K) }))]} /></Field>

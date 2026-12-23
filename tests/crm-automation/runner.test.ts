@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
 import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest'
 import * as wa from '../../lib/wa-smart-send'
+import { executeRule, scanTimeTriggers, type RuleRow } from '../../lib/crm-automation/engine'
 import { runDueSteps } from '../../lib/crm-automation/sequences'
 import { sendToContact } from '../../lib/crm-automation/send'
 import type { AutomationPlan } from '../../lib/crm-automation/plan-fields'
@@ -68,5 +69,57 @@ describe('automation runner', () => {
   test('a number of another account is refused', async () => {
     const r = await sendToContact({ db, ownerId: id(1), instance: number(12, id(2)), phone: '201000000021', contactId: id(21), msg: { kind: 'text', text: 'Hello' }, tag: {} })
     assert.deepEqual([r.ok, r.code, sent.length], [false, 'no_instance', 0])
+  })
+
+  test('"no reply to our message" runs once until the customer writes again', async () => {
+    const owner = id(1)
+    tables.whatsapp_instances = [number(11, owner)]
+    tables.contacts = [contact(21, owner), contact(22, owner)]
+    tables.crm_automation_rules = [{
+      id: id(61), user_id: owner, name: 'Chase', is_active: true, trigger: 'customer_no_reply', trigger_config: { days: 3, scope: 'message' }, conditions: [],
+      actions: [{ type: 'send_whatsapp', text: 'Still interested?' }], run_count: 0,
+    }]
+    let n = 0
+    const write = (contactId: string, meta: Row | null, days = 0) =>
+      tables.messages.push({ id: `m-${++n}`, user_id: owner, contact_id: contactId, campaign_id: null, direction: meta ? 'outbound' : 'inbound', created_at: ago(days), meta })
+    const agent = { source: 'live_chat', sent_by: owner }
+    const passDays = (days: number) => {
+      for (const r of [...tables.messages, ...tables.crm_automation_runs]) r.created_at = new Date(Date.parse(String(r.created_at)) - days * DAY).toISOString()
+    }
+    const scan = async () => (await scanTimeTriggers(db, planOf, soon())).runs
+
+    write(id(21), null, 4)
+    write(id(21), agent, 3.5)
+    write(id(22), { source: 'chatbot' }, 3.5) // an automatic message is not waited on
+    assert.equal(await scan(), 1)
+    assert.deepEqual(sent.map(s => s.to), ['201000000021'])
+    assert.equal(await scan(), 0)
+
+    passDays(3.5) // the reminder is now the last message of the chat
+    assert.equal(await scan(), 0)
+
+    write(id(21), agent) // we write again, the customer stays silent
+    passDays(3.5)
+    assert.equal(await scan(), 0)
+
+    write(id(21), null) // the customer answers, then stops answering again
+    passDays(0.1)
+    write(id(21), agent)
+    passDays(2)
+    assert.equal(await scan(), 0)
+    passDays(1.5)
+    assert.equal(await scan(), 1)
+    assert.equal(sent.length, 2)
+  })
+
+  test('round robin of a rule moves on although the assignment settings were never saved', async () => {
+    const [owner, m2, m3] = [id(1), id(2), id(3)]
+    tables.users = [owner, m2, m3].map((u, i) => ({ id: u, name: `Person ${i}`, email: `p${i}@example.com`, is_active: true }))
+    tables.team_members = [m2, m3].map((u, i) => ({ id: id(71 + i), owner_id: owner, user_id: u, status: 'active', role: 'agent' }))
+    tables.contacts = [contact(21, owner), contact(22, owner), contact(23, owner)]
+    const rule = { id: id(61), user_id: owner, name: 'Share leads', is_active: true, trigger: 'tag_added', trigger_config: {}, conditions: [], actions: [{ type: 'change_owner', mode: 'round_robin' }], run_count: 0 } as RuleRow
+    for (const c of tables.contacts) await executeRule(db, plan, rule, { deal: null, contact: { ...c } as never, task: null }, `ev:${c.id}`)
+    assert.equal(new Set(tables.contacts.map(c => c.owner_id)).size, 3)
+    assert.equal(tables.crm_automation_settings.length, 1)
   })
 })

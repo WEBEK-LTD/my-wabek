@@ -6,6 +6,7 @@
 //   • no-reply alerts (#31): business-hours due times, what counts as our reply
 //   • sequences (#32): validation, step timing (optional send window), stop decisions
 import { addBusinessMinutes, parseBusinessHours, type BusinessHours } from '../crm-support/sla'
+import { RAW_SOURCES } from '../message-logs/sources'
 
 export type { BusinessHours }
 export { parseBusinessHours }
@@ -585,6 +586,20 @@ export function isHumanReply(meta: Record<string, unknown> | null | undefined): 
   if (!src) return true
   return !(AUTOMATIC_SOURCES as readonly string[]).includes(src)
 }
+
+const OUR_SOURCES: readonly string[] = [...RAW_SOURCES.inbox, ...RAW_SOURCES.api]
+
+/**
+ * "Our last message" of the rule "The customer does not reply": written by a person or sent by the account's API.
+ * Stricter than isHumanReply: an automatic answer (order, receipt, survey) ends a no-reply alert, but no rule waits
+ * for a reply to it.
+ */
+export function isOurMessage(meta: Record<string, unknown> | null | undefined): boolean {
+  const m = meta || {}
+  return !!m.sent_by || (m.automated !== true && (!m.source || OUR_SOURCES.includes(String(m.source))))
+}
+/** The same as a PostgREST or=(…) filter; the rows still need isOurMessage (meta.automated). */
+export const OUR_MESSAGE_FILTER = `meta->>sent_by.not.is.null,meta->>source.is.null,meta->>source.in.(${OUR_SOURCES.map(s => `"${s}"`).join(',')})`
 
 /* ══ Sequences (#32) ══════════════════════════════════════════════════════ */
 
