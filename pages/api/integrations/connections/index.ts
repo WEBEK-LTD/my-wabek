@@ -13,8 +13,24 @@ import {
 import { appBaseUrl } from '@/lib/integrations/engine'
 import { ConnectorError } from '@/lib/integrations/types'
 
+/** Webhooks the store API lets us register (best-effort; the detail page can retry). */
+async function registerWebhooks(row: ConnectionRow): Promise<string[]> {
+  const db = supabaseAdmin()
+  const store = STORE_CONNECTORS[row.provider]
+  if (!store?.registerWebhooks || getProvider(row.provider)?.webhooks !== 'auto') return []
+  const log = { userId: row.user_id, connectionId: row.id, direction: 'out' as const, event: 'webhooks.register' }
+  try {
+    const { registered } = await store.registerWebhooks(await contextFor(row, db), `${appBaseUrl()}/api/integrations/hooks/${row.provider}/${row.webhook_token}`)
+    await logEvent(db, { ...log, detail: registered.join(', ') })
+    return registered
+  } catch (e) {
+    await logEvent(db, { ...log, status: 'error', detail: errorText(e) })
+    return []
+  }
+}
+
 // GET  /api/integrations/connections — the account's connectors + plan gate + which OAuth apps are configured.
-// POST /api/integrations/connections — connect a credentials-based provider { provider, fields, import_only? }.
+// POST /api/integrations/connections — connect a credentials-based provider { provider, fields }, or renew the keys of a connected account.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const user = await connectorAuth(req, res)
@@ -34,7 +50,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (def.auth === 'oauth') return res.status(400).json({ error: 'This provider connects through OAuth', code: 'use_oauth' })
     const gate = await integrationGate(ownerId, db)
     if (!categoryAllowed(gate, def.category)) return res.status(403).json(planError(CATEGORY_FEATURE[def.category]))
-    if (!canAddConnection(gate)) return res.status(403).json(planError('max_integration_connections', gate.maxConnections))
+    // Connecting an account that is connected already renews its keys: it takes no new place in the plan.
+    const room = canAddConnection(gate)
+    const current = (await listConnections(ownerId, db)).filter(c => c.provider === def.id && c.status !== 'pending')
+    if (!room && !current.length) return res.status(403).json(planError('max_integration_connections', gate.maxConnections))
 
     const values: Record<string, string> = {}
     for (const f of def.fields) values[f.key] = str(body.fields?.[f.key], 2000)
@@ -78,6 +97,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return sendError(res, e instanceof ConnectorError ? e : new ConnectorError('auth_failed', errorText(e)), 'connect.verify')
     }
 
+    const same = verified.accountId ? current.find(c => c.external_account_id === verified.accountId) : undefined
+    if (same || !room) await db.from('integration_connections').delete().eq('id', id)
+    if (same) {
+      const { data: renewed, error } = await db.from('integration_connections').update({
+        credentials: encryptCredentials(same.id, secrets), settings: { ...(same.settings || {}), ...settings },
+        status: 'connected', last_error: null, last_error_at: null, updated_at: new Date().toISOString(),
+      }).eq('id', same.id).select('*').single()
+      if (error) throw error
+      await logEvent(db, { userId: ownerId, connectionId: same.id, direction: 'sync', event: 'connected', detail: verified.accountName })
+      await logAction({ userId: user.actualUserId || ownerId, action: 'integration_connected', resource: 'integration_connections', resourceId: same.id, details: { provider: def.id, renewed: true } })
+      return res.status(200).json({ connection: publicConnection(renewed as ConnectionRow), webhooks: await registerWebhooks(renewed as ConnectionRow) })
+    }
+    if (!room) return res.status(403).json(planError('max_integration_connections', gate.maxConnections))
+
     const { data: updated, error: upErr } = await db.from('integration_connections').update({
       status: 'connected', external_account_id: verified.accountId || null, display_name: verified.accountName || def.name,
       updated_at: new Date().toISOString(),
@@ -90,19 +123,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await logEvent(db, { userId: ownerId, connectionId: id, direction: 'sync', event: 'connected', detail: verified.accountName })
     await logAction({ userId: user.actualUserId || ownerId, action: 'integration_connected', resource: 'integration_connections', resourceId: id, details: { provider: def.id } })
 
-    // Webhooks the store API lets us register (best-effort; the detail page can retry).
-    const sc = STORE_CONNECTORS[def.id]
-    let webhooks: string[] = []
-    if (sc?.registerWebhooks && def.webhooks === 'auto') {
-      try {
-        const ctx = await contextFor(updated as ConnectionRow, db)
-        webhooks = (await sc.registerWebhooks(ctx, `${appBaseUrl()}/api/integrations/hooks/${def.id}/${conn.webhook_token}`)).registered
-        await logEvent(db, { userId: ownerId, connectionId: id, direction: 'out', event: 'webhooks.register', detail: webhooks.join(', ') })
-      } catch (e) {
-        await logEvent(db, { userId: ownerId, connectionId: id, direction: 'out', event: 'webhooks.register', status: 'error', detail: errorText(e) })
-      }
-    }
-    return res.status(201).json({ connection: publicConnection(updated as ConnectionRow), webhooks })
+    return res.status(201).json({ connection: publicConnection(updated as ConnectionRow), webhooks: await registerWebhooks(updated as ConnectionRow) })
   } catch (e) {
     return sendError(res, e, 'connections')
   }

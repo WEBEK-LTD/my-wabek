@@ -37,7 +37,23 @@ function match(row: Row, key: string, raw: string): boolean {
   }
 }
 
+/** `a.gt.1,and(b.eq.2,c.lt."3")`: true when one of the conditions holds. */
+function anyOf(row: Row, list: string): boolean {
+  const parts: string[] = []
+  let depth = 0, quoted = false, part = ''
+  for (const ch of list.replace(/^\(|\)$/g, '')) {
+    if (ch === '"') { quoted = !quoted; continue }
+    if (!quoted && ch === '(') depth++
+    if (!quoted && ch === ')') depth--
+    if (ch === ',' && !depth && !quoted) { parts.push(part); part = '' } else part += ch
+  }
+  parts.push(part)
+  return parts.some(p => (p.startsWith('and(') ? p.slice(4, -1).split(',').every(x => anyOf(row, x)) : match(row, p.slice(0, p.indexOf('.')), p.slice(p.indexOf('.') + 1))))
+}
+
 export interface FakeDbOptions {
+  /** Apply `or=(…)` filters too (they are ignored otherwise). */
+  or?: boolean
   /** Database functions by name. */
   rpc?: Record<string, (args: Row) => unknown>
   /** Unique columns per table: a second row answers 409 / 23505. */
@@ -63,7 +79,8 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     if (!(name in tables)) return send(404, { code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` })
     const filters = [...u.searchParams.entries()].filter(([k]) => !RESERVED.has(k))
     const rows = tables[name]
-    const hit = (r: Row) => filters.every(([k, v]) => match(r, k, v))
+    const either = opts.or ? u.searchParams.getAll('or') : []
+    const hit = (r: Row) => filters.every(([k, v]) => match(r, k, v)) && either.every(v => anyOf(r, v))
     const single = String(req.headers.accept || '').includes('vnd.pgrst.object')
     const out = (list: Row[]) => send(200, single ? (list[0] ?? null) : list)
     if (req.method === 'GET' || req.method === 'HEAD') {

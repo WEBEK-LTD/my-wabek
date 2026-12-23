@@ -6,10 +6,11 @@ import { checkPlanLimit } from '../middleware'
 import { smartSend, smartSendWAWeb, resolveProvider } from '../wa-smart-send'
 import { getProvider } from './registry'
 import {
-  ACCOUNTING_CONNECTORS, CRM_CONNECTORS, SHIPPING_CONNECTORS, STORE_CONNECTORS,
+  ACCOUNTING_CONNECTORS, CRM_CONNECTORS, SHIPPING_CONNECTORS, STORE_CONNECTORS, anyConnector,
 } from './providers'
 import {
-  type ConnectionRow, type Db, categoryAllowed, contextFor, encryptCredentials, errorText, integrationGate, logEvent, markError, releaseDedupe,
+  type ConnectionRow, type Db, categoryAllowed, contextFor, encryptCredentials, errorCode, errorText, integrationGate, logEvent, markError, markWorking,
+  releaseDedupe,
   upsertContactFromCustomer, upsertRecord,
 } from './server'
 import {
@@ -17,14 +18,18 @@ import {
 } from './messages'
 import type {
   InboundEvent, InvoiceRequest, InvoiceResult, NormalizedCart, NormalizedCustomer, NormalizedDeal, NormalizedOrder,
-  OrderStage, ShipmentRequest, TrackingResult,
+  OrderStage, Page, ShipmentRequest, TrackingResult,
 } from './types'
 import { ConnectorError } from './types'
 import { codOrderChangedInStore } from './cod-hook'
 import { isoDate } from './util'
+import { isHiddenNumber, isPlaceholderPhone } from '../channels/types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')
+
+/** 'error' = the provider refused WABEK's keys: what it sends is still handled, and the keys are tried again every hour. */
+const ACTIVE = ['connected', 'error']
 
 // ── Plan check for background work (cached briefly per account) ──────────
 const gateCache = new Map<string, { at: number; gate: Awaited<ReturnType<typeof integrationGate>> }>()
@@ -106,10 +111,10 @@ const contactLimitChecker = (userId: string) => {
   }
 }
 
-async function contactFor(db: Db, row: ConnectionRow, c: NormalizedCustomer, checkLimit: () => Promise<boolean>): Promise<string | null> {
+async function contactFor(db: Db, row: ConnectionRow, c: NormalizedCustomer, checkLimit: () => Promise<boolean>, bulk = false): Promise<string | null> {
   if (row.settings?.sync_contacts === false || !c.phone) return null
   try {
-    return await upsertContactFromCustomer(db, row.user_id, { phone: c.phone, name: c.name, email: c.email }, { tag: getProvider(row.provider)?.name, checkLimit })
+    return await upsertContactFromCustomer(db, row.user_id, { phone: c.phone, name: c.name, email: c.email }, { tag: getProvider(row.provider)?.name, checkLimit, bulk })
   } catch (e) {
     console.warn('[integrations] contact upsert failed:', (e as Error).message)
     return null
@@ -117,10 +122,10 @@ async function contactFor(db: Db, row: ConnectionRow, c: NormalizedCustomer, che
 }
 
 /** Store an order and send the notifications its new stage calls for. */
-export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrder, opts: { notify: boolean; isNew?: boolean; checkLimit?: () => Promise<boolean> }) {
+export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrder, opts: { notify: boolean; bulk?: boolean; checkLimit?: () => Promise<boolean> }) {
   const { data: prev } = await db.from('integration_records').select('id, stage').eq('connection_id', row.id).eq('kind', 'order').eq('external_id', o.externalId).maybeSingle()
   const checkLimit = opts.checkLimit || contactLimitChecker(row.user_id)
-  const contactId = await contactFor(db, row, o.customer, checkLimit)
+  const contactId = await contactFor(db, row, o.customer, checkLimit, opts.bulk)
   const rec = await upsertRecord(db, row, 'order', o.externalId, o, { stage: o.stage, phone: o.customer.phone, contactId })
   if (o.customer.phone) {
     await db.from('integration_records').update({ stage: 'converted' })
@@ -158,7 +163,7 @@ async function registerShipmentFromOrder(db: Db, row: ConnectionRow, recordId: s
   const carrier = String(o.carrier || '').toLowerCase()
   const match = (['aramex', 'smsa', 'bosta', 'yurtici', 'mng'] as const).find(id => carrier.replace(/[^a-z]/g, '').includes(id === 'yurtici' ? 'yurt' : id))
   if (!match || !o.trackingNumber) return
-  const { data: carrierConn } = await db.from('integration_connections').select('id').eq('user_id', row.user_id).eq('provider', match).eq('status', 'connected').limit(1).maybeSingle()
+  const { data: carrierConn } = await db.from('integration_connections').select('id').eq('user_id', row.user_id).eq('provider', match).in('status', ACTIVE).limit(1).maybeSingle()
   if (!carrierConn) return
   await db.from('integration_shipments').upsert({
     user_id: row.user_id, connection_id: carrierConn.id, order_record_id: recordId, order_reference: o.number,
@@ -193,7 +198,7 @@ export async function handleInbound(db: Db, row: ConnectionRow, events: InboundE
       switch (ev.kind) {
         case 'order.created':
         case 'order.updated':
-          await processOrder(db, row, ev.order, { notify: row.status === 'connected', checkLimit })
+          await processOrder(db, row, ev.order, { notify: true, checkLimit })
           await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: ev.kind, externalId: ev.order.externalId, detail: ev.order.stage })
           break
         case 'customer.upsert': {
@@ -240,22 +245,20 @@ async function storeCart(db: Db, row: ConnectionRow, cart: NormalizedCart) {
 /** Carts left `cart_delay_minutes` (default 60) without an order → one reminder. */
 export async function processDueCarts(db: Db, budgetMs = 8000): Promise<number> {
   const started = Date.now()
-  const { data: carts } = await db.from('integration_records').select('id, connection_id, external_id, data, phone, synced_at')
-    .eq('kind', 'cart').eq('stage', 'open').lt('synced_at', new Date(Date.now() - 15 * 60_000).toISOString())
-    .order('synced_at', { ascending: true }).limit(50)
+  // Each store's own delay decides what is due, and every store gets its turn (migration 504).
+  const { data: carts, error } = await db.rpc('integration_carts_due', { p_limit: 50 })
+  if (error) throw error
   let sent = 0
   const conns = new Map<string, ConnectionRow | null>()
-  for (const c of carts || []) {
+  for (const c of (carts || []) as { id: string; connection_id: string; external_id: string; data: NormalizedCart; phone: string | null }[]) {
     if (Date.now() - started > budgetMs) break
     if (!conns.has(c.connection_id)) {
       const { data } = await db.from('integration_connections').select('*').eq('id', c.connection_id).maybeSingle()
       conns.set(c.connection_id, (data as ConnectionRow) || null)
     }
     const row = conns.get(c.connection_id)
-    if (!row || row.status !== 'connected' || !(await planAllows(db, row))) { await db.from('integration_records').update({ stage: 'expired' }).eq('id', c.id); continue }
-    const delay = Math.max(15, Number(row.settings?.cart_delay_minutes) || 60)
-    if (Date.parse(c.synced_at) > Date.now() - delay * 60_000) continue
-    const cart = c.data as NormalizedCart
+    if (!row || !ACTIVE.includes(row.status) || !(await planAllows(db, row))) { await db.from('integration_records').update({ stage: 'expired' }).eq('id', c.id); continue }
+    const cart = c.data
     const lang = await accountLang(db, row)
     const ok = cart.checkoutUrl ? await notify(db, row, 'abandoned_cart', c.phone || '', {
       customer_name: (cart.customer?.firstName || cart.customer?.name || '').split(' ')[0],
@@ -314,96 +317,167 @@ export async function codOrder(db: Db, recordId: string) {
 
 // ── Initial import / polling ────────────────────────────────────────────────
 type Phase = 'customers' | 'orders' | 'products' | 'contacts' | 'done'
+/** Where a long read stopped: the provider's page and how many of its records are done. */
+interface Place { cursor: string | null; skip: number }
+
+/** This one record is the problem; the ones after it can go on. Anything else (keys, network, limits, our database) stops the run. */
+function onlyThisRecord(e: unknown): boolean {
+  if (e instanceof ConnectorError) return ['provider_error', 'not_found', 'invalid_input'].includes(e.code) && (e.status ?? 400) < 500
+  return /^2[23]/.test(String((e as { code?: string })?.code || '')) // Postgres: a value it cannot store
+}
+
+/**
+ * Reads a provider's list page by page and handles the records in small groups
+ * until the list or the time ends. The place is saved after every page and when
+ * time runs out, so the next run goes on from there. Returns null at the end of the list.
+ */
+async function readPages<T extends { externalId: string }>(db: Db, row: ConnectionRow, p: {
+  what: string
+  from: Place | null
+  until: number
+  load: (cursor: string | null) => Promise<Page<T>>
+  each: (item: T) => Promise<unknown>
+  save: (at: Place) => Promise<void>
+  /** Records handled at the same time. */
+  group?: number
+  onDone?: (n: number) => void
+}): Promise<Place | null> {
+  const size = p.group || 5
+  let at: Place = p.from || { cursor: null, skip: 0 }
+  for (let first = true; first || Date.now() < p.until; first = false) {
+    let page: Page<T>
+    try { page = await p.load(at.cursor) } catch (e) {
+      // The provider no longer knows this page (page tokens expire): the next run starts the list again.
+      if (at.cursor && onlyThisRecord(e)) await p.save({ cursor: null, skip: 0 })
+      throw e
+    }
+    for (let i = at.skip; i < page.items.length; i += size) {
+      const items = page.items.slice(i, i + size)
+      const results = await Promise.allSettled(items.map(p.each))
+      for (let n = 0; n < results.length; n++) {
+        const r = results[n]
+        if (r.status === 'fulfilled') continue
+        if (!onlyThisRecord(r.reason)) { await p.save({ cursor: at.cursor, skip: i }); throw r.reason }
+        await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'sync', event: p.what, status: 'error', externalId: items[n].externalId, detail: errorText(r.reason) })
+      }
+      p.onDone?.(items.length)
+      if (Date.now() >= p.until && i + size < page.items.length) {
+        at = { cursor: at.cursor, skip: i + size }
+        await p.save(at)
+        return at
+      }
+    }
+    if (!page.next) return null
+    at = { cursor: page.next, skip: 0 }
+    await p.save(at)
+  }
+  return at
+}
+
+interface ImportState extends Partial<Place> { phase: Phase | null; started?: string; refused?: Phase[] }
 
 /**
  * One bounded step of the initial import (the dashboard calls it in a loop
  * until `done`). Imported orders never send WhatsApp messages.
  */
-export async function runImportStep(db: Db, row: ConnectionRow, budgetMs = 8000): Promise<{ phase: Phase; imported: number; done: boolean }> {
-  const started = Date.now()
+export async function runImportStep(db: Db, row: ConnectionRow, budgetMs = 8000): Promise<{ phase: Phase; imported: number; done: boolean; refused: Phase[] }> {
+  const until = Date.now() + budgetMs
   const ctx = await contextFor(row, db)
-  const cur = (row.sync_cursor?.import || { phase: null, cursor: null }) as { phase: Phase | null; cursor: string | null }
+  const cur = (row.sync_cursor?.import || { phase: null }) as ImportState
   const phases: Phase[] = row.category === 'store' ? ['customers', 'orders', 'products']
     : row.category === 'crm' || row.category === 'accounting' ? ['contacts', ...(row.provider === 'foodics' ? ['orders' as Phase] : [])]
     : []
-  let phase: Phase = cur.phase && phases.includes(cur.phase) ? cur.phase : (phases[0] || 'done')
-  let cursor = cur.cursor
+  const resumed = !!cur.phase && phases.includes(cur.phase)
+  let phase: Phase = resumed ? cur.phase! : (phases[0] || 'done')
+  let at: Place | null = resumed ? { cursor: cur.cursor || null, skip: cur.skip || 0 } : null
+  const started = (resumed && cur.started) || new Date().toISOString()
+  const refused: Phase[] = (resumed && cur.refused) || []
   let imported = 0
   const checkLimit = contactLimitChecker(row.user_id)
+  const save = (p: Place | null) => saveCursor(db, row, { import: { phase, cursor: p?.cursor ?? null, skip: p?.skip || 0, started, ...(refused.length ? { refused } : {}) } })
+  const read = <T extends { externalId: string }>(load: (cursor: string | null) => Promise<Page<T>>, each: (item: T) => Promise<unknown>) =>
+    readPages<T>(db, row, { what: `import.${phase}`, from: at, until, load, each, save, onDone: n => { imported += n } })
+  const person = (kind: 'customer' | 'contact') => async (c: NormalizedCustomer) => {
+    const contactId = await contactFor(db, row, c, checkLimit, true)
+    await upsertRecord(db, row, kind, c.externalId, c, { phone: c.phone, contactId })
+  }
+  const order = (o: NormalizedOrder) => processOrder(db, row, o, { notify: false, checkLimit, bulk: true })
+  const store = STORE_CONNECTORS[row.provider]
+  const books = ACCOUNTING_CONNECTORS[row.provider]
+  const crm = CRM_CONNECTORS[row.provider]
   try {
-    while (phase !== 'done' && Date.now() - started < budgetMs) {
-      let next: string | null | undefined = null
-      if (row.category === 'store') {
-        const sc = STORE_CONNECTORS[row.provider]!
-        if (phase === 'customers') {
-          const page = await sc.listCustomers(ctx, cursor)
-          for (const c of page.items) {
-            const contactId = await contactFor(db, row, c, checkLimit)
-            await upsertRecord(db, row, 'customer', c.externalId, c, { phone: c.phone, contactId })
-          }
-          imported += page.items.length; next = page.next
-        } else if (phase === 'orders') {
-          const page = await sc.listOrders(ctx, cursor, null)
-          for (const o of page.items) await processOrder(db, row, o, { notify: false, checkLimit })
-          imported += page.items.length; next = page.next
-        } else if (phase === 'products' && sc.listProducts) {
-          const page = await sc.listProducts(ctx, cursor)
-          for (const p of page.items) await upsertRecord(db, row, 'product', p.externalId, p, {})
-          imported += page.items.length; next = page.next
-        }
-      } else if (phase === 'contacts') {
-        const page = row.category === 'crm'
-          ? await CRM_CONNECTORS[row.provider]!.listContacts(ctx, cursor, null)
-          : await (ACCOUNTING_CONNECTORS[row.provider]?.listCustomers?.(ctx, cursor) ?? Promise.resolve({ items: [], next: null }))
-        for (const c of page.items) {
-          const contactId = await contactFor(db, row, c, checkLimit)
-          await upsertRecord(db, row, row.category === 'crm' ? 'contact' : 'customer', c.externalId, c, { phone: c.phone, contactId })
-        }
-        imported += page.items.length; next = page.next
-      } else if (phase === 'orders' && row.provider === 'foodics') {
-        const page = await ACCOUNTING_CONNECTORS.foodics!.listOrders!(ctx, cursor, null)
-        for (const o of page.items) await processOrder(db, row, o, { notify: false, checkLimit })
-        imported += page.items.length; next = page.next
+    while (phase !== 'done' && Date.now() < until) {
+      try {
+        if (phase === 'customers') at = await read(c => store!.listCustomers(ctx, c), person('customer'))
+        else if (phase === 'orders') at = await read(c => (store ? store.listOrders(ctx, c, null) : books!.listOrders!(ctx, c, null)), order)
+        else if (phase === 'products') at = store?.listProducts ? await read(c => store.listProducts!(ctx, c), p => upsertRecord(db, row, 'product', p.externalId, p, {})) : null
+        else if (crm) at = await read(c => crm.listContacts(ctx, c, null), person('contact'))
+        else at = books?.listCustomers ? await read(c => books.listCustomers!(ctx, c), person('customer')) : null
+      } catch (e) {
+        // The keys may not read this list: say so and go on with the next one.
+        if (errorCode(e) !== 'forbidden') throw e
+        await markError(db, row, e)
+        await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'sync', event: `import.${phase}`, status: 'error', detail: errorText(e) })
+        refused.push(phase)
+        at = null
       }
-      if (next) { cursor = next } else {
-        const i = phases.indexOf(phase)
-        phase = phases[i + 1] || 'done'
-        cursor = null
+      if (!at) {
+        phase = phases[phases.indexOf(phase) + 1] || 'done'
+        await save(null)
       }
     }
   } catch (e) {
     await markError(db, row, e)
-    await saveCursor(db, row, { import: { phase, cursor } })
     throw e
   }
-  await saveCursor(db, row, { import: { phase, cursor }, ...(phase === 'done' ? { import_done_at: new Date().toISOString() } : {}) })
-  await db.from('integration_connections').update({ last_sync_at: new Date().toISOString(), last_error: phase === 'done' ? null : row.last_error }).eq('id', row.id)
-  if (imported) await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'sync', event: `import.${phase === 'done' ? 'done' : 'step'}`, detail: String(imported) })
-  return { phase, imported, done: phase === 'done' }
+  const done = phase === 'done'
+  if (done) {
+    await saveCursor(db, row, {
+      import_done_at: new Date().toISOString(),
+      // The regular sync goes on from the moment the import began.
+      ...(row.category === 'crm' ? { pull_since: started, pull: null } : row.sync_cursor?.poll_since ? {} : { poll_since: started }),
+    })
+    if (!refused.length) await markWorking(db, row)
+  }
+  await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
+  if (imported) await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'sync', event: `import.${done ? 'done' : 'step'}`, detail: String(imported) })
+  return { phase, imported, done, refused }
 }
 
 async function saveCursor(db: Db, row: ConnectionRow, patch: Record<string, unknown>) {
   row.sync_cursor = { ...(row.sync_cursor || {}), ...patch }
-  await db.from('integration_connections').update({ sync_cursor: row.sync_cursor }).eq('id', row.id)
+  const { error } = await db.from('integration_connections').update({ sync_cursor: row.sync_cursor }).eq('id', row.id)
+  if (error) throw error
+}
+
+/**
+ * Reads what changed since the last complete read. `<name>_since` moves only
+ * when the whole list was read; `<name>` holds the place in between.
+ */
+async function readChanges<T extends { externalId: string }>(db: Db, row: ConnectionRow, name: 'poll' | 'pull', since: string | null, until: number,
+  load: (cursor: string | null, since: string | null) => Promise<Page<T>>, each: (item: T) => Promise<unknown>, group?: number): Promise<number> {
+  const open = row.sync_cursor?.[name] as (Place & { since: string | null; started: string }) | null | undefined
+  const from = open?.since ?? since
+  const started = open?.started || new Date().toISOString()
+  let n = 0
+  const end = await readPages<T>(db, row, {
+    what: `${name}.record`, from: open || null, until, load: c => load(c, from), each, group, onDone: k => { n += k },
+    save: at => saveCursor(db, row, { [name]: { ...at, since: from, started } }),
+  })
+  if (!end) await saveCursor(db, row, { [name]: null, [`${name}_since`]: started })
+  return n
 }
 
 /** Stores without webhooks (Trendyol) and Foodics: fetch orders changed since the last poll. */
-export async function pollOrders(db: Db, row: ConnectionRow): Promise<number> {
+export async function pollOrders(db: Db, row: ConnectionRow, budgetMs = 8000): Promise<number> {
   const since = row.sync_cursor?.poll_since || new Date(Date.now() - 24 * 3600_000).toISOString()
   const ctx = await contextFor(row, db)
-  const list = row.category === 'store' ? STORE_CONNECTORS[row.provider]!.listOrders : ACCOUNTING_CONNECTORS[row.provider]?.listOrders
-  if (!list) return 0
-  const startedAt = new Date().toISOString()
-  let cursor: string | null | undefined = null
-  let n = 0
-  for (let i = 0; i < 5; i++) {
-    const page = await list(ctx, cursor, since)
-    for (const o of page.items) { await processOrder(db, row, o, { notify: true }); n++ }
-    cursor = page.next
-    if (!cursor) break
-  }
-  await saveCursor(db, row, { poll_since: startedAt })
-  await db.from('integration_connections').update({ last_sync_at: startedAt }).eq('id', row.id)
+  const source = row.category === 'store' ? STORE_CONNECTORS[row.provider] : ACCOUNTING_CONNECTORS[row.provider]
+  if (!source?.listOrders) return 0
+  const checkLimit = contactLimitChecker(row.user_id)
+  const n = await readChanges<NormalizedOrder>(db, row, 'poll', since, Date.now() + budgetMs,
+    (cursor, from) => source.listOrders!(ctx, cursor, from), o => processOrder(db, row, o, { notify: true, checkLimit }), 1)
+  await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
   return n
 }
 
@@ -483,6 +557,7 @@ export async function pollShipments(db: Db, budgetMs = 8000): Promise<number> {
     if (!conn) continue
     try {
       const results = await conn.track(await contextFor(row as ConnectionRow, db), numbers.slice(0, 25))
+      if (row.last_error) await markWorking(db, row as ConnectionRow)
       for (const t of results) { await applyTracking(db, row as ConnectionRow, t); n++ }
       const seen = new Set(results.map(r => r.trackingNumber))
       const missing = numbers.slice(0, 25).filter(x => !seen.has(x))
@@ -553,6 +628,7 @@ export async function refreshInvoices(db: Db, budgetMs = 6000): Promise<number> 
     try {
       const inv = await conn.getInvoice(await contextFor(acct as ConnectionRow, db), r.external_id)
       await db.from('integration_records').update({ stage: inv.status, data: { ...(r.data as object), status: inv.status, eInvoiceStatus: inv.eInvoiceStatus ?? (r.data as any)?.eInvoiceStatus }, synced_at: new Date().toISOString() }).eq('id', r.id)
+      if (acct.last_error) await markWorking(db, acct as ConnectionRow)
       if (inv.status !== r.stage) await logEvent(db, { userId: r.user_id, connectionId: r.connection_id, direction: 'in', event: 'invoice.status', externalId: r.external_id, detail: inv.status })
       n++
     } catch (e) {
@@ -564,50 +640,86 @@ export async function refreshInvoices(db: Db, budgetMs = 6000): Promise<number> 
 }
 
 // ── CRM / ERP (#49) ─────────────────────────────────────────────────────────
-/** WABEK → CRM: push contacts changed since the last push. */
-export async function pushContactsToCrm(db: Db, row: ConnectionRow, limit = 100): Promise<number> {
+/** WABEK → CRM: push contacts changed since the last push, oldest change first. */
+export async function pushContactsToCrm(db: Db, row: ConnectionRow, limit = 100, budgetMs = 8000): Promise<number> {
   const conn = CRM_CONNECTORS[row.provider]
   if (!conn) return 0
-  const since = row.sync_cursor?.push_since || '1970-01-01T00:00:00Z'
-  const { data: contacts } = await db.from('contacts').select('id, phone, name, email, tags, updated_at')
-    .eq('user_id', row.user_id).gt('updated_at', since).order('updated_at', { ascending: true }).limit(limit)
+  const until = Date.now() + budgetMs
+  const since = String(row.sync_cursor?.push_since || '1970-01-01T00:00:00Z')
+  const lastId = String(row.sync_cursor?.push_id || 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  // Contacts changed by one bulk action share their time, so the id is part of the place.
+  const { data: contacts, error } = await db.from('contacts').select('id, phone, name, email, tags, updated_at')
+    .eq('user_id', row.user_id).or(`updated_at.gt."${since}",and(updated_at.eq."${since}",id.gt.${lastId})`)
+    .order('updated_at', { ascending: true }).order('id', { ascending: true }).limit(limit)
+  if (error) throw error
   const ctx = await contextFor(row, db)
   let n = 0
-  let last = since
   for (const c of contacts || []) {
-    const { data: link } = await db.from('integration_records').select('external_id').eq('connection_id', row.id).eq('kind', 'contact').eq('contact_id', c.id).maybeSingle()
-    const r = await conn.upsertContact(ctx, { externalId: link?.external_id || '', name: c.name || '', phone: c.phone, email: c.email || undefined, tags: c.tags || [] })
-    await upsertRecord(db, row, 'contact', r.externalId, { externalId: r.externalId, name: c.name, phone: c.phone, email: c.email }, { phone: c.phone, contactId: c.id })
-    last = c.updated_at
-    n++
+    if (Date.now() >= until) break
+    const phone = isPlaceholderPhone(c.phone) || isHiddenNumber(c.phone) ? '' : String(c.phone || '').replace(/\D/g, '')
+    const { data: link } = await db.from('integration_records').select('external_id, synced_at, data')
+      .eq('connection_id', row.id).eq('kind', 'contact').eq('contact_id', c.id).limit(1).maybeSingle()
+    // Just brought in from the CRM: there is nothing to tell it.
+    const known = link && Date.parse(link.synced_at) >= Date.parse(c.updated_at)
+    if (!known && (phone || c.email)) {
+      try {
+        const last = link?.data as { email?: string; pushed?: boolean } | undefined
+        const r = await conn.upsertContact(ctx, { externalId: link?.external_id || '', name: c.name || '', phone, email: c.email || undefined, tags: c.tags || [] },
+          { newEmail: !!last?.pushed && (last.email || '') !== (c.email || '') })
+        await upsertRecord(db, row, 'contact', r.externalId, { externalId: r.externalId, name: c.name, phone, email: c.email, pushed: true }, { phone, contactId: c.id })
+        n++
+      } catch (e) {
+        if (!onlyThisRecord(e)) throw e
+        await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'contact.push', status: 'error', externalId: link?.external_id, detail: `${c.name || phone || c.email}: ${errorText(e)}` })
+      }
+    }
+    await saveCursor(db, row, { push_since: c.updated_at, push_id: c.id })
   }
-  await saveCursor(db, row, { push_since: last })
   if (n) await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'contacts.push', detail: String(n) })
   return n
 }
 
 /** CRM → WABEK: pull contacts changed since the last pull. */
-export async function pullContactsFromCrm(db: Db, row: ConnectionRow): Promise<number> {
+export async function pullContactsFromCrm(db: Db, row: ConnectionRow, budgetMs = 8000): Promise<number> {
   const conn = CRM_CONNECTORS[row.provider]
   if (!conn) return 0
-  const since = row.sync_cursor?.pull_since || null
   const ctx = await contextFor(row, db)
-  const startedAt = new Date().toISOString()
   const checkLimit = contactLimitChecker(row.user_id)
-  let cursor: string | null | undefined = null
-  let n = 0
-  for (let i = 0; i < 5; i++) {
-    const page = await conn.listContacts(ctx, cursor, since)
-    for (const c of page.items) {
-      const contactId = await contactFor(db, row, c, checkLimit)
+  return readChanges<NormalizedCustomer>(db, row, 'pull', row.sync_cursor?.pull_since || null, Date.now() + budgetMs,
+    (cursor, since) => conn.listContacts(ctx, cursor, since), async c => {
+      const contactId = await contactFor(db, row, c, checkLimit, true)
       await upsertRecord(db, row, 'contact', c.externalId, c, { phone: c.phone, contactId })
-      n++
+    })
+}
+
+/**
+ * One round of the two-way CRM sync: contacts out, contacts in, won deals in. A
+ * part the CRM refuses does not hold up the others; the first refusal is returned.
+ */
+export async function syncCrm(db: Db, row: ConnectionRow, budgetMs: number, pushLimit = 100): Promise<{ pushed: number; pulled: number; deals: number; refused?: string }> {
+  const until = Date.now() + budgetMs
+  const left = () => Math.max(500, until - Date.now())
+  const out: { pushed: number; pulled: number; deals: number; refused?: string } = { pushed: 0, pulled: 0, deals: 0 }
+  let refusal: unknown
+  const part = async (run: () => Promise<number>): Promise<number> => {
+    try { return await run() } catch (e) {
+      if (errorCode(e) === 'auth_failed') throw e
+      refusal = refusal || e
+      return 0
     }
-    cursor = page.next
-    if (!cursor) break
   }
-  await saveCursor(db, row, { pull_since: startedAt })
-  return n
+  const importing = row.sync_cursor?.import as ImportState | null | undefined
+  if (importing?.phase && importing.phase !== 'done') {
+    // The first import was left half way (the page was closed): finish it before the regular sync.
+    out.pulled = await part(async () => (await runImportStep(db, row, left())).imported)
+  } else {
+    if (row.settings?.two_way !== false) out.pushed = await part(() => pushContactsToCrm(db, row, pushLimit, left() / 2))
+    out.pulled = await part(() => pullContactsFromCrm(db, row, left()))
+    out.deals = await part(() => pullWonDeals(db, row))
+  }
+  if (refusal) { await markError(db, row, refusal); out.refused = errorText(refusal) } else await markWorking(db, row)
+  await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
+  return out
 }
 
 /**
@@ -687,35 +799,59 @@ async function recordWonDealInCrm(db: Db, row: ConnectionRow, d: NormalizedDeal)
   }
 }
 
+/** Connections whose keys were refused: asked again every hour, and back to work once the provider accepts them. */
+export async function retryRefused(db: Db, budgetMs = 4000): Promise<number> {
+  const until = Date.now() + budgetMs
+  const { data: rows } = await db.from('integration_connections').select('*').eq('status', 'error')
+    .or(`last_error_at.is.null,last_error_at.lt."${new Date(Date.now() - 3600_000).toISOString()}"`)
+    .order('last_error_at', { ascending: true, nullsFirst: true }).limit(5)
+  let healed = 0
+  for (const row of (rows || []) as ConnectionRow[]) {
+    if (Date.now() >= until) break
+    try {
+      await anyConnector(row.provider)?.verify(await contextFor(row, db))
+      await markWorking(db, row)
+      await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'sync', event: 'connected' })
+      healed++
+    } catch (e) { await markError(db, row, e) }
+  }
+  return healed
+}
+
 // ── Cron entry ──────────────────────────────────────────────────────────────
 export async function runIntegrationsCron(budgetMs = 20000): Promise<Record<string, number>> {
   const db = supabaseAdmin()
   const started = Date.now()
   const left = () => budgetMs - (Date.now() - started)
-  const out: Record<string, number> = { carts: 0, shipments: 0, invoices: 0, polled_orders: 0, crm: 0 }
-  out.carts = await processDueCarts(db, Math.min(5000, left()))
-  out.shipments = await pollShipments(db, Math.min(6000, left()))
-  out.invoices = await refreshInvoices(db, Math.min(4000, left()))
+  const out: Record<string, number> = { carts: 0, shipments: 0, invoices: 0, reconnected: 0, polled_orders: 0, crm: 0 }
+  // Each job has its share of the time, and one that fails does not take the others with it.
+  const jobs: Array<[string, number, (db: Db, budget: number) => Promise<number>]> = [
+    ['carts', 4000, processDueCarts], ['shipments', 4000, pollShipments], ['invoices', 3000, refreshInvoices], ['reconnected', 2000, retryRefused],
+  ]
+  for (const [name, budget, run] of jobs) {
+    try { out[name] = await run(db, Math.min(budget, left())) } catch (e) { console.error(`[integrations cron] ${name}:`, errorText(e)) }
+  }
   // Order polling (no webhooks) and CRM sync: least recently synced first.
   const { data: rows } = await db.from('integration_connections').select('*').eq('status', 'connected')
     .in('provider', ['trendyol', 'foodics', 'odoo', 'zoho_crm']).eq('import_only', false)
-    .order('last_sync_at', { ascending: true, nullsFirst: true }).limit(10)
+    .or(`last_sync_at.is.null,last_sync_at.lt."${new Date(Date.now() - 9 * 60_000).toISOString()}"`)
+    .order('last_sync_at', { ascending: true, nullsFirst: true }).limit(20)
   for (const row of (rows || []) as ConnectionRow[]) {
     if (left() < 2000) break
-    if (row.last_sync_at && Date.parse(row.last_sync_at) > Date.now() - 10 * 60_000) continue
-    if (!(await planAllows(db, row))) { await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id); continue }
+    // Before the work: a run that is cut off must not put this connection first again.
+    await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
+    if (!(await planAllows(db, row))) continue
+    const budget = Math.min(8000, left() - 1000)
     try {
       if (row.category === 'crm') {
-        if (row.settings?.two_way !== false) out.crm += await pushContactsToCrm(db, row, 50)
-        out.crm += await pullContactsFromCrm(db, row)
-        await pullWonDeals(db, row)
-        await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
+        const r = await syncCrm(db, row, budget, 50)
+        out.crm += r.pushed + r.pulled
       } else {
-        out.polled_orders += await pollOrders(db, row)
+        out.polled_orders += await pollOrders(db, row, budget)
+        if (row.last_error) await markWorking(db, row)
       }
     } catch (e) {
       await markError(db, row, e)
-      await db.from('integration_connections').update({ last_sync_at: new Date().toISOString() }).eq('id', row.id)
     }
   }
   return out

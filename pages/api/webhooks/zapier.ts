@@ -48,8 +48,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) {
       // Migration 032 not applied yet
       migrated = false
-      ;({ data } = await db.from('zapier_hooks').select(PUBLIC_FIELDS)
+      ;({ data, error } = await db.from('zapier_hooks').select(PUBLIC_FIELDS)
         .eq('user_id', user.userId).order('created_at', { ascending: false }) as any)
+    }
+    if (error) {
+      console.error('[webhooks] list failed:', error.message)
+      return res.status(500).json({ error: 'Failed to load webhooks' })
     }
     let hooks: Record<string, unknown>[] = (data || []) as Record<string, unknown>[]
     if (migrated && hooks.length) {
@@ -115,7 +119,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ;({ data, error } = await db.from('zapier_hooks').insert(row).select(PUBLIC_FIELDS).single())
       signed = false
     }
-    if (error) return res.status(500).json({ error: 'Failed to save hook' })
+    if (error) {
+      console.error('[webhooks] create failed:', error.message)
+      return res.status(500).json({ error: 'Failed to save hook' })
+    }
     invalidateWebhookCache(user.userId)
     return res.status(201).json({ hook: data, ...(signed ? { secret } : {}) })
   }

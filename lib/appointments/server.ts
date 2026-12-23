@@ -16,6 +16,7 @@ import {
 } from './messaging'
 import { createPaymentLink, paymentsConfigured } from './payments'
 import { pushToGoogle, removeFromGoogle } from './google'
+import { newContact } from '../outgoing-webhooks'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 
@@ -313,7 +314,9 @@ export async function findOrCreateContact(db: DB, userId: string, phone: string,
   const limit = await checkPlanLimit(userId, 'contacts')
   if (!limit.allowed) return null
   const { data: created } = await db.from('contacts').insert({ user_id: userId, phone: p, name: name ? name.slice(0, 200) : null, email: email || null, tags: [], ...added }).select('id').maybeSingle()
-  return (created as { id: string } | null)?.id || null
+  const id = (created as { id: string } | null)?.id || null
+  if (id) await newContact(userId, { id, phone: p, name, email }, 'appointment')
+  return id
 }
 
 export async function riskFor(db: DB, userId: string, phone: string, startsAt: number, depositPaid: boolean, confirmed: boolean) {

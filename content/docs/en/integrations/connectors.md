@@ -36,7 +36,7 @@ Each store connection can send these WhatsApp messages. Turn each one on or off 
 
 Placeholders such as `{{customer_name}}`, `{{order_number}}`, `{{total}}`, `{{tracking_url}}` and `{{checkout_url}}` are filled in for each order. A line whose link or number is empty for an order is left out.
 
-After connecting, run **Initial import** on the **Overview** tab to bring in existing customers, orders and products. Imported orders never trigger WhatsApp messages. Customers with a phone number become WABEK contacts tagged with the store's name (you can turn this off in **Settings**).
+After connecting, run **Initial import** on the **Overview** tab to bring in existing customers, orders and products. Imported orders never trigger WhatsApp messages. Customers with a phone number become WABEK contacts tagged with the store's name (you can turn this off in **Settings**). The import saves its place all the time: if you leave the page, **Continue import** goes on from there. A list your keys may not read (for example products) is skipped, and the page says so.
 
 ### Salla
 
@@ -132,7 +132,7 @@ When the provider returns an e-invoice status (for example "reported" or "cleare
 
 Odoo and Zoho CRM connections (Business plan) offer:
 
-- **Two-way contact sync**: WABEK contacts are sent to the CRM, and CRM contacts are brought into WABEK, every 10 minutes (or **Sync contacts now**). Contacts are matched by phone number, then email.
+- **Two-way contact sync**: WABEK contacts are sent to the CRM, and CRM contacts are brought into WABEK, every 10 minutes (or **Sync contacts now**). Contacts are matched by phone number, then email. A name that is already in the CRM is never replaced by the one in WABEK; WABEK only fills in what is missing there.
 - **Won deals**: when a deal is won, WABEK can create a sale order (or, in Odoo, an invoice). Deals marked *Closed Won* in Zoho CRM are picked up too.
 
 | Provider | How to connect |
@@ -166,7 +166,8 @@ New contacts count toward your plan's contact limit; rows over the limit are ski
 
 | Symptom | What to check |
 |---|---|
-| The connection shows **Needs attention** | The provider rejected WABEK's keys (changed, revoked or expired). Disconnect and connect again |
+| The connection shows **Needs attention** | The provider rejected WABEK's keys (changed, revoked or expired). WABEK tries again every hour and still handles the orders the store sends. If the keys were changed, click **Connect again** on the **Overview** tab: settings, messages and synced data are kept |
+| **The provider refused part of the last sync** | The keys work but lack a permission (scope). Add it at the provider; the rest keeps working meanwhile |
 | No messages are sent for new orders | A WhatsApp number is connected; the message is turned on; the order has a phone number; for Trendyol, no messages are sent by design |
 | Webhooks do not arrive (Shopify, Zid, ikas) | Click **Register webhooks again** on the **Overview** tab |
 | An action fails with "This provider is not enabled on this WABEK server yet" | The provider's sign-in app is not configured for your WABEK server. Contact support |

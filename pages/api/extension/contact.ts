@@ -6,6 +6,7 @@ import { setLifecycle } from '@/lib/crm/server'
 import { isLifecycleStage } from '@/lib/crm/core'
 import { checkPlanLimit } from '@/lib/middleware'
 import { newContactFields, recordVisible } from '@/lib/governance/scope'
+import { newContact } from '@/lib/outgoing-webhooks'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -52,10 +53,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (/source/.test(error.message || '')) {
           const r = await ctx.db.from('contacts').insert(row).select('id, name, phone, email, tags, opted_out, created_at').single()
           if (r.error) throw r.error
+          await newContact(ctx.ownerId, r.data, 'extension')
           return res.status(201).json({ contact: r.data, created: true })
         }
         throw error
       }
+      await newContact(ctx.ownerId, data, 'extension')
       return res.status(201).json({ contact: data, created: true })
     }
     const id = String(b.contact_id || '')

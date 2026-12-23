@@ -36,10 +36,13 @@ export function withQuery(url: string, query?: HttpRequest['query']): string {
   return url + (url.includes('?') ? '&' : '?') + qs
 }
 
-/** Throw a ConnectorError for a non-2xx answer (401/403 → auth_failed). */
+/** The keys work, but were not given the permission this request needs. */
+export const missingPermission = (r: HttpResponse): boolean => r.status === 403 || (r.status === 401 && /SCOPE_MISMATCH|insufficient_scope/i.test(r.text || ''))
+
+/** Throw a ConnectorError for a non-2xx answer (401 → auth_failed, no permission for this one request → forbidden). */
 export function ensureOk<T>(r: HttpResponse<T>, what: string): HttpResponse<T> {
   if (r.ok) return r
-  const code = r.status === 401 || r.status === 403 ? 'auth_failed' : r.status === 404 ? 'not_found' : r.status === 429 ? 'rate_limited' : 'provider_error'
+  const code = missingPermission(r) ? 'forbidden' : r.status === 401 ? 'auth_failed' : r.status === 404 ? 'not_found' : r.status === 429 ? 'rate_limited' : 'provider_error'
   throw new ConnectorError(code, `${what} failed (HTTP ${r.status})`, r.status, providerMessage(r.data) || r.text.slice(0, 300))
 }
 
@@ -96,6 +99,9 @@ export function num(v: unknown, fallback = 0): number {
   const n = parseFloat(String(v ?? '').replace(/[^\d.-]/g, ''))
   return Number.isFinite(n) ? n : fallback
 }
+
+/** A record without a real name: empty, or just the phone number. */
+export const nameless = (name: unknown): boolean => !/\p{L}/u.test(str(name))
 
 export function str(v: unknown): string {
   return v === null || v === undefined ? '' : String(v)

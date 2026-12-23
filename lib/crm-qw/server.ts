@@ -12,6 +12,7 @@ import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { checkSendAllowed, isInWindow, resolveProvider, sendTemplateWithFallback, smartSendWAWeb } from '@/lib/wa-smart-send'
 import { insertMessage } from '@/lib/message-insert'
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
+import { newContact } from '../outgoing-webhooks'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -319,6 +320,7 @@ export async function ensureContact(db: DB, userId: string, phone: string, name?
       return data[0].id as string
     }
     const { data: created } = await db.from('contacts').insert({ user_id: userId, phone, name: name ? name.slice(0, 200) : null, tags: [], ...added }).select('id').maybeSingle()
+    if (created) await newContact(userId, { id: created.id, phone, name }, 'order')
     return (created?.id as string) || null
   } catch {
     return null

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanLimit, contactLimitError } from '@/lib/middleware'
-import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { emitWebhookEvent, newContacts } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
 import Papa from 'papaparse'
 import { applyContactFilter, orderContacts, parseContactFilter, scanContacts } from '@/lib/contacts-query'
@@ -216,7 +216,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       imported += data?.length || 0
       // Source of the NEW contacts only (existing ones keep theirs).
-      await recordContactSource(db, user.userId, (data || []).filter(r => !existing.has(plainPhone(r.phone))).map(r => r.id), 'import')
+      const ids = new Map((data || []).filter(r => !existing.has(plainPhone(r.phone))).map(r => [r.phone, r.id]))
+      await recordContactSource(db, user.userId, Array.from(ids.values()), 'import')
+      await newContacts(user.userId, payload.slice(i, i + 1000).filter(c => ids.has(c.phone)).map(c => ({ ...c, id: ids.get(c.phone)! })), 'import')
     }
     return res.status(200).json({
       imported,

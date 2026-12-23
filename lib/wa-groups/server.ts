@@ -8,7 +8,7 @@ import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { checkPlanLimit, contactLimitError } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { newContacts } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { hasChFeature } from '@/lib/channels/plan'
 import { groupErrorCode } from '@/lib/message-logs/reasons'
@@ -321,12 +321,12 @@ export async function exportMembers(db: DB, p: {
   const tag = groupTag(p.group.subject)
   const at = new Date().toISOString()
   const consent = consentRecord({ groupSubject: p.group.subject, groupJid: p.group.jid, by: p.actorId, at, note: p.note })
-  const createdIds: string[] = []
+  const created: { id: string; phone: string }[] = []
   for (let i = 0; i < plan.create.length; i += 500) {
     const rows = plan.create.slice(i, i + 500).map(phone => ({ user_id: p.ownerId, phone, name: null, tags: [tag], variables: consent, ...newContactFields(p.access) }))
     const { data, error } = await db.from('contacts').upsert(rows, { onConflict: 'user_id,phone', ignoreDuplicates: true }).select('id, phone')
     if (error) throw error
-    for (const c of data || []) createdIds.push(c.id as string)
+    created.push(...((data || []) as { id: string; phone: string }[]))
   }
   let tagged = 0
   for (let i = 0; i < toTag.length; i += 20) {
@@ -337,11 +337,10 @@ export async function exportMembers(db: DB, p: {
       if (!error) tagged++
     }))
   }
+  const createdIds = created.map(c => c.id)
   if (createdIds.length) {
     await recordContactSource(db, p.ownerId, createdIds, 'whatsapp', { wa_group: p.group.jid, consent: true })
-    for (const id of createdIds.slice(0, 500)) {
-      await emitWebhookEvent(p.ownerId, 'contact_created', { contact_id: id, source: 'wa_group', group: p.group.subject || p.group.jid, instance_id: p.group.instance_id })
-    }
+    await newContacts(p.ownerId, created.map(c => ({ ...c, tags: [tag] })), 'wa_group', { group: p.group.subject || p.group.jid, instance_id: p.group.instance_id })
   }
   await db.from('wa_group_exports').insert({
     user_id: p.ownerId, group_id: p.group.id, group_subject: p.group.subject, exported_by: p.actorId, consent_note: p.note, consent_at: at,

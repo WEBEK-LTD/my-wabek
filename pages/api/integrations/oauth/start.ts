@@ -4,7 +4,7 @@ import { signState } from '@/lib/security'
 import { connectorAuth, sendError, str } from '@/lib/integrations/api'
 import { CATEGORY_FEATURE, getProvider } from '@/lib/integrations/registry'
 import { OAUTH_SPECS } from '@/lib/integrations/providers'
-import { canAddConnection, categoryAllowed, integrationGate, oauthClientFor, planError } from '@/lib/integrations/server'
+import { canAddConnection, categoryAllowed, integrationGate, listConnections, oauthClientFor, planError } from '@/lib/integrations/server'
 import { appBaseUrl } from '@/lib/integrations/engine'
 
 // POST /api/integrations/oauth/start { provider, settings?, import_only?, return_to? } → { url }
@@ -23,7 +23,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const gate = await integrationGate(user.userId, supabaseAdmin())
     const allowed = importOnly ? gate.features.allow_contact_import : categoryAllowed(gate, def.category)
     if (!allowed) return res.status(403).json(planError(importOnly ? 'allow_contact_import' : CATEGORY_FEATURE[def.category]))
-    if (!canAddConnection(gate)) return res.status(403).json(planError('max_integration_connections', gate.maxConnections))
+    // Signing in again to an account that is connected renews its keys (the callback checks which account it is).
+    const again = (await listConnections(user.userId)).some(c => c.provider === def.id)
+    if (!again && !canAddConnection(gate)) return res.status(403).json(planError('max_integration_connections', gate.maxConnections))
     const settings: Record<string, string> = {}
     for (const f of def.fields) {
       const v = str(req.body?.settings?.[f.key], 100)

@@ -29,11 +29,12 @@ export interface DetailResponse {
   import_done_at: string | null
 }
 
-export function OverviewTab({ data, def, canEdit, onChanged, carriers, onOpenTab }: {
+export function OverviewTab({ data, def, canEdit, onChanged, onReconnect, carriers, onOpenTab }: {
   data: DetailResponse
   def: ProviderDef
   canEdit: boolean
   onChanged: () => void
+  onReconnect: () => void
   carriers: PublicConnection[]
   onOpenTab: (tab: string) => void
 }) {
@@ -76,6 +77,19 @@ export function OverviewTab({ data, def, canEdit, onChanged, carriers, onOpenTab
               <p className="font-semibold text-danger">{t('d_error_title')}</p>
               <p className="mt-1 break-words text-sm text-danger" dir="auto">{c.last_error}</p>
               <p className="mt-2 text-xs text-danger">{t('d_error_hint')}</p>
+              {canEdit && <Button className="mt-3" size="sm" variant="secondary" icon={ArrowPathIcon} onClick={onReconnect}>{t('d_reconnect')}</Button>}
+            </div>
+          </div>
+        </Card>
+      )}
+      {c.status === 'connected' && c.last_error && (
+        <Card className="border-warning/30 bg-warning-bg">
+          <div className="flex items-start gap-3">
+            <ExclamationTriangleIcon className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-semibold text-warning">{t('d_partial_title')}</p>
+              <p className="mt-1 break-words text-sm text-warning" dir="auto">{c.last_error}</p>
+              <p className="mt-2 text-xs text-warning">{t('d_partial_hint')}</p>
             </div>
           </div>
         </Card>
@@ -108,16 +122,19 @@ function ImportCard({ data, def, canEdit, onChanged }: { data: DetailResponse; d
   const run = async (restart: boolean) => {
     setRunning(true)
     let total = 0
+    let refused: string[] = []
     let action = restart ? 'restart' : 'import'
     try {
       for (let i = 0; i < 400; i++) {
         const r = await axios.post(`/api/integrations/connections/${data.connection.id}/sync`, { action })
         total += r.data.imported || 0
+        refused = r.data.refused || []
         setProgress({ phase: r.data.phase, n: total })
         action = 'import'
         if (r.data.done) break
       }
       toast.success(t('d_import_finished', { n: fmtNumber(total) }))
+      if (refused.length) toast.error(t('d_import_refused', { list: refused.map(phaseLabel).join(', ') }), { duration: 8000 })
     } catch (e) {
       toast.error(errMessage(e, t as never))
     } finally {

@@ -4,6 +4,8 @@ import { defineMessages } from '@/lib/i18n-local'
 
 export default defineMessages({
   en: {
+    connector_refused_title: '{name} needs attention',
+    connector_refused_body: '{name} refused WABEK’s keys. WABEK tries again every hour. If the keys were changed, connect again: your settings are kept.',
     login_verified_title: 'New sign-in verified',
     login_verified_body: 'Sign-in from {device} ({ip})',
     gift_redeemed_title: 'Gift code redeemed',
@@ -110,6 +112,8 @@ export default defineMessages({
     vv_video_usage_body: '{used} of {cap} videos. At 100% new videos are skipped until next month.',
   },
   ar: {
+    connector_refused_title: 'ربط {name} يحتاج إلى انتباهك',
+    connector_refused_body: 'رفض {name} مفاتيح WABEK. يعيد WABEK المحاولة كل ساعة. إذا تغيّرت المفاتيح فأعد الربط، وتبقى إعداداتك كما هي.',
     login_verified_title: 'تم التحقق من تسجيل دخول جديد',
     login_verified_body: 'تسجيل دخول من {device} ‏({ip})',
     gift_redeemed_title: 'تم استبدال رمز الهدية',
@@ -216,6 +220,8 @@ export default defineMessages({
     vv_video_usage_body: '{used} من {cap} فيديو. عند 100% يتم تخطي الفيديوهات الجديدة حتى الشهر القادم.',
   },
   fr: {
+    connector_refused_title: '{name} demande votre attention',
+    connector_refused_body: '{name} a refusé les clés de WABEK. WABEK réessaie toutes les heures. Si les clés ont changé, reconnectez-vous : vos réglages sont conservés.',
     login_verified_title: 'Nouvelle connexion vérifiée',
     login_verified_body: 'Connexion depuis {device} ({ip})',
     gift_redeemed_title: 'Code cadeau utilisé',
@@ -322,6 +328,8 @@ export default defineMessages({
     vv_video_usage_body: '{used} sur {cap} vidéos. À 100 %, les nouvelles vidéos sont ignorées jusqu’au mois prochain.',
   },
   tr: {
+    connector_refused_title: '{name} ilginizi bekliyor',
+    connector_refused_body: '{name} WABEK anahtarlarını reddetti. WABEK her saat yeniden dener. Anahtarlar değiştiyse yeniden bağlayın: ayarlarınız korunur.',
     login_verified_title: 'Yeni giriş doğrulandı',
     login_verified_body: '{device} üzerinden giriş ({ip})',
     gift_redeemed_title: 'Hediye kodu kullanıldı',

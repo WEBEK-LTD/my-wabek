@@ -17,7 +17,7 @@ slug: api/outgoing-webhooks
 | `message_received` | عندما يرسل إليك جهة اتصال رسالة (رقم Cloud API أو واتساب ويب) |
 | `message_sent` | عند إرسال أي رسالة صادرة: عبر API أو صندوق الوارد أو الحملات أو روبوت المحادثة أو الأتمتة أو الذكاء الاصطناعي (لا تُضمَّن رموز التحقق أبدًا) |
 | `message_status` | عندما تصبح رسالة صادرة `delivered` أو `read` أو `failed` |
-| `contact_created` | عند إنشاء جهة اتصال جديدة (من لوحة التحكم أو API أو أول رسالة من رقم غير معروف) |
+| `contact_created` | عند إنشاء جهة اتصال جديدة: من لوحة التحكم أو API أو أول رسالة من رقم غير معروف أو استيراد أو نموذج أو حجز أو مزامنة متجر أو CRM أو إضافة Chrome. وتُرسل جهات الاستيراد والمزامنة واحدة تلو الأخرى في الخلفية |
 | `campaign_completed` | عند انتهاء حملة من الإرسال |
 | `opt_out` | عندما يلغي جهة اتصال اشتراكه (الكلمة `STOP` أو زر لوحة التحكم أو API) |
 | `opt_in` | عندما يعيد جهة اتصال اشتراكه (الكلمة `START` أو زر لوحة التحكم أو API) |
@@ -74,7 +74,7 @@ X-WABEK-Signature: sha256=3f6c…e91b
 | `message_received` | `message_id`، `id`، `from`، `name`، `message`، `type`، `media_url`، `contact_id`، `instance_id`، `provider` (`cloud_api` / `wa_web`) |
 | `message_sent` | `message_id`، `id`، `to`، `message`، `type`، `method` (`text` / `template` / `wa_web` / `media`)، `source` (`api`، `campaign`، `chatbot`، `automation`، `live_chat`، …)، `template`، `contact_id`، `campaign_id`، `instance_id` |
 | `message_status` | `message_id`، `id`، `status` (`delivered` / `read` / `failed`)، `to`، `contact_id`، `campaign_id`، `instance_id`، `error` (`{code, message}` عند الفشل فقط) |
-| `contact_created` | `contact_id`، `phone`، `name`، `email`، `tags`، `source` (`dashboard` / `api` / `inbound_message`) |
+| `contact_created` | `contact_id`، `phone`، `name`، `email`، `tags`، `source` (`dashboard` أو `api` أو `inbound_message` أو `import` أو `form` أو `appointment` أو `extension` أو اسم المتجر أو الـ CRM المتصل) |
 | `campaign_completed` | `campaign_id`، `name`، `status`، `total`، `sent`، `failed`، `completed_at` |
 | `opt_out` / `opt_in` | `phone`، `contact_id`، `opted_out`، `source` (`keyword` / `dashboard` / `api`)، `instance_id` |
 | `chatbot_triggered` | `flow_id`، `flow_name`، `trigger_type`، `from`، `message`، `instance_id` |

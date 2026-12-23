@@ -8,6 +8,7 @@ import { fileLiveSend, sendStart } from '@/lib/inbox-live-send'
 import { v4 as uuidv4 } from 'uuid'
 import { recordContactSource } from '@/lib/crm/source'
 import { newContactFields, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
+import { newContact } from '@/lib/outgoing-webhooks'
 
 const schema = z.object({
   instance_id: z.string().uuid(),
@@ -46,8 +47,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: contact } = await db.from('contacts').select('id').eq('user_id', user.userId).eq('phone', body.to).limit(1)
     contactId = contact?.[0]?.id || null
     if (!contactId) {
-      const { data: newContact } = await db.from('contacts').insert({ id: uuidv4(), user_id: user.userId, phone: body.to, tags: [], ...newContactFields(access) }).select().maybeSingle()
-      contactId = newContact?.id || null
+      const { data: newContactRow } = await db.from('contacts').insert({ id: uuidv4(), user_id: user.userId, phone: body.to, tags: [], ...newContactFields(access) }).select().maybeSingle()
+      contactId = newContactRow?.id || null
+      if (newContactRow) await newContact(user.userId, newContactRow, 'dashboard')
       await recordContactSource(db, user.userId, [contactId], 'manual')
     }
 

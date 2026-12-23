@@ -8,6 +8,7 @@ import { MAX_CHAT_MESSAGES, chatToNotes, type ChatMessage } from '@/lib/integrat
 import { linkImportToProject } from '@/lib/migration/server'
 import { CUSTOMER_NOT_OPEN, newContactFields, recordAccess, recordVisible } from '@/lib/governance/scope'
 import messages from '@/locales/dashboard/whitelabel-migrate/importers'
+import { newContact } from '@/lib/outgoing-webhooks'
 
 export const config = { api: { bodyParser: { sizeLimit: '8mb' } } }
 
@@ -61,8 +62,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!limit.allowed) return res.status(403).json({ error: 'Your plan’s contact limit is reached', code: 'contact_limit' })
       const { data, error } = await db.from('contacts').insert({ user_id: user.userId, phone, name: name || null, tags: tag ? [tag] : [], variables: {}, ...newContactFields(access) }).select('id').single()
       if (error) throw error
-      contactId = data.id
+      contactId = data.id as string
       action = 'created'
+      await newContact(user.userId, { id: contactId, phone, name, tags: tag ? [tag] : [] }, 'import')
     } else if (tag && !(found!.tags || []).includes(tag)) {
       before = { name: found!.name, tags: found!.tags || [] }
       await db.from('contacts').update({ tags: [...(found!.tags || []), tag], updated_at: new Date().toISOString() }).eq('id', contactId).eq('user_id', user.userId)

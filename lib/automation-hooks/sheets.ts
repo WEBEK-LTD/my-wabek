@@ -16,7 +16,7 @@ import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
 import { getChPlan } from '@/lib/channels/plan'
 import {
-  MAX_ROWS, SHEETS_SCOPE, a1Range, buildRows, isDue, nextRunAt, quoteSheet, signServiceAccountJwt,
+  MAX_ROWS, SHEETS_SCOPE, a1Range, buildRows, columnLetter, isDue, nextRunAt, quoteSheet, signServiceAccountJwt,
   type Dataset, type Schedule, type ServiceAccount,
 } from './sheets-core'
 
@@ -164,22 +164,44 @@ async function sheetsCall(token: string, method: string, url: string, body?: unk
 
 /** Title of the spreadsheet (and proves access to it). */
 export async function spreadsheetTitle(token: string, spreadsheetId: string): Promise<{ title: string; tabs: string[] }> {
-  const meta = await sheetsCall(token, 'GET', `${SHEETS_API}/${spreadsheetId}?fields=properties.title,sheets.properties.title`)
-  const tabs = ((meta.sheets as { properties?: { title?: string } }[] | undefined) || []).map(s => String(s.properties?.title || ''))
+  const { title, tabs } = await spreadsheetInfo(token, spreadsheetId)
+  return { title, tabs: tabs.map(t => t.title) }
+}
+
+interface TabInfo { id: number; title: string; rows: number; cols: number }
+async function spreadsheetInfo(token: string, spreadsheetId: string): Promise<{ title: string; tabs: TabInfo[] }> {
+  const meta = await sheetsCall(token, 'GET', `${SHEETS_API}/${spreadsheetId}?fields=properties.title,sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))`)
+  type Props = { sheetId?: number; title?: string; gridProperties?: { rowCount?: number; columnCount?: number } }
+  const tabs = ((meta.sheets as { properties?: Props }[] | undefined) || []).map(({ properties: p }) => (
+    { id: Number(p?.sheetId) || 0, title: String(p?.title || ''), rows: Number(p?.gridProperties?.rowCount) || 0, cols: Number(p?.gridProperties?.columnCount) || 0 }))
   return { title: String((meta.properties as { title?: string } | undefined)?.title || ''), tabs }
 }
 
-async function writeTab(token: string, spreadsheetId: string, sheetName: string, rows: (string | number | boolean)[][]): Promise<void> {
-  const { tabs } = await spreadsheetTitle(token, spreadsheetId)
-  if (!tabs.includes(sheetName)) {
-    await sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}:batchUpdate`, { requests: [{ addSheet: { properties: { title: sheetName } } }] })
+export async function writeTab(token: string, spreadsheetId: string, sheetName: string, rows: (string | number | boolean)[][]): Promise<void> {
+  const cols = rows[0]?.length || 1
+  const change = (request: unknown) => sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}:batchUpdate`, { requests: [request] })
+  const tab = (await spreadsheetInfo(token, spreadsheetId)).tabs.find(t => t.title === sheetName)
+  if (!tab) {
+    await change({ addSheet: { properties: { title: sheetName, gridProperties: { rowCount: Math.max(1000, rows.length), columnCount: Math.max(26, cols) } } } })
+  } else if (tab.rows < rows.length || tab.cols < cols) {
+    // Google refuses values outside the grid (a new tab has 1,000 rows).
+    await change({ updateSheetProperties: {
+      properties: { sheetId: tab.id, gridProperties: { rowCount: Math.max(tab.rows, rows.length), columnCount: Math.max(tab.cols, cols) } },
+      fields: 'gridProperties.rowCount,gridProperties.columnCount',
+    } })
   }
-  // Whole tab cleared, then header + rows written from A1.
-  await sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}/values/${encodeURIComponent(quoteSheet(sheetName))}:clear`, {})
-  const range = a1Range(sheetName, rows[0]?.length || 1, rows.length)
+  const range = a1Range(sheetName, cols, rows.length)
   await sheetsCall(token, 'PUT', `${SHEETS_API}/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`, {
     range, majorDimension: 'ROWS', values: rows,
   })
+  // What an earlier, longer or wider sync left behind goes last, so that a failed run never leaves the tab empty.
+  if (tab) {
+    const rest = [
+      ...(tab.rows > rows.length ? [`${quoteSheet(sheetName)}!A${rows.length + 1}:${columnLetter(tab.cols)}${tab.rows}`] : []),
+      ...(tab.cols > cols ? [`${quoteSheet(sheetName)}!${columnLetter(cols + 1)}1:${columnLetter(tab.cols)}${tab.rows}`] : []),
+    ]
+    if (rest.length) await sheetsCall(token, 'POST', `${SHEETS_API}/${spreadsheetId}/values:batchClear`, { ranges: rest })
+  }
 }
 
 // ── Datasets ────────────────────────────────────────────────────────────────

@@ -31,6 +31,7 @@ import {
   isLanguage, isOpenForSigning, maskPhone, normalizePhone, otpStillValid, type ContractLanguage,
 } from './contracts-core'
 import { missingVariables, renderTemplate } from './template'
+import { newContact } from '../outgoing-webhooks'
 
 export type ContractRow = Record<string, any> & {
   id: string; user_id: string; status: string; title: string; body: string; language: string; signer_phone: string
@@ -367,6 +368,7 @@ async function resolveContact(ownerId: string, contactId: unknown, phone: string
   if (!room.allowed) return { id: null, name, phone, email: null }
   const { data: created, error } = await db().from('contacts').insert({ user_id: ownerId, phone, name: name || null, ...newContactFields(access) }).select('id, name, phone, email').maybeSingle()
   if (error) console.warn('[contracts] contact create skipped:', error.message)
+  if (created) await newContact(ownerId, created, 'contract')
   return created || { id: null, name, phone, email: null }
 }
 

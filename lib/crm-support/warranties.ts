@@ -10,6 +10,7 @@ import { sendCrmText } from './messaging'
 import {
   expiryFromMonths, fillReminder, isIsoDate, maintenanceReminderDue, todayIn, warrantyReminderDue, addDays,
 } from './warranty-dates'
+import { newContact } from '../outgoing-webhooks'
 
 type Body = Record<string, unknown>
 
@@ -190,6 +191,7 @@ export async function upsertContactForRegistration(ownerId: string, phone: strin
     if (again?.[0]) return { id: again[0].id, created: false }
     throw error
   }
+  await newContact(ownerId, { id: data.id, phone, name, tags: tag ? [tag] : [] }, 'warranty')
   return { id: data.id, created: true }
 }
 

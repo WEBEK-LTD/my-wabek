@@ -39,9 +39,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   const now = new Date().toISOString()
 
-  // Retry failed outgoing webhook deliveries (bounded, ~5s max) — runs on the
+  // Due outgoing webhook deliveries (bounded, ~10s max) — runs on the
   // same every-minute tick so no extra scheduled function is needed.
-  const webhookRetry = retryWebhookDeliveries(25).catch((e) => {
+  const webhookRetry = retryWebhookDeliveries().catch((e) => {
     console.error('[scheduler] webhook retry failed:', (e as Error)?.message)
     return { retried: 0, delivered: 0 }
   })

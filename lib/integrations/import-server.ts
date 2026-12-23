@@ -11,6 +11,7 @@ import { type ContactState, type RollbackItem, planRollback, rollbackAllowed } f
 import { govPlanOf } from '../governance/audit'
 import { govSettings } from '../governance/settings'
 import { newContactFields, rowInAccess, type RecordAccess } from '../governance/scope'
+import { newContacts } from '../outgoing-webhooks'
 
 /** contacts permission (edit for writes) + the plan's allow_contact_import. */
 export async function importAuth(req: NextApiRequest, res: NextApiResponse, db: Db, write: boolean): Promise<JWTPayload | null> {
@@ -92,6 +93,8 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
     result.created += (data || []).length
     result.skipped += chunk.length - (data || []).length
     for (const r of (data || []) as { id: string; phone: string }[]) contactIds.set(r.phone, r.id)
+    const added = chunk.filter(c => contactIds.has(c.phone)).map(c => ({ ...c, id: contactIds.get(c.phone)! }))
+    await newContacts(userId, added, 'import')
     if (opts.jobId) await record((data || []).map(r => ({ job_id: opts.jobId!, user_id: userId, contact_id: r.id, action: 'created' })))
   }
 

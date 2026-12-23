@@ -3,7 +3,7 @@
 // verify: Odoo 19 adds the JSON-2 API (/json/2); /jsonrpc remains available but is deprecated there.
 import type { ConnectorContext, CrmConnector, InvoiceLine, NormalizedCustomer, NormalizedDeal } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, normalizePhone, str } from '../util'
+import { ensureOk, nameless, normalizePhone, str } from '../util'
 
 type Args = unknown[]
 
@@ -20,7 +20,11 @@ export async function rpc(ctx: ConnectorContext, service: string, method: string
   const r = ensureOk(await ctx.http<any>({ method: 'POST', url: `${url}/jsonrpc`, json: { jsonrpc: '2.0', method: 'call', params: { service, method, args }, id: ++rpcId } }), 'Odoo RPC') // eslint-disable-line @typescript-eslint/no-explicit-any
   if (r.data?.error) {
     const msg = str(r.data.error.data?.message || r.data.error.message)
-    throw new ConnectorError(/access|denied|authenticat|password|login/i.test(msg) ? 'auth_failed' : 'provider_error', `Odoo ${method} failed`, 400, msg.slice(0, 300))
+    // AccessDenied = wrong login or key; AccessError = this user has no right to this one model or record.
+    const name = str(r.data.error.data?.name)
+    const code = /AccessDenied|SessionExpired/i.test(name) ? 'auth_failed' : /AccessError/i.test(name) ? 'forbidden'
+      : !name && /denied|authenticat|password|login/i.test(msg) ? 'auth_failed' : 'provider_error'
+    throw new ConnectorError(code, `Odoo ${method} failed`, 400, msg.slice(0, 300))
   }
   return r.data?.result
 }
@@ -39,7 +43,36 @@ export async function execute(ctx: ConnectorContext, model: string, method: stri
   return rpc(ctx, 'object', 'execute_kw', [db, await uid(ctx), key, model, method, args, kwargs])
 }
 
-const FIELDS = ['name', 'phone', 'mobile', 'email', 'create_date', 'write_date']
+const withMobile = new WeakMap<ConnectorContext, Promise<boolean>>()
+/** Odoo 19 has no res.partner.mobile any more; asking for a field that does not exist fails the whole request. */
+function hasMobile(ctx: ConnectorContext): Promise<boolean> {
+  let known = withMobile.get(ctx)
+  if (!known) {
+    known = execute(ctx, 'res.partner', 'fields_get', [['mobile']], { attributes: ['type'] }).then(f => !!f?.mobile)
+    known.catch(() => withMobile.delete(ctx))
+    withMobile.set(ctx, known)
+  }
+  return known
+}
+const fields = async (ctx: ConnectorContext) => ['name', 'phone', ...(await hasMobile(ctx) ? ['mobile'] : []), 'email', 'create_date', 'write_date']
+
+/** The partner with this phone, however it is written there ("+20 100 123 4567"), else with this email. */
+async function findPartner(ctx: ConnectorContext, c: NormalizedCustomer): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const read = async (domain: unknown[]) => (await execute(ctx, 'res.partner', 'search_read', [domain], { fields: await fields(ctx), limit: 20, order: 'id asc' }) || []) as any[] // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (/^\d{1,9}$/.test(c.externalId)) {
+    const [known] = await read([['id', '=', Number(c.externalId)]])
+    if (known) return known
+  }
+  if (c.phone) {
+    const tail = c.phone.slice(-9)
+    const spaced = tail.split('').join('%') // anything may stand between the digits
+    const rows = await read(await hasMobile(ctx) ? ['|', ['mobile', 'ilike', spaced], ['phone', 'ilike', spaced]] : [['phone', 'ilike', spaced]])
+    const hit = rows.find(p => [p.mobile, p.phone].some(v => v && str(v).replace(/\D/g, '').endsWith(tail)))
+    if (hit) return hit
+  }
+  return c.email ? (await read([['email', '=ilike', c.email]]))[0] : undefined
+}
+
 function toCustomer(p: any): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
     externalId: String(p.id), name: str(p.name), phone: normalizePhone(p.mobile || p.phone), email: p.email ? str(p.email) : undefined,
@@ -48,7 +81,8 @@ function toCustomer(p: any): NormalizedCustomer { // eslint-disable-line @typesc
 }
 
 async function partnerFor(ctx: ConnectorContext, c: NormalizedCustomer): Promise<number> {
-  return Number((await connector.upsertContact(ctx, c)).externalId)
+  // The id of a deal's contact is not Odoo's: the contact is found by phone or email.
+  return Number((await connector.upsertContact(ctx, { ...c, externalId: '' })).externalId)
 }
 
 export const connector: CrmConnector = {
@@ -62,25 +96,25 @@ export const connector: CrmConnector = {
     const offset = Number(cursor) || 0
     const domain: unknown[] = [['type', '=', 'contact']]
     if (since) domain.push(['write_date', '>', since.replace('T', ' ').slice(0, 19)])
-    const rows: any[] = await execute(ctx, 'res.partner', 'search_read', [domain], { fields: FIELDS, limit: 200, offset, order: 'id asc' }) || [] // eslint-disable-line @typescript-eslint/no-explicit-any
+    const rows: any[] = await execute(ctx, 'res.partner', 'search_read', [domain], { fields: await fields(ctx), limit: 200, offset, order: 'id asc' }) || [] // eslint-disable-line @typescript-eslint/no-explicit-any
     return { items: rows.map(toCustomer), next: rows.length >= 200 ? String(offset + 200) : null }
   },
 
-  async upsertContact(ctx, c) {
-    const tries: unknown[][] = []
-    if (c.phone) { const tail = c.phone.slice(-9); tries.push(['|', ['mobile', 'ilike', tail], ['phone', 'ilike', tail]]) }
-    if (c.email) tries.push([['email', '=ilike', c.email]])
-    const vals: Record<string, unknown> = { name: c.name || c.email || `+${c.phone}` }
-    if (c.phone) vals.mobile = `+${c.phone}`
-    if (c.email) vals.email = c.email
-    for (const domain of tries) {
-      const ids: number[] = await execute(ctx, 'res.partner', 'search', [domain], { limit: 1 }) || []
-      if (ids[0]) {
-        await execute(ctx, 'res.partner', 'write', [[ids[0]], vals])
-        return { externalId: String(ids[0]) }
-      }
+  async upsertContact(ctx, c, opts) {
+    const mobile = await hasMobile(ctx) ? 'mobile' : 'phone'
+    const found = await findPartner(ctx, c)
+    if (found) {
+      // The person's own name in Odoo stays: a WhatsApp nickname must not replace it.
+      const vals: Record<string, unknown> = {}
+      if (c.name && nameless(found.name)) vals.name = c.name
+      if (c.phone && !found.mobile && !found.phone) vals[mobile] = `+${c.phone}`
+      if (c.email && (!found.email || opts?.newEmail) && c.email !== found.email) vals.email = c.email
+      if (Object.keys(vals).length) await execute(ctx, 'res.partner', 'write', [[found.id], vals])
+      return { externalId: String(found.id) }
     }
-    const id = await execute(ctx, 'res.partner', 'create', [vals])
+    const id = await execute(ctx, 'res.partner', 'create', [{
+      name: c.name || c.email || `+${c.phone}`, ...(c.phone ? { [mobile]: `+${c.phone}` } : {}), ...(c.email ? { email: c.email } : {}),
+    }])
     return { externalId: String(id) }
   },
 

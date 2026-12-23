@@ -2,7 +2,7 @@
 // settings.dc = com | eu | in | com.au | sa | ae …; api_domain from the token answer.
 import type { ConnectorContext, CrmConnector, InvoiceLine, NormalizedCustomer, NormalizedDeal, OAuthSpec } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, fullName, normalizePhone, str, withQuery } from '../util'
+import { ensureOk, fullName, nameless, normalizePhone, str, withQuery } from '../util'
 import { accessToken, expiresAt } from './_oauth'
 
 const DCS = new Set(['com', 'eu', 'in', 'com.au', 'jp', 'ca', 'sa', 'ae', 'com.cn'])
@@ -49,8 +49,30 @@ function toCustomer(c: any): NormalizedCustomer { // eslint-disable-line @typesc
   }
 }
 
-/** Body for Contacts/upsert (Last_Name is mandatory in Zoho). */
-export function upsertBody(c: NormalizedCustomer) {
+const FIELDS = 'First_Name,Last_Name,Full_Name,Email,Phone,Mobile,Modified_Time'
+
+/** The contact with this id, else with this phone however it is written there, else with this email. */
+async function findContact(ctx: ConnectorContext, c: NormalizedCustomer): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const read = async (path: string, query: Record<string, string>) => {
+    const r = await ctx.http<any>({ url: `${api(ctx)}/Contacts${path}`, headers: await headers(ctx), query: { ...query, fields: FIELDS } }) // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (r.status === 204 || r.status === 404 || (r.status === 400 && /INVALID_DATA|INVALID_URL/.test(r.text))) return []
+    return (ensureOk(r, 'Zoho contacts').data?.data || []) as any[] // eslint-disable-line @typescript-eslint/no-explicit-any
+  }
+  if (/^\d{10,}$/.test(c.externalId)) {
+    const [known] = await read(`/${c.externalId}`, {})
+    if (known) return known
+  }
+  if (c.phone) {
+    const same = (rows: any[]) => rows.find(p => [p.Mobile, p.Phone].some(v => v && str(v).replace(/\D/g, '').endsWith(c.phone.slice(-9)))) // eslint-disable-line @typescript-eslint/no-explicit-any
+    const hit = same(await read('/search', { phone: c.phone }))
+      || same(await read('/search', { criteria: `((Phone:equals:+${c.phone})or(Mobile:equals:+${c.phone}))` }))
+    if (hit) return hit
+  }
+  return c.email ? (await read('/search', { email: c.email }))[0] : undefined
+}
+
+/** Body of a new contact (Last_Name is mandatory in Zoho). */
+export function contactBody(c: NormalizedCustomer) {
   const parts = str(c.name).trim().split(/\s+/)
   const last = c.lastName || (parts.length > 1 ? parts.slice(1).join(' ') : parts[0]) || c.email || `+${c.phone}`
   const first = c.firstName || (parts.length > 1 ? parts[0] : '')
@@ -58,8 +80,7 @@ export function upsertBody(c: NormalizedCustomer) {
   if (first) rec.First_Name = first
   if (c.email) rec.Email = c.email
   if (c.phone) { rec.Mobile = `+${c.phone}`; rec.Phone = `+${c.phone}` }
-  const dup = [c.phone ? 'Phone' : '', c.email ? 'Email' : ''].filter(Boolean)
-  return { data: [rec], duplicate_check_fields: dup.length ? dup : ['Email'] }
+  return { data: [rec] }
 }
 
 export const connector: CrmConnector = {
@@ -71,7 +92,7 @@ export const connector: CrmConnector = {
 
   async listContacts(ctx, cursor, since) {
     // cursor = "p:<page>" or "t:<page_token>" (page tokens past 2,000 records)
-    const query: Record<string, string | number> = { fields: 'First_Name,Last_Name,Full_Name,Email,Phone,Mobile,Modified_Time', per_page: 200 }
+    const query: Record<string, string | number> = { fields: FIELDS, per_page: 200 }
     if (cursor?.startsWith('t:')) query.page_token = cursor.slice(2)
     else query.page = Number(cursor?.slice(2)) || 1
     const h: Record<string, string> = await headers(ctx)
@@ -84,11 +105,35 @@ export const connector: CrmConnector = {
     return { items: (r.data?.data || []).map(toCustomer), next }
   },
 
-  async upsertContact(ctx, c) {
-    const r = ensureOk(await ctx.http<any>({ method: 'POST', url: `${api(ctx)}/Contacts/upsert`, headers: await headers(ctx), json: upsertBody(c) }), 'Zoho upsert contact') // eslint-disable-line @typescript-eslint/no-explicit-any
-    const row = r.data?.data?.[0]
-    if (row?.status !== 'success') throw new ConnectorError('provider_error', 'Zoho refused the contact', 400, str(row?.message))
-    return { externalId: str(row.details?.id) }
+  async upsertContact(ctx, c, opts) {
+    const save = async (method: 'POST' | 'PUT', path: string, json: unknown) => {
+      const r = await ctx.http<any>({ method, url: `${api(ctx)}/Contacts${path}`, headers: await headers(ctx), json }) // eslint-disable-line @typescript-eslint/no-explicit-any
+      const row = r.data?.data?.[0]
+      if (!row) ensureOk(r, 'Zoho contact')
+      return row
+    }
+    const refuse = (row: any) => new ConnectorError('provider_error', 'Zoho refused the contact', 400, str(row?.message)) // eslint-disable-line @typescript-eslint/no-explicit-any
+    let found = await findContact(ctx, c)
+    if (!found) {
+      const row = await save('POST', '', contactBody(c))
+      if (row?.status === 'success') return { externalId: str(row.details?.id) }
+      // A field the account keeps unique: the contact is there already.
+      const twin = row?.code === 'DUPLICATE_DATA' ? str(row.details?.id || row.details?.duplicate_record?.id) : ''
+      if (!twin) throw refuse(row)
+      found = await findContact(ctx, { externalId: twin, name: '', phone: '' })
+      if (!found) return { externalId: twin }
+    }
+    // The person's own name in Zoho stays: a WhatsApp nickname must not replace it.
+    const fresh = contactBody(c).data[0]
+    const rec: Record<string, unknown> = {}
+    if (c.name && nameless(str(found.Full_Name) || fullName(found.First_Name, found.Last_Name))) { rec.Last_Name = fresh.Last_Name; if (fresh.First_Name) rec.First_Name = fresh.First_Name }
+    if (c.phone && !found.Phone && !found.Mobile) { rec.Mobile = fresh.Mobile; rec.Phone = fresh.Phone }
+    if (c.email && (!found.Email || opts?.newEmail) && c.email !== found.Email) rec.Email = c.email
+    if (Object.keys(rec).length) {
+      const row = await save('PUT', `/${str(found.id)}`, { data: [rec] })
+      if (row?.status !== 'success') throw refuse(row)
+    }
+    return { externalId: str(found.id) }
   },
 
   async listWonDeals(ctx, since) {

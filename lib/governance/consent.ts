@@ -7,6 +7,7 @@ import { phoneVariants } from '../wa-smart-send'
 import { govPlanOf } from './audit'
 import { govSettings } from './settings'
 import { CONSENT_CHANNELS, CONSENT_PURPOSES, PRIVACY_LAWS, type ConsentChannel, type ConsentPurpose } from './privacy-logic'
+import { newContact } from '../outgoing-webhooks'
 
 let missingUntil = 0
 
@@ -106,6 +107,7 @@ export async function applyMarketingConsent(p: {
     const { data: row, error: e } = await db.from('contacts').insert({ user_id: p.ownerId, phone: p.phone.replace(/\D/g, ''), opted_out: true }).select('id').single()
     if (e) throw e
     created = (row as { id: string }).id
+    await newContact(p.ownerId, { id: created, phone: p.phone.replace(/\D/g, '') }, 'consent')
   } else if (!change.length) return state
   else {
     if (!optedOut) {

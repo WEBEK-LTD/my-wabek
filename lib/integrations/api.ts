@@ -16,7 +16,7 @@ export function sendError(res: NextApiResponse, err: unknown, where: string) {
     return res.status(503).json({ error: 'Connectors are not available yet (database migration 150 pending).', code: 'not_migrated' })
   }
   if (err instanceof ConnectorError) {
-    const client = ['auth_failed', 'not_supported', 'invalid_url', 'oauth_not_configured', 'invalid_input', 'not_found'].includes(err.code)
+    const client = ['auth_failed', 'forbidden', 'not_supported', 'invalid_url', 'oauth_not_configured', 'invalid_input', 'not_found'].includes(err.code)
     return res.status(client ? 400 : 502).json({ error: errorText(err), code: err.code })
   }
   console.error(`[integrations] ${where}:`, (err as Error)?.message || err)

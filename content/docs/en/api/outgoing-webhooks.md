@@ -17,7 +17,7 @@ WABEK sends a signed `POST` request to an HTTPS URL you register when an event h
 | `message_received` | A contact sends you a message (Cloud API or WhatsApp Web number) |
 | `message_sent` | Any outbound message is sent: API, inbox, campaigns, chatbot, automations, AI (one-time codes are never included) |
 | `message_status` | An outbound message becomes `delivered`, `read` or `failed` |
-| `contact_created` | A new contact is created (dashboard, API, or the first message from an unknown number) |
+| `contact_created` | A new contact is created: from the dashboard, the API, the first message from an unknown number, an import, a form, a booking, a store or CRM sync, or the Chrome extension. Contacts of an import or sync are sent one after another in the background |
 | `campaign_completed` | A campaign has finished sending |
 | `opt_out` | A contact unsubscribes (`STOP` keyword, dashboard toggle or API) |
 | `opt_in` | A contact re-subscribes (`START` keyword, dashboard toggle or API) |
@@ -74,7 +74,7 @@ Every body has the same envelope:
 | `message_received` | `message_id`, `id`, `from`, `name`, `message`, `type`, `media_url`, `contact_id`, `instance_id`, `provider` (`cloud_api` / `wa_web`) |
 | `message_sent` | `message_id`, `id`, `to`, `message`, `type`, `method` (`text` / `template` / `wa_web` / `media`), `source` (`api`, `campaign`, `chatbot`, `automation`, `live_chat`, …), `template`, `contact_id`, `campaign_id`, `instance_id` |
 | `message_status` | `message_id`, `id`, `status` (`delivered` / `read` / `failed`), `to`, `contact_id`, `campaign_id`, `instance_id`, `error` (`{code, message}`, failed only) |
-| `contact_created` | `contact_id`, `phone`, `name`, `email`, `tags`, `source` (`dashboard` / `api` / `inbound_message`) |
+| `contact_created` | `contact_id`, `phone`, `name`, `email`, `tags`, `source` (`dashboard`, `api`, `inbound_message`, `import`, `form`, `appointment`, `extension`, or the name of the connected store or CRM) |
 | `campaign_completed` | `campaign_id`, `name`, `status`, `total`, `sent`, `failed`, `completed_at` |
 | `opt_out` / `opt_in` | `phone`, `contact_id`, `opted_out`, `source` (`keyword` / `dashboard` / `api`), `instance_id` |
 | `chatbot_triggered` | `flow_id`, `flow_name`, `trigger_type`, `from`, `message`, `instance_id` |

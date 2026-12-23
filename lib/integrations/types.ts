@@ -191,6 +191,8 @@ export interface ConnectorContext {
   http: HttpClient
   /** Called when a connector refreshed its OAuth tokens — the caller persists them. */
   onCredentials?: (next: Record<string, string>) => Promise<void> | void
+  /** The credentials as stored now: another run may have refreshed them meanwhile. */
+  storedCredentials?: () => Promise<Record<string, string>>
   /** Platform OAuth app (env), for providers that refresh tokens. */
   oauthClient?: { clientId: string; clientSecret: string }
   /** Platform-level values from env (e.g. SALLA_WEBHOOK_SECRET), keyed by env var name. */
@@ -286,7 +288,11 @@ export interface AccountingConnector {
 export interface CrmConnector {
   verify(ctx: ConnectorContext): Promise<{ accountId: string; accountName: string }>
   listContacts(ctx: ConnectorContext, cursor?: string | null, since?: string | null): Promise<Page<NormalizedCustomer>>
-  upsertContact(ctx: ConnectorContext, c: NormalizedCustomer): Promise<{ externalId: string }>
+  /**
+   * Finds the CRM's record (by `externalId`, else phone, else email) or creates it. An
+   * existing record only gets what it lacks; `newEmail`: the email was changed in WABEK.
+   */
+  upsertContact(ctx: ConnectorContext, c: NormalizedCustomer, opts?: { newEmail?: boolean }): Promise<{ externalId: string }>
   /** Won deal → sale order / invoice in the CRM/ERP. */
   createSaleOrder?(ctx: ConnectorContext, deal: NormalizedDeal, lines: InvoiceLine[]): Promise<{ externalId: string; number?: string }>
   listWonDeals?(ctx: ConnectorContext, since?: string | null): Promise<NormalizedDeal[]>

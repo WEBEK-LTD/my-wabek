@@ -138,7 +138,7 @@ function mapCheckout(c: Obj): NormalizedCart {
 
 async function page<T>(ctx: ConnectorContext, path: string, key: string, map: (o: Obj) => T, cursor?: string | null, filters: Obj = {}): Promise<Page<T>> {
   // With page_info only `limit` (and fields) may be sent.
-  const query: Obj = cursor ? { limit: 250, page_info: cursor } : { limit: 250, ...filters }
+  const query: Obj = cursor ? { limit: 50, page_info: cursor } : { limit: 50, ...filters }
   const r = await call<Obj>(ctx, path, { query })
   return { items: (r.data?.[key] || []).map(map), next: nextPageInfo(r.headers.link) }
 }
