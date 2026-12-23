@@ -257,7 +257,7 @@ export async function reviewStats(db: DB, c: Connection): Promise<ReviewStats> {
 export async function requestsSummary(db: DB, c: Connection, now: Date = new Date()) {
   const since = new Date(now.getTime() - 30 * 86_400_000).toISOString()
   const [req, clicked, got, attributed] = await Promise.all([
-    db.from('review_requests').select('id', { count: 'exact', head: true }).eq('user_id', c.user_id).not('sent_at', 'is', null).gte('sent_at', since),
+    db.from('review_requests').select('id', { count: 'exact', head: true }).eq('user_id', c.user_id).not('status', 'in', '(scheduled,failed,skipped)').gte('sent_at', since),
     db.from('review_requests').select('id', { count: 'exact', head: true }).eq('user_id', c.user_id).eq('status', 'clicked').gte('sent_at', since),
     db.from('google_reviews').select('id', { count: 'exact', head: true }).eq('user_id', c.user_id).eq('location_name', c.location_name || '').gte('review_created_at', since),
     db.from('google_reviews').select('id', { count: 'exact', head: true }).eq('user_id', c.user_id).eq('location_name', c.location_name || '').not('request_id', 'is', null).gte('review_created_at', since),

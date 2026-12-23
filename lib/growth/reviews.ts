@@ -10,13 +10,14 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { digits, randomCode } from './core/loyalty-core'
 import { firstName, renderTemplate } from './core/text'
 import { textFor } from './messages'
-import { publicBaseUrl, sendGrowthMessage, findContact } from './send'
+import { publicBaseUrl, sendGrowthMessage, findContact, type GrowthSendResult } from './send'
 import { phoneVariants } from '@/lib/wa-smart-send'
 import { companyName, customerLang, type GrowthSettings } from './settings'
+import { isFinalFailure } from '@/lib/message-logs/reasons'
 
 const db = () => supabaseAdmin()
 
-export interface ReviewRequestRow { id: string; user_id: string; token: string; phone: string; name: string | null; contact_id: string | null; language: string }
+export interface ReviewRequestRow { id: string; user_id: string; token: string; phone: string; name: string | null; contact_id: string | null; language: string; sent_at?: string | null }
 
 export type ReviewTrigger = 'manual' | 'purchase' | 'conversation_closed' | 'api'
 
@@ -26,6 +27,9 @@ export const reviewLink = (token: string) => `${publicBaseUrl()}/rv/${token}`
 export const MAX_ASK = 1000
 /** Same number again within this time is a repeated click, also without a cooldown. */
 const REPEAT_MS = 10 * 60_000
+/** A number that is offline for a moment: again every 15 minutes, for two days. */
+const RETRY_EVERY = 15 * 60_000
+const RETRY_FOR = 48 * 3_600_000
 
 /**
  * Schedule a request. Skipped (reason) when the feature is off, the Google
@@ -103,16 +107,23 @@ export async function scheduleManualRequests(p: { userId: string; settings: Grow
 }
 
 /** Send one scheduled request now (runner, or "send now" in the dashboard). */
-export async function sendReviewRequest(row: ReviewRequestRow, settings: GrowthSettings) {
-  const { data: claimed } = await db().from('review_requests').update({ status: 'sent', sent_at: new Date().toISOString() })
+export async function sendReviewRequest(row: ReviewRequestRow, settings: GrowthSettings): Promise<GrowthSendResult & { retry?: boolean }> {
+  const now = Date.now()
+  const { data: claimed } = await db().from('review_requests').update({ status: 'sent', sent_at: new Date(now).toISOString() })
     .eq('id', row.id).eq('status', 'scheduled').select('id').maybeSingle()
   if (!claimed) return { ok: false, code: 'already_sent' }
   const lang = customerLang(settings, null, row.language)
   const company = await companyName(row.user_id, settings)
   const text = renderTemplate(textFor('review_request', lang, settings.reviews.message), { name: firstName(row.name), company, link: reviewLink(row.token) })
   const r = await sendGrowthMessage({ userId: row.user_id, phone: row.phone, text, settings, contactId: row.contact_id, kind: 'review_request' })
-  if (!r.ok) await db().from('review_requests').update({ status: 'failed', error: (r.code || r.error || 'failed').slice(0, 200) }).eq('id', row.id)
-  return r
+  if (r.ok) return r
+  const error = (r.code || r.error || 'failed').slice(0, 200)
+  // While it waits, sent_at keeps the first try.
+  const first = row.sent_at || new Date(now).toISOString()
+  const retry = !isFinalFailure(r.code && r.code !== 'send_failed' ? r.code : r.errorCode || r.error) && now - Date.parse(first) < RETRY_FOR
+  await db().from('review_requests').update(retry ? { status: 'scheduled', error, sent_at: first, send_at: new Date(now + RETRY_EVERY).toISOString() } : { status: 'failed', error })
+    .eq('id', row.id).eq('status', 'sent')
+  return { ...r, retry }
 }
 
 export async function findByToken(token: string) {

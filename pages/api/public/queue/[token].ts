@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hitRateLimit } from '@/lib/middleware'
 import { typedPhone } from '@/lib/country-code'
-import { isHoneypot, noStore, publicError, publicReadLimit, publicWriteLimit } from '@/lib/appointments/public'
+import { isHoneypot, noStore, publicError, publicReadLimit, publicJoinLimit } from '@/lib/appointments/public'
 import { lineSummary, sendNumber, takeTicket, todaysTickets, type LineRow } from '@/lib/appointments/queue'
 import { loadSettings, planAccess, str } from '@/lib/appointments/server'
 
@@ -13,7 +13,7 @@ import { loadSettings, planAccess, str } from '@/lib/appointments/server'
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const token = String(req.query.token || '')
   if (!/^[a-f0-9]{16,64}$/.test(token)) return res.status(404).json({ error: 'Not found' })
-  if (!(await (req.method === 'GET' ? publicReadLimit : publicWriteLimit)(req, res))) return
+  if (!(await (req.method === 'GET' ? publicReadLimit : publicJoinLimit)(req, res))) return
   noStore(res)
   try {
     const db = supabaseAdmin()

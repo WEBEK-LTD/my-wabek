@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { SLUG_RE } from '@/lib/appointments/core'
-import { isHoneypot, noStore, publicError, publicReadLimit, publicWriteLimit } from '@/lib/appointments/public'
+import { isHoneypot, noStore, publicError, publicReadLimit, publicJoinLimit } from '@/lib/appointments/public'
 import { registerForEvent, seatsTaken, type EventRow } from '@/lib/appointments/events'
 import { paymentsConfigured } from '@/lib/appointments/payments'
 import { loadSettings, planAccess, str } from '@/lib/appointments/server'
@@ -13,7 +13,7 @@ import { loadSettings, planAccess, str } from '@/lib/appointments/server'
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const slug = String(req.query.slug || '')
   if (!SLUG_RE.test(slug)) return res.status(404).json({ error: 'Not found' })
-  if (!(await (req.method === 'GET' ? publicReadLimit : publicWriteLimit)(req, res))) return
+  if (!(await (req.method === 'GET' ? publicReadLimit : publicJoinLimit)(req, res))) return
   noStore(res)
   try {
     const db = supabaseAdmin()

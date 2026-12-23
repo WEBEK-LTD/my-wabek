@@ -14,7 +14,7 @@ import { takeTurns } from '@/lib/take-turns'
 async function sendDueReviews(limit = 60, budgetMs = 14_000): Promise<{ sent: number; failed: number }> {
   const db = supabaseAdmin()
   const until = Date.now() + budgetMs
-  const { data } = await db.from('review_requests').select('id, user_id, token, phone, name, contact_id, language, trigger')
+  const { data } = await db.from('review_requests').select('id, user_id, token, phone, name, contact_id, language, trigger, sent_at')
     .eq('status', 'scheduled').lte('send_at', new Date().toISOString()).order('send_at').limit(1000)
   const cache = new Map<string, GrowthSettings | null>()
   let sent = 0, failed = 0

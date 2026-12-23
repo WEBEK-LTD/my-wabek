@@ -249,7 +249,7 @@ PATCH /api/v1/appointments/{id}
 { "action": "reschedule", "starts_at": "2026-12-16T08:00:00.000Z" }
 ```
 
-`200 OK` مع `{ "appointment": { … } }`. إلغاء موعد ملغى مسبقًا يُعيده دون تغيير. وتُرفض `confirm` و`complete` و`no_show` لموعد ملغى (`400` بالرمز `invalid_status`).
+`200 OK` مع `{ "appointment": { … } }`. إلغاء موعد ملغى مسبقًا يُعيده دون تغيير. وتُرفض `confirm` و`complete` و`no_show` لموعد ملغى، و`cancel` لموعد مكتمل أو مُعلَّم بعدم الحضور (`400` بالرمز `invalid_status`).
 
 ## الأخطاء
 

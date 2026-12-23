@@ -8,6 +8,8 @@ export { paymentsConfigured } from './payments'
 
 export const publicReadLimit = rateLimitAsync({ maxRequests: 120, windowMs: 60_000 })
 export const publicWriteLimit = rateLimitAsync({ maxRequests: 10, windowMs: 60_000 })
+/** Joining a queue or an event: everybody in the room can share one Wi-Fi address. */
+export const publicJoinLimit = rateLimitAsync({ maxRequests: 40, windowMs: 60_000 })
 
 /** The account behind a public booking link, when booking is on and the plan allows it. */
 export async function accountBySlug(slug: unknown): Promise<{ settings: Settings; access: Access } | null> {

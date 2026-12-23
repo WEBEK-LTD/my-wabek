@@ -20,6 +20,7 @@ let orders: typeof import('../../lib/commerce/orders')
 let payments: typeof import('../../lib/commerce/payments')
 let quotes: typeof import('../../lib/growth/quotes')
 const sent: string[] = []
+let sendError = ''
 const purchases: { orderRef: string; amount: number; followUps?: string }[] = []
 const settings = (s: Row = {}) => { tables.commerce_settings = [{ user_id: USER, base_currency: 'USD', default_language: 'en', prices_include_vat: true, vat_rate: 0, ...s }] }
 const code = (c: string) => (e: unknown) => { assert.equal((e as { code?: string }).code, c); return true }
@@ -32,7 +33,7 @@ before(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
   const wa = await import('../../lib/wa-smart-send')
-  Object.defineProperty(wa, 'smartSend', { value: async (p: { text: string }) => { sent.push(p.text); return { messageId: 'wamid' } } })
+  Object.defineProperty(wa, 'smartSend', { value: async (p: { text: string }) => { if (sendError) return { error: sendError }; sent.push(p.text); return { messageId: 'wamid' } } })
   const purchase = await import('../../lib/growth/purchase')
   Object.defineProperty(purchase, 'recordPurchase', { value: async (p: (typeof purchases)[number]) => { purchases.push(p) } })
   orders = await import('../../lib/commerce/orders')
@@ -43,6 +44,7 @@ beforeEach(() => {
   for (const t of EMPTY) tables[t] = []
   settings()
   sent.length = purchases.length = 0
+  sendError = ''
 })
 after(async () => { await db.close() })
 
@@ -104,6 +106,69 @@ test('reminders wait for the day where the shop is, follow their switch, and old
     assert.equal(await run('2026-01-02T06:10:00Z'), 1) // 09:10
     assert.equal(await run('2026-01-02T19:10:00Z'), 0) // 22:10
   } finally { delete tables.users[0].timezone }
+})
+
+test('a reminder that could not go out is tried again the next hour; one that never can is not', async () => {
+  const { runCommerceCron } = await import('../../lib/commerce/cron')
+  const order = await newOrder(100)
+  const [open] = plan(order, [100])
+  const run = async (at: string) => (await runCommerceCron(new Date(at))).installments
+  sendError = 'Instance not connected'
+  assert.equal(await run('2026-01-05T09:00:00Z'), 0)
+  assert.deepEqual([open.reminder_count, open.last_reminder_at], [0, null])
+  sendError = ''
+  assert.equal(await run('2026-01-05T10:00:00Z'), 1)
+  assert.deepEqual([sent.length, open.reminder_count], [1, 1])
+
+  // An overdue notice is not repeated for days: the last hour of the day counts.
+  const late = plan(await newOrder(50), [50])[0]
+  sendError = 'Instance not connected'
+  await run('2026-01-05T20:00:00Z')
+  assert.equal(late.reminder_count, 1)
+  // The bridge did not answer (it may have gone out), or outside the 24 hours: no second try.
+  for (const e of ['WhatsApp Web server did not answer', 'outside_window']) {
+    const inst = plan(await newOrder(50), [50])[0]
+    sendError = e
+    await run('2026-01-05T11:00:00Z')
+    assert.equal(inst.reminder_count, 1, e)
+  }
+
+  const sub: Row = { id: randomUUID(), user_id: USER, customer_name: 'Mona', customer_phone: PHONE, language: 'en', items: [], interval_unit: 'week', interval_count: 1, next_run_on: '2026-01-06', remind_days_before: 2, last_reminded_for: '2025-12-30', status: 'active' }
+  tables.commerce_subscriptions.push(sub)
+  sendError = 'Instance not connected'
+  await runCommerceCron(new Date('2026-01-05T09:00:00Z'))
+  assert.equal(sub.last_reminded_for, '2025-12-30')
+  sendError = ''
+  assert.equal((await runCommerceCron(new Date('2026-01-05T10:00:00Z'))).subscriptions_reminded, 1)
+  assert.equal(sub.last_reminded_for, '2026-01-06')
+})
+
+test('a review request waits while the number is offline, for two days', async () => {
+  const { sendReviewRequest } = await import('../../lib/growth/reviews')
+  const { loadSettings } = await import('../../lib/growth/settings')
+  const config = await loadSettings(USER)
+  const row = { id: randomUUID(), user_id: USER, token: 'ABCDEFGH12', phone: PHONE, name: 'Mona', contact_id: null, language: 'en', status: 'scheduled', sent_at: null as string | null, send_at: '2026-01-01T00:00:00Z' }
+  tables.review_requests = [row]
+  const stored = () => tables.review_requests[0]
+  sendError = 'Instance not connected'
+  assert.equal((await sendReviewRequest(row, config)).retry, true)
+  assert.equal(stored().status, 'scheduled')
+  assert.ok(Date.parse(String(stored().send_at)) > Date.now())
+  const first = stored().sent_at
+  assert.ok(first)
+  await sendReviewRequest({ ...row, sent_at: first as string }, config)
+  assert.equal(stored().sent_at, first)
+  // Two days later it is given up.
+  assert.equal((await sendReviewRequest({ ...row, sent_at: new Date(Date.now() - 49 * 3600_000).toISOString() }, config)).retry, false)
+  assert.equal(stored().status, 'failed')
+  // The customer opted out: no second try.
+  Object.assign(stored(), { status: 'scheduled', sent_at: null })
+  sendError = 'opted_out'
+  assert.equal((await sendReviewRequest(row, config)).retry, false)
+  Object.assign(stored(), { status: 'scheduled', sent_at: null })
+  sendError = ''
+  assert.equal((await sendReviewRequest(row, config)).ok, true)
+  assert.equal(stored().status, 'sent')
 })
 
 test('a recurring order leaves out what is gone and the shop is told', async () => {

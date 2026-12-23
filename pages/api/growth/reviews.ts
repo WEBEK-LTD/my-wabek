@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (Date.now() > until) break
         const r = await sendReviewRequest(row, settings)
         if (r.ok) sent++
-        else if (r.code !== 'already_sent') failed++
+        else if (r.code !== 'already_sent' && !r.retry) failed++
       }
       return res.status(200).json({ scheduled: rows.length, sent, failed, waiting: rows.length - sent - failed, recent, skipped: invalid + recent })
     }
@@ -56,7 +56,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // A limited person sees the requests to their own customers.
     const open = access.limited ? new Set(await idsInAccess(access, 'contact', (data || []).map(r => r.contact_id).filter((x): x is string => !!x))) : null
     const rows = (data || []).filter(r => !open || open.has(r.contact_id)).map(({ contact_id: _, ...r }) => r)
-    const sentRows = rows.filter(r => r.sent_at)
+    const sentRows = rows.filter(r => r.sent_at && r.status !== 'scheduled' && r.status !== 'failed')
     const rated = rows.filter(r => r.rating)
     return res.status(200).json({
       stats: {

@@ -4,12 +4,12 @@ import axios from 'axios'
 import { CalendarDaysIcon, CheckBadgeIcon, CheckCircleIcon, ClockIcon, MapPinIcon, XCircleIcon } from '@heroicons/react/24/outline'
 import { Badge, Card, Spinner, cn } from '@/components/ui'
 import { QrCode } from '@/components/appointments/QrCode'
-import { AccentLink, PublicLoading, PublicNotice, PublicShell, RetryButton, httpStatus, usePublicFormat } from '@/components/appointments/PublicShell'
+import { AccentLink, PublicLoading, PublicNotice, PublicShell, RetryButton, httpStatus, ownTicket, usePublicFormat } from '@/components/appointments/PublicShell'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/appointments'
 
 interface Data {
-  ticket: { code: string; name: string; status: 'pending_payment' | 'registered' | 'checked_in' | 'cancelled'; checked_in_at: string | null }
+  ticket: { code: string; name: string; status: 'pending_payment' | 'registered' | 'checked_in' | 'cancelled'; checked_in_at: string | null; sent: boolean }
   pay_url: string | null
   event: { title: string; venue: string | null; starts_at: string; ends_at: string | null; cover_url: string | null; slug: string }
   business: { name: string; logo_url: string | null; brand_color: string; timezone: string }
@@ -31,9 +31,12 @@ export default function EventTicketPage() {
     if (!code) return
     setState('loading')
     axios.get(`/api/public/events/ticket/${encodeURIComponent(code)}`, { params: paidReturn ? { check: 1 } : {} })
-      .then(r => { setData(r.data); setState('ready') })
+      .then(r => {
+        setData(r.data); setState('ready')
+        if (isNew || paidReturn) ownTicket.set(`event:${r.data.event.slug}`, r.data.ticket.code)
+      })
       .catch(e => setState(httpStatus(e) === 404 ? 'not_found' : 'error'))
-  }, [code, paidReturn])
+  }, [code, isNew, paidReturn])
   useEffect(() => { if (router.isReady) load() }, [router.isReady, load])
 
   if (state === 'loading' || !router.isReady) {
@@ -51,7 +54,7 @@ export default function EventTicketPage() {
         {(isNew || paidReturn) && valid && (
           <div className="flex items-start gap-3 rounded-panel border border-success/25 bg-success-bg p-4">
             <CheckCircleIcon className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
-            <p className="text-sm text-body">{t('t_new')}</p>
+            <p className="text-sm text-body">{t(ticket.sent ? 't_new' : 't_new_plain')}</p>
           </div>
         )}
         <Card padding="none" className="overflow-hidden rounded-hero">

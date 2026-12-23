@@ -79,6 +79,8 @@ const APP_CODES: Record<string, FailureReason> = {
 
 // Text patterns for errors that only come with a message (WhatsApp Web, older rows).
 const TEXT_RULES: Array<[RegExp, FailureReason]> = [
+  // The bridge took too long: the message may have gone out.
+  [/did not answer|failed \(504\)/i, 'not_confirmed'],
   [/not (registered )?on whatsapp|not a whatsapp user|isn'?t on whatsapp|no whatsapp account|undeliverable/i, 'not_on_whatsapp'],
   [/instance not (connected|found)|not connected|disconnected|connection closed|logged ?out|restore failed|qr/i, 'disconnected'],
   [/server unreachable|ECONNREFUSED|ETIMEDOUT|fetch failed/i, 'wa_web_unreachable'],

@@ -10,6 +10,7 @@ import { storedForms } from '@/lib/integrations/util'
 import { selectAll } from '@/lib/reports/server'
 import type { KindMessage } from '@/lib/wa-message-kinds'
 import { check, findOrCreateContact, loadSettings, type DB } from './server'
+import { randomUUID } from 'crypto'
 
 export interface LineRow {
   id: string; user_id: string; name: string; token: string; is_open: boolean; prefix: string
@@ -33,35 +34,27 @@ export async function todaysTickets(db: DB, line: LineRow, tz: string): Promise<
   return selectAll<TicketRow>(db.from('queue_tickets').select('*').eq('line_id', line.id).eq('ticket_date', day).order('number'))
 }
 
-async function nextNumber(db: DB, lineId: string, day: string): Promise<number> {
-  const r = await db.rpc('queue_take_number', { p_line: lineId, p_date: day })
-  if (!r.error && typeof r.data === 'number') return r.data
-  const { data } = await db.from('queue_tickets').select('number').eq('line_id', lineId).eq('ticket_date', day).order('number', { ascending: false }).limit(1)
-  return (((data?.[0] as { number?: number } | undefined)?.number) || 0) + 1
-}
-
 /** Takes a number (public QR page, or staff adding a walk-in). Same phone today → same ticket. */
 export async function takeTicket(db: DB, line: LineRow, p: { name?: string | null; phone?: string | null; notify?: boolean }): Promise<TakenTicket> {
   const settings = await loadSettings(db, line.user_id)
   const day = dateKeyIn(Date.now(), settings.timezone)
   const phone = p.phone ? cleanPhone(p.phone) : null
+  const forms = phone ? storedForms(phone) : []
   if (phone) {
     const { data: mine } = await db.from('queue_tickets').select('*').eq('line_id', line.id).eq('ticket_date', day)
-      .in('customer_phone', storedForms(phone)).in('status', ['waiting', 'called']).limit(1)
+      .in('customer_phone', forms).in('status', ['waiting', 'called']).limit(1)
     if (mine?.length) return { ...(mine[0] as TicketRow), existing: true }
   }
   const contactId = phone ? await findOrCreateContact(db, line.user_id, phone, p.name || null) : null
-  let row: TicketRow | null = null
-  for (let i = 0; i < 4 && !row; i++) {
-    const number = await nextNumber(db, line.id, day)
-    const r = await db.from('queue_tickets').insert({
-      user_id: line.user_id, line_id: line.id, ticket_date: day, number,
-      customer_name: p.name ? p.name.slice(0, 120) : null, customer_phone: phone, contact_id: contactId,
-    }).select('*').single()
-    if (!r.error) row = r.data as TicketRow
-    else if ((r.error as { code?: string }).code !== '23505') check(r as { data: unknown; error: unknown })
-  }
+  const id = randomUUID()
+  const rows = check(await db.rpc('queue_join', {
+    p_line: line.id, p_date: day, p_phones: forms,
+    p_row: { id, customer_name: p.name ? p.name.slice(0, 120) : null, customer_phone: phone, contact_id: contactId },
+  })) as TicketRow[] | null
+  let row = rows?.[0]
   if (!row) throw new Error('could not take a number')
+  // The same phone came twice in one moment.
+  if (row.id !== id) return { ...row, existing: true }
   if (phone && p.notify !== false) {
     row = { ...row, message_sent_at: await sendNumber(db, line, row, settings.timezone) }
   }

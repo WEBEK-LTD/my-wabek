@@ -71,7 +71,7 @@ export default function ReviewsPage() {
                       { key: 't', header: t('col_trigger'), hideBelow: 'md', cell: r => <span className="text-[13px] text-muted">{t(`tr_${r.trigger}`)}</span> },
                       { key: 's', header: t('col_status'), cell: r => <Badge tone={TONE[r.status]} dot>{t(`rs_${r.status}`)}</Badge> },
                       { key: 'r', header: t('col_rating'), cell: r => (r.rating ? <Stars value={r.rating} /> : <span className="text-muted">—</span>) },
-                      { key: 'w', header: t('col_when'), hideBelow: 'lg', cell: r => <span className="text-[13px] text-muted">{fmtRelative(r.sent_at || r.send_at)}</span> },
+                      { key: 'w', header: t('col_when'), hideBelow: 'lg', cell: r => <span className="text-[13px] text-muted">{fmtRelative(r.status === 'scheduled' ? r.send_at : r.sent_at || r.send_at)}</span> },
                     ]} />
                 </Card>
                 <Card padding="none">

@@ -47,7 +47,13 @@ before(async () => {
         }
         return out
       },
-      queue_take_number: () => tables.queue_tickets.length + 1,
+      queue_join: (a: any) => {
+        const mine = tables.queue_tickets.find(t => t.line_id === a.p_line && a.p_phones.includes(t.customer_phone) && ['waiting', 'called'].includes(String(t.status)))
+        if (mine) return [mine]
+        const row = { user_id: OWNER, line_id: a.p_line, ticket_date: a.p_date, number: tables.queue_tickets.length + 1, created_at: new Date().toISOString(), ...a.p_row }
+        tables.queue_tickets.push(row)
+        return [row]
+      },
       hit_rate_limit: () => true,
     },
   } as never)

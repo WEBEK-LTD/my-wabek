@@ -109,7 +109,7 @@ export async function runTool(c: ToolCtx, fx: Effects, name: string, args: Recor
         fx.outcome = 'booked'
         if (name) fx.caller_name = name
         fx.agreed.push(ctext(c.lang, 'agreed_booking', { service: service.name, when: fmtWhen(r.appointment.starts_at, settings.timezone, c.lang) }))
-        return `Booked ${service.name} at ${fmtWhen(r.appointment.starts_at, settings.timezone, c.lang)}. A WhatsApp confirmation is on its way.`
+        return `Booked ${service.name} at ${fmtWhen(r.appointment.starts_at, settings.timezone, c.lang)}. ${r.notified?.ok ? 'The confirmation was sent on WhatsApp.' : 'Do not promise a WhatsApp message: none was sent.'}`
       }
       case 'search_products': {
         const q = str(args.query, 80).replace(/[%,()]/g, ' ').trim()

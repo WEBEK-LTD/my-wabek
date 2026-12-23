@@ -66,6 +66,8 @@ You can also book from the dashboard. Staff may book outside working hours when 
 
 Share `https://waabek.com/book/<link>` (in your WhatsApp profile, Instagram bio, website). Customers choose a service, a staff member (or anyone), a day and a time, then enter their name and WhatsApp number. They receive the confirmation on WhatsApp with a link to **view, move or cancel** their appointment.
 
+A number typed without a country code (for example `050 123 4567`) gets the country of your account. When that is not possible, the page asks for the full number.
+
 Customers can cancel or move only while **Customers can cancel or reschedule themselves** is on and the appointment is further away than the cancellation notice (default 2 hours).
 
 ## 6. Booking on WhatsApp
@@ -95,9 +97,11 @@ With **Ask customers to confirm** on, the reminder asks the customer to reply:
 3 — Cancel
 ```
 
+**Reschedule** and **Cancel** are offered only while the customer can still change the appointment. The question ends when the appointment starts.
+
 Words work too (`yes`, `نعم`, `confirm`, `تأكيد`, `cancel`, `إلغاء`, …). Choosing **Reschedule** sends a menu of new days and times.
 
-> **Warning:** On a **Cloud API** number, a message to a customer who has not written to you in the last 24 hours can only be an approved template. Create a template in WhatsApp Manager with a body that uses `{{1}}` customer name, `{{2}}` service and `{{3}}` date and time, then enter its name and language in Settings. Without it, reminders outside the window are not delivered. WhatsApp Web numbers are not affected. See [The 24-hour window](/docs/getting-started/messaging-window).
+> **Warning:** On a **Cloud API** number, a message to a customer who has not written to you in the last 24 hours can only be an approved template. The card **Messages outside 24 hours** on the settings page (and on the Queue and Events pages) lists every message of this section, with a ready text to create each template and a place to choose it. Without a template, messages outside the window are not delivered. WhatsApp Web numbers are not affected. See [The 24-hour window](/docs/getting-started/messaging-window).
 
 ## 8. Deposits
 
@@ -109,7 +113,7 @@ Ask for a deposit to confirm a booking, paid with **your own Stripe account**:
 
 The booking is then **Awaiting deposit** and the time is held (default 30 minutes; Stripe payment links last at least 30 minutes). The customer receives the payment link on WhatsApp. When the payment arrives the appointment is confirmed; if it is not paid in time, WABEK checks the payment once more, then releases the time, tells the customer and offers the time to the waitlist.
 
-Keys are stored encrypted and are never shown again. Refunds are made in your Stripe dashboard.
+Keys are stored encrypted and are never shown again. Refunds are made in your Stripe dashboard. When you cancel a booking or a ticket that was already paid, it shows **Refund needed**: send the money back in Stripe, then press **Mark as refunded**.
 
 ## 9. Waitlist
 
@@ -136,17 +140,18 @@ In **CRM → Queue**, create a line (for example "Reception") with a ticket pref
 2. They receive "3 ahead of you", "you're next" and "it's your turn" as the line moves.
 3. On the staff screen, **Call next** finishes the current ticket and calls the next one. You can also add walk-ins, skip or cancel tickets, and open or close the line.
 
-Numbers restart every day (in your time zone). A customer who scans again the same day keeps the same ticket.
+Numbers restart every day (in your time zone). A customer who scans again the same day keeps the same ticket: the phone that took it can open it again, and the link goes to that number on WhatsApp. A number of an earlier day is no longer valid; the page says so and asks for a new one.
 
 ## 12. Events and QR tickets
 
-In **CRM → Events**, create an event with its date, venue, cover image, capacity and price (free, or paid with your Stripe keys), then publish it. Share its page `https://waabek.com/e/<link>`.
+In **CRM → Events**, create an event with its date, venue, cover image, capacity and price (free, or paid with your Stripe keys), then publish it. Share its page `https://waabek.com/e/<link>`. Dates and times are entered and shown in your business time zone, whatever the clock of your computer says.
 
 - **Free:** after registering, the attendee receives the ticket QR code on WhatsApp (an image plus a link to the ticket page).
 - **Paid:** the attendee receives a payment link; the ticket is sent when the payment arrives. Unpaid seats are released after the hold time.
-- Registering again with the same number resends the same ticket.
+- Registering again with the same number resends the same ticket on WhatsApp; the page itself does not show it, so nobody can open the ticket of someone else.
+- Without a connected number, the ticket opens on the page and can be saved there. For guests you add yourself, WABEK shows a link to copy.
 
-At the door, open **Check-in** on a phone and scan tickets with the camera. Each scan shows **Checked in**, **Already checked in**, **Another event**, **Cancelled**, **Not paid** or **Not found**. The event page shows the **attendance report**: registered, checked in, attendance rate, awaiting payment and cancelled. You can also add guests, resend a ticket, cancel a registration or undo a check-in.
+At the door, open **Check-in** on a phone and scan tickets with the camera. Each scan shows **Checked in**, **Already checked in**, **Another event**, **Cancelled**, **Not paid** or **Not found**. The event page shows the **attendance report**: registered, checked in, attendance rate, awaiting payment and cancelled. You can also add guests (after a question also beyond the capacity), resend a ticket, cancel a registration or undo a check-in.
 
 ## Team access
 

@@ -16,6 +16,7 @@ import { sendText, notifyAccount } from './messaging'
 import { CommerceError, createOrder, sendOrderSummary, settleInstallments, logEvent, type OrderRow } from './orders'
 import { createPayment } from './payments'
 import type { IntervalUnit } from './constants'
+import { isFinalFailure } from '@/lib/message-logs/reasons'
 
 const PAGE = 500
 /** Less than the 26 s the endpoint has; what is left waits for the next hour. */
@@ -30,12 +31,12 @@ export async function runCommerceCron(now = new Date()) {
   const accessCache = new Map<string, boolean>()
   const db = supabaseAdmin()
   const stopAt = Date.now() + RUN_MS
-  const clocks = new Map<string, { day: string; open: boolean; tz: string }>()
+  const clocks = new Map<string, { day: string; open: boolean; last: boolean; tz: string }>()
   const clock = async (userId: string) => {
     if (!clocks.has(userId)) {
       const tz = await accountTz(db, userId)
       const { day, hour } = zonedParts(now, tz)
-      clocks.set(userId, { day, open: hour >= DAY_START && hour < DAY_END, tz })
+      clocks.set(userId, { day, open: hour >= DAY_START && hour < DAY_END, last: hour === DAY_END - 1, tz })
     }
     return clocks.get(userId)!
   }
@@ -53,7 +54,7 @@ export async function runCommerceCron(now = new Date()) {
   for await (const inst of rows(id => db.from('commerce_installments').select('*').eq('status', 'due').lt('reminder_count', 7).lte('due_date', horizon).gt('id', id), stopAt)) {
     try {
       if (!(await allowed(inst.user_id))) continue
-      const { day: today, open, tz } = await clock(inst.user_id)
+      const { day: today, open, last, tz } = await clock(inst.user_id)
       if (!open) continue
       const s = await settings(inst.user_id)
       const last_reminder_at = inst.last_reminder_at ? localDay(inst.last_reminder_at, tz) : null
@@ -75,7 +76,8 @@ export async function runCommerceCron(now = new Date()) {
       const amount = formatMoney(asked, inst.currency, lang)
       // Overdue: attach a fresh payment link when the account has a card provider.
       let link = ''
-      if (kind === 'overdue') {
+      if (kind === 'overdue') link = await openLink(db, inst.id, asked, now)
+      if (kind === 'overdue' && !link) {
         const { data: provs } = await db.from('commerce_payment_accounts').select('provider').eq('user_id', inst.user_id).eq('is_active', true)
         const provider = (provs || []).map(p => p.provider).find(p => ['stripe', 'paymob', 'iyzico', 'moyasar'].includes(p))
         if (provider) {
@@ -89,6 +91,12 @@ export async function runCommerceCron(now = new Date()) {
         userId: inst.user_id, phone: order.customer_phone, text, instanceId: order.instance_id, contactId: order.contact_id,
         template: tplCfg?.meta_template ? { name: String(tplCfg.meta_template), language: lang, params: [order.customer_name || '-', String(order.number), amount, inst.due_date] } : null,
       })
+      // The number is offline for a moment: the next hour tries again, an overdue notice until the end of the day.
+      if (!r.ok && !isFinalFailure(r.error) && (kind === 'due' || !last)) {
+        await db.from('commerce_installments').update({ last_reminder_at: inst.last_reminder_at || null, reminder_count: inst.reminder_count || 0 })
+          .eq('id', inst.id).eq('reminder_count', (inst.reminder_count || 0) + 1)
+        continue
+      }
       await logEvent(db, order as OrderRow, 'notification', { to: `installment_${kind}`, details: { seq: inst.seq, ok: r.ok, error: r.error || null } })
       out.installments++
     } catch (e) { out.errors++; console.error('[commerce cron] installment', inst.id, (e as Error)?.message) }
@@ -116,8 +124,13 @@ export async function runCommerceCron(now = new Date()) {
           name: sub.customer_name || '', store: s.store_name || '', date: sub.next_run_on,
           items: items.map(i => `${i.quantity} × ${names.get(i.product_id) || '—'}`).join(', '),
         })
-        await sendText({ userId: sub.user_id, phone: sub.customer_phone, text, contactId: sub.contact_id,
+        const r = await sendText({ userId: sub.user_id, phone: sub.customer_phone, text, contactId: sub.contact_id,
           template: tplCfg?.meta_template ? { name: String(tplCfg.meta_template), language: lang, params: [sub.customer_name || '-', s.store_name || '-', sub.next_run_on] } : null })
+        if (!r.ok && !isFinalFailure(r.error)) {
+          await db.from('commerce_subscriptions').update({ last_reminded_for: sub.last_reminded_for || null })
+            .eq('id', sub.id).eq('last_reminded_for', sub.next_run_on)
+          continue
+        }
         out.subscriptions_reminded++
         continue
       }
@@ -175,6 +188,14 @@ export async function runCommerceCron(now = new Date()) {
   out.payments_expired = (expired || []).length
 
   return out
+}
+
+/** The payment link of an earlier reminder, while it still works for the same amount. */
+async function openLink(db: ReturnType<typeof supabaseAdmin>, installmentId: string, amount: number, now: Date): Promise<string> {
+  const { data } = await db.from('commerce_payments').select('url, amount, expires_at').eq('installment_id', installmentId).eq('status', 'pending')
+    .not('url', 'is', null).order('created_at', { ascending: false }).limit(5)
+  const open = (data || []).find(p => Number(p.amount) === amount && p.expires_at && Date.parse(p.expires_at) > now.getTime() + 6 * 3600_000)
+  return open?.url || ''
 }
 
 /** Every row of a query, by id, until the time is up. */

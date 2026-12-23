@@ -277,7 +277,12 @@ export async function checkIn(db: DB, userId: string, eventId: string, rawCode: 
   if (reg.status === 'pending_payment') return { result: 'unpaid', registration: reg }
   if (reg.status === 'checked_in') return { result: 'already', registration: reg }
   const upd = await db.from('event_registrations').update({ status: 'checked_in', checked_in_at: new Date().toISOString(), checked_in_by: by }).eq('id', reg.id).eq('status', 'registered').select('*').maybeSingle()
-  if (!upd.data) return { result: 'already', registration: reg }
+  // Somebody else changed it in the same moment: say what it is now.
+  if (!upd.data) {
+    const { data: now } = await db.from('event_registrations').select('*').eq('id', reg.id).maybeSingle()
+    const row = (now as RegistrationRow | null) || reg
+    return { result: row.status === 'cancelled' ? 'cancelled' : 'already', registration: row }
+  }
   return { result: 'checked_in', registration: upd.data as RegistrationRow }
 }
 

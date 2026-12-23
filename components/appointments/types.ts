@@ -21,6 +21,9 @@ export interface Appt {
   risk_level: 'low' | 'medium' | 'high'
   manage_url: string
   created_at: string
+  /** The last reminder failed: why, and when it is tried again. */
+  reminder_error?: string | null
+  reminder_retry_at?: string | null
 }
 
 export interface Service {
@@ -57,4 +60,6 @@ export interface Staff {
   google_email: string | null
   google_synced_at: string | null
   google_sync_error: string | null
+  /** Events of cancelled appointments that Google has not deleted yet. */
+  google_pending_deletes?: string[]
 }

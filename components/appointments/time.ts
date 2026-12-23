@@ -27,11 +27,25 @@ export function addMonths(key: string, n: number): string {
   const d = new Date(Date.UTC(y, m - 1 + n, 1))
   return d.toISOString().slice(0, 10)
 }
+/** Minutes since midnight as HH:MM, for time fields. */
+export const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 export const daysInRange = (from: string, count: number) => Array.from({ length: count }, (_, i) => addDays(from, i))
+
+/** Instant → value of a date-and-time field, in the business time zone. */
+export function toZoneInput(iso: string | null | undefined, tz: string): string {
+  const at = iso ? Date.parse(iso) : NaN
+  return Number.isNaN(at) ? '' : `${dateKeyIn(at, tz)}T${hhmm(wallMinutes(at, tz))}`
+}
+/** Value of a date-and-time field → instant (null = empty or not complete). */
+export function fromZoneInput(v: string, tz: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(v)
+  return m ? new Date(wallToUtc(m[1], Number(m[2]) * 60 + Number(m[3]), tz)).toISOString() : null
+}
 
 export function makeFormatters(locale: string, tz: string) {
   const safe = (o: Intl.DateTimeFormatOptions) => { try { return new Intl.DateTimeFormat(locale, { timeZone: tz, ...o }) } catch { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...o }) } }
   const time = safe({ hour: '2-digit', minute: '2-digit' })
+  const dateTime = safe({ year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   const full = safe({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   // Day keys are calendar dates: format them at noon UTC so no zone shifts the day.
   const dk = (o: Intl.DateTimeFormatOptions) => { try { return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...o }) } catch { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...o }) } }
@@ -44,6 +58,7 @@ export function makeFormatters(locale: string, tz: string) {
   const at = (k: string) => new Date(k + 'T12:00:00Z')
   return {
     time: (iso: string | number) => time.format(new Date(iso)),
+    dateTime: (iso: string | number) => dateTime.format(new Date(iso)),
     full: (iso: string | number) => full.format(new Date(iso)),
     dayShort: (k: string) => dayShort.format(at(k)),
     dayNum: (k: string) => dayNum.format(at(k)),

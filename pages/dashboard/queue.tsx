@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -14,7 +14,9 @@ import {
   Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatCard, Switch, Textarea, Tooltip, cn,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { SchedulingGate, useApiErrorText, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
+import { apiFields, SchedulingGate, useApiErrorText, type SchedulingOverview } from '@/components/appointments/SchedulingGate'
+import { makeFormatters } from '@/components/appointments/time'
 import { QrCode } from '@/components/appointments/QrCode'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/appointments/queue'
@@ -45,7 +47,9 @@ function LineFormModal({ open, onClose, initial, saving, onSave, title }: {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const [f, setF] = useState<LineForm>(initial)
-  useEffect(() => { if (open) setF(initial) }, [open, initial])
+  // The page behind it reloads every 10 seconds: only opening the dialog fills it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) setF(initial) }, [open])
   const avgOk = /^\d+$/.test(f.avg_service_min) && +f.avg_service_min >= 1 && +f.avg_service_min <= 240
   const aheadOk = /^\d+$/.test(f.notify_ahead) && +f.notify_ahead >= 0 && +f.notify_ahead <= 50
   const valid = f.name.trim() && avgOk && aheadOk
@@ -73,7 +77,7 @@ function LineFormModal({ open, onClose, initial, saving, onSave, title }: {
   )
 }
 
-function WalkInModal({ open, onClose, saving, onSave }: { open: boolean; onClose: () => void; saving: boolean; onSave: (b: { name: string; phone: string }) => void }) {
+function WalkInModal({ open, onClose, saving, refused, onSave }: { open: boolean; onClose: () => void; saving: boolean; refused: string | null; onSave: (b: { name: string; phone: string }) => void }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
   const [name, setName] = useState('')
@@ -85,7 +89,7 @@ function WalkInModal({ open, onClose, saving, onSave }: { open: boolean; onClose
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button type="submit" form="walkin-form" loading={saving} disabled={!phoneOk}>{t('add')}</Button></>}>
       <form id="walkin-form" className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); if (phoneOk) onSave({ name: name.trim(), phone: phone.trim() }) }}>
         <Field label={t('f_customer_name')}><Input value={name} maxLength={120} autoFocus onChange={e => setName(e.target.value)} /></Field>
-        <Field label={t('f_phone')} error={!phoneOk ? tc('err_invalid_phone') : undefined}>
+        <Field label={t('f_phone')} error={!phoneOk || (refused !== null && refused === phone.trim()) ? tc('err_invalid_phone') : undefined}>
           <Input type="tel" dir="ltr" inputMode="tel" value={phone} placeholder={t('f_phone_ph')} onChange={e => setPhone(e.target.value)} />
         </Field>
       </form>
@@ -96,7 +100,8 @@ function WalkInModal({ open, onClose, saving, onSave }: { open: boolean; onClose
 /** Poster block: on screen as a card, alone on the page when printing. */
 function PosterPanel({ line, business }: { line: Line; business: string }) {
   const { t } = useT(messages)
-  const copy = () => navigator.clipboard?.writeText(line.url).then(() => toast.success(t('copy_link')), () => {})
+  const { t: tc } = useT(common)
+  const copy = () => navigator.clipboard?.writeText(line.url).then(() => toast.success(tc('copied')), () => {})
   return (
     <Card padding="lg" className="flex flex-col gap-4">
       <div className="flex items-start gap-3">
@@ -133,28 +138,39 @@ function PosterPanel({ line, business }: { line: Line; business: string }) {
   )
 }
 
-function StaffScreen({ lineId, canEdit, business, onBack }: { lineId: string; canEdit: boolean; business: string; onBack: () => void }) {
-  const { t, fmtNumber, fmtTime } = useT(messages)
+function StaffScreen({ lineId, canEdit, business, tz, onBack }: { lineId: string; canEdit: boolean; business: string; tz: string; onBack: () => void }) {
+  const { t, fmtNumber, locale } = useT(messages)
+  const fmtTime = useMemo(() => makeFormatters(locale, tz), [locale, tz]).time
   const { t: tc } = useT(common)
   const errText = useApiErrorText()
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [walkIn, setWalkIn] = useState(false)
   const [toDelete, setToDelete] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
   const key = ['queue-line', lineId]
   const q = useQuery<LineView>(key, () => axios.get(`/api/queue/lines/${lineId}`).then(r => r.data), { refetchInterval: 10_000 })
 
   const setView = (v: LineView) => { qc.setQueryData(key, v); qc.invalidateQueries('queue-lines') }
   const act = useMutation((body: Record<string, unknown>) => axios.post(`/api/queue/lines/${lineId}`, body).then(r => r.data), {
-    onSuccess: (data: LineView & { called?: Ticket | null }, body) => {
+    onSuccess: (data: LineView & { called?: Ticket | null; added?: { label: string; existing: boolean; sent: boolean | null } }, body) => {
       setView(data)
       if (body.action === 'call_next') {
         if (data.called) toast.success(t('called_x', { n: data.called.label || label(data.line.prefix, data.called.number) }))
         else toast(t('no_one_waiting'))
       }
-      if (body.action === 'add') { setWalkIn(false); toast.success(t('added')) }
+      if (body.action === 'add') {
+        setWalkIn(false)
+        const a = data.added
+        if (a?.existing) toast(t('added_existing', { n: a.label }))
+        else toast.success(a ? t('added_x', { n: a.label }) : t('added'))
+        if (a && !a.existing && a.sent === false) toast.error(t('added_not_sent'), { duration: 9000 })
+      }
     },
-    onError: (e: unknown) => void toast.error(errText(e, t('action_failed'))),
+    onError: (e: unknown, body) => {
+      if (body.action === 'add' && apiFields(e).includes('phone')) setRefused(String(body.phone))
+      else toast.error(errText(e, t('action_failed')))
+    },
   })
   const put = useMutation((body: Record<string, unknown>) => axios.put(`/api/queue/lines/${lineId}`, body).then(r => r.data), {
     onSuccess: (data: LineView) => { setView(data); setEditing(false); toast.success(t('updated')) },
@@ -166,7 +182,7 @@ function StaffScreen({ lineId, canEdit, business, onBack }: { lineId: string; ca
   })
 
   if (q.isLoading) return <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]"><Card><Skeleton lines={8} /></Card><Card><Skeleton lines={6} /></Card></div>
-  if (q.isError || !q.data) return <Card><LoadError onRetry={() => q.refetch()} /></Card>
+  if (!q.data) return <Card><LoadError onRetry={() => q.refetch()} /></Card>
   const { line, tickets, summary } = q.data
   const waiting = tickets.filter(x => x.status === 'waiting')
   const finished = tickets.filter(x => x.status === 'done' || x.status === 'skipped' || x.status === 'cancelled').sort((a, b) => (b.finished_at || '').localeCompare(a.finished_at || ''))
@@ -288,7 +304,7 @@ function StaffScreen({ lineId, canEdit, business, onBack }: { lineId: string; ca
       <LineFormModal open={editing} onClose={() => setEditing(false)} title={t('edit_line')} saving={put.isLoading}
         initial={{ name: line.name, prefix: line.prefix, avg_service_min: String(line.avg_service_min), notify_ahead: String(line.notify_ahead), welcome_text: line.welcome_text || '' }}
         onSave={f => put.mutate({ name: f.name.trim(), prefix: f.prefix, avg_service_min: +f.avg_service_min, notify_ahead: +f.notify_ahead, welcome_text: f.welcome_text })} />
-      <WalkInModal open={walkIn} onClose={() => setWalkIn(false)} saving={act.isLoading && act.variables?.action === 'add'} onSave={b => act.mutate({ action: 'add', ...b })} />
+      <WalkInModal open={walkIn} onClose={() => setWalkIn(false)} refused={refused} saving={act.isLoading && act.variables?.action === 'add'} onSave={b => act.mutate({ action: 'add', ...b })} />
       <ConfirmDialog destructive open={toDelete} onClose={() => setToDelete(false)} onConfirm={() => del.mutate()} loading={del.isLoading}
         title={t('delete_title')} description={t('delete_desc', { name: line.name })} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} />
     </div>
@@ -325,7 +341,7 @@ function LinesView({ o, canEdit, onOpen }: { o: SchedulingOverview; canEdit: boo
         {q.data && lines.length > 0 && <p className="text-sm text-muted tabular">{limitText}</p>}
       </PageHeader>
 
-      {q.isError ? <Card><LoadError onRetry={() => q.refetch()} /></Card>
+      {q.isError && !q.data ? <Card><LoadError onRetry={() => q.refetch()} /></Card>
         : q.isLoading ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <Card key={i}><Skeleton lines={4} /></Card>)}</div>
         : lines.length === 0 ? (
           <EmptyState variant="card" icon={QueueListIcon} title={t('empty_title')} description={t('empty_desc')}
@@ -367,6 +383,8 @@ function LinesView({ o, canEdit, onOpen }: { o: SchedulingOverview; canEdit: boo
           </div>
         )}
 
+      {lines.length > 0 && <OfficialTemplates area="queue" />}
+
       <LineFormModal open={creating} onClose={() => setCreating(false)} title={t('new_line')} initial={EMPTY_FORM} saving={create.isLoading} onSave={f => create.mutate(f)} />
     </div>
   )
@@ -382,7 +400,7 @@ export default function QueuePage() {
     <DashboardLayout title={t('page_title')}>
       <SchedulingGate feature="queue">
         {o => lineId
-          ? <StaffScreen lineId={lineId} canEdit={canEdit} business={String(o.settings?.business_name || '')} onBack={() => open(null)} />
+          ? <StaffScreen lineId={lineId} canEdit={canEdit} business={String(o.settings?.business_name || '')} tz={String(o.settings?.timezone || 'UTC')} onBack={() => open(null)} />
           : <LinesView o={o} canEdit={canEdit} onOpen={id => open(id)} />}
       </SchedulingGate>
     </DashboardLayout>

@@ -10,7 +10,7 @@ import { dateKeyIn, wallMinutes, makeFormatters } from './time'
 type Fmt = ReturnType<typeof makeFormatters>
 const HOUR_PX = 56
 
-export interface Column { key: string; dateKey: string; staffId?: string; label: React.ReactNode; sub?: React.ReactNode; today?: boolean }
+export interface Column { key: string; dateKey: string; staffId?: string; noStaff?: boolean; label: React.ReactNode; sub?: React.ReactNode; today?: boolean }
 
 const hexA = (hex: string | undefined, a: string) => (hex && /^#[0-9a-f]{6}$/i.test(hex) ? `${hex}${a}` : undefined)
 
@@ -71,7 +71,7 @@ export function TimeGrid({ columns, appts, tz, fmt, services, staff, startHour, 
   const nowMin = wallMinutes(now, tz)
 
   const byCol = useMemo(() => columns.map(col => {
-    const list = appts.filter(a => dateKeyIn(Date.parse(a.starts_at), tz) === col.dateKey && (!col.staffId || a.staff_id === col.staffId))
+    const list = appts.filter(a => dateKeyIn(Date.parse(a.starts_at), tz) === col.dateKey && (col.noStaff ? !a.staff_id || !staff.has(a.staff_id) : !col.staffId || a.staff_id === col.staffId))
     const items = list.map(a => {
       const s = wallMinutes(a.starts_at, tz)
       const dur = Math.max(15, Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / 60_000))
@@ -79,7 +79,7 @@ export function TimeGrid({ columns, appts, tz, fmt, services, staff, startHour, 
     })
     const lane = lanes(items.map(i => ({ id: i.a.id, s: i.s, e: i.e })))
     return { col, items, lane }
-  }), [columns, appts, tz])
+  }), [columns, appts, tz, staff])
 
   return (
     <div className="overflow-x-auto">

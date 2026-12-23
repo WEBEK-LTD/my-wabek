@@ -4,7 +4,7 @@ import axios from 'axios'
 import { CheckCircleIcon, ClockIcon, CreditCardIcon, UserIcon, CalendarDaysIcon, QueueListIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, Card, EmptyState, Field, Input, Textarea, cn } from '@/components/ui'
 import {
-  AccentButton, AccentLink, PublicLoading, PublicNotice, PublicShell, RetryButton, SlotPicker, addDaysKey, httpStatus,
+  AccentButton, AccentLink, PublicLoading, PublicNotice, PublicShell, RetryButton, SlotPicker, addDaysKey, httpStatus, isPhoneError,
   usePublicError, usePublicFormat, type PublicDaySlots,
 } from '@/components/appointments/PublicShell'
 import { useT } from '@/lib/i18n-local'
@@ -89,7 +89,7 @@ export default function BookingPage() {
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [phoneError, setPhoneError] = useState(false)
-  const [payment, setPayment] = useState<{ url: string; token: string; minutes: number | null } | null>(null)
+  const [payment, setPayment] = useState<{ url: string; token: string; minutes: number; sent: boolean } | null>(null)
   const formRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { if (slot) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [slot])
@@ -104,19 +104,16 @@ export default function BookingPage() {
         name: form.name, phone: form.phone, email: form.email || undefined, notes: form.notes || undefined, website: form.website,
       })
       if (r.data.pay_url) {
-        // The hold length comes from the appointment itself (hold_expires_at).
-        const m = await axios.get(`/api/public/booking/manage/${r.data.token}`).then(x => x.data?.appointment?.hold_expires_at as string | null).catch(() => null)
-        const minutes = m ? Math.max(1, Math.round((Date.parse(m) - Date.now()) / 60000)) : null
-        setPayment({ url: r.data.pay_url, token: r.data.token, minutes })
+        setPayment({ url: r.data.pay_url, token: r.data.token, minutes: r.data.hold_minutes, sent: !!r.data.sent })
       }
-      else router.push(`/book/manage/${r.data.token}?new=1`)
+      else router.push(`/book/manage/${r.data.token}?new=1${r.data.sent ? '&sent=1' : ''}`)
     } catch (err) {
       const code = (err as { response?: { data?: { code?: string } } })?.response?.data?.code
       if (code === 'slot_taken' || code === 'too_soon' || code === 'outside_hours') {
         setNotice(errText(err)); setSlot(null); loadSlots(weekStart || today, selectedDay)
       } else {
-        if (code === 'invalid_phone') setPhoneError(true)
-        setFormError(errText(err))
+        if (isPhoneError(err)) setPhoneError(true)
+        else setFormError(errText(err))
       }
     } finally {
       setSubmitting(false)
@@ -127,15 +124,20 @@ export default function BookingPage() {
   const [wl, setWl] = useState({ name: '', phone: '', date: '', website: '' })
   const [wlState, setWlState] = useState<'idle' | 'sending' | 'done'>('idle')
   const [wlError, setWlError] = useState<string | null>(null)
+  const [wlPhoneError, setWlPhoneError] = useState(false)
+  // Every service has its own waitlist.
+  useEffect(() => { setWlState('idle'); setWlError(null); setWlPhoneError(false) }, [serviceId])
   const joinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!service) return
-    setWlState('sending'); setWlError(null)
+    setWlState('sending'); setWlError(null); setWlPhoneError(false)
     try {
       await axios.post(`/api/public/booking/${encodeURIComponent(slug)}/waitlist`, { service_id: service.id, staff_id: staffId || undefined, name: wl.name, phone: wl.phone, preferred_date: wl.date || undefined, website: wl.website })
       setWlState('done')
     } catch (err) {
-      setWlError(errText(err)); setWlState('idle')
+      if (isPhoneError(err)) setWlPhoneError(true)
+      else setWlError(errText(err))
+      setWlState('idle')
     }
   }
 
@@ -159,7 +161,7 @@ export default function BookingPage() {
           </span>
           <h1 className="text-xl font-bold text-ink">{t('pay_title')}</h1>
           <p className="text-[15px] font-medium text-ink">{service.name} · {f.full(slot.start)}</p>
-          {payment.minutes !== null && <p className="max-w-sm text-sm leading-relaxed text-muted">{t('pay_desc', { minutes: payment.minutes, amount: f.money(service.deposit, business.currency) })}</p>}
+          <p className="max-w-sm text-sm leading-relaxed text-muted">{t(payment.sent ? 'pay_desc' : 'pay_desc_plain', { minutes: payment.minutes, amount: f.money(service.deposit, business.currency) })}</p>
           <AccentLink href={payment.url} className="mt-2 w-full sm:w-auto">{t('pay_button')}</AccentLink>
           <a href={`/book/manage/${payment.token}`} className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">{t('appt_title')}</a>
         </Card>
@@ -271,7 +273,7 @@ export default function BookingPage() {
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <Field label={t('name')} required><Input value={wl.name} onChange={e => setWl(v => ({ ...v, name: e.target.value }))} autoComplete="name" maxLength={120} required /></Field>
-                          <Field label={t('phone')} required><Input type="tel" dir="ltr" inputMode="tel" value={wl.phone} onChange={e => setWl(v => ({ ...v, phone: e.target.value }))} autoComplete="tel" placeholder="+" required /></Field>
+                          <Field label={t('phone')} error={wlPhoneError ? t('err_invalid_phone') : undefined} required><Input type="tel" dir="ltr" inputMode="tel" value={wl.phone} onChange={e => setWl(v => ({ ...v, phone: e.target.value }))} autoComplete="tel" placeholder="+" required /></Field>
                           <Field label={`${t('preferred_date')} (${t('optional')})`}><Input type="date" min={today} value={wl.date} onChange={e => setWl(v => ({ ...v, date: e.target.value }))} /></Field>
                         </div>
                         <input type="text" name="website" tabIndex={-1} autoComplete="off" value={wl.website} onChange={e => setWl(v => ({ ...v, website: e.target.value }))} className="hidden" aria-hidden="true" />

@@ -78,6 +78,29 @@ $$;
 ALTER TABLE public.queue_tickets
   ADD COLUMN IF NOT EXISTS message_sent_at timestamptz;  -- the number reached the customer on WhatsApp
 
+-- One number per person and day, counted and stored under a lock on the line, so
+-- people who scan in the same moment all get a number of their own. A number the
+-- phone already holds comes back unchanged (p_row->>'id' is not its id then).
+CREATE OR REPLACE FUNCTION public.queue_join(p_line uuid, p_date date, p_row jsonb, p_phones text[] DEFAULT NULL)
+RETURNS SETOF public.queue_tickets LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE ln public.queue_lines%ROWTYPE; mine public.queue_tickets%ROWTYPE;
+BEGIN
+  SELECT * INTO ln FROM public.queue_lines WHERE id = p_line FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+  IF cardinality(p_phones) > 0 THEN
+    SELECT * INTO mine FROM public.queue_tickets
+     WHERE line_id = p_line AND ticket_date = p_date AND customer_phone = ANY (p_phones) AND status IN ('waiting', 'called')
+     ORDER BY number LIMIT 1;
+    IF FOUND THEN RETURN NEXT mine; RETURN; END IF;
+  END IF;
+  RETURN QUERY
+    INSERT INTO public.queue_tickets (id, user_id, line_id, ticket_date, number, customer_name, customer_phone, contact_id)
+    SELECT (p_row->>'id')::uuid, ln.user_id, p_line, p_date,
+           (SELECT COALESCE(MAX(number), 0) + 1 FROM public.queue_tickets WHERE line_id = p_line AND ticket_date = p_date),
+           p_row->>'customer_name', p_row->>'customer_phone', (p_row->>'contact_id')::uuid
+    RETURNING *;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_queue_tickets_open ON public.queue_tickets (ticket_date) WHERE status IN ('waiting', 'called');
 
 -- ── Server only ───────────────────────────────────────────────────────────────
@@ -85,6 +108,8 @@ REVOKE ALL ON FUNCTION public.appointment_staff_member() FROM PUBLIC, anon, auth
 REVOKE ALL ON FUNCTION public.appointment_staff_relink() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.event_register(uuid, jsonb, boolean) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.event_registration_counts(uuid[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.queue_join(uuid, date, jsonb, text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.queue_join(uuid, date, jsonb, text[]) TO service_role;
 GRANT EXECUTE ON FUNCTION public.event_register(uuid, jsonb, boolean) TO service_role;
 GRANT EXECUTE ON FUNCTION public.event_registration_counts(uuid[]) TO service_role;
 

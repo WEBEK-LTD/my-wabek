@@ -116,6 +116,19 @@ export function usePublicError() {
   }
 }
 
+/** The server refused the phone number (the message then belongs at the field). */
+export function isPhoneError(e: unknown): boolean {
+  const d = (e as { response?: { data?: { code?: string; fields?: string[] } } })?.response?.data
+  return d?.code === 'invalid_phone' || !!d?.fields?.includes('phone')
+}
+
+/** The visitor's own ticket, remembered on this device only. */
+export const ownTicket = {
+  get(key: string): string | null { try { return window.localStorage.getItem(`wabek:${key}`) } catch { return null } },
+  set(key: string, value: string) { try { window.localStorage.setItem(`wabek:${key}`, value) } catch { /* private mode */ } },
+  forget(key: string) { try { window.localStorage.removeItem(`wabek:${key}`) } catch { /* private mode */ } },
+}
+
 export const httpStatus = (e: unknown) => (e as { response?: { status?: number } })?.response?.status
 
 function LanguageSwitch() {
@@ -226,7 +239,7 @@ export function SlotPicker({ days, loading, selectedDay, onSelectDay, selected, 
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2">
         <button type="button" className={arrow} onClick={onPrev} disabled={!canPrev || loading} aria-label={t('prev_week')}>
-          <span aria-hidden="true" className="rtl:rotate-180">‹</span>
+          <span aria-hidden="true">‹</span>
         </button>
         <div className="grid flex-1 grid-cols-7 gap-1.5">
           {loading && !days.length ? Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-[68px] w-full rounded-xl" />) : days.map(d => {
@@ -250,7 +263,7 @@ export function SlotPicker({ days, loading, selectedDay, onSelectDay, selected, 
           })}
         </div>
         <button type="button" className={arrow} onClick={onNext} disabled={loading} aria-label={t('next_week')}>
-          <span aria-hidden="true" className="rtl:rotate-180">›</span>
+          <span aria-hidden="true">›</span>
         </button>
       </div>
       {day && <p className="text-sm font-semibold text-ink">{f.keyLong(day.date)}</p>}
