@@ -14,6 +14,7 @@ import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/team'
 import { Pager } from '@/components/governance/shared'
 import { ErrorState, apiError } from './Shared'
+import { reviewAll } from './review-run'
 
 const hasScore = (s?: number | string | null) => s !== null && s !== undefined && s !== ''
 const fmtScore = (s?: number | string | null) => hasScore(s) ? Number(s).toFixed(1) : '—'
@@ -198,10 +199,7 @@ function ItemNotes({ item, member }) {
   )
 }
 
-/**
- * "Review new chats": the server reviews one batch per request, so ask again
- * until every waiting chat was tried once. `onBatch` reloads the list after each batch.
- */
+/** "Review new chats". `onBatch` reloads the list after each batch of reviews. */
 export function useReviewNow({ onStart, onBatch }) {
   const { t, fmtNumber } = useT(messages)
   const [run, setRun] = useState<{ done: number; total: number } | null>(null)
@@ -211,20 +209,14 @@ export function useReviewNow({ onStart, onBatch }) {
     if (waiting) onStart()
     setRun({ done: 0, total: waiting })
     let reviewed = 0
-    let failed = 0
     let last = null
-    let progress = false
     let error = null
     try {
-      do {
-        last = (await axios.post('/api/ai/reviews/run')).data
-        reviewed += last.reviewed
-        failed += last.failed
-        progress = last.reviewed + last.partial > 0
-        setRun({ done: reviewed, total: reviewed + last.remaining })
-        await onBatch()
-        // Chats that failed earlier today come last: go on with those only while they succeed.
-      } while (last.status === 'ok' && (progress || last.failed) && last.remaining > failed && (last.untried || progress))
+      last = await reviewAll(began => axios.post('/api/ai/reviews/run', { began }).then(r => r.data), (done, batch) => {
+        reviewed = done
+        setRun({ done, total: done + batch.remaining })
+        return onBatch()
+      })
     } catch (e) {
       error = e
       onBatch()

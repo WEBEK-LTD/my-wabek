@@ -41,6 +41,7 @@ interface PendingRow {
   retry_id: string | null
   attempts: number
   calls_today: number
+  on_demand_today: number
   total: number
   untried: number
 }
@@ -96,13 +97,14 @@ async function callAI(system: string, user: string, opts: { maxTokens: number; t
 }
 
 /** Chats waiting for a review; null while migration 395 is missing. */
-async function pendingReviews(p: { ownerId?: string; quietBefore?: string; maxFailures?: number; limit: number }): Promise<PendingRow[] | null> {
+async function pendingReviews(p: { ownerId?: string; quietBefore?: string; waitingSince?: string; maxFailures?: number; limit: number }): Promise<PendingRow[] | null> {
   const { data, error } = await supabaseAdmin().rpc('ai_review_pending', {
     p_owner: p.ownerId ?? null,
     p_since: new Date(Date.now() - LOOKBACK_DAYS * 86400_000).toISOString(),
     p_quiet_before: p.quietBefore ?? null,
     p_max_failures: p.maxFailures ?? null,
     p_limit: p.limit,
+    p_waiting_since: p.waitingSince ?? null,
   })
   if (error) {
     if (isMissingDbObject(error)) { warnMissingOnce('ai_review_pending()', error); return null }
@@ -112,8 +114,8 @@ async function pendingReviews(p: { ownerId?: string; quietBefore?: string; maxFa
 }
 
 /** How many chats of the account wait, and how many of them did not just fail. Null while migration 395 is missing. */
-async function waitingCounts(ownerId: string): Promise<{ remaining: number; untried: number } | null> {
-  const rows = await pendingReviews({ ownerId, limit: 1 })
+async function waitingCounts(ownerId: string, waitingSince?: string): Promise<{ remaining: number; untried: number } | null> {
+  const rows = await pendingReviews({ ownerId, waitingSince, limit: 1 })
   return rows && { remaining: Number(rows[0]?.total || 0), untried: Number(rows[0]?.untried || 0) }
 }
 
@@ -186,7 +188,7 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
     ai_provider: settings.provider,
     attempts: Math.min(row.attempts + 1, 1000),
     calls: Math.min(row.calls_today + 1, 1000),
-    on_demand: onDemand,
+    calls_on_demand: Math.min(row.on_demand_today + Number(onDemand), 1000),
     error: null,
     created_at: now,
   }
@@ -233,7 +235,7 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
       // An outage, or an answer we did not wait for long enough, says nothing about
       // this chat: it must not end up skipped for a day.
       ...(provider || (timedOut && timeoutMs < AI_TIMEOUT_MS) ? { attempts: row.attempts } : {}),
-      ...(provider ? { calls: Math.max(1, row.calls_today) } : {}),
+      ...(provider && row.calls_today ? { calls: row.calls_today, calls_on_demand: row.on_demand_today } : {}),
     }).eq('id', reviewId)
     return provider ? 'provider_error' : timedOut ? 'timeout' : 'failed'
   }
@@ -259,12 +261,13 @@ const today = () => new Date().toISOString().split('T')[0]
 
 /** Model calls today, retries included: over all accounts, or those one account asked for with "review now". */
 async function usedToday(ownerId?: string): Promise<number> {
+  const calls = ownerId ? 'calls_on_demand' : 'calls'
   const reviews = () => {
-    const q = supabaseAdmin().from('ai_reviews').select('calls', { count: 'exact' }).gte('created_at', `${today()}T00:00:00.000Z`)
-    return ownerId ? q.eq('owner_id', ownerId).eq('on_demand', true) : q
+    const q = supabaseAdmin().from('ai_reviews').select('calls, calls_on_demand', { count: 'exact' }).gte('created_at', `${today()}T00:00:00.000Z`)
+    return ownerId ? q.eq('owner_id', ownerId).gt(calls, 0) : q
   }
-  const [all, retried] = await Promise.all([reviews().limit(1), reviews().gt('calls', 1)])
-  return (all.count || 0) + (retried.data || []).reduce((n, r) => n + r.calls - 1, 0)
+  const [all, retried] = await Promise.all([reviews().limit(1), reviews().gt(calls, 1)])
+  return (all.count || 0) + (retried.data || []).reduce((n, r) => n + r[calls] - 1, 0)
 }
 
 /** Daily counter shown in Admin → AI settings. */
@@ -304,8 +307,11 @@ export interface ReviewNowResult {
   running: number
 }
 
-/** Review the account's waiting chats now, newest first: one batch per call. */
-export async function reviewNow(ownerId: string): Promise<ReviewNowResult> {
+/**
+ * Review the account's waiting chats now, newest first: one batch per call. `began`: when the first call
+ * was made. Replies written after that belong to the next run, or a busy chat would be reviewed in every batch.
+ */
+export async function reviewNow(ownerId: string, began?: string): Promise<ReviewNowResult> {
   const deadline = Date.now() + RUN_TIME_BUDGET_MS
   const result = (status: ReviewNowResult['status'], more: Partial<ReviewNowResult> = {}): ReviewNowResult =>
     ({ status, reviewed: 0, partial: 0, failed: 0, remaining: 0, untried: 0, running: 0, ...more })
@@ -316,7 +322,7 @@ export async function reviewNow(ownerId: string): Promise<ReviewNowResult> {
 
   const [used, usedHere] = await Promise.all([usedToday(), usedToday(ownerId)])
   const room = Math.min(settings.dailyLimit - used, ownerShare(settings.dailyLimit) - usedHere)
-  const rows = await pendingReviews({ ownerId, limit: Math.max(1, Math.min(MANUAL_BATCH, room)) })
+  const rows = await pendingReviews({ ownerId, waitingSince: began, limit: Math.max(1, Math.min(MANUAL_BATCH, room)) })
   if (!rows) return result('unavailable')
   if (!rows.length) return result('ok', { running: await runningCount(ownerId) })
   const remaining = Number(rows[0].total)
@@ -329,7 +335,7 @@ export async function reviewNow(ownerId: string): Promise<ReviewNowResult> {
   const partial = outcomes.filter(o => o === 'partial').length
   const failed = outcomes.filter(o => ['failed', 'timeout', 'provider_error'].includes(o)).length
   // The reviews are saved by now: a count that fails must not look like a failed run.
-  const waiting = await waitingCounts(ownerId).catch(() => null)
+  const waiting = await waitingCounts(ownerId, began).catch(() => null)
   return result(outcomes.includes('provider_error') ? 'provider_error' : 'ok', {
     reviewed, partial, failed, running: await runningCount(ownerId),
     ...(waiting || { remaining: remaining - reviewed, untried: Math.max(0, untried - reviewed - failed) }),

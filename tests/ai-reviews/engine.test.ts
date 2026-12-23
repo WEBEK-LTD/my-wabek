@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest'
+import { reviewAll } from '../../components/settings/review-run'
 
 const OWNER = randomUUID()
 const SARA = randomUUID()
@@ -35,8 +36,8 @@ function pending(args: Row) {
     if (open && open.status !== 'failed') continue
     if (open && args.p_max_failures && Number(open.attempts) >= Number(args.p_max_failures)) continue
     const replies = tables.messages.filter(m => m.contact_id === c.id && m.direction === 'outbound' && (m.meta as Row)?.sent_by && (m.meta as Row).source === 'live_chat' && m.status !== 'failed' && (!reviewedTo || String(m.created_at) > reviewedTo)).map(m => String(m.created_at)).sort()
-    if (!replies.length) continue
-    out.push({ owner_id: c.user_id, contact_id: c.id, first_reply_at: replies[0], last_reply_at: replies[replies.length - 1], reply_count: replies.length, reviewed_to: reviewedTo, next_version: open ? open.review_version : version + 1, retry_id: open?.id || null, attempts: open?.attempts || 0, calls_today: open && String(open.created_at) >= today() ? open.calls : 0 })
+    if (!replies.length || (args.p_waiting_since && replies[0] >= String(args.p_waiting_since))) continue
+    out.push({ owner_id: c.user_id, contact_id: c.id, first_reply_at: replies[0], last_reply_at: replies[replies.length - 1], reply_count: replies.length, reviewed_to: reviewedTo, next_version: open ? open.review_version : version + 1, retry_id: open?.id || null, attempts: open?.attempts || 0, calls_today: open && String(open.created_at) >= today() ? open.calls : 0, on_demand_today: open && String(open.created_at) >= today() ? open.calls_on_demand : 0 })
   }
   out.sort((a, b) => Number(!!a.retry_id) - Number(!!b.retry_id))
   return out.slice(0, Number(args.p_limit)).map(r => ({ ...r, total: out.length, untried: out.filter(x => !x.retry_id).length }))
@@ -108,6 +109,12 @@ beforeEach(() => {
   clock = Date.now() - 48 * HOUR
   pendingArgs = []; prompts = []; model = null; countsLeft = Infinity
 })
+
+/** The button "Review new chats": the page and POST /api/ai/reviews/run. */
+const press = (onBatch: () => unknown = () => {}) => reviewAll(async began => {
+  const now = new Date(Date.now()).toISOString()
+  return { ...await engine.reviewNow(OWNER, began), began: began || now }
+}, onBatch)
 
 test('review now: one question and one answer is reviewed, up to the last reply', async () => {
   const id = chat(['customer', 'How much?'], [SARA, 'It is 100'])
@@ -231,6 +238,45 @@ test('chats that failed wait until the new ones are done', async () => {
   assert.equal(prompts.length, 4)
 })
 
+test('the button: a chat that goes on meanwhile is reviewed once, its new replies in the next run', async t => {
+  const busy = Array.from({ length: 4 }, (_, i) => chat(['customer', 'Hi'], [SARA, `Hello ${i}`]))
+  for (let i = 0; i < 5; i++) chat(['customer', 'Hi'], [SARA, 'Bye'])
+  clock = Date.now()
+  let reviewed = 0
+  const last = await press(() => { reviewed = tables.ai_reviews.length; for (const id of busy) say(id, [SARA, 'One more thing']) })
+  assert.equal(reviewed, 9, 'every chat once')
+  assert.deepEqual([last.remaining, last.untried], [0, 0])
+  assert.equal((await engine.getReviewQueue(OWNER))!.pending, 4)
+  const now = Date.now
+  t.after(() => { Date.now = now })
+  Date.now = () => now() + HOUR
+  await press()
+  assert.equal(prompts.length, 13)
+})
+
+test('the button goes on until every chat was tried', async () => {
+  setting('ai_max_messages', '6')
+  const long = chat(['customer', 'q'], ...Array.from({ length: 14 }, (_, i): [string, string] => [SARA, `long ${i}`]))
+  model = () => reply('sorry')
+  await press()
+  assert.equal(prompts.length, 1, 'only a failed chat is left: not again and again')
+
+  chat(['customer', 'Hi'], [SARA, 'fails once'])
+  chat(['customer', 'Hi'], [SARA, 'Hello'])
+  let failures = 1
+  model = user => (user.includes('fails once') && failures-- > 0 ? reply('sorry') : scoreAll(user))
+  const last = await press()
+  assert.deepEqual([last.remaining, last.untried], [0, 0])
+  assert.equal(tables.ai_reviews.filter(r => r.contact_id === long).at(-1)!.message_range_end, tables.messages.filter(m => m.contact_id === long).at(-1)!.created_at)
+})
+
+test('the button next to another run: all chats are reviewed, each once', async () => {
+  for (let i = 0; i < 12; i++) chat(['customer', 'Hi'], [SARA, `Hello ${i}`])
+  await Promise.all([press(), press()])
+  assert.equal(tables.ai_reviews.filter(r => r.status === 'completed').length, 12)
+  assert.equal(prompts.length, 12)
+})
+
 test('the reviews are reported when counting the rest fails', async () => {
   for (let i = 0; i < 5; i++) chat(['customer', 'Hi'], [SARA, 'Hello'])
   countsLeft = 1
@@ -240,7 +286,7 @@ test('the reviews are reported when counting the rest fails', async () => {
 test('one account cannot use up the daily limit; retries count', async () => {
   setting('ai_daily_limit', '12') // 10 of them for one account
   for (let i = 0; i < 3; i++) chat(['customer', 'Hi'], [SARA, 'Hello'])
-  const used = (owner: string, calls: number, on_demand = true) => ({ id: randomUUID(), owner_id: owner, contact_id: randomUUID(), review_version: 1, status: 'completed', calls, on_demand, created_at: new Date().toISOString() })
+  const used = (owner: string, calls: number, on_demand = true) => ({ id: randomUUID(), owner_id: owner, contact_id: randomUUID(), review_version: 1, status: 'completed', calls, calls_on_demand: on_demand ? calls : 0, created_at: new Date().toISOString() })
   tables.ai_reviews.push(used(OWNER, 3), ...Array.from({ length: 5 }, () => used(OWNER, 1)))
   assert.equal((await engine.reviewNow(OWNER)).reviewed, 2, '8 used, 2 left')
   assert.deepEqual(await engine.reviewNow(OWNER), { ...DONE, status: 'limit', reviewed: 0, remaining: 1, untried: 1 })
@@ -253,10 +299,23 @@ test('one account cannot use up the daily limit; retries count', async () => {
   assert.equal((await engine.reviewNow(OWNER)).reviewed, 1, 'what the hourly run reviewed is not taken from the account')
 })
 
+test('a retry counts for whoever asked for it', async () => {
+  setting('ai_daily_limit', '40') // 10 of them for one account
+  for (let i = 0; i < 4; i++) chat(['customer', 'Hi'], [SARA, `Hello ${i}`])
+  model = () => reply('sorry')
+  for (let i = 0; i < 3; i++) { tables.system_settings = tables.system_settings.filter(s => s.key !== 'ai_review_last_run'); await engine.runScheduledReviews() }
+  assert.deepEqual(tables.ai_reviews.map(r => [r.calls, r.calls_on_demand]), Array(4).fill([3, 0]))
+  assert.equal(prompts.length, 12)
+  model = null
+  await press()
+  assert.deepEqual(tables.ai_reviews.map(r => [r.status, r.calls, r.calls_on_demand]), Array(4).fill(['completed', 4, 1]))
+  assert.equal(read(`ai_usage_${today()}`), '16')
+})
+
 test('a review that failed on earlier days counts only the calls of today', async () => {
   setting('ai_daily_limit', '12')
   const id = chat(['customer', 'Hi'], [SARA, 'Hello'])
-  tables.ai_reviews.push({ id: randomUUID(), owner_id: OWNER, contact_id: id, review_version: 1, status: 'failed', attempts: 33, calls: 1, on_demand: false, created_at: new Date(Date.now() - 25 * HOUR).toISOString() })
+  tables.ai_reviews.push({ id: randomUUID(), owner_id: OWNER, contact_id: id, review_version: 1, status: 'failed', attempts: 33, calls: 1, calls_on_demand: 0, created_at: new Date(Date.now() - 25 * HOUR).toISOString() })
   model = () => reply('sorry')
   assert.equal((await engine.reviewNow(OWNER)).failed, 1)
   assert.deepEqual([tables.ai_reviews[0].attempts, tables.ai_reviews[0].calls], [34, 1])
