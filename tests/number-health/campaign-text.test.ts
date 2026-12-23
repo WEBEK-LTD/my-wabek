@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { emptyTemplateValues, freeTextParams, openPlaceholders } from '../../lib/campaign-text'
 import { hasCampaignAudience } from '../../lib/segments'
+import { linkContactId, linksForContact, ownLinkCodes } from '../../lib/link-safety'
 
 test('a placeholder is open unless it is the name, the phone or a variable that contacts have', () => {
   const text = 'Hi {{name}}, {{ Phone }}: {{amount}} until {{date}} in {{City}}. {{date}} {single} {{}}'
@@ -28,4 +29,23 @@ test('an audience is named, never everybody by default', () => {
   for (const f of [null, {}, { all: false }, { tags: [' '] }, { segment_id: 's' }, { segment_id: 's', conditions: [] }, { segment_id: 's', conditions: [{ ...rule, value: '' }] }]) {
     assert.equal(hasCampaignAudience(f as never), false, JSON.stringify(f))
   }
+})
+
+test('only the short links of the account name the recipient, on any domain', () => {
+  const id = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', r = id.replace(/-/g, '')
+  const text = 'https://waabek.com/l/spring, app.brand.example/l/spring?utm=x. https://waabek.com/l/other https://example.com/l/spring-sale my-l/spring'
+  assert.equal(linksForContact(text, id, new Set(['spring'])),
+    `https://waabek.com/l/spring?r=${r}, app.brand.example/l/spring?r=${r}&utm=x. https://waabek.com/l/other https://example.com/l/spring-sale my-l/spring`)
+  assert.equal(linksForContact(text, id, new Set()), text)
+  assert.equal(linkContactId(r), id)
+  for (const v of [undefined, '', 'abc', ['a'], id, r.slice(1)]) assert.equal(linkContactId(v), null, String(v))
+})
+
+test('the codes of a text are checked against the links of the account', async () => {
+  const asked: unknown[] = []
+  const query = { select: () => query, eq: (...a: unknown[]) => { asked.push(a); return query }, in: async (...a: unknown[]) => { asked.push(a); return { data: [{ short_code: 'spring' }], error: null } } }
+  const db = { from: () => query } as never
+  assert.deepEqual([...await ownLinkCodes(db, 'u1', 'waabek.com/l/spring https://waabek.com/l/other https://waabek.com/l/spring')], ['spring'])
+  assert.deepEqual(asked, [['user_id', 'u1'], ['short_code', ['spring', 'other']]])
+  assert.equal((await ownLinkCodes(db, 'u1', 'no link')).size, 0)
 })

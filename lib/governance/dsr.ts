@@ -8,6 +8,10 @@ import { CONTACT_DATA_TABLES, anonymisedContactPatch, maskPhone } from './privac
 type Row = Record<string, unknown>
 const LIMIT = 5000
 
+/** The contact's clicks on the account's short links (stored with the phone: campaign links name the recipient). */
+const clicksOf = (db: ReturnType<typeof supabaseAdmin>, ownerId: string, phone: string) => db.from('link_clicks')
+  .select('id, clicked_at, country, user_agent, tracked_links!inner(user_id, short_code, original_url)').eq('tracked_links.user_id', ownerId).eq('contact_phone', phone)
+
 /** All rows about a contact, per table (missing tables are skipped). */
 export async function collectContactData(ownerId: string, contactId: string): Promise<{ contact: Row | null; tables: Record<string, Row[]> }> {
   const db = supabaseAdmin()
@@ -20,6 +24,9 @@ export async function collectContactData(ownerId: string, contactId: string): Pr
     if (e) { if (!isMissingDbObject(e)) console.error(`[dsr] ${t.table}:`, e.message); return }
     tables[t.label] = (data || []) as Row[]
   }))
+  const clicks = await clicksOf(db, ownerId, String(contact.phone)).limit(LIMIT)
+  if (clicks.error) console.error('[dsr] link_clicks:', clicks.error.message)
+  else tables.link_clicks = clicks.data as unknown as Row[]
   return { contact: contact as Row, tables }
 }
 
@@ -68,6 +75,12 @@ export async function eraseContact(ownerId: string, contactId: string, mode: 'er
   await run('appointments', db.from('appointments').update({ customer_name: null, customer_phone: null, customer_email: null, notes: null }).eq('user_id', ownerId).eq('contact_id', contactId))
   await run('notes', db.from('crm_notes').delete().eq('user_id', ownerId).eq('contact_id', contactId))
   await run('consent', db.from('consent_records').update(masked).eq('user_id', ownerId).eq('contact_id', contactId))
+  for (;;) {
+    const { data: clicks, error: e } = await clicksOf(db, ownerId, (c as { phone: string }).phone).limit(200)
+    if (e) throw e
+    if (!clicks?.length) break
+    await run('clicks', db.from('link_clicks').update({ contact_phone: null }).in('id', clicks.map(x => x.id)))
+  }
 
   if (mode === 'anonymise') {
     await run('messages', db.from('messages').update({ content: '[removed]', media_url: null, media_filename: null, meta: null }).eq('user_id', ownerId).eq('contact_id', contactId))

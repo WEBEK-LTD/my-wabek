@@ -17,6 +17,7 @@ let startCampaign: (req: unknown, res: unknown) => Promise<unknown>
 let scheduler: (req: unknown, res: unknown) => Promise<unknown>
 /** Messages the QR server was asked to send; `answer` is what it says. */
 const sends: string[] = []
+const texts: string[] = []
 let answer: { status: number; body: unknown } | null = null
 let duringSend: (() => void) | null = null
 /** Campaigns the scheduler asked to start. */
@@ -44,6 +45,7 @@ before(async () => {
     let raw = ''
     req.on('data', c => { raw += c }).on('end', () => {
       sends.push(JSON.parse(raw).to)
+      texts.push(JSON.parse(raw).text)
       duringSend?.()
       const a = answer || { status: 200, body: { messageId: `wa-${sends.length}` } }
       res.writeHead(a.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(a.body))
@@ -76,7 +78,7 @@ beforeEach(() => {
     campaigns: [], messages: [], notifications: [], team_members: [], campaign_send_options: [], campaign_deferred_sends: [], campaign_ab_assignments: [],
     send_quality_settings: [], number_warmup_plans: [], system_settings: [],
   })
-  down.clear(); sends.length = 0; kicked.length = 0; answer = null; duringSend = null
+  down.clear(); sends.length = 0; texts.length = 0; kicked.length = 0; answer = null; duringSend = null
 })
 
 async function call(handler: typeof startCampaign, req: Row): Promise<{ status: number; body: Row }> {
@@ -102,6 +104,14 @@ test('every contact of the audience gets the message once', async () => {
   assert.equal(row().status, 'completed')
   assert.equal(row().sent_count, 3)
   assert.equal(row().meta.sending_contact_id, null)
+})
+
+test('every recipient gets a short link of their own, the stored message keeps the plain one', async () => {
+  tables.tracked_links = [{ id: 'l', user_id: OWNER, short_code: 'spring' }]
+  tables.campaigns.push(campaign({ message: 'Hi {{name}}: https://waabek.com/l/spring' }))
+  await start()
+  assert.deepEqual(texts, [1, 2, 3].map(n => `Hi C${n}: https://waabek.com/l/spring?r=${contactId(n).replace(/-/g, '')}`))
+  assert.deepEqual(tables.messages.map(m => m.content), [1, 2, 3].map(n => `Hi C${n}: https://waabek.com/l/spring`))
 })
 
 test('a contact whose send was cut off is reported as not confirmed and never gets a second message', async () => {

@@ -122,7 +122,7 @@ Open a campaign in **Campaigns → Campaigns**. The **Smart sending** card can b
 
 - **Respect send rules** — follows your quiet hours and Ramadan windows.
 - **Best send time per contact** — each contact gets the message at the hour they usually write to you (from at least 3 past messages); contacts without history get it right away.
-- **A/B test** — set a **Test group** (2–50 %, default 20 %), **Pick the winner after** (1–72 h, default 4 h) and **Winner by** *Reply rate* or *Link click rate*; give version B a message or an approved template. The test group alternates A and B, then the rest goes out with the winner (a tie keeps A). **Pick the winner now** ends the wait early. Settings lock once the test starts.
+- **A/B test** — set a **Test group** (2–50 %, default 20 %), **Pick the winner after** (1–72 h, default 4 h) and **Winner by** *Reply rate* or *Link click rate*; give version B a message or an approved template. The test group alternates A and B, then the rest goes out with the winner (a tie keeps A). **Pick the winner now** ends the wait early. Settings lock once the test starts. *Link click rate* needs a short link from [Link tracking](/docs/guides/link-tracking) in both versions, in your own text or as a template value; a link that is part of a template's text cannot be counted per version. If nobody clicks, the reply rate decides.
 - **Estimated Meta cost** — cost for the audience and budget left after this campaign.
 
 **Recipients waiting** shows how many contacts are held by quiet hours, a day off, the Ramadan window or their best hour. See [Campaigns](/docs/guides/campaigns).

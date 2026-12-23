@@ -12,13 +12,15 @@ import common from '@/locales/dashboard/number-health/common'
 import { FEATURE_TIER, errCode, useMoney, type NhAccess } from './shared'
 import { useMarketName } from './market'
 import { usePermissions } from '@/components/layout/usePermissions'
+import { friendlyError } from '@/components/campaigns/shared'
 
 interface VariantB { message?: string | null; template_name?: string | null; template_language?: string | null }
 interface Options { respect_send_rules: boolean; use_best_time: boolean; ab_enabled: boolean; ab_test_percent: number; ab_wait_hours: number; ab_metric: 'reply' | 'click'; ab_variant_b: VariantB | null; ab_state: string | null }
 interface Stats { sent: number; replies: number; clicks: number }
 interface Resp {
   access: NhAccess; options: Options | null; not_migrated?: boolean
-  ab: null | { A: Stats; B: Stats; rateA: number; rateB: number; confidence: number; state: string | null; winner: 'A' | 'B' | null; decide_at: string | null; test_size: number | null }
+  click_block?: 'click_no_link' | 'click_fixed_template' | null
+  ab: null | { A: Stats; B: Stats; metric: 'reply' | 'click'; rateA: number; rateB: number; confidence: number; state: string | null; winner: 'A' | 'B' | null; decide_at: string | null; test_size: number | null }
   waiting: Record<string, number>; next_deferred_at: string | null
   account_rules: { saved: boolean; enabled: boolean }
   campaign: { status: string; paused_reason: string | null; resume_at: string | null; scheduled_at: string | null }
@@ -52,7 +54,10 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
     ...(f.allow_ab_tests && !abStarted ? { ab_enabled: o.ab_enabled, ab_test_percent: o.ab_test_percent, ab_wait_hours: o.ab_wait_hours, ab_metric: o.ab_metric, ab_variant_b: o.ab_variant_b } : {}),
   }), {
     onSuccess: () => { toast.success(t('saved')); refetch() },
-    onError: (e: unknown) => { const c = errCode(e); toast.error(c === 'variant_required' ? t('variant_required') : c === 'ab_locked' ? t('ab_locked') : tc('save_failed')) },
+    onError: (e: unknown) => {
+      const c = errCode(e)
+      toast.error(c === 'variant_required' || c === 'ab_locked' || c === 'click_no_link' || c === 'click_fixed_template' ? t(c) : friendlyError(e, tc('save_failed')))
+    },
   })
   const decide = useMutation(() => axios.post(`/api/campaigns/${campaignId}/send-options`, { action: 'decide_now' }), { onSuccess: () => refetch() })
   const estimate = useMutation(() => axios.post('/api/messaging-costs/estimate', { campaign_id: campaignId }).then(r => r.data as Estimate), { onSuccess: setEst, onError: () => { toast.error(tc('save_failed')) } })
@@ -138,8 +143,9 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label={t('ab_pct')}><Input size="sm" type="number" min={2} max={50} endAdornment="%" disabled={!editable || abStarted} value={o.ab_test_percent} onChange={e => setO(s => ({ ...s, ab_test_percent: Math.max(2, Math.min(50, parseInt(e.target.value || '0', 10) || 0)) }))} /></Field>
                 <Field label={t('ab_wait')}><Select size="sm" disabled={!editable || abStarted} value={String(o.ab_wait_hours)} onChange={e => setO(s => ({ ...s, ab_wait_hours: Number(e.target.value) }))} options={[1, 2, 4, 8, 12, 24, 48].map(n => ({ value: String(n), label: t('ab_wait_value', { n }) }))} /></Field>
-                <Field label={t('ab_metric')}><Select size="sm" disabled={!editable || abStarted} value={o.ab_metric} onChange={e => setO(s => ({ ...s, ab_metric: e.target.value as 'reply' | 'click' }))} options={[{ value: 'reply', label: t('ab_metric_reply') }, { value: 'click', label: t('ab_metric_click') }]} /></Field>
+                <Field label={t('ab_metric')}><Select size="sm" disabled={!editable || abStarted} value={o.ab_metric} onChange={e => setO(s => ({ ...s, ab_metric: e.target.value as 'reply' | 'click' }))} options={[{ value: 'reply', label: t('ab_metric_reply') }, { value: 'click', label: t('ab_metric_click'), disabled: !!data.click_block }]} /></Field>
               </div>
+              {data.click_block && !abStarted && <p className="text-xs text-muted">{t(data.click_block)}</p>}
               <p className="text-xs text-muted">{t('ab_variant_a')}</p>
               {usesTemplate ? (
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -160,18 +166,19 @@ export function CampaignSendOptions({ campaignId, usesTemplate }: { campaignId: 
                   : ab.state === 'decided' ? t('ab_state_decided', { v: ab.winner || 'A' }) : null}
               </p>
               <table className="mt-2 w-full text-sm">
-                <thead><tr className="text-xs text-muted"><th className="text-start font-normal" /><th className="text-end font-normal">{t('ab_sent')}</th><th className="text-end font-normal">{o.ab_metric === 'click' ? t('ab_clicks') : t('ab_replies')}</th><th className="text-end font-normal">{t('ab_rate')}</th></tr></thead>
+                <thead><tr className="text-xs text-muted"><th className="text-start font-normal" /><th className="text-end font-normal">{t('ab_sent')}</th><th className="text-end font-normal">{ab.metric === 'click' ? t('ab_clicks') : t('ab_replies')}</th><th className="text-end font-normal">{t('ab_rate')}</th></tr></thead>
                 <tbody>
                   {(['A', 'B'] as const).map(v => (
                     <tr key={v} className={cn(ab.winner === v && 'font-semibold text-success')}>
                       <td className="py-1">{v}</td>
                       <td className="text-end tabular">{fmtNumber(ab[v].sent)}</td>
-                      <td className="text-end tabular">{fmtNumber(o.ab_metric === 'click' ? ab[v].clicks : ab[v].replies)}</td>
+                      <td className="text-end tabular">{fmtNumber(ab.metric === 'click' ? ab[v].clicks : ab[v].replies)}</td>
                       <td className="text-end tabular">{pct(v === 'A' ? ab.rateA : ab.rateB)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {ab.metric !== o.ab_metric && <p className="mt-2 text-xs text-muted">{t('ab_no_clicks')}</p>}
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-xs text-muted">{t('ab_confidence', { pct: fmtNumber(Math.round(ab.confidence * 100)) })}</span>
                 {ab.state === 'waiting' && canEdit && <Button size="xs" variant="secondary" loading={decide.isLoading} onClick={() => decide.mutate()}>{t('ab_decide_now')}</Button>}

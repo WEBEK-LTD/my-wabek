@@ -22,7 +22,7 @@ import common from '@/locales/dashboard/common-a'
 interface TrackedLink {
   id: string; title: string | null; original_url: string; short_code: string; click_count: number | null; created_at: string
 }
-interface LinkClick { id: string; clicked_at: string; contact_phone?: string | null; country?: string | null; user_agent?: string | null }
+interface LinkClick { id: string; clicked_at: string; country?: string | null; user_agent?: string | null }
 
 function copyText(text: string) {
   navigator.clipboard?.writeText(text).then(() => toast.success(tc('copied')), () => toast.error(tc('copy_failed')))

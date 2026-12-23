@@ -14,6 +14,7 @@ import {
   buildTemplateComponents, guessMediaType, mediaFileName, campaignBlanks, openPlaceholdersError,
 } from '@/lib/campaign-templates'
 import { freeTextParams } from '@/lib/campaign-text'
+import { linksForContact, ownLinkCodes } from '@/lib/link-safety'
 import { holdCampaign, updateCampaignIfUnchanged } from '@/lib/campaign-hold'
 import { incrementCampaignCounters } from '@/lib/campaign-counters'
 import { storedMessageType } from '@/lib/message-insert'
@@ -415,9 +416,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // recipients would be walked from the start again): try again later.
     let gate: CampaignGate
     let open: string[]
+    let linkCodes: Set<string>
     try {
       gate = await createCampaignGate({ db, userId, campaign, instance, isWAWeb, totalContacts })
-      open = await campaignBlanks(db, userId, campaign, isWAWeb, gate.overrides('B'))
+      const b = gate.overrides('B')
+      open = await campaignBlanks(db, userId, campaign, isWAWeb, b)
+      linkCodes = await ownLinkCodes(db, userId, [campaign.message, ...(campaign.template_variables || []), b.message, ...(b.templateVariables || [])].join('\n'))
     } catch (e) {
       console.error(`[Campaign] send rules not loaded id=${id}: ${(e as Error)?.message}`)
       return res.status(500).json({ error: 'Failed to load the send rules', code: 'gate_failed' })
@@ -588,6 +592,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // Build personalized message ({{name}}, {{phone}}, {{<variable>}})
         const vars = { name: contact.name, phone: cleanPhone, variables: contact.variables }
         const msg = personalize(ov.message ?? campaign.message ?? '', vars).trim()
+        // The recipient's own short links, unless the text would then be longer than WhatsApp takes
+        const ownLinks = (text: string, max = 4096) => {
+          const own = linksForContact(text, contact.id, linkCodes)
+          return own.length > max ? text : own
+        }
         let r: { messageId: string | null; error?: string; blocked?: string; errorCode?: string }
 
         if (isWAWeb) {
@@ -597,11 +606,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             ? await smartSendMedia({
               userId, instance, to: cleanPhone, mediaUrl, mediaType: payloadType, caption: msg || undefined,
               filename: payloadType === 'document' ? mediaFileName(mediaUrl) : undefined,
-              contactId: contact.id, source: 'campaign', campaignId: id, logFailure: false, timeoutMs,
+              contactId: contact.id, source: 'campaign', campaignId: id, logFailure: false, timeoutMs, recipientText: ownLinks(msg),
             })
             : await smartSendWAWeb({
               userId, instanceId: instance.id,
-              to: cleanPhone, text: msg, contactId: contact.id,
+              to: cleanPhone, text: msg, recipientText: ownLinks(msg), contactId: contact.id,
               source: 'campaign', campaignId: id, logFailure: false, timeoutMs,
             })
         } else {
@@ -614,11 +623,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           let bodyParams: Array<{ type: string; text: string; parameter_name?: string }>
           if (!chosenTemplate) {
             bodyParams = (textTemplate?.params || []).map(name => ({
-              type: 'text', parameter_name: name, text: cleanTemplateParam(name === 'customer_name' ? contact.name || 'Customer' : msg),
+              type: 'text', parameter_name: name, text: cleanTemplateParam(name === 'customer_name' ? contact.name || 'Customer' : ownLinks(msg, 1024)),
             }))
           } else if (templateVars.length > 0 || explicitVars) {
             // Positional {{1}}, {{2}} … or named params, personalised per contact
-            bodyParams = buildTemplateBodyParams(templateVars, vars, paramNames)
+            bodyParams = buildTemplateBodyParams(templateVars.map(v => ownLinks(v, 1024)), vars, paramNames)
           } else {
             // Legacy campaigns (no variables saved): one {{customer_name}}
             bodyParams = [{ type: 'text', parameter_name: 'customer_name', text: cleanTemplateParam(contact.name || 'Customer') }]
@@ -632,6 +641,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             accessToken: instance.access_token,
             to: cleanPhone,
             text: msg,
+            recipientText: ownLinks(msg),
             contactId: contact.id,
             templateNameOverride: chosenTemplate || textTemplate?.name,
             templateLanguage: (chosenTemplate ? templateLang : textTemplate?.language) || undefined,

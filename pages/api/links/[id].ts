@@ -22,7 +22,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') {
     const { data: link } = await db.from('tracked_links').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
     if (!link) return res.status(404).json({ error: 'Link not found' })
-    const { data: clicks } = await db.from('link_clicks').select('*').eq('link_id', id).order('clicked_at', { ascending: false }).limit(100)
+    // Who clicked is personal data of the contact: it is shown on the contact's timeline, not here.
+    const { data: clicks } = await db.from('link_clicks').select('id, link_id, ip_address, user_agent, country, clicked_at').eq('link_id', id).order('clicked_at', { ascending: false }).limit(100)
 
     const { data: tzRow } = await db.from('users').select('timezone').eq('id', user.userId).maybeSingle()
     const tzRaw = (tzRow as { timezone?: string | null } | null)?.timezone
