@@ -1,9 +1,9 @@
-// One team chat channel or DM: messages (polled every 5 s with ?after=, like the web),
+// One team chat channel or DM: messages (the newest page every 5 s, so edits and deletions show too),
 // @mentions, links to a conversation / deal / contact, delete my own messages.
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { Modal } from '@/components/AppModal'
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useI18n } from '@/i18n'
@@ -16,6 +16,8 @@ import { C, F, shadow } from '@/lib/theme'
 import { Avatar, Empty, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
 import { GateView, SearchBox, useDebounced } from '@/components/CrmKit'
 import { Icon } from '@/components/Icon'
+import { ThreadList } from '@/components/ThreadList'
+import { useThread } from '@/lib/inbox/useThread'
 
 const REF_KEY: Record<TcRef['type'], InboxKey> = { conversation: 'ib_tc_ref_conversation', deal: 'ib_tc_ref_deal', contact: 'ib_tc_ref_contact' }
 
@@ -26,15 +28,10 @@ export default function TeamThread() {
   const toast = useToast()
   const errText = useErrorText()
   const [ov, setOv] = useState<TcOverview | null>(cachedOverview())
-  const [messages, setMessages] = useState<TcMessage[] | null>(null)
-  const [hasMore, setHasMore] = useState(false)
-  const [error, setError] = useState<unknown>(null)
   const [text, setText] = useState('')
   const [refs, setRefs] = useState<TcRef[]>([])
   const [linking, setLinking] = useState(false)
   const [sending, setSending] = useState(false)
-  const listRef = useRef<FlatList<TcMessage>>(null)
-  const lastAt = useRef<string | null>(null)
 
   const channel = ov?.channels.find(c => c.id === id) || null
   const people = ov?.people || []
@@ -50,67 +47,28 @@ export default function TeamThread() {
     api<TcOverview>('/api/team-chat/channels').then(o => { rememberOverview(o); setOv(o) }).catch(() => {})
   }, [channel])
 
-  const first = useCallback(async () => {
-    try {
-      const r = await api<{ messages: TcMessage[]; has_more: boolean }>(`/api/team-chat/channels/${id}/messages`)
-      setMessages(r.messages || [])
-      setHasMore(r.has_more)
-      lastAt.current = r.messages?.length ? r.messages[r.messages.length - 1].created_at : new Date(0).toISOString()
-      setError(null)
-      markRead()
-    } catch (e) {
-      setError(e)
-    }
-  }, [id, markRead])
-  useEffect(() => { void first() }, [first])
+  const thread = useThread<TcMessage>(String(id), before => api(`/api/team-chat/channels/${id}/messages`, { query: { before } }),
+    (server, mine) => server.author_id === mine.author_id && server.body === mine.body, 5000)
+  const { rows: messages, error, reload: first } = thread
 
-  // Polling: only what is new since the last message.
-  const poll = useCallback(async () => {
-    if (!lastAt.current) return
-    try {
-      const r = await api<{ messages: TcMessage[] }>(`/api/team-chat/channels/${id}/messages`, { query: { after: lastAt.current } })
-      const fresh = r.messages || []
-      if (!fresh.length) return
-      lastAt.current = fresh[fresh.length - 1].created_at
-      setMessages(ms => {
-        const have = new Set((ms || []).map(m => m.id))
-        return [...(ms || []).filter(m => !m.local), ...fresh.filter(m => !have.has(m.id)), ...(ms || []).filter(m => m.local === 'failed')]
-      })
-      markRead()
-    } catch { /* next tick */ }
-  }, [id, markRead])
-  useFocusEffect(useCallback(() => {
-    const iv = setInterval(() => void poll(), 5000)
-    return () => clearInterval(iv)
-  }, [poll]))
-
-  const older = async () => {
-    const firstMsg = messages?.find(m => !m.local)
-    if (!firstMsg) return
-    try {
-      const r = await api<{ messages: TcMessage[]; has_more: boolean }>(`/api/team-chat/channels/${id}/messages`, { query: { before: firstMsg.created_at } })
-      setMessages(ms => [...(r.messages || []), ...(ms || [])])
-      setHasMore(r.has_more)
-    } catch (e) {
-      toast(errText(e), 'error')
-    }
-  }
+  // Opened, and again with each new message on screen.
+  const newest = messages ? [...messages].reverse().find(m => !m.local)?.id || 'none' : null
+  useEffect(() => { if (newest) markRead() }, [newest, markRead])
 
   const send = async () => {
     const body = text.trim()
     if (!body) return
     const temp: TcMessage = { id: `local-${Date.now()}`, channel_id: String(id), author_id: me || '', body, refs, mentions: [], edited_at: null, deleted: false, created_at: new Date().toISOString(), local: 'sending' }
-    setMessages(ms => [...(ms || []), temp])
+    thread.add(temp)
     setText('')
     const sentRefs = refs
     setRefs([])
     setSending(true)
     try {
-      const r = await api<{ message: TcMessage }>(`/api/team-chat/channels/${id}/messages`, { method: 'POST', body: { body, ...(sentRefs.length ? { refs: sentRefs } : {}) } })
-      setMessages(ms => (ms || []).map(m => (m.id === temp.id ? r.message : m)))
-      if (!lastAt.current || r.message.created_at > lastAt.current) lastAt.current = r.message.created_at
+      await api(`/api/team-chat/channels/${id}/messages`, { method: 'POST', body: { body, ...(sentRefs.length ? { refs: sentRefs } : {}) } })
+      await thread.sent(temp.id)
     } catch (e) {
-      setMessages(ms => (ms || []).filter(m => m.id !== temp.id))
+      thread.remove(temp.id)
       setText(body)
       setRefs(sentRefs)
       toast(errText(e), 'error')
@@ -123,7 +81,7 @@ export default function TeamThread() {
     const go = async () => {
       try {
         await api(`/api/team-chat/messages/${m.id}`, { method: 'DELETE' })
-        setMessages(ms => (ms || []).map(x => (x.id === m.id ? { ...x, deleted: true, body: '', refs: [] } : x)))
+        thread.patch(m.id, { deleted: true, body: '', refs: [] })
       } catch (e) {
         toast(errText(e), 'error')
       }
@@ -147,18 +105,13 @@ export default function TeamThread() {
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {messages === null ? (error ? <GateView error={error} area={ti('ib_team_chat')} onRetry={() => void first()} /> : <Loader />) : (
-          <FlatList
-            ref={listRef}
+          <ThreadList
             data={data}
-            keyExtractor={m => m.id}
+            hasMore={thread.hasMore}
+            loadingOlder={thread.loadingOlder}
+            onOlder={() => { thread.older().catch(e => toast(errText(e), 'error')) }}
             contentContainerStyle={{ padding: 14, gap: 4, flexGrow: 1 }}
-            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
             ListEmptyComponent={<Empty icon="users" title={ti('ib_tc_empty')} subtitle={ti('ib_tc_empty_sub')} />}
-            ListHeaderComponent={hasMore ? (
-              <Pressable accessibilityRole="button" onPress={() => void older()} style={{ alignSelf: 'center', padding: 10 }}>
-                <T w="semibold" size={12.5} color={C.chipInk}>{ti('ib_tc_older')}</T>
-              </Pressable>
-            ) : undefined}
             renderItem={({ item, index }) => {
               const prev = data[index - 1]
               const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(item.created_at).toDateString()

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import type { StorePlan } from '@/lib/store-products'
+import { Redirect } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
@@ -29,7 +30,12 @@ type Status = {
 type Cycle = 'monthly' | 'yearly'
 const ORDER = ['starter', 'pro', 'business'] as const
 
+/** In-app purchase only exists on phones; elsewhere this page is the plan comparison. */
 export default function Plans() {
+  return iapSupported ? <StorePlans /> : <Redirect href="/setup/plans" />
+}
+
+function StorePlans() {
   const { t, fmtDate, fmtNumber } = useI18n()
   const { refreshMe } = useAuth()
   const toast = useToast()

@@ -16,6 +16,7 @@ import { routeForNotification } from '@/lib/push'
 import { offerRoute, routeVersion, subscribe, takeRoute } from '@/lib/pendingRoute'
 import { biometricInfo, isLockEnabled, isLocked, setLocked, useLocked } from '@/lib/lock'
 import { LockCover } from '@/components/LockCover'
+import { OptionsHost } from '@/components/OptionsSheet'
 import { C } from '@/lib/theme'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
@@ -96,6 +97,7 @@ function Navigator() {
         {TAB_SCREENS.map(n => <Stack.Screen key={n} name={n} options={{ animation: 'none' }} />)}
       </Stack>
       </View>
+      <OptionsHost />
       {locked ? <LockCover /> : null}
     </View>
   )

@@ -100,7 +100,7 @@ export default function ContactProfile() {
       <Screen>
         <TopBar title={t('customer_profile')} />
         {p.error?.status === 404 ? <Empty icon="user" title={t('crm_not_found')} />
-          : k === 'crm_plan_locked' ? <Empty icon="lock" title={t('crm_plan_locked')} action={{ label: t('crm_see_plans'), onPress: () => router.push('/plans') }} />
+          : k === 'crm_plan_locked' ? <Empty icon="lock" title={t('crm_plan_locked')} action={{ label: t('crm_see_plans'), onPress: () => router.push('/setup/plans') }} />
             : <ErrorView message={k ? t(k) : errText(p.error)} onRetry={p.reload} />}
       </Screen>
     )

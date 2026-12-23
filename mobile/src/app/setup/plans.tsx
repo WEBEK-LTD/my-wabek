@@ -4,6 +4,7 @@ import { RefreshControl, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n } from '@/i18n'
 import { useOpsT, type OpsKey } from '@/i18n/ops'
+import { iapSupported } from '@/lib/iap'
 import { useApi } from '@/lib/useApi'
 import { cellFor, compareRows, type Cell } from '@/lib/ops/logic'
 import { COMPARE_GROUPS } from '@/lib/ops/plans'
@@ -72,7 +73,7 @@ export default function PlansCompare() {
             </View>
           ) : <T size={13.5} color={C.muted} style={{ paddingHorizontal: 18 }}>{o('pc_only_one')}</T>}
           <View style={{ paddingHorizontal: 16 }}>
-            <Btn title={o('pc_billing')} icon="card" variant="teal" size="md" onPress={billing} />
+            {iapSupported ? <Btn title={o('pc_billing')} icon="card" variant="teal" size="md" onPress={billing} /> : null}
           </View>
         </ScrollView>
       )}

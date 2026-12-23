@@ -25,7 +25,8 @@ export interface TcMessage {
   edited_at: string | null
   deleted: boolean
   created_at: string
-  local?: 'sending' | 'failed'
+  local?: 'sending' | 'sent' | 'failed'
+  sent_at?: number
 }
 
 export interface TcOverview { me: string; channels: TcChannel[]; people: TcPerson[] }

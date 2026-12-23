@@ -1,6 +1,6 @@
 // CRM building blocks for the app: option sheets, "Remind me", task rows.
 import React from 'react'
-import { ActionSheetIOS, Alert, Platform, Pressable, View } from 'react-native'
+import { Alert, Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n, type Key } from '@/i18n'
 import { api } from '@/lib/api'
@@ -8,22 +8,10 @@ import { createReminder, presetTime, taskBucket, type CrmTask, type Preset } fro
 import { useErrorText } from '@/lib/useApi'
 import { C } from '@/lib/theme'
 import { Icon } from './Icon'
+import { showOptions, type SheetItem } from './OptionsSheet'
 import { Badge, T, useToast } from './ui'
 
-export interface SheetItem { label: string; run: () => void; destructive?: boolean }
-
-/** Native option sheet (iOS action sheet, Android dialog). */
-export function showOptions(title: string, items: SheetItem[], cancel: string, message?: string) {
-  if (Platform.OS === 'ios') {
-    const destructive = items.map((x, i) => (x.destructive ? i : -1)).filter(i => i >= 0)
-    ActionSheetIOS.showActionSheetWithOptions(
-      { options: [...items.map(i => i.label), cancel], cancelButtonIndex: items.length, destructiveButtonIndex: destructive, title, message },
-      i => items[i]?.run(),
-    )
-  } else {
-    Alert.alert(title, message, [...items.map(i => ({ text: i.label, onPress: i.run, style: i.destructive ? ('destructive' as const) : undefined })), { text: cancel, style: 'cancel' as const }])
-  }
-}
+export { showOptions, type SheetItem }
 
 /** "Remind me" quick picks for a customer. Returns a function that opens the sheet. */
 export function useRemindMe() {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActionSheetIOS, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { Modal } from '@/components/AppModal'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -20,7 +20,9 @@ import { ChannelBadge, ChannelCounter, ChannelNote, MessageAiExtra, SummarySheet
 import { C, F, shadow } from '@/lib/theme'
 import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected, isHiddenNumber } from '@/lib/types'
 import { Avatar, Btn, Empty, Field, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
-import { useRemindMe } from '@/components/Crm'
+import { showOptions, useRemindMe, type SheetItem } from '@/components/Crm'
+import { ThreadList } from '@/components/ThreadList'
+import { useThread } from '@/lib/inbox/useThread'
 import { Icon, Ticks } from '@/components/Icon'
 import { mediaLabel, messageText } from '@/components/ConversationRow'
 
@@ -39,16 +41,12 @@ export default function Chat() {
   const [conv, setConv] = useState<Conversation | null>(() => cachedConversation(String(id)))
   const remindMe = useRemindMe()
   const [instance, setInstance] = useState<Instance | null>(null)
-  const [messages, setMessages] = useState<Message[] | null>(null)
-  const [loadError, setLoadError] = useState<unknown>(null)
-  const [limit, setLimit] = useState(50)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [suggestion, setSuggestion] = useState<string | null>(null)
   const [tplOpen, setTplOpen] = useState(false)
   const [blocked, setBlocked] = useState(false)
-  const listRef = useRef<FlatList<Message>>(null)
 
   // Channel conversations (Instagram / Messenger / Telegram / SMS / email) have no WhatsApp number;
   // contacts first met there carry a placeholder phone ("x-…") that is never shown or dialled.
@@ -111,25 +109,14 @@ export default function Chat() {
     api<{ instance: Instance }>(`/api/whatsapp/instances/${conv.instance_id}`).then(r => setInstance(r.instance)).catch(() => setInstance(null))
   }, [conv?.instance_id])
 
-  const load = useCallback(async () => {
-    if (!conv) return
-    try {
-      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, channel: conv.channel || undefined, ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : conv.instance_id ? { instance_id: conv.instance_id } : { former_instance_id: conv.former_instance_id || undefined }), limit } })
-      setMessages(prev => {
-        const pending = (prev || []).filter(m => m.local)
-        return [...(r.messages || []), ...pending.filter(p => !(r.messages || []).some(m => m.content === p.content && m.direction === 'outbound' && Math.abs(new Date(m.created_at).getTime() - new Date(p.created_at).getTime()) < 120000))]
-      })
-      setLoadError(null)
-    } catch (e) {
-      setLoadError(e)
-    }
-  }, [conv, limit])
-
-  useEffect(() => { void load() }, [load])
-  useFocusEffect(useCallback(() => {
-    const iv = setInterval(() => void load(), 4000)
-    return () => clearInterval(iv)
-  }, [load]))
+  // The conversation's own thread: its channel, and there its account / number (also of a deleted number).
+  const threadQuery = conv ? {
+    contact_id: conv.contact_id, channel: conv.channel || undefined,
+    ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : conv.instance_id ? { instance_id: conv.instance_id } : { former_instance_id: conv.former_instance_id || undefined }),
+  } : null
+  const thread = useThread<Message>(JSON.stringify(threadQuery), threadQuery && (before => api('/api/whatsapp/messages', { query: { ...threadQuery, limit: 50, before } })),
+    (server, mine) => server.direction === 'outbound' && server.content === mine.content, 4000)
+  const { rows: messages, error: loadError, reload: load } = thread
 
   const lastInbound = useMemo(() => [...(messages || [])].reverse().find(m => m.direction === 'inbound'), [messages])
 
@@ -227,15 +214,14 @@ export default function Chat() {
     const temp: Message | null = optimistic
       ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: conv.instance_id, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
       : null
-    if (temp) setMessages(m => [...(m || []), temp])
+    if (temp) thread.add(temp)
     setSending(true)
     try {
       const r = await api<{ wa_message_id?: string }>('/api/whatsapp/chat-send', { method: 'POST', body: { instance_id: conv.instance_id, to: phone, contact_id: conv.contact_id, ...payload } })
-      if (temp) setMessages(m => (m || []).filter(x => x.id !== temp.id))
-      await load()
+      await (temp ? thread.sent(temp.id) : load())
       return r.wa_message_id || true
     } catch (e) {
-      if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
+      if (temp) thread.patch(temp.id, { local: 'failed', status: 'failed' })
       toast(e instanceof ApiError && e.code === 'templates_cloud_only' ? t('error_generic') : errText(e), 'error')
       return false
     } finally {
@@ -249,15 +235,14 @@ export default function Chat() {
     const temp: Message | null = optimistic
       ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: null, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
       : null
-    if (temp) setMessages(m => [...(m || []), temp])
+    if (temp) thread.add(temp)
     setSending(true)
     try {
       await api('/api/channels/send', { method: 'POST', body: { conversation_id: conv.id, text: payload.text, ...(payload.media_url ? { media_url: payload.media_url, media_type: payload.media_type, media_mime_type: payload.media_mime_type, media_filename: payload.media_filename } : {}) } })
-      if (temp) setMessages(m => (m || []).filter(x => x.id !== temp.id))
-      await load()
+      await (temp ? thread.sent(temp.id) : load())
       return true
     } catch (e) {
-      if (temp) setMessages(m => (m || []).map(x => (x.id === temp.id ? { ...x, local: 'failed', status: 'failed' } : x)))
+      if (temp) thread.patch(temp.id, { local: 'failed', status: 'failed' })
       toast(channelErr(e), 'error')
       return false
     } finally {
@@ -300,21 +285,10 @@ export default function Chat() {
     }
   }
 
-  const openAttach = () => {
-    const options = [t('photo_library'), t('document'), t('cancel')]
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 2 }, i => {
-        if (i === 0) void attach('image')
-        if (i === 1) void attach('document')
-      })
-    } else {
-      Alert.alert(t('attach'), undefined, [
-        { text: t('photo_library'), onPress: () => void attach('image') },
-        { text: t('document'), onPress: () => void attach('document') },
-        { text: t('cancel'), style: 'cancel' },
-      ])
-    }
-  }
+  const openAttach = () => showOptions(t('attach'), [
+    { label: t('photo_library'), run: () => void attach('image') },
+    { label: t('document'), run: () => void attach('document') },
+  ], t('cancel'))
 
   const suggest = async () => {
     if (!conv) return
@@ -345,7 +319,7 @@ export default function Chat() {
   const options = () => {
     if (!conv) return
     const mine = conv.assigned_to === me?.id
-    const items: { label: string; run: () => void; destructive?: boolean }[] = [
+    const items: SheetItem[] = [
       ...(ai.summary ? [{ label: ti('ib_summary_title'), run: () => setSummaryOpen(true) }] : []),
       ...(ai.translation && trPref ? [{ label: ti(translating ? 'ib_translate_off' : 'ib_translate_on'), run: () => void toggleTranslate() }] : []),
       { label: t('remind_me'), run: () => remindMe({ contactId: conv.contact_id, contactName, conversationId: conv.id }) },
@@ -360,12 +334,7 @@ export default function Chat() {
             { label: t('block_contact'), run: () => confirmBlock(false), destructive: true },
           ]),
     ]
-    if (Platform.OS === 'ios') {
-      const destructive = items.map((x, i) => (x.destructive ? i : -1)).filter(i => i >= 0)
-      ActionSheetIOS.showActionSheetWithOptions({ options: [...items.map(i => i.label), t('cancel')], cancelButtonIndex: items.length, destructiveButtonIndex: destructive, title: t('chat_options') }, i => items[i]?.run())
-    } else {
-      Alert.alert(t('chat_options'), undefined, [...items.map(i => ({ text: i.label, onPress: i.run, style: i.destructive ? ('destructive' as const) : undefined })), { text: t('cancel'), style: 'cancel' as const }])
-    }
+    showOptions(t('chat_options'), items, t('cancel'))
   }
 
   if (!conv) return looking ? <SafeAreaView style={{ flex: 1, backgroundColor: C.lineSoft }}><Loader /></SafeAreaView> : null
@@ -402,17 +371,12 @@ export default function Chat() {
         {messages === null ? (
           loadError ? <Empty icon="alert" title={errText(loadError)} action={{ label: t('retry'), onPress: () => void load() }} /> : <Loader />
         ) : (
-          <FlatList
-            ref={listRef}
+          <ThreadList
             data={data}
-            keyExtractor={m => m.id}
+            hasMore={thread.hasMore}
+            loadingOlder={thread.loadingOlder}
+            onOlder={() => { thread.older().catch(e => toast(errText(e), 'error')) }}
             contentContainerStyle={{ padding: 12, gap: 8 }}
-            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-            ListHeaderComponent={data.length >= limit ? (
-              <Pressable accessibilityRole="button" onPress={() => setLimit(l => l + 50)} style={{ alignSelf: 'center', padding: 8 }}>
-                <T w="semibold" size={12.5} color={C.chipInk}>{t('load_earlier')}</T>
-              </Pressable>
-            ) : undefined}
             renderItem={({ item, index }) => {
               const prev = data[index - 1]
               const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(item.created_at).toDateString()
@@ -423,7 +387,7 @@ export default function Chat() {
                       <T size={11.5} color={C.muted}>{new Date(item.created_at).toDateString() === new Date().toDateString() ? t('today') : fmtDate(item.created_at)}</T>
                     </View>
                   ) : null}
-                  <Bubble m={item} time={fmtTime(item.created_at)} ann={annotations[item.id]} canTranscribe={ai.transcription} translating={translating} transcribing={transcribing === item.id} onTranscribe={() => void transcribe(item.id)} onRetry={item.local === 'failed' ? () => { setMessages(ms => (ms || []).filter(x => x.id !== item.id)); void send({ text: item.content }, item.content || '') } : undefined} />
+                  <Bubble m={item} time={fmtTime(item.created_at)} ann={annotations[item.id]} canTranscribe={ai.transcription} translating={translating} transcribing={transcribing === item.id} onTranscribe={() => void transcribe(item.id)} onRetry={item.local === 'failed' ? () => { thread.remove(item.id); void send({ text: item.content }, item.content || '') } : undefined} />
                 </>
               )
             }}
@@ -577,7 +541,7 @@ function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribin
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
         {m.meta?.edited ? <T size={10.5} color={out ? 'rgba(255,255,255,0.8)' : C.muted}>{t('message_edited')}</T> : null}
         <Ltr size={10.5} color={out ? 'rgba(255,255,255,0.8)' : C.muted}>{time}</Ltr>
-        {out ? <Ticks status={m.local === 'sending' ? 'sent' : m.status || 'sent'} color="rgba(255,255,255,0.85)" /> : null}
+        {out ? <Ticks status={m.local === 'sending' || m.local === 'sent' ? 'sent' : m.status || 'sent'} color="rgba(255,255,255,0.85)" /> : null}
       </View>
     </>
   )

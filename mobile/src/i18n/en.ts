@@ -207,6 +207,7 @@ const en = {
   status_pending: 'Sending',
   today: 'Today',
   load_earlier: 'Load earlier messages',
+  to_newest: 'Go to the newest message',
   send_failed: 'The message wasn’t sent.',
   uploading: 'Uploading…',
   no_number_for_chat: 'This chat’s WhatsApp number is no longer connected.',

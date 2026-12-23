@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { FlatList, Platform, RefreshControl, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, Platform, RefreshControl, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
@@ -7,6 +7,7 @@ import { useInboxT } from '@/i18n/inbox'
 import { useAuth } from '@/lib/auth'
 import { useFeatures } from '@/lib/features'
 import { useApi, useErrorText } from '@/lib/useApi'
+import { usePaged } from '@/lib/paged'
 import { useInboxAi, useInsights } from '@/lib/inbox/ai'
 import { isChannel, matchesAiFilter, type Channel } from '@/lib/inbox/logic'
 import { C, F } from '@/lib/theme'
@@ -63,12 +64,19 @@ export default function Inbox() {
     assigned_to: filter === 'mine' ? me?.id : undefined,
     search: q || undefined,
     channel: channelFilter,
+    ai: aiFilter || undefined,
   }
-  const list = useApi<{ conversations: Conversation[]; total: number }>(showsChats ? '/api/inbox' : null, { query, pollMs: 10000 })
+  const list = usePaged<{ conversations: Conversation[]; total: number; ai?: string[] }, Conversation>(showsChats ? '/api/inbox' : null, query, { pick: r => r.conversations || [], style: 'inbox', size: 30, pollMs: 10000 })
   const open = useApi<{ total: number }>('/api/inbox', { query: { status: 'open' }, pollMs: 30000 })
-  const all = list.data?.conversations || []
+  const all = list.items
   const insights = useInsights(all.map(c => c.contact_id), ai.sentiment)
-  const rows = aiFilter ? all.filter(c => matchesAiFilter(insights[c.contact_id], aiFilter)) : all
+  // Unhappy / Hot leads: the server's filter; one that does not know it answers without `ai`,
+  // then the rows here are checked and a few more pages fetched until a screen is full.
+  const checkHere = !!aiFilter && !!list.data && !list.data.ai?.includes(aiFilter)
+  const rows = checkHere ? all.filter(c => matchesAiFilter(insights[c.contact_id], aiFilter)) : all
+  const searching = checkHere && list.hasMore && rows.length < 10 && all.length < 300
+  const { loadMore } = list
+  useEffect(() => { if (searching && !list.loadingMore) void loadMore() }, [searching, list.loadingMore, loadMore])
 
   // Header badges: unread team chat, replies waiting for review.
   const tc = useApi<{ channels: { unread?: number }[] }>(teamChatOn ? '/api/team-chat/channels' : null, { pollMs: 30000 })
@@ -145,7 +153,10 @@ export default function Inbox() {
           renderItem={({ item, index }) => <ConversationRow c={item} insight={ai.sentiment ? insights[item.contact_id] : null} last={index === rows.length - 1} />}
           refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={list.refresh} tintColor={C.teal} />}
           contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE, flexGrow: 1 }}
-          ListEmptyComponent={<Empty title={t('no_chats')} subtitle={aiFilter ? undefined : t('no_chats_sub')} />}
+          onEndReachedThreshold={0.4}
+          onEndReached={() => void loadMore()}
+          ListFooterComponent={list.loadingMore ? <ActivityIndicator color={C.teal} style={{ marginVertical: 18 }} /> : undefined}
+          ListEmptyComponent={searching ? undefined : <Empty title={t('no_chats')} subtitle={aiFilter ? undefined : t('no_chats_sub')} />}
         />
       )}
       <TabBar active="inbox" badges={{ inbox: open.data?.total || 0 }} />

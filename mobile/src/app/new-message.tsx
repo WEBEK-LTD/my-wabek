@@ -5,6 +5,7 @@ import { useI18n } from '@/i18n'
 import { api } from '@/lib/api'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { C } from '@/lib/theme'
+import { chatHref } from '@/lib/inbox/logic'
 import { type Instance, instanceName, isCloud, isConnected } from '@/lib/types'
 import { Btn, Empty, Field, Loader, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
@@ -32,9 +33,9 @@ export default function NewMessage() {
     if (!text.trim() || !from) return setError(t('err_fill'))
     setBusy(true)
     try {
-      await api('/api/whatsapp/chat-send', { method: 'POST', body: { instance_id: from, to: digits, text: text.trim() } })
+      const r = await api<{ contact_id?: string | null; conversation_id?: string | null }>('/api/whatsapp/chat-send', { method: 'POST', body: { instance_id: from, to: digits, text: text.trim() } })
       toast(t('message_sent'))
-      router.replace('/inbox')
+      router.replace((r.contact_id ? chatHref(r.conversation_id || '', r.contact_id) : '/inbox') as never)
     } catch (e) {
       setError(errText(e))
     } finally {

@@ -199,6 +199,7 @@ const ar: { [K in keyof typeof en]: string } = {
   status_pending: 'جارٍ الإرسال',
   today: 'النهارده',
   load_earlier: 'تحميل رسائل أقدم',
+  to_newest: 'الانتقال إلى أحدث رسالة',
   send_failed: 'الرسالة ما اتبعتتش.',
   uploading: 'جارٍ الرفع…',
   no_number_for_chat: 'رقم واتساب الخاص بالمحادثة دي مش متصل.',

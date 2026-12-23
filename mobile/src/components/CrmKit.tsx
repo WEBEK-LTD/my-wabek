@@ -18,7 +18,7 @@ export function GateView({ error, area, onRetry, notFound }: { error: unknown; a
   const { t } = useI18n()
   const errText = useErrorText()
   const kind = gateOf(error)
-  if (kind === 'plan') return <Empty icon="lock" title={t('gate_plan_title')} subtitle={t('gate_plan_sub', { area })} action={{ label: t('crm_see_plans'), onPress: () => router.push('/plans') }} />
+  if (kind === 'plan') return <Empty icon="lock" title={t('gate_plan_title')} subtitle={t('gate_plan_sub', { area })} action={{ label: t('crm_see_plans'), onPress: () => router.push('/setup/plans') }} />
   if (kind === 'forbidden') return <Empty icon="shield" title={t('gate_forbidden_title')} subtitle={t('gate_forbidden_sub', { area })} />
   if (kind === 'not_ready') return <Empty icon="clock" title={t('gate_not_ready_title')} subtitle={t('gate_not_ready_sub')} action={onRetry ? { label: t('retry'), onPress: onRetry } : undefined} />
   if (kind === 'not_found') return <Empty icon="search" title={t(notFound || 'gate_not_found')} />

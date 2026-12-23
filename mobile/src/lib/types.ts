@@ -79,7 +79,8 @@ export interface Message {
   /** Channel extras, e.g. the email subject (meta.subject). */
   meta?: Record<string, unknown> | null
   /** client-only: optimistic message still sending / failed */
-  local?: 'sending' | 'failed'
+  local?: 'sending' | 'sent' | 'failed'
+  sent_at?: number
 }
 
 export interface DashboardStats {

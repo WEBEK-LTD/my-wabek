@@ -24,7 +24,7 @@ export function Guard({ feature, perm, need, area, children }: { feature?: strin
   const { t } = useI18n()
   const { ready, hasFeature, allowed } = useFeatures()
   if (ready && feature && !hasFeature(feature)) {
-    return <Empty icon="lock" title={t('gate_plan_title')} subtitle={t('gate_plan_sub', { area })} action={{ label: t('crm_see_plans'), onPress: () => router.push('/plans') }} />
+    return <Empty icon="lock" title={t('gate_plan_title')} subtitle={t('gate_plan_sub', { area })} action={{ label: t('crm_see_plans'), onPress: () => router.push('/setup/plans') }} />
   }
   if (perm && !allowed(perm, need)) return <Empty icon="shield" title={t('gate_forbidden_title')} subtitle={t('gate_forbidden_sub', { area })} />
   return <>{children}</>

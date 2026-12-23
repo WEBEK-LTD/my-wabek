@@ -55,7 +55,7 @@ export default function Tasks() {
         <Loader />
       ) : list.error && !list.data ? (
         lockedKey === 'crm_plan_locked'
-          ? <Empty icon="lock" title={t('crm_plan_locked')} action={{ label: t('crm_see_plans'), onPress: () => router.push('/plans') }} />
+          ? <Empty icon="lock" title={t('crm_plan_locked')} action={{ label: t('crm_see_plans'), onPress: () => router.push('/setup/plans') }} />
           : <ErrorView message={lockedKey ? t(lockedKey) : errText(list.error)} onRetry={list.reload} />
       ) : (
         <SectionList

@@ -2,7 +2,7 @@
 // Face ID / fingerprint or signing out removes it; it is no screen of its own,
 // so neither Back nor a tapped notification can leave it.
 import React, { useCallback, useEffect, useState } from 'react'
-import { BackHandler, Keyboard, StyleSheet, View } from 'react-native'
+import { ActionSheetIOS, BackHandler, Keyboard, Platform, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
 import { authenticate, biometricInfo, setLocked } from '@/lib/lock'
@@ -23,6 +23,7 @@ export function LockCover() {
 
   useEffect(() => {
     Keyboard.dismiss()
+    if (Platform.OS === 'ios') ActionSheetIOS.dismissActionSheet()
     void biometricInfo().then(b => setKind(b.kind))
     void unlock()
     // Back leaves the app, as on any first screen. This handler is the newest one, so no screen below sees the press.
