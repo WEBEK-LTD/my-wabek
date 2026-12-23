@@ -215,10 +215,10 @@ export async function runScheduledInsights(deadline: number, now = new Date()): 
   const db = supabaseAdmin()
   const since = new Date(now.getTime() - 30 * DAY_MS).toISOString()
   const stale = now.getTime() - 20 * 3600_000
-  const { data, error } = await db.from('crm_insight_runs').select('user_id, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(5000)
-  if (error) throw error
+  const runs = await selectAll<{ user_id: string; created_at: string }>(db.from('crm_insight_runs').select('user_id, created_at').gte('created_at', since)
+    .order('created_at', { ascending: false }).order('id'))
   const latest = new Map<string, number>()
-  for (const r of data || []) if (!latest.has(r.user_id as string)) latest.set(r.user_id as string, Date.parse(r.created_at as string))
+  for (const r of runs) if (!latest.has(r.user_id)) latest.set(r.user_id, Date.parse(r.created_at))
   let accounts = 0, failed = 0
   for (const [userId, at] of Array.from(latest.entries())) {
     if (Date.now() > deadline) break

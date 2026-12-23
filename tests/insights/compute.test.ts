@@ -6,6 +6,7 @@ import { startFakeDb, type FakeDb, type Row } from '../governance/fake-postgrest
 const USER = '11111111-1111-4111-8111-111111111111'
 const customer = (i: number) => `22222222-2222-4222-8222-${String(i).padStart(12, '0')}`
 const GONE = '33333333-3333-4333-8333-333333333333'
+const OTHER = '44444444-4444-4444-8444-444444444444'
 
 describe('customer insights', () => {
   const rows = Array.from({ length: 2500 }, (_, i) => ({
@@ -25,12 +26,13 @@ describe('customer insights', () => {
   }
   let db: FakeDb
   let computeInsights: typeof import('../../lib/insights/compute').computeInsights
+  let runScheduledInsights: typeof import('../../lib/insights/compute').runScheduledInsights
 
   before(async () => {
     db = await startFakeDb(tables, { rpc })
     process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
-    computeInsights = (await import('../../lib/insights/compute')).computeInsights
+    ;({ computeInsights, runScheduledInsights } = await import('../../lib/insights/compute'))
   })
   after(() => db.close())
 
@@ -48,5 +50,11 @@ describe('customer insights', () => {
     assert.equal(run.stats.revenue_total, 250_000)
     assert.equal(tables.crm_customer_insights.length, 2500)
     assert.equal(tables.crm_customer_insights.some(r => r.contact_id === GONE), false) // has no orders any more
+  })
+
+  test('the nightly run also reaches an account behind the newest 1000 runs', async () => {
+    const run = (id: string, user_id: string, secondsAgo: number) => ({ id, user_id, created_at: new Date(Date.now() - secondsAgo * 1000).toISOString() })
+    tables.crm_insight_runs = [...Array.from({ length: 1000 }, (_, i) => run(`r${i}`, OTHER, i)), run('last', USER, 2 * 86400)]
+    assert.deepEqual(await runScheduledInsights(Date.now() + 20_000), { accounts: 1, failed: 0 })
   })
 })
