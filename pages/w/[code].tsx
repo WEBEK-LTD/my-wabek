@@ -80,7 +80,8 @@ async function sendShareCard(context: GetServerSidePropsContext, link: Record<st
   const res = context.res
   res.statusCode = 200
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
-  res.setHeader('Cache-Control', 'public, max-age=300')
+  // The same address sends people to WhatsApp: no cache may keep this page for them.
+  res.setHeader('Cache-Control', 'private, no-store')
   res.setHeader('X-Robots-Tag', 'noindex')
   res.end(context.req.method === 'HEAD' ? undefined : shareCardHtml(card, waUrl))
 }
