@@ -353,11 +353,13 @@ When the platform offers a free trial of a full plan to new accounts, a banner c
 
 ## Upgrading
 
-1. Open **Billing**.
-2. Choose the cycle: monthly or yearly (when available).
-3. Click the plan you want and complete payment.
+Online card payments on the website are paused. To upgrade, use one of these:
 
-See [Billing](/docs/guides/billing) to manage your subscription and gift codes.
+- **Our support team:** open **Billing**, choose the cycle (monthly or yearly, when available) and click **Request this plan** on the plan you want. Our team guides you through paying by bank transfer, InstaPay, Vodafone Cash or another local method, then activates the plan.
+- **The mobile app:** subscribe in **Account → Plans** in the iPhone app (App Store) or the Android app (Google Play), with a 3-day free trial for new subscribers.
+- **Wix:** accounts installed from the Wix App Market upgrade through Wix.
+
+See [Billing](/docs/guides/billing) for each way, managing your subscription and gift codes.
 
 ## API response when a limit is reached
 

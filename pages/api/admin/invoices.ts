@@ -15,7 +15,8 @@ import { getStripe } from '@/lib/stripe'
  *   ?summary=1 (same range) → { configured: true, summary: { paid_count, paid_totals: [{ currency, amount }], capped } }
  *
  * Without STRIPE_SECRET_KEY: 200 { configured: false }.
- * Apple In-App Purchase payments have no Stripe invoice (App Store Connect reports them).
+ * Apple In-App Purchase / Google Play payments have no Stripe invoice (App Store Connect / Play Console report them);
+ * support-activated payments are in manual_payments (migration 392).
  */
 
 const STATUSES = ['paid', 'open', 'void', 'uncollectible', 'draft'] as const

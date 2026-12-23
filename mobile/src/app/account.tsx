@@ -122,9 +122,10 @@ export default function Account() {
               <T w="bold" size={12} color={C.deep} style={{ lineHeight: 16 }}>{plan.data?.plan?.name || t('plan_free')}</T>
             </LinearGradient>
             <T size={13} color={C.muted} style={{ flex: 1 }} numberOfLines={1}>{renew}</T>
-            {/* iOS: plans are bought with In-App Purchase (App Store guideline 3.1.1). */}
-            <Pressable accessibilityRole="link" onPress={Platform.OS === 'ios' ? () => router.push('/plans') : web('/dashboard/billing')} hitSlop={8}>
-              <T w="semibold" size={13} color={C.chipInk}>{Platform.OS === 'ios' ? t(plan.data?.plan ? 'manage_plan' : 'upgrade_plan') : t('manage_plan')}</T>
+            {/* Plans are bought with the store's billing only: App Store on iOS, Google Play on Android
+                (App Store guideline 3.1.1, Google Play Payments policy) — never a web payment link. */}
+            <Pressable accessibilityRole="link" onPress={() => router.push('/plans')} hitSlop={8}>
+              <T w="semibold" size={13} color={C.chipInk}>{t(plan.data?.plan ? 'manage_plan' : 'upgrade_plan')}</T>
             </Pressable>
           </View>
           {max ? (

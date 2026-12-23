@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import {
-  ArrowRightOnRectangleIcon, CheckCircleIcon, CreditCardIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, NoSymbolIcon, ShieldCheckIcon, UserIcon,
+  ArrowRightOnRectangleIcon, BanknotesIcon, CheckCircleIcon, CreditCardIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, NoSymbolIcon, ShieldCheckIcon, UserIcon,
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, ConfirmDialog, Field, Input, Select, Skeleton, StatusPill, Tabs,
@@ -10,6 +10,7 @@ import {
 import { Drawer, InfoTile, Notice } from '../shared'
 import { useAdminT, useEnumLabel } from '../i18n'
 import type { AdminPlanRef, AdminUser, AdminUserDetail, UserUpdateBody } from './types'
+import { ManualActivationModal } from './ManualActivation'
 import messages from '@/locales/admin/user-drawer'
 import impMessages from '@/locales/admin/impersonation'
 
@@ -44,6 +45,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   const [expiry, setExpiry] = useState('')
   const [role, setRole] = useState<'user' | 'admin'>('user')
   const [confirm, setConfirm] = useState<null | 'suspend' | 'activate' | 'role' | 'removePlan'>(null)
+  const [activateOpen, setActivateOpen] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -59,6 +61,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
   const resellerBilled = source === 'reseller'
   const stripeBilled = source === 'stripe' || resellerBilled
   const appleBilled = source === 'apple'
+  const googleBilled = source === 'google'
   const planChanged = planId !== (user.plan_id || '')
   const expiryChanged = expiry !== dayOnly(user.plan_expires_at)
   const roleChanged = role !== (user.role === 'admin' ? 'admin' : 'user')
@@ -159,6 +162,17 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
                 {t('appleManaged')}
               </Notice>
             )}
+            {googleBilled && (
+              <Notice tone="warning" title={t('billedThroughGoogle')}>
+                {t('googleManaged')}
+              </Notice>
+            )}
+            {!stripeBilled && !appleBilled && !googleBilled && !user.sub_account_of && (
+              <div className="flex flex-col gap-3 rounded-xl border border-brand-teal/30 bg-surface p-3.5 sm:flex-row sm:items-center">
+                <p className="min-w-0 flex-1 text-xs text-muted">{t('activatePaidHint')}</p>
+                <Button size="sm" className="shrink-0 self-start sm:self-auto" icon={BanknotesIcon} onClick={() => setActivateOpen(true)} data-testid="manual-activate-open">{t('activatePaid')}</Button>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('plan')}>
                 <Select value={planId} onChange={e => setPlanId(e.target.value)} options={planOptions} />
@@ -215,6 +229,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
         </div>
       </Drawer>
 
+      <ManualActivationModal open={activateOpen} onClose={() => setActivateOpen(false)} userId={user.id} userName={name} plans={plans} currentPlanId={user.plan_id} />
       <ConfirmDialog cancelLabel={t('cancel')}
         open={confirm === 'suspend'}
         destructive

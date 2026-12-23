@@ -6,11 +6,14 @@
 //
 // Core infrastructure secrets are NOT here and stay env-only: Supabase,
 // JWT_SECRET, RESELLER_SECRETS_KEY (it encrypts these values), CRON_SECRET,
-// Stripe, APNs / FCM, VAPID, Netlify, SMTP, OTP / OAuth state secrets.
+// Stripe, APNs / FCM, VAPID, Netlify, SMTP, OTP / OAuth state secrets, and the
+// optional Google Play RTDN fallback token (GOOGLE_PLAY_RTDN_TOKEN).
+// The Google Play service account (GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) IS a
+// platform key: the owner pastes the JSON key here instead of in Netlify.
 
 export type PlatformProviderId =
   | 'meta' | 'google_business' | 'google_calendar' | 'google_sheets'
-  | 'openai' | 'anthropic' | 'deepseek' | 'speech' | 'voice' | 'commerce'
+  | 'openai' | 'anthropic' | 'deepseek' | 'speech' | 'voice' | 'commerce' | 'google_play'
 
 export type PlatformKeyKind = 'id' | 'secret' | 'token' | 'url'
 
@@ -21,11 +24,13 @@ export interface PlatformKeyDef {
   kind: PlatformKeyKind
   /** The admin can generate a random value in the browser (verify tokens, shared secrets). */
   generate?: boolean
+  /** A Google service-account JSON key: multiline paste, validated, shown only as its client_email. */
+  format?: 'service_account_json'
 }
 
 export const PLATFORM_PROVIDERS: PlatformProviderId[] = [
   'meta', 'google_business', 'google_calendar', 'google_sheets',
-  'openai', 'anthropic', 'deepseek', 'speech', 'voice', 'commerce',
+  'openai', 'anthropic', 'deepseek', 'speech', 'voice', 'commerce', 'google_play',
 ]
 
 export const PLATFORM_KEYS: PlatformKeyDef[] = [
@@ -69,10 +74,12 @@ export const PLATFORM_KEYS: PlatformKeyDef[] = [
   { name: 'FOODICS_CLIENT_SECRET', provider: 'commerce', kind: 'secret' },
   { name: 'ZOHO_CLIENT_ID', provider: 'commerce', kind: 'id' },
   { name: 'ZOHO_CLIENT_SECRET', provider: 'commerce', kind: 'secret' },
+  // Google Play Billing (Android in-app subscriptions): service account with Play Console access
+  { name: 'GOOGLE_PLAY_SERVICE_ACCOUNT_JSON', provider: 'google_play', kind: 'secret', format: 'service_account_json' },
 ]
 
 /** Names that must never become dashboard-managed (defence in depth for the API). */
-export const ENV_ONLY_PATTERN = /^(NEXT_PUBLIC_|SUPABASE|JWT_|RESELLER_SECRETS_KEY$|CRON_SECRET$|STRIPE|APNS_|FCM_|VAPID|NETLIFY|SMTP_|OTP_|OAUTH_STATE|WABEK_|SERVER_SECRET$|EMAIL_TRACKING|LINK_IP_SALT|WA_WEB_SERVER)/
+export const ENV_ONLY_PATTERN = /^(NEXT_PUBLIC_|SUPABASE|JWT_|RESELLER_SECRETS_KEY$|CRON_SECRET$|STRIPE|APNS_|FCM_|VAPID|NETLIFY|SMTP_|OTP_|OAUTH_STATE|WABEK_|SERVER_SECRET$|EMAIL_TRACKING|LINK_IP_SALT|WA_WEB_SERVER|GOOGLE_PLAY_RTDN_TOKEN$|GOOGLE_PLAY_PACKAGE_NAME$)/
 
 const BY_NAME = new Map(PLATFORM_KEYS.map(k => [k.name, k]))
 
@@ -126,24 +133,54 @@ export interface KeyStatus {
   stored: boolean
   /** The env var is set (it is the fallback when the dashboard value is removed). */
   envSet: boolean
+  format?: 'service_account_json'
 }
 
 export function describeKey(def: PlatformKeyDef, stored: string | null | undefined, env: string | null | undefined): KeyStatus {
   const r = resolveKey(stored, env)
+  // A service-account key is shown only as its client_email (never any part of the private key).
+  const masked = def.format === 'service_account_json' && r.value
+    ? (parseServiceAccountJson(r.value)?.client_email || MASK)
+    : maskKeyValue(r.value)
   return {
     name: def.name, provider: def.provider, kind: def.kind, generate: !!def.generate,
-    source: r.source, masked: maskKeyValue(r.value), stored: !!clean(stored), envSet: !!clean(env),
+    source: r.source, masked, stored: !!clean(stored), envSet: !!clean(env),
+    ...(def.format ? { format: def.format } : {}),
   }
 }
 
+/**
+ * A Google service-account JSON key (as downloaded from Cloud Console, or
+ * base64 of it): type "service_account", client_email, private_key (PEM).
+ */
+export function parseServiceAccountJson(raw: string): { client_email: string; private_key: string; project_id: string | null; json: string } | null {
+  const text = raw.trim()
+  let j: Record<string, unknown>
+  try {
+    j = JSON.parse(text.startsWith('{') ? text : (typeof Buffer !== 'undefined' ? Buffer.from(text, 'base64').toString('utf8') : atob(text)))
+  } catch { return null }
+  if (!j || typeof j !== 'object') return null
+  const email = typeof j.client_email === 'string' ? j.client_email.trim() : ''
+  const key = typeof j.private_key === 'string' ? j.private_key.replace(/\\n/g, '\n') : ''
+  if (j.type !== 'service_account' || !/^[^@\s]+@[a-z0-9.-]+\.gserviceaccount\.com$/i.test(email)) return null
+  if (!/-----BEGIN (RSA )?PRIVATE KEY-----/.test(key) || !/-----END (RSA )?PRIVATE KEY-----/.test(key)) return null
+  return { client_email: email, private_key: key, project_id: typeof j.project_id === 'string' ? j.project_id : null, json: JSON.stringify(j) }
+}
+
 // ── Validation of a new value ───────────────────────────────────────────────
-export type KeyValueError = 'empty' | 'too_long' | 'invalid_chars' | 'invalid_url' | 'invalid_id' | 'masked'
+export type KeyValueError = 'empty' | 'too_long' | 'invalid_chars' | 'invalid_url' | 'invalid_id' | 'masked' | 'invalid_service_account'
 
 export function validateKeyValue(def: PlatformKeyDef, raw: unknown): { ok: true; value: string } | { ok: false; error: KeyValueError } {
   if (typeof raw !== 'string') return { ok: false, error: 'empty' }
   const v = raw.trim()
   if (!v) return { ok: false, error: 'empty' }
   if (v.startsWith(MASK) || v.includes('••')) return { ok: false, error: 'masked' }
+  if (def.format === 'service_account_json') {
+    if (v.length > 16384) return { ok: false, error: 'too_long' }
+    const sa = parseServiceAccountJson(v)
+    // Stored as compact JSON (one line), whatever was pasted.
+    return sa ? { ok: true, value: sa.json } : { ok: false, error: 'invalid_service_account' }
+  }
   if (v.length > 4096) return { ok: false, error: 'too_long' }
   if (/[\s\u0000-\u001f\u007f]/.test(v)) return { ok: false, error: 'invalid_chars' }
   if (def.kind === 'url') {
@@ -174,10 +211,11 @@ export function providerUrls(provider: PlatformProviderId, base: string): Provid
     case 'google_calendar': return [{ id: 'oauthRedirect', value: `${b}/api/appointments/google/callback` }]
     case 'google_sheets': return [{ id: 'oauthRedirect', value: `${b}/api/zapier/sheets/google/callback` }]
     case 'voice': return [{ id: 'voiceAppUrl', value: b }]
+    case 'google_play': return [{ id: 'rtdnEndpoint', value: `${b}/api/billing/google-notifications` }]
     case 'commerce': return ['salla', 'zid', 'xero', 'quickbooks', 'foodics', 'zoho'].map(p => ({ id: `oauthRedirect_${p}`, value: `${b}/api/integrations/oauth/callback/${p}` }))
     default: return []
   }
 }
 
 /** Providers with a cheap live check in /api/admin/platform-keys (POST test). */
-export const TESTABLE: PlatformProviderId[] = ['meta', 'google_business', 'google_calendar', 'google_sheets', 'openai', 'anthropic', 'deepseek', 'voice']
+export const TESTABLE: PlatformProviderId[] = ['meta', 'google_business', 'google_calendar', 'google_sheets', 'openai', 'anthropic', 'deepseek', 'voice', 'google_play']

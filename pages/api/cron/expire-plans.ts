@@ -2,6 +2,9 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCron } from '@/lib/security'
 import { fetchSubscriptionState, LIVE_SUB_STATUSES } from '@/lib/stripe'
+import { sendManualExpiryReminders } from '@/lib/billing/manual-reminders'
+import { refreshGoogleSubscription } from '@/lib/store-iap/google-iap'
+import { googlePlayConfigured } from '@/lib/store-iap/google-play-api'
 
 // Run daily via Netlify scheduled function (netlify/functions/scheduled-cron.mts).
 // Auth: header `x-cron-secret: <CRON_SECRET>` only.
@@ -36,6 +39,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error('[expire-plans] AI counter reset error:', (e as Error)?.message)
   }
 
+  // ── Manual plans: expiry reminders 7 days / 1 day before the end ───────────
+  let reminders: Record<string, unknown> = {}
+  try {
+    reminders = await sendManualExpiryReminders(db, nowMs)
+  } catch (e) {
+    console.error('[expire-plans] manual reminders failed:', (e as Error)?.message)
+  }
+
   // ── Plan expiry ─────────────────────────────────────────────────────────────
   const { data: expired, error: expErr } = await db
     .from('users')
@@ -49,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (!expired?.length) {
-    return res.status(200).json({ expired: 0, kept: 0, ai_counters_reset: aiCountersReset })
+    return res.status(200).json({ expired: 0, kept: 0, ai_counters_reset: aiCountersReset, manual_reminders: reminders })
   }
 
   const { data: subs } = await db.from('subscriptions')
@@ -72,6 +83,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Stripe-billed: grace period first (renewal webhooks can lag).
     if (nowMs - new Date(u.plan_expires_at as string).getTime() < GRACE_MS) { kept++; continue }
+
+    // Google Play: re-read the purchase (renewal notifications can be missed).
+    if (sub.stripe_subscription_id.startsWith('google:')) {
+      if (!(await googlePlayConfigured()) || stripeChecks >= MAX_STRIPE_CHECKS) { kept++; continue }
+      stripeChecks++
+      try {
+        const r = await refreshGoogleSubscription(db, sub.stripe_subscription_id)
+        const st = r?.state.status
+        if (st === 'active' || st === 'trialing' || st === 'past_due') { extended++; continue }
+        // Applied as paused / cancelled (plan already removed), or no token on record.
+        if (!r) toExpire.push(u.id)
+        continue
+      } catch (e) {
+        console.error('[expire-plans] Google Play check failed:', (e as Error)?.message)
+        kept++
+        continue
+      }
+    }
 
     // Past grace: ask Stripe for the truth before removing a paying customer's plan.
     if (!process.env.STRIPE_SECRET_KEY || stripeChecks >= MAX_STRIPE_CHECKS) { kept++; continue }
@@ -118,5 +147,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     kept,
     extended,
     ai_counters_reset: aiCountersReset,
+    manual_reminders: reminders,
   })
 }

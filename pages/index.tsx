@@ -14,7 +14,7 @@ import { MarketingPage, Section } from '@/components/marketing/MarketingPage'
 import { CtaBand, FaqList, FeatureRow, IconTile, LogoStrip, MiniUiCard, StatsBand } from '@/components/marketing/Blocks'
 import { ProductPreview } from '@/components/marketing/ProductPreview'
 import { StoreBadges } from '@/components/marketing/StoreBadges'
-import { PlanCards, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
+import { PlanCards, UpgradeNote, usePublicPlans, type PublicPlan } from '@/components/marketing/plans'
 import { useSeo } from '@/components/seo/SeoContext'
 import { offersFromPlans } from '@/lib/seo/head'
 import { featureFaqAnswer, num } from '@/components/marketing/plans'
@@ -347,6 +347,7 @@ export default function HomePage({ docs = {} }: { docs?: GroupDocs }) {
         {/* Pricing */}
         <Section id="pricing" eyebrow={t('mk_pricing_title')} title={bal(t('pricing_title'))} subtitle={bal(t('pricing_subtitle'))} className="scroll-mt-24">
           <PlanCards {...plans} onRetry={plans.reload} maxFeatures={4} />
+          <p className="mt-6 flex justify-center text-center text-sm text-muted"><UpgradeNote /></p>
           {more('/pricing', t('pricing_link'))}
         </Section>
 

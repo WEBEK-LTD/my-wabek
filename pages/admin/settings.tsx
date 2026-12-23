@@ -18,7 +18,7 @@ import messages from '@/locales/admin/settings/page'
 
 type SectionId = 'general' | 'security' | 'smtp' | 'payments' | 'integrations'
 // Old tab ids keep working as ?tab=… deep links.
-const LEGACY: Record<string, SectionId> = { platform: 'general', registration: 'general', brand: 'general', security: 'security', smtp: 'smtp', seo: 'integrations', webmaster: 'integrations', push: 'integrations' }
+const LEGACY: Record<string, SectionId> = { billing: 'payments', platform: 'general', registration: 'general', brand: 'general', security: 'security', smtp: 'smtp', seo: 'integrations', webmaster: 'integrations', push: 'integrations' }
 
 const EMPTY_OBJ: Record<string, never> = {}
 
@@ -78,7 +78,7 @@ export default function AdminSettingsPage() {
     { id: 'general', label: t('general'), desc: t('platformRegistrationBrand'), icon: AdjustmentsHorizontalIcon, generic: true },
     { id: 'security', label: t('securityOtp'), desc: t('verificationCodesSign'), icon: ShieldCheckIcon, generic: true },
     { id: 'smtp', label: t('emailSmtp'), desc: t('mailServerTest'), icon: EnvelopeIcon },
-    { id: 'payments', label: t('payments'), desc: 'Stripe', icon: CreditCardIcon },
+    { id: 'payments', label: t('payments'), desc: t('billingDesc'), icon: CreditCardIcon, generic: true },
     { id: 'integrations', label: t('integrations'), desc: t('trackingWebmasterPush'), icon: PuzzlePieceIcon },
   ]
   const current = sections.find(s => s.id === section)!
@@ -132,7 +132,7 @@ export default function AdminSettingsPage() {
               {section === 'security' && <SecuritySection settings={settings} set={set} instances={instances} dirty={dirty} />}
               {section === 'smtp' && (seoQ.isLoading ? <Skeleton className="h-96 rounded-card" /> : seoQ.isError ? <ErrorState onRetry={() => seoQ.refetch()} /> :
                 <SmtpSection smtp={seoQ.data?.smtp} onSaved={() => seoQ.refetch()} />)}
-              {section === 'payments' && <PaymentsSection />}
+              {section === 'payments' && <PaymentsSection settings={settings} set={set} />}
               {section === 'integrations' && (seoQ.isLoading ? <Skeleton className="h-96 rounded-card" /> : seoQ.isError ? <ErrorState onRetry={() => seoQ.refetch()} /> :
                 <IntegrationsSection seo={seo} webmaster={seoQ.data?.webmaster} push={seoQ.data?.push} onSaved={() => { setSeoLocal(null); seoQ.refetch() }} />)}
             </>

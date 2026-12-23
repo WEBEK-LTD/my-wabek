@@ -60,7 +60,7 @@ export function yearlySaving(plan: Plan): number {
   return pct > 0 ? pct : 0
 }
 
-export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, choosing, readOnly }: {
+export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, choosing, readOnly, requestOnly }: {
   plan: Plan
   cycle: 'monthly' | 'yearly'
   isCurrent: boolean
@@ -71,11 +71,17 @@ export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, 
   choosing?: boolean
   /** Show the plan without a buy button (team members, App Store subscribers). */
   readOnly?: boolean
+  /**
+   * Website checkout is off (Admin → Settings → Billing): the button is
+   * "Request this plan" (onChoose opens the How-to-upgrade dialog), and a yearly
+   * price no longer needs a Stripe price.
+   */
+  requestOnly?: boolean
 }) {
   const { t, lang, locale } = useT(messages)
   // Yearly is only offered for plans that have a yearly price (and a yearly
   // Stripe price); others stay monthly and say so.
-  const hasYearlyPrice = Number(plan.price_yearly) > 0 && !!plan.stripe_price_id_yearly
+  const hasYearlyPrice = Number(plan.price_yearly) > 0 && (requestOnly || !!plan.stripe_price_id_yearly)
   const yearly = cycle === 'yearly' && hasYearlyPrice
   const monthlyOnly = cycle === 'yearly' && !hasYearlyPrice
   const price = yearly ? Number(plan.price_yearly) : Number(plan.price_monthly)
@@ -126,6 +132,10 @@ export function PlanCard({ plan, cycle, isCurrent, isPopular, hasSub, onChoose, 
           <Button variant="secondary" fullWidth disabled icon={CheckIcon}>{t('yourPlan')}</Button>
         ) : readOnly ? null : price === 0 ? (
           <Button variant="secondary" fullWidth disabled>{t('freePlan')}</Button>
+        ) : requestOnly ? (
+          <Button variant={isPopular ? 'primary' : 'dark'} fullWidth onClick={() => onChoose(yearly ? 'yearly' : 'monthly')} data-testid="request-plan">
+            {t('requestPlan')}
+          </Button>
         ) : !priceId ? (
           <Button variant="secondary" fullWidth disabled>{t('soon')}</Button>
         ) : (

@@ -42,6 +42,7 @@ export default defineMessages({
     tpl_crm_alert: 'CRM automation alert',
     tpl_trial_reminder: 'Trial ending soon',
     tpl_trial_ended: 'Trial ended',
+    tpl_plan_expiry_reminder: 'Plan ending (manual plans)',
 
     tplDesc_password_reset: 'Password reset link, sent when it can’t be delivered on WhatsApp.',
     tplDesc_verification_code: 'One-time code to verify a new account, sent when WhatsApp isn’t available.',
@@ -63,6 +64,7 @@ export default defineMessages({
     var_alert_title: 'Alert title',
     tplDesc_trial_reminder: 'Sent 4 days and 1 day before the free full-plan trial ends.',
     tplDesc_trial_ended: 'Sent when the free trial ends and the account moves to the Free plan.',
+    tplDesc_plan_expiry_reminder: 'Sent 7 days and 1 day before a plan activated by support (or a gift / admin plan) ends.',
 
     customized: 'Customized',
     unsaved: 'Unsaved',
@@ -169,6 +171,7 @@ export default defineMessages({
     tpl_crm_alert: 'تنبيه أتمتة CRM',
     tpl_trial_reminder: 'التجربة تنتهي قريبًا',
     tpl_trial_ended: 'انتهاء التجربة',
+    tpl_plan_expiry_reminder: 'انتهاء الباقة (الباقات اليدوية)',
 
     tplDesc_password_reset: 'رابط إعادة تعيين كلمة المرور، يُرسَل عندما يتعذّر إرساله عبر واتساب.',
     tplDesc_verification_code: 'رمز لمرة واحدة لتأكيد حساب جديد، يُرسَل عندما لا يتوفر واتساب.',
@@ -190,6 +193,7 @@ export default defineMessages({
     var_alert_title: 'عنوان التنبيه',
     tplDesc_trial_reminder: 'تُرسَل قبل انتهاء التجربة المجانية للخطة الكاملة بأربعة أيام وبيوم واحد.',
     tplDesc_trial_ended: 'تُرسَل عند انتهاء التجربة المجانية وانتقال الحساب إلى الخطة المجانية.',
+    tplDesc_plan_expiry_reminder: 'تُرسَل قبل 7 أيام ويوم واحد من انتهاء باقة فعّلها الدعم (أو باقة هدية / معيّنة من الإدارة).',
 
     customized: 'مخصّص',
     unsaved: 'غير محفوظ',

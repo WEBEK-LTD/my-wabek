@@ -185,6 +185,9 @@ export default function AdminInvoicesPage() {
       {t('appleBody')}{' '}
       <a href={APP_STORE_REPORTS} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
         {t('appleLink')}<ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
+      </a>{' · '}
+      <a href="https://play.google.com/console/developers" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
+        {t('playLink')}<ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
       </a>
     </Notice>
   )

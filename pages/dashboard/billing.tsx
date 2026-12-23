@@ -13,6 +13,8 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader, Skeleton, S
 import { ErrorState, Notice, apiError } from '@/components/settings/Shared'
 import { PlanCard, yearlySaving } from '@/components/billing/PlanCard'
 import { UsageMeters, GiftCodeCard } from '@/components/billing/UsageMeters'
+import { HowToUpgradePanel, RequestPlanDialog } from '@/components/billing/HowToUpgrade'
+import { googleManageUrl } from '@/lib/store-iap/products'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/billing'
 
@@ -56,9 +58,14 @@ export default function BillingPage() {
   // Who bills the subscription: stripe / stripe_connect / reseller (the
   // reseller's own Stripe account) / apple / manual (gift or admin).
   const sid = String(sub?.stripe_subscription_id || '')
-  const provider = sub?.provider || (sid ? (sid.startsWith('apple:') ? 'apple' : sid.startsWith('rs:') ? 'reseller' : 'stripe') : 'manual')
+  const provider = sub?.provider || (sid ? (sid.startsWith('apple:') ? 'apple' : sid.startsWith('google:') ? 'google' : sid.startsWith('rs:') ? 'reseller' : 'stripe') : 'manual')
   const isManualSub = provider === 'manual'
   const isApple = provider === 'apple'
+  const isGoogle = provider === 'google'
+  // Website checkout switch (Admin → Settings → Billing): off → "How to upgrade" + "Request this plan".
+  const checkoutOff = !!data && data.web_checkout_enabled === false
+  const channels = data?.upgrade_channels || {}
+  const [requested, setRequested] = useState<{ plan: any; cycle: string } | null>(null)
   const isResellerBilled = provider === 'reseller'
   const isStripeSub = provider === 'stripe' || provider === 'stripe_connect' || isResellerBilled
   const pastDue = sub?.status === 'past_due'
@@ -86,6 +93,12 @@ export default function BillingPage() {
     body => axios.post('/api/billing', { action: 'checkout', ...body }).then(r => r.data),
     { onSuccess: d => { if (d.url) window.location.href = d.url }, onError: e => {
       const msg = apiError(e, t('stripeError'))
+      // Website checkout switched off since the page loaded → show How to upgrade.
+      if (e?.response?.data?.code === 'web_checkout_disabled') {
+        toast(t('checkoutDisabled'))
+        qc.invalidateQueries('billing')
+        return
+      }
       // Already subscribed (Stripe) → plan changes / cancellation go through Manage billing.
       if (e?.response?.data?.code === 'already_subscribed') {
         setAlreadySubscribed(msg)
@@ -133,6 +146,7 @@ export default function BillingPage() {
   }
 
   const choose = (plan, planCycle) => {
+    if (checkoutOff) { setRequested({ plan, cycle: planCycle }); return }
     setPendingPlanId(plan.id)
     checkoutMut.mutate({ plan_id: plan.id, billing_cycle: planCycle, reseller_plan_id: plan.reseller_plan_id })
   }
@@ -153,6 +167,8 @@ export default function BillingPage() {
     <Button variant={variant} icon={ArrowTopRightOnSquareIcon} loading={portalMut.isLoading} onClick={() => portalMut.mutate()}>{variant === 'secondary' ? t('manageBilling') : t('manageSub')}</Button>
   ) : isApple ? (
     <Button variant={variant} icon={DevicePhoneMobileIcon} href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener noreferrer">{t('appStoreOpen')}</Button>
+  ) : isGoogle ? (
+    <Button variant={variant} icon={DevicePhoneMobileIcon} href={googleManageUrl(null)} target="_blank" rel="noopener noreferrer">{t('playOpen')}</Button>
   ) : undefined
 
   return (
@@ -161,13 +177,16 @@ export default function BillingPage() {
         <PageHeader
           eyebrow={t('eyebrow')}
           title={t('title')}
-          description={t('description')}
+          description={checkoutOff && !isStripeSub ? t('descriptionOff') : t('description')}
           actions={manageButton('secondary')}
         />
 
         {isMember && <Notice tone="info">{t('memberNotice')}</Notice>}
         {isApple && (
           <Notice tone="info" icon={DevicePhoneMobileIcon} title={t('appStoreTitle')}>{t('appStoreBody')}</Notice>
+        )}
+        {isGoogle && (
+          <Notice tone="info" icon={DevicePhoneMobileIcon} title={t('managedByPlay')}>{t('playBody')}</Notice>
         )}
         {pastDue && isStripeSub && (
           <Notice tone="warning" icon={ExclamationTriangleIcon} title={t('pastDueTitle')} action={manageButton('secondary')}>{t('pastDueBody')}</Notice>
@@ -200,6 +219,7 @@ export default function BillingPage() {
                         : <Badge tone="success" dot size="sm">{t('active')}</Badge>}
                     {isManualSub && <Badge tone="neutral" size="sm">{sub.id === 'manual' ? t('adminAssigned') : t('giftOrAdmin')}</Badge>}
                     {isApple && <Badge tone="neutral" size="sm">{t('appStoreTitle')}</Badge>}
+                    {isGoogle && <Badge tone="neutral" size="sm">{t('managedByPlay')}</Badge>}
                     {isResellerBilled && <Badge tone="neutral" size="sm">{t('billedByReseller')}</Badge>}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-deep-muted">
@@ -233,6 +253,10 @@ export default function BillingPage() {
           <Notice tone="warning" icon={BoltIcon} title={t('noSubTitle')}>{t('noSubBody')}</Notice>
         )}
 
+        {checkoutOff && !isMember && !isApple && !isGoogle && !isResellerBilled && !isLoading && !isError && (
+          <HowToUpgradePanel channels={channels} email={me?.email} />
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="contents">
             <div>
@@ -264,7 +288,8 @@ export default function BillingPage() {
                 isCurrent={currentPlanId === plan.id}
                 isPopular={plan.sort_order === 1 || plan.name?.toLowerCase() === 'pro'}
                 hasSub={!!sub}
-                readOnly={isMember || isApple}
+                readOnly={isMember || isApple || isGoogle}
+                requestOnly={checkoutOff}
                 choosing={checkoutMut.isLoading && pendingPlanId === plan.id}
                 onChoose={planCycle => choose(plan, planCycle)}
               />
@@ -275,12 +300,14 @@ export default function BillingPage() {
         <div className="grid gap-5 md:grid-cols-[minmax(0,420px)_1fr] md:items-start">
           {!isMember && <GiftCodeCard loading={redeemMut.isLoading} onRedeem={(code, done) => redeemMut.mutate(code, { onSuccess: done })} />}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted md:pt-4">
-            <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{t('securePayments')}</span>
+            <span className="flex items-center gap-1.5"><LockClosedIcon className="h-4 w-4" aria-hidden="true" />{checkoutOff ? t('paymentsBy') : t('securePayments')}</span>
             <a href="/legal/refund" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('refundPolicy')}</a>
             <a href="/legal/terms" target="_blank" rel="noopener noreferrer" className="text-link hover:text-link-hover">{t('terms')}</a>
           </div>
         </div>
       </div>
+
+      <RequestPlanDialog plan={requested?.plan || null} cycle={requested?.cycle === 'yearly' ? 'yearly' : 'monthly'} channels={channels} email={me?.email} onClose={() => setRequested(null)} />
 
       <ConfirmDialog
         open={!!alreadySubscribed}
