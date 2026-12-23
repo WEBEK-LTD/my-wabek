@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
-import { comparePassword } from '@/lib/auth'
+import { ACCOUNT_SUSPENDED_ERROR, comparePassword } from '@/lib/auth'
 import { authRateLimitAsync, hitRateLimit, logAction, getClientIp } from '@/lib/middleware'
 import { getSetting } from '@/lib/settings'
 import { completeSignIn, maskEmail, requireSecondFactor, sendVerificationCode } from '@/lib/auth-flows'
@@ -78,7 +78,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Password is correct — only now reveal account state.
-    if (user.is_active === false) return res.status(403).json({ error: 'Account suspended' })
+    if (user.is_active === false) return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
 
     await db.from('users').update({ failed_login_attempts: 0, locked_until: null }).eq('id', user.id)
 

@@ -186,7 +186,7 @@ export async function requestCode(db: DB, portal: PublicPortal, rawPhone: string
     // limit and blocked numbers get nothing. A marketing opt-out does NOT stop a
     // sign-in code the customer asked for (it is not marketing).
     const guard = await checkSendAllowed(portal.userId, customer.phone)
-    if (!guard.allowed && (guard.code === 'plan_limit' || guard.code === 'budget_cap')) return { ok: false, status: 503, code: 'unavailable' }
+    if (!guard.allowed && (guard.code === 'plan_limit' || guard.code === 'budget_cap' || guard.code === 'account_suspended')) return { ok: false, status: 503, code: 'unavailable' }
     if (!guard.allowed && guard.code === 'blocked') {
       await saveGuard(db, portal.userId, phone, afterSend(g, now, null))
       return { ok: true }

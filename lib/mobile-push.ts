@@ -14,6 +14,8 @@ import http2 from 'node:http2'
 import { SignJWT, importPKCS8 } from 'jose'
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { isAccountSuspended } from './account-state'
+import { forgetPushTokens } from './push-tokens'
 import { teamAudience } from './team-recipients'
 import { wellFormedFetch, wellFormedJson } from './well-formed'
 import type { PermGroup } from './team-permissions'
@@ -263,7 +265,7 @@ export function isDevicePushToken(t: unknown, provider: unknown): t is string {
   return false
 }
 
-interface TokenRow { token: string; provider: string | null; locale: string | null; prefs: Record<string, unknown> | null; actual_user_id?: string | null }
+interface TokenRow { token: string; provider: string | null; locale: string | null; prefs: Record<string, unknown> | null; actual_user_id?: string | null; session_id?: string | null }
 interface Msg { title: string; body: string; channel: string; data: Record<string, string> }
 
 // ── Apple (APNs, token-based auth with the .p8 key) ─────────────────────────
@@ -386,7 +388,8 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]>
  * Installs signed in by the owner always get it. Installs signed in by a team
  * member (actual_user_id) only while the membership is active, the member may
  * view the section (e.g. inbox for messages) and, with `opts.instanceId`, may
- * use that number. Tokens of members who left / were suspended are removed.
+ * use that number. Tokens of members who left / were suspended, and of phones
+ * whose session was ended, are removed. A suspended account gets nothing.
  */
 export async function sendMobilePush(
   userId: string, kind: MobilePushKind, vars: Vars, extra: Record<string, string> = {},
@@ -394,7 +397,8 @@ export async function sendMobilePush(
 ): Promise<void> {
   try {
     const db = supabaseAdmin()
-    const { data, error } = await db.from('mobile_push_tokens').select('token, provider, locale, prefs, actual_user_id').eq('user_id', userId).limit(100)
+    // select('*'): session_id only exists from migration 400.
+    const { data, error } = await db.from('mobile_push_tokens').select('*').eq('user_id', userId).limit(100)
     if (error) {
       if (isMissingDbObject(error)) warnMissingOnce('mobile_push_tokens (mobile app push)', error)
       return
@@ -402,7 +406,18 @@ export async function sendMobilePush(
     let rows = ((data || []) as TokenRow[]).filter(r => isDevicePushToken(r.token, r.provider) && r.prefs?.[PREF[kind]] !== false)
     // One person only (e.g. a task's assignee): the owner's installs have no actual_user_id.
     if (opts.onlyUserId) rows = rows.filter(r => (r.actual_user_id || userId) === opts.onlyUserId)
-    if (!rows.length) return
+    if (!rows.length || await isAccountSuspended(userId)) return
+
+    const sids = rows.map(r => r.session_id).filter((x): x is string => !!x)
+    if (sids.length) {
+      const { data: ended } = await db.from('auth_sessions').select('id').in('id', sids).not('revoked_at', 'is', null)
+      const gone = new Set((ended || []).map(s => s.id as string))
+      if (gone.size) {
+        await forgetPushTokens({ sessionIds: Array.from(gone) })
+        rows = rows.filter(r => !r.session_id || !gone.has(r.session_id))
+        if (!rows.length) return
+      }
+    }
 
     const memberIds = Array.from(new Set(rows.map(r => r.actual_user_id).filter((x): x is string => !!x && x !== userId)))
     if (memberIds.length) {

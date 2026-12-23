@@ -128,7 +128,7 @@ In **Account → Security**, turn on **Lock app with Face ID** (or **fingerprint
 
 The phone must have Face ID or a fingerprint set up first; otherwise the app asks you to set one up. If you later remove it from the phone, the app opens without the lock.
 
-Also in **Security**: change password, two-step verification, sign-in sessions (sign out one or all others) and signed-in devices.
+Also in **Security**: change password, two-step verification, sign-in sessions (sign out one or all others) and signed-in devices. A phone you sign out this way, or by changing your password, also stops getting notifications.
 
 ## Offline
 

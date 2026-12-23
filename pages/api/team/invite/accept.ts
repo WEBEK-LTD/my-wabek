@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { hashPassword, issueSession, generateApiKey, getAuthUser, getTokenFromRequest } from '@/lib/auth'
+import { ACCOUNT_SUSPENDED_ERROR, hashPassword, issueSession, generateApiKey, getAuthUser, getTokenFromRequest } from '@/lib/auth'
+import { isAccountSuspended } from '@/lib/account-state'
 import { authRateLimitAsync } from '@/lib/middleware'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -26,6 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { data: invite } = await db.from('team_members').select('*')
     .eq('invite_token', token).eq('status', 'pending').maybeSingle()
   if (!invite || inviteExpired(invite)) return res.status(404).json({ error: 'Invalid or expired invitation' })
+  if (await isAccountSuspended(invite.owner_id, { fresh: true })) return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
 
   const email = String(invite.email || '').toLowerCase()
 
@@ -70,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         requiresLogin: true,
       })
     }
-    if (existing.is_active === false) return res.status(403).json({ error: 'Account suspended' })
+    if (existing.is_active === false) return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
     if (existing.role === 'admin') return res.status(400).json({ error: 'Admin accounts cannot join a team' })
     if (existing.id === invite.owner_id) return res.status(400).json({ error: 'You cannot join your own team' })
     if (existing.sub_account_of && existing.sub_account_of !== invite.owner_id) {

@@ -9,12 +9,6 @@ import { auditChange, audit } from '@/lib/governance/audit'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** A removed / suspended member's phones stop getting this account's pushes at once. */
-async function dropMemberPushTokens(db: ReturnType<typeof supabaseAdmin>, ownerId: string, memberUserId: string) {
-  const { error } = await db.from('mobile_push_tokens').delete().eq('user_id', ownerId).eq('actual_user_id', memberUserId)
-  if (error && !isMissingDbObject(error)) console.error('[team] push token cleanup failed:', error.message)
-}
-
 /** Sets the numbers of a member. New ones first: a step that fails never leaves a limited member without a row. */
 async function saveMemberNumbers(db: ReturnType<typeof supabaseAdmin>, memberUserId: string, ids: string[]): Promise<boolean> {
   const { data, error } = await db.from('team_member_instances').select('instance_id').eq('member_user_id', memberUserId)
@@ -128,9 +122,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (member.user_id && updates.status === 'suspended') {
       // Access stops immediately: requireAuth only maps active memberships,
-      // and outstanding tokens are revoked.
+      // and outstanding tokens are revoked. API keys the member created are
+      // refused until they are active again (lib/api-key-auth.ts lookupApiKey).
       await bumpTokenVersion(member.user_id)
-      await dropMemberPushTokens(db, user.userId, member.user_id)
     }
     if (member.user_id && updates.status === 'active') {
       // Re-link a reactivated member (only if not attached to another account).
@@ -153,7 +147,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await db.from('users').update({ sub_account_of: null })
         .eq('id', member.user_id).eq('sub_account_of', user.userId)
       await bumpTokenVersion(member.user_id)
-      await dropMemberPushTokens(db, user.userId, member.user_id)
       // API keys and Wix store links the member created stop working with them.
       await revokeMemberCreatedKeys(user.userId, member.user_id)
     }

@@ -50,7 +50,8 @@ Roles are enforced by the server, not only hidden in the interface. A blocked ch
 
 These actions are available only to the account owner, whatever the member's role:
 
-- Creating, viewing and revoking API keys.
+- Seeing, replacing or disabling the default API key.
+- Setting up single sign-on: the identity provider, client ID, secret and domains.
 - Managing sub-accounts.
 - Reseller program and payout settings.
 
@@ -82,9 +83,11 @@ A limited member sees and answers only the chats on those numbers. This applies 
 
 Reviews are written in the language you use WABEK in. The suggested reply is in the customer's language.
 
-## Removing a member
+## Suspending or removing a member
 
-Delete the member from the list. They lose access to your account immediately.
+**Suspend member** signs the member out immediately. Until you reactivate them they cannot sign in, their phone gets no notifications, and the API keys they created do not work. The confirmation tells you how many keys that is.
+
+To remove a member, delete them from the list. They lose access to your account immediately, and the API keys they created are revoked.
 
 - **Settings:** WABEK takes them out of lead assignment, routing rules, escalations, the AI agent's hand-off, branches and record-access teams.
 - **Their work:** deals, tasks, tickets and customers stay in the former member's name until you give them to someone else. You can edit them at any time. With **Hand over open work when someone leaves the team** on (CRM → Assignment & alerts), open conversations and deals move to the next person by themselves.

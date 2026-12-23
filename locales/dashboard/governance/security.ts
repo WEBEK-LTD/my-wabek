@@ -30,6 +30,7 @@ export default defineMessages({
     sso_client_id: 'Client ID', sso_client_secret: 'Client secret', sso_secret_saved: 'Saved — leave empty to keep it', sso_secret_hint: 'Stored encrypted. Never shown again.',
     sso_redirect: 'Redirect URI to register at your provider', sso_test: 'Test connection', sso_test_ok: 'Your provider answered correctly', sso_test_fail: 'Could not reach your provider’s OpenID configuration',
     sso_enabled: 'Allow sign-in with SSO', sso_enforced: 'Require SSO for team members', sso_enforced_d: 'Members can no longer sign in with a password, Google or a magic link. The owner always can.',
+    sso_owner_only: 'Only the account owner can change the identity provider. You can turn single sign-on on or off below.',
     sso_saved: 'Single sign-on saved', sso_saml: 'SAML is not available yet. Google Workspace and Microsoft Entra ID both support OpenID Connect.',
   },
   ar: {
@@ -60,6 +61,7 @@ export default defineMessages({
     sso_client_id: 'معرّف العميل', sso_client_secret: 'سر العميل', sso_secret_saved: 'محفوظ — اتركه فارغًا للإبقاء عليه', sso_secret_hint: 'يُحفظ مشفّرًا ولا يُعرض مجددًا.',
     sso_redirect: 'رابط إعادة التوجيه لتسجيله لدى المزوّد', sso_test: 'اختبار الاتصال', sso_test_ok: 'استجاب المزوّد بشكل صحيح', sso_test_fail: 'تعذر الوصول إلى إعدادات OpenID لدى المزوّد',
     sso_enabled: 'السماح بالدخول عبر SSO', sso_enforced: 'فرض SSO على أعضاء الفريق', sso_enforced_d: 'لن يتمكن الأعضاء من الدخول بكلمة مرور أو Google أو رابط سحري. يمكن للمالك ذلك دائمًا.',
+    sso_owner_only: 'يمكن لمالك الحساب فقط تغيير مزوّد الهوية. يمكنك تشغيل الدخول الموحّد أو إيقافه من الأسفل.',
     sso_saved: 'تم حفظ الدخول الموحّد', sso_saml: 'SAML غير متاح بعد. يدعم كل من Google Workspace وMicrosoft Entra ID بروتوكول OpenID Connect.',
   },
   fr: {
@@ -90,6 +92,7 @@ export default defineMessages({
     sso_client_id: 'ID client', sso_client_secret: 'Secret client', sso_secret_saved: 'Enregistré — laissez vide pour le conserver', sso_secret_hint: 'Stocké chiffré. Jamais réaffiché.',
     sso_redirect: 'URI de redirection à déclarer chez votre fournisseur', sso_test: 'Tester la connexion', sso_test_ok: 'Votre fournisseur a répondu correctement', sso_test_fail: 'Impossible de joindre la configuration OpenID du fournisseur',
     sso_enabled: 'Autoriser la connexion SSO', sso_enforced: 'Exiger le SSO pour les membres', sso_enforced_d: 'Les membres ne peuvent plus se connecter par mot de passe, Google ou lien magique. Le propriétaire le peut toujours.',
+    sso_owner_only: 'Seul le propriétaire du compte peut changer le fournisseur d’identité. Vous pouvez activer ou désactiver l’authentification unique ci-dessous.',
     sso_saved: 'Authentification unique enregistrée', sso_saml: 'SAML n’est pas encore disponible. Google Workspace et Microsoft Entra ID prennent en charge OpenID Connect.',
   },
   tr: {
@@ -120,6 +123,7 @@ export default defineMessages({
     sso_client_id: 'İstemci kimliği', sso_client_secret: 'İstemci sırrı', sso_secret_saved: 'Kayıtlı — korumak için boş bırakın', sso_secret_hint: 'Şifreli saklanır. Bir daha gösterilmez.',
     sso_redirect: 'Sağlayıcınıza kaydedilecek yönlendirme URI’si', sso_test: 'Bağlantıyı test et', sso_test_ok: 'Sağlayıcınız doğru yanıt verdi', sso_test_fail: 'Sağlayıcının OpenID yapılandırmasına ulaşılamadı',
     sso_enabled: 'SSO ile girişe izin ver', sso_enforced: 'Ekip üyeleri için SSO’yu zorunlu kıl', sso_enforced_d: 'Üyeler artık şifre, Google veya sihirli bağlantıyla giriş yapamaz. Sahip her zaman yapabilir.',
+    sso_owner_only: 'Kimlik sağlayıcıyı yalnızca hesap sahibi değiştirebilir. Çoklu oturum açmayı aşağıdan açıp kapatabilirsiniz.',
     sso_saved: 'Çoklu oturum açma kaydedildi', sso_saml: 'SAML henüz mevcut değil. Google Workspace ve Microsoft Entra ID, OpenID Connect’i destekler.',
   },
 })

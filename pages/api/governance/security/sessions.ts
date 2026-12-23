@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { accountPeople, bodyOf, govFail, isUuid } from '@/lib/governance/server'
 import { listSessions, revokeSessions } from '@/lib/governance/sessions'
+import { forgetPushTokens } from '@/lib/push-tokens'
 import { audit, govPlanOf } from '@/lib/governance/audit'
 
 /**
@@ -40,6 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (b.all_others === true) {
       const n = await revokeSessions({ userId: me, exceptId: user.sid || null, by: me })
+      await forgetPushTokens({ personId: me, unlinked: true })
       await audit(req, user, { action: 'revoke', entity_type: 'session', summary: `all other sessions (${n})` })
       return res.status(200).json({ ok: true, revoked: n })
     }
@@ -48,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const p = people.find(x => x.id === b.member_id && x.role !== 'owner')
       if (!p) return res.status(404).json({ error: 'Member not found', code: 'not_found' })
       const n = await revokeSessions({ userId: p.id, accountId: user.userId, by: me })
+      await forgetPushTokens({ personId: p.id, unlinked: true })
       await audit(req, user, { action: 'revoke', entity_type: 'session', entity_id: p.id, summary: `${p.email}: all sessions (${n})` })
       return res.status(200).json({ ok: true, revoked: n })
     }

@@ -151,21 +151,38 @@ test('start: support session for the owner, its own session row, cookies, audit 
   assert.ok((await auth.getAuthUser(req({ wabek_token: adminToken }, '/api/admin/users'))).ok)
 })
 
-test('refusals go through decideStart: other admins, suspended accounts, team members → owner', async () => {
+test('refusals go through decideStart: other admins, accounts being deleted, team members → owner', async () => {
   const a = user({ role: 'admin' })
   const { token, admin } = await adminSession(a)
   const call = (body: Record<string, unknown>) => imp.startImpersonation(req({ wabek_token: token }, '/api/admin/impersonate', 'POST'), resMock() as never, admin, body)
   const other = user({ role: 'admin' })
   await assert.rejects(call({ userId: other.id, reason: 'Fix an error' }), (e: { code?: string }) => e.code === 'target_admin')
   await assert.rejects(call({ userId: a.id, reason: 'Fix an error' }), (e: { code?: string }) => e.code === 'self')
-  const susp = user({ is_active: false })
-  await assert.rejects(call({ userId: susp.id, reason: 'Fix an error' }), (e: { code?: string }) => e.code === 'target_suspended')
+  const leaving = user({ is_active: false, deletion_requested_at: '2026-12-01T00:00:00Z' })
+  await assert.rejects(call({ userId: leaving.id, reason: 'Fix an error' }), (e: { code?: string }) => e.code === 'target_deleted')
   const o = user()
   await assert.rejects(call({ userId: o.id, reason: '' }), (e: { code?: string }) => e.code === 'invalid_reason')
   const m = user({ sub_account_of: o.id })
   const r = await call({ userId: m.id, reason: 'Support ticket #9' })
   assert.equal(r.account.id, o.id)
   assert.equal(r.via_member, true)
+})
+
+test('a suspended account: support gets in, its owner and team stay out', async () => {
+  const a = user({ role: 'admin' })
+  const o = user({ is_active: false })
+  const m = user({ sub_account_of: o.id })
+  tables.team_members.push({ id: randomUUID(), owner_id: o.id, user_id: m.id, status: 'active', role: 'admin', permissions: null })
+  const { token, admin } = await adminSession(a)
+  const res = resMock()
+  await imp.startImpersonation(req({ wabek_token: token }, '/api/admin/impersonate', 'POST'), res as never, admin, { userId: o.id, reason: 'Why it was suspended' })
+  const inside = await auth.getAuthUser(req({ wabek_token: res.cookies().wabek_token.value }))
+  assert.ok(inside.ok)
+  assert.equal(inside.payload.userId, o.id)
+  for (const u of [o, m]) {
+    const r = await auth.getAuthUser(req({ wabek_token: await auth.signToken({ userId: String(u.id), email: String(u.email), role: 'user', tv: 0 }) }))
+    assert.deepEqual(r, { ok: false, status: 403, error: 'Account suspended', code: 'account_suspended' })
+  }
 })
 
 test('extend: +60 min from now within the 4 h cap, needs the stored admin session', async () => {

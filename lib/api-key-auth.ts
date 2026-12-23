@@ -98,11 +98,11 @@ export function apiKeyIsFullScope(auth: Pick<ApiKeyAuth, 'via' | 'permissions'>)
 }
 
 /**
- * When a team member leaves: deactivates the API keys they created on the
- * owner's account and removes the Wix store links they made (needs migration
- * 048's api_keys.created_by / wix_user_links.linked_by; before it, nothing
- * can be attributed and nothing is changed). Call from the member removal
- * endpoint (pages/api/team/[id].ts). Never throws.
+ * When a team member leaves, or an agency loses (part of) its access to a
+ * client: deactivates the API keys they created on the owner's account and
+ * removes the Wix store links they made (needs migration 048's
+ * api_keys.created_by / wix_user_links.linked_by; before it, nothing can be
+ * attributed and nothing is changed). Never throws.
  */
 export async function revokeMemberCreatedKeys(ownerId: string, memberId: string): Promise<{ keys: number; wixLinks: number }> {
   const out = { keys: 0, wixLinks: 0 }
@@ -175,10 +175,22 @@ export function queryApiKeyAllowed(): boolean {
 
 let _userKeyHashMissing = false
 
+/** The team member or agency that made the key is suspended: it rests until they are active again. */
+async function creatorSuspended(ownerId: string, personId: string): Promise<boolean> {
+  const db = supabaseAdmin()
+  const [{ data: rows }, { data: person }] = await Promise.all([
+    db.from('team_members').select('status').eq('owner_id', ownerId).eq('user_id', personId),
+    db.from('users').select('is_active').eq('id', personId).maybeSingle(),
+  ])
+  const statuses = (rows || []).map(r => r.status)
+  return person?.is_active === false || (statuses.includes('suspended') && !statuses.includes('active'))
+}
+
 /**
  * Look up an API key: api_keys.key_hash (sha256), then the account default
  * key — users.api_key_hash (rotated keys), then the legacy plaintext
- * users.api_key (never rotated). Suspended accounts never authenticate.
+ * users.api_key (never rotated). Suspended accounts never authenticate, nor
+ * do the keys of a suspended team member.
  */
 export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
   if (!apiKey || apiKey.length > 256) return null
@@ -200,8 +212,12 @@ export async function lookupApiKey(apiKey: string): Promise<ApiKeyAuth | null> {
   if (keyRecord?.user_id) {
     // A suspended account's keys stop working (same rule as sessions and
     // the legacy key below).
-    const { data: owner } = await db.from('users').select('is_active').eq('id', keyRecord.user_id).maybeSingle()
-    if (!owner || owner.is_active === false) return null
+    const creator = keyRecord.created_by
+    const [{ data: owner }, resting] = await Promise.all([
+      db.from('users').select('is_active').eq('id', keyRecord.user_id).maybeSingle(),
+      creator && creator !== keyRecord.user_id ? creatorSuspended(keyRecord.user_id, creator) : false,
+    ])
+    if (!owner || owner.is_active === false || resting) return null
     db.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', keyRecord.id).then(() => {}, () => {})
     return {
       userId: keyRecord.user_id, via: 'api_key', keyId: keyRecord.id,

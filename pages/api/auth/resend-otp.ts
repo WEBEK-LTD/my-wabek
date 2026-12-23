@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isLoginSuspended } from '@/lib/account-state'
 import { authRateLimitAsync } from '@/lib/middleware'
 import { simulatePendingOtpSend } from '@/lib/otp'
 import { hasSecondFactorTicket, sendLoginCode, sendVerificationCode } from '@/lib/auth-flows'
@@ -40,8 +41,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (purpose === 'login') {
       const { data: user } = await db.from('users')
-        .select('id, email, name, role, phone, otp_mode, language, is_active').eq('id', userId).maybeSingle()
-      if (!user || user.is_active === false) return res.status(401).json(expired)
+        .select('id, email, name, role, phone, otp_mode, language, is_active, sub_account_of').eq('id', userId).maybeSingle()
+      if (!user || await isLoginSuspended(user)) return res.status(401).json(expired)
       const r = await sendLoginCode(req, user)
       return res.status(r.status).json(r.body)
     }

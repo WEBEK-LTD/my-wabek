@@ -25,6 +25,9 @@ export function isJwtConfigured(): boolean {
   return !!getJwtSecret()
 }
 
+/** The one answer (HTTP 403) for the owner and the team of a suspended or deleted account, on requests and at sign-in. */
+export const ACCOUNT_SUSPENDED_ERROR = { error: 'Account suspended', code: 'account_suspended' } as const
+
 // Supabase signs its own access/anon/service tokens with SUPABASE_JWT_SECRET,
 // which may be our signing key (fallback above). Those tokens must never be
 // accepted as a WABEK session.
@@ -198,6 +201,9 @@ export async function bumpTokenVersion(userId: string): Promise<number | null> {
   try {
     const { revokeAllSessionsQuietly } = await import('./governance/sessions')
     await revokeAllSessionsQuietly(userId, userId)
+    // So do the notifications on the phones that were signed in.
+    const { forgetPushTokens } = await import('./push-tokens')
+    await forgetPushTokens({ personId: userId })
   } catch { /* best effort */ }
   try {
     const { data, error } = await db.rpc('bump_token_version', { p_user_id: userId })
@@ -308,7 +314,8 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
   if (loaded.failed) return { ok: false, status: 503, error: 'Service unavailable' }
   const u = loaded.row
   if (!u) return { ok: false, status: 401, error: 'Invalid or expired token' }
-  if (u.is_active === false) return { ok: false, status: 403, error: 'Account suspended' }
+  // WABEK support may look into a suspended account.
+  if (u.is_active === false && !imp) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
 
   const tokenTv = typeof claims.tv === 'number' ? claims.tv : 0
   const dbTv = typeof u.token_version === 'number' ? u.token_version : 0
@@ -355,22 +362,26 @@ export async function getAuthUser(req: NextApiRequest): Promise<AuthResult> {
 /** The account a signed-in person acts for: their own, the owner's (team member) or a client workspace (agency). */
 async function resolveAccount(u: UserRow, base: JWTPayload, ws: string | null): Promise<AuthResult> {
   // Sub-account (team member): all data calls run against the owner's ID,
-  // but only while the membership is active.
+  // but only while the membership and the owner's account are active.
   if (u.sub_account_of) {
     try {
       const { supabaseAdmin } = await import('./supabase')
-      const { data: memberships, error } = await supabaseAdmin().from('team_members')
-        .select('*')
-        .eq('owner_id', u.sub_account_of)
-        .eq('user_id', u.id)
-        .eq('status', 'active')
-        .limit(1)
-      if (error) {
-        console.error('[auth] membership lookup failed:', error.message)
+      const [{ data: memberships, error }, owner] = await Promise.all([
+        supabaseAdmin().from('team_members')
+          .select('*')
+          .eq('owner_id', u.sub_account_of)
+          .eq('user_id', u.id)
+          .eq('status', 'active')
+          .limit(1),
+        loadUserRow(u.sub_account_of),
+      ])
+      if (error || owner.failed) {
+        if (error) console.error('[auth] membership lookup failed:', error.message)
         return { ok: false, status: 503, error: 'Service unavailable' }
       }
       const m = memberships?.[0]
       if (!m) return { ok: false, status: 403, error: 'Team access revoked' }
+      if (owner.row?.is_active === false) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
       const memberRole: MemberRole = (['admin', 'agent', 'viewer'] as const).includes(m.role) ? m.role : 'viewer'
       const memberPermissions = effectivePermissions(memberRole, (m as { permissions?: unknown }).permissions)
       return { ok: true, payload: { ...base, userId: u.sub_account_of, actualUserId: u.id, memberRole, memberPermissions } }
@@ -703,7 +714,7 @@ export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser): Promi
   }
 
   if (existing) {
-    if (existing.is_active === false) return { ok: false, status: 403, error: 'Account suspended', code: 'account_suspended' }
+    if (existing.is_active === false) return { ok: false, status: 403, ...ACCOUNT_SUSPENDED_ERROR }
     let user: CreatedUser = existing
     let claimed = false
     if (existing.is_verified === false) {

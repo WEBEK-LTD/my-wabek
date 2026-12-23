@@ -79,6 +79,8 @@ The campaign is **always sent as the template**, regardless of the 24-hour windo
 | `completed` | Finished |
 | `failed` | Cancelled, or stopped because of an error |
 
+If your account is suspended, its scheduled and running campaigns are paused. They do not continue by themselves when the account is active again: open the campaign and start it when you are ready.
+
 ## Large campaigns
 
 Large campaigns are sent in consecutive batches. After each batch the campaign reschedules itself to continue automatically within a minute, and progress is saved after every message, so no contact gets the message twice. You do not need to keep the page open.

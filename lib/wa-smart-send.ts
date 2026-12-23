@@ -8,6 +8,7 @@
  * reset, welcome) skip it, with `bypassLimits: true`.
  */
 import { supabaseAdmin } from '@/lib/supabase'
+import { accountState } from './account-state'
 import { budgetBlocks } from './number-health/server/costs'
 import { sendTextMessage, sendTemplateMessage, sendMediaMessage } from '@/lib/whatsapp'
 import { sendWAWebMessage, sendWAWebMedia } from '@/lib/wa-web'
@@ -140,25 +141,11 @@ export type TemplateKey = keyof typeof TEMPLATES
 
 export interface SendGuardResult {
   allowed: boolean
-  code?: 'plan_limit' | 'opted_out' | 'blocked' | 'budget_cap'
+  code?: 'plan_limit' | 'opted_out' | 'blocked' | 'budget_cap' | 'account_suspended'
   error?: string
 }
 
 const planCache = new Map<string, { allowed: boolean; limit: number; current: number; exp: number; logged?: boolean }>()
-const roleCache = new Map<string, { role: string; exp: number }>()
-
-async function isPlatformAdmin(userId: string): Promise<boolean> {
-  const hit = roleCache.get(userId)
-  if (hit && hit.exp > Date.now()) return hit.role === 'admin'
-  try {
-    const { data } = await supabaseAdmin().from('users').select('role').eq('id', userId).maybeSingle()
-    const role = String(data?.role || 'user')
-    roleCache.set(userId, { role, exp: Date.now() + 60_000 })
-    return role === 'admin'
-  } catch {
-    return false
-  }
-}
 
 export function phoneVariants(to: string): string[] {
   const digits = String(to || '').replace(/[^0-9]/g, '')
@@ -171,6 +158,7 @@ export function phoneVariants(to: string): string[] {
 
 /**
  * Returns whether `userId` may send to `to` right now:
+ *  - the account is not suspended or deleted (seen within a minute);
  *  - the recipient is not opted out / blocked in this tenant's contacts;
  *  - the tenant is under its plan's monthly message limit (platform admins
  *    are not plan-limited).
@@ -183,6 +171,8 @@ export async function checkSendAllowed(
 ): Promise<SendGuardResult> {
   if (opts.bypassLimits) return { allowed: true }
   if (!userId) return { allowed: false, code: 'plan_limit', error: 'Unknown sender' }
+  const account = await accountState(userId)
+  if (account.suspended) return { allowed: false, code: 'account_suspended', error: 'Account suspended' }
 
   // 1. Recipient opted out / blocked by this tenant
   try {
@@ -201,7 +191,7 @@ export async function checkSendAllowed(
   }
 
   // 2. Monthly message limit
-  if (await isPlatformAdmin(userId)) return { allowed: true }
+  if (account.admin) return { allowed: true }
   const now = Date.now()
   let entry = planCache.get(userId)
   if (!entry || entry.exp <= now) {
@@ -233,7 +223,7 @@ export async function checkSendAllowed(
  * affected — this only gates new ones. Platform admins are not limited.
  */
 export async function checkInstanceCreateAllowed(userId: string): Promise<{ allowed: boolean; error?: string }> {
-  if (await isPlatformAdmin(userId)) return { allowed: true }
+  if ((await accountState(userId)).admin) return { allowed: true }
   const r = await checkPlanLimit(userId, 'instances')
   if (r.allowed) return { allowed: true }
   return { allowed: false, error: `Your plan allows ${r.limit} WhatsApp number(s). Upgrade your plan to add more.` }

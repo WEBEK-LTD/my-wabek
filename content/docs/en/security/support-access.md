@@ -22,8 +22,10 @@ A confirmation asks for a **reason** (required). You can type one or pick **Inte
 Support access is refused for:
 
 - other admins, and your own account;
-- suspended accounts (activate the account first), and accounts that asked to be deleted;
+- accounts that asked to be deleted;
 - anyone while you are already viewing an account (return to admin first).
+
+A **suspended** account can be opened without activating it. It still sends nothing while it is suspended: not from the inbox, campaigns, automations or the API.
 
 If you pick a **team member**, you open their **account owner's** dashboard: support access always works on the account, never inside one person's login.
 

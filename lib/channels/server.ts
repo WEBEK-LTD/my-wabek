@@ -14,6 +14,7 @@
 import { randomBytes } from 'crypto'
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage } from '@/lib/notifications'
@@ -460,7 +461,7 @@ export interface SendInput {
 }
 export type SendOutcome =
   | { ok: true; id: string; status: 'sent'; mode?: string }
-  | { ok: false; code: 'not_found' | 'account_disabled' | 'no_identity' | 'outside_window' | 'too_long' | 'empty' | 'no_attachments' | 'attachment_failed' | 'opted_out' | 'provider_error' | 'not_migrated'; error?: string; id?: string }
+  | { ok: false; code: 'not_found' | 'account_disabled' | 'no_identity' | 'outside_window' | 'too_long' | 'empty' | 'no_attachments' | 'attachment_failed' | 'opted_out' | 'account_suspended' | 'provider_error' | 'not_migrated'; error?: string; id?: string }
 
 /** Max files on one email reply. */
 export const EMAIL_REPLY_MAX_FILES = 5
@@ -489,6 +490,7 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   const acc = accRow as ChannelAccount | null
   if (!acc) return { ok: false, code: 'not_found' }
   if (acc.status === 'disabled') return { ok: false, code: 'account_disabled' }
+  if (await isAccountSuspended(input.ownerId)) return { ok: false, code: 'account_suspended' }
 
   const limits = CHANNEL_LIMITS[acc.channel]
   const automated = !!input.source

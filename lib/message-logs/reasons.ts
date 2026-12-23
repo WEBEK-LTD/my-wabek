@@ -21,7 +21,7 @@ export const FAILURE_REASONS = [
   // WhatsApp Web
   'disconnected', 'wa_web_unreachable',
   // WABEK checks
-  'plan_limit', 'opted_out', 'blocked_contact', 'budget_cap', 'no_instance', 'validation', 'api_plan', 'api_permission', 'rate_limited_api', 'duplicate_request',
+  'plan_limit', 'opted_out', 'blocked_contact', 'budget_cap', 'account_suspended', 'no_instance', 'validation', 'api_plan', 'api_permission', 'rate_limited_api', 'duplicate_request',
   // Generic
   'meta_unavailable', 'meta_generic', 'unknown',
 ] as const
@@ -53,7 +53,7 @@ const META_CODES: Record<string, FailureReason> = {
 
 // WABEK / gateway / bridge codes (case-insensitive) → reason.
 const APP_CODES: Record<string, FailureReason> = {
-  plan_limit: 'plan_limit', opted_out: 'opted_out', blocked: 'blocked_contact', budget_cap: 'budget_cap',
+  plan_limit: 'plan_limit', opted_out: 'opted_out', blocked: 'blocked_contact', budget_cap: 'budget_cap', account_suspended: 'account_suspended',
   outside_window: 'outside_window', no_template: 'outside_window', no_instance: 'no_instance', no_connected_number: 'no_instance',
   instance_not_connected: 'disconnected', instance_not_configured: 'disconnected', not_cloud_api: 'unsupported_type',
   missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', no_phone: 'invalid_recipient', invalid_request: 'validation',
@@ -166,7 +166,7 @@ export const EMAIL_REASONS = [
   'email_hard_bounce', 'email_soft_bounce', 'email_invalid_address', 'email_no_address', 'email_suppressed',
   'email_unsubscribed', 'email_complained', 'email_opted_out', 'email_provider_rejected', 'email_domain_not_verified',
   'email_not_configured', 'email_smtp_auth', 'email_provider_unreachable', 'email_provider_rate_limit',
-  'email_provider_quota', 'email_plan', 'email_quota', 'email_invalid_request', 'email_campaign_cancelled',
+  'email_provider_quota', 'email_plan', 'email_account_suspended', 'email_quota', 'email_invalid_request', 'email_campaign_cancelled',
   'email_campaign_failed', 'email_unknown',
 ] as const
 export type EmailReason = (typeof EMAIL_REASONS)[number]
@@ -174,7 +174,7 @@ export type EmailReason = (typeof EMAIL_REASONS)[number]
 export const GROUP_REASONS = [
   'group_not_admin', 'group_left', 'group_not_found', 'group_disconnected', 'group_server_unreachable',
   'group_media_too_large', 'group_media_error', 'group_rate_limited', 'group_daily_cap', 'group_channel_not_owned',
-  'group_plan', 'group_invalid_content', 'group_unknown',
+  'group_plan', 'group_account_suspended', 'group_invalid_content', 'group_unknown',
 ] as const
 export type GroupReason = (typeof GROUP_REASONS)[number]
 
@@ -221,7 +221,7 @@ const EMAIL_CODES: Record<string, EmailReason> = {
   smtp_auth: 'email_smtp_auth', provider_auth: 'email_smtp_auth',
   provider_unreachable: 'email_provider_unreachable', provider_unavailable: 'email_provider_unreachable',
   provider_rate_limit: 'email_provider_rate_limit', provider_quota: 'email_provider_quota',
-  plan_feature: 'email_plan', limit: 'email_quota', plan_limit: 'email_quota',
+  plan_feature: 'email_plan', account_suspended: 'email_account_suspended', limit: 'email_quota', plan_limit: 'email_quota',
   empty: 'email_invalid_request', too_long: 'email_invalid_request', validation: 'email_invalid_request',
   campaign_cancelled: 'email_campaign_cancelled', campaign_failed: 'email_campaign_failed', start_failed: 'email_campaign_failed',
 }
@@ -267,7 +267,7 @@ const GROUP_CODES: Record<string, GroupReason> = {
   media_too_large: 'group_media_too_large', media_error: 'group_media_error', invalid_media: 'group_media_error',
   rate_limited: 'group_rate_limited', daily_cap: 'group_daily_cap',
   not_channel_admin: 'group_channel_not_owned', channel_not_owned: 'group_channel_not_owned',
-  plan_feature: 'group_plan',
+  plan_feature: 'group_plan', account_suspended: 'group_account_suspended',
   text_required: 'group_invalid_content', text_too_long: 'group_invalid_content',
 }
 

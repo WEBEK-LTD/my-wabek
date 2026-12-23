@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth, signToken } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { extendSession } from '@/lib/governance/sessions'
 
 // POST /api/mobile/session — swap a still-valid app token for a fresh 7-day
 // one (the app calls it on start and when the token is older than a day), so
@@ -24,5 +25,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ...(user.sid ? { sid: user.sid } : {}),
     ...(user.ws ? { ws: user.ws } : {}),
   })
+  if (user.sid) await extendSession(user.sid, self.id)
   return res.status(200).json({ token })
 }

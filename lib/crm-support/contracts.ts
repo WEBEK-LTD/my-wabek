@@ -12,12 +12,13 @@ import path from 'path'
 import { randomInt } from 'crypto'
 import type { NextApiRequest } from 'next'
 import { supabaseAdmin } from '../supabase'
+import { isAccountSuspended } from '../account-state'
 import { checkPlanLimit, getClientIp, hitRateLimit } from '../middleware'
 import { createNotification } from '../notifications'
 import { hashOtpCode, otpCodeMatches } from '../otp'
 import { sendOtpTemplate } from '../otp-template'
 import { sendTextMessage } from '../whatsapp'
-import { checkSendAllowed, isInWindow, phoneVariants, smartSendWAWeb } from '../wa-smart-send'
+import { isInWindow, phoneVariants, smartSendWAWeb } from '../wa-smart-send'
 import { getSetting } from '../settings'
 import { appBaseUrl } from './server'
 import { newToken, sha256Hex } from './hash'
@@ -149,8 +150,8 @@ async function deliverCode(c: ContractRow, code: string, business: string): Prom
   if (!inst) return { ok: false, error: 'no_instance' }
   const phone = c.signer_phone
   const text = OTP_TEXT[lang(c)]({ business, code })
-  const guard = await checkSendAllowed(c.user_id, phone, { bypassLimits: true })
-  if (!guard.allowed) return { ok: false, error: guard.code || 'blocked' }
+  // Sent past the message limits and an opt-out, but not for a suspended account.
+  if (await isAccountSuspended(c.user_id)) return { ok: false, error: 'account_suspended' }
   try {
     if (providerOf(inst) === 'wa_web') {
       const r = await smartSendWAWeb({ userId: c.user_id, instanceId: inst.id, to: phone, text, source: 'notification', bypassLimits: true, persist: false })

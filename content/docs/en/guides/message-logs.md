@@ -70,6 +70,7 @@ The table shows the reason in plain words; the details show the raw code and mes
 | 368 | Blocked for a policy violation | Review Meta's messaging policies. |
 | Instance not connected | The WhatsApp number is disconnected | Reconnect the number (scan the QR code). |
 | plan_limit | Monthly message limit reached | Upgrade, or wait for the next month. |
+| account_suspended | Your account was suspended | Contact support. Once the account is active again, send again. |
 | opted_out / blocked | The contact opted out or is blocked | — |
 | outside_window | Outside the 24-hour window | Use a template. |
 | no_instance | No connected number | Connect a number. |

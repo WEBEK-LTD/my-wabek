@@ -208,7 +208,7 @@ function RulesTab() {
 
 interface Sso {
   settings: { sso_enabled: boolean; sso_enforced: boolean; sso_provider: 'google' | 'microsoft' | 'oidc' | null; sso_issuer: string | null; sso_client_id: string | null; sso_client_secret_set: boolean; sso_domains: string[] }
-  redirect_uri: string; tenant: string | null
+  redirect_uri: string; tenant: string | null; can_edit: boolean
 }
 
 function SsoTab() {
@@ -245,14 +245,15 @@ function SsoTab() {
       <Card>
         <SectionHead title={t('sso_title')} subtitle={t('sso_desc')} icon={KeyIcon} />
         <div className="mt-5 flex flex-col gap-5">
-          <div>
+          {!q.data.can_edit && <p className="flex gap-2 text-sm text-muted"><InformationCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />{t('sso_owner_only')}</p>}
+          <fieldset disabled={!q.data.can_edit} className="min-w-0">
             <p className="mb-2 text-sm font-medium text-ink">{t('sso_provider')}</p>
             <div className="-mx-1 overflow-x-auto px-1">
               <Tabs variant="segmented" size="sm" idPrefix="sso-p" value={f.provider} onChange={id => setF(p => ({ ...p, provider: id as typeof f.provider }))} aria-label={t('sso_provider')}
                 tabs={[{ id: 'google', label: t('sso_google') }, { id: 'microsoft', label: t('sso_microsoft') }, { id: 'oidc', label: t('sso_oidc') }]} />
             </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          </fieldset>
+          <fieldset disabled={!q.data.can_edit} className="grid min-w-0 gap-4 sm:grid-cols-2">
             <Field label={t('sso_domains')} hint={t('sso_domains_hint')}><Input dir="ltr" value={f.domains} onChange={e => setF(p => ({ ...p, domains: e.target.value }))} placeholder="acme.com" /></Field>
             {f.provider === 'microsoft' && <Field label={t('sso_tenant')} hint={t('sso_tenant_hint')}><Input dir="ltr" value={f.tenant} onChange={e => setF(p => ({ ...p, tenant: e.target.value }))} placeholder="contoso.onmicrosoft.com" /></Field>}
             {f.provider === 'oidc' && <Field label={t('sso_issuer')} hint={t('sso_issuer_hint')}><Input dir="ltr" value={f.issuer} onChange={e => setF(p => ({ ...p, issuer: e.target.value }))} placeholder="https://id.example.com" /></Field>}
@@ -260,14 +261,14 @@ function SsoTab() {
             <Field label={t('sso_client_secret')} hint={t('sso_secret_hint')}>
               <Input dir="ltr" type="password" autoComplete="new-password" value={f.secret} onChange={e => setF(p => ({ ...p, secret: e.target.value }))} placeholder={s.sso_client_secret_set ? t('sso_secret_saved') : ''} />
             </Field>
-          </div>
+          </fieldset>
           <Field label={t('sso_redirect')}>
             <Input dir="ltr" readOnly value={q.data.redirect_uri} icon={LinkIcon}
               endAdornment={<button type="button" onClick={copy} className="rounded-md p-1 text-muted hover:text-ink" aria-label={tc('copy')}><ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" /></button>} />
           </Field>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line-soft pt-4">
             <Button variant="secondary" loading={test.isLoading} disabled={!s.sso_issuer} onClick={() => test.mutate()}>{t('sso_test')}</Button>
-            <Button loading={save.isLoading} onClick={() => save.mutate(config())}>{tc('save')}</Button>
+            {q.data.can_edit && <Button loading={save.isLoading} onClick={() => save.mutate(config())}>{tc('save')}</Button>}
           </div>
         </div>
       </Card>

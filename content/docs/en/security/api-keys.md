@@ -19,7 +19,9 @@ slug: security/api-keys
 
 - Keys are compared in constant time.
 - API access (`/api/v1/*`, `/api/gateway/whatsapp`) requires a plan that includes it; otherwise requests get `403` with code `plan_no_api`.
-- Only the account owner can manage and view keys; team members cannot.
+- The account owner, team admins and members with edit access to **Integrations, API keys and webhooks** can create and revoke named keys. Only the owner can see or replace the default key.
+- A key depends on the person who created it. While a team member is suspended, their keys are refused; they work again when you reactivate the member. When a member is removed, or an agency loses its access to your workspace, their keys are revoked.
+- The keys of a suspended account are refused with `401`.
 - Each sub-account has its own keys, and one account's key never reaches another account's data.
 
 > **Note:** Because the default key can be revealed, we recommend **named keys** for integrations, keeping the default key for testing only.

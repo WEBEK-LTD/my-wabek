@@ -56,7 +56,7 @@ Erase and anonymise need the owner or a team admin and the last 4 digits of the 
 
 ## Login security
 
-- **Sessions** — see every device signed in to your login and sign any of them out. The owner also sees and ends team members' sessions (Business).
+- **Sessions** — see every device signed in to your login and sign any of them out. A phone you sign out here also stops getting notifications. The owner also sees and ends team members' sessions (Business).
 - **Require two-step verification for team members** — members who have not turned it on get a code by WhatsApp or email when they sign in on a new device.
 - **IP allow-list** — only allow sign-ins and dashboard use from your offices or VPN (single addresses or ranges such as `203.0.113.0/24`). An empty list allows everyone. You cannot save a list that would block yourself. The owner can always sign in unless you turn that off; if the owner is locked out anyway, **Blocked by your IP allow-list?** on the sign-in page emails the owner a 30-minute link that turns the list off. API keys are only covered when you tick **Also apply to API keys**.
 
@@ -70,6 +70,8 @@ Team members sign in with their company account. They must be invited to your te
    - **Other providers:** any OpenID Connect issuer (Okta, Auth0, Keycloak…) — enter its issuer URL.
 2. Enter the client ID, client secret (stored encrypted) and your email domains, then **Test connection**.
 3. Turn on **Allow sign-in with SSO**. Optionally **Require SSO for team members**: members can then no longer use a password, Google or a magic link. The owner always can, so you cannot lock yourself out.
+
+Only the account owner can enter or change the provider, client ID, client secret and domains, from their own workspace. Team admins can see these settings (never the secret), test the connection and turn SSO on or off. The owner gets an email whenever the provider settings change.
 
 On the sign-in page people choose **Sign in with SSO** and enter their work email. SAML is not available yet; Google Workspace and Microsoft Entra ID both support OpenID Connect.
 
@@ -87,4 +89,4 @@ One login can manage several client accounts. Each workspace stays a separate ac
 2. The client opens the link (or **Invitations for you** on the same page), chooses what the agency may do — full access, day-to-day work or view only — and accepts.
 3. The agency switches into the client's workspace from the top bar. Inside it they work like a team member with that access; billing and the team stay the client's.
 
-Every switch is in both audit trails. The client can change the access level or remove it at any time, which ends the agency's sessions there. If the client requires two-step verification or uses an IP allow-list, those rules apply to the agency too.
+Every switch is in both audit trails. The client can change the access level or remove it at any time, which ends the agency's sessions there. Removing the agency or giving it less access also revokes the API keys it created in the workspace. If the client requires two-step verification or uses an IP allow-list, those rules apply to the agency too.

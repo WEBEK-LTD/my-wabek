@@ -508,6 +508,7 @@ function ResellerContent() {
                         <TD>
                           <StatusPill status={c.status}>{statusLabel(c.status)}</StatusPill>
                           {c.status === 'sending' && <span className="ms-2 text-xs text-muted tabular">{t('campaignProgress', { done: (c.sent_count || 0) + (c.failed_count || 0), total: c.target_count })}</span>}
+                          {c.status === 'failed' && c.error === 'account_suspended' && <p className="mt-1 text-xs text-muted">{t('campaignSuspended')}</p>}
                         </TD>
                       </TR>
                     ))}

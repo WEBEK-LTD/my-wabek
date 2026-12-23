@@ -2,6 +2,7 @@
 // dashboard bell (translated code), mobile push to that person's installs,
 // and — for task reminders — the "task_reminder" email. Never throws.
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { renderEmail, normalizeEmailLang } from '@/lib/email-templates'
@@ -74,7 +75,7 @@ export async function sendTaskReminder(t: ReminderTask): Promise<{ bell: boolean
     await sendMobilePush(t.user_id, 'task_reminder', { title: clip(t.title, 120), detail }, { task_id: t.id, ...(t.contact_id ? { contact_id: t.contact_id } : {}) }, { onlyUserId: to })
     out.push = true
 
-    if (person?.email && person.is_active !== false) {
+    if (person?.email && person.is_active !== false && !(await isAccountSuspended(t.user_id))) {
       const lang = normalizeEmailLang(person.language)
       const tz = (person.timezone as string) || (owner?.timezone as string) || 'UTC'
       let due = ''

@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { authRateLimitAsync } from '@/lib/middleware'
-import { magicLoginKey } from '@/lib/auth'
+import { ACCOUNT_SUSPENDED_ERROR, magicLoginKey } from '@/lib/auth'
 import { completeSignIn, requireSecondFactor, setSecondFactorTicket } from '@/lib/auth-flows'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -30,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const { data: user } = await db.from('users').select('*').eq('id', user_id).maybeSingle()
     if (!user) return res.status(401).json({ error: 'Invalid or expired link' })
-    if (user.is_active === false) return res.status(403).json({ error: 'Account suspended' })
+    if (user.is_active === false) return res.status(403).json(ACCOUNT_SUSPENDED_ERROR)
 
     // Same two-step verification as a password sign-in.
     // The link can't be used again, so this browser gets a short-lived

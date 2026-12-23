@@ -39,6 +39,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const r = await sendOnChannel({ ownerId: ctx.ownerId, actorId: ctx.actorId, conversationId, text: typeof b.text === 'string' ? b.text : '', media, attachments })
   if (r.ok) return res.status(200).json({ success: true, id: r.id, status: r.status, mode: r.mode || null })
-  const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : r.code === 'outside_window' || r.code === 'opted_out' || r.code === 'account_disabled' ? 403 : 400
+  const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : r.code === 'outside_window' || r.code === 'opted_out' || r.code === 'account_disabled' || r.code === 'account_suspended' ? 403 : 400
   return res.status(status).json({ success: false, error: r.code, code: r.code, detail: r.error || null, id: r.id || null, ...(r.code === 'outside_window' ? { outside_window: true } : {}) })
 }

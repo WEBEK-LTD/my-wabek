@@ -1,6 +1,7 @@
 // Warranties & maintenance contracts (roadmap #80) — server side:
 // input validation, contact upsert for QR registrations and the reminder sweep.
 import { supabaseAdmin } from '../supabase'
+import { isAccountSuspended } from '../account-state'
 import { isMissingDbObject } from '../db-compat'
 import { checkPlanLimit, getUserPlan } from '../middleware'
 import { phoneVariants } from '../wa-smart-send'
@@ -243,13 +244,14 @@ export async function runWarrantyReminders(now: Date, opts: { batch?: number; de
   const ownerCtx = async (ownerId: string): Promise<OwnerCtx> => {
     const hit = owners.get(ownerId)
     if (hit) return hit
-    const [plan, { data: u }, { data: st }] = await Promise.all([
+    const [suspended, plan, { data: u }, { data: st }] = await Promise.all([
+      isAccountSuspended(ownerId),
       getUserPlan(ownerId),
       db.from('users').select('language, timezone').eq('id', ownerId).maybeSingle(),
       db.from('helpdesk_settings').select('warranty_reminder_text, maintenance_reminder_text').eq('user_id', ownerId).maybeSingle(),
     ])
     const ctx: OwnerCtx = {
-      allowed: planAllows(plan, 'allow_warranties'),
+      allowed: !suspended && planAllows(plan, 'allow_warranties'),
       lang: langOf((u as { language?: string } | null)?.language),
       today: todayIn((u as { timezone?: string } | null)?.timezone, now),
       warrantyText: (st as { warranty_reminder_text?: string | null } | null)?.warranty_reminder_text || null,

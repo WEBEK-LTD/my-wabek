@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin, bumpTokenVersion } from '@/lib/auth'
+import { stopSuspendedAccount } from '@/lib/account-state'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { pick } from '@/lib/security'
 import { cancelStripeSubscription, upsertSubscriptionRow, LIVE_SUB_STATUSES } from '@/lib/stripe'
@@ -151,6 +152,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const roleChanged = 'role' in update && update.role !== current.role
     const suspended = update.is_active === false && current.is_active !== false
     if (roleChanged || suspended) await bumpTokenVersion(id)
+    if (suspended) await stopSuspendedAccount(id)
 
     try {
       if (subscriptionAction === 'assign' && newPlanId) {
@@ -185,6 +187,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (id === admin.userId) return res.status(400).json({ error: 'You cannot suspend your own account' })
     await db.from('users').update({ is_active: false }).eq('id', id)
     await bumpTokenVersion(id)
+    await stopSuspendedAccount(id)
     await logAction({ userId: admin.userId, action: 'admin_suspend_user', resource: 'user', resourceId: id, ipAddress: getClientIp(req) })
     return res.status(200).json({ success: true })
   }

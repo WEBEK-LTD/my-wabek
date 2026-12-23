@@ -55,13 +55,15 @@ export async function registerPush(): Promise<'granted' | 'denied' | 'unavailabl
   }
 }
 
+/** No more notifications on this phone. Needs no session: the app also signs itself out after its session has ended. */
 export async function unregisterPush(): Promise<void> {
   const token = await getItem(KEYS.pushToken)
   if (!token) return
   try {
-    await api('/api/mobile/push-token', { method: 'DELETE', body: { token } })
-  } finally {
+    await api('/api/mobile/push-token', { method: 'DELETE', body: { token }, auth: false })
     await removeItem(KEYS.pushToken)
+  } catch {
+    /* no network: the stored token is tried again while signed out (AuthProvider) */
   }
 }
 

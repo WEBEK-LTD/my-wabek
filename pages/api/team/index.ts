@@ -74,10 +74,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[team GET] numbers error:', (permsErr || ownedErr)?.message)
       return res.status(500).json({ error: 'Could not load the team' })
     }
+    // API keys that stop while their creator is suspended (named in the suspend dialog, which only the owner has).
+    const keyCount: Record<string, number> = {}
+    if (isOwner && memberIds.length > 0) {
+      const { data: keys } = await db.from('api_keys').select('created_by')
+        .eq('user_id', user.userId).eq('is_active', true).in('created_by', memberIds)
+      for (const k of keys || []) keyCount[k.created_by] = (keyCount[k.created_by] || 0) + 1
+    }
+
     const enriched = members.map(m => {
       const ids: string[] = m.user_id ? (perms || []).filter(p => p.member_user_id === m.user_id).map(p => p.instance_id) : m.pending_instances
       const allowed_instances = ids.filter(id => (owned || []).some(i => i.id === id))
-      return { ...m, allowed_instances, numbers_limited: m.numbers_limited || allowed_instances.length > 0 }
+      return { ...m, allowed_instances, numbers_limited: m.numbers_limited || allowed_instances.length > 0, ...(isOwner ? { api_keys: keyCount[m.user_id] || 0 } : {}) }
     })
     // The connected numbers, and offline ones somebody is limited to.
     const instances = (owned || []).filter(i => ['connected', 'active'].includes(i.status) || enriched.some(m => m.allowed_instances.includes(i.id)))

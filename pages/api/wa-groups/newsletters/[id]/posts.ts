@@ -1,4 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
+import { ACCOUNT_SUSPENDED_ERROR } from '@/lib/auth'
+import { isAccountSuspended } from '@/lib/account-state'
 import { chDbError, requireChannels } from '@/lib/channels/plan'
 import { canPostToChannel, cleanSendInput } from '@/lib/wa-groups/core'
 import { groupErrorCode } from '@/lib/message-logs/reasons'
@@ -25,6 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await recordChannelPostFailure(ctx.db, { userId: ctx.ownerId, newsletterId: ch.id as string, input: draft, createdBy: ctx.actorId, error: code })
       return res.status(status).json({ error, code })
     }
+    if (await isAccountSuspended(ctx.ownerId)) return refuse(403, ACCOUNT_SUSPENDED_ERROR.code, ACCOUNT_SUSPENDED_ERROR.error)
     if (!canPostToChannel(ch.role as string | null)) return refuse(409, 'not_channel_admin', 'This number is not an admin of the channel')
     if (inst.status !== 'connected') return refuse(409, 'not_connected', 'This number is not connected')
     const input = cleanSendInput(body)

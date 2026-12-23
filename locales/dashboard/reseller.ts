@@ -245,6 +245,7 @@ export default defineMessages({
     disconnectPartial: 'Disconnected here, but Stripe did not confirm the revocation. Remove the WABEK app from your Stripe dashboard (Settings → Connected accounts).',
     th_failed: 'Failed',
     campaignProgress: '{done} of {total}',
+    campaignSuspended: 'Your account was suspended',
     payoutScheduleHint: 'Payouts are sent by the platform team when you request them.',
   },
   ar: {
@@ -490,6 +491,7 @@ export default defineMessages({
     disconnectPartial: 'تم الفصل هنا، لكن Stripe لم يؤكد إلغاء الصلاحية. أزل تطبيق WABEK من لوحة Stripe (الإعدادات ← الحسابات المرتبطة).',
     th_failed: 'الفاشلة',
     campaignProgress: '{done} من {total}',
+    campaignSuspended: 'كان حسابك موقوفًا',
     payoutScheduleHint: 'يرسل فريق المنصة المدفوعات عند طلبك لها.',
   },
   fr: {
@@ -735,6 +737,7 @@ export default defineMessages({
     disconnectPartial: 'Déconnecté ici, mais Stripe n’a pas confirmé la révocation. Retirez l’application WABEK depuis votre tableau de bord Stripe (Paramètres → Comptes connectés).',
     th_failed: 'Échecs',
     campaignProgress: '{done} sur {total}',
+    campaignSuspended: 'Votre compte était suspendu',
     payoutScheduleHint: 'Les versements sont envoyés par l’équipe de la plateforme quand vous les demandez.',
   },
   tr: {
@@ -980,6 +983,7 @@ export default defineMessages({
     disconnectPartial: 'Burada bağlantı kesildi ancak Stripe iptali onaylamadı. WABEK uygulamasını Stripe panelinizden kaldırın (Ayarlar → Bağlı hesaplar).',
     th_failed: 'Başarısız',
     campaignProgress: '{done} / {total}',
+    campaignSuspended: 'Hesabınız askıya alınmıştı',
     payoutScheduleHint: 'Ödemeler, talep ettiğinizde platform ekibi tarafından gönderilir.',
   },
 })

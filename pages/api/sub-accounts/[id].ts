@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireOwnerOrRole, bumpTokenVersion } from '@/lib/auth'
+import { stopSuspendedAccount } from '@/lib/account-state'
 import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanLimit, forgetSubAccountLink, ownerSubAccountCaps, parseSubAccountLimits, SubAccountLimits } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
@@ -71,7 +72,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         console.error('[sub-accounts PUT] user update failed:', uErr.message)
         return res.status(500).json({ error: 'Could not update sub-account', code: 'server_error' })
       }
-      if (!is_active) await bumpTokenVersion(sub.user_id)
+      if (!is_active) {
+        await bumpTokenVersion(sub.user_id)
+        await stopSuspendedAccount(sub.user_id)
+      }
     }
     if (sub.user_id) forgetSubAccountLink(sub.user_id)
 
@@ -91,6 +95,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error && !isMissingDbObject(error)) console.error('[sub-accounts DELETE] row update failed:', error.message)
     if (sub.user_id) {
       await bumpTokenVersion(sub.user_id)
+      await stopSuspendedAccount(sub.user_id)
       forgetSubAccountLink(sub.user_id)
     }
     return res.status(200).json({ success: true })

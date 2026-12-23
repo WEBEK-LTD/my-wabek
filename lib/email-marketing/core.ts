@@ -86,7 +86,7 @@ export function batchSize(remaining: number, perRun: number): number {
 
 // ── One email outside a campaign (CRM journeys) ─────────────────────────────
 
-export type SingleSendBlock = 'plan_feature' | 'not_configured' | 'invalid_email' | 'empty' | 'suppressed' | 'limit'
+export type SingleSendBlock = 'account_suspended' | 'plan_feature' | 'not_configured' | 'invalid_email' | 'empty' | 'suppressed' | 'limit'
 
 /**
  * Why one marketing email outside a campaign may not go out (null = send).

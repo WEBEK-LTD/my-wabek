@@ -8,6 +8,7 @@
  *   opt-in : START, اشتراك
  */
 import { supabaseAdmin } from './supabase'
+import { isAccountSuspended } from './account-state'
 import { smartSend, smartSendWAWeb, resolveProvider, phoneVariants } from './wa-smart-send'
 import { emitWebhookEvent } from './outgoing-webhooks'
 
@@ -97,11 +98,14 @@ export async function handleOptKeyword(p: {
     if (!changed) return kind
 
     // Confirmation — the one message sent to a contact who just opted out
-    // (bypasses the opt-out guard for this reply only).
+    // (bypasses the opt-out guard for this reply only). A suspended account
+    // sends none: the choice itself is stored above.
     const text = CONFIRM[kind][isArabic(String(p.text)) ? 'ar' : 'en']
     const inst = p.instance
     try {
-      if (resolveProvider(inst) === 'wa_web') {
+      if (await isAccountSuspended(p.userId)) {
+        console.log(`[opt-out] not confirmed, account suspended user=${p.userId}`)
+      } else if (resolveProvider(inst) === 'wa_web') {
         await smartSendWAWeb({ userId: p.userId, instanceId: inst.id, to: p.from, text, contactId: p.contactId, source: 'notification', bypassLimits: true })
       } else {
         await smartSend({

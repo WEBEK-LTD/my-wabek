@@ -74,7 +74,7 @@ Only the account owner can delete the account (team members can't).
 
 Confirm with your password (accounts that sign in with Google, Facebook or GitHub only don't need one) and type `DELETE`. What happens next:
 
-1. The account is suspended immediately and you are signed out everywhere; the app's push notifications stop.
+1. The account is suspended immediately: you and your team are signed out everywhere, the app's push notifications stop, and nothing more is sent from the account (campaigns, automations, API).
 2. Our team then cancels any website card (Stripe) billing and deletes your data — numbers, contacts, chats and campaigns — normally within 30 days. Records we must keep by law (such as invoices) are kept for the legally required period. See the [Privacy Policy](/legal/privacy).
 3. An App Store or Google Play subscription is **not** cancelled by deleting the account: cancel it yourself in your iPhone's subscription settings or in Google Play.
 

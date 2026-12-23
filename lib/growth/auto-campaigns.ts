@@ -6,6 +6,7 @@
 // gets one birthday message per year, one reminder per renewal date and
 // offset, one win-back per inactivity streak.
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { digits } from './core/loyalty-core'
 import { daysUntil, isBirthdayToday, parseMonthDay, partsInZone } from './core/schedule'
 import { firstName, renderTemplate } from './core/text'
@@ -133,7 +134,7 @@ export async function runDueAutoCampaigns(now = new Date()): Promise<{ campaigns
       if (last.year === local.year && last.month === local.month && last.day === local.day) continue
     }
     const plan = await getGrowthPlan(c.user_id).catch(() => null)
-    if (!plan?.features.allow_auto_campaigns) continue
+    if (!plan?.features.allow_auto_campaigns || await isAccountSuspended(c.user_id)) continue
     const r = await runCampaign({ id: c.id, user_id: c.user_id, kind: c.kind as AutoKind, config: c.config }, { now, timeZone: tz, allowCoupon: plan.features.allow_loyalty })
     campaigns++
     sent += r.sent

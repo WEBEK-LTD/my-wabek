@@ -1,16 +1,16 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
+import { getClientIp, hitRateLimit } from '@/lib/middleware'
 import { isDevicePushToken, PUSH_LOCALES } from '@/lib/mobile-push'
 import { isMissingDbObject } from '@/lib/db-compat'
 
 // Mobile app push token.
 //   POST   {token, provider: apns|fcm, platform, locale, prefs?}  → register / refresh (after sign-in, on app start)
 //   PUT    {token, locale?, prefs?}           → language or notification switches changed
-//   DELETE {token}                            → sign-out
+//   DELETE {token}                            → sign-out; needs no session, because the app also calls it when
+//                                               its session has just ended (only the phone knows its own token)
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const user = await requireAuth(req, res)
-  if (!user) return
   const db = supabaseAdmin()
   const body = (req.body || {}) as Record<string, unknown>
   const token = body.token
@@ -19,6 +19,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const valid = req.method === 'POST'
     ? isDevicePushToken(token, provider)
     : typeof token === 'string' && (isDevicePushToken(token, 'apns') || isDevicePushToken(token, 'fcm'))
+
+  if (req.method === 'DELETE' && valid) {
+    if (!(await hitRateLimit(`push-unregister:${getClientIp(req)}`, 60, 15 * 60))) return res.status(429).json({ error: 'Too many requests. Please try again later.' })
+    const { error } = await db.from('mobile_push_tokens').delete().eq('token', token)
+    if (error && !isMissingDbObject(error)) {
+      console.error('[mobile/push-token] delete failed:', error.message)
+      return res.status(500).json({ error: 'Could not remove the push token' })
+    }
+    return res.status(200).json({ success: true })
+  }
+
+  const user = await requireAuth(req, res)
+  if (!user) return
   if (!valid) return res.status(400).json({ error: 'Invalid push token' })
 
   // en / ar from the current app; fr / tr accepted for newer builds (lib/mobile-push.ts has all four).
@@ -45,6 +58,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         last_seen_at: new Date().toISOString(),
       }, { onConflict: 'token' })
       if (error) throw error
+      // The session it belongs to (lib/push-tokens.ts); on its own, as the column only exists from migration 400.
+      const { error: linkErr } = await db.from('mobile_push_tokens').update({ session_id: user.sid || null }).eq('token', token)
+      if (linkErr && !isMissingDbObject(linkErr)) throw linkErr
       return res.status(200).json({ success: true })
     }
 
@@ -55,11 +71,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (body.locale !== undefined) update.locale = locale
       const { error } = await db.from('mobile_push_tokens').update(update).eq('token', token).eq('user_id', user.userId)
       if (error) throw error
-      return res.status(200).json({ success: true })
-    }
-
-    if (req.method === 'DELETE') {
-      await db.from('mobile_push_tokens').delete().eq('token', token).eq('user_id', user.userId)
       return res.status(200).json({ success: true })
     }
   } catch (e) {

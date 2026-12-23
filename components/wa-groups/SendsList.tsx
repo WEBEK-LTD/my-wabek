@@ -41,6 +41,7 @@ export function SendsList({ instanceId, canEdit, onNew }: { instanceId: string; 
                   {s.media_url && <span className="inline-flex items-center gap-1 text-xs text-muted"><PaperClipIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('media')}</span>}
                 </div>
                 <p className="mt-1.5 line-clamp-2 whitespace-pre-line text-sm text-body" dir="auto">{s.text || '—'}</p>
+                {s.status === 'failed' && s.error === 'account_suspended' && <p className="mt-1 text-xs text-danger">{t('stopped_suspended')}</p>}
                 {paused ? <p className="mt-1 text-xs text-warning">{t('paused_cap')}</p>
                   : live ? <p className="mt-1 text-xs text-muted">{t('next_at', { when: fmtRelative(s.next_at) })}</p> : null}
               </div>

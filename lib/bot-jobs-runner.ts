@@ -3,6 +3,7 @@
 // Server-side only.
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { isAccountSuspended } from './account-state'
 import { createPlanCheck } from './bot-guard'
 import { resumeAutomationFlow } from './automation-engine'
 import { resumeChatbotSession } from './chatbot-engine'
@@ -29,6 +30,7 @@ async function runJob(job: JobRow, deadline: number): Promise<string> {
   const payload = (job.payload && typeof job.payload === 'object' ? job.payload : {}) as Record<string, unknown>
   const planCheck = createPlanCheck()
   if (Date.now() - Date.parse(job.run_at) > MAX_LATENESS_MS) return 'skipped:too_late'
+  if (await isAccountSuspended(job.user_id)) return 'skipped:account_suspended'
 
   if (job.kind === 'automation_resume') {
     if (!job.instance_id) return 'skipped:no_instance'

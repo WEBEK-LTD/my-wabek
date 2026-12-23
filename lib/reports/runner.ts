@@ -4,6 +4,7 @@
 // period (report_subscriptions.last_period_key); channels are logged in
 // report_deliveries.
 import { supabaseAdmin } from '@/lib/supabase'
+import { isAccountSuspended } from '@/lib/account-state'
 import { renderEmail } from '@/lib/email-templates'
 import { appBaseUrl } from '@/lib/email'
 import { teamAudience } from '@/lib/team-recipients'
@@ -41,6 +42,7 @@ export async function runReportJobs(now = new Date()): Promise<{ checked: number
       const due = subs.map(s => ({ s, d: dueNow(s, now, tz) })).filter(x => x.d.due)
       out.checked += subs.length
       if (!due.length) continue
+      const suspended = await isAccountSuspended(ownerId)
       const access = await reportsAccess(ownerId)
       const settings = await getSettings(db, ownerId)
       const memberIds = due.map(x => x.s.member_id).filter(id => id !== ownerId)
@@ -54,7 +56,7 @@ export async function runReportJobs(now = new Date()): Promise<{ checked: number
         const person = personOf.get(s.member_id)
         const isOwner = s.member_id === ownerId
         const allowed = s.kind === 'weekly' ? access.weekly && (isOwner || !!audience?.allowed.has(s.member_id)) : access.brief && (isOwner || !!activeAny?.active.has(s.member_id))
-        if (!person || person.is_active === false || !allowed) {
+        if (!person || person.is_active === false || suspended || !allowed) {
           await db.from('report_subscriptions').update({ last_period_key: d.periodKey, last_error: 'not_allowed', updated_at: new Date().toISOString() }).eq('id', s.id)
           out.skipped++
           continue

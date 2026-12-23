@@ -23,7 +23,7 @@ import { loadRates, monthSpent, ownerTz, forgetBudget } from './costs'
 
 type Db = ReturnType<typeof supabaseAdmin>
 export interface GateContact { id: string; phone: string | null; name: string | null; variables: Record<string, string> | null }
-export type StopReason = 'warmup_cap' | 'budget_cap' | 'ab_wait' | 'deferred'
+export type StopReason = 'warmup_cap' | 'budget_cap' | 'ab_wait' | 'deferred' | 'account_suspended'
 export type GateDecision =
   | { kind: 'send'; variant?: Variant }
   | { kind: 'defer'; notBefore: Date; reason: 'quiet_hours' | 'weekend' | 'ramadan' | 'best_time' }
