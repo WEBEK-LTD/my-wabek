@@ -329,7 +329,7 @@ export default function ReceiptsPage() {
                           <span className="tabular text-xl font-bold text-ink">{r.amount !== null ? money(r.amount, r.currency) : '—'}</span>
                           <span className="truncate text-xs text-muted">{r.provider || ''}</span>
                         </div>
-                        <p className="truncate text-sm text-body">{c?.name || r.sender_name || (r.phone ? <span dir="ltr">+{r.phone}</span> : t('unknown_customer'))}</p>
+                        <p className="truncate text-sm text-body">{c?.name || r.sender_name ? <bdi>{c?.name || r.sender_name}</bdi> : (r.phone ? <span dir="ltr">+{r.phone}</span> : t('unknown_customer'))}</p>
                         <p className="text-xs text-muted">{o ? t('matched_to', { number: o.order_number || o.id.slice(0, 8) }) : t('no_match')}</p>
                         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
                           <ConfidenceBar value={r.match_confidence ?? r.extraction_confidence} />

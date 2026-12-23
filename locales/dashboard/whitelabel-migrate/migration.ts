@@ -61,7 +61,7 @@ export default defineMessages({
   },
   ar: {
     page_title: 'خدمة نقل البيانات',
-    eyebrow: 'CRM',
+    eyebrow: 'إدارة العملاء',
     title: 'ننقل بياناتك بدلًا عنك',
     description: 'أخبرنا أين يوجد عملاؤك اليوم. يخطط فريق WABEK لعملية النقل ويستورد كل شيء ويراجعه معك.',
     load_error: 'تعذّر تحميل مشاريع النقل.',

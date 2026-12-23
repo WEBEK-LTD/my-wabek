@@ -10,7 +10,7 @@ export default defineMessages({
     formula: 'How it’s calculated',
     m_auto_replies: 'Time saved by auto-replies',
     v_hours: '{n} h',
-    d_auto_replies: '{n} replies by the chatbot and the AI assistant',
+    d_auto_replies: 'Replies by the chatbot and the AI assistant: {n}',
     f_auto_replies: '{replies} automated replies ({chatbot} chatbot + {ai} AI) × {minutes} min average handling time ÷ 60 = {hours} hours.',
     m_cod: 'Fake COD orders avoided',
     d_cod: '{cancelled} cancelled + {no_answer} never confirmed',

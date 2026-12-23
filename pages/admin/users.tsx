@@ -125,7 +125,7 @@ export default function AdminUsersPage() {
       cell: u => <Badge tone={u.role === 'admin' ? 'violet' : 'neutral'} icon={u.role === 'admin' ? ShieldCheckIcon : undefined}>{u.role === 'admin' ? t('admin') : t('user2')}</Badge>,
     },
     { key: 'status', header: t('status'), cell: u => <StatusPill status={u.is_active !== false ? 'active' : 'blocked'}>{u.is_active !== false ? t('active') : t('suspended')}</StatusPill> },
-    { key: 'joined', header: t('joined'), hideBelow: 'lg', cell: u => <span className="tabular text-xs text-muted">{fmtDate(u.created_at)}</span> },
+    { key: 'joined', header: t('joined'), hideBelow: 'lg', cell: u => <span className="tabular whitespace-nowrap text-xs text-muted">{fmtDate(u.created_at)}</span> },
     {
       key: 'actions', header: <span className="sr-only">{t('actions')}</span>, align: 'end',
       cell: u => (

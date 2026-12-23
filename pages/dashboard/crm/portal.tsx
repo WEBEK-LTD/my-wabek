@@ -230,7 +230,7 @@ function ActivityTab() {
   })
   if (q.isLoading) return <div className="grid gap-6 lg:grid-cols-2"><Card><Skeleton lines={6} /></Card><Card><Skeleton lines={6} /></Card></div>
   if (q.isError || !q.data) return <Card><LoadError onRetry={() => q.refetch()} /></Card>
-  const who = (c: { name: string | null; phone: string } | null) => c?.name || (c?.phone ? `+${c.phone.replace(/^\+/, '')}` : t('unknown_customer'))
+  const who = (c: { name: string | null; phone: string } | null) => (c?.name || c?.phone ? `\u2068${c.name || `+${c.phone.replace(/^\+/, '')}`}\u2069` : t('unknown_customer'))
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <Card padding="none">

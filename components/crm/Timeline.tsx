@@ -139,7 +139,7 @@ export function Timeline({ contactId, people, me, canEdit, isManager, hasDeals }
         ) : null
         break
       case 'merge':
-        title = t('ev_merge', { name: e.merged?.name || (e.merged?.phone ? `+${e.merged.phone}` : '—') })
+        title = t('ev_merge', { name: `\u2068${e.merged?.name || (e.merged?.phone ? `+${e.merged.phone}` : '—')}\u2069` })
         body = e.merged?.by ? <p className="mt-0.5 text-xs text-muted">{t('history_by', { name: e.merged.by })}</p> : null
         break
       case 'deal':

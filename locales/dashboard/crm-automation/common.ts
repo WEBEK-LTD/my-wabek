@@ -35,7 +35,7 @@ export default defineMessages({
     prio_low: 'Low', prio_normal: 'Normal', prio_high: 'High', prio_urgent: 'Urgent',
   },
   ar: {
-    eyebrow: 'CRM · الأتمتة',
+    eyebrow: 'إدارة العملاء · الأتمتة',
     save: 'حفظ', saving: 'جارٍ الحفظ…', saved: 'تم الحفظ', cancel: 'إلغاء', delete: 'حذف', edit: 'تعديل', close: 'إغلاق', add: 'إضافة', remove: 'إزالة',
     retry: 'إعادة المحاولة', loading: 'جارٍ التحميل…', load_more: 'عرض المزيد', none: 'لا شيء', any: 'أي', all: 'الكل', on: 'مفعّل', off: 'متوقف',
     upgrade: 'ترقية', view_only: 'يمكنك عرض هذه الصفحة فقط. اطلب من مالك الحساب صلاحية التعديل.',

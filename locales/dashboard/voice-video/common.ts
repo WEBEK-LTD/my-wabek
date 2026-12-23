@@ -67,7 +67,7 @@ export default defineMessages({
     service_off: 'Not available on this server yet. Calls use webhook mode; overlay videos cannot be rendered.',
   },
   ar: {
-    eyebrow: 'CRM · الصوت والفيديو',
+    eyebrow: 'إدارة العملاء · الصوت والفيديو',
     cancel: 'إلغاء', save: 'حفظ', saved: 'تم الحفظ', save_failed: 'تعذّر الحفظ', close: 'إغلاق', remove: 'إزالة', retry: 'إعادة المحاولة',
     edit: 'تعديل', delete: 'حذف', copy: 'نسخ', copied: 'تم النسخ', loading: 'جارٍ التحميل…', load_more: 'تحميل المزيد', none: '—', unlimited: 'غير محدود',
     locked_title: 'غير متاح في باقتك', locked_desc: 'هذه الميزة ضمن باقة الأعمال. قم بالترقية لاستخدامها.', locked_action: 'عرض الباقات',
