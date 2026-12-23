@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import path from 'node:path'
 import { journeySteps, isOpenNow, localDayTime, toRecordValues, toForm, displayValue, squeeze, maxOf, pctOf, paceTone } from '../../mobile/src/lib/sales/logic'
 
 test('journey graph → ordered steps with branch labels', () => {
@@ -81,10 +82,10 @@ test('chart helpers', () => {
 
 test('every hub card has a plan feature; all but the personal brief have a team permission', () => {
   // Read as text: the hub file imports the app's '@/' modules, which only resolve inside mobile/.
-  const hub = fs.readFileSync(new URL('../../mobile/src/lib/areas/sales.ts', import.meta.url), 'utf8')
+  const hub = fs.readFileSync(path.join(process.cwd(), 'mobile/src/lib/areas/sales.ts'), 'utf8')
   const cards = hub.split(/\n\s*(?=\{ key: 's_|\{\n\s*key: 's_)/).filter(c => /key: 's_/.test(c))
   assert.ok(cards.length >= 10)
-  const en = fs.readFileSync(new URL('../../mobile/src/i18n/en.ts', import.meta.url), 'utf8')
+  const en = fs.readFileSync(path.join(process.cwd(), 'mobile/src/i18n/en.ts'), 'utf8')
   for (const c of cards) {
     const key = /key: '(s_\w+)'/.exec(c)![1]
     assert.match(c, /feature: /, `${key} has no feature`)
@@ -94,7 +95,7 @@ test('every hub card has a plan feature; all but the personal brief have a team 
 })
 
 test('track dictionary: same keys in English and Arabic, no Arabic in English', () => {
-  const src = fs.readFileSync(new URL('../../mobile/src/i18n/sales.ts', import.meta.url), 'utf8')
+  const src = fs.readFileSync(path.join(process.cwd(), 'mobile/src/i18n/sales.ts'), 'utf8')
   const [enPart, arPart] = src.split('const ar:')
   const keys = (s: string) => [...s.matchAll(/^ {2}([a-z0-9_]+): '/gm)].map(m => m[1])
   const enKeys = keys(enPart), arKeys = keys(arPart.split('export type')[0])

@@ -24,6 +24,7 @@ import { inboundContact } from '@/lib/wa-inbound/contact'
 import { arrival, editMessage, isAnswerable, isNotice, lateColumns, markUnreadFrom } from '@/lib/wa-inbound/message'
 import { answerOpenQuestion } from '@/lib/wa-inbound/open-questions'
 import { endWatchOf } from '@/lib/crm-automation/noreply'
+import { logId, maskPhone } from '@/lib/governance/privacy-logic'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -107,7 +108,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     .limit(1)
   if (seenErr) throw seenErr
   if (seen?.length) {
-    console.log(`[WEBHOOK] duplicate delivery wa_message_id=${msg.messageId} — skipped`)
+    console.log(`[WEBHOOK] duplicate delivery wa_message_id=${logId(msg.messageId)} — skipped`)
     return
   }
 
@@ -160,9 +161,9 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
         }
       }
     } catch (mediaErr) {
-      console.error(`[WEBHOOK] media fetch/upload failed (non-fatal) wa_message_id=${msg.messageId}:`, mediaErr instanceof Error ? mediaErr.message : mediaErr)
+      console.error(`[WEBHOOK] media fetch/upload failed (non-fatal) wa_message_id=${logId(msg.messageId)}:`, mediaErr instanceof Error ? mediaErr.message : mediaErr)
     }
-    if (!mediaUrl) console.error(`[WEBHOOK] saved without its file: wa_message_id=${msg.messageId}`)
+    if (!mediaUrl) console.error(`[WEBHOOK] saved without its file: wa_message_id=${logId(msg.messageId)}`)
   }
 
   const { sentAt, tooLate } = arrival(msg.timestamp)
@@ -182,7 +183,7 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   })
   if (inserted.duplicate) {
     // A concurrent delivery of the same message won the insert
-    console.log(`[WEBHOOK] duplicate insert wa_message_id=${msg.messageId} — skipped`)
+    console.log(`[WEBHOOK] duplicate insert wa_message_id=${logId(msg.messageId)} — skipped`)
     return
   }
   if (inserted.error) throw new Error(`message save failed: ${inserted.error}`)
@@ -264,7 +265,7 @@ async function handleStatus(status: WebhookStatus, instances: Map<string, Resolv
   // never touch another tenant's message rows.
   const resolved = await findInstance(instances, status.phoneNumberId)
   if (!resolved || !status.messageId) {
-    console.log(`[webhook status] no instance for phone_number_id=${status.phoneNumberId} msgId=${status.messageId}`)
+    console.log(`[webhook status] no instance for phone_number_id=${status.phoneNumberId} msgId=${logId(status.messageId)}`)
     return
   }
   const instance = resolved.inst
@@ -277,7 +278,7 @@ async function handleStatus(status: WebhookStatus, instances: Map<string, Resolv
     .limit(1)
   const msgRow = msgRows?.[0]
 
-  console.log(`[webhook status] phone=${recipientPhone} msgId=${status.messageId} status=${status.status} campaign_id=${msgRow?.campaign_id || 'none'} found=${!!msgRow} error_code=${errorCode || 'none'}`)
+  console.log(`[webhook status] phone=${maskPhone(recipientPhone)} msgId=${logId(status.messageId)} status=${status.status} campaign_id=${msgRow?.campaign_id || 'none'} found=${!!msgRow} error_code=${errorCode || 'none'}`)
   if (!msgRow) return
 
   // Forward-only, compare-and-set on the current status: a late 'delivered'

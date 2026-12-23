@@ -38,6 +38,9 @@ export function maskPhone(phone: string | null | undefined): string {
   return `+${d.slice(0, Math.min(3, d.length - 4))}•••••${d.slice(-2)}`
 }
 
+/** A message id for log lines: WhatsApp's ids hold the phone number in encoded form, the end alone still finds the message. */
+export const logId = (id: unknown): string => { const s = String(id ?? 'none'); return s.length > 12 ? `…${s.slice(-12)}` : s }
+
 /** A name as people type it: no matter the case, accents, vowel marks, emoji or spaces. */
 const nameKey = (v: unknown): string =>
   String(v ?? '').normalize('NFKD').toLowerCase().replace(/[\p{M}\p{Cf}]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()

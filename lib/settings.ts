@@ -8,7 +8,8 @@ const CACHE_TTL = 60 * 1000 // 1 minute
 // never writable through the generic admin settings endpoint.
 // platform_key: — encrypted platform keys, managed only by /admin/platform-keys
 // (lib/platform-keys.ts).
-const RESERVED_PREFIXES = ['magic_login_', 'wix_link_', 'meta_oauth_', 'platform_key:']
+// wix_sent_/wix_booking_start_/job_ — notes of the jobs themselves, thousands of rows.
+const RESERVED_PREFIXES = ['magic_login_', 'wix_link_', 'meta_oauth_', 'platform_key:', 'wix_sent_', 'wix_booking_start_', 'job_ok_', 'job_told_']
 const RESERVED_KEYS = new Set(['gsc_oauth'])
 
 export function isReservedSettingKey(key: string): boolean {

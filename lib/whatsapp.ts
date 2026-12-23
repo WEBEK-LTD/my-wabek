@@ -2,6 +2,7 @@ import axios, { type AxiosRequestTransformer } from 'axios'
 import { createHmac } from 'crypto'
 import { safeEqual } from './security'
 import { wellFormedJson } from './well-formed'
+import { maskPhone } from '@/lib/governance/privacy-logic'
 
 // ── Graph API version: ONE place for the whole app ──────────────────────────
 // Every Graph call (messages, media, templates, OAuth, catalog) uses this.
@@ -66,7 +67,7 @@ export async function sendTextMessage({
 }: SendTextMessageParams): Promise<WAMessage> {
   const client = waAxios(accessToken)
   const url = `/${phoneNumberId}/messages`
-  console.log(`[whatsapp] sendTextMessage phone_number_id=${phoneNumberId} to=${formatPhone(to)}`)
+  console.log(`[whatsapp] sendTextMessage phone_number_id=${phoneNumberId} to=${maskPhone(to)}`)
   try {
     const { data } = await client.post(url, {
       messaging_product: 'whatsapp',

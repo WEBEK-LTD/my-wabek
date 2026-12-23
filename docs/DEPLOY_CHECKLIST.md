@@ -152,6 +152,28 @@ NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co SUPABASE_SERVICE_ROLE_KEY
 
 بعد التشغيل: تحقق من الـ NOTICEs (تكرارات custom_domain / subscriptions / inbound / Wix).
 
+### ٣.١ مقارنة قاعدة البيانات الحية بالـ migrations (قبل كل إصدار)
+
+```bash
+DATABASE_URL_A='<القاعدة الحية، قراءة فقط تكفي>' DATABASE_URL_B='<قاعدة فارغة طُبّقت عليها كل الـ migrations>' \
+  node scripts/schema-compare.mjs
+```
+
+يقرأ تعريفات الجداول والأعمدة والفهارس والدوال فقط، دون أي بيانات، ويطبع كل فرق. `CREATE TABLE IF NOT EXISTS` لا يضيف
+أعمدة إلى جدول موجود، فقد تنجح الـ migration وتظل القاعدة ناقصة؛ هذا الفحص يكشف ذلك قبل أن يصل الكود الجديد إليها.
+
+### ٣.٢ الاختبارات
+
+`npm run test:all` يشغّل كل الاختبارات في `tests/` و`lib/commerce/__tests__`.
+
+### ٣.٣ نقل الصور والملفات القديمة خارج جدول الرسائل (مرة واحدة، بعد نسخة احتياطية)
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/move-inline-media.mjs
+```
+
+يعدّ ويفحص فقط. أضف `--go` للنقل الفعلي؛ يكتب قائمة يمكن الرجوع بها عبر `--undo`، ويمكن إيقافه وتشغيله من جديد.
+
 ---
 
 ## ٤. ملاحظات Rollback

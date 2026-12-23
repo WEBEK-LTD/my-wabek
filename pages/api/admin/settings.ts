@@ -25,6 +25,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data } = await db.from('system_settings').select('key, value')
       .not('key', 'like', 'magic_login_%')
       .not('key', 'like', 'meta_oauth_%')
+      // One row per message to a Wix shopper: they would fill the 1,000 rows of an answer and hide settings.
+      .not('key', 'like', 'wix_sent_%')
+      .not('key', 'like', 'wix_booking_start_%')
       .order('key')
     const settings: Record<string, unknown> = {}
     for (const row of data || []) {

@@ -6,6 +6,7 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, resolveProvider, getTemplateName } from '@/lib/wa-smart-send'
 import { v4 as uuidv4 } from 'uuid'
+import { maskPhone } from '@/lib/governance/privacy-logic'
 
 interface NotifyParams {
   userId: string
@@ -192,11 +193,11 @@ export async function sendNotification(p: NotifyParams): Promise<{ success: bool
   const templateName = await getTemplateName(p.templateKey).catch(() => tmpl.name) || tmpl.name
 
   // Never log params: they can contain OTP codes and reset links.
-  console.log(`[notify] ${p.templateKey} → template=${templateName} phone=${cleanPhone} params=${Object.keys(p.params).join(',')}`)
+  console.log(`[notify] ${p.templateKey} → template=${templateName} phone=${maskPhone(cleanPhone)} params=${Object.keys(p.params).join(',')}`)
 
   const provider = resolveProvider(inst)
   const bypassLimits = p.bypassLimits === true || SYSTEM_TEMPLATE_KEYS.has(p.templateKey)
-  console.log(`[notify] instance_id=${inst.id} instance_type=${inst.instance_type} provider=${provider.toUpperCase()} phone=${cleanPhone} template=${templateName}`)
+  console.log(`[notify] instance_id=${inst.id} instance_type=${inst.instance_type} provider=${provider.toUpperCase()} phone=${maskPhone(cleanPhone)} template=${templateName}`)
 
   if (provider === 'wa_web') {
     const r = await smartSendWAWeb({

@@ -26,6 +26,7 @@ import { getMessageTemplates } from '@/lib/whatsapp'
 import {
   buildTemplateComponents, campaignMediaUrl, campaignTemplateExtraFields, cleanTemplateParam, mediaFileName, templateExtras,
 } from '@/lib/campaign-templates'
+import { maskPhone } from '@/lib/governance/privacy-logic'
 
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/
 const TEMPLATE_LANG = /^[a-z]{2,3}(_[A-Za-z]{2,4})?$/
@@ -190,7 +191,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       : Object.entries(parsed.params.values).map(([k, v]) => ({ type: 'text', parameter_name: k, text: v }))
     const preview = (body ? renderTemplateBody(body, parsed.params) : '') || `[${parsed.name}]`
 
-    console.log(`[live_chat] template send to=${cleanPhone} template=${parsed.name} lang=${parsed.language} instance=${instance.id}`)
+    console.log(`[live_chat] template send to=${maskPhone(cleanPhone)} template=${parsed.name} lang=${parsed.language} instance=${instance.id}`)
     const r = await smartSend({
       userId: user.userId,
       instanceId: instance.id,
@@ -227,7 +228,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (media_url) {
     if (typeof media_url !== 'string') return res.status(400).json({ error: 'media_url must be a string' })
     const type = MEDIA_TYPES.has(media_type) ? media_type : 'document'
-    console.log(`[live_chat] media send to=${cleanPhone} type=${type} provider=${provider.toUpperCase()} instance=${instance.id}`)
+    console.log(`[live_chat] media send to=${maskPhone(cleanPhone)} type=${type} provider=${provider.toUpperCase()} instance=${instance.id}`)
 
     const r = await smartSendMedia({
       userId: user.userId,
@@ -253,7 +254,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   // ── End media send path ──
 
-  console.log(`[live_chat] send to=${cleanPhone} provider=${provider.toUpperCase()} instance=${instance.id}`)
+  console.log(`[live_chat] send to=${maskPhone(cleanPhone)} provider=${provider.toUpperCase()} instance=${instance.id}`)
 
   // WA Web — always send text directly, no window restriction
   if (provider === 'wa_web') {
@@ -274,7 +275,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Cloud API — check the 24h window for THIS number on THIS instance
   const inWindow = await isInWindow(user.userId, cleanPhone, instance.id)
 
-  console.log(`[live_chat] inWindow=${inWindow} phone=${cleanPhone}`)
+  console.log(`[live_chat] inWindow=${inWindow} phone=${maskPhone(cleanPhone)}`)
 
   if (inWindow) {
     // Inside window — send text directly

@@ -105,7 +105,7 @@ export default function ReportsPage() {
                         )}
                       </Card>
                     </div>
-                    <p className="text-xs text-muted">{fmtDate(`${data?.from}T12:00:00`)} — {fmtDate(`${data?.to}T12:00:00`)}</p>
+                    {data && <p className="text-xs text-muted">{fmtDate(`${data.from}T12:00:00`)} — {fmtDate(`${data.to}T12:00:00`)}</p>}
                   </>
                 )}
               </>
