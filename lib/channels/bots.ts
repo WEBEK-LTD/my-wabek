@@ -37,7 +37,7 @@ export async function sendBotTextOnChannel(p: {
   source: 'chatbot' | 'ai_assistant' | 'notification'; extraMeta?: Record<string, unknown>
 }): Promise<BotSendResult> {
   const { sendOnChannel } = await import('./server')
-  const parts = splitForChannel(p.text, CHANNEL_LIMITS[p.target.channel].maxText, p.target.channel === 'email' ? 1 : 3)
+  const parts = splitForChannel(p.text, CHANNEL_LIMITS[p.target.channel].maxText, p.target.channel === 'email' ? 1 : 3, p.target.channel)
   if (!parts.length) return { ok: false, messageId: null, error: 'empty' }
   let first: string | null = null
   for (let i = 0; i < parts.length; i++) {
@@ -75,7 +75,7 @@ export async function runChannelBots(p: {
   msg: InboundMessage
   messageRowId: string
   conversationId: string
-  /** Stored text ('' for a file without caption). */
+  /** Stored text (a placeholder like "[image]" for a file without caption: nothing a bot answers). */
   content: string
   mediaType: string | null
   mediaUrl: string | null
@@ -124,7 +124,7 @@ export async function runChannelBots(p: {
     const instance = channelInstance(ownerId, target)
     const { createPlanCheck } = await import('@/lib/bot-guard')
     const planCheck = createPlanCheck()
-    const message = p.content || `[${p.mediaType || msg.type}]`
+    const message = p.content
     const contactName = contact.name || undefined
 
     // 3. Chatbot flows.

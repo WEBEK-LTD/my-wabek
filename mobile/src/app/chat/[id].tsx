@@ -238,9 +238,12 @@ export default function Chat() {
     if (temp) thread.add(temp)
     setSending(true)
     try {
-      await api('/api/channels/send', { method: 'POST', body: { conversation_id: conv.id, text: payload.text, ...(payload.media_url ? { media_url: payload.media_url, media_type: payload.media_type, media_mime_type: payload.media_mime_type, media_filename: payload.media_filename } : {}) } })
+      const r = await api<{ text_error?: { code: string } }>('/api/channels/send', { method: 'POST', body: { conversation_id: conv.id, text: payload.text, ...(payload.media_url ? { media_url: payload.media_url, media_type: payload.media_type, media_mime_type: payload.media_mime_type, media_filename: payload.media_filename } : {}) } })
       await (temp ? thread.sent(temp.id) : load())
-      return true
+      if (!r.text_error) return true
+      // The file went out, its text did not: the text stays in the box.
+      toast(ti('ib_err_text_apart', { reason: channelErr(r.text_error.code) }), 'error')
+      return false
     } catch (e) {
       if (temp) thread.patch(temp.id, { local: 'failed', status: 'failed' })
       toast(channelErr(e), 'error')
@@ -278,8 +281,7 @@ export default function Chat() {
       toast(t('uploading'))
       const up = await uploadFile(file)
       const mt = up.mimeType.startsWith('image/') ? 'image' : up.mimeType.startsWith('video/') ? 'video' : up.mimeType.startsWith('audio/') ? 'audio' : 'document'
-      await send({ media_url: up.url, media_type: mt, media_mime_type: up.mimeType, media_filename: up.filename, text: text.trim() || undefined })
-      setText('')
+      if (await send({ media_url: up.url, media_type: mt, media_mime_type: up.mimeType, media_filename: up.filename, text: text.trim() || undefined })) setText('')
     } catch (e) {
       toast(errText(e), 'error')
     }
@@ -517,7 +519,8 @@ function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribin
   const out = m.direction === 'outbound'
   const ml = mediaLabel(m.type)
   const isImage = m.type === 'image' && !!m.media_url
-  const text = messageText(m.media_url ? m : { content: m.content }, t)
+  // Without its file (still on the way, or it could not be loaded) the bubble says what it was.
+  const text = messageText(m, t) || (ml && !m.media_url && !extraFiles(m).length ? t(ml) : '')
   const body = (
     <>
       {isImage ? (

@@ -280,15 +280,22 @@ test('Messenger: three photos in one message are three files in the thread', asy
   assert.equal((m.meta as any).attachments[0].url, m.media_url)
 })
 
-test('a file that cannot be loaded, or not in time, is named on the message and the others are kept', async t => {
-  Object.assign(tables, { channel_accounts: [account({ id: 'm1', channel: 'messenger', provider: 'meta', external_id: 'PAGE1' })], channel_identities: [] })
+test('a file that cannot be loaded is named on the message; one that is late follows', async t => {
+  Object.assign(tables, { channel_accounts: [account({ id: 'm1', channel: 'messenger', provider: 'meta', external_id: 'PAGE1' })], channel_identities: [], channel_file_jobs: [] })
   withFiles(t, (url, signal) => /gone/.test(url) ? Promise.resolve(new Response('no', { status: 404 }))
     : /slow/.test(url) ? new Promise((_, no) => signal?.addEventListener('abort', () => no(new Error('aborted')))) : picture())
   const { handleChannelInbound } = await import('../../lib/channels/server')
   const { parseMetaWebhook } = await import('../../lib/channels/core')
   const msg = parseMetaWebhook({ object: 'page', entry: [{ id: 'PAGE1', messaging: [{ sender: { id: 'P1' }, recipient: { id: 'PAGE1' }, message: { mid: 'mid2', attachments: ['gone', 'ok', 'slow'].map(n => ({ type: n === 'ok' ? 'image' : 'video', payload: { url: `https://93.184.216.34/${n}` } })) } }] }] }).messages[0]
   assert.equal(await handleChannelInbound(tables.channel_accounts[0] as any, msg, { deadline: Date.now() + 1000 }), 'stored')
-  assert.deepEqual([tables.messages[0].type, files().length, (tables.messages[0].meta as any).attachments_skipped.length], ['image', 1, 2])
+  const meta = () => tables.messages[0].meta as any
+  assert.deepEqual([tables.messages[0].type, files().length, meta().attachments_skipped.length, meta().files_pending], ['image', 1, 1, 1])
+  assert.deepEqual(tables.channel_file_jobs.map(j => (j.files as any[]).map(f => f.url)), [['https://93.184.216.34/slow']])
+  // The next run gets it: the message then has both, and nothing is on its way any more.
+  withFiles(t, picture)
+  const { runFileJobs } = await import('../../lib/channels/files')
+  assert.deepEqual(await runFileJobs(20_000), { jobs: 1, stored: 1, skipped: 0, later: 0 })
+  assert.deepEqual([files().length, meta().files_pending, tables.channel_file_jobs.length], [2, undefined, 0])
 })
 
 test('Twilio: every picture of an MMS is kept', async t => {
@@ -306,4 +313,27 @@ test('Twilio: every picture of an MMS is kept', async t => {
   const res = Object.assign(reply(), { setHeader() {} })
   await handler({ method: 'POST', url, query: { token: SMS_TOKEN }, body, headers: { 'x-twilio-signature': twilioSignature('tok', `${appBaseUrl()}${url}`, body) } } as any, res as any)
   assert.deepEqual([res.statusCode, tables.messages.length, tables.messages[0]?.content, files().length], [200, 1, 'these three', 3])
+})
+
+test('receipts of one customer do not touch the messages of another, and "delivered" never takes back "read"', async () => {
+  const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+  const out = (id: string, contact_id: string, minutes: number, status = 'sent') => ({ id, user_id: 'u1', channel_account_id: 'm1', contact_id, direction: 'outbound', status, wa_message_id: `ch:m1:${id}`, created_at: at(minutes) })
+  Object.assign(tables, {
+    channel_accounts: [account({ id: 'm1', channel: 'instagram', provider: 'meta', external_id: 'IG1' })],
+    channel_identities: [{ id: 'i1', channel_account_id: 'm1', external_id: 'P1', contact_id: 'c1' }],
+  })
+  const { applyMetaReceipt } = await import('../../lib/channels/server')
+  const { storedMessageId } = await import('../../lib/channels/core')
+  tables.messages = [out('a', 'c1', 30), out('b', 'c1', 20), out('c', 'c1', 10), out('d', 'c2', 25)].map(m => ({ ...m, wa_message_id: storedMessageId('m1', m.id) }))
+  const states = () => tables.messages.map(m => m.status)
+  await applyMetaReceipt(tables.channel_accounts[0] as any, { customerId: 'P1', kind: 'read', mids: ['b'], watermark: null })
+  assert.deepEqual(states(), ['read', 'read', 'sent', 'sent'])
+  await applyMetaReceipt(tables.channel_accounts[0] as any, { customerId: 'P1', kind: 'delivery', mids: ['b', 'c'], watermark: null })
+  assert.deepEqual(states(), ['read', 'read', 'delivered', 'sent'])
+})
+
+test('a message that could not be stored is asked for again, but not for ever', async () => {
+  const { askAgain } = await import('../../lib/channels/server')
+  const now = Date.now()
+  assert.deepEqual([askAgain('failed', { timestamp: now }), askAgain('failed', { timestamp: now - 20 * 60_000 }), askAgain('duplicate', { timestamp: now }), askAgain('blocked', { timestamp: now })], [true, false, false, false])
 })

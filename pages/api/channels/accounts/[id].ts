@@ -5,10 +5,12 @@ import { isEmail } from '@/lib/channels/email-transport'
 import type { ChannelAccount } from '@/lib/channels/server'
 
 // One connected account.
-//   PUT    { name?, status?: 'active'|'disabled', inbound_provider?, inbound_signing_key?, from_name?, sending? }
+//   PUT    { name?, status?: 'active'|'disabled',
+//            bot_token? | account_sid?, auth_token?, messaging_service_sid? | base_url?, api_key? |
+//            inbound_provider?, inbound_signing_key?, remove_signing_key?, from_name?, sending? }   (an empty secret = unchanged)
 //   POST   { action: 'test', to? }  → { ok, detail? }  (email: sends a test message to `to`)
 //   DELETE → removes the account (Telegram webhook / Meta page subscription are released).
-//          Its conversations and messages stay in the inbox history.
+//          Its conversations stay in the inbox, and can be answered again when the same account is connected again.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await requireChannels(req, res, { area: 'channels', feature: 'allow_omnichannel', write: req.method !== 'GET' })
   if (!ctx) return
@@ -26,7 +28,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const to = typeof req.body.to === 'string' ? req.body.to.trim() : undefined
       if (acc.channel === 'email' && !isEmail(to)) return res.status(400).json({ error: 'to_required', code: 'to_required' })
       const r = await testAccount(acc, to)
-      await ctx.db.from('channel_accounts').update(r.ok ? { status: acc.status === 'disabled' ? 'disabled' : 'active', last_error: null } : { status: 'error', last_error: r.detail || 'test failed' }).eq('id', acc.id)
+      // A paused account stays paused, whatever the test says.
+      if (acc.status !== 'disabled') await ctx.db.from('channel_accounts').update(r.ok ? { status: 'active', last_error: null } : { status: 'error', last_error: r.detail || 'test failed' }).eq('id', acc.id).neq('status', 'disabled')
       return res.status(200).json(r)
     }
     if (req.method === 'DELETE') { await deleteAccount(acc); return res.status(200).json({ ok: true }) }

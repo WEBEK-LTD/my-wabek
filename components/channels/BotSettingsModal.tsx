@@ -31,21 +31,25 @@ export function BotSettingsModal({ account, canEdit, onClose }: { account: { id:
   }, [account, data])
 
   const set = (patch: Partial<ChannelBotSettings>) => setForm(f => (f ? { ...f, ...patch } : f))
-  const needsNumber = !!form && (form.ai_reply || form.ai_agent)
+  const needsNumber = !!form && ((form.ai_reply && data?.plan.ai !== false) || (form.ai_agent && data?.plan.ai_agent !== false))
   const number = data?.numbers.find(n => n.id === form?.config_instance_id) || null
 
   const save = async () => {
     if (!account || !form) return
+    // An option the plan does not include is off, whatever was saved before.
+    const settings = { ...form }
+    for (const k of Object.keys(PLAN_OF) as ChannelBotKey[]) if (data && !data.plan[PLAN_OF[k]]) settings[k] = false
     if (needsNumber && !form.config_instance_id) { toast.error(t('err_number_required')); return }
     setSaving(true)
     try {
-      await axios.put('/api/channels/bot-settings', { account_id: account.id, settings: form })
+      await axios.put('/api/channels/bot-settings', { account_id: account.id, settings })
       toast.success(t('saved'))
       qc.invalidateQueries('channel-bot-settings')
       onClose()
     } catch (e) {
       const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-      toast.error(code === 'number_required' ? t('err_number_required') : t('err_generic'))
+      toast.error(code === 'number_required' ? t('err_number_required') : code === 'invalid_number' ? t('err_invalid_number') : t('err_generic'))
+      if (code === 'invalid_number') void refetch()
     } finally { setSaving(false) }
   }
 

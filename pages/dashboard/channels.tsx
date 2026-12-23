@@ -5,7 +5,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   ArrowTopRightOnSquareIcon, CheckIcon, ClipboardDocumentIcon, ExclamationTriangleIcon, InformationCircleIcon,
-  PauseIcon, PlayIcon, SignalIcon, TrashIcon, PlusIcon, CpuChipIcon,
+  PauseIcon, PlayIcon, SignalIcon, TrashIcon, PlusIcon, CpuChipIcon, PencilSquareIcon, ArrowPathIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
@@ -40,6 +40,7 @@ export default function ChannelsPage() {
   const qc = useQueryClient()
   const { data, isLoading, error, refetch } = useQuery<Data>('channel-accounts', () => axios.get('/api/channels/accounts').then(r => r.data), { retry: false })
   const [connect, setConnect] = useState<'telegram' | 'sms' | 'email' | null>(null)
+  const [editing, setEditing] = useState<Account | null>(null)
   const [metaKey, setMetaKey] = useState<string | null>(null)
   const [removing, setRemoving] = useState<Account | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -68,6 +69,7 @@ export default function ChannelsPage() {
     setBusy(a.id)
     try { await fn(); if (done) toast.success(done); refresh() } catch (e) { toast.error(channelError(e, t)) } finally { setBusy(null) }
   }
+  const metaLogin = () => window.location.assign('/api/channels/meta/connect')
   const runTest = (a: Account, to?: string) => act(a, async () => {
     const { data: r } = await axios.post(`/api/channels/accounts/${a.id}`, { action: 'test', ...(to ? { to } : {}) })
     if (r.ok) toast.success(t('test_ok')); else toast.error(t('test_failed', { detail: r.detail || '—' }))
@@ -100,6 +102,8 @@ export default function ChannelsPage() {
                 {ADDABLE.map(ch => {
                   const meta = ch === 'meta'
                   const unavailable = meta && data && !data.platform.meta
+                  // A full plan still lets a connected Page be connected again (a new login).
+                  const noPlace = full && !(meta && accounts.some(a => a.provider === 'meta'))
                   return (
                     <Card key={ch} padding="none" className="flex flex-col">
                       <div className="flex flex-1 flex-col gap-3 p-5">
@@ -117,10 +121,10 @@ export default function ChannelsPage() {
                       </div>
                       <div className="border-t border-line-soft px-5 py-3">
                         {isLoading ? <Skeleton className="h-9 w-full rounded-xl" /> : (
-                          <Tooltip content={full ? t('limit_reached') : ''} disabled={!full}>
+                          <Tooltip content={noPlace ? t('limit_reached') : ''} disabled={!noPlace}>
                             <Button fullWidth size="sm" variant={meta ? 'primary' : 'secondary'} icon={PlusIcon}
-                              disabled={!canEdit || full || !!unavailable}
-                              onClick={() => { if (meta) window.location.assign('/api/channels/meta/connect'); else setConnect(ch as 'telegram') }}>
+                              disabled={!canEdit || noPlace || !!unavailable}
+                              onClick={() => { if (meta) metaLogin(); else setConnect(ch as 'telegram') }}>
                               {meta ? t('connect_meta') : t('connect')}
                             </Button>
                           </Tooltip>
@@ -169,6 +173,8 @@ export default function ChannelsPage() {
                             <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                               <Button size="xs" variant="secondary" icon={CpuChipIcon} onClick={() => setBots(a)}>{tb('open')}</Button>
                               {canEdit && <>
+                              {a.provider !== 'meta' ? <Button size="xs" variant="secondary" icon={PencilSquareIcon} onClick={() => setEditing(a)}>{t('edit')}</Button>
+                                : data?.platform.meta && <Button size="xs" variant={a.status === 'error' ? 'primary' : 'secondary'} icon={ArrowPathIcon} onClick={metaLogin}>{t('reconnect')}</Button>}
                               <Button size="xs" variant="secondary" icon={SignalIcon} loading={busy === a.id} onClick={() => (a.channel === 'email' ? setTestEmail(a) : runTest(a))}>{t('test')}</Button>
                               {a.status === 'disabled' ? (
                                 <Button size="xs" variant="secondary" icon={PlayIcon} onClick={() => act(a, () => axios.put(`/api/channels/accounts/${a.id}`, { status: 'active' }), t('resumed'))}>{t('resume')}</Button>
@@ -205,9 +211,14 @@ export default function ChannelsPage() {
       </div>
 
       <ConnectModal channel={connect} onClose={() => setConnect(null)} onSaved={() => { setConnect(null); toast.success(t('saved')); refresh() }} />
+      <ConnectModal channel={null} account={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast.success(t('changes_saved')); refresh() }} />
       <MetaPickModal pendingKey={metaKey} onClose={() => setMetaKey(null)} onSaved={failed => {
         setMetaKey(null); refresh()
-        if (failed.length) toast.error(t('meta_partial', { list: failed.join(', ') })); else toast.success(t('saved'))
+        if (!failed.length) { toast.success(t('saved')); return }
+        for (const [reason, key] of [['plan_limit', 'meta_failed_plan'], ['connected_elsewhere', 'meta_failed_elsewhere'], [null, 'meta_partial']] as const) {
+          const list = Array.from(new Set(failed.filter(x => x.reason === reason).map(x => x.name))).join(', ')
+          if (list) toast.error(t(key, { list }))
+        }
       }} />
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} destructive loading={!!removing && busy === removing.id}
         title={removing ? t('remove_title', { name: removing.name }) : ''} description={t('remove_desc')} confirmLabel={t('remove')} cancelLabel={t('cancel')}

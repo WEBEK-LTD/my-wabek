@@ -10,8 +10,10 @@ import { apiOutOfScope, apiRecordAccess, recipientOutOfScope } from '@/lib/gover
 // POST /api/v1/channels/messages — send on a non-WhatsApp channel. Permission: send.
 //   { conversation_id, text }                       reply in an existing channel conversation
 //   { channel_account_id, contact_id, text }        SMS / email: start or continue the contact's thread
-//   optional media: { media_url (https), media_type: image|video|audio|document }
+//   optional media: { media_url (https), media_type: image|video|audio|document }; email: subject (new thread)
+// A file with text may go as two messages (docs: api/channels): file_id, text_error.
 // The same rules as the inbox apply (Meta 24 h / 7-day window, text limits, SMS opt-out).
+export const config = { maxDuration: 26 }
 const UUID = /^[0-9a-f-]{36}$/i
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -56,8 +58,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (!/^https:\/\/\S+$/i.test(url) || !['image', 'video', 'audio', 'document'].includes(String(b.media_type))) return res.status(400).json({ error: 'Invalid media', code: 'invalid_media' })
     media = { url, type: b.media_type as 'image' }
   }
-  const r = await sendOnChannel({ ownerId: g.auth.userId, actorId: g.auth.actualUserId || g.auth.userId, conversationId, text: typeof b.text === 'string' ? b.text : '', media, extraMeta: { source: 'api', sent_by: null, ...(g.auth.keyId ? { api_key_id: g.auth.keyId } : {}) } })
-  if (r.ok) return res.status(200).json({ success: true, id: r.id, conversation_id: conversationId })
+  const r = await sendOnChannel({ ownerId: g.auth.userId, actorId: g.auth.actualUserId || g.auth.userId, conversationId, text: typeof b.text === 'string' ? b.text : '', subject: typeof b.subject === 'string' ? b.subject : null, media, extraMeta: { source: 'api', sent_by: null, ...(g.auth.keyId ? { api_key_id: g.auth.keyId } : {}) } })
+  if (r.ok) return res.status(200).json({ success: true, id: r.id, conversation_id: conversationId, ...(r.file_id ? { file_id: r.file_id } : {}), ...(r.text_error ? { text_error: { code: r.text_error.code, detail: r.text_error.error || null } } : {}) })
   // A provider error is already a failed messages row (sendOnChannel): not logged twice.
   if (r.code === 'provider_error') logCtx.record = false
   const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : ['outside_window', 'opted_out', 'account_disabled', 'account_suspended'].includes(r.code) ? 403 : 400

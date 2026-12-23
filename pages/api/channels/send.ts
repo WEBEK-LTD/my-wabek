@@ -7,10 +7,13 @@ import { outOfScope } from '@/lib/governance/scope'
 // POST /api/channels/send — inbox reply on an Instagram / Messenger / Telegram /
 // SMS / email conversation.
 // { conversation_id, text?, media_url?, media_type?: image|video|audio|document, media_mime_type?, media_filename?,
-//   attachments?: [{ url, type, mime_type?, filename? }] (email only, up to 5 files in total; sent as real attachments) }
-// → { success, id, mode? }  ·  errors carry `code`: outside_window (Meta: more than
+//   attachments?: [{ url, type, mime_type?, filename? }] (email only, up to 5 files in total; sent as real attachments),
+//   subject? (email: subject of a thread the customer has not written in) }
+// → { success, id, mode?, file_id?, text_error? }: a file with text may go as two messages (lib/channels/rules
+// textApart); `text_error` { code, detail, id } = the file was sent, its text was not  ·  errors carry `code`: outside_window (Meta: more than
 // 7 days since the customer's last message), too_long, no_attachments, opted_out,
-// no_identity, account_disabled, attachment_failed (a file could not be read), provider_error.
+// no_identity, account_disabled, attachment_failed (a file could not be read), file_too_large, provider_error.
+export const config = { maxDuration: 26 }
 const MEDIA = new Set(['image', 'video', 'audio', 'document'])
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -39,8 +42,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       attachments.push({ url, type: raw.type as 'document', mime: typeof raw.mime_type === 'string' ? raw.mime_type : null, filename: typeof raw.filename === 'string' ? raw.filename.slice(0, 200) : null })
     }
   }
-  const r = await sendOnChannel({ ownerId: ctx.ownerId, actorId: ctx.actorId, conversationId, text: typeof b.text === 'string' ? b.text : '', media, attachments })
-  if (r.ok) return res.status(200).json({ success: true, id: r.id, status: r.status, mode: r.mode || null })
+  const r = await sendOnChannel({ ownerId: ctx.ownerId, actorId: ctx.actorId, conversationId, text: typeof b.text === 'string' ? b.text : '', media, attachments, subject: typeof b.subject === 'string' ? b.subject : null })
+  if (r.ok) return res.status(200).json({ success: true, id: r.id, status: r.status, mode: r.mode || null, ...(r.file_id ? { file_id: r.file_id } : {}), ...(r.text_error ? { text_error: { code: r.text_error.code, detail: r.text_error.error || null, id: r.text_error.id || null } } : {}) })
   const status = r.code === 'not_found' ? 404 : r.code === 'provider_error' ? 502 : r.code === 'not_migrated' ? 503 : r.code === 'outside_window' || r.code === 'opted_out' || r.code === 'account_disabled' || r.code === 'account_suspended' ? 403 : 400
   return res.status(status).json({ success: false, error: r.code, code: r.code, detail: r.error || null, id: r.id || null, ...(r.code === 'outside_window' ? { outside_window: true } : {}) })
 }

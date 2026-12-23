@@ -38,6 +38,8 @@ export interface ComposerProps {
   // Attachments
   attachment: Attachment | null
   onAttachmentCaption: (v: string) => void
+  /** Line under the caption (the channel sends it as a message of its own). */
+  captionNote?: string | null
   fileInputRef: React.RefObject<HTMLInputElement>
   onPickAttachment: (e: React.ChangeEvent<HTMLInputElement>) => void
   onCancelAttachment: () => void
@@ -248,6 +250,7 @@ export function Composer(p: ComposerProps) {
                   className="mt-1.5 h-9 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink outline-none focus:border-brand-teal focus:shadow-ring"
                 />
               )}
+              {p.captionNote && <p className="mt-1 text-[11.5px] text-muted">{p.captionNote}</p>}
             </div>
             <Button size="icon-sm" variant="ghost" icon={XMarkIcon} aria-label={t('remove_attachment')} onClick={p.onCancelAttachment} />
           </div>

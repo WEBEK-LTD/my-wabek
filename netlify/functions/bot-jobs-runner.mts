@@ -13,6 +13,7 @@ function cronSecret(): string | null {
 // Runs every minute:
 //  - scheduled bot steps (automation / chatbot "delay" nodes, AI replies that
 //    did not fit in the webhook's time budget) — /api/automation/run-jobs;
+//  - files of channel messages that did not arrive with their webhook — /api/channels/files;
 //  - every 30 minutes, a cheap health check of Cloud API numbers (expired /
 //    revoked access tokens) — /api/whatsapp/instances/health-check.
 // Auth: `x-cron-secret` header only (never a query string).
@@ -37,6 +38,7 @@ export default async () => {
   // Side by side: a scheduled function ends after 30 s and the bot jobs alone may take 22.
   await Promise.all([
     run('Bot jobs', '/api/automation/run-jobs'),
+    run('Channel files', '/api/channels/files'),
     ...(new Date().getUTCMinutes() % 30 === 7 ? [run('Cloud number health check', '/api/whatsapp/instances/health-check')] : []),
   ])
 }

@@ -76,7 +76,7 @@ export function ChannelCounter({ state }: { state: ComposerState }) {
   if (w?.mode === 'standard') parts.push({ text: w.msLeft >= 3600000 ? ti('ib_win_open', { h: hoursLeft(w.msLeft) }) : ti('ib_win_open_m', { m: minutesLeft(w.msLeft) }), color: C.success })
   if (state.smsParts > 1) parts.push({ text: ti('ib_sms_parts', { n: state.smsParts }), color: C.muted })
   if (state.over > 0) parts.push({ text: ti('ib_chars_over', { n: state.over }), color: C.danger })
-  else if (state.nearLimit && state.length > 0) parts.push({ text: ti('ib_chars_left', { n: state.maxText - state.length }), color: C.warning })
+  else if (state.nearLimit && state.length > 0) parts.push({ text: ti('ib_chars_left', { n: state.left }), color: C.warning })
   if (!parts.length) return null
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 18, paddingBottom: 4 }}>
@@ -90,10 +90,12 @@ export function useChannelErrorText() {
   const ti = useInboxT()
   const errText = useErrorText()
   return (e: unknown) => {
-    const code = e instanceof ApiError ? e.code || (typeof e.data.error === 'string' ? e.data.error : '') : ''
+    // A code alone: the text of a file that went out without it (`text_error`).
+    const code = typeof e === 'string' ? e : e instanceof ApiError ? e.code || (typeof e.data.error === 'string' ? e.data.error : '') : ''
     const map: Record<string, InboxKey> = {
       outside_window: 'ib_err_outside_window', too_long: 'ib_err_too_long', no_attachments: 'ib_err_no_attachments',
       opted_out: 'ib_err_opted_out', account_disabled: 'ib_err_account_disabled', provider_error: 'ib_err_provider', no_identity: 'ib_err_no_identity',
+      attachment_failed: 'ib_err_attachment', file_too_large: 'ib_err_file_large',
     }
     return map[code] ? ti(map[code]) : errText(e)
   }

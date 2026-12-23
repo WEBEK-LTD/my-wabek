@@ -17,7 +17,7 @@ import { logSendFailure } from '@/lib/message-logs/record'
 import { metaErrorCode, waWebErrorCode } from '@/lib/message-logs/reasons'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
 import { checkPlanLimit } from '@/lib/middleware'
-import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { emitWebhookEvent, NO_AWAIT_WEBHOOK_SOURCES } from '@/lib/outgoing-webhooks'
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
 import { templateForKind } from '@/lib/wa-message-templates'
 import type { KindMessage } from '@/lib/wa-message-kinds'
@@ -81,11 +81,6 @@ export async function sendTemplateWithFallback(p: {
   }
   throw lastErr
 }
-
-// Bot replies run inside the inbound webhook's short time budget: their
-// message_sent deliveries are not awaited either (a failed one is queued for
-// retry by emitWebhookEvent like any other).
-const NO_AWAIT_WEBHOOK_SOURCES = new Set(['campaign', 'automation', 'chatbot', 'ai_assistant'])
 
 /**
  * Fire the `message_sent` outgoing webhook (never throws). Campaign batches

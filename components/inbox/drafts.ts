@@ -7,6 +7,8 @@ export interface Attachment { file: File; previewUrl: string | null; type: strin
 export interface Draft {
   text: string
   mode: 'reply' | 'note'
+  /** Email the customer has not answered yet. */
+  subject: string
   attachment: Attachment | null
   /** Number the agent picked because the conversation's own one cannot send. */
   fromId: string | null
@@ -23,7 +25,7 @@ export interface Draft {
 }
 
 export const EMPTY_DRAFT: Draft = {
-  text: '', mode: 'reply', attachment: null, fromId: null, sending: false, uploading: null, progress: 0,
+  text: '', mode: 'reply', subject: '', attachment: null, fromId: null, sending: false, uploading: null, progress: 0,
   savingNote: false, suggestion: null, suggesting: false, refused: null,
 }
 
@@ -59,7 +61,7 @@ export function createDrafts(changed: () => void, store: DraftStore) {
     try {
       const v = JSON.parse(store.read(key) || 'null')
       // The mode comes back with the text: a note must never return as a reply to the customer.
-      return v && typeof v.text === 'string' ? { text: v.text, mode: v.mode === 'note' ? 'note' : 'reply' } : {}
+      return v && typeof v.text === 'string' ? { text: v.text, mode: v.mode === 'note' ? 'note' : 'reply', subject: typeof v.subject === 'string' ? v.subject : '' } : {}
     } catch { return {} }
   }
   const get = (key: string): Draft => {
@@ -71,7 +73,7 @@ export function createDrafts(changed: () => void, store: DraftStore) {
   }
   const put = (k: string, d: Draft) => {
     drafts.set(k, d)
-    store.write(k, d.text.trim() ? JSON.stringify({ text: d.text, mode: d.mode }) : null)
+    store.write(k, d.text.trim() || d.subject.trim() ? JSON.stringify({ text: d.text, mode: d.mode, ...(d.subject ? { subject: d.subject } : {}) }) : null)
     changed()
   }
 

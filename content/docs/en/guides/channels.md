@@ -23,7 +23,10 @@ Rules from Meta that WABEK applies for you:
 - You can reply for **24 hours** after the customer's last message.
 - Between 24 hours and **7 days**, your reply is sent with the **human agent** tag. The inbox shows how long is left.
 - After 7 days, no reply is possible until the customer writes again.
-- Text is limited to 1,000 characters on Instagram and 2,000 on Messenger.
+- Text is limited to 2,000 characters on Messenger and 1,000 **bytes** on Instagram: about 1,000 English or 500 Arabic letters. The composer counts for you.
+- A photo or file has no caption on these two channels: its text is sent as a separate message right after it.
+
+When an account shows **Needs attention** (for example after a password change on Facebook), click **Reconnect**, log in again and keep the marked Pages selected.
 
 ## Telegram
 
@@ -31,6 +34,8 @@ Rules from Meta that WABEK applies for you:
 2. In **CRM → Channels → Telegram**, paste the token and click **Connect**. WABEK registers the webhook itself.
 
 Customers start the chat with your bot (for example from `t.me/yourbot`). If they share their contact card, the chat is linked to the contact that has that phone number.
+
+Files can be up to **20 MB** in both directions. A text of more than 1,024 characters under a file is sent as a separate message.
 
 ## SMS (Twilio or Infobip)
 
@@ -49,9 +54,26 @@ SMS is text only (up to 1,600 characters; the composer counts the SMS parts). Co
 Connect your support mailbox:
 
 - **Receiving:** your email provider posts each incoming email to the webhook URL shown in WABEK — Mailgun (*Routes → forward()*; add the webhook signing key so WABEK checks every post), SendGrid (*Inbound Parse*) or Postmark (*Inbound webhook*).
+- **Files:** up to 10 MB in replies. Incoming emails can carry about 4 MB of files in total; larger ones are refused and your provider tells the sender or keeps the email.
 - **Sending:** replies go out from the same address through your own SMTP server, SendGrid, Mailgun or Amazon SES. They stay in the customer's email thread (same subject, `In-Reply-To` / `References`).
 
+A new email to a customer who has not written yet asks for a **subject**. After that the thread keeps its subject.
+
 Quoted text of earlier emails is removed from incoming replies.
+
+## Bots and AI
+
+Click **Bots & AI** on a channel account to choose what works on it: chatbot flows, AI auto-reply, the AI sales agent, CRM automation (assignment, sequences, journeys that wait for a reply) and AI insights. Everything is off until you turn it on.
+
+- Only flows set to **All numbers** run on channels. Their buttons are sent as numbered options.
+- The AI options use the configuration of the WhatsApp number you choose.
+- On Instagram and Messenger, bots only reply within 24 hours of the customer's last message.
+
+## Change or reconnect an account
+
+- **Edit** changes the name, tokens, keys and sending settings. A secret left empty stays as it is. The bot, number or address itself cannot be changed: connect the new one as a new channel.
+- After you remove an account, its conversations stay in the inbox to read. Connect the same bot, number, mailbox or Page again and you can reply in them again.
+- A Page or a Telegram bot can be connected in one WABEK account at a time.
 
 ## One contact across channels
 
@@ -61,11 +83,9 @@ Quoted text of earlier emails is removed from incoming replies.
 
 ## Good to know
 
-- WhatsApp bots, flows and AI auto-replies do not run on these channels.
-- When a customer sends several photos or files in one message, the inbox shows all of them. A file that could not be downloaded is mentioned on the message.
+- When a customer sends several photos or files in one message, the inbox shows all of them. A large file can arrive a little after its message; one that could not be downloaded is mentioned on the message.
 - Closing a conversation from another channel does not send a WhatsApp survey or review request.
 - Team members limited to some WhatsApp numbers do not see channel conversations.
 - Tokens and keys are encrypted and never shown again; pausing an account stops new messages without deleting history.
-- After you remove an account, its conversations stay in the inbox to read, but nobody can reply in them.
 
 See also: [Channels API](/docs/api/channels).

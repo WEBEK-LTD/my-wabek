@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { appBaseUrl } from '@/lib/email'
 import { withTimeout } from '@/lib/raw-body'
 import { parseInfobipInbound, parseTwilioInbound, verifyTwilioSignature, type InboundMessage } from '@/lib/channels/core'
-import { accountByToken, handleChannelInbound, secretOf } from '@/lib/channels/server'
+import { accountByToken, askAgain, handleChannelInbound, secretOf } from '@/lib/channels/server'
 
 // Inbound SMS of one connected number.
 //   Twilio  — the number's "A message comes in" webhook (HTTP POST, form encoded),
@@ -31,9 +31,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } else {
     msgs = parseInfobipInbound(req.body)
   }
+  let again = false
   for (const m of msgs.slice(0, 50)) {
-    await withTimeout(handleChannelInbound(acc, m).catch(e => { console.error('[channels/sms]', (e as Error)?.message); return 'failed' as const }), 8000, 'failed' as const)
+    const outcome = await withTimeout(handleChannelInbound(acc, m).catch(e => { console.error('[channels/sms]', (e as Error)?.message); return 'failed' as const }), 8000, 'failed' as const)
+    if (askAgain(outcome, m)) again = true
   }
+  // Not stored: the provider sends it again (Twilio: to the number's fallback URL).
+  if (again) return res.status(503).json({ error: 'Not stored yet, send again' })
   if (acc.provider === 'twilio') {
     res.setHeader('Content-Type', 'text/xml')
     return res.status(200).send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>')

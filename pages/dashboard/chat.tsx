@@ -16,6 +16,8 @@ import { useRequireAuth } from '@/hooks/useAuth'
 import { useMinWidth } from '@/hooks/useMinWidth'
 import { useT } from '@/lib/i18n-local'
 import inboxMessages from '@/locales/dashboard/inbox'
+import channelCopy from '@/locales/dashboard/channels/inbox'
+import { fitText } from '@/lib/channels/rules'
 import { ConversationList, STATUS_KEYS } from '@/components/inbox/ConversationList'
 import type { AssignFilter } from '@/components/inbox/ConversationList'
 import { MessageBubble } from '@/components/inbox/MessageBubble'
@@ -33,7 +35,7 @@ import { apiErrorText, dayLabel, isAiMessage, isolate, windowState, type WindowS
 import { formerNumberName } from '@/components/numbers/former-number'
 // Unified inbox: Instagram / Messenger / Telegram / SMS / email (lib/channels)
 import { ChannelBadge } from '@/components/channels/ChannelBadge'
-import { ChannelComposerNote, ChannelCounter, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
+import { ChannelComposerNote, ChannelCounter, EmailSubject, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
 import { CHANNEL_LIMITS, displayPhone, isExtraChannel, isPlaceholderPhone, type Channel } from '@/lib/channels/types'
 import { AiPausedBar, ConversationAiBadges, MessageAiExtra, TranslateToggle, useAiInboxFilters, useInboxAi, type MoodFilter } from '@/components/ai-crm/inbox'
 
@@ -88,6 +90,7 @@ export default function ChatPage() {
   useRequireAuth()
   const { user } = useAuthStore()
   const { t, lang, locale } = useT(inboxMessages)
+  const { t: tci } = useT(channelCopy)
   const isWide = useMinWidth(1360) // the customer panel sits beside the thread instead of over it
   const qc = useQueryClient()
   const { can } = usePermissions()
@@ -471,9 +474,13 @@ export default function ChatPage() {
     let timer: ReturnType<typeof setTimeout> | null = null
     const seen = seenMsgIdsRef.current
 
+    /** `x` as it is stored now: another status, an edited text, files that came after the message. */
+    const refreshed = (x: any, m: any) => (x.status !== m.status || x.content !== m.content || x.media_url !== m.media_url || x.meta?.updated_at !== m.meta?.updated_at
+      ? { ...x, status: m.status, content: m.content, type: m.type, media_url: m.media_url, media_mime_type: m.media_mime_type, media_filename: m.media_filename, meta: m.meta } : x)
+
     const mergeIntoThread = (newMsg: any) => {
       setMessages(prev => {
-        if (prev.find(m => m.id === newMsg.id)) return prev
+        if (prev.find(m => m.id === newMsg.id)) return prev.map(m => (m.id === newMsg.id ? refreshed(m, newMsg) : m))
         if (newMsg.wa_message_id) {
           const same = prev.find(m => m.wa_message_id === newMsg.wa_message_id)
           if (same) return String(same.id || '').startsWith('temp-') ? prev.map(m => m === same ? newMsg : m) : prev
@@ -486,10 +493,9 @@ export default function ChatPage() {
       })
     }
 
-    // A message that is here already: its status, or a text the customer edited.
     const refreshMessage = (m: any) => {
-      setMessages(prev => prev.map(x => (x.id === m.id && (x.status !== m.status || x.content !== m.content)) ? { ...x, status: m.status, content: m.content, meta: m.meta } : x))
-      setConversations(prev => prev.some(c => c.last_message?.id === m.id && c.last_message.content !== m.content)
+      setMessages(prev => prev.some(x => x.id === m.id && refreshed(x, m) !== x) ? prev.map(x => (x.id === m.id ? refreshed(x, m) : x)) : prev)
+      setConversations(prev => prev.some(c => c.last_message?.id === m.id && (c.last_message.content !== m.content || c.last_message.type !== m.type))
         ? prev.map(c => c.last_message?.id === m.id ? { ...c, last_message: m } : c)
         : prev)
     }
@@ -674,8 +680,10 @@ export default function ChatPage() {
   const prepareText = async (conv: any, key: string, typed: string): Promise<Outgoing | null> => {
     const max = onChannel ? channelState.maxText : sender?.inbox?.type === 'wa_web' ? Infinity : CHANNEL_LIMITS.whatsapp.maxText
     const out = await ai.prepareOutgoing(typed, conv.contact_id, reason => notSent(key, conv, reason))
-    if (!out || out.text.length <= max) return out
-    notSent(key, conv, t(out.original ? 'too_long_translated' : 'too_long', { n: out.text.length - max }))
+    if (!out) return out
+    const fits = onChannel ? fitText(conv.channel, out.text, max).length : Math.min(out.text.length, max)
+    if (fits === out.text.length) return out
+    notSent(key, conv, t(out.original ? 'too_long_translated' : 'too_long', { n: out.text.length - fits }))
     return null
   }
 
@@ -684,7 +692,7 @@ export default function ChatPage() {
    * conversation is open: `conv`, `key` and `from` are those of the moment the agent pressed Send.
    * Throws when it was not sent; the caller gives the text or the file back to that conversation.
    */
-  const deliver = async (conv: any, key: string, from: ReplySender | null, msg: Outgoing) => {
+  const deliver = async (conv: any, key: string, from: ReplySender | null, msg: Outgoing): Promise<{ textRefused: boolean }> => {
     const { text, media } = msg
     const bubble = {
       id: 'temp-' + Date.now(), direction: 'outbound', content: text, status: 'sending', created_at: new Date().toISOString(),
@@ -692,12 +700,13 @@ export default function ChatPage() {
       contact_id: conv.contact_id, instance_id: from?.id || null, channel: conv.channel, channel_account_id: conv.channel_account_id,
     }
     if (isOpen(key)) setMessages(prev => [...prev, bubble])
+    const subject = drafts.get(key).subject.trim()
     const file = media ? { media_url: media.url, media_type: media.type, media_mime_type: media.mime, media_filename: media.filename } : {}
     let data: any
     try {
       data = (from
         ? await axios.post('/api/whatsapp/chat-send', { instance_id: from.id, to: conv.contacts?.phone, contact_id: conv.contacts?.id || conv.contact_id, text: text || undefined, ...file })
-        : await axios.post('/api/channels/send', { conversation_id: conv.id, text, ...file })).data
+        : await axios.post('/api/channels/send', { conversation_id: conv.id, text, ...file, ...(subject ? { subject } : {}) })).data
     } catch (e: any) {
       const tooLate = !!from && !!e?.response?.data?.outside_window
       const reason = tooLate ? t('not_delivered_window') : from ? apiErrorText(e, t, lang, media ? 'attachment_failed' : 'send_failed') : channelInbox.sendError(e)
@@ -709,15 +718,36 @@ export default function ChatPage() {
       throw e
     }
     const sent = from ? { wa_message_id: data?.wa_message_id } : data?.id ? { id: data.id } : {}
-    confirmBubble(bubble.id, sent)
-    ai.recordOriginal(sent, msg)
-    await messageFiled(conv, key, from, data?.conversation_id || conv.id, { content: text || `[${bubble.type}]`, direction: 'outbound', created_at: bubble.created_at, type: bubble.type })
+    const refused = data?.text_error || null
+    if (data?.file_id) {
+      // Two messages: the file, then its text.
+      const reason = refused ? channelInbox.sendError(refused) : ''
+      const words = { ...bubble, id: refused ? refused.id || `${bubble.id}-text` : data.id, type: 'text', status: refused ? 'failed' : 'sent', media_url: undefined, media_mime_type: undefined, media_filename: undefined, _error: reason || undefined }
+      setMessages(prev => {
+        const next = prev.flatMap(m => (m.id !== bubble.id ? [m] : prev.some(x => x.id === data.file_id) ? [] : [{ ...m, id: data.file_id, content: `[${bubble.type}]`, status: 'sent' }]))
+        if (next.some(m => m.id === words.id)) return next
+        return isOpen(key) ? [...next, words] : next
+      })
+      if (refused) notSent(key, conv, tci('err_text_apart', { reason }))
+    } else confirmBubble(bubble.id, sent)
+    if (subject) drafts.patch(key, { subject: '' })
+    if (!refused) ai.recordOriginal(sent, msg)
+    await messageFiled(conv, key, from, data?.conversation_id || conv.id, { content: (!refused && text) || `[${bubble.type}]`, direction: 'outbound', created_at: bubble.created_at, type: data?.file_id && !refused ? 'text' : bubble.type })
+    return { textRefused: !!refused }
+  }
+
+  /** A mail that starts a thread needs a subject (the last one is used again). */
+  const subjectMissing = (key: string) => {
+    if (!channelState.newThread || channelState.newThread.last || drafts.get(key).subject.trim()) return false
+    toast.error(tci('email_subject_missing'))
+    return true
   }
 
   const sendMessage = async () => {
     const conv = activeConv, key = draftKey
     const typed = drafts.get(key).text.trim()
     if (!typed || !conv || drafts.get(key).sending || !canEdit || (onChannel ? !conv.id || channelState.blocked : !sender?.id)) return
+    if (subjectMissing(key)) return
     drafts.patch(key, { sending: true })
     const msg = await prepareText(conv, key, typed)
     if (msg) {
@@ -778,6 +808,10 @@ export default function ChatPage() {
     if (!file) return
     const refusal = fileRefusal(file, lang)
     if (refusal) { toast.error(refusal, { duration: 8000 }); return }
+    if (onChannel && channelState.maxBytes && file.size > channelState.maxBytes) {
+      toast.error(channelInbox.sendError({ code: 'file_too_large', detail: Math.floor(channelState.maxBytes / 1024 / 1024) }), { duration: 8000 })
+      return
+    }
     const type = mimeToWaType(mimeOfFile(file.name, file.type) || '')
     setAttachment({ file, previewUrl: type === 'image' || type === 'video' ? URL.createObjectURL(file) : null, type, caption: '' })
   }
@@ -786,6 +820,7 @@ export default function ChatPage() {
     const conv = activeConv, key = draftKey
     const { attachment: att, uploading } = drafts.get(key)
     if (!att || !conv || uploading || !canEdit || (onChannel ? !conv.id || channelState.closed : !sender?.id)) return
+    if (subjectMissing(key)) return
     drafts.patch(key, { uploading: att.file, progress: 0 })
     const caption = att.caption.trim()
     const msg = caption ? await prepareText(conv, key, caption) : { text: '', original: null, lang: null }
@@ -803,7 +838,8 @@ export default function ChatPage() {
       drafts.patch(key, d => (d.attachment?.file === att.file ? { attachment: null } : {})) // the next file may be chosen already
       const type = onChannel && att.type === 'ptt' ? 'audio' : att.type
       try {
-        await deliver(conv, key, sender, { ...msg, media: { url: up.url, type, mime: up.mimeType, filename: up.filename } })
+        const { textRefused } = await deliver(conv, key, sender, { ...msg, media: { url: up.url, type, mime: up.mimeType, filename: up.filename } })
+        if (textRefused) drafts.patch(key, d => ({ mode: 'reply', text: d.text.trim() && d.mode === 'reply' ? `${caption}\n${d.text}` : d.text.trim() ? d.text : caption }))
         if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
       } catch { drafts.patch(key, d => (d.attachment ? {} : { attachment: att })) }
     }
@@ -1135,7 +1171,8 @@ export default function ChatPage() {
                   onDismissSuggestion={() => drafts.patch(draftKey, { suggestion: null })}
                   kbSuggestions={<KbSuggestions thread={messages} onInsert={v => { setText(v); textareaRef.current?.focus() }} />}
                   channelNote={sender ? inboxes && <SenderNotice conv={activeConv} sender={sender} numbers={inboxes} onPick={pickSender} />
-                    : !loadingMessages && <ChannelComposerNote state={channelState} conv={activeConv} />}
+                    : !loadingMessages && <><ChannelComposerNote state={channelState} conv={activeConv} /><EmailSubject state={channelState} value={draft.subject} onChange={v => drafts.patch(draftKey, { subject: v })} /></>}
+                  captionNote={onChannel && draft.attachment && channelState.captionApart(draft.attachment.caption) ? tci('caption_apart') : null}
                   channelCounter={onChannel ? <ChannelCounter state={channelState} /> : undefined}
                   sendBlocked={sender ? !sender.id : channelState.blocked}
                   attachBlocked={sender ? !sender.id : channelState.closed}

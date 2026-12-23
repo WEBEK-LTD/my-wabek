@@ -60,11 +60,20 @@ export function smsSegments(text: string): number {
   return units === 0 ? 0 : units <= 160 ? 1 : Math.ceil(units / 153)
 }
 
+/** UTF-8 bytes of a text (web: lib/channels/rules.ts). */
+function utf8Bytes(text: string): number {
+  let n = 0
+  for (const ch of text) { const c = ch.codePointAt(0) || 0; n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4 }
+  return n
+}
+
 export interface ComposerState {
   channel: Channel
   maxText: number
   length: number
+  /** Characters over the limit, or left. */
   over: number
+  left: number
   /** Show the "n characters left" counter (close to the limit). */
   nearLimit: boolean
   attachments: boolean
@@ -76,12 +85,16 @@ export interface ComposerState {
 /** What the composer of a channel conversation allows right now (web: channelThreadState). */
 export function composerState(channel: Channel, text: string, lastInboundAt: string | null | undefined, now = Date.now()): ComposerState {
   const lim = CHANNEL_LIMITS[channel]
-  const length = text.trim().length
-  const over = Math.max(0, length - lim.maxText)
-  const left = lim.maxText - length
+  const typed = text.trim()
+  const length = typed.length
+  const size = channel === 'instagram' ? utf8Bytes(typed) : length
+  // Characters, at what one takes on average here (Instagram counts bytes: an Arabic letter is two).
+  const room = (lim.maxText - size) / (length ? size / length : 1)
+  const over = room < 0 ? Math.ceil(-room) : 0
+  const left = Math.max(0, Math.floor(room))
   const window = lim.window === 'meta_24h' ? metaWindow(lastInboundAt, now) : null
   return {
-    channel, maxText: lim.maxText, length, over,
+    channel, maxText: lim.maxText, length, over, left,
     nearLimit: left <= Math.min(200, Math.floor(lim.maxText * 0.15)),
     attachments: lim.attachments,
     window,

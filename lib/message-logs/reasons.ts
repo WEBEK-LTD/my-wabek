@@ -250,7 +250,7 @@ const EMAIL_CODES: Record<string, EmailReason> = {
   provider_rate_limit: 'email_provider_rate_limit', provider_quota: 'email_provider_quota',
   plan_feature: 'email_plan', account_suspended: 'email_account_suspended', limit: 'email_quota', plan_limit: 'email_quota',
   empty: 'email_invalid_request', too_long: 'email_invalid_request', validation: 'email_invalid_request',
-  campaign_cancelled: 'email_campaign_cancelled', campaign_failed: 'email_campaign_failed', start_failed: 'email_campaign_failed',
+  campaign_cancelled: 'email_campaign_cancelled', cancelled: 'email_campaign_cancelled', campaign_failed: 'email_campaign_failed', start_failed: 'email_campaign_failed',
 }
 
 /** The reason key of a failed / bounced email (code first, then the raw message). */

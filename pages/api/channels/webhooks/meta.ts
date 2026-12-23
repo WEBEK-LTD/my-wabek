@@ -5,14 +5,15 @@ import { verifyMetaSignature } from '@/lib/whatsapp'
 import { platformKey, platformKeys } from '@/lib/platform-keys'
 import { readRawBody, withTimeout } from '@/lib/raw-body'
 import { parseMetaWebhook } from '@/lib/channels/core'
-import { applyMetaReceipt, handleChannelInbound, metaAccounts } from '@/lib/channels/server'
+import { applyMetaReceipt, askAgain, handleChannelInbound, metaAccounts } from '@/lib/channels/server'
 
 // Webhook of the platform's Meta app for the `page` (Messenger) and
 // `instagram` objects (Instagram messaging). Separate from the WhatsApp
 // webhook (/api/whatsapp/webhook, object whatsapp_business_account).
 //   GET  hub.challenge verification (META_CHANNELS_VERIFY_TOKEN, else WHATSAPP_WEBHOOK_VERIFY_TOKEN)
 //   POST signed with X-Hub-Signature-256 (META_APP_SECRET / META_CHANNELS_APP_SECRET) — unsigned or
-//        wrongly signed deliveries are rejected.
+//        wrongly signed deliveries are rejected. A message that could not be stored is answered with
+//        an error: Meta sends the delivery again (what was stored is then recognised).
 export const config = { api: { bodyParser: false } }
 
 const BUDGET_MS = 8000
@@ -49,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { channel, messages, statuses } = parseMetaWebhook(body)
   if (!channel) return res.status(200).json({ status: 'ignored' })
 
+  let again = false
   const work = (async () => {
     const db = supabaseAdmin()
     const cache = new Map<string, Awaited<ReturnType<typeof metaAccounts>>>()
@@ -59,18 +61,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     for (const m of messages) {
       try {
         const acc = await account(m.accountExternalId)
-        if (acc) await handleChannelInbound(acc, m)
-      } catch (e) { console.error('[channels/meta] message error:', (e as Error)?.message) }
+        if (acc && askAgain(await handleChannelInbound(acc, m), m)) again = true
+      } catch (e) {
+        console.error('[channels/meta] message error:', (e as Error)?.message)
+        again = again || askAgain('failed', m)
+      }
     }
     for (const s of statuses) {
       try {
         const acc = await account(s.accountExternalId)
-        if (acc) await applyMetaReceipt(acc, s.kind, s.mids, s.watermark)
+        if (acc) await applyMetaReceipt(acc, s)
       } catch (e) { console.error('[channels/meta] status error:', (e as Error)?.message) }
     }
     return true
   })()
   const done = await withTimeout(work, BUDGET_MS, false)
-  if (!done) console.warn('[channels/meta] processing exceeded the budget — acknowledging anyway')
+  if (!done) {
+    console.warn('[channels/meta] processing exceeded the budget')
+    again = again || messages.some(m => askAgain('failed', m))
+  }
+  if (again) return res.status(503).json({ error: 'Not stored yet, send again' })
   return res.status(200).json({ status: 'ok' })
 }

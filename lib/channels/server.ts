@@ -3,22 +3,21 @@
 //
 // Inbound (any channel) → find / create the contact through its channel
 // identity (SMS → phone, email → address, Telegram shared contact → phone;
-// otherwise a contact with a placeholder phone, see ./types) → host media →
-// messages row (channel, channel_account_id, instance_id NULL) → conversation
-// (one per contact per channel account) → notification + outgoing webhook →
-// the account's bots / AI (./bots.ts; all off unless the account turns them on
+// otherwise a contact with a placeholder phone, see ./types) → messages row
+// (channel, channel_account_id, instance_id NULL) → conversation (one per
+// contact per channel account) → its files (./files.ts; what does not arrive in
+// time follows later) → notification + outgoing webhook → the account's bots / AI (./bots.ts; all off unless the account turns them on
 // in channel_accounts.bot_settings). SMS: a STOP / START keyword also updates
 // the contact's subscription and is confirmed once (./sms-compliance).
 // Every kept attachment is re-hosted and listed in messages.meta.attachments;
 // the first one is also media_url. Email has its own limits (./email-attachments).
 import { randomBytes } from 'crypto'
-import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAccountSuspended } from '@/lib/account-state'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { insertMessage } from '@/lib/message-insert'
 import { notifyNewMessage } from '@/lib/notifications'
-import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
+import { emitWebhookEvent, NO_AWAIT_WEBHOOK_SOURCES } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { mergePlan, type MergeableContact } from '@/lib/crm/core'
 import { touchConversation } from '@/lib/inbox-access'
@@ -30,11 +29,13 @@ import { appBaseUrl } from '@/lib/email'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { sendEmail, openConfig, type EmailProviderConfig } from './email-transport'
 import { CHANNEL_LIMITS, placeholderPhone, isPlaceholderPhone, type ExtraChannel } from './types'
-import { metaWindow, previewOf, replySubject, storedMessageId, storedType, type InboundMessage } from './core'
+import { contentOf, metaWindow, previewOf, replySubject, storedMessageId, storedType, type InboundMessage, type MetaStatus } from './core'
+import { textApart, textSize } from './rules'
 import { metaErrorText, metaProfile, metaSend } from './providers/meta'
-import { tgDownload, tgErrorText, tgSend } from './providers/telegram'
+import { tgErrorText, tgSend } from './providers/telegram'
 import { infobipSend, smsErrorText, twilioSend, type InfobipCreds, type TwilioCreds } from './providers/sms'
-import { attachmentKind, type StoredAttachment } from './email-attachments'
+import type { StoredAttachment } from './email-attachments'
+import { fetchFiles, queueFiles, saveFiles, settleFiles, type FilesResult } from './files'
 import { quoteHeader, quotePlain } from './bot-routing'
 import { keywordLang, matchSmsOptKeyword, pickSmsLang, shouldSendSmsOptConfirmation, smsOptConfirmation, withSmsOptOutLine } from './sms-compliance'
 
@@ -87,7 +88,8 @@ export function webhookUrlFor(acc: Pick<ChannelAccount, 'channel' | 'webhook_tok
 
 export async function accountByToken(db: DB, token: string): Promise<ChannelAccount | null> {
   if (!/^[a-f0-9]{48}$/.test(token)) return null
-  const { data } = await db.from('channel_accounts').select('*').eq('webhook_token', token).maybeSingle()
+  const { data, error } = await db.from('channel_accounts').select('*').eq('webhook_token', token).maybeSingle()
+  if (error) throw error
   return (data as ChannelAccount | null) || null
 }
 
@@ -96,7 +98,8 @@ export async function accountByToken(db: DB, token: string): Promise<ChannelAcco
  * WhatsApp webhook, an id connected by two different WABEK accounts is ignored.
  */
 export async function metaAccounts(db: DB, channel: 'messenger' | 'instagram', externalId: string): Promise<ChannelAccount | null> {
-  const { data } = await db.from('channel_accounts').select('*').eq('channel', channel).eq('external_id', externalId).neq('status', 'disabled').limit(5)
+  const { data, error } = await db.from('channel_accounts').select('*').eq('channel', channel).eq('external_id', externalId).neq('status', 'disabled').limit(5)
+  if (error) throw error
   const rows = (data || []) as ChannelAccount[]
   if (!rows.length) return null
   if (new Set(rows.map(r => r.user_id)).size > 1) {
@@ -112,7 +115,11 @@ export async function markAccount(db: DB, id: string, patch: { status?: ChannelA
 
 // ── Contacts through channel identities ──────────────────────────────────────
 
-interface ContactRow { id: string; phone: string; name: string | null; email: string | null; is_blocked: boolean | null; opted_out: boolean | null }
+interface ContactRow {
+  id: string; phone: string; name: string | null; email: string | null; is_blocked: boolean | null; opted_out: boolean | null
+  /** A contact just created: its contact_created webhook on the way (to be awaited, never rejects). */
+  announced?: Promise<void>
+}
 
 async function insertContact(db: DB, acc: ChannelAccount, fields: { phone: string; name?: string | null; email?: string | null }): Promise<ContactRow | null> {
   const { data, error } = await db.from('contacts').insert({
@@ -123,11 +130,12 @@ async function insertContact(db: DB, acc: ChannelAccount, fields: { phone: strin
     const { data: again } = await db.from('contacts').select('id, phone, name, email, is_blocked, opted_out').eq('user_id', acc.user_id).eq('phone', fields.phone).maybeSingle()
     return (again as ContactRow | null) || null
   }
-  if (data) {
+  const contact = data as (ContactRow & { announced?: Promise<void> }) | null
+  if (data && contact) {
     await recordContactSource(db, acc.user_id, [data.id], 'other', { channel: acc.channel, channel_account_id: acc.id })
-    void emitWebhookEvent(acc.user_id, 'contact_created', { contact_id: data.id, phone: isPlaceholderPhone(data.phone) ? null : data.phone, email: data.email, name: data.name, source: `inbound_${acc.channel}` })
+    contact.announced = emitWebhookEvent(acc.user_id, 'contact_created', { contact_id: data.id, phone: isPlaceholderPhone(data.phone) ? null : data.phone, email: data.email, name: data.name, source: `inbound_${acc.channel}` })
   }
-  return (data as ContactRow | null) || null
+  return contact
 }
 
 /** Folds a placeholder contact into the contact that owns the real phone (Telegram shared contact, hidden WhatsApp number). */
@@ -163,7 +171,7 @@ export async function resolveContact(db: DB, acc: ChannelAccount, msg: InboundMe
       contact = (data as ContactRow | null) || (await insertContact(db, acc, { phone: msg.senderId }))
       isNew = !data
     } else if (acc.channel === 'email') {
-      const { data } = await db.from('contacts').select(sel).eq('user_id', acc.user_id).ilike('email', msg.senderId).limit(1)
+      const { data } = await db.from('contacts').select(sel).eq('user_id', acc.user_id).ilike('email', msg.senderId.replace(/[\\%_]/g, c => `\\${c}`)).order('created_at', { ascending: true }).limit(1)
       contact = (data?.[0] as ContactRow | undefined) || null
       if (!contact) { contact = await insertContact(db, acc, { phone: placeholderPhone('email', acc.id, msg.senderId), name: msg.name || null, email: msg.senderId }); isNew = true }
     } else {
@@ -194,6 +202,7 @@ export async function resolveContact(db: DB, acc: ChannelAccount, msg: InboundMe
     }).eq('id', ident!.id)
   }
 
+  const { announced } = contact
   // Telegram: the person shared their own phone → link to that phone's contact.
   if (msg.sharedPhone && isPlaceholderPhone(contact.phone)) {
     const { data: owner } = await db.from('contacts').select(sel).eq('user_id', acc.user_id).eq('phone', msg.sharedPhone).maybeSingle()
@@ -206,56 +215,28 @@ export async function resolveContact(db: DB, acc: ChannelAccount, msg: InboundMe
   }
 
   if (contact.is_blocked) return { blocked: true }
-  return { contact, isNew }
+  return { contact: { ...contact, announced }, isNew }
 }
 
-// ── Media ────────────────────────────────────────────────────────────────────
-
-const EXT_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', ogg: 'audio/ogg', oga: 'audio/ogg', mp3: 'audio/mpeg', pdf: 'application/pdf' }
-
-/** Re-hosts one attachment on our storage (provider links expire). */
-async function hostAttachment(acc: ChannelAccount, a: InboundMessage['attachments'][number], timeoutMs: number): Promise<StoredAttachment | null> {
-  try {
-    let buffer: Buffer | null = null
-    let mime = a.mime || ''
-    if (a.fileId && acc.channel === 'telegram') {
-      const token = secretOf(acc, 'bot_token')
-      const f = token ? await tgDownload(token, a.fileId) : null
-      if (f) { buffer = f.buffer; mime = mime || EXT_MIME[f.path.split('.').pop()?.toLowerCase() || ''] || 'application/octet-stream' }
-    } else if (a.url && acc.provider === 'twilio') {
-      const sid = String(acc.config.account_sid || ''), tok = secretOf(acc, 'auth_token') || ''
-      const r = await axios.get(a.url, { auth: { username: sid, password: tok }, responseType: 'arraybuffer', timeout: timeoutMs, maxContentLength: 16 * 1024 * 1024, maxRedirects: 3 })
-      buffer = Buffer.from(r.data); mime = mime || String(r.headers['content-type'] || '')
-    } else if (a.url) {
-      const r = await safeFetch(a.url, { timeoutMs, maxBytes: 16 * 1024 * 1024, httpsOnly: true })
-      if (r.status >= 200 && r.status < 300) { buffer = r.body; mime = mime || r.headers.get('content-type') || '' }
-    }
-    if (!buffer?.length) return null
-    const up = await uploadMediaBuffer(buffer, { userId: acc.user_id, mimeType: mime || 'application/octet-stream', filename: a.filename })
-    return up ? { url: up.url, mime: up.mimeType, filename: a.filename || null, size: buffer.length } : null
-  } catch (e) {
-    console.error(`[channels] media hosting failed (${acc.channel}):`, (e as Error)?.message)
-    return null
-  }
-}
+// ── Media (other channels: ./files.ts) ─────────────────────────────────────────
 
 /**
  * Email: every attachment received with the webhook (bytes already in hand,
  * selected by ./email-attachments) → media storage, strict allowlist + magic
  * bytes. A file whose content does not match its type is dropped.
  */
-async function hostEmailAttachments(acc: ChannelAccount, msg: InboundMessage): Promise<{ stored: StoredAttachment[]; rejected: { filename: string | null; reason: string }[] }> {
-  const stored: StoredAttachment[] = []
-  const rejected: { filename: string | null; reason: string }[] = []
-  for (const a of msg.attachments) {
-    if (!a.data?.length || !a.mime) continue
+async function hostEmailAttachments(acc: ChannelAccount, msg: InboundMessage, ms: number): Promise<FilesResult> {
+  const out: FilesResult = { stored: [], skipped: [], waiting: [] }
+  await Promise.all(msg.attachments.map(async (a, i) => {
+    if (!a.data?.length || !a.mime) return
     const filename = a.filename ? sanitizeDisplayFilename(a.filename) : null
-    if (!contentMatchesMime(a.data, a.mime)) { rejected.push({ filename, reason: 'content' }); continue }
-    const up = await uploadMediaBuffer(a.data, { userId: acc.user_id, mimeType: a.mime, filename: filename || undefined, strict: true })
-    if (up) stored.push({ url: up.url, mime: up.mimeType, filename, size: a.data.length })
-    else rejected.push({ filename, reason: 'storage' })
-  }
-  return { stored, rejected }
+    if (!contentMatchesMime(a.data, a.mime)) { out.skipped.push({ filename, reason: 'content' }); return }
+    const up = await withTimeout(uploadMediaBuffer(a.data, { userId: acc.user_id, mimeType: a.mime, filename: filename || undefined, strict: true }), ms, null)
+    if (up) out.stored[i] = { url: up.url, mime: up.mimeType, filename, size: a.data.length }
+    else out.skipped.push({ filename, reason: 'storage' })
+  }))
+  out.stored = out.stored.filter(Boolean)
+  return out
 }
 
 // ── Conversations ────────────────────────────────────────────────────────────
@@ -286,31 +267,14 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
   if ('blocked' in resolved) return 'blocked'
   const { contact } = resolved
 
-  let files: StoredAttachment[] = []
-  let mediaType: string | null = null
-  const skippedFiles = [...(msg.skippedAttachments || [])]
-  if (acc.channel === 'email' && msg.attachments.some(a => a.data)) {
-    const hosted = await hostEmailAttachments(acc, msg)
-    files = hosted.stored
-    skippedFiles.push(...hosted.rejected)
-    if (files[0]) mediaType = attachmentKind(files[0].mime)
-  } else {
-    // All at once. A file that takes too long is left out: the message must be stored in time.
-    const ms = Math.max(1000, deadline - 1000 - Date.now())
-    const hosted = await Promise.all(msg.attachments.map(async a => ({ a, file: await withTimeout(hostAttachment(acc, a, ms), ms, null) })))
-    for (const { a, file } of hosted) {
-      if (file) { files.push(file); mediaType = mediaType || storedType(a.type) }
-      else skippedFiles.push({ filename: a.filename || null, reason: 'download' })
-    }
-  }
-  const media = files[0] || null
-  const content = msg.text || (media ? '' : `[${msg.type}]`)
+  // The message first: whatever happens to its files, it is in the inbox. `files_pending` = still on their way.
+  const attached = msg.attachments.filter(a => a.data || a.url || a.fileId)
+  const content = contentOf(msg)
   const { id, error, duplicate } = await insertMessage({
     user_id: acc.user_id, instance_id: null, contact_id: contact.id,
     wa_message_id: storedId, direction: msg.echo ? 'outbound' : 'inbound',
-    type: mediaType || 'text', content: content || `[${mediaType || msg.type}]`,
+    type: attached.length ? storedType(msg.type) : 'text', content,
     status: msg.echo ? 'sent' : 'delivered',
-    media_url: media?.url || null, media_mime_type: media?.mime || null, media_filename: media?.filename || null,
     meta: {
       channel_message_id: msg.messageId,
       ...(msg.echo ? { source: 'channel_echo' } : {}),
@@ -319,8 +283,8 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
       ...(msg.references ? { references: msg.references } : {}),
       ...(acc.channel === 'email' ? { email_message_id: msg.messageId } : {}),
       ...(msg.automated ? { automated: true } : {}),
-      ...(files.length ? { attachments: files } : {}),
-      ...(skippedFiles.length ? { attachments_skipped: skippedFiles.slice(0, 25) } : {}),
+      ...(attached.length ? { files_pending: attached.length } : {}),
+      ...(msg.skippedAttachments?.length ? { attachments_skipped: msg.skippedAttachments.slice(0, 25) } : {}),
     },
     channel: acc.channel, channel_account_id: acc.id,
   })
@@ -328,6 +292,27 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
   if (error) { console.error(`[channels] ${acc.channel} message save failed:`, error); return 'failed' }
 
   const conversationId = await upsertChannelConversation(db, acc, contact.id, { reopen: !msg.echo })
+  let files: StoredAttachment[] = []
+  let media: { url: string; mime: string | null; filename: string | null } | null = null
+  let mediaType: string | null = null
+  let late = 0
+  if (attached.length && id) {
+    const ms = Math.max(1000, deadline - 1500 - Date.now())
+    const email = acc.channel === 'email'
+    const queued = !email && await queueFiles(db, acc, id, attached)
+    const got = email ? await hostEmailAttachments(acc, msg, ms) : await fetchFiles(acc, attached, ms)
+    if (got.waiting.length && !queued) {
+      got.skipped.push(...got.waiting.map(f => ({ filename: f.filename || null, reason: 'download' })))
+      got.waiting = []
+    }
+    files = got.stored
+    late = got.waiting.length
+    try {
+      const saved = await saveFiles(db, id, got)
+      if (saved?.url) { media = { url: saved.url, mime: saved.mime, filename: saved.filename }; mediaType = saved.type }
+      if (queued) await settleFiles(db, id, got.waiting)
+    } catch (e) { console.error('[channels] files not saved:', (e as Error)?.message) }
+  }
   // SMS STOP / START: stored like any message above, then the subscription
   // change + one confirmation. Nothing else answers it.
   const smsKeyword = !msg.echo && acc.channel === 'sms' ? await handleSmsOptKeyword(db, acc, contact, msg) : null
@@ -337,8 +322,9 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
     await notifyNewMessage(acc.user_id, who, previewOf(msg), null, contact.id, acc.id)
     await emitWebhookEvent(acc.user_id, 'message_received', {
       id, message_id: msg.messageId, channel: acc.channel, channel_account_id: acc.id, from: msg.senderId,
-      name: contact.name || msg.name || null, message: content, type: msg.type, media_url: media?.url || null, contact_id: contact.id,
+      name: contact.name || msg.name || null, message: files.length ? msg.text : content, type: msg.type, media_url: media?.url || null, contact_id: contact.id,
       ...(files.length > 1 ? { attachments: files.map(f => ({ url: f.url, mime: f.mime, filename: f.filename })) } : {}),
+      ...(late ? { files_pending: late } : {}),
     })
     // Customer files library (crm-support): the first file of the message.
     if (media && id) await (await import('@/lib/crm-support/files')).recordChatMedia({ ownerId: acc.user_id, contactId: contact.id, messageId: id, url: media.url, mimeType: media.mime, filename: media.filename })
@@ -347,12 +333,20 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
       const { runChannelBots } = await import('./bots')
       await runChannelBots({
         acc, contact: { id: contact.id, phone: contact.phone, name: contact.name || msg.name || null, opted_out: contact.opted_out === true || smsKeyword === 'opt_out' },
-        msg, messageRowId: id, conversationId, content: content || '', mediaType, mediaUrl: media?.url || null, deadline, smsKeywordHandled: !!smsKeyword,
+        msg, messageRowId: id, conversationId, content, mediaType: mediaType || (msg.type === 'text' ? null : msg.type), mediaUrl: media?.url || null, deadline, smsKeywordHandled: !!smsKeyword,
       })
     }
   }
+  await contact.announced
   return 'stored'
 }
+
+/**
+ * Should the webhook answer with an error, so that the channel sends the message again? Only when it
+ * was not stored, and only for a while: Telegram holds back everything after a refused message.
+ */
+export const askAgain = (outcome: InboundOutcome, msg: Pick<InboundMessage, 'timestamp'>): boolean =>
+  outcome === 'failed' && Date.now() - msg.timestamp < 15 * 60_000
 
 // ── SMS opt-out keywords ─────────────────────────────────────────────────────
 
@@ -461,18 +455,24 @@ export interface SendInput {
   extraMeta?: Record<string, unknown>
   /** Email: quote the customer's last message under the reply ("On …, X wrote:"). */
   quoteLast?: boolean
+  /** Email: subject of a new thread. Ignored while the customer has written in it: a reply keeps their subject. */
+  subject?: string | null
   /** Email: more files (the inbox sends one per reply today; the API up to 5). */
   attachments?: NonNullable<SendInput['media']>[]
 }
 export type SendOutcome =
-  | { ok: true; id: string; status: 'sent'; mode?: string }
-  | { ok: false; code: 'not_found' | 'account_disabled' | 'no_identity' | 'outside_window' | 'too_long' | 'empty' | 'no_attachments' | 'attachment_failed' | 'opted_out' | 'account_suspended' | 'provider_error' | 'not_migrated'; error?: string; id?: string }
+  | {
+      ok: true; id: string; status: 'sent'; mode?: string
+      /** The file and its text went as two messages (./rules textApart): id is the text's, or the file's when the text was refused. */
+      file_id?: string; text_error?: { code: string; error?: string; id?: string }
+    }
+  | { ok: false; code: 'not_found' | 'account_disabled' | 'no_identity' | 'outside_window' | 'too_long' | 'empty' | 'no_attachments' | 'attachment_failed' | 'file_too_large' | 'opted_out' | 'account_suspended' | 'provider_error' | 'not_migrated'; error?: string; id?: string }
 
 /** Max files on one email reply. */
 export const EMAIL_REPLY_MAX_FILES = 5
 
-/** Our stored file (media storage) → bytes for an email attachment, within the channel's size cap. */
-async function fetchAttachment(m: NonNullable<SendInput['media']>, maxBytes: number): Promise<{ filename: string; contentType: string; content: Buffer } | null> {
+/** Our stored file (media storage) → bytes for an email attachment or a Telegram upload, within the channel's size cap. */
+async function fetchAttachment(m: NonNullable<SendInput['media']>, maxBytes: number): Promise<{ filename: string; contentType: string; content: Buffer } | 'too_large' | null> {
   try {
     const r = await safeFetch(m.url, { timeoutMs: 20000, maxBytes, httpsOnly: true })
     if (r.status < 200 || r.status >= 300 || !r.body?.length) return null
@@ -480,7 +480,8 @@ async function fetchAttachment(m: NonNullable<SendInput['media']>, maxBytes: num
     const ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'bin'
     return { filename: sanitizeDisplayFilename(m.filename, `${m.type}.${ext}`), contentType, content: r.body }
   } catch (e) {
-    console.error('[channels/email] attachment fetch failed:', (e as Error)?.message)
+    if (/too large/i.test(String((e as Error)?.message))) return 'too_large'
+    console.error('[channels] attachment fetch failed:', (e as Error)?.message)
     return null
   }
 }
@@ -503,10 +504,17 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   // Every file of this send: `media` first, then `attachments` (email only takes more than one).
   const files = [...(input.media ? [input.media] : []), ...(input.attachments || [])]
   if (!text && !files.length) return { ok: false, code: 'empty' }
-  if (text.length > limits.maxText) return { ok: false, code: 'too_long', error: String(limits.maxText) }
+  if (textSize(acc.channel, text) > limits.maxText) return { ok: false, code: 'too_long', error: String(limits.maxText) }
   if (files.length && !limits.attachments) return { ok: false, code: 'no_attachments' }
   if (files.length > (acc.channel === 'email' ? EMAIL_REPLY_MAX_FILES : 1)) return { ok: false, code: 'no_attachments', error: 'too_many' }
   const media = files[0]
+  if (media && textApart(acc.channel, text)) {
+    // Two messages for the customer are two messages here, each with its own id and status.
+    const file = await sendOnChannel({ ...input, text: '' })
+    if (!file.ok) return file
+    const words = await sendOnChannel({ ...input, media: undefined, attachments: undefined, text })
+    return words.ok ? { ...words, file_id: file.id } : { ...file, file_id: file.id, text_error: { code: words.code, error: words.error, id: words.id } }
+  }
 
   const { data: contact } = await db.from('contacts').select('id, phone, email, name, opted_out').eq('id', conv.contact_id).eq('user_id', input.ownerId).maybeSingle()
   if (!contact) return { ok: false, code: 'not_found' }
@@ -547,22 +555,17 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
         const token = secretOf(acc, 'page_token')
         const pageId = String(acc.config.page_id || acc.external_id)
         if (!token) return { ok: false, code: 'account_disabled' }
-        if (media) {
-          const t = media.type === 'document' ? 'file' : media.type
-          providerId = await metaSend(pageId, token, to, { attachment: { type: t, url: media.url } }, w.mode)
-          if (text) providerId = (await metaSend(pageId, token, to, { text }, w.mode)) || providerId
-        } else {
-          providerId = await metaSend(pageId, token, to, { text }, w.mode)
-        }
+        providerId = await metaSend(pageId, token, to, media ? { attachment: { type: media.type === 'document' ? 'file' : media.type, url: media.url } } : { text }, w.mode)
         meta = { ...meta, messaging_mode: w.mode }
         break
       }
       case 'telegram': {
         const token = secretOf(acc, 'bot_token')
         if (!token) return { ok: false, code: 'account_disabled' }
-        providerId = media
-          ? await tgSend(token, to, { media: { type: media.type, url: media.url, caption: text || undefined } })
-          : await tgSend(token, to, { text })
+        const file = media ? await fetchAttachment(media, limits.maxBytes) : undefined
+        if (file === 'too_large') return { ok: false, code: 'file_too_large', error: megabytes(limits.maxBytes) }
+        if (file === null) return { ok: false, code: 'attachment_failed', error: media?.filename || media?.type }
+        providerId = await tgSend(token, to, { text, file })
         break
       }
       case 'sms': {
@@ -575,7 +578,10 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
         if (!sending) return { ok: false, code: 'account_disabled' }
         const cfg = openConfig(sending, `channel_accounts:${acc.id}`)
         const lastMeta = last?.meta || {}
-        const subject = replySubject((lastMeta.subject as string) || String(acc.config.default_subject || acc.name || ''))
+        const own = String(acc.config.default_subject || acc.name || '')
+        // Only an answer is a "Re:". A thread we started keeps the subject of our last mail.
+        const subject = last ? replySubject((lastMeta.subject as string) || own)
+          : (String(input.subject || '').replace(/\s+/g, ' ').trim().slice(0, 200) || await lastSubject(db, input.ownerId, contact.id, acc.id) || own)
         const parentId = String(lastMeta.email_message_id || '').replace(/^<|>$/g, '')
         const refs = [String(lastMeta.references || ''), parentId ? `<${parentId}>` : ''].filter(Boolean).join(' ').trim()
         // Real attachments (fetched from our storage), within the channel's size cap in total.
@@ -583,6 +589,7 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
         let total = 0
         for (const f of files) {
           const a = await fetchAttachment(f, limits.maxBytes - total)
+          if (a === 'too_large') return { ok: false, code: 'file_too_large', error: megabytes(limits.maxBytes) }
           if (!a) return { ok: false, code: 'attachment_failed', error: f.filename || f.type }
           total += a.content.length
           attachments.push(a)
@@ -639,26 +646,44 @@ export async function sendOnChannel(input: SendInput): Promise<SendOutcome> {
   await db.from('conversation_assignments').update({ last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', conv.id)
   // A bot answering does not mean a person read the thread.
   if (!automated) await markConversationRead(db, input.ownerId, { id: conv.id })
-  void emitWebhookEvent(input.ownerId, 'message_sent', { id: saved.id, channel: acc.channel, channel_account_id: acc.id, to, message: text, contact_id: contact.id, source: automated ? input.source : 'live_chat' })
+  const announced = emitWebhookEvent(input.ownerId, 'message_sent', { id: saved.id, channel: acc.channel, channel_account_id: acc.id, to, message: text, contact_id: contact.id, source: automated ? input.source : 'live_chat' })
+  if (!input.source || !NO_AWAIT_WEBHOOK_SOURCES.has(input.source)) await announced
   return { ok: true, id: saved.id, status: 'sent', mode }
+}
+
+const megabytes = (bytes: number) => String(Math.floor(bytes / (1024 * 1024)))
+
+/** Subject of our last mail to this contact from this mailbox. */
+async function lastSubject(db: DB, ownerId: string, contactId: string, accountId: string): Promise<string> {
+  const { data } = await db.from('messages').select('meta').eq('user_id', ownerId).eq('contact_id', contactId).eq('channel_account_id', accountId)
+    .eq('direction', 'outbound').neq('status', 'failed').order('created_at', { ascending: false }).limit(1)
+  const subject = (data?.[0]?.meta as { subject?: unknown } | null)?.subject
+  return typeof subject === 'string' ? subject : ''
 }
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-/** Meta status receipts: read / delivered for our outbound messages of a thread. */
-export async function applyMetaReceipt(acc: ChannelAccount, kind: 'read' | 'delivery', mids: string[], watermark: number | null): Promise<void> {
+/**
+ * Meta's receipts: read / delivered, for our messages to the customer the receipt is about.
+ * They may arrive in any order: a late "delivered" does not take back "read".
+ */
+export async function applyMetaReceipt(acc: ChannelAccount, r: Pick<MetaStatus, 'customerId' | 'kind' | 'mids' | 'watermark'>): Promise<void> {
   const db = supabaseAdmin()
-  const status = kind === 'read' ? 'read' : 'delivered'
+  const { data: who } = await db.from('channel_identities').select('contact_id').eq('channel_account_id', acc.id).eq('external_id', r.customerId).maybeSingle()
+  if (!who?.contact_id) return
+  const read = r.kind === 'read'
+  const ours = () => db.from('messages').update({ status: read ? 'read' : 'delivered' }).eq('user_id', acc.user_id).eq('channel_account_id', acc.id)
+    .eq('contact_id', who.contact_id).eq('direction', 'outbound').in('status', read ? ['sent', 'delivered'] : ['sent'])
+  const mids = r.mids.slice(0, 50).map(m => storedMessageId(acc.id, m))
+  if (mids.length && !read) { await ours().in('wa_message_id', mids); return }
+  // "Read" names the last message seen (Instagram) or a time (Messenger): everything before it was seen too.
+  let upto = r.watermark ? new Date(r.watermark).toISOString() : null
   if (mids.length) {
-    await db.from('messages').update({ status }).eq('user_id', acc.user_id).eq('channel_account_id', acc.id)
-      .in('wa_message_id', mids.slice(0, 50).map(m => storedMessageId(acc.id, m))).eq('direction', 'outbound')
-  } else if (watermark) {
-    // Everything we sent on this account before the watermark (bounded to the last day).
-    const since = new Date(Math.max(watermark - 24 * 3600 * 1000, 0)).toISOString()
-    const upto = new Date(watermark).toISOString()
-    await db.from('messages').update({ status }).eq('user_id', acc.user_id).eq('channel_account_id', acc.id)
-      .eq('direction', 'outbound').in('status', kind === 'read' ? ['sent', 'delivered'] : ['sent']).gte('created_at', since).lte('created_at', upto)
+    const { data: m } = await db.from('messages').select('created_at').eq('wa_message_id', mids[0]).eq('user_id', acc.user_id).maybeSingle()
+    upto = m?.created_at || null
   }
+  if (!upto) return
+  await ours().gte('created_at', new Date(Date.parse(upto) - 7 * 24 * 3600 * 1000).toISOString()).lte('created_at', upto)
 }

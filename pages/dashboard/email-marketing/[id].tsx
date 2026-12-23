@@ -24,6 +24,7 @@ import { EmailPreview } from '@/components/email-marketing/EmailPreview'
 import {
   EmailLoadState, errBody, errStatus, errText, LANGS, pct, RECIPIENT_TONE, STATUS_TONE, toLocalInput,
   type Campaign, type CampaignsResponse, type Lang, type Stats,
+  emailErrorText,
 } from '@/components/email-marketing/shared'
 
 type Key = keyof typeof messages.en
@@ -298,7 +299,7 @@ type Filter = 'all' | 'opened' | 'clicked' | 'bounced' | 'failed'
 interface RecipientRow { id: string; email: string; name: string | null; status: string; sent_at: string | null; opened_at: string | null; open_count: number; clicked_at: string | null; click_count: number; error: string | null }
 
 function Report({ campaign: c, stats, settings, canEdit, onChanged }: { campaign: Campaign; stats: Stats; settings: SettingsLite | undefined; canEdit: boolean; onChanged: () => void }) {
-  const { t, fmtNumber, fmtDateTime, fmtRelative } = useT(messages)
+  const { t, lang, fmtNumber, fmtDateTime, fmtRelative } = useT(messages)
   const { t: tl } = useT(listMessages)
   const has = (k: string) => k in messages.en
   const router = useRouter()
@@ -379,7 +380,7 @@ function Report({ campaign: c, stats, settings, canEdit, onChanged }: { campaign
             empty={<p className="px-5 py-8 text-center text-sm text-muted">{t('no_recipients')}</p>}
             columns={[
               { key: 'r', header: t('col_recipient'), cell: r => <div className="min-w-0"><p className="truncate font-medium text-ink" dir="auto">{r.name || r.email}</p>{r.name && <p className="truncate text-xs text-muted" dir="ltr">{r.email}</p>}</div> },
-              { key: 's', header: t('col_status'), cell: r => <div className="flex flex-col items-start gap-0.5"><Badge tone={RECIPIENT_TONE[r.status] || 'neutral'} size="sm">{t(`rs_${r.status}` as Key)}</Badge>{r.error && r.status !== 'sent' && <span className="max-w-[220px] truncate text-[11px] text-muted" title={r.error}>{r.error}</span>}</div> },
+              { key: 's', header: t('col_status'), cell: r => <div className="flex flex-col items-start gap-0.5"><Badge tone={RECIPIENT_TONE[r.status] || 'neutral'} size="sm">{t(`rs_${r.status}` as Key)}</Badge>{r.error && r.status !== 'sent' && <span className="max-w-[220px] truncate text-[11px] text-muted" title={r.error}>{emailErrorText(r.error, lang)}</span>}</div> },
               { key: 'a', header: t('col_activity'), hideBelow: 'sm', cell: r => (
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px] text-muted">
                   {r.open_count > 0 && <span className={cn('inline-flex items-center gap-1')}><EnvelopeOpenIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('opens_n', { n: fmtNumber(r.open_count) })}</span>}

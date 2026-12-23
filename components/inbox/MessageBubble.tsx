@@ -112,7 +112,8 @@ export function ExtraAttachments({ msg }: { msg: any }) {
   const files = attachmentsOf(msg.meta)
   const rest = msg.media_url ? files.filter(f => f.url !== msg.media_url) : files
   const skipped: { filename?: string | null }[] = Array.isArray(msg.meta?.attachments_skipped) ? msg.meta.attachments_skipped : []
-  if (!rest.length && !skipped.length) return null
+  const pending = Number(msg.meta?.files_pending) || 0
+  if (!rest.length && !skipped.length && !pending) return null
   const images = rest.filter(f => f.mime.startsWith('image/'))
   const others = rest.filter(f => !f.mime.startsWith('image/'))
   return (
@@ -138,6 +139,11 @@ export function ExtraAttachments({ msg }: { msg: any }) {
           </a>
         )
       })}
+      {pending > 0 && (
+        <p className="flex items-center gap-1 text-[11px] text-muted" role="status">
+          <ClockIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t('files_pending', { count: pending })}
+        </p>
+      )}
       {skipped.length > 0 && (
         <p className="flex items-start gap-1 text-[11px] text-warning">
           <ExclamationCircleIcon className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -173,7 +179,8 @@ export function DeliveryTicks({ status, windowWarning }: { status?: string; wind
 export function MessageBubble({ msg, grouped, extra }: { msg: any; grouped?: boolean; extra?: React.ReactNode }) {
   const { t, lang } = useT(messages)
   const isOut = msg.direction === 'outbound'
-  const isMediaOnly = msg.media_url && MEDIA_PLACEHOLDER.test(msg.content || '')
+  // The line above or the file itself says it.
+  const isMediaOnly = (msg.media_url || msg.meta?.files_pending || msg.meta?.attachments_skipped?.length) && MEDIA_PLACEHOLDER.test(msg.content || '')
   const hasText = !!msg.content && !isMediaOnly
   const ai = isAiMessage(msg)
   const bot = msg.meta?.source === 'chatbot'

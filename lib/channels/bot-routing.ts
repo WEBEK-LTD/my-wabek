@@ -18,6 +18,7 @@
 // base, guardrails, working hours, review mode) from one of the account's
 // WhatsApp numbers (`config_instance_id`); without one they do not run.
 import type { ExtraChannel } from './types'
+import { fitText, textSize } from './rules'
 
 export const CHANNEL_BOT_KEYS = ['automation', 'ai_insights', 'chatbot', 'ai_reply', 'ai_agent'] as const
 export type ChannelBotKey = (typeof CHANNEL_BOT_KEYS)[number]
@@ -161,24 +162,25 @@ export function quoteHeader(p: { at: string | number | Date | null | undefined; 
  * (paragraph → line → sentence → word boundaries; hard cut as a last resort).
  * At most `maxParts`; the last part is cut with "…" when the text is longer.
  */
-export function splitForChannel(text: string, maxChars: number, maxParts = 3): string[] {
+export function splitForChannel(text: string, max: number, maxParts = 3, channel: ExtraChannel = 'telegram'): string[] {
   const t = String(text || '').trim()
   if (!t) return []
-  if (maxChars <= 0) return []
-  if (t.length <= maxChars) return [t]
+  if (max <= 0) return []
+  const fits = (s: string) => textSize(channel, s) <= max
+  if (fits(t)) return [t]
   const parts: string[] = []
   let rest = t
-  while (rest.length > maxChars && parts.length < maxParts - 1) {
-    const window = rest.slice(0, maxChars)
+  while (!fits(rest) && parts.length < maxParts - 1) {
+    const window = fitText(channel, rest, max)
     let cut = -1
     for (const sep of ['\n\n', '\n', '. ', '؟ ', '? ', '! ', '، ', ', ', ' ']) {
       const i = window.lastIndexOf(sep)
-      if (i >= maxChars * 0.4) { cut = i + sep.length; break }
+      if (i >= window.length * 0.4) { cut = i + sep.length; break }
     }
-    if (cut <= 0) cut = maxChars
+    if (cut <= 0) cut = window.length
     parts.push(rest.slice(0, cut).trim())
     rest = rest.slice(cut).trim()
   }
-  if (rest) parts.push(rest.length > maxChars ? `${rest.slice(0, maxChars - 1).trimEnd()}…` : rest)
+  if (rest) parts.push(fits(rest) ? rest : `${fitText(channel, rest, max - textSize(channel, '…')).trimEnd()}…`)
   return parts.filter(Boolean)
 }

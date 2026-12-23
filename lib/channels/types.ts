@@ -19,8 +19,8 @@ export const PROVIDER_OF: Record<ExtraChannel, readonly string[]> = {
 }
 
 /**
- * Composer limits per channel (characters of one message, attachments).
- *   instagram: 1000 (Instagram Messaging text limit)      — verify: Meta docs say 1000 bytes UTF-8
+ * Composer limits per channel (size of one message as ./rules textSize counts it, attachments).
+ *   instagram: 1000 bytes of UTF-8 (Instagram Messaging text limit)
  *   messenger: 2000 (Send API text limit)
  *   telegram:  4096 (sendMessage text), captions 1024
  *   sms:       1600 (Twilio's concatenated maximum)

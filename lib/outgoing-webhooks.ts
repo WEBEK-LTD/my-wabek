@@ -27,6 +27,13 @@ import { safeFetch } from './security'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { isPlaceholderPhone } from './channels/types'
 
+/**
+ * `message_sent` sources whose delivery nobody waits for: campaign batches keep running for many
+ * seconds, bot replies run inside the inbound webhook's short time (a failed delivery is retried).
+ * Every other send waits: the function may be frozen as soon as it has answered.
+ */
+export const NO_AWAIT_WEBHOOK_SOURCES = new Set(['campaign', 'automation', 'chatbot', 'ai_assistant'])
+
 export const WEBHOOK_EVENTS = [
   'message_received',
   'message_sent',
