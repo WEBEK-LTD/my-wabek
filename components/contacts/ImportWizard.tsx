@@ -53,7 +53,7 @@ const MAX_ROWS = 20000
 type Step = 'upload' | 'map' | 'result'
 interface Parsed { fileName: string; headers: string[]; rows: Record<string, string>[] }
 /** What the server has answered so far; `parts` is where a stopped import goes on. */
-interface Sent { parts: number; rows: number; inserted: number; updated: number; limited: number }
+interface Sent { parts: number; rows: number; inserted: number; updated: number; limited: number; hidden: number }
 
 export interface ImportWizardProps {
   open: boolean
@@ -147,14 +147,14 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
   const runImport = async () => {
     if (!ready.length) return
     const parts = importParts(ready.map(r => [r.phone, r.name, r.email, r.tags, ...r.vars]), 1000)
-    let sum: Sent = sent || { parts: 0, rows: 0, inserted: 0, updated: 0, limited: 0 }
+    let sum: Sent = sent || { parts: 0, rows: 0, inserted: 0, updated: 0, limited: 0, hidden: 0 }
     setSent(sum); setImporting(true); setError('')
     try {
       while (sum.parts < parts.length) {
         const data = parts[sum.parts]
         const csv_data = Papa.unparse({ fields: ['phone', 'name', 'email', 'tags', ...customCols.map(c => VAR_PREFIX + c.key)], data })
         const { data: r } = await axios.put('/api/contacts', { csv_data, up_to_limit: true })
-        sum = { parts: sum.parts + 1, rows: sum.rows + data.length, inserted: sum.inserted + r.inserted, updated: sum.updated + r.updated, limited: sum.limited + r.limited }
+        sum = { parts: sum.parts + 1, rows: sum.rows + data.length, inserted: sum.inserted + r.inserted, updated: sum.updated + r.updated, limited: sum.limited + r.limited, hidden: sum.hidden + (r.skipped || 0) }
         setSent(sum)
       }
       setStep('result')
@@ -197,7 +197,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
     over > 0 && t('limit_n', { n: formatNumber(MAX_ROWS) }),
   ].filter(Boolean) as string[]
   const reasons = ([
-    ['x_missing', noNumber], ['x_local', problems.local_phone], ['x_excel', problems.excel_phone], ['x_repeated', repeated], ['x_over', over], ['x_limited', sent?.limited || 0],
+    ['x_missing', noNumber], ['x_local', problems.local_phone], ['x_excel', problems.excel_phone], ['x_repeated', repeated], ['x_over', over], ['x_limited', sent?.limited || 0], ['x_hidden', sent?.hidden || 0],
   ] as Array<[Key, number]>).filter(([, n]) => n > 0)
 
   return (
@@ -328,7 +328,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
             {[
               { label: t('res_added'), value: sent.inserted, tone: 'text-success' },
               { label: t('res_updated'), value: sent.updated, tone: 'text-ink' },
-              { label: t('res_skipped'), value: skipped + sent.limited, tone: skipped + sent.limited ? 'text-warning' : 'text-muted' },
+              { label: t('res_skipped'), value: skipped + sent.limited + sent.hidden, tone: skipped + sent.limited + sent.hidden ? 'text-warning' : 'text-muted' },
             ].map(s => (
               <div key={s.label} className="rounded-card border border-line bg-surface-2 p-3">
                 <dd className={cn('tabular text-2xl font-bold', s.tone)}>{formatNumber(s.value)}</dd>

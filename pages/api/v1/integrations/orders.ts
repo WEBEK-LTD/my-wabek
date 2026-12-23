@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { pageParams, v1Auth } from '@/lib/integrations/v1'
+import { apiRecordAccess, applyContactAccess, innerContact } from '@/lib/governance/scope'
 
 const STAGES = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded', 'unknown']
 
@@ -15,8 +16,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { limit, page } = pageParams(req)
   const db = supabaseAdmin()
   try {
-    let q = db.from('integration_records').select('id, connection_id, external_id, data, stage, phone, contact_id, synced_at, created_at', { count: 'exact' })
-      .eq('user_id', auth.userId).eq('kind', 'order')
+    const access = await apiRecordAccess(auth)
+    let q = applyContactAccess(db.from('integration_records').select(innerContact('id, connection_id, external_id, data, stage, phone, contact_id, synced_at, created_at', access), { count: 'exact' })
+      .eq('user_id', auth.userId).eq('kind', 'order'), access)
     if (req.query.stage && STAGES.includes(String(req.query.stage))) q = q.eq('stage', String(req.query.stage))
     if (req.query.connection_id && /^[0-9a-f-]{36}$/i.test(String(req.query.connection_id))) q = q.eq('connection_id', String(req.query.connection_id))
     if (req.query.phone) q = q.eq('phone', String(req.query.phone).replace(/\D/g, ''))
@@ -26,8 +28,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: conns } = await db.from('integration_connections').select('id, provider').eq('user_id', auth.userId)
     const prov = new Map((conns || []).map(c => [c.id, c.provider]))
     return res.status(200).json({
-      orders: (data || []).map(r => ({
-        id: r.id, provider: prov.get(r.connection_id) || null, connection_id: r.connection_id, external_id: r.external_id,
+      orders: ((data || []) as unknown as Record<string, unknown>[]).map(r => ({
+        id: r.id, provider: prov.get(r.connection_id as string) || null, connection_id: r.connection_id, external_id: r.external_id,
         stage: r.stage, contact_id: r.contact_id, synced_at: r.synced_at, ...(r.data as object),
       })),
       pagination: { page, limit, total: count || 0, has_more: page * limit < (count || 0) },

@@ -41,6 +41,7 @@ import { activeGoal, clearGoal, cleanGoal, setGoal } from './goals'
 import { setAiPause } from './pause'
 import { channelInstance, type ChannelBotTarget } from '@/lib/channels/bot-target'
 import { isPlaceholderPhone, waAddress, type Channel } from '@/lib/channels/types'
+import { inInbox } from '@/lib/governance/scope'
 
 export interface AgentConfig {
   id: string; user_id: string; instance_id: string; enabled: boolean; review_mode: ReviewMode
@@ -213,7 +214,7 @@ export async function runAgentTurn(p: {
       title: 'AI reply waiting for review', body: `${c.name || p.contactName || (target ? 'Customer' : p.from)}: ${excerpt.slice(0, 120)}`, link: '/dashboard/ai-agent?tab=review',
     })
     // Mobile app: owner + members who may review (ai_agent) and use this number.
-    await sendMobilePush(p.userId, 'ai_review_pending', { name: c.name || p.contactName || `+${p.from}`, preview: excerpt.slice(0, 120) }, p.contactId ? { contact_id: p.contactId } : {}, { instanceId: p.instanceId })
+    await sendMobilePush(p.userId, 'ai_review_pending', { name: c.name || p.contactName || `+${p.from}`, preview: excerpt.slice(0, 120) }, p.contactId ? { contact_id: p.contactId } : {}, { instanceId: p.instanceId, about: p.contactId ? inInbox(p.userId, p.contactId, { instance_id: p.instanceId, channel_account_id: target?.accountId }) : undefined })
     return { handled: true, sent: false }
   }
 
@@ -277,7 +278,7 @@ async function handoff(
   })
   // Mobile app: opens the conversation (owner + inbox members of this number).
   await sendMobilePush(p.userId, 'ai_handoff', { name: who, preview: p.message.slice(0, 120) },
-    { contact_id: p.contactId, ...(conv ? { conversation_id: (conv as { id: string }).id } : {}) }, { instanceId: target ? NO_NUMBER : cfg.instance_id })
+    { contact_id: p.contactId, ...(conv ? { conversation_id: (conv as { id: string }).id } : {}) }, { instanceId: target ? NO_NUMBER : cfg.instance_id, about: inInbox(p.userId, p.contactId, { instance_id: cfg.instance_id, channel_account_id: target?.accountId }) })
 }
 
 // ── Context ───────────────────────────────────────────────────────────────────

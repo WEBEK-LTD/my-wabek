@@ -52,6 +52,7 @@ export default function CampaignDetailPage() {
   const [summary, setSummary] = useState<{ counts: Counts; reasons: Reason[] } | null>(null)
   const [rows, setRows] = useState<any[]>([])
   const [rowsTotal, setRowsTotal] = useState(0)
+  const [ownOnly, setOwnOnly] = useState(false)
   const [rowsLoading, setRowsLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<unknown>(null)
@@ -100,6 +101,7 @@ export default function CampaignDetailPage() {
       if (seq !== listSeq.current) return
       setRows(r.data.messages || [])
       setRowsTotal(Number(r.data.total) || 0)
+      setOwnOnly(!!r.data.limited)
     } catch (e) {
       if (seq === listSeq.current && !quiet) setLoadError(e)
     } finally {
@@ -227,9 +229,10 @@ export default function CampaignDetailPage() {
   const progress = pct(processed, f.total)
   const meta = campaign.meta || {}
   const filterInfo = campaign.contact_filter || {}
-  const audience = filterInfo.segment_id ? (Array.isArray(filterInfo.conditions) ? t('aud_segment_rules', { n: fmtNum(filterInfo.conditions.length) }) : t('aud_segment'))
+  const chosen = filterInfo.segment_id ? (Array.isArray(filterInfo.conditions) ? t('aud_segment_rules', { n: fmtNum(filterInfo.conditions.length) }) : t('aud_segment'))
     : Array.isArray(filterInfo.tags) && filterInfo.tags.length ? t('aud_tags', { tags: filterInfo.tags.join(t('list_sep')) })
     : filterInfo.all ? t('aud_all') : t('aud_none')
+  const audience = filterInfo.limit ? t('aud_own', { audience: chosen }) : chosen
   const reason = campaignTrouble(campaign)
   const trouble = reason === 'hold_open_placeholders' && !blanks.length ? null : reason // filled in: only Resume is left
   const downReason = trouble && ['hold_sender_refused', 'wait_retry'].includes(trouble) && meta.down_reason !== 'error' ? String(meta.down_reason || '') : ''
@@ -244,7 +247,7 @@ export default function CampaignDetailPage() {
     { id: 'read', label: tc('ms_read'), count: stats.read },
     { id: 'failed', label: tc('ms_failed'), count: stats.failed },
     ...(stats.pending ? [{ id: 'pending', label: tc('ms_pending'), count: stats.pending }] : []),
-  ]
+  ].map(x => (ownOnly ? { id: x.id, label: x.label } : x))
 
   return (
     <DashboardLayout title={campaign.name || t('page_title')}>
@@ -420,7 +423,7 @@ export default function CampaignDetailPage() {
         {/* Recipients */}
         <Card padding="none">
           <CardHeader className="px-5 pt-5 sm:px-6" title={t('recipients_title')} icon={InboxIcon}
-            subtitle={filter !== 'all' || q ? t('recipients_sub_match', { n: fmtNum(rowsTotal) }) : t('recipients_sub', { n: fmtNum(rowsTotal) })} />
+            subtitle={ownOnly ? t('recipients_sub_own', { n: fmtNum(rowsTotal) }) : filter !== 'all' || q ? t('recipients_sub_match', { n: fmtNum(rowsTotal) }) : t('recipients_sub', { n: fmtNum(rowsTotal) })} />
           <div className="flex flex-col gap-3 px-5 pb-4 pt-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="-mx-1 overflow-x-auto px-1 scrollbar-none">
               <Tabs variant="segmented" size="sm" value={filter} onChange={v => { setFilter(v); setLimit(PAGE) }} aria-label={t('msg_filter_aria')} tabs={tabs} />

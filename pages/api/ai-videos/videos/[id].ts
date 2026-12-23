@@ -3,6 +3,7 @@ import { check, requireVoiceVideo, reserveUsage, capsOf, loadSettings, sendError
 import { signedVideoUrl } from '@/lib/voice-video/video/storage'
 import { landingUrl, sendVideo, type VideoRow } from '@/lib/voice-video/video/jobs'
 import { monthKey } from '@/lib/voice-video/plan'
+import { recordVisible } from '@/lib/governance/scope'
 
 /**
  * GET  /api/ai-videos/videos/{id}   (+ signed playback URL, landing link, recent events)
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(404).json({ error: 'Not found' })
   try {
     const v = check(await db.from('ai_videos').select('*').eq('id', id).eq('user_id', userId).maybeSingle()) as VideoRow | null
-    if (!v) return res.status(404).json({ error: 'Not found' })
+    if (!v || !(await recordVisible(ctx.records, 'video', id))) return res.status(404).json({ error: 'Not found' })
     if (req.method === 'GET') {
       const { data: events } = await db.from('ai_video_events').select('kind, created_at').eq('video_id', id).order('created_at', { ascending: false }).limit(50)
       return res.status(200).json({ video: { ...v, url: v.storage_path ? await signedVideoUrl(v.storage_path, 3600) : null, landing_url: landingUrl(v.view_token) }, events: events || [] })

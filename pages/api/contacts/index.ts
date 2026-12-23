@@ -9,8 +9,7 @@ import Papa from 'papaparse'
 import { applyContactFilter, orderContacts, parseContactFilter, scanContacts } from '@/lib/contacts-query'
 import { VAR_PREFIX, unescapeFormula } from '@/lib/contacts-export'
 import { recordContactSource } from '@/lib/crm/source'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { applyAccess, newContactFields, recordAccess, rowInAccess, type RecordAccess } from '@/lib/governance/scope'
 import { cleanEmail, contactFieldError } from '@/lib/contact-input'
 import { normalizePhone, phoneProblem, plainPhone, storedForms } from '@/lib/integrations/util'
 
@@ -29,9 +28,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const user = await requireMemberAccess(req, res, 'contacts')
   if (!user) return
   const db = supabaseAdmin()
+  // Record access (#99) and branches (#98), as on the CRM customer list.
+  const access = await recordAccess(user)
 
   if (req.method === 'GET') {
-    if (req.query.facets === '1') return tagFacets(db, user.userId, res)
+    if (req.query.facets === '1') return tagFacets(db, access, res)
 
     const filter = parseContactFilter(req.query as Record<string, unknown>)
     const pageNum = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1)
@@ -40,11 +41,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // created_at alone is not unique (an import inserts many rows with the same
     // timestamp), so `id` breaks ties and pages never overlap or skip rows.
-    // Record scope (#99) and branch scope (#98), as on the CRM customer list.
-    const [scope, bScope] = await Promise.all([recordScopeFor(user), branchScope(db, user.userId, user)])
-    const query = orderContacts(applyBranch(applyScope(applyContactFilter(
+    const query = orderContacts(applyAccess(applyContactFilter(
       db.from('contacts').select('*', { count: 'exact' }), user.userId, filter,
-    ), scope, SCOPE_COLUMNS.contact), bScope, null)).range(offset, offset + limitNum - 1)
+    ), access, 'contact')).range(offset, offset + limitNum - 1)
 
     const { data, error, count } = await query
     if (error) {
@@ -76,6 +75,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         id: uuidv4(),
         user_id: user.userId,
         ...body,
+        ...newContactFields(access),
       }).select().single()
 
       if (error?.code === '23505') return res.status(409).json(taken)
@@ -148,12 +148,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Existing contacts for these phones: an empty CSV cell must not erase a
     // saved name/email, and imported tags are added to the saved ones.
-    type Prev = { name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null }
+    type Prev = { name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null; owner_id: string | null; branch_id: string | null }
     type Saved = Prev & { phone: string }
     const existing = new Map<string, Saved>()
     for (let i = 0; i < phones.length; i += 125) {
       const { data: found, error: findErr } = await db.from('contacts')
-        .select('phone, name, email, tags, variables')
+        .select('phone, name, email, tags, variables, owner_id, branch_id')
         .eq('user_id', user.userId).in('phone', phones.slice(i, i + 125).flatMap(storedForms))
       if (findErr) {
         console.error('[contacts] import lookup error:', findErr.message)
@@ -177,9 +177,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const leftOut = new Set(fresh.slice(room).map(r => r.phone))
 
+    // Customers the person may not see stay as they are.
+    const hidden = new Set(rows.filter(r => { const prev = existing.get(r.phone); return prev && !rowInAccess(access, 'contact', prev) }).map(r => r.phone))
+    const added = newContactFields(access)
+
     // Every row carries the same columns (no id: the DB default applies to new
     // rows and existing rows keep theirs), with the saved values filled in.
-    const payload = rows.filter(r => !leftOut.has(r.phone)).map(r => {
+    const payload = rows.filter(r => !leftOut.has(r.phone) && !hidden.has(r.phone)).map(r => {
       const prev = existing.get(r.phone)
       const prevTags = Array.isArray(prev?.tags) ? prev!.tags : []
       // Imported custom fields are merged into the saved ones (empty cells
@@ -196,6 +200,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         email: r.email || prev?.email || null,
         tags: Array.from(new Set([...prevTags, ...r.tags])).slice(0, 100),
         variables,
+        ...('owner_id' in added ? { owner_id: prev ? prev.owner_id : added.owner_id } : {}),
+        ...('branch_id' in added ? { branch_id: prev ? prev.branch_id : added.branch_id } : {}),
       }
     })
 
@@ -216,7 +222,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       imported,
       total: payload.length,
       inserted: fresh.length - leftOut.size,
-      updated: existing.size,
+      updated: existing.size - hidden.size,
+      skipped: hidden.size, // customers of somebody else, left unchanged
       invalid,
       repeated,
       limited: leftOut.size,
@@ -228,18 +235,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
 /**
  * GET /api/contacts?facets=1 → { tags: [{ tag, count }], scanned, truncated }
- * Distinct tags of this tenant with the number of contacts carrying each,
- * most used first. Contacts are scanned in pages of 1000 (only rows that
+ * Distinct tags of the contacts the person may see with the number of contacts
+ * carrying each, most used first. Contacts are scanned in pages of 1000 (only rows that
  * have tags), up to 50,000 rows / ~6 s; `truncated` is true when it stopped
  * early (counts then cover the newest contacts only). At most 1000 tags.
  */
-async function tagFacets(db: ReturnType<typeof supabaseAdmin>, userId: string, res: NextApiResponse) {
+async function tagFacets(db: ReturnType<typeof supabaseAdmin>, access: RecordAccess, res: NextApiResponse) {
   const counts = new Map<string, number>()
   try {
     const { read, next } = await scanContacts<{ id: string; created_at: string; tags: string[] | null }>(
-      db, userId, { search: '', tags: [], status: null }, {
+      db, access.ownerId, { search: '', tags: [], status: null }, {
         select: 'id, created_at, tags',
-        where: q => q.not('tags', 'eq', '{}'),
+        where: q => applyAccess(q.not('tags', 'eq', '{}'), access, 'contact'),
         max: 50_000,
         deadline: Date.now() + 6000,
         onRows: rows => {

@@ -5,6 +5,8 @@ import { isAccountPerson } from '@/lib/crm/server'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
 import { chunks, runLimited } from '@/lib/contacts-query'
 import { IMPORT_BATCH, isRowError, saveRows, type DbError, type ImportResult } from '@/lib/import-rows'
+import { SCOPE_COLUMNS, applyAccess, applyContactAccess, applyScope, type RecordAccess } from '@/lib/governance/scope'
+import { visibleRecords } from '@/lib/crm-objects/server'
 import { importRowToCompany, sanitizeCompany, type CompanyError, type CompanyInput } from './core'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -136,29 +138,35 @@ export async function importCompanies(db: DB, ownerId: string, actorId: string |
 
 /* ── 360° ─────────────────────────────────────────────────────────────────── */
 
-export async function company360(db: DB, ownerId: string, id: string) {
+/** A company with what belongs to it, as far as the person may see it (record access, branches). */
+export async function company360(db: DB, ownerId: string, id: string, access: RecordAccess) {
   const { data: company, error } = await db.from('crm_companies').select(COMPANY_COLUMNS).eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (error) throw error
   if (!company) return null
-  const { data: contacts, error: cErr } = await db.from('contacts')
+  const { data: contacts, error: cErr } = await applyAccess(db.from('contacts')
     .select('id, name, phone, email, company_role, lifecycle_stage, lead_score, churn_risk, rfm_segment, created_at')
-    .eq('user_id', ownerId).eq('company_id', id).order('name', { ascending: true, nullsFirst: false }).limit(500)
+    .eq('user_id', ownerId).eq('company_id', id), access, 'contact').order('name', { ascending: true, nullsFirst: false }).limit(500)
   if (cErr) throw cErr
   const ids = (contacts || []).map(c => c.id as string)
   const inIds = ids.length ? `(${ids.join(',')})` : null
 
   // Deals linked to the company or to one of its contacts.
-  let dq = db.from('crm_deals').select('id, title, value, currency, status, stage_id, expected_close_date, contact_id, company_id, closed_at, created_at, stage:crm_stages(name, color)')
-    .eq('user_id', ownerId)
+  let dq = applyAccess(db.from('crm_deals').select('id, title, value, currency, status, stage_id, expected_close_date, contact_id, company_id, closed_at, created_at, stage:crm_stages(name, color)')
+    .eq('user_id', ownerId), access, 'deal')
   dq = inIds ? dq.or(`company_id.eq.${id},contact_id.in.${inIds}`) : dq.eq('company_id', id)
   const [deals, orders, codOrders, tickets, records, domainSuggestions] = await Promise.all([
     dq.order('created_at', { ascending: false }).limit(200),
-    inIds ? db.from('commerce_orders').select('id, number, total, currency, exchange_rate, status, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).not('status', 'in', '(cancelled,returned)').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
+    inIds ? applyAccess(db.from('commerce_orders').select('id, number, total, currency, exchange_rate, status, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).not('status', 'in', '(cancelled,returned)'), access, 'order').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
     inIds ? db.from('crm_orders').select('id, order_number, total, currency, status, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).not('status', 'in', '(cancelled,failed,flagged,no_answer)').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
-    inIds ? db.from('helpdesk_tickets').select('id, number, subject, status, priority, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).order('created_at', { ascending: false }).limit(100) : Promise.resolve({ data: [] }),
+    inIds ? applyScope(db.from('helpdesk_tickets').select('id, number, subject, status, priority, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids), access.scope, SCOPE_COLUMNS.ticket).order('created_at', { ascending: false }).limit(100) : Promise.resolve({ data: [] }),
     db.from('crm_object_records').select('id, title, type_id, updated_at, type:crm_object_types(key, label, icon)').eq('user_id', ownerId).eq('company_id', id).order('updated_at', { ascending: false }).limit(50),
-    company.domain ? db.from('contacts').select('id, name, phone, email').eq('user_id', ownerId).is('company_id', null).ilike('email', `%@${String(company.domain).replace(/[%_\\]/g, '')}`).limit(20) : Promise.resolve({ data: [] }),
+    company.domain ? applyAccess(db.from('contacts').select('id, name, phone, email').eq('user_id', ownerId).is('company_id', null).ilike('email', `%@${String(company.domain).replace(/[%_\\]/g, '')}`), access, 'contact').limit(20) : Promise.resolve({ data: [] }),
   ])
+  let objectRecords = ((records as { data: unknown[] | null }).data || []) as { id: string }[]
+  if (access.limited && objectRecords.length) {
+    const open = new Set((await visibleRecords(db, ownerId, access, q => q.eq('company_id', id))).map(r => r.id))
+    objectRecords = objectRecords.filter(r => open.has(r.id))
+  }
   const dealRows = ((deals as { data: unknown[] | null }).data || []) as Array<Record<string, unknown>>
   const orderRows = [
     ...(((orders as { data: unknown[] | null }).data || []) as Array<Record<string, unknown>>).map(o => ({ id: o.id, kind: 'commerce', ref: `#${o.number}`, amount: num(o.total) / (num(o.exchange_rate) || 1), currency: o.currency, status: o.status, created_at: o.created_at, contact_id: o.contact_id })),
@@ -173,7 +181,7 @@ export async function company360(db: DB, ownerId: string, id: string) {
     deals: dealRows,
     orders: orderRows.slice(0, 50),
     tickets: ticketRows.slice(0, 50),
-    records: (records as { data: unknown[] | null }).data || [],
+    records: objectRecords,
     suggestions: (domainSuggestions as { data: unknown[] | null }).data || [],
     rollups: {
       contacts: ids.length,
@@ -190,33 +198,36 @@ export async function company360(db: DB, ownerId: string, id: string) {
   }
 }
 
+// Linking and unlinking only touch contacts and deals of the person's own lists.
+
 /** Put contacts in a company (with a role). Returns how many changed. */
-export async function linkContacts(db: DB, ownerId: string, companyId: string, contactIds: string[], role: string | null) {
-  const { data, error } = await db.from('contacts').update({ company_id: companyId, company_role: role ? role.trim().slice(0, 80) || null : null, updated_at: new Date().toISOString() })
-    .eq('user_id', ownerId).in('id', contactIds.slice(0, 500)).select('id')
+export async function linkContacts(db: DB, ownerId: string, companyId: string, contactIds: string[], role: string | null, access: RecordAccess) {
+  const { data, error } = await applyAccess(db.from('contacts').update({ company_id: companyId, company_role: role ? role.trim().slice(0, 80) || null : null, updated_at: new Date().toISOString() })
+    .eq('user_id', ownerId).in('id', contactIds.slice(0, 500)), access, 'contact').select('id')
   if (error) throw error
   return data?.length || 0
 }
 
-export async function setContactRole(db: DB, ownerId: string, companyId: string, contactId: string, role: string | null) {
-  const { error } = await db.from('contacts').update({ company_role: role ? role.trim().slice(0, 80) || null : null }).eq('user_id', ownerId).eq('company_id', companyId).eq('id', contactId)
+export async function setContactRole(db: DB, ownerId: string, companyId: string, contactId: string, role: string | null, access: RecordAccess) {
+  const { error } = await applyAccess(db.from('contacts').update({ company_role: role ? role.trim().slice(0, 80) || null : null }).eq('user_id', ownerId).eq('company_id', companyId).eq('id', contactId), access, 'contact')
   if (error) throw error
 }
 
-export async function unlinkContact(db: DB, ownerId: string, companyId: string, contactId: string) {
-  const { error } = await db.from('contacts').update({ company_id: null, company_role: null }).eq('user_id', ownerId).eq('company_id', companyId).eq('id', contactId)
+export async function unlinkContact(db: DB, ownerId: string, companyId: string, contactId: string, access: RecordAccess) {
+  const { error } = await applyAccess(db.from('contacts').update({ company_id: null, company_role: null }).eq('user_id', ownerId).eq('company_id', companyId).eq('id', contactId), access, 'contact')
   if (error) throw error
 }
 
-export async function setDealCompany(db: DB, ownerId: string, dealId: string, companyId: string | null) {
-  const { data, error } = await db.from('crm_deals').update({ company_id: companyId, updated_at: new Date().toISOString() }).eq('user_id', ownerId).eq('id', dealId).select('id').maybeSingle()
+export async function setDealCompany(db: DB, ownerId: string, dealId: string, companyId: string | null, access: RecordAccess) {
+  const { data, error } = await applyAccess(db.from('crm_deals').update({ company_id: companyId, updated_at: new Date().toISOString() }).eq('user_id', ownerId).eq('id', dealId), access, 'deal').select('id').maybeSingle()
   if (error) throw error
   return !!data
 }
 
-/** Company list with counts. */
-export async function listCompanies(db: DB, ownerId: string, q: { search?: string; industry?: string; size?: string; owner?: string; sort?: string; from: number; to: number }) {
-  let query = db.from('crm_companies').select(`${COMPANY_COLUMNS}, contacts(count), crm_deals(count)`, { count: 'exact' }).eq('user_id', ownerId)
+/** Company list with counts (of the contacts and deals the person may see). */
+export async function listCompanies(db: DB, ownerId: string, q: { search?: string; industry?: string; size?: string; owner?: string; sort?: string; from: number; to: number }, access: RecordAccess) {
+  let query = applyAccess(applyContactAccess(
+    db.from('crm_companies').select(`${COMPANY_COLUMNS}, contacts(count), crm_deals(count)`, { count: 'exact' }).eq('user_id', ownerId), access), access, 'deal', '', 'crm_deals')
   const s = (q.search || '').replace(/[%_*\\(),."]/g, ' ').trim()
   if (s) query = query.or(`name.ilike.%${s}%,domain.ilike.%${s}%,industry.ilike.%${s}%`)
   if (q.industry) query = query.eq('industry', q.industry)

@@ -91,8 +91,9 @@ test('notifications: only members who can open the chat', async () => {
 test('timeline: messages on other numbers stay hidden from a limited member', async () => {
   Object.assign(tables, { link_clicks: [], crm_notes: [], crm_tasks: [], crm_lifecycle_history: [], crm_merge_log: [], crm_deals: [], campaigns: [] })
   const { contactTimeline } = await import('../../lib/crm/timeline')
+  const { FULL_ACCESS } = await import('../../lib/governance/scope')
   const seen = async (userId: string) => (await contactTimeline(client, {
-    ownerId: owner, contact: { id: contact, phone: '966500000001', created_at: '2026-01-01T00:00:00Z' }, people: [], canInbox: true, canCampaigns: true, instances: await numbersOf(userId),
+    ownerId: owner, contact: { id: contact, phone: '966500000001', created_at: '2026-01-01T00:00:00Z' }, people: [], canInbox: true, canCampaigns: true, instances: await numbersOf(userId), access: FULL_ACCESS,
   })).events.filter(e => e.kind === 'message').map(e => e.id)
   assert.deepEqual(await seen(owner), ['m-deleted-number', 'm-on-b', 'm-on-a'])
   assert.deepEqual(await seen(limited), ['m-on-a'])

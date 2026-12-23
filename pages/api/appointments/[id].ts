@@ -5,6 +5,7 @@ import {
   requireScheduling, riskFor, sendError, str,
 } from '@/lib/appointments/server'
 import { pushToGoogle } from '@/lib/appointments/google'
+import { applyAccess, recordAccess, rowInAccess } from '@/lib/governance/scope'
 
 /**
  * GET   /api/appointments/:id      appointment + customer history (no-show risk)
@@ -17,12 +18,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const id = String(req.query.id || '')
   if (!isUuid(id)) return res.status(404).json({ error: 'Not found' })
   try {
-    const a = await getAppointment(db, userId, id)
-    if (!a) return res.status(404).json({ error: 'Not found' })
+    const [a, seen] = await Promise.all([getAppointment(db, userId, id), recordAccess(ctx.user)])
+    if (!a || !rowInAccess(seen, 'appointment', { ...a })) return res.status(404).json({ error: 'Not found' })
     if (req.method === 'GET') {
       const risk = a.customer_phone ? await riskFor(db, userId, a.customer_phone, Date.parse(a.starts_at), a.deposit_status === 'paid', !!a.customer_confirmed_at) : null
       const { data: history } = a.customer_phone
-        ? await db.from('appointments').select('id, starts_at, status, service_id').eq('user_id', userId).eq('customer_phone', a.customer_phone).neq('id', a.id).order('starts_at', { ascending: false }).limit(10)
+        ? await applyAccess(db.from('appointments').select('id, starts_at, status, service_id').eq('user_id', userId).eq('customer_phone', a.customer_phone).neq('id', a.id), seen, 'appointment').order('starts_at', { ascending: false }).limit(10)
         : { data: [] }
       return res.status(200).json({ appointment: appointmentOut(a), risk: risk ? { score: risk.score, level: riskLevel(risk.score), reasons: risk.reasons, history: risk.history } : null, history: history || [] })
     }

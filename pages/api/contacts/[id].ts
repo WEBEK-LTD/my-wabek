@@ -7,6 +7,7 @@ import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 import { z } from 'zod'
 import { auditChange, governDelete } from '@/lib/governance/audit'
 import { cleanEmail, contactFieldError } from '@/lib/contact-input'
+import { messageFilter, recordAccess, recordVisible, rowInAccess } from '@/lib/governance/scope'
 
 const updateSchema = z.object({
   name: z.string().max(200).nullable().optional(),
@@ -25,7 +26,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data: contact } = await db
     .from('contacts').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
-  if (!contact) return res.status(404).json({ error: 'Contact not found' })
+  const access = await recordAccess(user)
+  if (!contact || !(await recordVisible(access, 'contact', id))) return res.status(404).json({ error: 'Contact not found' })
 
   if (req.method === 'GET') {
     // Message content is inbox data: a member with Contacts but without Inbox
@@ -34,8 +36,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const canInbox = memberCan(user, 'inbox', 'GET')
     const canCampaigns = memberCan(user, 'campaigns', 'GET')
     const allowed = await getAllowedInstances(db, user.actualUserId || user.userId, user.userId)
-    const own = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('contact_id', id).eq('user_id', user.userId)
-    const list = db.from('messages').select('*').eq('contact_id', id).eq('user_id', user.userId).order('created_at', { ascending: false }).limit(50)
+    // Conversations somebody else has stay out, as in the inbox.
+    const threads = await messageFilter(access, id) || (<Q>(q: Q) => q)
+    const own = () => threads(db.from('messages').select('id', { count: 'exact', head: true }).eq('contact_id', id).eq('user_id', user.userId))
+    const list = threads(db.from('messages').select('*').eq('contact_id', id).eq('user_id', user.userId)).order('created_at', { ascending: false }).limit(50)
 
     const [msgs, total, outbound, latest, campRows] = await Promise.all([
       canInbox
@@ -44,10 +48,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       own(),
       own().eq('direction', 'outbound'),
       // Newest message: last activity + the number this contact last talked to.
-      db.from('messages').select('created_at, instance_id').eq('contact_id', id).eq('user_id', user.userId)
+      threads(db.from('messages').select('created_at, instance_id').eq('contact_id', id).eq('user_id', user.userId))
         .order('created_at', { ascending: false }).limit(1),
       canInbox || canCampaigns
-        ? db.from('messages').select('campaign_id, created_at, status').eq('contact_id', id).eq('user_id', user.userId)
+        ? threads(db.from('messages').select('campaign_id, created_at, status').eq('contact_id', id).eq('user_id', user.userId))
           .not('campaign_id', 'is', null).order('created_at', { ascending: false }).limit(2000)
         : Promise.resolve({ data: null, error: null }),
     ])
@@ -69,7 +73,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const newest = (latest.data?.[0] || null) as { created_at?: string; instance_id?: string | null } | null
     let lastInstanceId: string | null = newest?.instance_id || null
     if (!lastInstanceId || (allowed && !allowed.includes(lastInstanceId))) {
-      const withInstance = db.from('messages').select('instance_id').eq('contact_id', id).eq('user_id', user.userId).order('created_at', { ascending: false }).limit(1)
+      const withInstance = threads(db.from('messages').select('instance_id').eq('contact_id', id).eq('user_id', user.userId)).order('created_at', { ascending: false }).limit(1)
       const { data: lastWithInstance } = await (allowed ? withInstance.in('instance_id', allowed) : withInstance.not('instance_id', 'is', null))
       lastInstanceId = (lastWithInstance?.[0]?.instance_id as string | undefined) || null
     }
@@ -107,6 +111,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
+    // Handling a customer's conversation is not enough to delete them: they must be in the person's own list.
+    if (!rowInAccess(access, 'contact', contact)) return res.status(404).json({ error: 'Contact not found' })
     await governDelete(req, user, 'contact', id, contact) // recycle bin + audit (governance)
     const { error } = await db.from('contacts').delete().eq('id', id).eq('user_id', user.userId)
     if (error) {

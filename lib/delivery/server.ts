@@ -20,6 +20,7 @@ import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { teamAudience } from '@/lib/team-recipients'
 import { applyStoreNews } from '@/lib/crm-qw/cod'
+import { applyAccess, applyCodAccess, codSelect, idsInAccess, recordAccess, type RecordAccess } from '@/lib/governance/scope'
 import {
   ACTIVE_STATUSES, CANCEL_ON_ORDER_CANCEL, COURIER_STATUSES, OPEN_STATUSES, STATUS_TS, courierShouldHear, OTP_MAX_ATTEMPTS, canMove, checkOtp, cleanPhone, codForCodOrder,
   codForCommerce, dayKey, etaMinutes, isLatLng, missingProof, navigationUrl, newLinkToken, newOtp, num, orderStops, otpHash,
@@ -74,20 +75,21 @@ export const underLimit = (limit: number, current: number) => limit < 0 || curre
 
 export const PLAN_ERROR = { error: 'Your plan does not include delivery management', code: 'plan_feature', feature: 'allow_delivery', upgrade_required: true } as const
 
-export interface Ctx { user: JWTPayload; db: DB; access: Access; ownerId: string; actorId: string }
+/** access: what the plan includes; records: what the person may see. */
+export interface Ctx { user: JWTPayload; db: DB; access: Access; records: RecordAccess; ownerId: string; actorId: string }
 
 /** requireMemberAccess('delivery') + allow_delivery. Writes the error response and returns null when refused. */
 export async function requireDelivery(req: NextApiRequest, res: NextApiResponse, opts: { write?: boolean } = {}): Promise<Ctx | null> {
   const user = await requireMemberAccess(req, res, 'delivery', opts)
   if (!user) return null
-  let access: Access
-  try { access = await planAccess(user.userId) } catch (e) {
-    console.error('[delivery] plan lookup failed:', (e as Error)?.message)
+  let access: Access, records: RecordAccess
+  try { [access, records] = await Promise.all([planAccess(user.userId), recordAccess(user)]) } catch (e) {
+    console.error('[delivery] plan or access lookup failed:', (e as Error)?.message)
     res.status(503).json({ error: 'Service unavailable' })
     return null
   }
   if (!access.delivery) { res.status(403).json(PLAN_ERROR); return null }
-  return { user, db: supabaseAdmin(), access, ownerId: user.userId, actorId: user.actualUserId || user.userId }
+  return { user, db: supabaseAdmin(), access, records, ownerId: user.userId, actorId: user.actualUserId || user.userId }
 }
 
 /** Owner or team admin (settlements, courier links). */
@@ -281,15 +283,28 @@ async function openJobOrderIds(db: DB, ownerId: string, kind: 'commerce' | 'cod'
   return new Set((rows || []).map(r => r[col]))
 }
 
+/** Orders (of either kind) the person may see: a delivery is shown together with its order. */
+async function openOrders(access: RecordAccess, refs: OrderRef[]): Promise<Set<string>> {
+  const ids = (kind: OrderRef['kind']) => refs.filter(r => r.kind === kind).map(r => r.id)
+  const [commerce, cod] = await Promise.all([idsInAccess(access, 'order', ids('commerce')), idsInAccess(access, 'cod_order', ids('cod'))])
+  return new Set([...commerce, ...cod])
+}
+
+export async function jobsInAccess<T extends Row>(access: RecordAccess, jobs: T[]): Promise<T[]> {
+  if (!access.limited || !jobs.length) return jobs
+  const open = await openOrders(access, jobs.map(j => ({ kind: j.commerce_order_id ? 'commerce' : 'cod', id: j.commerce_order_id || j.cod_order_id })))
+  return jobs.filter(j => open.has(j.commerce_order_id || j.cod_order_id))
+}
+
 /** Orders ready for delivery without an open job (newest first). */
-export async function assignableOrders(db: DB, ownerId: string, q = '') {
+export async function assignableOrders(db: DB, ownerId: string, q: string, access: RecordAccess) {
   const search = str(q, 60).replace(/[%,()]/g, '')
-  let cq = db.from('commerce_orders').select('id, number, customer_name, customer_phone, status, payment_status, total, amount_paid, currency, address, delivery_zone_id, created_at')
-    .eq('user_id', ownerId).in('status', COMMERCE_READY).order('created_at', { ascending: false }).limit(150)
+  let cq = applyAccess(db.from('commerce_orders').select('id, number, customer_name, customer_phone, status, payment_status, total, amount_paid, currency, address, delivery_zone_id, created_at')
+    .eq('user_id', ownerId).in('status', COMMERCE_READY), access, 'order').order('created_at', { ascending: false }).limit(150)
   const find = orderSearch(search)
   if (find) cq = cq.or(find)
-  let dq = db.from('crm_orders').select('id, order_number, customer_name, phone, status, payment_status, total, currency, shipping_address, created_at')
-    .eq('user_id', ownerId).in('status', COD_READY).order('created_at', { ascending: false }).limit(150)
+  let dq = applyCodAccess(db.from('crm_orders').select(codSelect('id, order_number, customer_name, phone, status, payment_status, total, currency, shipping_address, created_at', access))
+    .eq('user_id', ownerId).in('status', COD_READY), access).order('created_at', { ascending: false }).limit(150)
   if (search) dq = dq.or(`order_number.ilike.%${search}%,customer_name.ilike.%${search}%,phone.ilike.%${phoneSearch(search) || search}%`)
   const [c, d] = await Promise.all([cq, dq])
   const commerce = (c.error ? (isMissingDbObject(c.error) ? [] : check(c)) : c.data || []) as Row[]
@@ -381,9 +396,10 @@ export async function createJobs(ctx: Ctx, p: { orders: OrderRef[]; courier: str
   const maxSeq: Record<string, number> = {}
   const created: Row[] = []
   const skipped: { kind: string; id: string; code: string }[] = []
+  const open = await openOrders(ctx.records, p.orders.slice(0, 100))
   for (const ref of p.orders.slice(0, 100)) {
     try {
-      const snap = await snapshot(db, ownerId, ref, zones)
+      const snap = open.has(ref.id) ? await snapshot(db, ownerId, ref, zones) : null
       if (!snap) { skipped.push({ ...ref, code: 'not_found' }); continue }
       const courier = fixed || (p.courier === 'auto' && settings.auto_assign_by_zone !== false ? pickCourier(couriers as never, snap.delivery_zone_id, load) as Row | null : null)
       if (courier) {
@@ -447,10 +463,10 @@ export function jobOut(j: Row, extra: Row = {}) {
 }
 export type JobOut = ReturnType<typeof jobOut>
 
-export async function getJob(db: DB, ownerId: string, id: string): Promise<Row> {
+export async function getJob(db: DB, ownerId: string, id: string, access: RecordAccess): Promise<Row> {
   if (!isUuid(id)) throw new DeliveryError('not_found', 'Delivery not found', 404)
   const j = check(await db.from('delivery_jobs').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()) as Row | null
-  if (!j) throw new DeliveryError('not_found', 'Delivery not found', 404)
+  if (!j || !(await jobsInAccess(access, [j])).length) throw new DeliveryError('not_found', 'Delivery not found', 404)
   return j
 }
 
@@ -612,14 +628,15 @@ async function tellCourierCancelled(db: DB, j: Row, courierId: string) {
 async function alertTeam(db: DB, j: Row) {
   try {
     const recipients = new Set<string>([j.user_id])
-    const audience = await teamAudience(j.user_id, 'delivery').catch(() => null)
+    const about = async (access: RecordAccess) => !!(await jobsInAccess(access, [j])).length
+    const audience = await teamAudience(j.user_id, 'delivery', null, undefined, 'view', about).catch(() => null)
     audience?.allowed.forEach(id => recipients.add(id))
     const courier = await courierName(db, j.courier_id)
     const params = { number: j.order_ref || '', courier, reason: j.failure_reason || 'other' }
     for (const userId of recipients) {
       await insertCodedNotification({ userId, type: 'warning', code: 'delivery_failed', params, title: `Delivery #${params.number} failed`, body: `${courier}: ${params.reason}`, link: `/dashboard/delivery?job=${j.id}` })
     }
-    await sendMobilePush(j.user_id, 'delivery_failed', params, { job_id: j.id })
+    await sendMobilePush(j.user_id, 'delivery_failed', params, { job_id: j.id }, { about })
   } catch (e) { console.error('[delivery] alert failed:', (e as Error)?.message) }
 }
 
@@ -813,15 +830,15 @@ export async function courierAction(db: DB, courier: Row, jobId: string, b: Row)
 // ── Reconciliation ────────────────────────────────────────────────────────────
 
 /** Per-courier cash for a day (delivered that day) and unsettled totals. */
-export async function reconciliation(db: DB, ownerId: string, date: string) {
+export async function reconciliation(db: DB, ownerId: string, date: string, access: RecordAccess) {
   const [couriers, jobs, unsettled, settlements] = await Promise.all([
     db.from('delivery_couriers').select('*').eq('user_id', ownerId).order('name'),
-    db.from('delivery_jobs').select('id, courier_id, status, cod_amount, cash_collected, settlement_id, currency, order_ref, customer_name, delivered_at, failure_reason').eq('user_id', ownerId).eq('route_date', date).neq('status', 'cancelled'),
-    db.from('delivery_jobs').select('id, courier_id, cash_collected, currency, route_date').eq('user_id', ownerId).eq('status', 'delivered').is('settlement_id', null).lte('route_date', date).gt('cash_collected', 0),
+    db.from('delivery_jobs').select('id, courier_id, status, cod_amount, cash_collected, settlement_id, currency, order_ref, customer_name, delivered_at, failure_reason, commerce_order_id, cod_order_id').eq('user_id', ownerId).eq('route_date', date).neq('status', 'cancelled'),
+    db.from('delivery_jobs').select('id, courier_id, cash_collected, currency, route_date, commerce_order_id, cod_order_id').eq('user_id', ownerId).eq('status', 'delivered').is('settlement_id', null).lte('route_date', date).gt('cash_collected', 0),
     db.from('delivery_settlements').select('*').eq('user_id', ownerId).eq('route_date', date).order('created_at', { ascending: false }),
   ])
-  const all = (check(jobs) || []) as Row[]
-  const open = (check(unsettled) || []) as Row[]
+  const all = await jobsInAccess(access, (check(jobs) || []) as Row[])
+  const open = await jobsInAccess(access, (check(unsettled) || []) as Row[])
   const rows = ((check(couriers) || []) as Row[]).map(c => {
     const mine = all.filter(j => j.courier_id === c.id)
     const pend = open.filter(j => j.courier_id === c.id)
@@ -855,12 +872,12 @@ export async function settle(ctx: Ctx, courierId: string, date: string, received
 
 // ── Dashboard board ───────────────────────────────────────────────────────────
 
-export async function board(db: DB, ownerId: string, date: string) {
+export async function board(db: DB, ownerId: string, date: string, access: RecordAccess) {
   const [jobs, couriers] = await Promise.all([
     db.from('delivery_jobs').select('*').eq('user_id', ownerId).or(`route_date.eq.${date},and(route_date.lt.${date},status.in.(unassigned,assigned,picked_up,on_the_way))`).order('sequence').limit(1000),
     db.from('delivery_couriers').select('*').eq('user_id', ownerId).order('name'),
   ])
-  const list = ((check(jobs) || []) as Row[]).map(j => jobOut(j, { carried: j.route_date < date }))
+  const list = (await jobsInAccess(access, (check(jobs) || []) as Row[])).map(j => jobOut(j, { carried: j.route_date < date }))
   const cs = ((check(couriers) || []) as Row[]).map(courierOut)
   const count = (st: string) => list.filter(j => j.status === st).length
   return {

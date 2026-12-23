@@ -6,6 +6,7 @@ import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { TYPED_REPLY } from '@/lib/ai-review-core'
 import { dayKeyInTz, dayStartInTz, monthStartInTz, monthToDateWindows, validTimeZone } from '@/lib/tz-dates'
+import { applyAccess, branchContact, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/dashboard/stats?range=7|14|30[&scope=analytics]
@@ -21,6 +22,7 @@ import { dayKeyInTz, dayStartInTz, monthStartInTz, monthToDateWindows, validTime
  *  - month over month compares the SAME elapsed part of last month.
  *  - `range` (7/14/30 days, default 30) drives the headline figures
  *    (range_*, status_breakdown, delivery_rate, read_rate).
+ * Contacts and open conversations are those the person sees in their lists.
  * Analytics figures need the analytics permission (team members); with
  * `scope=analytics` (the Analytics page) the caller also needs a plan with
  * analytics — otherwise 403.
@@ -67,6 +69,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const out = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('direction', 'outbound')
   const sentOk = () => out().or('status.is.null,status.neq.failed')
+  const access = await recordAccess(user)
+  const contacts = () => applyAccess(db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', uid), access, 'contact')
 
   const [
     { count: totalMessagesRaw },
@@ -92,14 +96,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.from('otp_codes').select('id', { count: 'exact', head: true }).eq('user_id', uid).gte('created_at', monthStart),
     out().gte('created_at', prevMonthStart).lt('created_at', monthStart),
     out().gte('created_at', prevMonthStart).lt('created_at', prevSamePeriodEnd),
-    db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', uid),
-    db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', uid).gte('created_at', monthStart),
+    contacts(),
+    contacts().gte('created_at', monthStart),
     // Sending now: running, or scheduled and already due (queued) — not future schedules.
     db.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', uid)
       .or(`status.eq.running,and(status.eq.scheduled,scheduled_at.lte."${nowIso}")`),
     db.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('status', 'scheduled').gt('scheduled_at', nowIso),
     db.from('chatbot_flows').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('is_active', true),
-    db.from('conversation_assignments').select('id', { count: 'exact', head: true }).eq('owner_id', uid).eq('status', 'open'),
+    applyAccess(db.from('conversation_assignments').select(branchContact('id', access), { count: 'exact', head: true }).eq('owner_id', uid).eq('status', 'open'), access, 'conversation'),
     db.from('whatsapp_instances').select('id, display_name, phone_number, status, type').eq('user_id', uid),
     db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('direction', 'inbound').gte('created_at', monthStart),
     // AI replies are stored with meta.source = 'ai_assistant' (legacy rows: type 'ai_reply').

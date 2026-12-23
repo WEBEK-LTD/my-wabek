@@ -6,6 +6,7 @@
 // reading is used: inbound messages still in status 'delivered'.
 import { supabaseAdmin } from './supabase'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { idsInAccess, type RecordAccess } from './governance/scope'
 
 type Db = ReturnType<typeof supabaseAdmin>
 
@@ -34,13 +35,14 @@ export async function unreadByConversation(db: Db, ownerId: string, allowed: str
   }))
 }
 
-/** Unread per inbox (instance id → count) for the given instances. */
-export async function unreadByInbox(db: Db, ownerId: string, instanceIds: string[], allowed: string[] | null): Promise<Record<string, number>> {
+/** Unread per inbox (instance id → count) for the given instances, of the conversations the person may see. */
+export async function unreadByInbox(db: Db, ownerId: string, instanceIds: string[], allowed: string[] | null, access: RecordAccess): Promise<Record<string, number>> {
   const out: Record<string, number> = {}
   for (const id of instanceIds) out[id] = 0
   const rows = await unreadByConversation(db, ownerId, allowed)
   if (rows) {
-    for (const r of rows) if (r.instance_id && r.instance_id in out) out[r.instance_id] += r.unread
+    const seen = new Set(await idsInAccess(access, 'conversation', rows.map(r => r.conversation_id)))
+    for (const r of rows) if (r.instance_id && r.instance_id in out && seen.has(r.conversation_id)) out[r.instance_id] += r.unread
     return out
   }
   // Before 047: head-only counts of inbound messages still 'delivered'.

@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, bodyOf, isUuid } from '@/lib/insights/server'
 import { company360, companyErrorStatus, updateCompany } from '@/lib/crm-companies/server'
+import { recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET    /api/crm/companies/:id → { company, contacts, deals, orders, tickets, records, suggestions, rollups }
@@ -14,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isUuid(id)) return res.status(404).json({ error: 'Company not found' })
   try {
     if (req.method === 'GET') {
-      const out = await company360(ctx.db, ctx.ownerId, id)
+      const out = await company360(ctx.db, ctx.ownerId, id, await recordAccess(ctx.user))
       if (!out) return res.status(404).json({ error: 'Company not found' })
       return res.status(200).json(out)
     }

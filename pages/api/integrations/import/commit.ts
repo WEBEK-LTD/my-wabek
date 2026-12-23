@@ -2,11 +2,12 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction } from '@/lib/middleware'
 import { sendError, str } from '@/lib/integrations/api'
-import { commitImport, importAuth } from '@/lib/integrations/import-server'
+import { commitImport, importJobs, importAuth } from '@/lib/integrations/import-server'
 import { MAX_IMPORT_ROWS, toCandidates, type ImportTarget, type Strategy } from '@/lib/integrations/import'
 import { isImportSource } from '@/lib/integrations/importers'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { linkImportToProject } from '@/lib/migration/server'
+import { recordAccess } from '@/lib/governance/scope'
 
 export const config = { api: { bodyParser: { sizeLimit: '8mb' } }, maxDuration: 26 }
 
@@ -33,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const cands = toCandidates(rows, mapping, { defaultCc: str(req.body?.default_cc, 4).replace(/\D/g, '') || undefined, extraTags: tag ? [tag] : [] })
   if (dryRun) {
     try {
-      const { contactIds: _ids, ...r } = await commitImport(db, user.userId, cands, strategy, { dryRun: true }) // eslint-disable-line @typescript-eslint/no-unused-vars
+      const { contactIds: _ids, ...r } = await commitImport(db, user.userId, cands, strategy, { dryRun: true, access: await recordAccess(user) }) // eslint-disable-line @typescript-eslint/no-unused-vars
       return res.status(200).json({ dry_run: true, ...r })
     } catch (e) { return sendError(res, e, 'import.dry_run') }
   }
@@ -48,10 +49,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return { created_count, updated_count }
   }
   try {
+    const access = await recordAccess(user)
     const jobId = str(req.body?.job_id, 36)
     if (jobId) {
       const { data, error } = /^[0-9a-f-]{36}$/i.test(jobId)
-        ? await db.from('contact_import_jobs').select(columns).eq('id', jobId).eq('user_id', user.userId).eq('source', source)
+        ? await importJobs(db, user.userId, access).eq('id', jobId).eq('source', source)
           .neq('status', 'rolled_back').is('rollback_result', null).maybeSingle()
         : { data: null, error: null }
       if (error) throw error
@@ -65,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (error && !isMissingDbObject(error)) throw error
       job = data as Job | null
     }
-    const { contactIds: _ids, changes: _c, ...r } = await commitImport(db, user.userId, cands, strategy, { jobId: job?.id, startedAt: job?.created_at }) // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { contactIds: _ids, changes: _c, ...r } = await commitImport(db, user.userId, cands, strategy, { jobId: job?.id, startedAt: job?.created_at, access }) // eslint-disable-line @typescript-eslint/no-unused-vars
     let batch = { created: r.created, updated: r.updated }
     if (job) {
       const done = await saved(job.id)

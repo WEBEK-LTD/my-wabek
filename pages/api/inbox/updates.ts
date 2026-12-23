@@ -5,7 +5,8 @@
  * subscription in the live chat. Returns the owner's messages created after
  * the cursor (with a small overlap so late-committing rows are not missed —
  * clients de-duplicate by id) and those that arrived late or were edited since
- * (meta.updated_at), restricted to the inboxes the acting team member may see.
+ * (meta.updated_at), restricted to the inboxes and conversations
+ * the acting team member may see.
  *
  * Call without `after` to obtain an initial server-side cursor.
  */
@@ -13,6 +14,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { readableMessages, recordAccess, threadRowsInScope } from '@/lib/governance/scope'
 
 const OVERLAP_MS = 15000
 const MAX_ROWS = 200
@@ -34,10 +36,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ownerId = user.userId
   const now = Date.now()
 
-  const allowed = await getAllowedInstances(db, user.actualUserId || user.userId, ownerId)
+  const [allowed, access] = await Promise.all([getAllowedInstances(db, user.actualUserId || user.userId, ownerId), recordAccess(user)])
 
-  const statusIds = (typeof req.query.status_ids === 'string' ? req.query.status_ids.split(',') : [])
-    .filter(id => UUID_RE.test(id)).slice(0, 50)
+  const statusIds = await readableMessages(access, (typeof req.query.status_ids === 'string' ? req.query.status_ids.split(',') : [])
+    .filter(id => UUID_RE.test(id)).slice(0, 50))
   let statuses: { id: string; status: string; wa_message_id: string | null }[] = []
   if (statusIds.length) {
     let sq = db.from('messages').select('id, status, wa_message_id').eq('user_id', ownerId).in('id', statusIds)
@@ -82,7 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const freshRows = fresh.data || []
   const changedRows = changed.data || []
-  const messages = [...new Map([...(late.data || []), ...freshRows, ...changedRows].map(m => [m.id, m])).values()]
+  const messages = (await threadRowsInScope(access, [...new Map([...(late.data || []), ...freshRows, ...changedRows].map(m => [m.id, m])).values()]))
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
   // Changed rows move the cursor too, but never past new rows that did not fit into this answer.
   const marks: string[] = [...freshRows.slice(-1).map(m => m.created_at), ...(freshRows.length < MAX_ROWS ? changedRows.map(m => m.meta.updated_at) : [])]

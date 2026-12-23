@@ -8,7 +8,7 @@
 // (migration not applied) or a failed lookup all mean "off" — exactly the
 // behaviour before governance existed.
 import { supabaseAdmin } from '../supabase'
-import { getUserPlan } from '../middleware'
+import { getUserPlanOrThrow } from '../middleware'
 import { isMissingDbObject, warnMissingOnce } from '../db-compat'
 import type { ScopeLevel } from './scope-logic'
 import type { SsoProvider } from './oidc-logic'
@@ -109,7 +109,7 @@ export function effectiveSettings(s: GovSettings, plan: GovPlan): GovSettings {
 }
 
 const TTL_MS = 30_000
-const cache = new Map<string, { v: { raw: GovSettings; plan: GovPlan; effective: GovSettings }; exp: number }>()
+const cache = new Map<string, { v: { raw: GovSettings; plan: GovPlan; effective: GovSettings; ok: boolean }; exp: number }>()
 let missingUntil = 0
 
 function normalize(row: Record<string, unknown> | null): GovSettings {
@@ -122,9 +122,10 @@ function normalize(row: Record<string, unknown> | null): GovSettings {
 
 /**
  * Raw settings, plan flags and effective settings of an account. Never
- * throws: any failure → defaults (everything off).
+ * throws: any failure → defaults (everything off) with `ok: false`, for
+ * callers that must not take "could not read" for "off".
  */
-export async function loadGov(ownerId: string, opts: { fresh?: boolean } = {}): Promise<{ raw: GovSettings; plan: GovPlan; effective: GovSettings }> {
+export async function loadGov(ownerId: string, opts: { fresh?: boolean } = {}): Promise<{ raw: GovSettings; plan: GovPlan; effective: GovSettings; ok: boolean }> {
   const now = Date.now()
   const hit = cache.get(ownerId)
   if (!opts.fresh && hit && hit.exp > now) return hit.v
@@ -145,8 +146,15 @@ export async function loadGov(ownerId: string, opts: { fresh?: boolean } = {}): 
   }
   const raw = normalize(row)
   // The plan only matters when something is configured.
-  const plan = govPlanFrom(row ? await getUserPlan(ownerId) : null)
-  const v = { raw, plan, effective: effectiveSettings(raw, plan) }
+  let planRow: Record<string, unknown> | null = null
+  if (row) {
+    try { planRow = await getUserPlanOrThrow(ownerId) } catch (e) {
+      ok = false
+      console.error('[governance] plan lookup failed:', e)
+    }
+  }
+  const plan = govPlanFrom(planRow)
+  const v = { raw, plan, effective: effectiveSettings(raw, plan), ok }
   if (ok) {
     cache.set(ownerId, { v, exp: now + TTL_MS })
     if (cache.size > 5000) cache.forEach((x, k) => { if (x.exp <= now) cache.delete(k) })

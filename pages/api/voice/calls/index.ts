@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { check, requireVoiceVideo, sendError } from '@/lib/voice-video/server'
 import { escapeFilterValue } from '@/lib/security'
+import { applyContactAccess, innerContact } from '@/lib/governance/scope'
 
 const OUTCOMES = ['answered', 'booked', 'order', 'lead', 'forwarded', 'callback', 'voicemail', 'cap_reached', 'disabled', 'abandoned']
 export const CALL_LIST_COLS = 'id, number_id, provider, from_number, to_number, contact_id, status, outcome, language, mode, started_at, ended_at, duration_seconds, billable_minutes, turns, summary, voicemail, recording_path, recording_url, followup_status, appointment_id, order_id, deal_id, callback_task_id, cost_estimate'
@@ -13,11 +14,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
   const ctx = await requireVoiceVideo(req, res, 'voice')
   if (!ctx) return
-  const { db, userId } = ctx
+  const { db, userId, records } = ctx
   const q = req.query as Record<string, string>
   const limit = Math.max(1, Math.min(100, parseInt(q.limit || '30', 10) || 30))
   try {
-    let query = db.from('voice_calls').select(CALL_LIST_COLS).eq('user_id', userId).order('started_at', { ascending: false }).limit(limit + 1)
+    let query = applyContactAccess(db.from('voice_calls').select(innerContact(CALL_LIST_COLS, records)).eq('user_id', userId), records).order('started_at', { ascending: false }).limit(limit + 1)
     if (q.number_id && /^[0-9a-f-]{36}$/i.test(q.number_id)) query = query.eq('number_id', q.number_id)
     if (q.outcome && OUTCOMES.includes(q.outcome)) query = query.eq('outcome', q.outcome)
     if (q.before && !Number.isNaN(Date.parse(q.before))) query = query.lt('started_at', new Date(q.before).toISOString())
@@ -40,8 +41,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let stats = null
     if (!q.before) {
       const since = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()
-      const { data: month } = await db.from('voice_calls').select('outcome, billable_minutes, duration_seconds').eq('user_id', userId).gte('started_at', since).limit(20000)
-      const m = (month || []) as { outcome: string | null; billable_minutes: number; duration_seconds: number | null }[]
+      const { data: month } = await applyContactAccess(db.from('voice_calls').select(innerContact('outcome, billable_minutes, duration_seconds', records)).eq('user_id', userId), records).gte('started_at', since).limit(20000)
+      const m = (month || []) as unknown as { outcome: string | null; billable_minutes: number; duration_seconds: number | null }[]
       stats = {
         calls: m.length,
         minutes: m.reduce((s, r) => s + (Number(r.billable_minutes) || 0), 0),

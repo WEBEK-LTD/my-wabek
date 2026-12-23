@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { allow, accountTz, requireReports, sendError } from '@/lib/reports/server'
 import { buildSalesReport } from '@/lib/reports/data'
+import { recordAccess } from '@/lib/governance/scope'
 import { compareFromQuery, filtersFromQuery, granularityFromQuery, rangeFromQuery } from '@/lib/reports/api'
 
 /**
@@ -19,6 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const report = await buildSalesReport(ctx.db, ctx.ownerId, {
       range: rangeFromQuery(req, tz), compare: compareFromQuery(req), granularity: granularityFromQuery(req),
       filters: filtersFromQuery(req, ctx.access.advanced), advanced: ctx.access.advanced,
+      access: await recordAccess(ctx.user),
     })
     res.setHeader('Cache-Control', 'private, max-age=30')
     return res.status(200).json({ report, access: { advanced: ctx.access.advanced, dashboards: ctx.access.dashboards, goals: ctx.access.goals, bi: ctx.access.bi } })

@@ -12,6 +12,7 @@ import { getHelpdeskSettings, isAccountPerson, planAllows, type HelpdeskSettings
 import { sendCrmText } from './messaging'
 import { customerLang, customerText } from './customer-text'
 import { maybeSendSurvey } from './surveys'
+import { FULL_ACCESS, hiddenLink, type RecordAccess } from '../governance/scope'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -109,8 +110,8 @@ export interface CreateTicketInput {
 
 export type TicketResult = { ok: true; ticket: TicketRow } | { ok: false; status: number; error: string; code?: string; dbError?: { message?: string; code?: string } }
 
-/** Validates links to other rows of the same account. */
-async function checkRefs(db: DB, ownerId: string, i: Partial<CreateTicketInput>): Promise<string | null> {
+/** Validates links to other rows of the same account; customer and conversation must be open to the caller. */
+async function checkRefs(db: DB, ownerId: string, i: Partial<CreateTicketInput>, access: RecordAccess = FULL_ACCESS): Promise<string | null> {
   if (i.contact_id) {
     const { data } = await db.from('contacts').select('id').eq('id', i.contact_id).eq('user_id', ownerId).maybeSingle()
     if (!data) return 'contact_id'
@@ -128,12 +129,14 @@ async function checkRefs(db: DB, ownerId: string, i: Partial<CreateTicketInput>)
     if (!data) return 'category_id'
   }
   if (i.assignee_id && !(await isAccountPerson(ownerId, i.assignee_id))) return 'assignee_id'
-  return null
+  const hidden = await hiddenLink(access, { contact: i.contact_id, conversation: i.conversation_id })
+  return hidden && `${hidden}_id`
 }
 
-export async function createTicket(ownerId: string, actorId: string | null, input: CreateTicketInput): Promise<TicketResult> {
+/** `access`: who creates it (dashboard and API callers). */
+export async function createTicket(ownerId: string, actorId: string | null, input: CreateTicketInput, access?: RecordAccess): Promise<TicketResult> {
   const db = supabaseAdmin()
-  const bad = await checkRefs(db, ownerId, input)
+  const bad = await checkRefs(db, ownerId, input, access)
   if (bad) return { ok: false, status: 400, error: `Invalid ${bad}`, code: 'invalid_reference' }
 
   // A conversation's contact / number fill in when not given.

@@ -4,6 +4,7 @@ import { growthGuard, dbFail, UUID_RE } from '@/lib/growth/api'
 import { scheduleReviewRequest, sendReviewRequest } from '@/lib/growth/reviews'
 import { loadSettings } from '@/lib/growth/settings'
 import { digits } from '@/lib/growth/core/loyalty-core'
+import { idsInAccess, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/growth/reviews — funnel stats + latest requests (with private feedback)
 // POST /api/growth/reviews — { contact_ids?: [], phones?: [], send_now?: boolean } ask now
@@ -13,6 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(ctx.user)
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
       const settings = await loadSettings(ctx.ownerId)
@@ -20,12 +22,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const targets: Array<{ phone: string; name: string | null; contactId: string | null }> = []
       const ids = (Array.isArray(b.contact_ids) ? b.contact_ids : []).filter((x): x is string => typeof x === 'string' && UUID_RE.test(x)).slice(0, 100)
       if (ids.length) {
-        const { data } = await db.from('contacts').select('id, phone, name').eq('user_id', ctx.ownerId).in('id', ids)
+        const { data } = await db.from('contacts').select('id, phone, name').eq('user_id', ctx.ownerId).in('id', await idsInAccess(access, 'contact', ids))
         for (const c of data || []) targets.push({ phone: c.phone, name: c.name, contactId: c.id })
       }
       for (const p of (Array.isArray(b.phones) ? b.phones : []).slice(0, 100)) {
         const d = digits(p)
-        if (d.length >= 7 && !targets.some(t => digits(t.phone) === d)) targets.push({ phone: d, name: null, contactId: null })
+        if (d.length >= 7 && !targets.some(t => digits(t.phone) === d) && !(await recipientOutOfScope(access, { phone: d }))) targets.push({ phone: d, name: null, contactId: null })
       }
       if (!targets.length) return res.status(400).json({ error: 'Choose at least one customer', code: 'no_targets' })
       let scheduled = 0, sent = 0, skipped = 0
@@ -40,10 +42,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       return res.status(200).json({ scheduled, sent, skipped })
     }
-    const { data, error } = await db.from('review_requests').select('id, phone, name, trigger, status, rating, feedback, send_at, sent_at, opened_at, rated_at, clicked_at, feedback_at, error, created_at')
+    const { data, error } = await db.from('review_requests').select('id, contact_id, phone, name, trigger, status, rating, feedback, send_at, sent_at, opened_at, rated_at, clicked_at, feedback_at, error, created_at')
       .eq('user_id', ctx.ownerId).order('created_at', { ascending: false }).limit(300)
     if (error) throw error
-    const rows = data || []
+    // A limited person sees the requests to their own customers.
+    const open = access.limited ? new Set(await idsInAccess(access, 'contact', (data || []).map(r => r.contact_id).filter((x): x is string => !!x))) : null
+    const rows = (data || []).filter(r => !open || open.has(r.contact_id)).map(({ contact_id: _, ...r }) => r)
     const sentRows = rows.filter(r => r.sent_at)
     const rated = rows.filter(r => r.rating)
     return res.status(200).json({

@@ -6,6 +6,7 @@ import { clampMaxTokens, clampTemperature, consumeAiQuota, getAIConfig, getAICli
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { finishKbAnswer, kbForMessage } from '@/lib/crm-support/kb'
 import { isExtraChannel } from '@/lib/channels/types'
+import { messageFilter, recordAccess, recordVisible } from '@/lib/governance/scope'
 
 /**
  * POST /api/ai/suggest { conversation_id } | { contact_id, instance_id? }
@@ -48,11 +49,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let contactId: string | null = contact_id || null
   let instanceId: string | null = instance_id || null
   let channel = 'whatsapp', channelAccountId: string | null = null
+  const access = await recordAccess(user)
   if (conversation_id) {
     const { data: conv } = await db.from('conversation_assignments')
       .select('id, contact_id, instance_id, channel, channel_account_id')
       .eq('id', conversation_id).eq('owner_id', ownerId).maybeSingle()
-    if (!conv) return res.status(404).json({ error: 'Conversation not found' })
+    if (!conv || !(await recordVisible(access, 'conversation', conv.id))) return res.status(404).json({ error: 'Conversation not found' })
     contactId = conv.contact_id
     instanceId = conv.instance_id || instanceId
     channel = conv.channel || channel
@@ -62,7 +64,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data: contact } = await db.from('contacts').select('id, name')
     .eq('id', contactId).eq('user_id', ownerId).maybeSingle()
-  if (!contact) return res.status(404).json({ error: 'Contact not found' })
+  const threads = await messageFilter(access, contactId)
+  if (!contact || !threads) return res.status(404).json({ error: 'Contact not found' })
 
   // Team members restricted to some inboxes only get suggestions there.
   const allowed = await getAllowedInstances(db, user.actualUserId || user.userId, ownerId)
@@ -79,8 +82,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   if (!(await getAIConfig())) return res.status(500).json({ error: 'AI is not configured' })
 
-  let q = db.from('messages').select('direction, content, type')
-    .eq('user_id', ownerId).eq('contact_id', contactId).eq('channel', channel)
+  let q = threads(db.from('messages').select('direction, content, type')
+    .eq('user_id', ownerId).eq('contact_id', contactId).eq('channel', channel))
     .not('content', 'is', null)
     .order('created_at', { ascending: false })
     .limit(HISTORY)

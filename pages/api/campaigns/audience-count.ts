@@ -4,6 +4,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { resolveContactFilter } from '@/lib/campaign-templates'
 import { countCampaignAudience, countHiddenNumbers } from '@/lib/segments'
+import { recordAccess } from '@/lib/governance/scope'
 
 /**
  * POST /api/campaigns/audience-count
@@ -43,6 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       supabaseAdmin(), user.userId,
       audience === 'tags' ? { tags: cleanTags, tag_operator } : { all: true },
       audience === 'segment' ? segment_id : undefined,
+      await recordAccess(user),
     )
     if ('error' in resolved) return res.status(resolved.code === 'segment_not_found' ? 404 : 400).json(resolved)
 

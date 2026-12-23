@@ -7,6 +7,7 @@ import { contactDeals } from '@/lib/crm/contact-deals'
 import { listPipelines } from '@/lib/crm/deals'
 import { getCrmLimits } from '@/lib/crm/plan'
 import { getMessageTemplates } from '@/lib/whatsapp'
+import { SCOPE_COLUMNS, applyAccess, applyScope, recordVisible } from '@/lib/governance/scope'
 import type { ExtCtx } from './server'
 
 type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -50,35 +51,36 @@ export async function panelFor(ctx: ExtCtx, phone: string): Promise<PanelData> {
     crm_view: ctx.can('crm', 'view'), crm_edit: ctx.can('crm', 'edit'), contacts_edit: ctx.can('contacts', 'edit'),
     commerce: ctx.can('commerce', 'view'), support: ctx.can('support', 'view'), appointments: ctx.can('appointments', 'view'),
   }
-  const contact = ctx.can('contacts', 'view') || can.crm_view ? await findContactByPhone(ctx, phone) : null
+  const found = ctx.can('contacts', 'view') || can.crm_view ? await findContactByPhone(ctx, phone) : null
+  const contact = found && await recordVisible(ctx.access, 'contact', found.id) ? found : null
   const base: PanelData = { contact, phone, can, crm_enabled: crmEnabled, deals: [], pipelines: [], tasks: [], notes: [], orders: null, tickets: null, appointments: null }
   if (!contact) return base
   const cid = String(contact.id)
   const crm = can.crm_view && base.crm_enabled
   const [deals, pipelines, tasks, notes, orders, tickets, appointments] = await Promise.all([
-    crm ? safe(() => contactDeals(ctx.db, ctx.ownerId, cid), []) : [],
+    crm ? safe(() => contactDeals(ctx.db, ctx.ownerId, cid, ctx.access), []) : [],
     crm ? safe(async () => (await listPipelines(ctx.ownerId)).map(p => ({
       id: p.id, name: p.name, currency: p.currency || null,
       stages: (p.stages || []).map(s => ({ id: s.id, name: s.name, color: s.color || null })),
     })), []) : [],
-    crm ? safe(async () => list(await ctx.db.from('crm_tasks').select('id, title, status, priority, due_at, assignee_id, created_at')
-      .eq('user_id', ctx.ownerId).eq('contact_id', cid).eq('status', 'open').order('due_at', { ascending: true, nullsFirst: false }).limit(20)), []) : [],
+    crm ? safe(async () => list(await applyAccess(ctx.db.from('crm_tasks').select('id, title, status, priority, due_at, assignee_id, created_at')
+      .eq('user_id', ctx.ownerId).eq('contact_id', cid).eq('status', 'open'), ctx.access, 'task').order('due_at', { ascending: true, nullsFirst: false }).limit(20)), []) : [],
     crm ? safe(async () => list(await ctx.db.from('crm_notes').select('id, body, pinned, author_id, created_at')
       .eq('user_id', ctx.ownerId).eq('contact_id', cid).order('created_at', { ascending: false }).limit(10)), []) : [],
     can.commerce ? safe(async () => {
-      const r = await ctx.db.from('commerce_orders').select('id, number, status, payment_status, total, currency, created_at', { count: 'exact' })
-        .eq('user_id', ctx.ownerId).eq('contact_id', cid).order('created_at', { ascending: false }).limit(5)
+      const r = await applyAccess(ctx.db.from('commerce_orders').select('id, number, status, payment_status, total, currency, created_at', { count: 'exact' })
+        .eq('user_id', ctx.ownerId).eq('contact_id', cid), ctx.access, 'order').order('created_at', { ascending: false }).limit(5)
       return { count: r.count || 0, recent: list(r) }
     }, null) : null,
     can.support ? safe(async () => {
-      const r = list(await ctx.db.from('helpdesk_tickets').select('id, number, subject, status, priority, created_at')
-        .eq('user_id', ctx.ownerId).eq('contact_id', cid).order('created_at', { ascending: false }).limit(10))
+      const r = list(await applyScope(ctx.db.from('helpdesk_tickets').select('id, number, subject, status, priority, created_at')
+        .eq('user_id', ctx.ownerId).eq('contact_id', cid), ctx.access.scope, SCOPE_COLUMNS.ticket).order('created_at', { ascending: false }).limit(10))
       return { open: r.filter(t => !['resolved', 'closed'].includes(t.status)).length, recent: r.slice(0, 5) }
     }, null) : null,
     can.appointments ? safe(async () => ({
-      upcoming: list(await ctx.db.from('appointments').select('id, status, starts_at, ends_at, service_id')
+      upcoming: list(await applyAccess(ctx.db.from('appointments').select('id, status, starts_at, ends_at, service_id')
         .eq('user_id', ctx.ownerId).eq('contact_id', cid).gte('starts_at', new Date().toISOString())
-        .in('status', ['pending', 'confirmed', 'pending_payment']).order('starts_at', { ascending: true }).limit(5)),
+        .in('status', ['pending', 'confirmed', 'pending_payment']), ctx.access, 'appointment').order('starts_at', { ascending: true }).limit(5)),
     }), null) : null,
   ])
   return { ...base, deals, pipelines, tasks, notes, orders, tickets, appointments }

@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { isUuidLike } from '@/lib/crm/core'
 import { crmDbError, requireCrm } from '@/lib/crm/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /** POST /api/crm/duplicates/dismiss (Pro) { ids: uuid[] (2–20) } — "not duplicates": every pair is remembered. */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -10,7 +11,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const raw = (req.body || {}).ids
   const ids = Array.isArray(raw) ? Array.from(new Set(raw.filter(isUuidLike))) : []
   if (ids.length < 2 || ids.length > 20) return res.status(400).json({ error: 'ids (2–20) required' })
-  const { data: own, error } = await ctx.db.from('contacts').select('id').eq('user_id', ctx.ownerId).in('id', ids)
+  const { data: own, error } = await applyAccess(ctx.db.from('contacts').select('id').eq('user_id', ctx.ownerId).in('id', ids), await recordAccess(ctx.user), 'contact')
   if (error) return crmDbError(res, error, 'dismiss check')
   const valid = (own || []).map(r => r.id as string).sort()
   const pairs: Array<{ user_id: string; contact_a: string; contact_b: string }> = []

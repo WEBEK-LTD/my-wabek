@@ -211,7 +211,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         console.log(`[wa-web-events] ✅ message saved wa_message_id=${data.messageId}`)
 
         // Notification
-        await notifyNewMessage(instance.user_id, data.pushName || contact.name || displayPhone(data.from) || data.from, content, instanceId)
+        await notifyNewMessage(instance.user_id, data.pushName || contact.name || displayPhone(data.from) || data.from, content, instanceId, contactId)
 
         emit(instance.user_id, 'message_received', {
           message_id: data.messageId || null, id: savedId, from: data.from, name: data.pushName || null,

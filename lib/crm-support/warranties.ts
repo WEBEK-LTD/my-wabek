@@ -167,9 +167,10 @@ export function normalizePhone(v: unknown): string | null {
 
 /**
  * Contact of `phone` for an account: existing one (tag added), else a new one
- * within the plan's contact limit. Returns null when the limit is reached.
+ * within the plan's contact limit (with the columns in `added`). Returns null
+ * when the limit is reached.
  */
-export async function upsertContactForRegistration(ownerId: string, phone: string, name: string, tag: string | null): Promise<{ id: string; created: boolean } | null> {
+export async function upsertContactForRegistration(ownerId: string, phone: string, name: string, tag: string | null, added: Record<string, unknown> = {}): Promise<{ id: string; created: boolean } | null> {
   const db = supabaseAdmin()
   const { data: found } = await db.from('contacts').select('id, name, tags').eq('user_id', ownerId).in('phone', phoneVariants(phone)).limit(1)
   const hit = found?.[0] as { id: string; name: string | null; tags: string[] | null } | undefined
@@ -182,7 +183,7 @@ export async function upsertContactForRegistration(ownerId: string, phone: strin
   }
   const limit = await checkPlanLimit(ownerId, 'contacts')
   if (!limit.allowed) return null
-  const { data, error } = await db.from('contacts').insert({ user_id: ownerId, phone, name, tags: tag ? [tag] : [] }).select('id').single()
+  const { data, error } = await db.from('contacts').insert({ user_id: ownerId, phone, name, tags: tag ? [tag] : [], ...added }).select('id').single()
   if (error) {
     // Lost a race with another insert of the same phone: use that row.
     const { data: again } = await db.from('contacts').select('id').eq('user_id', ownerId).eq('phone', phone).limit(1)

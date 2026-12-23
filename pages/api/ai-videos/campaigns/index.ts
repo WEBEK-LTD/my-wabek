@@ -7,7 +7,7 @@ import { estimateVideos } from '@/lib/voice-video/costs'
 import { remaining } from '@/lib/voice-video/plan'
 import { campaignCounts } from '@/lib/voice-video/video/stats'
 import { getAllowedInstances } from '@/lib/inbox-access'
-
+import { ownAudience } from '@/lib/governance/scope'
 
 /**
  * GET  /api/ai-videos/campaigns
@@ -46,7 +46,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!first?.length) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
       v.instance_id = first[0].id
     }
-    const targets = await resolveAudience(db, userId, v.audience as AudienceInput)
+    const audience = ownAudience(ctx.records, v.audience as AudienceInput)
+    const targets = await resolveAudience(db, userId, audience)
     const settings = await loadSettings(db, userId)
     const cap = capsOf(access, settings).videos
     const used = (await usageThisMonth(db, userId)).videos.quantity
@@ -59,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!settings.video_enabled) return res.status(409).json({ error: 'Switch personalised videos on first', code: 'video_disabled' })
     if (left < 1) return res.status(403).json({ error: 'This month’s video quota is used up', code: 'quota_reached' })
     const camp = check(await db.from('ai_video_campaigns').insert({
-      user_id: userId, template_id: t.id, name: v.name, instance_id: v.instance_id || null, audience: v.audience, offer: v.offer,
+      user_id: userId, template_id: t.id, name: v.name, instance_id: v.instance_id || null, audience, offer: v.offer,
       delivery: v.delivery, send_when_ready: v.send_when_ready, wa_template_name: v.wa_template_name, wa_template_lang: v.wa_template_lang,
       status: 'generating', total: targets.length, created_by: actorId,
     }).select('*').single()) as { id: string }

@@ -3,6 +3,7 @@ import { findMemberContact, recordApiSend, v1DbError, v1EmailMarketing } from '@
 import { parseSingleSend, SINGLE_SEND_STATUS } from '@/lib/email-marketing/api-v1-core'
 import { recordSingleSendFailure, sendMarketingEmail } from '@/lib/email-marketing/server'
 import { normEmail } from '@/lib/channels/email-transport'
+import { apiOutOfScope } from '@/lib/governance/scope'
 
 // POST /api/v1/email-marketing/send — one marketing email to one recipient, through
 // the account's own provider (lib/email-marketing/server.ts sendMarketingEmail):
@@ -41,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const contact = await findMemberContact(g.db, g.ownerId, p.contact_id ? { contact_id: p.contact_id } : { email: email! })
     if (contact) logContact = contact.id
     if (p.contact_id) {
-      if (!contact) return fail('contact_not_found')
+      if (!contact || await apiOutOfScope(g.auth, 'contact', contact.id)) return fail('contact_not_found')
       email = normEmail(contact.email)
       logEmail = email || contact.email || null
       if (!email) return fail('no_email')

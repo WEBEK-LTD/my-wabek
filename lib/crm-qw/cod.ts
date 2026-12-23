@@ -9,6 +9,7 @@ import { resolveProvider } from '@/lib/wa-smart-send'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { teamAudience } from '@/lib/team-recipients'
 import { namesDate, parseCodReply } from './cod-reply'
+import { CUSTOMER_NOT_OPEN, FULL_ACCESS, newContactFields, recipientOutOfScope } from '@/lib/governance/scope'
 import {
   type CodAction, codPayload, normalizePhone, parseCodPayload, renderTemplate, formatMoney, scoreOrderRisk,
 } from './logic'
@@ -56,7 +57,7 @@ export interface OrderInput {
 
 export type CreateOrderResult =
   | { ok: true; order: Row; created: boolean }
-  | { ok: false; code: 'invalid_phone' | 'invalid_total' | 'db_error' | 'not_migrated'; error: string }
+  | { ok: false; code: 'invalid_phone' | 'invalid_total' | 'customer_not_open' | 'db_error' | 'not_migrated'; error: string }
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
 
@@ -135,9 +136,11 @@ export async function orderRisk(db: DB, userId: string, phone: string, total: nu
 
 /**
  * Stores an order (idempotent per source + external id) and, for a COD order
- * on an account with the bot on, sends the confirmation right away.
+ * on an account with the bot on, sends the confirmation right away. Somebody
+ * typing an order in cannot do so for a customer outside their access; stores
+ * and API clients always can.
  */
-export async function createOrder(userId: string, input: OrderInput, actor: { type: 'api' | 'store' | 'user'; id?: string | null }): Promise<CreateOrderResult> {
+export async function createOrder(userId: string, input: OrderInput, actor: { type: 'api' | 'store' | 'user'; id?: string | null }, access = FULL_ACCESS): Promise<CreateOrderResult> {
   const db = supabaseAdmin()
   const settings = await loadSettings(db, userId)
   const s = settings.cod
@@ -151,7 +154,8 @@ export async function createOrder(userId: string, input: OrderInput, actor: { ty
     if (existing) return { ok: true, order: existing, created: false }
   }
 
-  const contactId = await ensureContact(db, userId, phone, input.customer_name)
+  if (actor.type === 'user' && await recipientOutOfScope(access, { phone })) return { ok: false, ...CUSTOMER_NOT_OPEN }
+  const contactId = await ensureContact(db, userId, phone, input.customer_name, newContactFields(access))
   const risk = await orderRisk(db, userId, phone, input.total)
   const plan = await qwPlan(userId)
   const isCod = (input.payment_method || 'cod') === 'cod'

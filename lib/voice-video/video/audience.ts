@@ -2,6 +2,7 @@
 import { applyCampaignFilter } from '@/lib/segments'
 import { resolveContactFilter } from '@/lib/campaign-templates'
 import { isHiddenNumber } from '@/lib/channels/types'
+import { applyAudienceLimit, FULL_ACCESS } from '@/lib/governance/scope'
 import { VvError, type DB } from '../server'
 import type { AudienceInput } from './input'
 import type { Target } from './jobs'
@@ -13,11 +14,11 @@ export async function resolveAudience(db: DB, userId: string, a: AudienceInput):
   if (a.contact_ids?.length) {
     q = q.in('id', a.contact_ids)
   } else {
-    const f = await resolveContactFilter(db, userId, { tags: a.tags, tag_operator: a.tag_operator, segment_id: a.segment_id, all: a.all })
+    const f = await resolveContactFilter(db, userId, { tags: a.tags, tag_operator: a.tag_operator, segment_id: a.segment_id, all: a.all }, undefined, FULL_ACCESS)
     if ('error' in f) throw new VvError(400, 'invalid_field', f.error, { field: 'audience' })
     q = applyCampaignFilter(q, f.filter)
   }
-  const { data, error } = await q.order('created_at', { ascending: true }).limit(MAX_AUDIENCE)
+  const { data, error } = await applyAudienceLimit(q, a.limit).order('created_at', { ascending: true }).limit(MAX_AUDIENCE)
   if (error) throw new Error(error.message)
   return ((data || []) as { id: string; name: string | null; phone: string | null }[])
     .filter(c => (c.phone || '').replace(/[^0-9]/g, '').length >= 7 && !isHiddenNumber(c.phone))

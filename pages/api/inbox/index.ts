@@ -8,8 +8,7 @@ import { ofFormerNumber, withFormerNumbers } from '@/lib/number-removal'
 import { v4 as uuidv4 } from 'uuid'
 import { isChannel, isExtraChannel } from '@/lib/channels/types'
 import { channelEnrichment } from '@/lib/channels/inbox'
-import { recordScopeFor, scopeOrFilter, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { applyAccess, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 import { featureOn, loadSettings, planAccess } from '@/lib/ai-crm/server'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 
@@ -64,17 +63,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // Record scope (#99): restricted members see conversations assigned to
-    // them (or their team) plus unassigned ones. Branch scope (#98): members assigned to branches
-    // see conversations of customers in those branches (contacts.branch_id;
-    // the contact embed becomes an inner join only then).
-    const [recScope, bScope] = await Promise.all([recordScopeFor(user), branchScope(db, ownerId, user)])
+    // Record access: restricted members see conversations assigned to them (or
+    // their team) plus the unassigned queue so they can pick it up; members of
+    // branches see conversations of customers in those branches.
+    const access = await recordAccess(user)
 
     // ── Build query ─────────────────────────────────────────────
     let query = db.from('conversation_assignments')
       .select(`
         *,
-        contacts${bScope ? '!inner' : ''}(id, name, phone, tags, branch_id),
+        contacts${access.branches ? '!inner' : ''}(id, name, phone, tags, branch_id),
         assigned_user:assigned_to(id, name, email)
       `, { count: 'exact' })
       .eq('owner_id', ownerId)
@@ -88,10 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       query = query.in('instance_id', allowedInstances)
     }
 
-    // Restricted members also see the unassigned queue so they can pick it up.
-    const recOr = scopeOrFilter(recScope, SCOPE_COLUMNS.conversation)
-    if (recOr) query = query.or(`${recOr},assigned_to.is.null`)
-    if (bScope) query = applyBranch(query, bScope, null, 'contacts.branch_id')
+    query = applyAccess(query, access, 'conversation')
     if (status !== 'all') query = query.eq('status', status)
     // assigned_to: a user id, 'me' (the signed-in person) or 'none' (unassigned)
     if (assigned_to === 'none') query = query.is('assigned_to', null)
@@ -200,7 +195,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: 'tags must be an array of strings' })
     }
 
-    if (!(await ownsContact(db, ownerId, contact_id))) return res.status(404).json({ error: 'Contact not found' })
+    if (!(await ownsContact(db, ownerId, contact_id)) || await recipientOutOfScope(await recordAccess(user), { contactId: contact_id, instance_id })) return res.status(404).json({ error: 'Contact not found' })
 
     const allowed = await getAllowedInstances(db, actingUserId, ownerId)
     if (instance_id) {

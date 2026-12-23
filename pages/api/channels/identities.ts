@@ -6,6 +6,7 @@ import { requireChannels, chDbError } from '@/lib/channels/plan'
 import { isPlaceholderPhone } from '@/lib/channels/types'
 import { upsertChannelConversation, type ChannelAccount } from '@/lib/channels/server'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { outOfScope, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 // A contact's identities across channels (customer panel / contact page).
 //   GET  ?contact_id=  → { identities: [{ channel, channel_account_id, account_name, external_id, display_name, username, last_seen_at }],
@@ -23,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!UUID.test(contactId)) return res.status(400).json({ error: 'contact_id required' })
     const db = supabaseAdmin()
     const { data: contact } = await db.from('contacts').select('id, phone, email').eq('id', contactId).eq('user_id', user.userId).maybeSingle()
-    if (!contact) return res.status(404).json({ error: 'Contact not found' })
+    if (!contact || await outOfScope(user, 'contact', contactId)) return res.status(404).json({ error: 'Contact not found' })
     const [{ data: idents, error }, { data: accounts }, limited] = await Promise.all([
       db.from('channel_identities').select('channel, channel_account_id, external_id, display_name, username, last_seen_at').eq('user_id', user.userId).eq('contact_id', contactId).order('last_seen_at', { ascending: false, nullsFirst: false }),
       db.from('channel_accounts').select('id, channel, name, status').eq('user_id', user.userId),
@@ -53,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ctx.db.from('channel_accounts').select('*').eq('id', accountId).eq('user_id', ctx.ownerId).maybeSingle(),
     ])
     if (error) return chDbError(res, error, 'identity start')
-    if (!contact || !acc) return res.status(404).json({ error: 'Not found' })
+    if (!contact || !acc || await recipientOutOfScope(await recordAccess(ctx.user), { contactId, channel_account_id: accountId })) return res.status(404).json({ error: 'Not found' })
     const a = acc as ChannelAccount
     const ext = a.channel === 'sms' && !isPlaceholderPhone(contact.phone) ? String(contact.phone).replace(/\D/g, '')
       : a.channel === 'email' && contact.email ? String(contact.email).toLowerCase() : null

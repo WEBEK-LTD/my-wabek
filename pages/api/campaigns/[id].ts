@@ -11,6 +11,7 @@ import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, isInWindow,
 import { getMessageTemplates } from '@/lib/whatsapp'
 import { notifyCampaignComplete } from '@/lib/notifications'
 import { applyCampaignFilter, CampaignContactFilter, hasCampaignAudience } from '@/lib/segments'
+import { AUDIENCE_NOT_OPEN, audienceInAccess, recordAccess } from '@/lib/governance/scope'
 import {
   AUDIENCE_REQUIRED, parseScheduledAt, scheduledInPast, userTimeZone, personalize, cleanTemplateParam, buildTemplateBodyParams,
   campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl, withTemplateFields, writeCampaignCompat,
@@ -140,6 +141,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return res.status(500).json({ error: 'Failed to load campaign' })
     campaign = withTemplateFields(data)
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
+    if ((req.method === 'PUT' || req.body?.action === 'start') && !audienceInAccess(await recordAccess(authed), (campaign.contact_filter as CampaignContactFilter)?.limit)) {
+      return res.status(403).json(AUDIENCE_NOT_OPEN)
+    }
   }
 
   if (req.method === 'GET') {

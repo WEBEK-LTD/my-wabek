@@ -4,13 +4,14 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { canTouch, loadVisit, photoUrls, updateVisit } from '@/lib/field-team/visits'
 import { HttpError, body, check, requireField, sendError } from '@/lib/field-team/server'
+import { recordAccess, recordVisible } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await requireField(req, res, 'map')
   if (!ctx) return
   try {
     const v = await loadVisit(ctx.db, ctx.ownerId, String(req.query.id || ''))
-    if (!v) throw new HttpError(404, 'not_found', 'Visit not found')
+    if (!v || (!canTouch(ctx, v) && !(await recordVisible(await recordAccess(ctx.user), 'contact', v.contact_id)))) throw new HttpError(404, 'not_found', 'Visit not found')
     if (req.method === 'GET') return res.status(200).json({ visit: v, photos: await photoUrls(v), can_edit: canTouch(ctx, v) })
     if (req.method === 'PATCH') {
       const r = await updateVisit(ctx, v, body(req))

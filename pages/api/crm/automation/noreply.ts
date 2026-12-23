@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, check, accountPeople } from '@/lib/crm-automation/server'
+import { applyAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/crm/automation/noreply — conversations still waiting for our reply
@@ -12,9 +13,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   try {
-    const rows = check(await db.from('crm_noreply_watch')
-      .select('conversation_id, contact_id, waiting_since, alert_due_at, alerted_at, alerted_to, escalate_due_at, escalated_at, escalated_to')
-      .eq('user_id', ownerId).order('waiting_since', { ascending: true }).limit(100)) || []
+    const access = await recordAccess(ctx.user)
+    const cols = 'conversation_id, contact_id, waiting_since, alert_due_at, alerted_at, alerted_to, escalate_due_at, escalated_at, escalated_to'
+    const rows = (check(await applyAccess(db.from('crm_noreply_watch')
+      .select(access.limited ? innerContact(`${cols}, conversation:conversation_assignments!inner(assigned_to)`, access) : cols)
+      .eq('user_id', ownerId), access, 'conversation', 'contacts', 'conversation').order('waiting_since', { ascending: true }).limit(100)) || []) as unknown as Record<string, unknown>[]
     const contactIds = Array.from(new Set(rows.map(r => r.contact_id).filter(Boolean))) as string[]
     const [contacts, people] = await Promise.all([
       contactIds.length ? db.from('contacts').select('id, name, phone').eq('user_id', ownerId).in('id', contactIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),

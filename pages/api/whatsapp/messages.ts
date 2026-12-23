@@ -4,6 +4,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { isChannel } from '@/lib/channels/types'
 import { ofFormerNumber } from '@/lib/number-removal'
+import { messageFilter, recordAccess, threadRowsInScope } from '@/lib/governance/scope'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -46,7 +47,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'You do not have access to this inbox' })
     }
 
-    if (contact_id) query = query.eq('contact_id', contact_id as string)
+    const access = await recordAccess(user)
+    if (contact_id) {
+      const threads = await messageFilter(access, contact_id)
+      if (!threads) return res.status(404).json({ error: 'Conversation not found' })
+      query = threads(query.eq('contact_id', contact_id))
+    }
     // (Members limited to some numbers see no channel threads: instance_id is NULL there.)
     if (channelAccountId) query = allowed ? query.in('instance_id', allowed).eq('channel_account_id', channelAccountId) : query.eq('channel_account_id', channelAccountId)
     else {
@@ -59,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const { data, error, count } = await query
     if (error) return res.status(500).json({ error: 'Failed to load messages' })
-    const rows = data || []
+    const rows = contact_id ? data || [] : await threadRowsInScope(access, data || [])
     const hasMore = beforeIso ? (count || 0) > rows.length : (count || 0) > offset + rows.length
     return res.status(200).json({ messages: rows.reverse(), total: count, page: pageNum, has_more: hasMore })
   }

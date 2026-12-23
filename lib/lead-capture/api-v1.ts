@@ -11,10 +11,11 @@ import {
 import { getOnboardingPlan, PLAN_FEATURE_ERROR, type OnboardingPlan } from '@/lib/onboarding/plan'
 import { PUBLIC_ID_RE, isUuid } from './core'
 import { check, type DB, type FormRow } from './server'
+import type { ApiKeyAuth } from '@/lib/api-key-auth'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
-export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string; plan: OnboardingPlan } | null> {
+export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string; auth: ApiKeyAuth; plan: OnboardingPlan } | null> {
   if (handleCors(req, res)) return null
   if (!(await ipLimiter(req, res))) return null
   const auth = await authenticateApiKey(req, { allowJwt: true, route: '/api/v1/lead-forms' })
@@ -28,7 +29,7 @@ export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise
   const plan = await getOnboardingPlan(auth.userId).catch(() => null)
   if (!plan) { res.status(503).json({ error: 'Could not check your plan, please try again.', code: 'plan_unavailable' }); return null }
   if (!plan.features.allow_lead_forms) { res.status(403).json(PLAN_FEATURE_ERROR('allow_lead_forms')); return null }
-  return { db: supabaseAdmin(), userId: auth.userId, plan }
+  return { db: supabaseAdmin(), userId: auth.userId, auth, plan }
 }
 
 /** A form of this account by its id or its public id. */

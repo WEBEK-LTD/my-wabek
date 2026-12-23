@@ -5,6 +5,7 @@ import { applyPoints, getOrCreateAccount } from '@/lib/growth/loyalty'
 import { recordPurchase } from '@/lib/growth/purchase'
 import { digits } from '@/lib/growth/core/loyalty-core'
 import { escapeFilterValue, phoneSearch } from '@/lib/security'
+import { CUSTOMER_NOT_OPEN, customerRowsInAccess, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/growth/loyalty/members?q=&page=&limit=  — customers, the most points first
 // POST /api/growth/loyalty/members                  — { action: 'adjust', phone, points, note }
@@ -15,6 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(ctx.user)
     if (req.method === 'GET') {
       const search = str(req.query.q, 60)
       const matching = (cols: string, opts?: { count: 'exact'; head: true }) => {
@@ -22,6 +24,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!search) return q
         const v = escapeFilterValue(search), phone = phoneSearch(search)
         return q.or(`name.ilike.%${v}%${phone && `,phone.ilike.%${phone}%`}`)
+      }
+      if (access.limited) {
+        // Points accounts have no owner of their own: the customer's decides.
+        const { data, error } = await matching('*').order('points_balance', { ascending: false }).order('id').limit(1000)
+        if (error) throw error
+        const mine = await customerRowsInAccess(access, (data || []) as unknown as { contact_id: string | null; phone: string }[])
+        const [from, to] = pageRange(req)
+        return res.status(200).json({ members: mine.slice(from, to + 1), total: mine.length })
       }
       const [list, count] = await Promise.all([
         matching('*').order('points_balance', { ascending: false }).order('id').range(...pageRange(req)),
@@ -33,6 +43,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const b = (req.body || {}) as Record<string, unknown>
     const phone = digits(b.phone)
     if (phone.length < 7) return res.status(400).json({ error: 'Enter a valid phone number with country code', code: 'invalid_phone' })
+    if (await recipientOutOfScope(access, { phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
     if (b.action === 'purchase') {
       const amount = Number(b.amount)
       if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Enter the order amount', code: 'invalid_amount' })

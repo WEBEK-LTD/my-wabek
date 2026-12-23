@@ -4,13 +4,15 @@ import { requireMemberAccess } from '@/lib/auth'
 import { applyContactFilter, decodeCursor, encodeCursor, isUuid, parseContactFilter, scanContacts } from '@/lib/contacts-query'
 import { EXPORT_SELECT, ExportContact, ExportSheet, exportFilename } from '@/lib/contacts-export'
 import { audit } from '@/lib/governance/audit'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/contacts/export?format=csv|xlsx&search=&tags=a,b&status=active|blocked|opted_out&ids=uuid,uuid
  *
  * Read access is enough (team members with contacts=view may export). Rows
  * are read with keyset pagination (1000 per query) in the list order
- * (created_at desc, id desc).
+ * (created_at desc, id desc): the same contacts the person sees in the list
+ * (record access, branches).
  *
  * Function time and response size are limited (Netlify: ~10 s, 6 MB), so:
  *   - CSV is returned in parts of up to 25,000 rows. When more rows remain the
@@ -58,12 +60,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const sheet = new ExportSheet()
   try {
-    const countQuery = cursor ? null : applyContactFilter(
+    const access = await recordAccess(user)
+    const countQuery = cursor ? null : applyAccess(applyContactFilter(
       db.from('contacts').select('id', { count: 'exact', head: true }), user.userId, filter, { ids },
-    )
+    ), access, 'contact')
     const [scan, counted] = await Promise.all([
       scanContacts<ExportContact>(db, user.userId, filter, {
         select: EXPORT_SELECT, ids, after: cursor, max, deadline: started + BUDGET_MS,
+        where: q => applyAccess(q, access, 'contact'),
         onRows: rows => { sheet.add(rows) },
       }),
       countQuery,

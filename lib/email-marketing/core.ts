@@ -2,6 +2,7 @@
 // tokens, List-Unsubscribe headers, monthly cap math, provider event parsing
 // (SendGrid / Mailgun / Amazon SES via SNS) and SNS signature strings.
 import { createHmac, createVerify, timingSafeEqual } from 'crypto'
+import { cleanAudienceLimit, type AudienceLimit } from '../governance/scope-logic'
 
 // ── Signed tokens (unsubscribe / open / click) ───────────────────────────────
 // `<base64url(json)>.<base64url(HMAC-SHA256(key, body))[0..16 bytes]>`
@@ -309,18 +310,21 @@ export interface AudienceSpec {
   tag_operator?: 'any' | 'all'
   stages?: string[]
   rfm?: string[]
+  limit?: AudienceLimit
 }
 
 export function cleanAudience(raw: unknown, allowedStages: readonly string[], allowedRfm: readonly string[]): AudienceSpec {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const type = (AUDIENCE_TYPES as readonly string[]).includes(String(r.type)) ? r.type as AudienceType : 'all'
   const list = (v: unknown, max: number) => (Array.isArray(v) ? Array.from(new Set(v.filter(x => typeof x === 'string' && x.trim()).map(x => String(x).trim().slice(0, 100)))).slice(0, max) : [])
+  const limit = cleanAudienceLimit(r.limit)
+  const kept = limit ? { limit } : {}
   switch (type) {
-    case 'segment': return { type, segment_id: uuidOr(r.segment_id) || undefined }
-    case 'tags': return { type, tags: list(r.tags, 20), tag_operator: r.tag_operator === 'all' ? 'all' : 'any' }
-    case 'lifecycle': return { type, stages: list(r.stages, 10).filter(s => allowedStages.includes(s)) }
-    case 'rfm': return { type, rfm: list(r.rfm, 10).filter(s => allowedRfm.includes(s)) }
-    default: return { type: 'all' }
+    case 'segment': return { type, segment_id: uuidOr(r.segment_id) || undefined, ...kept }
+    case 'tags': return { type, tags: list(r.tags, 20), tag_operator: r.tag_operator === 'all' ? 'all' : 'any', ...kept }
+    case 'lifecycle': return { type, stages: list(r.stages, 10).filter(s => allowedStages.includes(s)), ...kept }
+    case 'rfm': return { type, rfm: list(r.rfm, 10).filter(s => allowedRfm.includes(s)), ...kept }
+    default: return { type: 'all', ...kept }
   }
 }
 

@@ -9,6 +9,7 @@ import { isMissingDbObject } from '@/lib/db-compat'
 import type { FieldPlanFeature, FieldPlanLimit } from './plan-fields'
 import { loadSettings as loadGrowthSettings } from '@/lib/growth/settings'
 import { publicBrand } from '@/lib/growth/public'
+import { recordAccess, type RecordAccess } from '@/lib/governance/scope'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 
@@ -78,7 +79,10 @@ export const planLimitError = (f: FieldFeature, limit: number) => ({
   error: `Your plan allows ${limit}. Upgrade your plan for more.`, code: 'plan_limit', limit, feature: LIMIT_COL[f], upgrade_required: true,
 })
 
-export interface FieldCtx { user: JWTPayload; db: DB; ownerId: string; actorId: string; access: FieldAccess; isManager: boolean }
+export interface FieldCtx { user: JWTPayload; db: DB; ownerId: string; actorId: string; access: FieldAccess; isManager: boolean; /** What the maker of the API key may see (v1). */ records?: RecordAccess }
+
+/** Which customers the caller may see. */
+export const fieldRecords = async (ctx: Pick<FieldCtx, 'user' | 'records'>): Promise<RecordAccess> => ctx.records || recordAccess(ctx.user)
 
 /**
  * Team access on "field_team" (view for reads, edit for writes unless

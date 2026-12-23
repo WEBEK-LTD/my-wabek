@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { ensureSettings, check, isUuid, requireScheduling, sendError, str } from '@/lib/appointments/server'
 import { attendance, eventPageUrl, registerForEvent, sendTicket, ticketPageUrl, type EventRow, type RegistrationRow } from '@/lib/appointments/events'
 import { parseEvent } from '@/lib/appointments/event-input'
+import { customerRowsInAccess, OUT_OF_SCOPE, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET    /api/events/:id     event + registrations + attendance report
@@ -18,9 +19,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const ev = check(await db.from('crm_events').select('*').eq('id', id).eq('user_id', userId).maybeSingle()) as EventRow | null
     if (!ev) return res.status(404).json({ error: 'Not found' })
+    // Attendance counts everybody; the list shows a person limited to own records their customers only.
+    const records = await recordAccess(ctx.user)
     const view = async (e: EventRow) => {
       const regs = (check(await db.from('event_registrations').select('*').eq('event_id', e.id).order('created_at', { ascending: false }).limit(5000)) || []) as RegistrationRow[]
-      return { event: { ...e, price: Number(e.price) || 0, url: eventPageUrl(e.slug) }, registrations: regs.map(r => ({ ...r, ticket_url: ticketPageUrl(r.ticket_code) })), attendance: attendance(regs) }
+      return { event: { ...e, price: Number(e.price) || 0, url: eventPageUrl(e.slug) }, registrations: (await customerRowsInAccess(records, regs)).map(r => ({ ...r, ticket_url: ticketPageUrl(r.ticket_code) })), attendance: attendance(regs) }
     }
     if (req.method === 'GET') return res.status(200).json(await view(ev))
     if (req.method === 'PUT') {
@@ -47,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!isUuid(b.registration_id)) return res.status(400).json({ error: 'Invalid registration' })
       const reg = check(await db.from('event_registrations').select('*').eq('id', b.registration_id).eq('event_id', id).maybeSingle()) as RegistrationRow | null
       if (!reg) return res.status(404).json({ error: 'Not found' })
+      if (!(await customerRowsInAccess(records, [reg])).length) return res.status(404).json(OUT_OF_SCOPE)
       if (b.action === 'resend') {
         if (reg.status !== 'registered' && reg.status !== 'checked_in') return res.status(400).json({ error: 'No ticket to send yet', code: 'invalid_status' })
         const ok = await sendTicket(db, settings, ev, reg)

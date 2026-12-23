@@ -40,8 +40,8 @@ interface Job { id: string; source: string; file_name: string | null; status: st
 interface RollbackCounts { deleted: number; restored: number; notes: number; kept: number; done: boolean; bin_days: number | null }
 
 const MAX_BYTES = 5 * 1024 * 1024
-const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid'] as const
-const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger' } as const
+const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid', 'hidden'] as const
+const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger', hidden: 'neutral' } as const
 
 export default function ImportContactsPage() {
   const { t, fmtNumber, fmtRelative, locale } = useT(messages)
@@ -401,7 +401,8 @@ export default function ImportContactsPage() {
             {step === 'preview' && preview && loaded && (
               <div className="space-y-5">
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-                  {VERDICTS.map(v => <StatCard key={v} label={t(`v_${v}` as Key)} value={fmtNumber(preview.counts[v] || 0)} />)}
+                  {/* Only somebody limited to some customers can meet hidden ones. */}
+                  {VERDICTS.filter(v => v !== 'hidden' || preview.counts.hidden).map(v => <StatCard key={v} label={t(`v_${v}` as Key)} value={fmtNumber(preview.counts[v] || 0)} />)}
                 </div>
                 {(['excel_phone', 'local_phone'] as const).map(k => badNumbers(k) > 0 && (
                   <p key={k} className="flex items-start gap-2 rounded-card bg-warning-bg p-3 text-sm text-warning">
@@ -431,7 +432,7 @@ export default function ImportContactsPage() {
                           <TD><Badge size="sm" tone={VERDICT_TONE[v]} dot>{t(`v_${v}` as Key)}</Badge></TD>
                           <TD>{s.name || '—'}</TD>
                           <TD><span dir="ltr">{s.phone ? `+${s.phone}` : '—'}</span></TD>
-                          <TD className="text-muted">{s.error ? t(`e_${s.error}` as Key) : s.existing_name ? t('existing', { name: s.existing_name }) : v === 'email_match' ? t('email_match_note') : ''}</TD>
+                          <TD className="text-muted">{s.error ? t(`e_${s.error}` as Key) : s.existing_name ? t('existing', { name: s.existing_name }) : v === 'email_match' ? t('email_match_note') : v === 'hidden' ? t('hidden_note') : ''}</TD>
                         </TR>
                       )))}
                     </TBody>

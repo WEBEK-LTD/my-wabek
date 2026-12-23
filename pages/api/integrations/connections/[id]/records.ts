@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { connectorAuth, sendError } from '@/lib/integrations/api'
 import { getConnection } from '@/lib/integrations/server'
+import { applyContactAccess, FULL_ACCESS, innerContact, recordAccess } from '@/lib/governance/scope'
 
 const KINDS = ['order', 'customer', 'cart', 'product', 'invoice', 'contact', 'deal']
 
@@ -17,8 +18,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const kind = KINDS.includes(String(req.query.kind)) ? String(req.query.kind) : 'order'
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1)
     const size = 25
-    let q = db.from('integration_records').select('id, kind, external_id, data, stage, phone, contact_id, local_ref, synced_at, created_at', { count: 'exact' })
-      .eq('connection_id', row.id).eq('kind', kind)
+    const access = kind === 'product' ? FULL_ACCESS : await recordAccess(user)
+    let q = applyContactAccess(db.from('integration_records').select(innerContact('id, kind, external_id, data, stage, phone, contact_id, local_ref, synced_at, created_at', access), { count: 'exact' })
+      .eq('connection_id', row.id).eq('kind', kind), access)
     const search = String(req.query.q || '').trim().replace(/[^\w\s@+.#-]/g, '').slice(0, 60)
     if (search) q = q.or(`external_id.ilike.%${search}%,phone.ilike.%${search.replace(/\D/g, '') || search}%`)
     const { data, count, error } = await q.order('synced_at', { ascending: false }).range((page - 1) * size, page * size - 1)

@@ -100,6 +100,7 @@ export function toCandidates(rows: Record<string, unknown>[], mapping: Record<st
   })
 }
 
+/** hidden: the person who imports may not see this customer. */
 export interface ImportPlan {
   /** Rows of the file. */
   total: number
@@ -128,9 +129,9 @@ export function planImport(rows: Record<string, unknown>[], mapping: Record<stri
   return plan
 }
 
-export interface ExistingContact { id: string; phone: string; name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null }
+export interface ExistingContact { id: string; phone: string; name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null; hidden?: boolean }
 
-export type Verdict = 'new' | 'update' | 'email_match' | 'duplicate_in_file' | 'invalid'
+export type Verdict = 'new' | 'update' | 'email_match' | 'duplicate_in_file' | 'invalid' | 'hidden'
 
 export interface Classified extends Candidate { verdict: Verdict; existingId?: string; existingName?: string | null }
 
@@ -138,7 +139,8 @@ export interface Classified extends Candidate { verdict: Verdict; existingId?: s
  * Dedupe: phone is the contact key. A row whose phone already exists is an
  * update; a new phone whose email belongs to another contact is flagged
  * (email_match — not imported, shown in the preview); repeated phones in the
- * file keep the first row.
+ * file keep the first row. Customers the person may not see are left alone
+ * (hidden), without telling their names.
  */
 export function classify(cands: Candidate[], existing: ExistingContact[]): Classified[] {
   const byPhone = new Map<string, ExistingContact>()
@@ -150,15 +152,16 @@ export function classify(cands: Candidate[], existing: ExistingContact[]): Class
     if (seen.has(c.phone)) return { ...c, verdict: 'duplicate_in_file' as Verdict }
     seen.add(c.phone)
     const hit = byPhone.get(c.phone)
-    if (hit) return { ...c, verdict: 'update' as Verdict, existingId: hit.id, existingName: hit.name }
     const mail = c.email ? byEmail.get(c.email) : undefined
+    if ((hit || mail)?.hidden) return { ...c, verdict: 'hidden' as Verdict }
+    if (hit) return { ...c, verdict: 'update' as Verdict, existingId: hit.id, existingName: hit.name }
     if (mail) return { ...c, verdict: 'email_match' as Verdict, existingId: mail.id, existingName: mail.name }
     return { ...c, verdict: 'new' as Verdict }
   })
 }
 
 export function summarize(list: Classified[]) {
-  const counts: Record<Verdict, number> = { new: 0, update: 0, email_match: 0, duplicate_in_file: 0, invalid: 0 }
+  const counts: Record<Verdict, number> = { new: 0, update: 0, email_match: 0, duplicate_in_file: 0, invalid: 0, hidden: 0 }
   for (const c of list) counts[c.verdict]++
   return counts
 }

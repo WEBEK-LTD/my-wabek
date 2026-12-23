@@ -9,6 +9,7 @@ import { orderLimitReached, ORDER_LIMIT_ERROR } from '@/lib/commerce/access'
 import { ORDER_STATUSES, SOURCE_RE } from '@/lib/commerce/constants'
 import { approvalHold } from '@/lib/commerce/status'
 import { body as readBody, page, q, isUuid, sendError } from '@/lib/commerce/api'
+import { apiRecordAccess, applyAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') return res.status(405).json({ error: 'Method not allowed' })
@@ -16,9 +17,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!c) return
   const db = supabaseAdmin()
   try {
+    const access = await apiRecordAccess(c.auth)
     if (req.method === 'GET') {
       const pg = page(req, 50)
-      let query = db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.userId)
+      let query = applyAccess(db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.userId), access, 'order')
       if ((ORDER_STATUSES as readonly string[]).includes(q(req, 'status'))) query = query.eq('status', q(req, 'status'))
       const phone = q(req, 'phone').replace(/\D/g, '')
       if (phone.length >= 7) query = query.eq('customer_phone', phone)
@@ -47,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         currency: b.currency, status: b.status, payment_status: b.payment_status, delivery_fee: b.delivery_fee, discount_total: b.discount_total,
         address: b.address || null, notes: b.notes || null,
         items: items.map((i: any) => ({ external_product_id: i.external_product_id ? String(i.external_product_id) : undefined, name: String(i.name || ''), sku: i.sku || null, unit_price: Number(i.unit_price) || 0, quantity: Number(i.quantity) || 1 })),
-      }, { notify: b.notify === true })
+      }, { notify: b.notify === true, actorId: access.memberId })
       const full = await getOrder(db, c.userId, r.order.id)
       return res.status(r.created ? 201 : 200).json({ order: publicOrder(r.order, full?.items), created: r.created, warnings: r.warnings })
     }
@@ -68,7 +70,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return pid ? { product_id: pid, quantity: i.quantity } : { name: i.name, unit_price: i.unit_price, quantity: i.quantity, sku: i.sku || null }
     })
     const r = await createOrder({
-      userId: c.userId, actorId: c.actorId, customerPhone: String(b.customer_phone || ''), customerName: b.customer_name || null,
+      userId: c.userId, actorId: access.memberId || c.actorId, customerPhone: String(b.customer_phone || ''), customerName: b.customer_name || null,
       language: b.language, items: mapped, currency: b.currency, discountPct: b.discount_pct, notes: b.notes || null,
       address: b.address && typeof b.address === 'object' ? b.address : null, deliveryFee: b.delivery_fee ?? null,
       source: 'api', priceListsAllowed: c.access.priceLists, canApprove: false, awaitAddress: b.ask_location === true,

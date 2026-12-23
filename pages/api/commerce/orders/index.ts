@@ -6,8 +6,8 @@ import { requireCommerce, orderLimitReached, ORDER_LIMIT_ERROR, isManager } from
 import { createOrder } from '@/lib/commerce/orders'
 import { ORDER_STATUSES, PAYMENT_STATUSES } from '@/lib/commerce/constants'
 import { allow, body, q, page, orderSearch, isUuid, sendError } from '@/lib/commerce/api'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { CUSTOMER_NOT_OPEN, applyAccess, hiddenLink, recordAccess } from '@/lib/governance/scope'
+import { applyBranch } from '@/lib/crm-branches/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -15,14 +15,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!c) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(c.user)
     if (req.method === 'GET') {
       const pg = page(req, 25)
-      const scope = await recordScopeFor(c.user) // governance #99
-      // &branch=<id>|none; members assigned to branches see their branches only (crm/insights-b2b)
-      const branch = q(req, 'branch')
-      const branches = await branchScope(db, c.ownerId, c.user)
+      const branch = q(req, 'branch') // <id> | none
       const visible = (cols: string, opts: { count: 'exact'; head?: boolean }) =>
-        applyBranch(applyScope(db.from('commerce_orders').select(cols, opts).eq('user_id', c.ownerId), scope, SCOPE_COLUMNS.order), branches, isUuid(branch) || branch === 'none' ? branch : null)
+        applyBranch(applyAccess(db.from('commerce_orders').select(cols, opts).eq('user_id', c.ownerId), access, 'order'), null, isUuid(branch) || branch === 'none' ? branch : null)
       let query = visible('*', { count: 'exact' })
       const status = q(req, 'status')
       if ((ORDER_STATUSES as readonly string[]).includes(status)) query = query.eq('status', status)
@@ -54,6 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (await orderLimitReached(c.ownerId, c.access)) return res.status(403).json(ORDER_LIMIT_ERROR(c.access.maxOrdersMonth))
     const b = body(req)
+    if (isUuid(b.contact_id) && await hiddenLink(access, { contact: b.contact_id })) return res.status(400).json(CUSTOMER_NOT_OPEN)
     const result = await createOrder({
       userId: c.ownerId, actorId: c.actorId,
       contactId: isUuid(b.contact_id) ? b.contact_id : null,

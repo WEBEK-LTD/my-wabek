@@ -1,10 +1,8 @@
 import { withCrm, bodyOf } from '@/lib/crm/api'
 import { listPipelines, createPipeline, reorderPipelines, dealCounts } from '@/lib/crm/deals'
-import { supabaseAdmin } from '@/lib/supabase'
 import { memberCan } from '@/lib/auth'
-import { recordScopeFor } from '@/lib/governance/scope'
+import { recordAccess } from '@/lib/governance/scope'
 import { recycleBinDays } from '@/lib/governance/audit'
-import { branchScope } from '@/lib/crm-branches/scope'
 
 // GET [?counts=1]         → { pipelines } (with ordered stages; the default one is seeded on first use;
 //                           counts=1 adds stages[].deal_count = deals of any status in the stage, and for
@@ -17,10 +15,10 @@ export default withCrm(['GET', 'POST', 'PUT'], async (req, res, { ownerId, user 
     if (req.query.counts !== '1') return res.status(200).json({ pipelines })
     // Removing a stage or a pipeline concerns every deal in it, so whoever may do that gets the
     // full numbers; for others they follow the record scope (#99) and branch scope (#98), like the deal list.
-    const viewer = { scope: await recordScopeFor(user), branchScope: await branchScope(supabaseAdmin(), ownerId, user) }
+    const viewer = await recordAccess(user)
     const manages = memberCan(user, 'crm', 'PUT')
-    const counts = await dealCounts(ownerId, 'stage_id', pipelines.flatMap(p => (p.stages || []).map(s => s.id)), manages ? {} : viewer)
-    const seen = manages && (viewer.scope.mode !== 'all' || viewer.branchScope) ? await dealCounts(ownerId, 'pipeline_id', pipelines.map(p => p.id), viewer) : null
+    const counts = await dealCounts(ownerId, 'stage_id', pipelines.flatMap(p => (p.stages || []).map(s => s.id)), manages ? undefined : viewer)
+    const seen = manages && viewer.limited ? await dealCounts(ownerId, 'pipeline_id', pipelines.map(p => p.id), viewer) : null
     const bin_days = manages ? await recycleBinDays(ownerId) : null
     return res.status(200).json({
       pipelines: pipelines.map(p => {

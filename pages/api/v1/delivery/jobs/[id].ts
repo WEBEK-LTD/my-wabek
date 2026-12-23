@@ -11,7 +11,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await v1Delivery(req, res, ['GET', 'PATCH'])
   if (!ctx) return
   try {
-    let job = await getJob(ctx.db, ctx.ownerId, String(req.query.id || ''))
+    let job = await getJob(ctx.db, ctx.ownerId, String(req.query.id || ''), ctx.records)
     if (req.method === 'PATCH') {
       const b = (req.body || {}) as Record<string, unknown>
       if (b.courier_id !== undefined) job = await reassign(ctx.db, job, { courierId: isUuid(b.courier_id) ? b.courier_id : null, routeDate: isDateKey(b.route_date) ? b.route_date : null }, ctx.actorId) || job

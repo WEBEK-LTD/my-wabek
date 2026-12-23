@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { dbCheck, flowOut, getCloudInstance, getFlow, deprecateOnMeta, sendOut } from '@/lib/wa-flows/server'
 import { requireFlows, sendFlowError, str, optText } from '@/lib/wa-flows/api'
 import { isFlowLang, isUuid, sanitizeSettings } from '@/lib/wa-flows/types'
+import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET    /api/wa-flows/{id} — the flow and its last 50 sends
@@ -18,7 +19,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const flow = await getFlow(db, ownerId, id)
     if (req.method === 'GET') {
-      const sends = dbCheck(await db.from('wa_flow_sends').select('*').eq('user_id', ownerId).eq('flow_id', id).order('created_at', { ascending: false }).limit(50), 'load sends') as Record<string, unknown>[]
+      const access = await recordAccess(ctx.user)
+      const sends = dbCheck(await applyContactAccess(db.from('wa_flow_sends').select(innerContact('*', access)).eq('user_id', ownerId).eq('flow_id', id), access).order('created_at', { ascending: false }).limit(50), 'load sends') as unknown as Record<string, unknown>[]
       return res.status(200).json({ flow: flowOut(flow), sends: (sends || []).map(sendOut) })
     }
     if (req.method === 'PUT') {

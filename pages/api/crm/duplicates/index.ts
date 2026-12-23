@@ -1,11 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { findDuplicateGroups, pairKey, type DupCandidate } from '@/lib/crm/core'
 import { crmDbError, requireCrm } from '@/lib/crm/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/crm/duplicates (Pro) → { groups: [{ reasons, contacts: [...] }], scanned, truncated }
  *   Probable duplicates by phone (last 9 digits), email or full name, among
- *   the newest 20,000 contacts. Pairs marked "not duplicates" are skipped.
+ *   the newest 20,000 contacts the person may see. Pairs marked "not duplicates" are skipped.
  */
 const MAX_SCAN = 20_000
 const COLS = 'id, phone, name, email, tags, created_at, lifecycle_stage, lead_score, source, opted_out, is_blocked'
@@ -16,11 +17,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   try {
+    const access = await recordAccess(ctx.user)
     const rows: Array<DupCandidate & Record<string, unknown>> = []
     let after: { c: string; i: string } | null = null
     const deadline = Date.now() + 7000
     for (;;) {
-      let q = db.from('contacts').select(COLS).eq('user_id', ownerId)
+      let q = applyAccess(db.from('contacts').select(COLS).eq('user_id', ownerId), access, 'contact')
       if (after) q = q.or(`created_at.lt."${after.c}",and(created_at.eq."${after.c}",id.lt.${after.i})`)
       const { data, error } = await q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000)
       if (error) return crmDbError(res, error, 'duplicates scan')

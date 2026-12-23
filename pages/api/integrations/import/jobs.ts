@@ -3,7 +3,9 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { sendError } from '@/lib/integrations/api'
 import { integrationGate, listConnections, publicConnection } from '@/lib/integrations/server'
+import { importJobs } from '@/lib/integrations/import-server'
 import { ROLLBACK_DAYS, rollbackAllowed } from '@/lib/integrations/importers'
+import { recordAccess } from '@/lib/governance/scope'
 
 // GET /api/integrations/import/jobs — recent imports + whether the plan allows imports + Zoho connections usable as a source.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -15,8 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const [gate, conns, jobs] = await Promise.all([
       integrationGate(user.userId, db),
       listConnections(user.userId, db),
-      db.from('contact_import_jobs').select('*')
-        .eq('user_id', user.userId).order('created_at', { ascending: false }).limit(20),
+      importJobs(db, user.userId, await recordAccess(user)).order('created_at', { ascending: false }).limit(20),
     ])
     if (jobs.error) throw jobs.error
     return res.status(200).json({

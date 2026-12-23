@@ -1,5 +1,5 @@
 // Customer file library (#79).
-//   GET  /api/crm/files?contact_id=…   → { files, usage: { used_bytes, limit_mb } }
+//   GET  /api/crm/files[?contact_id=…]  → { files, usage: { used_bytes, limit_mb } }   files of the customers the person may see
 //        (members limited to some numbers: chat media of those numbers only)
 //   POST /api/crm/files (multipart: contact_id, category?, note?, file) → { file }
 //     Only files up to about 4.5 MB arrive this way on the live site; the dashboard uses ./upload.
@@ -12,6 +12,7 @@ import { FILE_MIME_EXT, MAX_FILE_BYTES } from '@/lib/crm-support/file-types'
 import { FILE_COLUMNS, FILE_CONTENT_ERROR, FILE_TYPE_ERROR, addStoredFile, canStoreFile, fileContentOk, fileOut, listFiles, storageQuota } from '@/lib/crm-support/files'
 import { uploadPrivateFile } from '@/lib/crm-support/files-storage'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { recordAccess, recordVisible } from '@/lib/governance/scope'
 
 export const config = { api: { bodyParser: false } }
 
@@ -24,14 +25,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const caller = await requireCrm(req, res, 'allow_contact_files')
   if (!caller) return
   const db = supabaseAdmin()
+  const access = await recordAccess(caller.user)
 
   if (req.method === 'GET') {
     const contactId = req.query.contact_id
     if (contactId !== undefined && !isUuid(contactId)) return res.status(400).json({ error: 'Invalid contact_id' })
+    if (contactId !== undefined && !(await recordVisible(access, 'contact', contactId))) return res.status(404).json({ error: 'Contact not found' })
     try {
       const instances = await getAllowedInstances(db, caller.actorId, caller.ownerId)
       const [files, quota] = await Promise.all([
-        listFiles(caller.ownerId, FILE_COLUMNS, { contactId, instances, limit: 500 }),
+        listFiles(caller.ownerId, FILE_COLUMNS, { contactId, instances, access, limit: 500 }),
         storageQuota(caller.ownerId, caller.plan),
       ])
       return res.status(200).json({

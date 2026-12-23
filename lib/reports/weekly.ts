@@ -4,6 +4,7 @@ import { rangeBounds } from './core/dates'
 import { teamDay } from './today'
 import { accountTz, getSettings, moneyFor, type DB } from './server'
 import { fmtMinutes, fmtMoney, fmtNum, fmtPeriod, tr, type Lang } from './texts'
+import { applyAccess, FULL_ACCESS, inScope, type RecordAccess } from '@/lib/governance/scope'
 
 export interface WeeklySummary {
   from: string; to: string; currency: string
@@ -13,16 +14,17 @@ export interface WeeklySummary {
   issues: { unanswered: number; overdue_tasks: number; overdue_deals: number; stalled_deals: number }
 }
 
-export async function weeklySummary(db: DB, ownerId: string, range: { from: string; to: string }, now = new Date()): Promise<WeeklySummary> {
+/** `access`: the records of the person it is for (default: the whole account). */
+export async function weeklySummary(db: DB, ownerId: string, range: { from: string; to: string }, now = new Date(), access: RecordAccess = FULL_ACCESS): Promise<WeeklySummary> {
   const settings = await getSettings(db, ownerId)
   const [tz, money] = await Promise.all([accountTz(db, ownerId), moneyFor(db, ownerId, settings)])
-  const r = await buildSalesReport(db, ownerId, { range, compare: 'none', filters: {}, advanced: true, settings })
+  const r = await buildSalesReport(db, ownerId, { range, compare: 'none', filters: {}, advanced: true, settings, access })
   const { fromIso, toIso } = rangeBounds(range, tz)
-  const leads = await db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).gte('created_at', fromIso).lt('created_at', toIso)
+  const leads = await applyAccess(db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).gte('created_at', fromIso).lt('created_at', toIso), access, 'contact')
   const top = [...(r.agents || [])].sort((a, b) => b.revenue - a.revenue || b.deals_won - a.deals_won || b.conversations - a.conversations)
     .find(a => a.revenue > 0 || a.conversations > 0) || null
   const today = await teamDay(db, ownerId, settings, tz, money.conv, now)
-  const sum = (k: 'unanswered' | 'tasks_overdue' | 'deals_overdue' | 'deals_stalled') => today.people.reduce((s, p) => s + (p[k] || 0), 0)
+  const sum = (k: 'unanswered' | 'tasks_overdue' | 'deals_overdue' | 'deals_stalled') => today.people.filter(p => inScope(access, p.member_id)).reduce((s, p) => s + (p[k] || 0), 0)
   return {
     from: range.from, to: range.to, currency: r.currency,
     new_leads: leads.error ? 0 : leads.count || 0,

@@ -7,6 +7,7 @@ import { getUserPlan } from '../middleware'
 import { FILE_MIME_EXT, categoryForMime, cleanFileName, fitsQuota, isCategory } from './file-types'
 import { removePrivateFiles } from './files-storage'
 import { type CrmCaller, dbFail, planAllows, planLimit, str } from './server'
+import { FULL_ACCESS, applyContactAccess, innerContact, outOfScope, type RecordAccess } from '@/lib/governance/scope'
 
 /** Magic-byte check for library uploads (media-storage rules + HEIC / CSV). */
 export function fileContentOk(buf: Buffer, mime: string): boolean {
@@ -39,7 +40,7 @@ export const FILE_CONTENT_ERROR = { error: 'File content does not match its type
 export async function canStoreFile(res: NextApiResponse, caller: CrmCaller, contactId: string, bytes: number): Promise<boolean> {
   const { data: contact, error } = await supabaseAdmin().from('contacts').select('id').eq('id', contactId).eq('user_id', caller.ownerId).maybeSingle()
   if (error) { dbFail(res, 'files.contact', error); return false }
-  if (!contact) { res.status(404).json({ error: 'Contact not found' }); return false }
+  if (!contact || await outOfScope(caller.user, 'contact', contactId)) { res.status(404).json({ error: 'Contact not found' }); return false }
   const quota = await storageQuota(caller.ownerId, caller.plan)
   if (fitsQuota(quota.usedBytes, bytes, quota.limitMb)) return true
   res.status(403).json({ error: 'Your file storage is full. Delete files or upgrade your plan.', code: 'storage_full', limit_mb: quota.limitMb, used_bytes: quota.usedBytes })
@@ -111,16 +112,17 @@ export async function recordChatMedia(p: {
  * Newest files of the account (or one contact). A file received in a chat belongs to that chat: with
  * `instances` (getAllowedInstances) the list has only those of chats on these numbers.
  */
-export async function listFiles(ownerId: string, columns: string, opts: { contactId?: string | null; instances: string[] | null; limit: number }): Promise<Record<string, unknown>[]> {
+export async function listFiles(ownerId: string, columns: string, opts: { contactId?: string | null; instances: string[] | null; access?: RecordAccess; limit: number }): Promise<Record<string, unknown>[]> {
+  const access = opts.access || FULL_ACCESS
   const files = async (chat: string[] | null) => {
-    let q = supabaseAdmin().from('contact_files').select(chat ? `${columns}, messages!inner(instance_id)` : columns)
-      .eq('user_id', ownerId).order('created_at', { ascending: false }).limit(opts.limit)
+    let q = applyContactAccess(supabaseAdmin().from('contact_files').select(innerContact(chat ? `${columns}, messages!inner(instance_id)` : columns, access))
+      .eq('user_id', ownerId), access).order('created_at', { ascending: false }).limit(opts.limit)
     if (opts.contactId) q = q.eq('contact_id', opts.contactId)
     if (chat) q = q.eq('source', 'chat').in('messages.instance_id', chat)
     else if (opts.instances) q = q.neq('source', 'chat')
     const { data, error } = await q
     if (error) throw error
-    return (data || []) as unknown as Record<string, unknown>[]
+    return ((data || []) as unknown as Record<string, unknown>[]).map(({ contacts: _c, ...f }) => f)
   }
   if (!opts.instances) return files(null)
   const [own, received] = await Promise.all([files(null), files(opts.instances)])

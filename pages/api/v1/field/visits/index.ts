@@ -4,7 +4,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireFieldApi } from '@/lib/field-team/v1'
 import { VISIT_COLUMNS, planVisits } from '@/lib/field-team/visits'
-import { badRequest, body, check, isUuid, sendError } from '@/lib/field-team/server'
+import { badRequest, body, check, fieldRecords, isUuid, sendError } from '@/lib/field-team/server'
+import { applyBranch } from '@/lib/crm-branches/scope'
+import { branchContact } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') return res.status(405).json({ error: 'Method not allowed' })
@@ -15,7 +17,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const created = await planVisits(ctx, body(req))
       return res.status(201).json({ visits: created, created: created.length })
     }
-    let q = ctx.db.from('field_visits').select(VISIT_COLUMNS).eq('user_id', ctx.ownerId)
+    const records = await fieldRecords(ctx)
+    let q = applyBranch(ctx.db.from('field_visits').select(branchContact(VISIT_COLUMNS, records)).eq('user_id', ctx.ownerId), records.branches, null, 'contacts.branch_id')
+    if (records.scope.mode !== 'all') q = q.in('rep_id', records.scope.memberIds)
     const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : null
     if (req.query.date !== undefined && !date) throw badRequest('invalid_date', 'date must be YYYY-MM-DD', 'date')
     if (date) q = q.eq('planned_date', date)

@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, paging, str } from '@/lib/insights/server'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/crm/insights/photos?status=&page&limit — customer photos and their catalog matches
@@ -16,14 +17,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { page, limit, from, to } = paging(q, 20, 50)
   try {
     const allowed = await getAllowedInstances(ctx.db, ctx.user.actualUserId || ctx.ownerId, ctx.ownerId)
-    let query = ctx.db.from('crm_photo_requests')
-      .select('id, contact_id, phone, media_url, mode, status, description, attributes, matches, replied_at, reply_error, error, created_at, contact:contacts(id, name, phone)', { count: 'exact' })
-      .eq('user_id', ctx.ownerId)
+    const access = await recordAccess(ctx.user)
+    let query = applyContactAccess(ctx.db.from('crm_photo_requests')
+      .select(innerContact('id, contact_id, phone, media_url, mode, status, description, attributes, matches, replied_at, reply_error, error, created_at, contact:contacts(id, name, phone)', access), { count: 'exact' })
+      .eq('user_id', ctx.ownerId), access, 'contact')
     if (allowed) query = query.in('instance_id', allowed)
     const status = str(q.status)
     if (STATUSES.includes(status)) query = query.eq('status', status)
-    const { data, error, count } = await query.order('created_at', { ascending: false }).range(from, to)
+    const { data: rows, error, count } = await query.order('created_at', { ascending: false }).range(from, to)
     if (error) throw error
+    const data = rows as unknown as Record<string, unknown>[] | null
     const ids = Array.from(new Set((data || []).flatMap(r => (Array.isArray(r.matches) ? r.matches : []).map((m: { product_id: string }) => m.product_id))))
     const products: Record<string, unknown> = {}
     if (ids.length) {

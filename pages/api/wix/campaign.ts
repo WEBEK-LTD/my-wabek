@@ -5,6 +5,8 @@ import { requireWixCaller } from '@/lib/wix-auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { checkPlanLimit } from '@/lib/middleware'
 import { campaignBlanks, openPlaceholdersError } from '@/lib/campaign-templates'
+import type { CampaignContactFilter } from '@/lib/segments'
+import { applyAccess, FULL_ACCESS, ownAudience, recordAccess } from '@/lib/governance/scope'
 
 // POST { message, wa_instance_id } — "send to all my contacts" from the Wix
 // app. It no longer sends in this request (that blocked a function for
@@ -51,9 +53,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
   }
 
-  const { count, error: cntErr } = await db.from('contacts')
+  // The site itself writes to everybody; a limited team member to their own customers.
+  const access = caller.session ? await recordAccess(caller.session) : FULL_ACCESS
+  const { count, error: cntErr } = await applyAccess(db.from('contacts')
     .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false)
+    .eq('user_id', userId).eq('is_blocked', false).eq('opted_out', false), access, 'contact')
   if (cntErr) {
     console.error('[wix campaign] contact count failed:', cntErr.message)
     return res.status(500).json({ error: 'Failed to create campaign' })
@@ -79,7 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     name: `Wix · ${now.slice(0, 16).replace('T', ' ')}`,
     message: text,
     media_url: null,
-    contact_filter: { all: true },
+    contact_filter: ownAudience<CampaignContactFilter>(access, { all: true }),
     delay_seconds: 3,
     scheduled_at: now,          // due now: picked up by /api/campaigns/scheduler
     status: 'scheduled',

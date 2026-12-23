@@ -18,6 +18,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { fileLiveSend, liveContact, sendStart } from '@/lib/inbox-live-send'
+import { recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, isInWindow } from '@/lib/wa-smart-send'
 import { assertSafeMediaUrl, sanitizeDisplayFilename } from '@/lib/media-storage'
@@ -135,6 +136,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!instance) return res.status(404).json({ error: 'Instance not found' })
   // Members limited to some numbers (Team → Inboxes) can only reply from those.
   if (!(await memberMayUseInstance(db, user, instance.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+  if (await recipientOutOfScope(await recordAccess(user), { contactId: contact_id, phone: to, instance_id: instance.id })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
   const provider = resolveProvider(instance)
   const isJid = /@(lid|g\.us|s\.whatsapp\.net|broadcast)$/.test(to)
   const cleanPhone = isJid ? to : to.replace(/[^0-9]/g, '')

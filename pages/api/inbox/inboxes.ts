@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { unreadByInbox } from '@/lib/inbox-unread'
 import { getLastInbox } from '@/lib/inbox-prefs'
+import { recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/inbox/inboxes — the connected numbers the signed-in person may use
@@ -37,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const allowedIds = await getAllowedInstances(db, actingUserId, ownerId)
   const accessible = (instances || []).filter(inst => !allowedIds || allowedIds.includes(inst.id))
 
-  const unreadCounts = await unreadByInbox(db, ownerId, accessible.map(i => i.id), allowedIds)
+  const unreadCounts = await unreadByInbox(db, ownerId, accessible.map(i => i.id), allowedIds, await recordAccess(user))
 
   const inboxes = accessible.map(inst => ({
     id: inst.id,

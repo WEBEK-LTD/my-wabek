@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { actorOf, audit, dbError, requireQwAccess } from '@/lib/crm-qw/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 import { linkFields } from '@/lib/crm-qw/links'
 import { waPhoneDigits } from '@/lib/crm-qw/share-card'
 
@@ -36,11 +37,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       for (const t of touches || []) { if (!t.first_touch) continue; const d = days.get(String(t.created_at).slice(0, 10)); if (d) d.leads++ }
       const contactIds = Array.from(new Set((touches || []).map(t => t.contact_id).filter(Boolean)))
-      const { data: contacts } = contactIds.length ? await db.from('contacts').select('id, name, phone').in('id', contactIds) : { data: [] as { id: string; name: string | null; phone: string }[] }
+      const { data: contacts } = contactIds.length ? await applyAccess(db.from('contacts').select('id, name, phone').in('id', contactIds), await recordAccess(user), 'contact') : { data: [] as { id: string; name: string | null; phone: string }[] }
       const byId = new Map((contacts || []).map(c => [c.id, c]))
       return res.status(200).json({
         link, daily: Array.from(days.entries()).map(([date, v]) => ({ date, ...v })), devices,
-        leads: (touches || []).filter(t => t.contact_id).map(t => ({ ...byId.get(t.contact_id), first_touch: t.first_touch, created_at: t.created_at })),
+        leads: (touches || []).filter(t => byId.has(t.contact_id)).map(t => ({ ...byId.get(t.contact_id), first_touch: t.first_touch, created_at: t.created_at })),
       })
     }
     if (req.method === 'PATCH') {

@@ -5,6 +5,7 @@ import { CampaignContactFilter, cleanSegmentConditions, segmentRulesUsable } fro
 import { emptyTemplateValues, openPlaceholders } from './campaign-text'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { cleanTemplateText } from './whatsapp'
+import { ownAudience, type RecordAccess } from './governance/scope'
 
 const LANG = /^[a-z]{2,3}(_[A-Z]{2,4})?$/
 
@@ -29,13 +30,15 @@ export const AUDIENCE_REQUIRED: AudienceError = { error: 'Choose who receives th
 /**
  * Resolve a campaign audience filter: a segment id is turned into a copy of
  * that segment's rules (the segment must belong to the account). Everybody
- * only with `all: true`; an empty choice is an error, never everybody.
+ * only with `all: true`; an empty choice is an error, never everybody. `access`: of
+ * the person who chooses it.
  */
 export async function resolveContactFilter(
   db: ReturnType<typeof supabaseAdmin>,
   userId: string,
   raw: { tags?: string[]; all?: boolean; segment_id?: string; tag_operator?: 'any' | 'all' },
-  segmentId?: string
+  segmentId: string | undefined,
+  access: RecordAccess
 ): Promise<{ filter: CampaignContactFilter } | AudienceError> {
   const sid = segmentId || raw.segment_id
   if (sid) {
@@ -45,11 +48,11 @@ export async function resolveContactFilter(
     if (!seg) return { error: 'Segment not found', code: 'segment_not_found' }
     const conditions = cleanSegmentConditions(seg.conditions)
     if (!segmentRulesUsable(conditions)) return { error: 'The segment has no usable rules, so it would reach every contact', code: 'segment_without_rules' }
-    return { filter: { segment_id: seg.id, conditions, operator: seg.operator === 'OR' ? 'OR' : 'AND' } }
+    return { filter: ownAudience<CampaignContactFilter>(access, { segment_id: seg.id, conditions, operator: seg.operator === 'OR' ? 'OR' : 'AND' }) }
   }
   const tags = (raw.tags || []).map(t => t.trim()).filter(Boolean)
-  if (tags.length) return { filter: raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags } }
-  return raw.all === true ? { filter: { all: true } } : AUDIENCE_REQUIRED
+  if (tags.length) return { filter: ownAudience<CampaignContactFilter>(access, raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags }) }
+  return raw.all === true ? { filter: ownAudience<CampaignContactFilter>(access, { all: true }) } : AUDIENCE_REQUIRED
 }
 
 export async function userTimeZone(db: ReturnType<typeof supabaseAdmin>, userId: string): Promise<string | null> {

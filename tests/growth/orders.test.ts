@@ -246,7 +246,7 @@ const call = async (handler: (req: never, res: never) => unknown, method: string
 
 test('the monthly order limit stops new store orders, not news about the ones already here', async () => {
   const { getCommerceAccess } = await import('../../lib/commerce/access')
-  Object.defineProperty(await import('../../lib/commerce/v1'), 'v1Commerce', { value: async () => ({ userId: USER, actorId: USER, access: await getCommerceAccess(USER) }) })
+  Object.defineProperty(await import('../../lib/commerce/v1'), 'v1Commerce', { value: async () => ({ auth: { via: 'api_key', userId: USER }, userId: USER, actorId: USER, access: await getCommerceAccess(USER) }) })
   const { default: handler } = await import('../../pages/api/v1/commerce/orders/index')
   const send = (external_id: string, status: string) => call(handler, 'POST', { source: 'shop', external_id, status, customer_phone: PHONE, items: [{ name: 'Mug', unit_price: 50 }] })
   assert.equal((await send('A1', 'new')).code, 201)

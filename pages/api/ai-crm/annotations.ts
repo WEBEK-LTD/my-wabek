@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAi, sendError, check, isUuid } from '@/lib/ai-crm/server'
 import { recordOriginal } from '@/lib/ai-crm/translate'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { readableMessages, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET  /api/ai-crm/annotations?message_ids=a,b,… (≤ 200) — transcripts / translations / originals per message
@@ -23,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const ok = await recordOriginal(ctx.ownerId, { waMessageId, messageId, original: b.original, originalLang: typeof b.original_lang === 'string' ? b.original_lang : null, translationLang: b.translation_lang })
       return res.status(ok ? 200 : 404).json({ ok })
     }
-    const ids = String(req.query.message_ids || '').split(',').filter(isUuid).slice(0, 200)
+    const ids = await readableMessages(await recordAccess(ctx.user), String(req.query.message_ids || '').split(',').filter(isUuid).slice(0, 200))
     if (!ids.length) return res.status(200).json({ annotations: {} })
     const allowed = await getAllowedInstances(ctx.db, ctx.actorId, ctx.ownerId)
     const q = ctx.db.from('ai_message_annotations')

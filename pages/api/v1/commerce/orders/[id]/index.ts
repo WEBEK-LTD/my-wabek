@@ -7,13 +7,14 @@ import { v1Commerce, publicOrder } from '@/lib/commerce/v1'
 import { getOrder, updateOrderStatus } from '@/lib/commerce/orders'
 import { ORDER_STATUSES, type OrderStatus } from '@/lib/commerce/constants'
 import { body as readBody, isUuid, q, sendError } from '@/lib/commerce/api'
+import { apiOutOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!['GET', 'PATCH', 'OPTIONS'].includes(String(req.method))) return res.status(405).json({ error: 'Method not allowed' })
   const c = await v1Commerce(req, res, { write: req.method === 'PATCH' })
   if (!c) return
   const id = q(req, 'id')
-  if (!isUuid(id)) return res.status(404).json({ error: 'Order not found', code: 'not_found' })
+  if (!isUuid(id) || await apiOutOfScope(c.auth, 'order', id)) return res.status(404).json({ error: 'Order not found', code: 'not_found' })
   const db = supabaseAdmin()
   try {
     if (req.method === 'PATCH') {

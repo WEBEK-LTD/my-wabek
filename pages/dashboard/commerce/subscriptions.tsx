@@ -8,6 +8,7 @@ import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, ConfirmDialog, DataTable, Dropdown, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Select, StatCard, Switch, Tabs, Textarea } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { CommerceGate, Pagination, ProductThumb, apiErr } from '@/components/commerce/shared'
+import { apiError } from '@/components/analytics/format'
 import { ProductPicker } from '@/components/commerce/ProductPicker'
 import { useT } from '@/lib/i18n-local'
 import { LANGS } from '@/lib/commerce/constants'
@@ -125,7 +126,7 @@ function SubModal({ sub, products, onClose }: { sub: Sub | 'new' | null; product
     return s ? axios.put(`/api/commerce/subscriptions/${s.id}`, body) : axios.post('/api/commerce/subscriptions', body)
   }, {
     onSuccess: () => { toast.success(t('sb_saved')); qc.invalidateQueries('commerce-subs'); onClose() },
-    onError: (e) => { setErr((e as { response?: { data?: { field?: string; error?: string } } }).response?.data || {}); toast.error(apiErr(e, tc('error_generic'))) },
+    onError: (e) => { setErr((e as { response?: { data?: { field?: string; error?: string } } }).response?.data || {}); toast.error(apiError(e, tc('error_generic'))) },
   })
   const fe = (k: string) => (err.field === k ? err.error : undefined)
   return (

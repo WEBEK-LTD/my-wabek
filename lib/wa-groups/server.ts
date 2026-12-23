@@ -12,6 +12,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { hasChFeature } from '@/lib/channels/plan'
 import { groupErrorCode } from '@/lib/message-logs/reasons'
+import { newContactFields, rowInAccess, type RecordAccess } from '@/lib/governance/scope'
 import {
   cleanServerGroups, cleanChannelMeta, consentRecord, dailyCap, groupTag, isGroupJid, memberPhone, paceDelayMs, planExport,
   preview, remainingToday, utcDayStart, type ChannelMeta, type Member, type SendInput,
@@ -287,12 +288,13 @@ export async function fetchMembers(instanceId: string, jid: string): Promise<Mem
   }))
 }
 
-export async function existingPhones(db: DB, ownerId: string, phones: string[]): Promise<Map<string, { id: string; tags: string[]; variables: Record<string, unknown> }>> {
-  const out = new Map<string, { id: string; tags: string[]; variables: Record<string, unknown> }>()
+/** hidden: a customer the person may not see. */
+export async function existingPhones(db: DB, access: RecordAccess, phones: string[]): Promise<Map<string, { id: string; tags: string[]; variables: Record<string, unknown>; hidden: boolean }>> {
+  const out = new Map<string, { id: string; tags: string[]; variables: Record<string, unknown>; hidden: boolean }>()
   for (let i = 0; i < phones.length; i += 300) {
-    const { data, error } = await db.from('contacts').select('id, phone, tags, variables').eq('user_id', ownerId).in('phone', phones.slice(i, i + 300))
+    const { data, error } = await db.from('contacts').select('id, phone, tags, variables, owner_id, branch_id').eq('user_id', access.ownerId).in('phone', phones.slice(i, i + 300))
     if (error) throw error
-    for (const c of data || []) out.set(c.phone as string, { id: c.id as string, tags: (c.tags as string[]) || [], variables: (c.variables as Record<string, unknown>) || {} })
+    for (const c of data || []) out.set(c.phone as string, { id: c.id as string, tags: (c.tags as string[]) || [], variables: (c.variables as Record<string, unknown>) || {}, hidden: !rowInAccess(access, 'contact', c) })
   }
   return out
 }
@@ -303,12 +305,15 @@ export type ExportResult =
 
 /** Members → contacts. The caller has checked that the agent confirmed consent. */
 export async function exportMembers(db: DB, p: {
-  ownerId: string; actorId: string; group: GroupRow; ownPhone: string | null; tagExisting: boolean; only: string[] | null; note: string | null
+  ownerId: string; actorId: string; access: RecordAccess; group: GroupRow; ownPhone: string | null; tagExisting: boolean; only: string[] | null; note: string | null
 }): Promise<ExportResult> {
   const members = await fetchMembers(p.group.instance_id, p.group.jid)
   const phones = members.map(memberPhone).filter((x): x is string => !!x)
-  const existing = await existingPhones(db, p.ownerId, Array.from(new Set(phones)))
+  const existing = await existingPhones(db, p.access, Array.from(new Set(phones)))
   const plan = planExport(members, new Set(existing.keys()), { tagExisting: p.tagExisting, ownPhone: p.ownPhone, only: p.only })
+  // Customers of others are left as they are.
+  const toTag = plan.tag.filter(phone => !existing.get(phone)!.hidden)
+  const skipped = plan.skipped + plan.tag.length - toTag.length
   const lim = await checkPlanLimit(p.ownerId, 'contacts')
   if (plan.create.length && (!lim.allowed || (lim.limit > 0 && lim.current + plan.create.length > lim.limit))) {
     return { ok: false, status: 403, body: { ...contactLimitError(lim.limit), would_add: plan.create.length } }
@@ -318,14 +323,14 @@ export async function exportMembers(db: DB, p: {
   const consent = consentRecord({ groupSubject: p.group.subject, groupJid: p.group.jid, by: p.actorId, at, note: p.note })
   const createdIds: string[] = []
   for (let i = 0; i < plan.create.length; i += 500) {
-    const rows = plan.create.slice(i, i + 500).map(phone => ({ user_id: p.ownerId, phone, name: null, tags: [tag], variables: consent }))
+    const rows = plan.create.slice(i, i + 500).map(phone => ({ user_id: p.ownerId, phone, name: null, tags: [tag], variables: consent, ...newContactFields(p.access) }))
     const { data, error } = await db.from('contacts').upsert(rows, { onConflict: 'user_id,phone', ignoreDuplicates: true }).select('id, phone')
     if (error) throw error
     for (const c of data || []) createdIds.push(c.id as string)
   }
   let tagged = 0
-  for (let i = 0; i < plan.tag.length; i += 20) {
-    await Promise.all(plan.tag.slice(i, i + 20).map(async phone => {
+  for (let i = 0; i < toTag.length; i += 20) {
+    await Promise.all(toTag.slice(i, i + 20).map(async phone => {
       const c = existing.get(phone)!
       const tags = Array.from(new Set([...(c.tags || []), tag])).slice(0, 100)
       const { error } = await db.from('contacts').update({ tags, variables: { ...(c.variables || {}), ...consent }, updated_at: at }).eq('id', c.id).eq('user_id', p.ownerId)
@@ -340,9 +345,9 @@ export async function exportMembers(db: DB, p: {
   }
   await db.from('wa_group_exports').insert({
     user_id: p.ownerId, group_id: p.group.id, group_subject: p.group.subject, exported_by: p.actorId, consent_note: p.note, consent_at: at,
-    tag, created_count: createdIds.length, tagged_count: tagged, skipped_count: plan.skipped + (plan.create.length - createdIds.length),
+    tag, created_count: createdIds.length, tagged_count: tagged, skipped_count: skipped + (plan.create.length - createdIds.length),
   })
-  return { ok: true, created: createdIds.length, tagged, skipped: plan.skipped + (plan.create.length - createdIds.length), tag }
+  return { ok: true, created: createdIds.length, tagged, skipped: skipped + (plan.create.length - createdIds.length), tag }
 }
 
 // ── WhatsApp Channels (newsletters) ─────────────────────────────────────────────

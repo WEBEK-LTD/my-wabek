@@ -10,6 +10,7 @@ import { storedForms } from './util'
 import { type ContactState, type RollbackItem, planRollback, rollbackAllowed } from './importers/rollback'
 import { govPlanOf } from '../governance/audit'
 import { govSettings } from '../governance/settings'
+import { newContactFields, rowInAccess, type RecordAccess } from '../governance/scope'
 
 /** contacts permission (edit for writes) + the plan's allow_contact_import. */
 export async function importAuth(req: NextApiRequest, res: NextApiResponse, db: Db, write: boolean): Promise<JWTPayload | null> {
@@ -24,22 +25,23 @@ export async function importAuth(req: NextApiRequest, res: NextApiResponse, db: 
 }
 
 /** Contacts with a number or an e-mail of the file. `emailsBefore`: only match e-mails of contacts made before that time. */
-export async function existingFor(db: Db, userId: string, cands: Candidate[], emailsBefore?: string): Promise<ExistingContact[]> {
+export async function existingFor(db: Db, userId: string, cands: Candidate[], access: RecordAccess, emailsBefore?: string): Promise<ExistingContact[]> {
   const phones = Array.from(new Set(cands.filter(c => !c.error).map(c => c.phone)))
   const emails = Array.from(new Set(cands.filter(c => !c.error && c.email).map(c => c.email)))
   const out = new Map<string, ExistingContact>()
-  const sel = 'id, phone, name, email, tags, variables'
+  const sel = 'id, phone, name, email, tags, variables, owner_id, branch_id'
+  const add = (r: ExistingContact) => out.set(r.id, { ...r, hidden: !rowInAccess(access, 'contact', { ...r }) })
   for (let i = 0; i < phones.length; i += 125) {
     const { data, error } = await db.from('contacts').select(sel).eq('user_id', userId).in('phone', phones.slice(i, i + 125).flatMap(storedForms))
     if (error) throw error
-    for (const r of data || []) out.set(r.id, r as ExistingContact)
+    for (const r of data || []) add(r as ExistingContact)
   }
   for (let i = 0; i < emails.length; i += 150) {
     let q = db.from('contacts').select(sel).eq('user_id', userId).in('email', emails.slice(i, i + 150))
     if (emailsBefore) q = q.lt('created_at', emailsBefore)
     const { data, error } = await q
     if (error) throw error
-    for (const r of data || []) out.set(r.id, r as ExistingContact)
+    for (const r of data || []) add(r as ExistingContact)
   }
   return Array.from(out.values())
 }
@@ -47,6 +49,8 @@ export async function existingFor(db: Db, userId: string, cands: Candidate[], em
 export interface CommitResult { created: number; updated: number; skipped: number; invalid: number; limited: number }
 
 export interface CommitOptions {
+  /** What the person who imports may see: other customers stay as they are, new ones become theirs. */
+  access: RecordAccess
   /** Count what would happen; write nothing. */
   dryRun?: boolean
   /** Record what this batch created / changed (contact_import_items) so it can be rolled back. */
@@ -59,8 +63,8 @@ export interface CommitOptions {
 export interface DryRunChange { row: number; phone: string; name: string; fields: string[] }
 
 /** Write the classified rows: inserts in batches (contact limit respected), patches per strategy. */
-export async function commitImport(db: Db, userId: string, cands: Candidate[], strategy: Strategy, opts: CommitOptions = {}): Promise<CommitResult & { room?: number | null; changes?: DryRunChange[]; contactIds?: Map<string, string> }> {
-  const existing = await existingFor(db, userId, cands, opts.startedAt)
+export async function commitImport(db: Db, userId: string, cands: Candidate[], strategy: Strategy, opts: CommitOptions): Promise<CommitResult & { room?: number | null; changes?: DryRunChange[]; contactIds?: Map<string, string> }> {
+  const existing = await existingFor(db, userId, cands, opts.access, opts.startedAt)
   const list = classify(cands, existing)
   const byId = new Map(existing.map(e => [e.id, e]))
   const result: CommitResult & { room?: number | null; changes?: DryRunChange[]; contactIds?: Map<string, string> } = { created: 0, updated: 0, skipped: 0, invalid: 0, limited: 0 }
@@ -81,7 +85,7 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
   if (opts.dryRun) { result.created = toInsert.length; result.room = room }
   else for (let i = 0; i < toInsert.length; i += 500) {
     const chunk = toInsert.slice(i, i + 500).map(c => ({
-      user_id: userId, phone: c.phone, name: c.name || null, email: c.email || null, tags: c.tags, variables: c.vars,
+      user_id: userId, phone: c.phone, name: c.name || null, email: c.email || null, tags: c.tags, variables: c.vars, ...newContactFields(opts.access),
     }))
     const { data, error } = await db.from('contacts').upsert(chunk, { onConflict: 'user_id,phone', ignoreDuplicates: true }).select('id, phone')
     if (error) throw error
@@ -114,11 +118,17 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
     }))
     await record(items)
   }
-  result.skipped += list.filter(c => c.verdict === 'email_match' || c.verdict === 'duplicate_in_file').length
+  result.skipped += list.filter(c => ['email_match', 'duplicate_in_file', 'hidden'].includes(c.verdict)).length
   result.invalid = list.filter(c => c.verdict === 'invalid').length
   if (opts.dryRun) result.changes = changes
   result.contactIds = contactIds
   return result
+}
+
+/** Imports of the account; a limited person sees and undoes only their own. */
+export function importJobs(db: Db, userId: string, access: RecordAccess) {
+  const q = db.from('contact_import_jobs').select('*').eq('user_id', userId)
+  return access.limited ? q.eq('created_by', access.memberId!) : q
 }
 
 export interface RollbackResult {
@@ -133,9 +143,9 @@ export interface RollbackResult {
  * Undo one import batch (see importers/rollback.ts). Contacts used since the
  * import (messages, notes, deals …) are kept. `preview` only counts.
  */
-export async function rollbackImport(db: Db, userId: string, jobId: string, actorId: string | null, opts: { preview?: boolean } = {}): Promise<RollbackResult> {
+export async function rollbackImport(db: Db, userId: string, jobId: string, actorId: string | null, opts: { preview?: boolean; access: RecordAccess }): Promise<RollbackResult> {
   const deadline = Date.now() + 18_000
-  const { data: job, error: jobErr } = await db.from('contact_import_jobs').select('id, status, dry_run, finished_at, rolled_back_at, rollback_result, created_count, updated_count').eq('id', jobId).eq('user_id', userId).maybeSingle()
+  const { data: job, error: jobErr } = await importJobs(db, userId, opts.access).eq('id', jobId).maybeSingle()
   if (jobErr) throw jobErr
   if (!job) throw Object.assign(new Error('Import not found'), { status: 404, code: 'not_found' })
   const ok = rollbackAllowed(job as never)

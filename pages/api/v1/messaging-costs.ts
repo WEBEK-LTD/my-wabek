@@ -4,6 +4,7 @@ import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import { authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, PLAN_NO_API_ERROR, permissionDeniedError, MEMBER_FORBIDDEN_ERROR } from '@/lib/api-key-auth'
 import { hasFeature } from '@/lib/number-health/server/access'
 import { round6 } from '@/lib/number-health/pricing'
+import { apiRecordAccess, applyContactAccess, innerContact } from '@/lib/governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 
@@ -29,14 +30,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const offset = Math.max(0, parseInt(String(q.offset || '0'), 10) || 0)
   const uuid = /^[0-9a-f-]{36}$/i
 
-  let query = supabaseAdmin().from('message_costs')
-    .select('wa_message_id, campaign_id, contact_id, instance_id, market, category, pricing_type, billable, amount, currency, created_at', { count: 'exact' })
-    .eq('user_id', auth.userId).gte('created_at', from.toISOString()).lte('created_at', to.toISOString())
+  const access = await apiRecordAccess(auth)
+  let query = applyContactAccess(supabaseAdmin().from('message_costs')
+    .select(innerContact('wa_message_id, campaign_id, contact_id, instance_id, market, category, pricing_type, billable, amount, currency, created_at', access), { count: 'exact' })
+    .eq('user_id', auth.userId).gte('created_at', from.toISOString()).lte('created_at', to.toISOString()), access)
   if (typeof q.campaign_id === 'string' && uuid.test(q.campaign_id)) query = query.eq('campaign_id', q.campaign_id)
   if (typeof q.contact_id === 'string' && uuid.test(q.contact_id)) query = query.eq('contact_id', q.contact_id)
   const { data, error, count } = await query.order('created_at', { ascending: false }).range(offset, offset + limit - 1)
   if (error) return res.status(500).json({ error: 'Failed to load costs' })
-  const rows = (data || []).map(r => ({ ...r, amount: Number(r.amount) }))
+  const rows = ((data || []) as unknown as Record<string, unknown>[]).map(r => ({ ...r, amount: Number(r.amount) }))
   return res.status(200).json({
     from: from.toISOString(), to: to.toISOString(), currency: 'USD', total_rows: count ?? rows.length, limit, offset,
     page_total: round6(rows.reduce((s, r) => s + r.amount, 0)),

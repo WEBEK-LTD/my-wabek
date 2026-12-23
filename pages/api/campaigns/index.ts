@@ -4,7 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { checkPlanLimit } from '@/lib/middleware'
-import { applyCampaignFilter, hasCampaignAudience } from '@/lib/segments'
+import { applyCampaignFilter, hasCampaignAudience, type CampaignContactFilter } from '@/lib/segments'
+import { ownAudience, recordAccess } from '@/lib/governance/scope'
 import {
   AUDIENCE_REQUIRED, parseScheduledAt, scheduledInPast, campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl,
   campaignBlanks, openPlaceholdersError, resolveContactFilter, userTimeZone, writeCampaignCompat, withTemplateFields,
@@ -74,8 +75,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const srcMeta = (src.meta || {}) as Record<string, unknown>
       const meta: Record<string, unknown> = {}
       for (const k of COPY_META_KEYS) if (srcMeta[k] !== undefined && srcMeta[k] !== null) meta[k] = srcMeta[k]
-      const filter = src.contact_filter as Record<string, unknown>
-      if (!hasCampaignAudience(filter)) return res.status(400).json(AUDIENCE_REQUIRED)
+      if (!hasCampaignAudience(src.contact_filter as CampaignContactFilter)) return res.status(400).json(AUDIENCE_REQUIRED)
+      const filter = ownAudience(await recordAccess(user), src.contact_filter as CampaignContactFilter)
       const { count, error: cntErr } = await applyCampaignFilter(
         db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId).eq('is_blocked', false).eq('opted_out', false),
         filter)
@@ -124,7 +125,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         scheduledAt = parsed
       }
 
-      const resolved = await resolveContactFilter(db, user.userId, body.contact_filter, body.segment_id)
+      const resolved = await resolveContactFilter(db, user.userId, body.contact_filter, body.segment_id, await recordAccess(user))
       if ('error' in resolved) return res.status(400).json(resolved)
       const contactFilter = resolved.filter
 

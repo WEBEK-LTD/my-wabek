@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { allow, accountTz, requireReports, sendError } from '@/lib/reports/server'
 import { buildSalesReport } from '@/lib/reports/data'
+import { recordAccess } from '@/lib/governance/scope'
 import { compareFromQuery, filtersFromQuery, granularityFromQuery, qs, rangeFromQuery } from '@/lib/reports/api'
 import { BASIC_SECTIONS, EXPORT_SECTIONS, reportXlsx, sectionCsv, type ExportSection } from '@/lib/reports/export'
 
@@ -22,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const tz = await accountTz(ctx.db, ctx.ownerId)
     const report = await buildSalesReport(ctx.db, ctx.ownerId, {
       range: rangeFromQuery(req, tz), compare: compareFromQuery(req), granularity: granularityFromQuery(req),
-      filters: filtersFromQuery(req, advanced), advanced,
+      filters: filtersFromQuery(req, advanced), advanced, access: await recordAccess(ctx.user),
     })
     const stamp = `${report.range.from}_${report.range.to}`
     if (format === 'xlsx') {

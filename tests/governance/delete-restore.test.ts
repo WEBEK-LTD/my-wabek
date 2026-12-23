@@ -11,6 +11,7 @@ const rpc: { name: string; args: Row }[] = []
 let restoreAnswer: unknown = null
 let db: FakeDb
 let auditLib: typeof import('../../lib/governance/audit')
+let scope: typeof import('../../lib/governance/scope')
 let recycle: typeof import('../../lib/governance/recycle')
 let deals: typeof import('../../lib/crm/deals')
 
@@ -33,6 +34,7 @@ before(async () => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
   process.env.JWT_SECRET = 'governance-test-secret-0123456789abcdef'
   auditLib = await import('../../lib/governance/audit')
+  scope = await import('../../lib/governance/scope')
   recycle = await import('../../lib/governance/recycle')
   deals = await import('../../lib/crm/deals')
 })
@@ -80,10 +82,10 @@ test('pipeline: refused while deals are hidden from the caller, otherwise delete
   const [a, b] = [randomUUID(), randomUUID()]
   tables.crm_pipelines.push({ id: a, user_id: OWNER, name: 'A', position: 0 }, { id: b, user_id: OWNER, name: 'B', position: 1 })
   tables.crm_deals.push({ id: randomUUID(), user_id: OWNER, pipeline_id: a, branch_id: 'b1' }, { id: randomUUID(), user_id: OWNER, pipeline_id: a, branch_id: 'b2' })
-  await assert.rejects(deals.deletePipeline(OWNER, a, { actorId: MEMBER, viewer: { branchScope: ['b1'] } }),
+  await assert.rejects(deals.deletePipeline(OWNER, a, { actorId: MEMBER, viewer: { ...scope.FULL_ACCESS, limited: true, branches: ['b1'] } }),
     (e: { status: number; code: string; extra: Row }) => e.status === 403 && e.code === 'hidden_deals' && e.extra.hidden === 1)
   assert.equal(rpc.length, 0)
-  assert.equal((await deals.deletePipeline(OWNER, a, { actorId: MEMBER, viewer: {} })).deals, 2)
+  assert.equal((await deals.deletePipeline(OWNER, a, { actorId: MEMBER, viewer: scope.FULL_ACCESS })).deals, 2)
   assert.deepEqual(rpc[0].args, { p_user: OWNER, p_pipeline: a, p_by: MEMBER, p_bin_days: 14 })
 })
 

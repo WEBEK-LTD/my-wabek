@@ -23,6 +23,7 @@ import { getSetting } from '../settings'
 import { appBaseUrl } from './server'
 import { newToken, sha256Hex } from './hash'
 import { pickInstance, providerOf, sendCrmText } from './messaging'
+import { newContactFields, recordVisible, type RecordAccess } from '../governance/scope'
 import { readCrmFile, uploadCrmFile } from './crm-storage'
 import { buildContractPdf, type PdfAuditEvent } from './contract-pdf'
 import {
@@ -352,24 +353,24 @@ export type CreateResult = { ok: true; contract: ContractRow } | { ok: false; st
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
 
-/** Contact of the account by id, or by phone (created when missing, best-effort). */
-async function resolveContact(ownerId: string, contactId: unknown, phone: string | null, name: string | null): Promise<{ id: string | null; name: string | null; phone: string | null; email: string | null } | null> {
+/** Contact of the account by id, or by phone (created when missing, best-effort). One that is not open to the caller is not used. */
+async function resolveContact(ownerId: string, contactId: unknown, phone: string | null, name: string | null, access: RecordAccess): Promise<{ id: string | null; name: string | null; phone: string | null; email: string | null } | null> {
   if (typeof contactId === 'string' && uuidRe.test(contactId)) {
     const { data } = await db().from('contacts').select('id, name, phone, email').eq('id', contactId).eq('user_id', ownerId).maybeSingle()
-    return data
+    return data && await recordVisible(access, 'contact', data.id) ? data : null
   }
   if (!phone) return null
   const { data: found } = await db().from('contacts').select('id, name, phone, email').eq('user_id', ownerId).in('phone', phoneVariants(phone)).limit(1)
-  if (found?.[0]) return found[0]
+  if (found?.[0]) return await recordVisible(access, 'contact', found[0].id) ? found[0] : { id: null, name, phone, email: null }
   // Respect the plan's contact limit: over it, the contract goes out without a saved contact.
   const room = await checkPlanLimit(ownerId, 'contacts')
   if (!room.allowed) return { id: null, name, phone, email: null }
-  const { data: created, error } = await db().from('contacts').insert({ user_id: ownerId, phone, name: name || null }).select('id, name, phone, email').maybeSingle()
+  const { data: created, error } = await db().from('contacts').insert({ user_id: ownerId, phone, name: name || null, ...newContactFields(access) }).select('id, name, phone, email').maybeSingle()
   if (error) console.warn('[contracts] contact create skipped:', error.message)
   return created || { id: null, name, phone, email: null }
 }
 
-export async function createContract(ownerId: string, actorId: string | null, input: CreateContractInput, opts: { allowMissing?: boolean } = {}): Promise<CreateResult> {
+export async function createContract(ownerId: string, actorId: string | null, input: CreateContractInput, opts: { access: RecordAccess; allowMissing?: boolean }): Promise<CreateResult> {
   let template: { id: string; name: string; body: string; language: string } | null = null
   if (input.template_id !== undefined && input.template_id !== null && input.template_id !== '') {
     if (typeof input.template_id !== 'string' || !uuidRe.test(input.template_id)) return { ok: false, status: 400, error: 'Invalid template_id', code: 'invalid_template' }
@@ -385,7 +386,7 @@ export async function createContract(ownerId: string, actorId: string | null, in
 
   const signerName = text(input.signer_name, 120)
   const phoneIn = normalizePhone(input.phone)
-  const contact = await resolveContact(ownerId, input.contact_id, phoneIn, signerName)
+  const contact = await resolveContact(ownerId, input.contact_id, phoneIn, signerName, opts.access)
   if (input.contact_id && !contact) return { ok: false, status: 404, error: 'Contact not found', code: 'contact_not_found' }
   const phone = phoneIn || normalizePhone(contact?.phone)
   if (!phone) return { ok: false, status: 400, error: 'A valid WhatsApp phone number is required', code: 'phone_required' }

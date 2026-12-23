@@ -1,6 +1,7 @@
 // Deals of one customer, as shown on the 360° profile and its timeline.
 // A thin view over lib/crm/deals.ts (dealsForContact) plus stage names.
 import { dealsForContact } from './deals'
+import type { RecordAccess } from '@/lib/governance/scope'
 import type { DB } from './server'
 
 export interface DealSummary {
@@ -15,9 +16,9 @@ export interface DealSummary {
   closed_at: string | null
 }
 
-/** Deals linked to a contact, newest first. */
-export async function contactDeals(db: DB, ownerId: string, contactId: string): Promise<DealSummary[]> {
-  const deals = await dealsForContact(ownerId, contactId)
+/** Deals linked to a contact the caller may see, newest first. */
+export async function contactDeals(db: DB, ownerId: string, contactId: string, access: RecordAccess): Promise<DealSummary[]> {
+  const deals = await dealsForContact(ownerId, contactId, access)
   if (!deals.length) return []
   const stageIds = Array.from(new Set(deals.map(d => d.stage_id)))
   const { data: stages } = await db.from('crm_stages').select('id, name').eq('user_id', ownerId).in('id', stageIds)

@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { AiError, requireAi, sendError, check, isUuid, ownContact } from '@/lib/ai-crm/server'
 import { summarizeContact } from '@/lib/ai-crm/summary'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { messageFilter, recordAccess, recordVisible, threadRowsInScope } from '@/lib/governance/scope'
 
 /**
  * GET  /api/ai-crm/summary?contact_id= — latest summaries of a contact (newest first, 5)
@@ -16,7 +17,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const b = (req.method === 'POST' ? req.body || {} : req.query) as Record<string, unknown>
   if (!isUuid(b.contact_id)) return res.status(400).json({ error: 'contact_id is required', code: 'invalid_fields' })
   try {
-    if (!(await ownContact(ctx.db, ctx.ownerId, b.contact_id, 'id'))) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
+    const access = await recordAccess(ctx.user)
+    if (!(await ownContact(ctx.db, ctx.ownerId, b.contact_id, 'id')) || !(await recordVisible(access, 'contact', b.contact_id))) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
     const allowed = await getAllowedInstances(ctx.db, ctx.actorId, ctx.ownerId)
     if (req.method === 'POST') {
       let instanceId = isUuid(b.instance_id) ? b.instance_id : null
@@ -27,13 +29,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!instanceId) throw new AiError('no_messages', 422, 'No customer message to summarise')
       }
       const lang = typeof b.lang === 'string' && /^[a-z]{2}$/.test(b.lang) ? b.lang : null
-      const s = await summarizeContact({ ownerId: ctx.ownerId, contactId: b.contact_id, instanceId, trigger: 'manual', actorId: ctx.actorId, uiLang: lang, access: ctx.access })
+      const s = await summarizeContact({ ownerId: ctx.ownerId, contactId: b.contact_id, instanceId, trigger: 'manual', actorId: ctx.actorId, uiLang: lang, access: ctx.access, threads: await messageFilter(access, b.contact_id) })
       return res.status(201).json({ summary: s })
     }
     const q = ctx.db.from('ai_summaries').select('*').eq('user_id', ctx.ownerId).eq('contact_id', b.contact_id).order('created_at', { ascending: false }).limit(5)
-    const rows = check(await (allowed ? q.in('instance_id', allowed) : q))
+    const rows = check(await (allowed ? q.in('instance_id', allowed) : q)) || []
     res.setHeader('Cache-Control', 'no-store')
-    return res.status(200).json({ summaries: rows || [] })
+    return res.status(200).json({ summaries: await threadRowsInScope(access, rows) })
   } catch (e) {
     return sendError(res, e)
   }

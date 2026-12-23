@@ -28,6 +28,10 @@ export const SCOPE_COLUMNS = {
   // crm/gaps: inbox conversations (conversation_assignments) and quotes.
   conversation: ['assigned_to'],
   quote: ['created_by'],
+  contract: ['created_by'],
+  // Satisfaction surveys: the agent who handled the ticket or conversation.
+  survey: ['agent_id'],
+  video: ['created_by'],
 } as const
 export type ScopedEntity = keyof typeof SCOPE_COLUMNS
 
@@ -44,6 +48,19 @@ export interface ScopeInput {
   defaults: { agent: ScopeLevel; viewer: ScopeLevel }
   /** Teams of the account: members and lead. */
   teams: { lead_id: string | null; member_ids: string[] }[]
+}
+
+/** Kept with a campaign audience that a limited person chose: it only reaches the customers of these people and branches, also when it is sent later. */
+export interface AudienceLimit { scope: RecordScope; branches: string[] | null }
+
+/** The limit of a stored audience as it comes back from an editor, or null. It can only make an audience smaller. */
+export function cleanAudienceLimit(raw: unknown): AudienceLimit | null {
+  const r = raw as { scope?: { mode?: unknown; level?: unknown; memberIds?: unknown }; branches?: unknown } | null | undefined
+  const ids = (v: unknown) => (Array.isArray(v) && v.every(x => typeof x === 'string' && UUID_RE.test(x)) ? v as string[] : null)
+  const members = r?.scope?.mode === 'members' ? ids(r.scope.memberIds) : null
+  const branches = ids(r?.branches)
+  if (!members && !branches) return null
+  return { scope: members ? { mode: 'members', level: r!.scope!.level === 'team' ? 'team' : 'own', memberIds: members } : ALL_SCOPE, branches }
 }
 
 /** The level that applies to a member (explicit choice → role default). */

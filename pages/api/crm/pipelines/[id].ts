@@ -1,9 +1,7 @@
 import { withCrm, bodyOf } from '@/lib/crm/api'
 import { getPipeline, updatePipeline, deletePipeline } from '@/lib/crm/deals'
-import { supabaseAdmin } from '@/lib/supabase'
-import { recordScopeFor } from '@/lib/governance/scope'
+import { recordAccess } from '@/lib/governance/scope'
 import { audit } from '@/lib/governance/audit'
-import { branchScope } from '@/lib/crm-branches/scope'
 
 export const config = { maxDuration: 26 }
 
@@ -15,7 +13,7 @@ export default withCrm(['GET', 'PUT', 'DELETE'], async (req, res, { ownerId, act
   const id = String(req.query.id || '')
   if (req.method === 'GET') return res.status(200).json({ pipeline: await getPipeline(ownerId, id) })
   if (req.method === 'PUT') return res.status(200).json({ pipeline: await updatePipeline(ownerId, id, bodyOf(req)) })
-  const viewer = { scope: await recordScopeFor(user), branchScope: await branchScope(supabaseAdmin(), ownerId, user) }
+  const viewer = await recordAccess(user)
   const { pipeline: p, deals } = await deletePipeline(ownerId, id, { actorId, viewer })
   await audit(req, user, {
     action: 'delete', entity_type: 'pipeline', entity_id: id, summary: p.name,

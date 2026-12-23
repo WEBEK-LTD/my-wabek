@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { isUuidLike, mergePlan, type MergeableContact } from '@/lib/crm/core'
 import { crmDbError, requireCrm } from '@/lib/crm/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * POST /api/crm/duplicates/merge (Pro) { primary_id, merge_ids: uuid[] (≤ 10) }
@@ -9,6 +10,7 @@ import { crmDbError, requireCrm } from '@/lib/crm/server'
  * are filled, tags and custom fields combined; the number WhatsApp can reach
  * and an opt-out / block are kept; the merged contact is deleted and logged on
  * the primary's timeline.
+ * Only contacts in the person's own lists (record access, branches) are merged.
  * → { contact, merged: number }
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -22,8 +24,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isUuidLike(primaryId) || !others.length || others.length > 10) return res.status(400).json({ error: 'primary_id and merge_ids (1–10) required', code: 'invalid_merge' })
   let merged = 0
   try {
+    const access = await recordAccess(ctx.user)
     for (const otherId of others) {
-      const { data: rows, error } = await db.from('contacts').select('*').eq('user_id', ownerId).in('id', [primaryId, otherId])
+      const { data: rows, error } = await applyAccess(db.from('contacts').select('*').eq('user_id', ownerId).in('id', [primaryId, otherId]), access, 'contact')
       if (error) return crmDbError(res, error, 'merge load')
       const primary = rows?.find(r => r.id === primaryId) as MergeableContact | undefined
       const other = rows?.find(r => r.id === otherId) as MergeableContact | undefined

@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { dbFail, isUuid, requireCrm } from '@/lib/crm-support/server'
 import { signedCrmUrl } from '@/lib/crm-support/crm-storage'
 import { logContractEvent, regenerateSignedPdf, requestMeta, type ContractRow } from '@/lib/crm-support/contracts'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
@@ -14,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isUuid(id)) return res.status(404).json({ error: 'Not found' })
   const { data, error } = await supabaseAdmin().from('contracts').select('*').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
   if (error) return dbFail(res, 'contract-download', error)
-  if (!data) return res.status(404).json({ error: 'Not found' })
+  if (!data || await outOfScope(caller.user, 'contract', id)) return res.status(404).json({ error: 'Not found' })
   const c = data as ContractRow
   if (c.status !== 'signed') return res.status(409).json({ error: 'The contract is not signed yet', code: 'not_signed' })
   let objectPath: string | null = c.signed_pdf_path || null

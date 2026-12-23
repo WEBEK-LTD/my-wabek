@@ -1,6 +1,6 @@
 import { withCrm, bodyOf } from '@/lib/crm/api'
 import { getDeal, updateDeal, deleteDeal, listDealActivities } from '@/lib/crm/deals'
-import { outOfScope } from '@/lib/governance/scope'
+import { recordAccess, recordVisible } from '@/lib/governance/scope'
 import { auditChange, governDelete, snapshotRecord } from '@/lib/governance/audit'
 
 // GET    → { deal, activities }
@@ -9,7 +9,8 @@ import { auditChange, governDelete, snapshotRecord } from '@/lib/governance/audi
 // DELETE → { success }
 export default withCrm(['GET', 'PUT', 'PATCH', 'DELETE'], async (req, res, { ownerId, actorId, user }) => {
   const id = String(req.query.id || '')
-  if (await outOfScope(user, 'deal', id)) return res.status(404).json({ error: 'Deal not found', code: 'not_found' })
+  const access = await recordAccess(user)
+  if (!(await recordVisible(access, 'deal', id))) return res.status(404).json({ error: 'Deal not found', code: 'not_found' })
   if (req.method === 'GET') {
     const [deal, activities] = await Promise.all([getDeal(ownerId, id), listDealActivities(ownerId, id)])
     return res.status(200).json({ deal, activities })
@@ -20,7 +21,7 @@ export default withCrm(['GET', 'PUT', 'PATCH', 'DELETE'], async (req, res, { own
     return res.status(200).json({ success: true })
   }
   const before = await snapshotRecord(ownerId, 'deal', id)
-  const deal = await updateDeal(ownerId, actorId, id, bodyOf(req))
+  const deal = await updateDeal(ownerId, actorId, id, bodyOf(req), access)
   await auditChange(req, user, 'deal', id, before, deal as unknown as Record<string, unknown>)
   return res.status(200).json({ deal })
 })

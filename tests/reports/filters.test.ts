@@ -62,8 +62,9 @@ before(async () => {
   const { supabaseAdmin } = await import('../../lib/supabase')
   const { buildSalesReport } = await import('../../lib/reports/data')
   const { widgetResults } = await import('../../lib/reports/widget-data')
+  const { FULL_ACCESS } = await import('../../lib/governance/scope')
   report = filters => buildSalesReport(supabaseAdmin(), OWNER, { range: RANGE, compare: 'previous', filters, advanced: true })
-  widgets = (ws, advanced = true) => widgetResults(supabaseAdmin(), OWNER, sanitizeWidgets(ws), advanced)
+  widgets = (ws, advanced = true) => widgetResults(supabaseAdmin(), OWNER, sanitizeWidgets(ws), advanced, FULL_ACCESS)
 })
 after(() => db.close())
 

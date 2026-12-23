@@ -3,18 +3,20 @@
 //   const before = await snapshotRecord(ownerId, 'deal', id)        // before an update / delete
 //   await auditChange(req, user, 'deal', id, before, after)          // after an update
 //   await governDelete(req, user, 'deal', id)                        // right before a delete
+//   await governDeleteContacts(req, user, ids)                       // deletes many contacts
 //   await audit(req, user, { action: 'export', entity_type: 'export', summary: 'contacts.csv' })
 //
-// Everything here is best effort and never throws: an audit or recycle-bin
-// failure must not break the change itself. Events are only stored while the
-// account's plan includes the audit log; snapshots only while it includes
-// backups (recycle bin). Server-side only.
+// Everything here is best effort and never throws (but governDeleteContacts):
+// an audit or recycle-bin failure must not break the change itself. Events are
+// only stored while the account's plan includes the audit log; snapshots only
+// while it includes backups (recycle bin). Server-side only.
 import type { NextApiRequest } from 'next'
 import { supabaseAdmin } from '../supabase'
 import { getUserPlan, getUserPlanOrThrow } from '../middleware'
 import { isMissingDbObject, warnMissingOnce } from '../db-compat'
 import type { JWTPayload } from '../auth'
-import { govPlanFrom, govSettings, type GovPlan } from './settings'
+import { chunks, runLimited } from '../contacts-query'
+import { govPlanFrom, govSettings, loadGov, type GovPlan } from './settings'
 import { auditDiff, redact, type AuditEntityType } from './audit-logic'
 import { requestIp } from './guard'
 import { selectAll } from '../reports/server'
@@ -181,4 +183,32 @@ export async function governDelete(req: NextApiRequest | null | undefined, actor
   } catch (e) {
     console.error('[recycle-bin] error:', e)
   }
+}
+
+/**
+ * Deletes many contacts of the account. With backups in the plan each part is
+ * copied to the recycle bin and deleted in one transaction (migration 409), so
+ * nothing is deleted without its copy; one audit entry holds the count.
+ * Stops at `deadline`: returns how many were deleted. Throws on DB errors.
+ */
+export async function governDeleteContacts(req: NextApiRequest | null | undefined, actor: Actor, ids: string[], deadline = Infinity): Promise<number> {
+  const ownerId = actor.userId
+  const [plan, gov] = await Promise.all([getUserPlanOrThrow(ownerId), loadGov(ownerId)])
+  if (!gov.ok) throw new Error('recycle bin settings could not be read')
+  const keepUntil = govPlanFrom(plan).allow_backups
+    ? new Date(Date.now() + (gov.effective.recycle_bin_days || 30) * 86400_000).toISOString() : null
+  let deleted = 0
+  try {
+    await runLimited(chunks(ids, 500), 4, async part => {
+      if (Date.now() > deadline) return
+      const { data, error } = await supabaseAdmin().rpc('contacts_bulk_delete', {
+        p_user: ownerId, p_ids: part, p_by: actor.actualUserId || ownerId, p_keep_until: keepUntil,
+      })
+      if (error) throw new Error(error.message)
+      deleted += Number(data) || 0
+    })
+  } finally {
+    if (deleted) await audit(req, actor, ownerId, { action: 'delete', entity_type: 'contact', summary: `bulk delete: ${deleted} contacts` })
+  }
+  return deleted
 }

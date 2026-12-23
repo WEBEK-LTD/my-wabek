@@ -5,6 +5,7 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { isCurrency, ORDER_STATUSES, type OrderStatus, type CommerceLang } from './constants'
 import { computeTotals, rateFor, roundMoney, toNumber, formatMoney, needsDiscountApproval, openInstallments, paymentStatusFor, listPrice, wholeLine } from './money'
+import { FULL_ACCESS, applyAccess } from '@/lib/governance/scope'
 import { matchZone, zoneFee, isLatLng, mapsUrl, type ZoneLike } from './geo'
 import { approvalHold, canStoreMove, canTransition, STATUS_TIMESTAMP, RESTOCK_STATUSES, statusText, statusNotifyEnabled, renderText, summaryLabel, messageText, normLang } from './status'
 import { makePaymentReference, rankPaymentMatches, type MatchInput } from './reference'
@@ -315,7 +316,7 @@ export async function createOrder(input: CreateOrderInput): Promise<{ order: Ord
   if (['chat', 'api', 'subscription'].includes(input.source)) {
     await notifyAccount(input.userId, {
       code: 'commerce_order_new', type: 'info', title: `New order #${order.number}`, body: `${order.customer_name || phone}: ${formatMoney(order.total, currency, 'en')}`,
-      link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, customer: order.customer_name || phone, total: formatMoney(order.total, currency, 'en') },
+      orderId: order.id, link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, customer: order.customer_name || phone, total: formatMoney(order.total, currency, 'en') },
     })
   }
   await orderChanged(order, 'created')
@@ -637,7 +638,7 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
     const paid = formatMoney(num(order.amount_paid), order.currency, 'en')
     await notifyAccount(userId, {
       code: 'commerce_order_paid', type: 'success', title: `Order #${order.number} paid`, body: paid,
-      link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: paid, method: p.method || p.provider },
+      orderId: order.id, link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: paid, method: p.method || p.provider },
     })
     if (order.status === 'new' || order.status === 'confirmed') {
       try { order = await updateOrderStatus(userId, order.id, { to: 'paid', actorId: p.actorId, notify: p.notify, followUps: p.followUps }) } catch { /* e.g. approval pending: the payment is recorded, the status stays */ }
@@ -687,13 +688,13 @@ export async function continueAtFullPrice(userId: string, orderId: string, actor
  * unpaid or partly paid orders of the last 60 days, ranked by reference,
  * amount still due, customer phone and currency. Used by receipt reading.
  */
-export async function findOrdersForPaymentMatch(userId: string, input: MatchInput & { limit?: number }) {
+export async function findOrdersForPaymentMatch(userId: string, input: MatchInput & { limit?: number }, access = FULL_ACCESS) {
   const db = supabaseAdmin()
   const since = new Date(Date.now() - 60 * 86400000).toISOString()
-  const { data, error } = await db.from('commerce_orders')
+  const { data, error } = await applyAccess(db.from('commerce_orders')
     .select('id, number, total, amount_paid, currency, payment_reference, customer_phone, customer_name, status, payment_status, created_at')
     .eq('user_id', userId).in('payment_status', ['unpaid', 'pending', 'partially_paid']).not('status', 'in', '(cancelled,returned)')
-    .gte('created_at', since).order('created_at', { ascending: false }).limit(500)
+    .gte('created_at', since), access, 'order').order('created_at', { ascending: false }).limit(500)
   if (error) throw error
   const rows = (data || []).map(o => ({ ...(o as Record<string, unknown>), id: String(o.id), number: Number(o.number), total: num(o.total), amount_paid: num(o.amount_paid), currency: String(o.currency), payment_reference: (o.payment_reference as string) || null, customer_phone: (o.customer_phone as string) || null, created_at: String(o.created_at) }))
   return rankPaymentMatches(rows, input).slice(0, Math.min(20, input.limit || 5))
@@ -728,7 +729,7 @@ export async function findExternalOrder(userId: string, source: string, external
  * everybody who ever bought. An order that was already paid when it was copied
  * earns no points either.
  */
-export async function upsertExternalOrder(userId: string, source: string, o: ExternalOrderInput, opts: { notify?: boolean } = {}): Promise<{ order: OrderRow; created: boolean; warnings: string[] }> {
+export async function upsertExternalOrder(userId: string, source: string, o: ExternalOrderInput, opts: { notify?: boolean; actorId?: string | null } = {}): Promise<{ order: OrderRow; created: boolean; warnings: string[] }> {
   const db = supabaseAdmin()
   const extId = String(o.external_id || '').slice(0, 200)
   if (!extId) throw new CommerceError('external_id_required', 'external_id required')
@@ -745,7 +746,7 @@ export async function upsertExternalOrder(userId: string, source: string, o: Ext
       for (const r of data || []) map.set(String(r.external_id), String(r.id))
     }
     const r = await createOrder({
-      userId, customerPhone: o.customer_phone, customerName: o.customer_name, currency: o.currency, source: 'external',
+      userId, actorId: opts.actorId, customerPhone: o.customer_phone, customerName: o.customer_name, currency: o.currency, source: 'external',
       externalSource: source, externalId: extId, address: o.address || null, deliveryFee: o.delivery_fee ?? 0, discountTotal: num(o.discount_total),
       notes: o.notes, reserveStock: false, quiet: !notify,
       items: o.items.map(i => ({ product_id: i.external_product_id && map.get(i.external_product_id) ? map.get(i.external_product_id)! : null, name: i.name, sku: i.sku, unit_price: i.unit_price, quantity: i.quantity })),

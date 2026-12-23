@@ -9,6 +9,7 @@ import { getCommerceSettings } from '@/lib/commerce/settings'
 import { roundMoney, toNumber, toBase } from '@/lib/commerce/money'
 import { isoDay, parseDay } from '@/lib/commerce/schedule'
 import { allow, q, sendError } from '@/lib/commerce/api'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 import { selectAll } from '@/lib/reports/server'
 
 export const config = { maxDuration: 26 }
@@ -22,9 +23,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const s = await getCommerceSettings(c.ownerId, db)
     const to = parseDay(q(req, 'to')) ? q(req, 'to') : isoDay(new Date())
     const from = parseDay(q(req, 'from')) ? q(req, 'from') : isoDay(new Date(Date.now() - 29 * 86400000))
-    const orders = await selectAll(db.from('commerce_orders')
+    const orders = await selectAll(applyAccess(db.from('commerce_orders')
       .select('id, status, payment_method, currency, base_currency, exchange_rate, discount_total, vat_total, delivery_fee, total, amount_paid, created_at, source')
-      .eq('user_id', c.ownerId).gte('created_at', `${from}T00:00:00Z`).lte('created_at', `${to}T23:59:59Z`).order('created_at').order('id'), 200000)
+      .eq('user_id', c.ownerId).gte('created_at', `${from}T00:00:00Z`).lte('created_at', `${to}T23:59:59Z`), await recordAccess(c.user), 'order').order('created_at').order('id'), 200000)
 
     const base = s.base_currency
     const byCurrency: Record<string, { orders: number; sales: number; vat: number; delivery: number; discounts: number; paid: number }> = {}

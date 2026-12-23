@@ -7,6 +7,7 @@ import { nhAccess } from '@/lib/number-health/server/access'
 import { loadRates, ownerTz } from '@/lib/number-health/server/costs'
 import { loadSettings } from '@/lib/number-health/server/settings'
 import { budgetCheck, round6 } from '@/lib/number-health/pricing'
+import { idsInAccess, recordAccess } from '@/lib/governance/scope'
 
 // GET /api/messaging-costs?month=YYYY-MM — spend this month: total vs budget,
 // per category, per campaign, per day and the top contacts. Pro+.
@@ -55,7 +56,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const total = sum(rows)
   const byCampaign = group(r => r.campaign_id).slice(0, 20)
-  const byContact = group(r => r.contact_id).filter(r => r.key !== '—').slice(0, 10)
+  const contactRows = group(r => r.contact_id).filter(r => r.key !== '—')
+  const records = await recordAccess(user)
+  const open = records.limited ? new Set(await idsInAccess(records, 'contact', contactRows.slice(0, 1000).map(r => r.key))) : null
+  const byContact = contactRows.filter(r => !open || open.has(r.key)).slice(0, 10)
   const campaignIds = byCampaign.map(c => c.key).filter(k => k !== '—')
   const contactIds = byContact.map(c => c.key)
   const [{ data: camps }, { data: contacts }] = await Promise.all([

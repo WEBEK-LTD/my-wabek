@@ -32,6 +32,14 @@ By default every team member sees every deal, customer, task, ticket and order. 
 
 The account owner and team admins always see everything. The rule applies to lists, record pages, the mobile app and the public API. An API key created by a team member follows that member's access; keys created by the owner see everything. A record outside someone's access answers `404 not_found`, as if it did not exist.
 
+What this means day to day:
+
+- **Lists, counts, exports, reports and bulk actions** cover only the customers the person may see. "Select all" selects those, not the whole account.
+- **Customers they add or import** become theirs (and get their branch), so they stay in their own list.
+- **Writing to a hidden customer** is refused with `400 customer_not_open`. Numbers that are not in your customers yet can be written to.
+- **Campaigns** go only to the customers the person who chose the audience may see. Starting somebody else's campaign that also goes to other customers is refused with `403 audience_not_open`.
+- **Shared by the whole team**, whatever the setting: company names, products, team and courier names, knowledge articles, automation rules and today's tickets of a queue.
+
 ## Audit trail
 
 Records who changed what and when — deals, customers, tasks, tickets, team permissions, security and privacy settings, exports, deletions, restores and workspace switches — with the values before and after (passwords, keys and tokens are never stored). Filter by record type, action, person and date. Business plans can export the trail as CSV.

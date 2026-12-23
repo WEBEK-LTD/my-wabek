@@ -21,6 +21,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const s = await getSettings(ctx.db, ctx.ownerId)
     const date = dateParam(q(req, 'date'), s.timezone)
-    return res.status(200).json({ ...(await reconciliation(ctx.db, ctx.ownerId, date)), can_settle: isManager(ctx.user), timezone: s.timezone })
+    return res.status(200).json({ ...(await reconciliation(ctx.db, ctx.ownerId, date, ctx.records)), can_settle: isManager(ctx.user), timezone: s.timezone })
   } catch (e) { return sendError(res, e) }
 }

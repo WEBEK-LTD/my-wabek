@@ -7,6 +7,7 @@ import { localDay } from '@/lib/reports/core/dates'
 import { weeklySummary, weeklyValues, weeklyWhatsApp } from '@/lib/reports/weekly'
 import { asLang } from '@/lib/reports/texts'
 import { qs } from '@/lib/reports/api'
+import { recordAccess } from '@/lib/governance/scope'
 
 /** GET /api/reports/weekly-preview?lang — last full week: numbers, the email (HTML) and the WhatsApp text. Nothing is sent. */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const lang = asLang(qs(req, 'lang'))
     const tz = await accountTz(ctx.db, ctx.ownerId)
     const period = weeklyPeriod(localDay(Date.now(), tz))
-    const sum = await weeklySummary(ctx.db, ctx.ownerId, period)
+    const sum = await weeklySummary(ctx.db, ctx.ownerId, period, undefined, await recordAccess(ctx.user))
     const v = weeklyValues(sum, lang)
     const url = `${appBaseUrl()}/dashboard/reports`
     const { data: me } = await ctx.db.from('users').select('name').eq('id', ctx.personId).maybeSingle()

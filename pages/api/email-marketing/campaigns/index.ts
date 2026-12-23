@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { chDbError, requireChannels } from '@/lib/channels/plan'
 import { cleanBlocks, defaultBlock } from '@/lib/email-marketing/blocks'
 import { campaignStats, EMPTY_STATS, loadSettings, readyToSend, sentThisMonth } from '@/lib/email-marketing/server'
+import type { AudienceSpec } from '@/lib/email-marketing/core'
+import { ownAudience, recordAccess } from '@/lib/governance/scope'
 
 const LIST_FIELDS = 'id, name, subject, status, scheduled_at, started_at, completed_at, total, last_error, language, created_at, updated_at'
 
@@ -40,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const heading = defaultBlock('heading'); const text = defaultBlock('text'); const button = defaultBlock('button', settings?.brand_color)
     const { data, error } = await db.from('email_mkt_campaigns').insert({
       user_id: ownerId, name, subject: '', language: settings?.default_language || 'en',
-      blocks: cleanBlocks([heading, text, button]), audience: { type: 'all' }, created_by: ctx.actorId,
+      blocks: cleanBlocks([heading, text, button]), audience: ownAudience<AudienceSpec>(await recordAccess(ctx.user), { type: 'all' }), created_by: ctx.actorId,
     }).select('*').single()
     if (error) throw error
     return res.status(201).json({ campaign: data })

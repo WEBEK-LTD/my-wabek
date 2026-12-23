@@ -4,6 +4,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { AUDIENCE_NOT_OPEN, audienceInAccess, recordAccess } from '@/lib/governance/scope'
 import { nhAccess } from '@/lib/number-health/server/access'
 import { loadSettings } from '@/lib/number-health/server/settings'
 import { abWinner, type AbMetric } from '@/lib/number-health/optimize'
@@ -41,6 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { data: stored } = await db.from('campaigns').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
   const campaign = withTemplateFields(stored)
   if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
+  if (req.method !== 'GET' && !audienceInAccess(await recordAccess(user), campaign.contact_filter?.limit)) return res.status(403).json(AUDIENCE_NOT_OPEN)
   const { data: instance } = await db.from('whatsapp_instances').select('instance_type, type').eq('id', campaign.instance_id).eq('user_id', user.userId).maybeSingle()
   const isWAWeb = !!instance && resolveProvider(instance) === 'wa_web'
   let access

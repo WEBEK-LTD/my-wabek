@@ -11,7 +11,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await v1AiAuth(req, res, '/api/v1/ai/insights', 'sentiment')
   if (!ctx) return
   try {
-    const contact = await findContact(ctx.db, ctx.userId, req.query)
+    const contact = await findContact(ctx, req.query)
     if (!contact) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
     const [{ data: ins }, { data: sug }] = await Promise.all([
       ctx.db.from('ai_conversation_insights').select('sentiment, sentiment_score, intent, intent_score, reasons, language, analyzed_at').eq('user_id', ctx.userId).eq('contact_id', contact.id).maybeSingle(),

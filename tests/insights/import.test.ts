@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js'
 import { parseCsv } from '../../lib/crm-companies/core'
 import { importCompanies } from '../../lib/crm-companies/server'
 import { importRecords, type ObjectTypeRow } from '../../lib/crm-objects/server'
+import { FULL_ACCESS } from '../../lib/governance/scope'
 import { importBody } from '../../lib/import-rows'
 import { importParts } from '../../lib/import-parts'
 import type { IbPlan } from '../../lib/insights/plan'
@@ -87,7 +88,7 @@ test('companies: one refused row does not hold back the others', async () => {
 
 test('an unreachable database is an error, not a list of refused rows', async () => {
   const gone = createClient<any>('http://127.0.0.1:9', 'k', { auth: { persistSession: false } }) // eslint-disable-line @typescript-eslint/no-explicit-any
-  await assert.rejects(importRecords(gone, OWNER, null, type, [{ Address: 'x' }]))
+  await assert.rejects(importRecords(gone, OWNER, null, type, [{ Address: 'x' }], FULL_ACCESS))
 })
 
 const type = {
@@ -104,16 +105,16 @@ test('records: a part that is sent again adds nothing twice', async () => {
   const importKey = 'a'.repeat(64)
   const parts = importParts(rows)
   assert.deepEqual(parts.map(p => p.length), [500, 200])
-  const first = await importRecords(db, OWNER, null, type, parts[0], { importKey, firstRow: 1 })
+  const first = await importRecords(db, OWNER, null, type, parts[0], FULL_ACCESS, { importKey, firstRow: 1 })
   assert.deepEqual([first.created, first.skipped.length], [500, 0])
-  const again = await importRecords(db, OWNER, null, type, parts[0], { importKey, firstRow: 1 })
+  const again = await importRecords(db, OWNER, null, type, parts[0], FULL_ACCESS, { importKey, firstRow: 1 })
   assert.deepEqual([again.created, again.updated, again.skipped.length, again.skipped[0]], [0, 0, 500, { row: 1, error: 'already_imported' }])
-  const second = await importRecords(db, OWNER, null, type, parts[1], { importKey, firstRow: 501 })
+  const second = await importRecords(db, OWNER, null, type, parts[1], FULL_ACCESS, { importKey, firstRow: 501 })
   assert.deepEqual([second.created, records().length], [200, 700])
   assert.deepEqual([records()[699].title, records()[699].values], ['Street 699', { address: 'Street 699', field_2: '699' }])
   // Another file with the same rows is another import.
-  assert.equal((await importRecords(db, OWNER, null, type, rows.slice(0, 2), { importKey: 'b'.repeat(64) })).created, 2)
-  assert.equal((await importRecords(db, OWNER, null, type, rows.slice(0, 2))).created, 2)
+  assert.equal((await importRecords(db, OWNER, null, type, rows.slice(0, 2), FULL_ACCESS, { importKey: 'b'.repeat(64) })).created, 2)
+  assert.equal((await importRecords(db, OWNER, null, type, rows.slice(0, 2), FULL_ACCESS)).created, 2)
 })
 
 test('records: external_id updates, the last row of an id wins, refused rows say why', async () => {
@@ -125,7 +126,7 @@ test('records: external_id updates, the last row of an id wins, refused rows say
     { Address: 'Bad price', السعر: 'cheap' },
     { السعر: '5' },
     { Street: 'unknown column' },
-  ])
+  ], FULL_ACCESS)
   assert.deepEqual([r.created, r.updated], [1, 2])
   assert.deepEqual(r.skipped, [
     { row: 4, error: 'not_a_number', field: 'السعر' }, { row: 5, error: 'required', field: 'Address' }, { row: 6, error: 'empty' },

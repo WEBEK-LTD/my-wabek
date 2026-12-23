@@ -14,6 +14,7 @@ import { type ProductRow } from '@/lib/commerce/catalog'
 import { productCaption } from '@/lib/commerce/cards'
 import { detectLang, normLang } from '@/lib/commerce/status'
 import { allow, body, isUuid, sendError } from '@/lib/commerce/api'
+import { recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['POST'])) return
@@ -32,6 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const instanceId = inst.id
     if (!(await memberMayUseInstance(db, c.user, instanceId))) return res.status(403).json({ error: 'You cannot send from this number', code: 'member_forbidden' })
     const contactId = await liveContact(db, c.ownerId, to, b.contact_id)
+    if (await recipientOutOfScope(await recordAccess(c.user), { phone: to, contactId, instance_id: instanceId })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
     const since = sendStart()
     const filed = (messageId?: string | null) => fileLiveSend(db, c.user, { instanceId, to, contactId, messageId, since })
     const s = await getCommerceSettings(c.ownerId, db)

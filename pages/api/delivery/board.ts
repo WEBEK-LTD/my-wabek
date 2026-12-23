@@ -10,7 +10,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const s = await getSettings(ctx.db, ctx.ownerId)
     const date = dateParam(q(req, 'date'), s.timezone)
-    const data = await board(ctx.db, ctx.ownerId, date)
+    const data = await board(ctx.db, ctx.ownerId, date, ctx.records)
     let store: { lat: number; lng: number } | null = null
     try {
       const { data: cs } = await ctx.db.from('commerce_settings').select('store_lat, store_lng').eq('user_id', ctx.ownerId).maybeSingle()

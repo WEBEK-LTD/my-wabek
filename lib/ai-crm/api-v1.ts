@@ -6,8 +6,9 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import {
-  authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError,
+  authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError, type ApiKeyAuth,
 } from '@/lib/api-key-auth'
+import { apiOutOfScope } from '@/lib/governance/scope'
 import { FEATURE_PLAN, type AiFeature } from './core'
 import { featureOn, loadSettings, planAccess, type Access, type AiSettings, type DB } from './server'
 import { getAllowedInstances } from '@/lib/inbox-access'
@@ -15,7 +16,7 @@ import { getAllowedInstances } from '@/lib/inbox-access'
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
 export interface V1Ctx {
-  db: DB; userId: string; access: Access; settings: AiSettings
+  auth: ApiKeyAuth; db: DB; userId: string; access: Access; settings: AiSettings
   /** Numbers of a team member calling with their dashboard session (getAllowedInstances); null = all. */
   instances: string[] | null
 }
@@ -39,17 +40,19 @@ export async function v1AiAuth(req: NextApiRequest, res: NextApiResponse, route:
   if (!access || !settings || instances === undefined) { res.status(503).json({ error: 'Service unavailable' }); return null }
   if (!access.features[feature]) { res.status(403).json({ error: 'Your plan does not include this AI feature', code: 'plan_feature', feature: FEATURE_PLAN[feature].flag, upgrade_required: true }); return null }
   if (!featureOn(access, settings, feature)) { res.status(409).json({ error: 'This AI feature is turned off for the account', code: 'feature_off' }); return null }
-  return { db, userId: auth.userId, access, settings, instances }
+  return { auth, db, userId: auth.userId, access, settings, instances }
 }
 
-/** Contact by id or phone (digits) of this account. */
-export async function findContact(db: DB, userId: string, q: { contact_id?: unknown; phone?: unknown }): Promise<{ id: string; name: string | null; phone: string } | null> {
-  if (typeof q.contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(q.contact_id)) {
-    const { data } = await db.from('contacts').select('id, name, phone').eq('user_id', userId).eq('id', q.contact_id).maybeSingle()
-    return data as { id: string; name: string | null; phone: string } | null
+/** Contact by id or phone (digits) that the caller may open. */
+export async function findContact(ctx: V1Ctx, q: { contact_id?: unknown; phone?: unknown }): Promise<{ id: string; name: string | null; phone: string } | null> {
+  let query = ctx.db.from('contacts').select('id, name, phone').eq('user_id', ctx.userId)
+  if (typeof q.contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(q.contact_id)) query = query.eq('id', q.contact_id)
+  else {
+    const phone = String(q.phone || '').replace(/\D/g, '')
+    if (phone.length < 7) return null
+    query = query.in('phone', [phone, `+${phone}`])
   }
-  const phone = String(q.phone || '').replace(/\D/g, '')
-  if (phone.length < 7) return null
-  const { data } = await db.from('contacts').select('id, name, phone').eq('user_id', userId).in('phone', [phone, `+${phone}`]).limit(1)
-  return (data?.[0] as { id: string; name: string | null; phone: string } | undefined) || null
+  const { data } = await query.limit(1)
+  const contact = (data?.[0] as { id: string; name: string | null; phone: string } | undefined) || null
+  return contact && await apiOutOfScope(ctx.auth, 'contact', contact.id) ? null : contact
 }

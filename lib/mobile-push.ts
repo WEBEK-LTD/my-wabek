@@ -19,6 +19,7 @@ import { forgetPushTokens } from './push-tokens'
 import { teamAudience } from './team-recipients'
 import { wellFormedFetch, wellFormedJson } from './well-formed'
 import type { PermGroup } from './team-permissions'
+import type { RecordAccess } from './governance/scope'
 
 export type MobilePushKind = 'message' | 'number_disconnected' | 'number_connected' | 'campaign_done'
   // admins only (sendAdminPush)
@@ -388,12 +389,13 @@ async function sendFcm(tokens: { token: string; msg: Msg }[]): Promise<string[]>
  * Installs signed in by the owner always get it. Installs signed in by a team
  * member (actual_user_id) only while the membership is active, the member may
  * view the section (e.g. inbox for messages) and, with `opts.instanceId`, may
- * use that number. Tokens of members who left / were suspended, and of phones
+ * use that number; `opts.about` leaves out members whose record access does not
+ * include what it is about. Tokens of members who left / were suspended, and of phones
  * whose session was ended, are removed. A suspended account gets nothing.
  */
 export async function sendMobilePush(
   userId: string, kind: MobilePushKind, vars: Vars, extra: Record<string, string> = {},
-  opts: { instanceId?: string | null; onlyUserId?: string | null } = {},
+  opts: { instanceId?: string | null; onlyUserId?: string | null; about?: (access: RecordAccess) => Promise<boolean> } = {},
 ): Promise<void> {
   try {
     const db = supabaseAdmin()
@@ -422,7 +424,7 @@ export async function sendMobilePush(
     const memberIds = Array.from(new Set(rows.map(r => r.actual_user_id).filter((x): x is string => !!x && x !== userId)))
     if (memberIds.length) {
       const group = MEMBER_GROUP[kind]
-      const audience = await teamAudience(userId, group === 'never' ? null : group, opts.instanceId, memberIds)
+      const audience = await teamAudience(userId, group === 'never' ? null : group, opts.instanceId, memberIds, 'view', opts.about)
       const stale = audience ? rows.filter(r => r.actual_user_id && r.actual_user_id !== userId && !audience.active.has(r.actual_user_id)).map(r => r.token) : []
       if (stale.length) await db.from('mobile_push_tokens').delete().in('token', stale)
       rows = rows.filter(r => !r.actual_user_id || r.actual_user_id === userId || (group !== 'never' && !!audience?.allowed.has(r.actual_user_id)))

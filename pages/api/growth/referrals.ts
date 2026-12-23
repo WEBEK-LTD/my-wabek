@@ -5,6 +5,7 @@ import { getOrCreateCode, inviteText, referralLink } from '@/lib/growth/referral
 import { loadSettings } from '@/lib/growth/settings'
 import { sendGrowthMessage, findContact } from '@/lib/growth/send'
 import { digits } from '@/lib/growth/core/loyalty-core'
+import { CUSTOMER_NOT_OPEN, customerRowsInAccess, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/growth/referrals — stats, leaderboard, latest referrals
 // POST /api/growth/referrals — { phone, name?, send? } create a customer's code (and WhatsApp it)
@@ -14,10 +15,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(ctx.user)
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
       const phone = digits(b.phone)
       if (phone.length < 7) return res.status(400).json({ error: 'Enter a valid phone number with country code', code: 'invalid_phone' })
+      if (await recipientOutOfScope(access, { phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
       const contact = await findContact(ctx.ownerId, phone)
       const code = await getOrCreateCode(ctx.ownerId, phone, { name: str(b.name, 120) || contact?.name || null, contactId: contact?.id || null })
       let sent: boolean | null = null
@@ -35,8 +38,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       db.from('referrals').select('id, friend_phone, friend_name, status, order_amount, referrer_points, created_at, converted_at, code:referral_codes(code, name, phone)').eq('user_id', ctx.ownerId).order('created_at', { ascending: false }).limit(100),
     ])
     if (codes.error) throw codes.error
-    const c = codes.data || []
-    const r = refs.data || []
+    const c = await customerRowsInAccess(access, codes.data || [])
+    const open = new Set(c.map(x => x.code))
+    const r = (refs.data || []).filter(x => !access.limited || open.has((x.code as unknown as { code?: string } | null)?.code))
     return res.status(200).json({
       stats: {
         codes: c.length,

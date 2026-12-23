@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { ALL_STATUSES } from '@/lib/appointments/core'
 import { v1Auth } from '@/lib/appointments/api-v1'
 import { appointmentOut, bookAppointment, check, cleanPhoneOrNull, ensureSettings, isUuid, sendError, str } from '@/lib/appointments/server'
+import { apiRecordAccess, applyAccess, newContactFields } from '@/lib/governance/scope'
 
 /**
  * GET  /api/v1/appointments?from&to&status&phone&staff_id   (max 62 days, 500 rows)
@@ -12,10 +13,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, userId, access } = ctx
   try {
+    const seen = await apiRecordAccess(ctx.auth)
     if (req.method === 'GET') {
       const from = Date.parse(String(req.query.from || '')) || Date.now()
       const to = Math.min(Date.parse(String(req.query.to || '')) || from + 31 * 86400_000, from + 62 * 86400_000)
-      let q = db.from('appointments').select('*').eq('user_id', userId).gte('starts_at', new Date(from).toISOString()).lt('starts_at', new Date(to).toISOString())
+      let q = applyAccess(db.from('appointments').select('*').eq('user_id', userId).gte('starts_at', new Date(from).toISOString()).lt('starts_at', new Date(to).toISOString()), seen, 'appointment')
       const statuses = String(req.query.status || '').split(',').filter(s => (ALL_STATUSES as readonly string[]).includes(s))
       if (statuses.length) q = q.in('status', statuses)
       const phone = cleanPhoneOrNull(req.query.phone)
@@ -31,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const r = await bookAppointment(db, userId, settings, access, {
         serviceId: b.service_id, staffId: isUuid(b.staff_id) ? b.staff_id : null, startsAt: String(b.starts_at || ''),
         name: str(b.name, 120), phone: String(b.phone || ''), email: str(b.email, 200) || null, notes: str(b.notes, 2000) || null,
-        source: 'api', notify: b.notify !== false,
+        source: 'api', createdBy: seen.memberId, newContact: newContactFields(seen), notify: b.notify !== false,
       })
       if (!r.ok) return res.status(r.code === 'slot_taken' ? 409 : 400).json({ error: r.error, code: r.code })
       return res.status(201).json({ appointment: appointmentOut(r.appointment) })

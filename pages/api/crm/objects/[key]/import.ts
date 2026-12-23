@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, bodyOf } from '@/lib/insights/server'
 import { getType, importRecords } from '@/lib/crm-objects/server'
 import { importBody } from '@/lib/import-rows'
+import { recordAccess } from '@/lib/governance/scope'
 
 export const config = { api: { bodyParser: { sizeLimit: '2mb' } }, maxDuration: 26 }
 
@@ -16,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const type = await getType(ctx.db, ctx.ownerId, String(req.query.key || ''))
     if (!type) return res.status(404).json({ error: 'Not found' })
-    const result = await importRecords(ctx.db, ctx.ownerId, ctx.actorId, type, rows, { firstRow, importKey })
+    const result = await importRecords(ctx.db, ctx.ownerId, ctx.actorId, type, rows, await recordAccess(ctx.user), { firstRow, importKey })
     return res.status(200).json(leftOut ? { ...result, left_out: leftOut } : result)
   } catch (e) { return ibDbError(res, e, 'object import') }
 }

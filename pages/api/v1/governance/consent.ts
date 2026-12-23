@@ -5,6 +5,7 @@ import { applyMarketingConsent, recordConsent } from '@/lib/governance/consent'
 import { CONSENT_CHANNELS, CONSENT_PURPOSES, PRIVACY_LAWS } from '@/lib/governance/privacy-logic'
 import { requestIp } from '@/lib/governance/guard'
 import { bodyOf, str } from '@/lib/governance/server'
+import { apiRecordAccess, customerRowsInAccess, CUSTOMER_NOT_OPEN, recipientOutOfScope } from '@/lib/governance/scope'
 
 /**
  * GET  /api/v1/governance/consent?phone&contact_id&status&channel&from&to&limit(≤200)&offset   (contacts:read)
@@ -22,7 +23,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const offset = Math.max(parseInt(String(req.query.offset || '0'), 10) || 0, 0)
     const { data, error, count } = await consentQuery(c.ownerId, parseConsentFilter(req.query as Record<string, unknown>), PUBLIC_COLS, true).range(offset, offset + limit - 1)
     if (error) return res.status(500).json({ error: 'Something went wrong. Try again.' })
-    return res.status(200).json({ records: data || [], total: count || 0, limit, offset })
+    const access = await apiRecordAccess(c.auth)
+    const records = await customerRowsInAccess(access, (data || []) as unknown as { contact_id: string | null; phone: string | null }[])
+    return res.status(200).json({ records, total: access.limited ? records.length : count || 0, limit, offset })
   }
   const b = bodyOf(req)
   const phone = typeof b.phone === 'string' ? b.phone.replace(/\D/g, '') : ''
@@ -31,6 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (b.channel !== undefined && !(CONSENT_CHANNELS as readonly string[]).includes(String(b.channel))) return res.status(400).json({ error: 'Invalid channel', code: 'invalid_channel' })
   if (b.purpose !== undefined && !(CONSENT_PURPOSES as readonly string[]).includes(String(b.purpose))) return res.status(400).json({ error: 'Invalid purpose', code: 'invalid_purpose' })
   if (b.law !== undefined && !(PRIVACY_LAWS as readonly string[]).includes(String(b.law))) return res.status(400).json({ error: 'Invalid law', code: 'invalid_law' })
+  if (await recipientOutOfScope(await apiRecordAccess(c.auth), { phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
   let ev: Record<string, unknown> | null = null
   if (b.evidence && typeof b.evidence === 'object' && !Array.isArray(b.evidence)) {
     const raw = JSON.stringify(b.evidence)

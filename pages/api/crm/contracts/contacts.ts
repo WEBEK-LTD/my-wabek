@@ -3,13 +3,14 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { dbFail, requireCrm } from '@/lib/crm-support/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
   const caller = await requireCrm(req, res, 'allow_esign')
   if (!caller) return
   const term = String(req.query.q || '').trim().replace(/[%,()*]/g, ' ').slice(0, 60)
-  let q = supabaseAdmin().from('contacts').select('id, name, phone, email').eq('user_id', caller.ownerId)
+  let q = applyAccess(supabaseAdmin().from('contacts').select('id, name, phone, email').eq('user_id', caller.ownerId), await recordAccess(caller.user), 'contact')
   if (term) {
     const digits = term.replace(/\D/g, '')
     q = q.or([`name.ilike.%${term}%`, `email.ilike.%${term}%`, digits ? `phone.ilike.%${digits}%` : null].filter(Boolean).join(','))

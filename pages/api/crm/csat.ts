@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { accountPeople, dbFail, getHelpdeskSettings, requireCrm, saveHelpdeskSettings, str } from '@/lib/crm-support/server'
 import { surveyStats, type SurveyKind } from '@/lib/crm-support/survey'
 import { dayKeyInTz } from '@/lib/tz-dates'
+import { applyAccess, branchContact, recordAccess } from '@/lib/governance/scope'
 
 interface Row { id: string; kind: SurveyKind; trigger: string; status: string; score: number | null; comment: string | null; agent_id: string | null; channel: string; sent_at: string; answered_at: string | null; contact: { id: string; name: string | null; phone: string } | null; ticket: { id: string; number: number } | null }
 
@@ -17,10 +18,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') {
     const days = [7, 30, 90, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 30
     const since = new Date(Date.now() - days * 86400_000)
+    const access = await recordAccess(caller.user)
     const [{ data, error }, settings, people, { data: u }] = await Promise.all([
-      db.from('helpdesk_surveys')
-        .select('id, kind, trigger, status, score, comment, agent_id, channel, sent_at, answered_at, contact:contacts(id, name, phone), ticket:helpdesk_tickets(id, number)')
-        .eq('user_id', ownerId).gte('sent_at', since.toISOString()).order('sent_at', { ascending: false }).limit(5000),
+      applyAccess(db.from('helpdesk_surveys')
+        .select(branchContact('id, kind, trigger, status, score, comment, agent_id, channel, sent_at, answered_at, contact:contacts(id, name, phone), ticket:helpdesk_tickets(id, number)', access))
+        .eq('user_id', ownerId).gte('sent_at', since.toISOString()), access, 'survey', 'contact').order('sent_at', { ascending: false }).limit(5000),
       getHelpdeskSettings(ownerId),
       accountPeople(ownerId),
       db.from('users').select('timezone').eq('id', ownerId).maybeSingle(),

@@ -9,6 +9,7 @@ const OWNER = randomUUID()
 const finished = new Date(Date.now() - 86400_000).toISOString()
 let db: FakeDb
 let server: typeof import('../../lib/integrations/import-server')
+let scope: typeof import('../../lib/governance/scope')
 let client: ReturnType<typeof import('../../lib/supabase').supabaseAdmin>
 const deleteCalls: Row[] = []
 /** Time a delete takes, on the clock the code sees. */
@@ -38,6 +39,7 @@ before(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
   server = await import('../../lib/integrations/import-server')
+  scope = await import('../../lib/governance/scope')
   client = (await import('../../lib/supabase')).supabaseAdmin()
 })
 after(async () => { await db.close() })
@@ -61,20 +63,20 @@ test('the counts are shown first, then contacts with messages stay', async () =>
   tables.contacts.push({ id: changed, user_id: OWNER, phone: '966511111111', name: 'Mona', email: null, tags: ['vip', 'wrong', 'bot'], variables: {}, updated_at: finished })
   tables.contact_import_items.push({ id: randomUUID(), job_id: job, user_id: OWNER, contact_id: changed, note_id: null, action: 'updated', before: { name: 'Mona', email: null, tags: ['vip'], variables: {}, set: { tags: ['vip', 'wrong'] } } })
 
-  const preview = await server.rollbackImport(client, OWNER, job, OWNER, { preview: true })
+  const preview = await server.rollbackImport(client, OWNER, job, OWNER, { preview: true, access: scope.FULL_ACCESS })
   assert.deepEqual(preview, { deleted: 3, restored: 1, notes: 0, kept: 2, done: true, bin_days: 30 })
   assert.equal(tables.contacts.length, 6)
   assert.equal(deleteCalls.length, 0)
   assert.equal(jobRow(job).status, 'done')
 
-  const r = await server.rollbackImport(client, OWNER, job, OWNER)
+  const r = await server.rollbackImport(client, OWNER, job, OWNER, { access: scope.FULL_ACCESS })
   assert.deepEqual(r, preview)
   assert.deepEqual(deleteCalls.map(c => c.p_bin_days), [30])
   assert.deepEqual(tables.contacts.map(c => c.id).sort(), [ids[0], ids[1], changed].sort())
   assert.deepEqual(tables.contacts.find(c => c.id === changed)!.tags, ['vip', 'bot'])
   assert.equal(jobRow(job).status, 'rolled_back')
   assert.deepEqual(jobRow(job).rollback_result, { deleted: 3, restored: 1, notes: 0, kept: 2 })
-  await assert.rejects(server.rollbackImport(client, OWNER, job, OWNER), { code: 'rollback_already' })
+  await assert.rejects(server.rollbackImport(client, OWNER, job, OWNER, { access: scope.FULL_ACCESS }), { code: 'rollback_already' })
 })
 
 test('a very large batch stops in time and the next call goes on', async () => {
@@ -83,10 +85,10 @@ test('a very large batch stops in time and the next call goes on', async () => {
   Date.now = () => now() + skew
   slowMs = 10_000
   let first
-  try { first = await server.rollbackImport(client, OWNER, job, OWNER) } finally { Date.now = now; slowMs = 0 }
+  try { first = await server.rollbackImport(client, OWNER, job, OWNER, { access: scope.FULL_ACCESS }) } finally { Date.now = now; slowMs = 0 }
   assert.deepEqual([first.done, first.deleted], [false, 600])
   assert.equal(jobRow(job).status, 'done')
-  const second = await server.rollbackImport(client, OWNER, job, OWNER)
+  const second = await server.rollbackImport(client, OWNER, job, OWNER, { access: scope.FULL_ACCESS })
   assert.deepEqual([second.done, second.deleted, second.kept], [true, 700, 0])
   assert.equal(jobRow(job).status, 'rolled_back')
 })

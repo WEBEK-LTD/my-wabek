@@ -8,6 +8,7 @@ import { splitInstallments, toNumber } from '@/lib/commerce/money'
 import { installmentDueDates, parseDay } from '@/lib/commerce/schedule'
 import { INTERVAL_UNITS, type IntervalUnit } from '@/lib/commerce/constants'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['POST', 'DELETE'])) return
@@ -15,6 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!c) return
   const id = q(req, 'id')
   if (!isUuid(id)) return res.status(404).json({ error: 'Order not found' })
+  if (await outOfScope(c.user, 'order', id)) return res.status(404).json({ error: 'Order not found', code: 'not_found' })
   const db = supabaseAdmin()
   try {
     const found = await getOrder(db, c.ownerId, id)

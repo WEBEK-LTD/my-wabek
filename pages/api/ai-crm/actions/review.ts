@@ -5,6 +5,7 @@ import { runActions } from '@/lib/ai-crm/agent'
 import { loadInstance, sendAiText } from '@/lib/ai-crm/send'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { waAddress } from '@/lib/channels/types'
+import { outOfScope } from '@/lib/governance/scope'
 
 /**
  * POST /api/ai-crm/actions/review { run_id, decision: 'approve' | 'reject', reply? }
@@ -28,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const allowed = await getAllowedInstances(db, actorId, ownerId)
     // A turn on Instagram / Messenger / Telegram / SMS / email is answered on that conversation.
     const convId = (rows.find(r => r.kind === 'reply')?.payload as { channel_conversation_id?: unknown } | null | undefined)?.channel_conversation_id
-    if (!rows.length || (allowed && (convId || !allowed.includes(rows[0].instance_id || '')))) return res.status(404).json({ error: 'Nothing waiting for review', code: 'not_found' })
+    if (!rows.length || (allowed && (convId || !allowed.includes(rows[0].instance_id || ''))) || await outOfScope(ctx.user, 'contact', rows[0].contact_id)) return res.status(404).json({ error: 'Nothing waiting for review', code: 'not_found' })
     const now = new Date().toISOString()
     const ids = rows.map(r => r.id)
     if (Date.now() - Date.parse(rows[0].created_at) > 24 * 3600_000) {

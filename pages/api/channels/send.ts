@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireChannels } from '@/lib/channels/plan'
 import { sendOnChannel } from '@/lib/channels/server'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { outOfScope } from '@/lib/governance/scope'
 
 // POST /api/channels/send — inbox reply on an Instagram / Messenger / Telegram /
 // SMS / email conversation.
@@ -21,6 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const b = (req.body || {}) as Record<string, unknown>
   const conversationId = String(b.conversation_id || '')
   if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'conversation_id required', code: 'invalid_conversation' })
+  if (await outOfScope(ctx.user, 'conversation', conversationId)) return res.status(404).json({ success: false, error: 'not_found', code: 'not_found' })
   let media: Parameters<typeof sendOnChannel>[0]['media']
   if (b.media_url !== undefined) {
     const url = String(b.media_url || '')

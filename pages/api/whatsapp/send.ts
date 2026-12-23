@@ -7,6 +7,7 @@ import { memberMayUseInstance } from '@/lib/inbox-access'
 import { fileLiveSend, sendStart } from '@/lib/inbox-live-send'
 import { v4 as uuidv4 } from 'uuid'
 import { recordContactSource } from '@/lib/crm/source'
+import { newContactFields, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 const schema = z.object({
   instance_id: z.string().uuid(),
@@ -36,6 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (!instance) return res.status(404).json({ error: 'Instance not found' })
     if (!(await memberMayUseInstance(db, user, instance.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+    const access = await recordAccess(user)
+    if (await recipientOutOfScope(access, { phone: body.to, instance_id: instance.id })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
     if (instance.status !== 'connected') return res.status(400).json({ error: 'Instance not connected' })
 
     // Find or create contact
@@ -43,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: contact } = await db.from('contacts').select('id').eq('user_id', user.userId).eq('phone', body.to).limit(1)
     contactId = contact?.[0]?.id || null
     if (!contactId) {
-      const { data: newContact } = await db.from('contacts').insert({ id: uuidv4(), user_id: user.userId, phone: body.to, tags: [] }).select().maybeSingle()
+      const { data: newContact } = await db.from('contacts').insert({ id: uuidv4(), user_id: user.userId, phone: body.to, tags: [], ...newContactFields(access) }).select().maybeSingle()
       contactId = newContact?.id || null
       await recordContactSource(db, user.userId, [contactId], 'manual')
     }

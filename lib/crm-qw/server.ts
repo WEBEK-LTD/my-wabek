@@ -310,15 +310,15 @@ export async function pickInstance(db: DB, userId: string, preferredId?: string 
     || rows[0] || null
 }
 
-/** Finds the contact for a phone, creating it when missing (never fails the caller). */
-export async function ensureContact(db: DB, userId: string, phone: string, name?: string | null): Promise<string | null> {
+/** Finds the contact for a phone, creating it (with the columns in `added`) when missing (never fails the caller). */
+export async function ensureContact(db: DB, userId: string, phone: string, name?: string | null, added: Row = {}): Promise<string | null> {
   try {
     const { data } = await db.from('contacts').select('id, name').eq('user_id', userId).in('phone', [phone, `+${phone}`]).limit(1)
     if (data?.[0]) {
       if (!data[0].name && name) await db.from('contacts').update({ name: name.slice(0, 200) }).eq('id', data[0].id)
       return data[0].id as string
     }
-    const { data: created } = await db.from('contacts').insert({ user_id: userId, phone, name: name ? name.slice(0, 200) : null, tags: [] }).select('id').maybeSingle()
+    const { data: created } = await db.from('contacts').insert({ user_id: userId, phone, name: name ? name.slice(0, 200) : null, tags: [], ...added }).select('id').maybeSingle()
     return (created?.id as string) || null
   } catch {
     return null
