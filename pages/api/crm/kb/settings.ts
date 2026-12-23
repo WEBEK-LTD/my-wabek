@@ -42,10 +42,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (error) return dbFail(res, 'kb-slug', error)
       if (taken?.length) return res.status(409).json({ error: 'This address is already taken', field: 'kb_public_slug', code: 'slug_taken' })
       patch.kb_public_slug = slug
-    }
+    } else if (b.kb_public_slug !== undefined) patch.kb_public_slug = null
+    // A public page needs an address; without one it can only be off.
     const current = await getHelpdeskSettings(c.ownerId)
-    const enabling = patch.kb_public_enabled === true
-    if (enabling && !(patch.kb_public_slug || current.kb_public_slug)) {
+    const next = { ...current, ...patch }
+    if (next.kb_public_enabled && !next.kb_public_slug && (patch.kb_public_enabled !== undefined || patch.kb_public_slug !== undefined)) {
       return res.status(400).json({ error: 'Choose an address for the help page first', field: 'kb_public_slug', code: 'slug_required' })
     }
     const { data, error } = await saveHelpdeskSettings(c.ownerId, patch)

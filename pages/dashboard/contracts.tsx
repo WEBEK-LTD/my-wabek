@@ -52,8 +52,9 @@ export default function ContractsPage() {
     if (typeof router.query.open === 'string') setOpenId(router.query.open)
   }, [router.query.tab, router.query.open])
 
-  const list = useInfiniteQuery(['contracts', filter, q],
-    ({ pageParam = 1 }) => axios.get('/api/crm/contracts', { params: { status: filter === 'all' ? undefined : filter, q: q || undefined, page: pageParam, limit: PAGE } })
+  const contactId = typeof router.query.contact === 'string' ? router.query.contact : '' // from the customer's page
+  const list = useInfiniteQuery(['contracts', filter, q, contactId],
+    ({ pageParam = 1 }) => axios.get('/api/crm/contracts', { params: { status: filter === 'all' ? undefined : filter, q: q || undefined, contact_id: contactId || undefined, page: pageParam, limit: PAGE } })
       .then(r => r.data as { contracts: ContractSummary[]; total: number; counts?: Record<string, number> }),
     { keepPreviousData: true, retry: false, getNextPageParam: (last, all) => (last.contracts.length && all.length * PAGE < last.total ? all.length + 1 : undefined) })
   const templates = useQuery('contract-templates', () => axios.get('/api/crm/contracts/templates').then(r => r.data.templates as ContractTemplate[]), { retry: false })
@@ -70,7 +71,7 @@ export default function ContractsPage() {
   }
 
   const loadError = (list.isFetchingNextPage || list.data ? null : list.error) || templates.error
-  const noData = !list.isLoading && (counts?.all || 0) === 0
+  const noData = !list.isLoading && !contactId && (counts?.all || 0) === 0
 
   const contractsView = useMemo(() => {
     if (list.isLoading) return <Card padding="none"><div className="flex flex-col divide-y divide-line-soft">{[0, 1, 2, 3].map(i => <div key={i} className="px-5 py-4"><Skeleton lines={2} /></div>)}</div></Card>
@@ -83,8 +84,15 @@ export default function ContractsPage() {
     // A contract made meanwhile moves the pages by one: every contract once.
     const rows = Array.from(new Map((list.data?.pages || []).flatMap(p => p.contracts).map(c => [c.id, c])).values())
     const more = () => list.fetchNextPage().then(r => { if (r.isError) toast.error(apiError(r.error, t('action_failed'))) })
+    const name = contactId ? rows[0]?.signer_name : ''
     return (
       <Card padding="none">
+        {contactId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-surface-2 px-4 py-2.5 text-sm text-ink sm:px-5">
+            <span className="min-w-0 truncate" dir="auto">{name ? t('for_customer', { name }) : t('for_one_customer')}</span>
+            <Button size="xs" variant="secondary" onClick={() => router.replace({ pathname: router.pathname }, undefined, { shallow: true })}>{t('all_customers')}</Button>
+          </div>
+        )}
         <div className="flex flex-col gap-3 border-b border-line-soft px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="-mx-1 overflow-x-auto px-1 pb-0.5">
             <Tabs variant="segmented" size="sm" value={filter} onChange={id => setFilter(id as Filter)} aria-label={t('col_status')}
@@ -127,7 +135,7 @@ export default function ContractsPage() {
         )}
       </Card>
     )
-  }, [list.isLoading, list.data, list.hasNextPage, list.isFetchingNextPage, noData, filter, search, counts, tpls.length, canEdit, t, fmtNumber, fmtRelative])
+  }, [list.isLoading, list.data, list.hasNextPage, list.isFetchingNextPage, noData, filter, search, contactId, counts, tpls.length, canEdit, t, fmtNumber, fmtRelative])
 
   const templatesView = templates.isLoading
     ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <Card key={i}><Skeleton lines={4} /></Card>)}</div>

@@ -8,7 +8,7 @@ import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-support/kb'
 
-interface TestHit { id: string; title: string; snippet: string; score: number; coverage: number; used_by_ai: boolean }
+interface TestHit { id: string; title: string; snippet: string; score: number; coverage: number; used_by_ai: boolean; ai_text: string | null }
 interface TestResult { ai_enabled: boolean; direct_answer_id: string | null; hits: TestHit[] }
 
 export function TestPanel() {
@@ -42,12 +42,18 @@ export function TestPanel() {
             {res.hits.map((h, i) => (
               <li key={h.id} className="rounded-card border border-line bg-surface-2/50 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-chip text-xs font-semibold text-chip-ink tabular">{fmtNumber(i + 1)}</span>
-                  <span className="min-w-0 flex-1 font-semibold text-ink" dir="auto">{h.title}</span>
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-chip text-xs font-semibold text-chip-ink tabular">{fmtNumber(i + 1)}</span>
+                  <span className="min-w-0 flex-[1_1_60%] break-words font-semibold text-ink sm:flex-1" dir="auto">{h.title}</span>
                   {res.direct_answer_id === h.id && <Badge size="sm" tone="success" icon={BoltIcon}>{t('test_direct')}</Badge>}
                   {h.used_by_ai ? <Badge size="sm" tone="violet" icon={SparklesIcon}>{t('test_used')}</Badge> : <Badge size="sm" tone="neutral">{t('test_weak')}</Badge>}
                 </div>
                 <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted" dir="auto">{h.snippet}</p>
+                {h.ai_text && (
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer text-xs font-medium text-link">{t('test_ai_reads')}</summary>
+                    <p className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-card border border-line-soft bg-surface px-3 py-2 leading-relaxed text-body" dir="auto">{h.ai_text}</p>
+                  </details>
+                )}
                 <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted">
                   <span className="shrink-0">{t('test_match')}</span>
                   <ProgressBar value={(h.score / top) * 100} size="xs" tone={h.used_by_ai ? 'brand' : 'warning'} className="w-32" aria-label={t('test_match')} />

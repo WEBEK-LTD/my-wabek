@@ -67,7 +67,7 @@ const APP_CODES: Record<string, FailureReason> = {
   plan_limit: 'plan_limit', opted_out: 'opted_out', blocked: 'blocked_contact', budget_cap: 'budget_cap', account_suspended: 'account_suspended',
   outside_window: 'outside_window', no_template: 'outside_window', no_instance: 'no_instance', no_connected_number: 'no_instance',
   instance_not_connected: 'disconnected', instance_not_configured: 'disconnected', not_cloud_api: 'unsupported_type',
-  missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', no_phone: 'invalid_recipient', invalid_request: 'validation',
+  missing_to: 'validation', missing_message: 'validation', validation: 'validation', invalid_phone: 'invalid_recipient', no_phone: 'invalid_recipient', no_whatsapp_number: 'invalid_recipient', invalid_request: 'validation',
   plan_no_api: 'api_plan', api_not_in_plan: 'api_plan', permission_denied: 'api_permission', member_forbidden: 'api_permission', api_key_permission: 'api_permission',
   rate_limited: 'rate_limited_api', too_many_requests: 'rate_limited_api', idempotency_in_progress: 'duplicate_request',
   too_late: 'too_late',

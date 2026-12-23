@@ -3,8 +3,8 @@
 // whether AI answers are on.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { dbFail, getHelpdeskSettings, requireCrm, str } from '@/lib/crm-support/server'
-import { rankArticles } from '@/lib/crm-support/kb-search'
-import { KB_CONTEXT_MIN_SCORE, strongHit, termCoverage } from '@/lib/crm-support/kb-answer'
+import { rankArticles, relevantPart } from '@/lib/crm-support/kb-search'
+import { contextHits, strongHit, termCoverage } from '@/lib/crm-support/kb-answer'
 import { loadPublishedArticles } from '@/lib/crm-support/kb'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -18,13 +18,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const settings = await getHelpdeskSettings(c.ownerId)
   const hits = rankArticles(docs, q, { limit: 5 })
   const strong = strongHit(q, hits)
+  const given = new Set(contextHits(docs, q).map(h => h.doc.id))
   return res.status(200).json({
     ai_enabled: settings.kb_ai_enabled,
     direct_answer_id: strong?.doc.id || null,
     hits: hits.map(h => ({
       id: h.doc.id, title: h.doc.title, snippet: h.snippet, score: h.score,
       coverage: Math.round(termCoverage(q, h.doc) * 100),
-      used_by_ai: h.score >= KB_CONTEXT_MIN_SCORE,
+      used_by_ai: given.has(h.doc.id),
+      /** Exactly what the AI reads of it. */
+      ai_text: given.has(h.doc.id) ? relevantPart(h.doc.body, q) : null,
     })),
   })
 }

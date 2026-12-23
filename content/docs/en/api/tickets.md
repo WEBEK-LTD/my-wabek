@@ -113,7 +113,7 @@ Newest first. The response is `{ "data": [ticket…], "total": 12, "limit": 50, 
 | `comment` | string | Adds a reply to the timeline (counts as the first response) |
 | `send_to_customer` | boolean | Also send `comment` to the customer on WhatsApp |
 
-Returns the updated ticket as `{ "data": ticket }`. With `send_to_customer` the answer also says whether the reply reached WhatsApp: `"sent": true`, or `"sent": false` with `send_error` (`outside_window`, `opted_out`, `no_contact`, …). The reply is on the timeline in both cases.
+Returns the updated ticket as `{ "data": ticket }`. With `send_to_customer` the answer also says whether the reply reached WhatsApp: `"sent": true`, or `"sent": false` with `send_error` (`outside_window`, `opted_out`, `no_contact`, `no_whatsapp_number`, …). The reply is on the timeline in both cases.
 
 ## Errors
 

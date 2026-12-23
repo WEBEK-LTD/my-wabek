@@ -1,11 +1,11 @@
 // Tickets › SLA & settings: business hours, SLA targets per priority,
 // escalation manager, customer status messages, categories.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { BellAlertIcon, ClockIcon, ShieldExclamationIcon, TagIcon, TrashIcon } from '@heroicons/react/24/outline'
-import { Badge, Button, Card, CardHeader, Field, Input, Select, Skeleton, Switch, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, Field, Input, ParsedInput, Select, Skeleton, Switch, Textarea, cn } from '@/components/ui'
 import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { apiError } from '@/components/analytics/format'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
@@ -45,15 +45,17 @@ export default function TicketSettings() {
   const qc = useQueryClient()
   const { data, isLoading, isError, error, refetch } = useQuery<SettingsResponse>('crm-ticket-settings', () => axios.get('/api/crm/tickets/settings').then(r => r.data))
   const [form, setForm] = useState<SettingsResponse | null>(null)
-  useEffect(() => { if (data) setForm(JSON.parse(JSON.stringify(data))) }, [data])
+  // Filled once, and again after a save: a category that was added must not undo what was typed here.
+  const filled = useRef(false)
+  useEffect(() => { if (data && !filled.current) { filled.current = true; setForm(JSON.parse(JSON.stringify(data))) } }, [data])
   const tzs = useMemo(zones, [])
-  const dirty = !!form && !!data && JSON.stringify({ ...form, categories: [] }) !== JSON.stringify({ ...data, categories: [] })
+  const dirty = !!form && !!data && JSON.stringify({ ...form, categories: [], people: [] }) !== JSON.stringify({ ...data, categories: [], people: [] })
 
   const save = useMutation(() => axios.put('/api/crm/tickets/settings', {
     business_hours: form!.business_hours, notify_customer: form!.notify_customer, status_messages: form!.status_messages,
     escalate_to: form!.escalate_to, sla: form!.sla,
   }), {
-    onSuccess: () => { qc.invalidateQueries('crm-ticket-settings'); toast.success(t('settings_saved')) },
+    onSuccess: async () => { const r = await refetch(); if (r.data) setForm(JSON.parse(JSON.stringify(r.data))); toast.success(t('settings_saved')) },
     onError: (e: unknown) => void toast.error(apiError(e, t('save_failed'))),
   })
 
@@ -71,7 +73,7 @@ export default function TicketSettings() {
   if (isError) return <Card><CrmErrorState error={error} onRetry={() => refetch()} /></Card>
   if (isLoading || !form) return <div className="grid gap-5 lg:grid-cols-2">{[0, 1, 2, 3].map(i => <Card key={i}><Skeleton lines={5} /></Card>)}</div>
 
-  const people = form.people
+  const people = data?.people || form.people
   const setSla = (p: TicketPriority, patch: Partial<SlaTarget & { escalate_to: string | null }>) =>
     setForm(f => f && ({ ...f, sla: f.sla.map(r => (r.priority === p ? { ...r, ...patch } : r)) }))
   const setDay = (i: number, patch: Partial<BusinessHours['days'][number]>) =>
@@ -97,11 +99,11 @@ export default function TicketSettings() {
                   </label>
                 </div>
                 <Field label={t('first_response')}>
-                  <Input size="sm" inputMode="decimal" value={toHours(r.first_response_minutes)} onChange={e => setSla(r.priority, { first_response_minutes: fromHours(e.target.value) })}
+                  <ParsedInput size="sm" inputMode="decimal" value={r.first_response_minutes} format={toHours} parse={fromHours} onChange={v => setSla(r.priority, { first_response_minutes: v })}
                     endAdornment={<span className="text-xs text-muted">{t('hours_short')}</span>} />
                 </Field>
                 <Field label={t('resolution')}>
-                  <Input size="sm" inputMode="decimal" value={toHours(r.resolution_minutes)} onChange={e => setSla(r.priority, { resolution_minutes: fromHours(e.target.value) })}
+                  <ParsedInput size="sm" inputMode="decimal" value={r.resolution_minutes} format={toHours} parse={fromHours} onChange={v => setSla(r.priority, { resolution_minutes: v })}
                     endAdornment={<span className="text-xs text-muted">{t('hours_short')}</span>} />
                 </Field>
                 <div className="col-span-2 flex flex-col gap-2 sm:col-span-1">
@@ -177,7 +179,7 @@ export default function TicketSettings() {
           <CardHeader className="px-5 pt-5 sm:px-6" icon={TagIcon} title={t('categories_title')} subtitle={t('categories_desc')} />
           <div className="flex flex-col gap-4 px-5 py-4 sm:px-6">
             <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); if (catName.trim()) addCat.mutate() }}>
-              <div className="min-w-0 flex-1"><Input size="sm" maxLength={80} value={catName} onChange={e => setCatName(e.target.value)} placeholder={t('category_name_ph')} aria-label={t('category_name_ph')} /></div>
+              <div className="min-w-0 basis-full sm:flex-1 sm:basis-40"><Input size="sm" maxLength={80} value={catName} onChange={e => setCatName(e.target.value)} placeholder={t('category_name_ph')} aria-label={t('category_name_ph')} /></div>
               <div className="flex items-center gap-1" role="radiogroup" aria-label={t('f_category')}>
                 {COLORS.map(c => (
                   <button key={c} type="button" role="radio" aria-checked={catColor === c} aria-label={c} onClick={() => setCatColor(c)}
@@ -186,7 +188,7 @@ export default function TicketSettings() {
               </div>
               <Button size="sm" type="submit" loading={addCat.isLoading} disabled={!catName.trim()}>{t('add')}</Button>
             </form>
-            {form.categories.length === 0 ? <p className="text-sm text-muted">{t('no_categories')}</p> : (
+            {(data?.categories || []).length === 0 ? <p className="text-sm text-muted">{t('no_categories')}</p> : (
               <ul className="flex flex-col divide-y divide-line-soft rounded-card border border-line-soft">
                 {(data?.categories || []).map(c => (
                   <li key={c.id} className="flex items-center gap-3 px-3 py-2.5">
@@ -204,9 +206,9 @@ export default function TicketSettings() {
       <OfficialTemplates area="helpdesk" />
 
       {/* Sticky save bar */}
-      <div className={cn('sticky bottom-4 z-10 flex justify-end transition', dirty ? 'opacity-100' : 'pointer-events-none opacity-0')}>
+      <div className={cn('sticky bottom-4 z-10 flex justify-end transition', dirty ? 'opacity-100' : 'pointer-events-none invisible opacity-0')}>
         <div className="flex items-center gap-2 rounded-panel border border-line bg-surface/95 p-2 shadow-lg backdrop-blur">
-          <Button variant="ghost" size="sm" onClick={() => data && setForm(JSON.parse(JSON.stringify(data)))}>{'↺'}</Button>
+          <Button variant="ghost" size="sm" aria-label={t('undo_changes')} title={t('undo_changes')} onClick={() => data && setForm(JSON.parse(JSON.stringify(data)))}>{'↺'}</Button>
           <Button size="sm" loading={save.isLoading} onClick={() => save.mutate()}>{t('save_settings')}</Button>
         </div>
       </div>

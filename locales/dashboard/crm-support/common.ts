@@ -6,6 +6,8 @@ export default defineMessages({
   en: {
     eyebrow: 'CRM',
     section_title: 'Support & documents',
+    contacts_failed: 'The search did not work. Try again.',
+    contacts_no_access: 'Your role does not allow searching customers here.',
     tab_tickets: 'Tickets',
     tab_files: 'Files',
     tab_warranties: 'Warranties',
@@ -30,6 +32,8 @@ export default defineMessages({
   ar: {
     eyebrow: 'إدارة العملاء',
     section_title: 'الدعم والمستندات',
+    contacts_failed: 'تعذّر البحث. حاول مرة أخرى.',
+    contacts_no_access: 'دورك في الفريق لا يسمح بالبحث عن العملاء هنا.',
     tab_tickets: 'التذاكر',
     tab_files: 'الملفات',
     tab_warranties: 'الضمانات',
@@ -54,6 +58,8 @@ export default defineMessages({
   fr: {
     eyebrow: 'CRM',
     section_title: 'Support et documents',
+    contacts_failed: 'La recherche n’a pas abouti. Réessayez.',
+    contacts_no_access: 'Votre rôle ne permet pas de rechercher des clients ici.',
     tab_tickets: 'Tickets',
     tab_files: 'Fichiers',
     tab_warranties: 'Garanties',
@@ -78,6 +84,8 @@ export default defineMessages({
   tr: {
     eyebrow: 'CRM',
     section_title: 'Destek ve belgeler',
+    contacts_failed: 'Arama yapılamadı. Tekrar deneyin.',
+    contacts_no_access: 'Rolünüz burada müşteri aramaya izin vermiyor.',
     tab_tickets: 'Talepler',
     tab_files: 'Dosyalar',
     tab_warranties: 'Garantiler',

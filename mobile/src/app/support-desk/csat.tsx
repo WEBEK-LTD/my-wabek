@@ -68,7 +68,7 @@ function Body() {
               const bad = r.score !== null && (r.kind === 'nps' ? r.score <= 6 : r.score <= 2)
               return (
                 <Row key={r.id} icon="smile" tone={good ? 'success' : bad ? 'danger' : 'warning'}
-                  title={r.contact?.name || r.contact?.phone || '—'}
+                  title={r.contact?.name || (/^\+?\d/.test(r.contact?.phone || '') ? r.contact!.phone : '') || '—'}
                   subtitle={r.comment || null}
                   meta={[r.answered_at ? fmtRelative(r.answered_at) : '', name(r.agent_id), r.ticket ? `#${r.ticket.number}` : ''].filter(Boolean).join(' · ')}
                   right={<T w="bold" size={16} color={good ? C.success : bad ? C.danger : C.warning} style={{ writingDirection: 'ltr' }}>{r.score === null ? '—' : `${r.score}/${r.kind === 'nps' ? 10 : 5}`}</T>}

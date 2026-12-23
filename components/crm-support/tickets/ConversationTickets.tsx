@@ -45,6 +45,9 @@ export default function ConversationTickets({ conversationId, instanceId, contac
           ))}
         </ul>
       )}
+      {contact && data.tickets.length > 0 && (
+        <Link href={`/dashboard/tickets?contact=${contact.id}`} className="self-start px-2 text-xs font-medium text-link hover:underline">{t('view_all_customer')}</Link>
+      )}
       <CreateTicketModal open={open} onClose={() => setOpen(false)} people={data.people} categories={data.categories}
         prefill={{ contact: contact || null, conversation_id: conversationId, instance_id: instanceId || null }} />
     </section>

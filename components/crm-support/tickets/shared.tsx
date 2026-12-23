@@ -1,6 +1,6 @@
 // Shared ticket UI: labels, badges, SLA chip, assignee, create modal.
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from 'react-query'
+import { useMutation, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { ClockIcon, FireIcon, MagnifyingGlassIcon, TicketIcon, UserCircleIcon, XMarkIcon } from '@heroicons/react/24/outline'
@@ -11,7 +11,8 @@ import { slaState, TICKET_PRIORITIES, type TicketPriority, type TicketStatus } f
 import messages from '@/locales/dashboard/crm-support/tickets'
 import common from '@/locales/dashboard/crm-support/common'
 import commonA from '@/locales/dashboard/common-a'
-import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { canUseWhatsApp, contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { useCustomerSearch, type CustomerHit } from '../useCustomerSearch'
 
 export interface Person { id: string; name: string; email: string | null; role: string }
 export interface Category { id: string; name: string; color: string }
@@ -108,15 +109,13 @@ export function PersonChip({ id, people, size = 'xs' }: { id: string | null; peo
 
 export const personName = (id: string | null | undefined, people: Person[]) => (id ? people.find(p => p.id === id)?.name : null)
 
-interface ContactHit { id: string; name: string | null; phone: string }
+type ContactHit = CustomerHit
 
 /** Contact picker: search box + results list (or the chosen contact). */
 export function ContactPicker({ value, onChange }: { value: ContactHit | null; onChange: (c: ContactHit | null) => void }) {
   const { t } = useTicketText()
   const [q, setQ] = useState('')
-  const [debounced, setDebounced] = useState('')
-  useEffect(() => { const h = setTimeout(() => setDebounced(q.trim()), 250); return () => clearTimeout(h) }, [q])
-  const { data, isFetching } = useQuery(['crm-contact-search', debounced], () => axios.get('/api/contacts', { params: { search: debounced, limit: 6 } }).then(r => r.data as { contacts: ContactHit[] }), { enabled: debounced.length >= 2, keepPreviousData: true })
+  const { active, hits, isFetching, problem } = useCustomerSearch(value ? '' : q, 2)
   if (value) {
     return (
       <div className="flex items-center gap-3 rounded-card border border-line bg-surface-2 px-3 py-2.5">
@@ -129,13 +128,13 @@ export function ContactPicker({ value, onChange }: { value: ContactHit | null; o
       </div>
     )
   }
-  const hits = debounced.length >= 2 ? data?.contacts || [] : []
   return (
     <div className="flex flex-col gap-1.5">
       <Input value={q} onChange={e => setQ(e.target.value)} placeholder={t('f_customer_ph')} startAdornment={<MagnifyingGlassIcon className="h-4 w-4 text-muted" />} />
-      {debounced.length >= 2 && (
+      {active && (
         <ul className="max-h-48 overflow-y-auto rounded-card border border-line bg-surface">
-          {hits.length === 0 && !isFetching && <li className="px-3 py-2.5 text-sm text-muted">{t('f_customer_none')}</li>}
+          {problem && <li className="px-3 py-2.5 text-sm text-danger" role="alert">{problem}</li>}
+          {hits.length === 0 && !isFetching && !problem && <li className="px-3 py-2.5 text-sm text-muted">{t('f_customer_none')}</li>}
           {hits.map(c => (
             <li key={c.id}>
               <button type="button" onClick={() => { onChange(c); setQ('') }} className="flex w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-2">
@@ -182,7 +181,7 @@ export function CreateTicketModal({ open, onClose, people, categories, prefill, 
       subject: f.subject.trim(), description: f.description.trim() || null, priority: f.priority,
       category_id: f.category_id || null, assignee_id: f.assignee_id || null, contact_id: f.contact?.id || null,
       conversation_id: prefill?.conversation_id || null, instance_id: prefill?.instance_id || null,
-      source: prefill?.conversation_id ? 'conversation' : 'dashboard', notify_customer: f.notify_customer,
+      source: prefill?.conversation_id ? 'conversation' : 'dashboard', notify_customer: f.notify_customer && canUseWhatsApp(f.contact?.phone),
     }).then(r => r.data.ticket as Ticket),
     {
       onSuccess: ticket => {
@@ -225,7 +224,7 @@ export function CreateTicketModal({ open, onClose, people, categories, prefill, 
               options={[{ value: '', label: '—' }, ...people.map(p => ({ value: p.id, label: p.name }))]} />
           </Field>
         </div>
-        {f.contact && (
+        {canUseWhatsApp(f.contact?.phone) && (
           <Switch checked={f.notify_customer} onChange={v => setF(s => ({ ...s, notify_customer: v }))} label={t('f_notify')} description={t('f_notify_hint')} />
         )}
       </form>

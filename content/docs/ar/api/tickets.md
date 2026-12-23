@@ -111,7 +111,7 @@ PATCH /api/v1/tickets/{id}
 | `status` | نص | الحالة الجديدة. `resolved` يرسل استبيان الرضا إذا كان مفعّلًا |
 | `priority` | نص | الأولوية الجديدة (تُعاد حساب مهلات مستوى الخدمة) |
 | `comment` | نص | يضيف ردًا إلى السجل (ويُحتسب ردًا أول) |
-| `send_to_customer` | منطقي | أرسل `comment` أيضًا إلى العميل عبر واتساب. توضح الاستجابة عندها هل وصل الرد إلى واتساب: `"sent": true`، أو `"sent": false` مع `send_error` (`outside_window` أو `opted_out` أو `no_contact` …). ويبقى الرد في السجل في الحالتين |
+| `send_to_customer` | منطقي | أرسل `comment` أيضًا إلى العميل عبر واتساب. توضح الاستجابة عندها هل وصل الرد إلى واتساب: `"sent": true`، أو `"sent": false` مع `send_error` (`outside_window` أو `opted_out` أو `no_contact` أو `no_whatsapp_number` …). ويبقى الرد في السجل في الحالتين |
 
 تُعيد التذكرة المحدّثة بالشكل `{ "data": ticket }`.
 

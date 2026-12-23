@@ -22,7 +22,8 @@ import { TICKET_PRIORITIES, slaState, type TicketPriority, type TicketStatus } f
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/crm-support/common'
 import commonA from '@/locales/dashboard/common-a'
-import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { sendErrorText } from '@/lib/send-error-text'
+import { canUseWhatsApp, contactLabel, phoneText } from '@/lib/channels/phone-display'
 
 interface TicketEvent { id: string; type: string; body: string | null; data: Record<string, unknown> | null; actor_id: string | null; created_at: string }
 interface Survey { id: string; kind: 'csat' | 'nps'; status: string; score: number | null; comment: string | null; sent_at: string; answered_at: string | null }
@@ -31,7 +32,7 @@ interface DetailResponse { ticket: Ticket; events: TicketEvent[]; people: Person
 export default function TicketDetailPage() {
   const router = useRouter()
   const id = typeof router.query.id === 'string' ? router.query.id : ''
-  const { t, fmtDateTime, fmtRelative, status: statusLabel, priority: prLabel } = useTicketText()
+  const { t, lang, fmtDateTime, fmtRelative, status: statusLabel, priority: prLabel } = useTicketText()
   const { t: tc } = useT(common)
   const { t: ta } = useT(commonA)
   const canEdit = usePermissions().can('support', 'edit')
@@ -50,12 +51,15 @@ export default function TicketDetailPage() {
     onSuccess: () => { qc.invalidateQueries(key); qc.invalidateQueries('crm-tickets'); toast.success(t('saved')) },
     onError: (e: unknown) => void toast.error(apiError(e, t('save_failed'))),
   })
-  const comment = useMutation(() => axios.post(`/api/crm/tickets/${id}/comments`, { body: text.trim(), internal: mode === 'note', send_to_customer: mode === 'reply' && sendWa && !!ticket?.contact_id }).then(r => r.data), {
-    onSuccess: (r: { sent: boolean }) => {
+  // Instagram, Messenger, Telegram and e-mail customers have no number: they are answered in the inbox.
+  const hasWhatsApp = canUseWhatsApp(ticket?.contact?.phone)
+  const toCustomer = mode === 'reply' && sendWa && hasWhatsApp
+  const comment = useMutation(() => axios.post(`/api/crm/tickets/${id}/comments`, { body: text.trim(), internal: mode === 'note', send_to_customer: toCustomer }).then(r => r.data), {
+    onSuccess: (r: { sent: boolean; send_error: string | null }) => {
       setText('')
       qc.invalidateQueries(key)
       if (mode === 'note') toast.success(t('note_saved'))
-      else if (sendWa && ticket?.contact_id) r.sent ? toast.success(t('reply_sent')) : toast.error(t('reply_not_sent'))
+      else if (toCustomer) r.sent ? toast.success(t('reply_sent')) : toast.error(r.send_error ? `${t('reply_not_sent')}. ${sendErrorText(r.send_error, lang)}` : t('reply_not_sent'))
       else toast.success(t('reply_saved'))
     },
     onError: (e: unknown) => void toast.error(apiError(e, t('save_failed'))),
@@ -151,9 +155,12 @@ export default function TicketDetailPage() {
                   <Textarea rows={3} maxLength={4000} value={text} onChange={e => setText(e.target.value)} placeholder={mode === 'note' ? t('note_ph') : t('reply_ph')}
                     className={cn(mode === 'note' && 'bg-warning-bg/40')} aria-label={mode === 'note' ? t('note') : t('reply')} />
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    {mode === 'reply' && ticket.contact_id
-                      ? <Switch size="sm" checked={sendWa} onChange={setSendWa} label={t('send_whatsapp')} />
-                      : <span />}
+                    {mode === 'reply' && hasWhatsApp ? <Switch size="sm" checked={sendWa} onChange={setSendWa} label={t('send_whatsapp')} />
+                      : mode === 'reply' && ticket.contact ? (
+                        <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">{t('no_whatsapp')}{' '}
+                          <Link href={`/dashboard/chat?contact=${ticket.contact.id}`} className="font-medium text-link hover:underline">{t('answer_in_inbox')}</Link>
+                        </p>
+                      ) : <span />}
                     <Button type="submit" size="sm" icon={mode === 'note' ? PencilSquareIcon : PaperAirplaneIcon} loading={comment.isLoading} disabled={!text.trim()}>
                       {mode === 'note' ? t('post_note') : t('post')}
                     </Button>
@@ -192,6 +199,7 @@ export default function TicketDetailPage() {
                           </div>
                         )}
                         {e.type === 'comment' && e.data?.sent === true && <p className="mt-1 text-xs text-success">{t('sent_wa')}</p>}
+                        {e.type === 'comment' && e.data?.sent === false && !!e.data.error && <p className="mt-1 text-xs text-danger">{t('not_sent_wa')}: {sendErrorText(e.data.error, lang)}</p>}
                         {e.type === 'customer_notified' && e.body && <p className="mt-1.5 rounded-card bg-surface-2 px-3 py-2 text-xs text-muted" dir="auto">{e.body}</p>}
                       </div>
                     </li>
@@ -230,7 +238,7 @@ export default function TicketDetailPage() {
                   <span>{tc('created')}</span>
                   <span className="text-body">{fmtDateTime(ticket.created_at)}</span>
                 </div>
-                {canEdit && ticket.contact_id && (
+                {canEdit && hasWhatsApp && (
                   <div className="border-t border-line-soft pt-3">
                     <Switch size="sm" checked={ticket.notify_customer} onChange={v => update.mutate({ notify_customer: v })} label={t('f_notify')} />
                   </div>
@@ -278,7 +286,8 @@ export default function TicketDetailPage() {
                       ? <Badge tone={survey.kind === 'csat' ? (survey.score >= 4 ? 'success' : survey.score <= 2 ? 'danger' : 'warning') : (survey.score >= 9 ? 'success' : survey.score <= 6 ? 'danger' : 'warning')} icon={StarIcon}>
                           {t('survey_score', { score: survey.kind === 'csat' ? `${survey.score}/5` : `${survey.score}/10` })}
                         </Badge>
-                      : <Badge size="sm">{t('survey_sent')}</Badge>}
+                      : survey.status === 'failed' ? <Badge size="sm" tone="danger">{t('survey_failed')}</Badge>
+                        : <Badge size="sm">{t('survey_sent')}</Badge>}
                   </div>
                 )}
               </div>

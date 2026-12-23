@@ -130,7 +130,8 @@ export function rankArticles<D extends KbDoc>(docs: D[], query: string, opts: { 
       if (!tf) continue
       matched++
       const n = df.get(q) || 0
-      const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5))
+      // Counted as if there were ten more articles: with one or three of them a word is not "common" because they all have it.
+      const idf = Math.log(1 + (N + 10 - n + 0.5) / (n + 0.5))
       score += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (d.len / avgLen))))
     }
     if (!matched) continue
@@ -156,18 +157,74 @@ export function snippetFor(body: string, qTerms: string[], size = 240): string {
   return `${start > 0 ? '… ' : ''}${piece}${start + size < text.length ? ' …' : ''}`
 }
 
+/** Characters of one article that the AI is given. */
+export const KB_MAX_CHARS = 1500
+
+/** The text cut where a reader would: paragraphs, then lines, then sentences. `sep` is what stood before the piece. */
+function pieces(text: string): { text: string; sep: string }[] {
+  const out: { text: string; sep: string }[] = []
+  text.split(/\n{2,}/).forEach((para, i) => para.split('\n').forEach((line, j) => {
+    const parts = line.length > 300 ? line.match(/[^.!?؟。]+(?:[.!?؟。]+(?=\s|$)|$|[.!?؟。])\s*/g) || [line] : [line]
+    parts.flatMap(p => (p.length > 600 ? p.match(/.{1,500}(?:\s|$)|.{1,500}/g) || [p] : [p])).forEach((p, k) => {
+      if (p.trim()) out.push({ text: p.trim(), sep: !out.length ? '' : k ? ' ' : j ? '\n' : i ? '\n\n' : '' })
+    })
+  }))
+  return out
+}
+
+/**
+ * What the AI reads of an article for this question: all of it when it is short,
+ * otherwise the parts around the words of the question (with the heading above
+ * and what follows a heading), up to `max` characters. " … " marks what is left out.
+ */
+export function relevantPart(body: string, query: string, max = KB_MAX_CHARS): string {
+  const text = readableText(body)
+  if (text.length <= max) return text
+  const terms = Array.from(new Set(tokenize(query))).slice(0, 24)
+  const all = pieces(text)
+  const found = all.map(p => { const words = tokenize(p.text); return terms.filter(q => words.some(w => termMatch(q, w))) })
+  const often = new Map(terms.map(q => [q, found.filter(f => f.includes(q)).length]))
+  const score = found.map(f => f.reduce((s, q) => s + Math.log(1 + all.length / often.get(q)!), 0))
+  const order = all.map((_, i) => i).filter(i => score[i] > 0).sort((a, b) => score[b] - score[a] || a - b)
+  if (!order.length) return `${text.slice(0, max)} …`
+  const picked = new Set<number>()
+  let left = max
+  const add = (i: number) => {
+    if (i < 0 || i >= all.length || picked.has(i)) return true
+    if (all[i].text.length + 3 > left) return false
+    picked.add(i); left -= all[i].text.length + 3
+    return true
+  }
+  const heading = (i: number) => i >= 0 && i < all.length && all[i].text.length <= 80 && !/[.!?؟]$/.test(all[i].text)
+  for (const i of order) {
+    if (!add(i)) continue
+    if (heading(i)) add(i + 1)
+    else if (heading(i - 1)) add(i - 1)
+  }
+  // What is left of the room goes to the text around the best place.
+  for (let up = order[0] - 1, down = order[0] + 1; up >= 0 || down < all.length;) {
+    const below = down < all.length && add(down), above = up >= 0 && add(up)
+    if (!below) down = all.length; else down++
+    if (!above) up = -1; else up--
+  }
+  let out = picked.has(0) ? '' : '… ', last = -1
+  for (const i of Array.from(picked).sort((a, b) => a - b)) {
+    out += last < 0 ? all[i].text : i === last + 1 ? all[i].sep + all[i].text : `\n…\n${all[i].text}`
+    last = i
+  }
+  return last < all.length - 1 ? `${out} …` : out
+}
+
 /**
  * Knowledge-base block for an AI system prompt. Each article is numbered so
- * the model can cite it as [KB1], [KB2]…; bodies are clipped to keep the
- * prompt small.
+ * the model can cite it as [KB1], [KB2]…; of long articles only the parts
+ * that match `query` are given, to keep the prompt small.
  */
-export function kbPromptContext(hits: KbHit[], opts: { maxCharsPerDoc?: number; publicUrl?: (d: KbDoc) => string | null } = {}): string {
+export function kbPromptContext(hits: KbHit[], opts: { query?: string; maxCharsPerDoc?: number; publicUrl?: (d: KbDoc) => string | null } = {}): string {
   if (!hits.length) return ''
-  const max = opts.maxCharsPerDoc ?? 1500
   const blocks = hits.map((h, i) => {
     const url = opts.publicUrl?.(h.doc)
-    const body = readableText(h.doc.body)
-    return `[KB${i + 1}] ${h.doc.title}${url ? ` (${url})` : ''}\n${body.length > max ? body.slice(0, max) + ' …' : body}`
+    return `[KB${i + 1}] ${h.doc.title}${url ? ` (${url})` : ''}\n${relevantPart(h.doc.body, opts.query || '', opts.maxCharsPerDoc)}`
   })
   return [
     'KNOWLEDGE BASE — answer from these articles when they cover the question. Cite the article you used as [KB1], [KB2]… at the end of the sentence (the customer sees the citation). If they do not cover the question, do not invent an answer: say a team member will follow up.',

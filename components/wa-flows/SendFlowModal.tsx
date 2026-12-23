@@ -34,7 +34,7 @@ export function SendFlowModal({ flow, onClose }: { flow: FlowItem | null; onClos
       footer={<div className="flex w-full justify-end gap-2"><Button variant="secondary" onClick={onClose}>{t('cancel')}</Button><Button icon={PaperAirplaneIcon} onClick={() => { setError(null); send.mutate() }} loading={send.isLoading} disabled={!valid}>{t('send_cta')}</Button></div>}>
       <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); if (valid) { setError(null); send.mutate() } }}>
         <Field label={t('send_contact')}>
-          <ContactPicker value={contact} onChange={c => { setContact(c); if (c) setPhone('') }} />
+          <ContactPicker area="lead_capture" value={contact} onChange={c => { setContact(c); if (c) setPhone('') }} />
         </Field>
         <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted" aria-hidden="true">
           <span className="h-px flex-1 bg-line" />{t('send_or')}<span className="h-px flex-1 bg-line" />

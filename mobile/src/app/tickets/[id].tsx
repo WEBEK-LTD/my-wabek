@@ -34,7 +34,9 @@ export default function TicketScreen() {
 
   const { people, categories, me } = d.data
   const nameOf = (uid: string | null) => (!uid ? t('unassigned') : uid === me ? t('you') : people.find(p => p.id === uid)?.name || '—')
-  const contact = x.contact ? x.contact.name || (x.contact.phone ? `+${x.contact.phone}` : '') : ''
+  // Instagram, Messenger, Telegram and e-mail customers carry a placeholder ("x-ig-…"): no number to send to.
+  const phone = /^\+?\d/.test(x.contact?.phone || '') ? x.contact!.phone!.replace(/^\+/, '') : ''
+  const contact = x.contact?.name || (phone ? `+${phone}` : '')
   const sla = slaState(x)
   const closed = isClosed(x.status)
 
@@ -51,7 +53,7 @@ export default function TicketScreen() {
     ...(x.category_id ? [{ label: t('tk_no_category'), run: () => void patch('category', { category_id: null }, t('tk_updated')) }] : []),
   ], t('cancel'))
 
-  const sendToCustomer = mode === 'reply' && !!x.contact_id
+  const sendToCustomer = mode === 'reply' && !!phone
   const send = () => run('send', async () => {
     const r = await api<{ sent: boolean; send_error: string | null }>(`/api/crm/tickets/${x.id}/comments`, { method: 'POST', body: { body: text.trim(), internal: mode === 'note', send_to_customer: sendToCustomer } })
     setText('')
@@ -152,8 +154,8 @@ export default function TicketScreen() {
               return (
                 <Pressable key={m} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setMode(m)}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 11, borderRadius: 10, backgroundColor: on ? (m === 'note' ? C.warningBg : C.chip) : 'transparent' }}>
-                  <Icon name={m === 'note' ? 'lock' : 'whatsapp'} size={13} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted} />
-                  <T w={on ? 'semibold' : 'medium'} size={12.5} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted}>{m === 'note' ? t('tk_mode_note') : x.contact_id ? t('tk_mode_reply') : t('tk_mode_comment')}</T>
+                  <Icon name={m === 'note' ? 'lock' : phone ? 'whatsapp' : 'note'} size={13} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted} />
+                  <T w={on ? 'semibold' : 'medium'} size={12.5} color={on ? (m === 'note' ? C.warning : C.chipInk) : C.muted}>{m === 'note' ? t('tk_mode_note') : phone ? t('tk_mode_reply') : t('tk_mode_comment')}</T>
                 </Pressable>
               )
             })}

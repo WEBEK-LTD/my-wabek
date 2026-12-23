@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addBusinessMinutes, breachKind, computeDueDates, parseBusinessHours, slaState, DEFAULT_BUSINESS_HOURS } from '@/lib/crm-support/sla'
+import { addBusinessMinutes, breachKind, computeDueDates, parseBusinessHours, slaState, reassessSla, DEFAULT_BUSINESS_HOURS } from '@/lib/crm-support/sla'
 
 const hours = parseBusinessHours({ timezone: 'UTC', days: DEFAULT_BUSINESS_HOURS.days })!
 
@@ -85,4 +85,18 @@ test('a first response that was escalated does not hide the missed resolution', 
   const t = { status: 'open', first_response_due_at: '2026-12-14T10:00:00Z', resolution_due_at: '2026-12-14T17:00:00Z', escalation_level: 1 }
   assert.equal(breachKind(t, new Date('2026-12-14T16:00:00Z')), null)
   assert.equal(breachKind(t, new Date('2026-12-14T17:01:00Z')), 'resolution')
+})
+
+test('new due times decide anew whether a ticket is late; only a sweep escalates further', () => {
+  const now = new Date('2026-12-14T12:00:00Z')
+  const late = '2026-12-14T10:00:00Z', later = '2026-12-16T10:00:00Z'
+  const t = { status: 'open', first_response_at: '2026-12-14T09:00:00Z', first_response_due_at: late, resolution_due_at: later, escalation_level: 2 }
+  assert.deepEqual(reassessSla(t, now), { sla_breached: false, escalation_level: 0 })
+  assert.deepEqual(reassessSla({ ...t, first_response_at: null }, now), { sla_breached: true, escalation_level: 1 })
+  assert.deepEqual(reassessSla({ ...t, first_response_at: '2026-12-14T11:00:00Z' }, now), { sla_breached: true, escalation_level: 1 }) // the answer was late
+  assert.deepEqual(reassessSla({ ...t, resolution_due_at: late, escalation_level: 0 }, now), { sla_breached: false, escalation_level: 0 }) // the sweep tells the manager
+})
+test('business hours without a zone use the account’s', () => {
+  assert.equal(parseBusinessHours({ days: DEFAULT_BUSINESS_HOURS.days }, 'Asia/Riyadh')!.timezone, 'Asia/Riyadh')
+  assert.equal(parseBusinessHours({ timezone: 'UTC', days: DEFAULT_BUSINESS_HOURS.days }, 'Asia/Riyadh')!.timezone, 'UTC')
 })

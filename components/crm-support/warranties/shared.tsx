@@ -1,6 +1,5 @@
 // Warranties & maintenance — shared types, badges and form modals (#80).
 import { useEffect, useState } from 'react'
-import { useQuery } from 'react-query'
 import axios from 'axios'
 import { MagnifyingGlassIcon, ShieldCheckIcon, UserIcon, WrenchScrewdriverIcon, QrCodeIcon } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, Checkbox, Field, Input, Modal, Select, Switch, Textarea, Tabs, cn } from '@/components/ui'
@@ -10,6 +9,7 @@ import commonA from '@/locales/dashboard/common-a'
 import { addDays, daysBetween, expiryFromMonths, type MaintenanceState, type WarrantyState } from '@/lib/crm-support/warranty-dates'
 import type { Tone } from '@/components/ui/utils'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { useCustomerSearch } from '../useCustomerSearch'
 
 export interface ContactRef { id: string; name: string | null; phone: string }
 export interface Warranty {
@@ -99,11 +99,7 @@ export function useCoverageText() {
 export function ContactPicker({ value, onChange }: { value: ContactRef | null; onChange: (c: ContactRef | null) => void }) {
   const { t } = useT(messages)
   const [q, setQ] = useState('')
-  const [debounced, setDebounced] = useState('')
-  useEffect(() => { const h = setTimeout(() => setDebounced(q.trim()), 250); return () => clearTimeout(h) }, [q])
-  const { data, isFetching } = useQuery(['crm-contact-search', debounced],
-    () => axios.get('/api/contacts', { params: { search: debounced, limit: 8 } }).then(r => r.data as { contacts: ContactRef[] }),
-    { enabled: !value && debounced.length >= 1, keepPreviousData: true, retry: false })
+  const { active, hits, isFetching, problem } = useCustomerSearch(value ? '' : q, 1)
 
   if (value) {
     return (
@@ -117,15 +113,16 @@ export function ContactPicker({ value, onChange }: { value: ContactRef | null; o
       </div>
     )
   }
-  const list = data?.contacts || []
   return (
     <div className="flex flex-col gap-1.5">
       <Input icon={MagnifyingGlassIcon} value={q} placeholder={t('f_contact_ph')} onChange={e => setQ(e.target.value)} autoFocus aria-label={t('f_contact')} />
-      {debounced && (
+      {active && (
         <ul className="max-h-52 overflow-y-auto rounded-btn border border-line bg-surface" role="listbox" aria-label={t('f_contact')}>
-          {list.length === 0 && !isFetching ? (
+          {problem ? (
+            <li className="px-3 py-3 text-sm text-danger" role="alert">{problem}</li>
+          ) : hits.length === 0 && !isFetching ? (
             <li className="px-3 py-3 text-sm text-muted">{t('f_contact_none')}</li>
-          ) : list.map(c => (
+          ) : hits.map(c => (
             <li key={c.id}>
               <button type="button" role="option" aria-selected={false} onClick={() => onChange({ id: c.id, name: c.name, phone: c.phone })}
                 className="flex w-full items-center gap-3 px-3 py-2 text-start transition hover:bg-surface-2">

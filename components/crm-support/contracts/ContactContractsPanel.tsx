@@ -15,19 +15,19 @@ import TemplateEditorModal from './TemplateEditorModal'
 import { ContractStatusBadge, lastActivity, type ContractSummary, type ContractTemplate, type SendResult } from './shared'
 
 export default function ContactContractsPanel({ contactId, contactName, contactPhone, canEdit }: ContactPanelProps) {
-  const { t, fmtRelative } = useT(messages)
+  const { t, fmtRelative, fmtNumber } = useT(messages)
   const qc = useQueryClient()
   const [openId, setOpenId] = useState<string | null>(null)
   const [composer, setComposer] = useState(false)
   const [newTemplate, setNewTemplate] = useState(false)
   const [sent, setSent] = useState<SendResult | null>(null)
-  const list = useQuery(['contracts', 'contact', contactId], () => axios.get('/api/crm/contracts', { params: { contact_id: contactId, limit: 20 } }).then(r => r.data.contracts as ContractSummary[]), { retry: false })
+  const list = useQuery(['contracts', 'contact', contactId], () => axios.get('/api/crm/contracts', { params: { contact_id: contactId, limit: 20 } }).then(r => r.data as { contracts: ContractSummary[]; total: number }), { retry: false })
   const templates = useQuery('contract-templates', () => axios.get('/api/crm/contracts/templates').then(r => r.data.templates as ContractTemplate[]), { retry: false, enabled: canEdit })
   const refresh = () => qc.invalidateQueries('contracts')
 
   if (list.error) return <CrmErrorState error={list.error} onRetry={() => list.refetch()} size="sm" />
   if (list.isLoading) return <div className="px-5 py-5 sm:px-6"><Skeleton lines={3} /></div>
-  const rows = list.data || []
+  const rows = list.data?.contracts || [], total = list.data?.total || 0
 
   return (
     <div className="pb-2">
@@ -55,6 +55,9 @@ export default function ContactContractsPanel({ contactId, contactName, contactP
               </li>
             ))}
           </ul>
+          {total > rows.length && (
+            <div className="border-t border-line-soft px-5 py-3 sm:px-6"><Button size="sm" variant="secondary" href={`/dashboard/contracts?contact=${contactId}`}>{t('view_all', { n: fmtNumber(total) })}</Button></div>
+          )}
         </>
       )}
       {canEdit && (

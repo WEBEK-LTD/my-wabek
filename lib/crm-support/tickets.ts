@@ -5,7 +5,7 @@ import { supabaseAdmin } from '../supabase'
 import { getUserPlanOrThrow } from '../middleware'
 import { createNotification } from '../notifications'
 import {
-  DEFAULT_SLA, TICKET_PRIORITIES, breachKind, computeDueDates, isPriority, isStatus,
+  DEFAULT_SLA, DONE_STATUSES, TICKET_PRIORITIES, breachKind, computeDueDates, isPriority, isStatus, reassessSla,
   type SlaTarget, type TicketPriority, type TicketStatus,
 } from './sla'
 import { businessName, getHelpdeskSettings, isAccountPerson, planAllows, type HelpdeskSettings } from './server'
@@ -13,6 +13,7 @@ import { sendCrmText } from './messaging'
 import { customerLang, customerText } from './customer-text'
 import { maybeSendSurvey } from './surveys'
 import { FULL_ACCESS, hiddenLink, type RecordAccess } from '../governance/scope'
+import { canUseWhatsApp } from '../channels/phone-display'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -75,16 +76,20 @@ async function accountLang(db: DB, ownerId: string) {
   return customerLang((data as { language?: string } | null)?.language)
 }
 
-/** WhatsApp status update to the ticket's contact (when enabled on the ticket and the account). */
-async function notifyCustomerStatus(db: DB, t: TicketRow, settings: HelpdeskSettings, actorId: string | null) {
-  if (!t.notify_customer || !settings.notify_customer || !t.contact_id) return
+/**
+ * WhatsApp status update to the ticket's contact (when enabled on the ticket and
+ * the account). Returns whether it was sent; null = the customer was to get none.
+ */
+async function notifyCustomerStatus(db: DB, t: TicketRow, settings: HelpdeskSettings, actorId: string | null): Promise<boolean | null> {
+  if (!t.notify_customer || !settings.notify_customer || !t.contact_id) return null
   const { data: contact } = await db.from('contacts').select('name, phone').eq('id', t.contact_id).maybeSingle()
-  if (!contact?.phone) return
+  if (!canUseWhatsApp(contact?.phone)) return null // an Instagram, Telegram … customer
   const lang = await accountLang(db, t.user_id)
   const text = customerText(lang, `status_${t.status}`, { number: t.number, subject: t.subject }, settings.status_messages?.[t.status])
-  const r = await sendCrmText({ ownerId: t.user_id, to: contact.phone, text, instanceId: t.instance_id, contactId: t.contact_id, sentBy: actorId || undefined,
-    messageKind: { kind: 'helpdesk_ticket', params: [contact.name || '', `#${t.number}`, customerText(lang, `state_${t.status}`), await businessName(t.user_id)] } })
+  const r = await sendCrmText({ ownerId: t.user_id, to: contact!.phone, text, instanceId: t.instance_id, contactId: t.contact_id, sentBy: actorId || undefined,
+    messageKind: { kind: 'helpdesk_ticket', params: [contact!.name || '', `#${t.number}`, customerText(lang, `state_${t.status}`), await businessName(t.user_id)] } })
   await addEvent(db, { ticket_id: t.id, user_id: t.user_id, actor_id: null, type: 'customer_notified', body: r.ok ? text : null, data: { status: t.status, ok: r.ok, error: r.error || null } })
+  return r.ok
 }
 
 function notifyAssignee(t: Pick<TicketRow, 'id' | 'number' | 'subject' | 'assignee_id'>, actorId: string | null) {
@@ -218,45 +223,63 @@ export async function updateTicket(ownerId: string, actorId: string | null, id: 
     events.push({ type: 'assignee', data: { from: before.assignee_id, to: input.assignee_id } })
   }
   const settings = await getHelpdeskSettings(ownerId)
-  if (input.priority && input.priority !== before.priority) {
-    patch.priority = input.priority
-    // New targets, counted from when the ticket was opened.
-    const targets = await loadSlaTargets(ownerId, db)
-    const due = computeDueDates(new Date(before.created_at), targets[input.priority], settings.business_hours)
-    patch.first_response_due_at = before.first_response_at ? before.first_response_due_at : due.first_response_due_at
-    patch.resolution_due_at = due.resolution_due_at
-    events.push({ type: 'priority', data: { from: before.priority, to: input.priority } })
-  }
   const statusChanged = !!input.status && input.status !== before.status
+  const reopened = statusChanged && DONE_STATUSES.includes(before.status) && !DONE_STATUSES.includes(input.status!)
+  const newPriority = input.priority && input.priority !== before.priority ? input.priority : null
+  if (newPriority) {
+    patch.priority = newPriority
+    events.push({ type: 'priority', data: { from: before.priority, to: newPriority } })
+  }
+  if (newPriority || reopened) {
+    // New targets, counted from when the ticket was opened, or opened again. An answer that was given stays as it was.
+    const targets = await loadSlaTargets(ownerId, db)
+    const due = computeDueDates(reopened ? now : new Date(before.created_at), targets[newPriority || before.priority], settings.business_hours)
+    const clock = {
+      first_response_due_at: before.first_response_at ? before.first_response_due_at : due.first_response_due_at,
+      resolution_due_at: due.resolution_due_at,
+    }
+    const late = reassessSla({ ...before, ...clock }, now)
+    Object.assign(patch, clock, late)
+    if (!late.escalation_level) patch.escalated_at = null
+  }
   if (statusChanged) {
     const s = input.status!
     patch.status = s
     if (s === 'resolved') patch.resolved_at = now.toISOString()
     if (s === 'closed') { patch.closed_at = now.toISOString(); if (!before.resolved_at) patch.resolved_at = now.toISOString() }
     if (s === 'open' || s === 'pending' || s === 'on_hold') { patch.resolved_at = null; patch.closed_at = null }
-    // An agent moving the ticket on counts as the first response.
-    if (!before.first_response_at && (actorId || input.via_api) && s !== 'open') patch.first_response_at = now.toISOString()
     events.push({ type: 'status', data: { from: before.status, to: s } })
   }
 
   const { data, error } = await db.from('helpdesk_tickets').update(patch).eq('id', id).eq('user_id', ownerId).select('*').single()
   if (error || !data) return { ok: false, status: 500, error: 'Could not update the ticket', dbError: error || undefined }
   const t = data as TicketRow
+  const status = t.status
   for (const e of events) await addEvent(db, { ticket_id: id, user_id: ownerId, actor_id: actorId, type: e.type, data: e.data })
   if (input.assignee_id !== undefined && input.assignee_id !== before.assignee_id) await notifyAssignee(t, actorId)
   if (statusChanged) {
-    await notifyCustomerStatus(db, t, settings, actorId)
-    if (t.status === 'resolved' || (t.status === 'closed' && before.status !== 'resolved')) {
+    const told = await notifyCustomerStatus(db, t, settings, actorId)
+    // An agent moving the ticket on counts as the first response, unless the customer was to hear of it and did not.
+    if (!t.first_response_at && (actorId || input.via_api) && status !== 'open' && told !== false) await firstResponse(db, t)
+    if (status === 'resolved' || (status === 'closed' && before.status !== 'resolved')) {
       await maybeSendSurvey({ ownerId, trigger: 'ticket', ticketId: t.id, contactId: t.contact_id, conversationId: t.conversation_id, instanceId: t.instance_id, agentId: t.assignee_id || actorId })
     }
   }
   return { ok: true, ticket: t }
 }
 
+/** The customer has the first answer: the clock stops. */
+async function firstResponse(db: DB, t: TicketRow) {
+  const at = new Date().toISOString()
+  const { error } = await db.from('helpdesk_tickets').update({ first_response_at: at }).eq('id', t.id).is('first_response_at', null)
+  if (error) console.error('[tickets] first response not saved:', error.message)
+  else t.first_response_at = at
+}
+
 /**
  * Comment on a ticket. `internal` = note visible to the team only; otherwise
  * it is a reply, optionally sent to the customer on WhatsApp, and counts as
- * the first response. With `viaApi` the message is not signed with the person
+ * the first response, unless it was to be sent and was not. With `viaApi` the message is not signed with the person
  * who created the API key: they did not write it.
  */
 export async function commentTicket(ownerId: string, actorId: string | null, id: string, body: string, opts: { internal?: boolean; sendToCustomer?: boolean; viaApi?: boolean } = {}):
@@ -266,20 +289,21 @@ export async function commentTicket(ownerId: string, actorId: string | null, id:
   if (!cur) return { ok: false, status: 404, error: 'Ticket not found' }
   const t = cur as TicketRow
   let sent = false, sendError: string | undefined, sendCode: string | undefined
-  if (!opts.internal && opts.sendToCustomer && t.contact_id) {
+  const toSend = !opts.internal && !!opts.sendToCustomer && !!t.contact_id
+  if (toSend) {
     const { data: contact } = await db.from('contacts').select('phone').eq('id', t.contact_id).maybeSingle()
-    if (contact?.phone) {
-      const r = await sendCrmText({ ownerId, to: contact.phone, text: body, instanceId: t.instance_id, contactId: t.contact_id, sentBy: opts.viaApi ? undefined : actorId || undefined, typed: true })
+    if (!canUseWhatsApp(contact?.phone)) sendError = sendCode = 'no_whatsapp_number'
+    else {
+      const r = await sendCrmText({ ownerId, to: contact!.phone, text: body, instanceId: t.instance_id, contactId: t.contact_id, sentBy: opts.viaApi ? undefined : actorId || undefined, typed: true })
       sent = r.ok
       sendError = r.ok ? undefined : r.error
       sendCode = r.ok ? undefined : r.code
     }
   }
   await addEvent(db, { ticket_id: id, user_id: ownerId, actor_id: actorId, type: opts.internal ? 'note' : 'comment', body, data: opts.internal ? null : { sent, error: sendError || null } })
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
+  await db.from('helpdesk_tickets').update({ updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', ownerId)
   // A reply by API is the team's answer too: the account's default key belongs to no person.
-  if (!opts.internal && !t.first_response_at && (actorId || opts.viaApi)) patch.first_response_at = new Date().toISOString()
-  await db.from('helpdesk_tickets').update(patch).eq('id', id).eq('user_id', ownerId)
+  if (!opts.internal && !t.first_response_at && (actorId || opts.viaApi) && (!toSend || sent)) await firstResponse(db, t)
   return { ok: true, sent, error: sendError, code: sendCode }
 }
 

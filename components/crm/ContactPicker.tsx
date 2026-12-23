@@ -8,12 +8,16 @@ import messages from '@/locales/dashboard/deals/deals'
 import type { CrmContactRef } from '@/lib/crm/types'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 
-/** Searchable contact combobox (GET /api/crm/contacts). `value` null = no contact. */
-export function ContactPicker({ value, onChange, disabled, id }: {
+/**
+ * Searchable contact combobox. `value` null = no contact. `area`: the section it
+ * stands in, for people who may edit there but do not have the CRM section.
+ */
+export function ContactPicker({ value, onChange, disabled, id, area }: {
   value: CrmContactRef | null
   onChange: (c: CrmContactRef | null) => void
   disabled?: boolean
   id?: string
+  area?: 'support' | 'lead_capture'
 }) {
   const { t } = useT(messages)
   const [open, setOpen] = useState(false)
@@ -32,12 +36,13 @@ export function ContactPicker({ value, onChange, disabled, id }: {
     return () => document.removeEventListener('mousedown', close)
   }, [open])
 
-  const { data, isFetching } = useQuery<{ contacts: CrmContactRef[] }>(
-    ['crm', 'contact-search', debounced],
-    () => axios.get('/api/crm/contacts', { params: { search: debounced, limit: 8 } }).then(r => r.data),
+  const { data, isFetching, error } = useQuery<{ contacts: CrmContactRef[] }>(
+    ['crm', 'contact-search', area || '', debounced],
+    () => (area ? axios.get('/api/crm/contact-search', { params: { area, q: debounced } }) : axios.get('/api/crm/contacts', { params: { search: debounced, limit: 8 } })).then(r => r.data),
     { enabled: open, keepPreviousData: true, staleTime: 30_000, retry: false },
   )
-  const results = data?.contacts || []
+  const results = error ? [] : data?.contacts || []
+  const refused = (error as { response?: { data?: { code?: string } } } | null)?.response?.data?.code === 'member_forbidden'
 
   if (value && !open) {
     return (
@@ -85,7 +90,8 @@ export function ContactPicker({ value, onChange, disabled, id }: {
       {isFetching && open && <Spinner className="absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2" />}
       {open && (
         <Floating open anchor={wrap} matchWidth gap={6} ref={listRef} as="ul" id={listId} role="listbox" className="max-h-64 overflow-y-auto rounded-card border border-line bg-surface p-1.5 shadow-dropdown">
-          {results.length === 0 && !isFetching && <li className="px-3 py-4 text-center text-sm text-muted">{t('contact_search_empty')}</li>}
+          {!!error && !isFetching && <li className="px-3 py-4 text-center text-sm text-danger" role="alert">{t(refused ? 'contact_search_no_access' : 'contact_search_failed')}</li>}
+          {results.length === 0 && !isFetching && !error && <li className="px-3 py-4 text-center text-sm text-muted">{t('contact_search_empty')}</li>}
           {results.map((c, i) => (
             <li key={c.id} id={`${listId}-${i}`} role="option" aria-selected={i === active}
               onMouseDown={e => { e.preventDefault(); pick(c) }}

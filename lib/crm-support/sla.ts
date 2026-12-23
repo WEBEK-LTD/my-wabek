@@ -57,8 +57,8 @@ export function openSpan(d: DayHours): [number, number] | null {
   return [start, end > start ? end : end + 1440]
 }
 
-/** Sanitise stored / posted business hours. Returns null when unusable. */
-export function parseBusinessHours(raw: unknown): BusinessHours | null {
+/** Sanitise stored / posted business hours. Returns null when unusable. `fallbackTz`: the account's own zone, for hours without one. */
+export function parseBusinessHours(raw: unknown, fallbackTz = 'UTC'): BusinessHours | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as { timezone?: unknown; days?: unknown }
   if (!Array.isArray(r.days) || r.days.length !== 7) return null
@@ -69,7 +69,7 @@ export function parseBusinessHours(raw: unknown): BusinessHours | null {
     const end = typeof x.end === 'string' && HHMM.test(x.end) ? x.end : '17:00'
     days.push({ open: x.open === true, start, end: end === '24:00' ? '00:00' : end }) // a time input cannot show 24:00
   }
-  return { timezone: validTimeZone(r.timezone) ? r.timezone : 'UTC', days }
+  return { timezone: validTimeZone(r.timezone) ? r.timezone : fallbackTz, days }
 }
 
 /** Sanitise a minutes value: positive integer up to 90 days, or null (no target). */
@@ -128,6 +128,18 @@ export interface SlaTicket {
   resolved_at?: string | null
   /** 1 = the first response was escalated, 2 = the resolution. */
   escalation_level?: number | null
+}
+
+/**
+ * Whether a ticket is late, and how far it was escalated, once its due times
+ * changed. The level only goes down here: a target that is already missed is
+ * escalated by the next sweep, so its manager is told.
+ */
+export function reassessSla(t: SlaTicket, now: Date = new Date()): { sla_breached: boolean; escalation_level: number } {
+  const past = (due: string | null | undefined, at: number) => !!due && Date.parse(due) <= at
+  const lateFirst = past(t.first_response_due_at, t.first_response_at ? Date.parse(t.first_response_at) - 1 : now.getTime())
+  const level = Math.min(t.escalation_level || 0, past(t.resolution_due_at, now.getTime()) ? 2 : lateFirst ? 1 : 0)
+  return { sla_breached: level > 0, escalation_level: level }
 }
 
 export type SlaState = 'none' | 'ok' | 'at_risk' | 'breached' | 'met'

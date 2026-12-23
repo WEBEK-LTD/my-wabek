@@ -1,13 +1,16 @@
-// GET /api/crm/csat?days=30 — survey results (overall, per agent, per day, latest answers) + settings
+// GET /api/crm/csat?days=30 — survey results (overall, per agent, over time, latest answers) + settings.
+//     CSAT (1–5) and NPS (0–10) are separate figures: `kinds.csat`, `kinds.nps`; the
+//     fields next to `days` are those of the survey type the account uses now.
 // PUT /api/crm/csat — survey settings { survey_enabled, survey_kind, survey_trigger, survey_question, survey_thanks }
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { accountPeople, dbFail, getHelpdeskSettings, requireCrm, saveHelpdeskSettings, str } from '@/lib/crm-support/server'
 import { surveyStats, type SurveyKind } from '@/lib/crm-support/survey'
-import { dayKeyInTz } from '@/lib/tz-dates'
+import { accountTz, selectAll } from '@/lib/reports/server'
+import { addDays, autoGranularity, bucketOf, bucketsFor, localDay, startOfDayUtc } from '@/lib/reports/core/dates'
 import { applyAccess, branchContact, recordAccess } from '@/lib/governance/scope'
 
-interface Row { id: string; kind: SurveyKind; trigger: string; status: string; score: number | null; comment: string | null; agent_id: string | null; channel: string; sent_at: string; answered_at: string | null; contact: { id: string; name: string | null; phone: string } | null; ticket: { id: string; number: number } | null }
+interface Row { id: string; kind: SurveyKind; status: string; score: number | null; agent_id: string | null; answered_at: string | null }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const caller = await requireCrm(req, res, 'allow_csat')
@@ -17,45 +20,50 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     const days = [7, 30, 90, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 30
-    const since = new Date(Date.now() - days * 86400_000)
     const access = await recordAccess(caller.user)
-    const [{ data, error }, settings, people, { data: u }] = await Promise.all([
-      applyAccess(db.from('helpdesk_surveys')
-        .select(branchContact('id, kind, trigger, status, score, comment, agent_id, channel, sent_at, answered_at, contact:contacts(id, name, phone), ticket:helpdesk_tickets(id, number)', access))
-        .eq('user_id', ownerId).gte('sent_at', since.toISOString()), access, 'survey', 'contact').order('sent_at', { ascending: false }).limit(5000),
-      getHelpdeskSettings(ownerId),
-      accountPeople(ownerId),
-      db.from('users').select('timezone').eq('id', ownerId).maybeSingle(),
-    ])
-    if (error) return dbFail(res, 'csat.list', error)
-    const rows = (data || []) as unknown as Row[]
-    const tz = (u as { timezone?: string } | null)?.timezone || 'UTC'
-    const overall = surveyStats(rows)
-    const sent = rows.filter(r => r.status !== 'failed').length
-    const answered = rows.filter(r => r.status === 'answered').length
+    const tz = await accountTz(db, ownerId)
+    const today = localDay(new Date(), tz)
+    const range = { from: addDays(today, 1 - days), to: today }
+    const [settings, people] = await Promise.all([getHelpdeskSettings(ownerId), accountPeople(ownerId)])
+    let rows: Row[], latest: unknown[]
+    try {
+      const surveys = (cols: string, customer?: string) => applyAccess(db.from('helpdesk_surveys').select(branchContact(cols, access))
+        .eq('user_id', ownerId).gte('sent_at', startOfDayUtc(range.from, tz)), access, 'survey', customer)
+      const [all, last] = await Promise.all([
+        selectAll<Row>(surveys('id, kind, status, score, agent_id, answered_at').order('sent_at', { ascending: false }).order('id')),
+        surveys('id, kind, trigger, status, score, comment, agent_id, channel, sent_at, answered_at, contact:contacts(id, name, phone), ticket:helpdesk_tickets(id, number)', 'contact')
+          .eq('status', 'answered').order('answered_at', { ascending: false }).limit(30),
+      ])
+      if (last.error) throw last.error
+      rows = all; latest = last.data || []
+    } catch (e) { return dbFail(res, 'csat.list', e as { message?: string }) }
 
-    const byAgent = new Map<string, Row[]>()
-    for (const r of rows) { const k = r.agent_id || 'none'; byAgent.set(k, [...(byAgent.get(k) || []), r]) }
-    const agents = Array.from(byAgent.entries()).map(([id, list]) => ({
-      agent_id: id === 'none' ? null : id,
-      sent: list.filter(r => r.status !== 'failed').length,
-      ...surveyStats(list),
-    })).sort((a, b) => b.responses - a.responses)
-
-    const byDay = new Map<string, Row[]>()
-    for (const r of rows) if (r.status === 'answered' && r.answered_at) { const k = dayKeyInTz(r.answered_at, tz); byDay.set(k, [...(byDay.get(k) || []), r]) }
-    const trend = Array.from({ length: Math.min(days, 90) }, (_, i) => {
-      const key = dayKeyInTz(new Date(Date.now() - (Math.min(days, 90) - 1 - i) * 86400_000), tz)
-      const list = byDay.get(key) || []
-      return { day: key, ...surveyStats(list) }
-    })
-    const distribution: Record<string, number> = {}
-    for (const r of rows) if (typeof r.score === 'number') distribution[`${r.kind}:${r.score}`] = (distribution[`${r.kind}:${r.score}`] || 0) + 1
+    const step = autoGranularity(range)
+    const figures = (kind: SurveyKind) => {
+      const own = rows.filter(r => r.kind === kind)
+      const sent = own.filter(r => r.status !== 'failed').length
+      const answered = own.filter(r => r.status === 'answered').length
+      const group = (keyOf: (r: Row) => string | null) => {
+        const m = new Map<string, Row[]>()
+        for (const r of own) { const k = keyOf(r); if (k) (m.get(k) || m.set(k, []).get(k)!).push(r) }
+        return m
+      }
+      const agents = Array.from(group(r => r.agent_id || 'none').entries()).map(([id, list]) => ({
+        agent_id: id === 'none' ? null : id,
+        sent: list.filter(r => r.status !== 'failed').length,
+        ...surveyStats(list, kind),
+      })).sort((a, b) => b.responses - a.responses)
+      const buckets = group(r => (r.status === 'answered' && r.answered_at ? bucketOf(localDay(r.answered_at, tz), step) : null))
+      const trend = bucketsFor(range, step).map(day => ({ day, ...surveyStats(buckets.get(day) || [], kind) }))
+      const distribution: Record<string, number> = {}
+      for (const r of own) if (typeof r.score === 'number') distribution[`${kind}:${r.score}`] = (distribution[`${kind}:${r.score}`] || 0) + 1
+      return { overall: { ...surveyStats(own, kind), sent, answered, response_rate: sent ? Math.round((answered / sent) * 1000) / 10 : null }, agents, trend, distribution }
+    }
+    const kinds = { csat: figures('csat'), nps: figures('nps') }
 
     return res.status(200).json({
-      days, overall: { ...overall, sent, answered, response_rate: sent ? Math.round((answered / sent) * 1000) / 10 : null },
-      agents, trend, distribution,
-      latest: rows.filter(r => r.status === 'answered').slice(0, 30),
+      days, step, ...kinds[settings.survey_kind], kinds,
+      latest,
       people,
       settings: {
         survey_enabled: settings.survey_enabled, survey_kind: settings.survey_kind, survey_trigger: settings.survey_trigger,

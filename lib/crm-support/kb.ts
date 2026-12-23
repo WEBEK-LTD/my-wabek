@@ -5,7 +5,7 @@ import { getUserPlan } from '../middleware'
 import { isMissingDbObject } from '../db-compat'
 import { DEFAULT_SETTINGS, appBaseUrl, getHelpdeskSettings, planAllows, type HelpdeskSettings } from './server'
 import { kbPromptContext, rankArticles, renderCitations, type KbDoc, type KbHit } from './kb-search'
-import { KB_CONTEXT_MIN_SCORE, directAnswerText, strongHit } from './kb-answer'
+import { contextHits, directAnswerText, strongHit } from './kb-answer'
 
 export interface KbArticleDoc extends KbDoc {
   slug: string
@@ -87,9 +87,9 @@ export interface KbRetrieval {
 export async function kbForMessage(ownerId: string, message: string, opts: { limit?: number } = {}): Promise<KbRetrieval | null> {
   const acc = await loadKbAccount(ownerId)
   if (!acc.enabled || !acc.docs.length || !message?.trim()) return null
-  const hits = rankArticles(acc.docs, message, { limit: opts.limit ?? 3, minScore: KB_CONTEXT_MIN_SCORE })
+  const hits = contextHits(acc.docs, message, opts.limit)
   const urlOf = (d: KbArticleDoc) => publicArticleUrl(acc.settings, d)
-  return { hits, context: kbPromptContext(hits, { publicUrl: d => urlOf(d as KbArticleDoc) }), urlOf }
+  return { hits, context: kbPromptContext(hits, { query: message, publicUrl: d => urlOf(d as KbArticleDoc) }), urlOf }
 }
 
 /** Final WhatsApp text of an AI reply: [KBn] markers become titles/links; cited articles counted (not in a test). */

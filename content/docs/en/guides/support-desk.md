@@ -61,7 +61,9 @@ Priorities are **Low**, **Normal** (default), **High** and **Urgent**. Tickets s
 - From a conversation: **Create ticket** in the customer panel of the inbox. The contact and WhatsApp number are filled in.
 - Through the [Tickets API](/docs/api/tickets), from customers in the [customer portal](/docs/guides/customer-portal), and automatically for low-rated reviews when [Google reviews](/docs/guides/google-reviews) auto-tickets are on.
 
-In a ticket, **Reply** adds a public reply (tick **Also send to the customer on WhatsApp** to send it), and **Internal note** is seen by your team only. Choosing an assignee (the owner or an active team member) sends them a notification. The **Activity** timeline records every change.
+In a ticket, **Reply** adds a public reply (tick **Also send to the customer on WhatsApp** to send it), and **Internal note** is seen by your team only. Customers who only write on Instagram, Messenger, Telegram or email have no WhatsApp number: a reply in the ticket is saved there only, and **Answer in the inbox** opens their conversation. Choosing an assignee (the owner or an active team member) sends them a notification. The **Activity** timeline records every change, and shows the reason when a reply was not sent.
+
+In the list, search by subject or ticket number. The **Board** shows each open status as a column with its total; **Load more** brings older tickets. On a customer's page, **View all** opens the list with that customer's tickets only.
 
 ### SLA targets and escalation
 
@@ -81,7 +83,7 @@ Open **CRM → Tickets → SLA & settings**:
 4. **Customer updates** — send a WhatsApp message when a ticket changes status. Each status has a built-in text you can replace; use `{{number}}` and `{{subject}}`. Only tickets with **Send status updates to the customer on WhatsApp** ticked get them.
 5. **Categories** — for example Billing, Delivery, Technical.
 
-A public reply, or an agent moving the ticket out of **Open**, counts as the first response. Changing the priority recalculates the due times from when the ticket was opened. Every 5 minutes WABEK checks for missed targets: the ticket is marked breached, reassigned to the escalation manager (if one is set), and the owner, the manager and the previous assignee are notified.
+A public reply, or an agent moving the ticket out of **Open**, counts as the first response. A reply that was meant for WhatsApp but was not sent does not count. Changing the priority recalculates the due times from when the ticket was opened, and removes the breached mark if the new times are not over. Reopening a ticket starts a new resolution time. Every 5 minutes WABEK checks for missed targets: the ticket is marked breached, reassigned to the escalation manager (if one is set), and the owner, the manager and the previous assignee are notified.
 
 ## Satisfaction surveys (CSAT / NPS)
 
@@ -92,16 +94,16 @@ In **CRM → Satisfaction (CSAT)**, under **Survey settings**:
 3. Choose **Send after**: **A ticket is resolved**, **A conversation is closed**, or **Both**.
 4. Optionally replace the **Question** and **Thank-you message**.
 
-Cloud API numbers get an interactive list (one tap). WhatsApp Web numbers get a numbered message and the customer replies with the number (a comment after the number is saved). A customer gets at most one survey a day, and unanswered surveys expire after 3 days. Survey answers never trigger the chatbot or AI. Closed WhatsApp conversations only: other channels get no survey.
+Cloud API numbers get an interactive list (one tap). WhatsApp Web numbers get a numbered message and the customer replies with the number (a comment after the number is saved). In an NPS survey the list has room for 10 to 1, so the question also says to reply with 0. A message that only happens to start with a number, such as “2 large pizzas”, is not taken as an answer. A customer gets at most one survey a day, and unanswered surveys expire after 3 days. Survey answers never trigger the chatbot or AI. Closed WhatsApp conversations only: other channels get no survey.
 
-The page shows **CSAT** (share of 4 and 5 ratings), **NPS** (promoters minus detractors), average rating, response rate, a daily trend, results **By agent** and the latest feedback. This page is also available in the WABEK mobile app.
+The page shows **CSAT** (share of 4 and 5 ratings), **NPS** (promoters minus detractors), average rating, response rate, a trend (by day, week or month, depending on the period), results **By agent** and the latest feedback. CSAT and NPS answers are never mixed: if you changed the survey type, you can switch between the two results. This page is also available in the WABEK mobile app.
 
 ## Knowledge base
 
 1. In **CRM → Knowledge base → Categories**, add topics (for example Shipping).
 2. **New article**: title, the answer (bold, lists, links), language, category and **Keywords** (other words customers use).
 3. Turn on **Published** (drafts are never shown or used), **Show on the help page** (off = internal) and **Use for automatic answers**.
-4. Use **Test a question** to see which articles a customer message would match.
+4. Use **Test a question** to see which articles a customer message would match, and under **What the AI reads** the exact text the AI gets. From a long article it gets the parts that fit the question, not the whole text.
 
 **Settings** has two switches:
 
