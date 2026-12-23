@@ -10,8 +10,8 @@
   <div class="panel panel-default">
     <div class="panel-body">
       {if !$wabek.has_phone}
-        <div class="alert alert-warning" role="alert">{$wl.client_no_phone|escape:'html'}</div>
-        <a class="btn btn-default" href="{$wabek.url_profile|escape:'html'}">{$wl.client_edit_profile|escape:'html'}</a>
+        <div class="alert alert-warning" role="alert">{if $wabek.login_gate}{$wl.client_login_no_phone|escape:'html'}{else}{$wl.client_no_phone|escape:'html'}{/if}</div>
+        {if !$wabek.login_gate}<a class="btn btn-default" href="{$wabek.url_profile|escape:'html'}">{$wl.client_edit_profile|escape:'html'}</a>{/if}
       {elseif $wabek.verified && !$wabek.login_gate}
         <div class="alert alert-success" role="status">{$wl.client_ok_verified|escape:'html'}</div>
         <a class="btn btn-default" href="{$wabek.url_self|escape:'html'}">{$wl.client_back|escape:'html'}</a>

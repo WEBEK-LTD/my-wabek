@@ -14,15 +14,17 @@ interface Panel {
   deals: Row[]; pipelines: { id: string; name: string; currency: string | null; stages: { id: string; name: string }[] }[]
   tasks: Row[]; notes: Row[]; orders: { count: number; recent: Row[] } | null; tickets: { open: number; recent: Row[] } | null; appointments: { upcoming: Row[] } | null
 }
+/** Text typed for one customer and not saved yet: it belongs to them and comes back with their chat. */
+interface Draft { note: string; task: string; due: string; deal: null | { title: string; value: string; pipeline_id: string; stage_id: string } }
 interface Reply { id: string; kind: 'quick_reply' | 'template'; title: string; text: string; language?: string | null }
 
 const S = {
   paired: false, me: null as Me | null, server: DEFAULT_SERVER,
   tabId: null as number | null, onWa: false, chat: null as OpenChat | null, manualPhone: '',
-  panel: null as Panel | null, loading: false, error: null as string | null,
+  panel: null as Panel | null, panelPhone: null as string | null, loading: false, error: null as string | null,
   tab: 'overview' as 'overview' | 'activity' | 'replies',
   replies: null as Reply[] | null, replyQuery: '',
-  newDeal: null as null | { title: string; value: string; pipeline_id: string; stage_id: string },
+  drafts: new Map<string, Draft>(),
   pairError: null as string | null, busy: false, toast: null as string | null,
 }
 
@@ -69,9 +71,7 @@ const errText = (e: unknown): string => {
   if (e instanceof ApiError) {
     if (e.status === 401) return t('unpaired')
     if (e.code === 'member_forbidden') return t('err_forbidden')
-    const k = `err_${e.code}` as Key
-    try { if (t(k) !== k) return t(k) } catch { /* fall through */ }
-    return e.message || t('err_generic')
+    return t(`err_${e.code}` as Key) || e.message || t('err_generic')
   }
   return t('err_network')
 }
@@ -92,19 +92,33 @@ async function onUnauthorized(e: unknown): Promise<boolean> {
   return false
 }
 
+const draftOf = (contactId: string): Draft => {
+  let d = S.drafts.get(contactId)
+  if (!d) S.drafts.set(contactId, d = { note: '', task: '', due: '', deal: null })
+  return d
+}
+
 const currentPhone = () => S.chat?.phone || (S.manualPhone.replace(/[^\d]/g, '').length >= 8 ? S.manualPhone.replace(/[^\d]/g, '') : null)
 
+let loadTurn = 0
 async function loadPanel() {
   const phone = currentPhone()
-  if (!S.paired || !phone) { S.panel = null; render(); return }
-  S.loading = true; S.error = null; render()
+  const turn = ++loadTurn
+  // Never the customer of another chat, not even while the next one loads.
+  if (phone !== S.panelPhone) { S.panel = null; S.panelPhone = phone }
+  S.error = null
+  S.loading = S.paired && !!phone
+  if (!S.loading) { S.panel = null; render(); return }
+  render()
   try {
-    S.panel = await api<Panel>(`/api/extension/contact?phone=${encodeURIComponent(phone)}`)
+    const panel = await api<Panel>(`/api/extension/contact?phone=${encodeURIComponent(phone!)}`)
+    if (turn !== loadTurn) return
+    S.panel = panel
   } catch (e) {
-    if (await onUnauthorized(e)) return
+    if (await onUnauthorized(e) || turn !== loadTurn) return
     S.error = errText(e)
   } finally {
-    S.loading = false; render()
+    if (turn === loadTurn) { S.loading = false; render() }
   }
 }
 
@@ -123,19 +137,23 @@ async function act(fn: () => Promise<unknown>, reload = true) {
   } finally { S.busy = false; render() }
 }
 
+let readTurn = 0
 async function readActiveTab() {
+  const turn = ++readTurn
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  S.tabId = tab?.id ?? null
-  S.onWa = !!tab?.url?.startsWith('https://web.whatsapp.com/')
+  const tabId = tab?.id ?? null
+  const onWa = !!tab?.url?.startsWith('https://web.whatsapp.com/')
   let chat: OpenChat | null = null
-  if (S.onWa && S.tabId !== null) {
-    const stored = await chrome.storage.session.get(CHAT_KEY(S.tabId))
-    chat = (stored[CHAT_KEY(S.tabId)] as OpenChat | null) || null
-    if (!chat) chat = await chrome.tabs.sendMessage(S.tabId, { type: 'get_chat' } satisfies Msg).catch(() => null)
+  if (onWa && tabId !== null) {
+    const stored = await chrome.storage.session.get(CHAT_KEY(tabId))
+    chat = (stored[CHAT_KEY(tabId)] as OpenChat | null) || null
+    if (!chat) chat = await chrome.tabs.sendMessage(tabId, { type: 'get_chat' } satisfies Msg).catch(() => null)
   }
+  if (turn !== readTurn) return // the tab or chat changed again meanwhile
+  S.tabId = tabId; S.onWa = onWa
   const changed = JSON.stringify(chat) !== JSON.stringify(S.chat)
   S.chat = chat
-  if (changed) { S.manualPhone = ''; S.newDeal = null; S.tab = S.tab === 'replies' ? 'replies' : 'overview'; await loadPanel() } else render()
+  if (changed) { S.manualPhone = ''; S.tab = S.tab === 'replies' ? 'replies' : 'overview'; await loadPanel() } else render()
 }
 
 // ── views ────────────────────────────────────────────────────────────────────
@@ -182,7 +200,7 @@ function header() {
       LANGS.map(l => { const o = h('option', { value: l.code }, l.name) as HTMLOptionElement; o.selected = document.documentElement.lang === l.code; return o })),
     S.paired ? h('button', { class: 'icon-btn', title: t('sign_out'), 'aria-label': t('sign_out'), onClick: async () => {
       try { await api('/api/extension/me', { method: 'DELETE' }) } catch { /* already gone */ }
-      await chrome.storage.local.remove('token'); S.paired = false; S.me = null; S.panel = null; render()
+      await chrome.storage.local.remove('token'); S.paired = false; S.me = null; S.panel = null; S.replies = null; S.drafts.clear(); render()
     } }, icon(I.out)) : null,
   )
 }
@@ -209,12 +227,12 @@ function contactHeader(p: Panel) {
 
 function dealsCard(p: Panel) {
   const c = p.contact!
-  const nd = S.newDeal
+  const draft = draftOf(c.id), nd = draft.deal
   const pipes = p.pipelines
   const form = nd ? (() => {
     const pipe = pipes.find(x => x.id === nd.pipeline_id) || pipes[0]
     return h('form', { class: 'stack', onSubmit: (e: Event) => { e.preventDefault(); if (!nd.title.trim()) return
-      act(async () => { await api('/api/extension/deals', { method: 'POST', body: { contact_id: c.id, title: nd.title.trim(), value: nd.value ? Number(nd.value) : undefined, pipeline_id: pipe?.id, stage_id: nd.stage_id || pipe?.stages[0]?.id } }); S.newDeal = null }) } },
+      act(async () => { await api('/api/extension/deals', { method: 'POST', body: { contact_id: c.id, title: nd.title.trim(), value: nd.value ? Number(nd.value) : undefined, pipeline_id: pipe?.id, stage_id: nd.stage_id || pipe?.stages[0]?.id } }); draft.deal = null }) } },
       h('input', { class: 'input', placeholder: t('deal_title'), 'aria-label': t('deal_title'), value: nd.title, maxlength: '200', dir: 'auto', onInput: (e: Event) => { nd.title = (e.target as HTMLInputElement).value } }),
       h('div', { class: 'grid2' },
         h('input', { class: 'input', type: 'number', min: '0', step: 'any', placeholder: t('deal_value'), 'aria-label': t('deal_value'), value: nd.value, dir: 'ltr', onInput: (e: Event) => { nd.value = (e.target as HTMLInputElement).value } }),
@@ -222,10 +240,10 @@ function dealsCard(p: Panel) {
           pipes.map(x => { const o = h('option', { value: x.id }, x.name) as HTMLOptionElement; o.selected = x.id === pipe?.id; return o }))),
       h('select', { class: 'select', 'aria-label': t('move_to'), onChange: (e: Event) => { nd.stage_id = (e.target as HTMLSelectElement).value } },
         (pipe?.stages || []).map(s => { const o = h('option', { value: s.id }, s.name) as HTMLOptionElement; o.selected = s.id === nd.stage_id; return o })),
-      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn ghost', onClick: () => { S.newDeal = null; render() } }, t('cancel')), h('button', { type: 'submit', class: 'btn primary', disabled: S.busy }, t('create'))))
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn ghost', onClick: () => { draft.deal = null; render() } }, t('cancel')), h('button', { type: 'submit', class: 'btn primary', disabled: S.busy }, t('create'))))
   })() : null
   return h('section', { class: 'card' },
-    h('div', { class: 'card-h' }, h('h3', {}, t('deals')), p.can.crm_edit && !nd && pipes.length ? h('button', { class: 'btn sm', onClick: () => { S.newDeal = { title: '', value: '', pipeline_id: pipes[0]?.id || '', stage_id: '' }; render() } }, icon(I.plus), t('new_deal')) : null),
+    h('div', { class: 'card-h' }, h('h3', {}, t('deals')), p.can.crm_edit && !nd && pipes.length ? h('button', { class: 'btn sm', onClick: () => { draft.deal = { title: '', value: '', pipeline_id: pipes[0]?.id || '', stage_id: '' }; render() } }, icon(I.plus), t('new_deal')) : null),
     form,
     p.deals.length ? h('ul', { class: 'list' }, p.deals.map(d => {
       const pipe = pipes.find(x => x.stages.some(s => s.name === d.stage)) || pipes[0]
@@ -242,8 +260,9 @@ function dealsCard(p: Panel) {
 
 function tasksCard(p: Panel) {
   const c = p.contact!
-  const title = h('input', { class: 'input', placeholder: t('task_ph'), 'aria-label': t('task_ph'), maxlength: '200', dir: 'auto' }) as HTMLInputElement
-  const due = h('input', { class: 'input', type: 'datetime-local', 'aria-label': t('due'), dir: 'ltr' }) as HTMLInputElement
+  const draft = draftOf(c.id)
+  const title = h('input', { class: 'input', placeholder: t('task_ph'), 'aria-label': t('task_ph'), maxlength: '200', dir: 'auto', value: draft.task, onInput: () => { draft.task = title.value } }) as HTMLInputElement
+  const due = h('input', { class: 'input', type: 'datetime-local', 'aria-label': t('due'), dir: 'ltr', value: draft.due, onInput: () => { draft.due = due.value } }) as HTMLInputElement
   const now = Date.now()
   return h('section', { class: 'card' },
     h('div', { class: 'card-h' }, h('h3', {}, t('tasks'))),
@@ -251,18 +270,20 @@ function tasksCard(p: Panel) {
       h('button', { class: 'check', 'aria-label': `${t('save')}: ${tk.title}`, disabled: S.busy, onClick: () => act(() => api(`/api/extension/tasks?id=${tk.id}`, { method: 'PATCH', body: { status: 'done' } })) }, icon(I.check)),
       h('div', { class: 'grow' }, h('span', { dir: 'auto' }, tk.title), tk.due_at ? h('small', { class: Date.parse(tk.due_at) < now ? 'late' : 'muted' }, `${Date.parse(tk.due_at) < now ? `${t('overdue')} · ` : ''}${fmtDate(tk.due_at, true)}`) : null)))) : h('p', { class: 'muted pad' }, t('no_tasks')),
     p.can.crm_edit ? h('form', { class: 'stack', onSubmit: (e: Event) => { e.preventDefault(); if (!title.value.trim()) return
-      act(() => api('/api/extension/tasks', { method: 'POST', body: { contact_id: c.id, title: title.value.trim(), due_at: due.value ? new Date(due.value).toISOString() : null } })) } },
+      act(async () => { await api('/api/extension/tasks', { method: 'POST', body: { contact_id: c.id, title: title.value.trim(), due_at: due.value ? new Date(due.value).toISOString() : null } }); draft.task = ''; draft.due = '' }) } },
     title, h('div', { class: 'row' }, due, h('button', { class: 'btn', type: 'submit', disabled: S.busy }, t('add')))) : null,
   )
 }
 
 function notesCard(p: Panel) {
   const c = p.contact!
-  const body = h('textarea', { class: 'input', rows: '2', placeholder: t('note_ph'), 'aria-label': t('note_ph'), maxlength: '5000', dir: 'auto' }) as HTMLTextAreaElement
+  const draft = draftOf(c.id)
+  const body = h('textarea', { class: 'input', rows: '2', placeholder: t('note_ph'), 'aria-label': t('note_ph'), maxlength: '5000', dir: 'auto', onInput: () => { draft.note = body.value } }) as HTMLTextAreaElement
+  body.value = draft.note
   return h('section', { class: 'card' },
     h('div', { class: 'card-h' }, h('h3', {}, t('notes'))),
     p.can.crm_edit ? h('form', { class: 'stack', onSubmit: (e: Event) => { e.preventDefault(); if (!body.value.trim()) return
-      act(() => api('/api/extension/notes', { method: 'POST', body: { contact_id: c.id, body: body.value.trim() } })) } },
+      act(async () => { await api('/api/extension/notes', { method: 'POST', body: { contact_id: c.id, body: body.value.trim() } }); draft.note = '' }) } },
     body, h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'submit', disabled: S.busy }, t('save')))) : null,
     p.notes.length ? h('ul', { class: 'notes' }, p.notes.map(n => h('li', {}, h('p', { dir: 'auto' }, n.body), h('small', { class: 'muted' }, fmtDate(n.created_at, true))))) : h('p', { class: 'muted pad' }, t('no_notes')),
   )
@@ -285,7 +306,7 @@ function repliesTab() {
   const q = S.replyQuery.trim().toLowerCase()
   const shown = S.replies.filter(r => !q || r.title.toLowerCase().includes(q) || r.text.toLowerCase().includes(q))
   const search = h('input', { class: 'input', type: 'search', placeholder: t('search_replies'), 'aria-label': t('search_replies'), value: S.replyQuery, dir: 'auto',
-    onInput: (e: Event) => { S.replyQuery = (e.target as HTMLInputElement).value; const el = e.target as HTMLInputElement; const pos = el.selectionStart; render(); const again = document.querySelector<HTMLInputElement>('input[type=search]'); again?.focus(); if (pos !== null) again?.setSelectionRange(pos, pos) } })
+    onInput: (e: Event) => { S.replyQuery = (e.target as HTMLInputElement).value; render() } })
   const insert = async (r: Reply) => {
     const ok = S.tabId !== null && S.onWa ? await chrome.tabs.sendMessage(S.tabId, { type: 'insert', text: r.text } satisfies Msg).then((x: { ok?: boolean }) => !!x?.ok).catch(() => false) : false
     if (ok) toast(t('inserted'))
@@ -325,9 +346,22 @@ function body(): Child | Child[] {
   return [tabs, contactHeader(p), !p.crm_enabled ? h('p', { class: 'muted pad' }, t('crm_off')) : !p.can.crm_view ? h('p', { class: 'muted pad' }, t('no_access')) : null, ...(p.crm_enabled && p.can.crm_view ? [dealsCard(p), tasksCard(p), notesCard(p)] : [])]
 }
 
+let drawnFor = ''
 function render() {
   const app = document.getElementById('app')!
+  // Drawn anew each time: the field the person is typing in keeps the cursor.
+  const field = document.activeElement as HTMLInputElement | null
+  const label = field?.matches('input, textarea, select') ? field.getAttribute('aria-label') : null
+  let caret: number | null = null
+  try { caret = label ? field!.selectionStart : null } catch { /* number and date fields have none */ }
+  const contactId = S.panel?.contact?.id || ''
   app.replaceChildren(header(), h('main', { class: S.busy ? 'busy' : '' }, ...([body()].flat() as Child[])), S.toast ? h('div', { class: 'toast', role: 'status' }, S.toast) : '')
+  if (label && contactId === drawnFor) {
+    const again = Array.from(app.querySelectorAll<HTMLInputElement>('[aria-label]')).find(el => el.getAttribute('aria-label') === label)
+    again?.focus()
+    if (caret !== null) try { again?.setSelectionRange(caret, caret) } catch { /* as above */ }
+  }
+  drawnFor = contactId
 }
 
 async function loadMe() {

@@ -347,6 +347,7 @@ $_ADDONLANG = [
     'client_verify_title' => 'Verify your WhatsApp number',
     'client_verify_intro' => 'We will send a one-time code to your WhatsApp.',
     'client_login_gate' => 'For your security, enter the code we send to your WhatsApp to continue.',
+    'client_login_no_phone' => 'Your account has no valid WhatsApp number to send the code to. Contact us to update it.',
     'client_btn_verify' => 'Verify number',
     'client_code_to' => 'The code will be sent to',
     'client_code_label' => 'Verification code',

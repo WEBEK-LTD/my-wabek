@@ -7,7 +7,7 @@ Requires PHP: 7.4
 Requires Plugins: woocommerce
 WC requires at least: 7.0
 WC tested up to: 10.3
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: Proprietary
 License URI: https://waabek.com/legal/terms
 
@@ -85,6 +85,10 @@ The recipient's phone number, the rendered message and, when configured, the tem
 The plugin ships with English and Arabic. Default messages follow the site language; once you save a message it is used as written.
 
 == Changelog ==
+
+= 1.3.1 =
+* Fix: with "Only message customers who ticked the checkbox" off, the checkbox starts ticked, so only customers who untick it are skipped. On the block checkout, where the box always starts empty, an empty box no longer stops messages.
+* Fix: a cash-on-delivery order whose confirmation is not sent by WABEK (turned off, plan limit, error) gets the normal "new order" message, and the order note says what happened. Customers who did not agree to WhatsApp messages are not asked to confirm.
 
 = 1.3.0 =
 * New: Website widgets — paste your WABEK site key to show the floating WhatsApp button, the chat widget and WABEK lead forms on your site (works without WooCommerce too).

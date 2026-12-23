@@ -40,8 +40,9 @@ if command -v composer >/dev/null 2>&1; then
 fi
 if [ -f "$WORK/illuminate/vendor/autoload.php" ] && php -m | grep -qi pdo_sqlite; then
   php "$HERE/consent-sync.php" --illuminate="$WORK/illuminate/vendor/autoload.php"
+  php "$HERE/login-gate.php" --illuminate="$WORK/illuminate/vendor/autoload.php"
 else
-  echo "consent-sync: skipped (needs composer + pdo_sqlite)" >&2
+  echo "consent-sync, login-gate: skipped (needs composer + pdo_sqlite)" >&2
 fi
 
 php "$HERE/render-check.php" --out="$WORK/pages" "${SMARTY_ARG[@]}" \

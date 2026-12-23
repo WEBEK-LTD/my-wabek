@@ -125,15 +125,19 @@ final class Otp
         return ['ok' => true, 'request_id' => $rowId, 'phone' => $phone];
     }
 
-    /** @return array{ok:bool, error?:string, phone?:string} */
-    public static function verify(int $clientId, int $requestId, string $code): array
+    /**
+     * @param string $purpose When given, only a code sent for this purpose, to the client's current number, counts.
+     * @return array{ok:bool, error?:string, phone?:string}
+     */
+    public static function verify(int $clientId, int $requestId, string $code, string $purpose = ''): array
     {
         $code = preg_replace('/\s+/', '', $code);
         if (!preg_match('/^\d{4,8}$/', (string) $code)) {
             return ['ok' => false, 'error' => 'otp_invalid'];
         }
         $row = Capsule::table(self::TABLE)->where('id', $requestId)->where('client_id', $clientId)->first();
-        if (!$row || $row->status !== 'sent' || $row->remote_id === '') {
+        if (!$row || $row->status !== 'sent' || $row->remote_id === ''
+            || ($purpose !== '' && ((string) $row->purpose !== $purpose || (string) $row->phone !== Phone::forClient($clientId)))) {
             return ['ok' => false, 'error' => 'otp_expired'];
         }
         if (strtotime((string) $row->expires_at) < time()) {
@@ -141,11 +145,11 @@ final class Otp
             return ['ok' => false, 'error' => 'otp_expired'];
         }
         $max = Config::int('otp_max_attempts', 1, 10);
-        if ((int) $row->attempts >= $max) {
+        // Counted before the check, in one step: codes tried at the same moment share the limit.
+        if (!Capsule::table(self::TABLE)->where('id', $requestId)->where('attempts', '<', $max)->increment('attempts')) {
             Capsule::table(self::TABLE)->where('id', $requestId)->update(['status' => 'failed']);
             return ['ok' => false, 'error' => 'otp_too_many'];
         }
-        Capsule::table(self::TABLE)->where('id', $requestId)->increment('attempts');
 
         $res = ApiClient::make()->otpVerify((string) $row->remote_id, (string) $code);
         if (!$res->ok()) {
@@ -182,7 +186,7 @@ final class Otp
             return;
         }
         $_SESSION['wabek_2fa_pending'] = 1;
-        unset($_SESSION['wabek_otp_request']);
+        unset($_SESSION['wabek_otp_request'], $_SESSION['wabek_otp_target']);
     }
 
     public static function loginPending(): bool
@@ -199,9 +203,8 @@ final class Otp
             if ($clientId <= 0) {
                 return true; // not known yet: decided once the client is selected
             }
-            if (self::clientLoginChoice($clientId)) {
-                return true;
-            }
+            // Kept in the session: a person with several accounts may open another one next.
+            return self::clientLoginChoice($clientId);
         }
         unset($_SESSION['wabek_2fa_pending']);
         return false;

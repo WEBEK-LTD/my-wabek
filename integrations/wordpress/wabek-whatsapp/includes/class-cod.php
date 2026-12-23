@@ -146,6 +146,7 @@ final class Cod {
 
 	/**
 	 * Sends the order to WABEK. Retried once by Action Scheduler on a network error.
+	 * When WABEK does not ask the customer, they get the normal "new order" message.
 	 *
 	 * @param int $order_id Order id.
 	 * @return void
@@ -184,6 +185,11 @@ final class Cod {
 			'shipping_address' => $address,
 			'payment_method'   => 'cod',
 		);
+		// Without consent the order is listed in WABEK, but the customer is not messaged.
+		$allowed = Consent::allows( $order );
+		if ( ! $allowed ) {
+			$body['send_confirmation'] = false;
+		}
 		$instance = (string) Settings::get( 'instance_id' );
 		if ( '' !== $instance ) {
 			$body['instance_id'] = $instance;
@@ -192,8 +198,23 @@ final class Cod {
 		if ( $result['ok'] ) {
 			$order->update_meta_data( '_wabek_wa_cod_sent', time() );
 			$order->save_meta_data();
-			/* translators: %s: order status in WABEK, e.g. awaiting_reply */
-			$order->add_order_note( sprintf( __( 'WABEK: WhatsApp confirmation requested (%s).', 'wabek-whatsapp' ), isset( $result['data']['order']['status'] ) ? sanitize_text_field( $result['data']['order']['status'] ) : 'ok' ) );
+			$status = isset( $result['data']['order']['status'] ) ? sanitize_text_field( $result['data']['order']['status'] ) : 'pending';
+			$reason = isset( $result['data']['order']['status_reason'] ) ? sanitize_text_field( $result['data']['order']['status_reason'] ) : '';
+			if ( ! $allowed ) {
+				$order->add_order_note( __( 'WABEK: no WhatsApp confirmation, the customer did not agree to WhatsApp messages or opted out.', 'wabek-whatsapp' ) );
+			} elseif ( 'not_required' === $status ) {
+				$order->add_order_note( __( 'WABEK: no WhatsApp confirmation was requested. Turn on the cash-on-delivery confirmation in your WABEK dashboard to use it.', 'wabek-whatsapp' ) );
+				self::fall_back( $order );
+			} elseif ( 'failed' === $status ) {
+				/* translators: %s: reason code from WABEK, e.g. quota */
+				$order->add_order_note( sprintf( __( 'WABEK: the WhatsApp confirmation could not be sent (%s).', 'wabek-whatsapp' ), '' !== $reason ? $reason : $status ) );
+				self::fall_back( $order );
+			} elseif ( 'flagged' === $status ) {
+				$order->add_order_note( __( 'WABEK: this order is waiting for your review in the WABEK dashboard. The customer has not been asked yet.', 'wabek-whatsapp' ) );
+			} else {
+				/* translators: %s: order status in WABEK, e.g. awaiting_reply */
+				$order->add_order_note( sprintf( __( 'WABEK: WhatsApp confirmation requested (%s).', 'wabek-whatsapp' ), $status ) );
+			}
 			return;
 		}
 		Logger::diagnostic( 'error', 'COD order ' . $order->get_id() . ' not sent to WABEK: ' . $result['error'] );
@@ -201,6 +222,23 @@ final class Cod {
 			$order->update_meta_data( '_wabek_wa_cod_retry', time() );
 			$order->save_meta_data();
 			as_schedule_single_action( time() + 5 * MINUTE_IN_SECONDS, self::HOOK, array( (int) $order_id ), Queue::GROUP );
+			return;
 		}
+		if ( ! $allowed ) {
+			return;
+		}
+		/* translators: %s: error message */
+		$order->add_order_note( sprintf( __( 'WABEK: the WhatsApp confirmation could not be sent (%s).', 'wabek-whatsapp' ), sanitize_text_field( (string) $result['error'] ) ) );
+		self::fall_back( $order );
+	}
+
+	/**
+	 * The normal "new order" message, for an order WABEK does not ask about.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return void
+	 */
+	private static function fall_back( $order ) {
+		( new Notifications() )->dispatch( $order, 'new_order' );
 	}
 }

@@ -1024,3 +1024,29 @@ msgstr "نموذج WABEK: معرّف النموذج مفقود أو غير صا�
 
 msgid "WABEK form: save your site key in WABEK → Website widgets so the form can load."
 msgstr "نموذج WABEK: احفظ مفتاح الموقع في WABEK ← أدوات الموقع ليظهر النموذج."
+
+msgid "WABEK: no WhatsApp confirmation, the customer did not agree to WhatsApp messages or opted out."
+msgstr "WABEK: لم يُطلب تأكيد عبر واتساب، لأن العميل لم يوافق على رسائل واتساب أو ألغى اشتراكه."
+
+msgid "WABEK: no WhatsApp confirmation was requested. Turn on the cash-on-delivery confirmation in your WABEK dashboard to use it."
+msgstr "WABEK: لم يُطلب تأكيد عبر واتساب. لاستخدامه فعّل تأكيد الدفع عند الاستلام من لوحة تحكم WABEK."
+
+#, php-format
+msgid "WABEK: the WhatsApp confirmation could not be sent (%s)."
+msgstr "WABEK: تعذّر إرسال طلب التأكيد عبر واتساب (%s)."
+
+msgid "WABEK: this order is waiting for your review in the WABEK dashboard. The customer has not been asked yet."
+msgstr "WABEK: هذا الطلب ينتظر مراجعتك في لوحة تحكم WABEK. لم يُسأل العميل بعد."
+
+#, php-format
+msgid "WABEK: WhatsApp confirmation requested (%s)."
+msgstr "WABEK: طُلب التأكيد عبر واتساب (%s)."
+
+msgid "Ask customers to confirm cash-on-delivery orders on WhatsApp"
+msgstr "اطلب من العملاء تأكيد طلبات الدفع عند الاستلام عبر واتساب"
+
+msgid "Cash-on-delivery confirmation"
+msgstr "تأكيد الدفع عند الاستلام"
+
+msgid "New COD orders are sent to WABEK, which messages the customer with Confirm and Cancel instead of the \"new order\" message. Turn the bot on in WABEK (CRM, COD confirmation) and add WooCommerce REST API keys there to update the order status automatically."
+msgstr "تُرسل طلبات الدفع عند الاستلام الجديدة إلى WABEK، فتراسل العميل بزري التأكيد والإلغاء بدلًا من رسالة «طلب جديد». فعّل البوت من WABEK ‏(CRM ← تأكيد الدفع عند الاستلام)، وأضف هناك مفاتيح WooCommerce REST API لتحديث حالة الطلب تلقائيًا."

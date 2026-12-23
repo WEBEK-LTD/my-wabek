@@ -1,5 +1,15 @@
 # Changelog — WABEK WhatsApp for WHMCS
 
+## 4.3.1 — 2026-12-23
+
+### Security
+- **The WhatsApp code at sign-in can no longer be bypassed.** While a login waits for its code, the only things a client can do are ask for the code, enter it and sign out. Before, someone who knew the password could send the code to another number (which also replaced the client's number), change the phone in the profile, or turn the code off. Only a code sent for this login, to the number the account already has, opens it. Update if you use the *require* or *optional* mode.
+- Codes entered at the same moment share the limit of tries.
+
+### Changed
+- When a client has no valid number and *Let clients without a valid WhatsApp number log in without a code* is off, the code page tells them to contact you (the profile cannot be opened before the code).
+- *Optional* mode: a person with several accounts is asked for the code by each account that turned it on, also after opening another one first.
+
 ## 4.3.0 — 2026-11-16
 
 WhatsApp verification codes (OTP) are now visible and usable by clients out of the box, in every theme (six, twenty-one, Nexus, Lagom 1, Lagom 2), LTR and RTL.

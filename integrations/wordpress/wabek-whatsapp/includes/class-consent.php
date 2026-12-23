@@ -49,10 +49,12 @@ final class Consent {
 	 * @return void
 	 */
 	public function render_checkout_field() {
-		$checked = 0;
-		if ( is_user_logged_in() && 'yes' !== get_user_meta( get_current_user_id(), self::USER_OPTOUT, true ) && 'yes' === get_user_meta( get_current_user_id(), self::FIELD, true ) ) {
-			$checked = 1;
+		$answer = '';
+		if ( is_user_logged_in() ) {
+			$answer = 'yes' === get_user_meta( get_current_user_id(), self::USER_OPTOUT, true ) ? 'no' : (string) get_user_meta( get_current_user_id(), self::FIELD, true );
 		}
+		// Not required: the box starts ticked and only a customer who unticks it is skipped.
+		$checked = 'yes' === $answer || ( 'no' !== $answer && ! Settings::is_on( 'consent_required' ) ) ? 1 : 0;
 		woocommerce_form_field(
 			self::FIELD,
 			array(
@@ -109,10 +111,21 @@ final class Consent {
 	public function save_block( $order ) {
 		$value = '';
 		if ( Settings::is_on( 'consent_enabled' ) && function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
-			$raw   = $order->get_meta( '_wc_other/' . self::BLOCK_FIELD );
-			$value = in_array( $raw, array( true, 1, '1', 'yes', 'true' ), true ) ? 'yes' : 'no';
+			$value = self::block_value( $order );
 		}
 		$this->store( $order, $value );
+	}
+
+	/**
+	 * Answer of the block checkout. Its box cannot start ticked, so while
+	 * consent is not required an empty box is no answer ('').
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return string yes|no|''
+	 */
+	private static function block_value( $order ) {
+		$ticked = in_array( $order->get_meta( '_wc_other/' . self::BLOCK_FIELD ), array( true, 1, '1', 'yes', 'true' ), true );
+		return $ticked ? 'yes' : ( Settings::is_on( 'consent_required' ) ? 'no' : '' );
 	}
 
 	/**
@@ -247,7 +260,7 @@ final class Consent {
 		if ( '' === $value ) {
 			$raw = $order->get_meta( '_wc_other/' . self::BLOCK_FIELD );
 			if ( '' !== $raw && null !== $raw ) {
-				$value = in_array( $raw, array( true, 1, '1', 'yes', 'true' ), true ) ? 'yes' : 'no';
+				$value = self::block_value( $order );
 			}
 		}
 		return $value;

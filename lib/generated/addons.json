@@ -1,14 +1,29 @@
 {
-  "generatedAt": "2026-12-11T02:13:42.035Z",
+  "generatedAt": "2026-12-23T04:36:42.558Z",
   "addons": [
     {
       "id": "wordpress",
       "name": "WABEK WhatsApp for WooCommerce",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "download": "/downloads/wabek-wordpress-plugin.zip",
-      "size": 157937,
-      "sha256": "e874134d7d83920badcf5d920c7c2669546226e4b98e836271268e4e458345ed",
+      "size": 161125,
+      "sha256": "7f67eb27743514946ddb2b2ff9a4b38507603b139582284bdf3bb0b253df2aa0",
       "changelog": [
+        {
+          "version": "1.3.1",
+          "date": "2026-12-23",
+          "notes": null,
+          "sections": [
+            {
+              "title": "Fixed",
+              "items": [
+                "**Customer consent:** with *Only message customers who ticked the checkbox* off, the checkout box starts ticked and only customers who untick it (or opted out before) are skipped, as the setting says. On the block checkout the box cannot start ticked: an empty box is recorded as \"Not recorded\" and does not stop messages while consent is not required.",
+                "**Cash-on-delivery confirmation:** when WABEK does not send the confirmation (turned off in WABEK, plan limit, no number, connection error), the customer gets the normal \"new order\" message. The order note says what really happened, also for orders waiting for your review.",
+                "Customers who did not agree to WhatsApp messages, or opted out, are not asked to confirm; the order still shows in WABEK."
+              ]
+            }
+          ]
+        },
         {
           "version": "1.3.0",
           "date": "2026-12-11",
@@ -110,11 +125,32 @@
     {
       "id": "whmcs",
       "name": "WABEK WhatsApp for WHMCS",
-      "version": "4.3.0",
+      "version": "4.3.1",
       "download": "/downloads/wabek-whmcs-addon.zip",
-      "size": 193548,
-      "sha256": "81b122f6cd67cb23280bc11784a3d08089f9125913a89c1b19df87f64c44bbc3",
+      "size": 195912,
+      "sha256": "9420e321d933d4d10efe6352db75759c92b9759b3974bb210440987a4b164f4d",
       "changelog": [
+        {
+          "version": "4.3.1",
+          "date": "2026-12-23",
+          "notes": null,
+          "sections": [
+            {
+              "title": "Security",
+              "items": [
+                "**The WhatsApp code at sign-in can no longer be bypassed.** While a login waits for its code, the only things a client can do are ask for the code, enter it and sign out. Before, someone who knew the password could send the code to another number (which also replaced the client's number), change the phone in the profile, or turn the code off. Only a code sent for this login, to the number the account already has, opens it. Update if you use the *require* or *optional* mode.",
+                "Codes entered at the same moment share the limit of tries."
+              ]
+            },
+            {
+              "title": "Changed",
+              "items": [
+                "When a client has no valid number and *Let clients without a valid WhatsApp number log in without a code* is off, the code page tells them to contact you (the profile cannot be opened before the code).",
+                "*Optional* mode: a person with several accounts is asked for the code by each account that turned it on, also after opening another one first."
+              ]
+            }
+          ]
+        },
         {
           "version": "4.3.0",
           "date": "2026-11-16",

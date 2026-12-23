@@ -46,9 +46,15 @@ final class ClientController
             $action = 'preferences';
         }
 
+        // A login that waits for its code: nothing but the code page.
+        $gate = $clientId > 0 && Otp::loginPending();
+        if ($gate && $action !== 'verify') {
+            $this->redirect('index.php?m=wabek&action=verify');
+        }
+
         if ($clientId > 0 && Security::isPost()) {
             // One-click toggle from the homepage panel / account pages: back to where it was clicked (allow-list).
-            $return = self::RETURNS[Security::post('return', 10)] ?? '';
+            $return = $gate ? '' : (self::RETURNS[Security::post('return', 10)] ?? '');
             if (!Security::validPost(false)) {
                 $this->flash('error', Lang::t('err_csrf'));
                 $return = '';
@@ -150,6 +156,11 @@ final class ClientController
 
     private function post(int $clientId, string $action): void
     {
+        $gate = Otp::loginPending();
+        if ($gate && !in_array($action, ['otp_send', 'otp_verify'], true)) {
+            $this->flash('error', Lang::t('client_login_gate'));
+            return;
+        }
         switch ($action) {
             case 'subscribe':
             case 'unsubscribe':
@@ -205,14 +216,15 @@ final class ClientController
                     return;
                 }
                 Otp::setClientLoginChoice($clientId, $on);
+                Otp::clearLoginPending(); // from the next login on
                 $this->flash('success', Lang::t($on ? 'client_ok_login_code_on' : 'client_ok_login_code_off'));
                 return;
 
             case 'otp_send':
                 $target = is_string($_SESSION['wabek_otp_target'] ?? null) ? (string) $_SESSION['wabek_otp_target'] : '';
-                $r = $target !== '' && !Otp::loginPending()
+                $r = $target !== '' && !$gate
                     ? Otp::request($clientId, 'change', Security::ip(), $target)
-                    : Otp::request($clientId, Otp::loginPending() ? 'login' : 'verification', Security::ip());
+                    : Otp::request($clientId, $gate ? 'login' : 'verification', Security::ip());
                 if ($r['ok']) {
                     $_SESSION['wabek_otp_request'] = (int) $r['request_id'];
                     $this->flash('success', Lang::t('client_ok_code_sent', ['{phone}' => Phone::mask((string) $r['phone'])]));
@@ -223,11 +235,11 @@ final class ClientController
 
             case 'otp_verify':
                 $requestId = (int) ($_SESSION['wabek_otp_request'] ?? 0);
-                $r = Otp::verify($clientId, $requestId, Security::post('code', 12));
+                $r = Otp::verify($clientId, $requestId, Security::post('code', 12), $gate ? 'login' : '');
                 if ($r['ok']) {
                     $changed = isset($_SESSION['wabek_otp_target']);
                     unset($_SESSION['wabek_otp_request'], $_SESSION['wabek_otp_target']);
-                    if (Otp::loginPending()) {
+                    if ($gate) {
                         Otp::clearLoginPending();
                         $this->flash('success', Lang::t('client_ok_login_verified'));
                         $this->redirect('clientarea.php');

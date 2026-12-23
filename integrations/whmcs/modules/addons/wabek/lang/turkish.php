@@ -45,6 +45,7 @@ $_ADDONLANG = [
     'client_verify_title' => 'WhatsApp numaranızı doğrulayın',
     'client_verify_intro' => 'WhatsApp numaranıza tek kullanımlık bir kod göndereceğiz.',
     'client_login_gate' => 'Güvenliğiniz için devam etmek üzere WhatsApp’a gönderdiğimiz kodu girin.',
+    'client_login_no_phone' => 'Hesabınızda kodun gönderileceği geçerli bir WhatsApp numarası yok. Güncellemek için bize ulaşın.',
     'client_btn_verify' => 'Numarayı doğrula',
     'client_code_to' => 'Kodun gönderileceği numara:',
     'client_code_label' => 'Doğrulama kodu',
