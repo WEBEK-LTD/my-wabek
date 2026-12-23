@@ -15,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: photo, error } = await ctx.db.from('crm_photo_requests').select('id, phone, contact_id, instance_id').eq('id', id).eq('user_id', ctx.ownerId).maybeSingle()
     if (error) throw error
     if (!photo) return res.status(404).json({ error: 'Not found' })
-    if (photo.instance_id && ctx.user.actualUserId && !(await memberMayUseInstance(ctx.db, ctx.user, photo.instance_id as string))) {
+    if (!(await memberMayUseInstance(ctx.db, ctx.user, (photo.instance_id as string | null) || ''))) {
       return res.status(403).json({ error: 'You cannot send from this number', code: 'member_forbidden' })
     }
     const r = await sendProductCards({

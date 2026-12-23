@@ -3,6 +3,7 @@ import { requireAi, sendError, check, isUuid } from '@/lib/ai-crm/server'
 import { AGENT_ACTIONS, type AgentAction } from '@/lib/ai-crm/core'
 import { runActions } from '@/lib/ai-crm/agent'
 import { loadInstance, sendAiText } from '@/lib/ai-crm/send'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 /**
  * POST /api/ai-crm/actions/review { run_id, decision: 'approve' | 'reject', reply? }
@@ -23,7 +24,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const rows = (check(await db.from('ai_agent_actions').select('*').eq('user_id', ownerId).eq('run_id', b.run_id).eq('status', 'pending_review').order('created_at')) || []) as {
       id: string; kind: string; payload: unknown; reply_text: string | null; instance_id: string | null; contact_id: string | null; created_at: string; confidence: number | null; inbound_excerpt: string | null
     }[]
-    if (!rows.length) return res.status(404).json({ error: 'Nothing waiting for review', code: 'not_found' })
+    const allowed = await getAllowedInstances(db, actorId, ownerId)
+    // A turn on Instagram / Messenger / Telegram / SMS / email is answered on that conversation.
+    const convId = (rows.find(r => r.kind === 'reply')?.payload as { channel_conversation_id?: unknown } | null | undefined)?.channel_conversation_id
+    if (!rows.length || (allowed && (convId || !allowed.includes(rows[0].instance_id || '')))) return res.status(404).json({ error: 'Nothing waiting for review', code: 'not_found' })
     const now = new Date().toISOString()
     const ids = rows.map(r => r.id)
     if (Date.now() - Date.parse(rows[0].created_at) > 24 * 3600_000) {
@@ -38,8 +42,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const replyRow = rows.find(r => r.kind === 'reply')
     const { data: contact } = await db.from('contacts').select('id, name, phone').eq('id', replyRow?.contact_id || rows[0].contact_id || '').eq('user_id', ownerId).maybeSingle()
-    // A turn on Instagram / Messenger / Telegram / SMS / email is answered on that conversation.
-    const convId = (replyRow?.payload as { channel_conversation_id?: unknown } | null)?.channel_conversation_id
     let instance: Record<string, unknown> | null = null
     if (typeof convId === 'string' && isUuid(convId)) {
       const { channelBotTarget } = await import('@/lib/channels/bots')

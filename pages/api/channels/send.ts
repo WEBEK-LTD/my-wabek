@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireChannels } from '@/lib/channels/plan'
 import { sendOnChannel } from '@/lib/channels/server'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 // POST /api/channels/send — inbox reply on an Instagram / Messenger / Telegram /
 // SMS / email conversation.
@@ -15,6 +16,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const ctx = await requireChannels(req, res, { area: 'inbox', feature: 'allow_omnichannel', write: true })
   if (!ctx) return
+  // Members limited to some WhatsApp numbers have no channel conversations.
+  if (await getAllowedInstances(ctx.db, ctx.actorId, ctx.ownerId)) return res.status(403).json({ success: false, error: 'instance_forbidden', code: 'instance_forbidden', id: null })
   const b = (req.body || {}) as Record<string, unknown>
   const conversationId = String(b.conversation_id || '')
   if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'conversation_id required', code: 'invalid_conversation' })

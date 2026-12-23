@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { requireMemberAccess } from '@/lib/auth'
+import { memberMayUseInstance } from '@/lib/inbox-access'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { nhAccess } from '@/lib/number-health/server/access'
@@ -65,6 +66,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       campaign: { status: campaign.status, paused_reason: (campaign.meta as any)?.paused_reason || null, resume_at: (campaign.meta as any)?.resume_at || null, scheduled_at: campaign.scheduled_at },
     })
   }
+
+  if (!(await memberMayUseInstance(db, user, campaign.instance_id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
 
   if (req.method === 'PUT') {
     const parsed = schema.safeParse(req.body || {})

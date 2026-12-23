@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAi, sendError, isUuid, ownContact, featureOn } from '@/lib/ai-crm/server'
 import { customerLanguage, translateInbound, translateOutgoing } from '@/lib/ai-crm/translate'
 import { normLang } from '@/lib/ai-crm/core'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 /**
  * GET  /api/ai-crm/translate?contact_id= — translation toggle of the conversation + customer language
@@ -39,7 +40,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const ids = Array.isArray(b.message_ids) ? b.message_ids.filter(isUuid) : []
       const target = normLang(b.target)
       if (!ids.length || !target) return res.status(400).json({ error: 'message_ids and target are required', code: 'invalid_fields' })
-      return res.status(200).json({ translations: await translateInbound(ctx.db, ctx.ownerId, ctx.access, ids, target) })
+      const allowed = await getAllowedInstances(ctx.db, ctx.actorId, ctx.ownerId)
+      return res.status(200).json({ translations: await translateInbound(ctx.db, ctx.ownerId, ctx.access, ids, target, allowed) })
     }
     if (b.mode === 'outbound') {
       if (!isUuid(b.contact_id) || typeof b.text !== 'string') return res.status(400).json({ error: 'contact_id and text are required', code: 'invalid_fields' })

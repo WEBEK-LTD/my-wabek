@@ -129,7 +129,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (scope) {
         const { data: m } = await base().eq('instance_id', scope)
         if (m?.[0]) return m[0]
-        if (selectedInstance) return null
+        if (selectedInstance || allowedInstances) return null
       }
       const { data: m } = await base()
       return m?.[0] || null

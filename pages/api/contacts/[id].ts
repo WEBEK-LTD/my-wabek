@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess, memberCan } from '@/lib/auth'
+import { getAllowedInstances } from '@/lib/inbox-access'
 import { onSubscriptionChanged } from '@/lib/opt-out'
 import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 import { z } from 'zod'
@@ -27,14 +28,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     // Message content is inbox data: a member with Contacts but without Inbox
-    // access gets the contact and the counts, not the conversation.
+    // access gets the contact and the counts, not the conversation; a member
+    // limited to some numbers only the messages on those numbers.
     const canInbox = memberCan(user, 'inbox', 'GET')
     const canCampaigns = memberCan(user, 'campaigns', 'GET')
+    const allowed = await getAllowedInstances(db, user.actualUserId || user.userId, user.userId)
     const own = () => db.from('messages').select('id', { count: 'exact', head: true }).eq('contact_id', id).eq('user_id', user.userId)
+    const list = db.from('messages').select('*').eq('contact_id', id).eq('user_id', user.userId).order('created_at', { ascending: false }).limit(50)
 
     const [msgs, total, outbound, latest, campRows] = await Promise.all([
       canInbox
-        ? db.from('messages').select('*').eq('contact_id', id).eq('user_id', user.userId).order('created_at', { ascending: false }).limit(50)
+        ? allowed ? list.in('instance_id', allowed) : list
         : Promise.resolve({ data: [] as Record<string, unknown>[], error: null }),
       own(),
       own().eq('direction', 'outbound'),
@@ -63,9 +67,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const outboundCount = outbound.count ?? 0
     const newest = (latest.data?.[0] || null) as { created_at?: string; instance_id?: string | null } | null
     let lastInstanceId: string | null = newest?.instance_id || null
-    if (!lastInstanceId) {
-      const { data: lastWithInstance } = await db.from('messages').select('instance_id').eq('contact_id', id).eq('user_id', user.userId)
-        .not('instance_id', 'is', null).order('created_at', { ascending: false }).limit(1)
+    if (!lastInstanceId || (allowed && !allowed.includes(lastInstanceId))) {
+      const withInstance = db.from('messages').select('instance_id').eq('contact_id', id).eq('user_id', user.userId).order('created_at', { ascending: false }).limit(1)
+      const { data: lastWithInstance } = await (allowed ? withInstance.in('instance_id', allowed) : withInstance.not('instance_id', 'is', null))
       lastInstanceId = (lastWithInstance?.[0]?.instance_id as string | undefined) || null
     }
 

@@ -47,6 +47,8 @@ export async function contactTimeline(db: DB, opts: {
   only?: TimelineFilter[] | null
   canInbox: boolean
   canCampaigns: boolean
+  /** Numbers of the caller (getAllowedInstances): messages on others are left out. */
+  instances: string[] | null
 }): Promise<{ events: TimelineEvent[]; next_before: string | null }> {
   const { ownerId, contact } = opts
   const before = opts.before && !Number.isNaN(Date.parse(opts.before)) ? new Date(opts.before).toISOString() : null
@@ -59,8 +61,11 @@ export async function contactTimeline(db: DB, opts: {
   const wantCampaigns = (opts.canInbox || opts.canCampaigns) && want('campaign')
   const wantStore = (opts.canInbox || opts.canCampaigns) && want('store')
 
-  const msgQuery = () => lt(db.from('messages').select('id, direction, content, type, status, campaign_id, created_at, meta')
-    .eq('user_id', ownerId).eq('contact_id', contact.id))
+  const msgQuery = () => {
+    const q = lt(db.from('messages').select('id, direction, content, type, status, campaign_id, created_at, meta')
+      .eq('user_id', ownerId).eq('contact_id', contact.id))
+    return opts.instances ? q.in('instance_id', opts.instances) : q
+  }
 
   const [msgs, camps, store, clicks, notes, tasks, life, merges, deals] = await Promise.all([
     wantMessages ? msgQuery().is('campaign_id', null).order('created_at', { ascending: false }).limit(PAGE) : none,

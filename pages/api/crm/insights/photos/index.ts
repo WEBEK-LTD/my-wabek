@@ -1,8 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, paging, str } from '@/lib/insights/server'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 /**
- * GET /api/crm/insights/photos?status=&page&limit — customer photos and their catalog matches.
+ * GET /api/crm/insights/photos?status=&page&limit — customer photos and their catalog matches
+ * (members limited to some numbers: the photos sent to those numbers).
  * → { photos: [{ ..., contact, products: { [id]: { id, name, price, currency, image_url, sku } } }], total, page, limit }
  */
 const STATUSES = ['queued', 'processing', 'matched', 'no_match', 'not_product', 'failed', 'quota']
@@ -13,9 +15,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const q = req.query as Record<string, unknown>
   const { page, limit, from, to } = paging(q, 20, 50)
   try {
+    const allowed = await getAllowedInstances(ctx.db, ctx.user.actualUserId || ctx.ownerId, ctx.ownerId)
     let query = ctx.db.from('crm_photo_requests')
       .select('id, contact_id, phone, media_url, mode, status, description, attributes, matches, replied_at, reply_error, error, created_at, contact:contacts(id, name, phone)', { count: 'exact' })
       .eq('user_id', ctx.ownerId)
+    if (allowed) query = query.in('instance_id', allowed)
     const status = str(q.status)
     if (STATUSES.includes(status)) query = query.eq('status', status)
     const { data, error, count } = await query.order('created_at', { ascending: false }).range(from, to)

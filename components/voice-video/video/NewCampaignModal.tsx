@@ -97,7 +97,7 @@ export function NewCampaignModal({ open, onClose, templates, o, initialTemplate 
           </Field>
           <Field label={t('f_instance')}>
             <Select value={instanceId} onChange={e => setInstanceId(e.target.value)}
-              options={[{ value: '', label: t('instance_auto') }, ...(o.instances || []).map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id.slice(0, 8) }))]} />
+              options={[{ value: '', label: t('instance_auto') }, ...(o.instances || []).filter(i => !i.no_access).map(i => ({ value: i.id, label: i.display_name || i.phone_number || i.id.slice(0, 8) }))]} />
           </Field>
           <Field label={t('f_wa_tpl')} hint={t('f_wa_tpl_hint')}><Input dir="ltr" className="font-mono" value={tpl} onChange={e => setTpl(e.target.value.toLowerCase())} placeholder="video_offer" /></Field>
           <Field label={t('f_wa_tpl_lang')}><Input dir="ltr" value={tplLang} onChange={e => setTplLang(e.target.value)} placeholder="ar" /></Field>

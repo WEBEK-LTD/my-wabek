@@ -6,6 +6,7 @@ import { createVideos, templateSeconds, type TemplateRow } from '@/lib/voice-vid
 import { estimateVideos } from '@/lib/voice-video/costs'
 import { remaining } from '@/lib/voice-video/plan'
 import { campaignCounts } from '@/lib/voice-video/video/stats'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 
 /**
@@ -34,9 +35,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const t = check(await db.from('ai_video_templates').select('*').eq('id', v.template_id).eq('user_id', userId).maybeSingle()) as TemplateRow | null
     if (!t || t.is_archived) return res.status(400).json({ error: 'Template not found', code: 'invalid_field', field: 'template_id' })
     if (t.kind === 'overlay' && !t.base_video_path) return res.status(409).json({ error: 'Upload the template’s base video first', code: 'template_incomplete' })
+    const allowed = await getAllowedInstances(db, actorId, userId)
     if (v.instance_id) {
       const { data: inst } = await db.from('whatsapp_instances').select('id').eq('id', v.instance_id).eq('user_id', userId).maybeSingle()
       if (!inst) return res.status(400).json({ error: 'Invalid value', code: 'invalid_field', field: 'instance_id' })
+      if (allowed && !allowed.includes(v.instance_id)) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+    } else if (allowed) {
+      // "First connected number" of the numbers this member may use.
+      const first = check(await db.from('whatsapp_instances').select('id').eq('user_id', userId).in('id', allowed).eq('status', 'connected').order('created_at').limit(1)) as { id: string }[] | null
+      if (!first?.length) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+      v.instance_id = first[0].id
     }
     const targets = await resolveAudience(db, userId, v.audience as AudienceInput)
     const settings = await loadSettings(db, userId)

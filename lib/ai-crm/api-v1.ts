@@ -10,10 +10,15 @@ import {
 } from '@/lib/api-key-auth'
 import { FEATURE_PLAN, type AiFeature } from './core'
 import { featureOn, loadSettings, planAccess, type Access, type AiSettings, type DB } from './server'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
-export interface V1Ctx { db: DB; userId: string; access: Access; settings: AiSettings }
+export interface V1Ctx {
+  db: DB; userId: string; access: Access; settings: AiSettings
+  /** Numbers of a team member calling with their dashboard session (getAllowedInstances); null = all. */
+  instances: string[] | null
+}
 
 export async function v1AiAuth(req: NextApiRequest, res: NextApiResponse, route: string, feature: AiFeature): Promise<V1Ctx | null> {
   if (handleCors(req, res)) return null
@@ -27,11 +32,14 @@ export async function v1AiAuth(req: NextApiRequest, res: NextApiResponse, route:
   if (!apiKeyHasPermission(auth, perm)) { res.status(403).json(permissionDeniedError(perm)); return null }
   if (!(await apiAuthMemberCan(auth, 'crm', String(req.method || 'GET')))) { res.status(403).json(MEMBER_FORBIDDEN_ERROR); return null }
   const db = supabaseAdmin()
-  const [access, settings] = await Promise.all([planAccess(auth.userId).catch(() => null), loadSettings(db, auth.userId).catch(() => null)])
-  if (!access || !settings) { res.status(503).json({ error: 'Service unavailable' }); return null }
+  const [access, settings, instances] = await Promise.all([
+    planAccess(auth.userId).catch(() => null), loadSettings(db, auth.userId).catch(() => null),
+    getAllowedInstances(db, auth.actualUserId || auth.userId, auth.userId).catch(() => undefined),
+  ])
+  if (!access || !settings || instances === undefined) { res.status(503).json({ error: 'Service unavailable' }); return null }
   if (!access.features[feature]) { res.status(403).json({ error: 'Your plan does not include this AI feature', code: 'plan_feature', feature: FEATURE_PLAN[feature].flag, upgrade_required: true }); return null }
   if (!featureOn(access, settings, feature)) { res.status(409).json({ error: 'This AI feature is turned off for the account', code: 'feature_off' }); return null }
-  return { db, userId: auth.userId, access, settings }
+  return { db, userId: auth.userId, access, settings, instances }
 }
 
 /** Contact by id or phone (digits) of this account. */

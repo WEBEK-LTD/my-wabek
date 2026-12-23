@@ -67,6 +67,36 @@ export async function recordChatMedia(p: {
   }
 }
 
+/**
+ * Newest files of the account (or one contact). A file received in a chat belongs to that chat: with
+ * `instances` (getAllowedInstances) the list has only those of chats on these numbers.
+ */
+export async function listFiles(ownerId: string, columns: string, opts: { contactId?: string | null; instances: string[] | null; limit: number }): Promise<Record<string, unknown>[]> {
+  const files = async (chat: string[] | null) => {
+    let q = supabaseAdmin().from('contact_files').select(chat ? `${columns}, messages!inner(instance_id)` : columns)
+      .eq('user_id', ownerId).order('created_at', { ascending: false }).limit(opts.limit)
+    if (opts.contactId) q = q.eq('contact_id', opts.contactId)
+    if (chat) q = q.eq('source', 'chat').in('messages.instance_id', chat)
+    else if (opts.instances) q = q.neq('source', 'chat')
+    const { data, error } = await q
+    if (error) throw error
+    return (data || []) as unknown as Record<string, unknown>[]
+  }
+  if (!opts.instances) return files(null)
+  const [own, received] = await Promise.all([files(null), files(opts.instances)])
+  return [...own, ...received.map(({ messages: _m, ...f }) => f)]
+    .sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1)).slice(0, opts.limit)
+}
+
+/** The same rule for one row (needs source and message_id): may someone limited to `instances` open it? */
+export async function mayOpenFile(row: { source: string; message_id: string | null }, instances: string[] | null): Promise<boolean> {
+  if (!instances || row.source !== 'chat') return true
+  if (!row.message_id || !instances.length) return false
+  const { data, error } = await supabaseAdmin().from('messages').select('id').eq('id', row.message_id).in('instance_id', instances).maybeSingle()
+  if (error) throw error
+  return !!data
+}
+
 /** API shape of a contact_files row (storage paths stay server-side). */
 export function fileOut(r: Record<string, unknown>) {
   const { storage_path, external_url, ...rest } = r

@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
+import { memberMayUseInstance } from '@/lib/inbox-access'
 import { checkPlanLimit } from '@/lib/middleware'
 import { applyCampaignFilter } from '@/lib/segments'
 import {
@@ -109,6 +110,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: inst } = await db.from('whatsapp_instances').select('id')
         .eq('id', body.instance_id).eq('user_id', user.userId).maybeSingle()
       if (!inst) return res.status(400).json({ error: 'Instance not found' })
+      if (!(await memberMayUseInstance(db, user, inst.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
 
       let scheduledAt: string | undefined
       if (body.scheduled_at) {

@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireWixCaller } from '@/lib/wix-auth'
+import { memberMayUseInstance } from '@/lib/inbox-access'
 import { checkPlanLimit } from '@/lib/middleware'
 
 // POST { message, wa_instance_id } — "send to all my contacts" from the Wix
@@ -35,6 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select('id, status')
     .eq('id', wa_instance_id).eq('user_id', userId).maybeSingle()
   if (!inst || inst.status !== 'connected') return res.status(400).json({ error: 'WhatsApp not connected' })
+  if (caller.session && !(await memberMayUseInstance(db, caller.session, inst.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
 
   const { allowed, limit } = await checkPlanLimit(userId, 'campaigns')
   if (!allowed) {

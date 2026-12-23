@@ -9,6 +9,8 @@ import { planAllows, PLAN_FEATURE_ERROR, isUuid } from '@/lib/crm-support/server
 import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { normalizePhone } from '@/lib/crm-support/warranties'
 import { signedFileUrl } from '@/lib/crm-support/files-storage'
+import { listFiles } from '@/lib/crm-support/files'
+import { getAllowedInstances } from '@/lib/inbox-access'
 import { phoneVariants } from '@/lib/wa-smart-send'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
@@ -43,13 +45,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'contact_id or phone required' })
   }
 
-  const { data, error } = await db.from('contact_files')
-    .select('id, contact_id, name, mime_type, size_bytes, category, source, note, created_at, storage_path, external_url')
-    .eq('user_id', auth.userId).eq('contact_id', contactId).order('created_at', { ascending: false }).limit(200)
-  if (error) return res.status(500).json({ error: 'Could not load files' })
-  const files = await Promise.all((data || []).map(async ({ storage_path, external_url, ...f }) => ({
-    ...f,
-    download_url: storage_path ? await signedFileUrl(storage_path, { expiresIn: 600, download: f.name }) : external_url,
-  })))
-  return res.status(200).json({ files })
+  try {
+    const rows = await listFiles(auth.userId, 'id, contact_id, name, mime_type, size_bytes, category, source, note, created_at, storage_path, external_url', {
+      contactId, instances: await getAllowedInstances(db, auth.actualUserId || auth.userId, auth.userId), limit: 200,
+    })
+    const files = await Promise.all(rows.map(async ({ storage_path, external_url, ...f }) => ({
+      ...f,
+      download_url: storage_path ? await signedFileUrl(String(storage_path), { expiresIn: 600, download: String(f.name) }) : external_url,
+    })))
+    return res.status(200).json({ files })
+  } catch (e) {
+    console.error('[v1/files] list failed:', (e as Error)?.message)
+    return res.status(500).json({ error: 'Could not load files' })
+  }
 }

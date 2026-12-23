@@ -3,6 +3,7 @@ import { useAuthStore } from '@/lib/store'
 import type { Tone } from '@/components/ui'
 import { getStoredLang } from '@/lib/i18n'
 import { localeFor, translate, useT } from '@/lib/i18n-local'
+import { apiCodeMessage } from '@/lib/api-error-text'
 import common from '@/locales/dashboard/common-a'
 
 /* ── Numbers ──────────────────────────────────────────────── */
@@ -122,6 +123,7 @@ export function knownCodeMessage(d: ApiErrBody | undefined): string | null {
   if (!d?.code) return null
   switch (d.code) {
     case 'member_forbidden': return tc('err_member_forbidden')
+    case 'instance_forbidden': return apiCodeMessage(d, currentLang())
     case 'plan_no_api': return tc('err_plan_no_api')
     case 'plan_limit': return typeof d.limit === 'number' && d.limit > 0 ? tc('err_plan_limit_n', { n: fmtN(d.limit) }) : tc('err_plan_limit')
     case 'outside_window': return tc('err_outside_window')

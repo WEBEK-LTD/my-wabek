@@ -13,14 +13,15 @@ import { aiComplete, aiConfigured, AiUnavailable } from './provider'
 
 const MAX_BATCH = 20
 
-/** Translations of inbound messages into `target`, created where missing. */
-export async function translateInbound(db: DB, ownerId: string, access: Access, messageIds: string[], target: string): Promise<Record<string, { text: string; lang: string | null }>> {
+/** Translations of inbound messages into `target`, created where missing. `instances`: the caller's numbers (getAllowedInstances). */
+export async function translateInbound(db: DB, ownerId: string, access: Access, messageIds: string[], target: string, instances: string[] | null): Promise<Record<string, { text: string; lang: string | null }>> {
   const t = normLang(target) || 'en'
   const ids = Array.from(new Set(messageIds)).slice(0, MAX_BATCH)
   const out: Record<string, { text: string; lang: string | null }> = {}
   if (!ids.length) return out
+  const own = db.from('messages').select('id, contact_id, content, type, direction').eq('user_id', ownerId).in('id', ids)
   const [{ data: msgs }, { data: anns }] = await Promise.all([
-    db.from('messages').select('id, contact_id, content, type, direction').eq('user_id', ownerId).in('id', ids),
+    instances ? own.in('instance_id', instances) : own,
     db.from('ai_message_annotations').select('message_id, translation, translation_lang, transcript').eq('user_id', ownerId).in('message_id', ids),
   ])
   const annBy = new Map(((anns || []) as { message_id: string; translation: string | null; translation_lang: string | null; transcript: string | null }[]).map(a => [a.message_id, a]))
