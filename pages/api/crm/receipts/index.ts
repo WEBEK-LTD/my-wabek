@@ -6,6 +6,8 @@ import { actorOf, audit, dbError, loadSettings, monthStartIso, qwPlan, requireQw
 
 // GET  /api/crm/receipts?status=review|auto|done|all&page → receipts + counts + plan usage
 // POST /api/crm/receipts { action: 'process', id } → read a queued / failed receipt now
+export const config = { maxDuration: 26 }
+
 const PAGE = 20
 const FILTERS: Record<string, string[]> = {
   review: ['needs_review', 'unreadable', 'failed'],
@@ -34,11 +36,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
 
-    const status = String(req.query.status || 'review')
-    const page = Math.max(0, parseInt(String(req.query.page || '0'), 10) || 0)
-    let q = db.from('crm_payment_receipts').select('*', { count: 'exact' }).eq('user_id', user.userId)
+    const status = FILTERS[String(req.query.status || 'review')] ? String(req.query.status || 'review') : 'all'
+    const counts: Record<string, number> = {}
+    await Promise.all([...Object.keys(FILTERS), 'all'].map(async k => {
+      const c = db.from('crm_payment_receipts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId)
+      counts[k] = (await (FILTERS[k] ? c.in('status', FILTERS[k]) : c)).count || 0
+    }))
+    // The list gets shorter while people decide: the last page instead of one that is gone.
+    const page = Math.min(Math.max(0, parseInt(String(req.query.page || '0'), 10) || 0), Math.max(0, Math.ceil(counts[status] / PAGE) - 1))
+    let q = db.from('crm_payment_receipts').select('*').eq('user_id', user.userId)
     if (FILTERS[status]) q = q.in('status', FILTERS[status])
-    const { data, count, error } = await q.order('created_at', { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1)
+    const { data, error } = await q.order('created_at', { ascending: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1)
     if (error) throw error
 
     // Orders / contacts shown in the list
@@ -48,16 +56,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       orderIds.length ? db.from('crm_orders').select('id, order_number, total, currency, customer_name, payment_status').in('id', orderIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
       contactIds.length ? db.from('contacts').select('id, name, phone').in('id', contactIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     ])
-    const counts: Record<string, number> = {}
-    await Promise.all(Object.entries(FILTERS).map(async ([k, statuses]) => {
-      const { count: c } = await db.from('crm_payment_receipts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId).in('status', statuses)
-      counts[k] = c || 0
-    }))
     const plan = await qwPlan(user.userId)
     const { count: used } = await db.from('crm_payment_receipts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId).gt('attempts', 0).gte('created_at', monthStartIso())
     const settings = await loadSettings(db, user.userId)
     return res.status(200).json({
-      receipts: data || [], total: count || 0, page, pageSize: PAGE, counts,
+      receipts: data || [], total: counts[status], page, pageSize: PAGE, counts,
       orders: orders || [], contacts: contacts || [],
       enabled: settings.receipts.enabled, aiReady: !!(await visionProvider()),
       plan: { allowed: plan.features.allow_receipt_ai, limit: plan.limits.max_receipt_scans_month, used: used || 0 },

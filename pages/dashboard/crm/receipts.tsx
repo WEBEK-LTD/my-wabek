@@ -31,9 +31,11 @@ interface Receipt {
 }
 interface OrderLite { id: string; order_number: string | null; total: number; currency: string | null; customer_name: string | null; phone?: string; created_at?: string; payment_status?: string }
 interface ListResponse {
-  receipts: Receipt[]; total: number; counts: Record<string, number>; orders: OrderLite[]; contacts: { id: string; name: string | null; phone: string }[]
+  receipts: Receipt[]; total: number; page: number; pageSize: number; counts: Record<string, number>; orders: OrderLite[]; contacts: { id: string; name: string | null; phone: string }[]
   enabled: boolean; aiReady: boolean; plan: { allowed: boolean; limit: number; used: number }
 }
+
+interface OtherReceipt { id: string; status: string; amount: number | null; currency: string | null; created_at: string; media_url: string; order_number: string | null }
 
 const TONE: Record<string, Tone> = { queued: 'neutral', processing: 'info', auto_matched: 'success', needs_review: 'warning', approved: 'success', rejected: 'danger', unreadable: 'neutral', failed: 'danger' }
 
@@ -52,12 +54,12 @@ function ConfidenceBar({ value }: { value: number | null }) {
 
 /* ── Review modal ─────────────────────────────────────────────────────────── */
 
-function ReviewModal({ id, onClose, canEdit }: { id: string | null; onClose: () => void; canEdit: boolean }) {
+function ReviewModal({ id, onOpen, onClose, canEdit }: { id: string | null; onOpen: (id: string) => void; onClose: () => void; canEdit: boolean }) {
   const { t, fmtNumber, fmtDateTime } = useT(messages)
   const { t: tc } = useT(common)
   const money = useMoney()
   const qc = useQueryClient()
-  const { data, isLoading, isError, refetch } = useQuery<{ receipt: Receipt; contact: { name: string | null; phone: string } | null; candidates: OrderLite[]; openOrders: OrderLite[]; events: TimelineEvent[] }>(
+  const { data, isLoading, isError, refetch } = useQuery<{ receipt: Receipt; contact: { name: string | null; phone: string } | null; candidates: OrderLite[]; openOrders: OrderLite[]; samePayment: OtherReceipt[]; events: TimelineEvent[] }>(
     ['crm-receipt', id], () => axios.get(`/api/crm/receipts/${id}`).then(r => r.data), { enabled: !!id })
   const [orderId, setOrderId] = useState('')
   const [note, setNote] = useState('')
@@ -102,7 +104,25 @@ function ReviewModal({ id, onClose, canEdit }: { id: string | null; onClose: () 
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink"><SparklesIcon className="h-4 w-4 text-violet" aria-hidden="true" />{t('extracted')}</h3>
                 {canEdit && !decided && <Button size="xs" variant="ghost" icon={ArrowPathIcon} loading={reread.isLoading} onClick={() => reread.mutate()}>{t('read_again')}</Button>}
               </div>
-              {r.error && <p className="mb-2 flex items-center gap-2 rounded-card bg-warning-bg px-3 py-2 text-xs text-warning"><ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />{(messages.en as Record<string, string>)[`err_${r.error}`] ? t(`err_${r.error}` as keyof M) : t('err_generic')}</p>}
+              {r.error && !decided && <p className="mb-2 flex items-center gap-2 rounded-card bg-warning-bg px-3 py-2 text-xs text-warning"><ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />{(messages.en as Record<string, string>)[`err_${r.error}`] ? t(`err_${r.error}` as keyof M) : t('err_generic')}</p>}
+              {!!data?.samePayment.length && (
+                <div className="mb-2 flex flex-col gap-2 rounded-card bg-warning-bg p-3">
+                  <p className="text-xs font-semibold text-warning">{t('same_payment')}</p>
+                  {data.samePayment.map(o => (
+                    <button key={o.id} type="button" onClick={() => onOpen(o.id)} className="flex items-center gap-3 rounded-card border border-line bg-surface p-2 text-start transition hover:border-line-strong">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={o.media_url} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-[10px] bg-surface-2 object-cover object-top" />
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="tabular text-sm font-semibold text-ink">{o.amount !== null ? money(o.amount, o.currency) : '—'}</span>
+                          <Badge size="sm" tone={TONE[o.status]}>{t(`st_${o.status}` as keyof M)}</Badge>
+                        </span>
+                        <span className="text-xs text-muted">{[fmtDateTime(o.created_at), o.order_number && t('matched_to', { number: o.order_number })].filter(Boolean).join(' · ')}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-card border border-line bg-surface-2 p-4 text-sm">
                 <div><dt className="text-xs text-muted">{t('amount')}</dt><dd className="tabular text-lg font-bold text-ink">{r.amount !== null ? money(r.amount, r.currency) : '—'}</dd></div>
                 <div><dt className="text-xs text-muted">{t('confidence')}</dt><dd className="mt-1"><ConfidenceBar value={r.match_confidence ?? r.extraction_confidence} /></dd></div>
@@ -230,12 +250,14 @@ export default function ReceiptsPage() {
   const money = useMoney()
   const canEdit = usePermissions().can('orders', 'edit')
   const [tab, setTab] = useState('review')
+  const [page, setPage] = useState(0)
   const [openId, setOpenId] = useState<string | null>(null)
   const listTab = tab !== 'settings'
-  const { data, isLoading, isError, refetch, error } = useQuery<ListResponse>(['crm-receipts', listTab ? tab : 'review'],
-    () => axios.get('/api/crm/receipts', { params: { status: listTab ? tab : 'review' } }).then(r => r.data),
+  const { data, isLoading, isError, refetch, error } = useQuery<ListResponse>(['crm-receipts', listTab ? tab : 'review', page],
+    () => axios.get('/api/crm/receipts', { params: { status: listTab ? tab : 'review', page } }).then(r => r.data),
     { keepPreviousData: true, retry: false, refetchInterval: 30000 })
   const counts = data?.counts || {}
+  const pages = data ? Math.ceil(data.total / data.pageSize) : 1
   const orderById = new Map((data?.orders || []).map(o => [o.id, o]))
   const contactById = new Map((data?.contacts || []).map(c => [c.id, c]))
   const notReady = errorCode(error) === 'not_migrated'
@@ -245,7 +267,7 @@ export default function ReceiptsPage() {
       <div className="flex flex-col gap-6">
         <PageHeader eyebrow={tc('eyebrow')} title={t('title')} description={t('description')}
           actions={canEdit ? <Button variant="secondary" icon={Cog6ToothIcon} onClick={() => setTab('settings')}>{tc('settings')}</Button> : undefined}>
-          <Tabs idPrefix="receipts" value={tab} onChange={setTab} tabs={[
+          <Tabs idPrefix="receipts" value={tab} onChange={v => { setTab(v); setPage(0) }} tabs={[
             { id: 'review', label: t('tab_review'), count: counts.review },
             { id: 'queue', label: t('tab_queue'), count: counts.queue },
             { id: 'auto', label: t('tab_auto'), count: counts.auto },
@@ -292,7 +314,10 @@ export default function ReceiptsPage() {
                       <div className="relative h-40 w-full overflow-hidden bg-surface-2">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={r.media_url} alt="" loading="lazy" className="h-full w-full object-cover object-top" />
-                        <span className="absolute start-3 top-3"><Badge size="sm" dot tone={TONE[r.status]} className="bg-surface/95 shadow-card">{t(`st_${r.status}` as keyof M)}</Badge></span>
+                        <span className="absolute inset-x-3 top-3 flex flex-wrap gap-1.5">
+                          <Badge size="sm" dot tone={TONE[r.status]} className="bg-surface/95 shadow-card">{t(`st_${r.status}` as keyof M)}</Badge>
+                          {r.error === 'duplicate' && r.status === 'needs_review' && <Badge size="sm" tone="danger" className="bg-surface/95 shadow-card">{t('duplicate')}</Badge>}
+                        </span>
                       </div>
                       <div className="flex flex-1 flex-col gap-2 p-4">
                         <div className="flex items-baseline justify-between gap-2">
@@ -311,10 +336,19 @@ export default function ReceiptsPage() {
                 })}
               </div>
             )}
+            {data && pages > 1 && (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted">{tc('page_of', { page: fmtNumber(data.page + 1), pages: fmtNumber(pages) })}</p>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="secondary" disabled={data.page === 0} onClick={() => setPage(data.page - 1)}>{tc('prev')}</Button>
+                  <Button size="sm" variant="secondary" disabled={data.page + 1 >= pages} onClick={() => setPage(data.page + 1)}>{tc('next')}</Button>
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
-      <ReviewModal id={openId} onClose={() => setOpenId(null)} canEdit={canEdit} />
+      <ReviewModal id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} canEdit={canEdit} />
     </DashboardLayout>
   )
 }

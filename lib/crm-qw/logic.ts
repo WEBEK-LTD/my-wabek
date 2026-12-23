@@ -231,10 +231,13 @@ function nameTokens(s: string | null | undefined): string[] {
   return String(s || '').toLowerCase().split(/[^\p{L}]+/u).filter(w => w.length >= 3)
 }
 
+const isoCurrency = (c: string | null | undefined) => (/^[a-z]{3}$/i.test(c || '') ? String(c).toUpperCase() : '')
+
 /**
- * Scores every open order against a receipt. Amount is the main signal; the
- * same customer, timing, an order number in the transfer reference and the
- * sender's name add to it. Score 0..1.
+ * Scores every open order against a receipt. Amount is the main signal (only
+ * when the currencies do not contradict each other); the same customer,
+ * timing, an order number in the transfer reference and the sender's name add
+ * to it. Score 0..1.
  */
 export function matchReceipt(
   r: Pick<ReceiptExtraction, 'amount' | 'currency' | 'paid_at' | 'reference' | 'sender_name'>,
@@ -243,11 +246,14 @@ export function matchReceipt(
 ): MatchResult {
   const ranked: CandidateScore[] = []
   const when = Date.parse(r.paid_at || '') || Date.parse(ctx.receivedAt)
+  const paidIn = isoCurrency(r.currency)
   for (const c of candidates) {
     const reasons: string[] = []
     let s = 0
     const total = num(c.total)
-    if (r.amount && total > 0) {
+    const orderIn = isoCurrency(c.currency)
+    if (paidIn && orderIn && paidIn !== orderIn) reasons.push('currency_differs')
+    else if (r.amount && total > 0) {
       const diff = Math.abs(r.amount - total) / total
       if (diff <= 0.005) { s += 0.55; reasons.push('amount_exact') }
       else if (diff <= 0.02) { s += 0.3; reasons.push('amount_close') }
@@ -262,7 +268,7 @@ export function matchReceipt(
     const ref = String(r.reference || '').toLowerCase()
     const ids = [c.order_number, c.external_id].filter(Boolean).map(x => String(x).toLowerCase().replace(/^#/, ''))
     if (ref && ids.some(id => id.length >= 3 && ref.includes(id))) { s += 0.2; reasons.push('reference') }
-    if (r.currency && c.currency && r.currency.toUpperCase() === c.currency.toUpperCase()) s += 0.03
+    if (paidIn && paidIn === orderIn) s += 0.03
     const sender = nameTokens(r.sender_name), cust = nameTokens(c.customer_name)
     if (sender.length && cust.some(w => sender.includes(w))) { s += 0.07; reasons.push('sender_name') }
     ranked.push({ orderId: c.id, score: Math.min(1, Math.round(s * 1000) / 1000), reasons })
@@ -283,12 +289,14 @@ export function receiptConfidence(extraction: number, match: number): number {
 export function decideReceipt(p: {
   isReceipt: boolean; amount: number | null; match: MatchResult; extractionConfidence: number
   autoMarkPaid: boolean; autoThreshold: number
+  /** Another receipt of the account shows the same payment. */
+  duplicate?: boolean
 }): { status: 'auto_matched' | 'needs_review' | 'unreadable'; confidence: number } {
   if (!p.isReceipt || !p.amount) return { status: 'unreadable', confidence: 0 }
   const confidence = p.match.best ? receiptConfidence(p.extractionConfidence, p.match.best.score) : 0
   const threshold = Math.max(AUTO_MATCH_FLOOR, Math.min(1, p.autoThreshold || 0))
   const exact = !!p.match.best?.reasons.includes('amount_exact')
-  if (p.autoMarkPaid && p.match.best && !p.match.ambiguous && exact && confidence >= threshold) {
+  if (p.autoMarkPaid && !p.duplicate && p.match.best && !p.match.ambiguous && exact && confidence >= threshold) {
     return { status: 'auto_matched', confidence }
   }
   return { status: 'needs_review', confidence }

@@ -109,6 +109,14 @@ test('matchReceipt: same amount, unknown sender → ambiguous', () => {
   assert.equal(m.ambiguous, true)
 })
 
+test('matchReceipt: the same number in another currency is not the same amount', () => {
+  const m = matchReceipt({ amount: 1250, currency: 'usd', paid_at: '2026-12-09T14:30:00Z', reference: 'Order 1042', sender_name: 'Ahmed Ali' }, orders, { contactId: 'c1', receivedAt: '2026-12-09T14:31:00Z' })
+  assert.ok(m.ranked.every(c => c.reasons.includes('currency_differs') && !c.reasons.includes('amount_exact')))
+  assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: m, extractionConfidence: 1, autoMarkPaid: true, autoThreshold: 0.8 }).status, 'needs_review')
+  // a currency nobody could read, or the name of one, says nothing against the order
+  for (const currency of [null, 'جنيه']) assert.ok(matchReceipt({ amount: 1250, currency, paid_at: null, reference: null, sender_name: null }, orders, { contactId: null, receivedAt: '2026-12-09T14:31:00Z' }).best?.reasons.includes('amount_exact'))
+})
+
 test('matchReceipt: reference with order number wins', () => {
   const m = matchReceipt({ amount: 1250, currency: 'EGP', paid_at: null, reference: 'Order #1043', sender_name: null }, orders, { contactId: null, receivedAt: '2026-12-09T14:31:00Z' })
   assert.equal(m.best?.orderId, 'b')
@@ -118,6 +126,7 @@ test('matchReceipt: reference with order number wins', () => {
 test('decideReceipt never auto-marks below the floor or when ambiguous', () => {
   const good = matchReceipt({ amount: 1250, currency: 'EGP', paid_at: '2026-12-09T14:30:00Z', reference: '1042', sender_name: 'Ahmed Ali' }, orders, { contactId: 'c1', receivedAt: '2026-12-09T14:31:00Z' })
   assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: 0.95, autoMarkPaid: true, autoThreshold: 0.9 }).status, 'auto_matched')
+  assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: 0.95, autoMarkPaid: true, autoThreshold: 0.9, duplicate: true }).status, 'needs_review')
   // a threshold set below the floor is raised to the floor
   assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: AUTO_MATCH_FLOOR - 0.05, autoMarkPaid: true, autoThreshold: 0.1 }).status, 'needs_review')
   assert.equal(decideReceipt({ isReceipt: true, amount: 1250, match: good, extractionConfidence: 0.99, autoMarkPaid: false, autoThreshold: 0.9 }).status, 'needs_review')
