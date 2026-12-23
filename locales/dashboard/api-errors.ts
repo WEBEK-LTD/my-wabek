@@ -101,6 +101,7 @@ export default defineMessages({
     no_secret_key: 'Save your secret key first.',
     server_error: 'Something went wrong on our side. Try again.',
     // platform growth (crm/platform-growth)
+    too_many_hooks: 'You already have {n} webhooks, the most one account can have. Delete one you no longer use.',
     over_limit_read_only: "This record is read-only on the Free plan because it is above your plan limit. Upgrade to edit it, or delete other records.",
   },
   ar: {
@@ -199,6 +200,7 @@ export default defineMessages({
     no_secret_key: 'احفظ مفتاحك السري أولًا.',
     server_error: 'حدث خطأ من جهتنا. حاول مجددًا.',
     // platform growth (crm/platform-growth)
+    too_many_hooks: 'لديك بالفعل {n} Webhook، وهو أقصى عدد للحساب. احذف واحدًا لم تعد تستخدمه.',
     over_limit_read_only: "هذا السجل للقراءة فقط في الخطة المجانية لأنه يتجاوز حد خطتك. رقِّ خطتك لتعديله، أو احذف سجلات أخرى.",
   },
   fr: {
@@ -297,6 +299,7 @@ export default defineMessages({
     no_secret_key: 'Enregistrez d’abord votre clé secrète.',
     server_error: 'Une erreur est survenue de notre côté. Réessayez.',
     // platform growth (crm/platform-growth)
+    too_many_hooks: 'Vous avez déjà {n} webhooks, le maximum par compte. Supprimez-en un que vous n’utilisez plus.',
     over_limit_read_only: "Cet élément est en lecture seule sur le forfait Gratuit car il dépasse la limite de votre forfait. Passez à un forfait supérieur pour le modifier, ou supprimez d’autres éléments.",
   },
   tr: {
@@ -395,6 +398,7 @@ export default defineMessages({
     no_secret_key: 'Önce gizli anahtarınızı kaydedin.',
     server_error: 'Bizim tarafımızda bir sorun oluştu. Tekrar deneyin.',
     // platform growth (crm/platform-growth)
+    too_many_hooks: 'Zaten {n} webhook’unuz var; bir hesap için üst sınır budur. Artık kullanmadığınız birini silin.',
     over_limit_read_only: "Bu kayıt plan sınırınızın üzerinde olduğu için Ücretsiz planda salt okunurdur. Düzenlemek için planınızı yükseltin veya başka kayıtları silin.",
   },
 })

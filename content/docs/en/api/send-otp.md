@@ -73,7 +73,7 @@ The code is always sent from **your own** connected numbers:
 | `400` | `{"success": false, "error": "Invalid phone number", "code": "invalid_phone"}` | The number has fewer than 7 or more than 15 digits |
 | `401` | `{"error": "Invalid API key"}` | Invalid key |
 | `403` | `{"success": false, "error": "Recipient has opted out", "code": "opted_out"}` | The recipient opted out or is blocked in your account (also `plan_no_api` / `permission_denied`) |
-| `409` | `{"success": false, "error": "Failed to send verification code", "code": "no_instance"}` | You have no connected WhatsApp number (or `instance_id` isn't one of yours) |
+| `409` | `{"success": false, "error": "Failed to send verification code", "code": "no_instance"}` | You have no connected WhatsApp number. An `instance_id` that is not one of your connected numbers is ignored and your default number is used |
 | `429` | `{"error": "Too many requests", ...}` + `Retry-After` | Request limit exceeded (per number, or per key per hour) |
 | `500` | `{"success": false, "error": "Failed to send verification code", "code": "internal"}` | The code could not be created |
 | `502` | `{"success": false, "error": "Failed to send verification code", "code": "template_failed"}` | WhatsApp refused the message. `code` is `template_failed` (no approved Authentication template worked), `outside_window` (no template configured and the recipient is outside the 24-hour window) or `send_failed` |

@@ -95,7 +95,7 @@ POST /api/v1/delivery/jobs
 | Field | |
 |---|---|
 | `orders` | Up to 100. `kind` is `commerce` (Commerce orders) or `cod` (COD confirmation orders) |
-| `courier_id` | A courier id, `"auto"` (by delivery zone, least busy courier) or omitted (unassigned) |
+| `courier_id` | A courier id, `"auto"` (by delivery zone, least busy courier) or omitted (unassigned). Anything else is refused: `400` `courier_not_found` |
 | `route_date` | Optional day, default today |
 | `notes` | Optional note for the courier |
 
@@ -121,7 +121,7 @@ PATCH /api/v1/delivery/jobs/{id}
 { "status": "failed", "reason": "no_answer", "note": "Called twice", "notify": true }
 ```
 
-or `{ "courier_id": "8f0c…", "route_date": "2026-12-12" }` to move it (`null` unassigns).
+or `{ "courier_id": "8f0c…", "route_date": "2026-12-12" }` to move it (`null` unassigns). `route_date` alone changes the day and keeps the courier. A wrong value changes nothing.
 
 `delivered` is refused with `409` `proof_missing` (and `missing: ["photo", "otp", "cash"]`) until the required proof and the cash amount are recorded — these are added by the courier from their link or the app. `notify: false` skips the WhatsApp message to the customer.
 

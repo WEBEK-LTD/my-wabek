@@ -35,12 +35,13 @@ async function checkOwner(db: DB, ownerId: string, values: Partial<CompanyInput>
 export async function createCompany(db: DB, ownerId: string, actorId: string | null, plan: IbPlan, raw: unknown, source: 'manual' | 'import' | 'api' | 'auto' = 'manual') {
   const v = sanitizeCompany(raw)
   if (!v.ok) throw new CompanyErr(v.error)
-  if (!underLimit(plan.limits.max_companies, await countCompanies(db, ownerId))) throw new CompanyErr('plan_limit', { limit: plan.limits.max_companies })
   await checkOwner(db, ownerId, v.values)
   if (v.values.domain) {
     const { data: dup } = await db.from('crm_companies').select('id, name').eq('user_id', ownerId).eq('domain', v.values.domain).maybeSingle()
     if (dup) throw new CompanyErr('duplicate_domain', { id: dup.id, name: dup.name })
   }
+  // After the domain: a company that is already here can be updated at the limit too.
+  if (!underLimit(plan.limits.max_companies, await countCompanies(db, ownerId))) throw new CompanyErr('plan_limit', { limit: plan.limits.max_companies })
   const { data, error } = await db.from('crm_companies').insert({ ...v.values, user_id: ownerId, created_by: actorId, source }).select(COMPANY_COLUMNS).single()
   if (error) {
     if ((error as { code?: string }).code === '23505') throw new CompanyErr('duplicate_domain')

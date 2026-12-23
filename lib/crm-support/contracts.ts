@@ -94,7 +94,7 @@ export async function sendContractLink(c: ContractRow, opts: { actorId?: string;
   const sent = await sendCrmText({ ownerId: c.user_id, to: c.signer_phone, text, instanceId: c.instance_id, contactId: c.contact_id, sentBy: opts.actorId, typed: !!opts.message,
     messageKind: { kind: 'contracts_link', params: [c.signer_name || '', c.title, link, business] } })
   await logContractEvent(c, 'sent', opts.meta, { delivered: sent.ok, error: sent.error || null, channel: sent.channel || null, expires_at: expiresAt })
-  return { contract: updated as ContractRow, link, delivered: sent.ok, error: sent.error || null }
+  return { contract: updated as ContractRow, link, delivered: sent.ok, error: sent.error || null, code: sent.ok ? null : sent.code || sent.error || null }
 }
 
 /** Public view of a contract for the signing page (nothing internal). */

@@ -10,7 +10,7 @@
 // `messageKind`. Without a template the send returns 'outside_window'
 // and the dashboard shows it on the order timeline.
 import { supabaseAdmin } from '@/lib/supabase'
-import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, isInWindow } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, emitMessageSent, isInWindow } from '@/lib/wa-smart-send'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import type { KindMessage } from '@/lib/wa-message-kinds'
 import { insertMessage } from '@/lib/message-insert'
@@ -108,11 +108,12 @@ export async function sendInteractive(p: {
     const data = await r.json().catch(() => ({})) as { messages?: { id?: string }[]; error?: { message?: string } }
     if (!r.ok) return { ok: false, error: data?.error?.message || 'meta_error' }
     const messageId = data.messages?.[0]?.id || null
-    await insertMessage({
+    const saved = await insertMessage({
       user_id: p.userId, instance_id: inst.id, contact_id: p.contactId || null, wa_message_id: messageId,
       direction: 'outbound', type: 'interactive', content: p.preview, status: 'sent',
       meta: { method: 'interactive', source: 'commerce', ...(p.sentBy ? { sent_by: p.sentBy } : {}) },
     })
+    if (!saved.error) await emitMessageSent({ userId: p.userId, instanceId: inst.id, to: phone, messageId, rowId: saved.id, contactId: p.contactId, type: 'interactive', content: p.preview, source: 'commerce', method: 'interactive' })
     return { ok: true, messageId, method: 'interactive' }
   } catch (e) {
     console.error('[commerce] interactive send failed:', (e as Error)?.message)

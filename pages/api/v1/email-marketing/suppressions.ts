@@ -7,7 +7,7 @@ const REASONS = ['unsubscribed', 'bounced', 'complained', 'manual']
 
 // Email marketing suppression list (addresses that never receive marketing email).
 // GET    ?reason=&email=&page=&limit= → { suppressions, pagination }                contacts:read
-// POST   { emails: string[] | "a@x.com, b@y.com" (≤ 1,000), note? } → { added, invalid } contacts:write
+// POST   { emails: string[] | "a@x.com, b@y.com" (≤ 1,000), note? } → { added, already, invalid } contacts:write
 // DELETE ?email= (or body { email }) → removes the address; it may receive campaigns again  contacts:write
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const g = await v1EmailMarketing(req, res, { methods: ['GET', 'POST', 'DELETE'], permission: readWrite })
@@ -36,13 +36,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!list.length) return res.status(400).json({ error: 'emails required', code: 'invalid_email' })
     const valid = Array.from(new Set(list.map(normEmail).filter((x): x is string => !!x)))
     const note = typeof g.body.note === 'string' && g.body.note.trim() ? g.body.note.trim().slice(0, 200) : null
+    let added = 0
     if (valid.length) {
       // An address already on the list keeps its reason (first cause wins), like the dashboard.
-      const { error } = await db.from('email_mkt_suppressions').upsert(
+      const { data, error } = await db.from('email_mkt_suppressions').upsert(
         valid.map(email => ({ user_id: ownerId, email, reason: 'manual', note })),
-        { onConflict: 'user_id,email', ignoreDuplicates: true })
+        { onConflict: 'user_id,email', ignoreDuplicates: true }).select('email')
       if (error) throw error
+      added = (data || []).length
     }
-    return res.status(200).json({ success: true, added: valid.length, invalid: list.length - valid.length })
+    return res.status(200).json({ success: true, added, already: valid.length - added, invalid: list.length - valid.length })
   } catch (e) { return v1DbError(res, e, 'suppressions') }
 }

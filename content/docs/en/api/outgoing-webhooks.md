@@ -27,6 +27,9 @@ WABEK sends a signed `POST` request to an HTTPS URL you register when an event h
 | `deal.stage_changed` | A deal moves to another pipeline stage (Pro plan) |
 | `deal.won` | A deal is marked as won (Pro plan) |
 | `deal.lost` | A deal is marked as lost (Pro plan) |
+| `order.paid` | A store order is fully paid |
+| `ticket.created` | A support ticket is opened, by your team, the customer, a rule or the API |
+| `appointment.booked` | An appointment is booked, by the customer or your team |
 
 ## The request
 
@@ -82,6 +85,9 @@ Every body has the same envelope:
 | `deal.created` / `deal.won` | `deal` (the [deal object](/docs/api/crm-deals)) |
 | `deal.stage_changed` | `deal`, `from_stage` `{id, name}`, `to_stage` `{id, name}` |
 | `deal.lost` | `deal`, `lost_reason` |
+| `order.paid` | `order`: `id`, `number`, `status`, `payment_status`, `payment_method`, `currency`, `customer_name`, `customer_phone`, `contact_id`, `source`, `created_at`, `updated_at`, `total`, `amount_paid`, `subtotal`, `delivery_fee` |
+| `ticket.created` | `ticket`: `id`, `number`, `subject`, `description`, `priority`, `status`, `source`, `tags`, `contact_id`, `conversation_id`, `assignee_id`, `first_response_due_at`, … |
+| `appointment.booked` | `appointment`: `id`, `service_id`, `staff_id`, `contact_id`, `customer_name`, `customer_phone`, `customer_email`, `starts_at`, `ends_at`, `status`, `source`, `currency`, `notes`, `created_at`, `price`, `deposit_amount` |
 
 `message_received` is sent for messages only, not for reactions, edited or deleted messages, poll votes and missed calls. When a message from a channel has several files, `media_url` is the first one and `attachments` lists them all (`url`, `mime`, `filename`). When WhatsApp hides the customer's number, `from` is WhatsApp's own id, which ends in `@lid`, instead of a phone number.
 
@@ -172,10 +178,15 @@ def wabek_hook():
 | Timeout | 5 seconds |
 | Success | Any `2xx` response |
 | Retries | A failed delivery is retried with backoff — about 1, 5, 15, 60 and 180 minutes — up to 6 attempts in total, with the same `X-WABEK-Delivery` id |
-| Maximum | 20 URLs per event |
+| Maximum | 100 webhooks per account |
+| Automatic pause | After 25 failures in a row the webhook is paused and you get a notification |
 | Response size read | Up to 64 KB |
 
 Return a `2xx` response quickly and do heavy processing in the background. Deliveries can arrive more than once or out of order; make your handler idempotent.
+
+### Paused webhooks
+
+A webhook is paused by you or, after 25 failures in a row, automatically. New events are not recorded while it is paused. Events that were already waiting for a retry stay for up to 3 days: the webhook shows how many, and **Resume** sends them one after another. After 3 days, or when you delete the webhook, they are marked as failed.
 
 ## Testing your URL
 

@@ -10,6 +10,10 @@ import { ORDER_STATUSES, SOURCE_RE } from '@/lib/commerce/constants'
 import { approvalHold } from '@/lib/commerce/status'
 import { body as readBody, page, q, isUuid, sendError } from '@/lib/commerce/api'
 import { apiRecordAccess, applyAccess } from '@/lib/governance/scope'
+import { refuseParams } from '@/lib/api-params'
+import { accountTz } from '@/lib/reports/server'
+import { addDays, startOfDayUtc } from '@/lib/reports/core/dates'
+import { phoneVariants } from '@/lib/wa-smart-send'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') return res.status(405).json({ error: 'Method not allowed' })
@@ -19,13 +23,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const access = await apiRecordAccess(c.auth)
     if (req.method === 'GET') {
+      if (refuseParams(res, req.query, { status: ORDER_STATUSES, phone: 'phone', from: 'date', to: 'date' })) return
       const pg = page(req, 50)
       let query = applyAccess(db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.userId), access, 'order')
       if ((ORDER_STATUSES as readonly string[]).includes(q(req, 'status'))) query = query.eq('status', q(req, 'status'))
       const phone = q(req, 'phone').replace(/\D/g, '')
-      if (phone.length >= 7) query = query.eq('customer_phone', phone)
-      if (/^\d{4}-\d{2}-\d{2}$/.test(q(req, 'from'))) query = query.gte('created_at', `${q(req, 'from')}T00:00:00Z`)
-      if (/^\d{4}-\d{2}-\d{2}$/.test(q(req, 'to'))) query = query.lte('created_at', `${q(req, 'to')}T23:59:59Z`)
+      if (phone.length >= 7) query = query.in('customer_phone', phoneVariants(phone))
+      // Days of the account's own time zone, as in the reports.
+      const from = q(req, 'from'), to = q(req, 'to')
+      const tz = from || to ? await accountTz(db, c.userId) : 'UTC'
+      if (from) query = query.gte('created_at', startOfDayUtc(from, tz))
+      if (to) query = query.lt('created_at', startOfDayUtc(addDays(to, 1), tz))
       const { data, count, error } = await query.order('created_at', { ascending: false }).range(pg.from, pg.to)
       if (error) throw error
       return res.status(200).json({ orders: (data || []).map(o => publicOrder(o)), total: count || 0, page: pg.page, limit: pg.limit })

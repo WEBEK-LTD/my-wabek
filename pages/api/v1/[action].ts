@@ -1,4 +1,4 @@
-import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed, contactIdByPhone } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, resolveProvider, isInWindow, checkSendAllowed, contactIdByPhone, phoneVariants } from '@/lib/wa-smart-send'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey, checkPlanLimit, contactLimitError } from '@/lib/middleware'
@@ -14,12 +14,15 @@ import { recordContactSource } from '@/lib/crm/source'
 import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
 import { getAllowedInstances } from '@/lib/inbox-access'
 import { apiRecordAccess, applyAccess, CUSTOMER_NOT_OPEN, newContactFields, recipientOutOfScope, rowInAccess } from '@/lib/governance/scope'
+import { isApiPhone, phoneDigits } from '@/lib/api-params'
 
 // Per-IP ceiling before authentication (slows key guessing), then the
 // per-API-key limit. Both are shared across serverless instances and answer
 // 429 with a Retry-After header.
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
+/** Longest value of one template variable. */
+const MAX_TEMPLATE_VALUE = 1024
 
 // Permission each action needs on an API key (api_keys.permissions).
 function requiredPermission(method: string | undefined, action: string): ApiKeyPermission | null {
@@ -61,6 +64,34 @@ function otpCode(body: Record<string, any>): string | null {
     if (match) return match[1]
   }
   return null
+}
+
+type IdemClaim = { state: 'claimed' | 'busy' | 'off' } | { state: 'done'; response: unknown }
+
+/**
+ * Takes an Idempotency-Key for this request. A key is kept for 24 hours; an
+ * older entry is taken over in one step, so that two equal requests can never
+ * both get it.
+ */
+async function claimIdempotencyKey(db: ReturnType<typeof supabaseAdmin>, userId: string, key: string): Promise<IdemClaim> {
+  const off = (what: string, e: { message: string; code?: string }): IdemClaim => {
+    if (isMissingDbObject(e)) warnMissingOnce('api_idempotency_keys', e)
+    else console.error(`[v1/send] idempotency ${what} failed (sending without it):`, e.message)
+    return { state: 'off' }
+  }
+  const { error } = await db.from('api_idempotency_keys').insert({ user_id: userId, key })
+  if (!error) return { state: 'claimed' }
+  // Only a unique violation means the key was used before.
+  if (error.code !== '23505') return off('claim', error)
+  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
+  const { data: taken, error: takeErr } = await db.from('api_idempotency_keys')
+    .update({ response: null, created_at: new Date().toISOString() })
+    .eq('user_id', userId).eq('key', key).lt('created_at', dayAgo).select('key')
+  if (takeErr) return off('takeover', takeErr)
+  if (taken?.length) return { state: 'claimed' }
+  const { data: prior, error: priorErr } = await db.from('api_idempotency_keys').select('response').eq('user_id', userId).eq('key', key).maybeSingle()
+  if (priorErr) return off('lookup', priorErr)
+  return prior?.response ? { state: 'done', response: prior.response } : { state: 'busy' }
 }
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -114,6 +145,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   // POST /api/v1/send - Send a message
   if (req.method === 'POST' && action === 'send') {
     const { to, message, instance_id } = req.body
+    // A key that cannot be used is refused: ignored, a retry would send the message twice.
+    const idemHeader = Array.isArray(req.headers['idempotency-key']) ? req.headers['idempotency-key'][0] : req.headers['idempotency-key']
+    if (idemHeader !== undefined && !/^[A-Za-z0-9._:-]{8,100}$/.test(idemHeader)) {
+      logCtx.errorCode = 'validation'
+      return res.status(400).json({ error: 'Idempotency-Key must have 8-100 characters: letters, digits, ". _ : -"', code: 'invalid_idempotency_key' })
+    }
     if (!to || !message || typeof to !== 'string' || typeof message !== 'string') { logCtx.errorCode = 'validation'; return res.status(400).json({ error: 'to and message required' }) }
 
     // Get instance — specific or first available (any status)
@@ -145,33 +182,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
     // Optional Idempotency-Key: a retried request with the same key returns
     // the first result instead of sending the message twice.
-    const idemHeader = req.headers['idempotency-key']
-    let idemKey = typeof idemHeader === 'string' && /^[A-Za-z0-9._:-]{8,100}$/.test(idemHeader) ? idemHeader : null
+    let idemKey = idemHeader || null
     if (idemKey) {
       // Best effort: if api_idempotency_keys (migration 031) is missing or
       // unreachable, the send goes ahead without idempotency (old behaviour)
       // instead of failing with 409.
-      const { data: prior, error: priorErr } = await db.from('api_idempotency_keys')
-        .select('response, created_at')
-        .eq('user_id', auth.userId).eq('key', idemKey)
-        .gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString())
-        .maybeSingle()
-      if (priorErr) {
-        if (isMissingDbObject(priorErr)) warnMissingOnce('api_idempotency_keys', priorErr)
-        else console.error('[v1/send] idempotency lookup failed (sending without it):', priorErr.message)
-        idemKey = null
-      } else {
-        if (prior?.response) return res.status(200).json({ ...(prior.response as object), idempotent_replay: true })
-        if (prior) return res.status(409).json({ error: 'A request with this Idempotency-Key is still in progress', code: 'idempotency_in_progress' })
-        const { error: claimErr } = await db.from('api_idempotency_keys').insert({ user_id: auth.userId, key: idemKey })
-        if (claimErr) {
-          // Only a unique violation means another request holds the key.
-          if (claimErr.code === '23505') return res.status(409).json({ error: 'A request with this Idempotency-Key is still in progress', code: 'idempotency_in_progress' })
-          if (isMissingDbObject(claimErr)) warnMissingOnce('api_idempotency_keys', claimErr)
-          else console.error('[v1/send] idempotency claim failed (sending without it):', claimErr.message)
-          idemKey = null
-        }
-      }
+      const claim = await claimIdempotencyKey(db, auth.userId, idemKey)
+      if (claim.state === 'done') return res.status(200).json({ ...(claim.response as object), idempotent_replay: true })
+      if (claim.state === 'busy') return res.status(409).json({ error: 'A request with this Idempotency-Key is still in progress', code: 'idempotency_in_progress' })
+      if (claim.state === 'off') idemKey = null
     }
     const releaseIdem = async () => {
       if (idemKey) await db.from('api_idempotency_keys').delete().eq('user_id', auth.userId).eq('key', idemKey).is('response', null)
@@ -259,6 +278,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
               const lastAttempt = otpResult.attempts[otpResult.attempts.length - 1]
               await releaseIdem(); return res.status(422).json({
                 error: 'Failed to deliver message outside the 24h window',
+                code: 'outside_window',
                 detail: `Detected a verification code (${codeMatch[1]}) and tried sending via Authentication template(s), but all attempts failed. Last error: ${lastAttempt?.error || 'Unknown error'}. Configure "OTP Template Name" in Settings → Security & OTP to match an Approved Authentication template in Meta Business Manager.`,
                 attempts: otpResult.attempts,
               })
@@ -267,8 +287,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             // Not an OTP code. Outside the window we still need an approved
             // TEMPLATE to deliver anything. Use either:
             //  - an explicit `template` + `template_params` provided by the caller, or
-            //  - the configured "Marketing" template (e.g. marketing_offer) with a
-            //    `customer_name` parameter, as a sensible default for campaigns.
+            //  - the platform's marketing template, but only in the form that carries
+            //    the caller's whole text ({{customer_name}} + {{offer_details}}).
+            // Never a template that says something else than the caller wrote.
             // The account's monthly budget for templates (Messaging costs); codes are never held back.
             const { budgetBlocks } = await import('@/lib/number-health/server/costs')
             if (await budgetBlocks(auth.userId, to, 'marketing')) {
@@ -281,8 +302,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             const explicitTemplate: string | undefined = body.template
             const customerName: string = body.template_params?.customer_name || body.customer_name || 'Customer'
             // Sanitize for use as a Meta template parameter (no newlines/tabs/4+ spaces)
-            const offerDetails: string = (message || 'We have a special offer for you.')
-              .replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 1024)
+            const offerDetails: string = message.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim()
+            if (!explicitTemplate && offerDetails.length > MAX_TEMPLATE_VALUE) {
+              logCtx.errorCode = 'outside_window'
+              await releaseIdem(); return res.status(422).json({
+                error: 'Recipient is outside the 24-hour messaging window', code: 'outside_window',
+                detail: `Plain text cannot be delivered outside the 24h window, and the text is too long for a template (max ${MAX_TEMPLATE_VALUE} characters). Pass an approved "template" with "template_params".`,
+              })
+            }
 
             const templateName = explicitTemplate || await getTemplateName('MARKETING')
 
@@ -309,10 +336,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                 ...(explicitTemplate ? [{ label: 'no params', components: [] }] : []),
                 { label: '2 named params: customer_name + offer_details', components: [{ type: 'body', parameters: [
                   { type: 'text', parameter_name: 'customer_name', text: customerName },
-                  { type: 'text', parameter_name: 'offer_details', text: offerDetails },
+                  { type: 'text', parameter_name: 'offer_details', text: offerDetails.slice(0, MAX_TEMPLATE_VALUE) },
                 ] }] },
-                { label: 'named param: customer_name', components: [{ type: 'body', parameters: [{ type: 'text', parameter_name: 'customer_name', text: customerName }] }] },
-                { label: 'positional {{1}}',           components: [{ type: 'body', parameters: [{ type: 'text', text: customerName }] }] },
+                // Only for a template the caller chose: these leave the text out.
+                ...(explicitTemplate ? [
+                  { label: 'named param: customer_name', components: [{ type: 'body', parameters: [{ type: 'text', parameter_name: 'customer_name', text: customerName }] }] },
+                  { label: 'positional {{1}}',           components: [{ type: 'body', parameters: [{ type: 'text', text: customerName }] }] },
+                ] : []),
               ]
             }
 
@@ -365,11 +395,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                   code: 'template_params', params_needed: paramsNeeded, attempts: tmplAttempts,
                 })
               }
+              logCtx.errorCode = 'outside_window'
               await releaseIdem(); return res.status(422).json({
                 error: 'Recipient is outside the 24-hour messaging window',
-                detail: `Plain text cannot be delivered outside the 24h window. Tried sending via the "${templateName}" template (customer_name="${customerName}"), but all attempts failed. Last error: ${lastAttempt?.error || 'Unknown error'}. ` +
-                  'Make sure this template is Approved on Meta Business Manager and its body has either a {{customer_name}} named parameter or a single {{1}} positional parameter. ' +
-                  'Alternatively, pass a "template" + "template_params" in the request to use a specific Approved template.',
+                code: 'outside_window',
+                detail: explicitTemplate
+                  ? `Plain text cannot be delivered outside the 24h window. The template "${templateName}" could not be sent. Last error: ${lastAttempt?.error || 'Unknown error'}. Check that it is Approved on Meta Business Manager and that "template_params" fits its variables.`
+                  : `Plain text cannot be delivered outside the 24h window. Pass an approved "template" with "template_params" in the request. Last error: ${lastAttempt?.error || 'Unknown error'}.`,
                 attempts: tmplAttempts,
               })
             }
@@ -430,22 +462,34 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'POST' && action === 'contacts') {
     const { phone, name, email, tags } = req.body
     if (!phone || typeof phone !== 'string') return res.status(400).json({ error: 'phone required' })
-    // Never send `id` in the upsert: on conflict it would replace the existing
-    // contact's id and break its conversations/messages.
-    const row: Record<string, unknown> = { user_id: auth.userId, phone }
+    // Digits only, as WhatsApp itself reports numbers: "+966 50..." must be the person who writes from 96650...
+    const digits = phoneDigits(phone)
+    if (!isApiPhone(phone)) return res.status(400).json({ error: 'phone must be an international number (7-15 digits)', code: 'invalid_phone' })
+    const row: Record<string, unknown> = {}
     if (typeof name === 'string') row.name = name.slice(0, 200)
     if (typeof email === 'string') row.email = email.slice(0, 200)
     if (Array.isArray(tags)) row.tags = tags.filter(t => typeof t === 'string').slice(0, 50)
     const access = await apiRecordAccess(auth)
-    const { data: before } = await db.from('contacts').select('id, owner_id, branch_id').eq('user_id', auth.userId).eq('phone', phone).limit(1)
-    const isNew = !before?.length
-    if (isNew) {
+    const find = () => db.from('contacts').select('*').eq('user_id', auth.userId).in('phone', phoneVariants(digits)).order('created_at', { ascending: true }).limit(1)
+    const { data: before, error: findErr } = await find()
+    if (findErr) return res.status(500).json({ error: 'Failed to save contact' })
+    let existing = before?.[0] || null
+    let isNew = false
+    let data = existing
+    if (!existing) {
       const lim = await checkPlanLimit(auth.userId, 'contacts')
       if (!lim.allowed) return res.status(403).json(contactLimitError(lim.limit))
-      Object.assign(row, newContactFields(access))
-    } else if (!rowInAccess(access, 'contact', before[0])) return res.status(400).json(CUSTOMER_NOT_OPEN)
-    const { data, error } = await db.from('contacts').upsert(row, { onConflict: 'user_id,phone' }).select().single()
-    if (error) return res.status(500).json({ error: 'Failed to save contact' })
+      const ins = await db.from('contacts').insert({ ...row, user_id: auth.userId, phone: digits, ...newContactFields(access) }).select().single()
+      if (ins.error?.code === '23505') existing = (await find()).data?.[0] || null // another request was faster
+      if (ins.error && !existing) return res.status(500).json({ error: 'Failed to save contact' })
+      if (!ins.error) { data = ins.data; isNew = true }
+    }
+    if (existing) {
+      if (!rowInAccess(access, 'contact', existing)) return res.status(400).json(CUSTOMER_NOT_OPEN)
+      const up = Object.keys(row).length ? await db.from('contacts').update(row).eq('id', existing.id).eq('user_id', auth.userId).select().single() : { data: existing, error: null }
+      if (up.error) return res.status(500).json({ error: 'Failed to save contact' })
+      data = up.data
+    }
     if (isNew) {
       await emitWebhookEvent(auth.userId, 'contact_created', {
         contact_id: data.id, phone: data.phone, name: data.name || null, email: data.email || null,
@@ -462,8 +506,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const { phone, opted_out } = req.body
     if (!phone || typeof phone !== 'string') return res.status(400).json({ error: 'phone required' })
     const optedOut = opted_out === undefined ? true : (opted_out === true || opted_out === 'true' || opted_out === 1 || opted_out === '1')
-    const { phoneVariants } = await import('@/lib/wa-smart-send')
-    const variants = phoneVariants(phone)
+    if (!isApiPhone(phone)) return res.status(400).json({ error: 'phone must be an international number (7-15 digits)', code: 'invalid_phone' })
+    const variants = phoneVariants(phoneDigits(phone))
     const { data: existing } = await db.from('contacts').select('id, opted_out').eq('user_id', auth.userId).in('phone', variants)
     let contactId: string | null = null
     let changed = false
@@ -475,7 +519,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     } else {
       const lim = await checkPlanLimit(auth.userId, 'contacts')
       if (!lim.allowed) return res.status(403).json(contactLimitError(lim.limit))
-      const { data: created, error } = await db.from('contacts').insert({ user_id: auth.userId, phone, opted_out: optedOut }).select('id, phone').maybeSingle()
+      const { data: created, error } = await db.from('contacts').insert({ user_id: auth.userId, phone: phoneDigits(phone), opted_out: optedOut }).select('id, phone').maybeSingle()
       if (error) return res.status(500).json({ error: 'Failed to save contact' })
       contactId = created?.id || null
       changed = true

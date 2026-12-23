@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (body.send === false) return res.status(201).json({ contract: contractSummary(r.contract) })
     const days = parseInt(String(body.expires_days || ''), 10)
     const s = await sendContractLink(r.contract, { actorId: auth.actorId || undefined, days: Number.isFinite(days) ? days : undefined })
-    return res.status(201).json({ contract: contractSummary(s.contract), signing_url: s.link, delivered: s.delivered, delivery_error: s.error })
+    return res.status(201).json({ contract: contractSummary(s.contract), signing_url: s.link, delivered: s.delivered, delivery_error: s.code })
   } catch (e) {
     console.error('[v1:contracts] create failed:', e)
     return res.status(500).json({ error: 'Could not create the contract' })

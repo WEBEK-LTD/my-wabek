@@ -91,10 +91,10 @@ export function WebhooksPanel() {
   const updateMut = useMutation(
     (body: { id: string; is_active?: boolean; target_url?: string; label?: string }) => axios.put('/api/webhooks/zapier', body),
     {
-      onSuccess: (_r, body) => {
+      onSuccess: (r: { data?: { waiting_sent?: number } }, body) => {
         qc.invalidateQueries('zapier-hooks')
         if (body.target_url !== undefined) setEditing(null)
-        toast.success(body.is_active === false ? t('hook_paused') : body.is_active === true ? t('hook_resumed') : t('hook_saved'))
+        toast.success(body.is_active === false ? t('hook_paused') : body.is_active === true ? (r.data?.waiting_sent ? t('hook_resumed_waiting', { n: fmtNum(r.data.waiting_sent) }) : t('hook_resumed')) : t('hook_saved'))
       },
       onError: (e: any) => { toast.error(friendlyError(e, t('hook_update_failed'))) },
     }
@@ -252,7 +252,7 @@ export function WebhooksPanel() {
                         <Badge size="sm" tone={hook.is_active ? 'success' : 'neutral'} dot>{hook.is_active ? t('active') : t('paused')}</Badge>
                         {!hook.is_active && (hook.failure_count || 0) > 0 && <Badge size="sm" tone="danger">{t('auto_paused', { n: fmtNum(hook.failure_count) })}</Badge>}
                         {(hook.failed_deliveries || 0) > 0 && <Badge size="sm" tone="danger">{t('failed_n', { n: fmtNum(hook.failed_deliveries) })}</Badge>}
-                        {(hook.pending_deliveries || 0) > 0 && <Badge size="sm" tone="warning">{t('retrying_n', { n: fmtNum(hook.pending_deliveries) })}</Badge>}
+                        {(hook.pending_deliveries || 0) > 0 && <Badge size="sm" tone="warning">{t(hook.is_active ? 'retrying_n' : 'waiting_n', { n: fmtNum(hook.pending_deliveries) })}</Badge>}
                       </div>
                       <div className="flex min-w-0 items-center gap-1">
                         <LinkIcon className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
@@ -272,6 +272,7 @@ export function WebhooksPanel() {
                           <span>{t('last_failed', { error: friendlyError({ response: { data: { error: hook.last_error } } }) })}</span>
                         </p>
                       )}
+                      {!hook.is_active && (hook.pending_deliveries || 0) > 0 && <p className="text-xs text-muted">{t('waiting_note', { n: fmtNum(hook.pending_deliveries) })}</p>}
                       {test && (
                         <p role="status" className={cn('text-xs', test.ok ? 'text-success' : 'text-danger')}>
                           {test.ok ? (test.status ? t('test_ok_status', { status: test.status }) : t('test_ok')) : t('test_failed', { error: test.error })}

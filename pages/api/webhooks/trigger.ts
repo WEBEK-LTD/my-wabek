@@ -3,7 +3,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import {
-  lookupApiKey, apiKeyHasPermission, permissionDeniedError, apiPlanAllowed, PLAN_NO_API_ERROR,
+  authenticateApiKey, apiKeyHasPermission, permissionDeniedError, apiPlanAllowed, PLAN_NO_API_ERROR,
 } from '@/lib/api-key-auth'
 import { personalize } from '@/lib/campaign-templates'
 import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
@@ -23,11 +23,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await ipLimiter(req, res))) return
 
-  const apiKey = req.headers['x-api-key']
-  if (!apiKey || typeof apiKey !== 'string') return res.status(401).json({ error: 'API key required' })
-
-  // Keys are stored hashed (sha256) like everywhere else
-  const auth = await lookupApiKey(apiKey.trim())
+  if (!req.headers['x-api-key'] && !req.headers.authorization) return res.status(401).json({ error: 'API key required' })
+  // As on /api/v1, including the account's allowed addresses.
+  const auth = await authenticateApiKey(req, { route: '/api/webhooks/trigger' })
   if (!auth) return res.status(401).json({ error: 'Invalid API key' })
   // Message logs: failed requests are recorded with this key (withApiSendLog below).
   const logCtx = apiSendContext(req)

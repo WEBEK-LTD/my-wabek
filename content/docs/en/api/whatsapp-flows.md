@@ -114,6 +114,7 @@ The flow is sent from the number it was published on. WhatsApp allows interactiv
 | `400` | `invalid_phone` | The number is not valid |
 | `400` | `not_cloud` / `no_instance` | The flow's number is not a WhatsApp Cloud API number |
 | `400` | `no_services` | The booking flow has no active services |
+| `403` | `plan_limit` | Your monthly message limit is reached |
 | `404` | `contact_not_found` / `not_found` | Unknown contact or flow |
 | `502` | `send_failed` | WhatsApp did not accept the message (`error` has Meta's reason) |
 

@@ -10,7 +10,7 @@ import { effectivePermissions, levelAllows, type PermGroup } from '@/lib/team-pe
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { encryptSecret, decryptSecret } from '@/lib/secret-box'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
-import { checkSendAllowed, isInWindow, resolveProvider, sendTemplateWithFallback, smartSendWAWeb } from '@/lib/wa-smart-send'
+import { checkSendAllowed, emitMessageSent, isInWindow, resolveProvider, sendTemplateWithFallback, smartSendWAWeb } from '@/lib/wa-smart-send'
 import { insertMessage } from '@/lib/message-insert'
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
 import { newContact } from '../outgoing-webhooks'
@@ -418,11 +418,17 @@ export async function sendBotMessage(p: {
     return { messageId: null, error: e?.response?.data?.error?.message || 'Send failed' }
   }
   if (messageId) {
-    await insertMessage({
+    const saved = await insertMessage({
       user_id: userId, instance_id: instance.id, contact_id: p.contactId, wa_message_id: messageId,
       direction: 'outbound', type: 'text', content: p.text, status: 'sent',
       meta: { method, source: p.source, ...(method === 'template' ? { template: p.template?.name } : {}) },
     })
+    if (!saved.error) {
+      await emitMessageSent({
+        userId, instanceId: instance.id, to, messageId, rowId: saved.id, contactId: p.contactId, type: 'text', content: p.text, source: p.source,
+        method: method === 'buttons' ? 'interactive' : method || 'text', ...(method === 'template' ? { template: p.template?.name } : {}),
+      })
+    }
   }
   return { messageId, method }
 }

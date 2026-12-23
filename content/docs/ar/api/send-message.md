@@ -22,7 +22,7 @@ POST /api/v1/send
 |---|---|
 | `X-API-Key` | مفتاحك (أو `Authorization: Bearer <key>`) |
 | `Content-Type` | `application/json` |
-| `Idempotency-Key` | اختيارية. قيمة فريدة لكل رسالة (من 8 إلى 100 حرف: حروف وأرقام و`. _ : -`). إذا أُعيد الطلب بالمفتاح نفسه خلال 24 ساعة، تُعاد نتيجة الطلب الأول (مع `"idempotent_replay": true`) ولا تُرسل الرسالة مرتين. |
+| `Idempotency-Key` | اختيارية. قيمة فريدة لكل رسالة (من 8 إلى 100 حرف: حروف وأرقام و`. _ : -`). إذا أُعيد الطلب بالمفتاح نفسه خلال 24 ساعة، تُعاد نتيجة الطلب الأول (مع `"idempotent_replay": true`) ولا تُرسل الرسالة مرتين. بعد 24 ساعة يُعد المفتاح جديدًا. وتُرفض القيمة بأي صيغة أخرى بالحالة `400` والرمز `invalid_idempotency_key`. |
 
 ## جسم الطلب
 
@@ -36,7 +36,7 @@ POST /api/v1/send
 | `template_language` | string | لا | رمز لغة القالب المعتمدة كما يظهر في WhatsApp Manager تمامًا (مثل `ar` أو `en` أو `en_US`). |
 | `customer_name` | string | لا | اسم العميل للقالب الافتراضي خارج النافذة. الافتراضي `Customer`. |
 | `code` | string أو number | لا | رمز تحقق من 4 إلى 8 أرقام. وجوده يجعل الرسالة تُرسل عبر قالب Authentication. |
-| `type` | string | لا | القيمة `otp` تعني أن `message` تحتوي رمز تحقق يُستخرج منها. |
+| `type` | string | لا | القيمة `otp` تعني أن `message` تحتوي رمز تحقق يُستخرج منها. وأي قيمة أخرى، مثل `notification`، تعني أنها ليست رمزًا. |
 
 > **ملاحظة:** إن لم يكن لديك أي رقم متصل، تحاول WABEK الإرسال عبر أقدم رقم في حسابك أيًا كانت حالته، وغالبًا يفشل الطلب. تأكّد من أن الرقم متصل، أو مرّر `instance_id` لرقم متصل.
 
@@ -47,9 +47,9 @@ POST /api/v1/send
 | واتساب ويب | دائمًا | يُرسل `message` نصًا |
 | Cloud API | مع `code` أو `type: "otp"` | يُرسل الرمز عبر قالب Authentication؛ إن فشل وكان العميل داخل النافذة يُرسل النص |
 | Cloud API | داخل نافذة الـ 24 ساعة | يُرسل `message` نصًا |
-| Cloud API | خارج النافذة و`message` تحتوي رقمًا من 4–8 خانات | يُعامل كرمز تحقق ويُرسل عبر قالب Authentication |
+| Cloud API | خارج النافذة وبلا `type` ولا `template`، و`message` لا تتجاوز 300 حرف وفيها كلمة مثل *رمز* أو *code* أو *OTP* مع رقم من 4–8 خانات | يُعامل كرمز تحقق ويُرسل عبر قالب Authentication |
 | Cloud API | خارج النافذة مع `template` | يُرسل القالب المحدد بمعاملات `template_params` |
-| Cloud API | خارج النافذة بلا `template` | يُرسل قالب التسويق الافتراضي للمنصة، مع اسم العميل في `customer_name` ونص `message` في `offer_details` |
+| Cloud API | خارج النافذة بلا `template` | يُرسل نص `message` كاملًا داخل قالب التسويق الافتراضي للمنصة (اسم العميل في `customer_name` والنص في `offer_details`) إذا كان القالب موجودًا في حساب واتساب للأعمال لديك ولم يتجاوز النص 1024 حرفًا. وإلا لا يُرسل شيء: `422` برمز `outside_window` |
 
 تُجرَّب القوالب أولًا باللغة `template_language` (إن حُدِّدت)، ثم `ar` ثم `en` ثم `en_US`، وتُتخطّى اللغة التي لا يوجد بها القالب (خطأ Meta `132001`). راجع [نافذة الـ 24 ساعة والقوالب](/docs/getting-started/messaging-window).
 
@@ -83,7 +83,7 @@ POST /api/v1/send
 | `403` | `{"error": "Recipient has opted out", "code": "opted_out"}` | حد الباقة، أو إلغاء اشتراك، أو حظر، أو الميزانية (`budget_cap`)؛ وأيضًا `plan_no_api` / `permission_denied` |
 | `404` | `{"error": "No connected WhatsApp instance"}` | لا يوجد رقم في الحساب |
 | `409` | `{"error": "A request with this Idempotency-Key is still in progress", "code": "idempotency_in_progress"}` | طلب آخر بنفس `Idempotency-Key` لم ينتهِ بعد. انتظر ثم أعد المحاولة بالمفتاح نفسه |
-| `422` | انظر أدناه | خارج النافذة وفشلت كل محاولات القالب. مع `code: "template_params"` يحتاج القالب إلى قيم، ويوضح `params_needed` عددها |
+| `422` | انظر أدناه | خارج النافذة وتعذّر تسليم أي قالب (`code: "outside_window"`). مع `code: "template_params"` يحتاج القالب إلى قيم، ويوضح `params_needed` عددها |
 | `429` | `{"error": "Too many requests", "code": "rate_limited", "retryAfter": 60}` مع ترويسة `Retry-After` | تجاوزت حد الطلبات |
 | `502` | `{"error": "Failed to send message", "detail": "..."}` | رفض مزوّد واتساب الرسالة |
 
@@ -92,7 +92,8 @@ POST /api/v1/send
 ```json
 {
   "error": "Recipient is outside the 24-hour messaging window",
-  "detail": "Plain text cannot be delivered outside the 24h window. Tried sending via the \"order_update\" template ...",
+  "code": "outside_window",
+  "detail": "Plain text cannot be delivered outside the 24h window. The template \"order_update\" could not be sent. ...",
   "attempts": [
     {
       "language": "en",

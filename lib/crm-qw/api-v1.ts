@@ -38,7 +38,7 @@ export function publicOrder(o: Record<string, any>) { // eslint-disable-line @ty
     id: o.id, source: o.source, external_id: o.external_id, order_number: o.order_number,
     customer_name: o.customer_name, phone: o.phone, currency: o.currency, total: Number(o.total),
     items: o.items, payment_method: o.payment_method, payment_status: o.payment_status, paid_at: o.paid_at,
-    status: o.status, status_reason: o.status_reason, rescheduled_to: o.rescheduled_to, reply_text: o.reply_text,
+    status: o.status, status_reason: o.status_reason || (o.status === 'failed' ? o.send_error || null : null), rescheduled_to: o.rescheduled_to, reply_text: o.reply_text,
     risk_score: o.risk_score, risk_reasons: o.risk_reasons,
     sent_at: o.sent_at, replied_at: o.replied_at, store_sync_status: o.store_sync_status,
     created_at: o.created_at, updated_at: o.updated_at,

@@ -20,7 +20,7 @@ let meta: (p: Row) => unknown = () => ({ messages: [{ id: 'wamid.1' }] })
 const sent: Row[] = []
 
 before(async () => {
-  db = await startFakeDb(tables, { or: true, rpc: { rate_limit_hit: () => true } })
+  db = await startFakeDb(tables, { or: true, unique: { api_idempotency_keys: ['user_id', 'key'] }, rpc: { rate_limit_hit: () => true } })
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'k'
   const set = (m: object, name: string, value: unknown) => Object.defineProperty(m, name, { value, configurable: true })
@@ -76,4 +76,43 @@ test('the contacts cursor passes the stored time on unchanged', async () => {
   assert.equal((await call('GET', 'contacts', {}, {}, { cursor: cursor('2026-01-01T00:00:00.123456+00:00') })).status, 200)
   assert.equal((await call('GET', 'contacts', {}, {}, { cursor: cursor('2026-01-01T00:00:00.123Z') })).status, 200)
   for (const bad of ['2026', '2026-01-01T00:00:00Z,id.gt.0', 'x']) assert.equal((await call('GET', 'contacts', {}, {}, { cursor: cursor(bad) })).status, 400, bad)
+})
+
+test('outside the window without a template: the whole text or nothing', async () => {
+  const r = await call('POST', 'send', { to: '201000000001', message: 'Your delivery is\ndelayed to Sunday' })
+  assert.equal(r.status, 200)
+  assert.deepEqual((sent[0].components as { parameters: Row[] }[])[0].parameters.map(p => p.text), ['Customer', 'Your delivery is delayed to Sunday'])
+  sent.length = 0
+  meta = metaError(132000, 'does not match the expected number of params (1)')
+  const no = await call('POST', 'send', { to: '201000000001', message: 'Your delivery is delayed' })
+  assert.deepEqual([no.status, no.body.code], [422, 'outside_window'])
+  assert.ok(sent.every(s => JSON.stringify(s.components).includes('Your delivery is delayed')), 'never without the text')
+  sent.length = 0
+  const long = await call('POST', 'send', { to: '201000000001', message: 'x'.repeat(1025) })
+  assert.deepEqual([long.status, long.body.code, sent.length], [422, 'outside_window', 0])
+})
+
+test('Idempotency-Key: refused when unusable, replayed for a day, free again afterwards', async () => {
+  const go = (key: string) => call('POST', 'send', { to: '201000000001', message: 'Hi', template: 'closed' }, { 'idempotency-key': key })
+  const short = await go('1042')
+  assert.deepEqual([short.status, short.body.code, sent.length], [400, 'invalid_idempotency_key', 0])
+  assert.equal((await go('daily-report-1')).status, 200)
+  assert.equal((await go('daily-report-1')).body.idempotent_replay, true)
+  assert.equal(sent.length, 1)
+  tables.api_idempotency_keys[0].created_at = new Date(Date.now() - 25 * 3600_000).toISOString()
+  const later = await go('daily-report-1')
+  assert.deepEqual([later.status, later.body.idempotent_replay, sent.length], [200, undefined, 2])
+  tables.api_idempotency_keys[0].response = null
+  assert.equal((await go('daily-report-1')).body.code, 'idempotency_in_progress')
+})
+
+test('a contact is one person, however the number is written', async () => {
+  const before = tables.contacts.length
+  const same = await call('POST', 'contacts', { phone: '+20 100 000 0001', name: 'Mona' })
+  assert.deepEqual([same.body.created, (same.body.contact as Row).id, (same.body.contact as Row).name, tables.contacts.length], [false, ID(9), 'Mona', before])
+  const neu = await call('POST', 'contacts', { phone: '00966 50 123 4567' })
+  assert.deepEqual([neu.body.created, (neu.body.contact as Row).phone], [true, '966501234567'])
+  assert.equal((await call('POST', 'contacts', { phone: '12345' })).body.code, 'invalid_phone')
+  assert.equal((await call('POST', 'contacts-opt-out', { phone: 'abc' })).body.code, 'invalid_phone')
+  tables.contacts.splice(before)
 })

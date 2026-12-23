@@ -46,7 +46,7 @@ On the contact's page, turn off the **AI auto-reply** switch. The assistant also
 
 ## Does WABEK sign webhook notifications?
 
-Not in this release. Secure your endpoint with a secret token in the URL. See [Outgoing webhooks](/docs/api/outgoing-webhooks).
+Yes. Every request has the headers `X-WABEK-Signature` (HMAC-SHA256 with the webhook's own secret) and `X-WABEK-Timestamp`. Check them before you trust a request. See [Verifying the signature](/docs/api/outgoing-webhooks#verifying-the-signature).
 
 ## Where do I find the Instance ID?
 

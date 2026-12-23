@@ -86,6 +86,6 @@ DELETE /api/v1/crm/companies/{id}/contacts?contact_id=b6d8…
 | الحالة | `code` | المعنى |
 |---|---|---|
 | 400 | `invalid_name` و`invalid_domain` و`invalid_size` و`invalid_website` | حقل غير صالح |
-| 403 | `plan_feature` / `plan_limit` | غير متاح في الباقة / تم بلوغ حد الشركات |
+| 403 | `plan_feature` / `plan_limit` | غير متاح في الباقة / تم بلوغ حد الشركات (ومع `upsert` تُحدَّث الشركة الموجودة كالمعتاد) |
 | 404 | `not_found` | لا توجد هذه الشركة في الحساب |
 | 409 | `duplicate_domain` | شركة أخرى تستخدم هذا النطاق (`existing.id`) |

@@ -3,11 +3,9 @@ import { memberCan } from '@/lib/auth'
 import { isUuidLike } from '@/lib/crm/core'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
-import { checkTaskLinks, enrichTasks, taskPatchSchema } from '@/lib/crm/tasks'
+import { checkTaskLinks, enrichTasks, reminderPatch, taskPatchSchema } from '@/lib/crm/tasks'
 import { recordAccess, recordVisible } from '@/lib/governance/scope'
 import { auditChange, governDelete } from '@/lib/governance/audit'
-
-const minute = (v: string | null) => (v ? Math.floor(Date.parse(v) / 60_000) : null)
 
 /**
  * GET    /api/crm/tasks/:id → { task }
@@ -62,13 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (p[k] !== undefined) patch[k] = p[k]
     }
     if (p.description !== undefined) patch.description = p.description?.trim() || null
-    if (p.remind_at !== undefined) {
-      patch.remind_at = p.remind_at
-      // The dialog sends the time (to the minute) with every edit: only a new one is sent again.
-      if (minute(p.remind_at) !== minute(task.remind_at)) patch.reminder_sent_at = null
-    }
-    // A new due date without its own reminder time moves a due-time reminder along ("no reminder" stays).
-    else if (p.due_at !== undefined && task.remind_at === task.due_at) { patch.remind_at = p.due_at; patch.reminder_sent_at = null }
+    Object.assign(patch, reminderPatch(p, task))
     if (p.status && p.status !== task.status) {
       patch.status = p.status
       patch.completed_at = p.status === 'done' ? new Date().toISOString() : null

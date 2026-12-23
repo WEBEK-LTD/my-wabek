@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { assertPublicUrl } from '@/lib/security'
 import {
-  WEBHOOK_EVENTS, isWebhookEvent, generateWebhookSecret, invalidateWebhookCache, sendTestWebhook,
+  WEBHOOK_EVENTS, isWebhookEvent, generateWebhookSecret, invalidateWebhookCache, manualHooksLeft, MAX_MANUAL_HOOKS, resumeDeliveries, sendTestWebhook,
 } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
 import { crmApiAllowed } from '@/lib/crm/plan'
@@ -106,6 +106,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     } catch {
       return res.status(400).json({ error: 'target_url must be a public https URL' })
     }
+    try {
+      if (!(await manualHooksLeft(user.userId))) return res.status(409).json({ error: `At most ${MAX_MANUAL_HOOKS} webhooks`, code: 'too_many_hooks', limit: MAX_MANUAL_HOOKS })
+    } catch (e) {
+      console.error('[webhooks] count failed:', (e as Error)?.message)
+      return res.status(500).json({ error: 'Failed to save hook' })
+    }
     const secret = generateWebhookSecret()
     const row = {
       id: uuidv4(), user_id: user.userId, target_url, event,
@@ -162,7 +168,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return res.status(500).json({ error: 'Failed to update hook' })
     if (!data) return res.status(404).json({ error: 'Webhook not found' })
     invalidateWebhookCache(user.userId)
-    return res.status(200).json({ hook: data })
+    const resumed = update.is_active === true ? await resumeDeliveries(id) : 0
+    return res.status(200).json({ hook: data, ...(update.is_active === true ? { waiting_sent: resumed } : {}) })
   }
 
   if (req.method === 'DELETE') {

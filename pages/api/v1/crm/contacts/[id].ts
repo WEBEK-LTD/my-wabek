@@ -5,6 +5,8 @@ import { recordContactSource } from '@/lib/crm/source'
 import { crmDbError, isAccountPerson, setLifecycle, str } from '@/lib/crm/server'
 import { publicContact, v1Crm } from '@/lib/crm/v1'
 import { apiOutOfScope } from '@/lib/governance/scope'
+import { phoneVariants } from '@/lib/wa-smart-send'
+import { isApiPhone, phoneDigits } from '@/lib/api-params'
 
 /**
  * GET   /api/v1/crm/contacts/:idOrPhone → { contact, fields }
@@ -25,11 +27,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   const key = str(req.query.id)
-  const phone = key.replace(/\D/g, '')
   let q = db.from('contacts').select('*').eq('user_id', ownerId)
-  q = isUuidLike(key) ? q.eq('id', key) : q.eq('phone', phone)
-  if (!isUuidLike(key) && (phone.length < 5 || phone.length > 20)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
-  const { data: contact, error } = await q.maybeSingle()
+  q = isUuidLike(key) ? q.eq('id', key) : q.in('phone', phoneVariants(phoneDigits(key)))
+  if (!isUuidLike(key) && !isApiPhone(key)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
+  const { data: found, error } = await q.order('created_at').limit(1)
+  const contact = found?.[0]
   if (error) return crmDbError(res, error, 'v1 contact')
   if (!contact || await apiOutOfScope(ctx.auth, 'contact', contact.id)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
 

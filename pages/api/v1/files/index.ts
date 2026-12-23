@@ -35,7 +35,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let contactId: string | null = null
   if (req.query.contact_id !== undefined) {
     if (!isUuid(req.query.contact_id)) return res.status(400).json({ error: 'Invalid contact_id' })
-    contactId = req.query.contact_id
+    const { data } = await db.from('contacts').select('id').eq('id', req.query.contact_id).eq('user_id', auth.userId).maybeSingle()
+    if (!data) return res.status(404).json({ error: 'Contact not found', code: 'contact_not_found' })
+    contactId = data.id
   } else if (req.query.phone !== undefined) {
     const phone = normalizePhone(String(req.query.phone))
     if (!phone) return res.status(400).json({ error: 'Invalid phone (international format, digits only)' })

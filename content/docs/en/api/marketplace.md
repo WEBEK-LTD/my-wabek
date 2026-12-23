@@ -44,7 +44,7 @@ The manifest describes your app. You edit it with the form or as JSON on the pub
 | `category` | `ecommerce`, `crm`, `marketing`, `support`, `productivity`, `analytics`, `payments`, `other` |
 | `tagline`, `description` | Per language (`en`, `ar`, `fr`, `tr`); English is required, other languages fall back to English |
 | `pricing` | `{ "model": "free" }` or `{ "model": "one_time", "amount": 19, "currency": "USD" }` — the account pays WABEK at install; your share is paid out manually |
-| `scopes` | Subset of `send`, `contacts:read`, `contacts:write`, `otp`, `crm:read`, `crm:write` (the same permissions as API keys). Ask only for what you use |
+| `scopes` | Subset of `send`, `contacts:read`, `contacts:write`, `otp`, `crm:read`, `crm:write`, `hooks` (the same permissions as API keys). Ask only for what you use |
 | `install_webhook_url` | HTTPS only, public host |
 | `privacy_url` | HTTPS; required when the app asks for any scope |
 

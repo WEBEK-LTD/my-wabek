@@ -61,3 +61,16 @@ test('Google Sheets: enlarge, write, then clear only what is left over', async (
     assert.deepEqual(calls.map(c => c.what), ['write'], 'nothing is cleared when the write failed')
   } finally { globalThis.fetch = real }
 })
+
+test('a paused webhook keeps its waiting events for three days, a deleted one ends them', async () => {
+  const { retryWebhookDeliveries } = await import('@/lib/outgoing-webhooks')
+  const past = new Date(Date.now() - 60_000).toISOString()
+  const row = (id: string, hook_id: string, created_at = past): Row => ({ id, hook_id, user_id: USER, event: 'contact_created', payload: {}, attempts: 1, status: 'pending', created_at, next_attempt_at: past })
+  tables.zapier_hooks = [{ id: 'h2', user_id: USER, target_url: 'https://hooks.example.com/x', event: 'contact_created', is_active: false, secret: 's' }]
+  tables.webhook_deliveries = [row('w1', 'h2'), row('w2', 'h2'), row('w3', 'h2', new Date(Date.now() - 4 * 86_400_000).toISOString()), row('w4', 'gone')]
+  await retryWebhookDeliveries()
+  const by = (id: string) => tables.webhook_deliveries.find(r => r.id === id) as Row
+  assert.deepEqual(['w1', 'w2', 'w3', 'w4'].map(id => by(id).status), ['pending', 'pending', 'failed', 'failed'])
+  for (const id of ['w1', 'w2']) assert.ok(Date.parse(String(by(id).next_attempt_at)) > Date.now() + 50 * 60_000, id)
+  assert.equal(by('w4').last_error, 'Webhook removed')
+})

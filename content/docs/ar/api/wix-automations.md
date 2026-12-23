@@ -14,6 +14,8 @@ POST /api/webhooks/wix
 
 النقطة التي تلصقها في إجراء **Send HTTP request** داخل Wix Automations. تبني رسالة حسب الحدث وترسلها إلى العميل.
 
+تتطلب باقة تشمل الوصول إلى API، وصلاحية `send` للمفاتيح المقصورة على بعض الصلاحيات. ولكل مفتاح 100 طلب في الدقيقة.
+
 > **ملاحظة:** هذه ليست نقطة تطبيق WABEK على Wix App Market؛ التطبيق يُعدّ تلقائيًا ولا يحتاج إلى هذه النقطة. راجع [تكامل Wix](/docs/integrations/wix).
 
 ## الترويسات
@@ -83,7 +85,8 @@ POST /api/webhooks/wix
 |---|---|
 | `400` | `event field required. Add a key "event" with value e.g. "order_placed"` |
 | `401` | `Invalid or missing API key` |
-| `403` | `Failed to send` مع `code` (`plan_limit` أو `opted_out` أو `blocked`) |
+| `403` | `Failed to send` مع `code` (`plan_limit` أو `opted_out` أو `blocked`)؛ وأيضًا `plan_no_api` / `permission_denied` |
+| `429` | `Too many requests` (الرمز `rate_limited`) |
 | `404` | `No connected WhatsApp instance found` (للأحداث التي لا تنتظر فقط: `abandoned_cart` و`back_in_stock`) |
 | `405` | `Method not allowed` |
 | `422` | `Recipient is outside the 24-hour WhatsApp window` (رقم رسمي دون قالب معتمد) |

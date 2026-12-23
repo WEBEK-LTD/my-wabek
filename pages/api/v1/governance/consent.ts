@@ -6,6 +6,7 @@ import { CONSENT_CHANNELS, CONSENT_PURPOSES, PRIVACY_LAWS } from '@/lib/governan
 import { requestIp } from '@/lib/governance/guard'
 import { bodyOf, str } from '@/lib/governance/server'
 import { apiRecordAccess, customerRowsInAccess, CUSTOMER_NOT_OPEN, recipientOutOfScope } from '@/lib/governance/scope'
+import { isApiPhone, phoneDigits } from '@/lib/api-params'
 
 /**
  * GET  /api/v1/governance/consent?phone&contact_id&status&channel&from&to&limit(≤200)&offset   (contacts:read)
@@ -28,8 +29,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ records, total: access.limited ? records.length : count || 0, limit, offset })
   }
   const b = bodyOf(req)
-  const phone = typeof b.phone === 'string' ? b.phone.replace(/\D/g, '') : ''
-  if (phone.length < 6 || phone.length > 20) return res.status(400).json({ error: 'phone is required (international format)', code: 'invalid_phone' })
+  const phone = typeof b.phone === 'string' || typeof b.phone === 'number' ? phoneDigits(b.phone) : ''
+  if (!isApiPhone(phone)) return res.status(400).json({ error: 'phone is required (international format)', code: 'invalid_phone' })
   if (b.status !== 'granted' && b.status !== 'withdrawn') return res.status(400).json({ error: 'status must be granted or withdrawn', code: 'invalid_status' })
   if (b.channel !== undefined && !(CONSENT_CHANNELS as readonly string[]).includes(String(b.channel))) return res.status(400).json({ error: 'Invalid channel', code: 'invalid_channel' })
   if (b.purpose !== undefined && !(CONSENT_PURPOSES as readonly string[]).includes(String(b.purpose))) return res.status(400).json({ error: 'Invalid purpose', code: 'invalid_purpose' })

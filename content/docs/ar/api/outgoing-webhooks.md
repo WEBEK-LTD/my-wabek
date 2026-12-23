@@ -27,6 +27,9 @@ slug: api/outgoing-webhooks
 | `deal.stage_changed` | عند نقل صفقة إلى مرحلة أخرى في مسار المبيعات (باقة Pro) |
 | `deal.won` | عند تحديد صفقة كرابحة (باقة Pro) |
 | `deal.lost` | عند تحديد صفقة كخاسرة (باقة Pro) |
+| `order.paid` | عند سداد طلب من المتجر بالكامل |
+| `ticket.created` | عند فتح تذكرة دعم من فريقك أو من العميل أو من قاعدة أو من API |
+| `appointment.booked` | عند حجز موعد من العميل أو من فريقك |
 
 ## الطلب
 
@@ -82,6 +85,9 @@ X-WABEK-Signature: sha256=3f6c…e91b
 | `deal.created` / `deal.won` | `deal` ([كائن الصفقة](/docs/api/crm-deals)) |
 | `deal.stage_changed` | `deal`، `from_stage` `{id, name}`، `to_stage` `{id, name}` |
 | `deal.lost` | `deal`، `lost_reason` |
+| `order.paid` | `order`: ‏`id`، `number`، `status`، `payment_status`، `payment_method`، `currency`، `customer_name`، `customer_phone`، `contact_id`، `source`، `created_at`، `updated_at`، `total`، `amount_paid`، `subtotal`، `delivery_fee` |
+| `ticket.created` | `ticket`: ‏`id`، `number`، `subject`، `description`، `priority`، `status`، `source`، `tags`، `contact_id`، `conversation_id`، `assignee_id`، `first_response_due_at`، … |
+| `appointment.booked` | `appointment`: ‏`id`، `service_id`، `staff_id`، `contact_id`، `customer_name`، `customer_phone`، `customer_email`، `starts_at`، `ends_at`، `status`، `source`، `currency`، `notes`، `created_at`، `price`، `deposit_amount` |
 
 يُرسل `message_received` للرسائل فقط، لا للتفاعلات ولا الرسائل المعدّلة أو المحذوفة ولا تصويت الاستطلاعات ولا المكالمات الفائتة. وعندما تحمل رسالة من إحدى القنوات عدة ملفات يكون `media_url` أولها، وتضم `attachments` الملفات كلها (`url` و`mime` و`filename`). وعندما يُخفي واتساب رقم العميل يكون `from` معرّف واتساب المنتهي بـ `@lid` بدلًا من رقم الهاتف.
 
@@ -172,10 +178,15 @@ def wabek_hook():
 | المهلة | 5 ثوانٍ |
 | النجاح | أي استجابة `2xx` |
 | إعادة المحاولة | يُعاد التسليم الفاشل بفواصل متزايدة — نحو 1 و5 و15 و60 و180 دقيقة — حتى 6 محاولات إجمالًا، بمعرّف `X-WABEK-Delivery` نفسه |
-| الحد الأقصى | 20 رابطًا لكل حدث |
+| الحد الأقصى | 100 Webhook لكل حساب |
+| الإيقاف التلقائي | بعد 25 فشلًا متتاليًا يُوقف الـ Webhook مؤقتًا ويصلك إشعار |
 | حجم الاستجابة المقروءة | حتى 64 كيلوبايت |
 
 أعد استجابة `2xx` بسرعة، ونفّذ المعالجة الثقيلة في الخلفية. قد يصل التسليم أكثر من مرة أو بغير ترتيب، فاجعل معالجتك متساوية الأثر (idempotent).
+
+### الـ Webhook الموقوف مؤقتًا
+
+يتوقف الـ Webhook مؤقتًا إذا أوقفته أنت، أو تلقائيًا بعد 25 فشلًا متتاليًا. لا تُسجَّل أحداث جديدة أثناء الإيقاف. أما الأحداث التي كانت تنتظر إعادة المحاولة فتبقى حتى 3 أيام: يظهر عددها بجانب الـ Webhook، ويرسلها زر **استئناف** واحدًا تلو الآخر. وبعد 3 أيام، أو عند حذف الـ Webhook، تُسجَّل كفاشلة.
 
 ## اختبار الرابط
 

@@ -79,7 +79,7 @@ POST /api/v1/commerce/products
 GET /api/v1/commerce/orders?status=&phone=&from=2026-12-01&to=2026-12-31&page=1&limit=50
 ```
 
-`status`: ‏`new`، `confirmed`، `paid`، `shipped`، `delivered`، `cancelled`، `returned`.
+`status`: ‏`new`، `confirmed`، `paid`، `shipped`، `delivered`، `cancelled`، `returned`. و`from` و`to` يومان (`YYYY-MM-DD`) بالمنطقة الزمنية لحسابك.
 
 ### إنشاء طلب
 

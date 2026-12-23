@@ -62,8 +62,8 @@ If no template fits yet, the card suggests a text. Create a template with it in 
 With `POST /api/v1/send`, if the recipient is outside the window:
 
 1. If you send `template` (the template name) and `template_params` (an object of named parameters, or an array for `{{1}}`, `{{2}}` …), WABEK sends that template with your parameters.
-2. If you do not send `template`, WABEK tries the platform's default marketing template, putting your `message` text into the `offer_details` parameter and the customer name into `customer_name`.
-3. If `message` contains a numeric code of 4 to 8 digits, it is treated as a verification code and sent through an Authentication template.
+2. If you do not send `template`, WABEK tries to carry your whole `message` (up to 1,024 characters) inside the platform's default marketing template, in the `offer_details` parameter, with the customer name in `customer_name`. If your account does not have that template, nothing is sent and you get `422` `outside_window`.
+3. If a short `message` (up to 300 characters) without `type` and `template` contains a word like *code* or *OTP* and a number of 4 to 8 digits, it is treated as a verification code and sent through an Authentication template.
 
 The language in `template_language` is tried first, then `ar`, `en` and `en_US`. See [Send a message](/docs/api/send-message).
 

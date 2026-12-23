@@ -8,6 +8,8 @@ export interface RestHook {
   id: string; event: string; source: 'zapier' | 'make' | 'rest_hook'; label: string | null; is_active: boolean
   last_triggered_at: string | null; trigger_count: number; last_status: number | null; last_error: string | null
   failure_count: number; created_at: string; target_host: string
+  /** Paused subscriptions: events that wait for Resume. */
+  waiting?: number
 }
 export interface Overview {
   plan: { zapier: boolean; sheets: boolean; max_sheets_syncs: number }

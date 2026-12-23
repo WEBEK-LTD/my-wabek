@@ -87,9 +87,10 @@ export async function sendTemplateWithFallback(p: {
  * Fire the `message_sent` outgoing webhook (never throws). Campaign batches
  * keep running for many seconds, so their deliveries are not awaited (a slow
  * receiver must not eat the batch time budget); single sends await them so
- * the function is not frozen before the delivery finished.
+ * the function is not frozen before the delivery finished. Senders outside this
+ * file (buttons, products, lists, forms) call it after they stored their row.
  */
-async function emitMessageSent(d: {
+export async function emitMessageSent(d: {
   userId: string; instanceId: string; to: string; messageId: string | null; rowId?: string
   contactId?: string | null; type: string; content: string; source: string; method: string
   campaignId?: string | null; template?: string
@@ -640,7 +641,7 @@ export async function smartSendWAWeb(params: {
 
     if (shouldInsert) {
       const chat = await chatOf(userId, to, contactId, source)
-      const { error: insertErr } = await insertMessage({
+      const { error: insertErr, id: rowId } = await insertMessage({
         user_id: userId,
         instance_id: instanceId,
         contact_id: chat,
@@ -657,7 +658,7 @@ export async function smartSendWAWeb(params: {
         console.error(`[smart-send] DB insert error:`, insertErr)
       } else {
         console.log(`[smart-send] ✅ message saved to DB wa_message_id=${logId(messageId)}`)
-        await emitMessageSent({ userId, instanceId, to: cleanPhone, messageId, contactId: chat, type: messageType, content: text, source, method: 'text', campaignId })
+        await emitMessageSent({ userId, instanceId, to: cleanPhone, messageId, rowId, contactId: chat, type: messageType, content: text, source, method: 'wa_web', campaignId })
       }
     }
 
@@ -750,7 +751,7 @@ export async function smartSendMedia(params: {
   }
 
   const chat = await chatOf(userId, to, contactId, source)
-  const { error: insertErr } = await insertMessage({
+  const { error: insertErr, id: rowId } = await insertMessage({
     user_id: userId, instance_id: instance.id, contact_id: chat,
     wa_message_id: messageId, direction: 'outbound',
     type: mediaType, content: caption || '',
@@ -760,7 +761,7 @@ export async function smartSendMedia(params: {
     status: 'sent', meta: { method: 'media', source, ...(extraMeta || {}), ...(sentBy ? { sent_by: sentBy } : {}), ...(params.apiKeyId ? { api_key_id: params.apiKeyId } : {}) },
   })
   if (insertErr) console.error('[smart-send] media DB insert error:', insertErr)
-  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId: chat, type: mediaType, content: caption || '', source, method: 'media', campaignId })
+  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, rowId, contactId: chat, type: mediaType, content: caption || '', source, method: 'media', campaignId })
 
   return { messageId, method: 'media', inWindow }
 }

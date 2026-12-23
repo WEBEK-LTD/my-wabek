@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { authenticateApiKey } from '@/lib/api-key-auth'
+import { apiKeyHasPermission, apiPlanAllowed, authenticateApiKey, permissionDeniedError, PLAN_NO_API_ERROR } from '@/lib/api-key-auth'
+import { rateLimitByKey } from '@/lib/middleware'
 import { buildWixMessage, cleanPhone, getWixEventDef, isInternationalPhone, pickWixLanguage, wixMessageKind } from '@/lib/wix-events'
 import { deliverWix, wixSettings } from '@/lib/wix-notify'
 import { typedPhone } from '@/lib/country-code'
@@ -35,6 +36,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const auth = await authenticateApiKey(req, { route: '/api/webhooks/wix' })
   if (!auth) return res.status(401).json({ error: 'Invalid or missing API key' })
+  // The same rules as on /api/v1. Counted apart from it: a busy shop must not use up the limit of its other integrations.
+  if (!(await rateLimitByKey(res, `wix-automations:${auth.keyId || auth.userId}`, { maxRequests: 100, windowMs: 60 * 1000 }))) return
+  if (!(await apiPlanAllowed(auth))) return res.status(403).json(PLAN_NO_API_ERROR)
+  if (!apiKeyHasPermission(auth, 'send')) return res.status(403).json(permissionDeniedError('send'))
 
   const userId = auth.userId
   const db     = supabaseAdmin()

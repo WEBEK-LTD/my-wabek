@@ -140,10 +140,10 @@ Body: `{ "phone", "name", "order_id", "delay_hours" }`. Schedules a review reque
 ## List quotes
 
 ```
-GET /api/v1/growth/quotes?status=accepted&phone=966500000000&limit=50
+GET /api/v1/growth/quotes?status=accepted&phone=966500000000&limit=50&page=1
 ```
 
-Returns quotes with their status (`draft`, `sent`, `viewed`, `accepted`, `declined`, `expired`), line items, customer link and tracking: `sent_at`, `first_viewed_at`, `last_viewed_at`, `views`, `seconds_viewed`.
+Returns quotes with their status (`draft`, `sent`, `viewed`, `accepted`, `declined`, `expired`), line items, customer link and tracking: `sent_at`, `first_viewed_at`, `last_viewed_at`, `views`, `seconds_viewed`. `total` counts all quotes that match; `limit` is 1–200.
 
 ## Examples
 

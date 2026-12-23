@@ -140,10 +140,10 @@ POST /api/v1/growth/reviews
 ## عرض عروض الأسعار
 
 ```
-GET /api/v1/growth/quotes?status=accepted&phone=966500000000&limit=50
+GET /api/v1/growth/quotes?status=accepted&phone=966500000000&limit=50&page=1
 ```
 
-يعيد عروض الأسعار مع حالتها (`draft` و`sent` و`viewed` و`accepted` و`declined` و`expired`) وبنودها ورابط العميل وبيانات التتبع: `sent_at` و`first_viewed_at` و`last_viewed_at` و`views` و`seconds_viewed`.
+يعيد عروض الأسعار مع حالتها (`draft` و`sent` و`viewed` و`accepted` و`declined` و`expired`) وبنودها ورابط العميل وبيانات التتبع: `sent_at` و`first_viewed_at` و`last_viewed_at` و`views` و`seconds_viewed`. ويعدّ `total` كل العروض المطابقة، و`limit` من 1 إلى 200.
 
 ## أمثلة
 

@@ -79,7 +79,7 @@ New products above your plan's product limit are skipped and listed in `skipped`
 GET /api/v1/commerce/orders?status=&phone=&from=2026-12-01&to=2026-12-31&page=1&limit=50
 ```
 
-`status`: `new`, `confirmed`, `paid`, `shipped`, `delivered`, `cancelled`, `returned`.
+`status`: `new`, `confirmed`, `paid`, `shipped`, `delivered`, `cancelled`, `returned`. `from` and `to` are days (`YYYY-MM-DD`) in your account's time zone.
 
 ### Create an order
 

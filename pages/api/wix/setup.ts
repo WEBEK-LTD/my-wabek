@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { apiKeyIsFullScope, lookupApiKey } from '@/lib/api-key-auth'
+import { apiKeyIpGate, apiKeyIsFullScope, lookupApiKey } from '@/lib/api-key-auth'
 import { verifyWixInstance, getWixInstanceParam, linkWixInstance, wixAppConfigured } from '@/lib/wix-auth'
 
 // Link a Wix store to the WABEK account that owns `api_key`. The store must
@@ -15,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { api_key } = req.body || {}
   if (!api_key || typeof api_key !== 'string') return res.status(400).json({ error: 'API key required' })
 
-  const keyRow = await lookupApiKey(api_key.trim())
+  const keyRow = await apiKeyIpGate(req, await lookupApiKey(api_key.trim()))
   if (!keyRow) return res.status(401).json({ error: 'Invalid API key. Please check and try again.' })
   const userId = keyRow.userId
 

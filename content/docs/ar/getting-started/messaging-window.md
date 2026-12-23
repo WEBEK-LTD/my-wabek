@@ -62,8 +62,8 @@ slug: getting-started/messaging-window
 في `POST /api/v1/send`، إذا كان المستلم خارج النافذة:
 
 1. إذا أرسلت `template` (اسم القالب) و`template_params` (كائن معاملات مسمّاة، أو مصفوفة لـ `{{1}}` و`{{2}}` …)، تُرسل WABEK هذا القالب بمعاملاتك.
-2. إذا لم ترسل `template`، تحاول WABEK قالب التسويق الافتراضي المُعدّ في المنصة، وتضع نص `message` في المعامل `offer_details` واسم العميل في `customer_name`.
-3. إذا احتوت `message` على رمز رقمي من 4 إلى 8 أرقام، تُعامل كرمز تحقق وتُرسل عبر قالب Authentication.
+2. إذا لم ترسل `template`، تحاول WABEK حمل نص `message` كاملًا (حتى 1024 حرفًا) داخل قالب التسويق الافتراضي للمنصة في المعامل `offer_details`، مع اسم العميل في `customer_name`. وإذا لم يكن القالب في حسابك فلا يُرسل شيء وتصلك `422` برمز `outside_window`.
+3. إذا احتوت `message` قصيرة (حتى 300 حرف) بلا `type` ولا `template` على كلمة مثل *رمز* أو *code* أو *OTP* مع رقم من 4 إلى 8 خانات، تُعامل كرمز تحقق وتُرسل عبر قالب Authentication.
 
 تُجرَّب أولًا اللغة المحددة في `template_language`، ثم `ar` ثم `en` ثم `en_US`. راجع [إرسال رسالة](/docs/api/send-message).
 

@@ -44,7 +44,7 @@ GET  /api/v1/marketplace/installation
 | `category` | `ecommerce` و `crm` و `marketing` و `support` و `productivity` و `analytics` و `payments` و `other` |
 | `tagline` و `description` | لكل لغة (`en` و `ar` و `fr` و `tr`)؛ الإنجليزية مطلوبة، وتعود اللغات الأخرى إلى الإنجليزية |
 | `pricing` | `{ "model": "free" }` أو `{ "model": "one_time", "amount": 19, "currency": "USD" }` — يدفع الحساب لـ WABEK عند التثبيت، وتُدفع حصتك يدويًا |
-| `scopes` | مجموعة جزئية من `send` و `contacts:read` و `contacts:write` و `otp` و `crm:read` و `crm:write` (صلاحيات مفاتيح API نفسها). اطلب فقط ما تستخدمه |
+| `scopes` | مجموعة جزئية من `send` و `contacts:read` و `contacts:write` و `otp` و `crm:read` و `crm:write` و `hooks` (صلاحيات مفاتيح API نفسها). اطلب فقط ما تستخدمه |
 | `install_webhook_url` | HTTPS فقط، ومضيف عام |
 | `privacy_url` | HTTPS؛ مطلوب عندما يطلب التطبيق أي صلاحية |
 

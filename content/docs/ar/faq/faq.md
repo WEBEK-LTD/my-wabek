@@ -46,7 +46,7 @@ slug: faq/faq
 
 ## هل توقّع WABEK إشعارات الـ Webhook؟
 
-ليس في هذا الإصدار. أمّن نقطتك برمز سري في الرابط. راجع [Webhooks الصادرة](/docs/api/outgoing-webhooks).
+نعم. يحمل كل طلب الترويستين `X-WABEK-Signature` (‏HMAC-SHA256 بالسر الخاص بالـ Webhook) و`X-WABEK-Timestamp`. تحقّق منهما قبل أن تثق بالطلب. راجع [Webhooks الصادرة](/docs/api/outgoing-webhooks).
 
 ## أين أجد Instance ID؟
 

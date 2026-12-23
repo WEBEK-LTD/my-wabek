@@ -35,7 +35,12 @@ export function ZapierPanel({ data, canEdit }: { data: Overview; canEdit: boolea
   })
 
   const status = (h: RestHook) => {
-    if (!h.is_active) return <Badge tone="neutral" dot>{t('st_paused')}</Badge>
+    if (!h.is_active) return (
+      <span className="inline-flex flex-col items-start gap-1">
+        <Badge tone="neutral" dot>{t('st_paused')}</Badge>
+        {!!h.waiting && <span className="text-xs text-muted">{t('waiting_n', { n: fmtNumber(h.waiting) })}</span>}
+      </span>
+    )
     if (h.failure_count > 0) return <Badge tone="danger" dot>{t('st_failing', { n: fmtNumber(h.failure_count) })}</Badge>
     if (!h.last_triggered_at) return <Badge tone="info" dot>{t('st_never')}</Badge>
     return <Badge tone="success" dot pulse>{t('st_ok')}</Badge>

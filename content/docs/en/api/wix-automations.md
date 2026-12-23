@@ -14,6 +14,8 @@ POST /api/webhooks/wix
 
 The endpoint you paste into the **Send HTTP request** action in Wix Automations. It builds a message for the event and sends it to the customer.
 
+Requires a plan with API access and, for keys limited to some permissions, the `send` permission. Each key may send 100 requests per minute.
+
 > **Note:** This is not the endpoint of the WABEK app on the Wix App Market; the app is set up automatically and does not need it. See [Wix integration](/docs/integrations/wix).
 
 ## Headers
@@ -83,7 +85,8 @@ Request accepted without sending (`200`):
 |---|---|
 | `400` | `event field required. Add a key "event" with value e.g. "order_placed"` |
 | `401` | `Invalid or missing API key` |
-| `403` | `Failed to send` with `code` (`plan_limit`, `opted_out` or `blocked`) |
+| `403` | `Failed to send` with `code` (`plan_limit`, `opted_out` or `blocked`); also `plan_no_api` / `permission_denied` |
+| `429` | `Too many requests` (code `rate_limited`) |
 | `404` | `No connected WhatsApp instance found` (only for events that cannot wait: `abandoned_cart`, `back_in_stock`) |
 | `405` | `Method not allowed` |
 | `422` | `Recipient is outside the 24-hour WhatsApp window` (official number without an approved template) |

@@ -114,6 +114,7 @@ POST /api/v1/whatsapp-flows/{id}/send
 | `400` | `invalid_phone` | الرقم غير صالح |
 | `400` | `not_cloud` / `no_instance` | رقم النموذج ليس رقم WhatsApp Cloud API |
 | `400` | `no_services` | لا توجد خدمات نشطة في نموذج الحجز |
+| `403` | `plan_limit` | بلغت حد الرسائل الشهري |
 | `404` | `contact_not_found` / `not_found` | جهة اتصال أو نموذج غير معروف |
 | `502` | `send_failed` | لم يقبل واتساب الرسالة (يحتوي `error` على سبب ميتا) |
 

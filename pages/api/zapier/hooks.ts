@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireChannels, chDbError } from '@/lib/channels/plan'
 import { unsubscribeHook } from '@/lib/automation-hooks/hooks'
-import { invalidateWebhookCache } from '@/lib/outgoing-webhooks'
+import { invalidateWebhookCache, resumeDeliveries } from '@/lib/outgoing-webhooks'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -26,6 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) throw error
     if (!data) return res.status(404).json({ error: 'Subscription not found' })
     invalidateWebhookCache(ctx.ownerId)
+    if (active) await resumeDeliveries(id)
     return res.status(200).json({ hook: data })
   } catch (e) {
     return chDbError(res, e, 'zapier hooks')

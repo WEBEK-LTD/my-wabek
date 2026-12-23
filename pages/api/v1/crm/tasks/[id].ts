@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { isUuidLike } from '@/lib/crm/core'
 import { accountPeople, crmDbError, str } from '@/lib/crm/server'
-import { checkTaskLinks, taskPatchSchema } from '@/lib/crm/tasks'
+import { checkTaskLinks, reminderPatch, taskPatchSchema } from '@/lib/crm/tasks'
 import { publicTask, v1Crm } from '@/lib/crm/v1'
 import { apiRecordAccess, recordVisible } from '@/lib/governance/scope'
 import { governDelete } from '@/lib/governance/audit'
@@ -34,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (bad) return res.status(400).json({ error: 'Invalid task link', code: bad })
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
     for (const k of ['title', 'description', 'priority', 'due_at', 'assignee_id', 'contact_id', 'deal_id', 'conversation_id'] as const) if (p[k] !== undefined) patch[k] = p[k]
-    if (p.remind_at !== undefined) { patch.remind_at = p.remind_at; patch.reminder_sent_at = null }
+    Object.assign(patch, reminderPatch(p, task))
     if (p.status && p.status !== task.status) {
       patch.status = p.status
       patch.completed_at = p.status === 'done' ? new Date().toISOString() : null

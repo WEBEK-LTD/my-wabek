@@ -8,6 +8,8 @@ import { ORDER_STATUSES, PAYMENT_STATUSES } from '@/lib/commerce/constants'
 import { allow, body, q, page, orderSearch, isUuid, sendError } from '@/lib/commerce/api'
 import { CUSTOMER_NOT_OPEN, applyAccess, hiddenLink, recordAccess } from '@/lib/governance/scope'
 import { applyBranch } from '@/lib/crm-branches/scope'
+import { accountTz } from '@/lib/reports/server'
+import { addDays, isDay, startOfDayUtc } from '@/lib/reports/core/dates'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -35,8 +37,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const search = orderSearch(q(req, 'q'))
       if (search) query = query.or(search)
       const from = q(req, 'from'); const to = q(req, 'to')
-      if (/^\d{4}-\d{2}-\d{2}$/.test(from)) query = query.gte('created_at', `${from}T00:00:00Z`)
-      if (/^\d{4}-\d{2}-\d{2}$/.test(to)) query = query.lte('created_at', `${to}T23:59:59Z`)
+      const tz = from || to ? await accountTz(db, c.ownerId) : 'UTC'
+      if (isDay(from)) query = query.gte('created_at', startOfDayUtc(from, tz))
+      if (isDay(to)) query = query.lt('created_at', startOfDayUtc(addDays(to, 1), tz))
       const { data, count, error } = await query.order('created_at', { ascending: false }).range(pg.from, pg.to)
       if (error) throw error
       // Counts for the tabs, whatever is searched or filtered in the list.

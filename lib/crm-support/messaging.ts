@@ -3,7 +3,7 @@
 // existing send paths (plan limit, opt-out, 24h window, message row).
 import { supabaseAdmin } from '../supabase'
 import { GRAPH_BASE_URL } from '../whatsapp'
-import { checkSendAllowed, isInWindow, resolveProvider, smartSend, smartSendWAWeb, type SmartSendResult } from '../wa-smart-send'
+import { checkSendAllowed, emitMessageSent, isInWindow, resolveProvider, smartSend, smartSendWAWeb, type SmartSendResult } from '../wa-smart-send'
 import { insertMessage } from '../message-insert'
 import type { KindMessage } from '../wa-message-kinds'
 
@@ -36,7 +36,7 @@ export async function pickInstance(ownerId: string, preferredId?: string | null)
 
 export const providerOf = (i: CrmInstance) => resolveProvider({ instance_type: i.instance_type, type: i.type })
 
-export interface CrmSendResult { ok: boolean; messageId: string | null; error?: string; instanceId?: string; channel?: 'cloud_api' | 'wa_web' }
+export interface CrmSendResult { ok: boolean; messageId: string | null; error?: string; /** Short code of a failure (opted_out, plan_limit, outside_window …) when there is one. */ code?: string; instanceId?: string; channel?: 'cloud_api' | 'wa_web' }
 
 /** Plain text to a phone from the account's number. Never throws. */
 export async function sendCrmText(p: {
@@ -66,7 +66,7 @@ export async function sendCrmText(p: {
         to: p.to, text: p.text, contactId: p.contactId || null, source: 'support_reply', messageKind: p.messageKind, sentBy: p.sentBy, extraMeta,
       })
     }
-    return { ok: !r.error && !r.blocked, messageId: r.messageId, error: r.error, instanceId: inst.id, channel }
+    return { ok: !r.error && !r.blocked, messageId: r.messageId, error: r.error, code: r.blocked || (/^[a-z][a-z0-9_]+$/.test(r.errorCode || '') ? r.errorCode : undefined), instanceId: inst.id, channel }
   } catch (e) {
     console.error('[crm] send failed:', e instanceof Error ? e.message : e)
     return { ok: false, messageId: null, error: 'send_failed' }
@@ -113,6 +113,7 @@ export async function sendCloudList(p: {
       user_id: p.ownerId, instance_id: inst.id, contact_id: p.contactId || null, wa_message_id: waId,
       direction: 'outbound', type: 'interactive', content: p.body, status: 'sent', meta: { method: 'interactive', source: 'support_reply', automated: true },
     })
+    if (!row.error) await emitMessageSent({ userId: p.ownerId, instanceId: inst.id, to, messageId: waId, rowId: row.id, contactId: p.contactId, type: 'interactive', content: p.body, source: 'support_reply', method: 'interactive' })
     return { ok: true, messageId: row.id || waId, instanceId: inst.id, channel: 'cloud_api' }
   } catch (e) {
     console.error('[crm] interactive send error:', e instanceof Error ? e.message : e)

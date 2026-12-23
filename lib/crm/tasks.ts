@@ -29,6 +29,19 @@ export type TaskPatch = z.infer<typeof taskPatchSchema>
 /** Reminder time of a new task: the due time when `remind_at` is absent, none when it is null. */
 export const newTaskReminder = (t: TaskCreate): string | null => (t.remind_at === undefined ? t.due_at ?? null : t.remind_at)
 
+const minute = (v: unknown) => (v ? Math.floor(Date.parse(String(v)) / 60_000) : null)
+
+/** The reminder part of a change to a task, the same on the dashboard and in the API. */
+export function reminderPatch(p: TaskPatch, task: { due_at: string | null; remind_at: string | null }): Record<string, unknown> {
+  if (p.remind_at !== undefined) {
+    // The dialog sends the time (to the minute) with every edit: only a new one is sent again.
+    return { remind_at: p.remind_at, ...(minute(p.remind_at) !== minute(task.remind_at) ? { reminder_sent_at: null } : {}) }
+  }
+  // A new due date without its own reminder time moves a due-time reminder along ("no reminder" stays).
+  if (p.due_at !== undefined && minute(task.remind_at) === minute(task.due_at) && minute(p.due_at) !== minute(task.due_at)) return { remind_at: p.due_at, reminder_sent_at: null }
+  return {}
+}
+
 /** Contact, deal, conversation and assignee must belong to the account and be open to the caller. Returns an error code or null. */
 export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], t: Partial<TaskCreate>, access: RecordAccess, assigneeNow: string | null = null): Promise<string | null> {
   if (t.assignee_id && t.assignee_id !== assigneeNow && !people.some(p => p.id === t.assignee_id)) return 'invalid_assignee'

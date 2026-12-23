@@ -300,7 +300,7 @@ export async function authenticateApiKey(
  * owner turned the list on AND chose to apply it to the API. Otherwise (the
  * default) the key works from anywhere, as before.
  */
-async function apiKeyIpGate(req: NextApiRequest, auth: ApiKeyAuth | null): Promise<ApiKeyAuth | null> {
+export async function apiKeyIpGate(req: NextApiRequest, auth: ApiKeyAuth | null): Promise<ApiKeyAuth | null> {
   if (!auth) return null
   try {
     const { apiIpAllowed } = await import('./governance/guard')

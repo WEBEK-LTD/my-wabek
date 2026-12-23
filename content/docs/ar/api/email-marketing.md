@@ -152,10 +152,10 @@ POST    /api/v1/email-marketing/send
 | الطلب | المحتوى / المعاملات | الرد |
 |---|---|---|
 | ‎`GET /api/v1/email-marketing/suppressions` | ‏`reason` (‏`unsubscribed` أو `bounced` أو `complained` أو `manual`) و`email` و`page` و`limit` | ‏`{ suppressions: [{ email, reason, note, campaign_id, created_at }], pagination }` |
-| ‎`POST /api/v1/email-marketing/suppressions` | ‏`{ "emails": ["a@example.com"], "note": "CRM sync" }` (مصفوفة أو مفصولة بفواصل، حتى 1000) | ‏`{ success, added, invalid }` |
+| ‎`POST /api/v1/email-marketing/suppressions` | ‏`{ "emails": ["a@example.com"], "note": "CRM sync" }` (مصفوفة أو مفصولة بفواصل، حتى 1000) | ‏`{ success, added, already, invalid }` |
 | ‎`DELETE /api/v1/email-marketing/suppressions?email=a@example.com` | | ‏`{ success, removed }` — يمكن أن يتلقى العنوان الحملات من جديد |
 
-العنوان الموجود في القائمة يحتفظ بسببه الأول.
+العنوان الموجود في القائمة يحتفظ بسببه الأول، ويُحسب في `already` لا في `added`.
 
 ## إرسال رسالة واحدة
 

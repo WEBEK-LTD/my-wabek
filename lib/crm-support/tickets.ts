@@ -190,6 +190,8 @@ export interface UpdateTicketInput {
   assignee_id?: string | null
   tags?: string[]
   notify_customer?: boolean
+  /** Changed through the public API: counts as the team's answer without a person too. */
+  via_api?: boolean
 }
 
 export async function updateTicket(ownerId: string, actorId: string | null, id: string, input: UpdateTicketInput): Promise<TicketResult> {
@@ -233,7 +235,7 @@ export async function updateTicket(ownerId: string, actorId: string | null, id: 
     if (s === 'closed') { patch.closed_at = now.toISOString(); if (!before.resolved_at) patch.resolved_at = now.toISOString() }
     if (s === 'open' || s === 'pending' || s === 'on_hold') { patch.resolved_at = null; patch.closed_at = null }
     // An agent moving the ticket on counts as the first response.
-    if (!before.first_response_at && actorId && s !== 'open') patch.first_response_at = now.toISOString()
+    if (!before.first_response_at && (actorId || input.via_api) && s !== 'open') patch.first_response_at = now.toISOString()
     events.push({ type: 'status', data: { from: before.status, to: s } })
   }
 
@@ -258,25 +260,27 @@ export async function updateTicket(ownerId: string, actorId: string | null, id: 
  * who created the API key: they did not write it.
  */
 export async function commentTicket(ownerId: string, actorId: string | null, id: string, body: string, opts: { internal?: boolean; sendToCustomer?: boolean; viaApi?: boolean } = {}):
-  Promise<{ ok: true; sent: boolean; error?: string } | { ok: false; status: number; error: string }> {
+  Promise<{ ok: true; sent: boolean; error?: string; code?: string } | { ok: false; status: number; error: string }> {
   const db = supabaseAdmin()
   const { data: cur } = await db.from('helpdesk_tickets').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (!cur) return { ok: false, status: 404, error: 'Ticket not found' }
   const t = cur as TicketRow
-  let sent = false, sendError: string | undefined
+  let sent = false, sendError: string | undefined, sendCode: string | undefined
   if (!opts.internal && opts.sendToCustomer && t.contact_id) {
     const { data: contact } = await db.from('contacts').select('phone').eq('id', t.contact_id).maybeSingle()
     if (contact?.phone) {
       const r = await sendCrmText({ ownerId, to: contact.phone, text: body, instanceId: t.instance_id, contactId: t.contact_id, sentBy: opts.viaApi ? undefined : actorId || undefined, typed: true })
       sent = r.ok
       sendError = r.ok ? undefined : r.error
+      sendCode = r.ok ? undefined : r.code
     }
   }
   await addEvent(db, { ticket_id: id, user_id: ownerId, actor_id: actorId, type: opts.internal ? 'note' : 'comment', body, data: opts.internal ? null : { sent, error: sendError || null } })
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
-  if (!opts.internal && !t.first_response_at && actorId) patch.first_response_at = new Date().toISOString()
+  // A reply by API is the team's answer too: the account's default key belongs to no person.
+  if (!opts.internal && !t.first_response_at && (actorId || opts.viaApi)) patch.first_response_at = new Date().toISOString()
   await db.from('helpdesk_tickets').update(patch).eq('id', id).eq('user_id', ownerId)
-  return { ok: true, sent, error: sendError }
+  return { ok: true, sent, error: sendError, code: sendCode }
 }
 
 /**

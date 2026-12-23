@@ -12,7 +12,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { platformKey } from '@/lib/platform-keys'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
-import { resolveProvider, checkSendAllowed, isInWindow } from '@/lib/wa-smart-send'
+import { resolveProvider, checkSendAllowed, emitMessageSent, isInWindow } from '@/lib/wa-smart-send'
 import { insertMessage } from '@/lib/message-insert'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { addDays, dateKeyIn, rangesOn } from '@/lib/appointments/core'
@@ -428,11 +428,13 @@ export async function sendFlow(db: DB, p: { flow: FlowRow; contactId?: string | 
     return fail(502, 'send_failed', msg)
   }
   await db.from('wa_flow_sends').update({ wa_message_id: wamid }).eq('id', row.id as string)
-  await insertMessage({
+  const content = `${flow.body_text || defaults.body_text}\n[${flow.cta_text || defaults.cta_text}]`
+  const saved = await insertMessage({
     user_id: flow.user_id, instance_id: inst.id, contact_id: contact?.id || null, wa_message_id: wamid,
-    direction: 'outbound', type: 'interactive', content: `${flow.body_text || defaults.body_text}\n[${flow.cta_text || defaults.cta_text}]`,
+    direction: 'outbound', type: 'interactive', content,
     status: 'sent', meta: { method: 'interactive', source: `wa_flow_${p.source}`, flow_id: flow.id, ...(p.sentBy ? { sent_by: p.sentBy } : {}) },
   })
+  if (!saved.error) await emitMessageSent({ userId: flow.user_id, instanceId: String(inst.id), to: phone, messageId: wamid, rowId: saved.id, contactId: contact?.id as string | undefined, type: 'interactive', content, source: `wa_flow_${p.source}`, method: 'interactive' })
   const { data: cur } = await db.from('wa_flows').select('sends_count').eq('id', flow.id).maybeSingle()
   await db.from('wa_flows').update({ sends_count: ((cur as { sends_count?: number } | null)?.sends_count || 0) + 1 }).eq('id', flow.id)
   return { ok: true, send: { ...sendOut(row), wa_message_id: wamid } }

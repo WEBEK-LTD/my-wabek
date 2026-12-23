@@ -10,7 +10,7 @@
 //                  {{3}} date+time) or the account's template of `messageKind`.
 import axios from 'axios'
 import { supabaseAdmin } from '@/lib/supabase'
-import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, isInWindow } from '@/lib/wa-smart-send'
+import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, emitMessageSent, isInWindow } from '@/lib/wa-smart-send'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { insertMessage } from '@/lib/message-insert'
 import type { KindMessage } from '@/lib/wa-message-kinds'
@@ -163,11 +163,12 @@ export async function sendCustomerMenu(p: {
       },
     }, { headers: { Authorization: `Bearer ${inst.access_token}` }, timeout: 15000 })
     const messageId: string | null = data?.messages?.[0]?.id || null
-    await insertMessage({
+    const saved = await insertMessage({
       user_id: p.userId, instance_id: inst.id, contact_id: p.contactId || null, wa_message_id: messageId,
       direction: 'outbound', type: 'interactive', content: numbered, status: 'sent',
       meta: { method: 'interactive', source: 'appointments' },
     })
+    if (!saved.error) await emitMessageSent({ userId: p.userId, instanceId: inst.id, to, messageId, rowId: saved.id, contactId: p.contactId, type: 'interactive', content: numbered, source: 'appointments', method: 'interactive' })
     return { ok: true, messageId }
   } catch (e) {
     const err = (e as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message

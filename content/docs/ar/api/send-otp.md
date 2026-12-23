@@ -73,7 +73,7 @@ POST /api/v1/otp
 | `400` | `{"success": false, "error": "Invalid phone number", "code": "invalid_phone"}` | الرقم أقل من 7 أرقام أو أكثر من 15 |
 | `401` | `{"error": "Invalid API key"}` | مفتاح غير صالح |
 | `403` | `{"success": false, "error": "Recipient has opted out", "code": "opted_out"}` | المستلم ألغى اشتراكه أو محظور في حسابك (وأيضًا `plan_no_api` / `permission_denied`) |
-| `409` | `{"success": false, "error": "Failed to send verification code", "code": "no_instance"}` | لا يوجد لديك رقم واتساب متصل (أو `instance_id` ليس أحد أرقامك) |
+| `409` | `{"success": false, "error": "Failed to send verification code", "code": "no_instance"}` | لا يوجد لديك رقم واتساب متصل. وإذا لم تكن `instance_id` أحد أرقامك المتصلة تُتجاهل ويُستخدم رقمك الافتراضي |
 | `429` | `{"error": "Too many requests", ...}` مع `Retry-After` | تجاوزت حد الطلبات (للرقم، أو للمفتاح في الساعة) |
 | `500` | `{"success": false, "error": "Failed to send verification code", "code": "internal"}` | تعذّر إنشاء الرمز |
 | `502` | `{"success": false, "error": "Failed to send verification code", "code": "template_failed"}` | رفض واتساب الرسالة. قيمة `code`: إما `template_failed` (لم ينجح أي قالب Authentication معتمد)، أو `outside_window` (لا قالب مُعدّ والمستلم خارج نافذة 24 ساعة)، أو `send_failed` |

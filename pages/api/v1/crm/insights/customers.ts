@@ -1,12 +1,14 @@
 import { withIbApi } from '@/lib/insights/v1'
 import { isUuid, paging, str } from '@/lib/insights/server'
-import { isRfmSegment } from '@/lib/insights/core'
+import { isRfmSegment, RFM_SEGMENTS } from '@/lib/insights/core'
 import { apiRecordAccess, applyContactAccess, innerContact } from '@/lib/governance/scope'
+import { refuseParams } from '@/lib/api-params'
 
 // GET /api/v1/crm/insights/customers?contact_id | ?segment&level=low|medium|high&sort=risk|clv&page&limit (crm:read)
 // → { customers: [{ contact_id, phone, rfm_segment, r, f, m, orders, revenue, clv_historical, clv_predicted, churn_risk, churn_level, churn_drivers, computed_at }], total }
 export default withIbApi('insights', ['allow_churn_forecast', 'allow_rfm'], ['GET'], async (req, res, ctx) => {
   const q = req.query as Record<string, unknown>
+  if (refuseParams(res, q, { contact_id: 'uuid', segment: RFM_SEGMENTS, level: ['low', 'medium', 'high'], sort: ['risk', 'clv'] })) return
   const { page, limit, from, to } = paging(q, 50, 200)
   const access = await apiRecordAccess(ctx.auth)
   let query = applyContactAccess(ctx.db.from('crm_customer_insights').select(innerContact('*, contact:contacts(phone)', access), { count: 'exact' }).eq('user_id', ctx.ownerId), access, 'contact')

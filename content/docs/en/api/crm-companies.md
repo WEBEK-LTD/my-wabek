@@ -86,6 +86,6 @@ A contact belongs to one company: adding it to another company moves it.
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `invalid_name`, `invalid_domain`, `invalid_size`, `invalid_website` | A field is not valid |
-| 403 | `plan_feature` / `plan_limit` | Not in the plan / company limit reached |
+| 403 | `plan_feature` / `plan_limit` | Not in the plan / company limit reached (with `upsert`, an existing company is still updated) |
 | 404 | `not_found` | No such company in this account |
 | 409 | `duplicate_domain` | Another company has this domain (`existing.id`) |
