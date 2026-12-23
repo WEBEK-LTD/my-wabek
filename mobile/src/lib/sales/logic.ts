@@ -122,7 +122,7 @@ export function toRecordValues(fields: ObjField[], form: Record<string, string>)
     const s = ['number', 'currency', 'date'].includes(f.type) ? latinDigits(raw) : raw
     if (!s) { if (f.required) invalid.push(f.key); values[f.key] = null; continue }
     if (f.type === 'number' || f.type === 'currency') {
-      const n = Number(s.replace(/[,٬]/g, '').replace('٫', '.'))
+      const n = Number(s.replace(/[,\u066c]/g, '').replace('\u066b', '.'))
       if (!Number.isFinite(n)) { invalid.push(f.key); continue }
       values[f.key] = String(n)
       continue

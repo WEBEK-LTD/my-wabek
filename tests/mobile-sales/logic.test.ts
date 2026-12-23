@@ -55,6 +55,8 @@ test('custom object form ⇄ values', () => {
   const ok = toRecordValues(fields, { plate: ' ABC 123 ', km: '12,500', due: '2026-12-01', kind: 'van', doc: 'https://x.test/a.pdf', price: '99.5' })
   assert.deepEqual(ok.invalid, [])
   assert.deepEqual(ok.values, { plate: 'ABC 123', km: '12500', due: '2026-12-01', kind: 'van', doc: 'https://x.test/a.pdf', price: '99.5' })
+  const arabic = toRecordValues(fields, { plate: 'أ ١٢', km: '١٢٬٥٠٠', due: '٢٠٢٦-١٢-٠١', kind: 'van', price: '٩٩٫٥' }) as { values: Record<string, unknown> }
+  assert.deepEqual([arabic.values.plate, arabic.values.km, arabic.values.due, arabic.values.price], ['أ ١٢', '12500', '2026-12-01', '99.5'])
   const bad = toRecordValues(fields, { plate: '', km: 'many', due: '01/12/2026', kind: 'bus', doc: 'http://x', price: '' })
   assert.deepEqual(bad.invalid.sort(), ['doc', 'due', 'kind', 'km', 'plate'])
   assert.equal(bad.values.price, null)
