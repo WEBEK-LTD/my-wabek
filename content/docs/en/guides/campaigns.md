@@ -29,7 +29,7 @@ A campaign is one message sent to a group of contacts, immediately or at a set t
 7. Set the **delay between messages** in seconds (1 to 60, default 3).
 8. Review the summary, then start the campaign, schedule it or save it as a draft.
 
-> **Note:** Blocked and opted-out contacts are always excluded, whatever audience you choose.
+> **Note:** Blocked and opted-out contacts are always excluded, whatever audience you choose. So are contacts whose phone number WhatsApp hides (**Hidden number**); the audience step shows how many there are.
 
 ### Segments
 

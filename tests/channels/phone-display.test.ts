@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { canUseWhatsApp, contactLabel, phoneText } from '../../lib/channels/phone-display'
-import { placeholderPhone } from '../../lib/channels/types'
+import { displayPhone, placeholderPhone, waAddress } from '../../lib/channels/types'
 
 const ig = placeholderPhone('instagram', 'acct1', '17841400000000001')
 const tg = placeholderPhone('telegram', 'bot1', '123456789')
@@ -33,4 +33,16 @@ test('contactLabel: name, then real phone, then fallback', () => {
   assert.equal(contactLabel({ name: null, phone: ig }), '')
   assert.equal(contactLabel({ name: '', phone: tg }, '—'), '—')
   assert.equal(contactLabel(null, '—'), '—')
+})
+
+test('a number WhatsApp hides is never shown or used as a phone, but can be answered', () => {
+  const hidden = '123456789012345@lid'
+  assert.equal(canUseWhatsApp(hidden), false)
+  assert.equal(waAddress(hidden), hidden)
+  assert.equal(waAddress('+20 100 123 4567'), '201001234567')
+  assert.equal(displayPhone(hidden), 'Hidden number')
+  const g = globalThis as { document?: unknown }
+  g.document = { documentElement: { lang: 'ar' } }
+  assert.equal(displayPhone(hidden), 'رقم مخفي')
+  delete g.document
 })

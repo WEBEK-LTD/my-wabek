@@ -24,7 +24,7 @@ slug: guides/whatsapp-groups
 1. Connect a number with a QR code under **Integrations → WhatsApp numbers**.
 2. Open **CRM → WhatsApp groups** and press **Sync groups**. New group messages also add their group on their own.
 
-Group messages never reach the shared inbox, never create contacts on their own, and bots and AI never answer in groups.
+Group messages never reach the shared inbox, never create contacts on their own, and bots and AI never answer in groups. On a plan without groups they are not kept at all.
 
 ## Sending to several groups
 

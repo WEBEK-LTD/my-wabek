@@ -30,7 +30,7 @@ export async function handleSchedulingReply(p: {
 }): Promise<boolean> {
   const text = (p.text || '').trim()
   if (!text && !p.replyId) return false
-  if (/@g\.us$/.test(p.from)) return false // never in groups
+  if (p.from.includes('@')) return false // never in groups; a hidden number ("…@lid") cannot book
   const userId = String(p.instance?.user_id || '')
   const phone = cleanPhone(p.from)
   if (!userId || phone.length < 7) return false

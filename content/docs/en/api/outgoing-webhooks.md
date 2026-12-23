@@ -83,6 +83,8 @@ Every body has the same envelope:
 | `deal.stage_changed` | `deal`, `from_stage` `{id, name}`, `to_stage` `{id, name}` |
 | `deal.lost` | `deal`, `lost_reason` |
 
+`message_received` is sent for messages only, not for reactions, edited or deleted messages, poll votes and missed calls. When a message from a channel has several files, `media_url` is the first one and `attachments` lists them all (`url`, `mime`, `filename`). When WhatsApp hides the customer's number, `from` is WhatsApp's own id, which ends in `@lid`, instead of a phone number.
+
 A test delivery (the **Test** button) has the same headers and envelope with `"test": true`.
 
 ## Verifying the signature

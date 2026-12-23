@@ -6,6 +6,7 @@ import { useGT } from '@/i18n/growth'
 import { api } from '@/lib/api'
 import { useMoney } from '@/lib/money'
 import { useErrorText } from '@/lib/useApi'
+import { isHiddenNumber } from '@/lib/types'
 import { C } from '@/lib/theme'
 import { phoneDigits, quoteLines } from '@/lib/growth/core'
 import { Btn, Field, IconBtn, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
@@ -40,7 +41,7 @@ function QuoteForm() {
   const [busy, setBusy] = useState<'draft' | 'send' | null>(null)
   const parsed = quoteLines(lines)
 
-  const pick = (c: PickedContact) => { setContact(c); setName(c.name || ''); setPhone(c.phone || '') }
+  const pick = (c: PickedContact) => { setContact(c); setName(c.name || ''); setPhone(isHiddenNumber(c.phone) ? '' : c.phone || '') }
   const setLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
 
   const save = async (send: boolean) => {

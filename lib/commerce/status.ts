@@ -141,10 +141,10 @@ export const MESSAGE_TEXTS: Record<string, Texts> = {
     tr: '{number} numaralı siparişin {seq}. taksiti ({amount}) {date} tarihinde ödenmeliydi ve hâlâ ödenmedi. {link}',
   },
   subscription_reminder: {
-    en: 'Hi {name}, your next {store} delivery ({items}) is scheduled for {date}. Reply PAUSE to skip it.',
-    ar: 'مرحبًا {name}، طلبك الدوري التالي من {store} ({items}) مجدول في {date}. أرسل "إيقاف" لتخطيه.',
-    fr: 'Bonjour {name}, votre prochaine livraison {store} ({items}) est prévue le {date}. Répondez PAUSE pour la sauter.',
-    tr: 'Merhaba {name}, bir sonraki {store} teslimatınız ({items}) {date} tarihinde. Atlamak için DURDUR yazın.',
+    en: 'Hi {name}, your next {store} delivery ({items}) is scheduled for {date}. Reply PAUSE to put your recurring order on hold, and RESUME when you want it again.',
+    ar: 'مرحبًا {name}، طلبك الدوري التالي من {store} ({items}) مجدول في {date}. أرسل "تأجيل" لإيقاف الطلب الدوري مؤقتًا، و"استئناف" عندما تريده من جديد.',
+    fr: 'Bonjour {name}, votre prochaine livraison {store} ({items}) est prévue le {date}. Répondez PAUSE pour suspendre votre commande récurrente, et REPRENDRE quand vous la voulez de nouveau.',
+    tr: 'Merhaba {name}, bir sonraki {store} teslimatınız ({items}) {date} tarihinde. Düzenli siparişinizi duraklatmak için DURDUR, yeniden başlatmak için DEVAM yazın.',
   },
   subscription_paused: {
     en: 'Done — your recurring order is paused. Reply RESUME any time to restart it.',

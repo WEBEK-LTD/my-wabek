@@ -28,6 +28,7 @@ const pino     = require('pino')
 const crypto   = require('crypto')
 const dns      = require('dns').promises
 const net      = require('net')
+const { createInboundHandler, createNotifier, createSentMessages } = require('./messages')
 
 const PORT                = process.env.PORT              || 3001
 // Behind a reverse proxy on the same machine, set HOST=127.0.0.1 so the port isn't public.
@@ -182,25 +183,7 @@ async function safeDownload(raw) {
 }
 
 // ─── Notify WABEK ─────────────────────────────────────────
-async function notifyWabek(event, instanceId, data) {
-  if (!WABEK_EVENTS_URL) {
-    console.log(`[${instanceId}] ${event}:`, JSON.stringify(data).slice(0, 150))
-    return
-  }
-  try {
-    const r = await fetch(WABEK_EVENTS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Secret': WABEK_EVENTS_SECRET },
-      body: JSON.stringify({ event, instanceId, data }),
-    })
-    if (!r.ok) {
-      const body = await r.text().catch(() => '')
-      console.error(`[${instanceId}] notify ${event} failed: ${r.status} ${body.slice(0, 150)}`)
-    } else {
-      console.log(`[${instanceId}] notify ${event} → ${r.status}`)
-    }
-  } catch (e) { console.error(`[${instanceId}] notify error:`, e.message) }
-}
+const notifyWabek = createNotifier({ url: WABEK_EVENTS_URL, secret: WABEK_EVENTS_SECRET })
 
 // ─── Supabase session backup ──────────────────────────────
 // Mirrors the whole auth folder (creds.json + every key file) to wa_sessions.
@@ -287,6 +270,35 @@ async function restoreFromSupabase(instanceId) {
   }
 }
 
+// ─── Sent messages a receiver asks for again ──────────────
+// Its phone could not decrypt the message. After a restart texts are read back
+// from WABEK's database; for anything unknown WhatsApp keeps showing "waiting
+// for this message" (an empty message would be shown as the message itself).
+const sentMessages = createSentMessages()
+
+async function readSentText(instanceId, messageId) {
+  if (!SUPABASE_URL || !SUPABASE_KEY || !messageId) return undefined
+  try {
+    const query = new URLSearchParams({
+      select: 'content', limit: '1', wa_message_id: `eq.${messageId}`, instance_id: `eq.${instanceId}`,
+      direction: 'eq.outbound', media_url: 'is.null',
+    })
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/messages?${query}`, { headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` } })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const text = (await r.json())[0]?.content
+    return text ? { conversation: text } : undefined
+  } catch (e) {
+    console.error(`[${instanceId}] reading sent message ${messageId} failed:`, e.message)
+    return undefined
+  }
+}
+
+async function sendMessage(instanceId, sock, jid, content) {
+  const result = await sock.sendMessage(jid, content)
+  sentMessages.add(instanceId, result)
+  return result
+}
+
 // ─── JID helper ───────────────────────────────────────────
 function toJid(to) {
   if (!to) return null
@@ -368,6 +380,14 @@ async function downloadInboundMedia(msg, msgType) {
   }
 }
 
+async function loadInboundMedia(instanceId, msg, msgType) {
+  const media = await downloadInboundMedia(msg, msgType)
+  if (!media) return null
+  const mediaUrl = await uploadInboundMedia(instanceId, media.buffer, media.mimeType)
+    || `data:${media.mimeType};base64,${media.buffer.toString('base64')}`
+  return { mediaUrl, mimeType: media.mimeType, filename: media.filename }
+}
+
 // ─── Create session — same as v3 ──────────────────────────
 async function createSession(instanceId) {
   console.log(`[${instanceId}] Creating session...`)
@@ -401,10 +421,7 @@ async function createSession(instanceId) {
     connectTimeoutMs: 60000,
     keepAliveIntervalMs: 25000,   // more frequent pings = faster reconnect detection
     retryRequestDelayMs: 2000,
-    // Provide getMessage so Baileys can retry failed message sends after reconnect
-    getMessage: async (key) => {
-      return { conversation: '' }
-    },
+    getMessage: async (key) => sentMessages.get(instanceId, key.id) || readSentText(instanceId, key.id),
   })
 
   const session = { sock, qr: null, connected: false, phoneNumber: null }
@@ -473,53 +490,11 @@ async function createSession(instanceId) {
     }
   })
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return
-    for (const msg of messages) {
-      if (msg.key.fromMe) continue
-      const rawJid = msg.key.remoteJid || ''
-      if (!rawJid) continue
-      const from = rawJid.endsWith('@s.whatsapp.net') ? rawJid.replace('@s.whatsapp.net', '') : rawJid
-
-      const m = msg.message || {}, isPtt = !!m.audioMessage?.ptt
-      const msgType = m.imageMessage ? 'image' : m.videoMessage ? 'video'
-        : m.audioMessage && isPtt ? 'ptt' : m.audioMessage ? 'audio'
-        : m.documentMessage ? 'document' : m.stickerMessage ? 'sticker'
-        : m.locationMessage ? 'location' : 'text'
-      // Shared location (commerce: delivery address of an order).
-      const location = m.locationMessage ? {
-        latitude: m.locationMessage.degreesLatitude, longitude: m.locationMessage.degreesLongitude,
-        name: m.locationMessage.name || '', address: m.locationMessage.address || '',
-      } : null
-
-      const text = m.conversation || m.extendedTextMessage?.text
-        || m.imageMessage?.caption || m.videoMessage?.caption || m.documentMessage?.caption || ''
-
-      let mediaUrl = null, mimeType = null, filename = null
-      if (msgType !== 'text' && msgType !== 'location') {
-        try {
-          const media = await downloadInboundMedia(msg, msgType)
-          if (media) {
-            mediaUrl = await uploadInboundMedia(instanceId, media.buffer, media.mimeType)
-              || `data:${media.mimeType};base64,${media.buffer.toString('base64')}`
-            mimeType = media.mimeType
-            filename = media.filename
-          }
-        } catch (e) { console.error(`[${instanceId}] media error:`, e.message) }
-      }
-
-      // Groups (WABEK #109): who wrote in the group. `participant` may be a
-      // LID (…@lid); `participantPn` is the phone JID when WhatsApp shares it.
-      // Extra fields only — older WABEK builds ignore them.
-      const isGroup = rawJid.endsWith('@g.us')
-      await notifyWabek('message_received', instanceId, {
-        messageId: msg.key.id, from, pushName: msg.pushName || '',
-        type: msgType, text, mediaUrl, mimeType, filename, location,
-        timestamp: msg.messageTimestamp,
-        ...(isGroup ? { isGroup: true, participant: msg.key.participant || null, participantPn: msg.key.participantPn || null } : {}),
-      })
-    }
-  })
+  sock.ev.on('messages.upsert', createInboundHandler({
+    instanceId,
+    notify: (event, data) => notifyWabek(event, instanceId, data, { retry: true }),
+    loadMedia: (msg, msgType) => loadInboundMedia(instanceId, msg, msgType),
+  }))
 
   sock.ev.on('messages.update', async (updates) => {
     for (const u of updates) {
@@ -531,7 +506,7 @@ async function createSession(instanceId) {
       const statusMap = { 0: 'failed', 1: 'sent', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'read' }
       const status = statusMap[code]
       if (!status) continue
-      await notifyWabek('message_status', instanceId, { messageId: u.key.id, status })
+      await notifyWabek('message_status', instanceId, { messageId: u.key.id, status }, { retry: true })
     }
   })
 
@@ -718,8 +693,8 @@ app.post('/instance/:id/send', auth, async (req, res) => {
   try {
     const jid    = toJid(to)
     const result = mediaUrl && mediaType
-      ? await s.sock.sendMessage(jid, buildMediaPayload(mediaType, await safeDownload(mediaUrl), caption || text || '', filename, mimetype))
-      : await s.sock.sendMessage(jid, { text })
+      ? await sendMessage(id, s.sock, jid, buildMediaPayload(mediaType, await safeDownload(mediaUrl), caption || text || '', filename, mimetype))
+      : await sendMessage(id, s.sock, jid, { text })
     res.json({ success: true, messageId: result?.key?.id })
   } catch (e) {
     console.error(`[${id}] send error:`, e.message)
@@ -736,7 +711,7 @@ app.post('/instance/:id/send-media', auth, async (req, res) => {
   if (!s.connected) return res.status(400).json({ error: 'Instance not connected' })
   try {
     const media  = await safeDownload(mediaUrl)
-    const result = await s.sock.sendMessage(toJid(to), buildMediaPayload(mediaType, media, caption || '', filename, mimetype))
+    const result = await sendMessage(id, s.sock, toJid(to), buildMediaPayload(mediaType, media, caption || '', filename, mimetype))
     res.json({ success: true, messageId: result?.key?.id })
   } catch (e) {
     console.error(`[${id}] send-media error:`, e.message)

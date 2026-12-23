@@ -14,14 +14,14 @@ import { useErrorText } from '@/lib/useApi'
 import { cachedConversation, noteConversationRead, rememberConversation } from '@/lib/convCache'
 import { useInboxT } from '@/i18n/inbox'
 import { useInboxAi, useAnnotations, useTranslatePref, type Annotation } from '@/lib/inbox/ai'
-import { channelOf, composerState, isAudio, templateRequest, threadSubject, tplFile, tplLink, tplVars, TPL_HEADER } from '@/lib/inbox/logic'
+import { channelOf, composerState, extraFiles, isAudio, templateRequest, threadSubject, tplFile, tplLink, tplVars, TPL_HEADER } from '@/lib/inbox/logic'
 import { ChannelBadge, ChannelCounter, ChannelNote, MessageAiExtra, SummarySheet, useAiErrorText, useChannelErrorText } from '@/components/inbox/Bits'
 import { C, F, shadow } from '@/lib/theme'
-import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected } from '@/lib/types'
+import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected, isHiddenNumber } from '@/lib/types'
 import { Avatar, Btn, Empty, Field, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
 import { useRemindMe } from '@/components/Crm'
 import { Icon, Ticks } from '@/components/Icon'
-import { mediaLabel } from '@/components/ConversationRow'
+import { mediaLabel, messageText } from '@/components/ConversationRow'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -55,7 +55,8 @@ export default function Chat() {
   const channelConv = channel !== 'whatsapp'
   const rawPhone = conv?.contacts?.phone || ''
   const phone = /^x-[a-z]{2,3}-/.test(rawPhone) ? '' : rawPhone
-  const contactName = conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '') || phone || ''
+  const shownPhone = isHiddenNumber(phone) ? t('hidden_number') : fmtPhone(phone)
+  const contactName = conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '') || shownPhone
 
   // Blocked contacts: their messages are dropped by the server and sending is refused.
   useEffect(() => {
@@ -382,7 +383,7 @@ export default function Chat() {
                 <T w="bold" size={9.5} color={cloud ? C.blue : C.chipInk} style={{ lineHeight: 13 }}>{cloud ? t('type_cloud') : t('type_web')}</T>
               </View>
             ) : null}
-            <Ltr size={12} color={C.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{channelConv ? (conv.channel_identity?.username ? `@${conv.channel_identity.username}` : '') : fmtPhone(phone)}</Ltr>
+            <Ltr size={12} color={C.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{channelConv ? (conv.channel_identity?.username ? `@${conv.channel_identity.username}` : '') : shownPhone}</Ltr>
             {translating ? <Icon name="globe" size={13} color={C.chipInk} /> : null}
           </View>
         </View>
@@ -551,6 +552,7 @@ function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribin
   const out = m.direction === 'outbound'
   const ml = mediaLabel(m.type)
   const isImage = m.type === 'image' && !!m.media_url
+  const text = messageText(m.media_url ? m : { content: m.content }, t)
   const body = (
     <>
       {isImage ? (
@@ -561,9 +563,18 @@ function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribin
           <T w="semibold" size={13.5} color={out ? '#FFFFFF' : C.chipInk} numberOfLines={1}>{m.media_filename || t(ml)}</T>
         </Pressable>
       ) : null}
-      {m.content ? <T size={14.5} color={out ? '#FFFFFF' : C.ink} selectable>{m.content}</T> : null}
+      {extraFiles(m).map(f => f.mime.startsWith('image/') ? (
+        <Image key={f.url} source={{ uri: f.url }} style={{ width: 220, height: 220, borderRadius: 12, marginBottom: 6 }} contentFit="cover" accessibilityLabel={t('media_photo')} />
+      ) : (
+        <Pressable key={f.url} accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(f.url)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <Icon name="doc" size={18} color={out ? '#FFFFFF' : C.chipInk} />
+          <T w="semibold" size={13.5} color={out ? '#FFFFFF' : C.chipInk} numberOfLines={1}>{f.filename || t('media_document')}</T>
+        </Pressable>
+      ))}
+      {text ? <T size={14.5} color={out ? '#FFFFFF' : C.ink} selectable>{text}</T> : null}
       <MessageAiExtra out={out} audio={isAudio(m)} ann={ann} canTranscribe={canTranscribe && !m.local} busy={transcribing} onTranscribe={onTranscribe} translating={translating} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
+        {m.meta?.edited ? <T size={10.5} color={out ? 'rgba(255,255,255,0.8)' : C.muted}>{t('message_edited')}</T> : null}
         <Ltr size={10.5} color={out ? 'rgba(255,255,255,0.8)' : C.muted}>{time}</Ltr>
         {out ? <Ticks status={m.local === 'sending' ? 'sent' : m.status || 'sent'} color="rgba(255,255,255,0.85)" /> : null}
       </View>

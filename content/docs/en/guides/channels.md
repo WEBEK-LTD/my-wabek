@@ -62,6 +62,7 @@ Quoted text of earlier emails is removed from incoming replies.
 ## Good to know
 
 - WhatsApp bots, flows and AI auto-replies do not run on these channels.
+- When a customer sends several photos or files in one message, the inbox shows all of them. A file that could not be downloaded is mentioned on the message.
 - Closing a conversation from another channel does not send a WhatsApp survey or review request.
 - Team members limited to some WhatsApp numbers do not see channel conversations.
 - Tokens and keys are encrypted and never shown again; pausing an account stops new messages without deleting history.

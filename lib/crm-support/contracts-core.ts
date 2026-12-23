@@ -15,9 +15,9 @@ export const DEFAULT_EXPIRY_DAYS = 14
 
 export const isLanguage = (v: unknown): v is ContractLanguage => typeof v === 'string' && (CONTRACT_LANGUAGES as readonly string[]).includes(v)
 
-/** Digits only, 8–15 long (E.164 without "+"), else null. */
+/** Digits only, 8–15 long (E.164 without "+"), else null (also for a hidden WhatsApp number, "…@lid"). */
 export function normalizePhone(v: unknown): string | null {
-  if (typeof v !== 'string' && typeof v !== 'number') return null
+  if ((typeof v !== 'string' && typeof v !== 'number') || String(v).includes('@')) return null
   const d = String(v).replace(/[^\d]/g, '').replace(/^00/, '')
   return d.length >= 8 && d.length <= 15 ? d : null
 }

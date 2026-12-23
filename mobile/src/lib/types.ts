@@ -132,6 +132,8 @@ export const fmtPhone = (p: string | null | undefined) => {
   if (!s || s === 'pending') return ''
   return /^\d{6,}$/.test(s) ? `+${s}` : s
 }
+/** WhatsApp hides this customer's number: `phone` is only the id to answer to ("…@lid"). */
+export const isHiddenNumber = (p: string | null | undefined) => !!p && p.endsWith('@lid')
 export const isConnected = (s: string | null | undefined) => s === 'connected'
 /** Meta Cloud API number (anything that is not a QR / WhatsApp Web session). */
 export const isCloud = (i: Pick<Instance, 'instance_type' | 'type'> | null | undefined) =>

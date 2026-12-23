@@ -1,6 +1,7 @@
 // Campaign audience → contacts with a WhatsApp number (blocked / opted-out excluded).
 import { applyCampaignFilter } from '@/lib/segments'
 import { resolveContactFilter } from '@/lib/campaign-templates'
+import { isHiddenNumber } from '@/lib/channels/types'
 import { VvError, type DB } from '../server'
 import type { AudienceInput } from './input'
 import type { Target } from './jobs'
@@ -19,6 +20,6 @@ export async function resolveAudience(db: DB, userId: string, a: AudienceInput):
   const { data, error } = await q.order('created_at', { ascending: true }).limit(MAX_AUDIENCE)
   if (error) throw new Error(error.message)
   return ((data || []) as { id: string; name: string | null; phone: string | null }[])
-    .filter(c => (c.phone || '').replace(/[^0-9]/g, '').length >= 7)
+    .filter(c => (c.phone || '').replace(/[^0-9]/g, '').length >= 7 && !isHiddenNumber(c.phone))
     .map(c => ({ contact_id: c.id, phone: c.phone, name: c.name }))
 }

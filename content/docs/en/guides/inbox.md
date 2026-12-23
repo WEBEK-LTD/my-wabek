@@ -37,6 +37,13 @@ When the 24-hour window of a Cloud API number is closed, click **Templates** abo
 
 A reply goes out from the number the customer wrote to. If that number is disconnected or was removed, nothing is sent and a notice above the text box says so. Reconnect the number from the notice, or choose another of your numbers to send from. The customer then gets your message in the chat with that number, and the conversation continues there.
 
+## What appears in a conversation
+
+- Texts, photos, voice notes, files and locations appear as messages. A shared contact card or a poll appears as a short text, and the bots leave it to your team.
+- Reactions, deleted messages, votes in a poll and missed calls add no message, and no bot answers them.
+- When a customer edits a message, the new text replaces the old one and the message is marked **Edited**.
+- **Hidden number:** WhatsApp can hide a customer's phone number. You can read and answer the chat as usual, but campaigns leave this contact out, because there is no number to send to. When WhatsApp shares the number, WABEK adds it to the contact by itself.
+
 ## Organizing conversations
 
 | Property | Values |

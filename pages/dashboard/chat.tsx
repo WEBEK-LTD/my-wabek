@@ -74,6 +74,16 @@ const convTitle = (conv: any): string =>
 /** A reply ready to go out: `text` is the translation when live translation is on. */
 interface Outgoing { text: string; original: string | null; lang: string | null; media?: { url: string; type: string; mime?: string; filename?: string } }
 
+/** When a message reached the inbox: later than it was written when the number was offline. */
+const arrivedAt = (m: any): string => m.meta?.arrived_at || m.created_at
+
+/** The thread with a new message: at the end, or at the time it was written when it arrived late (or was edited). */
+const withMessage = (list: any[], m: any, hasOlder: boolean): any[] => {
+  const i = m.meta?.updated_at ? list.findIndex(x => Date.parse(x.created_at) > Date.parse(m.created_at)) : -1
+  if (i === 0 && hasOlder) return list // belongs to an older page, which brings it
+  return i < 0 ? [...list, m] : [...list.slice(0, i), m, ...list.slice(i)]
+}
+
 const byLastMessage = (a: any, b: any) => new Date(b.last_message_at || 0).getTime() - new Date(a.last_message_at || 0).getTime()
 
 export default function ChatPage() {
@@ -128,6 +138,8 @@ export default function ChatPage() {
   useEffect(() => { messagesRef.current = messages }, [messages])
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [hasOlder, setHasOlder] = useState(false)
+  const hasOlderRef = useRef(false)
+  useEffect(() => { hasOlderRef.current = hasOlder }, [hasOlder])
   const [loadingOlder, setLoadingOlder] = useState(false)
   const openSeqRef = useRef(0)
 
@@ -442,8 +454,16 @@ export default function ChatPage() {
           const tempOut = prev.find(m => String(m.id || '').startsWith('temp-') && m.content === newMsg.content)
           if (tempOut) return prev.map(m => m === tempOut ? newMsg : m)
         }
-        return [...prev, newMsg]
+        return withMessage(prev, newMsg, hasOlderRef.current)
       })
+    }
+
+    // A message that is here already: its status, or a text the customer edited.
+    const refreshMessage = (m: any) => {
+      setMessages(prev => prev.map(x => (x.id === m.id && (x.status !== m.status || x.content !== m.content)) ? { ...x, status: m.status, content: m.content, meta: m.meta } : x))
+      setConversations(prev => prev.some(c => c.last_message?.id === m.id && c.last_message.content !== m.content)
+        ? prev.map(c => c.last_message?.id === m.id ? { ...c, last_message: m } : c)
+        : prev)
     }
 
     const handleNewMessage = (newMsg: any) => {
@@ -458,7 +478,7 @@ export default function ChatPage() {
         const hit = prev.find(c => convMatches(c, newMsg))
         if (!hit) return prev
         return prev
-          .map(c => c === hit ? { ...c, last_message: newMsg, last_message_at: newMsg.created_at } : c)
+          .map(c => c === hit ? { ...c, last_message: Date.parse(c.last_message?.created_at) > Date.parse(newMsg.created_at) ? c.last_message : newMsg, last_message_at: arrivedAt(newMsg) } : c)
           .sort(byLastMessage)
       })
       const knownConv = conversationsRef.current.find(c => convMatches(c, newMsg))
@@ -517,14 +537,14 @@ export default function ChatPage() {
           if (seen.size > 5000) seen.clear()
           for (const m of data?.messages || []) {
             if (seen.has(m.id)) {
-              // Re-delivered (overlap window) — just refresh its status
-              setMessages(prev => prev.map(x => (x.id === m.id && x.status !== m.status) ? { ...x, status: m.status } : x))
+              refreshMessage(m) // re-delivered (overlap window) or edited
               continue
             }
             seen.add(m.id)
             // Rows from before the first cursor were loaded with the page:
             // fill a gap in the open thread, but never count them as new.
-            if (Date.parse(m.created_at) <= baseline) {
+            if (Date.parse(arrivedAt(m)) <= baseline) {
+              refreshMessage(m)
               if (sameThread(activeConvRef.current, m)) mergeIntoThread(m)
               continue
             }

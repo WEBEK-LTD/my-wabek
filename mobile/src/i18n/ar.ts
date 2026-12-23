@@ -160,6 +160,8 @@ const ar: { [K in keyof typeof en]: string } = {
   media_audio: 'رسالة صوتية',
   media_document: 'مستند',
   media_other: 'مرفق',
+  message_unsupported: 'لا يمكن عرض هذا النوع من الرسائل هنا',
+  message_edited: 'معدّلة',
   you_prefix: 'أنت: ',
 
   type_message: 'اكتب رسالة…',
@@ -505,6 +507,7 @@ const ar: { [K in keyof typeof en]: string } = {
   remind_title_default: 'المتابعة مع {name}',
   remind_sub: 'سيصلك إشعار على هذا الجوال وفي لوحة التحكم وبالبريد الإلكتروني.',
   customer_profile: 'ملف العميل',
+  hidden_number: 'رقم مخفي',
   stage_lead: 'عميل محتمل',
   stage_qualified: 'مؤهَّل',
   stage_customer: 'عميل',

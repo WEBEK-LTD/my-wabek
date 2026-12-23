@@ -13,17 +13,21 @@ export interface FakeDb { tables: Record<string, Row[]>; url: string; close: () 
 const MAX_ROWS = 1000
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or'])
 
+const field = (row: Row, key: string): unknown => {
+  return key.split(/->>?/).reduce<unknown>((o, k) => (o as Row | null | undefined)?.[k], row)
+}
+
 function match(row: Row, key: string, raw: string): boolean {
   const i = raw.indexOf('.')
   const op = raw.slice(0, i)
   const val = raw.slice(i + 1)
-  const v = key.split(/->>?/).reduce<unknown>((o, k) => (o as Row | null | undefined)?.[k], row)
+  const v = field(row, key)
   switch (op) {
     case 'eq': return String(v) === val
     case 'neq': return String(v) !== val
     case 'in': return val.replace(/^\(|\)$/g, '').split(',').includes(String(v))
     case 'is': return val === 'null' ? v === null || v === undefined : String(v) === val
-    case 'like': return v !== null && v !== undefined && new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')}$`).test(String(v))
+    case 'like': return v !== null && v !== undefined && new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')}$`, 's').test(String(v))
     case 'gt': return v !== null && v !== undefined && String(v) > val
     case 'lt': return v !== null && v !== undefined && String(v) < val
     case 'gte': return v !== null && v !== undefined && String(v) >= val
@@ -66,8 +70,8 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
       const found = rows.filter(hit)
       const order = (u.searchParams.get('order') || '').split(',').filter(Boolean).map(o => o.split('.'))
       found.sort((a, b) => {
-        const [col, dir] = order.find(([c]) => String(a[c]) !== String(b[c])) || []
-        return col ? (String(a[col]) < String(b[col]) ? -1 : 1) * (dir === 'desc' ? -1 : 1) : 0
+        const [col, dir] = order.find(([c]) => String(field(a, c)) !== String(field(b, c))) || []
+        return col ? (String(field(a, col)) < String(field(b, col)) ? -1 : 1) * (dir === 'desc' ? -1 : 1) : 0
       })
       const from = Number(u.searchParams.get('offset') ?? 0)
       const list = found.slice(from, from + Math.min(Number(u.searchParams.get('limit') ?? MAX_ROWS), MAX_ROWS))

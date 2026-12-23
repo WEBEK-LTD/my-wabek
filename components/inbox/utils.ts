@@ -5,6 +5,8 @@ import type { MessageKey as InboxCopyKey } from '@/locales/dashboard/inbox'
 type C = (k: InboxCopyKey, v?: Record<string, string | number>) => string
 
 export const MEDIA_PLACEHOLDER = /^\[(image|video|audio|document|sticker|ptt)\]$/
+/** WhatsApp gave no content for this message (a kind it does not pass on). */
+export const isUnsupported = (msg: any): boolean => msg?.content === '[unsupported]'
 
 /** List / bubble time: HH:mm today, "Yesterday", otherwise a short date. */
 export function formatTime(d: string | number | Date | null | undefined, lang: string, c: C): string {
@@ -48,6 +50,7 @@ export const isolate = (s: string): string => `\u2068${s}\u2069`
 /** Short preview of a message for the conversation list. */
 export function previewText(msg: any, c: C): string {
   if (!msg) return c('no_messages_yet')
+  if (isUnsupported(msg)) return c('media_unsupported')
   const content = typeof msg.content === 'string' ? msg.content : ''
   const mediaKey = `media_${msg.type}` as InboxCopyKey
   const isMedia = ['image', 'video', 'audio', 'ptt', 'document', 'sticker'].includes(msg.type)

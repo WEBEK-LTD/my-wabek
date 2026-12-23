@@ -14,6 +14,7 @@ import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAl
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import type { KindMessage } from '@/lib/wa-message-kinds'
 import { insertMessage } from '@/lib/message-insert'
+import { waAddress } from '@/lib/channels/types'
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { teamAudience } from '@/lib/team-recipients'
 
@@ -44,7 +45,7 @@ export async function sendText(p: {
 }): Promise<SendResult> {
   const inst = await pickInstance(p.userId, p.instanceId)
   if (!inst) return { ok: false, error: 'no_instance' }
-  const phone = String(p.phone || '').replace(/[^0-9]/g, '')
+  const phone = waAddress(p.phone)
   if (phone.length < 7) return { ok: false, error: 'invalid_phone' }
   try {
     if (resolveProvider(inst) === 'wa_web') {

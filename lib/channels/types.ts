@@ -1,4 +1,5 @@
-// Channels of the unified inbox — shared by server and dashboard (no imports).
+// Channels of the unified inbox — shared by server and dashboard (imports nothing but plain texts).
+import hiddenNumber from '@/locales/dashboard/channels/hidden-number'
 
 export const CHANNELS = ['whatsapp', 'instagram', 'messenger', 'telegram', 'sms', 'email'] as const
 export type Channel = (typeof CHANNELS)[number]
@@ -56,8 +57,15 @@ export function placeholderPhone(channel: ExtraChannel, accountRef: string, exte
 /** Also true for `anon-…`, the phone of an anonymised contact (lib/governance/privacy-logic.ts). */
 export const isPlaceholderPhone = (phone: unknown): boolean => typeof phone === 'string' && /^(x-[a-z]{2,3}|anon)-/.test(phone)
 
-/** Phone to show in the UI ("+966…"), or null for a placeholder. */
+/** WhatsApp hides this customer's number: `phone` holds WhatsApp's own id ("…@lid"), which can only be answered. */
+export const isHiddenNumber = (phone: unknown): boolean => typeof phone === 'string' && phone.endsWith('@lid')
+
+/** Where WhatsApp delivers: the digits of a number, the id of a hidden number as it is (its digits are nobody's number). */
+export const waAddress = (phone: unknown): string => (isHiddenNumber(phone) ? String(phone) : String(phone || '').replace(/\D/g, ''))
+
+/** Phone to show in the UI ("+966…"), "Hidden number" in the language of the page, or null for a placeholder. */
 export function displayPhone(phone: unknown): string | null {
   if (typeof phone !== 'string' || !phone || isPlaceholderPhone(phone)) return null
+  if (isHiddenNumber(phone)) return (typeof document !== 'undefined' && hiddenNumber[document.documentElement.lang]) || hiddenNumber.en
   return phone.startsWith('+') || phone.includes('@') ? phone : `+${phone}`
 }

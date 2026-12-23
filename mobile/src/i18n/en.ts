@@ -167,6 +167,8 @@ const en = {
   media_audio: 'Voice message',
   media_document: 'Document',
   media_other: 'Attachment',
+  message_unsupported: 'This kind of message can’t be shown here',
+  message_edited: 'Edited',
   you_prefix: 'You: ',
 
   // chat
@@ -520,6 +522,7 @@ const en = {
   remind_title_default: 'Follow up with {name}',
   remind_sub: 'You’ll get a notification on this phone, in the dashboard and by email.',
   customer_profile: 'Customer profile',
+  hidden_number: 'Hidden number',
   stage_lead: 'Lead',
   stage_qualified: 'Qualified',
   stage_customer: 'Customer',

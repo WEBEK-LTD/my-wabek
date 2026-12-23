@@ -482,6 +482,7 @@ export function CampaignWizard({ onClose }: { onClose: () => void }) {
                     : audienceMode === 'segment' ? (segment ? (recipientExact ? t('aud_note_segment', { name: segment.name }) : t('aud_note_segment_any', { name: segment.name })) : t('aud_note_pick_segment'))
                     : tagList.length ? t('aud_note_tags') : t('aud_note_need_tag')}
                 </p>
+                {audienceQuery && audData?.hidden_numbers > 0 && <p className="mt-2 text-xs leading-relaxed text-deep-muted">{t('aud_hidden_numbers', { n: fmtNum(audData.hidden_numbers) })}</p>}
                 {audData?.contacts?.length > 0 && audienceQuery && (
                   <div className="mt-4 flex items-center gap-3 border-t border-white/10 pt-4">
                     <AvatarGroup people={audData.contacts.slice(0, 5).map((c: any) => ({ name: c.name || c.phone }))} max={5} />

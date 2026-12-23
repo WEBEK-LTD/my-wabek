@@ -21,6 +21,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
 import { templateForKind } from '@/lib/wa-message-templates'
 import type { KindMessage } from '@/lib/wa-message-kinds'
+import { isHiddenNumber, waAddress } from '@/lib/channels/types'
 import { v4 as uuidv4 } from 'uuid'
 
 // ── Template language fallback ────────────────────────────────
@@ -424,7 +425,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
   } = params
   const templateComponents: unknown[] = templateComponentsInput
 
-  const cleanPhone = to.replace(/[^0-9]/g, '')
+  const cleanPhone = waAddress(to)
 
   // Full send context log
   const {
@@ -434,6 +435,9 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
   } = params
 
   const fail = (result: SmartSendResult) => noteFailure({ userId, source, extraMeta, logFailure: params.logFailure, instanceId, to: cleanPhone, campaignId, content: templateKey === 'OTP' ? null : text, result })
+
+  // Only the QR number the customer wrote to can answer a hidden number.
+  if (isHiddenNumber(to)) return fail({ messageId: null, method: 'text', inWindow: false, error: 'Invalid phone number', errorCode: 'invalid_phone' })
 
   // Plan limit / opt-out (OTP codes are platform system messages)
   const guard = await checkSendAllowed(userId, cleanPhone, { bypassLimits: bypassLimits || templateKey === 'OTP' })

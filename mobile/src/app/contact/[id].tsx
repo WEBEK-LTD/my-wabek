@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { C, F } from '@/lib/theme'
 import { STAGES, crmErrorKey, noteText, scoreBand, type CrmPerson, type CrmTask } from '@/lib/crm'
+import { isHiddenNumber } from '@/lib/types'
 import { Avatar, Badge, Btn, Card, Empty, ErrorView, IconBtn, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon, type IconName } from '@/components/Icon'
 import { TaskItem, showOptions, useRemindMe } from '@/components/Crm'
@@ -67,7 +68,8 @@ export default function ContactProfile() {
   const reloadAll = () => { p.silentReload(); void loadTimeline() }
   const d = p.data
   const c = d?.contact
-  const name = c ? c.name || `+${c.phone}` : ''
+  const shownPhone = !c ? '' : isHiddenNumber(c.phone) ? t('hidden_number') : `+${c.phone}`
+  const name = c?.name || shownPhone
 
   const changeStage = () => {
     if (!d?.can.edit || !c) return
@@ -146,7 +148,7 @@ export default function ContactProfile() {
             <Avatar name={name} size={56} />
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <T w="bold" size={18} numberOfLines={1}>{name}</T>
-              <Ltr size={13} color={C.muted}>+{c.phone}</Ltr>
+              <Ltr size={13} color={C.muted}>{shownPhone}</Ltr>
               {c.email ? <Ltr size={12.5} color={C.muted} numberOfLines={1}>{c.email}</Ltr> : null}
             </View>
             {d.plan.allow_lead_scoring ? (

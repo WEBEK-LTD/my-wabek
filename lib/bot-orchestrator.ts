@@ -37,6 +37,7 @@ export async function runInboundBots(p: {
   replyId?: string | null
 }): Promise<BotResponder> {
   const { instance, from, message, contactId, deadline } = p
+  if (/@(g\.us|broadcast|newsletter)$/.test(from)) return null // a reply would go to everybody in there
   const userId = String(instance.user_id)
   const instanceId = String(instance.id)
   const planCheck = createPlanCheck()

@@ -55,6 +55,7 @@ export default defineMessages({
     aud_note_tags: 'Contacts with any of these tags; blocked and unsubscribed contacts are excluded when sending.',
     aud_note_need_tag: 'Enter at least one tag.',
     list_sep: ', ',
+    aud_hidden_numbers: 'Left out: {n} with a hidden number. WhatsApp doesn’t share the number, so a campaign can’t reach them.',
     no_match_audience: 'No contacts currently match this audience.',
 
     msg_type_title: 'Message type',
@@ -228,6 +229,7 @@ export default defineMessages({
     aud_note_tags: 'من يحمل أيًّا من هذه الوسوم؛ يُستبعد المحظورون وملغو الاشتراك عند الإرسال.',
     aud_note_need_tag: 'اكتب وسمًا واحدًا على الأقل.',
     list_sep: '، ',
+    aud_hidden_numbers: 'تُستبعد {n} جهة اتصال رقمها مخفي: لا يكشف واتساب هذا الرقم، فلا يمكن للحملة الوصول إليها.',
     no_match_audience: 'لا توجد جهات اتصال مطابقة لهذا الجمهور حاليًا.',
 
     msg_type_title: 'نوع الرسالة',
@@ -401,6 +403,7 @@ export default defineMessages({
     aud_note_tags: 'Les contacts portant l’une de ces étiquettes ; les contacts bloqués et désabonnés sont exclus à l’envoi.',
     aud_note_need_tag: 'Saisissez au moins une étiquette.',
     list_sep: ', ',
+    aud_hidden_numbers: '{n} contact(s) au numéro masqué exclu(s) : WhatsApp ne communique pas ce numéro, la campagne ne peut donc pas les atteindre.',
     no_match_audience: 'Aucun contact ne correspond actuellement à cette audience.',
 
     msg_type_title: 'Type de message',
@@ -574,6 +577,7 @@ export default defineMessages({
     aud_note_tags: 'Bu etiketlerden herhangi birine sahip kişiler; engellenen ve abonelikten çıkanlar gönderimde hariç tutulur.',
     aud_note_need_tag: 'En az bir etiket yazın.',
     list_sep: ', ',
+    aud_hidden_numbers: 'Numarası gizli {n} kişi hariç tutuldu: WhatsApp bu numarayı paylaşmadığı için kampanya onlara ulaşamaz.',
     no_match_audience: 'Şu anda bu kitleyle eşleşen kişi yok.',
 
     msg_type_title: 'Mesaj türü',

@@ -11,6 +11,7 @@ test('phone normalisation', () => {
   assert.equal(normalizePhone('00905321112233'), '905321112233')
   assert.equal(normalizePhone('123'), null)
   assert.equal(normalizePhone(undefined), null)
+  assert.equal(normalizePhone('123456789012345@lid'), null) // a hidden WhatsApp number
 })
 
 test('a sent link past its expiry reads as expired', () => {

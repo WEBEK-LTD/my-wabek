@@ -58,6 +58,7 @@ export interface PhotoInbound {
 export async function queuePhoto(m: PhotoInbound): Promise<boolean> {
   try {
     if (!m.mediaUrl || !(m.type === 'image' || IMAGE_MIME.test(m.mimeType || ''))) return false
+    if (m.from.includes('@')) return false // hidden number: the product cards are sent to a phone number
     const db = supabaseAdmin()
     const settings = await loadInsightSettings(m.userId).catch(() => null)
     if (!settings || settings.photo_mode === 'off') return false

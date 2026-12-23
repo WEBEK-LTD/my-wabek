@@ -37,6 +37,7 @@ When a contact sends a message that is **exactly** one of these words (spaces ar
 | `STOP`, `UNSUBSCRIBE`, `إلغاء`, `الغاء`, `توقف`, `إيقاف` | The contact is marked `opted_out` |
 | `START`, `اشتراك` | The contact is subscribed again (`opted_out` cleared) |
 
+- An answer to something you just asked is not an opt-out. While a cash-on-delivery confirmation (7 days), an appointment confirmation or reminder, or the reminder of a recurring order waits for a reply, `إلغاء` cancels that order or appointment, and `إلغاء` or `إيقاف` pauses the recurring order. The contact stays subscribed. `STOP` and `UNSUBSCRIBE` always unsubscribe.
 - The contact receives **one** short confirmation, in Arabic or English to match the keyword — only when their state actually changed. This confirmation is the only message sent to a contact who has just opted out.
 - The message is not answered by the chatbot, automations or the AI assistant.
 - The `opt_out` / `opt_in` [outgoing webhooks](/docs/api/outgoing-webhooks) fire, and re-subscribing runs your **opt-in** [automations](/docs/guides/automation).

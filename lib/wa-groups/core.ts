@@ -106,13 +106,15 @@ export interface GroupInbound {
 
 const TYPES = new Set(['text', 'image', 'video', 'audio', 'ptt', 'document', 'sticker', 'location'])
 
-/** The Baileys `message_received` payload of a group message (wabek-baileys/server.js), normalised. Null when not a group message. */
+/** The Baileys `message_received` payload of a group message (wabek-baileys/messages.js), normalised. Null when not a group message or nothing to show. */
 export function parseGroupInbound(d: Record<string, unknown> | null | undefined): GroupInbound | null {
   if (!d || !isGroupJid(d.from)) return null
   const ts = Number(d.timestamp)
   const at = Number.isFinite(ts) && ts > 1e9 && ts < 1e11 ? new Date(ts * 1000).toISOString() : new Date().toISOString()
   const str = (v: unknown, max = 4096) => (typeof v === 'string' && v ? v.slice(0, max) : null)
   const type = typeof d.type === 'string' && TYPES.has(d.type) ? d.type : 'text'
+  const text = str(d.text) || str(d.caption) || ''
+  if (!text && type === 'text') return null
   const participant = str(d.participant, 120)
   return {
     groupJid: d.from as string,
@@ -121,7 +123,7 @@ export function parseGroupInbound(d: Record<string, unknown> | null | undefined)
     senderPhone: senderPhone({ participant: d.participant, participantPn: d.participantPn }),
     senderName: str(d.pushName, 120),
     type,
-    text: str(d.text) || str(d.caption) || '',
+    text,
     mediaUrl: str(d.mediaUrl, 20_000_000),
     mimeType: str(d.mimeType, 120) || str(d.mimetype, 120),
     filename: str(d.filename, 200),
