@@ -14,7 +14,7 @@ import { approvalHold, messageText, normLang, renderText, statusNotifyEnabled } 
 import { formatMoney } from './money'
 import { sendText, notifyAccount } from './messaging'
 import { CommerceError, createOrder, sendOrderSummary, settleInstallments, logEvent, type OrderRow } from './orders'
-import { createPayment } from './payments'
+import { createPayment, releasePending } from './payments'
 import type { IntervalUnit } from './constants'
 import { isFinalFailure } from '@/lib/message-logs/reasons'
 
@@ -184,8 +184,9 @@ export async function runCommerceCron(now = new Date()) {
 
   // ── 3. Expired payment links ───────────────────────────────────────────────
   const { data: expired } = await db.from('commerce_payments').update({ status: 'expired', updated_at: now.toISOString() })
-    .eq('status', 'pending').not('expires_at', 'is', null).lt('expires_at', now.toISOString()).select('id')
+    .eq('status', 'pending').not('expires_at', 'is', null).lt('expires_at', now.toISOString()).select('id, order_id')
   out.payments_expired = (expired || []).length
+  if (expired?.length) await releasePending(db, expired.map(p => p.order_id))
 
   return out
 }

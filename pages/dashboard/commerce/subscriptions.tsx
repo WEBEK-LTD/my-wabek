@@ -7,13 +7,14 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, ConfirmDialog, DataTable, Dropdown, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Select, StatCard, Switch, Tabs, Textarea } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { CommerceGate, Pagination, ProductThumb, apiErr } from '@/components/commerce/shared'
-import { apiError } from '@/components/analytics/format'
+import { CommerceGate, Pagination, ProductThumb, apiErr, fieldErr } from '@/components/commerce/shared'
 import { ProductPicker } from '@/components/commerce/ProductPicker'
 import { useT } from '@/lib/i18n-local'
 import { LANGS } from '@/lib/commerce/constants'
 import messages from '@/locales/dashboard/commerce/misc'
 import common from '@/locales/dashboard/commerce/common'
+import { deviceTimeZone } from '@/lib/timezones'
+import { localDay } from '@/lib/reports/core/dates'
 
 interface Sub {
   id: string; customer_name: string | null; customer_phone: string; language: string; items: { product_id: string; quantity: number }[]
@@ -22,7 +23,7 @@ interface Sub {
 }
 interface P { id: string; name: string; image_url: string | null; price?: number; currency?: string }
 
-const day = (offset = 0) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
+const day = (offset = 0) => localDay(Date.now() + offset * 86400000, deviceTimeZone())
 
 export default function SubscriptionsPage() {
   const { t, fmtNumber, fmtDate } = useT(messages)
@@ -39,7 +40,8 @@ export default function SubscriptionsPage() {
   useEffect(() => { const id = setTimeout(() => { setDebounced(search); setPage(1) }, 300); return () => clearTimeout(id) }, [search])
   const { data, isLoading, isError, refetch } = useQuery<{ subscriptions: Sub[]; products: P[]; total: number; page: number; limit: number }>(['commerce-subs', status, debounced, page],
     () => axios.get('/api/commerce/subscriptions', { params: { status, q: debounced, page } }).then(r => r.data), { keepPreviousData: true })
-  const { data: activeAll } = useQuery(['commerce-subs', 'stats'], () => axios.get('/api/commerce/subscriptions', { params: { status: 'active', limit: 100 } }).then(r => r.data as { subscriptions: Sub[]; total: number }))
+  const { data: activeAll } = useQuery(['commerce-subs', 'stats'], () => axios.get('/api/commerce/subscriptions', { params: { status: 'active', limit: 1 } }).then(r => r.data.total as number))
+  const { data: dueWeek } = useQuery(['commerce-subs', 'due-week'], () => axios.get('/api/commerce/subscriptions', { params: { status: 'active', due_days: 7, limit: 1 } }).then(r => r.data.total as number))
   const { data: pausedCount } = useQuery(['commerce-subs', 'paused-count'], () => axios.get('/api/commerce/subscriptions', { params: { status: 'paused', limit: 1 } }).then(r => r.data.total as number))
   const patch = useMutation(({ id, body }: { id: string; body: Record<string, unknown> }) => axios.put(`/api/commerce/subscriptions/${id}`, body), {
     onSuccess: () => { toast.success(tc('saved')); qc.invalidateQueries('commerce-subs') }, onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
@@ -48,7 +50,6 @@ export default function SubscriptionsPage() {
     onSuccess: () => { toast.success(tc('deleted')); setToDelete(null); qc.invalidateQueries('commerce-subs') }, onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
   })
   const names = new Map((data?.products || []).map(p => [p.id, p]))
-  const dueWeek = (activeAll?.subscriptions || []).filter(s => s.next_run_on <= day(7)).length
 
   return (
     <DashboardLayout>
@@ -57,8 +58,8 @@ export default function SubscriptionsPage() {
           <div className="flex flex-col gap-6">
             <PageHeader eyebrow={tc('eyebrow')} title={t('sb_title')} description={t('sb_desc')} actions={canEdit ? <Button icon={PlusIcon} onClick={() => setEditing('new')}>{t('sb_new')}</Button> : undefined} />
             <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-3">
-              <StatCard loading={!activeAll} label={t('stat_active')} value={fmtNumber(activeAll?.total ?? 0)} icon={ArrowPathRoundedSquareIcon} />
-              <StatCard loading={!activeAll} label={t('stat_due_week')} value={fmtNumber(dueWeek)} icon={CalendarDaysIcon} />
+              <StatCard loading={activeAll === undefined} label={t('stat_active')} value={fmtNumber(activeAll ?? 0)} icon={ArrowPathRoundedSquareIcon} />
+              <StatCard loading={dueWeek === undefined} label={t('stat_due_week')} value={fmtNumber(dueWeek ?? 0)} icon={CalendarDaysIcon} />
               <StatCard loading={pausedCount === undefined} label={t('stat_paused')} value={fmtNumber(pausedCount ?? 0)} icon={PauseCircleIcon} />
             </div>
             <Card padding="none">
@@ -126,9 +127,9 @@ function SubModal({ sub, products, onClose }: { sub: Sub | 'new' | null; product
     return s ? axios.put(`/api/commerce/subscriptions/${s.id}`, body) : axios.post('/api/commerce/subscriptions', body)
   }, {
     onSuccess: () => { toast.success(t('sb_saved')); qc.invalidateQueries('commerce-subs'); onClose() },
-    onError: (e) => { setErr((e as { response?: { data?: { field?: string; error?: string } } }).response?.data || {}); toast.error(apiError(e, tc('error_generic'))) },
+    onError: (e) => { setErr((e as { response?: { data?: { field?: string; error?: string } } }).response?.data || {}); toast.error(apiErr(e, tc('error_generic'))) },
   })
-  const fe = (k: string) => (err.field === k ? err.error : undefined)
+  const fe = (k: string) => (err.field === k ? fieldErr(k, err.error) : undefined)
   return (
     <Modal open={!!sub} onClose={onClose} size="lg" icon={ArrowPathRoundedSquareIcon} title={s ? t('sb_form_edit') : t('sb_form_new')}
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button type="submit" form="sub-form" loading={save.isLoading}>{tc('save')}</Button></>}>

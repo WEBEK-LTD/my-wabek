@@ -1,6 +1,6 @@
 // Validation of zone / price list / subscription bodies (pure).
 import { isCurrency, ZONE_KINDS, INTERVAL_UNITS } from './constants'
-import { isLatLng, parsePolygon } from './geo'
+import { parsePolygon, readLatLng } from './geo'
 import { parseDay } from './schedule'
 
 type Result = { ok: true; values: Record<string, unknown> } | { ok: false; error: string; field: string }
@@ -29,11 +29,9 @@ export function validateZone(b: Record<string, any>, baseCurrency: string): Resu
     const r = n(b.radius_km)
     if (r === null || !(r > 0 && r <= 1000)) return { ok: false, error: 'Radius must be between 0 and 1000 km', field: 'radius_km' }
     v.radius_km = r
-    if (b.center_lat !== '' && b.center_lat !== null && b.center_lat !== undefined) {
-      const lat = Number(b.center_lat); const lng = Number(b.center_lng)
-      if (!isLatLng(lat, lng)) return { ok: false, error: 'Invalid centre', field: 'center_lat' }
-      v.center_lat = lat; v.center_lng = lng
-    }
+    const at = readLatLng(b.center_lat, b.center_lng)
+    if (at.wrong) return { ok: false, error: 'Enter both the latitude and the longitude', field: `center_${at.wrong}` }
+    v.center_lat = at.lat; v.center_lng = at.lng
   } else if (kind === 'polygon') {
     const poly = parsePolygon(typeof b.polygon === 'string' ? safeJson(b.polygon) : b.polygon)
     if (!poly || poly.length > 500) return { ok: false, error: 'Draw at least 3 points (up to 500)', field: 'polygon' }

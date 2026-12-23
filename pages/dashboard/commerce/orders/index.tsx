@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useQuery } from 'react-query'
 import axios from 'axios'
-import { CalendarDaysIcon, ClockIcon, PlusIcon, ShoppingBagIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
+import { CalendarDaysIcon, ClockIcon, PlusIcon, ShoppingBagIcon, ShieldCheckIcon, UserIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, StatCard, Tabs } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { CommerceGate, OrderStatusBadge, PaymentStatusBadge, Pagination, useMoney } from '@/components/commerce/shared'
+import { CommerceGate, OrderStatusBadge, PaymentStatusBadge, Pagination, labelOf, useMoney } from '@/components/commerce/shared'
 import { OrderFormModal } from '@/components/commerce/OrderFormModal'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/commerce/orders'
@@ -34,14 +34,15 @@ export default function OrdersPage() {
   const [page, setPage] = useState(1)
   const [showNew, setShowNew] = useState(false)
   useEffect(() => { const id = setTimeout(() => { setDebounced(search); setPage(1) }, 300); return () => clearTimeout(id) }, [search])
+  // Links from a chat (?contact_id=) or a search (?q=) are about all orders, the finished ones too.
+  const contact = typeof router.query.contact_id === 'string' ? router.query.contact_id : ''
+  const linked = typeof router.query.q === 'string' ? router.query.q : ''
+  useEffect(() => { if (linked) setSearch(linked); if (linked || contact) { setTab('all'); setPage(1) } }, [linked, contact])
   useEffect(() => { if (router.query.new === '1') setShowNew(true) }, [router.query.new])
 
-  const { data, isLoading, isError, refetch } = useQuery<ListResponse>(['commerce-orders', tab, debounced, page], () =>
-    axios.get('/api/commerce/orders', { params: { status: tab === 'all' ? '' : tab, q: debounced, page, limit: 25 } }).then(r => r.data), { keepPreviousData: true })
-  const { data: todayData } = useQuery<ListResponse>(['commerce-orders', 'today'], () => {
-    const d = new Date().toISOString().slice(0, 10)
-    return axios.get('/api/commerce/orders', { params: { from: d, to: d, limit: 1 } }).then(r => r.data)
-  })
+  const { data, isLoading, isError, refetch } = useQuery<ListResponse>(['commerce-orders', tab, debounced, page, contact], () =>
+    axios.get('/api/commerce/orders', { params: { status: tab === 'all' ? '' : tab, q: debounced, page, limit: 25, contact_id: contact || undefined } }).then(r => r.data), { keepPreviousData: true, enabled: router.isReady })
+  const { data: todayData } = useQuery<ListResponse>(['commerce-orders', 'today'], () => axios.get('/api/commerce/orders', { params: { from: 'today', to: 'today', limit: 1 } }).then(r => r.data))
   const { data: unpaidData } = useQuery<ListResponse>(['commerce-orders', 'unpaid'], () => axios.get('/api/commerce/orders', { params: { payment: 'pending', limit: 1 } }).then(r => r.data))
 
   const counts = data?.counts || {}
@@ -71,6 +72,12 @@ export default function OrdersPage() {
                       count: x === 'open' ? open : x === 'all' ? counts.all : counts[x] || undefined,
                     }))} />
                 </div>
+                {contact && (
+                  <Button size="xs" variant="secondary" icon={UserIcon} iconEnd={XMarkIcon} className="self-start" aria-label={t('one_customer_clear')}
+                    onClick={() => { setPage(1); router.replace('/dashboard/commerce/orders', undefined, { shallow: true }) }}>
+                    <span dir="auto">{data?.orders[0]?.customer_name || (data?.orders[0]?.customer_phone ? `+${data.orders[0].customer_phone}` : t('one_customer'))}</span>
+                  </Button>
+                )}
                 <SearchInput value={search} onChange={setSearch} placeholder={t('search_ph')} size="sm" wrapperClassName="w-full sm:max-w-md" aria-label={t('search_ph')} />
               </div>
               <div className="mt-3">
@@ -78,8 +85,10 @@ export default function OrdersPage() {
                   <DataTable<OrderListRow>
                     rows={data?.orders} loading={isLoading} rowKey={o => o.id} minWidth={560} caption={t('title')}
                     onRowClick={o => router.push(`/dashboard/commerce/orders/${o.id}`)}
-                    empty={debounced || (tab !== 'open' && tab !== 'all') ? (
+                    empty={debounced || contact || (tab !== 'open' && tab !== 'all') ? (
                       <EmptyState size="sm" icon={ShoppingBagIcon} title={t('empty_filtered')} description={t('empty_filtered_desc')} />
+                    ) : counts.all ? (
+                      <EmptyState size="sm" icon={ShoppingBagIcon} title={t('empty_open')} description={t('empty_open_desc')} action={<Button size="sm" variant="secondary" onClick={() => { setTab('all'); setPage(1) }}>{t('empty_open_all')}</Button>} />
                     ) : (
                       <EmptyState icon={ShoppingBagIcon} title={t('empty_title')} description={t('empty_desc')}
                         action={canEdit ? <Button icon={PlusIcon} onClick={() => setShowNew(true)}>{t('new_order')}</Button> : undefined} />
@@ -105,7 +114,7 @@ export default function OrdersPage() {
                       },
                       { key: 'status', header: t('col_status'), cell: o => <OrderStatusBadge status={o.status} size="sm" /> },
                       { key: 'payment', header: t('col_payment'), cell: o => <PaymentStatusBadge status={o.payment_status} size="sm" />, hideBelow: 'sm' },
-                      { key: 'source', header: t('col_source'), cell: o => <span className="text-[13px] text-muted">{tc(`src_${o.source}` as 'src_manual')}</span>, hideBelow: 'lg' },
+                      { key: 'source', header: t('col_source'), cell: o => <span className="text-[13px] text-muted">{labelOf(tc, 'src', o.source)}</span>, hideBelow: 'lg' },
                       { key: 'date', header: t('col_date'), cell: o => <span className="text-[13px] text-muted">{fmtDateTime(o.created_at)}</span>, hideBelow: 'md' },
                       { key: 'total', header: t('col_total'), align: 'end', cell: o => <span className="tabular font-semibold text-ink">{money(o.total, o.currency)}</span> },
                     ]}

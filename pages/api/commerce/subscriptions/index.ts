@@ -1,9 +1,11 @@
 // GET/POST /api/commerce/subscriptions — recurring orders of the account's customers.
+// GET ?due_days=7: only those whose next order is in the next 7 days.
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce } from '@/lib/commerce/access'
 import { validateSubscription } from '@/lib/commerce/validate'
-import { isoDay } from '@/lib/commerce/schedule'
+import { accountTz } from '@/lib/reports/server'
+import { addDays, localDay } from '@/lib/reports/core/dates'
 import { allow, body, isUuid, q, page, likeTerm, sendError } from '@/lib/commerce/api'
 import { phoneSearch } from '@/lib/security'
 import { ensureContact } from '@/lib/crm-qw/server'
@@ -21,6 +23,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       let query = applyContactAccess(db.from('commerce_subscriptions').select(innerContact('*', access), { count: 'exact' }).eq('user_id', c.ownerId), access)
       const status = q(req, 'status')
       if (['active', 'paused', 'cancelled'].includes(status)) query = query.eq('status', status)
+      const dueDays = Number(q(req, 'due_days'))
+      if (Number.isInteger(dueDays) && dueDays > 0) query = query.lte('next_run_on', addDays(localDay(Date.now(), await accountTz(db, c.ownerId)), Math.min(dueDays, 366)))
       const term = likeTerm(q(req, 'q'))
       if (term) query = query.or(`customer_name.ilike.%${term}%,customer_phone.ilike.%${phoneSearch(term) || term}%`)
       if (isUuid(q(req, 'contact_id'))) query = query.eq('contact_id', q(req, 'contact_id'))
@@ -32,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ subscriptions: data || [], products: products || [], total: count || 0, page: pg.page, limit: pg.limit })
     }
     const b = body(req)
-    const v = validateSubscription(b, isoDay(new Date()))
+    const v = validateSubscription(b, localDay(Date.now(), await accountTz(db, c.ownerId)))
     if (!v.ok) return res.status(400).json({ error: v.error, field: v.field, code: 'invalid' })
     const items = v.values.items as { product_id: string }[]
     const { data: owned } = await db.from('commerce_products').select('id').eq('user_id', c.ownerId).in('id', items.map(i => i.product_id))

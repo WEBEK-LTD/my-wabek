@@ -51,14 +51,15 @@ export function InboxCommercePanel({ contactId, phone, name, instanceId, sendFro
     <section className="flex flex-col gap-3 border-b border-line-soft px-5 py-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[11.5px] font-semibold uppercase tracking-wide text-muted">{t('ip_title')}</h3>
-        {(data?.orders?.length || 0) > 0 && <Link href={`/dashboard/commerce/orders?q=${digits}`} className="text-xs text-link hover:text-link-hover">{t('ip_all')}</Link>}
+        {(data?.orders?.length || 0) > 0 && <Link href={`/dashboard/commerce/orders?${contactId ? `contact_id=${contactId}` : `q=${digits}`}`} className="text-xs text-link hover:text-link-hover">{t('ip_all')}</Link>}
       </div>
       {isLoading ? <Skeleton lines={2} /> : (
         <>
           {canEdit && (
             <div className="grid grid-cols-2 gap-2">
               <Button size="sm" icon={PlusIcon} onClick={() => setNewOpen(true)}>{t('ip_new')}</Button>
-              <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} disabled={sendFrom === null} onClick={() => setSendOpen(true)}>{t('ip_send_products')}</Button>
+              <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} disabled={sendFrom === null || (!isLoading && !digits)} onClick={() => setSendOpen(true)}>{t('ip_send_products')}</Button>
+              {!digits && <p className="col-span-2 text-xs text-muted">{t('ip_no_whatsapp')}</p>}
             </div>
           )}
           {(data?.orders || []).length === 0 ? <p className="text-sm text-muted">{t('ip_none')}</p> : (

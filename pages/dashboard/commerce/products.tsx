@@ -14,7 +14,7 @@ import {
   StatCard, Switch, Tabs, Textarea,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { CommerceGate, Pagination, ProductThumb, apiErr, useMoney } from '@/components/commerce/shared'
+import { CommerceGate, Pagination, ProductThumb, apiErr, fieldErr, useMoney } from '@/components/commerce/shared'
 import { useCommerceSettings } from '@/components/commerce/OrderFormModal'
 import { useT } from '@/lib/i18n-local'
 import { CURRENCY_CODES } from '@/lib/commerce/constants'
@@ -24,7 +24,7 @@ import common from '@/locales/dashboard/commerce/common'
 interface Product {
   id: string; name: string; sku: string | null; description: string | null; category: string | null; image_url: string | null; product_url: string | null
   price: number; compare_at_price: number | null; currency: string; vat_rate: number | null; track_inventory: boolean; stock_qty: number
-  low_stock_threshold: number | null; low_stock_alerted_at: string | null; is_active: boolean; meta_retailer_id: string | null
+  low_stock_threshold: number | null; low_stock: boolean; is_active: boolean; meta_retailer_id: string | null
   external_source: string; waiting_alerts: number; updated_at: string
 }
 interface Alert { id: string; product_id: string; phone: string; kind: string; status: string; created_at: string; notified_at: string | null }
@@ -44,6 +44,7 @@ export default function ProductsPage() {
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
   const [page, setPage] = useState(1)
+  const [alertsPage, setAlertsPage] = useState(1)
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [toDelete, setToDelete] = useState<Product | null>(null)
   useEffect(() => { if (typeof router.query.q === 'string') setSearch(router.query.q) }, [router.query.q])
@@ -54,8 +55,8 @@ export default function ProductsPage() {
   const { data: lowData } = useQuery(['commerce-products', 'count-low'], () => axios.get('/api/commerce/products', { params: { status: 'low', limit: 1 } }).then(r => r.data.total as number))
   const { data: outData } = useQuery(['commerce-products', 'count-out'], () => axios.get('/api/commerce/products', { params: { status: 'out', limit: 1 } }).then(r => r.data.total as number))
   const { data: allData } = useQuery(['commerce-products', 'count-all'], () => axios.get('/api/commerce/products', { params: { limit: 1 } }).then(r => r.data as { total: number; max_products: number }))
-  const { data: alertsData, isLoading: alertsLoading, isError: alertsError, refetch: refetchAlerts } = useQuery<{ alerts: Alert[]; products: Product[]; total: number }>(
-    ['commerce-alerts'], () => axios.get('/api/commerce/alerts', { params: { status: 'waiting' } }).then(r => r.data))
+  const { data: alertsData, isLoading: alertsLoading, isError: alertsError, refetch: refetchAlerts } = useQuery<{ alerts: Alert[]; products: Product[]; total: number; page: number; limit: number }>(
+    ['commerce-alerts', alertsPage], () => axios.get('/api/commerce/alerts', { params: { status: 'waiting', page: alertsPage } }).then(r => r.data), { keepPreviousData: true })
   const { data: sdata } = useCommerceSettings()
   const settings = sdata?.settings
 
@@ -90,7 +91,8 @@ export default function ProductsPage() {
     onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
   })
   const cancelAlert = useMutation((id: string) => axios.delete('/api/commerce/alerts', { params: { id } }), {
-    onSuccess: () => { toast.success(t('al_cancelled_toast')); qc.invalidateQueries('commerce-alerts'); qc.invalidateQueries('commerce-products') },
+    onSuccess: () => { toast.success(t('al_cancelled_toast')); if (alertsData?.alerts.length === 1 && alertsPage > 1) setAlertsPage(alertsPage - 1); qc.invalidateQueries('commerce-alerts'); qc.invalidateQueries('commerce-products') },
+    onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) },
   })
 
   const lastSync = settings?.last_sync as Record<string, { at: string }> | undefined
@@ -98,7 +100,7 @@ export default function ProductsPage() {
   const stockCell = (p: Product) => {
     if (!p.track_inventory) return <span className="text-[13px] text-muted">{t('not_tracked')}</span>
     if (p.stock_qty <= 0) return <Badge size="sm" tone="danger">{t('out_of_stock')}</Badge>
-    return <span className="inline-flex items-center gap-1.5"><span className="tabular font-medium text-ink">{fmtNumber(p.stock_qty)}</span>{p.low_stock_alerted_at && <Badge size="sm" tone="warning">{t('low_stock')}</Badge>}</span>
+    return <span className="inline-flex items-center gap-1.5"><span className="tabular font-medium text-ink">{fmtNumber(p.stock_qty)}</span>{p.low_stock && <Badge size="sm" tone="warning">{t('low_stock')}</Badge>}</span>
   }
 
   return (
@@ -195,6 +197,7 @@ export default function ProductsPage() {
                       ...(canEdit ? [{ key: 'x', header: <span className="sr-only">{t('al_cancel')}</span>, align: 'end' as const, cell: (a: Alert) => <Button size="xs" variant="ghost" onClick={() => cancelAlert.mutate(a.id)}>{t('al_cancel')}</Button> }] : []),
                     ]}
                   />
+                  {alertsData && <Pagination page={alertsData.page} total={alertsData.total} limit={alertsData.limit} onChange={setAlertsPage} />}
                 </div>
               )}
             </Card>
@@ -237,17 +240,17 @@ function ProductModal({ product, baseCurrency, onClose }: { product: Product | '
     onSuccess: () => { toast.success(p ? t('updated') : t('created')); qc.invalidateQueries('commerce-products'); onClose() },
     onError: (e) => { const d = (e as { response?: { data?: { field?: string; error?: string } } }).response?.data; setErr(d || {}); toast.error(apiErr(e, tc('error_generic'))) },
   })
-  const fe = (k: string) => (err.field === k ? err.error : undefined)
+  const fe = (k: string) => (err.field === k ? fieldErr(k, err.error) : undefined)
   const synced = p && p.external_source !== 'manual'
   return (
     <Modal open={!!product} onClose={onClose} size="lg" icon={CubeIcon} title={p ? t('form_edit') : t('form_new')} description={synced ? t('synced_note', { source: p!.external_source }) : t('form_desc')}
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button type="submit" form="product-form" loading={save.isLoading}>{tc('save')}</Button></>}>
       <form id="product-form" className="grid gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); save.mutate() }}>
         <div className="sm:col-span-2"><Field label={t('f_name')} required error={fe('name')}><Input value={String(f.name)} onChange={e => set('name', e.target.value)} maxLength={300} /></Field></div>
-        <Field label={t('f_price')} required error={fe('price')}><Input type="number" min={0} step="0.01" dir="ltr" value={String(f.price)} onChange={e => set('price', e.target.value)} /></Field>
+        <Field label={t('f_price')} required error={fe('price')}><Input type="number" min={0} step="any" dir="ltr" value={String(f.price)} onChange={e => set('price', e.target.value)} /></Field>
         <Field label={t('f_currency')}><Select value={String(f.currency)} onChange={e => set('currency', e.target.value)} options={CURRENCY_CODES.map(c => ({ value: c, label: c }))} /></Field>
-        <Field label={t('f_compare')} hint={t('f_compare_hint')} error={fe('compare_at_price')}><Input type="number" min={0} step="0.01" dir="ltr" value={String(f.compare_at_price)} onChange={e => set('compare_at_price', e.target.value)} /></Field>
-        <Field label={t('f_vat')} hint={t('f_vat_hint')} error={fe('vat_rate')}><Input type="number" min={0} max={100} step="0.5" value={String(f.vat_rate)} onChange={e => set('vat_rate', e.target.value)} endAdornment="%" /></Field>
+        <Field label={t('f_compare')} hint={t('f_compare_hint')} error={fe('compare_at_price')}><Input type="number" min={0} step="any" dir="ltr" value={String(f.compare_at_price)} onChange={e => set('compare_at_price', e.target.value)} /></Field>
+        <Field label={t('f_vat')} hint={t('f_vat_hint')} error={fe('vat_rate')}><Input type="number" min={0} max={100} step="any" value={String(f.vat_rate)} onChange={e => set('vat_rate', e.target.value)} endAdornment="%" /></Field>
         <Field label={t('f_sku')} hint={t('f_sku_hint')}><Input dir="ltr" value={String(f.sku)} onChange={e => set('sku', e.target.value)} maxLength={100} /></Field>
         <Field label={t('f_category')}><Input value={String(f.category)} onChange={e => set('category', e.target.value)} maxLength={120} /></Field>
         <div className="sm:col-span-2"><Field label={t('f_description')}><Textarea rows={3} value={String(f.description)} onChange={e => set('description', e.target.value)} maxLength={4000} /></Field></div>
@@ -258,7 +261,7 @@ function ProductModal({ product, baseCurrency, onClose }: { product: Product | '
           {f.track_inventory && (
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <Field label={t('f_stock')} error={fe('stock_qty')}><Input type="number" dir="ltr" step="1" value={String(f.stock_qty)} onChange={e => set('stock_qty', e.target.value)} /></Field>
-              <Field label={t('f_low')} hint={t('f_low_hint')}><Input type="number" min={0} dir="ltr" value={String(f.low_stock_threshold)} onChange={e => set('low_stock_threshold', e.target.value)} /></Field>
+              <Field label={t('f_low')} hint={t('f_low_hint')} error={fe('low_stock_threshold')}><Input type="number" min={0} dir="ltr" value={String(f.low_stock_threshold)} onChange={e => set('low_stock_threshold', e.target.value)} /></Field>
             </div>
           )}
         </div>

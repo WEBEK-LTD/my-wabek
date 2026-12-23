@@ -21,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const r = await sendProductCards({
       ownerId: ctx.ownerId, phone: photo.phone as string, productIds, instanceId: photo.instance_id as string | null,
-      contactId: photo.contact_id as string | null, sentBy: ctx.user.actualUserId || undefined,
+      contactId: photo.contact_id as string | null, sentBy: ctx.actorId,
     })
     if (!r.ok) {
       const status = r.error === 'outside_window' ? 409 : r.error === 'not_found' ? 404 : 502

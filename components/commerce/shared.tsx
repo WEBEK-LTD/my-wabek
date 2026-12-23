@@ -7,6 +7,9 @@ import { Badge, Button, Card, Skeleton, cn, type Tone } from '@/components/ui'
 import { translate, useT } from '@/lib/i18n-local'
 import { currencyDecimals, formatMoney } from '@/lib/commerce/money'
 import common from '@/locales/dashboard/commerce/common'
+import errors from '@/locales/dashboard/commerce/errors'
+import { failureReason } from '@/lib/message-logs/reasons'
+import { sendErrorText } from '@/lib/send-error-text'
 
 export interface CommerceAccessInfo {
   access: { commerce: boolean; priceLists: boolean; maxProducts: number; maxOrdersMonth: number }
@@ -29,11 +32,28 @@ export function useMoney() {
 /** `step` of an amount input: the smallest unit of the currency. */
 export const moneyStep = (currency: string) => 10 ** -currencyDecimals(currency)
 
+/** Text of a stored value (order source, payment method, provider): `<prefix>_<value>`, or the value itself when it is a new one. */
+export function labelOf(tc: (k: keyof typeof common.en) => string, prefix: 'src' | 'pay' | 'prov', value: string): string {
+  const key = `${prefix}_${value}` as keyof typeof common.en
+  return key in common.en ? tc(key) : value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ')
+}
+
+/** Why a form field was not accepted, in the UI language. */
+export function fieldErr(field: string | undefined, fallback?: string): string | undefined {
+  const key = `fe_${field}` as keyof typeof errors.en
+  return key in errors.en ? translate(errors, document.documentElement.lang, key) : fallback
+}
+
 /** Error message of an axios error: in the UI language when the code is known, else the server's text, else the generic one. */
 export function apiErr(e: unknown, fallback: string): string {
   const d = (e as { response?: { data?: { error?: string; code?: string } & Record<string, string | number> } })?.response?.data
   const key = (d?.code === 'outside_window' ? d.code : `err_${d?.code}`) as keyof typeof common.en
   if (key in common.en) return translate(common, document.documentElement.lang, key, d)
+  const field = d?.code === 'invalid' && fieldErr(String(d.field))
+  if (field) return field
+  if (key in errors.en) return translate(errors, document.documentElement.lang, key as unknown as keyof typeof errors.en, d)
+  // A WhatsApp send that failed.
+  if (d?.code && !['unknown', 'meta_generic'].includes(failureReason(d.code, d.code))) return sendErrorText(d.code, document.documentElement.lang)
   return d?.error || fallback
 }
 export const apiCode = (e: unknown): string | undefined => (e as { response?: { data?: { code?: string } } })?.response?.data?.code

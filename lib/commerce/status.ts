@@ -42,6 +42,9 @@ export const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
 /** Statuses that put reserved stock back. */
 export const RESTOCK_STATUSES: OrderStatus[] = ['cancelled', 'returned']
 
+/** Statuses after which the customer's address is not waited for any more. */
+export const AWAITS_NOTHING: OrderStatus[] = ['shipped', 'delivered', 'cancelled', 'returned']
+
 type Texts = Record<CommerceLang, string>
 
 // Variables: {name} {number} {total} {store} {link} {tracking}
@@ -104,6 +107,12 @@ export const MESSAGE_TEXTS: Record<string, Texts> = {
     fr: 'Adresse de livraison enregistrée{zone}. Frais de livraison : {fee}. Nouveau total : {total}.',
     tr: 'Teslimat konumu kaydedildi{zone}. Teslimat ücreti: {fee}. Yeni toplam: {total}.',
   },
+  address_saved_no_fee: {
+    en: 'Delivery location saved{zone}. We will confirm the delivery fee with you shortly.',
+    ar: 'تم حفظ موقع التوصيل{zone}. سنؤكد لك رسوم التوصيل قريبًا.',
+    fr: 'Adresse de livraison enregistrée{zone}. Nous vous confirmerons les frais de livraison très bientôt.',
+    tr: 'Teslimat konumu kaydedildi{zone}. Teslimat ücretini kısa süre içinde size bildireceğiz.',
+  },
   address_out_of_zone: {
     en: 'Sorry, this location is outside our delivery zones. A team member will contact you shortly.',
     ar: 'عذرًا، هذا الموقع خارج مناطق التوصيل لدينا. سيتواصل معك أحد أفراد الفريق قريبًا.',
@@ -127,6 +136,12 @@ export const MESSAGE_TEXTS: Record<string, Texts> = {
     ar: 'يرجى تحويل {amount} للطلب رقم {number}.\n{instructions}\nاكتب هذا المرجع في ملاحظة التحويل: {reference}\nثم أرسل لنا صورة الإيصال هنا.',
     fr: 'Merci de virer {amount} pour la commande n°{number}.\n{instructions}\nIndiquez cette référence dans le motif : {reference}\nPuis envoyez-nous une photo du reçu ici.',
     tr: 'Lütfen {number} numaralı sipariş için {amount} gönderin.\n{instructions}\nAçıklamaya şu referansı yazın: {reference}\nArdından dekontun fotoğrafını buraya gönderin.',
+  },
+  pay_cod: {
+    en: 'You can pay {amount} for order #{number} in cash when it is delivered.',
+    ar: 'يمكنك دفع {amount} للطلب رقم {number} نقدًا عند الاستلام.',
+    fr: 'Vous pourrez payer {amount} pour la commande n°{number} en espèces à la livraison.',
+    tr: '{number} numaralı siparişin tutarı olan {amount} teslimatta nakit ödenebilir.',
   },
   installment_due: {
     en: 'Reminder: installment {seq} of order #{number} ({amount}) is due on {date}.',

@@ -97,6 +97,7 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
       const onHold = d.order.approval_status === 'pending'
       toast.success(t(onHold ? 'created_on_hold' : 'created', { number: d.order.number }), onHold ? { duration: 8000 } : undefined)
       if (warn.includes('outside_delivery_zones')) toast(t('warn_outside_zones'))
+      if (warn.includes('delivery_rate_missing')) toast(t('warn_fee_rate'), { duration: 8000 })
       if (warn.includes('below_minimum_order')) toast(t('warn_below_min'))
       if (warn.includes('fx_rate_missing')) toast(t('warn_fx'))
       if (sendSummary && !onHold) {
@@ -189,7 +190,7 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
               <Select value={cur} onChange={e => setCurrency(e.target.value)} options={CURRENCY_CODES.map(c => ({ value: c, label: c }))} />
             </Field>
             <Field label={t('f_discount')} hint={approvalPct > 0 ? t('f_discount_hint_approval', { pct: fmtNumber(approvalPct) }) : undefined}>
-              <Input type="number" min={0} max={100} step="0.5" value={discount} onChange={e => setDiscount(e.target.value)} endAdornment="%" />
+              <Input type="number" min={0} max={100} step="any" value={discount} onChange={e => setDiscount(e.target.value)} endAdornment="%" />
             </Field>
           </section>
 
@@ -197,8 +198,8 @@ export function OrderFormModal({ open, onClose, initial, onCreated }: { open: bo
             <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><MapPinIcon className="h-4 w-4 text-brand-ink" aria-hidden="true" />{t('f_delivery')}</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('f_city')}><Input value={city} onChange={e => setCity(e.target.value)} maxLength={120} /></Field>
-              <Field label={t('f_fee')} hint={fee === '' ? (preview?.zone ? `${t('f_fee_auto')}: ${preview.zone.name}` : preview?.warnings.includes('outside_delivery_zones') ? t('warn_outside_zones') : t('f_fee_auto')) : undefined}>
-                <Input type="number" min={0} step={moneyStep(cur)} dir="ltr" value={fee} onChange={e => setFee(e.target.value)} placeholder={preview?.zone ? String(preview.delivery_fee) : '0'} />
+              <Field label={t('f_fee')} hint={fee === '' ? (preview?.warnings.includes('delivery_rate_missing') ? t('warn_fee_rate') : preview?.zone ? `${t('f_fee_auto')}: ${preview.zone.name}` : preview?.warnings.includes('outside_delivery_zones') ? t('warn_outside_zones') : t('f_fee_auto')) : undefined}>
+                <Input type="number" min={0} step={moneyStep(cur)} dir="ltr" value={fee} onChange={e => setFee(e.target.value)} placeholder={preview?.warnings.includes('delivery_rate_missing') ? '' : preview?.zone ? String(preview.delivery_fee) : '0'} />
               </Field>
             </div>
             <Field label={t('f_address')}><Textarea rows={2} value={address} onChange={e => setAddress(e.target.value)} maxLength={500} /></Field>

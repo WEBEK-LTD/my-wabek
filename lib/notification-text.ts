@@ -16,7 +16,7 @@ export interface NotificationLike {
 const CODES = [
   'login_verified', 'gift_redeemed', 'payment_failed', 'reseller_client_payment_failed', 'commerce_low_stock',
   'commerce_out_of_stock', 'commerce_order_new', 'commerce_order_paid', 'commerce_discount_approval', 'quote_accept_failed',
-  'commerce_recurring_partial', 'commerce_recurring_missing', 'commerce_recurring_failed',
+  'commerce_payment_extra', 'commerce_recurring_partial', 'commerce_recurring_missing', 'commerce_recurring_failed',
   'crm_task_reminder', 'crm_task_assigned', 'crm_mention', 'reports_weekly', 'reports_brief', 'reports_team_brief',
   'google_review_new', 'google_review_negative', 'ai_handoff', 'ai_review_pending', 'crm_no_reply',
   'crm_no_reply_escalated', 'crm_lead_assigned', 'crm_automation_notify', 'team_chat_mention', 'team_chat_dm',

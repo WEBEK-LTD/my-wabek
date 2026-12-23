@@ -16,10 +16,12 @@ import { createOrder, setOrderAddress, sendOrderSummary, type OrderRow } from '.
 import { findProductByCode, inStock } from './catalog'
 import { sendText } from './messaging'
 import { parseChatCommand } from './reference'
-import { approvalHold, detectLang, messageText, normLang, renderText } from './status'
+import { approvalHold, AWAITS_NOTHING, detectLang, messageText, normLang, renderText } from './status'
 import { formatMoney, toNumber } from './money'
 import { getCommerceSettings } from './settings'
-import { isoDay, reminderOpen } from './schedule'
+import { reminderOpen, resumeDate } from './schedule'
+import { accountTz } from '@/lib/reports/server'
+import { localDay } from '@/lib/reports/core/dates'
 import type { CommerceLang } from './constants'
 
 export interface InboundCommerceMessage {
@@ -104,7 +106,7 @@ async function onLocation(m: InboundCommerceMessage): Promise<boolean> {
   const since = new Date(Date.now() - 7 * 86400000).toISOString()
   const phone = m.from.replace(/\D/g, '')
   const { data: waiting } = await db.from('commerce_orders').select('*').eq('user_id', m.userId).eq('customer_phone', phone)
-    .eq('awaiting', 'address').gte('created_at', since).order('created_at', { ascending: false }).limit(1)
+    .eq('awaiting', 'address').not('status', 'in', `(${AWAITS_NOTHING.join(',')})`).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
   const order = waiting?.[0] as OrderRow | undefined
   if (!order) return false
   const lang = normLang(order.language)
@@ -115,7 +117,7 @@ async function onLocation(m: InboundCommerceMessage): Promise<boolean> {
   if (approvalHold(r.order)) return true // the total is not decided yet
   const text = r.outside
     ? messageText('address_out_of_zone', lang)
-    : renderText(messageText('address_saved', lang), {
+    : renderText(messageText(r.rateMissing ? 'address_saved_no_fee' : 'address_saved', lang), {
       zone: r.zoneName ? ` (${r.zoneName})` : '',
       fee: formatMoney(toNumber(r.order.delivery_fee), r.order.currency, lang),
       total: formatMoney(toNumber(r.order.total), r.order.currency, lang),
@@ -168,12 +170,14 @@ async function switchSubscription(
   const phone = m.from.replace(/\D/g, '')
   const { data: subs } = await db.from('commerce_subscriptions').select('*').eq('user_id', m.userId).eq('customer_phone', phone)
     .eq('status', to === 'paused' ? 'active' : 'paused').order('next_run_on').limit(50)
+  const today = localDay(Date.now(), await accountTz(db, m.userId))
   // The one the customer was just reminded of, else the next delivery.
-  const sub = (to === 'paused' && subs?.find(s => reminderOpen(s, isoDay(new Date())))) || (o.onlyReminded ? null : subs?.[0])
+  const sub = (to === 'paused' && subs?.find(s => reminderOpen(s, today))) || (o.onlyReminded ? null : subs?.[0])
   if (!sub) return false
-  const { error } = await db.from('commerce_subscriptions').update({ status: to, updated_at: new Date().toISOString() }).eq('id', sub.id)
+  const next = to === 'active' ? resumeDate(sub.next_run_on, today) : sub.next_run_on
+  const { error } = await db.from('commerce_subscriptions').update({ status: to, next_run_on: next, updated_at: new Date().toISOString() }).eq('id', sub.id)
   if (error) throw error
-  const text = renderText(messageText(to === 'paused' ? 'subscription_paused' : 'subscription_resumed', normLang(sub.language || o.lang)), { date: sub.next_run_on })
+  const text = renderText(messageText(to === 'paused' ? 'subscription_paused' : 'subscription_resumed', normLang(sub.language || o.lang)), { date: next })
   await sendText({ userId: m.userId, phone, instanceId: m.instanceId, contactId: m.contactId, text })
   return true
 }

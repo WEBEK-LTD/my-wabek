@@ -10,7 +10,7 @@ import { isMissingDbObject, warnMissingOnce } from './db-compat'
 
 export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_failed' | 'reseller_client_payment_failed'
   | 'commerce_low_stock' | 'commerce_out_of_stock' | 'commerce_order_new' | 'commerce_order_paid' | 'commerce_discount_approval'
-  | 'commerce_recurring_partial' | 'commerce_recurring_missing' | 'commerce_recurring_failed'
+  | 'commerce_payment_extra' | 'commerce_recurring_partial' | 'commerce_recurring_missing' | 'commerce_recurring_failed'
   | 'quote_accept_failed'
   // a store, carrier, accounting or CRM connection whose keys were refused (lib/integrations/server.ts)
   | 'connector_refused'

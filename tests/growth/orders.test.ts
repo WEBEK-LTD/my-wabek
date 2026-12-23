@@ -205,6 +205,107 @@ test('a cancelled order closes its installments without calling them paid', asyn
   assert.deepEqual(rows.map(r => r.status), ['cancelled', 'cancelled'])
 })
 
+test('paid in full counts once, whatever the way it became paid', async () => {
+  const told = () => tables.notifications.filter(n => n.code === 'commerce_order_paid').length
+  // In two parts.
+  const parts = await newOrder(100)
+  await payments.recordReceivedPayment(USER, { orderId: parts.id, method: 'cash', amount: 30, key: 'p1', actorId: USER })
+  assert.deepEqual([told(), purchases.length], [0, 0])
+  await payments.recordReceivedPayment(USER, { orderId: parts.id, method: 'cash', key: 'p2', actorId: USER })
+  assert.deepEqual([told(), purchases.length, now(parts.id).status], [1, 1, 'paid'])
+  assert.ok(now(parts.id).paid_at)
+  // By hand, then on its way.
+  const hand = await newOrder(50)
+  await orders.updateOrderStatus(USER, hand.id, { to: 'paid', actorId: USER })
+  await orders.updateOrderStatus(USER, hand.id, { to: 'shipped', actorId: USER })
+  assert.deepEqual([told(), purchases.length], [2, 2])
+  // The delivery fee was all that was left.
+  const fee = await newOrder(40, { address: { text: 'x' }, deliveryFee: 10 })
+  await payments.recordReceivedPayment(USER, { orderId: fee.id, method: 'cash', amount: 40, key: 'p3', actorId: USER })
+  await orders.setOrderAddress(USER, fee.id, { text: 'y' }, { actorId: USER, manualFee: 0 })
+  assert.deepEqual([now(fee.id).payment_status, told(), purchases.length], ['paid', 3, 3])
+  assert.ok(now(fee.id).paid_at)
+})
+
+test('open payment links end with the order, and late money is recorded and reported', async () => {
+  settings({ manual_methods: { instapay: { enabled: true } } })
+  const order = await newOrder(100)
+  const ask = () => payments.createPayment({ userId: USER, orderId: order.id, provider: 'manual', method: 'instapay', send: false })
+  const [a, b] = [await ask(), await ask()].map(x => tables.commerce_payments.find(p => p.id === (x.payment as Row).id)!)
+  await payments.confirmManualPayment(USER, String(a.id), USER)
+  assert.deepEqual([a.status, b.status, now(order.id).payment_status], ['paid', 'cancelled', 'paid'])
+  assert.equal(tables.notifications.filter(n => n.code === 'commerce_payment_extra').length, 0)
+  // The provider reports a second payment.
+  await orders.recordPayment(USER, { orderId: order.id, amount: 100, provider: 'stripe', method: 'card', paymentId: String(b.id) })
+  assert.equal(b.status, 'paid')
+  assert.equal(tables.notifications.filter(n => n.code === 'commerce_payment_extra').length, 1)
+  assert.equal(purchases.length, 1)
+
+  const gone = await newOrder(70)
+  const c = (await payments.createPayment({ userId: USER, orderId: gone.id, provider: 'manual', method: 'instapay', send: false })).payment as Row
+  assert.equal(now(gone.id).payment_status, 'pending')
+  await orders.updateOrderStatus(USER, gone.id, { to: 'cancelled', actorId: USER })
+  assert.deepEqual([tables.commerce_payments.find(p => p.id === c.id)!.status, now(gone.id).payment_status], ['cancelled', 'unpaid'])
+})
+
+test('an expired payment link gives the order back to unpaid, unless another one is open', async () => {
+  settings({ manual_methods: { instapay: { enabled: true } } })
+  const { runCommerceCron } = await import('../../lib/commerce/cron')
+  const ask = async (id: string) => (await payments.createPayment({ userId: USER, orderId: id, provider: 'manual', method: 'instapay', send: false })).payment as Row
+  const one = await newOrder(10); const two = await newOrder(20)
+  const past = '2020-01-01T00:00:00Z'
+  for (const p of [await ask(one.id), await ask(two.id)]) tables.commerce_payments.find(x => x.id === p.id)!.expires_at = past
+  await ask(two.id)
+  await runCommerceCron(new Date('2026-01-05T09:00:00Z'))
+  assert.deepEqual([now(one.id).payment_status, now(two.id).payment_status], ['unpaid', 'pending'])
+})
+
+test('a delivery fee without an exchange rate is asked for, never guessed', async () => {
+  const zone: Row = { id: randomUUID(), user_id: USER, name: 'Giza', kind: 'city', cities: ['Giza'], fee: 60, currency: 'EGP', free_over: null, min_order: null, is_active: true, sort_order: 0 }
+  tables.commerce_delivery_zones.push(zone)
+  const address = { city: 'Giza' }
+  const made = await orders.createOrder({ userId: USER, customerPhone: PHONE, source: 'manual', items: [{ name: 'Sofa', unit_price: 100, quantity: 1 }], address })
+  assert.deepEqual([made.warnings, made.order.delivery_fee, made.order.total, made.order.delivery_zone_id], [['delivery_rate_missing'], 0, 100, zone.id])
+  const moved = await orders.setOrderAddress(USER, made.order.id, address, { actorId: USER })
+  assert.deepEqual([moved.rateMissing, moved.outside, moved.order.total], [true, false, 100])
+  // A fee typed by hand keeps the zone.
+  const typed = await orders.setOrderAddress(USER, made.order.id, address, { actorId: USER, manualFee: 5 })
+  assert.deepEqual([typed.rateMissing, typed.zoneId, typed.order.total], [false, zone.id, 105])
+  settings({ fx_rates: { EGP: 50 } })
+  assert.equal((await orders.setOrderAddress(USER, made.order.id, address, { actorId: USER })).order.total, 101.2)
+  assert.equal((await orders.setOrderAddress(USER, made.order.id, { city: 'Oslo' }, { actorId: USER, manualFee: 7 })).outside, true)
+})
+
+test('an order that left or was cancelled does not wait for a location', async () => {
+  const order = await newOrder(10)
+  for (const to of ['confirmed', 'shipped'] as const) {
+    now(order.id).awaiting = 'address'
+    await orders.updateOrderStatus(USER, order.id, { to, actorId: USER })
+    assert.equal(now(order.id).awaiting, to === 'shipped' ? null : 'address')
+  }
+})
+
+test('cash on delivery without a text of the shop still writes to the customer', async () => {
+  settings({ manual_methods: { cash_on_delivery: { enabled: true, instructions: ' ' } } })
+  const order = await newOrder(10)
+  sent.length = 0
+  const r = await payments.createPayment({ userId: USER, orderId: order.id, provider: 'manual', method: 'cash_on_delivery' })
+  assert.equal(r.sent?.ok, true)
+  assert.match(sent[0], /10\.00.*cash/)
+})
+
+test('the page after paying hears what became of the payment', async () => {
+  settings({ manual_methods: { instapay: { enabled: true } } })
+  const { payState } = await import('../../lib/commerce/pay-state')
+  const order = await newOrder(10)
+  const p = (await payments.createPayment({ userId: USER, orderId: order.id, provider: 'manual', method: 'instapay', send: false })).payment as Row
+  assert.equal((await payState(String(p.id)))?.state, 'pending')
+  await payments.confirmManualPayment(USER, String(p.id), USER)
+  assert.equal((await payState(String(p.id)))?.state, 'paid')
+  assert.equal(await payState(randomUUID()), null)
+  assert.equal(await payState('1 or 1'), null)
+})
+
 test('money received is recorded with every method switched off, and once per form', async () => {
   const order = await newOrder(80)
   const pay = () => payments.recordReceivedPayment(USER, { orderId: order.id, method: 'cash', amount: 50, key: 'form-1', actorId: USER })

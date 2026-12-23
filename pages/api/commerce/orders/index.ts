@@ -9,7 +9,7 @@ import { allow, body, q, page, orderSearch, isUuid, sendError } from '@/lib/comm
 import { CUSTOMER_NOT_OPEN, applyAccess, hiddenLink, recordAccess } from '@/lib/governance/scope'
 import { applyBranch } from '@/lib/crm-branches/scope'
 import { accountTz } from '@/lib/reports/server'
-import { addDays, isDay, startOfDayUtc } from '@/lib/reports/core/dates'
+import { addDays, isDay, localDay, startOfDayUtc } from '@/lib/reports/core/dates'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -30,14 +30,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (status === 'approval') query = query.eq('approval_status', 'pending')
       const payment = q(req, 'payment')
       if ((PAYMENT_STATUSES as readonly string[]).includes(payment)) query = query.eq('payment_status', payment)
+      if (payment === 'pending') query = query.not('status', 'in', '(cancelled,returned)') // nobody waits for the money of a closed order
       const contact = q(req, 'contact_id')
       if (isUuid(contact)) query = query.eq('contact_id', contact)
       const phone = q(req, 'phone').replace(/\D/g, '')
       if (phone.length >= 7) query = query.eq('customer_phone', phone)
       const search = orderSearch(q(req, 'q'))
       if (search) query = query.or(search)
-      const from = q(req, 'from'); const to = q(req, 'to')
-      const tz = from || to ? await accountTz(db, c.ownerId) : 'UTC'
+      const tz = q(req, 'from') || q(req, 'to') ? await accountTz(db, c.ownerId) : 'UTC'
+      const [from, to] = ['from', 'to'].map(k => (q(req, k) === 'today' ? localDay(Date.now(), tz) : q(req, k)))
       if (isDay(from)) query = query.gte('created_at', startOfDayUtc(from, tz))
       if (isDay(to)) query = query.lt('created_at', startOfDayUtc(addDays(to, 1), tz))
       const { data, count, error } = await query.order('created_at', { ascending: false }).range(pg.from, pg.to)

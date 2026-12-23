@@ -7,7 +7,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Textarea } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { CommerceGate, apiErr, useMoney } from '@/components/commerce/shared'
+import { CommerceGate, apiErr, fieldErr, useMoney } from '@/components/commerce/shared'
 import { useT } from '@/lib/i18n-local'
 import { CURRENCY_CODES } from '@/lib/commerce/constants'
 import messages from '@/locales/dashboard/commerce/misc'
@@ -37,8 +37,8 @@ export default function DeliveryPage() {
   })
   const test = useMutation(() => {
     const m = testQ.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/)
-    return axios.post('/api/commerce/zones/quote', m ? { lat: Number(m[1]), lng: Number(m[2]) } : { city: testQ, text: testQ }).then(r => r.data)
-  }, { onSuccess: (r) => setTestR(r.zone ? t('dz_test_result', { zone: r.zone.name, fee: money(r.fee, r.currency) }) : t('dz_test_none')), onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) } })
+    return axios.post('/api/commerce/zones/quote', m ? { lat: Number(m[1]), lng: Number(m[2]) } : { text: testQ }).then(r => r.data)
+  }, { onSuccess: (r) => setTestR(r.rate_missing ? t('dz_test_rate', { zone: r.zone.name }) : r.zone ? t('dz_test_result', { zone: r.zone.name, fee: money(r.fee, r.currency) }) : t('dz_test_none')), onError: (e) => { toast.error(apiErr(e, tc('error_generic'))) } })
 
   const zones = data?.zones || []
   const noStore = data && (data.store.lat === null || data.store.lng === null) && zones.some(z => z.kind === 'radius' && z.center_lat === null)
@@ -131,7 +131,7 @@ function ZoneModal({ zone, baseCurrency, nextOrder, onClose }: { zone: Zone | 'n
     onSuccess: () => { toast.success(tc('saved')); qc.invalidateQueries('commerce-zones'); onClose() },
     onError: (e) => { setErr((e as { response?: { data?: { field?: string; error?: string } } }).response?.data || {}); toast.error(apiErr(e, tc('error_generic'))) },
   })
-  const fe = (k: string) => (err.field === k ? err.error : undefined)
+  const fe = (k: string) => (err.field === k ? fieldErr(k, err.error) : undefined)
   return (
     <Modal open={!!zone} onClose={onClose} size="lg" icon={TruckIcon} title={z ? t('dz_form_edit') : t('dz_form_new')}
       footer={<><Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button><Button type="submit" form="zone-form" loading={save.isLoading}>{tc('save')}</Button></>}>
@@ -139,17 +139,17 @@ function ZoneModal({ zone, baseCurrency, nextOrder, onClose }: { zone: Zone | 'n
         <Field label={t('f_name')} required error={fe('name')}><Input value={f.name} onChange={e => set('name', e.target.value)} maxLength={120} /></Field>
         <Field label={t('f_kind')}><Select value={f.kind} onChange={e => set('kind', e.target.value)} options={(['radius', 'polygon', 'city'] as const).map(k => ({ value: k, label: t(`dz_kind_${k}`) }))} /></Field>
         {f.kind === 'radius' && <>
-          <Field label={t('f_radius')} error={fe('radius_km')}><Input type="number" min={0.1} step="0.1" value={f.radius_km} onChange={e => set('radius_km', e.target.value)} endAdornment="km" /></Field>
+          <Field label={t('f_radius')} error={fe('radius_km')}><Input type="number" min={0} step="any" value={f.radius_km} onChange={e => set('radius_km', e.target.value)} endAdornment="km" /></Field>
           <div />
           <Field label={`${t('f_center')} · ${t('f_lat')}`} hint={t('f_center_hint')} error={fe('center_lat')}><Input dir="ltr" inputMode="decimal" value={f.center_lat} onChange={e => set('center_lat', e.target.value)} /></Field>
-          <Field label={`${t('f_center')} · ${t('f_lng')}`}><Input dir="ltr" inputMode="decimal" value={f.center_lng} onChange={e => set('center_lng', e.target.value)} /></Field>
+          <Field label={`${t('f_center')} · ${t('f_lng')}`} error={fe('center_lng')}><Input dir="ltr" inputMode="decimal" value={f.center_lng} onChange={e => set('center_lng', e.target.value)} /></Field>
         </>}
         {f.kind === 'polygon' && <div className="sm:col-span-2"><Field label={t('f_polygon')} hint={t('f_polygon_hint')} error={fe('polygon')}><Textarea rows={5} dir="ltr" className="font-mono text-xs" value={f.polygon} onChange={e => set('polygon', e.target.value)} placeholder={'30.07, 31.20\n30.07, 31.30\n29.98, 31.30\n29.98, 31.20'} /></Field></div>}
         {f.kind === 'city' && <div className="sm:col-span-2"><Field label={t('f_cities')} hint={t('f_cities_hint')} error={fe('cities')}><Textarea rows={3} value={f.cities} onChange={e => set('cities', e.target.value)} placeholder={t('f_cities_ph')} /></Field></div>}
-        <Field label={t('f_fee')} required error={fe('fee')}><Input type="number" min={0} step="0.01" value={f.fee} onChange={e => set('fee', e.target.value)} endAdornment={f.currency} /></Field>
+        <Field label={t('f_fee')} required error={fe('fee')}><Input type="number" min={0} step="any" value={f.fee} onChange={e => set('fee', e.target.value)} endAdornment={f.currency} /></Field>
         <Field label={t('f_currency')}><Select value={f.currency} onChange={e => set('currency', e.target.value)} options={CURRENCY_CODES.map(c => ({ value: c, label: c }))} /></Field>
-        <Field label={t('f_free_over')} error={fe('free_over')}><Input type="number" min={0} step="0.01" value={f.free_over} onChange={e => set('free_over', e.target.value)} endAdornment={f.currency} /></Field>
-        <Field label={t('f_min_order')} error={fe('min_order')}><Input type="number" min={0} step="0.01" value={f.min_order} onChange={e => set('min_order', e.target.value)} endAdornment={f.currency} /></Field>
+        <Field label={t('f_free_over')} error={fe('free_over')}><Input type="number" min={0} step="any" value={f.free_over} onChange={e => set('free_over', e.target.value)} endAdornment={f.currency} /></Field>
+        <Field label={t('f_min_order')} error={fe('min_order')}><Input type="number" min={0} step="any" value={f.min_order} onChange={e => set('min_order', e.target.value)} endAdornment={f.currency} /></Field>
         <Field label={t('dz_order')} hint={t('dz_order_hint')}><Input type="number" value={f.sort_order} onChange={e => set('sort_order', e.target.value)} /></Field>
         <div className="flex items-end pb-2"><Switch checked={f.is_active} onChange={v => set('is_active', v)} label={t('f_active')} /></div>
       </form>

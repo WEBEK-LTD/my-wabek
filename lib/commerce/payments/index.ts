@@ -81,6 +81,41 @@ export async function listAccounts(db: DB, userId: string) {
   })
 }
 
+/** Orders that waited for a payment link go back to unpaid once none of their payments is open any more. */
+export async function releasePending(db: DB, orderIds: string[]): Promise<void> {
+  const ids = [...new Set(orderIds)]
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100)
+    const { data, error } = await db.from('commerce_payments').select('order_id').in('order_id', part).eq('status', 'pending')
+    if (error) throw error
+    const open = new Set((data || []).map(p => p.order_id))
+    const free = part.filter(id => !open.has(id))
+    if (!free.length) continue
+    const { error: e } = await db.from('commerce_orders').update({ payment_status: 'unpaid', updated_at: new Date().toISOString() }).in('id', free).eq('payment_status', 'pending')
+    if (e) throw e
+  }
+}
+
+/** The order is paid or closed: its other payment requests end, at the provider too where that is possible. */
+export async function closeOpenPayments(db: DB, order: Pick<OrderRow, 'id' | 'user_id'>): Promise<void> {
+  const { data, error } = await db.from('commerce_payments').update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('order_id', order.id).eq('user_id', order.user_id).eq('status', 'pending').select('id, provider, provider_ref')
+  if (error) throw error
+  await releasePending(db, [order.id])
+  await cancelLinks(db, order.user_id, data || [])
+}
+
+/** Switches off links at the provider. A customer who is paying right now is still counted by the webhook. */
+export async function cancelLinks(db: DB, userId: string, payments: { id: string; provider: string; provider_ref: string | null }[]): Promise<void> {
+  for (const p of payments) {
+    if (!isPaymentProvider(p.provider) || !p.provider_ref || !ADAPTERS[p.provider].cancelLink) continue
+    try {
+      const account = await loadAccount(db, userId, p.provider)
+      if (account) await ADAPTERS[p.provider].cancelLink!(p.provider_ref, account)
+    } catch (e) { console.warn(`[commerce] ${p.provider} link not cancelled:`, (e as Error)?.message) }
+  }
+}
+
 /** Payment methods the account can offer today (configured providers + enabled manual methods). */
 export async function availableMethods(db: DB, userId: string) {
   const s = await getCommerceSettings(userId, db)
@@ -155,9 +190,9 @@ export async function createPayment(input: CreatePaymentInput) {
     if (error) throw error
     await db.from('commerce_orders').update({ payment_status: order.payment_status === 'unpaid' ? 'pending' : order.payment_status, payment_method: method, updated_at: new Date().toISOString() }).eq('id', order.id)
     const text = method === 'cash_on_delivery'
-      ? renderText(cfg.instructions || '', { amount: amountText, number: order.number })
+      ? renderText(cfg.instructions?.trim() || messageText('pay_cod', lang), { amount: amountText, number: order.number })
       : renderText(messageText('pay_manual', lang), { amount: amountText, number: order.number, instructions: cfg.instructions || '', reference: order.payment_reference || '' })
-    const sent = input.send === false || !text ? null : await sendText({ userId: input.userId, phone: String(order.customer_phone), text, instanceId: order.instance_id, contactId: order.contact_id, sentBy: input.actorId || undefined })
+    const sent = input.send === false ? null : await sendText({ userId: input.userId, phone: String(order.customer_phone), text, instanceId: order.instance_id, contactId: order.contact_id, sentBy: input.actorId || undefined })
     await logEvent(db, order, 'payment', { to: 'pending', actorId: input.actorId, details: { method, amount, sent: sent?.ok ?? null, error: sent?.error || null } })
     return { payment: pay, url: null, referenceCode: order.payment_reference, sent }
   }
@@ -187,8 +222,9 @@ export async function createPayment(input: CreatePaymentInput) {
       account, paymentId: pay.id, order: order as LinkOrder, items: items.map(i => ({ name: i.name, sku: i.sku, unit_price: toNumber(i.unit_price), quantity: i.quantity, product_id: i.product_id })),
       amount, currency: order.currency, method, description, ttlMinutes: ttl,
       urls: {
-        success: `${base}/pay/result?status=success&lang=${lang}`,
-        cancel: `${base}/pay/result?status=cancelled&lang=${lang}`,
+        // The page asks us what became of this payment: the address alone proves nothing.
+        success: `${base}/pay/result?status=success&lang=${lang}&p=${pay.id}`,
+        cancel: `${base}/pay/result?status=cancelled&lang=${lang}&p=${pay.id}`,
         webhook: webhookUrl(provider, account.webhook_token),
       },
     })
@@ -233,7 +269,7 @@ export async function handleWebhook(provider: string, token: string, input: Webh
   if (result.unauthorized) return { status: 401 as const }
   await db.from('commerce_payment_accounts').update({ last_event_at: new Date().toISOString(), ...(row.verified_at ? {} : { verified_at: new Date().toISOString() }) }).eq('id', row.id)
   for (const ev of result.events) await applyEvent(db, account, ev)
-  return { status: 200 as const, redirect: result.redirect }
+  return { status: 200 as const, redirect: result.redirect, paymentId: result.events[0]?.paymentId || null }
 }
 
 async function applyEvent(db: DB, account: ProviderAccount, ev: PaymentEvent) {
@@ -264,6 +300,7 @@ async function applyEvent(db: DB, account: ProviderAccount, ev: PaymentEvent) {
     await db.from('commerce_payments').update({ status: ev.status, raw: ev.raw || {}, updated_at: new Date().toISOString() }).eq('id', pay.id)
     const { data: order } = await db.from('commerce_orders').select('id, user_id').eq('id', pay.order_id).maybeSingle()
     if (order) await logEvent(db, order as OrderRow, 'payment', { to: ev.status, details: { provider: account.provider, payment_id: pay.id } })
+    await releasePending(db, [pay.order_id])
   }
 }
 

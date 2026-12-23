@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (last?.[0]?.content) lang = detectLang(last[0].content, s.default_language)
     }
     lang = normLang(b.language || lang)
-    const sentBy = c.user.actualUserId || undefined
+    const sentBy = c.actorId
 
     const withRetailer = products.filter(p => p.meta_retailer_id && p.is_active)
     if (s.meta_catalog_id && withRetailer.length === products.length) {

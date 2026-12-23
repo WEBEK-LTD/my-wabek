@@ -42,6 +42,10 @@ export const stripeAdapter: ProviderAdapter = {
     }
   },
 
+  async cancelLink(sessionId: string, account: ProviderAccount) {
+    await client(account).checkout.sessions.expire(sessionId)
+  },
+
   async handleWebhook(input: WebhookInput, account: ProviderAccount): Promise<WebhookResult> {
     const secret = account.secrets.webhook_secret
     const sig = header(input.headers, 'stripe-signature')

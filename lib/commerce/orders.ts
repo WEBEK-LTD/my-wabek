@@ -7,7 +7,7 @@ import { isCurrency, ORDER_STATUSES, type OrderStatus, type CommerceLang } from 
 import { computeTotals, rateFor, roundMoney, toNumber, formatMoney, needsDiscountApproval, openInstallments, paymentStatusFor, listPrice, wholeLine } from './money'
 import { FULL_ACCESS, applyAccess } from '@/lib/governance/scope'
 import { matchZone, zoneFee, isLatLng, mapsUrl, type ZoneLike } from './geo'
-import { approvalHold, canStoreMove, canTransition, STATUS_TIMESTAMP, RESTOCK_STATUSES, statusText, statusNotifyEnabled, renderText, summaryLabel, messageText, normLang } from './status'
+import { approvalHold, AWAITS_NOTHING, canStoreMove, canTransition, STATUS_TIMESTAMP, RESTOCK_STATUSES, statusText, statusNotifyEnabled, renderText, summaryLabel, messageText, normLang } from './status'
 import { makePaymentReference, rankPaymentMatches, type MatchInput } from './reference'
 import { adjustStock, type ProductRow } from './catalog'
 import { sendText, notifyAccount } from './messaging'
@@ -125,16 +125,20 @@ export async function logEvent(db: DB, order: Pick<OrderRow, 'id' | 'user_id'>, 
   } catch { /* the timeline is best-effort */ }
 }
 
-/** Delivery zone + fee for an address (null zone = outside every zone). */
+/**
+ * Delivery zone + fee for an address (null zone = outside every zone).
+ * `rateMissing`: the zone's fee is in a currency without an exchange rate, so
+ * its amount in the order's currency is not known and somebody has to enter it.
+ */
 export async function quoteDelivery(db: DB, userId: string, address: Address, subtotal: number, currency: string, s: CommerceSettings) {
   const { data: zones } = await db.from('commerce_delivery_zones').select('*').eq('user_id', userId).eq('is_active', true).order('sort_order')
   const zone = matchZone((zones || []) as (ZoneLike & { currency: string })[], address, { lat: s.store_lat ?? undefined, lng: s.store_lng ?? undefined })
-  if (!zone) return { zone: null, fee: 0, belowMinimum: false, freeDelivery: false, hasZones: (zones || []).length > 0 }
+  if (!zone) return { zone: null, fee: 0, belowMinimum: false, freeDelivery: false, hasZones: (zones || []).length > 0, rateMissing: false }
   const zoneCurrency = String(zone.currency || currency)
-  const sub = convert(subtotal, currency, zoneCurrency, s) ?? subtotal
+  const sub = convert(subtotal, currency, zoneCurrency, s)
+  if (sub === null) return { zone, fee: 0, belowMinimum: false, freeDelivery: false, hasZones: true, rateMissing: true }
   const f = zoneFee(zone, sub)
-  const fee = convert(f.fee, zoneCurrency, currency, s) ?? f.fee
-  return { zone, fee: roundMoney(fee, currency), belowMinimum: f.belowMinimum, freeDelivery: f.freeDelivery, hasZones: true }
+  return { zone, fee: roundMoney(convert(f.fee, zoneCurrency, currency, s) ?? 0, currency), belowMinimum: f.belowMinimum, freeDelivery: f.freeDelivery, hasZones: true, rateMissing: false }
 }
 
 /** The account's own contact: the given one, else the one with this phone number. */
@@ -219,14 +223,20 @@ async function priceOrder(db: DB, s: CommerceSettings, input: CreateOrderInput) 
     ? Math.min(100, Math.max(0, num(input.discountPct)))
     : goods.subtotal > 0 ? Math.round(goods.discountTotal / goods.subtotal * 10000) / 100 : 0
 
-  // Delivery fee: manual value, else the zone of the address.
+  // Delivery fee: manual value, else the one of the address's zone. The zone is noted either way.
   const address: Address | null = input.address ? cleanAddress(input.address) : null
   let zone: ZoneLike | null = null
-  let deliveryFee = input.deliveryFee === null || input.deliveryFee === undefined ? 0 : Math.max(0, num(input.deliveryFee))
-  if (address && (input.deliveryFee === null || input.deliveryFee === undefined)) {
+  const typedFee = input.deliveryFee !== null && input.deliveryFee !== undefined
+  let deliveryFee = typedFee ? Math.max(0, num(input.deliveryFee)) : 0
+  if (address) {
     const q = await quoteDelivery(db, input.userId, address, goods.subtotal - goods.discountTotal, currency, s)
-    if (q.zone) { zone = q.zone; deliveryFee = q.fee; if (q.belowMinimum) warnings.push('below_minimum_order') }
-    else if (q.hasZones) warnings.push('outside_delivery_zones')
+    zone = q.zone
+    if (!typedFee) {
+      deliveryFee = q.fee
+      if (q.rateMissing) warnings.push('delivery_rate_missing')
+      else if (q.belowMinimum) warnings.push('below_minimum_order')
+      else if (!q.zone && q.hasZones) warnings.push('outside_delivery_zones')
+    }
   }
   const totals = computeTotals({ ...money, deliveryFee })
 
@@ -376,6 +386,8 @@ async function updateAmounts(db: DB, order: OrderRow, make: (current: OrderRow) 
     }
     const patch = make(before)
     if (!patch) return null
+    // However it came to be paid in full, that is the moment.
+    if (patch.payment_status === 'paid' && before.payment_status !== 'paid' && !before.paid_at && !RESTOCK_STATUSES.includes(before.status)) patch.paid_at = new Date().toISOString()
     const { data, error } = await db.from('commerce_orders').update(patch).eq('id', order.id).eq('user_id', order.user_id)
       .eq('total', before.total).eq('amount_paid', before.amount_paid).eq('approval_status', before.approval_status).select('*').maybeSingle()
     if (error) throw error
@@ -418,10 +430,31 @@ export async function settleInstallments(db: DB, order: OrderRow, paid?: { id: s
   return new Map(due.map((i, n) => [i.id, open[n]] as const).filter(([, asks]) => asks > 0))
 }
 
-/** After the order itself is saved: its installments and the modules that follow it. A failure here must not undo or repeat the change. */
+/** After the order itself is saved: its installments, payment links nobody should use any more, and the modules that follow it. A failure here must not undo or repeat the change. */
 async function afterChange(db: DB, order: OrderRow, reason: OrderChange, paid?: Parameters<typeof settleInstallments>[2]) {
   try { await settleInstallments(db, order, paid) } catch (e) { console.error('[commerce] installments:', (e as Error)?.message) }
+  if (RESTOCK_STATUSES.includes(order.status) || ['paid', 'refunded'].includes(order.payment_status)) {
+    try { await (await import('./payments')).closeOpenPayments(db, order) } catch (e) { console.error('[commerce] open payments:', (e as Error)?.message) }
+  }
   await orderChanged(order, reason)
+}
+
+const becamePaid = (before: OrderRow, after: OrderRow) => before.payment_status !== 'paid' && after.payment_status === 'paid' && !RESTOCK_STATUSES.includes(after.status)
+
+/**
+ * Once an order is paid in full, whatever the way (provider, cash of a courier,
+ * receipt, by hand, a fee taken off): the shop's notice, the customer's points,
+ * coupon and review request, and order.paid for Zapier / Make. Call it only for
+ * the change that made it paid (becamePaid).
+ */
+async function paidInFull(order: OrderRow, p: { method?: string | null; notify?: boolean; followUps?: FollowUps } = {}) {
+  const paid = formatMoney(num(order.amount_paid), order.currency, 'en')
+  await notifyAccount(order.user_id, {
+    code: 'commerce_order_paid', type: 'success', title: `Order #${order.number} paid`, body: paid,
+    orderId: order.id, link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: paid, method: p.method || order.payment_method || '—' },
+  })
+  await purchaseFollowUps(order, p)
+  await import('@/lib/automation-hooks/emit').then(m => m.emitOrderPaid(order.user_id, order)).catch(() => {})
 }
 
 /** Sets the delivery address (dashboard, or a location shared in the chat) and the zone's fee. */
@@ -437,16 +470,18 @@ export async function setOrderAddress(userId: string, orderId: string, address: 
   const asOrder = (fee: number) => found.order.prices_include_vat === s.prices_include_vat ? fee : s.prices_include_vat ? fee / vat : fee * vat
   let zoneId: string | null = null
   let fee = num(found.order.delivery_fee)
-  let outside = false
-  if (opts.manualFee !== null && opts.manualFee !== undefined) fee = asOrder(Math.max(0, num(opts.manualFee)))
-  else {
-    const q = await quoteDelivery(db, userId, clean, num(found.order.subtotal) - num(found.order.discount_total), found.order.currency, s)
-    if (q.zone) { zoneId = q.zone.id; fee = asOrder(q.fee) } else if (q.hasZones) outside = true
-  }
-  const { order } = (await updateAmounts(db, found.order, cur => withTotals(cur, found.items, { address: clean, delivery_zone_id: zoneId, delivery_fee: fee, awaiting: null })))!
-  await logEvent(db, order, 'address', { actorId: opts.actorId, details: { address: clean, zone_id: zoneId, fee: num(order.delivery_fee), outside } })
+  const typedFee = opts.manualFee !== null && opts.manualFee !== undefined
+  const q = await quoteDelivery(db, userId, clean, num(found.order.subtotal) - num(found.order.discount_total), found.order.currency, s)
+  if (q.zone) zoneId = q.zone.id
+  const outside = !q.zone && q.hasZones
+  const rateMissing = !typedFee && q.rateMissing // the fee stays as it was until somebody enters it
+  if (typedFee) fee = asOrder(Math.max(0, num(opts.manualFee)))
+  else if (q.zone && !q.rateMissing) fee = asOrder(q.fee)
+  const { before, order } = (await updateAmounts(db, found.order, cur => withTotals(cur, found.items, { address: clean, delivery_zone_id: zoneId, delivery_fee: fee, awaiting: null })))!
+  await logEvent(db, order, 'address', { actorId: opts.actorId, details: { address: clean, zone_id: zoneId, fee: num(order.delivery_fee), outside, ...(rateMissing ? { rate_missing: true } : {}) } })
   await afterChange(db, order, 'address')
-  return { order, items: found.items, zoneId, outside, zoneName: zoneId ? await zoneName(db, zoneId) : null }
+  if (becamePaid(before, order)) await paidInFull(order)
+  return { order, items: found.items, zoneId, outside, rateMissing, zoneName: zoneId ? await zoneName(db, zoneId) : null }
 }
 
 async function zoneName(db: DB, id: string): Promise<string | null> {
@@ -520,6 +555,7 @@ export async function updateOrderStatus(userId: string, orderId: string, change:
   }
   if (change.to === 'paid' && order.payment_status !== 'paid') { patch.payment_status = 'paid'; patch.amount_paid = order.total }
   if (change.to === 'returned' && order.payment_status === 'paid') patch.payment_status = 'refunded'
+  if (order.awaiting && AWAITS_NOTHING.includes(change.to)) patch.awaiting = null // a location sent later is not about this order
   if (RESTOCK_STATUSES.includes(change.to) && order.approval_status === 'pending') patch.approval_status = 'not_required' // nothing left to decide
   // Compare-and-set on the status: two clicks / a webhook race change it once.
   const { data: updated, error } = await db.from('commerce_orders').update(patch).eq('id', order.id).eq('user_id', userId).eq('status', order.status).select('*').maybeSingle()
@@ -534,11 +570,11 @@ export async function updateOrderStatus(userId: string, orderId: string, change:
   await afterChange(db, saved, 'status')
   // An order closed while its discount was undecided was never announced to the customer.
   if (change.to !== 'new' && change.notify !== false && !approvalHold(order)) await notifyStatus(saved, change.tracking, change.actorId)
-  if (change.to === 'paid') await purchaseFollowUps(saved, change)
+  if (becamePaid(order, saved)) await paidInFull(saved, change)
   return saved
 }
 
-/** CRM growth once an order is paid in full: points, coupons, referrals, review request, cart recovery (lib/growth/purchase.ts). Once per order. */
+/** CRM growth of a paid order: points, coupons, referrals, review request, cart recovery (lib/growth/purchase.ts). Once per order. */
 async function purchaseFollowUps(order: OrderRow, opts: { notify?: boolean; followUps?: FollowUps }) {
   try {
     await (await import('@/lib/growth/purchase')).recordPurchase({
@@ -634,16 +670,17 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
   await logEvent(db, order, 'payment', { to: order.payment_status, actorId: p.actorId, details: { amount, provider: p.provider, method: p.method || null, payment_id: paymentId } })
   await afterChange(db, order, 'payment', p.installmentId ? { id: p.installmentId, paymentId, amount, leftBefore: num(before.total) - num(before.amount_paid) } : undefined)
 
-  if (order.payment_status === 'paid') {
-    const paid = formatMoney(num(order.amount_paid), order.currency, 'en')
+  if (order.payment_status === 'paid' && (order.status === 'new' || order.status === 'confirmed')) {
+    try { order = await updateOrderStatus(userId, order.id, { to: 'paid', actorId: p.actorId, notify: p.notify }) } catch { /* e.g. approval pending: the payment is recorded, the status stays */ }
+  }
+  if (becamePaid(before, order)) await paidInFull(order, { ...p, method: p.method || p.provider })
+  else if (!p.actorId && (before.payment_status === 'paid' || RESTOCK_STATUSES.includes(order.status))) {
+    // The customer used an old link, or paid twice. The shop decides about a refund.
+    const extra = formatMoney(amount, order.currency, 'en')
     await notifyAccount(userId, {
-      code: 'commerce_order_paid', type: 'success', title: `Order #${order.number} paid`, body: paid,
-      orderId: order.id, link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: paid, method: p.method || p.provider },
+      code: 'commerce_payment_extra', type: 'warning', title: `Order #${order.number}: payment to check`, body: `${extra} arrived although the order was already paid or closed.`,
+      orderId: order.id, link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, amount: extra },
     })
-    if (order.status === 'new' || order.status === 'confirmed') {
-      try { order = await updateOrderStatus(userId, order.id, { to: 'paid', actorId: p.actorId, notify: p.notify, followUps: p.followUps }) } catch { /* e.g. approval pending: the payment is recorded, the status stays */ }
-    } else if (before.payment_status !== 'paid' && !RESTOCK_STATUSES.includes(order.status)) await purchaseFollowUps(order, p)
-    await import('@/lib/automation-hooks/emit').then(m => m.emitOrderPaid(userId, order)).catch(() => {}) // Zapier / Make: order.paid
   }
   return { order, counted: true }
 }

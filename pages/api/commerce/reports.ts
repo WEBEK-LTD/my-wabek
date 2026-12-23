@@ -1,4 +1,4 @@
-// GET /api/commerce/reports?from=YYYY-MM-DD&to=YYYY-MM-DD
+// GET /api/commerce/reports?days=30 | from=YYYY-MM-DD&to=YYYY-MM-DD (days in the account's time zone)
 // Sales per currency (as ordered) and converted to the base currency at each
 // order's stored exchange rate; VAT collected; orders per status and per day;
 // top products; payment methods. Cancelled / returned orders are excluded from sales.
@@ -7,10 +7,11 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce } from '@/lib/commerce/access'
 import { getCommerceSettings } from '@/lib/commerce/settings'
 import { roundMoney, toNumber, toBase } from '@/lib/commerce/money'
-import { isoDay, parseDay } from '@/lib/commerce/schedule'
 import { allow, q, sendError } from '@/lib/commerce/api'
 import { applyAccess, recordAccess } from '@/lib/governance/scope'
 import { selectAll } from '@/lib/reports/server'
+import { accountRange } from '@/lib/crm-qw/reports'
+import { addDays, localDay } from '@/lib/reports/core/dates'
 
 export const config = { maxDuration: 26 }
 
@@ -21,11 +22,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   try {
     const s = await getCommerceSettings(c.ownerId, db)
-    const to = parseDay(q(req, 'to')) ? q(req, 'to') : isoDay(new Date())
-    const from = parseDay(q(req, 'from')) ? q(req, 'from') : isoDay(new Date(Date.now() - 29 * 86400000))
+    const { from, to, tz, fromIso, toIso } = await accountRange(db, c.ownerId, req.query)
     const orders = await selectAll(applyAccess(db.from('commerce_orders')
       .select('id, status, payment_method, currency, base_currency, exchange_rate, discount_total, vat_total, delivery_fee, total, amount_paid, created_at, source')
-      .eq('user_id', c.ownerId).gte('created_at', `${from}T00:00:00Z`).lte('created_at', `${to}T23:59:59Z`), await recordAccess(c.user), 'order').order('created_at').order('id'), 200000)
+      .eq('user_id', c.ownerId).gte('created_at', fromIso).lt('created_at', toIso), await recordAccess(c.user), 'order').order('created_at').order('id'), 200000)
 
     const base = s.base_currency
     const byCurrency: Record<string, { orders: number; sales: number; vat: number; delivery: number; discounts: number; paid: number }> = {}
@@ -34,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const bySource: Record<string, number> = {}
     const daily: Record<string, { orders: number; sales_base: number }> = {}
     let salesBase = 0, vatBase = 0, paidBase = 0, unconverted = 0, count = 0
-    for (let d = parseDay(from)!; isoDay(d) <= to; d = new Date(d.getTime() + 86400000)) daily[isoDay(d)] = { orders: 0, sales_base: 0 }
+    for (let d = from; d <= to; d = addDays(d, 1)) daily[d] = { orders: 0, sales_base: 0 }
 
     for (const o of orders) {
       byStatus[o.status] = (byStatus[o.status] || 0) + 1
@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       bySource[o.source] = (bySource[o.source] || 0) + 1
       // Stored rate at order time; orders in another base currency or without a rate are not converted.
       const rate = toNumber(o.exchange_rate)
-      const day = String(o.created_at).slice(0, 10)
+      const day = localDay(o.created_at, tz)
       if (daily[day]) daily[day].orders++
       if (o.base_currency === base && rate > 0) {
         const sale = toBase(toNumber(o.total), rate, base)

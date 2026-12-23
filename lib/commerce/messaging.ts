@@ -11,7 +11,7 @@
 // and the dashboard shows it on the order timeline.
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, checkSendAllowed, emitMessageSent, isInWindow } from '@/lib/wa-smart-send'
-import { GRAPH_BASE_URL } from '@/lib/whatsapp'
+import { GRAPH_BASE_URL, cleanTemplateText } from '@/lib/whatsapp'
 import type { KindMessage } from '@/lib/wa-message-kinds'
 import { insertMessage } from '@/lib/message-insert'
 import { waAddress } from '@/lib/channels/types'
@@ -19,7 +19,7 @@ import { insertCodedNotification, type NotificationCode } from '@/lib/notificati
 import { teamAudience } from '@/lib/team-recipients'
 import { recordVisible } from '@/lib/governance/scope'
 
-type Instance = { id: string; user_id?: string; instance_type?: string; type?: string; phone_number_id?: string | null; access_token?: string | null; status?: string; is_default?: boolean }
+type Instance = { id: string; user_id?: string; instance_type?: string; type?: string; phone_number_id?: string | null; access_token?: string | null; waba_id?: string | null; status?: string; is_default?: boolean }
 
 const CONNECTED = ['connected', 'active', 'open', 'ready']
 
@@ -37,7 +37,19 @@ export async function pickInstance(userId: string, preferredId?: string | null):
 
 export interface SendResult { ok: boolean; messageId?: string | null; method?: string; error?: string }
 
+/** `params`: the values of this message in their fixed order; the template gets as many of them as it has variables. */
 export interface TemplateChoice { name: string; language?: string; params: string[] }
+
+/** Body values for the account's own template. Meta refuses a send whose number of values is not the template's. */
+async function templateBody(userId: string, inst: Instance, tpl: TemplateChoice): Promise<unknown[]> {
+  const { templateVariables } = await import('@/lib/journeys/template-text')
+  const names = await templateVariables(userId, inst, { name: tpl.name, language: tpl.language || 'en' })
+  const parameters = (names ? tpl.params.slice(0, names.length) : tpl.params).map((v, i) => {
+    const name = names?.[i]
+    return { type: 'text', ...(name && !/^\d+$/.test(name) ? { parameter_name: name } : {}), text: cleanTemplateText(String(v || '').replace(/ {2,}/g, ' ')) || '-' }
+  })
+  return parameters.length ? [{ type: 'body', parameters }] : []
+}
 
 /** Text to a customer (template outside the Cloud API window when one is configured). */
 export async function sendText(p: {
@@ -59,7 +71,7 @@ export async function sendText(p: {
       to: phone, text: p.text, contactId: p.contactId, source: 'notification', sentBy: p.sentBy, messageKind: p.messageKind,
       ...(tpl ? {
         templateNameOverride: tpl.name, templateLanguage: tpl.language || 'en',
-        templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }] : [],
+        templateComponents: await templateBody(p.userId, inst, tpl),
       } : {}),
     })
     return { ok: !r.error, messageId: r.messageId, method: r.method, error: r.error }

@@ -41,11 +41,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const found = await getOrder(db, c.ownerId, id)
     if (!found) return res.status(404).json({ error: 'Order not found' })
-    const [ev, pays, inst, zone] = await Promise.all([
+    const [ev, pays, inst, zone, zones] = await Promise.all([
       db.from('commerce_order_events').select('*').eq('order_id', id).order('created_at', { ascending: true }).limit(200),
       db.from('commerce_payments').select('id, provider, method, amount, currency, status, url, reference_code, expires_at, paid_at, created_at, installment_id').eq('order_id', id).order('created_at', { ascending: false }),
       db.from('commerce_installments').select('*').eq('order_id', id).order('seq'),
       found.order.delivery_zone_id ? db.from('commerce_delivery_zones').select('id, name').eq('id', found.order.delivery_zone_id).maybeSingle() : Promise.resolve({ data: null }),
+      db.from('commerce_delivery_zones').select('id', { count: 'exact', head: true }).eq('user_id', c.ownerId).eq('is_active', true),
     ])
     // Names of team members in the timeline.
     const actorIds = [...new Set((ev.data || []).map(e => e.actor_id).filter(Boolean))]
@@ -58,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const due = (inst.data || []).filter(i => i.status === 'due')
     const open = openInstallments(due.map(i => toNumber(i.amount)), toNumber(found.order.total) - toNumber(found.order.amount_paid), found.order.currency)
     return res.status(200).json({
-      ...found, events: ev.data || [], payments: pays.data || [], zone: zone.data || null, actors,
+      ...found, events: ev.data || [], payments: pays.data || [], zone: zone.data || null, has_zones: (zones.count || 0) > 0, actors,
       installments: (inst.data || []).map(i => ({ ...i, open_amount: i.status === 'due' ? open[due.indexOf(i)] : 0 })),
       next_statuses: nextStatuses(found.order), hold: approvalHold(found.order), can_approve: isManager(c.user),
     })

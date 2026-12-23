@@ -57,6 +57,23 @@ async function templatesOf(userId: string, n: { waba_id: string; access_token: s
   return list
 }
 
+/**
+ * Names of the variables in an approved template's body ("1", "2" … or words), in
+ * order. Null when it cannot be read or is not there: the caller sends what it has.
+ */
+export async function templateVariables(userId: string, number: { waba_id?: string | null; access_token?: string | null }, tpl: { name: string; language: string }): Promise<string[] | null> {
+  if (!number.waba_id || !number.access_token) return null
+  const list = await templatesOf(userId, { waba_id: number.waba_id, access_token: number.access_token }).catch(() => null)
+  for (const language of templateLanguageOrder(tpl.language)) {
+    const t = list?.find(x => x?.name === tpl.name && x.language === language && x.status === 'APPROVED')
+    if (!t) continue
+    const body = String((t.components || []).find(c => String(c?.type).toUpperCase() === 'BODY')?.text || '')
+    const names = Array.from(new Set((body.match(VARIABLE) || []).map(m => m.replace(/[{}\s]/g, ''))))
+    return names.every(n => /^\d+$/.test(n)) ? names.sort((a, b) => Number(a) - Number(b)) : names
+  }
+  return null
+}
+
 /** The approved template's text from an official number of the account. Throws when Meta is out of reach for now. */
 export async function approvedTemplateText(db: DB, userId: string, tpl: { name: string; language: string; params: string[] }): Promise<{ text: string } | { problem: TemplateProblem }> {
   const numbers = await officialNumbers(db, userId)
