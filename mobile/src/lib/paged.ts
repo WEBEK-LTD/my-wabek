@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { useApi } from './useApi'
 
@@ -21,9 +21,11 @@ export function usePaged<R extends { total?: number }, T>(
   const [pages, setPages] = useState(1)
   const [loadingMore, setLoadingMore] = useState(false)
   const key = JSON.stringify([path, query])
+  // Counts restarts: a page that was asked for before one does not belong in the new list.
+  const run = useRef(0)
 
   // A new filter starts from page one.
-  useEffect(() => { setExtra([]); setPages(1) }, [key])
+  useEffect(() => { run.current++; setExtra([]); setPages(1) }, [key])
 
   // Polling may shift rows from page one into the next pages: keep each id once.
   const seen = new Set<string>()
@@ -40,8 +42,10 @@ export function usePaged<R extends { total?: number }, T>(
   const loadMore = useCallback(async () => {
     if (!path || loadingMore || !hasMore) return
     setLoadingMore(true)
+    const mine = run.current
     try {
       const r = await api<R>(path, { query: { ...query, ...pageQuery(pages) } })
+      if (run.current !== mine) return
       setExtra(prev => [...prev, ...opts.pick(r)])
       setPages(p => p + 1)
     } catch { /* the next scroll tries again */ } finally {
@@ -50,7 +54,7 @@ export function usePaged<R extends { total?: number }, T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, key, pages, hasMore, loadingMore])
 
-  const refresh = useCallback(async () => { setExtra([]); setPages(1); await first.refresh() }, [first])
+  const refresh = useCallback(async () => { run.current++; setExtra([]); setPages(1); await first.refresh() }, [first])
 
   return { ...first, items, total, hasMore, loadingMore, loadMore, refresh }
 }
