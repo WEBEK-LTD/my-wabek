@@ -62,9 +62,10 @@ function ChallengeModal({ open, onClose, people, onSaved }: { open: boolean; onC
   }
   const [f, setF] = useState(init)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (open) setF(init()) }, [open])
+  const [err, setErr] = useState<{ field?: string; text: string } | null>(null)
+  useEffect(() => { if (open) { setF(init()); setErr(null) } }, [open])
   const save = async () => {
-    setBusy(true)
+    setBusy(true); setErr(null)
     try {
       const r = await axios.post('/api/field/challenges', {
         name: f.name, description: f.description, metric: f.metric, mode: f.mode, starts_at: new Date(f.starts).toISOString(), ends_at: new Date(f.ends).toISOString(),
@@ -74,8 +75,10 @@ function ChallengeModal({ open, onClose, people, onSaved }: { open: boolean; onC
       })
       onSaved(r.data.challenge.id)
     } catch (e) {
-      const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
-      toast.error(code && `err_${code}` in messages.en ? t(`err_${code}` as 'err_invalid_dates') : errText(e))
+      const d = (e as { response?: { data?: { code?: string; field?: string } } })?.response?.data
+      const text = d?.code && `err_${d.code}` in messages.en ? t(`err_${d.code}` as 'err_invalid_dates') : errText(e)
+      setErr({ field: d?.field, text })
+      toast.error(text)
     } finally { setBusy(false) }
   }
   const inTeam = (id: string) => f.teams.findIndex(tm => tm.members.includes(id))
@@ -109,7 +112,7 @@ function ChallengeModal({ open, onClose, people, onSaved }: { open: boolean; onC
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Field label={t('f_start')} required><Input type="datetime-local" value={f.starts} onChange={e => setF({ ...f, starts: e.target.value })} /></Field>
-          <Field label={t('f_end')} required><Input type="datetime-local" value={f.ends} onChange={e => setF({ ...f, ends: e.target.value })} /></Field>
+          <Field label={t('f_end')} required error={err?.field === 'ends_at' ? err.text : undefined}><Input type="datetime-local" value={f.ends} onChange={e => setF({ ...f, ends: e.target.value })} /></Field>
           <Field label={t('f_target')} hint={t('f_target_hint')}><Input type="number" inputMode="decimal" min={0} value={f.target} onChange={e => setF({ ...f, target: e.target.value })} /></Field>
           {f.metric === 'revenue' && <CurrencyField label={t('f_currency')} value={f.currency} onChange={currency => setF({ ...f, currency })} />}
         </div>
@@ -129,6 +132,7 @@ function ChallengeModal({ open, onClose, people, onSaved }: { open: boolean; onC
         ) : (
           <div className="flex flex-col gap-3">
             <p className="text-sm font-medium text-ink">{t('f_teams')}</p>
+            {err?.field === 'teams' && <p role="alert" className="text-sm text-danger">{err.text}</p>}
             <div className="grid gap-3 lg:grid-cols-2">
               {f.teams.map((tm, i) => (
                 <div key={i} className="rounded-card border border-line p-3">
@@ -183,17 +187,18 @@ function DetailModal({ id, onClose }: { id: string | null; onClose: () => void }
   })
   const d = q.data
   const c = d?.challenge
+  const gone = (q.error as { response?: { status?: number } } | null)?.response?.status === 404
   const rows = d?.leaderboard.rows || []
   const top = rows.filter(r => r.rank !== null && r.rank <= 3 && r.samples > 0).slice(0, 3)
   return (
-    <Modal open={!!id} onClose={onClose} size="xl" icon={TrophyIcon} title={c?.name || ''}
+    <Modal open={!!id} onClose={onClose} size="xl" icon={TrophyIcon} title={gone ? t('title') : c?.name || ''}
       description={c ? `${t(`metric_${c.metric}`)} · ${t('period', { from: fmtDateTime(c.starts_at), to: fmtDateTime(c.ends_at) })}` : undefined}
       footer={<>
         {d?.is_manager && c?.status === 'active' && <Button variant="ghost" icon={StopCircleIcon} className="me-auto text-danger" onClick={() => setConfirm('cancel')}>{t('cancel_challenge')}</Button>}
         {d?.is_manager && c?.status !== 'active' && <Button variant="ghost" icon={TrashIcon} className="me-auto text-danger" onClick={() => setConfirm('delete')}>{tc('delete')}</Button>}
         <Button variant="secondary" onClick={onClose}>{tc('close')}</Button>
       </>}>
-      {q.isLoading ? <Skeleton lines={8} /> : q.isError || !d || !c ? <LoadError onRetry={() => q.refetch()} /> : (
+      {q.isLoading ? <Skeleton lines={8} /> : gone ? <EmptyState icon={TrophyIcon} title={t('gone_title')} description={t('gone_desc')} /> : q.isError || !d || !c ? <LoadError onRetry={() => q.refetch()} /> : (
         <div className="flex flex-col gap-6">
           {c.description && <p className="text-sm text-body" dir="auto">{c.description}</p>}
           {top.length > 0 && (

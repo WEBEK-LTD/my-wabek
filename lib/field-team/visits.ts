@@ -3,11 +3,15 @@
 // the mobile app (operations applied once; three-way merge on conflicts).
 import { randomBytes } from 'crypto'
 import { uploadCrmFile, signedCrmUrl, isSafeCrmPath } from '@/lib/crm-support/crm-storage'
-import { haversineKm, isValidPoint } from './core/route'
+import { haversineKm, isValidPoint, readPoint } from './core/route'
 import { canMove, emptyVisit, mergeVisit, plausibleTime, visitState, type VisitState } from './core/visits'
 import { setContactLocation } from './geo'
 import { HttpError, badRequest, check, fieldRecords, isUuid, ownContact, str, type DB, type FieldCtx } from './server'
 import { applyAccess } from '../governance/scope'
+import { memberCan } from '../auth'
+import { accountTz } from '../reports/server'
+import { translate } from '../i18n-local'
+import mapTexts from '@/locales/dashboard/field-team/map'
 
 export const VISIT_COLUMNS = 'id, user_id, contact_id, company_id, rep_id, planned_date, route_position, status, purpose, outcome, checkin_at, checkin_lat, checkin_lng, checkin_accuracy_m, checkin_distance_m, checkout_at, checkout_lat, checkout_lng, notes, photos, client_id, version, created_by, updated_by, created_at, updated_at'
 
@@ -23,10 +27,38 @@ export function canTouch(ctx: Pick<FieldCtx, 'isManager' | 'actorId'>, v: Pick<V
   return ctx.isManager || v.rep_id === ctx.actorId || (!v.rep_id && v.created_by === ctx.actorId)
 }
 
+/** What the person may do with a visit; the page and the app show only that. */
+export function visitRights(ctx: FieldCtx, v: Pick<VisitRow, 'rep_id' | 'created_by' | 'status'>): { can_edit: boolean; can_delete: boolean } {
+  const can_edit = memberCan(ctx.user, 'field_team', 'POST') && canTouch(ctx, v)
+  return { can_edit, can_delete: can_edit && (v.status !== 'done' || ctx.isManager) }
+}
+
+/** The times of a check-in that a status change takes away, as a line for the notes. */
+async function earlierTimes(ctx: FieldCtx, v: VisitState): Promise<string | null> {
+  if (!v.checkin_at && !v.checkout_at) return null
+  const [tz, { data }] = await Promise.all([accountTz(ctx.db, ctx.ownerId), ctx.db.from('users').select('language').eq('id', ctx.ownerId).maybeSingle()])
+  const lang = (data as { language?: string } | null)?.language || 'en'
+  const at = (iso: string | null) => (iso ? new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : lang, { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : '—')
+  return translate(mapTexts, lang, 'earlier_times', { in: at(v.checkin_at), out: at(v.checkout_at) })
+}
+
 export async function loadVisit(db: DB, ownerId: string, id: string): Promise<VisitRow | null> {
   if (!isUuid(id)) return null
   const r = await db.from('field_visits').select(VISIT_COLUMNS).eq('id', id).eq('user_id', ownerId).maybeSingle()
   return check(r) as VisitRow | null
+}
+
+/** Visits with the customer's name and phone and their pin. */
+export async function withCustomers<T extends Pick<VisitRow, 'contact_id'>>(db: DB, ownerId: string, visits: T[]) {
+  const ids = Array.from(new Set(visits.map(v => v.contact_id).filter((x): x is string => !!x)))
+  const none = Promise.resolve({ data: [], error: null })
+  const [cs, geo] = await Promise.all([
+    ids.length ? db.from('contacts').select('id, name, phone, tags, lifecycle_stage').eq('user_id', ownerId).in('id', ids) : none,
+    ids.length ? db.from('geo_locations').select('contact_id, lat, lng, address').in('contact_id', ids).eq('status', 'ok') : none,
+  ])
+  const cmap = new Map(((check(cs) || []) as { id: string }[]).map(c => [c.id, c]))
+  const gmap = new Map(((check(geo) || []) as { contact_id: string }[]).map(g => [g.contact_id, g]))
+  return visits.map(v => ({ ...v, contact: (v.contact_id && cmap.get(v.contact_id)) || null, location: (v.contact_id && gmap.get(v.contact_id)) || null }))
 }
 
 /** Rep id from a body: managers may pick any active member, others only themselves. */
@@ -39,11 +71,14 @@ async function repFor(ctx: FieldCtx, raw: unknown): Promise<string> {
   return raw
 }
 
+export const MAX_PLAN = 200
+
 /** Plan visits for contacts (one per contact and day; an existing open visit is kept). */
 export async function planVisits(ctx: FieldCtx, b: Record<string, unknown>): Promise<VisitRow[]> {
   const ids = Array.isArray(b.contact_ids) ? b.contact_ids : b.contact_id ? [b.contact_id] : []
-  const contactIds = Array.from(new Set(ids.filter(isUuid))).slice(0, 200)
+  const contactIds = Array.from(new Set(ids.filter(isUuid)))
   if (!contactIds.length) throw badRequest('invalid_contact', 'Choose at least one customer', 'contact_id')
+  if (contactIds.length > MAX_PLAN) throw badRequest('too_many_contacts', `Plan at most ${MAX_PLAN} visits at a time`, 'contact_ids')
   const date = typeof b.planned_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.planned_date) ? b.planned_date : null
   if (!date) throw badRequest('invalid_date', 'Choose a date', 'planned_date')
   const rep = await repFor(ctx, b.rep_id)
@@ -92,9 +127,18 @@ export async function updateVisit(ctx: FieldCtx, v: VisitRow, b: Record<string, 
     if (Number.isInteger(baseVersion) && baseVersion !== v.version) throw new HttpError(409, 'version_conflict', 'This visit was changed by someone else. Reload and try again.', { visit: v })
     next = visitState(b, server)
   }
-  if (!canMove(server.status, next.status) && !merged) throw badRequest('invalid_status', 'This status change is not allowed', 'status')
+  if (!canMove(server.status, next.status, { reopen: ctx.isManager, started: !!server.checkin_at }) && !merged) throw badRequest('invalid_status', 'This status change is not allowed', 'status')
   if (!plausibleTime(next.checkin_at) && next.checkin_at !== server.checkin_at) throw badRequest('invalid_time', 'Check-in time is not plausible', 'checkin_at')
   if (!plausibleTime(next.checkout_at) && next.checkout_at !== server.checkout_at) throw badRequest('invalid_time', 'Check-out time is not plausible', 'checkout_at')
+  // A visit opened again needs a new check-out, one that goes back to planned a new check-in
+  // too. The times it had stay in the notes. (Undoing a skip on the phone keeps them.)
+  const reopened = !merged && server.status === 'done' && (next.status === 'planned' || next.status === 'in_progress')
+  if (reopened || (!b.base && b.status === 'planned' && server.status !== 'planned')) {
+    const line = await earlierTimes(ctx, server)
+    if (line) next.notes = [next.notes, line].filter(Boolean).join('\n\n').slice(0, 8000)
+    next.checkout_at = next.checkout_lat = next.checkout_lng = null
+    if (next.status === 'planned') next.checkin_at = next.checkin_lat = next.checkin_lng = next.checkin_accuracy_m = null
+  }
   // Check-in / check-out imply the status.
   if (next.checkin_at && next.status === 'planned') next.status = 'in_progress'
   if (next.checkout_at && (next.status === 'planned' || next.status === 'in_progress')) next.status = 'done'
@@ -262,9 +306,9 @@ async function applyOne(ctx: FieldCtx, op: SyncOp, clientMap: Map<string, string
   if (op.kind === 'location.set') {
     const contact = await ownContact(ctx.db, ctx.ownerId, op.contact_id)
     if (!contact) throw badRequest('invalid_contact', 'Customer not found', 'contact_id')
-    const lat = Number(op.lat), lng = Number(op.lng)
-    if (!isValidPoint({ lat, lng })) throw badRequest('invalid_point', 'Invalid location')
-    await setContactLocation(ctx.db, ctx.ownerId, contact.id, { lat, lng, source: 'manual', accuracy_m: Number(op.accuracy_m) || null }, { force: true })
+    const p = readPoint(op.lat, op.lng)
+    if (!p) throw badRequest('invalid_point', 'Invalid location')
+    await setContactLocation(ctx.db, ctx.ownerId, contact.id, { ...p, source: 'manual', accuracy_m: Number(op.accuracy_m) || null }, { force: true })
     return { ok: true }
   }
   throw badRequest('invalid_op', 'Unknown operation')

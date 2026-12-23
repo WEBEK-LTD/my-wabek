@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canMove, emptyVisit, matchesLastVisit, mergeVisit, plausibleTime, visitState, type VisitState } from '@/lib/field-team/core/visits'
+import { canMove, emptyVisit, matchesLastVisit, mergeVisit, nextStatuses, plausibleTime, visitState, type VisitState } from '@/lib/field-team/core/visits'
 
 const base: VisitState = { ...emptyVisit(), planned_date: '2026-12-11', notes: 'Bring samples' }
 
@@ -51,6 +51,10 @@ test('status moves', () => {
   assert.equal(canMove('done', 'planned'), false)
   assert.equal(canMove('skipped', 'done'), false)
   assert.equal(canMove('skipped', 'planned'), true)
+  assert.deepEqual(nextStatuses({ status: 'done', checkin_at: null }, false), ['done'])
+  assert.deepEqual(nextStatuses({ status: 'done', checkin_at: null }, true), ['planned', 'in_progress', 'done'])
+  assert.deepEqual(nextStatuses({ status: 'skipped', checkin_at: '2026-01-01T09:00:00Z' }, false), ['planned', 'in_progress', 'skipped'])
+  assert.deepEqual(nextStatuses({ status: 'cancelled', checkin_at: null }, true), ['planned', 'cancelled'])
 })
 
 test('visitState sanitises input', () => {

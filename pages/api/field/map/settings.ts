@@ -9,10 +9,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   try {
     if (!ctx.isManager) throw new HttpError(403, 'manager_only', 'Only the owner or an admin can change map settings')
-    try { await saveFieldSettings(ctx.db, ctx.ownerId, body(req)) } catch (e) {
-      if ((e as { code?: string }).code === 'invalid_key') throw new HttpError(400, 'invalid_key', 'This API key does not look right', { field: 'geocoder_key' })
-      throw e
-    }
+    await saveFieldSettings(ctx.db, ctx.ownerId, body(req))
     return res.status(200).json({ settings: publicSettings(await loadFieldSettings(ctx.db, ctx.ownerId)) })
   } catch (e) {
     return sendError(res, e, 'field/map/settings')

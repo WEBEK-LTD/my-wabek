@@ -31,15 +31,22 @@ const STAGE: Record<VisitStatus, number> = { planned: 0, in_progress: 1, done: 3
 
 export const isTerminal = (s: VisitStatus) => s === 'done' || s === 'skipped' || s === 'cancelled'
 
-/** Allowed status moves (anything may go back to planned while not done). */
-export function canMove(from: VisitStatus, to: VisitStatus): boolean {
+/** Allowed status moves. `reopen`: a manager may open a finished visit again; `started`: it has a check-in. */
+export function canMove(from: VisitStatus, to: VisitStatus, opts: { reopen?: boolean; started?: boolean } = {}): boolean {
   if (from === to) return true
-  if (from === 'done') return false
+  if (from === 'done') return !!opts.reopen && (to === 'planned' || to === 'in_progress')
   if (to === 'planned') return true
-  if (from === 'planned') return to === 'in_progress' || to === 'done' || to === 'skipped' || to === 'cancelled'
+  if (from === 'planned') return true
   if (from === 'in_progress') return to === 'done' || to === 'skipped' || to === 'cancelled'
-  return false // skipped / cancelled → only back to planned
+  return to === 'in_progress' && !!opts.started // skipped / cancelled → back to where it was
 }
+
+/** The statuses a person may choose for a visit, its current one included. */
+export const nextStatuses = (v: Pick<VisitState, 'status' | 'checkin_at'>, isManager: boolean): VisitStatus[] =>
+  VISIT_STATUSES.filter(s => canMove(v.status, s, { reopen: isManager, started: !!v.checkin_at }))
+
+/** Visits still to be made: only these count for the route. */
+export const isOpenVisit = (s: VisitStatus) => s === 'planned' || s === 'in_progress'
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 

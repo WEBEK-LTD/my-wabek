@@ -2,7 +2,7 @@
 // POST /api/field/kiosks { name, branch_label?, modes, queue_line_id?, instance_id?, settings?, exit_pin? } → tablet + pairing code
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { DEVICE_COLUMNS, newPairCode, pinDigest, publicDevice, type DeviceRow } from '@/lib/field-team/kiosk'
-import { isExitPin, sanitizeKioskSettings, sanitizeModes } from '@/lib/field-team/core/kiosk'
+import { isExitPin, kioskSettingsProblem, sanitizeKioskSettings, sanitizeModes } from '@/lib/field-team/core/kiosk'
 import { listBranches } from '@/lib/field-team/adapters'
 import { badRequest, body, check, isUuid, planLimitError, requireField, sendError, str, underLimit } from '@/lib/field-team/server'
 
@@ -40,6 +40,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (lineId) { const { data } = await db.from('queue_lines').select('id').eq('id', lineId).eq('user_id', ownerId).maybeSingle(); if (!data) throw badRequest('invalid_line', 'Choose a queue line', 'queue_line_id') }
       const instanceId = isUuid(b.instance_id) ? b.instance_id : null
       if (instanceId) { const { data } = await db.from('whatsapp_instances').select('id').eq('id', instanceId).eq('user_id', ownerId).maybeSingle(); if (!data) throw badRequest('invalid_number', 'Choose a WhatsApp number', 'instance_id') }
+      const wrong = kioskSettingsProblem(b.settings)
+      if (wrong) throw badRequest(wrong.code, 'Check this setting', `settings.${wrong.field}`)
       const code = await newPairCode(db)
       const row = check(await db.from('kiosk_devices').insert({
         user_id: ownerId, name, branch_label: str(b.branch_label, 80), branch_id: isUuid(b.branch_id) ? b.branch_id : null, modes, queue_line_id: lineId,

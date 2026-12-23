@@ -1,7 +1,7 @@
 // GET  /api/field/challenges → challenges (live / upcoming / ended), my badges, pending rewards, people, plan usage
 // POST /api/field/challenges { name, metric, mode, starts_at, ends_at, target?, currency?, participants?, teams?, prizes?, notify? } (managers)
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { notifyStarted, parseChallengeInput, type ChallengeRow } from '@/lib/field-team/challenges'
+import { parseChallengeInput, type ChallengeRow } from '@/lib/field-team/challenges'
 import { phaseOf } from '@/lib/field-team/core/challenges'
 import { HttpError, accountPeople, body, check, planLimitError, requireField, sendError, underLimit } from '@/lib/field-team/server'
 
@@ -31,7 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const people = await accountPeople(db, ownerId)
       const input = parseChallengeInput(body(req), people, false)
       const row = check(await db.from('team_challenges').insert({ ...input, user_id: ownerId, status: 'active', created_by: ctx.actorId }).select('*').single()) as ChallengeRow
-      if (phaseOf(row) !== 'ended') await notifyStarted(db, row).catch(e => console.error('[challenges] notify failed:', (e as Error)?.message))
+      // The team is told by the job when the challenge starts (lib/field-team/challenges.ts).
       return res.status(201).json({ challenge: { ...row, phase: phaseOf(row) } })
     }
     return res.status(405).json({ error: 'Method not allowed' })

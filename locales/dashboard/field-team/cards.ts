@@ -19,6 +19,8 @@ export default defineMessages({
     delete_confirm: 'Delete the card of {name}? The link and QR stop working.',
     err_invalid_photo: 'Use a JPEG, PNG or WebP image up to 2 MB.', err_slug_taken: 'This address is taken. Choose another one.', err_card_exists: 'This team member already has a card.',
     err_invalid_email: 'Enter a valid email address.', err_invalid_website: 'Enter a valid website address.', err_invalid_social: 'Check the social profile links.', err_invalid_slug: 'Use 3–60 lowercase letters, numbers and dashes.',
+    err_invalid_color: 'Enter a colour like #12B5BE.',
+    err_invalid_photo_url: 'This photo link cannot be used. Upload the photo instead.',
   },
   ar: {
     page_title: 'بطاقات العمل', title: 'بطاقات العمل الرقمية',
@@ -37,6 +39,8 @@ export default defineMessages({
     delete_confirm: 'حذف بطاقة {name}؟ سيتوقف الرابط ورمز QR عن العمل.',
     err_invalid_photo: 'استخدم صورة JPEG أو PNG أو WebP حتى 2 ميغابايت.', err_slug_taken: 'هذا العنوان مستخدم. اختر عنوانًا آخر.', err_card_exists: 'عضو الفريق هذا لديه بطاقة بالفعل.',
     err_invalid_email: 'أدخل بريدًا إلكترونيًا صحيحًا.', err_invalid_website: 'أدخل عنوان موقع صحيحًا.', err_invalid_social: 'تحقّق من روابط حسابات التواصل.', err_invalid_slug: 'استخدم من 3 إلى 60 حرفًا إنجليزيًا صغيرًا أو رقمًا أو شرطة.',
+    err_invalid_color: 'أدخل لونًا مثل #12B5BE.',
+    err_invalid_photo_url: 'لا يمكن استخدام رابط هذه الصورة. ارفع الصورة بدلًا منه.',
   },
   fr: {
     page_title: 'Cartes de visite', title: 'Cartes de visite numériques',
@@ -55,6 +59,8 @@ export default defineMessages({
     delete_confirm: 'Supprimer la carte de {name} ? Le lien et le QR ne fonctionneront plus.',
     err_invalid_photo: 'Utilisez une image JPEG, PNG ou WebP de 2 Mo maximum.', err_slug_taken: 'Cette adresse est prise. Choisissez-en une autre.', err_card_exists: 'Ce membre a déjà une carte.',
     err_invalid_email: 'Saisissez un e-mail valide.', err_invalid_website: 'Saisissez une adresse de site valide.', err_invalid_social: 'Vérifiez les liens des réseaux sociaux.', err_invalid_slug: 'Utilisez 3 à 60 lettres minuscules, chiffres et tirets.',
+    err_invalid_color: 'Saisissez une couleur comme #12B5BE.',
+    err_invalid_photo_url: 'Ce lien de photo est inutilisable. Importez plutôt la photo.',
   },
   tr: {
     page_title: 'Kartvizitler', title: 'Dijital kartvizitler',
@@ -73,5 +79,7 @@ export default defineMessages({
     delete_confirm: '{name} kartı silinsin mi? Bağlantı ve QR çalışmayı durdurur.',
     err_invalid_photo: 'En fazla 2 MB JPEG, PNG veya WebP kullanın.', err_slug_taken: 'Bu adres alınmış. Başka bir tane seçin.', err_card_exists: 'Bu ekip üyesinin zaten kartı var.',
     err_invalid_email: 'Geçerli bir e-posta girin.', err_invalid_website: 'Geçerli bir web adresi girin.', err_invalid_social: 'Sosyal profil bağlantılarını kontrol edin.', err_invalid_slug: '3–60 küçük harf, rakam ve tire kullanın.',
+    err_invalid_color: '#12B5BE gibi bir renk girin.',
+    err_invalid_photo_url: 'Bu fotoğraf bağlantısı kullanılamıyor. Bunun yerine fotoğrafı yükleyin.',
   },
 })

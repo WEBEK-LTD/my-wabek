@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aggregate, badgesFor, leaderKey, phaseOf, prizeWinners, replyTimes, sanitizePrizes, sanitizeTeams, standings } from '@/lib/field-team/core/challenges'
+import { aggregate, badgesFor, leaderKey, phaseOf, prizeWinners, doubleTeamName, sanitizePrizes, sanitizeTeams, standings } from '@/lib/field-team/core/challenges'
+import { endDay, notificationText } from '@/lib/notification-text'
 
 const members = ['a', 'b', 'c', 'd']
 
@@ -53,24 +54,17 @@ test('prizes and badges', () => {
   assert.equal(leaderKey(empty), null)
 })
 
-test('reply times: first unanswered message to first human reply, bots ignored, capped', () => {
-  const t = (m: number) => new Date(Date.UTC(2026, 0, 1, 9, m)).toISOString()
-  const s = replyTimes([
-    { contact: 'c1', direction: 'inbound', at: t(0), sentBy: null },
-    { contact: 'c1', direction: 'inbound', at: t(2), sentBy: null },
-    { contact: 'c1', direction: 'outbound', at: t(3), sentBy: null }, // bot
-    { contact: 'c1', direction: 'outbound', at: t(10), sentBy: 'a' },
-    { contact: 'c1', direction: 'outbound', at: t(11), sentBy: 'a' }, // no wait open
-    { contact: 'c2', direction: 'outbound', at: t(0), sentBy: 'b' },
-    { contact: 'c2', direction: 'inbound', at: t(1), sentBy: null },
-    { contact: 'c2', direction: 'outbound', at: t(4), sentBy: 'b' },
-  ])
-  assert.deepEqual(s, [{ member: 'a', value: 10 }, { member: 'b', value: 3 }])
-  const capped = replyTimes([
-    { contact: 'x', direction: 'inbound', at: '2026-01-01T00:00:00Z', sentBy: null },
-    { contact: 'x', direction: 'outbound', at: '2026-01-05T00:00:00Z', sentBy: 'a' },
-  ], 60)
-  assert.equal(capped[0].value, 60)
+test('several data points in one sample count as many', () => {
+  const s = aggregate('response_time', [{ member: 'a', value: 30, n: 6 }, { member: 'a', value: 10, n: 4 }], ['a']).get('a')
+  assert.deepEqual(s, { score: 4, n: 10, sum: 40 })
+  const [team] = standings('response_time', [{ member: 'a', value: 30, n: 6 }], { members: ['a'], mode: 'team', teams: [{ name: 'T', members: ['a'] }] })
+  assert.deepEqual([team.score, team.samples], [5, 6])
+})
+
+test('the last day of a challenge is the day before when it ends at midnight', () => {
+  assert.equal(endDay('2027-02-01T00:00:00Z', 'en', 'UTC'), '31 January 2027')
+  assert.equal(endDay('2027-01-31T21:30:00Z', 'en', 'Africa/Cairo'), '31 January 2027')
+  assert.match(notificationText({ code: 'field_challenge_started', params: { name: 'X', ends_at: '2027-01-15T12:00:00Z' } }, 'fr').body, /15 janvier 2027/)
 })
 
 test('phases, teams and prizes sanitising', () => {
@@ -81,4 +75,6 @@ test('phases, teams and prizes sanitising', () => {
   const teams = sanitizeTeams([{ name: 'A', members: ['a', 'b', 'zz'] }, { name: 'a', members: ['c'] }, { name: 'B', members: ['b', 'c'] }], new Set(members))
   assert.deepEqual(teams, [{ name: 'A', members: ['a', 'b'] }, { name: 'B', members: ['c'] }])
   assert.deepEqual(sanitizePrizes([{ rank: 2, text: ' B ' }, { rank: 1, text: 'A' }, { rank: 1, text: 'dup' }, { rank: 0, text: 'x' }]), [{ rank: 1, text: 'A' }, { rank: 2, text: 'B' }])
+  assert.equal(doubleTeamName([{ name: 'North' }, { name: ' north ' }]), 'north')
+  assert.equal(doubleTeamName([{ name: 'North' }, { name: 'South' }, { name: '' }, { name: '' }]), null)
 })

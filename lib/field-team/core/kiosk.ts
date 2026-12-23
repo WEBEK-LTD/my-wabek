@@ -47,6 +47,19 @@ export function sanitizeKioskSettings(raw: unknown, base: KioskSettings = KIOSK_
   }
 }
 
+/** The first setting of a request that cannot be used as sent ({ field, code }), or null. Empty means "none" or the default. */
+export function kioskSettingsProblem(raw: unknown): { field: string; code: string } | null {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const given = (k: string) => r[k] !== undefined && r[k] !== null && String(r[k]).trim() !== ''
+  const whole = (k: string, min: number, max: number) => { const n = Number(r[k]); return Number.isInteger(n) && n >= min && n <= max }
+  if (given('brand_color') && !hex(r.brand_color)) return { field: 'brand_color', code: 'invalid_color' }
+  if (given('logo_url') && !httpsUrl(r.logo_url)) return { field: 'logo_url', code: 'invalid_logo' }
+  if (given('idle_seconds') && !whole('idle_seconds', 15, 600)) return { field: 'idle_seconds', code: 'invalid_idle' }
+  if (given('signup_points') && !whole('signup_points', 0, 100000)) return { field: 'signup_points', code: 'invalid_points' }
+  if (given('country_code') && !/^\d{1,4}$/.test(String(r.country_code).replace(/\D/g, ''))) return { field: 'country_code', code: 'invalid_country_code' }
+  return null
+}
+
 export function sanitizeModes(raw: unknown): KioskMode[] {
   if (!Array.isArray(raw)) return []
   return KIOSK_MODES.filter(m => raw.includes(m))

@@ -2,7 +2,7 @@
 // PATCH  /api/field/challenges/:id { …fields, status?: 'cancelled' } (managers; metric / mode fixed once started)
 // DELETE /api/field/challenges/:id (managers)
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { leaderboard, parseChallengeInput, type ChallengeRow } from '@/lib/field-team/challenges'
+import { leaderboard, parseChallengeInput, stopChallenge, type ChallengeRow } from '@/lib/field-team/challenges'
 import { phaseOf } from '@/lib/field-team/core/challenges'
 import { HttpError, accountPeople, body, check, isUuid, requireField, sendError } from '@/lib/field-team/server'
 
@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const b = body(req)
     if (c.status !== 'active') throw new HttpError(409, 'challenge_closed', 'This challenge has ended')
     if (b.status === 'cancelled') {
-      const row = check(await db.from('team_challenges').update({ status: 'cancelled', ended_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', id).select('*').single()) as ChallengeRow
+      const row = await stopChallenge(db, c, people)
       return res.status(200).json({ challenge: { ...row, phase: phaseOf(row) } })
     }
     const started = phaseOf(c) !== 'upcoming'

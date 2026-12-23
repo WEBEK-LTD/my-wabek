@@ -56,7 +56,7 @@ GET   /api/v1/field/warranty-serials
 
 `PATCH /api/v1/field/visits/{id}` مع أي من: `status`، و`outcome` (`order` أو `follow_up` أو `no_answer` أو `not_interested` أو `other`)، و`notes`، و`planned_date`، و`route_position`، و`rep_id`، و`checkin_at`، و`checkin_lat`، و`checkin_lng`، و`checkin_accuracy_m`، و`checkout_at`، و`checkout_lat`، و`checkout_lng`.
 
-أرسل `base_version` (قيمة `version` التي قرأتها) لرفض التحديث إذا غيّر أحدٌ الزيارة في الأثناء (`409 version_conflict`). تسجيل الحضور يجعل الحالة `in_progress`، وتسجيل الانصراف يجعلها `done`.
+أرسل `base_version` (قيمة `version` التي قرأتها) لرفض التحديث إذا غيّر أحدٌ الزيارة في الأثناء (`409 version_conflict`). تسجيل الحضور يجعل الحالة `in_progress`، وتسجيل الانصراف يجعلها `done`. يمكن إعادة فتح زيارة منتهية بإرسال `status` بقيمة `planned` أو `in_progress` بمفتاح المالك أو أحد المديرين.
 
 ## نقاط الخريطة
 
@@ -71,6 +71,8 @@ GET   /api/v1/field/warranty-serials
 ```json
 { "contact_id": "6c0e…", "address": "طريق الملك فهد، العليا، الرياض" }
 ```
+
+إذا كان للعميل موقع بالفعل فإنه يبقى حتى يُعثر على العنوان الجديد، والموقع المحدَّد يدويًا لا يستبدله عنوان. يجب أن تكون الإحداثيات نقطة صحيحة (`400 invalid_point`).
 
 ## التحديات
 

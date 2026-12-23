@@ -56,7 +56,7 @@ A customer who already has an open visit with the same rep that day is skipped. 
 
 `PATCH /api/v1/field/visits/{id}` with any of `status`, `outcome` (`order`, `follow_up`, `no_answer`, `not_interested`, `other`), `notes`, `planned_date`, `route_position`, `rep_id`, `checkin_at`, `checkin_lat`, `checkin_lng`, `checkin_accuracy_m`, `checkout_at`, `checkout_lat`, `checkout_lng`.
 
-Send `base_version` (the `version` you read) to refuse the update when someone changed the visit in between (`409 version_conflict`). A check-in sets the status to `in_progress`, a check-out to `done`.
+Send `base_version` (the `version` you read) to refuse the update when someone changed the visit in between (`409 version_conflict`). A check-in sets the status to `in_progress`, a check-out to `done`. A finished visit is opened again with `status` `planned` or `in_progress` by a key of the owner or an admin.
 
 ## Map points
 
@@ -71,6 +71,8 @@ or with an address, which is looked up in the background (`202`, `"status": "pen
 ```json
 { "contact_id": "6c0e…", "address": "King Fahd Rd, Olaya, Riyadh" }
 ```
+
+When the customer already has a pin, it stays until the new address has been found; a pin set by hand is not replaced by an address. Coordinates must be a real point (`400 invalid_point`).
 
 ## Challenges
 

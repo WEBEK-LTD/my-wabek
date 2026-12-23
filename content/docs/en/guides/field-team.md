@@ -29,13 +29,13 @@ Customers appear on the map when:
 - a contact **address field** is filled (choose the field key in **Map settings**; default `address`),
 - a rep **checks in** at a customer without a pin, or you **place them** by hand.
 
-Addresses are looked up in the background with **OpenStreetMap Nominatim** (free, no key, about one look-up per second), or with your own **LocationIQ** or **OpenCage** key (Map settings). A pin set by hand is never replaced by an automatic one.
+Addresses are looked up in the background with **OpenStreetMap Nominatim** (free, no key, about one look-up per second), or with your own **LocationIQ** or **OpenCage** key (Map settings). A pin set by hand is never replaced by an automatic one. When a customer's address changes, the old pin stays until the new address has been found. A key belongs to one service: changing the service clears the saved key.
 
 **Filters:** lifecycle stage, tag, owner and last visit (never visited, not in 30 / 60 / 90 days). Select customers on the map, choose a day and a rep, and press **Plan visits**.
 
-**Visits & route:** pick the day, then **Optimize route** — the order is computed in your browser (nearest neighbour, improved with 2-opt) from your start point (Map settings), your current location or the first visit. **Save order** keeps it for the rep; **Open in Google Maps** opens turn-by-turn directions (long routes are split into legs of up to 10 stops).
+**Visits & route:** pick the day, then **Optimize route** (the visits still to be made; finished, skipped and cancelled ones are listed below) — the order is computed in your browser (nearest neighbour, improved with 2-opt) from your start point (Map settings), your current location or the first visit. **Save order** keeps it for the rep; **Open in Google Maps** opens turn-by-turn directions (long routes are split into legs of up to 10 stops).
 
-Each visit shows the check-in / check-out times, the distance from the customer's pin (a warning appears above the radius you set), the outcome, notes and photos.
+Each visit shows the check-in / check-out times, the distance from the customer's pin (a warning appears above the radius you set), the outcome, notes and photos. Owners and admins can open a finished visit again: choose **Planned** or **In progress**, and the earlier times are kept in the notes.
 
 ### Mobile app (offline)
 
@@ -96,7 +96,7 @@ Owners and admins create a challenge with:
 - **Who competes:** chosen members (or everyone), or teams.
 - **Period**, an optional **target** (progress bar and a badge) and **prizes** for ranks 1–3.
 
-The leaderboard is live and computed from your real data. Members are notified when a challenge starts, when the lead changes and when it ends. At the end the results are frozen, badges are given (champion, podium, target hit, winning team) and prizes wait in **Rewards** for a manager to approve or reject.
+The leaderboard is live and computed from your real data. Members are notified when a challenge starts, when the lead changes and when it ends. Stopping a challenge by hand keeps the table as it is at that moment, without prizes or badges. At the end the results are frozen, badges are given (champion, podium, target hit, winning team) and prizes wait in **Rewards** for a manager to approve or reject.
 
 ## API
 

@@ -130,7 +130,7 @@ function CardModal({ open, onClose, card, data, onSaved }: { open: boolean; onCl
             <Input dir="ltr" className="font-mono" value={f.slug} placeholder="sara-sales" maxLength={60} startAdornment={<span className="text-xs text-muted">/card/</span>}
               onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} />
           </Field>
-          <Field label={t('f_color')}>
+          <Field label={t('f_color')} error={err.theme_color}>
             <div className="flex items-center gap-2">
               <input type="color" aria-label={t('f_color')} value={f.theme_color} onChange={e => set('theme_color', e.target.value)} className="h-11 w-14 cursor-pointer rounded-lg border border-line bg-surface" />
               <Input dir="ltr" className="font-mono" value={f.theme_color} maxLength={7} onChange={e => set('theme_color', e.target.value)} />

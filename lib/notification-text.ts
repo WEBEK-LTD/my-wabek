@@ -43,6 +43,12 @@ function legacy(n: NotificationLike): { code: Code; params: Record<string, strin
   return null
 }
 
+/** The day something ends, in the reader's language ("31 January 2027"); an end at midnight is the end of the day before. */
+export function endDay(iso: string, lang: string, timeZone?: string): string {
+  const d = new Date(Date.parse(iso) - 1)
+  return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : lang, { dateStyle: 'long', timeZone }).format(d)
+}
+
 export function notificationText(n: NotificationLike, lang: string): { title: string; body: string } {
   let code = (CODES as readonly string[]).includes(String(n.code || '')) ? (n.code as Code) : null
   let params: Record<string, unknown> = (n.params && typeof n.params === 'object') ? n.params : {}
@@ -53,6 +59,7 @@ export function notificationText(n: NotificationLike, lang: string): { title: st
   if (!code) return { title: String(n.title || ''), body: String(n.body || '') }
   const vars: Record<string, string> = {}
   for (const [k, v] of Object.entries(params)) vars[k] = v === null || v === undefined ? '' : String(v)
+  if (vars.ends_at) vars.ends = endDay(vars.ends_at, lang)
   return {
     title: translate(dict, lang, `${code}_title` as keyof typeof dict.en, vars),
     body: translate(dict, lang, `${code}_body` as keyof typeof dict.en, vars),

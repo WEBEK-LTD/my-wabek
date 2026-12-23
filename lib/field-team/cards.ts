@@ -51,14 +51,17 @@ export function parseCardInput(b: Record<string, unknown>, partial: boolean): Re
   if (has('company')) out.company = str(b.company, 120)
   if (has('branch_label')) out.branch_label = str(b.branch_label, 120)
   if (has('branch_id')) out.branch_id = isUuid(b.branch_id) ? b.branch_id : null
-  if (has('photo_url')) out.photo_url = httpsPhoto(b.photo_url)
+  if (has('photo_url')) { out.photo_url = httpsPhoto(b.photo_url); if (b.photo_url && !out.photo_url) throw badRequest('invalid_photo_url', 'The photo needs a link that starts with https://', 'photo_url') }
   if (has('phone')) { out.phone = b.phone ? digits(b.phone) : null; if (b.phone && !out.phone) throw badRequest('invalid_phone', 'Enter the phone number with the country code', 'phone') }
   if (has('whatsapp')) { out.whatsapp = b.whatsapp ? digits(b.whatsapp) : null; if (b.whatsapp && !out.whatsapp) throw badRequest('invalid_phone', 'Enter the WhatsApp number with the country code', 'whatsapp') }
   if (has('email')) { out.email = b.email ? email(b.email) : null; if (b.email && !out.email) throw badRequest('invalid_email', 'Enter a valid email address', 'email') }
   if (has('website')) { out.website = b.website ? safeWebsite(b.website) : null; if (b.website && !out.website) throw badRequest('invalid_website', 'Enter a valid website address', 'website') }
   if (has('address')) out.address = str(b.address, 300)
   if (has('bio')) out.bio = str(b.bio, 600)
-  if (has('theme_color')) out.theme_color = typeof b.theme_color === 'string' && /^#[0-9a-f]{6}$/i.test(b.theme_color) ? b.theme_color : '#12B5BE'
+  if (has('theme_color')) {
+    out.theme_color = b.theme_color || '#12B5BE'
+    if (!/^#[0-9a-f]{6}$/i.test(String(out.theme_color))) throw badRequest('invalid_color', 'Enter a colour like #12B5BE', 'theme_color')
+  }
   if (has('is_active')) out.is_active = b.is_active !== false
   if (has('socials')) {
     const raw = (b.socials && typeof b.socials === 'object' ? b.socials : {}) as Record<string, unknown>
