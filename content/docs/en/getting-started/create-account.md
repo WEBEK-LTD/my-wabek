@@ -18,7 +18,7 @@ slug: getting-started/create-account
 
 Your account can't be used until the email is verified. If you close the page, sign in with your email and password later and we'll send a new code.
 
-> **Note:** If the email you entered already has an account, no code is sent. Instead, that address receives a link to reset its password. Sign in, or use the link if you forgot your password.
+> **Note:** If the email you entered already has an account, no code is sent. Instead, that address receives a link to reset its password. Sign in, or use the link if you forgot your password. If you signed up earlier and never entered the code, just sign up again: the password you type the second time counts once you enter the new code.
 
 New accounts start on the Free plan. See [Plans and limits](/docs/getting-started/plans-limits).
 
@@ -32,7 +32,7 @@ Accounts created this way have no password. To also sign in with email and passw
 
 ## Sign up through a reseller link
 
-If a reseller sent you an invite link (it contains `?code=`), the invite code is filled in automatically and the plan or trial attached to the invite is shown. Complete sign-up as usual. See [Reseller program](/docs/guides/reseller).
+If a reseller sent you an invite link (it contains `?code=`), the invite code is filled in automatically and the plan or trial attached to the invite is shown. Complete sign-up as usual. A code you type yourself is checked when you sign up: if it is invalid, expired or used up, correct it or clear the field. See [Reseller program](/docs/guides/reseller).
 
 ## Subscribe in the iOS or Android app
 
@@ -49,17 +49,17 @@ On the website, online card payments are paused: to upgrade, contact our team fr
 
 ## Turn on two-factor authentication (2FA)
 
-1. In **Settings → Profile**, add your WhatsApp number and save (without one, codes are sent by email).
-2. Open the **Security & OTP** tab.
+1. Codes are sent to your email. To get them on WhatsApp instead, add your WhatsApp number in **Settings → Profile** and enter the code we send to it. If you typed a number at sign-up, click **Confirm number** in the **Security** tab.
+2. Open the **Security** tab.
 3. Choose a mode:
 
 | Mode | Behavior |
 |---|---|
-| Disabled | No code is required at sign-in. |
+| Off | No code is required at sign-in. |
 | Always | A code is required at every sign-in. |
-| New Device Only | A code is required only when signing in from a device you haven't trusted. |
+| New devices only | A code is required only when signing in from a device you haven't trusted. |
 
-4. Click **Save Security Settings**.
+4. Click **Save security settings**.
 
 The code is required for every way of signing in: email and password, Google, Facebook, GitHub, and links from the Wix app. When you enter a code you can tick **Trust this device for 30 days**. Trusted devices are listed in the **Trusted Devices** tab, and you can remove any of them at any time.
 

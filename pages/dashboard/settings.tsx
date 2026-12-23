@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/router'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { useQuery, useMutation } from 'react-query'
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui'
 import { ErrorState, InfoRow, Notice, SectionTitle, apiError, rich } from '@/components/settings/Shared'
 import { useT } from '@/lib/i18n-local'
+import { deviceTimeZone, timeZones } from '@/lib/timezones'
 
 import messages from '@/locales/dashboard/settings'
 
@@ -127,6 +128,23 @@ export default function SettingsPage() {
     }
   )
 
+  // The number typed at sign-up is proven with a code before sign-in codes go there.
+  const [proving, setProving] = useState(false)
+  const [proof, setProof] = useState('')
+  const proveMut = useMutation(
+    (body) => axios.put('/api/settings/profile', body),
+    {
+      onSuccess: async (res) => {
+        setProof('')
+        if (res?.status === 202) { setProving(true); toast.success(t('phoneCodeSent')); return }
+        setProving(false)
+        await fetchMe()
+        toast.success(t('numberConfirmed'))
+      },
+      onError: (e) => toast.error(apiError(e, t('saveError')))
+    }
+  )
+
   const passwordMut = useMutation(
     (body) => axios.put('/api/settings/password', body),
     { onSuccess: () => { toast.success(t('passwordChanged')); setPasswords({ current: '', newPass: '', confirm: '' }) },
@@ -199,6 +217,12 @@ export default function SettingsPage() {
     if (passwords.newPass.length < 8) { toast.error(t('passwordTooShort')); return }
     passwordMut.mutate({ currentPassword: passwords.current, newPassword: passwords.newPass })
   }
+
+  // The usual zones first (with their names), then every other one, and the stored one in any case.
+  const [deviceTz, setDeviceTz] = useState('')
+  useEffect(() => { setDeviceTz(deviceTimeZone()) }, [])
+  const zoneName = (z: string) => { const o = TZ_OPTIONS.find(x => x.value === z); return o ? t(o.label) : z.replace(/_/g, ' ') }
+  const zones = useMemo(() => Array.from(new Set([...TZ_OPTIONS.map(o => o.value), ...(user?.timezone ? [user.timezone] : []), ...timeZones()])), [user?.timezone])
 
   const phoneChanged = (profile.phone || '') !== (user?.phone || '')
   const activeDevices = (devicesData?.devices || []).filter(d => new Date(d.expires_at) > new Date())
@@ -279,21 +303,32 @@ export default function SettingsPage() {
           <div className="grid gap-5 xl:grid-cols-2">
             <Card>
               <SectionTitle icon={ShieldCheckIcon} title={t('twoFactor')} subtitle={t('twoFactorSub')} />
-              {!user?.phone && (
-                <Notice tone="warning" className="mb-4" action={<Button size="xs" variant="secondary" onClick={() => changeTab('profile')}>{t('addNumber')}</Button>}>
-                  {t('addNumberNotice')}
+              {!user?.phone ? (
+                <Notice tone="info" className="mb-4" action={<Button size="xs" variant="secondary" onClick={() => changeTab('profile')}>{t('addNumber')}</Button>}>
+                  {t('codesByEmail', { email: user?.email || '' })}
                 </Notice>
-              )}
+              ) : user.phone_verified === false ? (
+                <Notice tone="info" className="mb-4" action={proving ? undefined : <Button size="xs" variant="secondary" loading={proveMut.isLoading} onClick={() => proveMut.mutate({ phone: user.phone, verify_phone: true })}>{t('confirmNumber')}</Button>}>
+                  {rich(t('codesUntilConfirmed'), { phone: <bdi dir="ltr">{user.phone}</bdi> })}
+                  {proving && (
+                    <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); proveMut.mutate({ phone: user.phone, verify_phone: true, phone_otp: proof }) }}>
+                      <Field label={t('verificationCode')} className="w-40">
+                        <Input value={proof} onChange={e => setProof(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                          inputMode="numeric" autoComplete="one-time-code" placeholder="123456" dir="ltr" className="tracking-[0.3em] tabular" autoFocus />
+                      </Field>
+                      <Button type="submit" loading={proveMut.isLoading} disabled={!proof}>{t('confirmNumber')}</Button>
+                    </form>
+                  )}
+                </Notice>
+              ) : null}
               <div role="radiogroup" aria-label={t('twoFactorMode')} className="space-y-2">
                 {OTP_MODES.map(mode => {
                   const selected = otp.otp_mode === mode.value
-                  const disabled = !user?.phone && mode.value !== 'disabled'
                   return (
-                    <button key={mode.value} type="button" role="radio" aria-checked={selected} disabled={disabled}
+                    <button key={mode.value} type="button" role="radio" aria-checked={selected}
                       onClick={() => setOtp({ otp_mode: mode.value })}
                       className={cn('flex w-full items-center gap-3 rounded-card border p-3.5 text-start transition',
-                        selected ? 'border-brand-teal bg-chip/50 shadow-ring' : 'border-line hover:border-line-strong hover:bg-surface-2',
-                        disabled && 'cursor-not-allowed opacity-50')}>
+                        selected ? 'border-brand-teal bg-chip/50 shadow-ring' : 'border-line hover:border-line-strong hover:bg-surface-2')}>
                       <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', selected ? 'bg-brand-gradient text-[#04282C]' : 'bg-surface-3 text-muted')}>
                         <mode.icon className="h-5 w-5" aria-hidden="true" />
                       </span>
@@ -463,8 +498,13 @@ export default function SettingsPage() {
                 <Field label={t('uiLanguage')}>
                   <Select value={profile.language || 'en'} onChange={e => setProfile(p => ({ ...p, language: e.target.value }))} options={LANG_OPTIONS.map(code => ({ value: code, label: t(`lang_${code}`) }))} />
                 </Field>
+                {deviceTz && (user?.timezone || 'UTC') === 'UTC' && deviceTz !== 'UTC' && profile.timezone === 'UTC' && (
+                  <Notice tone="info" action={<Button size="xs" variant="secondary" loading={profileMut.isLoading} onClick={() => profileMut.mutate({ timezone: deviceTz })}>{t('useZone', { zone: zoneName(deviceTz) })}</Button>}>
+                    {t('zoneNotice')}
+                  </Notice>
+                )}
                 <Field label={t('timezone')} hint={t('timezoneHint')}>
-                  <Select value={profile.timezone || 'UTC'} onChange={e => setProfile(p => ({ ...p, timezone: e.target.value }))} options={TZ_OPTIONS.map(o => ({ value: o.value, label: t(o.label) }))} />
+                  <Select value={profile.timezone || 'UTC'} onChange={e => setProfile(p => ({ ...p, timezone: e.target.value }))} options={zones.map(z => ({ value: z, label: zoneName(z) }))} />
                 </Field>
                 <Button type="submit" loading={profileMut.isLoading}>{t('savePrefs')}</Button>
               </form>

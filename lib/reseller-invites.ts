@@ -52,10 +52,18 @@ export async function findInvite(db: SupabaseClient, code: unknown): Promise<{ i
   return rp?.is_approved ? { invite } : { invite: null, problem: 'not_found' }
 }
 
-/** After the new account exists (its referred_by is the reseller): counts the use, links the client, opens the trial. */
-export async function applyInvite(db: SupabaseClient, invite: ResellerInvite, userId: string): Promise<void> {
-  const { error: useErr } = await db.from('reseller_invites').update({ use_count: (invite.use_count || 0) + 1 }).eq('id', invite.id)
+/**
+ * After the new account exists (its referred_by is the reseller): counts the use, links
+ * the client, opens the trial. False when somebody else took the last use a moment ago:
+ * the account is then an ordinary one.
+ */
+export async function applyInvite(db: SupabaseClient, invite: ResellerInvite, userId: string): Promise<boolean> {
+  const { data: used, error: useErr } = await db.rpc('use_reseller_invite', { p_id: invite.id })
   if (useErr) console.error('[invite] use count failed:', useErr.message)
+  else if (used !== true) {
+    await db.from('users').update({ referred_by: null }).eq('id', userId)
+    return false
+  }
   const { error: refErr } = await db.from('reseller_referrals').insert({
     id: uuidv4(), reseller_id: invite.reseller_id, referred_user_id: userId, invite_code: invite.code, total_earned: 0,
   })
@@ -68,4 +76,5 @@ export async function applyInvite(db: SupabaseClient, invite: ResellerInvite, us
     }).eq('id', userId)
     if (error) console.error('[invite] trial failed:', error.message)
   }
+  return true
 }

@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: 'Invalid timezone', code: 'invalid_input' })
     }
 
-    const { data: current } = await db.from('users').select('phone').eq('id', selfId).maybeSingle()
+    const { data: current } = await db.from('users').select('phone, phone_verified').eq('id', selfId).maybeSingle()
     if (!current) return res.status(404).json({ error: 'User not found' })
 
     // ── Phone change: must be proven with an OTP sent to the NEW number ──────
@@ -57,7 +57,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const newPhone = normalizePhone(body.phone.trim())
       const oldPhone = current.phone ? normalizePhone(current.phone) : ''
 
-      if (newPhone !== oldPhone) {
+      // verify_phone: prove the number that is already there (typed at sign-up).
+      const prove = body.verify_phone === true && !!newPhone && current.phone_verified !== current.phone
+      if (newPhone !== oldPhone || prove) {
         if (newPhone && !/^\+?\d{6,15}$/.test(newPhone)) return res.status(400).json({ error: 'Invalid phone number', code: 'invalid_phone' })
 
         // New number → code goes to the new number. Removing the number →
@@ -70,6 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           const check = await verifyPendingOtp({ userId: selfId, purpose: 'phone_change', otp: body.phone_otp, phone: target })
           if (!check.ok) return res.status(400).json({ error: check.error, code: 'invalid_code', requiresPhoneVerification: true })
           updates.phone = newPhone || null
+          updates.phone_verified = newPhone || null
           phoneStatus = newPhone ? 'updated' : 'removed'
         } else {
           if (!(await getSetting('otp_instance_id', ''))) {

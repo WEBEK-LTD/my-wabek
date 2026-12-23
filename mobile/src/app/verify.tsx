@@ -13,7 +13,7 @@ import { C } from '@/lib/theme'
 /** Seconds before another code can be asked for (same as the website). */
 const RESEND_SECONDS = 30
 
-type ResendResult = { codeSent?: boolean }
+type ResendResult = { codeSent?: boolean; method?: string; email?: string }
 
 export default function Verify() {
   const { t } = useI18n()
@@ -36,9 +36,12 @@ export default function Verify() {
     return () => clearTimeout(id)
   }, [resendLeft])
 
-  const byEmail = purpose === 'registration' || p.method === 'email'
+  // Asked for by email after a code that went to WhatsApp.
+  const [mailTo, setMailTo] = useState<string | null>(null)
+  const byEmail = purpose === 'registration' || p.method === 'email' || mailTo !== null
   const sentTo =
-    p.method === 'email' && p.email ? t('verify_sent_email', { email: p.email })
+    mailTo ? t('verify_sent_email', { email: mailTo })
+      : p.method === 'email' && p.email ? t('verify_sent_email', { email: p.email })
       : purpose === 'registration' ? t('verify_sent_email_generic')
         : p.phone ? t('verify_sent_whatsapp', { phone: p.phone })
           : t('verify_sent_generic')
@@ -82,9 +85,9 @@ export default function Verify() {
   }
 
   // Two-step sign-in: signing in again sends a new code.
-  const requestLoginCode = async (): Promise<ResendResult> => {
+  const requestLoginCode = async (email = mailTo !== null): Promise<ResendResult> => {
     try {
-      return await api<ResendResult>('/api/auth/login', { method: 'POST', auth: false, body: { ...pendingLogin, deviceFingerprint: await deviceFingerprint() } })
+      return await api<ResendResult>('/api/auth/login', { method: 'POST', auth: false, body: { ...pendingLogin, deviceFingerprint: await deviceFingerprint(), ...(email ? { code_by: 'email' } : {}) } })
     } catch (e) {
       // An unverified account answers 403 requiresVerification after emailing a new code.
       if (e instanceof ApiError && e.status === 403 && e.data.requiresVerification) return { codeSent: e.data.codeSent !== false }
@@ -94,7 +97,7 @@ export default function Verify() {
 
   const canResend = purpose === 'registration' || !!pendingLogin.email
 
-  const resend = async () => {
+  const resend = async (email?: boolean) => {
     if (!canResend) {
       router.back()
       return
@@ -102,12 +105,13 @@ export default function Verify() {
     setResending(true)
     setError(null)
     try {
-      const r = purpose === 'registration' ? await requestRegistrationCode() : await requestLoginCode()
+      const r = purpose === 'registration' ? await requestRegistrationCode() : await requestLoginCode(email)
       const sent = r.codeSent !== false
+      if (r.method === 'email' && purpose === 'login') setMailTo(r.email || '')
       setNotSent(!sent)
       setResendLeft(sent ? RESEND_SECONDS : 0)
       setCode('')
-      toast(sent ? t(byEmail ? 'code_sent_email' : 'code_sent') : t('verify_not_sent'), sent ? undefined : 'error')
+      toast(sent ? t(byEmail || r.method === 'email' ? 'code_sent_email' : 'code_sent') : t('verify_not_sent'), sent ? undefined : 'error')
     } catch (e) {
       if (e instanceof ApiError && e.status === 429) {
         setNotSent(true)
@@ -150,10 +154,15 @@ export default function Verify() {
           {resendLeft > 0 ? (
             <T size={13.5} color={C.muted} style={{ padding: 6, fontVariant: ['tabular-nums'] }} accessibilityLiveRegion="polite">{t('resend_in', { s: resendLeft })}</T>
           ) : (
-            <Pressable accessibilityRole="button" onPress={resend} disabled={resending} style={{ padding: 6 }}>
+            <Pressable accessibilityRole="button" onPress={() => void resend()} disabled={resending} style={{ padding: 6 }}>
               <T w="semibold" size={13.5} color={C.chipInk}>{resending ? t('loading') : t('new_code')}</T>
             </Pressable>
           )}
+          {purpose === 'login' && !byEmail ? (
+            <Pressable accessibilityRole="button" onPress={() => void resend(true)} disabled={resending} style={{ padding: 6 }}>
+              <T w="semibold" size={13.5} color={C.chipInk}>{t('code_by_email')}</T>
+            </Pressable>
+          ) : null}
         </View>
       ) : (
         <Pressable accessibilityRole="button" onPress={() => router.back()} style={{ alignSelf: 'center', padding: 6 }}>

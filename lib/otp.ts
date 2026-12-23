@@ -300,16 +300,33 @@ export async function simulatePendingOtpSend(userId: string, purpose: PendingOtp
   return ok
 }
 
+/** What a person typed who signs up again for an address that was never confirmed (otp_pending.signup). */
+export interface SignupAttempt { id: string; signup: { password_hash: string; name: string; phone: string | null } }
+
+/** The newest code of a sign-up attempt with its own id; null when there is none. */
+export async function findSignupAttempt(id: string): Promise<{ userId: string; attempt: SignupAttempt } | null> {
+  const { data } = await supabaseAdmin().from('otp_pending').select('user_id, signup').eq('attempt_id', id)
+    .order('created_at', { ascending: false }).limit(1)
+  const r = data?.[0] as { user_id: string; signup: SignupAttempt['signup'] | null } | undefined
+  return r?.signup ? { userId: r.user_id, attempt: { id, signup: r.signup } } : null
+}
+
 /** Create a fresh code, invalidating any earlier unused code for the same purpose. */
 export async function createPendingOtp(params: {
   userId: string
   phone: string | null | undefined
   purpose: PendingOtpPurpose
   expiryMinutes: number
+  attempt?: SignupAttempt
 }): Promise<string> {
   const db = supabaseAdmin()
-  await db.from('otp_pending').update({ is_used: true })
+  const { attempt } = params
+  let earlier = db.from('otp_pending').update({ is_used: true })
     .eq('user_id', params.userId).eq('purpose', params.purpose).eq('is_used', false)
+  // Codes of somebody else's attempt for the same address stay as they are.
+  if (attempt) earlier = earlier.eq('attempt_id', attempt.id)
+  else if (params.purpose === 'registration') earlier = earlier.is('attempt_id', null)
+  await earlier
 
   const code = randomDigits(6)
   const { error } = await db.from('otp_pending').insert({
@@ -317,13 +334,14 @@ export async function createPendingOtp(params: {
     phone: params.phone || '',
     otp_hash: hashOtpCode(code),
     purpose: params.purpose,
+    ...(attempt ? { attempt_id: attempt.id, signup: attempt.signup } : {}),
     expires_at: new Date(Date.now() + params.expiryMinutes * 60 * 1000).toISOString(),
   })
   if (error) {
     console.error('[otp] pending insert failed:', error.message)
     throw new Error('Failed to create verification code')
   }
-  await clearRateLimit(ghostKey(params.purpose, params.userId))
+  await clearRateLimit(ghostKey(params.purpose, attempt?.id || params.userId))
   return code
 }
 
@@ -346,6 +364,8 @@ export async function verifyPendingOtp(params: {
   purpose: PendingOtpPurpose
   otp: unknown
   phone?: string
+  /** `userId` is the id of a sign-up attempt. */
+  attempt?: boolean
 }): Promise<{ ok: true } | { ok: false; error: string; reason: PendingOtpFailure }> {
   const fail = (reason: PendingOtpFailure) => ({ ok: false as const, error: PENDING_MESSAGES[reason], reason })
   const db = supabaseAdmin()
@@ -353,10 +373,11 @@ export async function verifyPendingOtp(params: {
   // guesses keeps answering "too many attempts" until a new one is sent.
   let q = db.from('otp_pending')
     .select('*')
-    .eq('user_id', params.userId)
+    .eq(params.attempt ? 'attempt_id' : 'user_id', params.userId)
     .eq('purpose', params.purpose)
     .gt('expires_at', new Date().toISOString())
   if (params.phone !== undefined) q = q.eq('phone', params.phone)
+  if (params.purpose === 'registration' && !params.attempt) q = q.is('attempt_id', null)
   const { data: pending } = await q.order('created_at', { ascending: false }).limit(1)
 
   const rec = pending?.[0]

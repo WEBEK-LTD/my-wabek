@@ -105,15 +105,18 @@ export default function LoginPage() {
       window.location.href = `/api/auth/oauth/${via}${redirectTo !== '/dashboard' ? `?redirect=${encodeURIComponent(redirectTo)}` : ''}`
       return
     }
-    if (via === 'magic') { resendAfterMagicLink(); return }
+    if (via === 'magic') { resendWithPermit(); return }
     submitLogin(true)
   }
 
-  const resendAfterMagicLink = async () => {
+  // The WhatsApp number may be lost or wrong: the same code step, by email.
+  const codeByEmail = () => { if (via === 'password') submitLogin(true, true); else resendWithPermit('email') }
+
+  const resendWithPermit = async (by?: 'email') => {
     setLoading(true)
     setOtpError(null)
     try {
-      const { data } = await axios.post('/api/auth/resend-otp', { userId: pendingUserId, purpose: 'login' })
+      const { data } = await axios.post('/api/auth/resend-otp', { userId: pendingUserId, purpose: 'login', ...(by ? { by } : {}) })
       if (data?.method === 'email' || data?.method === 'whatsapp') setMethod(data.method)
       setPendingPhone(data?.phone || '')
       setPendingEmail(data?.email || '')
@@ -126,7 +129,7 @@ export default function LoginPage() {
     } finally { setLoading(false) }
   }
 
-  const submitLogin = async (resend = false) => {
+  const submitLogin = async (resend = false, byEmail = false) => {
     if (!resend) {
       const errs: typeof fieldErrors = {}
       const e1 = validateEmail(form.email)
@@ -141,6 +144,7 @@ export default function LoginPage() {
       const { data } = await axios.post('/api/auth/login', {
         ...form,
         email: form.email.trim(),
+        ...(byEmail ? { code_by: 'email' } : {}),
       })
       if (data.requiresOtp) {
         startOtp({ userId: data.userId, purpose: 'login', method: data.method, phone: data.phone, email: data.email })
@@ -303,6 +307,9 @@ export default function LoginPage() {
                 </button>
               )}
             </p>
+            {purpose === 'login' && method === 'whatsapp' && (
+              <button type="button" onClick={codeByEmail} disabled={loading} className="font-semibold text-link hover:text-link-hover disabled:opacity-60">{t('code_by_email')}</button>
+            )}
             <button type="button" onClick={backToForm} className="inline-flex items-center gap-1.5 text-muted hover:text-ink">
               <ArrowLeftIcon className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
               {t('back_to_login')}

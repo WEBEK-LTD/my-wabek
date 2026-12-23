@@ -48,11 +48,8 @@ export async function loadOverview(ownerId: string): Promise<OnboardingOverview>
   return { migrated, state, checklist, progress: { done, total: checklist.length }, sample, installed_packs: installed, numbers }
 }
 
+/** Writes only what changed; `steps` is the whole set (a skipped step taken back is missing from it). */
 export async function saveState(db: DB, ownerId: string, patch: Partial<OnboardingRow>): Promise<void> {
-  const cur = await db.from('onboarding_state').select('*').eq('user_id', ownerId).maybeSingle()
-  if (cur.error) throw cur.error
-  const base = sanitizeState(cur.data)
-  const next = { ...base, ...patch, steps: { ...base.steps, ...(patch.steps || {}) } }
-  const r = await db.from('onboarding_state').upsert({ user_id: ownerId, ...next, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+  const r = await db.from('onboarding_state').upsert({ user_id: ownerId, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
   if (r.error) throw r.error
 }

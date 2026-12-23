@@ -7,6 +7,7 @@ import { cn } from '@/components/ui/utils'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
 import type { AuthErrorView } from './session'
+import { deviceTimeZone } from '@/lib/timezones'
 
 /* ── OAuth ─────────────────────────────────────────────────── */
 
@@ -36,9 +37,13 @@ export function OAuthButtons({ providers, redirect, invite }: { providers: (keyo
   const { t } = useT(messages)
   const [pending, setPending] = useState<string | null>(null)
   const compact = providers.length > 1
+  // The browser's time zone, for an account made by this sign-in (known only in the browser).
+  const [tz, setTz] = useState('')
+  useEffect(() => { setTz(deviceTimeZone()) }, [])
   const query = new URLSearchParams({
     ...(redirect && redirect !== '/dashboard' ? { redirect } : {}),
     ...(invite ? { invite } : {}),
+    ...(tz ? { tz } : {}),
   }).toString()
   return (
     <div className={cn('grid gap-2.5', providers.length === 2 && 'sm:grid-cols-2', providers.length === 3 && 'sm:grid-cols-3')}>
@@ -175,8 +180,13 @@ export function OtpCodeInput({ value, onChange, invalid, autoFocus, disabled, on
   const { t } = useT(messages)
   const refs = useRef<(HTMLInputElement | null)[]>([])
   const digits = Array.from({ length: 6 }, (_, i) => value[i] || '')
+  // What is typed right now: the next box is focused before the page has drawn
+  // the digit, and `value` would still be the old one (a digit got lost).
+  const now = useRef(value)
+  now.current = value
 
-  useEffect(() => { if (autoFocus) refs.current[0]?.focus() }, [autoFocus])
+  // At first, and again when a refused code was cleared.
+  useEffect(() => { if (autoFocus && !disabled && !now.current) refs.current[0]?.focus() }, [autoFocus, disabled])
 
   const focusAt = (i: number) => {
     const el = refs.current[Math.max(0, Math.min(5, i))]
@@ -184,6 +194,7 @@ export function OtpCodeInput({ value, onChange, invalid, autoFocus, disabled, on
   }
   const commit = (next: string) => {
     const v = next.replace(/\D/g, '').slice(0, 6)
+    now.current = v
     onChange(v)
     if (v.length === 6) onComplete?.(v)
     return v
@@ -205,7 +216,7 @@ export function OtpCodeInput({ value, onChange, invalid, autoFocus, disabled, on
           aria-describedby={describedBy}
           onFocus={e => {
             // Keep the code contiguous: jump to the first empty box.
-            if (i > value.length) focusAt(value.length)
+            if (i > now.current.length) focusAt(now.current.length)
             else e.currentTarget.select()
           }}
           onChange={e => {
@@ -213,27 +224,27 @@ export function OtpCodeInput({ value, onChange, invalid, autoFocus, disabled, on
             if (!v) return
             if (v.length === 2 && d) v = v.replace(d, '') || v[1]
             if (v.length > 1) { // paste / autofill
-              const next = commit(value.slice(0, i) + v)
+              const next = commit(now.current.slice(0, i) + v)
               focusAt(next.length)
               return
             }
-            const next = commit(value.slice(0, i) + v + value.slice(i + 1))
+            const next = commit(now.current.slice(0, i) + v + now.current.slice(i + 1))
             focusAt(Math.min(i + 1, next.length))
           }}
           onPaste={e => {
             const v = e.clipboardData.getData('text').replace(/\D/g, '')
             if (!v) return
             e.preventDefault()
-            const next = commit(value.slice(0, i) + v)
+            const next = commit(now.current.slice(0, i) + v)
             focusAt(next.length)
           }}
           onKeyDown={e => {
             if (e.key === 'Backspace') {
               e.preventDefault()
-              if (d) { onChange(value.slice(0, i) + value.slice(i + 1)); focusAt(i) }
-              else if (i > 0) { onChange(value.slice(0, i - 1) + value.slice(i)); focusAt(i - 1) }
+              if (d) { commit(now.current.slice(0, i) + now.current.slice(i + 1)); focusAt(i) }
+              else if (i > 0) { commit(now.current.slice(0, i - 1) + now.current.slice(i)); focusAt(i - 1) }
             } else if (e.key === 'ArrowLeft') { e.preventDefault(); focusAt(i - 1) }
-            else if (e.key === 'ArrowRight') { e.preventDefault(); focusAt(Math.min(i + 1, value.length)) }
+            else if (e.key === 'ArrowRight') { e.preventDefault(); focusAt(Math.min(i + 1, now.current.length)) }
           }}
           className={cn(
             'tabular h-14 w-full min-w-0 rounded-field border bg-surface text-center text-[22px] font-semibold text-ink outline-none transition-[border-color,box-shadow] sm:h-[60px]',

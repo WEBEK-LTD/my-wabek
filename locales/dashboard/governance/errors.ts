@@ -5,6 +5,7 @@ export default defineMessages({
   en: {
     would_lock_out: 'This would block your own access. Add your current IP address first.',
     invalid_ip: 'One entry is not a valid IP address or range: {value}',
+    too_many_ips: 'You can add up to {value} addresses. Use ranges to cover more.',
     confirm_mismatch: 'The confirmation does not match.', erase_incomplete: 'Some of the data could not be removed. Try again to finish.',
     sso_incomplete: 'Fill in the provider, client ID and client secret before turning SSO on.',
     invalid_domain: 'Add a valid company email domain.', invalid_issuer: 'Check the directory (tenant) or issuer URL.', invalid_client_id: 'Enter the client ID.',
@@ -22,6 +23,7 @@ export default defineMessages({
   ar: {
     would_lock_out: 'سيمنعك هذا من الوصول. أضف عنوان IP الحالي أولًا.',
     invalid_ip: 'أحد الإدخالات ليس عنوان IP أو نطاقًا صالحًا: {value}',
+    too_many_ips: 'يمكنك إضافة {value} عنوان كحد أقصى. استخدم النطاقات لتغطية عناوين أكثر.',
     confirm_mismatch: 'التأكيد غير مطابق.', erase_incomplete: 'تعذّرت إزالة جزء من البيانات. حاول مرة أخرى لإكمال العملية.',
     sso_incomplete: 'املأ المزوّد ومعرّف العميل وسر العميل قبل تفعيل SSO.',
     invalid_domain: 'أضف نطاق بريد شركة صالحًا.', invalid_issuer: 'تحقق من الدليل (المستأجر) أو رابط المُصدِر.', invalid_client_id: 'أدخل معرّف العميل.',
@@ -39,6 +41,7 @@ export default defineMessages({
   fr: {
     would_lock_out: 'Cela bloquerait votre propre accès. Ajoutez d’abord votre adresse IP actuelle.',
     invalid_ip: 'Une entrée n’est pas une adresse ou plage IP valide : {value}',
+    too_many_ips: 'Vous pouvez ajouter jusqu’à {value} adresses. Utilisez des plages pour en couvrir davantage.',
     confirm_mismatch: 'La confirmation ne correspond pas.', erase_incomplete: 'Une partie des données n’a pas pu être supprimée. Réessayez pour terminer.',
     sso_incomplete: 'Renseignez le fournisseur, l’ID client et le secret avant d’activer le SSO.',
     invalid_domain: 'Ajoutez un domaine de messagerie d’entreprise valide.', invalid_issuer: 'Vérifiez l’annuaire (tenant) ou l’URL de l’émetteur.', invalid_client_id: 'Saisissez l’ID client.',
@@ -56,6 +59,7 @@ export default defineMessages({
   tr: {
     would_lock_out: 'Bu, kendi erişiminizi engeller. Önce mevcut IP adresinizi ekleyin.',
     invalid_ip: 'Bir giriş geçerli bir IP adresi veya aralığı değil: {value}',
+    too_many_ips: 'En fazla {value} adres ekleyebilirsiniz. Daha fazlası için aralık kullanın.',
     confirm_mismatch: 'Onay eşleşmiyor.', erase_incomplete: 'Verilerin bir kısmı kaldırılamadı. Bitirmek için yeniden deneyin.',
     sso_incomplete: 'SSO’yu açmadan önce sağlayıcıyı, istemci kimliğini ve istemci sırrını doldurun.',
     invalid_domain: 'Geçerli bir şirket e-posta alanı ekleyin.', invalid_issuer: 'Dizini (kiracı) veya yayıncı URL’sini kontrol edin.', invalid_client_id: 'İstemci kimliğini girin.',

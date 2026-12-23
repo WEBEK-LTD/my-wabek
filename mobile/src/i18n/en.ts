@@ -103,6 +103,7 @@ const en = {
   code_sent_email: 'We emailed you a new code. Check your inbox and spam folder.',
   no_code: 'Didn’t get the code?',
   no_code_email: 'Didn’t get the email?',
+  code_by_email: 'Send the code by email',
   resend_in: 'Get a new code in {s}s',
   forgot_title: 'Reset your password',
   forgot_sub: 'Enter your email and we’ll send you a reset link.',

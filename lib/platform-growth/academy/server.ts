@@ -175,14 +175,11 @@ export async function setLessonDone(ctx: LearnerCtx, slug: string, lessonId: str
   const { data: lesson, error } = await db.from('academy_lessons').select('id').eq('id', lessonId).eq('course_id', c.id).maybeSingle()
   if (error) throw error
   if (!lesson) throw new AcademyError(404, 'lesson_not_found', 'Lesson not found')
-  const p = await ensureProgress(db, ctx, c.id)
-  const set = new Set(p.completed_lessons || [])
-  if (done) set.add(lessonId); else set.delete(lessonId)
-  const completed = Array.from(set)
-  const upd = await db.from('academy_progress').update({ completed_lessons: completed, updated_at: new Date().toISOString() })
-    .eq('user_id', ctx.learnerId).eq('course_id', c.id)
-  if (upd.error) throw upd.error
-  return { completed_lessons: completed }
+  await ensureProgress(db, ctx, c.id)
+  // One step in the database: two lessons marked at the same moment both count.
+  const { data: completed, error: updErr } = await db.rpc('academy_set_lesson', { p_user_id: ctx.learnerId, p_course_id: c.id, p_lesson_id: lessonId, p_done: done })
+  if (updErr) throw updErr
+  return { completed_lessons: (completed || []) as string[] }
 }
 
 export async function submitQuiz(ctx: LearnerCtx, slug: string, answers: QuizAnswers) {

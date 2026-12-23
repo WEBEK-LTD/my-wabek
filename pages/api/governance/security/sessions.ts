@@ -4,6 +4,22 @@ import { accountPeople, bodyOf, govFail, isUuid } from '@/lib/governance/server'
 import { listSessions, revokeSessions } from '@/lib/governance/sessions'
 import { forgetPushTokens } from '@/lib/push-tokens'
 import { audit, govPlanOf } from '@/lib/governance/audit'
+import { supabaseAdmin } from '@/lib/supabase'
+import { isMissingDbObject } from '@/lib/db-compat'
+
+/** The people whose sessions this account lists: its team, and the agencies working in it. */
+async function sessionPeople(accountId: string) {
+  const [team, links] = await Promise.all([
+    accountPeople(accountId),
+    supabaseAdmin().from('workspace_links').select('agency_id').eq('client_id', accountId).eq('status', 'active').limit(200),
+  ])
+  if (links.error && !isMissingDbObject(links.error)) throw links.error
+  const ids = (links.data || []).map(l => String(l.agency_id)).filter(id => !team.some(p => p.id === id))
+  if (!ids.length) return team
+  const { data, error } = await supabaseAdmin().from('users').select('id, name, email').in('id', ids)
+  if (error) throw error
+  return [...team, ...(data || []).map(u => ({ id: String(u.id), name: u.name || u.email, email: u.email, role: 'agency' }))]
+}
 
 /**
  * GET    /api/governance/security/sessions → { mine: [...], team: [...] | null, current }
@@ -23,7 +39,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const mine = await listSessions({ userId: me })
       let team = null
       if (teamView) {
-        const people = await accountPeople(user.userId)
+        const people = await sessionPeople(user.userId)
         const rows = await listSessions({ accountId: user.userId }, 500)
         const byId = new Map(people.map(p => [p.id, p]))
         team = rows.filter(r => r.user_id !== me).map(r => ({ ...r, person: byId.get(r.user_id) || null }))
@@ -46,7 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ ok: true, revoked: n })
     }
     if (isUuid(b.member_id) && teamView) {
-      const people = await accountPeople(user.userId)
+      const people = await sessionPeople(user.userId)
       const p = people.find(x => x.id === b.member_id && x.role !== 'owner')
       if (!p) return res.status(404).json({ error: 'Member not found', code: 'not_found' })
       const n = await revokeSessions({ userId: p.id, accountId: user.userId, by: me })

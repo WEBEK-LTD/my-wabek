@@ -607,6 +607,8 @@ export interface NewUserFields {
   referredBy?: string | null
   /** Language the person signed up in (en, ar, fr, tr). */
   language?: string
+  /** Time zone of the device they signed up on. */
+  timezone?: string | null
 }
 
 export type CreatedUser = {
@@ -645,6 +647,7 @@ export async function createUserAccount(f: NewUserFields): Promise<{ ok: true; u
     trial_ends_at: new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString(),
     referred_by: f.referredBy || null,
     ...(f.language ? { language: f.language } : {}),
+    ...(f.timezone ? { timezone: f.timezone } : {}),
     ...(f.avatarUrl ? { avatar_url: f.avatarUrl } : {}),
   }
   let { data, error } = await db.from('users').insert(row).select().single()
@@ -696,7 +699,7 @@ export interface SupabaseOAuthUser {
  *    chosen at sign-up are removed, pending codes and sessions are revoked, and
  *    the account becomes verified. Whoever set that password can't use it any more.
  */
-export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser, signUp: { referredBy?: string | null; language?: string } = {}): Promise<
+export async function findOrCreateOAuthUser(oauthUser: SupabaseOAuthUser, signUp: { referredBy?: string | null; language?: string; timezone?: string | null } = {}): Promise<
   | { ok: true; user: CreatedUser; avatar: string; claimed?: boolean; created?: boolean }
   | { ok: false; status: number; error: string; code: string }
 > {

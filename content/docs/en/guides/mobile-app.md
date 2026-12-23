@@ -23,7 +23,7 @@ The app needs a WABEK account. You can sign in with an existing account or creat
 ## Sign in
 
 1. Tap **Sign in** and enter the email and password of your WABEK account.
-2. If two-step verification is on for your account (for every sign-in, or only on a new device), WABEK sends a code by WhatsApp, or by email when WhatsApp is not available. Type it on the **Verify** screen.
+2. If two-step verification is on for your account (for every sign-in, or only on a new device), WABEK sends a code by WhatsApp, or by email when WhatsApp is not available or you have not confirmed your number yet. Type it on the **Verify** screen. If the WhatsApp code does not reach you, tap **Send the code by email**.
 3. If your email is not verified yet, the app asks for the code that was emailed to you when you signed up.
 
 Other screens on the welcome page:

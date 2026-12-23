@@ -11,6 +11,8 @@ interface User {
   plan_id: string | null
   trial_ends_at: string | null
   phone?: string | null
+  /** Whether the number was proven with a code: only then two-step codes go there. */
+  phone_verified?: boolean
   otp_mode?: string
   is_verified?: boolean
   last_login_at?: string

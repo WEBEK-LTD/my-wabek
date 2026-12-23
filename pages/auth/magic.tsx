@@ -4,7 +4,7 @@ import { useAuthStore } from '@/lib/store'
 import { AuthStatusScreen } from '@/components/auth/AuthParts'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
-import { safeRedirect } from '@/components/auth/session'
+import { knownSignInError, safeRedirect } from '@/components/auth/session'
 
 export default function MagicLogin() {
   const router = useRouter()
@@ -23,7 +23,7 @@ export default function MagicLogin() {
       credentials: 'include',
       body: JSON.stringify({ token }),
     })
-      .then(r => r.json())
+      .then(async r => ({ status: r.status, ...await r.json() }))
       .then(d => {
         if (d.requiresOtp && d.userId) {
           // Two-step verification is on: enter the code on the sign-in page.
@@ -37,10 +37,12 @@ export default function MagicLogin() {
           // Full page navigation so the app boots on the new session.
           setTimeout(() => { window.location.href = redirect }, 100)
         } else {
-          router.replace('/auth/login?error=invalid_link')
+          // Suspended, address not allowed, maintenance…: say that, not "invalid link".
+          const why = knownSignInError(d.code) ? d.code : d.status === 429 ? 'otp_rate_limited' : d.status >= 500 ? 'server_error' : 'invalid_link'
+          router.replace(`/auth/login?error=${why}`)
         }
       })
-      .catch(() => router.replace('/auth/login'))
+      .catch(() => router.replace('/auth/login?error=server_error'))
   }, [router.isReady, router.query.token])
 
   return <AuthStatusScreen title={t('st_signing_in')} subtitle={t('st_magic_d')} />

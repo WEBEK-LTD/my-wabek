@@ -12,6 +12,7 @@ import { friendlyError, errorBody } from '@/components/campaigns/shared'
 import type { AutomationPlan } from '@/lib/crm-automation/plan-fields'
 import type { BusinessHours } from '@/lib/crm-automation/logic'
 import dict from '@/locales/dashboard/crm-automation/common'
+import { timeZones } from '@/lib/timezones'
 
 export type AutoKey = keyof typeof dict.en
 export const useAutoT = () => useT(dict)
@@ -119,13 +120,7 @@ export function DelayInput({ minutes, onChange, disabled, label, allowZero = tru
 
 /* ── Weekly hours (business hours, shifts, send windows) ──── */
 
-export function timeZones(): string[] {
-  try {
-    const list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone')
-    if (list?.length) return ['UTC', ...list.filter(z => z !== 'UTC')]
-  } catch { /* old browsers */ }
-  return ['UTC', 'Europe/Istanbul', 'Asia/Riyadh', 'Asia/Dubai', 'Africa/Cairo', 'Europe/Paris', 'Europe/London', 'America/New_York']
-}
+export { timeZones }
 
 export function defaultHours(): BusinessHours {
   let tz = 'UTC'

@@ -24,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // The logged-in person (a team member changes THEIR password, not the owner's).
   const selfId = user.actualUserId || user.userId
 
-  const { data: dbUser, error: userErr } = await db.from('users').select('id, email, name, role, password_hash').eq('id', selfId).maybeSingle()
+  const { data: dbUser, error: userErr } = await db.from('users').select('id, email, name, role, password_hash, sub_account_of').eq('id', selfId).maybeSingle()
   if (userErr) {
     console.error('[settings/password] lookup failed:', userErr.message)
     return res.status(500).json({ error: 'Could not update password', code: 'server_error' })
@@ -100,6 +100,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Sign out every other session, then give this one a fresh token.
   const tv = await bumpTokenVersion(selfId)
-  await issueSession(res, { ...dbUser, token_version: tv ?? 0 }, { req, method: 'password_change' })
+  await issueSession(res, { ...dbUser, token_version: tv ?? 0 }, { req, method: 'password_change', ws: user.ws })
   return res.status(200).json({ success: true, password_set: !hasPassword })
 }

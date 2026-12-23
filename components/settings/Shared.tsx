@@ -115,11 +115,14 @@ export function Notice({ tone = 'info', title, children, icon, action, className
   return (
     <div role={tone === 'danger' ? 'alert' : undefined} className={cn('flex items-start gap-3 rounded-card border px-4 py-3 text-sm', t.cls, className)}>
       <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 flex-1 leading-relaxed">
-        {title && <p className="font-semibold">{title}</p>}
-        {children && <div className={cn(title && 'mt-0.5', 'opacity-95')}>{children}</div>}
+      {/* In a narrow card the button goes below the text instead of squeezing it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-2.5">
+        <div className="min-w-0 flex-1 basis-60 leading-relaxed">
+          {title && <p className="font-semibold">{title}</p>}
+          {children && <div className={cn(title && 'mt-0.5', 'opacity-95')}>{children}</div>}
+        </div>
+        {action && <div className="max-w-full shrink-0">{action}</div>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
     </div>
   )
 }

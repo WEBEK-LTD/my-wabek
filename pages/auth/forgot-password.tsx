@@ -7,12 +7,15 @@ import { AuthLayout, AuthHeading } from '@/components/auth/AuthLayout'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/auth'
 import type { MessageKey as AuthCopyKey } from '@/locales/auth'
-import { validateEmail } from '@/components/auth/session'
+import { describeAuthError, validateEmail } from '@/components/auth/session'
+import type { AuthErrorView } from '@/components/auth/session'
+import { AuthErrorAlert } from '@/components/auth/AuthParts'
 
 export default function ForgotPasswordPage() {
   const { t } = useT(messages)
   const [email, setEmail] = useState('')
   const [fieldError, setFieldError] = useState<AuthCopyKey | null>(null)
+  const [error, setError] = useState<AuthErrorView | null>(null)
   const [loading, setLoading] = useState(false)
   const [sent, setSent] = useState(false)
 
@@ -22,12 +25,14 @@ export default function ForgotPasswordPage() {
     setFieldError(err)
     if (err) return
     setLoading(true)
+    setError(null)
     try {
       await axios.post('/api/auth/forgot-password', { email: email.trim() })
-    } catch {
-      // Always show the same confirmation (no account enumeration).
-    } finally {
+      // The same answer whether or not the address has an account.
       setSent(true)
+    } catch (e) {
+      setError(describeAuthError(e))
+    } finally {
       setLoading(false)
     }
   }
@@ -47,6 +52,7 @@ export default function ForgotPasswordPage() {
                 />
               </div>
             </Field>
+            <AuthErrorAlert error={error} />
             <Button type="submit" size="lg" fullWidth loading={loading}>
               {loading ? t('sending') : t('send_link')}
             </Button>

@@ -1,5 +1,5 @@
 // Governance → Login security (#101): sessions, 2FA enforcement, IP allow-list, SSO (OIDC).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -150,13 +150,16 @@ function RulesTab() {
   const [enabled, setEnabled] = useState(false)
   const [exempt, setExempt] = useState(true)
   const [api, setApi] = useState(false)
+  // Typed and not saved yet: a refetch (after a switch above) keeps it.
+  const dirty = useRef(false)
+  const edit = <T,>(set: (v: T) => void) => (v: T) => { dirty.current = true; set(v) }
   useEffect(() => {
-    if (!q.data) return
+    if (!q.data || dirty.current) return
     setList(q.data.settings.ip_allowlist.join('\n')); setEnabled(q.data.settings.ip_allowlist_enabled)
     setExempt(q.data.settings.ip_owner_exempt); setApi(q.data.settings.ip_allowlist_api)
   }, [q.data])
   const save = useMutation((body: Record<string, unknown>) => axios.put('/api/governance/security', body), {
-    onSuccess: () => { toast.success(t('rules_saved')); qc.invalidateQueries('gov-security') },
+    onSuccess: (_, body) => { if ('ip_allowlist' in body) dirty.current = false; toast.success(t('rules_saved')); qc.invalidateQueries('gov-security') },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
   if (q.isError) return <Card><CrmErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
@@ -184,18 +187,18 @@ function RulesTab() {
       <Card>
         <SectionHead title={t('ip_title')} subtitle={t('ip_desc')} icon={GlobeAltIcon} />
         <div className="mt-5 flex flex-col gap-5">
-          <Switch checked={enabled} onChange={setEnabled} label={t('ip_enabled')} />
+          <Switch checked={enabled} onChange={edit(setEnabled)} label={t('ip_enabled')} />
           <Field label={t('ip_entries')} hint={t('ip_entries_hint')}>
-            <Textarea dir="ltr" rows={5} value={list} onChange={e => setList(e.target.value)} className="font-mono text-[13px]" placeholder={'203.0.113.0/24\n198.51.100.7'} />
+            <Textarea dir="ltr" rows={5} value={list} onChange={e => edit(setList)(e.target.value)} className="font-mono text-[13px]" placeholder={'203.0.113.0/24\n198.51.100.7'} />
           </Field>
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-surface-2 px-4 py-3 text-sm">
             <span className="text-body">{t('ip_current', { ip: '' })}<bdi dir="ltr" className="font-mono font-semibold text-ink">{d.current_ip || '—'}</bdi></span>
             {d.current_ip && !entries.includes(d.current_ip) && (
-              <Button size="sm" variant="secondary" onClick={() => setList(l => (l.trim() ? `${l.trim()}\n` : '') + d.current_ip)}>{t('ip_add_mine')}</Button>
+              <Button size="sm" variant="secondary" onClick={() => edit(setList)((list.trim() ? `${list.trim()}\n` : '') + d.current_ip)}>{t('ip_add_mine')}</Button>
             )}
           </div>
-          {d.is_owner && <Switch checked={exempt} onChange={setExempt} label={t('ip_owner_exempt')} description={t('ip_owner_exempt_d')} />}
-          <Switch checked={api} onChange={setApi} label={t('ip_api')} description={t('ip_api_d')} />
+          {d.is_owner && <Switch checked={exempt} onChange={edit(setExempt)} label={t('ip_owner_exempt')} description={t('ip_owner_exempt_d')} />}
+          <Switch checked={api} onChange={edit(setApi)} label={t('ip_api')} description={t('ip_api_d')} />
           <p className="flex gap-2 text-xs text-muted"><InformationCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />{t('ip_recovery')}</p>
           <div className="flex justify-end border-t border-line-soft pt-4">
             <Button loading={save.isLoading} onClick={() => save.mutate({ ip_allowlist_enabled: enabled, ip_allowlist: entries, ip_owner_exempt: exempt, ip_allowlist_api: api })}>{tc('save')}</Button>
@@ -217,14 +220,16 @@ function SsoTab() {
   const govError = useGovError()
   const qc = useQueryClient()
   const q = useQuery<Sso>('gov-sso', () => axios.get('/api/governance/security/sso').then(r => r.data), { retry: false })
-  const [f, setF] = useState({ provider: 'google' as 'google' | 'microsoft' | 'oidc', domains: '', tenant: '', issuer: '', client_id: '', secret: '' })
+  const dirty = useRef(false)
+  const [f, fill] = useState({ provider: 'google' as 'google' | 'microsoft' | 'oidc', domains: '', tenant: '', issuer: '', client_id: '', secret: '' })
+  const setF = (next: (p: typeof f) => typeof f) => { dirty.current = true; fill(next) }
   useEffect(() => {
-    if (!q.data) return
+    if (!q.data || dirty.current) return
     const s = q.data.settings
-    setF({ provider: s.sso_provider || 'google', domains: s.sso_domains.join(', '), tenant: q.data.tenant || '', issuer: s.sso_provider === 'oidc' ? s.sso_issuer || '' : '', client_id: s.sso_client_id || '', secret: '' })
+    fill({ provider: s.sso_provider || 'google', domains: s.sso_domains.join(', '), tenant: q.data.tenant || '', issuer: s.sso_provider === 'oidc' ? s.sso_issuer || '' : '', client_id: s.sso_client_id || '', secret: '' })
   }, [q.data])
   const save = useMutation((body: Record<string, unknown>) => axios.put('/api/governance/security/sso', body), {
-    onSuccess: () => { toast.success(t('sso_saved')); qc.invalidateQueries('gov-sso') },
+    onSuccess: (_, body) => { if ('sso_domains' in body) dirty.current = false; toast.success(t('sso_saved')); qc.invalidateQueries('gov-sso') },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
   const test = useMutation(() => axios.post('/api/governance/security/sso', { test: true }).then(r => r.data as { ok: boolean }), {

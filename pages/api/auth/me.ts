@@ -53,8 +53,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Whether this person can sign in with a password (OAuth sign-ups have
     // none until they set one in Settings → Security). The hash never leaves.
-    const { data: pw } = await db.from('users').select('password_hash').eq('id', selfId).maybeSingle()
+    const { data: pw } = await db.from('users').select('password_hash, phone, phone_verified').eq('id', selfId).maybeSingle()
     const hasPassword = !!(pw as { password_hash?: string | null } | null)?.password_hash
+
+    const own = pw as { phone?: string | null; phone_verified?: string | null } | null
+    const phoneVerified = !!own?.phone && own.phone === own.phone_verified
 
     const isOwner = !user.actualUserId
     const apiKey = (account as { api_key?: string | null } | null)?.api_key || null
@@ -84,6 +87,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         api_key_prefix: isOwner && apiKey ? apiKey.slice(0, 12) : undefined,
         wix_instance_id: wixLinks?.[0]?.wix_instance_id || null,
         has_password: hasPassword,
+        phone_verified: phoneVerified,
         impersonation,
       },
     })

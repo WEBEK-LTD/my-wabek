@@ -4,8 +4,9 @@ import { findOrCreateOAuthUser } from '@/lib/auth'
 import { onSignup } from '@/lib/platform-growth/hooks'
 import { applyInvite, findInvite } from '@/lib/reseller-invites'
 import { pickLang } from '@/lib/impersonation/policy'
+import { knownTimeZone } from '@/lib/timezones'
 import { supabaseAdmin } from '@/lib/supabase'
-import { OAUTH_STORAGE_KEY, completeSignIn, memoryAuthStorage, requireSecondFactor, takeOAuthStateCookie } from '@/lib/auth-flows'
+import { OAUTH_STORAGE_KEY, completeSignIn, memoryAuthStorage, requireSecondFactor, setSecondFactorTicket, takeOAuthStateCookie } from '@/lib/auth-flows'
 
 // GET /api/auth/oauth/callback?code=… — finishes the PKCE sign-in started by
 // /api/auth/oauth/<provider> in THIS browser (the verifier is in its cookie).
@@ -48,11 +49,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const result = await findOrCreateOAuthUser(data.user, {
       referredBy: invite?.reseller_id || null,
       language: pickLang(req.cookies?.wabek_lang, req.headers['accept-language']),
+      timezone: knownTimeZone(state.z),
     })
     if (!result.ok) return fail(result.code)
     if (result.created) {
-      if (invite) await applyInvite(db, invite, result.user.id)
-      await onSignup(req, { id: result.user.id, email: result.user.email, referred_by: invite?.reseller_id || null }) // platform growth: affiliate + trial
+      const invited = !!invite && await applyInvite(db, invite, result.user.id)
+      await onSignup(req, { id: result.user.id, email: result.user.email, referred_by: (invited && invite?.reseller_id) || null }) // platform growth: affiliate + trial
     }
 
     // Same two-step verification as a password sign-in: the code is entered
@@ -60,6 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const second = await requireSecondFactor(req, result.user)
     if (second) {
       if (second.status !== 200) return fail(String(second.body.code || 'server_error'))
+      setSecondFactorTicket(res, result.user.id)
       const q = new URLSearchParams({ otp: result.user.id, m: String(second.body.method || ''), via: state.p })
       if (state.r !== '/dashboard') q.set('redirect', state.r)
       return res.redirect(`${appUrl}/auth/login?${q.toString()}`)
@@ -67,7 +70,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Session goes in the httpOnly cookie only — never in the URL.
     await completeSignIn(req, res, result.user, 'login_oauth')
-    return res.redirect(`${appUrl}/auth/oauth-success${state.r !== '/dashboard' ? `?redirect=${encodeURIComponent(state.r)}` : ''}`)
+    // New accounts start in the setup guide, like after signing up by email.
+    const to = result.created && state.r === '/dashboard' ? '/dashboard/setup' : state.r
+    return res.redirect(`${appUrl}/auth/oauth-success${to !== '/dashboard' ? `?redirect=${encodeURIComponent(to)}` : ''}`)
   } catch (e) {
     console.error('[oauth/callback] error:', e)
     return fail('server_error')

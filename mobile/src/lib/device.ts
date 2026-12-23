@@ -17,4 +17,9 @@ export async function deviceFingerprint(): Promise<string> {
 export const pendingLogin: { email: string; password: string } = { email: '', password: '' }
 
 /** The sign-up waiting for its email code (memory only) — posting it again re-sends the code. */
-export const pendingRegistration: { name: string; email: string; password: string; phone: string } = { name: '', email: '', password: '', phone: '' }
+/** "Asia/Riyadh"; undefined when the phone does not say. */
+export function deviceTimeZone(): string | undefined {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined } catch { return undefined }
+}
+
+export const pendingRegistration: { name: string; email: string; password: string; phone: string; timezone?: string } = { name: '', email: '', password: '', phone: '' }

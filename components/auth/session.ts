@@ -42,6 +42,8 @@ export function describeAuthError(err: any): AuthErrorView {
 }
 
 const QUERY_ERRORS: Record<string, AuthErrorView> = {
+  account_suspended: { title: 'err_suspended_t', body: 'err_suspended_d', tone: 'danger' },
+  server_error: { body: 'err_generic', tone: 'danger' },
   invalid_link: { body: 'err_magic', tone: 'danger' },
   oauth_unverified: { title: 'err_oauth_unverified_t', body: 'err_oauth_unverified', tone: 'warning' },
   registration_disabled: { body: 'reg_err_disabled', tone: 'warning' },
@@ -64,6 +66,9 @@ const QUERY_ERRORS: Record<string, AuthErrorView> = {
   sso_state: { body: 'err_oauth_state', tone: 'warning' },
   ip_recovery_invalid: { body: 'err_ip_recovery_invalid', tone: 'warning' },
 }
+
+/** Whether the login page has its own message for this code. */
+export const knownSignInError = (code: unknown): code is string => typeof code === 'string' && Object.prototype.hasOwnProperty.call(QUERY_ERRORS, code)
 
 /** Messages for `?error=` on the login page (OAuth / magic link failures). */
 export function describeQueryError(code: unknown): AuthErrorView | null {

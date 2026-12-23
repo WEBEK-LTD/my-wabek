@@ -14,6 +14,8 @@ const schema = z.object({
   // The mobile app's per-install id (used for "trust this device"). Browsers
   // use an HttpOnly cookie instead and anything they send here is ignored.
   deviceFingerprint: z.string().max(128).optional(),
+  /** 'email': send the two-step code by email instead of WhatsApp. */
+  code_by: z.enum(['email']).optional(),
 })
 
 const LOCKOUT_MINUTES = 15
@@ -102,7 +104,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Two-step verification (same step for OAuth and magic-link sign-ins).
-    const second = await requireSecondFactor(req, user, { appDeviceId: body.deviceFingerprint })
+    const second = await requireSecondFactor(req, user, { appDeviceId: body.deviceFingerprint, byEmail: body.code_by === 'email' })
     if (second) return res.status(second.status).json(second.body)
 
     const token = await completeSignIn(req, res, user)

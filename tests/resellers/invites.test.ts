@@ -11,6 +11,7 @@ const invite = (code: string, more: Record<string, unknown> = {}) => ({
   id: `i-${code}`, code, reseller_id: R, is_active: true, use_count: 0, max_uses: null, trial_days: 14, discount_pct: 0, expires_at: null, reseller_plan: plan, ...more,
 })
 
+let taken = false
 before(async () => {
   fake = await startFakeDb({
     users: [{ id: R, name: 'Agency', email: 'a@x.test' }],
@@ -21,6 +22,14 @@ before(async () => {
       invite('FULL', { max_uses: 2, use_count: 2 }), invite('PENDING', { reseller_id: 'r2' }),
     ],
     reseller_referrals: [], system_settings: [], otp_pending: [], activity_logs: [], white_label_settings: [], platform_trials: [], affiliate_clicks: [],
+  }, {
+    // Migration 557: checks and counts one use in one step.
+    rpc: { use_reseller_invite: a => {
+      const i = fake.tables.reseller_invites.find(x => x.id === a.p_id)!
+      if (taken || (i.max_uses && Number(i.use_count) >= Number(i.max_uses))) return false
+      i.use_count = Number(i.use_count) + 1
+      return true
+    } },
   })
   process.env.NEXT_PUBLIC_SUPABASE_URL = fake.url
   process.env.NEXT_PUBLIC_SUPABASE_DATABASE_URL = fake.url
@@ -58,6 +67,7 @@ test('sign-up with a link: linked to the reseller, trial open, in the language o
   const body = { email: 'new@x.test', password: 'Passw0rd!x', name: 'New Client', invite_code: 'gold' }
   const r = await call(handler, { method: 'POST', body, cookies: { wabek_lang: 'fr' } })
   assert.equal(r.status, 201)
+  assert.equal(r.body.invite_applied, true)
   const u = fake.tables.users.find(x => x.email === 'new@x.test')!
   assert.equal(u.referred_by, R)
   assert.equal(u.language, 'fr')
@@ -66,6 +76,17 @@ test('sign-up with a link: linked to the reseller, trial open, in the language o
   assert.ok(days > 13.9 && days < 14.1)
   assert.equal(fake.tables.reseller_referrals.filter(x => x.referred_user_id === u.id).length, 1)
   assert.equal(fake.tables.reseller_invites.find(x => x.code === 'GOLD')!.use_count, 1)
+})
+
+test('somebody else took the last use a moment ago: an ordinary account, and the page is told', async () => {
+  const { default: handler } = await import('../../pages/api/auth/register')
+  taken = true
+  const r = await call(handler, { method: 'POST', body: { email: 'late@x.test', password: 'Passw0rd!x', name: 'Late', invite_code: 'gold' } })
+  taken = false
+  assert.deepEqual([r.status, r.body.invite_applied], [201, false])
+  const u = fake.tables.users.find(x => x.email === 'late@x.test')!
+  assert.deepEqual([u.referred_by, u.plan_expires_at ?? null], [null, null])
+  assert.equal(fake.tables.reseller_referrals.some(x => x.referred_user_id === u.id), false)
 })
 
 test('the phone app names its language; an unknown one falls back to English', async () => {
