@@ -58,7 +58,7 @@ Click **Export CSV** on the **Contacts** page to download the listed contacts.
 
 ## Tags
 
-Tags are the main way to target campaigns. Add them when creating a contact or on its page, in the `tags` column when importing, or with the **Add Tag** node in the [chatbot](/docs/guides/chatbot).
+Tags are the main way to target campaigns. Add them when creating a contact or on its page, in the `tags` column when importing, or with the **Add Tag** node in the [chatbot](/docs/guides/chatbot). To type several tags at once, separate them with commas. A contact can have up to 100 tags.
 
 > **Note:** Tags are case-sensitive. Use one consistent spelling (for example always `vip`, never `VIP` sometimes).
 

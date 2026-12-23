@@ -11,6 +11,7 @@ import messages from '@/locales/dashboard/voice-video/video'
 import common from '@/locales/dashboard/voice-video/common'
 import { OVERVIEW_KEY, useUsd, useVvErrorText, type VvOverview } from '../shared'
 import type { VideoTemplate } from './types'
+import { splitTags } from '@/lib/tags'
 
 type Aud = 'all' | 'tags' | 'segment'
 interface Preview { audience: number; quota_left: number; will_create: number; estimate: { perVideo: number; total: number }; enabled: boolean }
@@ -44,7 +45,7 @@ export function NewCampaignModal({ open, onClose, templates, o, initialTemplate 
   }, [open, usable, initialTemplate])
   useEffect(() => { setPreview(null) }, [templateId, aud, tags, segmentId])
 
-  const audience = () => aud === 'tags' ? { tags: tags.split(/[,\u060C]/).map(s => s.trim()).filter(Boolean) } : aud === 'segment' ? { segment_id: segmentId } : { all: true }
+  const audience = () => aud === 'tags' ? { tags: splitTags(tags) } : aud === 'segment' ? { segment_id: segmentId } : { all: true }
   const body = () => ({
     name: name.trim(), template_id: templateId, audience: audience(), offer: offer.trim() || null, delivery, send_when_ready: sendWhenReady,
     instance_id: instanceId || null, wa_template_name: tpl.trim() || null, wa_template_lang: tplLang || 'en',

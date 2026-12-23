@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { chunks, isUuid, runLimited, scanContacts } from '@/lib/contacts-query'
 import { isLifecycleStage, normalizeFieldValue, parseCrmFilter, type LifecycleStage } from '@/lib/crm/core'
 import { applyCrmExtras, applyCrmFilter, baseFilter } from '@/lib/crm/query'
-import { crmDbError, isAccountPerson, requireCrm, setLifecycle } from '@/lib/crm/server'
+import { crmDbError, isAccountPerson, requireCrm, setLifecycle, withFieldFormat } from '@/lib/crm/server'
 import { applyAccess, recordAccess } from '@/lib/governance/scope'
 import { audit } from '@/lib/governance/audit'
 
@@ -19,7 +19,9 @@ import { audit } from '@/lib/governance/audit'
 const MAX_IDS = 1000
 const MAX_FILTER = 50_000
 
-type Row = { id: string; created_at: string; tags: string[] | null; variables: Record<string, unknown> | null }
+type Row = { id: string; created_at: string }
+
+export const config = { maxDuration: 26 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -61,7 +63,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Target
   let ids: string[] | null = null
-  const filter = body.filter && typeof body.filter === 'object' && !Array.isArray(body.filter)
+  let filter = body.filter && typeof body.filter === 'object' && !Array.isArray(body.filter)
     ? parseCrmFilter({ ...body.filter, ...((body.filter as Record<string, unknown>).owner === 'me' ? { owner: ctx.actorId } : {}) }) : null
   if (!filter) {
     if (!Array.isArray(body.ids) || !body.ids.length || body.ids.some(i => !isUuid(i))) return res.status(400).json({ error: 'ids array required' })
@@ -70,19 +72,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    // Resolve the target rows (id, tags, variables).
     const access = await recordAccess(ctx.user)
     const rows: Row[] = []
     if (filter) {
+      const f = filter = await withFieldFormat(db, ownerId, filter)
       const { count, error } = await applyAccess(applyCrmFilter(db.from('contacts').select('id', { count: 'exact', head: true }), ownerId, filter), access, 'contact')
       if (error) return crmDbError(res, error, 'bulk count')
       if ((count || 0) > MAX_FILTER) return res.status(400).json({ error: `Too many contacts for one bulk action (max ${MAX_FILTER}). Narrow the filter.`, code: 'bulk_too_many', limit: MAX_FILTER })
       await scanContacts<Row>(db, ownerId, baseFilter(filter), {
-        select: 'id, created_at, tags, variables', max: MAX_FILTER, where: q => applyAccess(applyCrmExtras(q, filter), access, 'contact'), onRows: r => { rows.push(...r) },
+        select: 'id, created_at', max: MAX_FILTER, where: q => applyAccess(applyCrmExtras(q, f), access, 'contact'), onRows: r => { rows.push(...r) },
       })
     } else {
       await runLimited(chunks(ids!, 200), 6, async part => {
-        const { data, error } = await applyAccess(db.from('contacts').select('id, created_at, tags, variables').eq('user_id', ownerId).in('id', part), access, 'contact')
+        const { data, error } = await applyAccess(db.from('contacts').select('id, created_at').eq('user_id', ownerId).in('id', part), access, 'contact')
         if (error) throw error
         rows.push(...((data || []) as Row[]))
       })
@@ -100,34 +102,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         affected += count || 0
       })
     } else {
-      // Per-row arrays/objects: group rows that end up identical.
-      const groups = new Map<string, { patch: Record<string, unknown>; ids: string[] }>()
-      for (const r of rows) {
-        let patch: Record<string, unknown> | null = null
-        if (action === 'set_field') {
-          const vars = { ...(r.variables && typeof r.variables === 'object' ? r.variables : {}) }
-          if (fieldValue === null) { if (!(fieldKey in vars)) continue; delete vars[fieldKey] } else {
-            if (vars[fieldKey] === fieldValue) continue
-            if (!(fieldKey in vars) && Object.keys(vars).length >= 100) continue
-            vars[fieldKey] = fieldValue
-          }
-          patch = { variables: vars }
-        } else {
-          const cur = Array.isArray(r.tags) ? r.tags : []
-          const next = action === 'add_tag' ? Array.from(new Set([...cur, ...tags])).slice(0, 100) : cur.filter(t => !tags.includes(t))
-          if (next.length === cur.length && next.every((t, i) => t === cur[i])) continue
-          patch = { tags: next }
-        }
-        const key = JSON.stringify(patch)
-        const g = groups.get(key) || groups.set(key, { patch, ids: [] }).get(key)!
-        g.ids.push(r.id)
-      }
-      const writes: Array<{ patch: Record<string, unknown>; ids: string[] }> = []
-      for (const g of Array.from(groups.values())) for (const part of chunks(g.ids, 200)) writes.push({ patch: g.patch, ids: part })
-      await runLimited(writes, 6, async w => {
-        const { count, error } = await db.from('contacts').update({ ...w.patch, updated_at: now }, { count: 'exact' }).eq('user_id', ownerId).in('id', w.ids)
+      // In the database: custom fields and tags differ from customer to customer.
+      await runLimited(chunks(rows.map(r => r.id), 2000), 3, async part => {
+        const { data, error } = await (action === 'set_field'
+          ? db.rpc('crm_bulk_set_field', { p_owner: ownerId, p_ids: part, p_key: fieldKey, p_value: fieldValue })
+          : db.rpc('crm_bulk_tags', { p_owner: ownerId, p_ids: part, p_add: action === 'add_tag' ? tags : [], p_remove: action === 'remove_tag' ? tags : [] }))
         if (error) throw error
-        affected += count || 0
+        affected += Number(data) || 0
       })
     }
     if (affected) {

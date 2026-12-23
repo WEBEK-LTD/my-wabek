@@ -2,6 +2,7 @@
 // chips, and per-note actions (pin · edit · delete).
 import React, { useMemo, useRef, useState } from 'react'
 import axios from 'axios'
+import { useQueryClient } from 'react-query'
 import toast from 'react-hot-toast'
 import { AtSymbolIcon, EllipsisHorizontalIcon, LockClosedIcon, PencilIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { BookmarkIcon } from '@heroicons/react/24/outline'
@@ -165,4 +166,31 @@ export function NoteCard({ note, people, me, canEdit, isManager, onChanged }: {
         title={t('note_delete_title')} description={t('note_delete_desc')} confirmLabel={t('delete')} cancelLabel={t('cancel')} />
     </div>
   )
+}
+
+const PINNED_SHOWN = 3
+
+/** The pinned notes of a contact, above its history on both contact pages. Shows nothing when there are none. */
+export function PinnedNotes({ contactId, notes, people, me, canEdit, isManager }: {
+  contactId: string; notes: NoteData[]; people: Person[]; me: string; canEdit: boolean; isManager: boolean
+}) {
+  const { t, fmtNumber } = useCrmT()
+  const qc = useQueryClient()
+  const [all, setAll] = useState(false)
+  if (!notes.length) return null
+  return (
+    <section className="space-y-2" aria-label={t('notes_pinned')}>
+      {(all ? notes : notes.slice(0, PINNED_SHOWN)).map(n => (
+        <NoteCard key={n.id} note={n} people={people} me={me} canEdit={canEdit} isManager={isManager} onChanged={() => notesChanged(qc, contactId)} />
+      ))}
+      {notes.length > PINNED_SHOWN && !all && <Button size="sm" variant="ghost" onClick={() => setAll(true)}>{t('notes_pinned_all', { n: fmtNumber(notes.length) })}</Button>}
+    </section>
+  )
+}
+
+/** After a note was added, changed, pinned or deleted: both contact pages and the timeline show it. */
+export function notesChanged(qc: ReturnType<typeof useQueryClient>, contactId: string) {
+  qc.invalidateQueries(['crm-contact', contactId])
+  qc.invalidateQueries(['contact', contactId])
+  qc.invalidateQueries(['crm-timeline', contactId])
 }

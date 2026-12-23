@@ -43,7 +43,6 @@ const KIND_TINT = {
   sheet: 'bg-success-bg text-success', doc: 'bg-chip text-brand-ink', file: 'bg-surface-3 text-muted',
 }
 const SOURCE_TONE = { upload: 'neutral', chat: 'brand', contract: 'violet', api: 'info' } as const
-const MAX_FILES = 10
 const url = (f: LibraryFile, inline = true) => `/api/crm/files/${f.id}/download${inline ? '?inline=1' : ''}`
 
 export function useFileSize() {
@@ -99,10 +98,8 @@ export default function ContactFilesPanel({ contactId, canEdit }: ContactPanelPr
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     disabled: !canEdit,
     multiple: true,
-    maxFiles: MAX_FILES,
     accept: Object.fromEntries(Object.entries(FILE_MIME_EXT).map(([m, ext]) => [m, [`.${ext}`]])),
     onDrop: (accepted, rejected) => {
-      if (rejected.some(r => r.errors.some(e => e.code === 'too-many-files'))) return void toast.error(t('too_many', { n: fmtNumber(MAX_FILES) }))
       rejected.forEach(r => toast.error(t('bad_type', { name: r.file.name })))
       accepted.reduce((p, f) => p.then(() => upload(f)), Promise.resolve())
     },

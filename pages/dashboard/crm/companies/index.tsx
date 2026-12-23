@@ -88,7 +88,7 @@ export default function CompaniesPage() {
                 <div className="sm:w-40"><Select size="sm" aria-label={t('filter_size')} value={size} onChange={e => setSize(e.target.value)} options={[{ value: '', label: t('all_sizes') }, ...COMPANY_SIZES.map(s => ({ value: s, label: s }))]} /></div>
               </div>
               <span className="flex-1" />
-              <span className="text-xs tabular text-muted">{q.data && q.data.max > 0 ? t('usage', { n: fmtNumber(total), max: fmtNumber(q.data.max) }) : t('count', { n: fmtNumber(total) })}</span>
+              <span className="text-xs tabular text-muted">{q.data && q.data.max > 0 && !filtered ? t('usage', { n: fmtNumber(total), max: fmtNumber(q.data.max) }) : t('count', { n: fmtNumber(total) })}</span>
             </div>
             <Card padding="none">
               <DataTable columns={columns} rows={q.isLoading ? undefined : rows} loading={q.isLoading} rowKey={r => r.id} minWidth={0} skeletonRows={6}

@@ -66,9 +66,13 @@ DELETE /api/v1/crm/companies/{id}
   "company": { "id": "3f0c…", "name": "Acme Trading", … },
   "contacts": [{ "id": "b6d8…", "name": "Sara", "phone": "966500000000", "email": "sara@acme.com", "role": "Purchasing manager" }],
   "rollups": { "contacts": 4, "open_deals": 2, "open_deals_value": 12000, "won_deals": 1, "won_value": 8000,
-               "orders": 9, "orders_value": 5400.5, "open_tickets": 1, "tickets": 3, "deal_currency": "SAR" }
+               "orders": 9, "orders_value": 5400.5, "open_tickets": 1, "tickets": 3, "deal_currency": "SAR",
+               "open_totals": [{ "currency": "SAR", "amount": 12000 }], "won_totals": [{ "currency": "SAR", "amount": 8000 }],
+               "orders_totals": [{ "currency": "SAR", "amount": 5400.5 }] }
 }
 ```
+
+تحتوي `open_totals` و`won_totals` و`orders_totals` على مبلغ لكل عملة. استخدمها إذا كنت تتعامل بأكثر من عملة، لأن `open_deals_value` و`won_value` و`orders_value` تجمع كل المبالغ كما هي.
 
 حذف الشركة يُبقي جهات الاتصال والصفقات ويلغي ربطها فقط.
 

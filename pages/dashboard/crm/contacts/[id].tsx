@@ -16,7 +16,7 @@ import {
 import { LoadError } from '@/components/analytics/LoadError'
 import { Notice } from '@/components/settings/Shared'
 import { errorStatus } from '@/components/campaigns/shared'
-import { NoteComposer } from '@/components/crm/Notes'
+import { NoteComposer, PinnedNotes, notesChanged, type NoteData } from '@/components/crm/Notes'
 import { RemindMeButton } from '@/components/crm/RemindMe'
 import { TaskModal } from '@/components/crm/TaskModal'
 import { TaskRow, type TaskRowData } from '@/components/crm/TaskRow'
@@ -47,6 +47,7 @@ interface Profile {
   stats: { total: number; inbound: number; outbound: number; last_activity: string | null }
   open_tasks: TaskRowData[]
   deals: Array<{ id: string; title: string; stage: string | null; status: string; value: number | null; currency: string | null }>
+  pinned_notes: NoteData[]
   lifecycle_history: Array<{ id: string; from_stage: string | null; to_stage: string; reason: string; changed_by: string | null; created_at: string }>
   score: { score: number; breakdown: ScoreLine[]; updated_at: string | null; rules: ScoreRules | null }
 }
@@ -227,7 +228,7 @@ export default function CrmContactPage() {
     try { await axios.patch(`/api/crm/contacts/${id}`, body); toast.success(ok); refresh(); qc.invalidateQueries('crm-contacts') } catch (e) { toast.error(crmErrorText(e, tc)) }
   }
   const addNote = async (body: string) => {
-    try { await axios.post('/api/crm/notes', { contact_id: id, body }); toast.success(tc('note_added')); qc.invalidateQueries(['crm-timeline', id]); return true } catch (e) { toast.error(crmErrorText(e, tc)); return false }
+    try { await axios.post('/api/crm/notes', { contact_id: id, body }); toast.success(tc('note_added')); notesChanged(qc, id); return true } catch (e) { toast.error(crmErrorText(e, tc)); return false }
   }
 
   const sourceDetail = sourceDetailText(c?.source_detail, (kind, code) =>
@@ -408,7 +409,10 @@ export default function CrmContactPage() {
                   <NoteComposer people={d.people} me={d.me} onSubmit={addNote} />
                 </div>
               )}
-              <div className={cn(canEdit ? 'mt-5 border-t border-line-soft pt-5' : 'mt-4')}>
+              {d.pinned_notes?.length > 0 && (
+                <div className="mt-5"><PinnedNotes contactId={id} notes={d.pinned_notes} people={d.people} me={d.me} canEdit={canEdit} isManager={isManager} /></div>
+              )}
+              <div className={cn(canEdit || d.pinned_notes?.length > 0 ? 'mt-5 border-t border-line-soft pt-5' : 'mt-4')}>
                 <Timeline contactId={id} people={d.people} me={d.me} canEdit={canEdit} isManager={isManager} hasDeals={d.deals.length > 0} />
               </div>
             </Card>

@@ -21,7 +21,7 @@ const patchSchema = z.object({
   fields: z.record(z.union([z.string().max(1000), z.number(), z.null()])).optional(),
   name: z.string().max(200).nullable().optional(),
   email: z.string().email().max(254).nullable().optional().or(z.literal('')),
-  tags: z.array(z.string().max(100)).max(50).optional(),
+  tags: z.array(z.string().max(100)).max(100).optional(),
 })
 
 const HOUR = 3600_000
@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         applyAccess(db.from('crm_tasks').select('*').eq('user_id', ownerId).eq('contact_id', id).eq('status', 'open'), access, 'task').order('due_at', { ascending: true, nullsFirst: false }).limit(20),
         db.from('crm_lifecycle_history').select('*').eq('user_id', ownerId).eq('contact_id', id).order('created_at', { ascending: false }).limit(20),
         contactDeals(db, ownerId, id, access).catch(() => []),
-        db.from('crm_notes').select('*').eq('user_id', ownerId).eq('contact_id', id).eq('pinned', true).order('created_at', { ascending: false }).limit(5),
+        db.from('crm_notes').select('*').eq('user_id', ownerId).eq('contact_id', id).eq('pinned', true).order('created_at', { ascending: false }).limit(50),
       ])
       for (const r of [fields, tasks, history, pinned]) if (r.error) return crmDbError(res, r.error, 'profile')
 

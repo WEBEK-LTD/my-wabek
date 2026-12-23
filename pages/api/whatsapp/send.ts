@@ -9,6 +9,10 @@ import { v4 as uuidv4 } from 'uuid'
 import { recordContactSource } from '@/lib/crm/source'
 import { newContactFields, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 import { newContact } from '@/lib/outgoing-webhooks'
+import { isPlaceholderPhone } from '@/lib/channels/types'
+import { contactFieldError } from '@/lib/contact-input'
+import { typedPhone } from '@/lib/country-code'
+import { normalizePhone, phoneProblem, storedForms } from '@/lib/integrations/util'
 
 const schema = z.object({
   instance_id: z.string().uuid(),
@@ -39,12 +43,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!instance) return res.status(404).json({ error: 'Instance not found' })
     if (!(await memberMayUseInstance(db, user, instance.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
     const access = await recordAccess(user)
+    const typed = body.to
+    // A typed number may have "+", "00", spaces or Arabic digits; ids of WhatsApp ("…@lid") and of other channels stay as they are.
+    if (!typed.includes('@') && !isPlaceholderPhone(typed)) {
+      const problem = phoneProblem(typed)
+      const phone = problem === 'local_phone' ? await typedPhone(db, user.userId, typed) : problem ? null : normalizePhone(typed)
+      if (!phone) return res.status(400).json(contactFieldError([{ path: ['phone'], message: 'Invalid phone number' }]))
+      body.to = phone
+    }
     if (await recipientOutOfScope(access, { phone: body.to, instance_id: instance.id })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
     if (instance.status !== 'connected') return res.status(400).json({ error: 'Instance not connected' })
 
     // Find or create contact
     let contactId: string | null = null
-    const { data: contact } = await db.from('contacts').select('id').eq('user_id', user.userId).eq('phone', body.to).limit(1)
+    const { data: contact } = await db.from('contacts').select('id').eq('user_id', user.userId).in('phone', Array.from(new Set([typed, ...storedForms(body.to)]))).order('created_at', { ascending: true }).limit(1)
     contactId = contact?.[0]?.id || null
     if (!contactId) {
       const { data: newContactRow } = await db.from('contacts').insert({ id: uuidv4(), user_id: user.userId, phone: body.to, tags: [], ...newContactFields(access) }).select().maybeSingle()

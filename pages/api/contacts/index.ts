@@ -6,7 +6,7 @@ import { checkPlanLimit, contactLimitError } from '@/lib/middleware'
 import { emitWebhookEvent, newContacts } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
 import Papa from 'papaparse'
-import { applyContactFilter, orderContacts, parseContactFilter, scanContacts } from '@/lib/contacts-query'
+import { applyContactFilter, orderContacts, parseContactFilter, scanContacts, totalPastEnd } from '@/lib/contacts-query'
 import { VAR_PREFIX, unescapeFormula } from '@/lib/contacts-export'
 import { recordContactSource } from '@/lib/crm/source'
 import { applyAccess, newContactFields, recordAccess, rowInAccess, type RecordAccess } from '@/lib/governance/scope'
@@ -46,6 +46,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ), access, 'contact')).range(offset, offset + limitNum - 1)
 
     const { data, error, count } = await query
+    const past = totalPastEnd(error)
+    if (past !== null) return res.status(200).json({ contacts: [], total: past, page: pageNum })
     if (error) {
       console.error('[contacts] list error:', error.message)
       return res.status(500).json({ error: 'Failed to load contacts' })

@@ -2,7 +2,7 @@
 import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
-import { chunks } from '@/lib/contacts-query'
+import { chunks, totalPastEnd } from '@/lib/contacts-query'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { IMPORT_BATCH, saveRows, type ImportResult } from '@/lib/import-rows'
 import { FULL_ACCESS, applyAccess, applyContactAccess, hiddenLink, recordVisible, type RecordAccess } from '@/lib/governance/scope'
@@ -116,17 +116,17 @@ export async function createType(db: DB, ownerId: string, actorId: string | null
 
 export async function updateType(db: DB, ownerId: string, key: string, raw: unknown): Promise<ObjectTypeRow> {
   const patch: Posted = { ...objectOf(raw) }
+  const before = await getType(db, ownerId, key)
+  if (!before) throw new ObjectErr('not_found')
   let gone: ObjectField[] = [] // newest first
   let remembers = false
   if (Array.isArray(patch.fields)) {
-    const type = await getType(db, ownerId, key)
-    if (!type) throw new ObjectErr('not_found')
-    const { data: past, error } = await db.from('crm_object_types').select('removed_fields').eq('id', type.id).maybeSingle()
+    const { data: past, error } = await db.from('crm_object_types').select('removed_fields').eq('id', before.id).maybeSingle()
     if (error && !isMissingDbObject(error)) throw error // the column comes with migration 447
     remembers = !error
     const posted = new Set(patch.fields.map(keyOf))
-    gone = [...type.fields, ...((past?.removed_fields as ObjectField[]) || [])].filter(f => !posted.has(f.key))
-    patch.fields = await withFieldKeys(db, patch.fields, type.id, gone)
+    gone = [...before.fields, ...((past?.removed_fields as ObjectField[]) || [])].filter(f => !posted.has(f.key))
+    patch.fields = await withFieldKeys(db, patch.fields, before.id, gone)
   }
   const v = sanitizeObjectType(patch, true)
   if (!v.ok) throw refusal(v, patch.fields)
@@ -136,8 +136,17 @@ export async function updateType(db: DB, ownerId: string, key: string, raw: unkn
   }).eq('user_id', ownerId).eq('key', key).select(TYPE_COLUMNS).maybeSingle()
   if (error) throw error
   if (!data) throw new ObjectErr('not_found')
-  return data as ObjectTypeRow
+  const type = data as ObjectTypeRow
+  if (titleKeys(type).join() !== titleKeys(before).join()) {
+    // The records are named after the fields as they are now.
+    const { error: failed } = await db.rpc('crm_retitle_records', { p_owner: ownerId, p_type: type.id, p_keys: titleKeys(type) })
+    if (failed) throw failed
+  }
+  return type
 }
+
+/** Fields a record takes its title from, in order (recordTitle). */
+const titleKeys = (t: ObjectTypeRow) => [t.primary_field, ...t.fields.map(f => f.key)]
 
 /** Links of a record must be rows of this account that are open to the caller, and allowed by the type. */
 async function checkLinks(db: DB, ownerId: string, type: ObjectTypeRow, raw: Record<string, unknown>, access: RecordAccess) {
@@ -217,6 +226,8 @@ export async function listRecords(db: DB, ownerId: string, type: ObjectTypeRow, 
     return { records: data || [], total: visible.length }
   }
   const { data, error, count } = await (filters(read()) as ReturnType<typeof read>).order('updated_at', { ascending: false }).order('id').range(q.from, q.to)
+  const past = totalPastEnd(error)
+  if (past !== null) return { records: [], total: past }
   if (error) throw error
   return { records: data || [], total: count || 0 }
 }

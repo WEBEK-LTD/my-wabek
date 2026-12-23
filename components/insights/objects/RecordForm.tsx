@@ -1,14 +1,19 @@
 // Create / edit a record of a custom object — the form is generated from the schema.
+// People who may only look see the same record as plain values.
 import React, { useEffect, useState } from 'react'
-import { useMutation, useQuery } from 'react-query'
+import Link from 'next/link'
+import { useMutation } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { Button, Field, Input, Modal, Select } from '@/components/ui'
 import { errorBody } from '@/components/campaigns/shared'
 import { ContactPicker } from '@/components/crm/ContactPicker'
+import { EntityPicker, type EntityRef } from '@/components/insights/EntityPicker'
+import { contactLabel } from '@/components/insights/shared'
 import { useT } from '@/lib/i18n-local'
 import type { CrmContactRef } from '@/lib/crm/types'
 import type { ObjectType } from './SchemaEditor'
+import { FieldValue } from './FieldValue'
 import { iconFor } from './icons'
 import dict from '@/locales/dashboard/insights/objects'
 
@@ -19,27 +24,26 @@ export interface ObjectRecord {
   deal: { id: string; title: string } | null
 }
 
-export function RecordForm({ open, onClose, type, record, onSaved }: { open: boolean; onClose: () => void; type: ObjectType; record: ObjectRecord | null; onSaved: () => void }) {
+export function RecordForm({ open, onClose, type, record, onSaved, readOnly = false }: { open: boolean; onClose: () => void; type: ObjectType; record: ObjectRecord | null; onSaved: () => void; readOnly?: boolean }) {
   const { t } = useT(dict)
   const [values, setValues] = useState<Record<string, string>>({})
   const [contact, setContact] = useState<CrmContactRef | null>(null)
-  const [companyId, setCompanyId] = useState('')
-  const [dealId, setDealId] = useState('')
+  const [company, setCompany] = useState<EntityRef | null>(null)
+  const [deal, setDeal] = useState<EntityRef | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formErr, setFormErr] = useState<string | null>(null)
   useEffect(() => {
     if (!open) return
     setValues(record?.values || {}); setErrors({}); setFormErr(null)
     setContact(record?.contact ? { id: record.contact.id, name: record.contact.name, phone: record.contact.phone } : null)
-    setCompanyId(record?.company_id || ''); setDealId(record?.deal_id || '')
+    setCompany(record?.company ? { id: record.company.id, name: record.company.name } : null)
+    setDeal(record?.deal ? { id: record.deal.id, name: record.deal.title } : null)
   }, [open, record])
-  const companies = useQuery<{ companies: Array<{ id: string; name: string }> }>('ib-object-companies', () => axios.get('/api/crm/companies?limit=200&sort=name').then(r => r.data), { enabled: open && type.relations.company, retry: false, staleTime: 60_000 })
-  const deals = useQuery<{ deals: Array<{ id: string; title: string }> }>('ib-object-deals', () => axios.get('/api/crm/deals?status=open&limit=200').then(r => r.data), { enabled: open && type.relations.deal, retry: false, staleTime: 60_000 })
   const save = useMutation(() => {
     const body: Record<string, unknown> = { values: Object.fromEntries(type.fields.map(f => [f.key, values[f.key] ?? ''])) }
     if (type.relations.contact) body.contact_id = contact?.id || null
-    if (type.relations.company) body.company_id = companyId || null
-    if (type.relations.deal) body.deal_id = dealId || null
+    if (type.relations.company) body.company_id = company?.id || null
+    if (type.relations.deal) body.deal_id = deal?.id || null
     return record ? axios.patch(`/api/crm/objects/${type.key}/records/${record.id}`, body) : axios.post(`/api/crm/objects/${type.key}/records`, body)
   }, {
     onSuccess: () => { toast.success(t('saved')); onSaved(); onClose() },
@@ -50,6 +54,20 @@ export function RecordForm({ open, onClose, type, record, onSaved }: { open: boo
     },
   })
   const Icon = iconFor(type.icon)
+  if (readOnly) return (
+    <Modal open={open} onClose={onClose} title={<span dir="auto">{record?.title || type.label}</span>} icon={Icon} size="lg" footer={<Button variant="secondary" onClick={onClose}>{t('close')}</Button>}>
+      <dl className="divide-y divide-line-soft text-sm">
+        {type.fields.map(f => (
+          <div key={f.key} className="grid gap-1 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-4">
+            <dt className="text-muted"><bdi>{f.label}</bdi></dt><dd className="min-w-0 break-words text-ink"><FieldValue f={f} v={record?.values?.[f.key]} /></dd>
+          </div>
+        ))}
+        {type.relations.contact && <div className="grid gap-1 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-4"><dt className="text-muted">{t('link_contact')}</dt><dd className="min-w-0 break-words">{record?.contact ? <Link href={`/dashboard/crm/contacts/${record.contact.id}`} className="text-link hover:underline" dir="auto">{contactLabel(record.contact)}</Link> : '—'}</dd></div>}
+        {type.relations.company && <div className="grid gap-1 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-4"><dt className="text-muted">{t('link_company')}</dt><dd className="min-w-0 break-words">{record?.company ? <Link href={`/dashboard/crm/companies/${record.company.id}`} className="text-link hover:underline" dir="auto">{record.company.name}</Link> : '—'}</dd></div>}
+        {type.relations.deal && <div className="grid gap-1 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-4"><dt className="text-muted">{t('link_deal')}</dt><dd className="min-w-0 break-words"><bdi>{record?.deal?.title || '—'}</bdi></dd></div>}
+      </dl>
+    </Modal>
+  )
   return (
     <Modal open={open} onClose={onClose} title={record ? t('record_edit_title', { name: type.label }) : t('record_new_title', { name: type.label })} icon={Icon} size="lg"
       footer={<><Button variant="secondary" onClick={onClose}>{t('cancel')}</Button><Button loading={save.isLoading} onClick={() => save.mutate()}>{record ? t('save') : t('create')}</Button></>}>
@@ -77,12 +95,12 @@ export function RecordForm({ open, onClose, type, record, onSaved }: { open: boo
             {type.relations.contact && <Field label={t('link_contact')}><ContactPicker value={contact} onChange={setContact} /></Field>}
             {type.relations.company && (
               <Field label={t('link_company')}>
-                <Select value={companyId} onChange={e => setCompanyId(e.target.value)} options={[{ value: '', label: t('none') }, ...(companies.data?.companies || []).map(c => ({ value: c.id, label: c.name }))]} />
+                <EntityPicker kind="company" value={company} onChange={setCompany} />
               </Field>
             )}
             {type.relations.deal && (
               <Field label={t('link_deal')}>
-                <Select value={dealId} onChange={e => setDealId(e.target.value)} options={[{ value: '', label: t('none') }, ...(deals.data?.deals || []).map(d => ({ value: d.id, label: d.title })), ...(record?.deal && !(deals.data?.deals || []).some(d => d.id === record.deal!.id) ? [{ value: record.deal.id, label: record.deal.title }] : [])]} />
+                <EntityPicker kind="deal" value={deal} onChange={setDeal} />
               </Field>
             )}
           </div>

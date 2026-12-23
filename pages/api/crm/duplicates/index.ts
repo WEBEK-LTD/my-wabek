@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { findDuplicateGroups, pairKey, type DupCandidate } from '@/lib/crm/core'
 import { crmDbError, requireCrm } from '@/lib/crm/server'
+import { selectAll } from '@/lib/reports/server'
 import { applyAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
@@ -32,15 +33,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const last = page[page.length - 1]
       after = { c: String(last.created_at), i: last.id }
     }
-    const { data: dis, error: dErr } = await db.from('crm_duplicate_dismissals').select('contact_a, contact_b').eq('user_id', ownerId).limit(5000)
-    if (dErr) return crmDbError(res, dErr, 'duplicates dismissals')
-    const dismissed = new Set((dis || []).map(d => pairKey(d.contact_a, d.contact_b)))
+    const dis = await selectAll<{ contact_a: string; contact_b: string }>(db.from('crm_duplicate_dismissals').select('contact_a, contact_b').eq('user_id', ownerId).order('contact_a').order('contact_b'), 200_000)
+    const dismissed = new Set(dis.map(d => pairKey(d.contact_a, d.contact_b)))
     const byId = new Map(rows.map(r => [r.id, r]))
     const groups = findDuplicateGroups(rows, dismissed)
       .map(g => ({
         reasons: g.reasons,
         // Oldest first: the suggested contact to keep.
-        contacts: g.ids.map(id => byId.get(id)!).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))),
+        // A larger group comes in parts, as many as one answer can dismiss.
+        contacts: g.ids.slice(0, 200).map(id => byId.get(id)!).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))),
       }))
       .sort((a, b) => b.contacts.length - a.contacts.length)
       .slice(0, 100)

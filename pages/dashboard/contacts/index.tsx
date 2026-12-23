@@ -27,6 +27,7 @@ import { contactLabel, phoneText } from '@/lib/channels/phone-display'
 import { cleanEmail, isEmail } from '@/lib/contact-input'
 import { phoneProblem } from '@/lib/integrations/util'
 import common from '@/locales/dashboard/common-a'
+import { MAX_BULK_TAGS, MAX_CONTACT_TAGS, splitTags } from '@/lib/tags'
 
 interface Contact {
   id: string; phone: string; name: string | null; email: string | null; tags: string[] | null
@@ -140,7 +141,7 @@ export default function ContactsPage() {
   // ?tag=vip (e.g. from the segments page) pre-filters the list.
   useEffect(() => {
     const q = router.query.tag
-    if (typeof q === 'string' && q) setTagFilter(q.split(',').map(s => s.trim()).filter(Boolean))
+    if (typeof q === 'string' && q) setTagFilter(splitTags(q))
   }, [router.query.tag])
 
   const clearSelection = () => { setSelected(new Set()); setAllMatching(false) }
@@ -198,7 +199,7 @@ export default function ContactsPage() {
   const onSubmit = (f: { phone: string; name: string; email: string; tags: string }) => {
     createMut.mutate({
       phone: f.phone.trim(), name: f.name.trim() || undefined, email: cleanEmail(f.email) || undefined,
-      tags: f.tags ? f.tags.split(',').map(s => s.trim()).filter(Boolean) : [],
+      tags: splitTags(f.tags).slice(0, MAX_CONTACT_TAGS),
     })
   }
 
@@ -570,9 +571,9 @@ export default function ContactsPage() {
       <Modal open={!!tagModal} onClose={() => setTagModal(null)} size="sm" icon={tagModal === 'remove_tag' ? MinusCircleIcon : TagIcon}
         title={tagModal === 'remove_tag' ? t('remove_tag') : t('add_tag')}
         description={t(tagModal === 'remove_tag' ? 'bulk_untag_desc' : 'bulk_tag_desc', { n: formatNumber(selectedCount) })}
-        footer={<><Button variant="secondary" onClick={() => setTagModal(null)}>{tc('cancel')}</Button><Button type="submit" form="bulk-tag" variant={tagModal === 'remove_tag' ? 'danger-soft' : 'primary'} loading={bulkMut.isLoading} disabled={!bulkTag.trim()}>{tagModal === 'remove_tag' ? t('remove') : t('add')}</Button></>}>
-        <form id="bulk-tag" className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); if (bulkTag.trim() && tagModal) bulkMut.mutate({ action: tagModal, tags: [bulkTag.trim()] }) }}>
-          <Field label={t('f_tag')}><Input value={bulkTag} maxLength={100} onChange={e => setBulkTag(e.target.value)} placeholder="vip" autoFocus list="contacts-known-tags" /></Field>
+        footer={<><Button variant="secondary" onClick={() => setTagModal(null)}>{tc('cancel')}</Button><Button type="submit" form="bulk-tag" variant={tagModal === 'remove_tag' ? 'danger-soft' : 'primary'} loading={bulkMut.isLoading} disabled={!splitTags(bulkTag).length}>{tagModal === 'remove_tag' ? t('remove') : t('add')}</Button></>}>
+        <form id="bulk-tag" className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); const tags = splitTags(bulkTag).slice(0, MAX_BULK_TAGS); if (tags.length && tagModal) bulkMut.mutate({ action: tagModal, tags }) }}>
+          <Field label={t('f_tag')}><Input value={bulkTag} maxLength={500} dir="auto" onChange={e => setBulkTag(e.target.value)} placeholder="vip" autoFocus list="contacts-known-tags" /></Field>
           <datalist id="contacts-known-tags">{facetTags.slice(0, 200).map(f => <option key={f.tag} value={f.tag} />)}</datalist>
           {facetTags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">

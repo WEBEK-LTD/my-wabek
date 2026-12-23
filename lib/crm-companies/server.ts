@@ -3,10 +3,12 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAccountPerson } from '@/lib/crm/server'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
-import { chunks, runLimited } from '@/lib/contacts-query'
+import { chunks, runLimited, totalPastEnd } from '@/lib/contacts-query'
 import { IMPORT_BATCH, isRowError, saveRows, type DbError, type ImportResult } from '@/lib/import-rows'
 import { SCOPE_COLUMNS, applyAccess, applyContactAccess, applyScope, type RecordAccess } from '@/lib/governance/scope'
 import { visibleRecords } from '@/lib/crm-objects/server'
+import { moneyTotals } from '@/lib/crm-qw/logic'
+import { selectAll } from '@/lib/reports/server'
 import { importRowToCompany, sanitizeCompany, type CompanyError, type CompanyInput } from './core'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -139,62 +141,77 @@ export async function importCompanies(db: DB, ownerId: string, actorId: string |
 
 /* ── 360° ─────────────────────────────────────────────────────────────────── */
 
+type Row = Record<string, unknown>
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Query = any
+const newestFirst = (a: Row, b: Row) => String(b.created_at).localeCompare(String(a.created_at))
+const totals = <K extends string>(rows: Array<{ currency?: unknown } & { [k in K]?: unknown }>, amount: K) => moneyTotals(rows.map(r => ({ currency: r.currency as string | null, amount: r[amount] })))
+
 /** A company with what belongs to it, as far as the person may see it (record access, branches). */
 export async function company360(db: DB, ownerId: string, id: string, access: RecordAccess) {
   const { data: company, error } = await db.from('crm_companies').select(COMPANY_COLUMNS).eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (error) throw error
   if (!company) return null
-  const { data: contacts, error: cErr } = await applyAccess(db.from('contacts')
+  // Read completely: the totals count everything, the lists show the newest.
+  const contacts = await selectAll(applyAccess(db.from('contacts')
     .select('id, name, phone, email, company_role, lifecycle_stage, lead_score, churn_risk, rfm_segment, created_at')
-    .eq('user_id', ownerId).eq('company_id', id), access, 'contact').order('name', { ascending: true, nullsFirst: false }).limit(500)
-  if (cErr) throw cErr
-  const ids = (contacts || []).map(c => c.id as string)
-  const inIds = ids.length ? `(${ids.join(',')})` : null
+    .eq('user_id', ownerId).eq('company_id', id), access, 'contact').order('name', { ascending: true, nullsFirst: false }).order('id'))
+  const parts = chunks(contacts.map(c => c.id as string), 200)
+  /** Rows of all the contacts, newest first. */
+  const ofContacts = async (query: (ids: string[]) => Query) => {
+    const rows: Row[] = []
+    await runLimited(parts, 4, async ids => { rows.push(...await selectAll<Row>(query(ids).order('created_at', { ascending: false }).order('id'))) })
+    return rows.sort(newestFirst)
+  }
 
   // Deals linked to the company or to one of its contacts.
-  let dq = applyAccess(db.from('crm_deals').select('id, title, value, currency, status, stage_id, expected_close_date, contact_id, company_id, closed_at, created_at, stage:crm_stages(name, color)')
-    .eq('user_id', ownerId), access, 'deal')
-  dq = inIds ? dq.or(`company_id.eq.${id},contact_id.in.${inIds}`) : dq.eq('company_id', id)
-  const [deals, orders, codOrders, tickets, records, domainSuggestions] = await Promise.all([
-    dq.order('created_at', { ascending: false }).limit(200),
-    inIds ? applyAccess(db.from('commerce_orders').select('id, number, total, currency, exchange_rate, status, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).not('status', 'in', '(cancelled,returned)'), access, 'order').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
-    inIds ? db.from('crm_orders').select('id, order_number, total, currency, status, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).not('status', 'in', '(cancelled,failed,flagged,no_answer)').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
-    inIds ? applyScope(db.from('helpdesk_tickets').select('id, number, subject, status, priority, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids), access.scope, SCOPE_COLUMNS.ticket).order('created_at', { ascending: false }).limit(100) : Promise.resolve({ data: [] }),
+  const dealQuery = () => applyAccess(db.from('crm_deals').select('id, title, value, currency, status, stage_id, expected_close_date, contact_id, company_id, closed_at, created_at, stage:crm_stages(name, color)').eq('user_id', ownerId), access, 'deal')
+  const [ownDeals, contactDeals, orders, codOrders, tickets, records, domainSuggestions] = await Promise.all([
+    selectAll<Row>(dealQuery().eq('company_id', id).order('created_at', { ascending: false }).order('id')),
+    ofContacts(ids => dealQuery().in('contact_id', ids)),
+    ofContacts(ids => applyAccess(db.from('commerce_orders').select('id, number, total, currency, base_currency, exchange_rate, status, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).not('status', 'in', '(cancelled,returned)'), access, 'order')),
+    ofContacts(ids => db.from('crm_orders').select('id, order_number, total, currency, status, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids).not('status', 'in', '(cancelled,failed,flagged,no_answer)')),
+    ofContacts(ids => applyScope(db.from('helpdesk_tickets').select('id, number, subject, status, priority, created_at, contact_id').eq('user_id', ownerId).in('contact_id', ids), access.scope, SCOPE_COLUMNS.ticket)),
     db.from('crm_object_records').select('id, title, type_id, updated_at, type:crm_object_types(key, label, icon)').eq('user_id', ownerId).eq('company_id', id).order('updated_at', { ascending: false }).limit(50),
-    company.domain ? applyAccess(db.from('contacts').select('id, name, phone, email').eq('user_id', ownerId).is('company_id', null).ilike('email', `%@${String(company.domain).replace(/[%_\\]/g, '')}`), access, 'contact').limit(20) : Promise.resolve({ data: [] }),
+    company.domain ? applyAccess(db.from('contacts').select('id, name, phone, email').eq('user_id', ownerId).is('company_id', null).ilike('email', `%@${String(company.domain).replace(/[%_\\]/g, '')}`), access, 'contact').limit(20) : Promise.resolve({ data: [], error: null }),
   ])
+  for (const r of [records, domainSuggestions]) if (r.error) throw r.error
   let objectRecords = ((records as { data: unknown[] | null }).data || []) as { id: string }[]
   if (access.limited && objectRecords.length) {
     const open = new Set((await visibleRecords(db, ownerId, access, q => q.eq('company_id', id))).map(r => r.id))
     objectRecords = objectRecords.filter(r => open.has(r.id))
   }
-  const dealRows = ((deals as { data: unknown[] | null }).data || []) as Array<Record<string, unknown>>
+  const dealRows = [...ownDeals, ...contactDeals.filter(d => d.company_id !== id)].sort(newestFirst)
+  // A shop order counts in the shop's own currency, which its rate leads to.
   const orderRows = [
-    ...(((orders as { data: unknown[] | null }).data || []) as Array<Record<string, unknown>>).map(o => ({ id: o.id, kind: 'commerce', ref: `#${o.number}`, amount: num(o.total) / (num(o.exchange_rate) || 1), currency: o.currency, status: o.status, created_at: o.created_at, contact_id: o.contact_id })),
-    ...(((codOrders as { data: unknown[] | null }).data || []) as Array<Record<string, unknown>>).map(o => ({ id: o.id, kind: 'cod', ref: o.order_number ? `#${o.order_number}` : '', amount: num(o.total), currency: o.currency, status: o.status, created_at: o.created_at, contact_id: o.contact_id })),
-  ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-  const ticketRows = ((tickets as { data: unknown[] | null }).data || []) as Array<Record<string, unknown>>
+    ...orders.map(o => ({ id: o.id, kind: 'commerce', ref: `#${o.number}`, amount: num(o.total) / (num(o.exchange_rate) || 1), currency: (o.base_currency || o.currency) as string | null, status: o.status, created_at: o.created_at, contact_id: o.contact_id })),
+    ...codOrders.map(o => ({ id: o.id, kind: 'cod', ref: o.order_number ? `#${o.order_number}` : '', amount: num(o.total), currency: o.currency as string | null, status: o.status, created_at: o.created_at, contact_id: o.contact_id })),
+  ].sort(newestFirst)
   const open = dealRows.filter(d => d.status === 'open')
   const won = dealRows.filter(d => d.status === 'won')
   return {
     company,
-    contacts: contacts || [],
-    deals: dealRows,
+    contacts: contacts.slice(0, 500),
+    deals: dealRows.slice(0, 200),
     orders: orderRows.slice(0, 50),
-    tickets: ticketRows.slice(0, 50),
+    tickets: tickets.slice(0, 50),
     records: objectRecords,
-    suggestions: (domainSuggestions as { data: unknown[] | null }).data || [],
+    suggestions: domainSuggestions.data || [],
     rollups: {
-      contacts: ids.length,
+      contacts: contacts.length,
       open_deals: open.length,
       open_deals_value: open.reduce((s, d) => s + num(d.value), 0),
       won_deals: won.length,
       won_value: won.reduce((s, d) => s + num(d.value), 0),
       orders: orderRows.length,
       orders_value: Math.round(orderRows.reduce((s, o) => s + num(o.amount), 0) * 100) / 100,
-      open_tickets: ticketRows.filter(x => !['resolved', 'closed'].includes(String(x.status))).length,
-      tickets: ticketRows.length,
+      open_tickets: tickets.filter(x => !['resolved', 'closed'].includes(String(x.status))).length,
+      tickets: tickets.length,
       deal_currency: (dealRows[0]?.currency as string) || null,
+      // One total per currency: the sums above add them up as they are.
+      open_totals: totals(open, 'value'),
+      won_totals: totals(won, 'value'),
+      orders_totals: totals(orderRows, 'amount'),
     },
   }
 }
@@ -237,6 +254,8 @@ export async function listCompanies(db: DB, ownerId: string, q: { search?: strin
   else if (q.owner) query = query.eq('owner_id', q.owner)
   query = q.sort === 'name' ? query.order('name', { ascending: true }) : q.sort === 'created' ? query.order('created_at', { ascending: false }) : query.order('updated_at', { ascending: false })
   const { data, error, count } = await query.order('id').range(q.from, q.to)
+  const past = totalPastEnd(error)
+  if (past !== null) return { companies: [], total: past }
   if (error) throw error
   return {
     companies: (data || []).map(r => {

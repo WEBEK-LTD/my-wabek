@@ -6,7 +6,8 @@ import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { crmPlanFeatures, type CrmPlanFeatures } from './contacts-plan'
-import { isLifecycleStage, type LifecycleStage } from './core'
+import { chunks } from '@/lib/contacts-query'
+import { fieldFilterValue, isLifecycleStage, type CrmFilter, type LifecycleStage } from './core'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 
@@ -115,23 +116,20 @@ export async function setLifecycle(
 ): Promise<number> {
   if (!isLifecycleStage(stage) || !contactIds.length) return 0
   let changed = 0
-  for (let i = 0; i < contactIds.length; i += 200) {
-    const part = contactIds.slice(i, i + 200)
-    const { data: rows, error } = await db.from('contacts').select('id, lifecycle_stage')
-      .eq('user_id', ownerId).in('id', part).neq('lifecycle_stage', stage)
+  for (const part of chunks(contactIds, 2000)) {
+    const { data, error } = await db.rpc('crm_set_lifecycle', { p_owner: ownerId, p_ids: part, p_stage: stage, p_by: by, p_reason: reason })
     if (error) throw error
-    if (!rows?.length) continue
-    const now = new Date().toISOString()
-    const { error: upErr } = await db.from('contacts').update({ lifecycle_stage: stage, lifecycle_changed_at: now, updated_at: now })
-      .eq('user_id', ownerId).in('id', rows.map(r => r.id))
-    if (upErr) throw upErr
-    const { error: hErr } = await db.from('crm_lifecycle_history').insert(rows.map(r => ({
-      user_id: ownerId, contact_id: r.id, from_stage: r.lifecycle_stage || null, to_stage: stage, changed_by: by, reason,
-    })))
-    if (hErr) console.error('[crm] lifecycle history insert failed:', hErr.message)
-    changed += rows.length
+    changed += Number(data) || 0
   }
   return changed
+}
+
+/** The filter with the value of its custom field as it is stored (numbers, amounts and dates are normalised when saved). */
+export async function withFieldFormat(db: DB, ownerId: string, f: CrmFilter): Promise<CrmFilter> {
+  if (!f.field?.value || !['eq', 'gt', 'lt'].includes(f.field.op)) return f
+  const { data: def, error } = await db.from('crm_field_definitions').select('type, options').eq('user_id', ownerId).eq('key', f.field.key).maybeSingle()
+  if (error) throw error
+  return def ? { ...f, field: { ...f.field, ...fieldFilterValue({ type: def.type, options: Array.isArray(def.options) ? def.options : [] }, f.field.value) } } : f
 }
 
 /** The contact of this account (selected columns) or null. */

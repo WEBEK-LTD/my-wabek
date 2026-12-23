@@ -18,8 +18,9 @@ interface C360 {
   orders: { id: string; kind: string; ref: string | null; amount: number; currency: string; status: string; created_at: string }[]
   tickets: { id: string; number: number | null; subject: string; status: string }[]
   records: { id: string; title: string; type: { key: string; label: string } | null }[]
-  rollups: { contacts: number; open_deals: number; open_deals_value: number; won_deals: number; won_value: number; orders: number; orders_value: number; open_tickets: number; deal_currency: string | null }
+  rollups: { contacts: number; open_deals: number; open_deals_value: number; won_deals: number; won_value: number; orders: number; orders_value: number; open_tickets: number; deal_currency: string | null; open_totals?: Money[]; won_totals?: Money[]; orders_totals?: Money[] }
 }
+interface Money { currency: string; amount: number }
 type Tab = 'people' | 'deals' | 'more'
 
 export default function Company() {
@@ -28,6 +29,9 @@ export default function Company() {
   const st = useSalesT()
   const money = useMoney()
   const [tab, setTab] = useState<Tab>('people')
+  // One amount per currency; a server without the lists sends the figure of the main currency.
+  const totals = (list: Money[] | undefined, value: number, currency: string | null) =>
+    (list?.length ? list : [{ currency: currency || '', amount: list ? 0 : value }]).map(m => money(m.amount, m.currency || null, { compact: true })).join(' + ')
   const r = useApi<C360>(id ? `/api/crm/companies/${id}` : null)
   const d = r.data
   const ro = d?.rollups
@@ -39,9 +43,9 @@ export default function Company() {
       {d && ro ? (
         <>
           <Grid>
-            <Kpi label={st('co_open_deals')} value={`${fmtNumber(ro.open_deals)} · ${money(ro.open_deals_value, ro.deal_currency, { compact: true })}`} />
-            <Kpi label={st('co_won')} value={money(ro.won_value, ro.deal_currency, { compact: true })} tone={C.success} />
-            <Kpi label={st('co_orders')} value={`${fmtNumber(ro.orders)} · ${money(ro.orders_value, ro.deal_currency, { compact: true })}`} />
+            <Kpi label={st('co_open_deals')} value={`${fmtNumber(ro.open_deals)} · ${totals(ro.open_totals, ro.open_deals_value, ro.deal_currency)}`} />
+            <Kpi label={st('co_won')} value={totals(ro.won_totals, ro.won_value, ro.deal_currency)} tone={C.success} />
+            <Kpi label={st('co_orders')} value={`${fmtNumber(ro.orders)} · ${totals(ro.orders_totals, ro.orders_value, ro.deal_currency)}`} />
             <Kpi label={st('co_open_tickets')} value={fmtNumber(ro.open_tickets)} tone={ro.open_tickets ? C.warning : undefined} />
           </Grid>
           {d.company.domain || d.company.phone || d.company.website || addr || d.company.size ? (

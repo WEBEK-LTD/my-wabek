@@ -1,6 +1,7 @@
 // CRM contacts list filtering (server-only): the contacts list filter
 // (search / tags / status, lib/contacts-query.ts) plus lifecycle, source,
 // owner, lead score and one custom-field condition.
+import { likeText } from '@/lib/pg-filter'
 import { applyContactFilter, type ContactFilter } from '@/lib/contacts-query'
 import type { CrmFilter, ViewSort } from './core'
 
@@ -19,18 +20,18 @@ export function applyCrmExtras<T extends Q>(query: T, f: CrmFilter): T {
   if (f.scoreMin !== null) q = q.gte('lead_score', f.scoreMin)
   if (f.scoreMax !== null) q = q.lte('lead_score', f.scoreMax)
   if (f.field) {
-    // Keys are validated by FIELD_KEY_RE ([A-Za-z0-9_.-]); used as a query
-    // parameter name, never inside an or=(…) list.
+    // Keys are validated by FIELD_KEY_RE ([A-Za-z0-9_.-]).
     const col = `variables->>${f.field.key}`
     const v = f.field.value
     switch (f.field.op) {
-      case 'eq': q = q.eq(col, v); break
-      case 'contains': q = q.ilike(col, `%${v.replace(/[%_\\]/g, '')}%`); break
+      case 'eq': q = f.field.also?.length ? q.in(col, [v, ...f.field.also]) : q.eq(col, v); break
+      case 'contains': q = q.ilike(col, `%${likeText(v)}%`); break
       // Text comparison: right for dates (YYYY-MM-DD); the UI offers it for dates only.
       case 'gt': q = q.gt(col, v); break
       case 'lt': q = q.lt(col, v); break
       case 'set': q = q.not(col, 'is', null).neq(col, ''); break
-      case 'not_set': q = q.is(col, null); break
+      // "set" leaves empty values out, so they belong here. The key is quoted: it may hold a dot.
+      case 'not_set': q = q.or(`variables->>"${f.field.key}".is.null,variables->>"${f.field.key}".eq.""`); break
     }
   }
   // CRM insights & B2B (crm/insights-b2b)

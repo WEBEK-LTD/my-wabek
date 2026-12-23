@@ -18,6 +18,7 @@ import {
 import { CodeBlock, ColorField, OVERVIEW_KEY, SaveBar, formCode, isConnected, useErrText, useNumberLabel, type LeadForm, type Overview, SectionTitle } from './shared'
 import { FORMS_KEY } from './FormsTab'
 import FormPreview from './FormPreview'
+import { splitTags } from '@/lib/tags'
 
 const COLORS = ['#12B5BE', '#25D366', '#0B1F24', '#6B9BF2', '#B59CF5', '#F28B9B', '#E7A15C']
 const LANGS: EmbedLang[] = ['auto', 'en', 'ar', 'fr', 'tr']
@@ -41,7 +42,7 @@ function bodyOf(d: Draft) {
   return {
     name: d.name, fields: d.fields, create_deal: d.create_deal && !!d.pipeline_id, pipeline_id: d.create_deal ? d.pipeline_id || null : null,
     stage_id: d.create_deal ? d.stage_id || null : null, deal_title: d.deal_title || null,
-    tags: d.tags.split(',').map(x => x.trim()).filter(Boolean), welcome_enabled: d.welcome_enabled, welcome_text: d.welcome_text || null,
+    tags: splitTags(d.tags), welcome_enabled: d.welcome_enabled, welcome_text: d.welcome_text || null,
     instance_id: d.instance_id || null, consent_text: d.consent_text || null, submit_label: d.submit_label || null,
     success_message: d.success_message || null, redirect_url: d.redirect_url || null, style: d.style, is_active: d.is_active,
   }

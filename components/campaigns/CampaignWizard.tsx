@@ -30,6 +30,7 @@ import { emptyTemplateValues, freeTextParams, openPlaceholders } from '@/lib/cam
 import { monthStartInTz } from '@/lib/tz-dates'
 import { rich } from './rich'
 import { ConnectNumberButton } from '@/components/numbers/ConnectNumberButton'
+import { splitTags } from '@/lib/tags'
 
 type AudienceMode = 'all' | 'segment' | 'tags'
 type MessageMode = 'text' | 'template'
@@ -112,8 +113,6 @@ function ChoiceCard({ selected, onSelect, icon: Icon, title, description, disabl
 function templateText(body: string, values: string[], names: string[]) {
   return String(body || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, key) => values[names.length ? names.indexOf(key) : Number(key) - 1]?.trim() || m)
 }
-
-const splitTags = (v: string) => v.split(',').map(t => t.trim()).filter(Boolean)
 
 export function CampaignWizard({ onClose }: { onClose: () => void }) {
   const { t, fmtNumber, fmtDateTime, locale, lang } = useT(messages)

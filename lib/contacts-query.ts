@@ -10,6 +10,7 @@
  * 1000 rows (the PostgREST max-rows default), never with growing offsets.
  */
 import { textArray } from './pg-filter'
+import { toLatinDigits } from './bot-text'
 
 export type ContactStatus = 'active' | 'blocked' | 'opted_out'
 export const CONTACT_STATUSES: readonly ContactStatus[] = ['active', 'blocked', 'opted_out']
@@ -54,7 +55,7 @@ function likeValue(term: string): string {
 /**
  * or=(…) clause for the search box: name / email contain the text; the phone
  * (stored as digits only) contains the digits of the text, so "+966 50-123",
- * "00966 50 123" and "050 123" all find 96650123…. Null when nothing to search.
+ * "00966 50 123", "050 123" and "٠٥٠ ١٢٣" all find 96650123…. Null when nothing to search.
  */
 export function searchClause(search: string): string | null {
   const term = search.replace(/["\\%*]/g, '').trim()
@@ -63,8 +64,9 @@ export function searchClause(search: string): string | null {
   // Phone-looking input: digits plus + ( ) - . / spaces. Leading zeros (00
   // international or 0 trunk prefix) are dropped so the substring still hits.
   // Other text cannot match a digits-only phone, so the phone is not searched.
-  const digits = term.replace(/\D/g, '').replace(/^0+/, '')
-  if (/^[\d\s()+\-./]+$/.test(term) && digits) parts.push(`phone.ilike.%${digits}%`)
+  const latin = toLatinDigits(term)
+  const digits = latin.replace(/\D/g, '').replace(/^0+/, '')
+  if (/^[\d\s()+\-./\u200e\u200f\u202a-\u202e\u2066-\u2069]+$/.test(latin) && digits) parts.push(`phone.ilike.%${digits}%`)
   return parts.join(',')
 }
 
@@ -185,4 +187,14 @@ export function chunks<T>(list: T[], size: number): T[][] {
   const out: T[][] = []
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
   return out
+}
+
+/**
+ * A page after the last one (rows were deleted, a filter changed) is an error
+ * for PostgREST: the number of rows there are, so that the answer is an empty
+ * page with the right total. Null for any other error.
+ */
+export function totalPastEnd(error: { code?: string; details?: string | null } | null | undefined): number | null {
+  if (error?.code !== 'PGRST103') return null
+  return Number(/there are only (\d+) rows/.exec(error.details || '')?.[1] || 0)
 }
