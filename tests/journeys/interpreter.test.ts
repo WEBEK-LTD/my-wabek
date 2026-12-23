@@ -189,3 +189,48 @@ test('registry: other areas can register node types', () => {
   assert.ok(r.warnings.some(w => w.code === 'adapter'))
   assert.throws(() => registerNodeType({ type: 'Bad Type', kind: 'action', group: 'crm', outputs: () => [], defaults: () => ({}), validate: () => [] }))
 })
+
+const reminder: JGraph = {
+  nodes: [
+    N('t', 'trigger.manual'), N('w', 'wait.event', { event: 'order_paid', timeout_amount: 1, timeout_unit: 'hours' }),
+    N('thanks', 'act.wa_text', { text: 'Thanks' }), N('remind', 'act.wa_text', { text: 'Please pay' }),
+  ],
+  edges: [E('t', 'w'), E('w', 'thanks', 'event'), E('w', 'remind', 'timeout')],
+}
+
+test('an order paid just before the time is up takes the "happened" path', async () => {
+  for (const [paid, text] of [[true, 'Thanks'], [false, 'Please pay']] as const) {
+    const clock = { t: Date.UTC(2026, 0, 5, 9) }, sent: Array<{ type: string; text?: unknown }> = []
+    const e = env(reminder, clock, { eventSince: async () => paid }, sent)
+    const r = await advance(e, newEnrolmentState(reminder), { kind: 'start' })
+    clock.t += 3_600_000
+    await advance(e, r.state, { kind: 'tick' })
+    assert.deepEqual(sent.map(s => s.text), [text])
+  }
+})
+
+test('when it cannot be looked up whether the event happened, nobody is sent down "timed out"', async () => {
+  const clock = { t: Date.UTC(2026, 0, 5, 9) }, sent: Array<{ type: string; text?: unknown }> = []
+  const e = env(reminder, clock, { eventSince: async () => { throw new Error('db') } }, sent)
+  const r = await advance(e, newEnrolmentState(reminder), { kind: 'start' })
+  clock.t += 3_600_000
+  await assert.rejects(advance(e, r.state, { kind: 'tick' }))
+  assert.equal(sent.length, 0)
+})
+
+test('held up by a pause: messages wait for the journey\'s time window', async () => {
+  const g: JGraph = {
+    nodes: [N('t', 'trigger.manual'), N('win', 'wait.window', { days: [0, 1, 2, 3, 4, 5, 6], start: '10:00', end: '18:00' }), N('w', 'wait.duration', { amount: 1, unit: 'hours' }), N('m', 'act.wa_text', { text: 'Hello' })],
+    edges: [E('t', 'win'), E('win', 'w'), E('w', 'm')],
+  }
+  const clock = { t: Date.UTC(2026, 0, 5, 9) }, sent: Array<{ type: string; text?: unknown }> = [] // 12:00 in Riyadh
+  const e = env(g, clock, {}, sent)
+  const r = await advance(e, newEnrolmentState(g), { kind: 'start' })
+  clock.t = Date.UTC(2026, 0, 5, 23) // 02:00 in Riyadh
+  const night = await advance({ ...e, heldUp: true }, r.state, { kind: 'tick' })
+  assert.equal(sent.length, 0)
+  assert.equal(night.state.waitUntil, Date.UTC(2026, 0, 6, 7))
+  clock.t = night.state.waitUntil!
+  await advance(e, night.state, { kind: 'tick' })
+  assert.deepEqual(sent.map(s => s.text), ['Hello'])
+})

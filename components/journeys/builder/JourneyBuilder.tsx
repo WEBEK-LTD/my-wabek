@@ -13,6 +13,7 @@ import { Badge, Button, Dropdown, Modal, Select, Spinner, Switch, cn } from '@/c
 import { useT } from '@/lib/i18n-local'
 import { getNodeType } from '@/lib/journeys/registry'
 import { validateGraph, edgeHandle } from '@/lib/journeys/graph'
+import { draftSaver } from '@/lib/journeys/draft-saver'
 import type { JGraph, JNode } from '@/lib/journeys/types'
 import messages from '@/locales/dashboard/journeys/builder'
 import common from '@/locales/dashboard/journeys/common'
@@ -35,7 +36,13 @@ export interface VersionRow { version: number; note: string | null; published_at
 const uid = () => `n${Math.random().toString(36).slice(2, 9)}`
 const HISTORY = 100
 
-export function JourneyBuilder({ journey, versions, options, canEdit }: { journey: JourneyRecord; versions: VersionRow[]; options: Options; canEdit: boolean }) {
+export interface JourneyResponse {
+  journey: JourneyRecord; versions: VersionRow[]; adapters: string[]
+  /** false: templates cannot go out from the account's numbers. */
+  templates: boolean
+}
+
+export function JourneyBuilder({ journey, versions, options, templates, canEdit }: { journey: JourneyRecord; versions: VersionRow[]; options: Options; templates: boolean; canEdit: boolean }) {
   const { t, fmtNumber, isRTL } = useT(messages)
   const { t: tc } = useT(common)
   const { t: tn } = useT(nodeMsgs)
@@ -48,7 +55,6 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
   const [name, setName] = useState(journey.name)
   const [past, setPast] = useState<JGraph[]>([])
   const [future, setFuture] = useState<JGraph[]>([])
-  const [dirty, setDirty] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [panel, setPanel] = useState<'palette' | 'test' | null>('palette')
   const [sheet, setSheet] = useState<'palette' | 'inspector' | 'test' | null>(null)
@@ -62,33 +68,69 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
   graphRef.current = graph
 
   // ── Draft save (autosave 1.5 s after the last change, or Ctrl/⌘+S) ─────────
-  const save = useMutation((body: { graph?: JGraph; name?: string }) => axios.put(`/api/journeys/${journey.id}`, body).then(r => r.data), {
-    onSuccess: () => { setDirty(false); qc.invalidateQueries(['journey', journey.id]) },
-    onError: (e: unknown) => { toast.error(errText(e, t('save_failed'))) },
-  })
-  const saveNow = useCallback(() => { if (!readOnly) save.mutate({ graph: graphRef.current, name }) }, [readOnly, save, name])
+  const draft = useMemo(() => ({ graph, name }), [graph, name])
+  const [, saveChanged] = useState(0)
+  const shownAt = useRef(journey.draft_updated_at)
+  const send = useRef<(d: typeof draft) => Promise<void>>(async () => {})
+  send.current = async d => {
+    try {
+      const body = { graph: d.graph, ...(d.name.trim() ? { name: d.name.trim() } : {}) }
+      const { journey: j } = (await axios.put<JourneyResponse>(`/api/journeys/${journey.id}`, body)).data
+      shownAt.current = j.draft_updated_at
+      qc.setQueryData<JourneyResponse | undefined>(['journey', journey.id], old => old && { ...old, journey: { ...old.journey, name: j.name, draft_graph: j.draft_graph, draft_updated_at: j.draft_updated_at } })
+    } catch (e) { toast.error(errText(e, t('save_failed'))); throw e }
+  }
+  const saver = useRef<ReturnType<typeof draftSaver<typeof draft>>>()
+  if (!saver.current) saver.current = draftSaver(draft, d => send.current(d))
+  const draftSave = saver.current
+  const fromServer = useRef(false)
+  if (fromServer.current || readOnly) draftSave.reset(draft)
+  else draftSave.set(draft)
+  fromServer.current = false
+  const dirty = draftSave.dirty
+  /** Everything up to now. False: it could not be saved. */
+  const saveNow = useCallback(async () => {
+    const done = draftSave.flush()
+    saveChanged(n => n + 1)
+    const ok = await done
+    saveChanged(n => n + 1)
+    return ok
+  }, [draftSave])
   useEffect(() => {
-    if (!dirty || readOnly) return
-    const h = window.setTimeout(() => save.mutate({ graph: graphRef.current }), 1500)
+    if (!draftSave.dirty) return
+    const h = window.setTimeout(saveNow, 1500)
     return () => window.clearTimeout(h)
-  }, [graph, dirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft, draftSave, saveNow])
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = '' } }
+    const warn = (e: BeforeUnloadEvent) => { if (draftSave.dirty) { e.preventDefault(); e.returnValue = '' } }
     window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      if (!draftSave.dirty) return
+      // Left for another page: saved from here, and shown at once when somebody comes back.
+      const last = graphRef.current
+      qc.setQueryData<JourneyResponse | undefined>(['journey', journey.id], old => old && { ...old, journey: { ...old.journey, draft_graph: last } })
+      draftSave.flush()
+    }
+  }, [draftSave, qc, journey.id])
+  // A newer draft from elsewhere (another tab or person), as long as nothing here is unsaved.
+  useEffect(() => {
+    if (journey.draft_updated_at === shownAt.current || draftSave.dirty || draftSave.saving) return
+    shownAt.current = journey.draft_updated_at
+    fromServer.current = true
+    setGraph(journey.draft_graph); setName(journey.name); setPast([]); setFuture([])
+  }, [journey, draftSave])
 
   const change = useCallback((g: JGraph, opts: { history?: boolean } = { history: true }) => {
     if (readOnly) return
     if (opts.history !== false) { setPast(p => [...p.slice(-HISTORY + 1), graphRef.current]); setFuture([]) }
     setGraph(g)
-    setDirty(true)
   }, [readOnly])
   const undo = useCallback(() => {
-    setPast(p => { if (!p.length) return p; const prev = p[p.length - 1]; setFuture(f => [graphRef.current, ...f]); setGraph(prev); setDirty(true); return p.slice(0, -1) })
+    setPast(p => { if (!p.length) return p; const prev = p[p.length - 1]; setFuture(f => [graphRef.current, ...f]); setGraph(prev); return p.slice(0, -1) })
   }, [])
   const redo = useCallback(() => {
-    setFuture(f => { if (!f.length) return f; const next = f[0]; setPast(p => [...p, graphRef.current]); setGraph(next); setDirty(true); return f.slice(1) })
+    setFuture(f => { if (!f.length) return f; const next = f[0]; setPast(p => [...p, graphRef.current]); setGraph(next); return f.slice(1) })
   }, [])
 
   // ── Stats ────────────────────────────────────────────────────────────────
@@ -107,7 +149,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
   }, [showStats, stats.data])
 
   // ── Validation (same rules as the server) ──────────────────────────────
-  const check = useMemo(() => validateGraph(graph, { availableAdapters: new Set(options.adapters) }), [graph, options.adapters])
+  const check = useMemo(() => validateGraph(graph, { availableAdapters: new Set(options.adapters), templates }), [graph, options.adapters, templates])
   const issues = useMemo(() => {
     const m: Record<string, 'error' | 'warning'> = {}
     for (const w of check.warnings) if (w.nodeId) m[w.nodeId] = 'warning'
@@ -166,7 +208,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
       const el = e.target as HTMLElement
       const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
       const mod = e.metaKey || e.ctrlKey
-      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(); return }
+      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!readOnly) saveNow(); return }
       if (typing) return
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
       else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
@@ -178,7 +220,11 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
   })
 
   // ── Status / publish ────────────────────────────────────────────────────
-  const status = useMutation((s: 'active' | 'paused' | 'archived') => axios.post(`/api/journeys/${journey.id}/status`, { status: s }), {
+  const status = useMutation(async (s: 'active' | 'paused' | 'archived') => {
+    // An archived journey takes no more changes.
+    if (s === 'archived') await saveNow()
+    return axios.post(`/api/journeys/${journey.id}/status`, { status: s })
+  }, {
     onSuccess: (_r, s) => { toast.success(t(`status_done_${s}`)); qc.invalidateQueries(['journey', journey.id]); qc.invalidateQueries('journeys') },
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
@@ -187,12 +233,12 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
     onError: (e: unknown) => { toast.error(errText(e)) },
   })
   const doPublish = async (note: string) => {
-    if (dirty) await save.mutateAsync({ graph: graphRef.current, name }).catch(() => null)
-    publish.mutate(note)
+    if (await saveNow()) publish.mutate(note)
   }
 
   const hasTrigger = graph.nodes.some(n => getNodeType(n.type)?.kind === 'trigger')
-  const saveState = save.isLoading ? t('saving') : dirty ? t('unsaved') : t('all_saved')
+  const saving = draftSave.saving
+  const saveState = saving ? t('saving') : dirty ? t('unsaved') : t('all_saved')
   const statusTone = journey.status === 'active' ? 'success' : journey.status === 'paused' ? 'warning' : 'neutral'
   const totals = stats.data?.totals || {}
   const nodeErrors = selectedNode ? check.errors.filter(e => e.nodeId === selectedNode.id).map(e => e.code) : []
@@ -213,12 +259,12 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
         <Button href="/dashboard/journeys" size="icon-sm" variant="ghost" icon={ChevronLeftIcon} aria-label={t('back_to_list')} className="rtl:rotate-180" />
         <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0">
           <input value={name} disabled={readOnly} aria-label={t('journey_name')} dir="auto" maxLength={120}
-            onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() && name !== journey.name) save.mutate({ name: name.trim() }) }}
+            onChange={e => setName(e.target.value)} onBlur={() => { if (!name.trim()) setName(journey.name) }}
             className="w-full truncate rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-brand-teal focus:outline-none disabled:hover:border-transparent" />
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 text-2xs text-muted">
             <Badge tone={statusTone} size="sm" dot>{tc(`status_${journey.status}`)}</Badge>
             <span>{journey.published_version ? t('live_version', { v: journey.published_version }) : t('never_published')}</span>
-            <span aria-live="polite" className="inline-flex items-center gap-1">{save.isLoading ? <Spinner className="h-3 w-3" /> : !dirty && <CheckIcon className="h-3 w-3" aria-hidden="true" />}{saveState}</span>
+            <span aria-live="polite" className="inline-flex items-center gap-1">{saving ? <Spinner className="h-3 w-3" /> : !dirty && <CheckIcon className="h-3 w-3" aria-hidden="true" />}{saveState}</span>
             {check.errors.length > 0 && <span className="inline-flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3 w-3" aria-hidden="true" />{t('n_errors', { n: check.errors.length })}</span>}
           </div>
         </div>
@@ -320,7 +366,7 @@ export function JourneyBuilder({ journey, versions, options, canEdit }: { journe
       </Modal>
       <Modal open={sheet === 'test'} onClose={() => setSheet(null)} size="xl" title={t('test_title')}>{testPanel}</Modal>
 
-      <PublishModal open={publishOpen} onClose={() => setPublishOpen(false)} check={check} graph={graph} loading={publish.isLoading || save.isLoading}
+      <PublishModal open={publishOpen} onClose={() => setPublishOpen(false)} check={check} graph={graph} loading={publish.isLoading || saving}
         isUpdate={journey.published_version > 0} onSelectNode={id => { setPublishOpen(false); setSelected(id); rf.fitView({ nodes: [{ id }], padding: 1.2, duration: 300, maxZoom: 1.1 }) }}
         onPublish={doPublish} />
       <JourneySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} journeyId={journey.id} settings={journey.settings} canEdit={canEdit} />

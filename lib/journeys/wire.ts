@@ -96,8 +96,8 @@ async function sendOn(channel: Channel, call: AdapterCall): Promise<AdapterResul
     let conversationId = (convs?.[0] as { id: string } | undefined)?.id || ''
     if (!conversationId) {
       if (channel === 'instagram') return fail('no_identity')
-      const ext = !isPlaceholderPhone(c.phone) && c.phone ? String(c.phone).replace(/\D/g, '') : ''
-      if (!ext) return fail('no_identity')
+      const ext = isPlaceholderPhone(c.phone) || c.phone.includes('@') ? '' : c.phone.replace(/\D/g, '')
+      if (!ext) return fail('no_phone')
       const { data: accs } = await db.from('channel_accounts').select('*').eq('user_id', userId).eq('channel', channel).neq('status', 'disabled').order('created_at').limit(1)
       const acc = accs?.[0] as Parameters<typeof upsertChannelConversation>[1] | undefined
       if (!acc) return { ok: false, reason: 'unavailable' }

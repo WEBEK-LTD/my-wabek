@@ -22,7 +22,7 @@ import { personalize } from '@/lib/campaign-templates'
 import { sendWindow, type SendRules } from '@/lib/number-health/send-window'
 import { countryOfPhone } from '@/lib/number-health/countries'
 import { safeTz } from '@/lib/number-health/send-window'
-import { advance, compareField, fieldValue, newEnrolmentState, type ActionOutcome, type Effects, type EnrolmentState, type JourneyEventType, type TraceEntry } from './interpreter'
+import { advance, compareField, eventMatchesKey, fieldValue, newEnrolmentState, type ActionOutcome, type Effects, type EnrolmentState, type JourneyEvent, type JourneyEventType, type TraceEntry } from './interpreter'
 import { capDecision } from './caps'
 import { getNodeType } from './registry'
 import type { ContactSnap, JGraph } from './types'
@@ -79,7 +79,7 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
   const contact = snapOf(contactIn)
   const transcript: SimMessage[] = []
   const sendTimes: number[] = []
-  const events: Array<{ type: string; at: number; tag?: string }> = []
+  const events: Array<JourneyEvent & { at: number }> = []
   let pending: SimMessage[] = []
   const say = (m: Omit<SimMessage, 'at'>) => { const msg = { ...m, at: clock }; pending.push(msg); transcript.push(msg) }
 
@@ -87,6 +87,7 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
     async action({ node, config }): Promise<ActionOutcome> {
       const def = getNodeType(node.type)
       if (def?.sends) {
+        if (node.type === 'act.wa_template' && opts.templates === false) return { status: 'failed', reason: 'template_needs_official' }
         if (contact.opted_out) return { status: 'skipped', reason: 'opted_out' }
         if (opts.account) {
           const cap = capDecision(sendTimes, clock, { perDay: opts.account.max_sends_contact_day, perWeek: opts.account.max_sends_contact_week })
@@ -136,11 +137,8 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
       const map: Record<string, string> = { order_paid: 'order_paid', deal_won: 'deal_won', replied: 'reply' }
       return events.some(e => e.type === map[kind] && e.at >= since)
     },
-    async eventSince(key, c, since) {
-      if (key === 'order_paid' || key === 'deal_won') return events.some(e => e.type === key && e.at >= since)
-      if (key.startsWith('tag:')) return c.tags.some(t => t.toLowerCase() === key.slice(4))
-      return false
-    },
+    // Not the event of this very moment: that one brought the contact to the wait.
+    async eventSince(key, _c, since) { return events.some(e => eventMatchesKey(key, e) && e.at > since) },
   }
 
   const env = {
@@ -152,10 +150,10 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
   let state: EnrolmentState = newEnrolmentState(graph, opts.triggerVars || {}, clock)
   const record = (index: number, input: SimStep['input'], trace: TraceEntry[]) => {
     trace.filter(t => t.kind === 'enter' && t.nodeId).forEach(t => reached.add(t.nodeId!))
-    // Deferred sends and skipped steps show in the chat as notes.
+    // Deferred, skipped and failed steps show in the chat as notes.
     for (const t of trace) {
       if (t.kind === 'deferred') transcript.push({ dir: 'system', code: 'deferred', at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
-      if (t.kind === 'skipped') transcript.push({ dir: 'system', code: 'skipped', at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
+      if (t.kind === 'skipped' || t.kind === 'failed') transcript.push({ dir: 'system', code: t.kind, at: t.at, nodeId: t.nodeId, text: String(t.detail?.reason || ''), detail: t.detail })
     }
     steps.push({ index, at: clock, input, messages: pending, trace, status: state.status, node: state.node, waitUntil: state.waitUntil, vars: clone(state.vars), contact: fromSnap(contact, contactIn) })
     pending = []
@@ -193,7 +191,7 @@ export async function simulateJourney(graph: JGraph, contactIn: SimContact, scri
       r = await advance(env, state, { kind: 'event', event: { type: 'reply', text: step.text } })
       state = r.state; trace = r.trace
     } else {
-      events.push({ type: step.event, at: clock, tag: step.tag })
+      events.push({ type: step.event, at: clock, name: step.name, tag: step.tag })
       if (step.event === 'tag_added' && step.tag && !contact.tags.includes(step.tag)) contact.tags.push(step.tag)
       transcript.push({ dir: 'system', code: `event_${step.event}`, at: clock, text: step.name || step.tag || '' })
       r = await advance(env, state, { kind: 'event', event: { type: step.event, name: step.name, tag: step.tag } })

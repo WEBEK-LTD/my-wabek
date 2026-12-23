@@ -1,6 +1,9 @@
 // CRM journeys — data access shared by the dashboard API and the public API v1.
 import { graphSummary, sanitizeGraph, triggerNode, validateGraph } from './graph'
 import { availableAdapters } from './adapters'
+import { templatesWork } from './effects'
+import { startState } from './entry'
+import type { JourneyRow } from './runtime'
 import { underLimit, type JourneyAccess } from './plan'
 import { check, HttpError, normalizeJourneySettings, str, type DB } from './server'
 import { templateGraph, JOURNEY_TEMPLATES, type JourneyTemplate } from './templates'
@@ -59,42 +62,54 @@ async function assertJourneyRoom(db: DB, userId: string, access: JourneyAccess, 
   if (!underLimit(access.maxJourneys, count || 0)) throw new HttpError(403, 'plan_limit', 'You have reached your plan’s limit of active journeys', { limit: access.maxJourneys })
 }
 
+/** Contacts who are there already are marked for this long before a journey goes live; the runner does the rest. */
+const MARK_MS = 8000
+
 /** Publish the draft as a new version and make the journey active. */
 export async function publishJourney(db: DB, userId: string, actorId: string, id: string, access: JourneyAccess, note?: string) {
   const j = await getJourney(db, userId, id)
   if (j.status === 'archived') throw new HttpError(409, 'archived', 'This journey is archived')
   const graph = sanitizeGraph(j.draft_graph)
   if (!graph) throw new HttpError(400, 'invalid_graph', 'The journey could not be read')
-  const v = validateGraph(graph, { availableAdapters: availableAdapters() })
+  const v = validateGraph(graph, { availableAdapters: availableAdapters(), templates: await templatesWork(db, userId) })
   if (v.errors.length) throw new HttpError(422, 'graph_errors', 'Fix the highlighted steps before publishing', { errors: v.errors })
   await assertJourneyRoom(db, userId, access, id)
   const trig = triggerNode(graph)!
   const version = (Number(j.published_version) || 0) + 1
+  const { state, changed } = await startState(db, j as unknown as JourneyRow, trig, version, Date.now() + MARK_MS)
   check(await db.from('journey_versions').insert({
     journey_id: id, user_id: userId, version, graph, trigger_type: trig.type, trigger_config: trig.config, note: str(note, 300) || null, published_by: actorId,
   }))
-  const triggerChanged = j.trigger_type !== trig.type || JSON.stringify(j.trigger_config || {}) !== JSON.stringify(trig.config)
+  const now = new Date().toISOString()
   const settings = { ...((j.settings as Record<string, unknown>) || {}) }
-  if (triggerChanged) delete settings._baseline_done
+  if (changed) delete settings._baseline_done
   check(await db.from('journeys').update({
     published_version: version, status: 'active', trigger_type: trig.type, trigger_config: trig.config, settings,
-    ...(triggerChanged || !j.trigger_cursor ? { trigger_cursor: new Date().toISOString() } : {}),
-    updated_at: new Date().toISOString(),
+    trigger_state: state, trigger_cursor: null, updated_at: now,
   }).eq('id', id).eq('user_id', userId))
+  // What the old start step still had in the queue does not start the new one.
+  if (changed) check(await db.from('journey_entries').delete().eq('journey_id', id).is('done_at', null).lt('created_at', now))
   return { version, warnings: v.warnings }
 }
 
 export async function setJourneyStatus(db: DB, userId: string, id: string, status: unknown, access: JourneyAccess) {
   const j = await getJourney(db, userId, id)
   if (!['active', 'paused', 'archived'].includes(String(status))) throw new HttpError(400, 'invalid_fields', 'Unknown status', { fields: ['status'] })
+  const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() }
   if (status === 'active') {
     if (!j.published_version) throw new HttpError(409, 'not_published', 'Publish the journey first')
     await assertJourneyRoom(db, userId, access, id)
+    // Whoever entered the segment during the pause does not start now.
+    if (j.status !== 'active') {
+      const row = j as unknown as JourneyRow
+      patch.trigger_state = (await startState(db, row, { type: row.trigger_type || '', config: row.trigger_config || {} }, row.published_version, Date.now() + MARK_MS)).state
+    }
   }
-  check(await db.from('journeys').update({ status, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', userId))
+  check(await db.from('journeys').update(patch).eq('id', id).eq('user_id', userId))
   if (status === 'archived') {
-    await db.from('journey_enrolments').update({ status: 'cancelled', finished_at: new Date().toISOString(), last_error: 'journey_archived' })
-      .eq('journey_id', id).in('status', ['active', 'waiting'])
+    check(await db.from('journey_enrolments').update({ status: 'cancelled', finished_at: new Date().toISOString(), last_error: 'journey_archived' })
+      .eq('journey_id', id).in('status', ['active', 'waiting']))
+    check(await db.from('journey_entries').delete().eq('journey_id', id).is('done_at', null))
   }
   return { status }
 }

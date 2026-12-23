@@ -257,8 +257,9 @@ export const PERSON_TABLES: readonly PersonTable[] = [
   { area: 'automations', table: 'crm_sequence_enrollments', cols: 'status', erase: 'delete',
     anonymise: (r, p) => (r.status === 'active' ? { status: 'stopped', stop_reason: 'contact_gone', next_run_at: null, finished_at: p.now } : {}) },
   { area: 'automations', table: 'journey_events', via: { enrolment_id: 'journey_enrolments' }, minor: true, erase: { detail: {} } },
+  { area: 'automations', table: 'journey_entries', phone: ['phone'], minor: true, erase: 'delete' },
   { area: 'automations', table: 'journey_enrolments', phone: ['phone'], cols: 'status',
-    erase: (r, p) => ({ phone: null, vars: {}, last_error: null, ...(['active', 'waiting'].includes(r.status) ? { status: 'cancelled', finished_at: p.now, locked_until: null } : {}) }) },
+    erase: (r, p) => ({ phone: null, vars: {}, events: {}, last_error: null, ...(['active', 'waiting'].includes(r.status) ? { status: 'cancelled', finished_at: p.now, locked_until: null } : {}) }) },
 
   { area: 'ai', table: 'ai_agent_actions', erase: 'delete', anonymise: { payload: {}, result: {}, reason: null, inbound_excerpt: null, reply_text: null, error: null } },
   { area: 'ai', table: 'ai_agent_goals', erase: 'delete' },

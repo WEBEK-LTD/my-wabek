@@ -1,5 +1,6 @@
 // Sandbox (#125) — loading a target and running a simulation (server only, read-only:
 // the database is only read; nothing is sent).
+import { templatesWork } from './effects'
 import { sanitizeGraph } from './graph'
 import { checkAssertions, simulateAutomation, simulateChatbot, simulateJourney, type Assertion, type ScriptStep, type SimContact, type SimResult } from './sandbox'
 import { HttpError, check, loadAccountSettings, type DB } from './server'
@@ -54,7 +55,8 @@ export async function runSimulation(db: DB, userId: string, target: LoadedTarget
       const sq = await loadSendQuality(userId).catch(() => null)
       rules = sq?.rules_enabled ? sq.rules : null
     }
-    return simulateJourney(g, contact, script, { startAt, account, rules, products, triggerVars: opts.triggerVars })
+    const templates = g.nodes.some(n => n.type === 'act.wa_template') ? await templatesWork(db, userId) : undefined
+    return simulateJourney(g, contact, script, { startAt, account, rules, products, templates, triggerVars: opts.triggerVars })
   }
   if (target.type === 'automation') return simulateAutomation(target.flow as Record<string, unknown>, contact, script, { startAt })
   return simulateChatbot(target.flow as Record<string, unknown>, contact, script, { startAt })
