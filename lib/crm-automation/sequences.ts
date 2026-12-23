@@ -137,7 +137,7 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
 
     try {
       if (!seqCache.has(e.sequence_id)) {
-        const { data: seq } = await db.from('crm_sequences').select('*').eq('id', e.sequence_id).maybeSingle()
+        const { data: seq } = await db.from('crm_sequences').select('*').eq('id', e.sequence_id).eq('user_id', e.user_id).maybeSingle()
         seqCache.set(e.sequence_id, { seq: (seq as SequenceRow) || null, steps: seq ? await loadSteps(db, e.user_id, e.sequence_id) : [], window: seq ? parseBusinessHours(seq.send_window) : null })
       }
       const { seq, steps, window } = seqCache.get(e.sequence_id)!
@@ -146,7 +146,7 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
       // Paused sequence or plan without sequences: try again later (enrollments are kept).
       if (!seq.is_active || !plan.allow_sequences) { await later(60); continue }
 
-      const { data: contact } = await db.from('contacts').select('id, phone, name, variables, owner_id, opted_out, is_blocked').eq('id', e.contact_id).maybeSingle()
+      const { data: contact } = await db.from('contacts').select('id, phone, name, variables, owner_id, opted_out, is_blocked').eq('id', e.contact_id).eq('user_id', e.user_id).maybeSingle()
       if (!contact) { await stopEnrollments(db, e.user_id, [e], 'contact_gone'); out.stopped++; continue }
       if (contact.opted_out || contact.is_blocked) { await stopEnrollments(db, e.user_id, [e], 'opted_out'); out.stopped++; continue }
 
@@ -156,7 +156,7 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
         seq.stop_on_reply ? db.from('messages').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).eq('direction', 'inbound').gt('created_at', since).limit(1).then(r => !!r.data?.length) : false,
         seq.stop_on_booking ? db.from('appointments').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).gt('created_at', since).limit(1).then(r => !!r.data?.length, () => false) : false,
         seq.stop_on_payment ? db.from('commerce_orders').select('id').eq('user_id', e.user_id).eq('contact_id', e.contact_id).eq('payment_status', 'paid').gt('updated_at', since).limit(1).then(r => !!r.data?.length, () => false) : false,
-        e.deal_id ? db.from('crm_deals').select('id, title, value, currency, status, owner_member_id, stage_id').eq('id', e.deal_id).maybeSingle().then(r => r.data) : null,
+        e.deal_id ? db.from('crm_deals').select('id, title, value, currency, status, owner_member_id, stage_id').eq('id', e.deal_id).eq('user_id', e.user_id).maybeSingle().then(r => r.data) : null,
       ])
       const reason = stopReason(seq, { replied, booked, paid, dealStatus: (deal?.status as 'open' | 'won' | 'lost' | undefined) || null })
       if (reason) { await stopEnrollments(db, e.user_id, [e], reason); out.stopped++; continue }
@@ -188,7 +188,7 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
           await notifyTaskAssigned({ ownerId: e.user_id, assigneeId: assignee, byName: seq.name, taskId: task.id as string, title })
         }
       } else {
-        const key = seq.instance_id || '_'
+        const key = `${e.user_id}:${seq.instance_id || 'default'}`
         if (!instCache.has(key)) instCache.set(key, await pickSendInstance(db, e.user_id, seq.instance_id))
         const c = step.config
         const vars = messageVars({ contact: contact as never, deal: deal as never })

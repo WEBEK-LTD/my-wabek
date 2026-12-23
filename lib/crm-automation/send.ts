@@ -41,7 +41,8 @@ export async function sendToContact(p: {
   tag: { rule_id?: string; sequence_id?: string; step_id?: string }
 }): Promise<SendOutcome> {
   const inst = p.instance
-  if (!inst) return { ok: false, code: 'no_instance', error: 'No connected WhatsApp number' }
+  // Never from another account's number, whatever the caller passed.
+  if (!inst || inst.user_id !== p.ownerId) return { ok: false, code: 'no_instance', error: 'No connected WhatsApp number' }
   const to = String(p.phone || '').replace(/[^0-9]/g, '')
   if (to.length < 7) return { ok: false, code: 'invalid_phone', error: 'Invalid phone number' }
   const m = p.msg

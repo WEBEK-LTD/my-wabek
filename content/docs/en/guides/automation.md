@@ -34,7 +34,7 @@ The pages need the **CRM automation** section in the member's permissions (**Set
 
 **CRM → Automations.** A rule is *when* something happens, *only if* some conditions hold, *then* do one or more actions in order.
 
-**When** — a deal is created, enters or leaves a stage, is won or lost, or stays too long in a stage (N days); a contact's lifecycle stage changes or a tag is added; a task becomes overdue; or the customer has not replied for N days to a quote or to your last message. Deal triggers can be limited to one pipeline and stage.
+**When** — a deal is created, enters or leaves a stage, is won or lost, or stays too long in a stage (N days); a contact's lifecycle stage changes or a tag is added; a task becomes overdue; or the customer has not replied for N days to a quote or to your last message. Deal triggers can be limited to one pipeline and stage. *Your last message* means one your team wrote or your API sent: chatbots, campaigns, sequences and other automatic messages do not count, and the rule runs once until the customer writes again.
 
 **Only if** — the deal's value, pipeline, stage, source or owner; the contact's source, lifecycle stage, tags, lead score or any custom field. All conditions must hold.
 
@@ -73,7 +73,7 @@ Enroll contacts by hand (**Enroll contacts**), from an automation rule (action *
 
 ## Shifts and availability
 
-**CRM → Shifts & availability.** Everyone can set themselves **Available** or **Away** (with a note and a return time). With shift schedules in your plan, give each person a weekly **shift** in their own time zone: lead assignment and routing then only pick people on shift.
+**CRM → Shifts & availability.** Everyone can set themselves **Available** or **Away** (with a note and a return time). With shift schedules in your plan, give each person a weekly **shift** in their own time zone: lead assignment and routing then only pick people on shift. A shift can run past midnight: from 22:00 to 06:00 it ends the next day, and an end of 00:00 is midnight. The same goes for the business hours of no-reply alerts and the send window of sequences.
 
 ## Team chat
 

@@ -67,7 +67,7 @@ In a ticket, **Reply** adds a public reply (tick **Also send to the customer on 
 
 Open **CRM → Tickets → SLA & settings**:
 
-1. **Business hours** — your time zone and opening hours for each day.
+1. **Business hours** — your time zone and opening hours for each day. Hours can run past midnight: from 18:00 to 02:00 the day ends the next morning.
 2. **SLA targets** — a **First response** and a **Resolution** target per priority, whether the clock counts **Business hours** only, and an optional person to **Escalate to**. Defaults:
 
 | Priority | First response | Resolution | Clock |

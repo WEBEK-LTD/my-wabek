@@ -77,7 +77,7 @@ To move deals automatically (when a stage is reached, a deal is won, it stays to
 **CRM → My tasks** lists open tasks grouped as **Overdue**, **Today**, **Upcoming** and **No due date**. Switch between **Mine** and **Everyone**, or show **Completed** tasks.
 
 1. Click **New task** (here or on a customer profile).
-2. Give a **Title**, optional **Details**, a **Priority** (Low, Normal, High, Urgent), a **Due date** and time, and a **Reminder**: at the due time, 15 minutes, 1 hour or 1 day before, or at a set time.
+2. Give a **Title**, optional **Details**, a **Priority** (Low, Normal, High, Urgent), a **Due date** and time, and a **Reminder**: at the due time, 15 minutes, 1 hour or 1 day before, at a set time, or no reminder.
 3. Choose the **Assignee**; when someone else assigns them a task, they get a bell notification and a push on their phone.
 
 **Remind me** (in a chat, on a customer profile and on a contact page) creates a reminder in one click: in 1 hour, tomorrow at 9:00, in 3 days, or a date you pick.

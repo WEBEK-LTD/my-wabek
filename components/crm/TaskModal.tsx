@@ -90,6 +90,7 @@ export function TaskModal({ open, onClose, task, defaults, contactLabel }: {
 
   const save = async () => {
     if (!title.trim()) { setErr(t('task_title_required')); return }
+    if (rem === 'custom' && !remindIso) { setErr(t('rem_time_required')); return }
     if (remindIso && !task && new Date(remindIso).getTime() < Date.now() - 60_000) { setErr(t('task_due_past')); return }
     setBusy(true)
     setErr(null)

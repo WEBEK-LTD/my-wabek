@@ -49,7 +49,7 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     for await (const chunk of req) body += chunk
     calls.push(`${req.method} ${m?.[1] || u.pathname}`)
     const send = (status: number, data: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(data)) }
-    if (fn) return send(200, fn(JSON.parse(body || '{}')))
+    if (fn) { const r = fn(JSON.parse(body || '{}')); return send(200, Array.isArray(r) ? r.slice(0, MAX_ROWS) : r) }
     if (!m) return send(404, { message: 'not found' })
     const name = m[1]
     if (!(name in tables)) return send(404, { code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` })

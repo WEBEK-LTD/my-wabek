@@ -8,9 +8,10 @@
 // run is logged in crm_automation_runs with one outcome per action.
 //
 // Safety: an event is claimed before it runs (exactly once across overlapping
-// runners); time triggers fire once per thing (dedupe_key); one rule runs at
-// most MAX_RUNS_PER_ENTITY_DAY times a day for the same deal / contact (stops
-// loops such as "tag added → add tag").
+// runners); time triggers fire once per thing (dedupe_key), and "no reply to
+// our message" once until the customer writes again; one rule runs at most
+// MAX_RUNS_PER_ENTITY_DAY times a day for the same deal / contact (stops loops
+// such as "tag added → add tag").
 import { randomUUID } from 'node:crypto'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { safeFetch } from '@/lib/security'
@@ -21,7 +22,7 @@ import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { publicContact, publicTask } from '@/lib/crm/v1'
 import type { CrmDeal } from '@/lib/crm/types'
 import {
-  conditionsHold, dedupe, eventMatchesRule, fillTemplate, messageVars, triggersForEvent, MAX_RUNS_PER_ENTITY_DAY,
+  conditionsHold, dedupe, eventMatchesRule, fillTemplate, isOurMessage, messageVars, triggersForEvent, MAX_RUNS_PER_ENTITY_DAY, OUR_MESSAGE_FILTER,
   type ContactFacts, type DealFacts, type QueuedEvent, type RuleAction, type RuleCondition, type RuleTrigger, type TriggerConfig,
 } from './logic'
 import type { AutomationPlan } from './plan-fields'
@@ -153,7 +154,7 @@ async function runAction(db: DB, ownerId: string, plan: AutomationPlan, rule: Ru
             pool: settings.assign_pool, strategy: a.mode, cursor: settings.rr_cursor,
             respectAvailability: settings.respect_availability, useShifts: plan.allow_shifts && settings.respect_shifts,
           })
-          if (member) await db.from('crm_automation_settings').update({ rr_cursor: member }).eq('user_id', ownerId)
+          if (member) await db.from('crm_automation_settings').upsert({ user_id: ownerId, rr_cursor: member }, { onConflict: 'user_id' })
         } else member = await resolvePerson(db, ownerId, a.mode, s)
         if (!member) return out(false, 'nobody_available')
         if (s.deal) {
@@ -334,6 +335,29 @@ async function alreadyRan(db: DB, ruleId: string, keys: string[]): Promise<Set<s
   return new Set((data || []).map(r => r.dedupe_key as string))
 }
 
+/** Our own messages to customers, not campaigns or automatic ones (the rows still need isOurMessage). */
+const ourMessages = (db: DB, ownerId: string) =>
+  db.from('messages').select('id, contact_id, created_at, meta').eq('user_id', ownerId).eq('direction', 'outbound').is('campaign_id', null).or(OUR_MESSAGE_FILTER)
+
+/**
+ * Is the customer still silent about what we sent at `since`? For a message
+ * (not a quote) also: we have not written to them again, and the rule has not
+ * run yet in this silence, i.e. since the customer's last message.
+ */
+async function stillSilent(db: DB, rule: RuleRow, contactId: string, since: string, message: boolean): Promise<boolean> {
+  const { data: last, error } = await db.from('messages').select('created_at').eq('user_id', rule.user_id).eq('contact_id', contactId).eq('direction', 'inbound')
+    .order('created_at', { ascending: false }).limit(1)
+  if (error) throw error
+  const lastInbound = (last?.[0]?.created_at as string) || null
+  if (lastInbound && Date.parse(lastInbound) > Date.parse(since)) return false
+  if (!message) return true
+  let ran = db.from('crm_automation_runs').select('id').eq('rule_id', rule.id).eq('contact_id', contactId).in('status', ['success', 'partial'])
+  if (lastInbound) ran = ran.gt('created_at', lastInbound)
+  const [r, n] = await Promise.all([ran.limit(1), ourMessages(db, rule.user_id).eq('contact_id', contactId).gt('created_at', since).limit(25)])
+  if (r.error || n.error) throw r.error || n.error
+  return !r.data?.length && !(n.data || []).some(m => isOurMessage(m.meta as Record<string, unknown> | null))
+}
+
 export async function scanTimeTriggers(db: DB, planOf: (ownerId: string) => Promise<AutomationPlan>, until: number): Promise<{ checked: number; runs: number }> {
   const out = { checked: 0, runs: 0 }
   const { data: rules, error } = await db.from('crm_automation_rules').select('*')
@@ -380,12 +404,13 @@ export async function scanTimeTriggers(db: DB, planOf: (ownerId: string) => Prom
         const to = new Date(now - days * DAY).toISOString()
         const items: { contactId: string; dealId: string | null; key: string; since: string }[] = []
         if (cfg.scope === 'message') {
-          // Our last (non-campaign) message to the contact, with nothing after it.
-          const { data } = await db.from('messages').select('id, contact_id, created_at').eq('user_id', rule.user_id).eq('direction', 'outbound')
-            .is('campaign_id', null).not('contact_id', 'is', null).gte('created_at', from).lte('created_at', to).order('created_at', { ascending: false }).limit(300)
+          // Our last message to the contact, with nothing after it.
+          const { data, error: mErr } = await ourMessages(db, rule.user_id)
+            .not('contact_id', 'is', null).gte('created_at', from).lte('created_at', to).order('created_at', { ascending: false }).limit(300)
+          if (mErr) throw mErr
           const seen = new Set<string>()
           for (const m of data || []) {
-            if (seen.has(m.contact_id as string)) continue
+            if (seen.has(m.contact_id as string) || !isOurMessage(m.meta as Record<string, unknown> | null)) continue
             seen.add(m.contact_id as string)
             items.push({ contactId: m.contact_id as string, dealId: null, key: dedupe.noReply('msg', m.id as string), since: m.created_at as string })
           }
@@ -398,9 +423,7 @@ export async function scanTimeTriggers(db: DB, planOf: (ownerId: string) => Prom
         let n = 0
         for (const it of items.filter(i => !done.has(i.key))) {
           if (Date.now() > until || n >= 20) break
-          // Anything from the customer since, or (message scope) a newer message of ours: not this one.
-          const { data: after } = await db.from('messages').select('id, direction').eq('user_id', rule.user_id).eq('contact_id', it.contactId).gt('created_at', it.since).limit(5)
-          if ((after || []).some(m => m.direction === 'inbound' || cfg.scope === 'message')) continue
+          if (!(await stillSilent(db, rule, it.contactId, it.since, cfg.scope === 'message'))) continue
           n++
           if (await executeRule(db, plan, rule, await loadSubject(db, rule.user_id, { contactId: it.contactId, dealId: it.dealId }), it.key, { recordSkip: true })) out.runs++
         }

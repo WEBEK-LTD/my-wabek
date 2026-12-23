@@ -25,6 +25,9 @@ export const taskPatchSchema = taskCreateSchema.partial().extend({
 export type TaskCreate = z.infer<typeof taskCreateSchema>
 export type TaskPatch = z.infer<typeof taskPatchSchema>
 
+/** Reminder time of a new task: the due time when `remind_at` is absent, none when it is null. */
+export const newTaskReminder = (t: TaskCreate): string | null => (t.remind_at === undefined ? t.due_at ?? null : t.remind_at)
+
 /** Contact, conversation and assignee must belong to the account. Returns an error code or null. */
 export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], t: Partial<TaskCreate>): Promise<string | null> {
   if (t.assignee_id && !people.some(p => p.id === t.assignee_id)) return 'invalid_assignee'

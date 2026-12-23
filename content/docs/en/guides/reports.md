@@ -176,7 +176,7 @@ The template version does not include the "Needs attention" list.
 |---|---|
 | **Tasks** | Your open tasks due today, plus overdue ones |
 | **Overdue** | Tasks past their due time |
-| **Appointments** | Today's appointments where you are the staff member |
+| **Appointments** | Today's appointments of the staff member linked to you (**Appointments → Staff → Team member**); the account owner also sees those without a linked team member |
 | **Hot leads** | Your contacts with a lead score at or above the hot lead score (default 60) that are not customers yet |
 | **Waiting for a reply** | Your open conversations whose last message is from the customer and older than the waiting time (default 60 minutes) |
 

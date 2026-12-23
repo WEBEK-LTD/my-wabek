@@ -112,7 +112,7 @@ POST /api/v1/crm/tasks
 | `title` | string | Required, up to 200 characters |
 | `priority` | string | `low`, `normal` (default), `high`, `urgent` |
 | `due_at` | ISO date-time | Due date |
-| `remind_at` | ISO date-time | When to remind the assignee (dashboard, mobile push and email). Defaults to `due_at` |
+| `remind_at` | ISO date-time | When to remind the assignee (dashboard, mobile push and email). Defaults to `due_at` when you leave it out; `null` means no reminder |
 | `assignee_id` | string | A user of your account. Default: the account owner |
 | `contact_id`, `deal_id` | string | Linked customer / deal |
 
