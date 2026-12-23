@@ -22,6 +22,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'vv_voice_usage' | 'vv_video_usage'
   // crm/gaps: customer reply on a portal ticket; delivery job cancelled with its order
   | 'ticket_customer_reply' | 'delivery_cancelled' | 'migration_request_new'
+  // a customer's answer to a cash-on-delivery confirmation that only a person can settle (lib/crm-qw/cod.ts)
+  | 'cod_order_decide'
   // admin "Log in as user" (lib/impersonation/server.ts)
   | 'support_access'
 

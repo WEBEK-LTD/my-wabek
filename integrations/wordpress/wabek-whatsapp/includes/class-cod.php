@@ -3,7 +3,8 @@
  * Cash-on-delivery confirmation: forwards COD orders to WABEK
  * (POST /api/v1/orders). WABEK sends the customer a WhatsApp message with
  * Confirm / Cancel and, with REST API keys saved in WABEK, writes the result
- * back to the order (status + private note).
+ * back to the order (status + private note). An order cancelled, paid or
+ * completed in the store is reported to WABEK, which then stops asking the customer.
  *
  * @package Wabek\WhatsApp
  */
@@ -17,15 +18,21 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Cod {
 
-	const HOOK = 'wabek_whatsapp_cod_order';
+	const HOOK        = 'wabek_whatsapp_cod_order';
+	const UPDATE_HOOK = 'wabek_whatsapp_cod_update';
 
 	/**
-	 * Registers the background worker.
+	 * Registers the background workers and the order changes WABEK has to know about.
 	 *
 	 * @return void
 	 */
 	public function register() {
 		add_action( self::HOOK, array( __CLASS__, 'process' ), 10, 1 );
+		add_action( self::UPDATE_HOOK, array( __CLASS__, 'process_update' ), 10, 3 );
+		add_action( 'woocommerce_order_status_cancelled', array( __CLASS__, 'on_cancelled' ), 30, 1 );
+		add_action( 'woocommerce_order_status_refunded', array( __CLASS__, 'on_refunded' ), 30, 1 );
+		add_action( 'woocommerce_order_status_completed', array( __CLASS__, 'on_completed' ), 30, 1 );
+		add_action( 'woocommerce_payment_complete', array( __CLASS__, 'on_paid' ), 30, 1 );
 	}
 
 	/**
@@ -54,6 +61,90 @@ final class Cod {
 	}
 
 	/**
+	 * Order cancelled in the store.
+	 *
+	 * @param int $order_id Order id.
+	 * @return void
+	 */
+	public static function on_cancelled( $order_id ) {
+		self::schedule_update( $order_id, 'cancel' );
+	}
+
+	/**
+	 * Order refunded. After it was completed this is a return, not a cancellation.
+	 *
+	 * @param int $order_id Order id.
+	 * @return void
+	 */
+	public static function on_refunded( $order_id ) {
+		$order = wc_get_order( $order_id );
+		if ( $order && ! $order->get_date_completed() ) {
+			self::on_cancelled( $order_id );
+		}
+	}
+
+	/**
+	 * Order completed: delivered and paid.
+	 *
+	 * @param int $order_id Order id.
+	 * @return void
+	 */
+	public static function on_completed( $order_id ) {
+		self::schedule_update( $order_id, 'complete' );
+	}
+
+	/**
+	 * Order paid, not delivered yet.
+	 *
+	 * @param int $order_id Order id.
+	 * @return void
+	 */
+	public static function on_paid( $order_id ) {
+		self::schedule_update( $order_id, 'mark_paid' );
+	}
+
+	/**
+	 * Reports a change of an order that was sent to WABEK (or may have been: the answer got lost).
+	 *
+	 * @param int    $order_id Order id.
+	 * @param string $action   cancel|mark_paid|complete.
+	 * @param int    $attempt  0 = now; 1–5 = after 5 minutes, 15 minutes … 7 hours.
+	 * @return void
+	 */
+	private static function schedule_update( $order_id, $action, $attempt = 0 ) {
+		$order = wc_get_order( $order_id );
+		if ( ! $order || ! Settings::has_api_key() || ! ( $order->get_meta( '_wabek_wa_cod_sent' ) || $order->get_meta( '_wabek_wa_cod_retry' ) ) ) {
+			return;
+		}
+		$time = time() + ( $attempt ? 5 * MINUTE_IN_SECONDS * pow( 3, $attempt - 1 ) : 0 );
+		$args = array( (int) $order_id, $action, $attempt );
+		if ( function_exists( 'as_schedule_single_action' ) ) {
+			as_schedule_single_action( $time, self::UPDATE_HOOK, $args, Queue::GROUP );
+		} else {
+			wp_schedule_single_event( $time, self::UPDATE_HOOK, $args );
+		}
+	}
+
+	/**
+	 * Worker: tells WABEK that the order was cancelled, paid or completed.
+	 *
+	 * @param int    $order_id Order id.
+	 * @param string $action   cancel|mark_paid|complete.
+	 * @param int    $attempt  Earlier attempts.
+	 * @return void
+	 */
+	public static function process_update( $order_id, $action, $attempt = 0 ) {
+		$result = ( new Api_Client() )->update_order( (string) $order_id, $action );
+		if ( $result['ok'] || 404 === $result['code'] ) {
+			return;
+		}
+		Logger::diagnostic( 'error', 'COD order ' . (int) $order_id . ' (' . $action . ') not reported to WABEK: ' . $result['error'] );
+		if ( $result['retryable'] && $attempt < 5 ) {
+			self::schedule_update( $order_id, $action, $attempt + 1 );
+		}
+	}
+
+	/**
 	 * Sends the order to WABEK. Retried once by Action Scheduler on a network error.
 	 *
 	 * @param int $order_id Order id.
@@ -61,7 +152,7 @@ final class Cod {
 	 */
 	public static function process( $order_id ) {
 		$order = wc_get_order( $order_id );
-		if ( ! $order || $order->get_meta( '_wabek_wa_cod_sent' ) ) {
+		if ( ! $order || $order->get_meta( '_wabek_wa_cod_sent' ) || $order->has_status( array( 'cancelled', 'refunded', 'failed', 'completed' ) ) ) {
 			return;
 		}
 		$phone = Consent::order_phone( $order );

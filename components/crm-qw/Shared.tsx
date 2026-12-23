@@ -5,6 +5,7 @@ import { Button, Card, ProgressBar, Tabs, cn } from '@/components/ui'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/crm-quick-wins/common'
+import type { Money } from '@/lib/crm-qw/logic'
 
 export type RangeId = '7' | '30' | '90'
 
@@ -96,6 +97,18 @@ export function useMoney() {
     const s = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n)
     return currency ? `${s} ${currency}` : s
   }
+}
+
+/** Totals per currency: the first one in full size, the others below it. */
+export function MoneyTotals({ totals, currency }: { totals?: Money[]; currency: string }) {
+  const money = useMoney()
+  const [main = { currency, amount: 0 }, ...others] = totals || []
+  return (
+    <>
+      {money(main.amount, main.currency)}
+      {others.map(m => <span key={m.currency} className="block text-xs font-medium leading-5 tracking-normal text-muted">+ <bdi>{money(m.amount, m.currency)}</bdi></span>)}
+    </>
+  )
 }
 
 export interface TimelineEvent { id: string; action: string; actor_type: string; actor_name?: string | null; created_at: string; detail?: Record<string, unknown> }

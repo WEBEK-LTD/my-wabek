@@ -1,10 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { reviewReceipt } from '@/lib/crm-qw/receipts'
+import { reviewReceipt, samePayment } from '@/lib/crm-qw/receipts'
 import { actorOf, dbError, requireQwAccess } from '@/lib/crm-qw/server'
+import { isMissingDbObject } from '@/lib/db-compat'
 
-// GET  /api/crm/receipts/:id → receipt, candidate orders, open orders of the customer, audit trail
+// GET  /api/crm/receipts/:id → receipt, candidate orders, open orders of the customer, other receipts of the same payment, audit trail
 // POST /api/crm/receipts/:id { action: 'approve' | 'reject', order_id?, note?, notify? }
+const ERRORS = { order_required: 'Choose the order this payment is for', order_not_found: 'Order not found', already_decided: 'Already decided' }
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireQwAccess(req, res, 'orders')
   if (!user) return
@@ -19,12 +22,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
       const candidateIds = (Array.isArray(receipt.candidates) ? receipt.candidates : []).map((c: { orderId: string }) => c.orderId).filter(Boolean)
       const since = new Date(Date.now() - 60 * 86400000).toISOString()
-      const [{ data: candidates }, { data: openOrders }, { data: events }, { data: contact }] = await Promise.all([
+      const [{ data: candidates }, { data: openOrders }, { data: events }, { data: contact }, same] = await Promise.all([
         candidateIds.length ? db.from('crm_orders').select('id, order_number, total, currency, customer_name, phone, created_at, status, payment_status').in('id', candidateIds).eq('user_id', user.userId) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
         db.from('crm_orders').select('id, order_number, total, currency, customer_name, phone, created_at, status, payment_status')
           .eq('user_id', user.userId).eq('payment_status', 'unpaid').not('status', 'in', '(cancelled,no_answer)').gte('created_at', since).order('created_at', { ascending: false }).limit(100),
         db.from('crm_qw_audit').select('id, action, actor_type, actor_id, detail, created_at').eq('user_id', user.userId).eq('entity_id', id).order('created_at').limit(50),
         receipt.contact_id ? db.from('contacts').select('id, name, phone').eq('id', receipt.contact_id).maybeSingle() : Promise.resolve({ data: null }),
+        samePayment(db, id).catch(e => { if (isMissingDbObject(e)) return []; throw e }),
       ])
       const actorIds = Array.from(new Set((events || []).map(e => e.actor_id).filter(Boolean)))
       const names: Record<string, string> = {}
@@ -33,18 +37,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         for (const p of people || []) names[p.id] = p.name || p.email
       }
       return res.status(200).json({
-        receipt, contact, candidates: candidates || [], openOrders: openOrders || [],
+        receipt, contact, candidates: candidates || [], openOrders: openOrders || [], samePayment: same,
         events: (events || []).map(e => ({ ...e, actor_name: e.actor_id ? names[e.actor_id] || null : null })),
       })
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
     const action = req.body?.action
     if (action !== 'approve' && action !== 'reject') return res.status(400).json({ error: 'Unknown action' })
-    if (['approved', 'rejected'].includes(receipt.status)) return res.status(409).json({ error: 'Already decided', code: 'already_decided' })
+    if (['approved', 'rejected', 'auto_matched'].includes(receipt.status)) return res.status(409).json({ error: ERRORS.already_decided, code: 'already_decided' })
     const orderId = typeof req.body?.order_id === 'string' && /^[0-9a-f-]{36}$/i.test(req.body.order_id) ? req.body.order_id : null
     const out = await reviewReceipt(db, receipt, { action, orderId, note: req.body?.note || null, actorId: actorOf(user).actorId, notify: req.body?.notify !== false })
-    if ('error' in out) return res.status(400).json({ error: out.error === 'order_required' ? 'Choose the order this payment is for' : 'Order not found', code: out.error })
-    return res.status(200).json({ receipt: out })
+    if ('error' in out) return res.status(out.error === 'already_decided' ? 409 : 400).json({ error: ERRORS[out.error], code: out.error })
+    return res.status(200).json({ receipt: out.receipt })
   } catch (e) {
     return dbError(res, e, 'receipt')
   }

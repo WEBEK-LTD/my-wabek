@@ -12,7 +12,8 @@ import {
   AreaChart, Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, StatCard, Tabs, cn,
 } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
-import { LockedCard, NotReadyCard, RangeTabs, errorCode, errorText, rangeDates, useMoney, type RangeId } from '@/components/crm-qw/Shared'
+import { LockedCard, MoneyTotals, NotReadyCard, RangeTabs, errorCode, errorText, rangeDates, useMoney, type RangeId } from '@/components/crm-qw/Shared'
+import type { Money } from '@/lib/crm-qw/logic'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-quick-wins/ads'
 import common from '@/locales/dashboard/crm-quick-wins/common'
@@ -21,7 +22,7 @@ type M = typeof messages.en
 
 interface Row {
   key: string; kind: 'ad' | 'post' | 'link' | 'campaign' | 'channel'; label: string; sub: string | null; channel?: string | null
-  leads: number; conversions: number; revenue: number; cost: number
+  leads: number; conversions: number; revenueTotals: Money[]; costTotals: Money[]
   conversionRate: number | null; cpl: number | null; cpa: number | null; roas: number | null; roi: number | null
 }
 interface Report {
@@ -226,9 +227,9 @@ export default function AdsPage() {
             <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
               <StatCard loading={isLoading} icon={UserPlusIcon} label={t('kpi_leads')} value={fmtNumber(tot?.leads ?? 0)} sub={t('kpi_leads_sub')} sparkline={(data?.daily || []).map(d => d.ads + d.links)} />
               <StatCard loading={isLoading} icon={ShoppingCartIcon} label={t('kpi_conversions')} value={fmtNumber(tot?.conversions ?? 0)} sub={tot?.conversionRate !== null && tot ? t('kpi_conversion_rate', { n: fmtNumber(tot.conversionRate) }) : undefined} subTone="success" />
-              <StatCard loading={isLoading} icon={CheckBadgeIcon} label={t('kpi_revenue')} value={money(tot?.revenue ?? 0, cur)} sub={t('kpi_revenue_sub')} />
-              <StatCard loading={isLoading} icon={BanknotesIcon} label={t('kpi_spend')} value={money(tot?.cost ?? 0, cur)} sub={tot?.cpl !== null && tot ? t('kpi_spend_sub', { cpl: money(tot.cpl, cur) }) : t('kpi_spend_none')} />
-              <StatCard loading={isLoading} icon={ChartBarIcon} label={t('kpi_roas')} value={tot?.roas !== null && tot ? `${fmtNumber(tot.roas)}×` : '—'} sub={tot?.roi !== null && tot ? t('kpi_roi', { n: fmtNumber(tot.roi) }) : t('kpi_spend_none')} subTone={tot?.roi !== null && tot ? (tot.roi >= 0 ? 'success' : 'danger') : 'muted'} />
+              <StatCard loading={isLoading} icon={CheckBadgeIcon} label={t('kpi_revenue')} value={<MoneyTotals totals={tot?.revenueTotals} currency={cur} />} sub={t('kpi_revenue_sub')} />
+              <StatCard loading={isLoading} icon={BanknotesIcon} label={t('kpi_spend')} value={<MoneyTotals totals={tot?.costTotals} currency={cur} />} sub={tot && tot.cpl !== null ? t('kpi_spend_sub', { cpl: money(tot.cpl, tot.costTotals[0].currency) }) : tot?.costTotals.length ? undefined : t('kpi_spend_none')} />
+              <StatCard loading={isLoading} icon={ChartBarIcon} label={t('kpi_roas')} value={tot?.roas !== null && tot ? `${fmtNumber(tot.roas)}×` : '—'} sub={tot?.roi !== null && tot ? t('kpi_roi', { n: fmtNumber(tot.roi) }) : tot?.costTotals.length ? t('kpi_roas_mixed') : t('kpi_spend_none')} subTone={tot?.roi !== null && tot ? (tot.roi >= 0 ? 'success' : 'danger') : 'muted'} />
             </div>
 
             <Card>
@@ -261,12 +262,13 @@ export default function AdsPage() {
                   { key: 'leads', header: t('col_leads'), align: 'end', cell: r => <span className="tabular font-semibold text-ink">{fmtNumber(r.leads)}</span> },
                   { key: 'conv', header: t('col_conversions'), align: 'end', cell: r => <span className="tabular text-ink">{fmtNumber(r.conversions)}</span> },
                   { key: 'rate', header: t('col_rate'), align: 'end', hideBelow: 'md', cell: r => <span className="tabular text-muted">{r.conversionRate === null ? '—' : `${fmtNumber(r.conversionRate)}%`}</span> },
-                  { key: 'rev', header: t('col_revenue'), align: 'end', cell: r => <span className="tabular text-ink">{money(r.revenue, cur)}</span> },
-                  { key: 'cost', header: t('col_spend'), align: 'end', cell: r => <span className="tabular text-muted">{r.cost ? money(r.cost, cur) : '—'}</span> },
-                  { key: 'cpl', header: t('col_cpl'), align: 'end', hideBelow: 'lg', cell: r => <span className="tabular text-muted">{r.cpl === null ? '—' : money(r.cpl, cur)}</span> },
+                  { key: 'rev', header: t('col_revenue'), align: 'end', cell: r => <span className="tabular text-ink"><MoneyTotals totals={r.revenueTotals} currency={cur} /></span> },
+                  { key: 'cost', header: t('col_spend'), align: 'end', cell: r => <span className="tabular text-muted">{r.costTotals.length ? <MoneyTotals totals={r.costTotals} currency={cur} /> : '—'}</span> },
+                  { key: 'cpl', header: t('col_cpl'), align: 'end', hideBelow: 'lg', cell: r => <span className="tabular text-muted">{r.cpl === null ? '—' : money(r.cpl, r.costTotals[0].currency)}</span> },
                   { key: 'roas', header: t('col_roas'), align: 'end', hideBelow: 'md', cell: r => <span className="tabular text-ink">{r.roas === null ? '—' : `${fmtNumber(r.roas)}×`}</span> },
                   { key: 'roi', header: t('col_roi'), align: 'end', cell: r => <span className={cn('tabular font-semibold', roiTone(r.roi))}>{r.roi === null ? '—' : `${r.roi > 0 ? '+' : ''}${fmtNumber(r.roi)}%`}</span> },
                 ]} />
+              <p className="border-t border-line px-5 py-3 text-xs text-muted sm:px-6">{t(data?.settings?.conversion === 'paid' ? 'sales_rule_paid' : 'sales_rule')}</p>
               {!!data?.unattributedLeads && <p className="border-t border-line px-5 py-3 text-xs text-muted sm:px-6">{t('unattributed', { n: fmtNumber(data.unattributedLeads) })}</p>}
             </Card>
 

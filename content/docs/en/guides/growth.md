@@ -142,7 +142,7 @@ Reminders stop as soon as the customer orders. A cart that got at least one remi
 Two related pages in the **CRM** menu use a separate permission group, `ads` (**Ads, WhatsApp links and ROI** in **Settings → Team**; the Marketing preset gets Edit):
 
 - **WhatsApp links & QR** — one wa.me link and QR code per source (an ad, a post, a branch, a salesperson). Each opens WhatsApp with your message and a short tag, so the first message tells you where the customer came from. Plan feature `allow_wa_links`, limit `max_wa_links` (links you have created).
-- **Ads & ROI** — which Click-to-WhatsApp ads, posts and tracked links bring leads, how many buy, and the return on what you spent. Add spend by hand or connect your Meta Ads account. Plan feature `allow_ads_attribution`.
+- **Ads & ROI** — which Click-to-WhatsApp ads, posts and tracked links bring leads, how many buy, and the return on what you spent. Add spend by hand or connect your Meta Ads account. A purchase is a confirmed or paid order (store or Commerce) or a won deal after the customer's first message from the source; a deal and its order count once. Amounts in different currencies are listed separately, and ROAS and ROI appear only when spend and sales are in the same currency. Plan feature `allow_ads_attribution`.
 
 ## Mobile app
 

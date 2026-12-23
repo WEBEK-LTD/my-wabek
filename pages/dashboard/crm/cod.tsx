@@ -16,13 +16,14 @@ import {
 import type { Tone } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import {
-  LANG_IDS, LockedCard, NotReadyCard, PlanUsage, RangeTabs, SettingsBlock, Timeline, errorCode, errorText, rangeDates, useMoney,
+  LANG_IDS, LockedCard, MoneyTotals, NotReadyCard, PlanUsage, RangeTabs, SettingsBlock, Timeline, errorCode, errorText, rangeDates, useMoney,
   type LangId, type RangeId, type TimelineEvent,
 } from '@/components/crm-qw/Shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/crm-quick-wins/cod'
 import common from '@/locales/dashboard/crm-quick-wins/common'
 import { COD_TEXTS } from '@/lib/crm-qw/texts'
+import type { Money } from '@/lib/crm-qw/logic'
 
 type M = typeof messages.en
 
@@ -35,7 +36,7 @@ interface Order {
 }
 interface OrdersResponse {
   orders: Order[]; total: number; page: number; pageSize: number; currency: string; enabled: boolean
-  kpis: { orders: number; confirmed: number; cancelled: number; noAnswer: number; awaiting: number; flagged: number; failed: number; confirmationRate: number | null; confirmedValue: number; cancelledValue: number; moneySaved: number }
+  kpis: { orders: number; confirmed: number; cancelled: number; noAnswer: number; awaiting: number; flagged: number; failed: number; confirmationRate: number | null; confirmedTotals: Money[]; cancelledTotals: Money[]; moneySaved: number }
   daily: { date: string; confirmed: number; cancelled: number; waiting: number }[]
   plan: { allowed: boolean; limit: number; used: number }
 }
@@ -52,6 +53,8 @@ function useOrderText() {
   const reasonText = (o: Order): string | null => {
     if (o.status === 'flagged' && o.status_reason === 'blocklist') return t('held_blocklist')
     if (o.status === 'flagged' && o.status_reason === 'high_risk') return t('held_high_risk')
+    if (o.status === 'flagged' && o.status_reason === 'no_date') return t('held_no_date')
+    if (o.status === 'flagged' && o.status_reason === 'unclear_reply') return t('held_unclear_reply')
     if (o.status === 'failed') {
       const key = `err_${o.send_error || 'send_failed'}` as keyof M
       return (messages.en as Record<string, string>)[key as string] ? t(key) : t('err_send_failed')
@@ -177,8 +180,8 @@ function OrderModal({ orderId, onClose, canEdit }: { orderId: string | null; onC
               <div className="flex flex-wrap gap-2">
                 {!decided && <Button size="sm" icon={CheckCircleIcon} loading={act.isLoading && act.variables === 'confirm'} onClick={() => act.mutate('confirm')}>{t('act_confirm')}</Button>}
                 {!decided && <Button size="sm" variant="danger-soft" icon={XCircleIcon} loading={act.isLoading && act.variables === 'cancel'} onClick={() => act.mutate('cancel')}>{t('act_cancel')}</Button>}
-                {['flagged', 'failed', 'pending', 'no_answer', 'not_required'].includes(o.status) && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_send')}</Button>}
-                {o.status === 'awaiting_reply' && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_remind')}</Button>}
+                {o.payment_status !== 'paid' && ['flagged', 'failed', 'pending', 'no_answer', 'not_required'].includes(o.status) && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_send')}</Button>}
+                {o.payment_status !== 'paid' && o.status === 'awaiting_reply' && <Button size="sm" variant="secondary" icon={PaperAirplaneIcon} loading={act.isLoading && act.variables === 'send'} onClick={() => act.mutate('send')}>{t('act_remind')}</Button>}
                 {o.payment_status !== 'paid'
                   ? <Button size="sm" variant="secondary" icon={BanknotesIcon} loading={act.isLoading && act.variables === 'mark_paid'} onClick={() => act.mutate('mark_paid')}>{t('act_mark_paid')}</Button>
                   : <Button size="sm" variant="ghost" icon={BanknotesIcon} onClick={() => act.mutate('mark_unpaid')}>{t('act_mark_unpaid')}</Button>}
@@ -446,8 +449,8 @@ export default function CodPage() {
                 value={k?.confirmationRate === null || !k ? '—' : `${fmtNumber(k.confirmationRate)}%`}
                 sub={k && decided ? t('kpi_rate_sub', { confirmed: fmtNumber(k.confirmed), decided: fmtNumber(decided) }) : t('kpi_rate_none')}
                 progress={k?.confirmationRate ?? undefined} />
-              <StatCard loading={isLoading} icon={ShoppingBagIcon} label={t('kpi_confirmed_value')} value={money(k?.confirmedValue ?? 0, cur)} sub={t('kpi_confirmed_sub', { n: fmtNumber(k?.confirmed ?? 0) })} subTone="success" />
-              <StatCard loading={isLoading} icon={XCircleIcon} label={t('kpi_cancelled')} value={fmtNumber((k?.cancelled ?? 0) + (k?.noAnswer ?? 0))} sub={t('kpi_cancelled_sub', { value: money(k?.cancelledValue ?? 0, cur) })} />
+              <StatCard loading={isLoading} icon={ShoppingBagIcon} label={t('kpi_confirmed_value')} value={<MoneyTotals totals={k?.confirmedTotals} currency={cur} />} sub={t('kpi_confirmed_sub', { n: fmtNumber(k?.confirmed ?? 0) })} subTone="success" />
+              <StatCard loading={isLoading} icon={XCircleIcon} label={t('kpi_cancelled')} value={fmtNumber((k?.cancelled ?? 0) + (k?.noAnswer ?? 0))} sub={t('kpi_cancelled_sub', { value: k?.cancelledTotals.length ? k.cancelledTotals.map(m => money(m.amount, m.currency)).join(' + ') : money(0, cur) })} />
               <StatCard loading={isLoading} icon={BanknotesIcon} label={t('kpi_saved')} value={money(k?.moneySaved ?? 0, cur)} sub={k && k.moneySaved > 0 ? t('kpi_saved_sub') : t('kpi_saved_setup')} subTone={k && k.moneySaved > 0 ? 'success' : 'muted'} />
               <StatCard loading={isLoading} icon={ClockIcon} label={t('kpi_waiting')} value={fmtNumber(k?.awaiting ?? 0)} sub={t('kpi_waiting_sub', { n: fmtNumber((k?.flagged ?? 0) + (k?.failed ?? 0)) })} subTone={k && k.flagged + k.failed > 0 ? 'warning' : 'muted'} />
             </div>
