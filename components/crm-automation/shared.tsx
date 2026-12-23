@@ -150,6 +150,7 @@ export function HoursEditor({ value, onChange, disabled, idPrefix = 'hours' }: {
                     className="h-8 rounded-[10px] border border-line bg-surface px-2 text-sm text-ink disabled:opacity-60" />
                 </span>
               ) : <span className="ms-auto text-xs text-muted">{t('closed')}</span>}
+              {d.open && d.end > '00:00' && d.end <= d.start && <span className="w-full text-end text-xs text-muted">{t('next_day')}</span>}
             </li>
           )
         })}

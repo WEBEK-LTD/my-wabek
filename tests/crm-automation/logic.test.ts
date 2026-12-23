@@ -9,6 +9,7 @@ import {
   dmKey, sanitizeRefs, extractMentions, dedupe, splitDelay, type DealFacts, type ContactFacts, type BusinessHours,
 } from '../../lib/crm-automation/logic'
 import { automationPlanFrom, withinLimit, AUTO_PLAN_FIELDS } from '../../lib/crm-automation/plan-fields'
+import { DASHBOARD_SECTIONS, findActive, isItemLocked } from '../../components/layout/nav'
 
 const U1 = '11111111-1111-4111-8111-111111111111'
 const U2 = '22222222-2222-4222-8222-222222222222'
@@ -191,6 +192,21 @@ test('hours: wall clock in a time zone and opening hours', () => {
   assert.equal(withinHours(week([0], '00:00', '24:00', 'UTC'), now), false)
   assert.equal(withinHours(null, now), true)
 })
+test('hours: a shift past midnight belongs to the day it starts on', () => {
+  const at = (iso: string) => new Date(iso)
+  const late = week([1], '16:00', '00:00', 'UTC') // Monday until midnight
+  assert.deepEqual(['2026-12-14T15:59:00Z', '2026-12-14T16:00:00Z', '2026-12-14T23:59:00Z', '2026-12-15T00:00:00Z'].map(x => withinHours(late, at(x))), [false, true, true, false])
+  const night = week([6], '22:00', '06:00', 'UTC') // Saturday night into Sunday
+  assert.deepEqual(['2026-12-19T05:00:00Z', '2026-12-19T22:00:00Z', '2026-12-20T05:59:00Z', '2026-12-20T06:00:00Z', '2026-12-20T22:30:00Z'].map(x => withinHours(night, at(x))), [false, true, true, false, false])
+  assert.equal(withinHours(week([1], '00:00', '00:00', 'UTC'), at('2026-12-14T12:00:00Z')), true) // the whole day
+  // Lead assignment reaches the person on the night shift.
+  const shifts = [{ member_id: U1, timezone: 'UTC', days: night.days, is_active: true }]
+  const pool = (x: string) => eligibleMembers({ people: [U1], pool: [], presence: [], shifts, respectAvailability: true, useShifts: true, now: at(x) })
+  assert.deepEqual([pool('2026-12-20T03:00:00Z'), pool('2026-12-20T09:00:00Z')], [[U1], []])
+  // A sequence step due outside waits for the next opening.
+  assert.equal(nextOpenTime(at('2026-12-20T03:00:00Z'), night).toISOString(), '2026-12-20T03:00:00.000Z')
+  assert.equal(nextOpenTime(at('2026-12-20T09:00:00Z'), night).toISOString(), '2026-12-26T22:00:00.000Z')
+})
 test('availability: away (with expiry) and shifts filter the pool', () => {
   const now = new Date('2026-12-14T06:30:00Z') // Monday 06:30 UTC
   const presence = [{ member_id: U2, status: 'away' }, { member_id: U3, status: 'away', away_until: '2026-12-14T06:00:00Z' }]
@@ -204,6 +220,13 @@ test('availability: away (with expiry) and shifts filter the pool', () => {
   assert.deepEqual(eligibleMembers({ ...base, pool: [U1, U2], respectAvailability: false, useShifts: false }), [U1, U2])
   // A paused schedule does not restrict anyone.
   assert.deepEqual(eligibleMembers({ ...base, shifts: [{ ...shifts[0], is_active: false }], respectAvailability: false, useShifts: true }), [U1, U2, U3])
+})
+test('availability page: open on every plan that skips people who are away', () => {
+  const page = findActive(DASHBOARD_SECTIONS, '/dashboard/crm/shifts').item!
+  const flags = { allow_lead_assignment: false, allow_routing_rules: false, allow_shifts: false, allow_team_chat: false }
+  assert.equal(isItemLocked(page, { features: flags }), true)
+  assert.equal(isItemLocked(page, { features: { ...flags, allow_lead_assignment: true } }), false) // Starter: no shift schedules
+  assert.equal(isItemLocked(page, { features: { ...flags, allow_shifts: true } }), false)
 })
 test('language detection', () => {
   assert.equal(detectLanguage('السلام عليكم، كم السعر؟'), 'ar')

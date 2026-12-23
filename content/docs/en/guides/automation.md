@@ -73,7 +73,7 @@ Enroll contacts by hand (**Enroll contacts**), from an automation rule (action *
 
 ## Shifts and availability
 
-**CRM → Shifts & availability.** Everyone can set themselves **Available** or **Away** (with a note and a return time). With shift schedules in your plan, give each person a weekly **shift** in their own time zone: lead assignment and routing then only pick people on shift.
+**CRM → Shifts & availability.** Everyone can set themselves **Available** or **Away** (with a note and a return time). With shift schedules in your plan, give each person a weekly **shift** in their own time zone: lead assignment and routing then only pick people on shift. A shift can run past midnight: from 22:00 to 06:00 it ends the next day, and an end of 00:00 is midnight. The same goes for the business hours of no-reply alerts and the send window of sequences.
 
 ## Team chat
 

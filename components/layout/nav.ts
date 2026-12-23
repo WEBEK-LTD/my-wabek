@@ -12,8 +12,8 @@ export interface NavItem {
   href: string
   /** i18n key (lib/i18n.ts) */
   labelKey: string
-  /** Plan feature flag; the item is shown locked and the page gated when false. */
-  feature?: string
+  /** Plan feature flag (or several: one is enough); the item is shown locked and the page gated when false. */
+  feature?: string | string[]
   /** Extra route prefixes that count as this item (e.g. legacy in-app pages). */
   match?: string[]
   /** Match `href` exactly instead of as a prefix. */
@@ -129,7 +129,8 @@ export const DASHBOARD_SECTIONS: NavSection[] = [
       { href: '/dashboard/crm/automations', labelKey: 'sub_crm_automations', feature: 'allow_deal_automation' },
       { href: '/dashboard/crm/sequences', labelKey: 'sub_crm_sequences', feature: 'allow_sequences' },
       { href: '/dashboard/crm/assignment', labelKey: 'sub_crm_assignment', feature: 'allow_lead_assignment' },
-      { href: '/dashboard/crm/shifts', labelKey: 'sub_crm_shifts', feature: 'allow_shifts' },
+      // Availability works with each of these; only the schedules need allow_shifts (the page locks them).
+      { href: '/dashboard/crm/shifts', labelKey: 'sub_crm_shifts', feature: ['allow_lead_assignment', 'allow_routing_rules', 'allow_shifts', 'allow_team_chat'] },
       // Insights & B2B (crm/insights-b2b)
       { href: '/dashboard/crm/insights', labelKey: 'sub_crm_insights', feature: 'allow_churn_forecast' },
       { href: '/dashboard/crm/companies', labelKey: 'sub_crm_companies', feature: 'allow_companies' },
@@ -315,5 +316,5 @@ export function isItemVisible(item: NavItem, { isWix }: ItemVisibility): boolean
 
 /** Locked = the plan explicitly turns the feature off (unknown flags are allowed). */
 export function isItemLocked(item: NavItem, { features }: ItemVisibility): boolean {
-  return !!item.feature && !!features && features[item.feature] === false
+  return !!item.feature && !!features && [item.feature].flat().every(f => features[f] === false)
 }

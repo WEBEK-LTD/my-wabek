@@ -337,7 +337,7 @@ export default function DashboardLayout({ children, title: rawTitle, titleKey, b
             <h2 className="text-lg font-semibold text-ink">{t('shell_no_access_title')}</h2>
             <p className="text-sm text-muted">{t('shell_no_access_body')}</p>
           </div>
-        ) : locked && activeItem?.feature ? <UpgradeWall feature={activeItem.feature} /> : children}
+        ) : locked && activeItem?.feature ? <UpgradeWall feature={[activeItem.feature].flat()[0]} /> : children}
       </ShellFrame>
 
       <CommandPalette

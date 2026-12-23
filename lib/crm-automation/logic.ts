@@ -5,7 +5,7 @@
 //   • assignment (#30/#33): round-robin / load picks, availability, shifts, routing matches
 //   • no-reply alerts (#31): business-hours due times, what counts as our reply
 //   • sequences (#32): validation, step timing (optional send window), stop decisions
-import { addBusinessMinutes, parseBusinessHours, type BusinessHours } from '../crm-support/sla'
+import { addBusinessMinutes, openSpan, parseBusinessHours, type BusinessHours } from '../crm-support/sla'
 import { RAW_SOURCES } from '../message-logs/sources'
 
 export type { BusinessHours }
@@ -418,15 +418,12 @@ export function wallClock(now: Date, tz: string): { weekday: number; minutes: nu
   return { weekday: Math.max(0, WEEKDAYS.indexOf(get('weekday'))), minutes: (parseInt(get('hour'), 10) % 24) * 60 + parseInt(get('minute'), 10) }
 }
 
-const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m }
-
-/** Inside the opening hours / shift right now? (also handles a shift that ends at 24:00) */
+/** Inside the opening hours / shift right now? (a shift of the day before may run past midnight) */
 export function withinHours(hours: BusinessHours | null | undefined, now: Date = new Date()): boolean {
   if (!hours) return true
   const { weekday, minutes } = wallClock(now, hours.timezone)
-  const d = hours.days[weekday]
-  if (!d?.open) return false
-  return minutes >= toMin(d.start) && minutes < toMin(d.end)
+  const today = openSpan(hours.days[weekday]), before = openSpan(hours.days[(weekday + 6) % 7])
+  return (!!today && minutes >= today[0] && minutes < today[1]) || (!!before && minutes < before[1] - 1440)
 }
 
 export interface PresenceRow { member_id: string; status: string; away_until?: string | null }

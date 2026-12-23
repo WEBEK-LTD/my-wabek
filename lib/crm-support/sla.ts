@@ -50,6 +50,13 @@ const toMinutes = (hhmm: string) => {
   return h * 60 + m
 }
 
+/** Opening and closing time of a day in minutes; closing at or before opening means on the next day (16:00–00:00, 22:00–06:00). */
+export function openSpan(d: DayHours): [number, number] | null {
+  if (!d.open) return null
+  const start = toMinutes(d.start), end = toMinutes(d.end)
+  return [start, end > start ? end : end + 1440]
+}
+
 /** Sanitise stored / posted business hours. Returns null when unusable. */
 export function parseBusinessHours(raw: unknown): BusinessHours | null {
   if (!raw || typeof raw !== 'object') return null
@@ -60,7 +67,7 @@ export function parseBusinessHours(raw: unknown): BusinessHours | null {
     const x = (d || {}) as Record<string, unknown>
     const start = typeof x.start === 'string' && HHMM.test(x.start) ? x.start : '09:00'
     const end = typeof x.end === 'string' && HHMM.test(x.end) ? x.end : '17:00'
-    days.push({ open: x.open === true && toMinutes(end) > toMinutes(start), start, end })
+    days.push({ open: x.open === true, start, end: end === '24:00' ? '00:00' : end }) // a time input cannot show 24:00
   }
   return { timezone: validTimeZone(r.timezone) ? r.timezone : 'UTC', days }
 }
@@ -84,13 +91,13 @@ export function addBusinessMinutes(start: Date, minutes: number, hours: Business
   let remaining = minutes * 60_000
   let cursor = start.getTime()
   const [y0, m0, d0] = dayKeyInTz(start, tz).split('-').map(Number)
-  for (let i = 0; i < 800; i++) {
+  // From the day before: its hours may run past midnight.
+  for (let i = -1; i < 800; i++) {
     const weekday = new Date(Date.UTC(y0, m0 - 1, d0 + i)).getUTCDay()
-    const day = hours.days[weekday]
-    if (!day.open) continue
-    const sm = toMinutes(day.start), em = toMinutes(day.end)
-    const openAt = zonedWallToUtc(y0, m0, d0 + i, tz, Math.floor(sm / 60), sm % 60).getTime()
-    const closeAt = zonedWallToUtc(y0, m0, d0 + i, tz, Math.floor(em / 60), em % 60).getTime()
+    const span = openSpan(hours.days[weekday])
+    if (!span) continue
+    const openAt = zonedWallToUtc(y0, m0, d0 + i, tz, 0, span[0]).getTime()
+    const closeAt = zonedWallToUtc(y0, m0, d0 + i, tz, 0, span[1]).getTime()
     const from = Math.max(cursor, openAt)
     if (from >= closeAt) continue
     const avail = closeAt - from

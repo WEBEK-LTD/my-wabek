@@ -138,6 +138,7 @@ export default function TicketSettings() {
                           className="h-8 rounded-[10px] border border-line bg-surface px-2 text-sm text-ink" />
                       </span>
                     ) : <span className="ms-auto text-xs text-muted">{t('closed')}</span>}
+                    {d.open && d.end > '00:00' && d.end <= d.start && <span className="w-full text-end text-xs text-muted">{t('next_day')}</span>}
                   </li>
                 )
               })}
