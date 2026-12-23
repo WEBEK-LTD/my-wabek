@@ -17,7 +17,8 @@ export default function CourierRouteScreen() {
   const q = useApi<CourierRoute>('/api/delivery/me', { pollMs: 60000 })
   const d = q.data
   const p = d ? progress(d.jobs) : null
-  const cur = d?.cash.currency || d?.jobs[0]?.currency || null
+  // One pair of amounts per currency (servers before this release only name the first).
+  const cash = d?.cash.currencies ?? (d && d.cash.due > 0 ? [d.cash] : [])
 
   return (
     <Screen>
@@ -40,12 +41,12 @@ export default function CourierRouteScreen() {
                 </View>
                 {d.store ? <T size={12.5} color={C.onDeepMuted}>{d.store}</T> : null}
               </View>
-              {d.cash.due > 0 ? (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Stat value={money(d.cash.collected, cur)} label={t('courier_cash_collected')} tone="success" />
-                  <Stat value={money(d.cash.due, cur)} label={t('courier_cash_due')} />
+              {cash.map(c => (
+                <View key={c.currency} style={{ flexDirection: 'row', gap: 8 }}>
+                  <Stat value={money(c.collected, c.currency)} label={t('courier_cash_collected')} tone="success" />
+                  <Stat value={money(c.due, c.currency)} label={t('courier_cash_due')} />
                 </View>
-              ) : null}
+              ))}
             </View>
           ) : undefined}
           ListEmptyComponent={<Empty icon="truck" title={t('courier_empty')} subtitle={t('courier_empty_sub')} />}

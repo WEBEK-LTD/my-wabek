@@ -36,6 +36,7 @@ before(async () => {
   api.ready = (await import('../../pages/api/delivery/assignable')).default
   api.plan = (await import('../../pages/api/delivery/jobs/index')).default
   api.settings = (await import('../../pages/api/delivery/settings')).default
+  api.cash = (await import('../../pages/api/delivery/reconcile')).default
 })
 after(async () => { globalThis.fetch = realFetch; await db.close() })
 
@@ -57,7 +58,20 @@ beforeEach(() => {
   })
 })
 
+/** What the functions of migration 571 answer for a row. */
+const OPEN = ['unassigned', 'assigned', 'picked_up', 'on_the_way', 'delivered']
+function readyColumns() {
+  for (const [table, key] of [['commerce_orders', 'commerce_order_id'], ['crm_orders', 'cod_order_id']]) {
+    for (const o of tables[table]) {
+      const jobs = tables.delivery_jobs.filter(j => j[key] === o.id)
+      o.open_delivery = jobs.some(j => OPEN.includes(String(j.status)))
+      o.ready_for_delivery = !o.open_delivery && (['confirmed', 'paid'].includes(String(o.status)) || (o.status === 'shipped' && jobs.some(j => ['failed', 'cancelled'].includes(String(j.status)))))
+    }
+  }
+}
+
 async function call(name: string, method: string, query: Record<string, string> = {}, body: unknown = {}) {
+  if (name === 'ready') readyColumns()
   let status = 200, data: any
   const res = { status(c: number) { status = c; return res }, json(d: unknown) { data = d; return res }, setHeader() { return res }, getHeader() { return undefined }, end() { return res } }
   await api[name]({ method, body, query, headers: { authorization: `Bearer ${token}` }, cookies: {}, socket: {} } as never, res as never)
@@ -153,7 +167,7 @@ test('without the customer’s code: only the office, and only with a reason', a
   await assert.rejects(changeStatus(createClient(db.url, 'service-role-test') as never, job(), { to: 'delivered', withoutCode: 'x' }, { kind: 'courier', id: null, courierId: COURIER }), { code: 'proof_missing' })
   assert.equal((await call('job', 'PATCH', { id: JOB }, { status: 'delivered', without_code: 'Customer confirmed by phone' })).status, 200)
   assert.equal(job().status, 'delivered')
-  assert.deepEqual(tables.delivery_job_events.find(e => e.to_status === 'delivered')?.details, { without_code: 'Customer confirmed by phone' })
+  assert.deepEqual(tables.delivery_job_events.find(e => e.to_status === 'delivered')?.details, { without_code: 'Customer confirmed by phone', planned_for: '2026-12-14' })
 })
 
 test('time zone: chosen here, else the account’s, else not chosen', async () => {
@@ -165,4 +179,94 @@ test('time zone: chosen here, else the account’s, else not chosen', async () =
   assert.equal(tables.delivery_settings[0].timezone, null)
   await call('settings', 'PUT', {}, { timezone: 'UTC' })
   assert.deepEqual(await tz(), ['UTC', true])
+})
+
+const today = () => new Date().toISOString().slice(0, 10)
+const client = async () => (await import('@supabase/supabase-js')).createClient(db.url, 'service-role-test') as never
+const deliver = async (amount: number, id = JOB) => {
+  Object.assign(job(id), { status: 'on_the_way' })
+  const r = await call('job', 'PATCH', { id }, { status: 'delivered', cash_collected: amount })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+}
+const paid = () => tables.commerce_payments.filter(p => p.status === 'paid').map(p => [p.provider_ref, p.amount])
+
+test('a new try starts without the proof and cash of the failed one, which stay in the timeline', async () => {
+  Object.assign(job(), { status: 'failed', failure_reason: 'refused', photo_path: 'crm/x.jpg', signature_svg: '<svg/>', otp_verified_at: '2026-12-14T09:00:00Z', otp_attempts: 4, cash_collected: 100 })
+  await call('job', 'PATCH', { id: JOB }, { courier_id: COURIER })
+  assert.deepEqual([job().photo_path, job().signature_svg, job().otp_verified_at, job().otp_attempts, job().cash_collected], [null, null, null, 0, null])
+  const kept = tables.delivery_job_events.find(e => e.type === 'earlier_try')?.details as Row
+  assert.deepEqual([kept.photo_path, kept.signature_svg, kept.amount], ['crm/x.jpg', '<svg/>', 100])
+  // The rules ask for the proof again.
+  tables.delivery_settings = [{ user_id: OWNER, timezone: 'UTC', require_photo: true, messages: {} }]
+  job().status = 'on_the_way'
+  assert.deepEqual((await call('job', 'PATCH', { id: JOB }, { status: 'delivered', cash_collected: 100 })).body.missing, ['photo'])
+})
+
+test('a stop of an earlier day counts on the day it is delivered', async () => {
+  assert.notEqual(job().route_date, today())
+  await deliver(100)
+  assert.equal(job().route_date, today())
+  assert.equal((tables.delivery_job_events.find(e => e.to_status === 'delivered')?.details as Row).planned_for, '2026-12-14')
+  assert.equal((await call('board', 'GET', { date: today() })).body.stats.cash.collected, 100)
+})
+
+test('a stop reported as failed counts on the day of the report; carried stops are sorted with those of today', async () => {
+  await call('job', 'PATCH', { id: COD_JOB }, { status: 'failed', reason: 'no_answer' })
+  assert.deepEqual([job(COD_JOB).status, job(COD_JOB).route_date], ['failed', today()])
+  const later = randomUUID()
+  tables.delivery_jobs.push({ ...job(), id: later, commerce_order_id: null, route_date: today(), sequence: 1 })
+  const { reorderRoute } = await import('../../lib/delivery/server')
+  await reorderRoute(await client(), OWNER, COURIER, today(), [later, JOB])
+  assert.deepEqual([job(later).sequence, job().sequence], [1, 2])
+})
+
+test('a corrected amount changes the payment of this delivery, never adds one', async () => {
+  await deliver(10)
+  assert.deepEqual([paid(), order().amount_paid, order().payment_status], [[[`delivery:${JOB}`, 10]], 10, 'partially_paid'])
+  assert.equal((await call('job', 'PATCH', { id: JOB }, { cash_collected: 100 })).status, 200)
+  assert.deepEqual([paid(), order().amount_paid, order().payment_status], [[[`delivery:${JOB}`, 100]], 100, 'paid'])
+  assert.equal((await call('job', 'PATCH', { id: JOB }, { cash_collected: 40 })).status, 200)
+  assert.deepEqual([paid(), order().amount_paid, order().payment_status], [[[`delivery:${JOB}`, 40]], 40, 'partially_paid'])
+  assert.equal((await call('job', 'PATCH', { id: JOB }, { cash_collected: 0 })).status, 200)
+  assert.deepEqual([paid(), order().amount_paid, order().payment_status], [[], 0, 'unpaid'])
+  const details = tables.delivery_job_events.filter(e => e.type === 'cash').map(e => (e.details as Row).corrected_from)
+  assert.deepEqual(details.slice(-3), [10, 100, 40])
+})
+
+test('a COD order follows the corrected amount', async () => {
+  await deliver(6, COD_JOB)
+  assert.equal(tables.crm_orders[0].payment_status, 'unpaid')
+  await call('job', 'PATCH', { id: COD_JOB }, { cash_collected: 60 })
+  assert.equal(tables.crm_orders[0].payment_status, 'paid')
+  await call('job', 'PATCH', { id: COD_JOB }, { cash_collected: 6 })
+  assert.equal(tables.crm_orders[0].payment_status, 'unpaid')
+})
+
+test('cash handed over: one currency at a time, corrected only with a reason', async () => {
+  tables.delivery_settlements = []
+  await deliver(100)
+  job(COD_JOB).currency = 'USD'
+  await deliver(60, COD_JOB)
+  const row = (await call('cash', 'GET', { date: today() })).body.couriers[0]
+  assert.deepEqual(row.cash.map((c: Row) => [c.currency, c.due, c.collected, c.to_settle]), [['SAR', 100, 100, 100], ['USD', 60, 60, 60]])
+  const hand = (body: Row) => call('cash', 'POST', {}, { courier_id: COURIER, date: today(), ...body })
+  assert.equal((await hand({ received: 160 })).body.code, 'currency_required')
+  assert.ok((await hand({ received: 95, currency: 'SAR' })).status < 300)
+  const s = tables.delivery_settlements[0]
+  assert.deepEqual([tables.delivery_settlements.length, s.currency, s.expected, s.difference], [1, 'SAR', 100, -5])
+  assert.deepEqual([job().settlement_id, job(COD_JOB).settlement_id ?? null], [s.id, null])
+  assert.equal((await call('job', 'PATCH', { id: JOB }, { cash_collected: 95 })).body.code, 'cash_note_required')
+  assert.equal((await call('job', 'PATCH', { id: JOB }, { cash_collected: 95, cash_note: 'Typed wrong' })).status, 200)
+  assert.deepEqual([s.expected, s.difference, order().amount_paid], [95, 0, 95])
+  const { setCash } = await import('../../lib/delivery/server')
+  await assert.rejects(setCash(await client(), job(), 100, { kind: 'staff', id: OWNER }, { note: 'x' }), { code: 'settled' })
+})
+
+test('ready orders: oldest first with the total, and orders over the limit are named', async () => {
+  tables.delivery_jobs = []
+  tables.commerce_orders = Array.from({ length: 130 }, (_, i) => ({ ...order(), id: randomUUID(), number: 2000 + i, created_at: new Date(Date.UTC(2026, 10, 1) + i * 60_000).toISOString() }))
+  const r = (await call('ready', 'GET', { limit: '100' })).body
+  assert.deepEqual([r.total, r.orders.length, r.orders[0].ref], [131, 100, '2000'])
+  const p = (await call('plan', 'POST', {}, { orders: tables.commerce_orders.slice(0, 103).map(o => ({ kind: 'commerce', id: o.id })), courier_id: COURIER, route_date: today() })).body
+  assert.deepEqual([p.created.length, p.skipped.length, p.skipped[0].code], [100, 3, 'too_many'])
 })

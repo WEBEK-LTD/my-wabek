@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail, pageRange, str, uuid } from '@/lib/growth/api'
-import { createQuote, quotesThisMonth, whereLiveStatus, withLiveStatus, type QuoteRow } from '@/lib/growth/quotes'
+import { createQuote, quoteProblem, quotesThisMonth, whereLiveStatus, withLiveStatus, type QuoteRow } from '@/lib/growth/quotes'
 import { quoteFigures } from '@/lib/growth/core/quote-math'
 import { underLimit } from '@/lib/growth/plan'
 import { escapeFilterValue, phoneSearch } from '@/lib/security'
@@ -27,7 +27,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       const hidden = await hiddenLink(access, { contact: uuid(req.body?.contact_id), deal: uuid(req.body?.deal_id) })
       if (hidden) return hidden === 'contact' ? res.status(400).json(CUSTOMER_NOT_OPEN) : res.status(404).json(OUT_OF_SCOPE)
-      const quote = await createQuote(ctx.ownerId, req.body || {}, ctx.actorId)
+      const problem = quoteProblem(req.body || {})
+      if (problem) return res.status(400).json(problem)
+      const quote = await createQuote(ctx.ownerId, req.body || {}, ctx.actorId, access)
       return res.status(201).json({ quote })
     }
     // Record scope (#99: quotes the member created, or their team's) and branch scope (#98: quotes.branch_id, migration 336).

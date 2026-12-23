@@ -26,6 +26,8 @@ export interface GrowthSettingsResponse {
   defaults: Record<string, LangText>
   instances: Array<{ id: string; name: string | null; phone: string | null; connected: boolean; is_default: boolean; provider: 'wa_web' | 'cloud_api' }>
   company: string
+  /** Of the white label when the CRM settings have none. */
+  logo_url?: string
 }
 
 export function useGrowthSettings() {
@@ -118,6 +120,7 @@ const CODE_KEYS: Record<string, keyof typeof common.en> = {
   coupon_customer_limit: 'err_coupon_customer_limit', coupon_min_order: 'err_coupon_min_order', coupon_not_yours: 'err_coupon_not_yours',
   coupon_code_invalid: 'err_coupon_code_invalid', code_taken: 'err_code_taken', invalid_value: 'err_invalid_value', invalid_dates: 'err_invalid_dates',
   invalid_name: 'err_invalid_name', invalid_points: 'err_invalid_points', invalid_amount: 'err_invalid_amount', insufficient: 'err_insufficient', too_many_rewards: 'err_too_many_rewards',
+  quote_expired: 'err_quote_expired', quote_decided: 'err_quote_decided', number_used: 'err_number_used', deal_required: 'err_deal_required', item_no_name: 'err_item_no_name',
   send_failed: 'err_send_failed', not_migrated: 'err_not_migrated', plan_feature: 'err_plan_feature',
 }
 

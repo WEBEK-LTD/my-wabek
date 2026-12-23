@@ -6,7 +6,7 @@ import { createOrder } from '@/lib/commerce'
 import { currencyDecimals, toNumber, wholeLine } from '@/lib/commerce/money'
 import { findExternalOrder } from '@/lib/commerce/orders'
 
-export type AdapterResult = { ok: true; id?: string } | { ok: false; reason: 'unavailable' | 'failed'; error?: string; code?: string }
+export type AdapterResult = { ok: true; id?: string; code?: string } | { ok: false; reason: 'unavailable' | 'failed'; error?: string; code?: string }
 
 export interface DealWonInput { userId: string; dealId: string; amount: number; currency: string; quoteId: string }
 export interface OrderFromQuoteInput {
@@ -19,11 +19,13 @@ export interface OrderFromQuoteInput {
   tax_total: number
 }
 
-/** Mark the linked deal won, with the quote total as its value. */
+/** Mark the linked deal won, with the quote total as its value. A deal in another currency keeps its own ('deal_currency'). */
 export async function markDealWon(p: DealWonInput): Promise<AdapterResult> {
   try {
-    const deal = await updateDeal(p.userId, null, p.dealId, { status: 'won', value: p.amount })
-    return { ok: true, id: deal.id }
+    const { data } = await supabaseAdmin().from('crm_deals').select('currency').eq('id', p.dealId).eq('user_id', p.userId).maybeSingle()
+    const other = !!data?.currency && data.currency !== p.currency
+    const deal = await updateDeal(p.userId, null, p.dealId, other ? { status: 'won' } : { status: 'won', value: p.amount })
+    return { ok: true, id: deal.id, ...(other ? { code: 'deal_currency' } : {}) }
   } catch (e) {
     return { ok: false, reason: 'failed', error: (e as Error)?.message }
   }

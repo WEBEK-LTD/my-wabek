@@ -13,10 +13,12 @@ export interface Stop {
   links: { navigate: string | null; call: string | null; whatsapp: string | null }
 }
 
+interface Cash { due: number; collected: number; currency: string | null }
+
 export interface CourierRoute {
   courier: { id: string; name: string }; store: string; date: string; timezone: string
   proof: { require_photo: boolean; require_signature: boolean; require_otp: boolean }
-  jobs: Stop[]; cash: { due: number; collected: number; currency: string | null; delivered: number; failed: number }
+  jobs: Stop[]; cash: Cash & { delivered: number; failed: number; currencies?: Cash[] }
 }
 
 export const FAILURE_REASONS = ['no_answer', 'not_home', 'wrong_address', 'refused', 'rescheduled', 'no_cash', 'damaged', 'other'] as const

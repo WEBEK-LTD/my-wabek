@@ -2,13 +2,15 @@
 import { createHash } from 'crypto'
 import type { NextApiRequest } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { getClientIp } from '@/lib/middleware'
+import { checkPlanFeature, getClientIp } from '@/lib/middleware'
 import { companyName, type GrowthSettings } from './settings'
 
 export interface PublicBrand { company: string; logo_url: string; color: string; address: string; phone: string; email: string; website: string; footer: string; hide_powered_by: boolean }
 
 export async function publicBrand(userId: string, settings: GrowthSettings): Promise<PublicBrand> {
-  const { data: wl } = await supabaseAdmin().from('white_label_settings').select('brand_logo, hide_powered_by').eq('user_id', userId).maybeSingle()
+  // The white-label logo and the hidden "Powered by" are there as long as the plan has white label.
+  const { data } = await supabaseAdmin().from('white_label_settings').select('brand_logo, hide_powered_by').eq('user_id', userId).maybeSingle()
+  const wl = data && await checkPlanFeature(userId, 'allow_white_label') ? data : null
   const wlLogo = typeof wl?.brand_logo === 'string' && wl.brand_logo.startsWith('https://') ? wl.brand_logo : ''
   return {
     company: await companyName(userId, settings),

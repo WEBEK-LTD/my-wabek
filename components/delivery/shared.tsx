@@ -66,7 +66,10 @@ export const statusLabel = (t: (k: never) => string, s: JobStatus) => (t as (k: 
 export function useDeliveryError() {
   const { t, lang } = useT(common)
   return (e: unknown, fallback?: string) => {
-    const { code, reason } = (e as { response?: { data?: { code?: string; reason?: string } } })?.response?.data || {}
+    const { code, reason, missing } = (e as { response?: { data?: { code?: string; reason?: string; missing?: string[] } } })?.response?.data || {}
+    if (code === 'proof_missing' && missing?.length) {
+      return t('err_proof_needs', { list: missing.map(m => t(`proof_${m}` as 'proof_photo')).join(t('list_sep')) })
+    }
     const key = code ? (`err_${code}` as keyof typeof common.en) : null
     if (key && key in common.en) return code === 'otp_send_failed' && reason ? `${t(key)} ${sendErrorText(reason, lang)}` : t(key)
     return apiError(e, fallback || t('error_generic'))

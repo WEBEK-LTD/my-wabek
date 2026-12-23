@@ -67,6 +67,13 @@ export function sanitizeItems(raw: unknown, currency = 'USD'): QuoteItem[] {
   return out
 }
 
+/** Places (from 1) of lines that say something but have no name: they would be left out without a word. */
+export function unnamedLines(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return []
+  const given = (i: QuoteItemInput) => str(i.description, 1) || num(i.unit_price, 0, MAX_MONEY) > 0 || num(i.qty, 0, 1e6, 1) !== 1 || num(i.discount_pct, 0, 100) > 0
+  return raw.slice(0, MAX_ITEMS).flatMap((i, k) => (i && typeof i === 'object' && !str((i as QuoteItemInput).name, 200) && given(i as QuoteItemInput) ? [k + 1] : []))
+}
+
 export function computeQuoteTotals(rawItems: unknown, discountType: DiscountType = 'none', discountValue: unknown = 0, currency = 'USD'): QuoteTotals {
   const items = sanitizeItems(rawItems, currency)
   const t = computeTotals({

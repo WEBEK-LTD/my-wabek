@@ -18,6 +18,7 @@ const MIRROR: Record<string, string> = { '(': ')', ')': '(', '[': ']', ']': '[',
  * take the paragraph direction. Brackets in R runs are mirrored.
  */
 export function bidiRuns(input: string, paragraphRtl = false): Run[] {
+  input = input.replace(/\u202f/g, '\u00a0') // the thin space of French amounts is not in the fonts
   // Bidi control marks (Intl adds RLM to Arabic currency) are dropped: the runs carry the direction.
   const chars = Array.from(input.replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '').replace(AR_DIGITS, d => String(d.charCodeAt(0) & 0xf)))
   // A sign right before a digit belongs to the number ("-12.50", "+966…").

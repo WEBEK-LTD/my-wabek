@@ -269,7 +269,15 @@ export async function handleWebhook(provider: string, token: string, input: Webh
   if (result.unauthorized) return { status: 401 as const }
   await db.from('commerce_payment_accounts').update({ last_event_at: new Date().toISOString(), ...(row.verified_at ? {} : { verified_at: new Date().toISOString() }) }).eq('id', row.id)
   for (const ev of result.events) await applyEvent(db, account, ev)
-  return { status: 200 as const, redirect: result.redirect, paymentId: result.events[0]?.paymentId || null }
+  const paymentId = result.events[0]?.paymentId || null
+  // The customer's browser is sent to the result page: in the language of the order.
+  let lang: string | null = null
+  if (result.redirect && paymentId) {
+    const { data: pay } = await db.from('commerce_payments').select('order_id').eq('id', paymentId).eq('user_id', account.user_id).maybeSingle()
+    const { data: order } = pay?.order_id ? await db.from('commerce_orders').select('language').eq('id', pay.order_id).maybeSingle() : { data: null }
+    lang = order ? normLang(order.language) : null
+  }
+  return { status: 200 as const, redirect: result.redirect, paymentId, lang }
 }
 
 async function applyEvent(db: DB, account: ProviderAccount, ev: PaymentEvent) {

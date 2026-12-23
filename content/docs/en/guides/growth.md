@@ -53,7 +53,7 @@ Open **CRM → CRM settings**.
 | Section | What to set |
 |---|---|
 | **Brand** | Business name, logo (https PNG or JPG), brand colour, address, phone, email, website, tax/VAT number and a footer line. Shown on quote PDFs and on the quote, review and referral pages. An empty name uses your white-label brand name, then your account name |
-| **Quote defaults** | Number prefix (default `Q-`) and next number, currency, default tax %, validity (default 14 days), what happens **When the customer accepts**, **Tell me on WhatsApp when a quote is accepted**, default terms and the message sent with the quote link |
+| **Quote defaults** | Number prefix (default `Q-`) and next number (a number that is already used is refused), currency, default tax %, validity (default 14 days), what happens **When the customer accepts**, **Tell me on WhatsApp when a quote is accepted**, default terms and the message sent with the quote link |
 | **Sending** | The WhatsApp number that sends these messages (default: your default connected number), the default customer language, and a template for Cloud API messages outside the 24-hour window |
 
 > **Warning:** On a **Cloud API** number, quotes, points notices, review requests, campaigns and cart reminders reach a customer outside the 24-hour window only through an approved template. Create one in WhatsApp Manager with a single body variable `{{1}}`, then enter its name and language code in **Sending**: the whole WABEK text is passed as `{{1}}`. Without it, those messages only reach customers who wrote to you in the last 24 hours. Numbers connected with WhatsApp Web don't need a template. See [The 24-hour window](/docs/getting-started/messaging-window).
@@ -65,10 +65,12 @@ Customer messages use the contact's `language` variable when it is set (Arabic, 
 1. Go to **CRM → Quotes → New quote**.
 2. Pick a contact or type the customer's name and WhatsApp number. Add a subject, language, currency and **Valid until** date.
 3. Add **Line items** (quantity, unit price, discount %, tax %) and an optional **Quote discount** (percent or fixed amount). Totals are calculated for you.
-4. Choose **When the customer accepts**: *Only mark the quote accepted*, *Create an order* (an order in **Orders** with the quote's lines, see [Commerce](/docs/guides/commerce)) or *Mark the linked deal as won* (enter the **Linked deal ID**).
+4. Choose **When the customer accepts**: *Only mark the quote accepted*, *Create an order* (an order in **Orders** with the quote's lines, see [Commerce](/docs/guides/commerce)) or *Mark the linked deal as won* (choose the **deal**; a deal in another currency is won and keeps its value). **Create quote** on an open deal fills in the deal, its customer and its currency.
 5. Click **Save**, then **Send on WhatsApp**. You can also **Download PDF**, **Copy link** or **Open customer page**.
 
-The customer page (`https://waabek.com/q/…`) shows your brand, the lines and the terms. The customer can download the PDF, **accept** (typing their name) or **decline** (with an optional reason). The status moves through *Draft → Sent → Opened → Accepted / Declined*; a sent quote past its date becomes *Expired*.
+The customer page (`https://waabek.com/q/…`) shows your brand, the lines and the terms. The customer can download the PDF, **accept** (typing their name) or **decline** (with an optional reason). The status moves through *Draft → Sent → Opened → Accepted / Declined*; a sent quote past its date becomes *Expired* and can only be sent again with a new date.
+
+You can still change a quote the customer already has; WABEK asks first. A customer who has the older version open can't accept it: the page shows the new one and asks them to read it again.
 
 With *Create an order*, the order costs exactly what the customer accepted, tax included. A line with a fraction, such as 2.5 hours, becomes one item with the quantity in its name. If the order cannot be created, you get a notification, and the quote page says why and lets you try again with **Create the order**.
 

@@ -416,8 +416,9 @@ test('a refund in the store is a refund here', async () => {
 
 const accept = async (body: Record<string, unknown>) => {
   const q = await quotes.createQuote(USER, { customer_phone: PHONE, customer_name: 'Customer', currency: 'SAR', accept_action: 'create_order', ...body })
-  Object.assign(tables.quotes.find(r => r.id === q.id)!, { status: 'sent' })
-  await quotes.decideQuote({ ...q, status: 'sent' }, { decision: 'accept' })
+  const now = new Date().toISOString(), sent = { status: 'sent' as const, sent_at: now, updated_at: now }
+  Object.assign(tables.quotes.find(r => r.id === q.id)!, sent)
+  await quotes.decideQuote({ ...q, ...sent }, { decision: 'accept' })
   return tables.quotes.find(r => r.id === q.id)!
 }
 

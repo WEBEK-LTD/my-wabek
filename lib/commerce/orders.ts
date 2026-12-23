@@ -685,6 +685,44 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
   return { order, counted: true }
 }
 
+/**
+ * Another amount for a payment that was already counted (a courier typed 10
+ * instead of 100): the same payment, never a second one. Nothing left takes it
+ * back; none recorded yet records it.
+ */
+export async function correctPayment(userId: string, p: PaymentRecord & { providerRef: string }): Promise<void> {
+  const db = supabaseAdmin()
+  const { data: payment, error } = await db.from('commerce_payments').select('id, order_id, amount').eq('user_id', userId)
+    .eq('provider', p.provider).eq('provider_ref', p.providerRef).eq('status', 'paid').maybeSingle()
+  if (error) throw error
+  if (!payment) { if (num(p.amount) > 0) await recordPayment(userId, p); return }
+  if (!(num(p.amount) > 0)) { await reversePayment(userId, p); return }
+  const found = await getOrder(db, userId, String(payment.order_id))
+  if (!found) return
+  const was = num(payment.amount)
+  const amount = roundMoney(num(p.amount), found.order.currency)
+  if (amount === was) return
+  const now = new Date().toISOString()
+  const { data: claimed, error: e } = await db.from('commerce_payments').update({ amount, updated_at: now }).eq('id', payment.id).eq('user_id', userId).eq('status', 'paid').eq('amount', payment.amount).select('id').maybeSingle()
+  if (e) throw e
+  if (!claimed) throw conflict()
+  let change: { before: OrderRow; order: OrderRow }
+  try {
+    change = (await updateAmounts(db, found.order, cur => {
+      const paid = Math.max(0, roundMoney(num(cur.amount_paid) + amount - was, cur.currency))
+      const status = cur.payment_status === 'refunded' ? 'refunded' : paymentStatusFor(paid, num(cur.total), cur.currency)
+      return { amount_paid: paid, payment_status: status, updated_at: now, ...(status === 'paid' ? {} : { paid_at: null, ...(cur.status === 'paid' ? { status: 'confirmed' as const } : {}) }) }
+    }))!
+  } catch (err) {
+    await db.from('commerce_payments').update({ amount: payment.amount }).eq('id', payment.id).eq('user_id', userId)
+    throw err
+  }
+  const { before, order } = change
+  await logEvent(db, order, 'payment', { to: order.payment_status, actorId: p.actorId, details: { amount, provider: p.provider, method: p.method || null, payment_id: payment.id, corrected_from: was } })
+  await afterChange(db, order, 'payment')
+  if (becamePaid(before, order)) await paidInFull(order, { ...p, method: p.method || p.provider })
+}
+
 /** Takes back a payment recorded by mistake (a receipt matched to the wrong order). Null when there is none, or it was taken back before. */
 export async function reversePayment(userId: string, p: { provider: string; providerRef: string; actorId?: string | null }): Promise<OrderRow | null> {
   const db = supabaseAdmin()

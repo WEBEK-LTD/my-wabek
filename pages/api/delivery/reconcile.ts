@@ -4,8 +4,8 @@ import { isDateKey } from '@/lib/delivery/core'
 import { allow, body, dateParam, q } from '@/lib/delivery/api'
 
 /**
- * GET  /api/delivery/reconcile?date= → per-courier cash of the day, unsettled cash, settlements
- * POST /api/delivery/reconcile  { courier_id, date, received, note? } → settlement (owner / team admin)
+ * GET  /api/delivery/reconcile?date= → per-courier cash of the day and unsettled cash, by currency, and settlements
+ * POST /api/delivery/reconcile  { courier_id, date, received, currency?, note? } → settlement (owner / team admin)
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -16,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!isManager(ctx.user)) return res.status(403).json({ error: 'Only the account owner or a team admin can settle cash', code: 'member_forbidden' })
       const b = body(req)
       if (!isUuid(b.courier_id) || !isDateKey(b.date)) return res.status(400).json({ error: 'courier_id and date are required', code: 'invalid_fields', fields: ['courier_id', 'date'] })
-      const settlement = await settle(ctx, b.courier_id, b.date, b.received, b.note)
+      const settlement = await settle(ctx, b.courier_id, b.date, b.received, b.note, typeof b.currency === 'string' ? b.currency : null)
       return res.status(201).json({ settlement })
     }
     const s = await getSettings(ctx.db, ctx.ownerId)

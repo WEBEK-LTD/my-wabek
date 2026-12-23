@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import axios from 'axios'
-import { ArrowDownTrayIcon, CheckCircleIcon, ClockIcon, DocumentTextIcon, XCircleIcon } from '@heroicons/react/24/outline'
+import { ArrowDownTrayIcon, CheckCircleIcon, ClockIcon, DocumentTextIcon, ExclamationTriangleIcon, XCircleIcon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Modal, Skeleton, Textarea, cn } from '@/components/ui'
 import { PublicShell, usePublicT, type PublicBrand, type PublicLang } from '@/components/growth/PublicShell'
 
@@ -20,13 +20,14 @@ export default function PublicQuotePage() {
   const router = useRouter()
   const token = String(router.query.token || '')
   const preview = router.query.preview === '1'
-  const [data, setData] = useState<{ brand: PublicBrand; quote: PublicQuote } | null>(null)
+  const [data, setData] = useState<{ brand: PublicBrand; quote: PublicQuote; version?: string } | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
   const [dialog, setDialog] = useState<'accept' | 'decline' | null>(null)
   const [name, setName] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [changed, setChanged] = useState(false)
   const [done, setDone] = useState<'accept' | 'decline' | null>(null)
   const viewId = useRef<string | null>(null)
   const visibleSeconds = useRef(0)
@@ -64,11 +65,17 @@ export default function PublicQuotePage() {
   const decide = async (decision: 'accept' | 'decline') => {
     setBusy(true); setError('')
     try {
-      await axios.post(api, { action: decision, name, reason })
-      setDone(decision); setDialog(null)
+      await axios.post(api, { action: decision, name, reason, version: data?.version })
+      setDone(decision); setDialog(null); setChanged(false)
       const r = await axios.get(api); setData(r.data)
-    } catch {
-      setError(t('error'))
+    } catch (e) {
+      // Expired, answered or changed in the meantime: show the quote as it is now.
+      const refused = axios.isAxiosError(e) && e.response?.status === 409 ? String(e.response.data?.code) : ''
+      const now = refused ? await axios.get(api).catch(() => null) : null
+      if (now) {
+        setData(now.data); setDialog(null); setChanged(refused === 'quote_changed')
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      } else setError(t('error'))
     } finally { setBusy(false) }
   }
 
@@ -97,6 +104,10 @@ export default function PublicQuotePage() {
     <PublicShell brand={brand} lang={lang} title={`${t('quote')} ${q.number} · ${brand.company}`}>
       <div className="flex flex-col gap-5">
         {/* Status banners */}
+        {changed && open && (
+          <div role="alert" className="flex items-start gap-3 rounded-card bg-warning-bg p-4 text-warning"><ExclamationTriangleIcon className="h-6 w-6 shrink-0" aria-hidden="true" />
+            <p className="text-sm font-medium">{t('quote_changed', { company: brand.company })}</p></div>
+        )}
         {(done === 'accept' || q.status === 'accepted') && (
           <div role="status" className="flex items-start gap-3 rounded-card bg-success-bg p-4 text-success"><CheckCircleIcon className="h-6 w-6 shrink-0" aria-hidden="true" />
             <p className="text-sm font-medium">{done === 'accept' ? t('thanks_accept', { company: brand.company }) : t('accepted_banner', { date: date(q.accepted_at), company: brand.company })}</p></div>

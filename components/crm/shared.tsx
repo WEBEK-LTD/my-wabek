@@ -53,6 +53,7 @@ export function usePlanFeatures() {
   return {
     loaded: !!q.data,
     allowCrm: f.allow_crm !== false && f.allow_crm_customers !== false,
+    allowQuotes: f.allow_quotes !== false,
     allowDedupe: f.allow_crm_dedupe !== false,
     allowScoring: f.allow_lead_scoring !== false,
     maxFields: typeof f.max_crm_custom_fields === 'number' ? (f.max_crm_custom_fields as number) : -1,

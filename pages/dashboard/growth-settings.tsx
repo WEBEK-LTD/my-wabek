@@ -35,7 +35,13 @@ function SettingsForm({ data, canEdit }: { data: GrowthSettingsResponse; canEdit
   const { t: tc } = useT(common)
   const { form, set, dirty, save, saving, error } = useSettingsForm(data.settings, ['brand', 'quotes', 'messaging'])
   const [logoBroken, setLogoBroken] = useState(false)
-  const submit = (e: React.FormEvent) => { e.preventDefault(); save() }
+  const logo = form.brand.logo_url || data.logo_url || ''
+  // The counter goes on while this page is open: it is only sent when it was changed here.
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const { next_number, ...quotes } = form.quotes
+    save({ ...form, quotes: (next_number === data.settings.quotes.next_number ? quotes : form.quotes) as GrowthSettings['quotes'] })
+  }
 
   return (
       <form onSubmit={submit} className="flex flex-col gap-6">
@@ -73,9 +79,9 @@ function SettingsForm({ data, canEdit }: { data: GrowthSettingsResponse; canEdit
                     <div className="h-1.5" style={{ background: form.brand.color }} />
                     <div className="flex items-start justify-between gap-4 p-4">
                       <div className="min-w-0">
-                        {form.brand.logo_url && !logoBroken ? (
+                        {logo && !logoBroken ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={form.brand.logo_url} alt="" className="mb-2 h-9 max-w-[140px] object-contain" onError={() => setLogoBroken(true)} />
+                          <img src={logo} alt="" className="mb-2 h-9 max-w-[140px] object-contain" onError={() => setLogoBroken(true)} />
                         ) : <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg bg-[#EEF3F2] text-[#4A6668]"><PhotoIcon className="h-5 w-5" aria-hidden="true" /></span>}
                         <p className="truncate text-sm font-bold">{form.brand.company_name || data.company}</p>
                         <p className="truncate text-xs text-[#4A6668]">{[form.brand.phone, form.brand.email].filter(Boolean).join(' · ')}</p>
@@ -93,7 +99,7 @@ function SettingsForm({ data, canEdit }: { data: GrowthSettingsResponse; canEdit
                 <SectionHeader title={t('quotes_title')} subtitle={t('quotes_desc')} icon={DocumentTextIcon} tone="violet" />
                 <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
                   <Field label={t('f_prefix')}><Input dir="ltr" value={form.quotes.prefix} maxLength={12} onChange={e => set('quotes', { prefix: e.target.value })} /></Field>
-                  <Field label={t('f_next')} hint={t('f_next_hint', { example: formatQuoteNumber(form.quotes.prefix, form.quotes.next_number) })}>
+                  <Field label={t('f_next')} error={error('quotes.next_number')} hint={t('f_next_hint', { example: formatQuoteNumber(form.quotes.prefix, form.quotes.next_number) })}>
                     <NumberInput min={1} max={1e9} value={form.quotes.next_number} onChange={next_number => set('quotes', { next_number })} />
                   </Field>
                   <Field label={t('f_currency')}>

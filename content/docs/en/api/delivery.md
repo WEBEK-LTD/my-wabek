@@ -80,7 +80,7 @@ GET /api/v1/delivery/jobs?date=2026-12-11&status=on_the_way,delivered&courier_id
 }
 ```
 
-`cod_amount` is the cash the courier collects (what is still unpaid on the order). The address and the amount follow the order until the delivery is handed over; when the order is cancelled, so is the delivery.
+`cod_amount` is the cash the courier collects (what is still unpaid on the order). The address and the amount follow the order until the delivery is handed over; when the order is cancelled, so is the delivery. `route_date` becomes today when a stop of an earlier day is picked up, driven, delivered or reported as failed.
 
 ## Create deliveries
 

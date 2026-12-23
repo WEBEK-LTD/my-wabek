@@ -5,13 +5,14 @@ import { useRouter } from 'next/router'
 import axios from 'axios'
 import { CheckCircleIcon, ClockIcon, TruckIcon, XCircleIcon } from '@heroicons/react/24/outline'
 import { Card, cn } from '@/components/ui'
-import { PublicLoading, PublicNotice, PublicShell, RetryButton, httpStatus, usePublicFormat } from '@/components/appointments/PublicShell'
+import { PublicLoading, PublicNotice, PublicShell, RetryButton, httpStatus, usePublicFormat, useRecordLang } from '@/components/appointments/PublicShell'
 import { TileMap, type MapPoint } from '@/components/delivery/TileMap'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/public/delivery'
 
 type Status = 'unassigned' | 'assigned' | 'picked_up' | 'on_the_way' | 'delivered' | 'failed' | 'cancelled'
 interface Data {
+  language: string
   status: Status; order_ref: string | null; customer_name: string | null; courier_name: string | null; eta_at: string | null; timezone: string
   destination: { lat: number; lng: number } | null; courier_position: { lat: number; lng: number; at: string } | null
   business: { name: string; logo_url: string | null; brand_color: string | null }
@@ -27,6 +28,7 @@ export default function TrackDeliveryPage() {
   const [state, setState] = useState<'loading' | 'ready' | 'not_found' | 'error'>('loading')
   const [at, setAt] = useState<number>(0)
   const f = usePublicFormat(data?.timezone)
+  useRecordLang(data?.language)
 
   const load = useCallback((quiet = false) => {
     if (!token) return

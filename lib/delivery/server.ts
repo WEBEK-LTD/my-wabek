@@ -14,18 +14,19 @@ import { getCommerceSettings } from '@/lib/commerce/settings'
 import { matchZone, type ZoneLike } from '@/lib/commerce/geo'
 import { formatMoney } from '@/lib/commerce/money'
 import { canTransition } from '@/lib/commerce/status'
-import { updateOrderStatus, recordPayment } from '@/lib/commerce/orders'
+import { CommerceError, correctPayment, updateOrderStatus } from '@/lib/commerce/orders'
 import type { OrderStatus } from '@/lib/commerce/constants'
 import { uploadCrmFile, signedCrmUrl } from '@/lib/crm-support/crm-storage'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { teamAudience } from '@/lib/team-recipients'
-import { applyStoreNews } from '@/lib/crm-qw/cod'
+import { applyOrderAction, applyStoreNews } from '@/lib/crm-qw/cod'
+import { loadSettings as loadCodSettings } from '@/lib/crm-qw/server'
 import { applyAccess, applyCodAccess, codSelect, idsInAccess, recordAccess, type RecordAccess } from '@/lib/governance/scope'
 import {
   ACTIVE_STATUSES, CANCEL_ON_ORDER_CANCEL, cancelsWithOrder, COURIER_STATUSES, OPEN_STATUSES, STATUS_TS, courierShouldHear, OTP_MAX_ATTEMPTS, canMove, checkOtp, cleanPhone, codForCodOrder,
   codForCommerce, dayKey, etaMinutes, isLatLng, missingProof, navigationUrl, newLinkToken, newOtp, num, orderStops, otpHash,
-  pickCourier, round3, settlementDifference, sha256, signatureSvg, telUrl, validTz, whatsappUrl, cashSummary,
+  pickCourier, round3, settlementDifference, sha256, signatureSvg, telUrl, validTz, whatsappUrl, cashByCurrency, cashSummary,
   type CashJob, type FailureReason, type JobStatus, type LatLng,
 } from './core'
 import { REASON_TEXT, fmtEta, langOf, render, sendWhatsApp } from './messaging'
@@ -303,50 +304,36 @@ export async function jobsInAccess<T extends Row>(access: RecordAccess, jobs: T[
   return jobs.filter(j => open.has(j.commerce_order_id || j.cod_order_id))
 }
 
-/** Orders on their way whose delivery failed or was cancelled; with a search also those that never had one. */
-async function shippedAgain(db: DB, ownerId: string, search: boolean, shipped: () => PromiseLike<{ data: unknown; error: unknown }>, ofOrders: (ids: string[]) => PromiseLike<{ data: unknown; error: unknown }>): Promise<Row[]> {
-  if (search) return (check(await shipped()) || []) as Row[]
-  const ended = check(await db.from('delivery_jobs').select('commerce_order_id').eq('user_id', ownerId).not('commerce_order_id', 'is', null).in('status', ['failed', 'cancelled'])
-    .order('updated_at', { ascending: false }).limit(200)) as Row[] | null
-  const ids = [...new Set((ended || []).map(j => String(j.commerce_order_id)))]
-  return ids.length ? (check(await ofOrders(ids)) || []) as Row[] : []
-}
-
-/** Orders ready for delivery without an open job (newest first). */
-export async function assignableOrders(db: DB, ownerId: string, q: string, access: RecordAccess) {
+/**
+ * Orders ready for delivery without an open job, oldest first, and how many
+ * there are in all. An order that was sent another way is only found by search.
+ */
+export async function assignableOrders(db: DB, ownerId: string, q: string, access: RecordAccess, limit = 100) {
   const search = str(q, 60).replace(/[%,()]/g, '')
   const find = orderSearch(search)
-  const store = (statuses: OrderStatus[], ids?: string[]) => {
-    let cq = applyAccess(db.from('commerce_orders').select('id, number, customer_name, customer_phone, status, payment_status, total, amount_paid, currency, address, delivery_zone_id, created_at')
-      .eq('user_id', ownerId).in('status', statuses), access, 'order').order('created_at', { ascending: false }).limit(150)
-    if (find) cq = cq.or(find)
-    return ids ? cq.in('id', ids) : cq
-  }
-  let dq = applyCodAccess(db.from('crm_orders').select(codSelect('id, order_number, customer_name, phone, status, payment_status, total, currency, shipping_address, created_at', access))
-    .eq('user_id', ownerId).in('status', COD_READY), access).order('created_at', { ascending: false }).limit(150)
+  let cq = applyAccess(db.from('commerce_orders').select('id, number, customer_name, customer_phone, status, payment_status, total, amount_paid, currency, address, delivery_zone_id, created_at', { count: 'exact' })
+    .eq('user_id', ownerId).in('status', COMMERCE_READY), access, 'order').order('created_at').order('id').limit(limit)
+  cq = find ? cq.eq('open_delivery', false).or(find) : cq.eq('ready_for_delivery', true)
+  let dq = applyCodAccess(db.from('crm_orders').select(codSelect('id, order_number, customer_name, phone, status, payment_status, total, currency, shipping_address, created_at', access), { count: 'exact' })
+    .eq('user_id', ownerId).in('status', COD_READY).eq('open_delivery', false), access).order('created_at').order('id').limit(limit)
   if (search) dq = dq.or(`order_number.ilike.%${search}%,customer_name.ilike.%${search}%,phone.ilike.%${phoneSearch(search) || search}%`)
-  const [c, d, again] = await Promise.all([store(['confirmed', 'paid']), dq,
-    shippedAgain(db, ownerId, !!find, () => store(['shipped']), ids => store(['shipped'], ids)).catch(e => { if (e instanceof NotMigrated) return []; throw e })])
-  const commerce = [...(c.error ? (isMissingDbObject(c.error) ? [] : check(c)) : c.data || []) as Row[], ...again]
+  const [c, d] = await Promise.all([cq, dq])
+  const commerce = (c.error ? (isMissingDbObject(c.error) ? [] : check(c)) : c.data || []) as Row[]
   const cod = (d.error ? (isMissingDbObject(d.error) ? [] : check(d)) : d.data || []) as Row[]
-  const [openC, openD] = await Promise.all([
-    openJobOrderIds(db, ownerId, 'commerce', commerce.map(o => o.id)),
-    openJobOrderIds(db, ownerId, 'cod', cod.map(o => o.id)),
-  ])
   const out = [
-    ...commerce.filter(o => !openC.has(o.id)).map(o => ({
+    ...commerce.map(o => ({
       kind: 'commerce' as const, id: o.id, ref: String(o.number), customer_name: o.customer_name, phone: o.customer_phone, status: o.status,
       address: [o.address?.text, o.address?.city].filter(Boolean).join(', ') || null, has_location: isLatLng(o.address?.lat, o.address?.lng),
       zone_id: o.delivery_zone_id || null, cod_amount: codForCommerce(o), total: num(o.total), currency: o.currency, created_at: o.created_at,
     })),
-    ...cod.filter(o => !openD.has(o.id)).map(o => ({
+    ...cod.map(o => ({
       kind: 'cod' as const, id: o.id, ref: String(o.order_number || o.id.slice(0, 8)), customer_name: o.customer_name, phone: o.phone, status: o.status,
       address: o.shipping_address || null, has_location: false, zone_id: null, cod_amount: codForCodOrder(o), total: num(o.total),
       currency: o.currency || 'USD', created_at: o.created_at,
     })),
   ]
-  out.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-  return out
+  out.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  return { orders: out.slice(0, limit), total: (c.count || 0) + (d.count || 0) }
 }
 
 /** What a delivery copies from its order. It follows the order until it is delivered (followOrders). */
@@ -403,6 +390,9 @@ async function logEvent(db: DB, job: Row, type: string, e: { from?: string | nul
   if (error) console.error('[delivery] event insert failed:', error.message)
 }
 
+/** Orders planned in one request; the board sends more in groups. */
+const MAX_AT_ONCE = 100
+
 /**
  * Create delivery jobs for orders. courier: a courier id, 'auto' (by zone) or
  * null (unassigned). Orders already out for delivery are skipped.
@@ -421,17 +411,16 @@ export async function createJobs(ctx: Ctx, p: { orders: OrderRef[]; courier: str
   const load = await todayLoad(db, ownerId, date)
   const maxSeq: Record<string, number> = {}
   const created: Row[] = []
-  const skipped: { kind: string; id: string; code: string }[] = []
-  const open = await openOrders(ctx.records, p.orders.slice(0, 100))
-  for (const ref of p.orders.slice(0, 100)) {
+  const skipped: { kind: string; id: string; code: string }[] = p.orders.slice(MAX_AT_ONCE).map(o => ({ ...o, code: 'too_many' }))
+  const open = await openOrders(ctx.records, p.orders.slice(0, MAX_AT_ONCE))
+  for (const ref of p.orders.slice(0, MAX_AT_ONCE)) {
     try {
       const snap = open.has(ref.id) ? await snapshot(db, ownerId, ref, zones) : null
       if (!snap) { skipped.push({ ...ref, code: 'not_found' }); continue }
       const courier = fixed || (p.courier === 'auto' && settings.auto_assign_by_zone !== false ? pickCourier(couriers as never, snap.delivery_zone_id, load) as Row | null : null)
       if (courier) {
         if (maxSeq[courier.id] === undefined) {
-          const last = check(await db.from('delivery_jobs').select('sequence').eq('courier_id', courier.id).eq('route_date', date).order('sequence', { ascending: false }).limit(1)) as Row[] | null
-          maxSeq[courier.id] = last?.[0]?.sequence ?? 0
+          maxSeq[courier.id] = await lastStop(db, courier.id, date)
         }
         maxSeq[courier.id] += 1
         load[courier.id] = (load[courier.id] || 0) + 1
@@ -502,7 +491,12 @@ export async function jobDetail(db: DB, job: Row) {
     db.from('delivery_job_events').select('*').eq('job_id', job.id).order('created_at', { ascending: true }).limit(200),
     job.photo_path ? signedCrmUrl(job.photo_path, 600) : Promise.resolve(null),
   ])
-  return jobOut(job, { events: ev.data || [], photo_url: photo, signature_svg: job.signature_svg || null })
+  const events = await Promise.all(((ev.data || []) as Row[]).map(async e => {
+    if (e.type !== 'earlier_try') return e
+    const { photo_path, ...details } = (e.details || {}) as Row
+    return { ...e, details: { ...details, photo_url: photo_path ? await signedCrmUrl(photo_path, 600) : null } }
+  }))
+  return jobOut(job, { events, photo_url: photo, signature_svg: job.signature_svg || null })
 }
 
 // ── Status changes ────────────────────────────────────────────────────────────
@@ -510,6 +504,28 @@ export async function jobDetail(db: DB, job: Row) {
 export interface Actor { kind: 'staff' | 'courier' | 'api'; id: string | null; courierId?: string | null }
 
 export interface StatusInput { to: JobStatus; reason?: FailureReason | null; note?: string | null; /** Staff: why it is finished without the customer's code. */ withoutCode?: string | null; lat?: number | null; lng?: number | null; notify?: boolean }
+
+/** What a new try starts without: proof, cash and arrival time belong to the try before. */
+const NEW_TRY = {
+  photo_path: null, signature_svg: null, otp_hash: null, otp_sent_at: null, otp_verified_at: null, otp_attempts: 0,
+  cash_collected: null, eta_at: null, picked_up_at: null, on_the_way_at: null,
+}
+
+/** Proof and cash of the failed try stay in the timeline. */
+async function keepOldProof(db: DB, job: Row) {
+  const cash = job.cash_collected === null || job.cash_collected === undefined ? null : num(job.cash_collected)
+  if (!job.photo_path && !job.signature_svg && !job.otp_verified_at && cash === null) return
+  await logEvent(db, job, 'earlier_try', { actorKind: 'system', details: {
+    photo_path: job.photo_path || null, signature_svg: job.signature_svg || null, otp_verified_at: job.otp_verified_at || null, amount: cash, currency: job.currency,
+  } })
+}
+
+/** The last place on a courier's list of the day, stops carried over from earlier days included. */
+async function lastStop(db: DB, courierId: string, date: string): Promise<number> {
+  const last = check(await db.from('delivery_jobs').select('sequence').eq('courier_id', courierId)
+    .or(`route_date.eq.${date},and(route_date.lt.${date},status.in.(${ACTIVE_STATUSES.join(',')}))`).order('sequence', { ascending: false }).limit(1)) as Row[] | null
+  return last?.[0]?.sequence ?? 0
+}
 
 /** A retried delivery whose order is already out with another one. */
 function takenOr(error: { code?: string; message?: string }): Error {
@@ -531,18 +547,28 @@ export async function changeStatus(db: DB, job: Row, input: StatusInput, actor: 
     if (missing.length) throw new DeliveryError('proof_missing', 'Proof of delivery is missing', 409, { missing })
   }
   const now = new Date().toISOString()
+  const today = dayKey(Date.now(), settings.timezone)
   const patch: Row = { status: to, updated_at: now }
   const ts = STATUS_TS[to]
   if (ts) patch[ts] = now
   if (to === 'failed') { patch.failure_reason = input.reason; patch.failure_note = str(input.note, 500) || null }
   if (to === 'unassigned') { patch.courier_id = null; patch.assigned_at = null }
-  if (to === 'assigned' && job.status === 'failed') { patch.failure_reason = null; patch.failure_note = null; patch.route_date = dayKey(Date.now(), settings.timezone) }
+  if (to === 'assigned' && job.status === 'failed') { patch.failure_reason = null; patch.failure_note = null; patch.route_date = today }
+  const again = job.status === 'failed' && (to === 'assigned' || to === 'unassigned')
+  if (again) Object.assign(patch, NEW_TRY)
+  // A stop of an earlier day counts, with its cash, on the day the courier dealt with it.
+  const moved = !!job.route_date && (to === 'delivered' ? job.route_date !== today : COURIER_STATUSES.includes(to) && job.route_date < today)
+  if (moved) patch.route_date = today
   if (to === 'on_the_way') patch.eta_at = await computeEta(db, job, settings, input)
   const { data: updated, error } = await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', job.user_id).eq('status', job.status).select('*').maybeSingle()
   if (error) throw takenOr(error)
   if (!updated) throw new DeliveryError('conflict', 'The delivery changed meanwhile, reload it', 409)
   const j = updated as Row
-  await logEvent(db, j, 'status', { from: job.status, to, actorKind: actor.kind, actorId: actor.courierId || actor.id, lat: input.lat, lng: input.lng, details: input.reason ? { reason: input.reason, note: patch.failure_note || null } : to === 'delivered' && settings.require_otp && !job.otp_verified_at ? { without_code: str(input.withoutCode, 500) } : {} })
+  if (again) await keepOldProof(db, job)
+  await logEvent(db, j, 'status', { from: job.status, to, actorKind: actor.kind, actorId: actor.courierId || actor.id, lat: input.lat, lng: input.lng, details: {
+    ...(input.reason ? { reason: input.reason, note: patch.failure_note || null } : to === 'delivered' && settings.require_otp && !job.otp_verified_at ? { without_code: str(input.withoutCode, 500) } : {}),
+    ...(moved ? { planned_for: job.route_date } : {}),
+  } })
   if (actor.courierId && isLatLng(input.lat, input.lng)) await saveLocation(db, actor.courierId, input.lat!, input.lng!)
   await afterStatus(db, j, job.status, settings, actor, input)
   return j
@@ -717,16 +743,24 @@ async function alertTeam(db: DB, j: Row) {
 
 /** Cash collected on delivery → payment on the order. A delivered COD order is not asked to be confirmed any more, paid or not. */
 async function recordCash(db: DB, j: Row, actor: Actor) {
-  const cash = num(j.cash_collected)
-  try {
-    if (j.order_kind === 'commerce') {
-      if (!(cash > 0)) return
-      await recordPayment(j.user_id, { orderId: j.commerce_order_id, amount: cash, provider: 'cash', method: 'cash_on_delivery', providerRef: `delivery:${j.id}`, actorId: actor.kind === 'staff' ? actor.id : null, raw: { delivery_job_id: j.id } })
-    } else {
-      const order = check(await db.from('crm_orders').select('*').eq('id', j.cod_order_id).eq('user_id', j.user_id).maybeSingle()) as Row | null
-      if (order) await applyStoreNews(db, order, { shipped: true, paid: cash > 0 && cash + 0.0005 >= num(j.cod_amount) }, actor.kind === 'staff' ? { actorType: 'user', actorId: actor.id } : { actorType: 'store' })
-    }
-  } catch (e) { console.error('[delivery] cash record:', (e as Error)?.message) }
+  try { await cashToOrder(db, j, num(j.cash_collected), actor) } catch (e) { console.error('[delivery] cash record:', (e as Error)?.message) }
+}
+
+/** The order as paid with the cash of this delivery. A correction changes the payment of this delivery; `was` = the amount before it. */
+async function cashToOrder(db: DB, j: Row, cash: number, actor: Actor, was = 0) {
+  const actorId = actor.kind === 'staff' ? actor.id : null
+  if (j.order_kind === 'commerce') {
+    await correctPayment(j.user_id, { orderId: j.commerce_order_id, amount: cash, provider: 'cash', method: 'cash_on_delivery', providerRef: `delivery:${j.id}`, actorId, raw: { delivery_job_id: j.id } })
+    return
+  }
+  let order = check(await db.from('crm_orders').select('*').eq('id', j.cod_order_id).eq('user_id', j.user_id).maybeSingle()) as Row | null
+  if (!order) return
+  const by = actor.kind === 'staff' ? { actorType: 'user' as const, actorId } : { actorType: 'store' as const }
+  const full = (n: number) => n > 0 && n + 0.0005 >= num(j.cod_amount)
+  if (order.payment_status === 'paid' && full(was) && !full(cash)) {
+    order = (await applyOrderAction(db, order as never, 'mark_unpaid', { ...by, settings: { ...(await loadCodSettings(db, j.user_id)).cod, push_to_store: false } })) || order
+  }
+  await applyStoreNews(db, order as never, { shipped: true, paid: full(cash) }, by)
 }
 
 /** Staff: move to another courier / day / unassign. */
@@ -743,22 +777,23 @@ export async function reassign(db: DB, job: Row, p: { courierId: string | null; 
   if (p.courierId) {
     const c = check(await db.from('delivery_couriers').select('id').eq('id', p.courierId).eq('user_id', job.user_id).eq('is_active', true).maybeSingle())
     if (!c) throw new DeliveryError('courier_not_found', 'Courier not found or inactive', 404)
-    const last = check(await db.from('delivery_jobs').select('sequence').eq('courier_id', p.courierId).eq('route_date', date).order('sequence', { ascending: false }).limit(1)) as Row[] | null
-    Object.assign(patch, { courier_id: p.courierId, status: 'assigned', assigned_at: now, sequence: (last?.[0]?.sequence ?? 0) + 1, failure_reason: null, failure_note: null })
+    Object.assign(patch, { courier_id: p.courierId, status: 'assigned', assigned_at: now, sequence: (await lastStop(db, p.courierId, date)) + 1, failure_reason: null, failure_note: null })
   } else {
     Object.assign(patch, { courier_id: null, status: 'unassigned', assigned_at: null })
   }
+  if (job.status === 'failed') Object.assign(patch, NEW_TRY)
   const { data: r, error } = await db.from('delivery_jobs').update(patch).eq('id', job.id).eq('user_id', job.user_id).eq('status', job.status).select('*').maybeSingle()
   if (error) throw takenOr(error)
   if (!r) throw new DeliveryError('conflict', 'The delivery changed meanwhile, reload it', 409)
+  if (job.status === 'failed') await keepOldProof(db, job)
   await logEvent(db, r, 'assign', { from: job.status, to: r.status, actorId, details: { courier_id: p.courierId, from_courier_id: job.courier_id || null, route_date: r.route_date } })
   if (p.courierId && p.courierId !== job.courier_id) await notifyCouriers(db, job.user_id, [r])
   return r
 }
 
-/** Stop order of a courier's day: explicit ids, or nearest-neighbour from the store. */
+/** Stop order of a courier's day, stops carried over included: explicit ids, or nearest-neighbour from the store. */
 export async function reorderRoute(db: DB, ownerId: string, courierId: string, date: string, ids: string[] | 'optimize') {
-  const jobs = (check(await db.from('delivery_jobs').select('id, lat, lng, sequence, status').eq('user_id', ownerId).eq('courier_id', courierId).eq('route_date', date).in('status', ACTIVE_STATUSES).order('sequence')) || []) as Row[]
+  const jobs = (check(await db.from('delivery_jobs').select('id, lat, lng, sequence, status').eq('user_id', ownerId).eq('courier_id', courierId).lte('route_date', date).in('status', ACTIVE_STATUSES).order('sequence')) || []) as Row[]
   let order: string[]
   if (ids === 'optimize') {
     let start: LatLng | null = null
@@ -841,15 +876,48 @@ export async function saveSignature(db: DB, job: Row, strokes: unknown, actor: A
   return { saved: true }
 }
 
-export async function setCash(db: DB, job: Row, amount: unknown, actor: Actor) {
-  if (job.settlement_id) throw new DeliveryError('settled', 'This cash was already handed over', 409)
+/**
+ * The cash of a stop. Corrected after the delivery, the order's payment follows;
+ * cash that was already handed over is only corrected by a manager, with a note,
+ * and changes what that handover should have been.
+ */
+export async function setCash(db: DB, job: Row, amount: unknown, actor: Actor, office: { manager?: boolean; note?: unknown } = {}) {
+  const note = str(office.note, 500)
+  if (job.settlement_id && !office.manager) throw new DeliveryError('settled', 'This cash was already handed over', 409)
   if (!['assigned', 'picked_up', 'on_the_way', 'delivered'].includes(job.status)) throw new DeliveryError('final', 'This delivery is closed', 409)
   if (job.status === 'delivered' && actor.kind === 'courier') throw new DeliveryError('final', 'Ask the office to correct the amount', 409)
   const n = round3(num(amount, NaN))
   if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new DeliveryError('invalid_amount', 'Enter the amount received', 400, { fields: ['cash_collected'] })
-  check(await db.from('delivery_jobs').update({ cash_collected: n, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', job.user_id))
-  await logEvent(db, job, 'cash', { actorKind: actor.kind, actorId: actor.courierId || actor.id, details: { amount: n, expected: num(job.cod_amount), currency: job.currency } })
+  const was = num(job.cash_collected)
+  if (job.settlement_id && !note) throw new DeliveryError('cash_note_required', 'Write why the amount is corrected', 400, { fields: ['cash_note'] })
+  let q = db.from('delivery_jobs').update({ cash_collected: n, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', job.user_id).eq('status', job.status)
+  q = job.settlement_id ? q.eq('settlement_id', job.settlement_id) : q.is('settlement_id', null)
+  q = job.cash_collected === null || job.cash_collected === undefined ? q.is('cash_collected', null) : q.eq('cash_collected', job.cash_collected)
+  if (!check(await q.select('id').maybeSingle())) throw new DeliveryError('conflict', 'The delivery changed meanwhile, reload it', 409)
+  if (job.status === 'delivered' && n !== was) {
+    try { await cashToOrder(db, job, n, actor, was) } catch (e) {
+      check(await db.from('delivery_jobs').update({ cash_collected: job.cash_collected ?? null }).eq('id', job.id).eq('user_id', job.user_id))
+      if (e instanceof CommerceError) throw new DeliveryError(e.code, e.message, e.status)
+      throw e
+    }
+    if (job.settlement_id) await correctSettlement(db, job, round3(n - was))
+  }
+  await logEvent(db, job, 'cash', { actorKind: actor.kind, actorId: actor.courierId || actor.id, details: {
+    amount: n, expected: num(job.cod_amount), currency: job.currency, ...(job.status === 'delivered' && n !== was ? { corrected_from: was } : {}), ...(note ? { note } : {}),
+  } })
   return { saved: true, cash_collected: n }
+}
+
+/** The handover this delivery is part of should have been `by` more. */
+async function correctSettlement(db: DB, job: Row, by: number) {
+  for (let i = 0; i < 5; i++) {
+    const row = check(await db.from('delivery_settlements').select('id, expected, received').eq('id', job.settlement_id).eq('user_id', job.user_id).maybeSingle()) as Row | null
+    if (!row) return
+    const expected = round3(num(row.expected) + by)
+    const done = check(await db.from('delivery_settlements').update({ expected, difference: settlementDifference(expected, num(row.received)) })
+      .eq('id', row.id).eq('user_id', job.user_id).eq('expected', row.expected).select('id').maybeSingle())
+    if (done) return
+  }
 }
 
 export async function saveLocation(db: DB, courierId: string, lat: number, lng: number) {
@@ -865,7 +933,7 @@ export async function courierRoute(db: DB, courier: Row, date: string) {
     db.from('delivery_jobs').select('*').eq('courier_id', courier.id).eq('user_id', courier.user_id).eq('route_date', date).neq('status', 'cancelled').order('sequence'),
     db.from('delivery_jobs').select('*').eq('courier_id', courier.id).eq('user_id', courier.user_id).lt('route_date', date).in('status', ACTIVE_STATUSES).order('route_date').order('sequence').limit(50),
   ])
-  const jobs = await followOrders(db, [...((check(carried) || []) as Row[]), ...((check(today) || []) as Row[])])
+  const jobs = (await followOrders(db, [...((check(carried) || []) as Row[]), ...((check(today) || []) as Row[])])).sort((a, b) => a.sequence - b.sequence)
   const s = await getSettings(db, courier.user_id)
   const store = await storeName(db, courier.user_id)
   return {
@@ -873,7 +941,7 @@ export async function courierRoute(db: DB, courier: Row, date: string) {
     store, date, timezone: s.timezone,
     proof: { require_photo: s.require_photo, require_signature: s.require_signature, require_otp: s.require_otp },
     jobs: jobs.map(j => jobOut(j, { carried: j.route_date < date })),
-    cash: cashSummary(jobs as CashJob[]),
+    cash: { ...cashSummary(jobs as CashJob[]), currencies: cashByCurrency(jobs as CashJob[]) },
   }
 }
 
@@ -924,23 +992,36 @@ export async function reconciliation(db: DB, ownerId: string, date: string, acce
   const rows = ((check(couriers) || []) as Row[]).map(c => {
     const mine = all.filter(j => j.courier_id === c.id)
     const pend = open.filter(j => j.courier_id === c.id)
+    const days = cashByCurrency(mine as CashJob[])
+    const currencies = [...new Set([...days.map(d => String(d.currency)), ...pend.map(j => String(j.currency || 'USD'))])]
     return {
       courier: courierOut(c), summary: cashSummary(mine as CashJob[]),
-      to_settle: round3(pend.reduce((s, j) => s + num(j.cash_collected), 0)), to_settle_jobs: pend.length,
-      oldest_unsettled: pend.reduce<string | null>((m, j) => (!m || j.route_date < m ? j.route_date : m), null),
+      // Two currencies are two amounts: shown and handed over each on its own.
+      cash: currencies.map(currency => {
+        const day = days.find(d => d.currency === currency)
+        const waiting = pend.filter(j => String(j.currency || 'USD') === currency)
+        return {
+          currency, due: day?.due || 0, collected: day?.collected || 0, short: day?.short || 0,
+          to_settle: round3(waiting.reduce((s, j) => s + num(j.cash_collected), 0)), to_settle_jobs: waiting.length,
+          oldest_unsettled: waiting.reduce<string | null>((m, j) => (!m || j.route_date < m ? j.route_date : m), null),
+        }
+      }),
       jobs: mine.map(j => ({ id: j.id, status: j.status, order_ref: j.order_ref, customer_name: j.customer_name, cod_amount: num(j.cod_amount), cash_collected: j.cash_collected === null ? null : num(j.cash_collected), settled: !!j.settlement_id, failure_reason: j.failure_reason, currency: j.currency })),
     }
-  }).filter(r => r.summary.jobs > 0 || r.to_settle > 0 || r.courier.is_active)
+  }).filter(r => r.summary.jobs > 0 || r.cash.some(m => m.to_settle > 0) || r.courier.is_active)
   return { date, couriers: rows, settlements: check(settlements) || [] }
 }
 
-/** Courier hands over the cash: all delivered, unsettled jobs up to `date`. */
-export async function settle(ctx: Ctx, courierId: string, date: string, received: unknown, note?: string | null) {
+/** Courier hands over the cash of one currency: all delivered, unsettled jobs up to `date`. */
+export async function settle(ctx: Ctx, courierId: string, date: string, received: unknown, note?: string | null, currency?: string | null) {
   const { db, ownerId } = ctx
   const c = check(await db.from('delivery_couriers').select('id').eq('id', courierId).eq('user_id', ownerId).maybeSingle())
   if (!c) throw new DeliveryError('not_found', 'Courier not found', 404)
-  const jobs = (check(await db.from('delivery_jobs').select('id, cash_collected, currency').eq('user_id', ownerId).eq('courier_id', courierId).eq('status', 'delivered').is('settlement_id', null).lte('route_date', date).gt('cash_collected', 0)) || []) as Row[]
+  const open = (check(await db.from('delivery_jobs').select('id, cash_collected, currency').eq('user_id', ownerId).eq('courier_id', courierId).eq('status', 'delivered').is('settlement_id', null).lte('route_date', date).gt('cash_collected', 0)) || []) as Row[]
+  const inCurrency = (j: Row) => String(j.currency || 'USD')
+  const jobs = currency ? open.filter(j => inCurrency(j) === currency) : open
   if (!jobs.length) throw new DeliveryError('nothing_to_settle', 'There is no cash to settle for this courier', 409)
+  if (new Set(jobs.map(inCurrency)).size > 1) throw new DeliveryError('currency_required', 'Choose the currency of this handover', 400, { fields: ['currency'] })
   const got = round3(num(received, NaN))
   if (!Number.isFinite(got) || got < 0) throw new DeliveryError('invalid_amount', 'Enter the amount received', 400, { fields: ['received'] })
   const expected = round3(jobs.reduce((s, j) => s + num(j.cash_collected), 0))
@@ -948,7 +1029,12 @@ export async function settle(ctx: Ctx, courierId: string, date: string, received
     user_id: ownerId, courier_id: courierId, route_date: date, currency: jobs[0].currency || 'USD', expected, received: got,
     difference: settlementDifference(expected, got), jobs_count: jobs.length, note: str(note, 500) || null, settled_by: ctx.actorId,
   }).select('*').single()) as Row
-  check(await db.from('delivery_jobs').update({ settlement_id: row.id }).in('id', jobs.map(j => j.id)).eq('user_id', ownerId).is('settlement_id', null))
+  const mine = (check(await db.from('delivery_jobs').update({ settlement_id: row.id }).in('id', jobs.map(j => j.id)).eq('user_id', ownerId).is('settlement_id', null).select('id')) || []) as Row[]
+  if (!mine.length) {
+    // Somebody else recorded the same handover a moment ago.
+    check(await db.from('delivery_settlements').delete().eq('id', row.id).eq('user_id', ownerId))
+    throw new DeliveryError('nothing_to_settle', 'There is no cash to settle for this courier', 409)
+  }
   return row
 }
 
@@ -990,7 +1076,7 @@ export async function board(db: DB, ownerId: string, date: string, access: Recor
     stats: {
       total: day.filter(j => j.status !== 'cancelled').length, unassigned: count('unassigned'), assigned: count('assigned'),
       out: count('picked_up') + count('on_the_way'), delivered: count('delivered'), failed: count('failed'),
-      cash: cashSummary(day.map(j => ({ status: j.status, cod_amount: j.cod_amount, cash_collected: j.cash_collected, settlement_id: j.settlement_id, currency: j.currency }))),
+      cash: { ...cashSummary(day), currencies: cashByCurrency(day) },
     },
   }
 }
@@ -1021,7 +1107,7 @@ export async function trackingView(db: DB, token: string) {
   }
   const closed = ['delivered', 'failed', 'cancelled'].includes(j.status)
   return {
-    status: j.status as JobStatus, order_ref: j.order_ref, customer_name: j.customer_name ? String(j.customer_name).split(/\s+/)[0] : null,
+    language: langOf(j.language), status: j.status as JobStatus, order_ref: j.order_ref, customer_name: j.customer_name ? String(j.customer_name).split(/\s+/)[0] : null,
     courier_name: courier?.name ? String(courier.name).split(/\s+/)[0] : null,
     eta_at: closed ? null : eta, timezone: s.timezone,
     destination: !closed && isLatLng(j.lat, j.lng) ? { lat: j.lat, lng: j.lng } : null,

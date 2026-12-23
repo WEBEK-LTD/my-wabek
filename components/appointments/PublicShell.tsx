@@ -1,12 +1,12 @@
 // Standalone branded frame for the public CRM scheduling pages (booking,
 // manage, queue, events). Accent colour = the account's brand_color.
 import { symbolOrder } from '@/lib/symbol-order'
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo } from 'react'
 import Head from 'next/head'
 import { ExclamationTriangleIcon, LinkSlashIcon, ArrowPathIcon } from '@heroicons/react/24/outline'
 import { Button, Card, Skeleton, cn } from '@/components/ui'
 import { useT, localeFor } from '@/lib/i18n-local'
-import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
+import { LANGUAGES, isLangChosen, isLangCode, rememberLangChosen, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/appointments'
 
 export interface PublicBusiness { name?: string | null; logo_url?: string | null; brand_color?: string | null; timezone?: string | null }
@@ -134,14 +134,19 @@ export const ownTicket = {
 
 export const httpStatus = (e: unknown) => (e as { response?: { status?: number } })?.response?.status
 
+const switchLang = (code: string) => whenLangLoaded(code, () => {
+  setStoredLang(code)
+  window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
+})
+
+/** The language the page's record is in (order, courier), until the visitor picks one. */
+export function useRecordLang(code: string | null | undefined) {
+  useEffect(() => { if (code && isLangCode(code) && !isLangChosen()) switchLang(code) }, [code])
+}
+
 function LanguageSwitch() {
   const { t, lang } = useT(messages)
-  const change = (code: string) => {
-    whenLangLoaded(code, () => {
-      setStoredLang(code)
-      window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-    })
-  }
+  const change = (code: string) => { rememberLangChosen(); switchLang(code) }
   return (
     <label className="relative inline-flex items-center">
       <span className="sr-only">{t('language')}</span>

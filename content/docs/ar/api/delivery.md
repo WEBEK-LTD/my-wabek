@@ -64,7 +64,7 @@ GET /api/v1/delivery/couriers
 GET /api/v1/delivery/jobs?date=2026-12-11&status=on_the_way,delivered&courier_id=8f0c…
 ```
 
-`date` يوم في المنطقة الزمنية للتوصيل (الافتراضي اليوم). `status` و`courier_id` اختياريان. كل توصيل يحتوي على بيانات العميل والعنوان و`cod_amount` (المبلغ الذي يحصّله المندوب) و`eta_at` وروابط `navigate` و`call` و`whatsapp` و`track`.
+`date` يوم في المنطقة الزمنية للتوصيل (الافتراضي اليوم). `status` و`courier_id` اختياريان. كل توصيل يحتوي على بيانات العميل والعنوان و`cod_amount` (المبلغ الذي يحصّله المندوب) و`eta_at` وروابط `navigate` و`call` و`whatsapp` و`track`. ويصبح `route_date` هو اليوم عندما تُستلم محطة من يوم سابق أو تُسلَّم أو يتعذر تسليمها.
 
 ## إنشاء توصيلات
 

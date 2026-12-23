@@ -9,7 +9,7 @@ export const LANGUAGES = [
 
 const LANG_CODES = LANGUAGES.map(l => l.code)
 
-function isLangCode(lang: string | null | undefined): lang is string {
+export function isLangCode(lang: string | null | undefined): lang is string {
   return !!lang && LANG_CODES.includes(lang)
 }
 
@@ -102,6 +102,17 @@ export function getStoredLang(): string {
     } catch { /* no cookie access */ }
   }
   return isLangCode(v) ? v : DEFAULT_LANG
+}
+
+const CHOSEN_KEY = 'wabek_lang_chosen'
+/** The visitor picked this language in a selector. The language alone does not tell: the default is stored on the first visit too. */
+export function rememberLangChosen(): void {
+  try { localStorage.setItem(CHOSEN_KEY, '1') } catch {}
+}
+export function isLangChosen(): boolean {
+  let marked = false
+  try { marked = !!localStorage.getItem(CHOSEN_KEY) } catch {}
+  return marked || getStoredLang() !== DEFAULT_LANG
 }
 
 /** Cookie mirror of the stored language, read by _document on the server. */

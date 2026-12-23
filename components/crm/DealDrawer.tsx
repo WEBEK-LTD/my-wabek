@@ -5,7 +5,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   XMarkIcon, TrophyIcon, XCircleIcon, ArrowUturnLeftIcon, TrashIcon, ChatBubbleLeftRightIcon,
-  PlusCircleIcon, ArrowsRightLeftIcon, BanknotesIcon, PencilSquareIcon, UserIcon, ChatBubbleBottomCenterTextIcon,
+  PlusCircleIcon, ArrowsRightLeftIcon, BanknotesIcon, PencilSquareIcon, UserIcon, ChatBubbleBottomCenterTextIcon, DocumentTextIcon,
 } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, ConfirmDialog, Field, Input, Select, Skeleton, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
@@ -21,6 +21,9 @@ import { ContactPicker } from './ContactPicker'
 import { LostReasonModal } from './LostReasonModal'
 import { useMoney, dateOnly } from './format'
 import { useCrmErrorText } from './errors'
+import { usePlanFeatures } from './shared'
+import { usePermissions } from '@/components/layout/usePermissions'
+import { canUseWhatsApp } from '@/lib/channels/phone-display'
 
 interface Props {
   dealId: string | null
@@ -53,6 +56,8 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
   const { t, fmtDate, fmtDateTime, fmtRelative, dir } = useT(messages)
   const { t: tc } = useT(common)
   const { money } = useMoney()
+  const features = usePlanFeatures()
+  const canQuote = usePermissions().can('growth', 'edit') && features.allowQuotes
   const errText = useCrmErrorText()
   const qc = useQueryClient()
   const { data, isLoading, isError, refetch } = useDeal(dealId)
@@ -216,6 +221,12 @@ export function DealDrawer({ dealId, onClose, pipelines, members, canEdit }: Pro
                             </>
                           ) : (
                             <Button size="sm" variant="secondary" icon={ArrowUturnLeftIcon} loading={update.isLoading} onClick={() => save({ status: 'open' })}>{t('reopen')}</Button>
+                          )}
+                          {canQuote && (
+                            <Button size="sm" variant="ghost" icon={DocumentTextIcon} href={`/dashboard/quotes/new?${new URLSearchParams({
+                              deal_id: deal.id, currency: deal.currency,
+                              ...(deal.contact ? { contact_id: deal.contact.id, name: deal.contact.name || '', phone: (canUseWhatsApp(deal.contact.phone) && deal.contact.phone) || '' } : {}),
+                            })}`}>{t('create_quote')}</Button>
                           )}
                           {deal.contact_id && (
                             <Button size="sm" variant="ghost" icon={ChatBubbleLeftRightIcon} href={`/dashboard/chat?contact=${deal.contact_id}`}>{t('open_conversation')}</Button>

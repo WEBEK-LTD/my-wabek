@@ -21,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const r = await handleWebhook(provider, token, { method: 'POST', headers: req.headers, query: req.query, rawBody: raw })
     if (r.status !== 200) return res.status(r.status).json({ error: r.status === 401 ? 'Invalid signature' : 'Not found' })
     if (r.redirect) {
-      res.setHeader('Location', `${appBaseUrl()}/pay/result?status=${r.redirect}${r.paymentId ? `&p=${r.paymentId}` : ''}`)
+      res.setHeader('Location', `${appBaseUrl()}/pay/result?status=${r.redirect}${r.lang ? `&lang=${r.lang}` : ''}${r.paymentId ? `&p=${r.paymentId}` : ''}`)
       return res.status(303).end()
     }
     return res.status(200).json({ received: true })

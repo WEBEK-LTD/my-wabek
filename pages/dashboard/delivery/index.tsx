@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
@@ -18,12 +18,14 @@ import { DeliveryGate, DeliveryTabs, StatusBadge, shiftDay, todayIn, useDelivery
 import { TileMap, type MapPoint } from '@/components/delivery/TileMap'
 import { JobPanel } from '@/components/delivery/JobPanel'
 
+interface Cash { due: number; collected: number; currency: string | null }
 interface Board {
   date: string; timezone: string; jobs: Job[]; couriers: Courier[]; store: { lat: number; lng: number } | null
-  stats: { total: number; unassigned: number; assigned: number; out: number; delivered: number; failed: number; cash: { due: number; collected: number; currency: string | null } }
+  stats: { total: number; unassigned: number; assigned: number; out: number; delivered: number; failed: number; cash: Cash & { currencies: Cash[] } }
 }
 interface Ready { kind: 'commerce' | 'cod'; id: string; ref: string; customer_name: string | null; phone: string | null; address: string | null; has_location: boolean; zone_id: string | null; cod_amount: number; total: number; currency: string; created_at: string }
 
+const PAGE = 100
 const ACTIVE = ['assigned', 'picked_up', 'on_the_way']
 
 function StopRow({ job, onOpen }: { job: Job; onOpen: () => void }) {
@@ -60,18 +62,29 @@ function AssignPanel({ couriers, date, canEdit, unassigned, onOpen }: { couriers
   const [search, setSearch] = useState('')
   const [sel, setSel] = useState<Record<string, Ready>>({})
   const [courier, setCourier] = useState('auto')
-  const q = useQuery<{ orders: Ready[] }>(['delivery-assignable', search], () => axios.get('/api/delivery/assignable', { params: { q: search || undefined } }).then(r => r.data), { keepPreviousData: true })
+  const [limit, setLimit] = useState(PAGE)
+  const q = useQuery<{ orders: Ready[]; total: number }>(['delivery-assignable', search, limit], () => axios.get('/api/delivery/assignable', { params: { q: search || undefined, limit } }).then(r => r.data), { keepPreviousData: true })
   const orders = q.data?.orders || []
   const picked = Object.values(sel)
-  const assign = useMutation(() => axios.post('/api/delivery/jobs', { orders: picked.map(o => ({ kind: o.kind, id: o.id })), courier_id: courier || null, route_date: date }).then(r => r.data), {
-    onSuccess: (r: { created: Job[]; skipped: unknown[] }) => {
+  const assign = useMutation(async () => {
+    // In groups, as many as one request takes. What was planned leaves the selection at once, so a failed group can be sent again.
+    const all: { created: Job[]; skipped: unknown[] } = { created: [], skipped: [] }
+    for (let i = 0; i < picked.length; i += PAGE) {
+      const part = picked.slice(i, i + PAGE)
+      const r = (await axios.post('/api/delivery/jobs', { orders: part.map(o => ({ kind: o.kind, id: o.id })), courier_id: courier || null, route_date: date })).data as typeof all
+      all.created.push(...r.created); all.skipped.push(...r.skipped)
+      setSel(s => { const n = { ...s }; for (const o of part) delete n[o.id]; return n })
+    }
+    return all
+  }, {
+    onSuccess: r => {
       toast.success(t('assigned_n', { n: fmtNumber(r.created.length) }))
       if (r.skipped.length) toast(t('skipped_n', { n: fmtNumber(r.skipped.length) }))
       const left = r.created.filter(j => j.status === 'unassigned').length
       if (courier === 'auto' && left) toast(t('auto_left_n', { n: fmtNumber(left) }))
-      setSel({}); qc.invalidateQueries('delivery-board'); qc.invalidateQueries('delivery-assignable')
     },
     onError: (e) => { toast.error(errText(e)) },
+    onSettled: () => { qc.invalidateQueries('delivery-board'); qc.invalidateQueries('delivery-assignable') },
   })
   const toggle = (o: Ready) => setSel(s => { const n = { ...s }; if (n[o.id]) delete n[o.id]; else n[o.id] = o; return n })
 
@@ -89,7 +102,7 @@ function AssignPanel({ couriers, date, canEdit, unassigned, onOpen }: { couriers
       )}
       <div className="flex flex-col gap-2 px-4 pt-3">
         <p className="text-xs font-medium text-muted">{t('ready_orders')}</p>
-        <SearchInput value={search} onChange={setSearch} placeholder={t('search_orders')} />
+        <SearchInput value={search} onChange={v => { setSearch(v); setLimit(PAGE) }} placeholder={t('search_orders')} />
       </div>
       <div className="max-h-[440px] overflow-y-auto px-2 py-2">
         {q.isLoading ? <div className="px-2"><Skeleton lines={5} /></div> : q.isError ? <LoadError size="sm" onRetry={() => q.refetch()} /> : orders.length === 0 ? (
@@ -113,6 +126,12 @@ function AssignPanel({ couriers, date, canEdit, unassigned, onOpen }: { couriers
               </li>
             ))}
           </ul>
+        )}
+        {!!q.data && q.data.total > orders.length && (
+          <div className="flex flex-col items-center gap-1 px-2 pb-1 pt-3">
+            <p className="text-xs text-muted">{t('ready_n', { n: fmtNumber(orders.length), total: fmtNumber(q.data.total) })}</p>
+            {limit < 1000 && <Button size="sm" variant="ghost" loading={q.isFetching} onClick={() => setLimit(n => Math.min(1000, n + PAGE))}>{t('show_more')}</Button>}
+          </div>
         )}
       </div>
       {canEdit && orders.length > 0 && (
@@ -141,7 +160,16 @@ function BoardView({ s }: { s: SettingsResponse }) {
   const tz = s.settings.timezone
   const today = todayIn(tz)
   const [date, setDate] = useState(today)
-  const [openId, setOpenId] = useState<string | null>(typeof router.query.job === 'string' ? router.query.job : null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  // A notice opens its delivery, also when this page is already open.
+  const asked = typeof router.query.job === 'string' ? router.query.job : null
+  useEffect(() => { if (asked) setOpenId(asked) }, [asked])
+  const closeJob = useCallback(() => {
+    setOpenId(null)
+    if (!asked) return
+    const { job: _job, ...query } = router.query
+    router.replace({ pathname: router.pathname, query }, undefined, { shallow: true })
+  }, [asked, router])
   const q = useQuery<Board>(['delivery-board', date], () => axios.get('/api/delivery/board', { params: { date } }).then(r => r.data), { keepPreviousData: true, refetchInterval: 30_000 })
   const optimize = useMutation((courierId: string) => axios.post('/api/delivery/route', { courier_id: courierId, date, optimize: true }), {
     onSuccess: () => { toast.success(t('optimize_done')); qc.invalidateQueries('delivery-board') }, onError: (e) => { toast.error(errText(e)) },
@@ -187,7 +215,7 @@ function BoardView({ s }: { s: SettingsResponse }) {
             <StatCard label={t('stat_total')} value={fmtNumber(st.total)} icon={MapPinIcon} sub={t('stat_total_sub', { n: fmtNumber(st.unassigned) })} subTone={st.unassigned ? 'warning' : 'muted'} />
             <StatCard label={t('stat_out')} value={fmtNumber(st.out)} icon={TruckIcon} sub={t('stat_out_sub', { n: fmtNumber(st.assigned) })} />
             <StatCard className="col-span-2 sm:col-span-1" label={t('stat_delivered')} value={fmtNumber(st.delivered)} icon={CheckCircleIcon} sub={t('stat_delivered_sub', { n: fmtNumber(st.failed) })} subTone={st.failed ? 'danger' : 'muted'} />
-            <StatCard className="col-span-2 sm:col-span-1" label={t('stat_cash')} value={money(st.cash.collected, st.cash.currency)} icon={BanknotesIcon} sub={t('stat_cash_sub', { due: money(st.cash.due, st.cash.currency) })} />
+            <StatCard className="col-span-2 sm:col-span-1" label={t('stat_cash')} value={(st.cash.currencies.length ? st.cash.currencies : [st.cash]).map(c => money(c.collected, c.currency)).join(' + ')} icon={BanknotesIcon} sub={t('stat_cash_sub', { due: (st.cash.currencies.length ? st.cash.currencies : [st.cash]).map(c => money(c.due, c.currency)).join(' + ') })} />
           </div>
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
             <div className="flex min-w-0 flex-col gap-5">
@@ -230,7 +258,7 @@ function BoardView({ s }: { s: SettingsResponse }) {
           </div>
         </>
       )}
-      <JobPanel jobId={openId} couriers={couriers} proofRules={s.settings} canEdit={canEdit} onClose={() => setOpenId(null)} />
+      <JobPanel jobId={openId} couriers={couriers} proofRules={s.settings} canEdit={canEdit} canManage={s.can_manage} onClose={closeJob} />
     </div>
   )
 }
