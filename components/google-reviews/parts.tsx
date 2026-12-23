@@ -5,8 +5,8 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import {
-  ArrowTopRightOnSquareIcon, BellAlertIcon, BookmarkIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, Cog6ToothIcon,
-  ExclamationTriangleIcon, LifebuoyIcon, MapPinIcon, PencilSquareIcon, PlusIcon, StarIcon, TicketIcon, TrashIcon, LinkIcon,
+  ArrowPathIcon, ArrowTopRightOnSquareIcon, BellAlertIcon, BookmarkIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, Cog6ToothIcon,
+  ExclamationTriangleIcon, LifebuoyIcon, MapPinIcon, PencilSquareIcon, PlusIcon, StarIcon, TicketIcon, TrashIcon, LinkIcon, LinkSlashIcon,
 } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, Card, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal, ProgressBar, Select, Skeleton, Switch, Textarea, Tooltip, cn } from '@/components/ui'
 import { SectionHeader, Stars } from '@/components/growth/shared'
@@ -105,7 +105,9 @@ export function ConnectCard({ configured, canEdit }: { configured: boolean; canE
 
 interface Loc { account: string; account_label: string; name: string; title: string; address: string | null }
 
-export function LocationPicker({ email, current, canEdit, onCancel }: { email: string | null; current?: string | null; canEdit: boolean; onCancel?: () => void }) {
+export function LocationPicker({ email, current, canEdit, onCancel, onReconnect, onDisconnect }: {
+  email: string | null; current?: string | null; canEdit: boolean; onCancel?: () => void; onReconnect: () => void; onDisconnect: () => void
+}) {
   const { t } = useT(messages)
   const qc = useQueryClient()
   const { data, isLoading, error, refetch } = useQuery<{ locations: Loc[] }>('google-reviews-locations', () => axios.get('/api/google-reviews/locations').then(r => r.data), { retry: false, staleTime: 60_000 })
@@ -149,6 +151,12 @@ export function LocationPicker({ email, current, canEdit, onCancel }: { email: s
               <Button loading={save.isLoading} disabled={!pick} onClick={() => pick && save.mutate(pick)}>{t('pick_use')}</Button>
             </div>
           </fieldset>
+        )}
+        {canEdit && !isLoading && (
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line-soft pt-4">
+            <Button size="sm" variant="secondary" icon={ArrowPathIcon} onClick={onReconnect}>{t('other_account')}</Button>
+            <Button size="sm" variant="ghost" icon={LinkSlashIcon} onClick={onDisconnect}>{t('disconnect')}</Button>
+          </div>
         )}
       </div>
     </Card>

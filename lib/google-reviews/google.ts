@@ -39,7 +39,7 @@ export async function gbpAuthUrl(state: string): Promise<string | null> {
   if (!cfg) return null
   const q = new URLSearchParams({
     client_id: cfg.clientId, redirect_uri: gbpRedirectUri(), response_type: 'code',
-    scope: GBP_SCOPES.join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
+    scope: GBP_SCOPES.join(' '), access_type: 'offline', prompt: 'consent select_account', include_granted_scopes: 'true', state,
   })
   return `${AUTH_URL}?${q.toString()}`
 }
@@ -149,7 +149,7 @@ export async function listLocations(token: string): Promise<GbpLocation[]> {
  * Reviews of a location, newest update first, until a page reaches `since`
  * (or `maxPages` × 50). Also returns the location's average and total.
  */
-export async function fetchReviews(token: string, path: string, since: string | null, maxPages = 10): Promise<{ pages: ApiReview[][]; average: number | null; total: number | null }> {
+export async function fetchReviews(token: string, path: string, since: string | null, maxPages = 10, until = Infinity): Promise<{ pages: ApiReview[][]; average: number | null; total: number | null }> {
   const pages: ApiReview[][] = []
   let pageToken = ''
   let average: number | null = null
@@ -165,7 +165,7 @@ export async function fetchReviews(token: string, path: string, since: string | 
     if (average === null && typeof data?.averageRating === 'number') average = data.averageRating
     if (total === null && typeof data?.totalReviewCount === 'number') total = data.totalReviewCount
     pageToken = data?.nextPageToken || ''
-    if (!pageToken || !needMorePages(page, since, pages.length, maxPages)) break
+    if (!pageToken || Date.now() > until || !needMorePages(page, since, pages.length, maxPages)) break
   }
   return { pages, average, total }
 }

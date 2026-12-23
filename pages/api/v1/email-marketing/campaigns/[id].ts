@@ -14,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const id = String(req.query.id || '')
   if (!isUuid(id)) return res.status(400).json({ error: 'Invalid id', code: 'invalid_id' })
   try {
-    const { data, error } = await g.db.from('email_mkt_campaigns').select(FIELDS).eq('id', id).eq('user_id', g.ownerId).maybeSingle()
+    const { data, error } = await g.db.from('email_mkt_campaigns').select(FIELDS).eq('id', id).eq('user_id', g.ownerId).is('deleted_at', null).maybeSingle()
     if (error) throw error
     if (!data) return res.status(404).json({ error: 'Campaign not found', code: 'not_found' })
     const stats = (await campaignStats(g.db, g.ownerId, [id])).get(id) || EMPTY_STATS

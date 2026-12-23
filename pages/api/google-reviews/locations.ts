@@ -31,7 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data, error } = await db.from('google_review_connections').update({
         account_name: pick.account, location_name: pick.name, location_title: pick.title.slice(0, 200), location_address: pick.address,
         review_url: pick.review_url, maps_url: pick.maps_url,
-        ...(changed ? { initial_sync_done: false, last_synced_at: null, total_review_count: null, average_rating: null } : {}),
+        ...(changed ? { initial_sync_done: false, last_synced_at: null, last_success_at: null, total_review_count: null, average_rating: null } : {}),
         last_sync_error: null, updated_at: new Date().toISOString(),
       }).eq('user_id', ownerId).select('*').single()
       if (error) throw error

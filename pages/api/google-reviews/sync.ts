@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireChannels, chDbError } from '@/lib/channels/plan'
 import { loadConnection, syncAccount } from '@/lib/google-reviews/server'
 
+export const config = { maxDuration: 26 }
+
 // POST /api/google-reviews/sync → { sync } — pull new reviews now (at most once a minute).
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })

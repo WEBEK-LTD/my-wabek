@@ -11,12 +11,18 @@ import { isAccountSuspended } from './account-state'
 import { isMissingDbObject } from './db-compat'
 import { smartSend, smartSendWAWeb } from './wa-smart-send'
 import { cleanTemplateParam } from './campaign-templates'
+import { insertCodedNotification } from './notification-codes'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
 /** Time spent sending per run (stays well inside a serverless function timeout). */
 const RUN_BUDGET_MS = 8_000
 const LOCK_SECONDS = 30
+/** The number is offline: look again after a minute, give up after a day. */
+const OFFLINE_RETRY_MS = 60_000
+export const OFFLINE_LIMIT_MS = 24 * 3600_000
+/** The number itself could not send (not this one customer). */
+const OFFLINE_CODES = new Set(['wa_web_disconnected', 'wa_web_unreachable', '190'])
 
 export interface CampaignRow {
   id: string
@@ -31,6 +37,7 @@ export interface CampaignRow {
   delay_seconds?: number
   target_user_ids?: string[] | null
   scheduled_at?: string | null
+  offline_since?: string | null
 }
 
 export function isResumableSchemaError(err: unknown): boolean {
@@ -54,7 +61,7 @@ async function claim(db: DB, id: string): Promise<CampaignRow | null> {
   return (data?.[0] as CampaignRow | undefined) || null
 }
 
-async function sendOne(resellerId: string, inst: Record<string, any>, phone: string, text: string, name: string): Promise<boolean> {
+async function sendOne(resellerId: string, inst: Record<string, any>, phone: string, text: string, name: string): Promise<'sent' | 'failed' | 'offline'> {
   try {
     const r = inst.instance_type === 'wa_web'
       ? await smartSendWAWeb({ userId: resellerId, instanceId: inst.id, to: phone, text, source: 'campaign' })
@@ -68,10 +75,11 @@ async function sendOne(resellerId: string, inst: Record<string, any>, phone: str
             { type: 'text', parameter_name: 'offer_details', text: cleanTemplateParam(text) },
           ] }],
         })
-    return !r.error && !r.blocked
+    if (!r.error && !r.blocked) return 'sent'
+    return OFFLINE_CODES.has(String(r.errorCode || '')) ? 'offline' : 'failed'
   } catch (e) {
     console.error('[reseller-campaigns] send error:', (e as Error)?.message)
-    return false
+    return 'failed'
   }
 }
 
@@ -94,8 +102,8 @@ export async function runResellerCampaign(campaignId: string): Promise<CampaignR
     await db.from('reseller_campaigns').update({ status: 'sending', started_at: nowIso }).eq('id', row.id)
   }
 
-  const finish = async (patch: Record<string, unknown>) => {
-    const { error } = await db.from('reseller_campaigns').update({ ...patch, locked_until: null }).eq('id', row.id)
+  const finish = async (patch: Record<string, unknown>, lockedUntil: number | null = null) => {
+    const { error } = await db.from('reseller_campaigns').update({ ...patch, locked_until: lockedUntil ? new Date(lockedUntil).toISOString() : null }).eq('id', row.id)
     if (error) console.error('[reseller-campaigns] update failed:', error.message)
     return { ...row, ...patch } as CampaignRow
   }
@@ -113,12 +121,24 @@ export async function runResellerCampaign(campaignId: string): Promise<CampaignR
         .select('id, user_id, phone_number_id, access_token, instance_type, type, status')
         .eq('id', row.instance_id).eq('user_id', row.reseller_id).maybeSingle()
     : { data: null }
-  if (!inst || inst.status !== 'connected') {
-    return finish({ status: 'failed', error: 'instance_not_connected', completed_at: nowIso })
+  if (!inst) return finish({ status: 'failed', error: 'instance_not_connected', completed_at: nowIso })
+  // Numbers drop and come back several times a day: wait for it, up to a day.
+  const offline = async (progress: Record<string, unknown> = {}) => {
+    const since = row.offline_since || new Date().toISOString()
+    if (Date.now() - Date.parse(since) < OFFLINE_LIMIT_MS) return finish({ ...progress, offline_since: since }, Date.now() + OFFLINE_RETRY_MS)
+    const ended = await finish({ ...progress, status: 'failed', error: 'instance_not_connected', completed_at: nowIso })
+    await insertCodedNotification({
+      userId: row.reseller_id, type: 'warning', code: 'reseller_campaign_stopped', link: '/dashboard/reseller?tab=campaigns',
+      params: { sent: String(ended.sent_count || 0), total: String(row.target_count) },
+      title: 'Campaign stopped', body: `Your number was offline for a day. ${ended.sent_count || 0} of ${row.target_count} messages were sent. Connect it and press Resume.`,
+    })
+    return ended
   }
+  if (inst.status !== 'connected') return offline()
 
   const delayMs = Math.min(Math.max(Number(row.delay_seconds) || 3, 1), 60) * 1000
   const started = Date.now()
+  let lastSentAt = 0
 
   while (cursor < ids.length && Date.now() - started < RUN_BUDGET_MS) {
     const userId = ids[cursor]
@@ -132,12 +152,15 @@ export async function runResellerCampaign(campaignId: string): Promise<CampaignR
       const text = row.message
         .replace(/\{\{name\}\}/g, u.name || '')
         .replace(/\{\{phone\}\}/g, u.phone || '')
-      if (await sendOne(row.reseller_id, inst, u.phone, text, u.name || '')) sent++
+      const r = await sendOne(row.reseller_id, inst, u.phone, text, u.name || '')
+      if (r === 'offline') return offline({ cursor, sent_count: sent, failed_count: failed })
+      if (r === 'sent') sent++
       else failed++
       cursor++
+      lastSentAt = Date.now()
       // Progress after every message: a crash never resends what was sent.
       const { error } = await db.from('reseller_campaigns').update({
-        cursor, sent_count: sent, failed_count: failed,
+        cursor, sent_count: sent, failed_count: failed, offline_since: null,
         locked_until: new Date(Date.now() + LOCK_SECONDS * 1000).toISOString(),
       }).eq('id', row.id)
       if (error) {
@@ -159,25 +182,43 @@ export async function runResellerCampaign(campaignId: string): Promise<CampaignR
   if (cursor >= ids.length) {
     return finish({ cursor, sent_count: sent, failed_count: failed, status: sent > 0 || ids.length === 0 ? 'completed' : 'failed', completed_at: new Date().toISOString() })
   }
-  return finish({ cursor, sent_count: sent, failed_count: failed })
+  // The pause between two messages also counts between two batches.
+  return finish({ cursor, sent_count: sent, failed_count: failed }, lastSentAt ? lastSentAt + delayMs : null)
 }
+
+/** Continue a campaign that stopped because its number was offline. */
+export async function resumeResellerCampaign(resellerId: string, id: string): Promise<'ok' | 'not_resumable' | 'instance_not_connected'> {
+  const db = supabaseAdmin()
+  const { data: c, error } = await db.from('reseller_campaigns').select('*').eq('id', id).eq('reseller_id', resellerId).maybeSingle()
+  if (error) throw error
+  if (!c || !canResume(c as CampaignRow)) return 'not_resumable'
+  const { data: inst } = await db.from('whatsapp_instances').select('status').eq('id', c.instance_id).eq('user_id', resellerId).maybeSingle()
+  if (inst?.status !== 'connected') return 'instance_not_connected'
+  const { error: uErr } = await db.from('reseller_campaigns').update({ status: 'sending', error: null, completed_at: null, offline_since: null, locked_until: null })
+    .eq('id', id).eq('status', 'failed')
+  if (uErr) throw uErr
+  return 'ok'
+}
+
+export const canResume = (c: Pick<CampaignRow, 'status' | 'cursor' | 'target_count' | 'instance_id'> & { error?: string | null }) =>
+  c.status === 'failed' && c.error === 'instance_not_connected' && !!c.instance_id && (c.cursor || 0) < c.target_count
 
 /** Cron: start due scheduled campaigns and continue unfinished ones. */
 export async function runDueResellerCampaigns(maxCampaigns = 5): Promise<{ processed: number }> {
   const db = supabaseAdmin()
   const now = new Date().toISOString()
   const { data, error } = await db.from('reseller_campaigns')
-    .select('id, locked_until')
+    .select('id')
     .or(`status.eq.sending,and(status.eq.scheduled,scheduled_at.lte."${now}")`)
-    .order('created_at', { ascending: true })
-    .limit(50)
+    .or(`locked_until.is.null,locked_until.lt."${now}"`)
+    .order('locked_until', { ascending: true, nullsFirst: true })
+    .limit(maxCampaigns)
   if (error) {
     if (!isMissingDbObject(error)) console.error('[reseller-campaigns] due lookup failed:', error.message)
     return { processed: 0 }
   }
-  const due = (data || []).filter(c => !c.locked_until || new Date(c.locked_until).getTime() < Date.now()).slice(0, maxCampaigns)
   // In parallel: each run has its own ~8 s budget, so the cron call stays short.
-  const results = await Promise.all(due.map(c => runResellerCampaign(c.id).catch(e => {
+  const results = await Promise.all((data || []).map(c => runResellerCampaign(c.id).catch(e => {
     console.error('[reseller-campaigns] run failed:', (e as Error)?.message)
     return null
   })))

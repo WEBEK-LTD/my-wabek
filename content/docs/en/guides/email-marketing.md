@@ -12,6 +12,8 @@ slug: guides/email-marketing
 
 > **Note:** Email marketing is available on the **Pro** and **Business** plans. Each plan has a monthly number of marketing emails (Pro: 10,000, Business: 100,000). When the cap is reached, a campaign pauses and continues automatically the next month.
 
+Deleting a campaign that was already sent only removes it from the list: the unsubscribe link and the other links in its emails keep working.
+
 ## 1. Connect your email provider
 
 Open **Settings** in Email marketing and choose one of:

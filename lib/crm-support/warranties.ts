@@ -11,6 +11,7 @@ import {
   expiryFromMonths, fillReminder, isIsoDate, maintenanceReminderDue, todayIn, warrantyReminderDue, addDays,
 } from './warranty-dates'
 import { newContact } from '../outgoing-webhooks'
+import { takeTurns } from '@/lib/take-turns'
 
 type Body = Record<string, unknown>
 
@@ -242,7 +243,6 @@ export async function runWarrantyReminders(now: Date, opts: { batch?: number; de
   const batch = opts.batch ?? 60
   const deadline = Date.now() + (opts.deadlineMs ?? 18_000)
   const utcToday = todayIn('UTC', now)
-  // Widest window any account can be in: a reminder up to 365 days ahead, ±1 day of time zones.
   const owners = new Map<string, OwnerCtx>()
   const ownerCtx = async (ownerId: string): Promise<OwnerCtx> => {
     const hit = owners.get(ownerId)
@@ -271,12 +271,14 @@ export async function runWarrantyReminders(now: Date, opts: { batch?: number; de
   const { data: ws, error: wErr } = await db.from('warranties')
     .select('id, user_id, contact_id, instance_id, product_name, expires_on, remind_days_before, reminder_sent_at, status, contacts(name, phone)')
     .eq('status', 'active').is('reminder_sent_at', null).gt('remind_days_before', 0)
-    .gte('expires_on', addDays(utcToday, -1)).lte('expires_on', addDays(utcToday, 366))
-    .order('expires_on', { ascending: true }).limit(batch * 4)
+    .gte('expires_on', addDays(utcToday, -1)).lte('remind_on', addDays(utcToday, 1)) // ±1 day: time zones
+    .order('reminder_tried_at', { ascending: true, nullsFirst: true }).order('expires_on', { ascending: true }).limit(batch * 4)
   if (wErr && !isMissingDbObject(wErr)) console.error('[warranties] reminder query failed:', wErr.message)
-  for (const w of (ws || []) as Record<string, any>[]) {
+  for (const w of takeTurns((ws || []) as Record<string, any>[], x => x.user_id)) {
     if (warranties >= batch || Date.now() > deadline) break
     const ctx = await ownerCtx(w.user_id)
+    // Back of the queue, whatever comes of it.
+    await db.from('warranties').update({ reminder_tried_at: now.toISOString() }).eq('id', w.id)
     if (!ctx.allowed || !warrantyReminderDue(w as never, ctx.today)) continue
     const contact = (Array.isArray(w.contacts) ? w.contacts[0] : w.contacts) as { name?: string; phone?: string } | null
     if (!contact?.phone) { await db.from('warranties').update({ reminder_sent_at: now.toISOString() }).eq('id', w.id); continue }
@@ -292,12 +294,13 @@ export async function runWarrantyReminders(now: Date, opts: { batch?: number; de
   const { data: ms, error: mErr } = await db.from('maintenance_plans')
     .select('id, user_id, contact_id, instance_id, title, next_due_on, ends_on, remind_days_before, reminder_sent_for, is_active, contacts(name, phone)')
     .eq('is_active', true).gt('remind_days_before', 0)
-    .gte('next_due_on', addDays(utcToday, -2)).lte('next_due_on', addDays(utcToday, 122))
-    .order('next_due_on', { ascending: true }).limit(batch * 4)
+    .gte('next_due_on', addDays(utcToday, -2)).lte('remind_on', addDays(utcToday, 1))
+    .order('reminder_tried_at', { ascending: true, nullsFirst: true }).order('next_due_on', { ascending: true }).limit(batch * 4)
   if (mErr && !isMissingDbObject(mErr)) console.error('[warranties] maintenance query failed:', mErr.message)
-  for (const m of (ms || []) as Record<string, any>[]) {
+  for (const m of takeTurns((ms || []) as Record<string, any>[], x => x.user_id)) {
     if (maintenance >= batch || Date.now() > deadline) break
     const ctx = await ownerCtx(m.user_id)
+    await db.from('maintenance_plans').update({ reminder_tried_at: now.toISOString() }).eq('id', m.id)
     if (!ctx.allowed || !maintenanceReminderDue(m as never, ctx.today)) continue
     const contact = (Array.isArray(m.contacts) ? m.contacts[0] : m.contacts) as { name?: string; phone?: string } | null
     const mark = () => db.from('maintenance_plans').update({ reminder_sent_for: m.next_due_on, updated_at: now.toISOString() }).eq('id', m.id)

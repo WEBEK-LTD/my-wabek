@@ -66,7 +66,7 @@ export default function GoogleReviewsPage() {
     },
   })
   const disconnect = useMutation(() => axios.post('/api/google-reviews/disconnect'), {
-    onSuccess: () => { toast.success(t('disconnected')); setConfirmOff(false); qc.invalidateQueries(QK) },
+    onSuccess: () => { toast.success(t('disconnected')); setConfirmOff(false); setPicking(false); qc.removeQueries('google-reviews-locations'); qc.invalidateQueries(QK) },
     onError: () => void toast.error(t('save_failed')),
   })
   const reconnect = async () => {
@@ -135,7 +135,8 @@ export default function GoogleReviewsPage() {
         ) : !located || picking ? (
           <>
             <ViewOnlyNote show={!canEdit} />
-            <LocationPicker email={conn.google_email} current={conn.location_name} canEdit={canEdit} onCancel={located ? () => setPicking(false) : undefined} />
+            <LocationPicker email={conn.google_email} current={conn.location_name} canEdit={canEdit} onCancel={located ? () => setPicking(false) : undefined}
+              onReconnect={reconnect} onDisconnect={() => setConfirmOff(true)} />
           </>
         ) : (
           <>

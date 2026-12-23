@@ -13,7 +13,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { page, limit } = pageParams(req.query)
   const status = campaignStatus(req.query.status)
   try {
-    let q = g.db.from('email_mkt_campaigns').select(FIELDS, { count: 'exact' }).eq('user_id', g.ownerId)
+    let q = g.db.from('email_mkt_campaigns').select(FIELDS, { count: 'exact' }).eq('user_id', g.ownerId).is('deleted_at', null)
     if (status) q = q.eq('status', status)
     const { data, count, error } = await q.order('created_at', { ascending: false }).range((page - 1) * limit, page * limit - 1)
     if (error) throw error

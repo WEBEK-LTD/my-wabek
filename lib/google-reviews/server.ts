@@ -36,7 +36,10 @@ export interface Connection {
   initial_sync_done: boolean
   total_review_count: number | null
   average_rating: number | null
+  /** Last try, worked or not: the order of the queue. */
   last_synced_at: string | null
+  /** Last sync that worked: the next one reads everything since. */
+  last_success_at?: string | null
   last_sync_error: string | null
   connected_at: string | null
 }
@@ -65,6 +68,10 @@ const preview = (s: string | null, n = 120) => {
 }
 
 const MAX_ALERTS_PER_SYNC = 5
+/** After a longer outage the older reviews are stored without an alert or a ticket. */
+export const RECENT_REVIEW_DAYS = 14
+/** Longest time spent reading pages of one account (a function ends after about 26 s). */
+const FETCH_MS = 12_000
 
 async function helpdeskAllowed(userId: string): Promise<boolean> {
   try { return (await getUserPlanOrThrow(userId))?.allow_helpdesk === true } catch { return false }
@@ -116,9 +123,11 @@ export async function syncAccount(db: DB, c: Connection, opts: { now?: Date } = 
   const now = opts.now || new Date()
   try {
     const token = await accessToken(c)
+    // Back of the queue now: a sync that is cut off must not come up first in every run.
+    await db.from('google_review_connections').update({ last_synced_at: now.toISOString() }).eq('user_id', c.user_id)
     // A small overlap so edits that land during a sync are not missed.
-    const since = c.initial_sync_done && c.last_synced_at ? new Date(Date.parse(c.last_synced_at) - 3_600_000).toISOString() : null
-    const { pages, average, total } = await fetchReviews(token, path, since, c.initial_sync_done ? 10 : 40)
+    const since = c.initial_sync_done && c.last_success_at ? new Date(Date.parse(c.last_success_at) - 3_600_000).toISOString() : null
+    const { pages, average, total } = await fetchReviews(token, path, since, 40, Date.now() + FETCH_MS)
     const incoming = mergePages(pages)
     out.fetched = incoming.length
 
@@ -143,30 +152,40 @@ export async function syncAccount(db: DB, c: Connection, opts: { now?: Date } = 
 
     // New reviews: the first sync only imports history (no alerts, no tickets).
     const live = c.initial_sync_done
+    if (!live) {
+      for (let i = 0; i < created.length; i += 500) {
+        const { data, error } = await db.from('google_reviews').upsert(created.slice(i, i + 500).map(r => ({
+          ...r, user_id: c.user_id, location_name: c.location_name, first_seen_at: stamp, request_id: null, contact_id: null, notified_at: stamp,
+        })), { onConflict: 'user_id,location_name,review_id', ignoreDuplicates: true }).select('id')
+        if (error) throw error
+        out.created += data?.length || 0
+      }
+    }
+    const recentSince = now.getTime() - RECENT_REVIEW_DAYS * 86_400_000
     const candidates = live && created.length
       ? await recentRequests(db, c.user_id, new Date(now.getTime() - 45 * 86_400_000).toISOString()) : []
     const ticketsOk = live && c.auto_ticket && created.some(r => isNegative(r.star, c.negative_threshold)) && await helpdeskAllowed(c.user_id)
-    const sorted = [...created].sort((a, b) => (b.review_created_at || '').localeCompare(a.review_created_at || ''))
+    const sorted = [...(live ? created : [])].sort((a, b) => (b.review_created_at || '').localeCompare(a.review_created_at || ''))
     for (const r of sorted) {
-      const match = live ? matchRequest(r, candidates) : null
+      const match = matchRequest(r, candidates)
+      const recent = Date.parse(r.review_created_at || stamp) >= recentSince
       const negative = isNegative(r.star, c.negative_threshold)
       const row: Record<string, unknown> = {
         ...r, user_id: c.user_id, location_name: c.location_name, first_seen_at: stamp,
         request_id: match?.id || null, contact_id: match?.contact_id || null,
-        notified_at: live ? null : stamp,
+        notified_at: null,
       }
       const { data: ins, error } = await db.from('google_reviews').upsert(row, { onConflict: 'user_id,location_name,review_id', ignoreDuplicates: true }).select('id')
       if (error) throw error
       if (!ins?.length) continue // a concurrent sync stored it first
       out.created++
-      if (!live) continue
       const id = ins[0].id as string
       const patch: Record<string, unknown> = { notified_at: stamp }
-      if (negative && ticketsOk) {
+      if (negative && ticketsOk && recent) {
         const ticketId = await openTicket(c, { ...r, contact_id: match?.contact_id || null })
         if (ticketId) { patch.ticket_id = ticketId; out.tickets++ }
       }
-      if (c.alerts_enabled && out.alerts < MAX_ALERTS_PER_SYNC) {
+      if (c.alerts_enabled && recent && out.alerts < MAX_ALERTS_PER_SYNC) {
         out.alerts++
         const params = { stars: r.star ?? '?', name: r.reviewer_name || '—', place: c.location_title || '—', preview: preview(r.comment) || '—' }
         await insertCodedNotification({
@@ -182,7 +201,7 @@ export async function syncAccount(db: DB, c: Connection, opts: { now?: Date } = 
     }
 
     await db.from('google_review_connections').update({
-      last_synced_at: stamp, last_sync_error: null, initial_sync_done: true,
+      last_synced_at: stamp, last_success_at: stamp, last_sync_error: null, initial_sync_done: true,
       ...(average !== null ? { average_rating: Math.round(average * 100) / 100 } : {}),
       ...(total !== null ? { total_review_count: total } : {}),
       updated_at: stamp,
@@ -198,7 +217,7 @@ export async function syncAccount(db: DB, c: Connection, opts: { now?: Date } = 
 }
 
 /** Cron: accounts synced least recently first, within a time budget. */
-export async function runGoogleReviewsSync(budgetMs = 20_000): Promise<{ accounts: number; created: number; failed: number }> {
+export async function runGoogleReviewsSync(budgetMs = 12_000): Promise<{ accounts: number; created: number; failed: number }> {
   const db = supabaseAdmin()
   const started = Date.now()
   const stale = new Date(Date.now() - 25 * 60_000).toISOString()
@@ -210,7 +229,11 @@ export async function runGoogleReviewsSync(budgetMs = 20_000): Promise<{ account
   let accounts = 0, created = 0, failed = 0
   for (const c of (data || []) as Connection[]) {
     if (Date.now() - started > budgetMs) break
-    if (!(await hasChFeature(c.user_id, 'allow_google_reviews'))) continue
+    if (!(await hasChFeature(c.user_id, 'allow_google_reviews'))) {
+      // Not in the plan (any more): back of the queue.
+      await db.from('google_review_connections').update({ last_synced_at: new Date().toISOString() }).eq('user_id', c.user_id)
+      continue
+    }
     const r = await syncAccount(db, c)
     accounts++
     created += r.created

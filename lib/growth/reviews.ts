@@ -11,13 +11,21 @@ import { digits, randomCode } from './core/loyalty-core'
 import { firstName, renderTemplate } from './core/text'
 import { textFor } from './messages'
 import { publicBaseUrl, sendGrowthMessage, findContact } from './send'
+import { phoneVariants } from '@/lib/wa-smart-send'
 import { companyName, customerLang, type GrowthSettings } from './settings'
 
 const db = () => supabaseAdmin()
 
+export interface ReviewRequestRow { id: string; user_id: string; token: string; phone: string; name: string | null; contact_id: string | null; language: string }
+
 export type ReviewTrigger = 'manual' | 'purchase' | 'conversation_closed' | 'api'
 
 export const reviewLink = (token: string) => `${publicBaseUrl()}/rv/${token}`
+
+/** Send `phones` a request by hand: all stored first, the runner sends what the page's own request has no time for. */
+export const MAX_ASK = 1000
+/** Same number again within this time is a repeated click, also without a cooldown. */
+const REPEAT_MS = 10 * 60_000
 
 /**
  * Schedule a request. Skipped (reason) when the feature is off, the Google
@@ -49,8 +57,53 @@ export async function scheduleReviewRequest(p: {
   return { ok: true, id: data.id }
 }
 
+/**
+ * Requests asked for by hand (any number of customers): stored as scheduled in
+ * one go. Left out: numbers asked within the cooldown, invalid and repeated ones.
+ */
+export async function scheduleManualRequests(p: { userId: string; settings: GrowthSettings; targets: { phone: string; name: string | null; contactId: string | null }[] }): Promise<{ rows: ReviewRequestRow[]; invalid: number; recent: number }> {
+  const s = p.settings.reviews
+  const byPhone = new Map<string, { phone: string; name: string | null; contactId: string | null }>()
+  let invalid = 0
+  for (const t of p.targets) {
+    const phone = digits(t.phone)
+    if (phone.length < 7) { invalid++; continue }
+    if (!byPhone.has(phone)) byPhone.set(phone, { ...t, phone })
+  }
+  const phones = Array.from(byPhone.keys())
+  const since = new Date(Date.now() - Math.max(REPEAT_MS, s.cooldown_days * 86_400_000)).toISOString()
+  let recent = 0
+  const known = new Map<string, { id: string; name: string | null; variables: Record<string, unknown> | null }>()
+  for (let i = 0; i < phones.length; i += 100) {
+    const part = phones.slice(i, i + 100)
+    const [asked, contacts] = await Promise.all([
+      db().from('review_requests').select('phone').eq('user_id', p.userId).in('phone', part).not('status', 'in', '(failed,skipped)').gte('created_at', since).limit(1000),
+      db().from('contacts').select('id, name, phone, variables').eq('user_id', p.userId).in('phone', part.flatMap(phoneVariants)).limit(1000),
+    ])
+    if (asked.error) throw asked.error
+    if (contacts.error) throw contacts.error
+    for (const r of asked.data || []) if (byPhone.delete(r.phone as string)) recent++
+    for (const c of contacts.data || []) if (!known.has(digits(c.phone))) known.set(digits(c.phone), c as never)
+  }
+  const now = new Date().toISOString()
+  const rows = Array.from(byPhone.values()).map(t => {
+    const c = known.get(t.phone)
+    return {
+      user_id: p.userId, token: randomCode(10), phone: t.phone, name: t.name || c?.name || null, contact_id: t.contactId || c?.id || null,
+      trigger: 'manual', language: customerLang(p.settings, c?.variables && typeof c.variables === 'object' ? c.variables : null), status: 'scheduled', send_at: now,
+    }
+  })
+  const out: ReviewRequestRow[] = []
+  for (let i = 0; i < rows.length; i += 500) {
+    const { data, error } = await db().from('review_requests').insert(rows.slice(i, i + 500)).select('id, user_id, token, phone, name, contact_id, language')
+    if (error) throw error
+    out.push(...((data || []) as ReviewRequestRow[]))
+  }
+  return { rows: out, invalid, recent }
+}
+
 /** Send one scheduled request now (runner, or "send now" in the dashboard). */
-export async function sendReviewRequest(row: { id: string; user_id: string; token: string; phone: string; name: string | null; contact_id: string | null; language: string }, settings: GrowthSettings) {
+export async function sendReviewRequest(row: ReviewRequestRow, settings: GrowthSettings) {
   const { data: claimed } = await db().from('review_requests').update({ status: 'sent', sent_at: new Date().toISOString() })
     .eq('id', row.id).eq('status', 'scheduled').select('id').maybeSingle()
   if (!claimed) return { ok: false, code: 'already_sent' }

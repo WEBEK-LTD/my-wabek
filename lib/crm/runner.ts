@@ -55,11 +55,14 @@ export async function runCrmJobs(opts: { budgetMs: number }): Promise<Record<str
     .lt('lead_score_updated_at', new Date(Date.now() - 7 * 86400_000).toISOString()).gt('lead_score', 0)
     .order('lead_score_updated_at', { ascending: true }).limit(20)
   for (const c of stale || []) if (!targets.has(c.id)) targets.set(c.id as string, c.user_id as string)
+  // Skipped or failed: back of the queue, or these contacts would come up in every run.
+  const staleIds = new Set((stale || []).map(c => c.id as string))
+  const later = async (id: string) => { if (staleIds.has(id)) await db.from('contacts').update({ lead_score_updated_at: new Date().toISOString() }).eq('id', id) }
 
   const rulesBy = new Map<string, Awaited<ReturnType<typeof loadScoreRules>>>()
   for (const [contactId, ownerId] of Array.from(targets)) {
     if (Date.now() > until) break
-    if (!(await allowed(ownerId, 'allow_lead_scoring'))) continue
+    if (!(await allowed(ownerId, 'allow_lead_scoring'))) { await later(contactId); continue }
     try {
       if (!rulesBy.has(ownerId)) rulesBy.set(ownerId, await loadScoreRules(db, ownerId))
       const { data: c } = await db.from('contacts').select('id, phone, email, lifecycle_stage, opted_out, is_blocked').eq('id', contactId).eq('user_id', ownerId).maybeSingle()
@@ -69,6 +72,7 @@ export async function runCrmJobs(opts: { budgetMs: number }): Promise<Record<str
     } catch (e) {
       if (isMissingDbObject(e)) { warnMissingOnce('contacts.lead_score (migration 110)', e); break }
       console.error('[crm] score job failed:', (e as Error).message)
+      await later(contactId)
     }
   }
   return out

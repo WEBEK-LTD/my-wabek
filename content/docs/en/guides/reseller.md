@@ -66,6 +66,6 @@ When a client's payment is refunded or disputed, your earning on it is taken bac
 |---|---|
 | Overview | Summary of clients and earnings, and gift code redemption |
 | Referrals | Clients who signed up through your links |
-| Campaigns | Send a campaign to your clients |
+| Campaigns | Send a campaign to your clients. If your number goes offline, the campaign waits for it; after a day offline it stops and you can press **Resume** |
 
 > **Warning:** You are responsible to your clients for the prices and invoices you set, especially when using your own Stripe account.

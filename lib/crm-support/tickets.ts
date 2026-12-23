@@ -2,7 +2,7 @@
 // automatic escalation on breach, optional WhatsApp status messages to the
 // customer, and the CSAT survey when a ticket is resolved.
 import { supabaseAdmin } from '../supabase'
-import { getUserPlan } from '../middleware'
+import { getUserPlanOrThrow } from '../middleware'
 import { createNotification } from '../notifications'
 import {
   DEFAULT_SLA, TICKET_PRIORITIES, breachKind, computeDueDates, isPriority, isStatus,
@@ -302,8 +302,15 @@ export async function sweepSla(now: Date): Promise<{ breached: number; escalated
     if (!kind) continue
     const level = kind === 'first_response' ? 1 : 2
     if (t.escalation_level >= level) continue
-    if (!planOk.has(t.user_id)) planOk.set(t.user_id, planAllows(await getUserPlan(t.user_id), 'allow_helpdesk'))
-    if (!planOk.get(t.user_id)) continue
+    if (!planOk.has(t.user_id)) {
+      // Plan not readable right now: the next run looks again.
+      try { planOk.set(t.user_id, planAllows(await getUserPlanOrThrow(t.user_id), 'allow_helpdesk')) } catch { continue }
+    }
+    if (!planOk.get(t.user_id)) {
+      // No helpdesk in the plan any more: noted without a notice, so it does not come up in every run.
+      await db.from('helpdesk_tickets').update({ sla_breached: true, escalation_level: level }).eq('id', t.id).eq('escalation_level', t.escalation_level)
+      continue
+    }
     if (!targetsOf.has(t.user_id)) targetsOf.set(t.user_id, await loadSlaTargets(t.user_id, db))
     if (!settingsOf.has(t.user_id)) settingsOf.set(t.user_id, await getHelpdeskSettings(t.user_id))
     const target = targetsOf.get(t.user_id)![t.priority]

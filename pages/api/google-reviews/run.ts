@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireCron } from '@/lib/security'
 import { runGoogleReviewsSync } from '@/lib/google-reviews/server'
 
+export const config = { maxDuration: 26 }
+
 // POST /api/google-reviews/run — cron only (x-cron-secret), every 30 minutes from
 // netlify/functions/google-reviews-runner.mts.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

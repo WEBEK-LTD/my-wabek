@@ -24,6 +24,7 @@ import {
   audienceComplete, batchSize, listUnsubscribeHeaders, monthStart, nextRetry, remainingThisMonth, signToken, singleSendBlock,
   type AudienceSpec, type ProviderEvent, type SingleSendBlock, type TrackToken,
 } from './core'
+import { takeTurns, timeShare } from '@/lib/take-turns'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 export type Lang = 'en' | 'ar' | 'fr' | 'tr'
@@ -639,6 +640,7 @@ async function markSingleSend(db: DB, ownerId: string, ref: { id?: string | null
 // ── Runner (cron, every 5 minutes) ───────────────────────────────────────────
 
 const PER_RUN = 150          // emails per campaign per run
+const PER_CLAIM = 25         // … taken from the queue in steps
 const TIME_BUDGET_MS = 22000 // stay well inside the function timeout
 
 /** Recipient update that still works before migration 388 (drops error_code then). */
@@ -698,12 +700,22 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
 
   // 2. Send batches of campaigns that are sending (or paused by the monthly cap).
   const remainingBy = new Map<string, number>()
-  const { data: active, error: actErr } = await db.from('email_mkt_campaigns').select('*')
-    .in('status', ['sending', 'paused_limit']).order('started_at').limit(20)
-  if (actErr) throw actErr
-  for (const c of (active || []) as CampaignRow[]) {
-    if (Date.now() - t0 > TIME_BUDGET_MS) break
+  // The one left alone the longest goes first, accounts take turns, and each campaign
+  // gets a share of the time. Those waiting for next month's allowance queue apart.
+  const waiting = (status: string, limit: number) => db.from('email_mkt_campaigns').select('*').eq('status', status)
+    .order('last_run_at', { ascending: true, nullsFirst: true }).order('started_at').limit(limit)
+  const [sending, paused] = await Promise.all([waiting('sending', 60), waiting('paused_limit', 20)])
+  if (sending.error) throw sending.error
+  if (paused.error) throw paused.error
+  const first = takeTurns((sending.data || []) as CampaignRow[], c => c.user_id)
+  const active = [...first, ...((paused.data || []) as CampaignRow[])]
+  const PAUSED_MS = active.length > first.length ? 3000 : 0 // kept for looking at the paused ones
+  for (const [i, c] of Array.from(active.entries())) {
+    const left = TIME_BUDGET_MS - (Date.now() - t0) - (i < first.length ? PAUSED_MS : 0)
+    if (left <= 0) break
+    const until = Date.now() + timeShare(left, first.length - i)
     try {
+      await db.from('email_mkt_campaigns').update({ last_run_at: nowIso() }).eq('id', c.id)
       const plan = await getChPlan(c.user_id)
       if (await isAccountSuspended(c.user_id)) { await failCampaign(db, c.id, 'account_suspended'); continue }
       if (!plan.features.allow_email_marketing) { await failCampaign(db, c.id, 'plan_feature'); continue }
@@ -715,41 +727,48 @@ export async function runEmailMarketing(): Promise<{ started: number; sent: numb
       const remaining = remainingBy.get(c.user_id)!
       const n = batchSize(remaining, PER_RUN)
       if (n === 0) {
-        if (c.status !== 'paused_limit') { await db.from('email_mkt_campaigns').update({ status: 'paused_limit', updated_at: nowIso() }).eq('id', c.id); out.paused++ }
+        if (c.status !== 'paused_limit') { await db.from('email_mkt_campaigns').update({ status: 'paused_limit', updated_at: nowIso() }).eq('id', c.id).eq('status', 'sending'); out.paused++ }
         continue
       }
-      if (c.status === 'paused_limit') await db.from('email_mkt_campaigns').update({ status: 'sending', updated_at: nowIso() }).eq('id', c.id)
+      if (c.status === 'paused_limit') {
+        // Cancelled or deleted in between: leave it.
+        const { data: on } = await db.from('email_mkt_campaigns').update({ status: 'sending', updated_at: nowIso() }).eq('id', c.id).eq('status', 'paused_limit').select('id')
+        if (!on?.length) continue
+      }
 
-      const { data: batch, error: bErr } = await db.rpc('email_mkt_claim_batch', { p_campaign: c.id, p_limit: n })
-      if (bErr) throw bErr
-      const rows = (batch || []) as { id: string; email: string; name: string | null; attempts: number }[]
-      // Suppressed after the audience was frozen (unsubscribed from another campaign …)
-      const { data: sup } = rows.length
-        ? await db.from('email_mkt_suppressions').select('email').eq('user_id', c.user_id).in('email', rows.map(r => r.email))
-        : { data: [] }
-      const blocked = new Set((sup || []).map(x => String(x.email)))
-      for (const r of rows) {
-        if (blocked.has(r.email)) {
-          await updateRecipient(db, r.id, { status: 'skipped', error: 'suppressed', error_code: 'suppressed', updated_at: nowIso() })
-          continue
-        }
-        if (Date.now() - t0 > TIME_BUDGET_MS) {
-          // Out of time: give the row back untouched for the next run.
-          await db.from('email_mkt_recipients').update({ status: 'queued', attempts: Math.max(0, r.attempts - 1), updated_at: nowIso() }).eq('id', r.id)
-          continue
-        }
-        const res = await sendOne(provider, buildMessage(c, s, { id: r.id, email: r.email, name: r.name }))
-        if (res.ok) {
-          await updateRecipient(db, r.id, { status: 'sent', sent_at: nowIso(), provider_message_id: res.providerMessageId, error: null, error_code: null, updated_at: nowIso() })
-          out.sent++
-          remainingBy.set(c.user_id, (remainingBy.get(c.user_id) ?? Infinity) - 1)
-        } else {
-          const retryAt = res.permanent ? null : nextRetry(r.attempts)
-          const error_code = emailErrorCode(res.error)
-          await updateRecipient(db, r.id, retryAt
-            ? { status: 'queued', next_attempt_at: retryAt.toISOString(), error: res.error, error_code, updated_at: nowIso() }
-            : { status: 'failed', error: res.error, error_code, updated_at: nowIso() })
-          if (!retryAt) out.failed++
+      for (let taken = 0; taken < n && Date.now() < until;) {
+        const step = Math.min(PER_CLAIM, n - taken)
+        const { data: batch, error: bErr } = await db.rpc('email_mkt_claim_batch', { p_campaign: c.id, p_limit: step })
+        if (bErr) throw bErr
+        const rows = (batch || []) as { id: string; email: string; name: string | null; attempts: number }[]
+        if (!rows.length) break
+        taken += rows.length
+        // Suppressed after the audience was frozen (unsubscribed from another campaign …)
+        const { data: sup } = await db.from('email_mkt_suppressions').select('email').eq('user_id', c.user_id).in('email', rows.map(r => r.email))
+        const blocked = new Set((sup || []).map(x => String(x.email)))
+        for (const r of rows) {
+          if (blocked.has(r.email)) {
+            await updateRecipient(db, r.id, { status: 'skipped', error: 'suppressed', error_code: 'suppressed', updated_at: nowIso() })
+            continue
+          }
+          if (Date.now() > until) {
+            // Out of time: give the row back untouched for the next run.
+            await db.from('email_mkt_recipients').update({ status: 'queued', attempts: Math.max(0, r.attempts - 1), updated_at: nowIso() }).eq('id', r.id)
+            continue
+          }
+          const res = await sendOne(provider, buildMessage(c, s, { id: r.id, email: r.email, name: r.name }))
+          if (res.ok) {
+            await updateRecipient(db, r.id, { status: 'sent', sent_at: nowIso(), provider_message_id: res.providerMessageId, error: null, error_code: null, updated_at: nowIso() })
+            out.sent++
+            remainingBy.set(c.user_id, (remainingBy.get(c.user_id) ?? Infinity) - 1)
+          } else {
+            const retryAt = res.permanent ? null : nextRetry(r.attempts)
+            const error_code = emailErrorCode(res.error)
+            await updateRecipient(db, r.id, retryAt
+              ? { status: 'queued', next_attempt_at: retryAt.toISOString(), error: res.error, error_code, updated_at: nowIso() }
+              : { status: 'failed', error: res.error, error_code, updated_at: nowIso() })
+            if (!retryAt) out.failed++
+          }
         }
       }
 

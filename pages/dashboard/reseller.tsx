@@ -150,6 +150,11 @@ function ResellerContent() {
     onError: (e: any) => toast.error(apiError(e, t('payoutRequestFailed'))),
   })
 
+  const resume = useMutation((id: string) => axios.post('/api/reseller/campaigns', { action: 'resume', campaign_id: id }), {
+    onSuccess: () => { refetchCamp() },
+    onError: (e: any) => void toast.error(e?.response?.data?.code === 'instance_not_connected' ? t('campaignConnectFirst') : apiError(e, t('campaignResumeFailed'))),
+  })
+
   // Sending campaigns advance in bounded batches: while this page is open it
   // asks for the next batch; the server cron continues otherwise.
   const sendingIds = campaigns.filter(c => c.status === 'sending').map(c => c.id).join(',')
@@ -510,6 +515,13 @@ function ResellerContent() {
                         <TD>
                           <StatusPill status={c.status}>{statusLabel(c.status)}</StatusPill>
                           {c.status === 'sending' && <span className="ms-2 text-xs text-muted tabular">{t('campaignProgress', { done: (c.sent_count || 0) + (c.failed_count || 0), total: c.target_count })}</span>}
+                          {c.status === 'sending' && c.offline_since && <p className="mt-1 text-xs text-warning">{t('campaignOffline')}</p>}
+                          {c.can_resume && (
+                            <div className="mt-1.5 flex flex-col items-start gap-1.5">
+                              <p className="text-xs text-muted">{t('campaignStopped')}</p>
+                              <Button size="sm" variant="secondary" loading={resume.isLoading && resume.variables === c.id} onClick={() => resume.mutate(c.id)}>{t('campaignResume')}</Button>
+                            </div>
+                          )}
                           {c.status === 'failed' && c.error === 'account_suspended' && <p className="mt-1 text-xs text-muted">{t('campaignSuspended')}</p>}
                         </TD>
                       </TR>

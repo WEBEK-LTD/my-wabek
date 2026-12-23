@@ -16,7 +16,7 @@ const EDITABLE = new Set(['draft', 'scheduled'])
 /**
  * GET    → { campaign, stats }
  * PUT    { name?, subject?, preheader?, from_name?, language?, blocks?, audience? } (draft / scheduled)
- * DELETE (not while sending)
+ * DELETE (not while sending; a campaign that was sent is hidden, the links in its emails keep working)
  * POST   { action: 'schedule', scheduled_at } | { action: 'send_now' } | { action: 'cancel' }
  *        | { action: 'duplicate' } | { action: 'test', email }
  */
@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, ownerId } = ctx
   try {
-    const { data: c, error } = await db.from('email_mkt_campaigns').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
+    const { data: c, error } = await db.from('email_mkt_campaigns').select('*').eq('id', id).eq('user_id', ownerId).is('deleted_at', null).maybeSingle()
     if (error) throw error
     if (!c) return res.status(404).json({ error: 'Campaign not found', code: 'not_found' })
     const campaign = c as CampaignRow
@@ -41,8 +41,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'DELETE') {
       if (campaign.status === 'sending') return res.status(409).json({ error: 'Cancel the campaign first', code: 'campaign_sending' })
-      const { error: dErr } = await db.from('email_mkt_campaigns').delete().eq('id', id).eq('user_id', ownerId)
+      const started = !EDITABLE.has(campaign.status)
+      const paused = campaign.status === 'paused_limit'
+      const table = db.from('email_mkt_campaigns')
+      const { data: gone, error: dErr } = await (started
+        ? table.update({ deleted_at: now, updated_at: now, ...(paused ? { status: 'cancelled', completed_at: now } : {}) })
+        : table.delete()).eq('id', id).eq('user_id', ownerId).eq('status', campaign.status).select('id')
       if (dErr) throw dErr
+      // It started (or went on) sending in between.
+      if (!gone?.length) return res.status(409).json({ error: 'Cancel the campaign first', code: 'campaign_sending' })
+      if (paused) await db.from('email_mkt_recipients').update({ status: 'skipped', error: 'cancelled', updated_at: now }).eq('campaign_id', id).eq('status', 'queued')
       return res.status(200).json({ ok: true })
     }
 

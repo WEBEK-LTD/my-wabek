@@ -26,6 +26,8 @@ slug: guides/google-reviews
 
 To follow another location later, use **⋯ → Change location**. **⋯ → Disconnect** stops the checks and removes WABEK's access to your Google account; the reviews already imported stay visible.
 
+Signed in with the wrong Google account? Press **Use another Google account** under the list of locations. If the connection was interrupted, WABEK reads everything it missed once you reconnect; reviews older than 14 days are added without an alert or a ticket.
+
 If the page says Google sign-in is not set up yet, the platform has not added its Google keys — there is nothing to do on your side.
 
 ## Reply to a review

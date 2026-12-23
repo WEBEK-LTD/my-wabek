@@ -18,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, ownerId } = ctx
   try {
     if (req.method === 'GET') {
-      const { data, error } = await db.from('email_mkt_campaigns').select(LIST_FIELDS).eq('user_id', ownerId).order('created_at', { ascending: false }).limit(200)
+      const { data, error } = await db.from('email_mkt_campaigns').select(LIST_FIELDS).eq('user_id', ownerId).is('deleted_at', null).order('created_at', { ascending: false }).limit(200)
       if (error) throw error
       const rows = data || []
       const [stats, settings, sent, sup] = await Promise.all([

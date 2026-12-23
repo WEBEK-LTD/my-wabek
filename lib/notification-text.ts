@@ -25,7 +25,7 @@ const CODES = [
   'ticket_customer_reply', 'delivery_cancelled', 'migration_request_new', 'support_access', 'cod_order_decide',
   'campaign_number_down', 'campaign_late', 'campaign_incomplete', 'campaign_interrupted',
   'connector_refused', 'number_connected', 'number_disconnected', 'number_restored', 'number_not_active',
-  'reseller_earning_reversed', 'reseller_earning_restored'] as const
+  'reseller_earning_reversed', 'reseller_earning_restored', 'reseller_campaign_stopped'] as const
 type Code = typeof CODES[number]
 
 function legacy(n: NotificationLike): { code: Code; params: Record<string, string> } | null {

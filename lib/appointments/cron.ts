@@ -87,14 +87,15 @@ export async function runSchedulingJobs(db: DB, now = Date.now()): Promise<Recor
         .not('google_refresh_token', 'is', null).eq('is_active', true).order('google_synced_at', { ascending: true, nullsFirst: true }).limit(30)
       if (error) throw error
       let ok = 0, failed = 0
+      const later = (id: string, patch: Record<string, unknown> = {}) => db.from('appointment_staff').update({ google_synced_at: new Date().toISOString(), ...patch }).eq('id', id)
       for (const st of (data || []) as { id: string; user_id: string; google_refresh_token: string; google_calendar_id: string | null }[]) {
         try {
-          if (!(await planAccess(st.user_id)).google) continue
+          if (!(await planAccess(st.user_id)).google) { await later(st.id); continue }
           await pullFromGoogle(db, await settingsOf(st.user_id), st)
           ok++
         } catch (e) {
           failed++
-          await db.from('appointment_staff').update({ google_sync_error: googleErrorText(e), google_synced_at: new Date().toISOString() }).eq('id', st.id)
+          await later(st.id, { google_sync_error: googleErrorText(e) })
         }
       }
       return { ok, failed }

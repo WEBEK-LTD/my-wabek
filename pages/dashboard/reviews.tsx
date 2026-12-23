@@ -136,6 +136,8 @@ function ReviewSettings({ value, defaults, company, canEdit, saving, onSave }: {
   )
 }
 
+const MAX_ASK = 1000 // as in lib/growth/reviews.ts
+
 function AskModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useT(messages)
   const { t: tc } = useT(common)
@@ -144,20 +146,22 @@ function AskModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const settingsQ = useGrowthSettings()
   const [phones, setPhones] = useState('')
   useEffect(() => { if (open) setPhones('') }, [open])
-  const list = phones.split(/[\n,;]+/).map(p => p.replace(/\D/g, '')).filter(p => p.length >= 7)
-  const m = useMutation(() => axios.post('/api/growth/reviews', { phones: list }).then(r => r.data as { scheduled: number; sent: number; skipped: number }), {
+  const list = Array.from(new Set(phones.split(/[\n,;]+/).map(p => p.replace(/\D/g, '')).filter(p => p.length >= 7)))
+  const tooMany = list.length > MAX_ASK
+  const m = useMutation(() => axios.post('/api/growth/reviews', { phones: list }).then(r => r.data as { sent: number; failed: number; waiting: number; recent: number }), {
     onSuccess: r => {
-      toast.success(t('ask_done', { sent: r.sent, total: list.length }))
-      if (r.skipped || r.sent < r.scheduled) toast(t('ask_skipped', { n: r.skipped + (r.scheduled - r.sent) }))
+      if (r.sent || r.waiting) toast.success(r.waiting ? t('ask_waiting', { sent: r.sent, n: r.waiting }) : t('ask_done', { sent: r.sent, total: list.length }))
+      if (r.recent) toast(t('ask_recent', { n: r.recent }))
+      if (r.failed) toast.error(t('ask_failed', { n: r.failed }))
       qc.invalidateQueries('growth-reviews'); onClose()
     },
     onError: (e: unknown) => void toast.error(growthError(e)),
   })
   return (
     <Modal open={open} onClose={onClose} icon={StarIcon} title={t('ask')} description={t('ask_desc')}
-      footer={<><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={m.isLoading} disabled={!list.length} onClick={() => m.mutate()}>{t('ask_send')}{list.length ? ` (${list.length})` : ''}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>{tca('cancel')}</Button><Button icon={PaperAirplaneIcon} loading={m.isLoading} disabled={!list.length || tooMany} onClick={() => m.mutate()}>{t('ask_send')}{list.length ? ` (${list.length})` : ''}</Button></>}>
       <div className="flex flex-col gap-3">
-        <Field label={t('f_phones')} hint={t('f_phones_hint')}><Textarea rows={5} dir="ltr" value={phones} placeholder={`${tc('phone_ph').replace(/^\D+/, '')}\n971501112233`} onChange={e => setPhones(e.target.value)} /></Field>
+        <Field label={t('f_phones')} hint={t('f_phones_hint')} error={tooMany ? t('ask_too_many', { max: MAX_ASK, n: list.length }) : undefined}><Textarea rows={5} dir="ltr" value={phones} placeholder={`${tc('phone_ph').replace(/^\D+/, '')}\n971501112233`} onChange={e => setPhones(e.target.value)} /></Field>
         <SendingFrom data={settingsQ.data} />
       </div>
     </Modal>

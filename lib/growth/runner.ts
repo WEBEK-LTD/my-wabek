@@ -9,20 +9,24 @@ import { sendReviewRequest } from './reviews'
 import { runDueAutoCampaigns } from './auto-campaigns'
 import { loadSettings, type GrowthSettings } from './settings'
 import { hasGrowthFeature } from './plan'
+import { takeTurns } from '@/lib/take-turns'
 
-async function sendDueReviews(limit = 50): Promise<{ sent: number; failed: number }> {
+async function sendDueReviews(limit = 60, budgetMs = 14_000): Promise<{ sent: number; failed: number }> {
   const db = supabaseAdmin()
-  const { data } = await db.from('review_requests').select('id, user_id, token, phone, name, contact_id, language')
-    .eq('status', 'scheduled').lte('send_at', new Date().toISOString()).order('send_at').limit(limit)
+  const until = Date.now() + budgetMs
+  const { data } = await db.from('review_requests').select('id, user_id, token, phone, name, contact_id, language, trigger')
+    .eq('status', 'scheduled').lte('send_at', new Date().toISOString()).order('send_at').limit(1000)
   const cache = new Map<string, GrowthSettings | null>()
   let sent = 0, failed = 0
-  for (const row of data || []) {
+  for (const row of takeTurns(data || [], r => r.user_id)) {
+    if (sent + failed >= limit || Date.now() > until) break
     let settings = cache.get(row.user_id)
     if (settings === undefined) {
       settings = (await hasGrowthFeature(row.user_id, 'allow_review_requests')) ? await loadSettings(row.user_id).catch(() => null) : null
       cache.set(row.user_id, settings)
     }
-    if (!settings || !settings.reviews.enabled || !settings.reviews.google_review_url) {
+    // Asked for by hand: also while the automatic requests are off.
+    if (!settings || (!settings.reviews.enabled && row.trigger !== 'manual') || !settings.reviews.google_review_url) {
       await db.from('review_requests').update({ status: 'skipped', error: 'disabled' }).eq('id', row.id).eq('status', 'scheduled')
       continue
     }
