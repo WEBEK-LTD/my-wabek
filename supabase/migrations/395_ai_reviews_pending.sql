@@ -12,25 +12,19 @@
 -- COMPLETED review. The two columns above stay in place but nothing reads them any
 -- more.
 --
--- messages is a large table: on production create idx_messages_human_replies on
--- its own first, outside a transaction, with CREATE INDEX CONCURRENTLY.
+-- The replies are found with idx_messages_user_out_source_created (migration 376).
 
 -- A review that failed is retried in the same row, so review numbers have no gaps.
 ALTER TABLE public.ai_reviews
-  ADD COLUMN IF NOT EXISTS attempts  smallint NOT NULL DEFAULT 1,
-  ADD COLUMN IF NOT EXISTS calls     smallint NOT NULL DEFAULT 1,
-  ADD COLUMN IF NOT EXISTS on_demand boolean  NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS error     text;
+  ADD COLUMN IF NOT EXISTS attempts        smallint NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS calls           smallint NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS calls_on_demand smallint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS error           text;
 
-COMMENT ON COLUMN public.ai_reviews.attempts  IS 'Times this review was attempted (an outage of the AI provider does not count).';
-COMMENT ON COLUMN public.ai_reviews.calls     IS 'Model calls on the UTC day of created_at (the last attempt), for the daily limit.';
-COMMENT ON COLUMN public.ai_reviews.on_demand IS 'The last attempt was started with "Review new chats", not by the hourly run.';
-COMMENT ON COLUMN public.ai_reviews.error     IS 'Why the last attempt failed (null once completed).';
-
--- Replies sent by a person, per account.
-CREATE INDEX IF NOT EXISTS idx_messages_human_replies
-  ON public.messages (user_id, created_at DESC) INCLUDE (contact_id)
-  WHERE direction = 'outbound' AND (meta->>'sent_by') IS NOT NULL;
+COMMENT ON COLUMN public.ai_reviews.attempts        IS 'Times this review was attempted (an outage of the AI provider does not count).';
+COMMENT ON COLUMN public.ai_reviews.calls           IS 'Model calls on the UTC day of created_at (the last attempt), for the daily limit.';
+COMMENT ON COLUMN public.ai_reviews.calls_on_demand IS 'Those of the calls that "Review new chats" made, not the hourly run.';
+COMMENT ON COLUMN public.ai_reviews.error           IS 'Why the last attempt failed (null once completed).';
 
 CREATE INDEX IF NOT EXISTS idx_ai_review_items_review
   ON public.ai_review_items (review_id);
@@ -43,33 +37,38 @@ CREATE INDEX IF NOT EXISTS idx_ai_review_items_review
 --                   quiet is still reviewed). NULL = do not wait.
 --   p_max_failures  skip chats whose review failed this many times, for 24 hours.
 --                   NULL = never skip.
+--   p_waiting_since only chats with an unreviewed reply older than this moment.
+--                   NULL = any.
 -- One account: newest first. Every account: one chat per account at a time, so a
 -- busy account cannot hold up the others.
 -- `retry_id` / `attempts`: the failed review to run again, if any, and `calls_today`
--- how often the model was already asked for it today. `total`: the count before
--- p_limit; `untried`: those of them that did not fail in the last 24 hours.
+-- (`on_demand_today`) how often the model was already asked for it today (with
+-- "Review new chats"). `total`: the count before p_limit; `untried`: those of them
+-- that did not fail in the last 24 hours.
 -- plpgsql with force_custom_plan, because the plan has to know p_owner: with a
 -- generic plan one account's count reads the messages of every account.
 CREATE OR REPLACE FUNCTION public.ai_review_pending(
-  p_owner        uuid        DEFAULT NULL,
-  p_since        timestamptz DEFAULT now() - interval '60 days',
-  p_quiet_before timestamptz DEFAULT NULL,
-  p_max_failures integer     DEFAULT NULL,
-  p_limit        integer     DEFAULT 9
+  p_owner         uuid        DEFAULT NULL,
+  p_since         timestamptz DEFAULT now() - interval '60 days',
+  p_quiet_before  timestamptz DEFAULT NULL,
+  p_max_failures  integer     DEFAULT NULL,
+  p_limit         integer     DEFAULT 9,
+  p_waiting_since timestamptz DEFAULT NULL
 )
 RETURNS TABLE (
-  owner_id       uuid,
-  contact_id     uuid,
-  first_reply_at timestamptz,
-  last_reply_at  timestamptz,
-  reply_count    integer,
-  reviewed_to    timestamptz,
-  next_version   integer,
-  retry_id       uuid,
-  attempts       integer,
-  calls_today    integer,
-  total          bigint,
-  untried        bigint
+  owner_id        uuid,
+  contact_id      uuid,
+  first_reply_at  timestamptz,
+  last_reply_at   timestamptz,
+  reply_count     integer,
+  reviewed_to     timestamptz,
+  next_version    integer,
+  retry_id        uuid,
+  attempts        integer,
+  calls_today     integer,
+  on_demand_today integer,
+  total           bigint,
+  untried         bigint
 )
 LANGUAGE plpgsql
 STABLE
@@ -92,7 +91,7 @@ BEGIN
   -- The newest review that did not complete: running, or failed.
   unfinished AS (
     SELECT DISTINCT ON (r.owner_id, r.contact_id)
-           r.owner_id, r.contact_id, r.id, r.review_version AS version, r.status, r.attempts, r.calls, r.created_at
+           r.owner_id, r.contact_id, r.id, r.review_version AS version, r.status, r.attempts, r.calls, r.calls_on_demand, r.created_at
       FROM ai_reviews r
      WHERE r.status <> 'completed'
        AND r.contact_id IS NOT NULL
@@ -124,6 +123,7 @@ BEGIN
        AND (p_owner IS NOT NULL OR o.is_active IS DISTINCT FROM false)
        AND (d.reviewed_to IS NULL OR m.created_at > d.reviewed_to)
      GROUP BY m.user_id, m.contact_id, d.reviewed_to, d.version
+    HAVING p_waiting_since IS NULL OR min(m.created_at) < p_waiting_since
   ),
   ready AS (
     SELECT w.*,
@@ -132,6 +132,8 @@ BEGIN
            CASE WHEN f.version > w.done_version THEN f.attempts::integer ELSE 0 END AS attempts,
            CASE WHEN f.version > w.done_version AND f.created_at >= date_trunc('day', now(), 'UTC')
                 THEN f.calls::integer ELSE 0 END AS calls_today,
+           CASE WHEN f.version > w.done_version AND f.created_at >= date_trunc('day', now(), 'UTC')
+                THEN f.calls_on_demand::integer ELSE 0 END AS on_demand_today,
            -- failed in the last 24 hours: after the others, longest ago first
            CASE WHEN f.version > w.done_version AND f.status = 'failed' AND f.created_at > now() - interval '24 hours'
                 THEN f.created_at END AS failed_at
@@ -161,7 +163,7 @@ BEGIN
       FROM ready r
   )
   SELECT k.owner_id, k.contact_id, k.first_reply_at, k.last_reply_at, k.reply_count,
-         k.reviewed_to, k.next_version, k.retry_id, k.attempts, k.calls_today, k.total, k.untried
+         k.reviewed_to, k.next_version, k.retry_id, k.attempts, k.calls_today, k.on_demand_today, k.total, k.untried
     FROM ranked k
    ORDER BY k.failed_at NULLS FIRST,
             CASE WHEN p_owner IS NULL THEN k.turn END,
@@ -171,7 +173,7 @@ BEGIN
 END
 $$;
 
-REVOKE ALL ON FUNCTION public.ai_review_pending(uuid, timestamptz, timestamptz, integer, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.ai_review_pending(uuid, timestamptz, timestamptz, integer, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.ai_review_pending(uuid, timestamptz, timestamptz, integer, integer, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ai_review_pending(uuid, timestamptz, timestamptz, integer, integer, timestamptz) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
