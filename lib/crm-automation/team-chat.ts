@@ -2,7 +2,7 @@
 // one account, with links to conversations / deals / contacts. Server-only.
 import type { JWTPayload } from '@/lib/auth'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { accountPeople, type DB, type Person } from './server'
+import { accountPeople, check, type DB, type Person } from './server'
 import { clip, notifyPerson } from './notify'
 import { dmKey, extractMentions, sanitizeRefs, type ChatRef } from './logic'
 
@@ -52,6 +52,13 @@ export async function unreadByChannel(db: DB, ownerId: string, me: string): Prom
   return new Map(((data || []) as { channel_id: string; unread: number }[]).map(r => [r.channel_id, Number(r.unread) || 0]))
 }
 
+/** Moves a person's read marker to `until`, the time of the newest message they were shown. Never back. */
+export async function markChannelRead(db: DB, p: { ownerId: string; channelId: string; person: string; until: string }): Promise<void> {
+  const cur = check(await db.from('team_chat_reads').select('last_read_at').eq('channel_id', p.channelId).eq('member_id', p.person).maybeSingle())
+  if (cur && Date.parse(cur.last_read_at) > Date.parse(p.until)) return
+  check(await db.from('team_chat_reads').upsert({ channel_id: p.channelId, member_id: p.person, user_id: p.ownerId, last_read_at: p.until }, { onConflict: 'channel_id,member_id' }))
+}
+
 /** Post a message; notifies @mentioned people and the other person of a DM (first unread only). */
 export async function postMessage(db: DB, p: {
   ownerId: string; channel: ChannelRow; author: string; authorName: string; body: string; refs: unknown; people: Person[]
@@ -60,11 +67,9 @@ export async function postMessage(db: DB, p: {
   const refs: ChatRef[] = sanitizeRefs(p.refs)
   const peopleIds = new Set(p.people.map(x => x.id))
   const mentions = extractMentions(body).filter(id => peopleIds.has(id) && id !== p.author && canSee(p.channel, id))
-  const now = new Date().toISOString()
   const { data: msg, error } = await db.from('team_chat_messages').insert({ user_id: p.ownerId, channel_id: p.channel.id, author_id: p.author, body, refs, mentions }).select('*').single()
   if (error) throw error
-  await db.from('team_chat_channels').update({ last_message_at: now }).eq('id', p.channel.id)
-  await db.from('team_chat_reads').upsert({ channel_id: p.channel.id, member_id: p.author, user_id: p.ownerId, last_read_at: now }, { onConflict: 'channel_id,member_id' })
+  await db.from('team_chat_channels').update({ last_message_at: new Date().toISOString() }).eq('id', p.channel.id)
 
   const preview = clip(body.replace(/@\[([^\]]{1,80})\]\([0-9a-f-]{36}\)/gi, '@$1').replace(/\s+/g, ' ').trim(), 160)
   const link = `/dashboard/team-chat?channel=${p.channel.id}`

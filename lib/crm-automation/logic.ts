@@ -721,6 +721,12 @@ export function sanitizeRefs(raw: unknown): ChatRef[] {
   return out
 }
 
+/** Adds the messages the list does not have yet, in the order they were written. */
+export function mergeMessages<T extends { id: string; created_at: string }>(list: T[], more: T[]): T[] {
+  const have = new Set(list.map(m => m.id))
+  return [...list, ...more.filter(m => !have.has(m.id))].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+}
+
 /** @mentions in a chat message: tokens "@[Name](uuid)". */
 export function extractMentions(body: string): string[] {
   const ids = new Set<string>()
