@@ -611,12 +611,14 @@ export default function ChatPage() {
         instance_id: instance.id,
         to: conv.contacts?.phone,
         contact_id: conv.contacts?.id || conv.contact_id,
-        template: { name: tpl.name, language: tpl.language, params },
+        template: { name: tpl.name, language: tpl.language, ...params },
       })
       const content = data?.content || `[${tpl.name}]`
+      const file = params.header_media
       const now = new Date().toISOString()
       setMessages(prev => [...prev, {
-        id: 'temp-' + Date.now(), direction: 'outbound', content, status: 'sent', created_at: now, type: 'text',
+        id: 'temp-' + Date.now(), direction: 'outbound', content, status: 'sent', created_at: now, type: file?.type || 'text',
+        media_url: file?.url, media_mime_type: file?.mime_type, media_filename: file?.filename,
         wa_message_id: data?.wa_message_id, meta: { method: 'template', template: tpl.name, source: 'live_chat' },
       }])
       setConversations(prev => prev.map(cv =>

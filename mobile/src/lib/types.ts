@@ -98,6 +98,14 @@ export interface Template {
   parameterFormat: 'NAMED' | 'POSITIONAL'
   paramNames: string[]
   variableCount: number
+  headerFormat?: string | null
+  headerText?: string
+  headerVariableCount?: number
+  headerParamName?: string | null
+  /** Buttons whose link ends with a value ({{1}}). */
+  urlButtons?: { index: number; text: string; url: string }[]
+  /** Why it cannot be sent: it needs values nobody can fill in here. */
+  blocked?: 'location' | 'code' | 'form' | 'products' | 'cards' | null
 }
 
 export interface Ticket {
