@@ -3,14 +3,17 @@
 // delivery address, and the lookups other modules use (receipt matching,
 // store connectors). Server-side only.
 import { supabaseAdmin } from '@/lib/supabase'
-import { isCurrency, type OrderStatus, type CommerceLang } from './constants'
-import { computeTotals, rateFor, roundMoney, toNumber, formatMoney, needsDiscountApproval, paymentStatusFor, listPrice } from './money'
+import { isCurrency, ORDER_STATUSES, type OrderStatus, type CommerceLang } from './constants'
+import { computeTotals, rateFor, roundMoney, toNumber, formatMoney, needsDiscountApproval, openInstallments, paymentStatusFor, listPrice, wholeLine } from './money'
 import { matchZone, zoneFee, isLatLng, mapsUrl, type ZoneLike } from './geo'
-import { canTransition, STATUS_TIMESTAMP, RESTOCK_STATUSES, statusText, statusNotifyEnabled, renderText, summaryLabel, messageText, normLang } from './status'
+import { approvalHold, canStoreMove, canTransition, STATUS_TIMESTAMP, RESTOCK_STATUSES, statusText, statusNotifyEnabled, renderText, summaryLabel, messageText, normLang } from './status'
 import { makePaymentReference, rankPaymentMatches, type MatchInput } from './reference'
 import { adjustStock, type ProductRow } from './catalog'
 import { sendText, notifyAccount } from './messaging'
 import { getCommerceSettings, type CommerceSettings, type DB } from './settings'
+import { orderChanged, type OrderChange } from './order-hooks'
+import { isMissingDbObjectNamed } from '@/lib/db-compat'
+import type { FollowUps } from '@/lib/growth/purchase'
 
 export interface Address { text?: string | null; city?: string | null; lat?: number | null; lng?: number | null; name?: string | null }
 
@@ -51,6 +54,12 @@ export interface CreateOrderInput {
   items: ItemInput[]
   currency?: string | null
   discountPct?: number | null
+  /** The discount as an amount (accepted quote, store order). Wins over the percentage. */
+  discountTotal?: number | null
+  /** How the given prices count VAT; default = the store's setting. */
+  pricesIncludeVat?: boolean
+  /** VAT the customer already agreed to (accepted quote). */
+  vatTotal?: number | null
   notes?: string | null
   address?: Address | null
   /** Manual delivery fee; null/undefined = from the matching zone. */
@@ -71,6 +80,10 @@ export interface CreateOrderInput {
   reserveStock?: boolean
   /** Ask the customer for their location when there is no address (chat orders). */
   awaitAddress?: boolean
+  /** The total the user saw: the order is refused when it would come out differently. */
+  expectedTotal?: number | null
+  /** Sent by a store without asking for messages: automations must not write to the customer about it. */
+  quiet?: boolean
 }
 
 /** Price list the customer buys with: explicit, else the one assigned to the contact. */
@@ -122,29 +135,26 @@ export async function quoteDelivery(db: DB, userId: string, address: Address, su
   return { zone, fee: roundMoney(fee, currency), belowMinimum: f.belowMinimum, freeDelivery: f.freeDelivery, hasZones: true }
 }
 
-export async function createOrder(orderInput: CreateOrderInput): Promise<{ order: OrderRow; items: OrderItemRow[]; warnings: string[] }> {
-  let input = orderInput
-  const db = supabaseAdmin()
-  const s = await getCommerceSettings(input.userId, db)
+/** The account's own contact: the given one, else the one with this phone number. */
+async function resolveContact(db: DB, userId: string, contactId: string | null | undefined, phone: string): Promise<string | null> {
+  if (contactId) {
+    const { data } = await db.from('contacts').select('id').eq('id', contactId).eq('user_id', userId).maybeSingle()
+    if (data) return String(data.id)
+  }
+  if (phone.length < 7) return null
+  const { data } = await db.from('contacts').select('id').eq('user_id', userId).in('phone', [phone, `+${phone}`]).limit(1)
+  return data?.[0]?.id ? String(data[0].id) : null
+}
+
+/**
+ * What an order costs: catalog and list prices, exchange rate, discount, VAT
+ * and the delivery zone. The order, its preview in the dashboard, store orders
+ * and accepted quotes all come through here, so they always agree.
+ */
+async function priceOrder(db: DB, s: CommerceSettings, input: CreateOrderInput) {
   const warnings: string[] = []
   if (!input.items?.length) throw new CommerceError('no_items', 'Add at least one item')
   if (input.items.length > 100) throw new CommerceError('too_many_items', 'At most 100 items per order')
-  const phone = String(input.customerPhone || '').replace(/[^0-9]/g, '')
-  if (phone.length < 7 || phone.length > 15) throw new CommerceError('invalid_phone', 'Enter the customer phone number with the country code')
-
-  // Only the account's own number / contact may be linked to the order.
-  if (input.instanceId) {
-    const { data } = await db.from('whatsapp_instances').select('id').eq('id', input.instanceId).eq('user_id', input.userId).maybeSingle()
-    if (!data) input = { ...input, instanceId: null }
-  }
-  if (input.contactId) {
-    const { data } = await db.from('contacts').select('id').eq('id', input.contactId).eq('user_id', input.userId).maybeSingle()
-    if (!data) input = { ...input, contactId: null }
-  }
-  if (!input.contactId) {
-    const { data } = await db.from('contacts').select('id').eq('user_id', input.userId).in('phone', [phone, `+${phone}`]).limit(1)
-    if (data?.[0]?.id) input = { ...input, contactId: String(data[0].id) }
-  }
 
   const productIds = [...new Set(input.items.map(i => i.product_id).filter((x): x is string => !!x))]
   const products = new Map<string, ProductRow>()
@@ -159,17 +169,19 @@ export async function createOrder(orderInput: CreateOrderInput): Promise<{ order
 
   const pl = input.priceListsAllowed ? await resolvePriceList(db, input.userId, input.contactId, input.priceListId) : null
 
-  const lines: (Omit<OrderItemRow, 'id' | 'order_id' | 'line_total'> & { line_total?: number })[] = []
+  const lines: Omit<OrderItemRow, 'id' | 'order_id' | 'line_total'>[] = []
   const stockMoves: { productId: string; delta: number }[] = []
   for (const it of input.items) {
-    const qty = Math.floor(num(it.quantity) || 1)
-    if (qty < 1 || qty > 100000) throw new CommerceError('invalid_quantity', 'Quantities must be whole numbers from 1')
+    const qty = num(it.quantity) || 1
+    const whole = Number.isInteger(qty)
+    if (qty < 0 || qty > 100000) throw new CommerceError('invalid_quantity', 'Quantities must be whole numbers from 1')
     if (it.product_id) {
       const p = products.get(it.product_id)
       if (!p) throw new CommerceError('product_not_found', 'A product in this order no longer exists', 404, { product_id: it.product_id })
-      if (!p.is_active && input.reserveStock !== false) throw new CommerceError('product_inactive', `${p.name} is not available`, 409, { product_id: p.id })
+      if (!whole && input.reserveStock !== false) throw new CommerceError('invalid_quantity', 'Quantities must be whole numbers from 1', 400, { product_id: p.id })
+      if (!p.is_active && input.reserveStock !== false) throw new CommerceError('product_inactive', `${p.name} is not available`, 409, { product_id: p.id, name: p.name })
       if (p.track_inventory && input.reserveStock !== false && p.stock_qty < qty) {
-        throw new CommerceError('out_of_stock', `Only ${Math.max(0, p.stock_qty)} of ${p.name} in stock`, 409, { product_id: p.id, available: Math.max(0, p.stock_qty) })
+        throw new CommerceError('out_of_stock', `Only ${Math.max(0, p.stock_qty)} of ${p.name} in stock`, 409, { product_id: p.id, name: p.name, available: Math.max(0, p.stock_qty) })
       }
       let unit = it.unit_price !== undefined && it.unit_price !== '' && input.source !== 'chat' ? num(it.unit_price) : num(p.price)
       if (it.unit_price === undefined || it.unit_price === '' || input.source === 'chat') {
@@ -178,57 +190,107 @@ export async function createOrder(orderInput: CreateOrderInput): Promise<{ order
         if (converted === null) throw new CommerceError('fx_rate_missing', `Add an exchange rate for ${p.currency} → ${currency} in Commerce settings`, 400, { from: p.currency, to: currency })
         unit = converted
       }
-      lines.push({ product_id: p.id, name: p.name, sku: p.sku, image_url: p.image_url, unit_price: roundMoney(unit, currency), quantity: qty, vat_rate: p.vat_rate === null ? null : num(p.vat_rate) })
+      lines.push({
+        product_id: p.id, sku: p.sku, image_url: p.image_url, vat_rate: p.vat_rate === null ? null : num(p.vat_rate),
+        ...(whole ? { name: p.name, quantity: qty, unit_price: roundMoney(unit, currency) } : wholeLine(p.name, qty, unit * qty, currency)),
+      })
       if (p.track_inventory && input.reserveStock !== false) stockMoves.push({ productId: p.id, delta: -qty })
     } else {
       const name = String(it.name || '').trim().slice(0, 300)
       const unit = num(it.unit_price)
       if (!name) throw new CommerceError('item_name_required', 'Each custom item needs a name')
       if (!(unit >= 0)) throw new CommerceError('invalid_price', 'Invalid item price')
-      lines.push({ product_id: null, name, sku: it.sku ? String(it.sku).slice(0, 100) : null, image_url: null, unit_price: roundMoney(unit, currency), quantity: qty, vat_rate: it.vat_rate ?? null })
+      lines.push({
+        product_id: null, sku: it.sku ? String(it.sku).slice(0, 100) : null, image_url: null, vat_rate: it.vat_rate ?? null,
+        ...(whole ? { name, quantity: qty, unit_price: roundMoney(unit, currency) } : wholeLine(name, qty, unit * qty, currency)),
+      })
     }
   }
 
-  const discountPct = Math.min(100, Math.max(0, num(input.discountPct)))
-  const prelim = computeTotals({ lines: lines.map(l => ({ unitPrice: l.unit_price, quantity: l.quantity, vatRate: l.vat_rate })), currency, vatRate: s.vat_rate, pricesIncludeVat: s.prices_include_vat, discountPct })
+  const pricesIncludeVat = input.pricesIncludeVat ?? s.prices_include_vat
+  const money = {
+    lines: lines.map(l => ({ unitPrice: l.unit_price, quantity: l.quantity, vatRate: l.vat_rate })), currency, vatRate: s.vat_rate, pricesIncludeVat,
+    discountPct: num(input.discountPct), discountTotal: input.discountTotal, vatTotal: input.vatTotal,
+  }
+  const goods = computeTotals(money)
+  const discountPct = input.discountTotal === null || input.discountTotal === undefined
+    ? Math.min(100, Math.max(0, num(input.discountPct)))
+    : goods.subtotal > 0 ? Math.round(goods.discountTotal / goods.subtotal * 10000) / 100 : 0
 
   // Delivery fee: manual value, else the zone of the address.
-  let address: Address | null = input.address ? cleanAddress(input.address) : null
-  let zoneId: string | null = input.deliveryZoneId || null
+  const address: Address | null = input.address ? cleanAddress(input.address) : null
+  let zone: ZoneLike | null = null
   let deliveryFee = input.deliveryFee === null || input.deliveryFee === undefined ? 0 : Math.max(0, num(input.deliveryFee))
   if (address && (input.deliveryFee === null || input.deliveryFee === undefined)) {
-    const q = await quoteDelivery(db, input.userId, address, prelim.subtotal - prelim.discountTotal, currency, s)
-    if (q.zone) { zoneId = q.zone.id; deliveryFee = q.fee; if (q.belowMinimum) warnings.push('below_minimum_order') }
+    const q = await quoteDelivery(db, input.userId, address, goods.subtotal - goods.discountTotal, currency, s)
+    if (q.zone) { zone = q.zone; deliveryFee = q.fee; if (q.belowMinimum) warnings.push('below_minimum_order') }
     else if (q.hasZones) warnings.push('outside_delivery_zones')
   }
-  const totals = computeTotals({ lines: lines.map(l => ({ unitPrice: l.unit_price, quantity: l.quantity, vatRate: l.vat_rate })), currency, vatRate: s.vat_rate, pricesIncludeVat: s.prices_include_vat, discountPct, deliveryFee })
+  const totals = computeTotals({ ...money, deliveryFee })
 
   const rate = rateFor(currency, s.base_currency, s.fx_rates)
   if (!rate) warnings.push('fx_rate_missing')
-
   const approvalNeeded = !!input.priceListsAllowed && needsDiscountApproval(discountPct, s.discount_approval_pct) && !input.canApprove
+  return { lines, stockMoves, currency, rate, totals, discountPct, pricesIncludeVat, address, zone, priceListId: (pl?.list?.id as string) || null, approvalNeeded, warnings }
+}
+
+/** The totals `createOrder` would give, without creating anything (the New order dialog). */
+export async function previewOrder(input: Omit<CreateOrderInput, 'customerPhone'> & { customerPhone?: string | null }) {
+  const db = supabaseAdmin()
+  const s = await getCommerceSettings(input.userId, db)
+  const phone = String(input.customerPhone || '').replace(/[^0-9]/g, '')
+  const p = await priceOrder(db, s, { ...input, customerPhone: phone, contactId: await resolveContact(db, input.userId, input.contactId, phone) })
+  return {
+    currency: p.currency, items: p.lines.map((l, i) => ({ name: l.name, quantity: l.quantity, unit_price: l.unit_price, line_total: p.totals.lines[i].lineTotal })),
+    subtotal: p.totals.subtotal, discount_total: p.totals.discountTotal, vat_total: p.totals.vatTotal, delivery_fee: p.totals.deliveryFee, total: p.totals.total,
+    prices_include_vat: p.pricesIncludeVat, zone: p.zone ? { id: p.zone.id, name: p.zone.name } : null, approval_needed: p.approvalNeeded, warnings: p.warnings,
+  }
+}
+
+/** `existing` = this store order / quote already has its order, which is returned as it is. */
+export async function createOrder(input: CreateOrderInput): Promise<{ order: OrderRow; items: OrderItemRow[]; warnings: string[]; existing?: boolean }> {
+  const db = supabaseAdmin()
+  const phone = String(input.customerPhone || '').replace(/[^0-9]/g, '')
+  if (phone.length < 7 || phone.length > 15) throw new CommerceError('invalid_phone', 'Enter the customer phone number with the country code')
+  const s = await getCommerceSettings(input.userId, db)
+  const contactId = await resolveContact(db, input.userId, input.contactId, phone)
+  const { lines, stockMoves, currency, rate, totals, discountPct, pricesIncludeVat, address, zone, priceListId, approvalNeeded, warnings } = await priceOrder(db, s, { ...input, contactId })
+  if (input.expectedTotal !== null && input.expectedTotal !== undefined && roundMoney(num(input.expectedTotal), currency) !== totals.total) {
+    throw new CommerceError('total_changed', 'The total changed meanwhile, check it before creating the order', 409, { total: totals.total, currency })
+  }
+  // Only the account's own number may be linked to the order.
+  let instanceId = input.instanceId || null
+  if (instanceId) {
+    const { data } = await db.from('whatsapp_instances').select('id').eq('id', instanceId).eq('user_id', input.userId).maybeSingle()
+    if (!data) instanceId = null
+  }
   const lang: CommerceLang = normLang(input.language || s.default_language)
 
-  const base = {
-    user_id: input.userId, contact_id: input.contactId || null, instance_id: input.instanceId || null,
+  const row: Record<string, unknown> = {
+    user_id: input.userId, contact_id: contactId, instance_id: instanceId,
     customer_name: input.customerName ? String(input.customerName).slice(0, 200) : null, customer_phone: phone, language: lang,
-    status: input.status || 'new', payment_status: 'unpaid', payment_method: input.paymentMethod || null,
+    status: input.status || 'new', payment_status: 'unpaid', payment_method: input.paymentMethod || null, amount_paid: 0,
     currency, base_currency: s.base_currency, exchange_rate: rate || 0,
     subtotal: totals.subtotal, discount_pct: discountPct, discount_total: totals.discountTotal, vat_rate: s.vat_rate,
-    prices_include_vat: s.prices_include_vat, vat_total: totals.vatTotal, delivery_fee: totals.deliveryFee, total: totals.total,
-    address, delivery_zone_id: zoneId, awaiting: !address && input.awaitAddress ? 'address' : null,
+    prices_include_vat: pricesIncludeVat, vat_total: totals.vatTotal, delivery_fee: totals.deliveryFee, total: totals.total,
+    address, delivery_zone_id: zone?.id || input.deliveryZoneId || null, awaiting: !address && input.awaitAddress ? 'address' : null,
     notes: input.notes ? String(input.notes).slice(0, 2000) : null, source: input.source,
     external_source: input.externalSource || null, external_id: input.externalId || null,
-    price_list_id: pl?.list?.id || null, subscription_id: input.subscriptionId || null,
+    price_list_id: priceListId, subscription_id: input.subscriptionId || null,
     approval_status: approvalNeeded ? 'pending' : 'not_required', created_by: input.actorId || null,
+    ...(input.quiet ? { quiet: true } : {}),
   }
 
   let order: OrderRow | null = null
   for (let attempt = 0; attempt < 6 && !order; attempt++) {
     const number = await nextNumber(db, input.userId) + attempt
-    const { data, error } = await db.from('commerce_orders').insert({ ...base, number, payment_reference: makePaymentReference(number) }).select('*').maybeSingle()
+    const { data, error } = await db.from('commerce_orders').insert({ ...row, number, payment_reference: makePaymentReference(number) }).select('*').maybeSingle()
     if (!error && data) { order = data as OrderRow; break }
+    if (row.quiet && isMissingDbObjectNamed(error, 'quiet')) { delete row.quiet; continue }
     if (error && error.code !== '23505') throw error
+    // The same store order (or quote) arriving twice at once: one order.
+    const same = input.externalSource && input.externalId ? await findExternalOrder(input.userId, input.externalSource, input.externalId) : null
+    if (same) return { order: same, items: (await getOrder(db, input.userId, same.id))?.items || [], warnings: [], existing: true }
   }
   if (!order) throw new CommerceError('number_conflict', 'Could not number the order, please retry', 409)
 
@@ -255,6 +317,7 @@ export async function createOrder(orderInput: CreateOrderInput): Promise<{ order
       link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, customer: order.customer_name || phone, total: formatMoney(order.total, currency, 'en') },
     })
   }
+  await orderChanged(order, 'created')
   return { order, items: (itemRows || []) as OrderItemRow[], warnings }
 }
 
@@ -278,22 +341,85 @@ export async function getOrder(db: DB, userId: string, orderId: string): Promise
   return { order: order as OrderRow, items: (items || []) as OrderItemRow[] }
 }
 
-/** Recalculates totals after an address / fee / discount change. */
-async function recompute(db: DB, order: OrderRow, items: OrderItemRow[], patch: Partial<OrderRow>): Promise<OrderRow> {
+/** `patch` plus the totals and the payment status that follow from it. The discount amount stays unless the patch changes it. */
+function withTotals(order: OrderRow, items: OrderItemRow[], patch: Partial<OrderRow>): Partial<OrderRow> {
   const merged = { ...order, ...patch }
   const totals = computeTotals({
     lines: items.map(i => ({ unitPrice: num(i.unit_price), quantity: i.quantity, vatRate: i.vat_rate === null ? null : num(i.vat_rate) })),
-    currency: merged.currency, vatRate: num(merged.vat_rate), pricesIncludeVat: merged.prices_include_vat, discountPct: num(merged.discount_pct), deliveryFee: num(merged.delivery_fee),
+    currency: merged.currency, vatRate: num(merged.vat_rate), pricesIncludeVat: merged.prices_include_vat, discountTotal: num(merged.discount_total), deliveryFee: num(merged.delivery_fee),
   })
   const ps = paymentStatusFor(num(order.amount_paid), totals.total, order.currency)
-  const update = {
+  return {
     ...patch, subtotal: totals.subtotal, discount_total: totals.discountTotal, vat_total: totals.vatTotal, delivery_fee: totals.deliveryFee, total: totals.total,
     payment_status: order.payment_status === 'refunded' ? 'refunded' : ps === 'unpaid' && order.payment_status === 'pending' ? 'pending' : ps,
     updated_at: new Date().toISOString(),
   }
-  const { data, error } = await db.from('commerce_orders').update(update).eq('id', order.id).eq('user_id', order.user_id).select('*').maybeSingle()
+}
+
+const conflict = () => new CommerceError('conflict', 'The order changed meanwhile, reload it', 409)
+
+/**
+ * Updates an order from its current amounts. The update only lands while total
+ * and amount paid are the ones it was calculated from, so a payment recorded
+ * at the same moment is never overwritten. `make` returning null stops it.
+ */
+async function updateAmounts(db: DB, order: OrderRow, make: (current: OrderRow) => Partial<OrderRow> | null): Promise<{ before: OrderRow; order: OrderRow } | null> {
+  let before = order
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (attempt) {
+      const { data, error } = await db.from('commerce_orders').select('*').eq('id', order.id).eq('user_id', order.user_id).maybeSingle()
+      if (error) throw error
+      if (!data) break
+      before = data as OrderRow
+    }
+    const patch = make(before)
+    if (!patch) return null
+    const { data, error } = await db.from('commerce_orders').update(patch).eq('id', order.id).eq('user_id', order.user_id)
+      .eq('total', before.total).eq('amount_paid', before.amount_paid).eq('approval_status', before.approval_status).select('*').maybeSingle()
+    if (error) throw error
+    if (data) return { before, order: data as OrderRow }
+  }
+  throw conflict()
+}
+
+/**
+ * Keeps the installment plan in line with what the order still owes, after a
+ * payment, a new total or a new status: nothing stays due on an order that is
+ * paid, closed or refunded, and money from outside the plan covers its earliest
+ * installments. `paid` = the installment this payment was made for. Returns
+ * what each installment that is still due asks for.
+ */
+export async function settleInstallments(db: DB, order: OrderRow, paid?: { id: string; paymentId: string | null; amount: number; leftBefore: number }): Promise<Map<string, number>> {
+  const { data, error } = await db.from('commerce_installments').select('id, amount').eq('order_id', order.id).eq('user_id', order.user_id).eq('status', 'due').order('seq')
   if (error) throw error
-  return data as OrderRow
+  let due = (data || []).map(i => ({ id: String(i.id), amount: num(i.amount) }))
+  if (!due.length) return new Map()
+  const now = new Date().toISOString()
+  const close = async (ids: string[], patch: Record<string, unknown>) => {
+    const { error: e } = await db.from('commerce_installments').update({ ...patch, updated_at: now }).in('id', ids).eq('status', 'due')
+    if (e) throw e
+  }
+  if (RESTOCK_STATUSES.includes(order.status) || order.payment_status === 'refunded') {
+    await close(due.map(i => i.id), { status: 'cancelled' })
+    return new Map()
+  }
+  if (paid) {
+    const asked = openInstallments(due.map(i => i.amount), paid.leftBefore, order.currency)[due.findIndex(i => i.id === paid.id)]
+    if (asked !== undefined && paid.amount >= asked) {
+      await close([paid.id], { status: 'paid', paid_at: now, payment_id: paid.paymentId })
+      due = due.filter(i => i.id !== paid.id)
+    }
+  }
+  const open = openInstallments(due.map(i => i.amount), num(order.total) - num(order.amount_paid), order.currency)
+  const covered = due.filter((_, i) => open[i] <= 0).map(i => i.id)
+  if (covered.length) await close(covered, { status: 'paid', paid_at: now })
+  return new Map(due.map((i, n) => [i.id, open[n]] as const).filter(([, asks]) => asks > 0))
+}
+
+/** After the order itself is saved: its installments and the modules that follow it. A failure here must not undo or repeat the change. */
+async function afterChange(db: DB, order: OrderRow, reason: OrderChange, paid?: Parameters<typeof settleInstallments>[2]) {
+  try { await settleInstallments(db, order, paid) } catch (e) { console.error('[commerce] installments:', (e as Error)?.message) }
+  await orderChanged(order, reason)
 }
 
 /** Sets the delivery address (dashboard, or a location shared in the chat) and the zone's fee. */
@@ -304,16 +430,20 @@ export async function setOrderAddress(userId: string, orderId: string, address: 
   const s = await getCommerceSettings(userId, db)
   const clean = cleanAddress(address)
   if (!clean) throw new CommerceError('invalid_address', 'Enter an address or a location')
+  // Fees are typed the way the store counts VAT; an order that counts it the other way (an accepted quote) must cost the customer the same.
+  const vat = 1 + num(found.order.vat_rate) / 100
+  const asOrder = (fee: number) => found.order.prices_include_vat === s.prices_include_vat ? fee : s.prices_include_vat ? fee / vat : fee * vat
   let zoneId: string | null = null
   let fee = num(found.order.delivery_fee)
   let outside = false
-  if (opts.manualFee !== null && opts.manualFee !== undefined) fee = Math.max(0, num(opts.manualFee))
+  if (opts.manualFee !== null && opts.manualFee !== undefined) fee = asOrder(Math.max(0, num(opts.manualFee)))
   else {
     const q = await quoteDelivery(db, userId, clean, num(found.order.subtotal) - num(found.order.discount_total), found.order.currency, s)
-    if (q.zone) { zoneId = q.zone.id; fee = q.fee } else if (q.hasZones) outside = true
+    if (q.zone) { zoneId = q.zone.id; fee = asOrder(q.fee) } else if (q.hasZones) outside = true
   }
-  const order = await recompute(db, found.order, found.items, { address: clean, delivery_zone_id: zoneId, delivery_fee: fee, awaiting: null })
-  await logEvent(db, order, 'address', { actorId: opts.actorId, details: { address: clean, zone_id: zoneId, fee, outside } })
+  const { order } = (await updateAmounts(db, found.order, cur => withTotals(cur, found.items, { address: clean, delivery_zone_id: zoneId, delivery_fee: fee, awaiting: null })))!
+  await logEvent(db, order, 'address', { actorId: opts.actorId, details: { address: clean, zone_id: zoneId, fee: num(order.delivery_fee), outside } })
+  await afterChange(db, order, 'address')
   return { order, items: found.items, zoneId, outside, zoneName: zoneId ? await zoneName(db, zoneId) : null }
 }
 
@@ -343,12 +473,30 @@ export async function sendOrderSummary(userId: string, orderId: string, actorId?
   const found = await getOrder(db, userId, orderId)
   if (!found) throw new CommerceError('not_found', 'Order not found', 404)
   const { order, items } = found
+  assertNotOnHold(order)
   const r = await sendText({ userId, phone: String(order.customer_phone || ''), text: orderSummaryText(order, items), instanceId: order.instance_id, contactId: order.contact_id, sentBy: actorId || undefined })
   await logEvent(db, order, 'notification', { to: 'summary', actorId, details: { ok: r.ok, error: r.error || null } })
   return r
 }
 
-export interface StatusChange { to: OrderStatus; actorId?: string | null; notify?: boolean; tracking?: string | null; note?: string | null; force?: boolean }
+/** Nothing goes to the customer and nothing is paid while a large discount is undecided (see approvalHold). */
+export function assertNotOnHold(order: Pick<OrderRow, 'status' | 'approval_status'>) {
+  const hold = approvalHold(order)
+  if (hold === 'approval_pending') throw new CommerceError(hold, 'This order’s discount is waiting for a manager’s approval', 409)
+  if (hold) throw new CommerceError(hold, 'This order’s discount was rejected. Continue at the full price or cancel the order', 409)
+}
+
+export interface StatusChange {
+  to: OrderStatus
+  actorId?: string | null
+  /** false = the change sends the customer nothing. */
+  notify?: boolean
+  tracking?: string | null
+  note?: string | null
+  /** Skips the usual order of the steps (a store decides about its own orders); the steps jumped over are dated too. */
+  force?: boolean
+  followUps?: FollowUps
+}
 
 /** Moves an order to a new status: timestamps, stock, timeline, and the customer's WhatsApp message. */
 export async function updateOrderStatus(userId: string, orderId: string, change: StatusChange) {
@@ -359,28 +507,44 @@ export async function updateOrderStatus(userId: string, orderId: string, change:
   if (!change.force && !canTransition(order.status, change.to)) {
     throw new CommerceError('invalid_transition', `An order that is ${order.status} cannot become ${change.to}`, 409, { from: order.status, to: change.to })
   }
-  if (order.approval_status === 'pending' && ['confirmed', 'paid', 'shipped', 'delivered'].includes(change.to)) {
-    throw new CommerceError('approval_pending', 'This order’s discount is waiting for a manager’s approval', 409)
-  }
+  if (!RESTOCK_STATUSES.includes(change.to)) assertNotOnHold(order)
   const now = new Date().toISOString()
   const patch: Record<string, unknown> = { status: change.to, updated_at: now }
   const tsCol = STATUS_TIMESTAMP[change.to]
-  if (tsCol) patch[tsCol] = now
+  if (tsCol && !(change.to === 'paid' && order.paid_at)) patch[tsCol] = now
+  if (change.force && (change.to === 'shipped' || change.to === 'delivered')) {
+    if (!order.confirmed_at) patch.confirmed_at = now
+    if (!order.shipped_at) patch.shipped_at = now
+  }
   if (change.to === 'paid' && order.payment_status !== 'paid') { patch.payment_status = 'paid'; patch.amount_paid = order.total }
   if (change.to === 'returned' && order.payment_status === 'paid') patch.payment_status = 'refunded'
+  if (RESTOCK_STATUSES.includes(change.to) && order.approval_status === 'pending') patch.approval_status = 'not_required' // nothing left to decide
   // Compare-and-set on the status: two clicks / a webhook race change it once.
   const { data: updated, error } = await db.from('commerce_orders').update(patch).eq('id', order.id).eq('user_id', userId).eq('status', order.status).select('*').maybeSingle()
   if (error) throw error
-  if (!updated) throw new CommerceError('conflict', 'The order changed meanwhile, reload it', 409)
+  if (!updated) throw conflict()
+  const saved = updated as OrderRow
 
   if (RESTOCK_STATUSES.includes(change.to) && order.source !== 'external' && !order.external_source) {
     await adjustStock(db, userId, items.filter(i => i.product_id).map(i => ({ productId: i.product_id!, delta: i.quantity })))
   }
-  await logEvent(db, updated as OrderRow, 'status', { from: order.status, to: change.to, actorId: change.actorId, details: change.note ? { note: String(change.note).slice(0, 500) } : {} })
-  if (change.to !== 'new' && change.notify !== false) await notifyStatus(updated as OrderRow, change.tracking, change.actorId)
-  // CRM growth: points, coupons, referrals, review request, cart recovery (lib/growth/purchase.ts).
-  if (change.to === 'paid') try { const u = updated as OrderRow; await (await import('@/lib/growth/purchase')).recordPurchase({ userId, phone: u.customer_phone || '', name: u.customer_name, amount: num(u.total), currency: u.currency, orderRef: u.external_source && u.external_id ? `${u.external_source}:${u.external_id}` : `commerce:${u.id}`, source: 'commerce' }) } catch (e) { console.error('[commerce] growth purchase hook:', (e as Error)?.message) }
-  return updated as OrderRow
+  await logEvent(db, saved, 'status', { from: order.status, to: change.to, actorId: change.actorId, details: change.note ? { note: String(change.note).slice(0, 500) } : {} })
+  await afterChange(db, saved, 'status')
+  // An order closed while its discount was undecided was never announced to the customer.
+  if (change.to !== 'new' && change.notify !== false && !approvalHold(order)) await notifyStatus(saved, change.tracking, change.actorId)
+  if (change.to === 'paid') await purchaseFollowUps(saved, change)
+  return saved
+}
+
+/** CRM growth once an order is paid in full: points, coupons, referrals, review request, cart recovery (lib/growth/purchase.ts). Once per order. */
+async function purchaseFollowUps(order: OrderRow, opts: { notify?: boolean; followUps?: FollowUps }) {
+  try {
+    await (await import('@/lib/growth/purchase')).recordPurchase({
+      userId: order.user_id, phone: order.customer_phone || '', name: order.customer_name, amount: num(order.total), currency: order.currency,
+      orderRef: order.external_source && order.external_id ? `${order.external_source}:${order.external_id}` : `commerce:${order.id}`, source: 'commerce',
+      followUps: opts.followUps || (opts.notify === false ? 'count' : 'all'),
+    })
+  } catch (e) { console.error('[commerce] growth purchase hook:', (e as Error)?.message) }
 }
 
 /** The customer's WhatsApp message for the order's current status (if that message is on). */
@@ -412,12 +576,16 @@ export interface PaymentRecord {
   installmentId?: string | null
   actorId?: string | null
   raw?: Record<string, unknown>
+  /** false = the customer gets no message about it. */
+  notify?: boolean
+  followUps?: FollowUps
 }
 
 /**
  * Records money received for an order (webhook, manual entry, matched receipt).
  * Idempotent per payment row: a payment already marked paid is not counted
- * twice. A fully paid order in new / confirmed moves to `paid` (customer notified).
+ * twice. A fully paid order in new / confirmed moves to `paid` (customer
+ * notified); an order paid later, e.g. in cash on delivery, keeps its status.
  */
 export async function recordPayment(userId: string, p: PaymentRecord): Promise<{ order: OrderRow; counted: boolean }> {
   const db = supabaseAdmin()
@@ -429,8 +597,9 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
 
   let paymentId = p.paymentId || null
   if (paymentId) {
-    const { data: flipped } = await db.from('commerce_payments').update({ status: 'paid', paid_at: now, updated_at: now, ...(p.raw ? { raw: p.raw } : {}) })
+    const { data: flipped, error } = await db.from('commerce_payments').update({ status: 'paid', paid_at: now, updated_at: now, ...(p.raw ? { raw: p.raw } : {}) })
       .eq('id', paymentId).eq('user_id', userId).neq('status', 'paid').select('id').maybeSingle()
+    if (error) throw error
     if (!flipped) return { order: found.order, counted: false }
   } else {
     const { data: inserted, error } = await db.from('commerce_payments').insert({
@@ -445,44 +614,69 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
     paymentId = (inserted?.id as string) || null
   }
 
-  if (p.installmentId) {
-    await db.from('commerce_installments').update({ status: 'paid', paid_at: now, payment_id: paymentId, updated_at: now }).eq('id', p.installmentId).eq('user_id', userId)
+  let change: { before: OrderRow; order: OrderRow }
+  try {
+    change = (await updateAmounts(db, found.order, cur => {
+      const paid = roundMoney(num(cur.amount_paid) + amount, cur.currency)
+      const status = paymentStatusFor(paid, num(cur.total), cur.currency)
+      return { amount_paid: paid, payment_status: status, payment_method: p.method || cur.payment_method, updated_at: now, ...(status === 'paid' && !cur.paid_at && !RESTOCK_STATUSES.includes(cur.status) ? { paid_at: now } : {}) }
+    }))!
+  } catch (e) {
+    // Not counted on the order: take the payment back, so that a retry counts it.
+    if (p.paymentId) await db.from('commerce_payments').update({ status: 'pending', paid_at: null, updated_at: now }).eq('id', p.paymentId).eq('user_id', userId)
+    else if (paymentId) await db.from('commerce_payments').delete().eq('id', paymentId).eq('user_id', userId)
+    throw e
   }
+  const { before } = change
+  let { order } = change
+  await logEvent(db, order, 'payment', { to: order.payment_status, actorId: p.actorId, details: { amount, provider: p.provider, method: p.method || null, payment_id: paymentId } })
+  await afterChange(db, order, 'payment', p.installmentId ? { id: p.installmentId, paymentId, amount, leftBefore: num(before.total) - num(before.amount_paid) } : undefined)
 
-  // Re-read before adding: concurrent payments each add their own amount.
-  const { data: fresh } = await db.from('commerce_orders').select('*').eq('id', p.orderId).maybeSingle()
-  const cur = (fresh || found.order) as OrderRow
-  const paid = roundMoney(num(cur.amount_paid) + amount, cur.currency)
-  const ps = paymentStatusFor(paid, num(cur.total), cur.currency)
-  const patch: Record<string, unknown> = { amount_paid: paid, payment_status: ps, payment_method: p.method || cur.payment_method, updated_at: now }
-  const { data: updated } = await db.from('commerce_orders').update(patch).eq('id', cur.id).select('*').maybeSingle()
-  let order = (updated || cur) as OrderRow
-  await logEvent(db, order, 'payment', { to: ps, actorId: p.actorId, details: { amount, provider: p.provider, method: p.method || null, payment_id: paymentId } })
-
-  if (ps === 'paid') {
+  if (order.payment_status === 'paid') {
+    const paid = formatMoney(num(order.amount_paid), order.currency, 'en')
     await notifyAccount(userId, {
-      code: 'commerce_order_paid', type: 'success', title: `Order #${order.number} paid`, body: formatMoney(paid, order.currency, 'en'),
-      link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: formatMoney(paid, order.currency, 'en'), method: p.method || p.provider },
+      code: 'commerce_order_paid', type: 'success', title: `Order #${order.number} paid`, body: paid,
+      link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: paid, method: p.method || p.provider },
     })
     if (order.status === 'new' || order.status === 'confirmed') {
-      try { order = await updateOrderStatus(userId, order.id, { to: 'paid', actorId: p.actorId }) } catch { /* e.g. approval pending: the payment is recorded, the status stays */ }
-    }
+      try { order = await updateOrderStatus(userId, order.id, { to: 'paid', actorId: p.actorId, notify: p.notify, followUps: p.followUps }) } catch { /* e.g. approval pending: the payment is recorded, the status stays */ }
+    } else if (before.payment_status !== 'paid' && !RESTOCK_STATUSES.includes(order.status)) await purchaseFollowUps(order, p)
     await import('@/lib/automation-hooks/emit').then(m => m.emitOrderPaid(userId, order)).catch(() => {}) // Zapier / Make: order.paid
   }
   return { order, counted: true }
 }
 
-/** Approve / reject a pending large discount (owner or team admin). */
+/**
+ * Approves or rejects a pending large discount (owner or team admin). Rejecting
+ * takes the discount off and leaves the order on hold until somebody continues
+ * at the full price (continueAtFullPrice) or cancels it.
+ */
 export async function decideApproval(userId: string, orderId: string, approve: boolean, actorId: string) {
   const db = supabaseAdmin()
+  const found = await getOrder(db, userId, orderId)
+  if (!found) throw new CommerceError('not_found', 'Order not found', 404)
   const now = new Date().toISOString()
-  const { data, error } = await db.from('commerce_orders')
-    .update({ approval_status: approve ? 'approved' : 'rejected', approved_by: actorId, approved_at: now, updated_at: now })
-    .eq('id', orderId).eq('user_id', userId).eq('approval_status', 'pending').select('*').maybeSingle()
-  if (error) throw error
-  if (!data) throw new CommerceError('not_pending', 'This order is not waiting for approval', 409)
-  await logEvent(db, data as OrderRow, 'approval', { to: approve ? 'approved' : 'rejected', actorId })
-  return data as OrderRow
+  const decision = { approved_by: actorId, approved_at: now, updated_at: now }
+  const change = await updateAmounts(db, found.order, cur => cur.approval_status !== 'pending' ? null
+    : approve ? { ...decision, approval_status: 'approved' } : withTotals(cur, found.items, { ...decision, approval_status: 'rejected', discount_pct: 0, discount_total: 0 }))
+  if (!change) throw new CommerceError('not_pending', 'This order is not waiting for approval', 409)
+  const { before, order } = change
+  await logEvent(db, order, 'approval', { to: order.approval_status, actorId, details: approve ? {} : { discount_pct: num(before.discount_pct), from_total: num(before.total), total: num(order.total) } })
+  if (!approve) await afterChange(db, order, 'total')
+  return order
+}
+
+/** Goes on with an order whose discount was rejected, without that discount. */
+export async function continueAtFullPrice(userId: string, orderId: string, actorId: string) {
+  const db = supabaseAdmin()
+  const found = await getOrder(db, userId, orderId)
+  if (!found) throw new CommerceError('not_found', 'Order not found', 404)
+  const change = await updateAmounts(db, found.order, cur => approvalHold(cur) !== 'approval_rejected' ? null
+    : withTotals(cur, found.items, { approval_status: 'not_required', discount_pct: 0, discount_total: 0 }))
+  if (!change) throw new CommerceError('not_rejected', 'This order’s discount was not rejected', 409)
+  await logEvent(db, change.order, 'full_price', { actorId, details: { total: num(change.order.total) } })
+  await afterChange(db, change.order, 'total')
+  return change.order
 }
 
 // ── For other modules ────────────────────────────────────────────────────────
@@ -509,54 +703,95 @@ export interface ExternalOrderInput {
   customer_phone: string
   customer_name?: string | null
   currency?: string
-  status?: OrderStatus
-  payment_status?: 'unpaid' | 'paid' | 'refunded'
+  status?: string
+  payment_status?: string
   items: { external_product_id?: string; name: string; sku?: string | null; unit_price: number; quantity: number }[]
   delivery_fee?: number
   discount_total?: number
   address?: Address | null
   notes?: string | null
-  created_at?: string
+}
+
+/** The order made from a store's own order (or an accepted quote), if there is one. */
+export async function findExternalOrder(userId: string, source: string, externalId: string): Promise<OrderRow | null> {
+  const { data, error } = await supabaseAdmin().from('commerce_orders').select('*').eq('user_id', userId).eq('external_source', source).eq('external_id', externalId).maybeSingle()
+  if (error) throw error
+  return data as OrderRow | null
 }
 
 /**
  * Store connectors: creates the order once (keyed on source + external_id),
  * later calls only move its status / payment. No stock is reserved (the store
- * owns the stock) and no WhatsApp message is sent on creation; status changes
- * after that notify the customer like any order.
+ * owns the stock). The customer gets no message about it, now or later, unless
+ * the call says `notify`: a store that copies its old orders must not write to
+ * everybody who ever bought. An order that was already paid when it was copied
+ * earns no points either.
  */
-export async function upsertExternalOrder(userId: string, source: string, o: ExternalOrderInput): Promise<{ order: OrderRow; created: boolean }> {
+export async function upsertExternalOrder(userId: string, source: string, o: ExternalOrderInput, opts: { notify?: boolean } = {}): Promise<{ order: OrderRow; created: boolean; warnings: string[] }> {
   const db = supabaseAdmin()
   const extId = String(o.external_id || '').slice(0, 200)
   if (!extId) throw new CommerceError('external_id_required', 'external_id required')
-  const { data: existing } = await db.from('commerce_orders').select('*').eq('user_id', userId).eq('external_source', source).eq('external_id', extId).maybeSingle()
-  if (existing) {
-    let order = existing as OrderRow
-    if (o.status && o.status !== order.status && canTransition(order.status, o.status)) {
-      order = await updateOrderStatus(userId, order.id, { to: o.status })
+  const notify = opts.notify === true
+  const warnings: string[] = []
+  let order = await findExternalOrder(userId, source, extId)
+  let created = false
+  if (!order) {
+    // Map external product ids to catalog rows of the same source (for reports / stock alerts).
+    const extProductIds = o.items.map(i => i.external_product_id).filter((x): x is string => !!x)
+    const map = new Map<string, string>()
+    if (extProductIds.length) {
+      const { data } = await db.from('commerce_products').select('id, external_id').eq('user_id', userId).eq('external_source', source).in('external_id', extProductIds)
+      for (const r of data || []) map.set(String(r.external_id), String(r.id))
     }
-    if (o.payment_status === 'paid' && order.payment_status !== 'paid') {
-      order = (await recordPayment(userId, { orderId: order.id, amount: num(order.total) - num(order.amount_paid), provider: source, providerRef: `${source}:${extId}` })).order
-    }
-    return { order, created: false }
+    const r = await createOrder({
+      userId, customerPhone: o.customer_phone, customerName: o.customer_name, currency: o.currency, source: 'external',
+      externalSource: source, externalId: extId, address: o.address || null, deliveryFee: o.delivery_fee ?? 0, discountTotal: num(o.discount_total),
+      notes: o.notes, reserveStock: false, quiet: !notify,
+      items: o.items.map(i => ({ product_id: i.external_product_id && map.get(i.external_product_id) ? map.get(i.external_product_id)! : null, name: i.name, sku: i.sku, unit_price: i.unit_price, quantity: i.quantity })),
+    })
+    order = r.order
+    created = !r.existing
+    warnings.push(...r.warnings)
+  } else if (notify && order.quiet) {
+    const { data } = await db.from('commerce_orders').update({ quiet: false }).eq('id', order.id).eq('user_id', userId).select('*').maybeSingle()
+    if (data) order = data as OrderRow
   }
-  // Map external product ids to catalog rows of the same source (for reports / stock alerts).
-  const extProductIds = o.items.map(i => i.external_product_id).filter((x): x is string => !!x)
-  const map = new Map<string, string>()
-  if (extProductIds.length) {
-    const { data } = await db.from('commerce_products').select('id, external_id').eq('user_id', userId).eq('external_source', source).in('external_id', extProductIds)
-    for (const r of data || []) map.set(String(r.external_id), String(r.id))
+
+  const to = (ORDER_STATUSES as readonly string[]).includes(String(o.status)) ? o.status as OrderStatus : null
+  if (o.status && !to) warnings.push('unknown_status')
+  const payment = o.payment_status && ['unpaid', 'paid', 'refunded'].includes(o.payment_status) ? o.payment_status : null
+  if (o.payment_status && !payment) warnings.push('unknown_payment_status')
+  const followUps: FollowUps = notify ? 'all' : created ? 'carts' : 'count'
+  const step = to && to !== 'new' && to !== 'paid' ? to : null
+
+  // The payment first: an order the store calls both paid and shipped must not stop at "paid".
+  if ((payment === 'paid' || to === 'paid') && !['paid', 'refunded'].includes(order.payment_status)) {
+    const left = num(order.total) - num(order.amount_paid)
+    const next = ['new', 'confirmed'].includes(order.status) ? 'paid' : order.status
+    if (left > 0) {
+      order = (await recordPayment(userId, {
+        orderId: order.id, amount: left, provider: source, providerRef: `${source}:${extId}${num(order.amount_paid) > 0 ? `:${order.amount_paid}` : ''}`,
+        notify: notify && !(step && canStoreMove(next, step)), followUps,
+      })).order
+    } else if (canStoreMove(order.status, 'paid')) order = await updateOrderStatus(userId, order.id, { to: 'paid', notify, followUps })
   }
-  const sub = o.items.reduce((s, i) => s + num(i.unit_price) * Math.max(1, Math.floor(num(i.quantity))), 0)
-  const discountPct = sub > 0 && o.discount_total ? Math.min(100, (num(o.discount_total) / sub) * 100) : 0
-  const { order } = await createOrder({
-    userId, customerPhone: o.customer_phone, customerName: o.customer_name, currency: o.currency, source: 'external',
-    externalSource: source, externalId: extId, address: o.address || null, deliveryFee: o.delivery_fee ?? 0, discountPct,
-    notes: o.notes, reserveStock: false,
-    items: o.items.map(i => ({ product_id: i.external_product_id && map.get(i.external_product_id) ? map.get(i.external_product_id)! : null, name: i.name, sku: i.sku, unit_price: i.unit_price, quantity: i.quantity })),
-  })
-  let out = order
-  if (o.payment_status === 'paid') out = (await recordPayment(userId, { orderId: order.id, amount: num(order.total), provider: source, providerRef: `${source}:${extId}` })).order
-  if (o.status && o.status !== 'new' && o.status !== out.status && canTransition(out.status, o.status)) out = await updateOrderStatus(userId, out.id, { to: o.status, notify: false })
-  return { order: out, created: true }
+  if (payment === 'refunded' && order.payment_status !== 'refunded') order = await markRefunded(db, order, source)
+  if (step && canStoreMove(order.status, step)) order = await updateOrderStatus(userId, order.id, { to: step, force: true, notify, followUps })
+
+  // "Paid" already includes new and confirmed; anything else the store asked for and did not get is said.
+  if (to && order.status !== to && !(order.status === 'paid' && (to === 'new' || to === 'confirmed'))) warnings.push('status_not_moved')
+  return { order, created, warnings }
+}
+
+/** The store gave the money back: the order and the payments that came from this store say so, and nothing more is asked for. */
+async function markRefunded(db: DB, order: OrderRow, source: string): Promise<OrderRow> {
+  const now = new Date().toISOString()
+  const { data, error } = await db.from('commerce_orders').update({ payment_status: 'refunded', updated_at: now }).eq('id', order.id).eq('user_id', order.user_id).select('*').maybeSingle()
+  if (error) throw error
+  if (!data) throw conflict()
+  const { error: payError } = await db.from('commerce_payments').update({ status: 'refunded', updated_at: now }).eq('order_id', order.id).eq('user_id', order.user_id).eq('provider', source).eq('status', 'paid')
+  if (payError) throw payError
+  await logEvent(db, data as OrderRow, 'payment', { to: 'refunded', details: { provider: source } })
+  await afterChange(db, data as OrderRow, 'payment')
+  return data as OrderRow
 }

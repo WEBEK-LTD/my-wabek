@@ -15,6 +15,24 @@ export const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 
 export const canTransition = (from: OrderStatus, to: OrderStatus): boolean => from !== to && (TRANSITIONS[from] || []).includes(to)
 
+const STEPS: OrderStatus[] = ['new', 'confirmed', 'paid', 'shipped', 'delivered']
+
+/** Moves a store may make on its own orders: any later step (cash on delivery goes straight to shipped), or closing them. */
+export const canStoreMove = (from: OrderStatus, to: OrderStatus): boolean =>
+  !RESTOCK_STATUSES.includes(from) && (RESTOCK_STATUSES.includes(to) || STEPS.indexOf(to) > STEPS.indexOf(from))
+
+/**
+ * An order whose discount waits for a manager, or was refused and nobody went
+ * on with it yet: nothing is sent to the customer, it cannot be confirmed and
+ * nothing can be paid. null = no such hold.
+ */
+export const approvalHold = (o: { status: string; approval_status?: string | null }): 'approval_pending' | 'approval_rejected' | null =>
+  o.approval_status === 'pending' ? 'approval_pending' : o.approval_status === 'rejected' && o.status === 'new' ? 'approval_rejected' : null
+
+/** Moves offered for an order; on hold it can only be closed. */
+export const nextStatuses = (o: { status: OrderStatus; approval_status?: string | null }): OrderStatus[] =>
+  (TRANSITIONS[o.status] || []).filter(to => !approvalHold(o) || RESTOCK_STATUSES.includes(to))
+
 /** Timestamp column stamped when an order enters a status. */
 export const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
   confirmed: 'confirmed_at', paid: 'paid_at', shipped: 'shipped_at', delivered: 'delivered_at',

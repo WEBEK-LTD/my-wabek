@@ -12,7 +12,7 @@ import { appBaseUrl } from '@/lib/email'
 import { PROVIDERS, isPaymentProvider, MANUAL_METHODS, type PaymentMethod, type PaymentProvider, type ManualMethod } from '../constants'
 import { formatMoney, roundMoney, toNumber } from '../money'
 import { messageText, renderText, normLang } from '../status'
-import { getOrder, recordPayment, logEvent, CommerceError, type OrderRow } from '../orders'
+import { assertNotOnHold, getOrder, recordPayment, logEvent, settleInstallments, CommerceError, type OrderRow } from '../orders'
 import { getCommerceSettings, type DB } from '../settings'
 import { sendText } from '../messaging'
 import type { ProviderAccount, ProviderAdapter, WebhookInput, PaymentEvent } from './types'
@@ -90,6 +90,27 @@ export async function availableMethods(db: DB, userId: string) {
   return { providers: providers.map(p => ({ provider: p, methods: PROVIDERS[p].methods, currencies: PROVIDERS[p].currencies, verified: PROVIDERS[p].verified })), manual }
 }
 
+/** What a payment of this order (or of one installment) asks for. Refuses when nothing is left to pay, whatever the installments say. */
+async function amountToPay(db: DB, order: OrderRow, p: { amount?: number | null; installmentId?: string | null }): Promise<{ amount: number; installmentSeq: number | null }> {
+  if (['cancelled', 'returned'].includes(order.status)) throw new CommerceError('order_closed', 'This order is closed')
+  assertNotOnHold(order)
+  const left = roundMoney(toNumber(order.total) - toNumber(order.amount_paid), order.currency)
+  if (!(left > 0) || order.payment_status === 'refunded') throw new CommerceError('nothing_due', 'Nothing left to pay on this order')
+  let amount = left
+  let installmentSeq: number | null = null
+  if (p.installmentId) {
+    const { data: inst } = await db.from('commerce_installments').select('id, seq').eq('id', p.installmentId).eq('order_id', order.id).eq('user_id', order.user_id).maybeSingle()
+    if (!inst) throw new CommerceError('installment_not_found', 'Installment not found', 404)
+    const asked = (await settleInstallments(db, order)).get(inst.id)
+    if (!asked) throw new CommerceError('installment_paid', 'This installment is already paid')
+    amount = asked
+    installmentSeq = inst.seq
+  }
+  if (p.amount !== null && p.amount !== undefined) amount = roundMoney(toNumber(p.amount), order.currency)
+  if (!(amount > 0)) throw new CommerceError('nothing_due', 'Nothing left to pay on this order')
+  return { amount, installmentSeq }
+}
+
 export interface CreatePaymentInput {
   userId: string
   orderId: string
@@ -114,21 +135,7 @@ export async function createPayment(input: CreatePaymentInput) {
   const found = await getOrder(db, input.userId, input.orderId)
   if (!found) throw new CommerceError('not_found', 'Order not found', 404)
   const { order, items } = found
-  if (['cancelled', 'returned'].includes(order.status)) throw new CommerceError('order_closed', 'This order is closed')
-  if (order.approval_status === 'pending') throw new CommerceError('approval_pending', 'This order’s discount is waiting for a manager’s approval', 409)
-
-  let amount = toNumber(order.total) - toNumber(order.amount_paid)
-  let installmentSeq: number | null = null
-  if (input.installmentId) {
-    const { data: inst } = await db.from('commerce_installments').select('*').eq('id', input.installmentId).eq('order_id', order.id).eq('user_id', input.userId).maybeSingle()
-    if (!inst) throw new CommerceError('installment_not_found', 'Installment not found', 404)
-    if (inst.status !== 'due') throw new CommerceError('installment_paid', 'This installment is already paid')
-    amount = toNumber(inst.amount)
-    installmentSeq = inst.seq
-  }
-  if (input.amount !== null && input.amount !== undefined) amount = toNumber(input.amount)
-  amount = roundMoney(amount, order.currency)
-  if (!(amount > 0)) throw new CommerceError('nothing_due', 'Nothing left to pay on this order')
+  const { amount, installmentSeq } = await amountToPay(db, order, input)
 
   const lang = normLang(order.language)
   const s = await getCommerceSettings(input.userId, db)
@@ -258,6 +265,27 @@ async function applyEvent(db: DB, account: ProviderAccount, ev: PaymentEvent) {
     const { data: order } = await db.from('commerce_orders').select('id, user_id').eq('id', pay.order_id).maybeSingle()
     if (order) await logEvent(db, order as OrderRow, 'payment', { to: ev.status, details: { provider: account.provider, payment_id: pay.id } })
   }
+}
+
+/** Methods the team can record money by. Customers are only offered the ones switched on in Commerce settings. */
+export const RECEIVED_METHODS = ['cash', 'instapay', 'vodafone_cash', 'bank', 'cash_on_delivery'] as const
+
+/**
+ * Money the team already has (cash, a transfer that arrived): recorded at once.
+ * `key` comes from the form, so sending it twice records it once.
+ */
+export async function recordReceivedPayment(userId: string, p: { orderId: string; method: string; amount?: number | null; installmentId?: string | null; key?: string | null; actorId: string }) {
+  if (!(RECEIVED_METHODS as readonly string[]).includes(p.method)) throw new CommerceError('invalid_method', 'Choose a payment method')
+  const db = supabaseAdmin()
+  const found = await getOrder(db, userId, p.orderId)
+  if (!found) throw new CommerceError('not_found', 'Order not found', 404)
+  const providerRef = p.key ? `received:${p.key.slice(0, 80)}` : null
+  if (providerRef) {
+    const { data: done } = await db.from('commerce_payments').select('id').eq('user_id', userId).eq('provider', 'manual').eq('provider_ref', providerRef).maybeSingle()
+    if (done) return { order: found.order, counted: false }
+  }
+  const { amount } = await amountToPay(db, found.order, p)
+  return recordPayment(userId, { orderId: p.orderId, amount, provider: 'manual', method: p.method, installmentId: p.installmentId, actorId: p.actorId, providerRef })
 }
 
 /** Marks a manual payment (InstaPay receipt, cash …) as received. */

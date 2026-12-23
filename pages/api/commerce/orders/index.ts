@@ -61,6 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       deliveryFee: b.delivery_fee === '' || b.delivery_fee === undefined ? null : b.delivery_fee,
       source: b.source === 'chat' ? 'chat' : 'manual', priceListId: isUuid(b.price_list_id) ? b.price_list_id : null,
       priceListsAllowed: c.access.priceLists, canApprove: isManager(c.user), paymentMethod: null,
+      expectedTotal: b.expected_total === undefined || b.expected_total === '' ? null : b.expected_total,
     })
     return res.status(201).json(result)
   } catch (e) { return sendError(res, e, 'orders') }

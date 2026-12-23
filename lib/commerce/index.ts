@@ -2,7 +2,8 @@
 //
 // Store connectors (crm/integrations: Salla, Zid, Shopify, Trendyol, Ikas …):
 //   upsertProducts(ownerId, 'salla', products)         catalog rows keyed on (source, external_id)
-//   upsertExternalOrder(ownerId, 'salla', order)       orders keyed on (source, external_id)
+//   upsertExternalOrder(ownerId, 'salla', order, { notify })  orders keyed on (source, external_id);
+//                                                      the customer is only messaged with notify: true
 //   updateOrderStatus(ownerId, orderId, { to })        status + customer notification
 // Receipt reading (InstaPay / Vodafone Cash screenshots):
 //   findOrdersForPaymentMatch(ownerId, { amount, currency, reference, phone, text })

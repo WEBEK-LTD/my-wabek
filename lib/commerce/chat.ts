@@ -16,7 +16,7 @@ import { createOrder, setOrderAddress, sendOrderSummary, type OrderRow } from '.
 import { findProductByCode, inStock } from './catalog'
 import { sendText } from './messaging'
 import { parseChatCommand } from './reference'
-import { detectLang, messageText, normLang, renderText } from './status'
+import { approvalHold, detectLang, messageText, normLang, renderText } from './status'
 import { formatMoney, toNumber } from './money'
 import { getCommerceSettings } from './settings'
 
@@ -110,6 +110,7 @@ async function onLocation(m: InboundCommerceMessage): Promise<boolean> {
   const r = await setOrderAddress(m.userId, order.id, {
     lat: Number(loc.latitude), lng: Number(loc.longitude), text: [loc.name, loc.address].filter(Boolean).join(', ') || null,
   })
+  if (approvalHold(r.order)) return true // the total is not decided yet
   const text = r.outside
     ? messageText('address_out_of_zone', lang)
     : renderText(messageText('address_saved', lang), {

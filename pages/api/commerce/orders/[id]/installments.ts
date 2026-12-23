@@ -3,7 +3,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce } from '@/lib/commerce/access'
-import { getOrder, logEvent } from '@/lib/commerce/orders'
+import { assertNotOnHold, getOrder, logEvent } from '@/lib/commerce/orders'
 import { splitInstallments, toNumber } from '@/lib/commerce/money'
 import { installmentDueDates, parseDay } from '@/lib/commerce/schedule'
 import { INTERVAL_UNITS, type IntervalUnit } from '@/lib/commerce/constants'
@@ -33,10 +33,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const unit = (INTERVAL_UNITS as readonly string[]).includes(b.unit) ? b.unit as IntervalUnit : 'month'
     const every = Math.min(12, Math.max(1, Math.floor(Number(b.every) || 1)))
     if (['cancelled', 'returned'].includes(order.status)) return res.status(400).json({ error: 'This order is closed', code: 'order_closed' })
+    assertNotOnHold(order)
     const { count: existing } = await db.from('commerce_installments').select('id', { count: 'exact', head: true }).eq('order_id', id).eq('status', 'due')
     if (existing) return res.status(409).json({ error: 'This order already has an installment plan', code: 'plan_exists' })
     const due = toNumber(order.total) - toNumber(order.amount_paid)
-    if (!(due > 0)) return res.status(400).json({ error: 'Nothing left to pay on this order', code: 'nothing_due' })
+    if (!(due > 0) || order.payment_status === 'refunded') return res.status(400).json({ error: 'Nothing left to pay on this order', code: 'nothing_due' })
     const { data: paidRows } = await db.from('commerce_installments').select('seq').eq('order_id', id).order('seq', { ascending: false }).limit(1)
     const startSeq = (paidRows?.[0]?.seq || 0) + 1
     const amounts = splitInstallments(due, count, order.currency)

@@ -8,10 +8,10 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getCommerceAccess } from './access'
 import { getCommerceSettings, type CommerceSettings } from './settings'
 import { installmentReminder, subscriptionAction, nextCycle, isoDay } from './schedule'
-import { messageText, normLang, renderText } from './status'
-import { formatMoney, toNumber } from './money'
+import { approvalHold, messageText, normLang, renderText } from './status'
+import { formatMoney } from './money'
 import { sendText } from './messaging'
-import { createOrder, sendOrderSummary, logEvent, type OrderRow } from './orders'
+import { createOrder, sendOrderSummary, settleInstallments, logEvent, type OrderRow } from './orders'
 import { createPayment } from './payments'
 import type { IntervalUnit } from './constants'
 
@@ -41,14 +41,18 @@ export async function runCommerceCron(now = new Date()) {
       const s = await settings(inst.user_id)
       const kind = installmentReminder(inst, today, s.installment_reminder_days, s.overdue_reminder_every_days)
       if (!kind) continue
+      const { data: order } = await db.from('commerce_orders').select('*').eq('id', inst.order_id).maybeSingle()
+      if (!order || approvalHold(order)) continue
+      // An order paid in full or closed by any way owes nothing here, whatever the installment says.
+      const asked = (await settleInstallments(db, order as OrderRow)).get(inst.id)
+      if (!asked) continue
       // Claim: only the run that bumps the counter sends.
       const { data: claimed } = await db.from('commerce_installments')
         .update({ last_reminder_at: now.toISOString(), reminder_count: (inst.reminder_count || 0) + 1, updated_at: now.toISOString() })
-        .eq('id', inst.id).eq('reminder_count', inst.reminder_count || 0).select('id').maybeSingle()
+        .eq('id', inst.id).eq('status', 'due').eq('reminder_count', inst.reminder_count || 0).select('id').maybeSingle()
       if (!claimed) continue
-      const { data: order } = await db.from('commerce_orders').select('*').eq('id', inst.order_id).maybeSingle()
-      if (!order || ['cancelled', 'returned'].includes(order.status)) continue
       const lang = normLang(order.language)
+      const amount = formatMoney(asked, inst.currency, lang)
       // Overdue: attach a fresh payment link when the account has a card provider.
       let link = ''
       if (kind === 'overdue') {
@@ -59,12 +63,12 @@ export async function runCommerceCron(now = new Date()) {
         }
       }
       const text = renderText(messageText(kind === 'due' ? 'installment_due' : 'installment_overdue', lang), {
-        seq: inst.seq, number: order.number, amount: formatMoney(toNumber(inst.amount), inst.currency, lang), date: inst.due_date, link,
+        seq: inst.seq, number: order.number, amount, date: inst.due_date, link,
       })
       const tplCfg = s.status_notifications[kind === 'due' ? 'installment_due' : 'installment_overdue']
       const r = await sendText({
         userId: inst.user_id, phone: order.customer_phone, text, instanceId: order.instance_id, contactId: order.contact_id,
-        template: tplCfg?.meta_template ? { name: String(tplCfg.meta_template), language: lang, params: [order.customer_name || '-', String(order.number), formatMoney(toNumber(inst.amount), inst.currency, lang), inst.due_date] } : null,
+        template: tplCfg?.meta_template ? { name: String(tplCfg.meta_template), language: lang, params: [order.customer_name || '-', String(order.number), amount, inst.due_date] } : null,
       })
       await logEvent(db, order as OrderRow, 'notification', { to: `installment_${kind}`, details: { seq: inst.seq, ok: r.ok, error: r.error || null } })
       out.installments++

@@ -15,7 +15,7 @@ export type CommerceLang = (typeof LANGS)[number]
 
 /** ISO 4217 currencies offered in the UI, with their minor-unit digits. */
 export const CURRENCIES: Record<string, number> = {
-  USD: 2, EUR: 2, GBP: 2, EGP: 2, SAR: 2, AED: 2, TRY: 2, QAR: 2, KWD: 3, BHD: 3, OMR: 3, JOD: 3, MAD: 2, IQD: 0, LBP: 0,
+  USD: 2, EUR: 2, GBP: 2, EGP: 2, SAR: 2, AED: 2, TRY: 2, QAR: 2, KWD: 3, BHD: 3, OMR: 3, JOD: 3, MAD: 2, DZD: 2, TND: 3, IQD: 0, LBP: 0,
 }
 export const CURRENCY_CODES = Object.keys(CURRENCIES)
 
