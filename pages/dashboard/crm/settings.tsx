@@ -130,11 +130,11 @@ function ScoringCard({ enabled, canEdit }: { enabled: boolean; canEdit: boolean 
               const per = PER_OCCURRENCE_RULES.includes(k)
               return (
                 <li key={k} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 sm:px-6">
-                  <div className="min-w-0 flex-1 basis-56">
+                  <div className="min-w-0 flex-1 basis-40 sm:basis-56">
                     <p className="text-sm font-medium text-ink">{ts(`rule_${k}` as SKey)}</p>
                     <p className="text-xs text-muted">{ts(`rule_${k}_desc` as SKey)}</p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="order-last flex basis-full items-center gap-2 sm:order-none sm:basis-auto">
                     <div className="w-20 shrink-0"><Input size="sm" type="number" min={-100} max={100} value={r.points} aria-label={t('points_aria', { rule: ts(`rule_${k}` as SKey) })}
                       onChange={e => set(k, { points: Math.max(-100, Math.min(100, Math.round(Number(e.target.value) || 0))) })} className="tabular" dir="ltr" />
                     </div>

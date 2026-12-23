@@ -20,7 +20,9 @@ const controlBase =
   'block rounded-field border bg-surface text-ink outline-none transition-[border-color,box-shadow] duration-150 ' +
   'placeholder:text-muted/80 hover:border-muted/50 ' +
   'focus:border-brand-teal focus:shadow-ring ' +
-  'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted read-only:bg-surface-2'
+  'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted'
+// Not for Select: to CSS a select is always read-only, and every one looked switched off.
+const readOnly = 'read-only:bg-surface-2'
 const okBorder = 'border-line-strong'
 const badBorder = 'border-danger focus:border-danger focus:shadow-[0_0_0_4px_rgb(var(--danger)/0.15)]'
 const inputSizes: Record<ControlSize, string> = {
@@ -89,7 +91,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     <input
       ref={ref}
       className={cn(
-        controlBase,
+        controlBase, readOnly,
         !(alone && /(^| )w-/.test(outer)) && 'w-full',
         isInvalid ? badBorder : okBorder,
         inputSizes[size],
@@ -133,7 +135,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       <textarea
         ref={ref}
         rows={rows}
-        className={cn(controlBase, 'w-full', isInvalid ? badBorder : okBorder, 'min-h-[88px] resize-y px-3.5 py-3 text-sm leading-relaxed', inner)}
+        className={cn(controlBase, readOnly, 'w-full', isInvalid ? badBorder : okBorder, 'min-h-[88px] resize-y px-3.5 py-3 text-sm leading-relaxed', inner)}
         {...controlProps}
       />
       {showCount && props.maxLength && len !== undefined && (

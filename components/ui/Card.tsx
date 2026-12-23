@@ -62,7 +62,7 @@ export function CardHeader({ title, subtitle, icon: Icon, action, as: H = 'h2', 
   const padded = React.useContext(PaddedContext)
   return (
     <div className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2', padded ? 'pb-4' : 'px-5 py-4 sm:px-[22px] sm:py-[18px]', divider && 'border-b border-line-soft', className)} {...rest}>
-      <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
+      <div className="flex min-w-0 flex-1 basis-56 items-center gap-3 sm:basis-40">
         {Icon && (
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chip text-brand-ink">
             <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
