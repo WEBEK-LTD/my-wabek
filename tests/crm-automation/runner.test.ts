@@ -36,6 +36,8 @@ describe('automation runner', () => {
 
   before(async () => {
     fake = await startFakeDb(tables, { unique: { crm_automation_runs: ['rule_id', 'dedupe_key'] } })
+    process.env.NEXT_PUBLIC_SUPABASE_URL = fake.url
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
     db = createClient(fake.url, 'service-role-test', { auth: { persistSession: false, autoRefreshToken: false } }) as unknown as DB
     Object.defineProperty(wa, 'smartSendWAWeb', {
       value: async (p: { userId: string; instanceId: string; to: string; contactId: string; source: string }) => {
@@ -115,7 +117,7 @@ describe('automation runner', () => {
   test('round robin of a rule moves on although the assignment settings were never saved', async () => {
     const [owner, m2, m3] = [id(1), id(2), id(3)]
     tables.users = [owner, m2, m3].map((u, i) => ({ id: u, name: `Person ${i}`, email: `p${i}@example.com`, is_active: true }))
-    tables.team_members = [m2, m3].map((u, i) => ({ id: id(71 + i), owner_id: owner, user_id: u, status: 'active', role: 'agent' }))
+    tables.team_members = [m2, m3].map((u, i) => ({ id: id(71 + i), owner_id: owner, user_id: u, status: 'active', role: 'agent', permissions: { areas: { crm: 'edit' } } }))
     tables.contacts = [contact(21, owner), contact(22, owner), contact(23, owner)]
     const rule = { id: id(61), user_id: owner, name: 'Share leads', is_active: true, trigger: 'tag_added', trigger_config: {}, conditions: [], actions: [{ type: 'change_owner', mode: 'round_robin' }], run_count: 0 } as RuleRow
     for (const c of tables.contacts) await executeRule(db, plan, rule, { deal: null, contact: { ...c } as never, task: null }, `ev:${c.id}`)

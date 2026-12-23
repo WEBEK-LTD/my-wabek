@@ -11,7 +11,7 @@ let db: FakeDb
 let touch: (key: typeof number | typeof telegram, reopen?: boolean) => Promise<string | null>
 
 before(async () => {
-  db = await startFakeDb(tables, { unique: { conversation_assignments: ['owner_id', 'contact_id', 'instance_id', 'channel_account_id'] } })
+  db = await startFakeDb(tables, { unique: { conversation_assignments: ['owner_id', 'contact_id', 'instance_id'] } })
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
   const { supabaseAdmin } = await import('../../lib/supabase')
