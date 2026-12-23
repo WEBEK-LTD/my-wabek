@@ -7,7 +7,9 @@ import {
 import { Badge, Button, Card, CardHeader, Input, Select, Switch, cn } from '@/components/ui'
 import { useAdminT, useApiError } from '../i18n'
 import { Notice, SettingRow } from '../shared'
-import { Bound, NumberRow, SelectRow, ToggleRow } from './controls'
+import { Bound, NumberRow, ToggleRow } from './controls'
+import { settingProblem } from '@/lib/setting-limits'
+import { sendErrorText } from '@/lib/send-error-text'
 import messages from '@/locales/admin/settings/security'
 import impMessages from '@/locales/admin/impersonation'
 
@@ -19,7 +21,7 @@ interface OtpResult {
 }
 
 export function SecuritySection({ settings, set, instances, dirty }: Bound & { instances: Instance[]; dirty: boolean }) {
-  const { t } = useAdminT(messages)
+  const { t, lang } = useAdminT(messages)
   const { t: ti } = useAdminT(impMessages)
   const apiError = useApiError()
   const b = { settings, set }
@@ -27,6 +29,7 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
   const [otpTesting, setOtpTesting] = useState(false)
   const [res, setRes] = useState<OtpResult | null>(null)
   const tmpl = (settings.otp_template_name as string) || ''
+  const badName = !!settingProblem('otp_template_name', tmpl)
 
   const sendTest = async () => {
     setOtpTesting(true); setRes(null)
@@ -46,8 +49,6 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
       <Card>
         <CardHeader icon={ShieldCheckIcon} title={t('whatsappOtpVerification')} subtitle={t('controlVerificationCodesAll')} />
         <div className="mt-2">
-          <SelectRow {...b} k="otp_provider" label={t('otpProvider')} desc={t('whatsappConnectionUsedSend')}
-            options={[{ value: 'wa_web', label: t('whatsappWebQr') }, { value: 'cloud_api', label: 'Cloud API (Meta)' }]} />
           <SettingRow label={t('otpWhatsappNumber')} description={t('connectedNumberThatSends')} htmlFor="set-otp_instance_id">
             <div className="space-y-1.5">
               <Select id="set-otp_instance_id" size="sm" className="min-w-[240px]" value={(settings.otp_instance_id as string) || ''} onChange={e => set('otp_instance_id', e.target.value)}
@@ -56,12 +57,12 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
               {instances.length === 0 && <p className="flex items-center gap-1 text-xs text-warning"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('noConnectedNumbers')}</p>}
             </div>
           </SettingRow>
-          <NumberRow {...b} k="otp_expiry_minutes" label={t('codeLifetime')} desc={t('minutes')} min={1} max={60} suffix={t('min')} />
-          <NumberRow {...b} k="otp_max_attempts" label={t('maxAttempts')} desc={t('wrongAttemptsBeforeCode')} min={1} max={10} />
+          <NumberRow {...b} k="otp_expiry_minutes" label={t('codeLifetime')} desc={t('minutes')} suffix={t('min')} />
+          <NumberRow {...b} k="otp_max_attempts" label={t('maxAttempts')} desc={t('wrongAttemptsBeforeCode')} />
           <SettingRow stacked htmlFor="set-otp_template_name" label={t('otpTemplateName')}
             description={<>{t('metaApprovedAuthenticationTemplate')} <code dir="ltr" className="rounded bg-surface-3 px-1 font-mono">wabek_otp</code> {t('parameter')} <code dir="ltr" className="rounded bg-surface-3 px-1 font-mono">otp_code</code>).</>}>
             <div className="flex flex-wrap items-center gap-2">
-              <Input id="set-otp_template_name" dir="ltr" size="sm" className="font-mono" wrapperClassName="w-56" value={tmpl} onChange={e => set('otp_template_name', e.target.value)} placeholder="wabek_otp" />
+              <Input id="set-otp_template_name" dir="ltr" size="sm" invalid={badName} className="font-mono" wrapperClassName="w-56" value={tmpl} onChange={e => set('otp_template_name', e.target.value)} placeholder="wabek_otp" />
               <span className="text-xs text-muted">{t('presets')}</span>
               {['wabek_otp', 'digits'].map(p => {
                 const on = (tmpl || 'wabek_otp') === p
@@ -71,6 +72,7 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
                 )
               })}
             </div>
+            {badName && <p role="alert" className="mt-1.5 text-xs text-danger">{t('templateNameRule')}</p>}
           </SettingRow>
         </div>
       </Card>
@@ -88,7 +90,7 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
             {res.success ? (
               <>
                 <p className="flex items-center gap-2 font-semibold text-success"><CheckCircleIcon className="h-5 w-5" aria-hidden="true" />{t('sentSuccessfully')}</p>
-                {res.provider === 'wa_web' ? <p className="text-body">{apiError.text(res.note)}</p> : (
+                {res.provider === 'wa_web' ? <p className="text-body">{t('testSentAsText')}</p> : (
                   <dl className="grid gap-1 font-mono text-xs text-body sm:grid-cols-2" dir="ltr">
                     <div><dt className="inline text-muted">{t('diagConfigured')} </dt><dd className="inline font-semibold">{res.templateName}</dd></div>
                     <div><dt className="inline text-muted">{t('diagUsed')} </dt><dd className="inline font-semibold">{res.usedTemplateName}</dd></div>
@@ -106,7 +108,7 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
             ) : (
               <>
                 <p className="flex items-center gap-2 font-semibold text-danger"><XCircleIcon className="h-5 w-5" aria-hidden="true" />{t('failed')}</p>
-                {res.error && <p className="text-body">{apiError.text(res.error)}</p>}
+                {res.error && <p dir="auto" className="text-body">{res.provider ? sendErrorText(res.error, lang) : apiError.text(res.error)}</p>}
                 {Array.isArray(res.attempts) && (
                   <div className="mt-2 max-h-64 space-y-1 overflow-y-auto font-mono text-xs text-body" dir="ltr">
                     <p className="text-muted">{t('diagAttempts', { n: res.attempts.length })}</p>
@@ -124,8 +126,8 @@ export function SecuritySection({ settings, set, instances, dirty }: Bound & { i
       <Card>
         <CardHeader icon={LockClosedIcon} title={t('loginSecurity')} />
         <div className="mt-2">
-          <NumberRow {...b} k="max_login_attempts" label={t('maxFailedLoginAttempts')} desc={t('accountLocksAfterMany')} min={3} max={20} />
-          <NumberRow {...b} k="lockout_minutes" label={t('lockoutDuration')} desc={t('minutes')} min={5} max={1440} suffix={t('min')} />
+          <NumberRow {...b} k="max_login_attempts" label={t('maxFailedLoginAttempts')} desc={t('accountLocksAfterMany')} />
+          <NumberRow {...b} k="lockout_minutes" label={t('lockoutDuration')} desc={t('minutes')} suffix={t('min')} />
           <ToggleRow {...b} k="require_strong_password" label={t('requireStrongPasswords')} desc={t('least8Characters')} />
         </div>
       </Card>

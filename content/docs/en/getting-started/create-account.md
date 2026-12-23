@@ -11,7 +11,7 @@ slug: getting-started/create-account
 ## Sign up with email
 
 1. Open the sign-up page at `https://waabek.com/auth/register` (or **Create account** in the mobile app).
-2. Enter your name (at least 2 characters), email, and a password of at least **8 characters**.
+2. Enter your name (at least 2 characters), email, and a password of at least **8 characters**, with letters and numbers.
 3. Enter your WhatsApp phone number (optional now; you can add it later in **Settings → Profile**).
 4. Click **Create account**.
 5. We email you a **6-digit code**. Enter it to activate your account. The code expires after 10 minutes; use **Send a new code** if it doesn't arrive (check your spam folder too).

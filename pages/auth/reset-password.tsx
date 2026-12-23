@@ -47,7 +47,8 @@ export default function ResetPasswordPage() {
       const msg = String(err?.response?.data?.error || '')
       if (!err?.response) setServerError({ key: 'err_network' })
       else if (/expired|invalid/i.test(msg)) setServerError({ key: invite ? 'rp_invite_expired' : 'rp_expired' })
-      else if (/too short/i.test(msg)) setErrors({ password: 'err_password_short' })
+      else if (err.response.data?.code === 'password_too_short') setErrors({ password: 'err_password_short' })
+      else if (err.response.data?.code === 'password_weak') setErrors({ password: 'err_password_weak' })
       else setServerError({ key: 'err_generic', raw: msg || undefined })
     } finally {
       setLoading(false)

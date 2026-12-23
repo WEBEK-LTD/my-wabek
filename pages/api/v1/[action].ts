@@ -196,14 +196,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         // outside the 24h window. Plain text is only a fallback inside the
         // window, when no Authentication template works on this account.
         const code = otpCode(body) as string
-        const { sendOtpTemplate } = await import('@/lib/otp-template')
-        const { getSetting } = await import('@/lib/settings')
-        const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
+        const { otpTemplateName, sendOtpTemplate } = await import('@/lib/otp-template')
         const otpResult = await sendOtpTemplate({
           phoneNumberId: instance.phone_number_id,
           accessToken:   instance.access_token,
           to,
-          templateName:  otpTemplateName,
+          templateName:  await otpTemplateName(),
           code,
         })
         if (otpResult.sent) {
@@ -244,15 +242,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             ? message.match(/\b(\d{4,8})\b/)
             : null
           if (codeMatch) {
-            const { sendOtpTemplate } = await import('@/lib/otp-template')
-            const { getSetting } = await import('@/lib/settings')
-            const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
+            const { otpTemplateName, sendOtpTemplate } = await import('@/lib/otp-template')
 
             const otpResult = await sendOtpTemplate({
               phoneNumberId: instance.phone_number_id,
               accessToken:   instance.access_token,
               to,
-              templateName:  otpTemplateName,
+              templateName:  await otpTemplateName(),
               code:          codeMatch[1],
             })
 

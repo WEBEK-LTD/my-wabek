@@ -1,5 +1,12 @@
 import { sendTemplateMessage } from './whatsapp'
 
+/** The Authentication template of Admin → Settings → Security; an empty field means the built-in name. */
+export async function otpTemplateName(): Promise<string> {
+  const { getSetting } = await import('./settings')
+  const name = await getSetting('otp_template_name', '')
+  return (typeof name === 'string' && name.trim()) || 'wabek_otp'
+}
+
 export interface OtpTemplateAttempt {
   templateName: string
   language: string

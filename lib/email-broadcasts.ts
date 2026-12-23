@@ -4,9 +4,9 @@
 // pages/api/email/unsubscribe.ts. Schema: supabase/migrations/039_email_broadcasts.sql.
 import { createHmac } from 'crypto'
 import { supabaseAdmin } from './supabase'
-import { emailTemplate, sendEmail } from './email'
+import { emailTemplate, platformBrand, sendEmail } from './email'
 import { escapeHtml, getJwtSecret, safeEqual } from './security'
-import { getSetting } from './settings'
+import { getSetting, settingObject } from './settings'
 import { planCodeOf, planRefs } from './plan-codes'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -159,10 +159,9 @@ export function renderBodyText(text: string, vars: RecipientVars): string {
 export interface Brand { name: string; color: string }
 
 export async function getBrand(): Promise<Brand> {
-  const s = await getSetting('brand_settings', null) as { brand_name?: unknown; brand_color?: unknown } | null
-  const name = (typeof s?.brand_name === 'string' && s.brand_name.trim()) || process.env.NEXT_PUBLIC_APP_NAME || 'WABEK'
-  const color = typeof s?.brand_color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.brand_color) ? s.brand_color : '#00D46A'
-  return { name, color }
+  const s = settingObject(await getSetting('brand_settings', null))
+  const color = typeof s.brand_color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.brand_color) ? s.brand_color : '#00D46A'
+  return { name: (await platformBrand()).name, color }
 }
 
 export const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL || 'https://waabek.com').replace(/\/+$/, '')

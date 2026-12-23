@@ -77,6 +77,8 @@ export function useErrorText() {
     if (e.code === 'pairing_failed') return t('err_pairing')
     if (e.code === 'WA_WEB_NOT_CONFIGURED') return t('err_server_not_ready')
     if (e.code === 'wrong_password') return t('err_wrong_password')
+    if (e.code === 'password_too_short') return t('err_password_short')
+    if (e.code === 'password_weak') return t('err_password_weak')
     // Proof of delivery (app/courier/[id].tsx)
     if (e.code === 'otp_send_failed') return t('courier_code_failed')
     if (e.code === 'otp_wrong') return t('courier_code_wrong')

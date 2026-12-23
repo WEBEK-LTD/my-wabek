@@ -12,6 +12,19 @@ const AI_PROVIDERS: Record<string, Provider> = {
   openai: { baseURL: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
 }
 
+/** Where the key of each provider is stored. */
+export const AI_KEY_SETTING: Record<string, string> = { deepseek: 'ai_deepseek_api_key', openai: 'ai_openai_api_key' }
+
+/**
+ * The key saved for one provider. Older installations have one field for both: with
+ * OpenAI chosen and no key of its own, the key in the old field is the OpenAI one.
+ */
+export function savedKeyFor(provider: string, saved: { current: string; deepseek: string; openai: string }): string {
+  const oldFieldIsOpenAI = saved.current === 'openai' && !saved.openai
+  if (provider === 'openai') return saved.openai || (oldFieldIsOpenAI ? saved.deepseek : '')
+  return oldFieldIsOpenAI ? '' : saved.deepseek
+}
+
 export interface AIClientConfig {
   provider: string
   apiKey: string
@@ -36,8 +49,11 @@ export async function getAIConfig(): Promise<AIClientConfig | null> {
     const p = AI_PROVIDERS[name]
     return { provider: name, apiKey, baseURL: p.baseURL, model: model || p.defaultModel, defaults: p.defaults || {}, source }
   }
-  const adminKey = str(await getSetting('ai_deepseek_api_key', ''))
-  if (adminKey) return config(str(await getSetting('ai_provider', 'deepseek')), adminKey, str(await getSetting('ai_model', '')), 'admin')
+  const provider = str(await getSetting('ai_provider', 'deepseek')) || 'deepseek'
+  const adminKey = savedKeyFor(provider, {
+    current: provider, deepseek: str(await getSetting(AI_KEY_SETTING.deepseek, '')), openai: str(await getSetting(AI_KEY_SETTING.openai, '')),
+  })
+  if (adminKey) return config(provider, adminKey, str(await getSetting('ai_model', '')), 'admin')
   const { platformKey } = await import('./platform-keys')
   const envKey = str(await platformKey('DEEPSEEK_API_KEY'))
   return envKey ? config('deepseek', envKey, str(process.env.DEEPSEEK_MODEL), 'env') : null

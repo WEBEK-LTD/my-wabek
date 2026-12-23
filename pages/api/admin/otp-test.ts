@@ -1,72 +1,41 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
-import { supabaseAdmin } from '@/lib/supabase'
-import { getSetting } from '@/lib/settings'
-import { sendOtpTemplate } from '@/lib/otp-template'
+import { getClientIp, logAction } from '@/lib/middleware'
+import { maskPhone } from '@/lib/governance/privacy-logic'
+import { deliverOtpWhatsApp } from '@/lib/otp-sender'
+import { clearSettingsCache } from '@/lib/settings'
 
+const TEST_CODE = '123456'
+
+// POST { phone } → sends the test code the way real codes are sent, and says what happened.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
   const admin = await requireAdmin(req, res)
   if (!admin) return
 
-  const { phone } = req.body as { phone?: string }
-  if (!phone) return res.status(400).json({ error: 'phone is required' })
+  const raw = req.body?.phone
+  if (!raw) return res.status(400).json({ error: 'phone is required' })
+  const phone = typeof raw === 'string' ? raw.replace(/[\s()-]/g, '') : ''
+  if (!/^\+?[0-9]{6,15}$/.test(phone)) return res.status(400).json({ error: 'Invalid phone number' })
 
-  const db = supabaseAdmin()
-
-  const otpInstanceId = await getSetting('otp_instance_id', '') as string
-  let instance: any = null
-
-  // Only the configured platform OTP instance — never some other customer's
-  // connected instance.
-  if (!otpInstanceId) {
-    return res.status(400).json({ error: 'No OTP instance configured. Choose one in Settings → Security & OTP.' })
-  }
-  const { data } = await db.from('whatsapp_instances').select('*').eq('id', otpInstanceId).eq('status', 'connected').maybeSingle()
-  instance = data
-  if (!instance) return res.status(400).json({ error: 'The configured OTP instance is not connected' })
-
-  if (typeof phone !== 'string' || !/^\+?[0-9]{6,15}$/.test(phone.replace(/[\s-]/g, ''))) {
-    return res.status(400).json({ error: 'Invalid phone number' })
-  }
-
-  const isCloudApi = (instance.instance_type || instance.type) === 'cloud_api'
-  const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
-  const testCode = '123456'
-
-  if (!isCloudApi) {
-    return res.status(200).json({
-      success: true,
-      provider: 'wa_web',
-      note: 'This instance is WA Web (Baileys) — OTP is sent as plain text, no Meta template needed.',
-    })
-  }
-
-  if (!otpTemplateName) {
-    return res.status(200).json({
-      success: false,
-      provider: 'cloud_api',
-      error: 'No OTP Template Name configured. Go to Settings → Security & OTP and set "OTP Template Name" to an Approved Authentication template (e.g. "digits").',
-    })
-  }
-
-  const result = await sendOtpTemplate({
-    phoneNumberId: instance.phone_number_id,
-    accessToken:   instance.access_token,
-    to:            phone,
-    templateName:  otpTemplateName,
-    code:          testCode,
-  })
+  clearSettingsCache() // the number and template just saved
+  const r = await deliverOtpWhatsApp(phone, `🔐 *WABEK*\n\nTest code: *${TEST_CODE}*`, TEST_CODE)
+  if (r.reason === 'not_set') return res.status(400).json({ error: 'No OTP instance configured. Choose one in Settings → Security & OTP.' })
+  if (r.reason === 'not_connected') return res.status(400).json({ error: 'The configured OTP instance is not connected' })
+  await logAction({ userId: admin.userId, action: 'admin_otp_test', resource: 'system_settings', details: { to: maskPhone(phone), sent: r.sent }, ipAddress: getClientIp(req) })
 
   return res.status(200).json({
-    success: result.sent,
-    provider: 'cloud_api',
-    templateName: otpTemplateName,
-    testCode,
-    usedTemplateName: result.usedTemplateName,
-    usedLanguage: result.usedLanguage,
-    usedComponents: result.usedComponents,
-    messageId: result.messageId,
-    attempts: result.attempts,
+    success: r.sent,
+    provider: r.provider,
+    messageId: r.messageId,
+    ...(r.sent ? {} : { error: r.error || r.reason }),
+    ...(r.template ? {
+      templateName: r.template.name,
+      testCode: TEST_CODE,
+      usedTemplateName: r.template.usedTemplateName,
+      usedLanguage: r.template.usedLanguage,
+      usedComponents: r.template.usedComponents,
+      attempts: r.template.attempts,
+    } : {}),
   })
 }

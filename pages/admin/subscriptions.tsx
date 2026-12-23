@@ -17,6 +17,7 @@ import { useApiError, useAdminT, usd } from '@/components/admin/i18n'
 import { ErrorState, Pagination } from '@/components/admin/shared'
 import { UserDrawer } from '@/components/admin/users/UserDrawer'
 import type { AdminPlanRef, AdminUser, UserUpdateBody } from '@/components/admin/users/types'
+import { useUserNoteText } from '@/components/admin/users/notes'
 import messages from '@/locales/admin/subscriptions'
 
 const PAGE = 20
@@ -56,6 +57,7 @@ const SOURCE_ICON: Record<Source, React.ElementType> = { stripe: CreditCardIcon,
 export default function AdminSubscriptionsPage() {
   const { t, tn, fmtDate, fmtNumber } = useAdminT(messages)
   const apiError = useApiError()
+  const noteText = useUserNoteText()
   const qc = useQueryClient()
   const router = useRouter()
   const me = useAuthStore(s => s.user)
@@ -118,7 +120,7 @@ export default function AdminSubscriptionsPage() {
         qc.invalidateQueries('admin-users')
         qc.invalidateQueries(['admin-user-detail', vars.id])
         toast.success(vars.label)
-        for (const n of res?.notes || []) toast(n)
+        for (const n of res?.notes || []) toast(noteText(n))
         if (res?.user && selected?.id === vars.id) {
           const merged = { ...selected, ...res.user } as AdminUser
           merged.plans = merged.plan_id ? (plans.find(p => p.id === merged.plan_id) || selected.plans || null) : null

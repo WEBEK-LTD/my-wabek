@@ -5,6 +5,7 @@ import { hitRateLimit } from '@/lib/middleware'
 import { createPendingOtp, verifyPendingOtp, type PendingOtpPurpose } from '@/lib/otp'
 import { sendEmail } from '@/lib/email'
 import { renderEmail, getUserEmailLang, formatEmailDuration } from '@/lib/email-templates'
+import { newPasswordProblem } from '@/lib/password-rule'
 
 // Accounts created with Google / GitHub / Facebook have no password
 // (password_hash ''). They set one after proving the email address with a
@@ -68,8 +69,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (typeof new_password !== 'string' || !new_password) {
     return res.status(400).json({ error: 'New password required', code: 'invalid_input' })
   }
-  if (new_password.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters', code: 'password_too_short' })
-  if (new_password.length > 256) return res.status(400).json({ error: 'New password is too long', code: 'password_too_long' })
+  const problem = await newPasswordProblem(new_password)
+  if (problem) return res.status(400).json(problem)
 
   if (!(await hitRateLimit(`pwchange:${selfId}`, 5, 15 * 60))) {
     return res.status(429).json({ error: 'Too many attempts. Please try again later.', code: 'rate_limited' })

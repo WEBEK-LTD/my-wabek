@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { checkPlanFeature } from '@/lib/middleware'
 import { consumeAiQuota, AI_MAX_TOKENS_CAP, getAIConfig, getAIClient } from '@/lib/ai-engine'
 import { getSupportHours } from '@/lib/support-hours'
+import { sendAdminPush } from '@/lib/mobile-push'
+import { platformBrand } from '@/lib/email'
 
 const DEFAULT_KNOWLEDGE = `
 You are WABEK AI, the support assistant for WABEK — a WhatsApp Business automation platform operated by WEBEK LTD (webek.org).
@@ -13,13 +15,11 @@ ABOUT WABEK:
 - Features: Bulk campaigns, Team inbox, Chatbot builder, AI auto-reply, Campaign analytics, Integrations (Wix, WordPress, WHMCS)
 - Supports both Meta WhatsApp Cloud API and WhatsApp Web (Baileys)
 - Plans: Starter, Pro, Business, Enterprise — visit waabek.com/pricing for details
-- Business hours: 9 AM – 6 PM daily (our team replies during these hours)
-- Support email: support@waabek.com
 - Website: waabek.com
 
 HOW TO HELP:
 - Answer questions about WABEK features, pricing, setup, and troubleshooting
-- If you don't know the answer, say: "Our support team will follow up during business hours (9AM–6PM)"
+- If you don't know the answer, say: "Our support team will follow up during business hours"
 - Never share internal system details or admin credentials
 - Always be polite, helpful, and concise
 - Reply in the same language the user writes in
@@ -48,7 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data: ticket } = await db
     .from('support_tickets')
-    .select('subject, status')
+    .select('subject, status, ticket_number, users(name, email)')
     .eq('id', ticket_id)
     .eq('user_id', user.userId)
     .maybeSingle()
@@ -67,8 +67,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   await db.from('support_tickets').update({ status: 'open', updated_at: new Date().toISOString() })
     .eq('id', ticket_id).neq('status', 'closed')
 
-  const unavailable = (status: number, body: Record<string, unknown>) =>
-    res.status(status).json({ ...body, question })
+  // No answer from the assistant: a person has to answer, so the team is told as for any message.
+  const unavailable = async (status: number, body: Record<string, unknown>) => {
+    const who = (Array.isArray(ticket.users) ? ticket.users[0] : ticket.users) as { name?: string; email?: string } | null
+    await sendAdminPush('support_reply', { number: String(ticket.ticket_number ?? ''), from: who?.name || who?.email || 'Customer', preview: message.slice(0, 160) }, { ticket_id })
+    return res.status(status).json({ ...body, question })
+  }
 
   if (!(await getAIConfig())) return unavailable(503, { error: 'AI not configured', code: 'ai_unavailable' })
 
@@ -110,7 +114,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!messages.length || messages[messages.length - 1].content !== message) messages.push({ role: 'user', content: message })
 
   const hours = await getSupportHours()
-  const systemPrompt = `${DEFAULT_KNOWLEDGE}\nSupport team hours: ${hours.start}:00–${hours.end}:00 (${hours.timezone} time).${customKnowledge ? `\n\nADDITIONAL KNOWLEDGE:\n${customKnowledge}` : ''}\n\nCurrent ticket subject: "${ticket.subject}"`
+  const systemPrompt = `${DEFAULT_KNOWLEDGE}\nSupport team hours: ${hours.start}:00–${hours.end}:00 (${hours.timezone} time).\nSupport email: ${(await platformBrand()).supportEmail}.${customKnowledge ? `\n\nADDITIONAL KNOWLEDGE:\n${customKnowledge}` : ''}\n\nCurrent ticket subject: "${ticket.subject}"`
 
   try {
     const ai = await getAIClient()

@@ -11,12 +11,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { ticket_id } = req.query
     if (!ticket_id) return res.status(400).json({ error: 'ticket_id required' })
 
-    const { data: msgs } = await db
+    const { data: msgs, error } = await db
       .from('support_messages')
       .select('*')
       .eq('ticket_id', ticket_id)
       .order('created_at')
 
+    if (error) {
+      console.error('[admin support messages] load failed:', error.message)
+      return res.status(500).json({ error: 'Failed to load messages' })
+    }
     if (!msgs?.length) return res.status(200).json({ messages: [] })
 
     // Enrich with WA status

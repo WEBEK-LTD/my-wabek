@@ -7,7 +7,7 @@ import { createHash, createHmac, randomBytes } from 'crypto'
 import { supabaseAdmin } from './supabase'
 import { appendSetCookie, issueSession } from './auth'
 import { hitRateLimit, logAction, getClientIp } from './middleware'
-import { getSetting } from './settings'
+import { settingNumber } from './settings'
 import { sendOtpCode } from './otp-sender'
 import { createPendingOtp, OTP_SEND_LIMIT, type SignupAttempt } from './otp'
 import { getJwtSecret, safeEqual } from './security'
@@ -44,9 +44,7 @@ export function maskEmail(e: string): string {
   return `${(local || '').slice(0, 2)}***@${domain || ''}`
 }
 
-async function otpExpiry(): Promise<number> {
-  return Number(await getSetting('otp_expiry_minutes', 10)) || 10
-}
+const otpExpiry = () => settingNumber('otp_expiry_minutes')
 
 // ── Trusted devices ("Trust this device for 30 days") ─────────────────────────
 // Browsers: a random 256-bit token in an HttpOnly cookie, set by the server

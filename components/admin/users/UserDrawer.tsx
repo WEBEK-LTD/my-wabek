@@ -29,7 +29,13 @@ interface Props {
   impersonateDisabledReason?: string | null
 }
 
-const dayOnly = (v?: string | null) => (v ? String(v).split('T')[0] : '')
+/** The day of a stored time as the admin's calendar shows it. */
+const dayOnly = (v?: string | null) => {
+  const d = v ? new Date(v) : null
+  return d && !isNaN(d.getTime()) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''
+}
+/** A plan runs until the end of the chosen day. */
+const endOfDay = (day: string) => new Date(`${day}T23:59:59`).toISOString()
 
 export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf, onImpersonate, impersonateDisabledReason }: Props) {
   const { t: ti } = useAdminT(impMessages)
@@ -80,7 +86,7 @@ export function UserDrawer({ user, plans, onClose, onSave, saving, error, isSelf
     if (planChanged) body.plan_id = planId || null
     // A plan change always carries the expiry shown in the form (empty = no expiry),
     // so the server never silently drops the date the admin sees.
-    if (planId && (expiryChanged || planChanged)) body.plan_expires_at = expiry ? new Date(expiry).toISOString() : null
+    if (planId && (expiryChanged || planChanged)) body.plan_expires_at = expiry ? endOfDay(expiry) : null
     return onSave(user.id, body, t('planUpdated'))
   }
 

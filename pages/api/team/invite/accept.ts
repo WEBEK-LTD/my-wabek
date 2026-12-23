@@ -5,6 +5,7 @@ import { isAccountSuspended } from '@/lib/account-state'
 import { authRateLimitAsync } from '@/lib/middleware'
 import { v4 as uuidv4 } from 'uuid'
 import { pickLang } from '@/lib/impersonation/policy'
+import { newPasswordProblem } from '@/lib/password-rule'
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -93,9 +94,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // ── New account for the invitee ───────────────────────────────────────────
-  if (typeof password !== 'string' || password.length < 8 || password.length > 256) {
-    return res.status(400).json({ error: 'Password must be at least 8 characters' })
-  }
+  const problem = await newPasswordProblem(typeof password === 'string' ? password : '')
+  if (problem) return res.status(400).json(problem)
 
   const userId = uuidv4()
   if (!(await consume(null))) return res.status(404).json({ error: 'Invalid or expired invitation' })

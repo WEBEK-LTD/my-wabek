@@ -6,11 +6,17 @@ import AdminLayout from '@/components/layout/AdminLayout'
 import { Badge, Button, Card, Input, PageHeader, SearchInput, Skeleton, Table, TBody, TD, TH, THead, TR, cn } from '@/components/ui'
 import { useMarketName } from '@/components/number-health/market'
 import { useT } from '@/lib/i18n-local'
+import { toLatinDigits } from '@/lib/bot-text'
 import messages from '@/locales/admin/messaging-rates'
 
 interface Rate { market: string; category: string; price: number; verify: boolean }
 const CATS = ['marketing', 'utility', 'authentication', 'authentication_international', 'service'] as const
 const key = (m: string, c: string) => `${m}|${c}`
+/** A price Meta could charge for one message, in USD; the server takes the same. null = not a price. */
+const priceOf = (v: string): number | null => {
+  const s = toLatinDigits(v).trim().replace(/[,٫]/, '.')
+  return /^\d+(\.\d+)?$/.test(s) && Number(s) <= 10 ? Number(s) : null
+}
 
 export default function AdminMessagingRates() {
   const { t, locale } = useT(messages)
@@ -21,15 +27,14 @@ export default function AdminMessagingRates() {
   const [q, setQ] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const load = async () => {
-    setState('loading')
+  const load = async (quiet = false) => {
+    if (!quiet) setState('loading')
     try {
       const { data } = await axios.get('/api/admin/messaging-rates')
       if (data.not_migrated) { setState('not_migrated'); return }
       setRates((data.rates || []).map((r: Rate) => ({ ...r, price: Number(r.price) })))
-      setEdits({})
       setState('ok')
-    } catch { setState('error') }
+    } catch { if (!quiet) setState('error') }
   }
   useEffect(() => { load() }, [])
 
@@ -42,24 +47,26 @@ export default function AdminMessagingRates() {
   }, [rates, q, market, locale])
 
   const changed = Object.keys(edits).length
-  const save = async (alsoVerify: string[] = []) => {
+  const wrong = Object.values(edits).some(v => priceOf(v) === null)
+  /** All changed prices, or only the given ones: "Check" confirms one row and leaves the others as typed. */
+  const save = async (only?: string[]) => {
     if (!rates) return
-    const rows = new Map<string, { market: string; category: string; price: number; verify: boolean }>()
-    for (const [k, v] of Object.entries(edits)) {
-      const [m, c] = k.split('|'); const n = Number(v)
-      if (!Number.isFinite(n) || n < 0) continue
-      rows.set(k, { market: m, category: c, price: n, verify: false })
-    }
-    for (const k of alsoVerify) {
+    const keys = only || Object.keys(edits)
+    const rows: Rate[] = []
+    for (const k of keys) {
       const r = rates.find(x => key(x.market, x.category) === k)
-      if (r && !rows.has(k)) rows.set(k, { market: r.market, category: r.category, price: r.price, verify: false })
+      const price = k in edits ? priceOf(edits[k]) : r?.price
+      if (!r) continue
+      if (price === null || price === undefined) return // its field shows why
+      rows.push({ market: r.market, category: r.category, price, verify: false })
     }
-    if (!rows.size) return
+    if (!rows.length) return
     setSaving(true)
     try {
-      await axios.put('/api/admin/messaging-rates', { rows: Array.from(rows.values()) })
+      await axios.put('/api/admin/messaging-rates', { rows })
       toast.success(t('saved'))
-      await load()
+      setEdits(e => Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k))))
+      await load(true)
     } catch { toast.error(t('save_failed')) } finally { setSaving(false) }
   }
 
@@ -67,20 +74,24 @@ export default function AdminMessagingRates() {
     <AdminLayout title={t('title')}>
       <div className="flex flex-col gap-6">
         <PageHeader title={t('title')} description={t('description')}
-          actions={state === 'ok' ? <Button icon={CheckCircleIcon} loading={saving} disabled={!changed} onClick={() => save()}>{changed ? `${t('save')} · ${t('changed', { n: changed })}` : t('save')}</Button> : undefined} />
+          actions={state === 'ok' ? <Button icon={CheckCircleIcon} loading={saving} disabled={!changed || wrong} onClick={() => save()}>{changed ? `${t('save')} · ${t('changed', { n: changed })}` : t('save')}</Button> : undefined} />
         <p className="flex items-start gap-2 rounded-card bg-warning-bg px-4 py-3 text-sm text-warning"><ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t('verify_note')}</p>
         {state === 'loading' ? <Card><Skeleton lines={8} /></Card>
-          : state === 'error' ? <Card className="flex flex-col items-center gap-3 py-10 text-center"><p className="text-sm text-danger">{t('load_error')}</p><Button size="sm" variant="secondary" icon={ArrowPathIcon} onClick={load}>{t('retry')}</Button></Card>
+          : state === 'error' ? <Card className="flex flex-col items-center gap-3 py-10 text-center"><p className="text-sm text-danger">{t('load_error')}</p><Button size="sm" variant="secondary" icon={ArrowPathIcon} onClick={() => load()}>{t('retry')}</Button></Card>
           : state === 'not_migrated' ? <Card><p className="text-sm text-muted">{t('not_migrated')}</p></Card>
           : (
             <Card padding="none">
-              <div className="p-4"><SearchInput value={q} onChange={setQ} placeholder={t('search')} size="sm" /></div>
+              <div className="space-y-2 p-4">
+                <SearchInput value={q} onChange={setQ} placeholder={t('search')} size="sm" />
+                {wrong && <p role="alert" className="text-xs text-danger">{t('price_rule')}</p>}
+              </div>
               {byMarket.length === 0 ? <p className="px-5 pb-5 text-sm text-muted">{t('empty')}</p> : (
                 <Table minWidth={860} caption={t('title')} dense>
                   <THead><TR><TH>{t('market')}</TH>{CATS.map(c => <TH key={c} align="end">{t(c)}</TH>)}<TH align="end" /></TR></THead>
                   <TBody>
                     {byMarket.map(([mk, row]) => {
-                      const needs = CATS.filter(c => row[c]?.verify).map(c => key(mk, c))
+                      const needs = CATS.filter(c => row[c]?.verify || (row[c] && key(mk, c) in edits)).map(c => key(mk, c))
+                      const check = CATS.some(c => row[c]?.verify)
                       return (
                         <TR key={mk}>
                           <TD sub={<span dir="ltr" className="font-mono text-2xs">{mk}</span>}>{market(mk)}</TD>
@@ -91,13 +102,14 @@ export default function AdminMessagingRates() {
                               <TD key={c} align="end">
                                 <Input size="sm" dir="ltr" inputMode="decimal" aria-label={`${market(mk)} ${t(c)}`}
                                   wrapperClassName={cn('ms-auto w-24', r.verify && !(k in edits) && '[&_input]:border-warning')}
+                                  invalid={k in edits && priceOf(edits[k]) === null}
                                   value={k in edits ? edits[k] : String(r.price)}
-                                  onChange={e => setEdits(s => ({ ...s, [k]: e.target.value }))} />
+                                  onChange={e => { const v = e.target.value; setEdits(s => { const { [k]: _old, ...rest } = s; return v === String(r.price) ? rest : { ...rest, [k]: v } }) }} />
                               </TD>
                             )
                           })}
                           <TD align="end">
-                            {needs.length ? <Button size="xs" variant="ghost" onClick={() => save(needs)}><Badge tone="warning" size="sm" dot>{t('verify')}</Badge></Button> : <Badge tone="success" size="sm" dot>{t('verified')}</Badge>}
+                            {check ? <Button size="xs" variant="ghost" disabled={saving} onClick={() => save(needs)}><Badge tone="warning" size="sm" dot>{t('verify')}</Badge></Button> : <Badge tone="success" size="sm" dot>{t('verified')}</Badge>}
                           </TD>
                         </TR>
                       )

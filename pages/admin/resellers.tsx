@@ -126,7 +126,7 @@ export default function AdminResellersPage() {
       cell: r => (
         <div className="flex justify-end gap-1.5">
           <Button size="xs" variant="secondary" icon={CheckCircleIcon} loading={mut.isLoading}
-            onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', commission_pct: Number(r.referral_commission_pct) || 10, msg: t('resellerApproved') })}>
+            onClick={() => mut.mutate({ user_id: r.user_id, status: 'approved', commission_pct: Number(r.referral_commission_pct ?? 10), msg: t('resellerApproved') })}>
             {t('approve')}
           </Button>
           {statusOf(r) === 'rejected' && (

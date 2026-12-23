@@ -79,6 +79,14 @@ export default function AdminWhatsAppPage() {
     } finally { setCreating(false) }
   }
 
+  // The number made for this code is removed again, so that every try does not leave one behind.
+  const cancelQr = async () => {
+    const id = qrData?.instanceId
+    setQrData(null)
+    if (id) await axios.post('/api/whatsapp/wa-web', { action: 'abandon', instanceId: id }).catch(() => {})
+    load()
+  }
+
   const refreshQR = async () => {
     if (!qrData?.instanceId) return
     setRefreshing(true)
@@ -160,7 +168,7 @@ export default function AdminWhatsAppPage() {
                 {polling && <Badge tone="brand" dot pulse>{t('waitingScan')}</Badge>}
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button variant="secondary" size="sm" icon={ArrowPathIcon} loading={refreshing} onClick={refreshQR}>{t('refreshQr')}</Button>
-                  <Button variant="ghost" size="sm" onClick={() => setQrData(null)}>{t('cancel')}</Button>
+                  <Button variant="ghost" size="sm" onClick={cancelQr}>{t('cancel')}</Button>
                 </div>
               </div>
             </Card>
@@ -217,7 +225,6 @@ export default function AdminWhatsAppPage() {
               t('menuLinkedDevicesLink'),
               t('scanCodeWaitConfirmation'),
               t('pickNumberAsOtp'),
-              t('enableRequireOtpRegistration'),
             ]} />
           </Card>
           <Notice tone="info" icon={ShieldCheckIcon} title={t('cloudApiCodesUse')}>

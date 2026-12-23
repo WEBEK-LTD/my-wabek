@@ -11,6 +11,7 @@ import { purgeSsoStates } from '@/lib/governance/sso'
 import { purgeSendFailures } from '@/lib/message-logs/record'
 import { purgeAgedRows } from '@/lib/db-upkeep'
 import { reportStalledJobs } from '@/lib/job-watch'
+import { remindUnansweredTickets } from '@/lib/support-reminder'
 
 export const config = { maxDuration: 26 }
 
@@ -33,6 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     step('message-send-failures', () => purgeSendFailures()),
     step('old-rows', () => purgeAgedRows()),
     step('stalled-jobs', () => reportStalledJobs()),
+    step('support-waiting', () => remindUnansweredTickets()),
   ])
   const backups = await step('backups', () => runScheduledBackups(now))
   return res.status(200).json({ ok: true, backups, retention, recycle_bin: bin, old_rows: oldRows, stalled_jobs: stalled })

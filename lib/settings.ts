@@ -1,4 +1,5 @@
 import { supabaseAdmin } from './supabase'
+import { limitedNumber, type NumberSetting } from './setting-limits'
 
 const cache = new Map<string, { found: boolean; value: unknown; at: number }>()
 const CACHE_TTL = 60 * 1000 // 1 minute
@@ -38,6 +39,11 @@ export async function getSetting(key: string, defaultValue: unknown = null, maxA
     }
   }
   return entry?.found ? entry.value : defaultValue
+}
+
+/** A number of Admin → Settings: the default when it is not saved, never outside its limits. */
+export async function settingNumber(key: NumberSetting): Promise<number> {
+  return limitedNumber(key, await getSetting(key, null))
 }
 
 /** A saved object, also when an old import stored it as text inside text; {} when it is something else. */
@@ -80,7 +86,12 @@ export function redactSecrets(value: unknown, keyName = ''): unknown {
   if (Array.isArray(value)) return value.map(v => redactSecrets(v))
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactSecrets(v, k)
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      // A JSON text that was once spread into the object, one character per key:
+      // put together it is the old value with its password.
+      if (/^\d+$/.test(k) && typeof v === 'string' && v.length <= 2) continue
+      out[k] = redactSecrets(v, k)
+    }
     return out
   }
   return value

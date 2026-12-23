@@ -27,6 +27,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const r = await sendNotification({ userId: admin.userId, phone, templateKey: templateKey as any, params, fallbackText: `Test: ${tmpl.name}` })
-  if (r.error) return res.status(400).json({ error: r.error })
+  if (r.error) return res.status(400).json({ error: r.error, code: 'send_failed' })
   return res.status(200).json({ success: true, method: r.method, messageId: r.messageId })
 }

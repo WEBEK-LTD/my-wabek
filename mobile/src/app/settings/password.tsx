@@ -33,7 +33,7 @@ export default function Password() {
       toast(t('password_changed'))
       router.back()
     } catch (e) {
-      setError(e instanceof ApiError && (e.code === 'wrong_password' || e.status === 400) ? t('err_wrong_password') : errText(e))
+      setError(e instanceof ApiError && (e.code === 'wrong_password' || (e.status === 400 && !e.code)) ? t('err_wrong_password') : errText(e))
     } finally {
       setBusy(false)
     }

@@ -3,7 +3,8 @@ import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { clearSettingsCache, isRedactedPlaceholder, maskSecret } from '@/lib/settings'
-import { getAIClient, getAIConfig } from '@/lib/ai-client'
+import { AI_KEY_SETTING, getAIClient, getAIConfig, savedKeyFor } from '@/lib/ai-client'
+import { platformKey } from '@/lib/platform-keys'
 
 /** A stored value as text: the seed saved "true" / "500" as JSON text once, this page saves them twice. */
 function jsonVal(v: unknown): string {
@@ -16,6 +17,7 @@ const between = (min: number, max: number) => (v: string) => /^\d+$/.test(v) && 
 const AI_KEYS: Record<string, (value: string) => boolean> = {
   ai_provider: v => ['deepseek', 'openai'].includes(v),
   ai_deepseek_api_key: v => v.length <= 500,
+  ai_openai_api_key: v => v.length <= 500,
   ai_reviews_enabled: v => ['true', 'false'].includes(v),
   ai_review_interval_hours: between(1, 168),
   ai_inactivity_hours: between(1, 168),
@@ -30,18 +32,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   clearSettingsCache() // this page shows and tests what is saved now
 
   if (req.method === 'GET') {
-    const { data } = await db.from('system_settings')
+    const { data, error } = await db.from('system_settings')
       .select('key, value').in('key', [...Object.keys(AI_KEYS), ...getUsageKeys()])
 
+    if (error) {
+      console.error('[ai-settings] load failed:', error.message)
+      return res.status(500).json({ error: 'Failed to load settings' })
+    }
     const settings: Record<string, string> = {}
     for (const row of data || []) settings[row.key] = jsonVal(row.value)
 
     // Never return the raw API key — only a mask.
-    if (settings['ai_deepseek_api_key']) {
-      settings['ai_deepseek_api_key_masked'] = maskSecret(settings['ai_deepseek_api_key'])
-      settings['has_ai_deepseek_api_key'] = 'true'
+    const saved = { current: settings.ai_provider || 'deepseek', deepseek: settings.ai_deepseek_api_key || '', openai: settings.ai_openai_api_key || '' }
+    for (const [provider, field] of Object.entries(AI_KEY_SETTING)) {
+      const value = savedKeyFor(provider, saved)
+      delete settings[field]
+      if (!value) continue
+      settings[`${field}_masked`] = maskSecret(value)
+      settings[`has_${field}`] = 'true'
     }
-    delete settings['ai_deepseek_api_key']
     // Without a key here the AI features use the platform key (/admin/platform-keys).
     const active = await getAIConfig()
     settings['key_source'] = active?.source || ''
@@ -59,8 +68,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .filter(([key]) => Object.hasOwn(AI_KEYS, key))
       .map(([key, value]) => [key, String(value ?? '').trim()])
       // Empty or masked API key means "keep the current key".
-      .filter(([key, value]) => key !== 'ai_deepseek_api_key' || (value && !isRedactedPlaceholder(value) && !value.includes('••')))
+      .filter(([key, value]) => !Object.values(AI_KEY_SETTING).includes(key) || (value && !isRedactedPlaceholder(value) && !value.includes('••')))
     if (updates.some(([key, value]) => !AI_KEYS[key](value))) return res.status(400).json({ error: 'Invalid data' })
+
+    const has = (key: string) => updates.some(([k]) => k === key)
+    if (has('ai_provider') || Object.values(AI_KEY_SETTING).some(has)) {
+      const { data, error } = await db.from('system_settings').select('key, value').in('key', ['ai_provider', ...Object.values(AI_KEY_SETTING)])
+      if (error) return res.status(500).json({ error: 'Failed to save settings' })
+      const now = Object.fromEntries((data || []).map(r => [r.key, jsonVal(r.value)])) as Record<string, string>
+      const saved = { current: now.ai_provider || 'deepseek', deepseek: now.ai_deepseek_api_key || '', openai: now.ai_openai_api_key || '' }
+      const chosen = updates.find(([key]) => key === 'ai_provider')?.[1]
+      const own = !chosen || has(AI_KEY_SETTING[chosen]) || !!savedKeyFor(chosen, saved)
+      // Without its key the new provider would refuse every request of every customer.
+      if (!own && !(chosen === 'deepseek' && (await platformKey('DEEPSEEK_API_KEY')))) {
+        return res.status(400).json({ error: 'Add an API key for this provider first', code: 'provider_key_missing' })
+      }
+      // The one old field holds the OpenAI key: give it its own field before anything else is saved.
+      if (saved.current === 'openai' && !saved.openai && saved.deepseek) {
+        if (!has('ai_openai_api_key')) updates.unshift(['ai_openai_api_key', saved.deepseek])
+        if (!has('ai_deepseek_api_key')) updates.push(['ai_deepseek_api_key', ''])
+      }
+    }
     for (const [key, value] of updates) {
       // Store as JSON string since value column is JSONB
       const { error } = await db.from('system_settings').upsert({ key, value: JSON.stringify(value) }, { onConflict: 'key' })
@@ -69,6 +97,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(500).json({ error: 'Failed to save settings' })
       }
     }
+    clearSettingsCache()
     if (updates.length) {
       await logAction({ userId: user.userId, action: 'admin_ai_settings_update', resource: 'system_settings', details: { keys: updates.map(([key]) => key) }, ipAddress: getClientIp(req) })
     }

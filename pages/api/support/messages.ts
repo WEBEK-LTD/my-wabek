@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { ticket_id } = req.query
     if (typeof ticket_id !== 'string' || !ticket_id) return res.status(400).json({ error: 'ticket_id required', code: 'invalid_input' })
     const { data: ticket } = await db
-      .from('support_tickets').select('id')
+      .from('support_tickets').select('id, status')
       .eq('id', ticket_id).eq('user_id', user.userId).maybeSingle()
     if (!ticket) return res.status(404).json({ error: 'Ticket not found', code: 'not_found' })
 
@@ -34,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ error: 'Could not load messages', code: 'load_failed' })
     }
 
-    if (!msgs?.length) return res.status(200).json({ messages: [] })
+    if (!msgs?.length) return res.status(200).json({ messages: [], status: ticket.status })
 
     // Enrich admin messages with real WA status from messages table
     const waIds = msgs.filter(m => m.wa_message_id).map(m => m.wa_message_id)
@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       wa_status: m.wa_message_id ? (waStatusMap[m.wa_message_id] || 'pending') : null,
     }))
 
-    return res.status(200).json({ messages: enriched })
+    return res.status(200).json({ messages: enriched, status: ticket.status })
   }
 
   if (req.method === 'POST') {

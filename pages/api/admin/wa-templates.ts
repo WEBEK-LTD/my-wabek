@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { TEMPLATES, WINDOW_DEFAULT_SETTING } from '@/lib/wa-smart-send'
+import { otpTemplateName } from '@/lib/otp-template'
 
 const DEFAULT_CONFIG: Record<string, string> = { ...TEMPLATES }
 const WINDOW_KEYS = new Set(Object.values(WINDOW_DEFAULT_SETTING).filter((v): v is string => !!v))
@@ -39,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const overrides = cleanOverrides(data?.value)
     // `templates` is kept as an alias of `overrides` for older clients.
-    return res.status(200).json({ overrides, templates: overrides, defaults: DEFAULT_CONFIG })
+    return res.status(200).json({ overrides, templates: overrides, defaults: DEFAULT_CONFIG, otp_template_name: await otpTemplateName() })
   }
 
   if (req.method === 'POST') {

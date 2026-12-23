@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { sendEmail, appBaseUrl } from '@/lib/email'
+import { sendEmail, appBaseUrl, isPlaceholderEmail } from '@/lib/email'
 import { renderEmail } from '@/lib/email-templates'
 import { smartSend, smartSendWAWeb, resolveProvider } from '@/lib/wa-smart-send'
 import { logAction, getClientIp } from '@/lib/middleware'
@@ -74,7 +74,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const admin = await requireAdmin(req, res)
   if (!admin) return
 
-  const { ticket_id, content } = req.body || {}
+  const { ticket_id, content, resolve } = req.body || {}
   if (typeof ticket_id !== 'string' || !ticket_id || typeof content !== 'string' || !content.trim()) {
     return res.status(400).json({ error: 'ticket_id and content required' })
   }
@@ -89,7 +89,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   let { data: ticket, error: ticketErr } = await db
     .from('support_tickets')
-    .select('*, users(id,name,email,phone,language), whatsapp_phone')
+    .select('*, users(id,name,email,contact_email,phone,language), whatsapp_phone')
     .eq('id', ticket_id)
     .maybeSingle()
   if (ticketErr && isMissingDbObjectNamed(ticketErr, 'language')) {
@@ -99,7 +99,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   if (!ticket) return res.status(404).json({ error: 'Ticket not found' })
 
-  const ticketUser = ticket.users as { id?: string; name?: string | null; email?: string | null; phone?: string | null; language?: string | null } | null
+  const ticketUser = ticket.users as { id?: string; name?: string | null; email?: string | null; contact_email?: string | null; phone?: string | null; language?: string | null } | null
   const ticketNum = String(ticket.ticket_number ?? '')
   const lang = (ticketUser?.language && ticketUser.language in TEXTS ? ticketUser.language : 'en') as keyof typeof TEXTS
   const tx = TEXTS[lang]
@@ -114,14 +114,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(500).json({ error: 'Failed to save reply' })
   }
 
-  await db.from('support_tickets').update({
-    status: 'pending', updated_at: new Date().toISOString(),
+  // "Send and resolve": the closing message and the new status in one step.
+  const status = resolve === true ? 'resolved' : 'pending'
+  const now = new Date().toISOString()
+  const { error: stErr } = await db.from('support_tickets').update({
+    status, updated_at: now, ...(status === 'resolved' ? { resolved_at: now } : {}),
   }).eq('id', ticket_id)
+  if (stErr) console.error('[support reply] status update failed:', stErr.message)
 
   const results: SupportReplyResults = { email: 'skipped', whatsapp: 'skipped' }
 
   // ── 1. Email ──────────────────────────────────────────────
-  if (ticketUser?.email) {
+  // An account of the Wix app has no mailbox until its owner gives an address.
+  if (ticketUser?.email && (ticketUser.contact_email || !isPlaceholderEmail(ticketUser.email))) {
     try {
       const mail = await renderEmail('ticket_reply', lang, {
         name: ticketUser.name || '',
@@ -212,8 +217,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAction({
     userId: admin.userId, action: 'admin_support_reply', resource: 'support_ticket', resourceId: ticket_id,
-    details: { status: 'pending', email: results.email, whatsapp: results.whatsapp, whatsapp_sender: results.whatsapp_sender }, ipAddress: getClientIp(req),
+    details: { status, email: results.email, whatsapp: results.whatsapp, whatsapp_sender: results.whatsapp_sender }, ipAddress: getClientIp(req),
   })
   if (ticketUser?.id) await sendMobilePush(ticketUser.id, 'support_answered', { number: ticketNum, preview: content.slice(0, 160) }, { ticket_id: String(ticket_id) })
-  return res.status(200).json({ success: true, results })
+  return res.status(200).json({ success: true, results, status: stErr ? ticket.status : status })
 }

@@ -35,9 +35,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const parsed = z.object({ rows: z.array(rowSchema).min(1).max(300) }).safeParse(req.body || {})
     if (!parsed.success) return res.status(400).json({ error: 'Invalid rates', details: parsed.error.errors })
     const now = new Date().toISOString()
+    const withNotes = parsed.data.rows.some(r => r.notes !== undefined) // left out = the stored notes stay
     const { error } = await db.from('messaging_rates').upsert(parsed.data.rows.map(r => ({
       market: r.market, category: r.category, price: r.price, currency: 'USD',
-      verify: r.verify ?? false, notes: r.notes ?? null, updated_at: now, updated_by: admin.userId,
+      verify: r.verify ?? false, updated_at: now, updated_by: admin.userId,
+      ...(withNotes ? { notes: r.notes ?? null } : {}),
     })), { onConflict: 'market,category' })
     if (error) return res.status(500).json({ error: 'Failed to save rates' })
     forgetRates()

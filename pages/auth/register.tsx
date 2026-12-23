@@ -158,6 +158,7 @@ export default function RegisterPage() {
       if (status === 409) setError({ view: { body: 'reg_err_exists', tone: 'danger' } })
       else if (status === 403) setError({ view: { body: 'reg_err_disabled', tone: 'warning' } })
       else if (status === 429) setError({ view: { title: 'err_rate_t', body: 'reg_err_rate', tone: 'warning' } })
+      else if (d?.code === 'password_weak') setFieldErrors({ password: 'err_password_weak' })
       else if (status === 400 && Array.isArray(d?.details)) {
         const map: Partial<Record<FieldKey, AuthCopyKey>> = {}
         for (const it of d.details) {

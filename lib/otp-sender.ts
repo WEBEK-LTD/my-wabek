@@ -1,7 +1,7 @@
 import { smartSend, smartSendWAWeb, isInWindow } from '@/lib/wa-smart-send'
 import { supabaseAdmin } from './supabase'
 import { getSetting } from './settings'
-import { sendOtpTemplate } from './otp-template'
+import { otpTemplateName, sendOtpTemplate, type OtpTemplateResult } from './otp-template'
 
 /**
  * Send a platform message (OTP code / reset link) over WhatsApp.
@@ -18,61 +18,63 @@ import { sendOtpTemplate } from './otp-template'
  * template and are only sent as text (WA Web, or Cloud API inside the 24h window).
  */
 export async function sendOtpWhatsApp(phone: string, message: string, code?: string): Promise<boolean> {
-  if (!phone) return false
+  return (await deliverOtpWhatsApp(phone, message, code)).sent
+}
+
+export interface OtpDelivery {
+  sent: boolean
+  provider?: 'wa_web' | 'cloud_api'
+  /** Nothing was tried: no number chosen, it is offline, or Meta needs a template. */
+  reason?: 'not_set' | 'not_connected' | 'outside_window'
+  /** The sender's own error. */
+  error?: string
+  messageId?: string | null
+  /** The template and what Meta answered, when one was used. */
+  template?: OtpTemplateResult & { name: string }
+}
+
+/** Same as sendOtpWhatsApp, with what happened: the test in Admin → Settings shows it. */
+export async function deliverOtpWhatsApp(phone: string, message: string, code?: string): Promise<OtpDelivery> {
+  if (!phone) return { sent: false, error: 'no_phone' }
   const db = supabaseAdmin()
 
   const otpInstanceId = await getSetting('otp_instance_id', '') as string
   if (!otpInstanceId) {
     console.warn('[otp-sender] otp_instance_id not configured — WhatsApp OTP unavailable')
-    return false
+    return { sent: false, reason: 'not_set' }
   }
 
   const { data: instance } = await db.from('whatsapp_instances')
     .select('*').eq('id', otpInstanceId).eq('status', 'connected').maybeSingle()
   if (!instance) {
     console.warn('[otp-sender] configured OTP instance is missing or disconnected')
-    return false
+    return { sent: false, reason: 'not_connected' }
   }
 
+  const provider = (instance.instance_type || instance.type) === 'cloud_api' ? 'cloud_api' as const : 'wa_web' as const
   try {
-    const isCloudApi = (instance.instance_type || instance.type) === 'cloud_api'
-
-    if (isCloudApi) {
-      const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
-
-      if (otpTemplateName && code) {
-        const result = await sendOtpTemplate({
-          phoneNumberId: instance.phone_number_id,
-          accessToken:   instance.access_token,
-          to:            phone,
-          templateName:  otpTemplateName,
-          code,
-        })
-        if (!result.sent) {
-          // Do NOT fall back to a generic broadcast template.
-          console.error('[otp-sender] all template attempts failed:', JSON.stringify(result.attempts))
-          return false
-        }
-      } else {
-        // No Authentication template usable (none configured, or no code in
-        // this message). Plain text is only safe inside the 24h window.
-        const inWindow = await isInWindow(instance.user_id || '', phone, instance.id || '')
-        if (!inWindow) {
-          console.error('[otp-sender] recipient outside 24h window and no usable OTP template — not sending')
-          return false
-        }
-        const r = await smartSend({ userId: instance.user_id || '', instanceId: instance.id || '', phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: phone, text: message, source: 'notification', forceTemplate: false, bypassLimits: true })
-        if (r.error && !r.messageId) return false
-      }
-    } else {
+    if (provider === 'wa_web') {
       // Platform system message: no plan limit, and never stored in an inbox.
       const r = await smartSendWAWeb({ userId: instance.user_id || '', instanceId: instance.id, to: phone, text: message, source: 'notification', bypassLimits: true, persist: false })
-      if (r.error && !r.messageId) return false
+      return { sent: !r.error || !!r.messageId, provider, error: r.error, messageId: r.messageId }
     }
-    return true
+    if (code) {
+      const name = await otpTemplateName()
+      const result = await sendOtpTemplate({ phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: phone, templateName: name, code })
+      // Do NOT fall back to a generic broadcast template.
+      if (!result.sent) console.error('[otp-sender] all template attempts failed:', JSON.stringify(result.attempts))
+      return { sent: result.sent, provider, messageId: result.messageId, template: { ...result, name } }
+    }
+    // No code in this message, so no Authentication template. Plain text is only safe inside the 24h window.
+    if (!(await isInWindow(instance.user_id || '', phone, instance.id || ''))) {
+      console.error('[otp-sender] recipient outside 24h window and no usable OTP template — not sending')
+      return { sent: false, provider, reason: 'outside_window' }
+    }
+    const r = await smartSend({ userId: instance.user_id || '', instanceId: instance.id || '', phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: phone, text: message, source: 'notification', forceTemplate: false, bypassLimits: true })
+    return { sent: !r.error || !!r.messageId, provider, error: r.error, messageId: r.messageId }
   } catch (e) {
     console.error('OTP send error:', e)
-    return false
+    return { sent: false, provider, error: (e as Error)?.message || 'send_failed' }
   }
 }
 

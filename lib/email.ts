@@ -3,6 +3,7 @@ import { escapeHtml } from './security'
 // Circular by design: the template renderer uses the layout below, and the
 // legacy helpers at the end of this file use the renderer (call-time only).
 import { renderEmailSync } from './email-templates'
+import { isPlaceholderEmail } from './wix-email'
 
 export interface EmailOptions {
   to: string
@@ -63,8 +64,7 @@ async function getSmtpConfig(): Promise<SmtpConfig | null> {
   }
 }
 
-/** The sign-in name of an account made by the Wix app (lib/wix-auth.ts): no mailbox behind it. */
-export const isPlaceholderEmail = (email: unknown) => /@wix\.waabek\.com$/i.test(String(email ?? '').trim())
+export { isPlaceholderEmail }
 
 /** Where mail to an account address really goes; null = its owner has not given an address yet. */
 async function mailboxOf(to: string): Promise<string | null> {
@@ -233,6 +233,12 @@ export function resolveEmailBrand(brandSettings?: Record<string, unknown> | null
     siteUrl: site,
     supportEmail: support,
   }
+}
+
+/** The platform's own brand (Admin → Settings → Brand): one name for mails, broadcasts and Stripe products. */
+export async function platformBrand(): Promise<EmailBrand> {
+  const { getSetting, settingObject } = await import('./settings')
+  return resolveEmailBrand(settingObject(await getSetting('brand_settings', null)))
 }
 
 const LAYOUT_TEXT: Record<EmailLang, { linkHint: string; needHelp: string; contactSupport: string; rights: string; automated: string }> = {

@@ -24,6 +24,7 @@ function describeAcceptError(e: any): { key: AuthCopyKey; raw?: string } {
   if (/admin accounts/i.test(msg)) return { key: 'ti_admin' }
   if (/suspended/i.test(msg)) return { key: 'err_suspended_d' }
   if (/invalid or expired/i.test(msg)) return { key: 'ti_invalid_t' }
+  if (e?.response?.data?.code === 'password_weak') return { key: 'err_password_weak' }
   if (/at least 8/i.test(msg)) return { key: 'err_password_short' }
   return { key: 'ti_failed', raw: msg || undefined }
 }

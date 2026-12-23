@@ -16,10 +16,9 @@ import { isAccountSuspended } from '../account-state'
 import { checkPlanLimit, getClientIp, hitRateLimit } from '../middleware'
 import { createNotification } from '../notifications'
 import { hashOtpCode, otpCodeMatches } from '../otp'
-import { sendOtpTemplate } from '../otp-template'
+import { otpTemplateName, sendOtpTemplate } from '../otp-template'
 import { sendTextMessage } from '../whatsapp'
 import { isInWindow, phoneVariants, smartSendWAWeb } from '../wa-smart-send'
-import { getSetting } from '../settings'
 import { appBaseUrl, businessName } from './server'
 import { newToken, sha256Hex } from './hash'
 import { pickInstance, providerOf, sendCrmText } from './messaging'
@@ -154,9 +153,7 @@ async function deliverCode(c: ContractRow, code: string, business: string): Prom
       await sendTextMessage({ phoneNumberId: inst.phone_number_id, accessToken: inst.access_token, to: phone, text })
       return { ok: true }
     }
-    const templateName = String(await getSetting('otp_template_name', 'wabek_otp') || '')
-    if (!templateName) return { ok: false, error: 'outside_window' }
-    const r = await sendOtpTemplate({ phoneNumberId: inst.phone_number_id, accessToken: inst.access_token, to: phone, templateName, code })
+    const r = await sendOtpTemplate({ phoneNumberId: inst.phone_number_id, accessToken: inst.access_token, to: phone, templateName: await otpTemplateName(), code })
     return r.sent ? { ok: true } : { ok: false, error: 'template_failed' }
   } catch (e) {
     console.error('[contracts] code delivery failed:', e instanceof Error ? e.message : e)

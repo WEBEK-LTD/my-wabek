@@ -1,12 +1,16 @@
-import { smartSend, smartSendWAWeb, isInWindow, phoneVariants } from '@/lib/wa-smart-send'
+import { smartSendWAWeb, phoneVariants } from '@/lib/wa-smart-send'
 import { supabaseAdmin } from './supabase'
-import { sendOtpTemplate } from './otp-template'
+import { otpTemplateName, sendOtpTemplate } from './otp-template'
 import { createHash, createHmac } from 'crypto'
 import { randomDigits, safeEqual, getJwtSecret } from './security'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
 import { clearRateLimit, hitRateLimit } from './middleware'
+import { settingNumber } from './settings'
 
-export const MAX_OTP_ATTEMPTS = 5
+/** Wrong guesses for a code sent through the verification API. */
+const API_CODE_ATTEMPTS = 5
+/** … and for the platform's own codes (sign-in, sign-up, phone): Admin → Settings → Security. */
+const pendingAttempts = () => settingNumber('otp_max_attempts')
 
 function sha256(v: string): string {
   return createHash('sha256').update(v).digest('hex')
@@ -62,15 +66,15 @@ export function sanitizeOtpBrand(raw: unknown): string {
 /**
  * Atomically take one verification attempt on an OTP row (compare-and-set
  * on `attempts`), BEFORE the code is compared — parallel guesses can never
- * exceed MAX_OTP_ATTEMPTS. Returns the attempt number taken, 'exhausted', or
+ * exceed `max`. Returns the attempt number taken, 'exhausted', or
  * 'unsupported' when the attempts column does not exist (pre-027).
  */
-async function takeAttempt(table: 'otp_codes' | 'otp_pending', id: string, current: unknown): Promise<number | 'exhausted' | 'unsupported'> {
+async function takeAttempt(table: 'otp_codes' | 'otp_pending', id: string, current: unknown, max: number): Promise<number | 'exhausted' | 'unsupported'> {
   const db = supabaseAdmin()
   if (typeof current !== 'number') return 'unsupported'
   let a = current
   for (let i = 0; i < 5; i++) {
-    if (a >= MAX_OTP_ATTEMPTS) return 'exhausted'
+    if (a >= max) return 'exhausted'
     const { data, error } = await db.from(table).update({ attempts: a + 1 })
       .eq('id', id).eq('attempts', a).eq('is_used', false).select('attempts')
     if (error) {
@@ -189,38 +193,24 @@ async function deliverOtp(instance: Record<string, any>, userId: string, phone: 
     const r = await smartSendWAWeb({ userId: instance.user_id || params.userId, instanceId: instance.id, to: params.phone, text: message, source: 'notification', bypassLimits: true, persist: false, logFailure: false /* the caller gets OtpSendError */ })
     if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed', { error: r.error })
   } else {
-    // Cloud API — try template first, then text
-    const { getSetting } = await import('./settings')
-    const otpTemplateName = await getSetting('otp_template_name', 'wabek_otp') as string
+    // Cloud API: only an Authentication template carries a code outside the 24-hour window.
+    const result = await sendOtpTemplate({
+      phoneNumberId: instance.phone_number_id,
+      accessToken:   instance.access_token,
+      to:            params.phone,
+      templateName:  await otpTemplateName(),
+      code:          otp,
+    })
 
-    if (otpTemplateName) {
-      const result = await sendOtpTemplate({
-        phoneNumberId: instance.phone_number_id,
-        accessToken:   instance.access_token,
-        to:            params.phone,
-        templateName:  otpTemplateName,
-        code:          otp,
-      })
-
-      if (!result.sent) {
-        // IMPORTANT: do NOT fall back to smartSend's generic BROADCAST template here.
-        // Sending the wrong template (e.g. a marketing/broadcast message) instead of
-        // the OTP code is worse than failing outright. Surface a clear error instead.
-        const lastAttempt = result.attempts[result.attempts.length - 1]
-        const errMsg = lastAttempt?.error || 'Unknown error'
-        const triedNames = Array.from(new Set(result.attempts.map(a => a.templateName)))
-        console.error('[otp] all template attempts failed:', JSON.stringify(result.attempts))
-        throw new OtpSendError(`Failed to send OTP. Tried templates: ${triedNames.join(', ')}. Last error: ${errMsg}. Go to Settings → Security & OTP and set "OTP Template Name" to an Approved Authentication template that exists in your Meta Business Manager.`, 'template_failed', { error: errMsg, templates: triedNames })
-      }
-    } else {
-      // No OTP template configured — only safe to send if within the 24h window
-      // (otherwise smartSend would pick an unrelated broadcast template).
-      const inWindow = await isInWindow((instance as any)?.user_id || (instance as any)?.userId || '', params.phone, (instance as any)?.id || '')
-      if (!inWindow) {
-        throw new OtpSendError('No OTP Template Name configured (Settings → Security & OTP) and the recipient is outside the 24h messaging window. Configure an Authentication template (e.g. "digits") to send OTP codes reliably.', 'outside_window')
-      }
-      const r = await smartSend({ userId: (instance as any)?.user_id || (instance as any)?.userId || '', instanceId: (instance as any)?.id || '', phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to: params.phone, text: message, source: 'notification', forceTemplate: false, bypassLimits: true, logFailure: false /* the caller gets OtpSendError */ })
-      if (r.error && !r.messageId) throw new OtpSendError('Failed to send OTP via WhatsApp', 'send_failed', { error: r.error })
+    if (!result.sent) {
+      // IMPORTANT: do NOT fall back to smartSend's generic BROADCAST template here.
+      // Sending the wrong template (e.g. a marketing/broadcast message) instead of
+      // the OTP code is worse than failing outright. Surface a clear error instead.
+      const lastAttempt = result.attempts[result.attempts.length - 1]
+      const errMsg = lastAttempt?.error || 'Unknown error'
+      const triedNames = Array.from(new Set(result.attempts.map(a => a.templateName)))
+      console.error('[otp] all template attempts failed:', JSON.stringify(result.attempts))
+      throw new OtpSendError(`Failed to send OTP. Tried templates: ${triedNames.join(', ')}. Last error: ${errMsg}. Go to Settings → Security & OTP and set "OTP Template Name" to an Approved Authentication template that exists in your Meta Business Manager.`, 'template_failed', { error: errMsg, templates: triedNames })
     }
   }
 }
@@ -240,13 +230,13 @@ export async function verifyOTP(params: {
   if (new Date(data.expires_at) < new Date()) return { valid: false, reason: 'OTP expired' }
 
   // Take the attempt first (atomic), then compare.
-  const attempt = await takeAttempt('otp_codes', data.id, data.attempts)
+  const attempt = await takeAttempt('otp_codes', data.id, data.attempts, API_CODE_ATTEMPTS)
   if (attempt === 'exhausted') {
     await db.from('otp_codes').update({ is_used: true }).eq('id', params.otpId)
     return { valid: false, reason: 'Too many attempts' }
   }
   if (!/^\d{4,8}$/.test(code) || !otpCodeMatches(code, data.otp_hash)) {
-    if (typeof attempt === 'number' && attempt >= MAX_OTP_ATTEMPTS) {
+    if (typeof attempt === 'number' && attempt >= API_CODE_ATTEMPTS) {
       await db.from('otp_codes').update({ is_used: true }).eq('id', params.otpId)
     }
     return { valid: false, reason: 'Invalid OTP' }
@@ -268,7 +258,7 @@ export type PendingOtpPurpose = 'login' | 'registration' | 'phone_change' | 'con
 // Sign-up answers an already-registered email with an id that matches no
 // account, and a real account's code can be expired or already used. Guesses
 // against "no code" must look exactly like guesses against a real code: the
-// first MAX_OTP_ATTEMPTS-1 wrong guesses say "invalid", then "too many
+// allowed number less one of wrong guesses say "invalid", then "too many
 // attempts, request a new code" — until a new code is requested. Every wrong
 // guess since the last send (against a real code or none) is counted in the
 // rate-limit store under this key, which is cleared when a code is sent — or,
@@ -282,7 +272,7 @@ function ghostKey(purpose: string, userId: string): string {
 
 /** Count one wrong guess: true → guesses left for an id without a code, false → "too many". */
 async function takeGhostAttempt(purpose: string, userId: string): Promise<boolean> {
-  return hitRateLimit(ghostKey(purpose, userId), MAX_OTP_ATTEMPTS - 1, GHOST_WINDOW_SECONDS)
+  return hitRateLimit(ghostKey(purpose, userId), (await pendingAttempts()) - 1, GHOST_WINDOW_SECONDS)
 }
 
 /** Per-id limit on sending codes (shared by every flow that sends one). */
@@ -354,10 +344,10 @@ const PENDING_MESSAGES = {
 export type PendingOtpFailure = keyof typeof PENDING_MESSAGES
 
 /**
- * Verify a pending code: attempts counter, invalidation after 5 failures,
+ * Verify a pending code: attempts counter, invalidation after the allowed number of failures,
  * single use. Failures carry `reason`; 'exhausted' means "request a new code".
  * A user id with no code (or no account at all) fails exactly like a real
- * code: MAX_OTP_ATTEMPTS-1 × not_found, then exhausted until a new code.
+ * code: not_found for the allowed number of guesses less one, then exhausted until a new code.
  */
 export async function verifyPendingOtp(params: {
   userId: string
@@ -369,6 +359,7 @@ export async function verifyPendingOtp(params: {
 }): Promise<{ ok: true } | { ok: false; error: string; reason: PendingOtpFailure }> {
   const fail = (reason: PendingOtpFailure) => ({ ok: false as const, error: PENDING_MESSAGES[reason], reason })
   const db = supabaseAdmin()
+  const max = await pendingAttempts()
   // The newest unexpired code, used or not: a code locked by too many wrong
   // guesses keeps answering "too many attempts" until a new one is sent.
   let q = db.from('otp_pending')
@@ -382,11 +373,11 @@ export async function verifyPendingOtp(params: {
 
   const rec = pending?.[0]
   if (!rec || rec.is_used) {
-    if (rec && typeof rec.attempts === 'number' && rec.attempts >= MAX_OTP_ATTEMPTS) return fail('exhausted')
+    if (rec && typeof rec.attempts === 'number' && rec.attempts >= max) return fail('exhausted')
     return (await takeGhostAttempt(params.purpose, params.userId)) ? fail('not_found') : fail('exhausted')
   }
 
-  const attempt = await takeAttempt('otp_pending', rec.id, rec.attempts)
+  const attempt = await takeAttempt('otp_pending', rec.id, rec.attempts, max)
   if (attempt === 'exhausted') {
     await Promise.all([
       db.from('otp_pending').update({ is_used: true }).eq('id', rec.id),
@@ -397,7 +388,7 @@ export async function verifyPendingOtp(params: {
 
   const code = typeof params.otp === 'string' || typeof params.otp === 'number' ? String(params.otp).trim() : ''
   if (!/^\d{4,8}$/.test(code) || !otpCodeMatches(code, rec.otp_hash)) {
-    const last = typeof attempt === 'number' && attempt >= MAX_OTP_ATTEMPTS
+    const last = typeof attempt === 'number' && attempt >= max
     await Promise.all([
       last ? db.from('otp_pending').update({ is_used: true }).eq('id', rec.id) : null,
       takeGhostAttempt(params.purpose, params.userId),

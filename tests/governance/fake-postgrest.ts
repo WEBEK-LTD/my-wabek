@@ -27,7 +27,7 @@ function match(row: Row, key: string, raw: string): boolean {
     case 'neq': return String(v) !== val
     case 'in': return val.replace(/^\(|\)$/g, '').split(',').includes(String(v))
     case 'is': return val === 'null' ? v === null || v === undefined : String(v) === val
-    case 'like': return v !== null && v !== undefined && new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')}$`, 's').test(String(v))
+    case 'like': case 'ilike': return v !== null && v !== undefined && new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')}$`, op === 'ilike' ? 'is' : 's').test(String(v))
     case 'gt': return v !== null && v !== undefined && String(v) > val
     case 'lt': return v !== null && v !== undefined && String(v) < val
     case 'gte': return v !== null && v !== undefined && String(v) >= val

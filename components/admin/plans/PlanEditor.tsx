@@ -135,10 +135,11 @@ const EDITABLE = ['name', 'description', ...NUM_KEYS, 'allow_api_access', 'allow
 const toForm = (p: Plan): Form => {
   const f = { ...EMPTY_PLAN } as Record<string, unknown>
   for (const k of EDITABLE) if ((p as unknown as Record<string, unknown>)[k] !== undefined && (p as unknown as Record<string, unknown>)[k] !== null) f[k] = (p as unknown as Record<string, unknown>)[k]
-  f.features = (p.features || []).join(', ')
+  f.features = (p.features || []).join('\n')
   return f as Form
 }
-const splitFeatures = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean)
+// One per line: the text itself may hold commas ("50,000 messages").
+const splitFeatures = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean)
 
 interface Props {
   open: boolean
@@ -309,8 +310,8 @@ export function PlanEditor({ open, plan, onClose, onSave, saving }: Props) {
 
         <section className="space-y-3">
           <h3 className="eyebrow">{t('featureBullets')}</h3>
-          <Field label={t('shownBillingPage')} hint={t('commaSeparated')}>
-            <Textarea rows={3} value={f.features} onChange={e => set('features', e.target.value)} placeholder={t('prioritySupportAiCampaigns')} />
+          <Field label={t('shownBillingPage')} hint={t('onePerLine')}>
+            <Textarea rows={5} value={f.features} onChange={e => set('features', e.target.value)} placeholder={t('prioritySupportAiCampaigns')} />
           </Field>
           {splitFeatures(f.features).length > 0 && (
             <div className="flex flex-wrap gap-1.5">{splitFeatures(f.features).map(x => <Badge key={x} tone="brand" size="sm" icon={ChatBubbleLeftRightIcon}>{x}</Badge>)}</div>

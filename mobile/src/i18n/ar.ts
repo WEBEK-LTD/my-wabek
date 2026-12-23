@@ -77,6 +77,7 @@ const ar: { [K in keyof typeof en]: string } = {
   err_fill: 'املأ كل الخانات.',
   err_email: 'اكتب بريدًا إلكترونيًا صحيحًا.',
   err_password_short: 'استخدم 8 أحرف على الأقل.',
+  err_password_weak: 'اختر كلمة مرور أقوى: استخدم حروفًا وأرقامًا، وتجنّب الكلمات الشائعة مثل Password123.',
   create_title: 'أنشئ حسابك',
   create_sub: 'ابدأ مجانًا — بدون بطاقة',
   full_name: 'الاسم بالكامل',

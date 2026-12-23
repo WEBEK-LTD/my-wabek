@@ -14,6 +14,7 @@ import { SecuritySection } from '@/components/admin/settings/SecuritySection'
 import { SmtpSection } from '@/components/admin/settings/SmtpSection'
 import { PaymentsSection } from '@/components/admin/settings/PaymentsSection'
 import { IntegrationsSection } from '@/components/admin/settings/IntegrationsSection'
+import { settingProblem } from '@/lib/setting-limits'
 import messages from '@/locales/admin/settings/page'
 
 type SectionId = 'general' | 'security' | 'smtp' | 'payments' | 'integrations'
@@ -60,9 +61,11 @@ export default function AdminSettingsPage() {
   const set = (k: string, v: unknown) => setSettings(s => ({ ...s, [k]: v }))
   const changed = useMemo(() => Object.keys(settings).filter(k => JSON.stringify(settings[k]) !== JSON.stringify(original[k])), [settings, original])
   const dirty = changed.length > 0
+  // A wrong value keeps everything from being saved; its field says why.
+  const wrong = changed.some(k => settingProblem(k, settings[k]))
 
   const save = async () => {
-    if (!dirty) return
+    if (!dirty || wrong) return
     setSaving(true)
     try {
       // Only changed keys go out, so masked secrets are never echoed back.
@@ -90,7 +93,7 @@ export default function AdminSettingsPage() {
         eyebrow={t('settings')}
         title={t('platformSettings')}
         description={t('platformWideSettingsEvery')}
-        actions={current.generic ? <Button loading={saving} disabled={!dirty || loading} onClick={save}>{t('saveChanges')}</Button> : undefined}
+        actions={current.generic ? <Button loading={saving} disabled={!dirty || wrong || loading} onClick={save}>{t('saveChanges')}</Button> : undefined}
       />
 
       <div className="mb-4 lg:hidden">
@@ -127,7 +130,7 @@ export default function AdminSettingsPage() {
           ) : (
             <>
               {section === 'general' && (
-                <GeneralSection settings={settings} set={set} brand={seoQ.data?.brand || EMPTY_OBJ} seo={seo} onSeoSaved={next => { setSeoLocal(next); seoQ.refetch() }} />
+                <GeneralSection settings={settings} set={set} brand={seoQ.data?.brand || EMPTY_OBJ} seo={seo} loaded={seoQ.isSuccess} onSeoSaved={next => { setSeoLocal(next); seoQ.refetch() }} onBrandSaved={() => seoQ.refetch()} />
               )}
               {section === 'security' && <SecuritySection settings={settings} set={set} instances={instances} dirty={dirty} />}
               {section === 'smtp' && (seoQ.isLoading ? <Skeleton className="h-96 rounded-card" /> : seoQ.isError ? <ErrorState onRetry={() => seoQ.refetch()} /> :
@@ -144,7 +147,7 @@ export default function AdminSettingsPage() {
                 <span className="text-sm text-ink">{tn('unsavedChanges', changed.length, { n: changed.length })}</span>
                 <div className="flex gap-2">
                   <Button size="sm" variant="ghost" onClick={() => setSettings(original)}>{t('discard')}</Button>
-                  <Button size="sm" loading={saving} onClick={save}>{t('save')}</Button>
+                  <Button size="sm" loading={saving} disabled={wrong} onClick={save}>{t('save')}</Button>
                 </div>
               </Card>
             </div>

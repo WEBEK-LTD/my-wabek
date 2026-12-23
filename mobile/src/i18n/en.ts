@@ -80,6 +80,7 @@ const en = {
   err_fill: 'Fill in all the fields.',
   err_email: 'Enter a valid email address.',
   err_password_short: 'Use at least 8 characters.',
+  err_password_weak: 'Choose a stronger password: use letters and numbers, and avoid common ones like Password123.',
   create_title: 'Create your account',
   create_sub: 'Start free — no card needed',
   full_name: 'Full name',

@@ -2,6 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireAdmin } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { logAction, getClientIp } from '@/lib/middleware'
+import { escapeFilterValue } from '@/lib/security'
+import { toLatinDigits } from '@/lib/bot-text'
 
 const STATUSES = ['open', 'pending', 'resolved', 'closed']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -23,18 +25,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const limit = Math.min(Math.max(parseInt(String(req.query.limit || '50'), 10) || 50, 1), 200)
     const offset = Math.max(parseInt(String(req.query.offset || '0'), 10) || 0, 0)
     let q = db.from('support_tickets')
-      .select('*, users(id,name,email,plan_id,created_at)', { count: 'exact' })
+      .select('*, users(id,name,email,contact_email,plan_id,created_at)', { count: 'exact' })
       .order('updated_at', { ascending: false })
       .range(offset, offset + limit - 1)
     if (typeof status === 'string' && status !== 'all' && STATUSES.includes(status)) q = q.eq('status', status)
-    const { data, error, count } = await q
+    // Search in all tickets: subject, number, the customer's name or e-mail.
+    const term = escapeFilterValue(String(req.query.q || '')).trim().slice(0, 100).replace(/\s+/g, '%') // an e-mail address loses its @ and dots above
+    if (term) {
+      const { data: people, error: pErr } = await db.from('users').select('id').or(`name.ilike.%${term}%,email.ilike.%${term}%`).limit(200)
+      if (pErr) {
+        console.error('[admin tickets] search failed:', pErr.message)
+        return res.status(500).json({ error: 'Failed to load tickets' })
+      }
+      const number = toLatinDigits(term).replace(/^#/, '')
+      q = q.or([
+        `subject.ilike.%${term}%`,
+        ...(/^\d{1,9}$/.test(number) ? [`ticket_number.eq.${number}`] : []),
+        ...(people?.length ? [`user_id.in.(${people.map(p => p.id).join(',')})`] : []),
+      ].join(','))
+    }
+    const [{ data, error, count }, open] = await Promise.all([
+      q, db.from('support_tickets').select('id', { count: 'exact', head: true }).eq('status', 'open'),
+    ])
     if (error) {
       console.error('[admin tickets] list failed:', error.message)
       return res.status(500).json({ error: 'Failed to load tickets' })
     }
     const total = count ?? null
     return res.status(200).json({
-      tickets: data || [], total, limit, offset,
+      tickets: data || [], total, limit, offset, openCount: open.count ?? null,
       hasMore: total !== null ? offset + (data?.length || 0) < total : (data?.length || 0) === limit,
     })
   }

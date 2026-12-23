@@ -55,8 +55,9 @@ export default function AdminLogsPage() {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const params: Record<string, string> = { mode, page: String(page), search: dSearch, action_filter: actionFilter }
-  if (dateFrom) params.date_from = dateFrom
-  if (dateTo) params.date_to = dateTo
+  // The days of the admin's own calendar, as moments.
+  if (dateFrom) params.date_from = new Date(`${dateFrom}T00:00:00`).toISOString()
+  if (dateTo) params.date_to = new Date(`${dateTo}T23:59:59.999`).toISOString()
   if (mode === 'user' && selectedUser) params.user_id = selectedUser.id
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery<{ logs: AdminLog[]; total: number; actions: string[]; userSuggestions: PickedUser[] }>(

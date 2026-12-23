@@ -37,6 +37,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'campaign_number_down' | 'campaign_late' | 'campaign_incomplete' | 'campaign_interrupted'
   // a background job without a good run for a while (lib/job-watch.ts)
   | 'job_stalled'
+  // support tickets nobody answered for a day (lib/support-reminder.ts)
+  | 'support_waiting'
   // customer journeys stopped because the plan no longer has them (lib/journeys/runtime.ts)
   | 'journeys_plan_paused'
   // WhatsApp numbers (lib/notifications.ts)

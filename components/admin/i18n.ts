@@ -123,7 +123,6 @@ const API_ERRORS: Record<string, ApiErrorKey> = {
   'too many messages. please try again later.': 'tooManyMessages',
   'no otp instance configured. choose one in settings → security & otp.': 'otpNoInstance',
   'the configured otp instance is not connected': 'otpInstanceNotConnected',
-  'this instance is wa web (baileys) — otp is sent as plain text, no meta template needed.': 'otpWaWebNote',
   'support tables not found. run migration 012_support_tickets.sql in supabase sql editor.': 'supportTablesMissing',
   'run migration 012_support_tickets.sql first': 'supportTablesMissing',
   'smtp host is not allowed': 'smtpHostNotAllowed',
@@ -131,6 +130,7 @@ const API_ERRORS: Record<string, ApiErrorKey> = {
   'port must be 25, 465, 587 or 2525': 'smtpPort',
   'refresh failed': 'refreshFailed',
   'not connected to google search console': 'gscNotConnected',
+  'add an api key for this provider first': 'aiProviderKeyMissing',
   'no api key configured': 'aiNoKey', 'could not reach the ai provider': 'aiUnreachable', 'the ai provider returned an empty answer': 'aiEmptyAnswer',
 }
 
@@ -150,6 +150,7 @@ export function useApiError() {
       const key = API_ERRORS[lower]
       if (key) return t(key)
       if (lower.startsWith('no otp template name configured')) return t('otpNoTemplate')
+      if (lower.startsWith('invalid template name for')) return t('templateNameRule')
       const api = /^api error: (\d+)$/.exec(lower)
       if (api) return t('aiApiError', { status: api[1] })
       if (/^[\w ,]+ (is |are )?required$/.test(lower)) return t('required')

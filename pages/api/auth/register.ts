@@ -11,6 +11,7 @@ import { pickLang } from '@/lib/impersonation/policy'
 import { onSignup } from '@/lib/platform-growth/hooks'
 import { maintenanceError, maintenanceOn } from '@/lib/maintenance'
 import { knownTimeZone } from '@/lib/timezones'
+import { newPasswordProblem } from '@/lib/password-rule'
 
 const schema = z.object({
   email: z.string().email().max(254),
@@ -59,6 +60,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'Registration is currently disabled' })
     }
     if (await maintenanceOn()) return res.status(503).json(maintenanceError(pickLang(req.cookies?.wabek_lang, req.headers['accept-language'])))
+
+    const weak = await newPasswordProblem(body.password)
+    if (weak) return res.status(400).json(weak)
 
     const { invite } = body.invite_code ? await findInvite(db, body.invite_code) : { invite: null }
     let invited = !!invite

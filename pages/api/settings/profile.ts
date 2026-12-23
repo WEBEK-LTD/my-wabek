@@ -3,7 +3,7 @@ import { requireAuth } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { pick } from '@/lib/security'
 import { hitRateLimit } from '@/lib/middleware'
-import { getSetting } from '@/lib/settings'
+import { getSetting, settingNumber } from '@/lib/settings'
 import { createPendingOtp, verifyPendingOtp } from '@/lib/otp'
 import { sendOtpWhatsApp } from '@/lib/otp-sender'
 
@@ -81,7 +81,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           if (!(await hitRateLimit(`otp-send:${selfId}`, 5, 15 * 60))) {
             return res.status(429).json({ error: 'Too many verification codes requested. Please try again later.', code: 'rate_limited' })
           }
-          const expiryMinutes = Number(await getSetting('otp_expiry_minutes', 10)) || 10
+          const expiryMinutes = await settingNumber('otp_expiry_minutes')
           const code = await createPendingOtp({ userId: selfId, phone: target, purpose: 'phone_change', expiryMinutes })
           const sent = await sendOtpWhatsApp(target, `🔐 *WABEK Phone Verification*\n\nYour code: *${code}*\n\nExpires in ${expiryMinutes} minutes. Do not share this code.`, code)
           if (!sent) {
