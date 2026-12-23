@@ -36,8 +36,9 @@ test('messages of an earlier review are context and are not counted again', () =
 test('only what a person wrote is a reply, not what their click sent', () => {
   const sent = (meta: Record<string, unknown>): ReviewMessage => ({ ...agent(OWNER, 'x'), meta: { sent_by: OWNER, ...meta } })
   assert.equal(writtenBy(sent({ source: 'live_chat' })), OWNER)
-  assert.equal(writtenBy(sent({ source: 'support_reply' })), OWNER)
-  for (const meta of [{ source: 'support_reply', automated: true }, { source: 'journey' }, { source: 'commerce' }, { source: 'api' }, {}]) assert.equal(writtenBy(sent(meta)), null, JSON.stringify(meta))
+  assert.equal(writtenBy(sent({ source: 'support_reply', automated: false })), OWNER)
+  // Older ticket messages do not say whether a person typed them.
+  for (const meta of [{ source: 'support_reply' }, { source: 'support_reply', automated: true }, { source: 'journey' }, { source: 'commerce' }, { source: 'api' }, {}]) assert.equal(writtenBy(sent(meta)), null, JSON.stringify(meta))
   assert.equal(writtenBy({ ...customer('hi'), meta: { source: 'live_chat', sent_by: OWNER } }), null)
 })
 

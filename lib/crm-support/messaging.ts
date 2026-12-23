@@ -45,10 +45,10 @@ export async function sendCrmText(p: {
   instanceId?: string | null
   contactId?: string | null
   sentBy?: string
-  /** A person wrote this text. Without it the message is stored as automated (status update, survey, link): AI reviews skip it. */
+  /** A person wrote this text, so AI reviews read it. Otherwise it is stored as automated (status update, survey, link). */
   typed?: boolean
 }): Promise<CrmSendResult> {
-  const extraMeta = p.typed ? undefined : { automated: true }
+  const extraMeta = { automated: !p.typed }
   try {
     const inst = await pickInstance(p.ownerId, p.instanceId)
     if (!inst) return { ok: false, messageId: null, error: 'no_instance' }

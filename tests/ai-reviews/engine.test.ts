@@ -36,7 +36,7 @@ function pending(args: Row) {
     if (open && args.p_max_failures && Number(open.attempts) >= Number(args.p_max_failures)) continue
     const replies = tables.messages.filter(m => m.contact_id === c.id && m.direction === 'outbound' && (m.meta as Row)?.sent_by && (m.meta as Row).source === 'live_chat' && m.status !== 'failed' && (!reviewedTo || String(m.created_at) > reviewedTo)).map(m => String(m.created_at)).sort()
     if (!replies.length) continue
-    out.push({ owner_id: c.user_id, contact_id: c.id, first_reply_at: replies[0], last_reply_at: replies[replies.length - 1], reply_count: replies.length, reviewed_to: reviewedTo, next_version: open ? open.review_version : version + 1, retry_id: open?.id || null, attempts: open?.attempts || 0 })
+    out.push({ owner_id: c.user_id, contact_id: c.id, first_reply_at: replies[0], last_reply_at: replies[replies.length - 1], reply_count: replies.length, reviewed_to: reviewedTo, next_version: open ? open.review_version : version + 1, retry_id: open?.id || null, attempts: open?.attempts || 0, calls_today: open && String(open.created_at) >= today() ? open.calls : 0 })
   }
   out.sort((a, b) => Number(!!a.retry_id) - Number(!!b.retry_id))
   return out.slice(0, Number(args.p_limit)).map(r => ({ ...r, total: out.length, untried: out.filter(x => !x.retry_id).length }))
@@ -48,6 +48,7 @@ function setting(key: string, value: string) {
   else tables.system_settings.push({ key, value: JSON.stringify(value) })
   clearSettingsCache()
 }
+const today = () => new Date().toISOString().slice(0, 10)
 const read = (key: string) => JSON.parse(String(tables.system_settings.find(s => s.key === key)?.value))
 
 let clock = 0
@@ -68,7 +69,7 @@ function say(contactId: string, ...lines: [from: string, text: string, status?: 
   }
 }
 
-const DONE = { status: 'ok', failed: 0, remaining: 0, untried: 0, running: 0 }
+const DONE = { status: 'ok', partial: 0, failed: 0, remaining: 0, untried: 0, running: 0 }
 const OPEN = { status: 'processing', attempts: 1 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const reply = (content: string) => json({ choices: [{ message: { content } }] })
@@ -125,7 +126,7 @@ test('review now: one question and one answer is reviewed, up to the last reply'
   assert.equal(item.messages_count, 1)
   assert.match(prompts[0].system, /in Arabic/)
   assert.deepEqual(prompts[0].body.thinking, { type: 'disabled' })
-  assert.equal(read(`ai_usage_${new Date().toISOString().slice(0, 10)}`), '1')
+  assert.equal(read(`ai_usage_${today()}`), '1')
   assert.deepEqual(await engine.getReviewQueue(OWNER), { enabled: true, pending: 0, running: 0, quiet_hours: 2 })
 })
 
@@ -160,9 +161,9 @@ test('failed sends are left out', async () => {
 test('a chat longer than the limit is reviewed in parts, none is lost', async () => {
   setting('ai_max_messages', '6')
   chat(['customer', 'q'], ...Array.from({ length: 10 }, (_, i): [string, string] => [SARA, `reply ${i}`]))
-  let calls = 0
-  for (let r = await engine.reviewNow(OWNER); r.reviewed; r = await engine.reviewNow(OWNER)) calls++
-  assert.equal(calls, 3)
+  assert.deepEqual(await engine.reviewNow(OWNER), { ...DONE, reviewed: 0, partial: 1, remaining: 1, untried: 1 })
+  assert.equal((await engine.reviewNow(OWNER)).partial, 1)
+  assert.deepEqual(await engine.reviewNow(OWNER), { ...DONE, reviewed: 1 }, 'one chat, reviewed once all its replies are')
   assert.equal(tables.ai_review_items.reduce((a, i) => a + Number(i.messages_count), 0), 10)
   assert.equal(tables.ai_reviews.at(-1)!.message_range_end, tables.messages.at(-1)!.created_at)
 })
@@ -239,14 +240,32 @@ test('the reviews are reported when counting the rest fails', async () => {
 test('one account cannot use up the daily limit; retries count', async () => {
   setting('ai_daily_limit', '12') // 10 of them for one account
   for (let i = 0; i < 3; i++) chat(['customer', 'Hi'], [SARA, 'Hello'])
-  const used = (owner: string, attempts: number) => ({ id: randomUUID(), owner_id: owner, contact_id: randomUUID(), review_version: 1, status: 'completed', attempts, created_at: new Date().toISOString() })
+  const used = (owner: string, calls: number, on_demand = true) => ({ id: randomUUID(), owner_id: owner, contact_id: randomUUID(), review_version: 1, status: 'completed', calls, on_demand, created_at: new Date().toISOString() })
   tables.ai_reviews.push(used(OWNER, 3), ...Array.from({ length: 5 }, () => used(OWNER, 1)))
   assert.equal((await engine.reviewNow(OWNER)).reviewed, 2, '8 used, 2 left')
   assert.deepEqual(await engine.reviewNow(OWNER), { ...DONE, status: 'limit', reviewed: 0, remaining: 1, untried: 1 })
-  assert.equal(read(`ai_usage_${new Date().toISOString().slice(0, 10)}`), '10')
+  assert.equal(read(`ai_usage_${today()}`), '10')
   tables.ai_reviews.length = 0
   tables.ai_reviews.push(...Array.from({ length: 12 }, () => used(SARA, 1)))
   assert.equal((await engine.reviewNow(OWNER)).status, 'limit', 'the limit of the platform')
+  tables.ai_reviews.length = 0
+  tables.ai_reviews.push(...Array.from({ length: 11 }, () => used(OWNER, 1, false)))
+  assert.equal((await engine.reviewNow(OWNER)).reviewed, 1, 'what the hourly run reviewed is not taken from the account')
+})
+
+test('a review that failed on earlier days counts only the calls of today', async () => {
+  setting('ai_daily_limit', '12')
+  const id = chat(['customer', 'Hi'], [SARA, 'Hello'])
+  tables.ai_reviews.push({ id: randomUUID(), owner_id: OWNER, contact_id: id, review_version: 1, status: 'failed', attempts: 33, calls: 1, on_demand: false, created_at: new Date(Date.now() - 25 * HOUR).toISOString() })
+  model = () => reply('sorry')
+  assert.equal((await engine.reviewNow(OWNER)).failed, 1)
+  assert.deepEqual([tables.ai_reviews[0].attempts, tables.ai_reviews[0].calls], [34, 1])
+  assert.equal(read(`ai_usage_${today()}`), '1')
+  assert.equal((await engine.reviewNow(OWNER)).failed, 1)
+  assert.equal(read(`ai_usage_${today()}`), '2')
+  chat(['customer', 'Hi'], [SARA, 'Hello'])
+  model = null
+  assert.equal((await engine.reviewNow(OWNER)).reviewed, 1)
 })
 
 test('daily limit and switched off', async () => {

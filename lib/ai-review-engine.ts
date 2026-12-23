@@ -40,6 +40,7 @@ interface PendingRow {
   next_version: number
   retry_id: string | null
   attempts: number
+  calls_today: number
   total: number
   untried: number
 }
@@ -136,12 +137,13 @@ async function releaseStale(ownerId?: string): Promise<void> {
   if (error) console.error('[ai-review] releasing interrupted reviews failed:', error.message)
 }
 
-type Outcome = 'completed' | 'failed' | 'timeout' | 'provider_error' | 'skipped'
+/** partial = reviewed, but the chat is longer than one review and has replies left. */
+type Outcome = 'completed' | 'partial' | 'failed' | 'timeout' | 'provider_error' | 'skipped'
 
 const MESSAGE_COLUMNS = 'direction, content, type, created_at, meta'
 
 /** Review one chat: from the first unreviewed reply on, with the messages before it as context. */
-async function reviewOne(row: PendingRow, settings: AISettings, deadline: number): Promise<Outcome> {
+async function reviewOne(row: PendingRow, settings: AISettings, deadline: number, onDemand: boolean): Promise<Outcome> {
   const db = supabaseAdmin()
   const contextLimit = Math.min(CONTEXT_MESSAGES, Math.floor(settings.maxMessages / 3))
   // A failed send never reached the customer.
@@ -175,13 +177,16 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
   // Claim: a new row (its number is unique per contact) or the failed one. Whoever
   // comes second gets nothing back and leaves the chat to the other run.
   const now = new Date().toISOString()
+  const end = messages[messages.length - 1].created_at
   const range = {
     message_range_start: (context.find(m => !row.reviewed_to || Date.parse(m.created_at) > Date.parse(row.reviewed_to)) || messages[0]).created_at,
-    message_range_end: messages[messages.length - 1].created_at,
+    message_range_end: end,
     message_count: input.messageCount,
     status: 'processing',
     ai_provider: settings.provider,
     attempts: Math.min(row.attempts + 1, 1000),
+    calls: Math.min(row.calls_today + 1, 1000),
+    on_demand: onDemand,
     error: null,
     created_at: now,
   }
@@ -217,7 +222,7 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
     if (doneErr) throw new Error(doneErr.message)
 
     console.log(`[ai-review] Review completed for contact ${row.contact_id}, version ${row.next_version}`)
-    return 'completed'
+    return Date.parse(end) < Date.parse(row.last_reply_at) ? 'partial' : 'completed'
   } catch (err: any) {
     const provider = err instanceof ProviderError
     const timedOut = isTimeoutError(err)
@@ -228,13 +233,14 @@ async function reviewOne(row: PendingRow, settings: AISettings, deadline: number
       // An outage, or an answer we did not wait for long enough, says nothing about
       // this chat: it must not end up skipped for a day.
       ...(provider || (timedOut && timeoutMs < AI_TIMEOUT_MS) ? { attempts: row.attempts } : {}),
+      ...(provider ? { calls: Math.max(1, row.calls_today) } : {}),
     }).eq('id', reviewId)
     return provider ? 'provider_error' : timedOut ? 'timeout' : 'failed'
   }
 }
 
-async function reviewBatch(rows: PendingRow[], settings: AISettings, deadline: number): Promise<Outcome[]> {
-  const outcomes = await Promise.all(rows.map(r => reviewOne(r, settings, deadline).catch((err): Outcome => {
+async function reviewBatch(rows: PendingRow[], settings: AISettings, deadline: number, onDemand = false): Promise<Outcome[]> {
+  const outcomes = await Promise.all(rows.map(r => reviewOne(r, settings, deadline, onDemand).catch((err): Outcome => {
     console.error('[ai-review] conversation error:', err?.message)
     return 'failed'
   })))
@@ -251,14 +257,14 @@ async function reviewBatch(rows: PendingRow[], settings: AISettings, deadline: n
 
 const today = () => new Date().toISOString().split('T')[0]
 
-/** Model calls today, retries included: over all accounts, or of one. */
+/** Model calls today, retries included: over all accounts, or those one account asked for with "review now". */
 async function usedToday(ownerId?: string): Promise<number> {
   const reviews = () => {
-    const q = supabaseAdmin().from('ai_reviews').select('attempts', { count: 'exact' }).gte('created_at', `${today()}T00:00:00.000Z`)
-    return ownerId ? q.eq('owner_id', ownerId) : q
+    const q = supabaseAdmin().from('ai_reviews').select('calls', { count: 'exact' }).gte('created_at', `${today()}T00:00:00.000Z`)
+    return ownerId ? q.eq('owner_id', ownerId).eq('on_demand', true) : q
   }
-  const [all, retried] = await Promise.all([reviews().limit(1), reviews().gt('attempts', 1)])
-  return (all.count || 0) + (retried.data || []).reduce((n, r) => n + r.attempts - 1, 0)
+  const [all, retried] = await Promise.all([reviews().limit(1), reviews().gt('calls', 1)])
+  return (all.count || 0) + (retried.data || []).reduce((n, r) => n + r.calls - 1, 0)
 }
 
 /** Daily counter shown in Admin → AI settings. */
@@ -287,7 +293,9 @@ export const reviewsEnabled = async (): Promise<boolean> => (await getAISettings
 export interface ReviewNowResult {
   /** limit = the daily limit (or this account's share of it) is used up; unavailable = migration 395 missing. */
   status: 'ok' | 'disabled' | 'limit' | 'provider_error' | 'unavailable'
+  /** Chats with nothing left to review; `partial`: long ones that were reviewed up to a point. */
   reviewed: number
+  partial: number
   failed: number
   /** Chats still waiting, and those of them that did not fail in the last 24 hours. */
   remaining: number
@@ -300,7 +308,7 @@ export interface ReviewNowResult {
 export async function reviewNow(ownerId: string): Promise<ReviewNowResult> {
   const deadline = Date.now() + RUN_TIME_BUDGET_MS
   const result = (status: ReviewNowResult['status'], more: Partial<ReviewNowResult> = {}): ReviewNowResult =>
-    ({ status, reviewed: 0, failed: 0, remaining: 0, untried: 0, running: 0, ...more })
+    ({ status, reviewed: 0, partial: 0, failed: 0, remaining: 0, untried: 0, running: 0, ...more })
 
   const settings = await getAISettings()
   if (!settings.enabled) return result('disabled')
@@ -316,13 +324,14 @@ export async function reviewNow(ownerId: string): Promise<ReviewNowResult> {
   if (room <= 0) return result('limit', { remaining, untried })
 
   // The new ones first; chats that failed today only once nothing else is left.
-  const outcomes = await reviewBatch(rows.slice(0, untried || rows.length), settings, deadline)
+  const outcomes = await reviewBatch(rows.slice(0, untried || rows.length), settings, deadline, true)
   const reviewed = outcomes.filter(o => o === 'completed').length
-  const failed = outcomes.filter(o => o !== 'completed' && o !== 'skipped').length
+  const partial = outcomes.filter(o => o === 'partial').length
+  const failed = outcomes.filter(o => ['failed', 'timeout', 'provider_error'].includes(o)).length
   // The reviews are saved by now: a count that fails must not look like a failed run.
   const waiting = await waitingCounts(ownerId).catch(() => null)
   return result(outcomes.includes('provider_error') ? 'provider_error' : 'ok', {
-    reviewed, failed, running: await runningCount(ownerId),
+    reviewed, partial, failed, running: await runningCount(ownerId),
     ...(waiting || { remaining: remaining - reviewed, untried: Math.max(0, untried - reviewed - failed) }),
   })
 }

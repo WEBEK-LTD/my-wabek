@@ -575,7 +575,7 @@ export function noReplyDueTimes(since: Date, s: NoReplySettings): { alertAt: Dat
 }
 
 /** Sources of automatic outbound messages: they do not count as "we answered". */
-export const AUTOMATIC_SOURCES = ['automation', 'chatbot', 'flow', 'ai_assistant', 'campaign', 'notification', 'appointments', 'crm_sequence', 'otp', 'journey'] as const
+export const AUTOMATIC_SOURCES = ['automation', 'chatbot', 'flow', 'ai_assistant', 'campaign', 'notification', 'appointments', 'crm_sequence', 'otp'] as const
 
 /** An outbound message that is a person's answer (inbox, support desk, API, app). */
 export function isHumanReply(meta: Record<string, unknown> | null | undefined): boolean {

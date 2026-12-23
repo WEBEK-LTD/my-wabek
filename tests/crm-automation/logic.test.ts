@@ -263,7 +263,6 @@ test('no-reply: only a person’s answer counts', () => {
   assert.equal(isHumanReply({ source: 'chatbot' }), false)
   assert.equal(isHumanReply({ source: 'campaign' }), false)
   assert.equal(isHumanReply({ source: 'crm_sequence' }), false)
-  assert.equal(isHumanReply({ source: 'journey' }), false)
 })
 
 /* ── Sequences ────────────────────────────────────────────── */

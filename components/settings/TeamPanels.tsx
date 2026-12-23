@@ -213,16 +213,18 @@ export function useReviewNow({ onStart, onBatch }) {
     let reviewed = 0
     let failed = 0
     let last = null
+    let progress = false
     let error = null
     try {
       do {
         last = (await axios.post('/api/ai/reviews/run')).data
         reviewed += last.reviewed
         failed += last.failed
+        progress = last.reviewed + last.partial > 0
         setRun({ done: reviewed, total: reviewed + last.remaining })
         await onBatch()
         // Chats that failed earlier today come last: go on with those only while they succeed.
-      } while (last.status === 'ok' && last.reviewed + last.failed > 0 && last.remaining > failed && (last.untried || last.reviewed))
+      } while (last.status === 'ok' && (progress || last.failed) && last.remaining > failed && (last.untried || progress))
     } catch (e) {
       error = e
       onBatch()

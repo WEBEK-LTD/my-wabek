@@ -44,8 +44,8 @@ export interface ParsedReview { summary: string | null; score: number | null; it
  */
 export function writtenBy(m: ReviewMessage): string | null {
   const meta = m.meta || {}
-  const typed = m.direction === 'outbound' && (meta.source === 'live_chat' || meta.source === 'support_reply') && meta.automated !== true
-  return typed && meta.sent_by ? String(meta.sent_by) : null
+  const typed = meta.source === 'live_chat' || (meta.source === 'support_reply' && meta.automated === false)
+  return m.direction === 'outbound' && typed && meta.sent_by ? String(meta.sent_by) : null
 }
 
 /** `lang`: the language the account uses the dashboard in. */

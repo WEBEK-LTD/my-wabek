@@ -17,11 +17,15 @@
 
 -- A review that failed is retried in the same row, so review numbers have no gaps.
 ALTER TABLE public.ai_reviews
-  ADD COLUMN IF NOT EXISTS attempts smallint NOT NULL DEFAULT 1,
-  ADD COLUMN IF NOT EXISTS error    text;
+  ADD COLUMN IF NOT EXISTS attempts  smallint NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS calls     smallint NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS on_demand boolean  NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS error     text;
 
-COMMENT ON COLUMN public.ai_reviews.attempts IS 'Times this review was attempted (an outage of the AI provider does not count).';
-COMMENT ON COLUMN public.ai_reviews.error    IS 'Why the last attempt failed (null once completed).';
+COMMENT ON COLUMN public.ai_reviews.attempts  IS 'Times this review was attempted (an outage of the AI provider does not count).';
+COMMENT ON COLUMN public.ai_reviews.calls     IS 'Model calls on the UTC day of created_at (the last attempt), for the daily limit.';
+COMMENT ON COLUMN public.ai_reviews.on_demand IS 'The last attempt was started with "Review new chats", not by the hourly run.';
+COMMENT ON COLUMN public.ai_reviews.error     IS 'Why the last attempt failed (null once completed).';
 
 -- Replies sent by a person, per account.
 CREATE INDEX IF NOT EXISTS idx_messages_human_replies
@@ -41,9 +45,9 @@ CREATE INDEX IF NOT EXISTS idx_ai_review_items_review
 --                   NULL = never skip.
 -- One account: newest first. Every account: one chat per account at a time, so a
 -- busy account cannot hold up the others.
--- `retry_id` / `attempts`: the failed review to run again, if any. `total`: the
--- count before p_limit; `untried`: those of them that did not fail in the last 24
--- hours.
+-- `retry_id` / `attempts`: the failed review to run again, if any, and `calls_today`
+-- how often the model was already asked for it today. `total`: the count before
+-- p_limit; `untried`: those of them that did not fail in the last 24 hours.
 -- plpgsql with force_custom_plan, because the plan has to know p_owner: with a
 -- generic plan one account's count reads the messages of every account.
 CREATE OR REPLACE FUNCTION public.ai_review_pending(
@@ -63,6 +67,7 @@ RETURNS TABLE (
   next_version   integer,
   retry_id       uuid,
   attempts       integer,
+  calls_today    integer,
   total          bigint,
   untried        bigint
 )
@@ -87,7 +92,7 @@ BEGIN
   -- The newest review that did not complete: running, or failed.
   unfinished AS (
     SELECT DISTINCT ON (r.owner_id, r.contact_id)
-           r.owner_id, r.contact_id, r.id, r.review_version AS version, r.status, r.attempts, r.created_at
+           r.owner_id, r.contact_id, r.id, r.review_version AS version, r.status, r.attempts, r.calls, r.created_at
       FROM ai_reviews r
      WHERE r.status <> 'completed'
        AND r.contact_id IS NOT NULL
@@ -110,8 +115,8 @@ BEGIN
        AND (m.meta->>'sent_by') IS NOT NULL
        -- Written by that person: an inbox or ticket reply, not a status text or a
        -- payment link they sent with a click (same rule: writtenBy(), lib/ai-review-core.ts)
-       AND m.meta->>'source' IN ('live_chat', 'support_reply')
-       AND m.meta->>'automated' IS DISTINCT FROM 'true'
+       AND (m.meta->>'source' = 'live_chat'
+            OR (m.meta->>'source' = 'support_reply' AND m.meta->>'automated' = 'false'))
        AND m.contact_id IS NOT NULL
        AND m.status IS DISTINCT FROM 'failed'
        AND m.created_at >= p_since
@@ -125,6 +130,8 @@ BEGIN
            CASE WHEN f.version > w.done_version THEN f.version ELSE w.done_version + 1 END AS next_version,
            CASE WHEN f.version > w.done_version THEN f.id END AS retry_id,
            CASE WHEN f.version > w.done_version THEN f.attempts::integer ELSE 0 END AS attempts,
+           CASE WHEN f.version > w.done_version AND f.created_at >= date_trunc('day', now(), 'UTC')
+                THEN f.calls::integer ELSE 0 END AS calls_today,
            -- failed in the last 24 hours: after the others, longest ago first
            CASE WHEN f.version > w.done_version AND f.status = 'failed' AND f.created_at > now() - interval '24 hours'
                 THEN f.created_at END AS failed_at
@@ -154,7 +161,7 @@ BEGIN
       FROM ready r
   )
   SELECT k.owner_id, k.contact_id, k.first_reply_at, k.last_reply_at, k.reply_count,
-         k.reviewed_to, k.next_version, k.retry_id, k.attempts, k.total, k.untried
+         k.reviewed_to, k.next_version, k.retry_id, k.attempts, k.calls_today, k.total, k.untried
     FROM ranked k
    ORDER BY k.failed_at NULLS FIRST,
             CASE WHEN p_owner IS NULL THEN k.turn END,
