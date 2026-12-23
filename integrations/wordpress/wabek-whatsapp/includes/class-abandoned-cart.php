@@ -138,7 +138,14 @@ final class Abandoned_Cart {
 			if ( '' === $e164 || $optout || ( self::consent_required() && ! $consent ) ) {
 				if ( $existing ) {
 					self::set_status( (int) $existing['id'], 'cancelled' );
+					if ( Settings::is_on( 'cart_wabek' ) ) {
+						Crm_Sync::push_cart( (int) $existing['id'] ); // WABEK stops its reminders too.
+					}
 				}
+				return;
+			}
+			// They came back through the reminder: one reminder is what the settings promise.
+			if ( ! $existing && ! Settings::is_on( 'cart_wabek' ) && self::recently_reminded( $session_key, $e164 ) ) {
 				return;
 			}
 
@@ -188,6 +195,22 @@ final class Abandoned_Cart {
 	}
 
 	/**
+	 * Whether this shopper (same visit or same phone) already got a reminder in the last days
+	 * and has not ordered since. 7 days; the `wabek_whatsapp_cart_repeat_days` filter changes it.
+	 *
+	 * @param string $session_key Session.
+	 * @param string $phone       Phone (E.164).
+	 * @return bool
+	 */
+	private static function recently_reminded( $session_key, $phone ) {
+		global $wpdb;
+		$table = self::table();
+		$days  = max( 0, (int) apply_filters( 'wabek_whatsapp_cart_repeat_days', 7 ) );
+		$since = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE status = 'reminded' AND updated_at > %s AND ( session_key = %s OR phone = %s ) LIMIT 1", $since, $session_key, $phone ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
 	 * (Re)schedules the reminder for a cart, delay counted from the last activity.
 	 *
 	 * @param int $id Cart id.
@@ -222,7 +245,7 @@ final class Abandoned_Cart {
 			self::set_status( (int) $id, 'cancelled' );
 			return;
 		}
-		if ( $row['user_id'] && 'yes' === get_user_meta( (int) $row['user_id'], Consent::USER_OPTOUT, true ) ) {
+		if ( ( $row['user_id'] && 'yes' === get_user_meta( (int) $row['user_id'], Consent::USER_OPTOUT, true ) ) || self::recently_reminded( (string) $row['session_key'], (string) $row['phone'] ) ) {
 			self::set_status( (int) $id, 'cancelled' );
 			return;
 		}

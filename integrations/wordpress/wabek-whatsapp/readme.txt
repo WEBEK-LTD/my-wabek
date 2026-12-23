@@ -89,6 +89,9 @@ The plugin ships with English and Arabic. Default messages follow the site langu
 = 1.3.1 =
 * Fix: with "Only message customers who ticked the checkbox" off, the checkbox starts ticked, so only customers who untick it are skipped. On the block checkout, where the box always starts empty, an empty box no longer stops messages.
 * Fix: a cash-on-delivery order whose confirmation is not sent by WABEK (turned off, plan limit, error) gets the normal "new order" message, and the order note says what happened. Customers who did not agree to WhatsApp messages are not asked to confirm.
+* Fix: many messages at once (for example 150 orders marked as completed) are all sent. When WABEK answers "too many requests" the plugin waits and tries again; carts and orders for WABEK CRM are tried again too.
+* Fix: a shopper who takes back their consent gets no cart reminders from WABEK either.
+* Fix: one abandoned-cart reminder only, also when the shopper comes back through its link and leaves again.
 
 = 1.3.0 =
 * New: Website widgets — paste your WABEK site key to show the floating WhatsApp button, the chat widget and WABEK lead forms on your site (works without WooCommerce too).

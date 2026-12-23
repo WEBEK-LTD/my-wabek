@@ -79,6 +79,7 @@ Send a cart when a shopper leaves a phone number at checkout and does not order.
 | `language` | string | No | `ar`, `en`, `fr` or `tr` |
 | `abandoned_at` | string | No | ISO date; default now |
 | `source` | string | No | `woocommerce` or `api` (default) |
+| `status` | string | No | `cancelled` stops the reminders of this cart, for example when the shopper takes back their consent. Only `cart_id` and `source` are needed then; an unknown cart is not an error |
 
 ```json
 { "ok": true, "id": "3f6c…", "status": "open", "reminders": true }

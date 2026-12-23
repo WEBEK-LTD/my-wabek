@@ -81,6 +81,8 @@ final class Installer {
 		}
 		wp_clear_scheduled_hook( Queue::SEND_HOOK );
 		wp_clear_scheduled_hook( Abandoned_Cart::HOOK );
+		wp_unschedule_hook( Crm_Sync::CART_HOOK );
+		wp_unschedule_hook( Crm_Sync::ORDER_HOOK );
 	}
 
 	/**

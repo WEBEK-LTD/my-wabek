@@ -16,9 +16,14 @@ defined( 'ABSPATH' ) || exit;
  *    is then not used);
  *  - crm_orders: paid orders go to POST /api/v1/growth/purchases (loyalty points,
  *    coupons, referral rewards, review requests, recovered-cart revenue).
- * Calls are short and never break the checkout.
+ * Calls are short and never break the checkout; one that fails for the moment is tried
+ * again in the background (5, 15, 45 minutes … or as long as WABEK asks to wait).
  */
 final class Crm_Sync {
+
+	const CART_HOOK  = 'wabek_whatsapp_crm_cart';
+	const ORDER_HOOK = 'wabek_whatsapp_crm_order';
+	const MAX_TRIES  = 5;
 
 	/**
 	 * Registers hooks.
@@ -26,6 +31,8 @@ final class Crm_Sync {
 	 * @return void
 	 */
 	public function register() {
+		add_action( self::CART_HOOK, array( __CLASS__, 'push_cart' ), 10, 4 );
+		add_action( self::ORDER_HOOK, array( __CLASS__, 'push_order' ), 10, 3 );
 		if ( Settings::is_on( 'crm_orders' ) ) {
 			add_action( 'woocommerce_order_status_processing', array( __CLASS__, 'on_paid' ), 30, 2 );
 			add_action( 'woocommerce_order_status_completed', array( __CLASS__, 'on_paid' ), 30, 2 );
@@ -37,18 +44,25 @@ final class Crm_Sync {
 	}
 
 	/**
-	 * Sends an abandoned cart (row of the carts table) to WABEK.
+	 * Sends an abandoned cart (row of the carts table) to WABEK, or its cancellation when
+	 * the shopper took back their consent or their phone number.
 	 *
-	 * @param int $id Cart id.
+	 * @param int        $id      Cart id.
+	 * @param float|null $total   Cart total; null = of the cart that is open now.
+	 * @param string     $seen    Retries: updated_at of the row they were for ('' = send as it is).
+	 * @param int        $attempt Earlier attempts.
 	 * @return void
 	 */
-	public static function push_cart( $id ) {
+	public static function push_cart( $id, $total = null, $seen = '', $attempt = 0 ) {
 		try {
 			global $wpdb;
 			$table = Abandoned_Cart::table();
 			$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			if ( ! $row || 'pending' !== $row['status'] || ! Settings::has_api_key() ) {
+			if ( ! $row || ! in_array( $row['status'], array( 'pending', 'cancelled' ), true ) || ! Settings::has_api_key() ) {
 				return;
+			}
+			if ( '' !== $seen && $seen !== $row['updated_at'] ) {
+				return; // The cart changed since and was sent again.
 			}
 			$items = json_decode( (string) $row['cart'], true );
 			$lines = array();
@@ -58,13 +72,15 @@ final class Crm_Sync {
 					'qty'  => isset( $item['quantity'] ) ? (int) $item['quantity'] : 1,
 				);
 			}
-			$total = function_exists( 'WC' ) && WC()->cart ? (float) WC()->cart->get_total( 'edit' ) : 0;
+			if ( null === $total ) {
+				$total = function_exists( 'WC' ) && WC()->cart ? (float) WC()->cart->get_total( 'edit' ) : 0;
+			}
 			$body  = array(
 				'cart_id'  => 'wc-' . (int) $row['id'],
 				'source'   => 'woocommerce',
 				'phone'    => ltrim( (string) $row['phone'], '+' ),
 				'name'     => (string) $row['first_name'],
-				'total'    => $total,
+				'total'    => (float) $total,
 				'currency' => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '',
 				'items'    => $lines,
 				'language' => substr( (string) get_locale(), 0, 2 ),
@@ -76,8 +92,16 @@ final class Crm_Sync {
 					wc_get_cart_url()
 				),
 			);
+			if ( 'cancelled' === $row['status'] ) {
+				$body = array(
+					'cart_id' => 'wc-' . (int) $row['id'],
+					'source'  => 'woocommerce',
+					'status'  => 'cancelled',
+				);
+			}
 			$result = ( new Api_Client() )->crm_cart( $body );
 			if ( empty( $result['ok'] ) ) {
+				self::retry( self::CART_HOOK, array( (int) $id, (float) $total, (string) $row['updated_at'], (int) $attempt + 1 ), $result, (int) $attempt );
 				Logger::diagnostic( 'warning', 'WABEK CRM cart sync failed: ' . ( isset( $result['error'] ) ? $result['error'] : '' ) );
 			}
 		} catch ( \Throwable $e ) {
@@ -107,13 +131,29 @@ final class Crm_Sync {
 	}
 
 	/**
-	 * Sends an order to WABEK once per status kind.
+	 * Tries a failed call again later.
 	 *
-	 * @param \WC_Order|int $order  Order or id.
-	 * @param string        $status placed|paid.
+	 * @param string $hook    Worker.
+	 * @param array  $args    Its arguments.
+	 * @param array  $result  API result.
+	 * @param int    $attempt Attempts before this one.
 	 * @return void
 	 */
-	private static function push_order( $order, $status ) {
+	private static function retry( $hook, array $args, array $result, $attempt ) {
+		if ( ! empty( $result['retryable'] ) && $attempt < self::MAX_TRIES ) {
+			Queue::later( $hook, $args, Queue::delay( $result, 5 * MINUTE_IN_SECONDS * pow( 3, $attempt ) ) );
+		}
+	}
+
+	/**
+	 * Sends an order to WABEK once per status kind.
+	 *
+	 * @param \WC_Order|int $order   Order or id.
+	 * @param string        $status  placed|paid.
+	 * @param int           $attempt Earlier attempts.
+	 * @return void
+	 */
+	public static function push_order( $order, $status, $attempt = 0 ) {
 		try {
 			$order = wc_get_order( $order );
 			if ( ! $order || ! Settings::has_api_key() ) {
@@ -143,6 +183,7 @@ final class Crm_Sync {
 				$order->update_meta_data( $meta, time() );
 				$order->save_meta_data();
 			} else {
+				self::retry( self::ORDER_HOOK, array( (int) $order->get_id(), $status, (int) $attempt + 1 ), $result, (int) $attempt );
 				Logger::diagnostic( 'warning', 'WABEK CRM order sync failed: ' . ( isset( $result['error'] ) ? $result['error'] : '' ) );
 			}
 		} catch ( \Throwable $e ) {

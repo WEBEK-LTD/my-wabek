@@ -7,6 +7,8 @@ import type { DB } from './server'
 export interface DealSummary {
   id: string
   title: string
+  pipeline_id: string
+  stage_id: string
   /** Pipeline stage name as shown to people. */
   stage: string | null
   status: 'open' | 'won' | 'lost'
@@ -25,7 +27,7 @@ export async function contactDeals(db: DB, ownerId: string, contactId: string, a
   const names = new Map((stages || []).map(s => [s.id as string, s.name as string]))
   return deals
     .map(d => ({
-      id: d.id, title: d.title, stage: names.get(d.stage_id) || null, status: d.status,
+      id: d.id, title: d.title, pipeline_id: d.pipeline_id, stage_id: d.stage_id, stage: names.get(d.stage_id) || null, status: d.status,
       value: d.value ?? null, currency: d.currency || null, created_at: d.created_at, closed_at: d.closed_at,
     }))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))

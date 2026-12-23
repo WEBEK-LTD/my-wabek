@@ -784,21 +784,27 @@ final class AdminController
             Lang::t('col_status'), Lang::t('col_attempts'), Lang::t('col_error'), '',
         ], $tableRows, Lang::t('empty_log'));
 
-        $pages = (int) ceil($total / self::PER_PAGE);
-        $pager = '';
-        if ($pages > 1) {
-            $qs = http_build_query(array_filter(['status' => $status, 'event' => $event, 'client' => $client ?: '', 'phone' => $phone, 'from' => $from, 'to' => $to]));
-            $pager = '<nav class="wb-pager">';
-            if ($page > 1) {
-                $pager .= '<a class="wb-btn wb-btn-ghost" href="' . View::e($this->link . '&page=log&' . $qs . '&p=' . ($page - 1)) . '">' . View::e(Lang::t('prev')) . '</a>';
-            }
-            $pager .= '<span>' . View::e(Lang::t('page_x_of_y', ['{x}' => (string) $page, '{y}' => (string) $pages])) . '</span>';
-            if ($page < $pages) {
-                $pager .= '<a class="wb-btn wb-btn-ghost" href="' . View::e($this->link . '&page=log&' . $qs . '&p=' . ($page + 1)) . '">' . View::e(Lang::t('next')) . '</a>';
-            }
-            $pager .= '</nav>';
-        }
+        $pager = $this->pager('log', $page, $total, ['status' => $status, 'event' => $event, 'client' => $client ?: '', 'phone' => $phone, 'from' => $from, 'to' => $to]);
         return View::card(Lang::t('tab_log'), $filters . '<p class="wb-help">' . View::e(Lang::t('log_total', ['{n}' => (string) $total])) . '</p>' . $table . $pager);
+    }
+
+    /** Previous / Next of a list; '' when everything fits on one page. Keeps the filters. */
+    private function pager(string $name, int $page, int $total, array $filters): string
+    {
+        $pages = (int) ceil($total / self::PER_PAGE);
+        if ($pages <= 1) {
+            return '';
+        }
+        $url = $this->link . '&' . http_build_query(['page' => $name] + array_filter($filters)) . '&p=';
+        $pager = '<nav class="wb-pager">';
+        if ($page > 1) {
+            $pager .= '<a class="wb-btn wb-btn-ghost" href="' . View::e($url . ($page - 1)) . '">' . View::e(Lang::t('prev')) . '</a>';
+        }
+        $pager .= '<span>' . View::e(Lang::t('page_x_of_y', ['{x}' => (string) $page, '{y}' => (string) $pages])) . '</span>';
+        if ($page < $pages) {
+            $pager .= '<a class="wb-btn wb-btn-ghost" href="' . View::e($url . ($page + 1)) . '">' . View::e(Lang::t('next')) . '</a>';
+        }
+        return $pager . '</nav>';
     }
 
     private function pageSend(): string
@@ -884,10 +890,14 @@ final class AdminController
     private function pageConsent(): string
     {
         $page = max(1, (int) Security::get('p', 6));
+        $client = (int) Security::get('client', 10);
         $q = Capsule::table('mod_wabek_consent as s')->leftJoin('tblclients as c', 'c.id', '=', 's.client_id');
+        if ($client > 0) {
+            $q->where('s.client_id', $client);
+        }
         $total = (clone $q)->count();
         $rows = [];
-        foreach ($q->orderBy('s.updated_at', 'desc')->offset(($page - 1) * self::PER_PAGE)->limit(self::PER_PAGE)
+        foreach ($q->orderBy('s.updated_at', 'desc')->orderBy('s.client_id')->offset(($page - 1) * self::PER_PAGE)->limit(self::PER_PAGE)
             ->get(['s.*', 'c.firstname', 'c.lastname', 'c.companyname']) as $r) {
             $rows[] = [
                 '<a class="wb-link" href="clientssummary.php?userid=' . (int) $r->client_id . '">#' . (int) $r->client_id . '</a> ' . View::e(trim($r->firstname . ' ' . $r->lastname)),
@@ -901,10 +911,16 @@ final class AdminController
             . View::input('client', '', 'text', ['placeholder' => Lang::t('placeholder_client'), 'required' => true])
             . View::select('consent', ['in' => Lang::t('consent_set_in'), 'out' => Lang::t('consent_set_out')], 'out')
             . View::button(Lang::t('btn_save')) . '</div>');
+        $filters = '<form method="get" action="addonmodules.php" class="wb-filters">'
+            . View::hidden('module', 'wabek') . View::hidden('page', 'consent')
+            . View::field(Lang::t('col_client'), View::input('client', $client ?: '', 'number', ['min' => '1']))
+            . '<div class="wb-field wb-field-btn"><button class="wb-btn wb-btn-secondary" type="submit">' . View::e(Lang::t('btn_filter')) . '</button></div>'
+            . '</form>';
         $mode = Config::get('consent_mode') === 'opt_in' ? Lang::t('consent_opt_in') : Lang::t('consent_opt_out');
         return View::card(Lang::t('tab_consent'), '<p class="wb-lead">' . View::e(Lang::t('consent_intro', ['{mode}' => $mode])) . '</p>' . $form, '')
             . View::card(Lang::t('consent_list', ['{n}' => (string) $total]),
-                View::table([Lang::t('col_client'), Lang::t('col_status'), Lang::t('col_verified_phone'), Lang::t('col_source'), Lang::t('col_date')], $rows, Lang::t('empty_consent')));
+                $filters . View::table([Lang::t('col_client'), Lang::t('col_status'), Lang::t('col_verified_phone'), Lang::t('col_source'), Lang::t('col_date')], $rows, Lang::t('empty_consent'))
+                . $this->pager('consent', $page, $total, ['client' => $client ?: '']));
     }
 
     private function eventLabel(string $key): string

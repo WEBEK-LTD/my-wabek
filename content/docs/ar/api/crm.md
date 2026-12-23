@@ -79,6 +79,7 @@ POST /api/v1/growth/carts
 | `language` | string | لا | `ar` أو `en` أو `fr` أو `tr` |
 | `abandoned_at` | string | لا | تاريخ بصيغة ISO، والافتراضي الآن |
 | `source` | string | لا | `woocommerce` أو `api` (الافتراضي) |
+| `status` | string | لا | القيمة `cancelled` توقف تذكيرات هذه السلة، مثلًا عندما يسحب المتسوق موافقته. يكفي معها `cart_id` و`source`، ولا يُعد عدم وجود السلة خطأً |
 
 ```json
 { "ok": true, "id": "3f6c…", "status": "open", "reminders": true }

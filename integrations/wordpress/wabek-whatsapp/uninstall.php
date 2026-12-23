@@ -33,6 +33,8 @@ function wabek_whatsapp_uninstall_site() {
 	wp_clear_scheduled_hook( 'wabek_whatsapp_send' );
 	wp_clear_scheduled_hook( 'wabek_whatsapp_abandoned_cart' );
 	wp_clear_scheduled_hook( 'wabek_whatsapp_sync_optout' );
+	wp_unschedule_hook( 'wabek_whatsapp_crm_cart' );
+	wp_unschedule_hook( 'wabek_whatsapp_crm_order' );
 	if ( function_exists( 'as_unschedule_all_actions' ) ) {
 		as_unschedule_all_actions( '', array(), 'wabek-whatsapp' );
 	}

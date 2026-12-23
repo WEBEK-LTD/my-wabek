@@ -145,7 +145,8 @@ final class Cod {
 	}
 
 	/**
-	 * Sends the order to WABEK. Retried once by Action Scheduler on a network error.
+	 * Sends the order to WABEK. Tried again once after 5 minutes on a network error,
+	 * and up to five times while WABEK answers "too many requests".
 	 * When WABEK does not ask the customer, they get the normal "new order" message.
 	 *
 	 * @param int $order_id Order id.
@@ -218,10 +219,12 @@ final class Cod {
 			return;
 		}
 		Logger::diagnostic( 'error', 'COD order ' . $order->get_id() . ' not sent to WABEK: ' . $result['error'] );
-		if ( $result['retryable'] && ! $order->get_meta( '_wabek_wa_cod_retry' ) && function_exists( 'as_schedule_single_action' ) ) {
-			$order->update_meta_data( '_wabek_wa_cod_retry', time() );
+		$tries = (int) $order->get_meta( '_wabek_wa_cod_retry' );
+		$tries = $tries > 1000 ? 1 : $tries; // Up to 1.3.0 the time of the only retry was stored.
+		if ( $result['retryable'] && $tries < ( 429 === (int) $result['code'] ? 5 : 1 ) ) {
+			$order->update_meta_data( '_wabek_wa_cod_retry', $tries + 1 );
 			$order->save_meta_data();
-			as_schedule_single_action( time() + 5 * MINUTE_IN_SECONDS, self::HOOK, array( (int) $order_id ), Queue::GROUP );
+			Queue::later( self::HOOK, array( (int) $order_id ), Queue::delay( $result, 5 * MINUTE_IN_SECONDS ) );
 			return;
 		}
 		if ( ! $allowed ) {

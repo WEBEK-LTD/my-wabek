@@ -49,4 +49,6 @@ test('device labels and chat phones', () => {
   assert.equal(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0 Safari/537.36 Edg/130.0'), 'Edge 130 · macOS')
   assert.equal(chatPhone('+966 50 123 4567'), '966501234567')
   assert.equal(chatPhone('Ahmed'), null)
+  assert.equal(chatPhone('00966501234567'), '966501234567')
+  assert.equal(chatPhone('0501234567'), null) // no country code
 })

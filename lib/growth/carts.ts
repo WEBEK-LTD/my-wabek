@@ -68,6 +68,17 @@ export async function upsertCart(userId: string, settings: GrowthSettings, input
 }
 
 /**
+ * The shop cancelled the cart: the shopper took back their consent or their number, or
+ * emptied the cart. No more reminders. A cart WABEK never got is not an error.
+ */
+export async function cancelCart(userId: string, source: CartSource, externalId: string): Promise<{ ok: boolean; id: string | null }> {
+  const { data, error } = await db().from('abandoned_carts').update({ status: 'opted_out', next_reminder_at: null, updated_at: new Date().toISOString() })
+    .eq('user_id', userId).eq('source', source).eq('external_id', externalId.slice(0, 200)).eq('status', 'open').select('id')
+  if (error) console.error('[growth/carts] cancel failed:', error.message)
+  return { ok: !error, id: (data?.[0]?.id as string | undefined) || null }
+}
+
+/**
  * An order was placed: close the customer's open carts. A cart that got at
  * least one reminder counts as "recovered" (with the order amount); one that
  * got none is just "converted" (it would not count as recovered revenue).

@@ -2,7 +2,8 @@
 // chat open in WhatsApp Web, and lets the person work on deals, tasks and
 // notes and insert quick replies — nothing is ever sent automatically.
 import { api, ApiError, DEFAULT_SERVER, ensureHostPermission, loadStored, serverOrigin } from './api'
-import { LANGS, locale, setLang, t, type Key } from './i18n'
+import { errorKey } from './errors'
+import { DICTS, LANGS, locale, setLang, t, type Key } from './i18n'
 import { CHAT_KEY, type Msg } from './messages'
 import type { OpenChat } from './wa-selectors'
 
@@ -20,11 +21,12 @@ interface Reply { id: string; kind: 'quick_reply' | 'template'; title: string; t
 
 const S = {
   paired: false, me: null as Me | null, server: DEFAULT_SERVER,
-  tabId: null as number | null, onWa: false, chat: null as OpenChat | null, manualPhone: '',
+  tabId: null as number | null, onWa: false, chat: null as OpenChat | null, manualPhone: '', phoneDraft: '',
   panel: null as Panel | null, panelPhone: null as string | null, loading: false, error: null as string | null,
   tab: 'overview' as 'overview' | 'activity' | 'replies',
-  replies: null as Reply[] | null, replyQuery: '',
+  replies: null as Reply[] | null, repliesLoading: false, repliesError: null as string | null, replyQuery: '',
   drafts: new Map<string, Draft>(),
+  pair: { code: '', device: '', server: null as string | null, open: false },
   pairError: null as string | null, busy: false, toast: null as string | null,
 }
 
@@ -68,12 +70,12 @@ const fmtMoney = (v: unknown, cur: unknown) => {
   try { return new Intl.NumberFormat(locale(), { style: 'currency', currency: String(cur || 'USD'), maximumFractionDigits: 2 }).format(Number(v) || 0) } catch { return `${v} ${cur || ''}` }
 }
 const errText = (e: unknown): string => {
-  if (e instanceof ApiError) {
-    if (e.status === 401) return t('unpaired')
-    if (e.code === 'member_forbidden') return t('err_forbidden')
-    return t(`err_${e.code}` as Key) || e.message || t('err_generic')
-  }
-  return t('err_network')
+  return t(e instanceof ApiError ? errorKey(e.status, e.code) : 'err_network')
+}
+/** A status in words; one this version does not know is shown without underscores. */
+const statusText = (kind: 'order' | 'ticket' | 'appt', status: unknown) => {
+  const k = `${kind}_${status}`
+  return k in DICTS.en ? t(k as Key) : String(status ?? '').replace(/_/g, ' ')
 }
 
 function toast(msg: string) {
@@ -123,10 +125,12 @@ async function loadPanel() {
 }
 
 async function loadReplies() {
+  if (S.repliesLoading) return
+  S.repliesLoading = true; S.repliesError = null
   try { S.replies = (await api<{ replies: Reply[] }>('/api/extension/replies')).replies } catch (e) {
     if (await onUnauthorized(e)) return
-    S.replies = []; S.error = errText(e)
-  }
+    S.repliesError = errText(e)
+  } finally { S.repliesLoading = false }
   render()
 }
 
@@ -150,10 +154,11 @@ async function readActiveTab() {
     if (!chat) chat = await chrome.tabs.sendMessage(tabId, { type: 'get_chat' } satisfies Msg).catch(() => null)
   }
   if (turn !== readTurn) return // the tab or chat changed again meanwhile
+  const moved = tabId !== S.tabId || onWa !== S.onWa
   S.tabId = tabId; S.onWa = onWa
   const changed = JSON.stringify(chat) !== JSON.stringify(S.chat)
   S.chat = chat
-  if (changed) { S.manualPhone = ''; S.tab = S.tab === 'replies' ? 'replies' : 'overview'; await loadPanel() } else render()
+  if (changed) { S.manualPhone = ''; S.phoneDraft = ''; S.tab = S.tab === 'replies' ? 'replies' : 'overview'; await loadPanel() } else if (moved) render()
 }
 
 // ── views ────────────────────────────────────────────────────────────────────
@@ -162,20 +167,23 @@ function empty(ic: string, title: string, desc: string, extra?: Child) {
 }
 
 function pairView() {
-  const code = h('input', { id: 'code', class: 'input mono', autocomplete: 'one-time-code', maxlength: '9', placeholder: 'XXXX-XXXX', dir: 'ltr', 'aria-label': t('pair_code') }) as HTMLInputElement
-  const device = h('input', { id: 'device', class: 'input', maxlength: '80', 'aria-label': t('pair_device') }) as HTMLInputElement
-  const server = h('input', { id: 'server', class: 'input', dir: 'ltr', value: S.server, 'aria-label': t('pair_server') }) as HTMLInputElement
+  const p = S.pair
+  const keep = (k: 'code' | 'device' | 'server') => (e: Event) => { p[k] = (e.target as HTMLInputElement).value }
+  const code = h('input', { id: 'code', value: p.code, onInput: keep('code'), class: 'input mono', autocomplete: 'one-time-code', maxlength: '9', placeholder: 'XXXX-XXXX', dir: 'ltr', 'aria-label': t('pair_code') }) as HTMLInputElement
+  const device = h('input', { id: 'device', value: p.device, onInput: keep('device'), class: 'input', maxlength: '80', 'aria-label': t('pair_device') }) as HTMLInputElement
+  const server = h('input', { id: 'server', class: 'input', dir: 'ltr', value: p.server ?? S.server, onInput: keep('server'), 'aria-label': t('pair_server') }) as HTMLInputElement
   const submit = async (ev: Event) => {
     ev.preventDefault()
+    const typed = { code: code.value, label: device.value || undefined }
     const origin = serverOrigin(server.value || DEFAULT_SERVER)
     if (!origin) { S.pairError = t('err_server'); render(); return }
     if (!(await ensureHostPermission(origin))) { S.pairError = t('err_permission'); render(); return }
     await chrome.storage.local.set({ server: origin })
     S.server = origin; S.busy = true; S.pairError = null; render()
     try {
-      const r = await api<{ token: string }>('/api/extension/pair', { method: 'POST', body: { code: code.value, label: device.value || undefined } })
+      const r = await api<{ token: string }>('/api/extension/pair', { method: 'POST', body: typed })
       await chrome.storage.local.set({ token: r.token })
-      S.paired = true
+      S.paired = true; S.pair = { code: '', device: '', server: null, open: false }
       await loadMe(); await readActiveTab()
     } catch (e) { S.pairError = errText(e) } finally { S.busy = false; render() }
   }
@@ -185,7 +193,7 @@ function pairView() {
     h('p', { class: 'muted' }, t('pair_steps')),
     h('label', { class: 'field' }, h('span', {}, t('pair_code')), code),
     h('label', { class: 'field' }, h('span', {}, t('pair_device')), device),
-    h('details', {}, h('summary', {}, t('pair_server')), h('label', { class: 'field' }, server, h('small', { class: 'muted' }, t('pair_server_hint')))),
+    h('details', { open: p.open, onToggle: (e: Event) => { p.open = (e.target as HTMLDetailsElement).open } }, h('summary', {}, t('pair_server')), h('label', { class: 'field' }, server, h('small', { class: 'muted' }, t('pair_server_hint')))),
     S.pairError ? h('p', { class: 'alert', role: 'alert' }, S.pairError) : null,
     h('button', { class: 'btn primary block', type: 'submit', disabled: S.busy }, S.busy ? t('loading') : t('pair_button')),
     h('p', { class: 'fine' }, t('pair_never_password')),
@@ -200,7 +208,7 @@ function header() {
       LANGS.map(l => { const o = h('option', { value: l.code }, l.name) as HTMLOptionElement; o.selected = document.documentElement.lang === l.code; return o })),
     S.paired ? h('button', { class: 'icon-btn', title: t('sign_out'), 'aria-label': t('sign_out'), onClick: async () => {
       try { await api('/api/extension/me', { method: 'DELETE' }) } catch { /* already gone */ }
-      await chrome.storage.local.remove('token'); S.paired = false; S.me = null; S.panel = null; S.replies = null; S.drafts.clear(); render()
+      await chrome.storage.local.remove('token'); S.paired = false; S.me = null; S.panel = null; S.replies = null; S.repliesError = null; S.manualPhone = ''; S.phoneDraft = ''; S.drafts.clear(); render()
     } }, icon(I.out)) : null,
   )
 }
@@ -246,13 +254,14 @@ function dealsCard(p: Panel) {
     h('div', { class: 'card-h' }, h('h3', {}, t('deals')), p.can.crm_edit && !nd && pipes.length ? h('button', { class: 'btn sm', onClick: () => { draft.deal = { title: '', value: '', pipeline_id: pipes[0]?.id || '', stage_id: '' }; render() } }, icon(I.plus), t('new_deal')) : null),
     form,
     p.deals.length ? h('ul', { class: 'list' }, p.deals.map(d => {
-      const pipe = pipes.find(x => x.stages.some(s => s.name === d.stage)) || pipes[0]
+      // Only the stages of the deal's own pipeline. An older server does not name it: then by stage.
+      const pipe = d.pipeline_id ? pipes.find(x => x.id === d.pipeline_id) : pipes.find(x => x.stages.some(s => s.name === d.stage))
       return h('li', {},
         h('div', { class: 'grow' }, h('b', { dir: 'auto' }, d.title), h('small', { class: 'muted' }, [d.value !== null ? fmtMoney(d.value, d.currency) : '', d.status !== 'open' ? ` · ${t(d.status as Key)}` : ''].join(''))),
         p.can.crm_edit && d.status === 'open' && pipe ? h('select', { class: 'select sm', 'aria-label': t('move_to'), disabled: S.busy,
           onChange: (e: Event) => { const v = (e.target as HTMLSelectElement).value
-            act(() => api(`/api/extension/deals?id=${d.id}`, { method: 'PATCH', body: v === '__won' || v === '__lost' ? { status: v.slice(2) } : { stage_id: v } })) } },
-        pipe.stages.map(s => { const o = h('option', { value: s.id }, s.name) as HTMLOptionElement; o.selected = s.name === d.stage; return o }),
+            act(() => api(`/api/extension/deals?id=${d.id}`, { method: 'PATCH', body: v === '__won' || v === '__lost' ? { status: v.slice(2) } : { stage_id: v, pipeline_id: pipe.id } })) } },
+        pipe.stages.map(s => { const o = h('option', { value: s.id }, s.name) as HTMLOptionElement; o.selected = d.stage_id ? s.id === d.stage_id : s.name === d.stage; return o }),
         h('option', { value: '__won' }, `✓ ${t('won')}`), h('option', { value: '__lost' }, `✕ ${t('lost')}`)) : h('span', { class: `pill ${d.status}` }, d.stage || t(d.status as Key)))
     })) : nd ? null : h('p', { class: 'muted pad' }, t('no_deals')),
   )
@@ -293,15 +302,16 @@ function activityTab(p: Panel) {
   const block = (title: string, allowed: boolean, content: Child) => h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h3', {}, title)), allowed ? content : h('p', { class: 'muted pad' }, t('no_access')))
   return [
     block(t('orders'), p.can.commerce, p.orders && p.orders.count ? h('div', {}, h('p', { class: 'muted pad' }, t('orders_count', { n: p.orders.count })), h('ul', { class: 'list' }, p.orders.recent.map(o =>
-      h('li', {}, h('div', { class: 'grow' }, h('b', {}, `#${o.number ?? ''}`), h('small', { class: 'muted' }, fmtDate(o.created_at))), h('span', { class: 'num' }, fmtMoney(o.total, o.currency)), h('span', { class: `pill ${o.payment_status}` }, o.status))))) : h('p', { class: 'muted pad' }, t('no_orders'))),
+      h('li', {}, h('div', { class: 'grow' }, h('b', {}, `#${o.number ?? ''}`), h('small', { class: 'muted' }, fmtDate(o.created_at))), h('span', { class: 'num' }, fmtMoney(o.total, o.currency)), h('span', { class: `pill ${o.payment_status}` }, statusText('order', o.status)))))) : h('p', { class: 'muted pad' }, t('no_orders'))),
     block(t('tickets'), p.can.support, p.tickets && p.tickets.recent.length ? h('div', {}, h('p', { class: 'muted pad' }, t('tickets_open', { n: p.tickets.open })), h('ul', { class: 'list' }, p.tickets.recent.map(tk =>
-      h('li', {}, h('div', { class: 'grow' }, h('b', { dir: 'auto' }, tk.subject), h('small', { class: 'muted' }, `#${tk.number ?? ''} · ${fmtDate(tk.created_at)}`)), h('span', { class: `pill ${tk.status}` }, tk.status))))) : h('p', { class: 'muted pad' }, t('no_tickets'))),
+      h('li', {}, h('div', { class: 'grow' }, h('b', { dir: 'auto' }, tk.subject), h('small', { class: 'muted' }, `#${tk.number ?? ''} · ${fmtDate(tk.created_at)}`)), h('span', { class: `pill ${tk.status}` }, statusText('ticket', tk.status)))))) : h('p', { class: 'muted pad' }, t('no_tickets'))),
     block(t('appointments'), p.can.appointments, p.appointments && p.appointments.upcoming.length ? h('ul', { class: 'list' }, p.appointments.upcoming.map(a =>
-      h('li', {}, h('div', { class: 'grow' }, h('b', {}, fmtDate(a.starts_at, true))), h('span', { class: `pill ${a.status}` }, a.status)))) : h('p', { class: 'muted pad' }, t('no_appointments'))),
+      h('li', {}, h('div', { class: 'grow' }, h('b', {}, fmtDate(a.starts_at, true))), h('span', { class: `pill ${a.status}` }, statusText('appt', a.status))))) : h('p', { class: 'muted pad' }, t('no_appointments'))),
   ]
 }
 
 function repliesTab() {
+  if (S.repliesError) return [h('div', { class: 'empty' }, h('p', { class: 'alert' }, S.repliesError), h('button', { class: 'btn', onClick: () => { S.repliesError = null; render() } }, t('retry')))]
   if (S.replies === null) { void loadReplies(); return [h('p', { class: 'muted pad' }, t('loading'))] }
   const q = S.replyQuery.trim().toLowerCase()
   const shown = S.replies.filter(r => !q || r.title.toLowerCase().includes(q) || r.text.toLowerCase().includes(q))
@@ -330,20 +340,23 @@ function body(): Child | Child[] {
     h('button', { role: 'tab', 'aria-selected': String(S.tab === id), class: S.tab === id ? 'on' : '', onClick: () => { S.tab = id; render() } }, t(`tab_${id}` as Key))))
   if (S.tab === 'replies') return [tabs, ...repliesTab()]
   if (!S.chat.phone && !currentPhone()) {
-    const input = h('input', { class: 'input', type: 'tel', dir: 'ltr', placeholder: t('phone_ph'), 'aria-label': t('phone_ph'), value: S.manualPhone }) as HTMLInputElement
-    return [tabs, h('form', { class: 'empty', onSubmit: (e: Event) => { e.preventDefault(); S.manualPhone = input.value; void loadPanel() } },
+    const input = h('input', { class: 'input', type: 'tel', dir: 'ltr', placeholder: t('phone_ph'), 'aria-label': t('phone_ph'), value: S.phoneDraft, onInput: (e: Event) => { S.phoneDraft = (e.target as HTMLInputElement).value } }) as HTMLInputElement
+    return [tabs, h('form', { class: 'empty', onSubmit: (e: Event) => { e.preventDefault(); S.manualPhone = S.phoneDraft = input.value; if (currentPhone()) void loadPanel(); else toast(t('err_phone')) } },
       h('span', { class: 'empty-ic' }, icon(I.user)), h('h2', { dir: 'auto' }, S.chat.name || t('no_phone')), h('p', {}, t('no_phone_desc')), h('div', { class: 'row' }, input, h('button', { class: 'btn primary', type: 'submit' }, t('look_up'))))]
   }
-  if (S.loading && !S.panel) return [tabs, h('div', { class: 'skeleton' }, h('i', {}), h('i', {}), h('i', {}))]
-  if (S.error && !S.panel) return [tabs, h('div', { class: 'empty' }, h('p', { class: 'alert' }, S.error), h('button', { class: 'btn', onClick: () => loadPanel() }, t('retry')))]
+  // WhatsApp hides this number and it was typed by hand: a typing error can be corrected.
+  const typed = !S.chat.phone ? h('p', { class: 'row typed' }, h('span', { class: 'grow muted' }, t('typed_number', { phone: `\u2066${S.manualPhone.trim()}\u2069` })),
+    h('button', { class: 'btn ghost sm', onClick: () => { S.phoneDraft = S.manualPhone; S.manualPhone = ''; S.panel = null; void loadPanel() } }, t('change_number'))) : null
+  if (S.loading && !S.panel) return [tabs, typed, h('div', { class: 'skeleton' }, h('i', {}), h('i', {}), h('i', {}))]
+  if (S.error && !S.panel) return [tabs, typed, h('div', { class: 'empty' }, h('p', { class: 'alert' }, S.error), h('button', { class: 'btn', onClick: () => loadPanel() }, t('retry')))]
   const p = S.panel
-  if (!p) return [tabs]
+  if (!p) return [tabs, typed]
   if (!p.contact) {
-    return [tabs, empty(I.user, t('not_found'), t('not_found_desc'), p.can.contacts_edit ? h('button', { class: 'btn primary', disabled: S.busy,
+    return [tabs, typed, empty(I.user, t('not_found'), t('not_found_desc'), p.can.contacts_edit ? h('button', { class: 'btn primary', disabled: S.busy,
       onClick: () => act(() => api('/api/extension/contact', { method: 'POST', body: { phone: p.phone, name: S.chat?.name && !/^\+?[\d\s-]+$/.test(S.chat.name) ? S.chat.name : undefined } })) }, icon(I.plus), t('add_contact')) : null)]
   }
-  if (S.tab === 'activity') return [tabs, contactHeader(p), ...activityTab(p)]
-  return [tabs, contactHeader(p), !p.crm_enabled ? h('p', { class: 'muted pad' }, t('crm_off')) : !p.can.crm_view ? h('p', { class: 'muted pad' }, t('no_access')) : null, ...(p.crm_enabled && p.can.crm_view ? [dealsCard(p), tasksCard(p), notesCard(p)] : [])]
+  if (S.tab === 'activity') return [tabs, typed, contactHeader(p), ...activityTab(p)]
+  return [tabs, typed, contactHeader(p), !p.crm_enabled ? h('p', { class: 'muted pad' }, t('crm_off')) : !p.can.crm_view ? h('p', { class: 'muted pad' }, t('no_access')) : null, ...(p.crm_enabled && p.can.crm_view ? [dealsCard(p), tasksCard(p), notesCard(p)] : [])]
 }
 
 let drawnFor = ''
@@ -377,7 +390,7 @@ async function start() {
   if (S.paired) await loadMe()
   await readActiveTab()
   chrome.tabs.onActivated.addListener(() => void readActiveTab())
-  chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status === 'complete') void readActiveTab() })
+  chrome.tabs.onUpdated.addListener((id, info) => { if (id === S.tabId && (info.url || info.status === 'complete')) void readActiveTab() })
   chrome.storage.session.onChanged.addListener(changes => { if (S.tabId !== null && changes[CHAT_KEY(S.tabId)]) void readActiveTab() })
 }
 

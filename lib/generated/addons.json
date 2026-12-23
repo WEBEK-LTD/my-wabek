@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-23T04:36:42.558Z",
+  "generatedAt": "2026-12-23T10:40:21.035Z",
   "addons": [
     {
       "id": "wordpress",
       "name": "WABEK WhatsApp for WooCommerce",
       "version": "1.3.1",
       "download": "/downloads/wabek-wordpress-plugin.zip",
-      "size": 161125,
-      "sha256": "7f67eb27743514946ddb2b2ff9a4b38507603b139582284bdf3bb0b253df2aa0",
+      "size": 163348,
+      "sha256": "bd4b230782f52088f7ffd07c906ecd99da79049fa179f0edeef6666e2193b440",
       "changelog": [
         {
           "version": "1.3.1",
@@ -19,7 +19,10 @@
               "items": [
                 "**Customer consent:** with *Only message customers who ticked the checkbox* off, the checkout box starts ticked and only customers who untick it (or opted out before) are skipped, as the setting says. On the block checkout the box cannot start ticked: an empty box is recorded as \"Not recorded\" and does not stop messages while consent is not required.",
                 "**Cash-on-delivery confirmation:** when WABEK does not send the confirmation (turned off in WABEK, plan limit, no number, connection error), the customer gets the normal \"new order\" message. The order note says what really happened, also for orders waiting for your review.",
-                "Customers who did not agree to WhatsApp messages, or opted out, are not asked to confirm; the order still shows in WABEK."
+                "Customers who did not agree to WhatsApp messages, or opted out, are not asked to confirm; the order still shows in WABEK.",
+                "**Many messages at once:** when WABEK answers \"too many requests\" (more than 100 a minute) the message waits as long as asked and is sent later instead of being marked as failed. Cash-on-delivery orders, carts and orders for WABEK CRM are tried again as well.",
+                "**Consent taken back at checkout:** the cart is also cancelled in WABEK, so *Let WABEK send the reminders* sends none.",
+                "**One cart reminder:** a shopper who comes back through the reminder link and leaves again is not reminded a second time within 7 days (filter `wabek_whatsapp_cart_repeat_days`)."
               ]
             }
           ]
@@ -127,8 +130,8 @@
       "name": "WABEK WhatsApp for WHMCS",
       "version": "4.3.1",
       "download": "/downloads/wabek-whmcs-addon.zip",
-      "size": 195912,
-      "sha256": "9420e321d933d4d10efe6352db75759c92b9759b3974bb210440987a4b164f4d",
+      "size": 196142,
+      "sha256": "239981e719b3ecbd4a1d8e06dbd6707034b8915ebe1dc997869587fcb5759589",
       "changelog": [
         {
           "version": "4.3.1",
@@ -140,6 +143,12 @@
               "items": [
                 "**The WhatsApp code at sign-in can no longer be bypassed.** While a login waits for its code, the only things a client can do are ask for the code, enter it and sign out. Before, someone who knew the password could send the code to another number (which also replaced the client's number), change the phone in the profile, or turn the code off. Only a code sent for this login, to the number the account already has, opens it. Update if you use the *require* or *optional* mode.",
                 "Codes entered at the same moment share the limit of tries."
+              ]
+            },
+            {
+              "title": "Fixed",
+              "items": [
+                "The Consent page has *Previous* / *Next* and a client filter, so every client can be found, not only the 50 most recent."
               ]
             },
             {

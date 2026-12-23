@@ -26,13 +26,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (method === 'GET') {
       const phone = chatPhone(req.query.phone)
-      if (!phone) return res.status(400).json({ error: 'A phone number is required', code: 'invalid_phone' })
+      if (!phone) return res.status(400).json({ error: 'Type the number with its country code, for example +966 50 123 4567', code: 'invalid_phone' })
       if (!ctx.can('contacts', 'view') && !ctx.can('crm', 'view')) return res.status(403).json({ error: 'Your team role does not allow this action', code: 'member_forbidden' })
       return res.status(200).json(await panelFor(ctx, phone))
     }
     if (method === 'POST') {
       const phone = chatPhone(b.phone)
-      if (!phone) return res.status(400).json({ error: 'A phone number is required', code: 'invalid_phone' })
+      if (!phone) return res.status(400).json({ error: 'Type the number with its country code, for example +966 50 123 4567', code: 'invalid_phone' })
       const existing = async () => {
         const c = await findContactByPhone(ctx, phone)
         if (!c) return false

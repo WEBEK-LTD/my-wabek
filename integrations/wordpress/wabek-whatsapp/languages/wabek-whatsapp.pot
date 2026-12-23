@@ -646,55 +646,55 @@ msgstr ""
 msgid "Script loaded from %s"
 msgstr ""
 
-#: includes/class-abandoned-cart.php:236 includes/class-message-builder.php:66
+#: includes/class-abandoned-cart.php:259 includes/class-message-builder.php:66
 msgid "Customer"
 msgstr ""
 
-#: includes/class-api-client.php:230
+#: includes/class-api-client.php:232
 msgid "The API key is not configured."
 msgstr ""
 
-#: includes/class-api-client.php:234
+#: includes/class-api-client.php:236
 msgid "The API URL must use HTTPS."
 msgstr ""
 
 #. translators: %s: network error message
-#: includes/class-api-client.php:264
+#: includes/class-api-client.php:266
 #, php-format
 msgid "Could not reach the WABEK API: %s"
 msgstr ""
 
-#: includes/class-api-client.php:275
+#: includes/class-api-client.php:277
 msgid "The API URL redirects to another address. Enter the final URL in the settings."
 msgstr ""
 
 #. translators: %d: HTTP status code
-#: includes/class-api-client.php:284
+#: includes/class-api-client.php:286
 #, php-format
 msgid "HTTP error %d"
 msgstr ""
 
-#: includes/class-cod.php:204
+#: includes/class-cod.php:205
 msgid "WABEK: no WhatsApp confirmation, the customer did not agree to WhatsApp messages or opted out."
 msgstr ""
 
-#: includes/class-cod.php:206
+#: includes/class-cod.php:207
 msgid "WABEK: no WhatsApp confirmation was requested. Turn on the cash-on-delivery confirmation in your WABEK dashboard to use it."
 msgstr ""
 
 #. translators: %s: reason code from WABEK, e.g. quota
 #. translators: %s: error message
-#: includes/class-cod.php:210 includes/class-cod.php:231
+#: includes/class-cod.php:211 includes/class-cod.php:234
 #, php-format
 msgid "WABEK: the WhatsApp confirmation could not be sent (%s)."
 msgstr ""
 
-#: includes/class-cod.php:213
+#: includes/class-cod.php:214
 msgid "WABEK: this order is waiting for your review in the WABEK dashboard. The customer has not been asked yet."
 msgstr ""
 
 #. translators: %s: order status in WABEK, e.g. awaiting_reply
-#: includes/class-cod.php:216
+#: includes/class-cod.php:217
 #, php-format
 msgid "WABEK: WhatsApp confirmation requested (%s)."
 msgstr ""

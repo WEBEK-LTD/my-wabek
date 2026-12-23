@@ -39,6 +39,12 @@ namespace Wabek\WhatsApp {
 	}
 	final class Queue {
 		const GROUP = 'g';
+		public static function later() {
+			$GLOBALS['later']++;
+		}
+		public static function delay( array $result, $seconds ) {
+			return $seconds;
+		}
 	}
 	final class Logger {
 		public static function diagnostic() {
@@ -203,11 +209,16 @@ namespace {
 	check( array( 'new_order' ) === $r[0] && false !== strpos( $r[1], '(quota)' ), 'limit reached: normal message' );
 	$r = $run( $ok( 'not_required' ), false );
 	check( array() === $r[0] && false === Api_Client::$body['send_confirmation'] && false !== strpos( $r[1], 'did not agree' ), 'no consent: listed, not messaged' );
-	$down = array( 'ok' => false, 'retryable' => true, 'error' => 'timeout', 'data' => array() );
+	$down = array( 'ok' => false, 'code' => 0, 'retryable' => true, 'error' => 'timeout', 'data' => array() );
 	check( array( array(), '', 1 ) === $run( $down ), 'connection error: tried again first' );
 	$r = $run( $down, true, array( '_wabek_wa_cod_retry' => 1 ) );
 	check( array( 'new_order' ) === $r[0] && false !== strpos( $r[1], 'timeout' ), 'second error: normal message' );
-	$r = $run( array( 'ok' => false, 'retryable' => false, 'error' => 'Invalid API key', 'data' => array() ) );
+	$r = $run( $down, true, array( '_wabek_wa_cod_retry' => 1766000000 ) );
+	check( array( 'new_order' ) === $r[0], 'second error of an order first tried by version 1.3.0' );
+	$busy = array( 'code' => 429 ) + $down;
+	check( array( array(), '', 1 ) === $run( $busy, true, array( '_wabek_wa_cod_retry' => 4 ) ), 'too many requests: waits longer' );
+	check( 0 === $run( $busy, true, array( '_wabek_wa_cod_retry' => 5 ) )[2], 'too many requests: not forever' );
+	$r = $run( array( 'ok' => false, 'code' => 401, 'retryable' => false, 'error' => 'Invalid API key', 'data' => array() ) );
 	check( array( 'new_order' ) === $r[0], 'final error: normal message' );
 
 	echo "consent-cod: $passes passed, $fails failed\n";
