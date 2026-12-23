@@ -76,7 +76,7 @@ On the sign-in page people choose **Sign in with SSO** and enter their work emai
 ## Backups, recycle bin and retention
 
 - **Backups** — a `.zip` (JSON or CSV per table) of your customers, deals, tasks, notes, tickets, orders, appointments, quick replies, consent records and messages. Make one now or schedule daily / weekly backups and keep the latest 1–30. Files are private and downloaded through short-lived links.
-- **Recycle bin** — deleted deals, customers, tasks and tickets can be restored for 1–90 days (30 by default), with their timeline.
+- **Recycle bin** — deleted deals, customers, tasks and tickets can be restored for 1–90 days (30 by default), with their timeline. A restored record comes back as it was: automations and journeys do not treat it as new. If a deal's stage no longer exists, the deal returns to the first stage of its pipeline, or of your default pipeline, and the page tells you where.
 - **Retention** — automatically delete messages, customer files or audit events older than a number of days. Never on by default: preview what would be deleted, then type `DELETE` to confirm. Runs once a day.
 
 ## Agency workspaces

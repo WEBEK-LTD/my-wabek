@@ -11,7 +11,7 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Tabs } from '@/components/ui'
 import { CrmErrorState } from '@/components/crm-support/StateViews'
-import { fmtBytes, useGovError, SectionHead } from '@/components/governance/shared'
+import { fmtBytes, Pager, useGovError, SectionHead } from '@/components/governance/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/governance/backups'
 import common from '@/locales/dashboard/governance/common'
@@ -143,12 +143,14 @@ function BinTab() {
   const govError = useGovError()
   const qc = useQueryClient()
   const [type, setType] = useState('')
+  const [page, setPage] = useState(1)
   const [purging, setPurging] = useState<BinItem | null>(null)
-  const q = useQuery<{ items: BinItem[]; people: { id: string; name: string }[] }>(['gov-bin', type], () => axios.get('/api/governance/recycle-bin', { params: type ? { type } : {} }).then(r => r.data), { retry: false, keepPreviousData: true })
+  const q = useQuery<{ items: BinItem[]; total: number; page: number; limit: number; people: { id: string; name: string }[] }>(['gov-bin', type, page],
+    () => axios.get('/api/governance/recycle-bin', { params: { ...(type ? { type } : {}), page } }).then(r => r.data), { retry: false, keepPreviousData: true })
   const sched = useQuery<{ schedule: Schedule }>('gov-backups', () => axios.get('/api/governance/backups').then(r => r.data), { retry: false })
   const days = sched.data?.schedule.recycle_bin_days ?? 30
-  const restore = useMutation((id: string) => axios.post(`/api/governance/recycle-bin/${id}`), {
-    onSuccess: () => { toast.success(t('restored')); qc.invalidateQueries('gov-bin') },
+  const restore = useMutation((id: string) => axios.post<{ moved_to?: { pipeline: string; stage: string } | null }>(`/api/governance/recycle-bin/${id}`), {
+    onSuccess: ({ data: { moved_to: m } }) => { toast.success(m ? t('restored_moved', { pipeline: m.pipeline, stage: m.stage }) : t('restored'), m ? { duration: 8000 } : undefined); qc.invalidateQueries('gov-bin') },
     onError: (e: unknown) => void toast.error(govError(e)),
   })
   const purge = useMutation((id: string) => axios.delete(`/api/governance/recycle-bin/${id}`), {
@@ -174,12 +176,12 @@ function BinTab() {
         </Field>
       </div>
       <div className="-mx-1 overflow-x-auto px-6 pb-4">
-        <Tabs variant="segmented" size="sm" idPrefix="bin-type" value={type || 'all'} onChange={id => setType(id === 'all' ? '' : id)} aria-label={t('bin_title')}
+        <Tabs variant="segmented" size="sm" idPrefix="bin-type" value={type || 'all'} onChange={id => { setType(id === 'all' ? '' : id); setPage(1) }} aria-label={t('bin_title')}
           tabs={[{ id: 'all', label: t('filter_all') }, ...(['deal', 'contact', 'task', 'ticket'] as const).map(k => ({ id: k, label: t(`type_${k}`) }))]} />
       </div>
       {q.isLoading ? <div className="border-t border-line-soft p-6"><Skeleton lines={5} /></div>
         : !q.data?.items.length ? <EmptyState size="sm" icon={TrashIcon} title={t('bin_empty_title')} description={t('bin_empty_desc')} />
-        : (
+        : (<>
           <ul className="divide-y divide-line-soft border-t border-line-soft">
             {q.data.items.map(it => {
               const Icon = BIN_ICONS[it.entity_type] || DocumentIcon
@@ -203,7 +205,8 @@ function BinTab() {
               )
             })}
           </ul>
-        )}
+          <Pager page={q.data.page} total={q.data.total} limit={q.data.limit} onPage={setPage} />
+        </>)}
       <ConfirmDialog open={!!purging} onClose={() => setPurging(null)} onConfirm={() => { if (purging) purge.mutate(purging.id) }}
         title={t('purge_title')} description={t('purge_desc')} confirmLabel={t('purge')} cancelLabel={tc('cancel')} destructive loading={purge.isLoading} />
     </Card>
