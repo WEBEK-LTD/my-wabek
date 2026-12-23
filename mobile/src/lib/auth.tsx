@@ -20,6 +20,8 @@ export interface Me {
   plan_id?: string | null
   trial_ends_at?: string | null
   plan_expires_at?: string | null
+  /** false: signed up with Google / Facebook / a link and never chose a password. */
+  has_password?: boolean
   is_team_member?: boolean
   team_role?: string | null
   member_role?: string | null
@@ -31,6 +33,8 @@ type Status = 'loading' | 'signedOut' | 'signedIn'
 interface AuthValue {
   status: Status
   me: Me | null
+  /** Signed out by the server, not by the person: the start screen says so. */
+  ended: boolean
   isAdmin: boolean
   /** Store a token from login / verify / register and load the profile. */
   completeSignIn: (token: string) => Promise<void>
@@ -64,6 +68,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pushPending = useRef(false)
   /** The profile on screen is the last known one, not the server's answer yet. */
   const [stale, setStale] = useState(false)
+  /** The server ended the session (password changed, ended from another device, expired). */
+  const [ended, setEnded] = useState(false)
 
   /** The session was there when the app started (no sign-in since). */
   const restored = useRef(false)
@@ -98,6 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      if (!signingOut.current) setEnded(true)
       void signOut()
     })
     return () => setUnauthorizedHandler(null)
@@ -199,13 +206,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await saveToken(token)
     restored.current = false
     putMe(await fetchMe())
+    setEnded(false)
     setStatus('signedIn')
     void register()
   }, [putMe, register])
 
   const value = useMemo<AuthValue>(
-    () => ({ status, me, isAdmin: me?.role === 'admin', completeSignIn, refreshMe, switchAccount, signOut }),
-    [status, me, completeSignIn, refreshMe, switchAccount, signOut],
+    () => ({ status, me, ended, isAdmin: me?.role === 'admin', completeSignIn, refreshMe, switchAccount, signOut }),
+    [status, me, ended, completeSignIn, refreshMe, switchAccount, signOut],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

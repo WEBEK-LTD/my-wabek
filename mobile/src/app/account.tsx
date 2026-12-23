@@ -9,7 +9,7 @@ import { useFieldT } from '@/i18n/field'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { useSignOut } from '@/lib/useSignOut'
-import { API_URL } from '@/lib/api'
+import { api, API_URL } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
 import { setItem, KEYS } from '@/lib/storage'
 import { pushPermission, registerPush, savedPushPrefs, updatePush, type PushPrefs } from '@/lib/push'
@@ -81,7 +81,8 @@ export default function Account() {
   const switchLang = () => {
     const next = lang === 'en' ? 'ar' : 'en'
     const apply = async () => {
-      try { await updatePush({ locale: next }) } catch { /* ignore */ }
+      // Emails and notices of this person follow (the account's language on the server).
+      await Promise.allSettled([api('/api/settings/profile', { method: 'PUT', body: { language: next } }), updatePush({ locale: next })])
       await setLang(next)
     }
     if (Platform.OS === 'web') return void apply()
@@ -121,7 +122,7 @@ export default function Account() {
               <T w="semibold" size={13} color={C.chipInk}>{t(plan.data?.plan ? 'manage_plan' : 'upgrade_plan')}</T>
             </Pressable>
           </View>
-          {max ? (
+          {max && stats.data && !stats.data.restricted ? (
             <>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }}>
                 <T size={12.5} color={C.muted}>{t('messages_this_month')}</T>

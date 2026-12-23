@@ -1,25 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
-import { Modal } from '@/components/AppModal'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Image } from 'expo-image'
-import * as ImagePicker from 'expo-image-picker'
-import * as DocumentPicker from 'expo-document-picker'
 import * as WebBrowser from 'expo-web-browser'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
+import { usePhone } from '@/lib/usePhone'
+import { dialDigits } from '@/lib/digits'
 import { api, ApiError } from '@/lib/api'
 import { useErrorText } from '@/lib/useApi'
 import { cachedConversation, noteConversationRead, rememberConversation } from '@/lib/convCache'
 import { useInboxT } from '@/i18n/inbox'
 import { useInboxAi, useAnnotations, useTranslatePref, type Annotation } from '@/lib/inbox/ai'
-import { channelOf, composerState, extraFiles, isAudio, templateRequest, threadSubject, tplFile, tplLink, tplVars, TPL_HEADER } from '@/lib/inbox/logic'
+import { channelOf, composerState, extraFiles, isAudio, threadSubject } from '@/lib/inbox/logic'
+import { pickDocument, pickMedia, uploadFile } from '@/lib/inbox/files'
+import { TemplateSheet } from '@/components/inbox/TemplateSheet'
 import { ChannelBadge, ChannelCounter, ChannelNote, MessageAiExtra, SummarySheet, useAiErrorText, useChannelErrorText } from '@/components/inbox/Bits'
 import { C, F, shadow } from '@/lib/theme'
-import { type Conversation, type Instance, type Message, type Template, fmtPhone, isCloud, isConnected, isHiddenNumber } from '@/lib/types'
-import { Avatar, Btn, Empty, Field, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
+import { type Conversation, type Instance, type Message, isCloud, isConnected } from '@/lib/types'
+import { Avatar, Btn, Empty, IconBtn, Loader, Ltr, T, useToast } from '@/components/ui'
 import { showOptions, useRemindMe, type SheetItem } from '@/components/Crm'
 import { ThreadList } from '@/components/ThreadList'
 import { useThread } from '@/lib/inbox/useThread'
@@ -36,6 +37,7 @@ export default function Chat() {
   const aiErr = useAiErrorText()
   const channelErr = useChannelErrorText()
   const { me } = useAuth()
+  const { phoneText } = usePhone()
   const toast = useToast()
   const errText = useErrorText()
   const [conv, setConv] = useState<Conversation | null>(() => cachedConversation(String(id)))
@@ -54,7 +56,7 @@ export default function Chat() {
   const channelConv = channel !== 'whatsapp'
   const rawPhone = conv?.contacts?.phone || ''
   const phone = /^x-[a-z]{2,3}-/.test(rawPhone) ? '' : rawPhone
-  const shownPhone = isHiddenNumber(phone) ? t('hidden_number') : fmtPhone(phone)
+  const shownPhone = phoneText(phone)
   const contactName = conv?.contacts?.name || conv?.channel_identity?.display_name || (conv?.channel_identity?.username ? `@${conv.channel_identity.username}` : '') || shownPhone
 
   // Blocked contacts: their messages are dropped by the server and sending is refused.
@@ -142,7 +144,8 @@ export default function Chat() {
     seenInbound.current = lastInboundId
     if (!first && focused.current) markRead()
   }, [lastInboundId, markRead])
-  const cloud = isCloud(instance)
+  // A member without the Numbers section gets no details of the number: its type is on the conversation.
+  const cloud = isCloud(instance || conv?.whatsapp_instances)
   const windowClosed = !channelConv && cloud && (!lastInbound || Date.now() - new Date(lastInbound.created_at).getTime() > DAY)
   // Nothing can be sent: the chat's number is not connected, or the number / channel account was removed.
   const numberDown = !!conv && (channelConv ? !conv.channel_account_id : !conv.instance_id || (!!instance && !isConnected(instance.status)))
@@ -208,12 +211,13 @@ export default function Chat() {
     return r.text && r.lang !== lang ? { text: r.text, original: body, lang: r.lang } : { text: body }
   }
 
-  const send = async (payload: Record<string, unknown>, optimistic?: string) => {
-    if (channelConv && conv) return sendOnChannel(payload, optimistic)
+  const send = async (payload: Record<string, unknown>, optimistic?: string, typed?: { original: string; lang?: string }) => {
+    if (channelConv && conv) return sendOnChannel(payload, optimistic, typed)
     if (!conv?.instance_id || !phone) return
     const temp: Message | null = optimistic
       ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: conv.instance_id, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
       : null
+    if (temp && typed) originals.current[temp.id] = typed
     if (temp) thread.add(temp)
     setSending(true)
     try {
@@ -222,7 +226,7 @@ export default function Chat() {
       return r.wa_message_id || true
     } catch (e) {
       if (temp) thread.patch(temp.id, { local: 'failed', status: 'failed' })
-      toast(e instanceof ApiError && e.code === 'templates_cloud_only' ? t('error_generic') : errText(e), 'error')
+      toast(errText(e), 'error')
       return false
     } finally {
       setSending(false)
@@ -230,11 +234,12 @@ export default function Chat() {
   }
 
   /** Channel conversations reply through /api/channels/send (text and media URLs). */
-  const sendOnChannel = async (payload: Record<string, unknown>, optimistic?: string) => {
+  const sendOnChannel = async (payload: Record<string, unknown>, optimistic?: string, typed?: { original: string; lang?: string }) => {
     if (!conv) return false
     const temp: Message | null = optimistic
       ? { id: `local-${Date.now()}`, contact_id: conv.contact_id, instance_id: null, direction: 'outbound', type: 'text', content: optimistic, status: 'pending', created_at: new Date().toISOString(), local: 'sending' }
       : null
+    if (temp && typed) originals.current[temp.id] = typed
     if (temp) thread.add(temp)
     setSending(true)
     try {
@@ -253,6 +258,16 @@ export default function Chat() {
     }
   }
 
+  /** The text as it was typed, for "Try again" of a translated reply. */
+  const originals = useRef<Record<string, { original: string; lang?: string }>>({})
+  const deliver = async (out: { text: string; original?: string; lang?: string }) => {
+    // Refused: the bubble stays with "Try again" and "Delete"; the box is free for the next message.
+    const ok = await send({ text: out.text }, out.text, out.original ? { original: out.original, lang: out.lang } : undefined)
+    if (out.original && typeof ok === 'string') {
+      api('/api/ai-crm/annotations', { method: 'POST', body: { wa_message_id: ok, original: out.original, original_lang: lang, translation_lang: out.lang } })
+        .then(() => setAnnNonce(n => n + 1)).catch(() => {})
+    }
+  }
   const sendText = async () => {
     const body = text.trim()
     if (!body) return
@@ -266,12 +281,11 @@ export default function Chat() {
       setText(body)
       return
     }
-    const ok = await send({ text: out.text }, out.text)
-    if (!ok) { setText(body); return }
-    if (out.original && typeof ok === 'string') {
-      api('/api/ai-crm/annotations', { method: 'POST', body: { wa_message_id: ok, original: out.original, original_lang: lang, translation_lang: out.lang } })
-        .then(() => setAnnNonce(n => n + 1)).catch(() => {})
-    }
+    await deliver(out)
+  }
+  const resend = (m: Message) => {
+    thread.remove(m.id)
+    void deliver({ text: m.content || '', ...originals.current[m.id] })
   }
 
   const attach = async (kind: 'image' | 'document') => {
@@ -350,7 +364,7 @@ export default function Chat() {
         <View style={{ flex: 1, minWidth: 0 }}>
           <T w="semibold" size={15.5} numberOfLines={1}>{contactName}</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {channelConv ? <ChannelBadge channel={channel} label={conv.channel_account?.name} small /> : instance ? (
+            {channelConv ? <ChannelBadge channel={channel} label={conv.channel_account?.name} small /> : instance || conv.whatsapp_instances ? (
               <View style={{ height: 16, paddingHorizontal: 5, borderRadius: 5, backgroundColor: cloud ? C.blueBg : C.chip, justifyContent: 'center' }}>
                 <T w="bold" size={9.5} color={cloud ? C.blue : C.chipInk} style={{ lineHeight: 13 }}>{cloud ? t('type_cloud') : t('type_web')}</T>
               </View>
@@ -389,7 +403,7 @@ export default function Chat() {
                       <T size={11.5} color={C.muted}>{new Date(item.created_at).toDateString() === new Date().toDateString() ? t('today') : fmtDate(item.created_at)}</T>
                     </View>
                   ) : null}
-                  <Bubble m={item} time={fmtTime(item.created_at)} ann={annotations[item.id]} canTranscribe={ai.transcription} translating={translating} transcribing={transcribing === item.id} onTranscribe={() => void transcribe(item.id)} onRetry={item.local === 'failed' ? () => { thread.remove(item.id); void send({ text: item.content }, item.content || '') } : undefined} />
+                  <Bubble m={item} time={fmtTime(item.created_at)} ann={annotations[item.id]} canTranscribe={ai.transcription} translating={translating} transcribing={transcribing === item.id} onTranscribe={() => void transcribe(item.id)} onRetry={item.local === 'failed' ? () => resend(item) : undefined} onDelete={item.local === 'failed' ? () => thread.remove(item.id) : undefined} />
                 </>
               )
             }}
@@ -410,6 +424,11 @@ export default function Chat() {
           <View style={{ marginHorizontal: 12, marginBottom: 6, padding: 10, borderRadius: 14, backgroundColor: C.dangerBg, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Icon name="unlink" size={16} color={C.danger} />
             <T size={12.5} color={C.danger} style={{ flex: 1 }}>{channelConv ? ti('ib_err_account_disabled') : t('no_number_for_chat')}</T>
+            {!channelConv && dialDigits(phone) ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/new-message', params: { phone: dialDigits(phone), name: conv.contacts?.name || '' } })} hitSlop={8}>
+                <T w="semibold" size={12.5} color={C.danger}>{t('chat_other_number')}</T>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -514,7 +533,7 @@ export default function Chat() {
   )
 }
 
-function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribing, onTranscribe }: { m: Message; time: string; onRetry?: () => void; ann?: Annotation; canTranscribe: boolean; translating: boolean; transcribing: boolean; onTranscribe: () => void }) {
+function Bubble({ m, time, onRetry, onDelete, ann, canTranscribe, translating, transcribing, onTranscribe }: { m: Message; time: string; onRetry?: () => void; onDelete?: () => void; ann?: Annotation; canTranscribe: boolean; translating: boolean; transcribing: boolean; onTranscribe: () => void }) {
   const { t } = useI18n()
   const out = m.direction === 'outbound'
   const ml = mediaLabel(m.type)
@@ -560,171 +579,19 @@ function Bubble({ m, time, onRetry, ann, canTranscribe, translating, transcribin
         <View style={[{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6, backgroundColor: C.surface }, radius]}>{body}</View>
       )}
       {onRetry ? (
-        <Pressable accessibilityRole="button" onPress={onRetry} style={{ alignSelf: 'flex-end', marginTop: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
-          <Icon name="refresh" size={13} color={C.danger} />
-          <T w="semibold" size={12} color={C.danger}>{t('send_failed')} {t('retry')}</T>
-        </Pressable>
+        <View style={{ alignSelf: 'flex-end', marginTop: 4, gap: 4, alignItems: 'flex-end' }}>
+          <T size={12} color={C.danger}>{t('send_failed')}</T>
+          <View style={{ flexDirection: 'row', gap: 18 }}>
+            <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8} style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+              <Icon name="refresh" size={13} color={C.danger} />
+              <T w="semibold" size={12.5} color={C.danger}>{t('retry')}</T>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={onDelete} hitSlop={8}>
+              <T w="semibold" size={12.5} color={C.muted}>{t('delete')}</T>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
     </View>
-  )
-}
-
-type PickedFile = { uri: string; name: string; mime: string; size?: number }
-
-/** A photo or video of the phone as JPEG / PNG or MP4: WhatsApp takes neither HEIC nor MOV, the iPhone's own formats. */
-async function pickMedia(mediaTypes: ImagePicker.MediaType[]): Promise<PickedFile | null> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
-  if (!perm.granted) return null
-  const r = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes,
-    quality: 0.85,
-    preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-    videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
-  })
-  const a = r.assets?.[0]
-  return a ? { uri: a.uri, name: a.fileName || `photo-${Date.now()}.jpg`, mime: a.mimeType || (a.type === 'video' ? 'video/mp4' : 'image/jpeg'), size: a.fileSize } : null
-}
-
-async function pickDocument(type = '*/*'): Promise<PickedFile | null> {
-  const r = await DocumentPicker.getDocumentAsync({ type, copyToCacheDirectory: true, multiple: false })
-  const a = r.assets?.[0]
-  return a ? { uri: a.uri, name: a.name, mime: a.mimeType || 'application/octet-stream', size: a.size } : null
-}
-
-async function uploadFile(file: PickedFile) {
-  const form = new FormData()
-  if (Platform.OS === 'web') {
-    const blob = await (await fetch(file.uri)).blob()
-    form.append('file', blob, file.name)
-  } else {
-    form.append('file', { uri: file.uri, name: file.name, type: file.mime } as unknown as Blob)
-  }
-  return api<{ url: string; mimeType: string; filename: string }>('/api/whatsapp/chat-upload', { method: 'POST', form })
-}
-
-/** File types and size Meta takes in the header of a template. */
-const TPL_FILES = {
-  image: { types: ['image/jpeg', 'image/png'], mb: 5 },
-  video: { types: ['video/mp4', 'video/3gpp'], mb: 16 },
-  document: { types: ['application/pdf'], mb: 16 },
-}
-
-function TemplateSheet({ instanceId, onClose, onSend }: { instanceId: string; onClose: () => void; onSend: (template: ReturnType<typeof templateRequest>) => Promise<void> }) {
-  const { t } = useI18n()
-  const ti = useInboxT()
-  const errText = useErrorText()
-  const [list, setList] = useState<Template[] | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  const [pick, setPick] = useState<Template | null>(null)
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [media, setMedia] = useState<{ url: string; filename: string; mime_type: string } | null>(null)
-  const [uploading, setUploading] = useState(false)
-  const [fileError, setFileError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    api<{ templates: Template[] }>('/api/whatsapp/templates', { query: { instance_id: instanceId } })
-      .then(r => setList((r.templates || []).filter(x => x.status === 'APPROVED')))
-      .catch(e => setError(e))
-  }, [instanceId])
-
-  const open = (tpl: Template | null) => { setPick(tpl); setValues({}); setMedia(null); setFileError('') }
-  const file = pick ? tplFile(pick) : undefined
-  const fields: { key: string; label: string; max: number; url?: string }[] = pick ? [
-    ...(pick.headerVariableCount ? [{ key: TPL_HEADER, label: ti('ib_tpl_header_var'), max: 60 }] : []),
-    ...tplVars(pick).map(k => ({ key: k, label: pick.parameterFormat === 'NAMED' ? k : t('template_value', { n: k }), max: 1024 })),
-    ...(pick.urlButtons || []).map(b => ({ key: tplLink(b.index), label: ti('ib_tpl_link', { label: b.text }), max: 2000, url: b.url })),
-  ] : []
-
-  const chooseFile = async (kind: keyof typeof TPL_FILES) => {
-    setUploading(true)
-    setFileError('')
-    try {
-      const f = kind === 'document' ? await pickDocument('application/pdf') : await pickMedia([kind === 'image' ? 'images' : 'videos'])
-      if (!f) return
-      const { types, mb } = TPL_FILES[kind]
-      if (!types.includes(f.mime)) return setFileError(ti('ib_tpl_file_type'))
-      if ((f.size || 0) > mb * 1024 * 1024) return setFileError(ti('ib_tpl_file_size', { n: mb }))
-      const up = await uploadFile(f)
-      setMedia({ url: up.url, filename: up.filename, mime_type: up.mimeType })
-    } catch (e) {
-      setFileError(errText(e))
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  return (
-    <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <Pressable accessibilityLabel={t('close')} onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(2,26,29,0.55)' }} />
-        <SafeAreaView edges={['bottom']} style={{ maxHeight: '80%', backgroundColor: C.surface, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 20, gap: 12 }}>
-          <View style={{ alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: C.line }} />
-          <T w="bold" size={18} accessibilityRole="header">{pick ? pick.name : t('choose_template')}</T>
-          <ScrollView contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
-            {error ? <T color={C.danger}>{errText(error)}</T> : list === null ? <Loader /> : pick ? (
-              <>
-                <View style={{ padding: 12, borderRadius: 14, backgroundColor: C.bg, gap: 4 }}>
-                  {pick.headerText ? <T w="semibold" size={13.5}>{pick.headerText}</T> : null}
-                  <T size={13.5}>{pick.body}</T>
-                </View>
-                {file ? (
-                  <>
-                    <Btn title={media ? ti('ib_tpl_file_change') : ti(`ib_tpl_file_${file}`)} variant="outline" size="md" icon="attach" loading={uploading} onPress={() => void chooseFile(file)} />
-                    {media ? <Ltr size={12.5} color={C.muted} numberOfLines={1}>{media.filename}</Ltr> : null}
-                    {fileError ? <T size={12.5} color={C.danger}>{fileError}</T> : null}
-                  </>
-                ) : null}
-                {fields.map(f => (
-                  <Field
-                    key={f.key}
-                    label={f.label}
-                    hint={f.url?.replace(/\{\{\s*1\s*\}\}/, m => values[f.key]?.trim() || m)}
-                    ltr={!!f.url}
-                    autoCapitalize={f.url ? 'none' : undefined}
-                    autoCorrect={!f.url}
-                    maxLength={f.max}
-                    value={values[f.key] || ''}
-                    onChangeText={v => setValues(vs => ({ ...vs, [f.key]: v }))}
-                  />
-                ))}
-                <Btn
-                  title={t('send')}
-                  variant="teal"
-                  loading={busy}
-                  disabled={fields.some(f => !values[f.key]?.trim()) || (!!file && !media) || uploading}
-                  onPress={async () => {
-                    setBusy(true)
-                    await onSend(templateRequest(pick, values, media))
-                    setBusy(false)
-                  }}
-                />
-                <Btn title={t('back')} variant="ghost" size="md" disabled={uploading} onPress={() => open(null)} />
-              </>
-            ) : list.length === 0 ? (
-              <T color={C.muted}>{t('no_templates')}</T>
-            ) : (
-              list.map(tpl => (
-                <Pressable
-                  key={`${tpl.name}-${tpl.language}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !!tpl.blocked }}
-                  disabled={!!tpl.blocked}
-                  onPress={() => open(tpl)}
-                  style={{ padding: 14, borderRadius: 16, borderWidth: 1, borderColor: C.line, gap: 4, backgroundColor: tpl.blocked ? C.bg : undefined }}
-                >
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                    <Ltr w="semibold" size={14}>{tpl.name}</Ltr>
-                    <Ltr size={12} color={C.muted}>{tpl.language}</Ltr>
-                  </View>
-                  <T size={12.5} color={C.muted} numberOfLines={2}>{tpl.body}</T>
-                  {tpl.blocked ? <T size={12} color={C.warning}>{ti(`ib_tpl_no_${tpl.blocked}`)}</T> : null}
-                </Pressable>
-              ))
-            )}
-          </ScrollView>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
-    </Modal>
   )
 }

@@ -10,6 +10,7 @@ import { useErrorText } from '@/lib/useApi'
 import { C, F, R, shadow } from '@/lib/theme'
 import { Icon, type IconName } from './Icon'
 import { Btn, Empty, ErrorView, Ltr, T, Toggle } from './ui'
+import { latinDigits } from '@/lib/digits'
 
 // ── Locked / forbidden / not ready / error ───────────────────────────────────
 
@@ -195,7 +196,7 @@ export function usePrompt(): [React.ReactNode, (o: PromptOptions) => Promise<{ t
             <T w="bold" size={18} accessibilityRole="header">{opts.title}</T>
             {opts.message ? <T size={13.5} color={C.muted}>{opts.message}</T> : null}
             {!opts.noInput ? (
-              <TextInput value={text} onChangeText={setText} placeholder={opts.placeholder} placeholderTextColor="#8AA0A2" autoFocus
+              <TextInput value={text} onChangeText={v => setText(/-pad$|numeric/.test(opts.keyboardType || '') ? latinDigits(v) : v)} placeholder={opts.placeholder} placeholderTextColor="#8AA0A2" autoFocus
                 multiline={opts.multiline} keyboardType={opts.keyboardType} accessibilityLabel={opts.placeholder || opts.title} maxLength={opts.multiline ? 4000 : 300}
                 style={[{ minHeight: opts.multiline ? 96 : 50, borderRadius: 14, borderWidth: 1.5, borderColor: C.lineStrong, backgroundColor: C.surface2, paddingHorizontal: 14, paddingVertical: 12, fontFamily: F.regular, fontSize: 15, color: C.ink, textAlignVertical: opts.multiline ? 'top' : 'center', writingDirection: isRTL ? 'rtl' : 'ltr' }, Platform.OS === 'web' ? ({ textAlign: isRTL ? 'right' : 'left', outlineStyle: 'none' } as object) : null]} />
             ) : null}

@@ -104,7 +104,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('status', 'scheduled').gt('scheduled_at', nowIso),
     db.from('chatbot_flows').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('is_active', true),
     applyAccess(db.from('conversation_assignments').select(branchContact('id', access), { count: 'exact', head: true }).eq('owner_id', uid).eq('status', 'open'), access, 'conversation'),
-    db.from('whatsapp_instances').select('id, display_name, phone_number, status, type').eq('user_id', uid),
+    db.from('whatsapp_instances').select('id, display_name, phone_number, status, type, instance_type').eq('user_id', uid),
     db.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('direction', 'inbound').gte('created_at', monthStart),
     // AI replies are stored with meta.source = 'ai_assistant' (legacy rows: type 'ai_reply').
     out().or('type.eq.ai_reply,meta->>source.eq.ai_assistant').gte('created_at', monthStart),

@@ -84,7 +84,13 @@ export interface Message {
 }
 
 export interface DashboardStats {
+  /** Team member without the Analytics section: the figures are empty, not zero. */
+  restricted?: boolean
   stats: {
+    /** Of the asked `range` (7, 14, 30 days). */
+    range_sent?: number
+    range_prev_sent?: number
+    range_growth?: number
     total_messages: number
     sent_this_month: number
     /** What the plan's limit counts (with API verification codes). */
@@ -165,6 +171,6 @@ export function numberState(n: Pick<Instance, 'status' | 'instance_type' | 'offl
 export const isConnected = (s: string | null | undefined) => s === 'connected'
 /** Meta Cloud API number (anything that is not a QR / WhatsApp Web session). */
 export const isCloud = (i: Pick<Instance, 'instance_type' | 'type'> | null | undefined) =>
-  !!i && i.instance_type !== 'wa_web' && i.type !== 'wa_web'
+  !!i && (i.instance_type || i.type) === 'cloud_api'
 export const instanceName = (i: Pick<Instance, 'display_name' | 'phone_number'> | null | undefined, fallback: string) =>
   (i?.display_name || fmtPhone(i?.phone_number) || fallback).trim()

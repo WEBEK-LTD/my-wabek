@@ -6,8 +6,9 @@ import { C } from '@/lib/theme'
 import { useI18n, type Key } from '@/i18n'
 import { Icon, type IconName } from './Icon'
 import { T } from './ui'
+import { useFeatures } from '@/lib/features'
 
-export type TabKey = 'home' | 'inbox' | 'tasks' | 'analytics' | 'numbers' | 'account'
+export type TabKey = 'home' | 'inbox' | 'tasks' | 'contacts' | 'analytics' | 'numbers' | 'account'
 
 const TABS: { key: TabKey; icon: IconName; label: Key }[] = [
   { key: 'home', icon: 'home', label: 'tab_home' },
@@ -18,12 +19,17 @@ const TABS: { key: TabKey; icon: IconName; label: Key }[] = [
   { key: 'account', icon: 'user', label: 'tab_account' },
 ]
 
+/** Tasks belong to the CRM: a plan without it gets the contacts in their place. */
+const CONTACTS: (typeof TABS)[number] = { key: 'contacts', icon: 'users', label: 'contacts_total' }
+
 /** Height to keep free at the bottom of tab screens' scroll content. */
 export const TAB_BAR_SPACE = 110
 
 export function TabBar({ active, badges, dark }: { active: TabKey; badges?: Partial<Record<TabKey, number>>; dark?: boolean }) {
   const { t } = useI18n()
   const insets = useSafeAreaInsets()
+  const { ready, hasFeature } = useFeatures()
+  const tabs = ready && !hasFeature('allow_crm_customers') ? TABS.map(x => (x.key === 'tasks' ? CONTACTS : x)) : TABS
   return (
     <View
       accessibilityRole="tablist"
@@ -34,7 +40,7 @@ export function TabBar({ active, badges, dark }: { active: TabKey; badges?: Part
         shadowColor: '#04282C', shadowOpacity: 0.35, shadowRadius: 26, shadowOffset: { width: 0, height: 16 }, elevation: 12,
       }}
     >
-      {TABS.map(tab => {
+      {tabs.map(tab => {
         const on = tab.key === active
         const count = badges?.[tab.key] || 0
         return (

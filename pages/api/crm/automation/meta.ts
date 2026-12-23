@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, accountPeople } from '@/lib/crm-automation/server'
 import { memberCan } from '@/lib/auth'
+import { resolveProvider } from '@/lib/wa-smart-send'
 
 // GET /api/crm/automation/meta — what the automation pages need to build their
 // forms: plan, people, pipelines + stages, sequences, WhatsApp numbers, usage.
@@ -31,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sequences: seqs.data || [],
       instances: (insts.data || []).map(i => ({
         id: i.id, name: (i.display_name as string) || (i.phone_number as string) || '', phone: i.phone_number || null, status: i.status,
-        provider: i.instance_type === 'wa_web' || i.type === 'wa_web' ? 'wa_web' : 'cloud_api',
+        provider: resolveProvider(i),
       })),
       usage: { rules: ruleCount.count || 0, sequences: (seqs.data || []).length },
     })

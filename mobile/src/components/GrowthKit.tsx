@@ -15,6 +15,7 @@ import { Icon, type IconName } from './Icon'
 import { Badge, Btn, Empty, IconBtn, Ltr, T, useToast } from './ui'
 import { SearchBox, useDebounced } from './CrmKit'
 import type { Tone } from '@/lib/growth/core'
+import { usePhone } from '@/lib/usePhone'
 
 /**
  * Hides a screen the plan or the member's role does not include (deep links,
@@ -155,6 +156,7 @@ export interface PickedContact { id: string; name: string | null; phone: string;
 export function ContactPicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (c: PickedContact) => void }) {
   const { t } = useI18n()
   const gt = useGT()
+  const { phoneText, who } = usePhone()
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim())
   const [rows, setRows] = useState<PickedContact[] | null>(null)
@@ -180,12 +182,12 @@ export function ContactPicker({ visible, onClose, onPick }: { visible: boolean; 
           contentContainerStyle={{ paddingBottom: 16 }}
           ListEmptyComponent={<Empty icon="users" title={failed ? gt('gr_contacts_failed') : t('cx_no_results')} />}
           renderItem={({ item }) => (
-            <Pressable accessibilityRole="button" accessibilityLabel={item.name || item.phone} onPress={() => { onPick(item); onClose() }}
+            <Pressable accessibilityRole="button" accessibilityLabel={who(item.name, item.phone)} onPress={() => { onPick(item); onClose() }}
               style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.lineSoft }, pressed && { opacity: 0.6 }]}>
               <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: C.chip, alignItems: 'center', justifyContent: 'center' }}><Icon name="user" size={17} color={C.chipInk} /></View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <T w="medium" size={14.5} numberOfLines={1}>{item.name || `+${item.phone}`}</T>
-                <Ltr size={12} color={C.muted} style={{ alignSelf: 'flex-start' }}>{`+${item.phone}`}</Ltr>
+                <T w="medium" size={14.5} numberOfLines={1}>{who(item.name, item.phone)}</T>
+                <Ltr size={12} color={C.muted} style={{ alignSelf: 'flex-start' }}>{phoneText(item.phone)}</Ltr>
               </View>
             </Pressable>
           )}

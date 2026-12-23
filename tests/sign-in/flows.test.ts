@@ -147,3 +147,26 @@ test('a member who changes the password keeps their session in the account; agen
   assert.deepEqual(list.body.team.map((s: any) => [s.person?.name, s.person?.role]).sort(), [['Agency', 'agency'], ['Member', 'agent']])
   assert.equal((await call('governance/security/sessions', { member_id: C }, { method: 'DELETE', token: owner })).body.revoked, 1)
 })
+
+const U = (n: number) => `44444444-4444-4444-8444-00000000000${n}`
+test('accounts made by Google or Wix set a first password and can be deleted without one', async () => {
+  // One account each: tries are counted per account.
+  for (const [A, filler] of [[U(1), ''], [U(2), 'f3a1c2d4-1111-4111-8111-aaaaaaaaaaaa'], [U(3), '!wix-0123456789abcdef0123456789abcdef']]) {
+    reset()
+    tables.users.push({ id: A, email: 'g@shop.test', name: 'G', role: 'user', password_hash: filler, token_version: 0, is_active: true, is_verified: true, otp_mode: 'always' })
+    const token = await auth.signToken({ userId: A, email: 'g@shop.test', role: 'user', tv: 0 })
+    assert.equal((await call('settings/security', { otp_mode: 'disabled' }, { method: 'PUT', token })).body.code, 'password_not_set', filler)
+    assert.equal((await call('settings/password', { new_password: 'Str0ng!pass' }, { method: 'PUT', token })).body.code, 'email_code_required', filler)
+    assert.equal((await call('settings/password', { action: 'send_code' }, { token })).status, 200, filler)
+    const set = await call('settings/password', { email_code: code(), new_password: 'Str0ng!pass' }, { method: 'PUT', token })
+    assert.equal(set.body.password_set, true, JSON.stringify(set.body))
+    assert.equal(await auth.comparePassword('Str0ng!pass', tables.users[0].password_hash as string), true)
+  }
+  assert.equal(auth.hasPassword(await auth.hashPassword('x')), true)
+  reset()
+  tables.users.push({ id: B, email: 'w@shop.test', name: 'W', role: 'user', password_hash: '!wix-0123456789abcdef0123456789abcdef', token_version: 0, is_active: true, is_verified: true })
+  const token = await auth.signToken({ userId: B, email: 'w@shop.test', role: 'user', tv: 0 })
+  const gone = await call('settings/delete-account', { confirm: 'DELETE' }, { token })
+  assert.equal(gone.status, 200, JSON.stringify(gone.body))
+  assert.equal(tables.users[0].is_active, false)
+})

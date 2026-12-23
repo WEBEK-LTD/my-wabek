@@ -23,9 +23,10 @@ const GENERIC_INVALID = 'Invalid email or password'
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+const lockedMinutes = (lockedUntil: string) => Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - Date.now()) / 60000))
+
 function lockedMessage(lockedUntil: string): string {
-  const mins = Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - Date.now()) / 60000))
-  return `Account temporarily locked. Try again in ${mins} minutes.`
+  return `Account temporarily locked. Try again in ${lockedMinutes(lockedUntil)} minutes.`
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -46,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       hitRateLimit(`login:${email}`, 30, RATE_WINDOW_MINUTES * 60),
     ])
     if (!perPair || !perAccount) {
-      return res.status(429).json({ error: 'Too many login attempts. Please try again later.' })
+      return res.status(429).json({ error: 'Too many login attempts. Please try again later.', code: 'rate_limited' })
     }
 
     const { data: user } = await db.from('users').select('*').eq('email', email).maybeSingle()
@@ -58,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // wrong — otherwise the lock would confirm a correct guess.
     if (user && user.locked_until && new Date(user.locked_until) > new Date()) {
       if (!valid) await logAction({ userId: user.id, action: 'login_failed', ipAddress: ip })
-      return res.status(429).json({ error: lockedMessage(user.locked_until) })
+      return res.status(429).json({ error: lockedMessage(user.locked_until), code: 'login_locked', minutes: lockedMinutes(user.locked_until) })
     }
 
     if (!user || !valid) {

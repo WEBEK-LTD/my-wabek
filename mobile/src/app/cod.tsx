@@ -11,9 +11,12 @@ import { Badge, Btn, Chips, Empty, IconBtn, Loader, Ltr, Screen, T, TopBar, useT
 import { Icon } from '@/components/Icon'
 import { showOptions } from '@/components/Crm'
 import { GateView, SearchBox, Stat, useDebounced, usePrompt, useRunner } from '@/components/CrmKit'
+import { dialDigits } from '@/lib/digits'
+import { usePhone } from '@/lib/usePhone'
 
 export default function CodQueue() {
   const { t, fmtNumber } = useI18n()
+  const { who } = usePhone()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
   const [prompt, ask] = usePrompt()
@@ -30,7 +33,7 @@ export default function CodQueue() {
   const act = (o: CodOrder, action: string, extra: Record<string, unknown>, ok: string) =>
     run(`${o.id}:${action}`, () => api(`/api/crm/cod/orders/${o.id}`, { method: 'POST', body: { action, ...extra } }), ok, list.silentReload)
 
-  const ref = (o: CodOrder) => (o.order_number ? `#${o.order_number}` : o.customer_name || phoneOf(o))
+  const ref = (o: CodOrder) => (o.order_number ? `#${o.order_number}` : who(o.customer_name, o.phone))
 
   const confirm = async (o: CodOrder) => {
     const r = await ask({ title: t('cod_confirm_title', { ref: ref(o) }), message: t('cod_confirm_sub'), noInput: true, toggle: { label: t('cod_notify'), initial: true }, confirm: t('cod_confirm') })
@@ -47,7 +50,7 @@ export default function CodQueue() {
   const more = (o: CodOrder) => showOptions(ref(o), [
     ...(canSend(o.status) ? [{ label: o.status === 'awaiting_reply' ? t('cod_resend') : t('cod_send'), run: () => void act(o, 'send', {}, t('cod_sent_toast')) }] : []),
     ...(o.status !== 'flagged' && isUndecided(o.status) ? [{ label: t('cod_flag'), run: () => void flag(o) }] : []),
-    { label: t('cx_call'), run: () => void Linking.openURL(`tel:${phoneOf(o)}`) },
+    ...(dialDigits(o.phone) ? [{ label: t('cx_call'), run: () => void Linking.openURL(`tel:+${dialDigits(o.phone)}`) }] : []),
     ...(o.contact_id ? [{ label: t('task_open_customer'), run: () => router.push(`/contact/${o.contact_id}`) }] : []),
   ], t('cancel'))
 
@@ -98,11 +101,10 @@ export default function CodQueue() {
   )
 }
 
-const phoneOf = (o: CodOrder) => `+${String(o.phone || '').replace(/\D/g, '')}`
-
 function CodCard({ order: o, busy, onConfirm, onCancel, onMore }: { order: CodOrder; busy: string | null; onConfirm: () => void; onCancel: () => void; onMore: () => void }) {
   const { t, fmtRelative } = useI18n()
   const money = useMoney()
+  const { phoneText, who } = usePhone()
   const items = itemsSummary(o.items)
   const risk = riskLevel(o.risk_score || 0)
   const undecided = isUndecided(o.status)
@@ -111,10 +113,10 @@ function CodCard({ order: o, busy, onConfirm, onCancel, onMore }: { order: CodOr
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <T w="semibold" size={15} numberOfLines={1} style={{ flexShrink: 1 }}>{o.customer_name || phoneOf(o)}</T>
+            <T w="semibold" size={15} numberOfLines={1} style={{ flexShrink: 1 }}>{who(o.customer_name, o.phone)}</T>
             {o.order_number ? <Ltr size={12} color={C.muted}>{`#${o.order_number}`}</Ltr> : null}
           </View>
-          <Ltr size={12.5} color={C.muted} style={{ alignSelf: 'flex-start' }}>{phoneOf(o)}</Ltr>
+          <Ltr size={12.5} color={C.muted} style={{ alignSelf: 'flex-start' }}>{phoneText(o.phone)}</Ltr>
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
           <Ltr w="bold" size={16}>{money(o.total, o.currency)}</Ltr>

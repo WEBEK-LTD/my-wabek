@@ -14,6 +14,7 @@ import { showOptions } from '@/components/Crm'
 import { GateView, InfoRow, PillButton, useRunner } from '@/components/CrmKit'
 import { useKbSheet } from '@/components/ops/KbSheet' // track M4: knowledge base in the reply box
 import { useOpsT } from '@/i18n/ops' // track M4
+import { usePhone } from '@/lib/usePhone'
 
 type Mode = 'reply' | 'note'
 
@@ -27,6 +28,7 @@ export default function TicketScreen() {
   const [text, setText] = useState('')
   const [kbSheet, openKb, kbOn] = useKbSheet() // track M4
   const o = useOpsT() // track M4
+  const { who } = usePhone()
 
   const x = d.data?.ticket
   if (d.loading && !x) return <Screen><TopBar title={t('tk_ticket')} /><Loader /></Screen>
@@ -36,7 +38,7 @@ export default function TicketScreen() {
   const nameOf = (uid: string | null) => (!uid ? t('unassigned') : uid === me ? t('you') : people.find(p => p.id === uid)?.name || '—')
   // Instagram, Messenger, Telegram and e-mail customers carry a placeholder ("x-ig-…"): no number to send to.
   const phone = /^\+?\d/.test(x.contact?.phone || '') ? x.contact!.phone!.replace(/^\+/, '') : ''
-  const contact = x.contact?.name || (phone ? `+${phone}` : '')
+  const contact = who(x.contact?.name, x.contact?.phone, '')
   const sla = slaState(x)
   const closed = isClosed(x.status)
 

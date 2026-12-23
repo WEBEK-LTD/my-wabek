@@ -9,6 +9,7 @@ import { compareTasks, crmErrorKey, taskBucket, type Bucket, type CrmTask } from
 import { Chips, Empty, ErrorView, IconBtn, Loader, Segmented, T } from '@/components/ui'
 import { TabBar, TAB_BAR_SPACE } from '@/components/TabBar'
 import { TaskItem } from '@/components/Crm'
+import { useFeatures } from '@/lib/features'
 
 type Scope = 'mine' | 'all'
 type Status = 'open' | 'done'
@@ -25,7 +26,10 @@ export default function Tasks() {
   const errText = useErrorText()
   const [scope, setScope] = useState<Scope>('mine')
   const [status, setStatus] = useState<Status>('open')
-  const list = useApi<{ tasks: CrmTask[]; me: string; can_edit: boolean }>('/api/crm/tasks', { query: { scope, status }, pollMs: 60000 })
+  const { ready, hasFeature } = useFeatures()
+  // Known to be locked: nothing to load, nothing to ask for again.
+  const locked = ready && !hasFeature('allow_crm_customers')
+  const list = useApi<{ tasks: CrmTask[]; me: string; can_edit: boolean }>(locked ? null : '/api/crm/tasks', { query: { scope, status }, pollMs: 60000 })
   const tasks = list.data?.tasks || []
   const me = list.data?.me || ''
 
@@ -36,7 +40,7 @@ export default function Tasks() {
     return ORDER.filter(o => by[o.key].length).map(o => ({ key: o.key, title: t(o.label), data: by[o.key].sort(compareTasks) }))
   }, [tasks, status, t])
   const overdue = status === 'open' ? tasks.filter(x => taskBucket(x.due_at) === 'overdue').length : 0
-  const lockedKey = list.error ? crmErrorKey(list.error) : null
+  const lockedKey = locked ? 'crm_plan_locked' : list.error ? crmErrorKey(list.error) : null
 
   return (
     <View style={{ flex: 1, backgroundColor: C.surface }}>
@@ -53,7 +57,7 @@ export default function Tasks() {
       </View>
       {list.loading && !list.data ? (
         <Loader />
-      ) : list.error && !list.data ? (
+      ) : lockedKey === 'crm_plan_locked' || (list.error && !list.data) ? (
         lockedKey === 'crm_plan_locked'
           ? <Empty icon="lock" title={t('crm_plan_locked')} action={{ label: t('crm_see_plans'), onPress: () => router.push('/setup/plans') }} />
           : <ErrorView message={lockedKey ? t(lockedKey) : errText(list.error)} onRetry={list.reload} />
@@ -76,7 +80,7 @@ export default function Tasks() {
             : <Empty icon="tasks" title={t('tasks_empty')} subtitle={t('tasks_empty_sub')} action={list.data?.can_edit !== false ? { label: t('task_new'), onPress: () => router.push('/task-new') } : undefined} />}
         />
       )}
-      <TabBar active="tasks" badges={{ tasks: overdue }} />
+      <TabBar active={locked ? 'contacts' : 'tasks'} badges={{ tasks: overdue }} />
     </View>
   )
 }

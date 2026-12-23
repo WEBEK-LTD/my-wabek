@@ -10,12 +10,14 @@ import { useSalesT } from '@/i18n/sales'
 import { Card, IconBtn } from '@/components/ui'
 import { InfoRow } from '@/components/CrmKit'
 import { AreaScreen } from '@/components/SalesKit'
+import { usePhone } from '@/lib/usePhone'
 
 interface Rec { id: string; title: string; values: Record<string, string>; created_at: string; updated_at: string; contact_id: string | null; company_id: string | null; deal_id: string | null; contact: { name: string | null; phone: string } | null; company: { name: string } | null; deal: { title: string } | null }
 
 export default function ObjectRecord() {
   const { key, id } = useLocalSearchParams<{ key: string; id: string }>()
   const { fmtDate } = useI18n()
+  const { who } = usePhone()
   const st = useSalesT()
   const { can } = useFeatures()
   const r = useApi<{ type: { label: string; fields: ObjField[] }; record: Rec }>(key && id ? `/api/crm/objects/${key}/records/${id}` : null)
@@ -37,7 +39,7 @@ export default function ObjectRecord() {
           </Card>
           {d.record.contact || d.record.company || d.record.deal ? (
             <Card>
-              {d.record.contact ? <InfoRow icon="user" label={st('ob_contact')} value={d.record.contact.name || `+${d.record.contact.phone}`} onPress={() => router.push({ pathname: '/contact/[id]', params: { id: d.record.contact_id! } })} /> : null}
+              {d.record.contact ? <InfoRow icon="user" label={st('ob_contact')} value={who(d.record.contact.name, d.record.contact.phone)} onPress={() => router.push({ pathname: '/contact/[id]', params: { id: d.record.contact_id! } })} /> : null}
               {d.record.company ? <InfoRow icon="building" label={st('ob_company')} value={d.record.company.name} onPress={() => router.push({ pathname: '/companies/[id]', params: { id: d.record.company_id! } })} /> : null}
               {d.record.deal ? <InfoRow icon="trend" label={st('ob_deal')} value={d.record.deal.title} onPress={() => router.push({ pathname: '/deals/[id]', params: { id: d.record.deal_id! } })} last /> : null}
             </Card>

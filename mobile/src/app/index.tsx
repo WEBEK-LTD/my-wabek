@@ -37,7 +37,7 @@ function Ring({ delay, color }: { delay: number; color: string }) {
 
 /** Animated splash: shown on every launch while the session is restored, then routes on. */
 export default function Splash() {
-  const { status } = useAuth()
+  const { status, ended } = useAuth()
   const { t } = useI18n()
   const float = useRef(new Animated.Value(0)).current
   const rise = useRef(new Animated.Value(0)).current
@@ -56,10 +56,10 @@ export default function Splash() {
     if (status === 'loading') return
     const id = setTimeout(() => {
       if (status === 'signedIn') router.replace('/home')
-      else router.replace('/welcome')
+      else router.replace(ended ? '/login' : '/welcome')
     }, 1500)
     return () => clearTimeout(id)
-  }, [status])
+  }, [status, ended])
 
   const riseStyle = (d: number) => ({
     opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),

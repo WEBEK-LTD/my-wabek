@@ -749,7 +749,7 @@ function ResellerContent() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('waNumber')} required error={campInstances.length === 0 ? t('noInstances') : undefined}>
             <Select value={campForm.instance_id} onChange={e => setCampForm(f => ({ ...f, instance_id: e.target.value }))} placeholder={t('chooseNumber')}
-              options={campInstances.map(inst => ({ value: inst.id, label: `${inst.display_name || inst.phone_number} (${inst.type === 'cloud_api' ? 'Cloud API' : 'WhatsApp Web'})` }))} />
+              options={campInstances.map(inst => ({ value: inst.id, label: `${inst.display_name || inst.phone_number} (${inst.instance_type === 'cloud_api' ? 'Cloud API' : 'WhatsApp Web'})` }))} />
           </Field>
           <Field label={t('audience')}>
             <Select value={campForm.target} onChange={e => setCampForm(f => ({ ...f, target: e.target.value }))}

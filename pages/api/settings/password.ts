@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next'
-import { requireAuth, hashPassword, comparePassword, bumpTokenVersion, issueSession } from '@/lib/auth'
+import { requireAuth, hasPassword, hashPassword, comparePassword, bumpTokenVersion, issueSession } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hitRateLimit } from '@/lib/middleware'
 import { createPendingOtp, verifyPendingOtp, type PendingOtpPurpose } from '@/lib/otp'
@@ -31,11 +31,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(500).json({ error: 'Could not update password', code: 'server_error' })
   }
   if (!dbUser) return res.status(404).json({ error: 'User not found', code: 'not_found' })
-  const hasPassword = !!dbUser.password_hash
+  const passwordSet = hasPassword(dbUser.password_hash)
 
   if (req.method === 'POST') {
     if (req.body?.action !== 'send_code') return res.status(400).json({ error: 'Unknown action', code: 'invalid_input' })
-    if (hasPassword) return res.status(400).json({ error: 'You already have a password', code: 'password_already_set' })
+    if (passwordSet) return res.status(400).json({ error: 'You already have a password', code: 'password_already_set' })
     if (!(await hitRateLimit(`pwset-code:${selfId}`, 3, 15 * 60))) {
       return res.status(429).json({ error: 'Too many codes requested. Please try again later.', code: 'rate_limited' })
     }
@@ -76,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(429).json({ error: 'Too many attempts. Please try again later.', code: 'rate_limited' })
   }
 
-  if (hasPassword) {
+  if (passwordSet) {
     if (typeof current_password !== 'string' || !current_password) {
       return res.status(400).json({ error: 'Both passwords required', code: 'invalid_input' })
     }
@@ -102,5 +102,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Sign out every other session, then give this one a fresh token.
   const tv = await bumpTokenVersion(selfId)
   await issueSession(res, { ...dbUser, token_version: tv ?? 0 }, { req, method: 'password_change', ws: user.ws })
-  return res.status(200).json({ success: true, password_set: !hasPassword })
+  return res.status(200).json({ success: true, password_set: !passwordSet })
 }

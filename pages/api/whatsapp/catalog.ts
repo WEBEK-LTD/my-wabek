@@ -21,8 +21,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const { data: instance } = await db.from('whatsapp_instances')
-      .select('type, phone_number_id, access_token')
-      .eq('id', instance_id).eq('user_id', user.userId).eq('type', 'cloud_api').single()
+      .select('phone_number_id, access_token')
+      .eq('id', instance_id).eq('user_id', user.userId).eq('instance_type', 'cloud_api').single()
 
     if (!instance) return res.status(404).json({ error: 'Cloud API instance not found (catalog requires Cloud API)' })
     if (!(await memberMayUseInstance(db, user, instance_id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })

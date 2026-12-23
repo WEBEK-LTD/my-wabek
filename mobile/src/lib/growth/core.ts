@@ -3,6 +3,8 @@
 // Each mirrors a rule of the server so the app shows what the server will do;
 // the server still decides.
 
+import { latinDigits } from '../digits'
+
 export type Tone = 'neutral' | 'success' | 'danger' | 'warning' | 'brand' | 'violet'
 
 // ── Quotes (lib/growth/quotes.ts) ────────────────────────────────────────────
@@ -24,10 +26,11 @@ const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
 /** Three decimals, for the currencies that have them; the server rounds to the quote's currency. */
 const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000
 
-/** Parses a typed amount ("1,250.5" or "١٢٥") into a number; NaN when it is not one. */
+/** Parses a typed amount ("1,250.5", "12,5" or "\u0661\u0662\u0665") into a number; NaN when it is not one. */
 export function parseAmount(v: string): number {
-  // Arabic-Indic digits (U+0660–U+0669) and the Arabic decimal separator (U+066B).
-  const western = String(v ?? '').replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/\u066B/g, '.').replace(/[,\s]/g, '')
+  const typed = latinDigits(v).replace(/\s/g, '')
+  // One comma that cannot separate thousands is a decimal comma.
+  const western = /^-?\d+,\d+$/.test(typed) && !/^-?[1-9]\d{0,2},\d{3}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, '')
   if (!/^-?\d+(\.\d+)?$/.test(western)) return NaN
   return Number(western)
 }
@@ -48,7 +51,7 @@ export function quoteLines(lines: { name: string; qty: string; price: string }[]
 }
 
 /** Digits of a phone number (the server keeps digits only). */
-export const phoneDigits = (v: string | null | undefined) => String(v || '').replace(/\D/g, '')
+export const phoneDigits = (v: string | null | undefined) => latinDigits(v).replace(/\D/g, '')
 
 // ── Loyalty (lib/growth/loyalty.ts) ─────────────────────────────────────────
 
@@ -100,8 +103,8 @@ export function emailActions(status: string): { send: boolean; schedule: boolean
  * the text is not a real date/time or is not in the future (the API refuses those).
  */
 export function scheduleIso(date: string, time: string, now = Date.now()): string | null {
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim())
-  const t = /^(\d{1,2}):(\d{2})$/.exec(time.trim())
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(latinDigits(date).trim())
+  const t = /^(\d{1,2}):(\d{2})$/.exec(latinDigits(time).trim())
   if (!d || !t) return null
   const [y, mo, da, h, mi] = [+d[1], +d[2], +d[3], +t[1], +t[2]]
   if (mo < 1 || mo > 12 || da < 1 || da > 31 || h > 23 || mi > 59) return null
@@ -245,9 +248,9 @@ export function migrationFormErrors(f: {
   if (!f.record_types.some(x => (RECORD_TYPES as readonly string[]).includes(x))) out.push('record_types')
   if (!f.contact_name.trim()) out.push('contact_name')
   if (!EMAIL_RE.test(f.contact_email.trim().toLowerCase())) out.push('contact_email')
-  const phone = f.contact_phone.trim().replace(/[^\d+]/g, '')
+  const phone = latinDigits(f.contact_phone).trim().replace(/[^\d+]/g, '')
   if (f.contact_phone.trim() && !/^\+?\d{8,15}$/.test(phone)) out.push('contact_phone')
-  const d = f.preferred_date.trim()
+  const d = latinDigits(f.preferred_date).trim()
   if (d && (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d)) || d < today)) out.push('preferred_date')
   return out
 }

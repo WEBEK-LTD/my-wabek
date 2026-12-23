@@ -21,7 +21,10 @@ import { C } from '@/lib/theme'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
-const TAB_SCREENS = ['home', 'inbox', 'tasks', 'analytics', 'numbers', 'account']
+/** Shown without signing in; the first one chooses where to go itself. */
+const OPEN_SCREENS = ['/', '/welcome', '/onboarding', '/login', '/register', '/verify', '/forgot', '/card', '/warranty']
+
+const TAB_SCREENS = ['home', 'inbox', 'tasks', 'contacts', 'analytics', 'numbers', 'account']
 
 /** A tapped notification: its screen waits in lib/pendingRoute until it may open. */
 function onTap(r: Notifications.NotificationResponse) {
@@ -30,7 +33,7 @@ function onTap(r: Notifications.NotificationResponse) {
 
 function Navigator() {
   const { ready, isRTL } = useI18n()
-  const { status } = useAuth()
+  const { status, ended } = useAuth()
   const [lockChecked, setLockChecked] = useState(false)
 
   const locked = useLocked()
@@ -56,9 +59,13 @@ function Navigator() {
   // Signed out by the server (session ended on another device, expired) or from any screen: back to the start.
   const before = useRef(status)
   useEffect(() => {
-    if (before.current === 'signedIn' && status === 'signedOut') router.replace('/welcome')
+    // Ended by the server: the sign-in form, which says so.
+    // Straight to an inner screen with a session that ended meanwhile (a link in the browser): the same.
+    const inside = before.current === 'signedIn' || (before.current === 'loading' && !OPEN_SCREENS.includes(pathname))
+    if (status === 'signedOut' && inside) router.replace(ended ? '/login' : '/welcome')
     before.current = status
-  }, [status])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, ended])
 
   // App lock (Face ID / fingerprint) on start and when coming back after a minute.
   useEffect(() => {

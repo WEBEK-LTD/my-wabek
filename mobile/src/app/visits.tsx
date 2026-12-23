@@ -11,11 +11,13 @@ import { refreshPack, pendingCount, sync, takeMessages, type VisitStatus } from 
 import { localDate, routeUrl, useFieldStore } from '@/lib/field/useField'
 import { Badge, Btn, Card, Chips, Empty, ErrorView, IconBtn, Loader, Segmented, T, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
+import { usePhone } from '@/lib/usePhone'
 
 const TONE: Record<VisitStatus, 'neutral' | 'brand' | 'success' | 'warning' | 'danger'> = { planned: 'neutral', in_progress: 'brand', done: 'success', skipped: 'warning', cancelled: 'danger' }
 
 export default function Visits() {
   const { fmtTime, fmtRelative, fmtNumber } = useI18n()
+  const { who } = usePhone()
   const t = useFieldT()
   const toast = useToast()
   const store = useFieldStore()
@@ -75,13 +77,13 @@ export default function Visits() {
           {!visits.length ? <Empty icon="flag" title={t('fv_empty')} subtitle={t('fv_empty_sub')} /> : visits.map((v, i) => {
             const c = contacts.get(v.contact_id || '')
             return (
-              <Pressable key={v.id} accessibilityRole="button" accessibilityLabel={c?.name || c?.phone || ''} onPress={() => router.push(`/visit/${v.id}`)}>
+              <Pressable key={v.id} accessibilityRole="button" accessibilityLabel={who(c?.name, c?.phone)} onPress={() => router.push(`/visit/${v.id}`)}>
                 <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                   <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: v.status === 'done' ? C.successBg : C.chip, alignItems: 'center', justifyContent: 'center' }}>
                     {v.status === 'done' ? <Icon name="check" size={18} color={C.success} /> : <T w="bold" size={14} color={C.chipInk}>{fmtNumber(i + 1)}</T>}
                   </View>
                   <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                    <T w="semibold" size={15.5} numberOfLines={1}>{c?.name || (c ? `+${c.phone}` : '—')}</T>
+                    <T w="semibold" size={15.5} numberOfLines={1}>{who(c?.name, c?.phone)}</T>
                     <T size={12.5} color={C.muted} numberOfLines={1}>{c?.location?.address || (c?.location?.status === 'ok' ? '' : t('fv_no_location'))}</T>
                     <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 2 }}>
                       <Badge label={t(`fv_status_${v.status}` as FieldKey)} tone={TONE[v.status]} dot />

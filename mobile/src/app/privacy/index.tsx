@@ -1,5 +1,5 @@
 // Privacy center: consent log (searchable by phone) and data requests (DSR) — read-only (crm/governance).
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { FlatList, RefreshControl, View } from 'react-native'
 import { router } from 'expo-router'
 import { useI18n } from '@/i18n'
@@ -11,6 +11,9 @@ import { C } from '@/lib/theme'
 import { Badge, Card, Chips, Empty, Loader, Screen, Segmented, TopBar } from '@/components/ui'
 import { GateView, SearchBox, useDebounced } from '@/components/CrmKit'
 import { Guard, MoreButton, Row } from '@/components/ops/OpsKit'
+import { usePhone } from '@/lib/usePhone'
+import { latinDigits } from '@/lib/digits'
+import { useMorePages } from '@/lib/paged'
 
 type Tab = 'consent' | 'requests'
 type Status = 'all' | 'granted' | 'withdrawn'
@@ -33,25 +36,17 @@ export default function Privacy() {
 
 function ConsentLog() {
   const o = useOpsT()
+  const { who } = usePhone()
   const { fmtRelative } = useI18n()
   const [text, setText] = useState('')
-  const phone = useDebounced(text.replace(/\D/g, ''))
+  const phone = useDebounced(latinDigits(text).replace(/\D/g, ''))
   const [status, setStatus] = useState<Status>('all')
   const query = { limit: 30, page: 1, status: status === 'all' ? undefined : status, phone: phone.length >= 4 ? phone : undefined }
   const q = useApi<ConsentAnswer>('/api/governance/privacy/consent', { query })
-  const [extra, setExtra] = useState<ConsentRecord[]>([])
-  const [page, setPage] = useState(1)
-  const [more, setMore] = useState(false)
-  useEffect(() => { setExtra([]); setPage(1) }, [q.data])
-  const rows = [...(q.data?.records || []), ...extra]
-  const loadMore = async () => {
-    if (more) return
-    setMore(true)
-    try {
-      const r = await api<ConsentAnswer>('/api/governance/privacy/consent', { query: { ...query, page: page + 1 } })
-      setExtra(x => [...x, ...r.records]); setPage(p => p + 1)
-    } catch { /* tap again */ } finally { setMore(false) }
-  }
+  const list = useMorePages<ConsentAnswer>(JSON.stringify(query), q.data, (_, page) => api<ConsentAnswer>('/api/governance/privacy/consent', { query: { ...query, page } }))
+  const rows = list.all.flatMap(p => p.records).filter((r, i, all) => all.findIndex(x => x.id === r.id) === i)
+  const more = list.loading
+  const { loadMore } = list
   return (
     <FlatList data={rows} keyExtractor={r => r.id}
       refreshControl={<RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} tintColor={C.teal} />}
@@ -67,7 +62,7 @@ function ConsentLog() {
         <View style={{ marginHorizontal: 16 }}>
           <Card padded={false} style={{ overflow: 'hidden', marginBottom: index === rows.length - 1 ? 0 : 6 }}>
             <Row icon={r.status === 'granted' ? 'checkCircle' : 'xCircle'} tone={r.status === 'granted' ? 'success' : 'danger'}
-              title={r.contact?.name || r.contact?.phone || r.phone || '—'}
+              title={who(r.contact?.name, r.contact?.phone || r.phone)}
               subtitle={`${o(`pv_purpose_${r.purpose}` as OpsKey)} · ${o(`pv_ch_${r.channel}` as OpsKey)}${r.law ? ` · ${o(`pv_law_${r.law}` as OpsKey)}` : ''}`}
               meta={fmtRelative(r.created_at)}
               right={<Badge label={o(`pv_s_${r.status}` as OpsKey)} tone={r.status === 'granted' ? 'success' : 'danger'} />}

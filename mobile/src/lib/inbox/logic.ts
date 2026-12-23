@@ -161,13 +161,14 @@ export function extraFiles(m: { media_url?: string | null; meta?: unknown }): { 
 export type Sentiment = 'positive' | 'neutral' | 'negative' | 'angry'
 export type Intent = 'none' | 'low' | 'medium' | 'high'
 export interface Insight { sentiment?: Sentiment | null; intent?: Intent | null; sentiment_score?: number | null; intent_score?: number | null }
-export type AiFilter = 'unhappy' | 'hot'
+export type AiFilter = 'unhappy' | 'hot' | 'awaiting'
 
 export const isUnhappy = (i: Insight | null | undefined) => i?.sentiment === 'negative' || i?.sentiment === 'angry'
 export const isHot = (i: Insight | null | undefined) => i?.intent === 'high'
 
-export function matchesAiFilter(i: Insight | null | undefined, f: AiFilter | null): boolean {
+export function matchesAiFilter(i: Insight | null | undefined, f: AiFilter | null, lastFrom?: string | null): boolean {
   if (!f) return true
+  if (f === 'awaiting') return lastFrom === 'inbound'
   return f === 'unhappy' ? isUnhappy(i) : isHot(i)
 }
 

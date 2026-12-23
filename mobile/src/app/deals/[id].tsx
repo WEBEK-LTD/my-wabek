@@ -12,6 +12,7 @@ import { Badge, Btn, Card, DeepBg, Loader, Ltr, Screen, T, TopBar, useToast } fr
 import type { IconName } from '@/components/Icon'
 import { showOptions } from '@/components/Crm'
 import { CardTitle, GateView, InfoRow, PillButton, TimelineItem, usePrompt, useRunner } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 const EV_ICON: Record<string, IconName> = { created: 'sparkle', stage_changed: 'flag', value_changed: 'cash', status_changed: 'trophy', owner_changed: 'user', updated: 'doc', note: 'note' }
 
@@ -22,6 +23,7 @@ export default function DealScreen() {
   const { busy, run } = useRunner(toast)
   const [prompt, ask] = usePrompt()
   const { id } = useLocalSearchParams<{ id: string }>()
+  const { who } = usePhone()
   const d = useApi<{ deal: Deal; activities: DealActivity[] }>(id ? `/api/crm/deals/${id}` : null)
   const pipes = useApi<{ pipelines: Pipeline[] }>('/api/crm/pipelines')
   const [note, setNote] = useState('')
@@ -36,7 +38,7 @@ export default function DealScreen() {
   const progress = stageProgress(stages, deal.stage_id)
   const open = deal.status === 'open'
   const close = open ? closeState(deal.expected_close_date) : null
-  const contactName = deal.contact ? deal.contact.name || (deal.contact.phone ? `+${deal.contact.phone}` : '') : ''
+  const contactName = deal.contact ? who(deal.contact.name, deal.contact.phone, '') : ''
 
   const put = (key: string, body: Record<string, unknown>, ok: Key) => run(key, () => api(`/api/crm/deals/${deal.id}`, { method: 'PUT', body }), t(ok), d.silentReload)
 

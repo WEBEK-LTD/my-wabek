@@ -27,10 +27,18 @@ import {
   buildTemplateComponents, campaignMediaUrl, campaignTemplateExtraFields, cleanTemplateParam, mediaFileName, templateExtras,
 } from '@/lib/campaign-templates'
 import { maskPhone } from '@/lib/governance/privacy-logic'
+import { failureReason, FAILURE_REASONS } from '@/lib/message-logs/reasons'
 
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/
 const TEMPLATE_LANG = /^[a-z]{2,3}(_[A-Za-z]{2,4})?$/
 const PARAM_NAME = /^[a-z0-9_]{1,60}$/
+const EXPLAINED = new Set<string>(FAILURE_REASONS.filter(r => r !== 'unknown' && r !== 'meta_generic'))
+/** Why it was refused, as a word every client has a text for (Meta and WhatsApp answer in English sentences). */
+function sendReason(r: { error?: string | null; blocked?: string | null }) {
+  const reason = failureReason(r.blocked, r.error)
+  return EXPLAINED.has(reason) ? { reason } : {}
+}
+
 const MAX_PARAMS = 20
 
 type TemplateParams = { kind: 'positional'; values: string[] } | { kind: 'named'; values: Record<string, string> }
@@ -134,7 +142,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq('user_id', user.userId)
     .maybeSingle()
 
-  if (!instance) return res.status(404).json({ error: 'Instance not found' })
+  if (!instance) return res.status(404).json({ error: 'Instance not found', code: 'instance_not_found' })
   // Members limited to some numbers (Team → Inboxes) can only reply from those.
   if (!(await memberMayUseInstance(db, user, instance.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
   if (await recipientOutOfScope(await recordAccess(user), { contactId: contact_id, phone: to, instance_id: instance.id })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
@@ -219,7 +227,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       } : {}),
       sentBy,
     })
-    if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked })
+    if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked, ...sendReason(r) })
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'template', template: parsed.name, content: preview, ...(await filed(r.messageId)) })
   }
   // ── End template send path ──
@@ -249,7 +257,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         message: 'This contact is outside the 24-hour messaging window. You can only send media after the customer messages you first.',
       })
     }
-    if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked })
+    if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked, ...sendReason(r) })
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'media', inWindow: r.inWindow, ...(await filed(r.messageId)) })
   }
   // ── End media send path ──
@@ -268,7 +276,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sentBy,
     })
     console.log(`[live_chat] WA_WEB result: msgId=${r.messageId} error=${r.error || 'none'}`)
-    if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked })
+    if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked, ...sendReason(r) })
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text', ...(await filed(r.messageId)) })
   }
 
@@ -292,7 +300,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sentBy,
     })
     console.log(`[live_chat] IN_WINDOW result: method=${r.method} msgId=${r.messageId}`)
-    if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked, inWindow: true })
+    if (r.error) return res.status(r.blocked ? 403 : 400).json({ error: r.error, code: r.blocked, ...sendReason(r), inWindow: true })
     return res.status(200).json({ success: true, wa_message_id: r.messageId, method: 'text', inWindow: true, ...(await filed(r.messageId)) })
   }
 

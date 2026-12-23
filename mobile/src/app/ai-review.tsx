@@ -10,9 +10,9 @@ import { useFeatures } from '@/lib/features'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { chatHref, reviewRuns, type AgentAction, type ReviewRun } from '@/lib/inbox/logic'
 import { C } from '@/lib/theme'
-import { fmtPhone } from '@/lib/types'
 import { Avatar, Btn, Empty, Loader, Screen, T, TopBar, useToast } from '@/components/ui'
 import { GateView, usePrompt } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 const KIND_KEY: Record<string, InboxKey> = { book: 'ib_k_book', send_quote: 'ib_k_send_quote', payment_link: 'ib_k_payment_link' }
 
@@ -22,6 +22,7 @@ export default function AiReview() {
   const toast = useToast()
   const errText = useErrorText()
   const { can, ready } = useFeatures()
+  const { who } = usePhone()
   const allowed = !ready || can({ feature: 'allow_ai_agent', perm: 'ai_agent' })
   const r = useApi<{ actions: AgentAction[]; contacts: { id: string; name: string | null; phone: string | null }[]; pending_reviews: number }>(allowed ? '/api/ai-crm/actions' : null, { query: { status: 'pending_review', limit: 100 }, pollMs: 20000 })
   const [busy, setBusy] = useState<string | null>(null)
@@ -73,7 +74,7 @@ export default function AiReview() {
                 ListEmptyComponent={<Empty icon="sparkle" title={ti('ib_review_empty')} subtitle={ti('ib_review_empty_sub')} />}
                 renderItem={({ item }) => {
                   const c = item.contactId ? contacts.get(item.contactId) : null
-                  const name = c?.name || fmtPhone(c?.phone) || '—'
+                  const name = who(c?.name, c?.phone)
                   const extra = item.actions.map(k => ti(KIND_KEY[k] || 'ib_k_other'))
                   return (
                     <View style={{ padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, gap: 10 }}>

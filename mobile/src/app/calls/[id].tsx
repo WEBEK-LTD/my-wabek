@@ -14,6 +14,7 @@ import { C } from '@/lib/theme'
 import { Badge, Btn, Card, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { CardTitle, GateView, InfoRow, useRunner } from '@/components/CrmKit'
 import { Guard } from '@/components/ops/OpsKit'
+import { usePhone } from '@/lib/usePhone'
 
 export default function CallScreen() {
   const o = useOpsT()
@@ -27,6 +28,7 @@ export default function CallScreen() {
 function CallBody() {
   const o = useOpsT()
   const { fmtDate, fmtTime } = useI18n()
+  const { who: nameOf } = usePhone()
   const { allowed } = useFeatures()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
@@ -36,7 +38,7 @@ function CallBody() {
   if (d.loading && !x) return <><TopBar title={o('call_title')} /><Loader /></>
   if (!d.data || !x) return <><TopBar title={o('call_title')} /><GateView error={d.error} area={o('calls_title')} onRetry={d.reload} /></>
 
-  const who = d.data.contact?.name || x.from_number || o('calls_unknown')
+  const who = nameOf(d.data.contact?.name, x.from_number, o('calls_unknown'))
   const canWrite = allowed('voice_video', 'edit')
   const task = d.data.task
   const play = async () => {
@@ -64,7 +66,7 @@ function CallBody() {
             {x.from_number ? <InfoRow icon="call" label={o('call_from')} value={x.from_number} ltr /> : null}
             {d.data.number ? <InfoRow icon="phone" label={o('call_line')} value={d.data.number.label || d.data.number.phone_number} /> : null}
             <InfoRow icon="clock" label={o('call_duration')} value={fmtDuration(x.duration_seconds)} ltr />
-            {d.data.contact ? <InfoRow icon="user" label={o('call_customer')} value={d.data.contact.name || d.data.contact.phone || '—'} onPress={() => router.push(`/contact/${d.data!.contact!.id}`)} /> : null}
+            {d.data.contact ? <InfoRow icon="user" label={o('call_customer')} value={nameOf(d.data.contact.name, d.data.contact.phone)} onPress={() => router.push(`/contact/${d.data!.contact!.id}`)} /> : null}
             {x.forwarded_to ? <InfoRow icon="forward" label={o('call_forwarded_to')} value={x.forwarded_to} ltr /> : null}
             <InfoRow icon="whatsapp" label={o('call_followup')} value={o(`call_fu_${x.followup_status}` as OpsKey)} valueColor={x.followup_status === 'failed' ? C.danger : undefined} last />
           </View>

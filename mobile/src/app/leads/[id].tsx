@@ -11,6 +11,7 @@ import type { LeadSubmission } from '@/lib/growth/types'
 import { Btn, Empty, IconBtn, Loader, Screen, T, TopBar } from '@/components/ui'
 import { GateView } from '@/components/CrmKit'
 import { Guard } from '@/components/GrowthKit'
+import { useMorePages } from '@/lib/paged'
 
 interface Answer { submissions: LeadSubmission[]; next_before: string | null }
 
@@ -29,21 +30,11 @@ function Body({ title }: { title: string }) {
   const { fmtDate, fmtTime } = useI18n()
   const gt = useGT()
   const d = useApi<Answer>(id ? `/api/lead-capture/forms/${id}/submissions` : null, { query: { limit: 50 } })
-  const [more, setMore] = React.useState<LeadSubmission[]>([])
-  const [next, setNext] = React.useState<string | null | undefined>(undefined)
-  const [loadingMore, setLoadingMore] = React.useState(false)
-  React.useEffect(() => { setMore([]); setNext(undefined) }, [d.data])
-  const cursor = next === undefined ? d.data?.next_before : next
-  const rows = [...(d.data?.submissions || []), ...more]
-
-  const loadMore = async () => {
-    if (!cursor || loadingMore) return
-    setLoadingMore(true)
-    try {
-      const r = await api<Answer>(`/api/lead-capture/forms/${id}/submissions`, { query: { limit: 50, before: cursor } })
-      setMore(m => [...m, ...r.submissions]); setNext(r.next_before)
-    } catch { /* next scroll retries */ } finally { setLoadingMore(false) }
-  }
+  const list = useMorePages<Answer>(String(id), d.data, last => (last.next_before ? api<Answer>(`/api/lead-capture/forms/${id}/submissions`, { query: { limit: 50, before: last.next_before } }) : null))
+  const rows = list.all.flatMap(p => p.submissions)
+  const cursor = list.all[list.all.length - 1]?.next_before
+  const loadingMore = list.loading
+  const { loadMore } = list
   const shareCsv = () => void Share.share({ title: `${title}.csv`, message: submissionsCsv(rows) }).catch(() => undefined)
 
   if (d.error && !d.data) return <><TopBar title={title} /><GateView error={d.error} area={gt('gr_leads')} onRetry={d.reload} /></>

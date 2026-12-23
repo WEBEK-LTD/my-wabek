@@ -7,10 +7,14 @@ import * as ImagePicker from 'expo-image-picker'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
 import { useFieldT, type FieldKey } from '@/i18n/field'
+import { symbolOrder } from '@/lib/money'
 import { C } from '@/lib/theme'
 import { addCustomerNote, queuePhoto, sync, updateVisit, type VisitStatus } from '@/lib/field/store'
 import { useFieldStore } from '@/lib/field/useField'
 import { Badge, Btn, Card, Chips, Empty, Field, IconBtn, SectionTitle, T, useToast } from '@/components/ui'
+import { usePhone } from '@/lib/usePhone'
+import { dialDigits } from '@/lib/digits'
+import { useTakePhoto, type Photo } from '@/lib/camera'
 
 const OUTCOMES = ['order', 'follow_up', 'no_answer', 'not_interested', 'other'] as const
 const TONE: Record<VisitStatus, 'neutral' | 'brand' | 'success' | 'warning' | 'danger'> = { planned: 'neutral', in_progress: 'brand', done: 'success', skipped: 'warning', cancelled: 'danger' }
@@ -26,7 +30,9 @@ export default function VisitScreen() {
   const { fmtTime, fmtNumber, fmtRelative, fmtDate } = useI18n()
   const t = useFieldT()
   const toast = useToast()
+  const takePhoto = useTakePhoto()
   const store = useFieldStore()
+  const { who } = usePhone()
   const v = store.pack?.visits.find(x => x.id === id) || null
   const c = useMemo(() => store.pack?.contacts.find(x => x.id === v?.contact_id) || null, [store.pack, v?.contact_id])
   const [notes, setNotes] = useState(v?.notes || '')
@@ -65,17 +71,15 @@ export default function VisitScreen() {
     void sync()
   }
   const photo = async (camera: boolean) => {
-    const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!perm.granted) { toast(t('fv_camera_denied'), 'error'); return }
+    const add = (p: Photo) => { queuePhoto(v.id, p.uri); void sync() }
     const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6 }
-    const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts)
-    if (r.canceled || !r.assets?.[0]) return
-    queuePhoto(v.id, r.assets[0].uri)
-    void sync()
+    if (camera) return takePhoto(opts, add)
+    const r = await ImagePicker.launchImageLibraryAsync(opts)
+    if (!r.canceled && r.assets?.[0]) add(r.assets[0])
   }
   const loc = c?.location && c.location.status === 'ok' && c.location.lat !== null && c.location.lng !== null ? { lat: c.location.lat, lng: c.location.lng } : null
   const dist = loc && v.checkin_lat !== null && v.checkin_lng !== null ? haversineM(loc, { lat: v.checkin_lat, lng: v.checkin_lng }) : v.checkin_distance_m
-  const phone = c?.phone?.replace(/\D/g, '')
+  const phone = dialDigits(c?.phone)
   const terminal = v.status === 'done' || v.status === 'skipped' || v.status === 'cancelled'
 
   return (
@@ -83,7 +87,7 @@ export default function VisitScreen() {
       <SafeAreaView edges={['top']} style={{ paddingHorizontal: 18, paddingTop: 10, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <IconBtn name="back" label={t('fv_title')} onPress={() => router.back()} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T w="bold" size={20} numberOfLines={1} accessibilityRole="header">{c?.name || (phone ? `+${phone}` : '—')}</T>
+          <T w="bold" size={20} numberOfLines={1} accessibilityRole="header">{who(c?.name, c?.phone)}</T>
           {c?.location?.address ? <T size={12.5} color={C.muted} numberOfLines={1}>{c.location.address}</T> : null}
         </View>
         <Badge label={t(`fv_status_${v.status}` as FieldKey)} tone={TONE[v.status]} dot />

@@ -10,6 +10,7 @@ import { useSalesT, type SalesKey } from '@/i18n/sales'
 import { Avatar, Badge, Card, ListRow, Segmented, T } from '@/components/ui'
 import { InfoRow } from '@/components/CrmKit'
 import { AreaScreen, Grid, Kpi } from '@/components/SalesKit'
+import { usePhone } from '@/lib/usePhone'
 
 interface C360 {
   company: { id: string; name: string; domain: string | null; industry: string | null; size: string | null; phone: string | null; website: string | null; address: { line?: string; city?: string; country?: string } | null; notes: string | null }
@@ -28,6 +29,7 @@ export default function Company() {
   const { fmtNumber, fmtDate } = useI18n()
   const st = useSalesT()
   const money = useMoney()
+  const { who } = usePhone()
   const [tab, setTab] = useState<Tab>('people')
   // One amount per currency; a server without the lists sends the figure of the main currency.
   const totals = (list: Money[] | undefined, value: number, currency: string | null) =>
@@ -65,7 +67,7 @@ export default function Company() {
           {tab === 'people' ? (
             <Card padded={false}>
               {d.contacts.length === 0 ? <T size={13} color={C.muted} style={{ padding: 14 }}>{st('co_no_people')}</T> : d.contacts.map((c, i) => {
-                const name = c.name || `+${c.phone}`
+                const name = who(c.name, c.phone)
                 return (
                   <ListRow key={c.id} title={name} last={i === d.contacts.length - 1}
                     subtitle={[c.company_role, st(`stage_${c.lifecycle_stage}` as SalesKey), c.rfm_segment ? st(`rfm_${c.rfm_segment}` as SalesKey) : ''].filter(Boolean).join(' · ')}

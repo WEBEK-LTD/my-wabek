@@ -1029,6 +1029,22 @@ const ar: { [K in keyof typeof en]: string } = {
   gh_affiliate_sub: 'رابطك وعمولاتك ومدفوعاتك',
   gh_migration: 'خدمة نقل البيانات',
   gh_migration_sub: 'ننقل بياناتك نيابةً عنك',
+  chat_other_number: 'من رقم آخر',
+  home_restricted: 'دورك في الفريق لا يشمل أرقام الرسائل.',
+  contact_no_number: 'ليس لجهة الاتصال هذه رقم واتساب ولا محادثة بعد.',
+  contacts_empty: 'لا توجد جهات اتصال بعد',
+  contacts_without_chat: 'جهات اتصال محفوظة بلا محادثة',
+  start_chat: 'ابدأ محادثة',
+  contact_saved_no_number: 'تم حفظ جهة الاتصال. اربط رقم واتساب لتراسلها.',
+  no_numbers_member: 'لا يوجد رقم متصل',
+  no_numbers_member_sub: 'لا يوجد رقم متصل من الأرقام المتاحة لك. تواصل مع صاحب الحساب.',
+  new_message_template: 'لا تبدأ الأرقام الرسمية المحادثة إلا بقالب معتمد. وتصل الرسالة الحرة إذا راسلك العميل خلال آخر 24 ساعة.',
+  set_password: 'تعيين كلمة مرور',
+  set_password_sub: 'سجّلت بدون كلمة مرور. نرسل رمزًا إلى {email} للتأكد من هويتك.',
+  send_code: 'إرسال الرمز',
+  send_code_again: 'إرسال رمز جديد',
+  password_set: 'تم حفظ كلمة المرور',
+  camera_denied: 'الكاميرا غير مسموح بها لهذا التطبيق.',
 }
 
 export default ar

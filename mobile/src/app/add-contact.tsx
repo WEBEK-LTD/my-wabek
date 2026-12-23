@@ -28,7 +28,9 @@ export default function AddContact() {
     setBusy(true)
     try {
       await api('/api/contacts', { method: 'POST', body: { phone: digits, name: name.trim() || undefined, email: mail || undefined } })
-      toast(t('contact_saved'))
+      // Nothing can be sent yet without a connected number: say what is missing.
+      const none = await api<{ limited?: boolean; instances?: unknown[] }>('/api/whatsapp/instances').then(r => !r.limited && r.instances?.length === 0, () => false)
+      toast(t(none ? 'contact_saved_no_number' : 'contact_saved'))
       router.back()
     } catch (e) {
       const field = e instanceof ApiError ? e.data.field : null

@@ -9,6 +9,7 @@ import { router } from 'expo-router'
 import { C, F, R, shadow, avatarFor, brandGradient, tealGradient, type Weight } from '@/lib/theme'
 import { Icon, type IconName } from './Icon'
 import { useI18n } from '@/i18n'
+import { latinDigits } from '@/lib/digits'
 
 // ── Text ─────────────────────────────────────────────────────────────────────
 
@@ -98,6 +99,8 @@ export function Field({
   const { t, isRTL } = useI18n()
   const [show, setShow] = useState(false)
   const [focus, setFocus] = useState(false)
+  // Numbers, codes, dates and times: Arabic keyboards type ١٢٣, the server reads 123.
+  const digits = /-pad$|numeric/.test(rest.keyboardType || '') || /YYYY|HH/.test(rest.placeholder || '')
   return (
     <View style={{ gap: 6 }}>
       <T w="semibold" size={13} color={dark ? C.onDeep : C.ink}>{label}</T>
@@ -118,6 +121,7 @@ export function Field({
           onBlur={e => { setFocus(false); rest.onBlur?.(e) }}
           accessibilityLabel={label}
           {...rest}
+          onChangeText={digits ? v => rest.onChangeText?.(latinDigits(v)) : rest.onChangeText}
           style={[
             styles.input,
             { color: dark ? C.onDeep : C.ink, writingDirection: ltr ? 'ltr' : isRTL ? 'rtl' : 'ltr' },

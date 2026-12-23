@@ -1044,6 +1044,22 @@ const en = {
   gh_affiliate_sub: 'Your link, commissions, payouts',
   gh_migration: 'Migration service',
   gh_migration_sub: 'We move your data for you',
+  chat_other_number: 'Use another number',
+  home_restricted: 'Your team role doesn’t include the message figures.',
+  contact_no_number: 'This contact has no WhatsApp number and no chat yet.',
+  contacts_empty: 'No contacts yet',
+  contacts_without_chat: 'Saved contacts without a chat',
+  start_chat: 'Start chat',
+  contact_saved_no_number: 'Contact saved. Connect a WhatsApp number to write to them.',
+  no_numbers_member: 'No connected number',
+  no_numbers_member_sub: 'None of the numbers you may use is connected. Ask the account owner.',
+  new_message_template: 'Official numbers can write first only with an approved template. A free message arrives if the customer wrote in the last 24 hours.',
+  set_password: 'Set a password',
+  set_password_sub: 'You signed up without a password. We send a code to {email} to confirm it is you.',
+  send_code: 'Send the code',
+  send_code_again: 'Send a new code',
+  password_set: 'Password saved',
+  camera_denied: 'The camera is not allowed for this app.',
 } as const
 
 export default en

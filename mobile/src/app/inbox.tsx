@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, FlatList, Platform, RefreshControl, TextInput, View } from 'react-native'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
 import { useInboxT } from '@/i18n/inbox'
@@ -19,20 +19,23 @@ import { ConversationRow } from '@/components/ConversationRow'
 import { channelKey } from '@/components/inbox/Bits'
 import { PresencePill } from '@/components/inbox/Presence'
 import { GroupsList, NewslettersList } from '@/components/inbox/Groups'
+import { ContactRow, type ContactLike } from '@/components/ContactRow'
+import { dialDigits } from '@/lib/digits'
 
 type Filter = 'open' | 'mine' | 'pending' | 'resolved' | 'all'
 /** Second row: one channel, WhatsApp groups / Channels, or an AI filter. */
-type View2 = 'any' | Channel | 'groups' | 'newsletters' | 'unhappy' | 'hot'
+type View2 = 'any' | Channel | 'groups' | 'newsletters' | 'unhappy' | 'hot' | 'awaiting'
 
 export default function Inbox() {
   const { t, isRTL } = useI18n()
   const ti = useInboxT()
   const { me } = useAuth()
-  const { can, ready } = useFeatures()
+  const { can, allowed, ready } = useFeatures()
   const errText = useErrorText()
   const ai = useInboxAi()
   const [filter, setFilter] = useState<Filter>('open')
-  const [view, setView] = useState<View2>('any')
+  const p = useLocalSearchParams<{ view?: string }>()
+  const [view, setView] = useState<View2>(p.view === 'awaiting' ? 'awaiting' : 'any')
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
 
@@ -56,7 +59,7 @@ export default function Inbox() {
   }, [chInbox.data])
 
   const channelFilter = view !== 'any' && isChannel(view) ? view : undefined
-  const aiFilter = view === 'unhappy' || view === 'hot' ? view : null
+  const aiFilter = view === 'unhappy' || view === 'hot' || view === 'awaiting' ? view : null
   const showsChats = view !== 'groups' && view !== 'newsletters'
 
   const query = {
@@ -73,10 +76,17 @@ export default function Inbox() {
   // Unhappy / Hot leads: the server's filter; one that does not know it answers without `ai`,
   // then the rows here are checked and a few more pages fetched until a screen is full.
   const checkHere = !!aiFilter && !!list.data && !list.data.ai?.includes(aiFilter)
-  const rows = checkHere ? all.filter(c => matchesAiFilter(insights[c.contact_id], aiFilter)) : all
+  const rows = checkHere ? all.filter(c => matchesAiFilter(insights[c.contact_id], aiFilter, c.last_message?.direction)) : all
   const searching = checkHere && list.hasMore && rows.length < 10 && all.length < 300
   const { loadMore } = list
   useEffect(() => { if (searching && !list.loadingMore) void loadMore() }, [searching, list.loadingMore, loadMore])
+
+  // Nothing here: is a number connected at all, and is the person searched for a saved contact without a chat?
+  const empty = showsChats && !!list.data && !searching && rows.length === 0
+  const inst = useApi<{ instances: unknown[]; limited?: boolean }>(empty && !q && allowed('numbers', 'edit') ? '/api/whatsapp/instances' : null)
+  const noNumber = !!inst.data && !inst.data.limited && inst.data.instances.length === 0
+  const saved = useApi<{ contacts: ContactLike[] }>(empty && q && filter === 'open' && view === 'any' && allowed('contacts') ? '/api/contacts' : null, { query: { search: q, limit: 5 } })
+  const found = empty && q ? (saved.data?.contacts || []).filter(c => dialDigits(c.phone)) : []
 
   // Header badges: unread team chat, replies waiting for review.
   const tc = useApi<{ channels: { unread?: number }[] }>(teamChatOn ? '/api/team-chat/channels' : null, { pollMs: 30000 })
@@ -85,7 +95,8 @@ export default function Inbox() {
   const pending = Number(review.data?.pending_reviews) || 0
 
   const viewItems: { key: View2; label: string }[] = [
-    ...(channels.length || groupsOn || newslettersOn || ai.sentiment ? [{ key: 'any' as View2, label: ti('ib_ch_all') }] : []),
+    { key: 'any', label: ti('ib_ch_all') },
+    { key: 'awaiting', label: ti('ib_f_waiting') },
     ...(channels.length ? [{ key: 'whatsapp' as View2, label: ti('ib_ch_whatsapp') }, ...channels.map(c => ({ key: c as View2, label: ti(channelKey(c)) }))] : []),
     ...(groupsOn ? [{ key: 'groups' as View2, label: ti('ib_groups') }] : []),
     ...(newslettersOn ? [{ key: 'newsletters' as View2, label: ti('ib_wa_channels') }] : []),
@@ -156,7 +167,14 @@ export default function Inbox() {
           onEndReachedThreshold={0.4}
           onEndReached={() => void loadMore()}
           ListFooterComponent={list.loadingMore ? <ActivityIndicator color={C.teal} style={{ marginVertical: 18 }} /> : undefined}
-          ListEmptyComponent={searching ? undefined : <Empty title={t('no_chats')} subtitle={aiFilter ? undefined : t('no_chats_sub')} />}
+          ListEmptyComponent={searching ? undefined : saved.loading && !saved.data ? <Loader /> : noNumber && !q
+            ? <Empty icon="phone" title={t('no_numbers_title')} subtitle={t('no_numbers_sub')} action={{ label: t('add_number'), onPress: () => router.push('/numbers/add') }} />
+            : found.length ? (
+              <View>
+                <T size={13} color={C.muted} style={{ paddingHorizontal: 18, paddingVertical: 10 }}>{t('contacts_without_chat')}</T>
+                {found.map((c, i) => <ContactRow key={c.id} contact={c} action={t('start_chat')} last={i === found.length - 1} onPress={() => router.push({ pathname: '/new-message', params: { phone: dialDigits(c.phone), name: c.name || '' } })} />)}
+              </View>
+            ) : <Empty title={t('no_chats')} subtitle={aiFilter || q ? undefined : t('no_chats_sub')} />}
         />
       )}
       <TabBar active="inbox" badges={{ inbox: open.data?.total || 0 }} />

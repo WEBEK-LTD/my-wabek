@@ -119,8 +119,17 @@ export async function hashPassword(password: string): Promise<string> {
 // costs the same as a real comparison — no timing oracle.
 const DUMMY_HASH = '$2a$12$nN0.JxEmJ8neFHgcfXEpX.wnjpWuRWj0./TttE8E22MH6hMI2CFz.'
 
+/**
+ * Did this person ever choose a password? Accounts made by Google, Facebook, a link or Wix
+ * hold '' or a filler (a random id, "!wix-…") that no password matches: they are asked to
+ * set one, never for "the current one".
+ */
+export function hasPassword(hash: string | null | undefined): boolean {
+  return typeof hash === 'string' && /^\$2[aby]\$\d{2}\$.{53}$/.test(hash)
+}
+
 export async function comparePassword(password: string, hash: string | null | undefined): Promise<boolean> {
-  const usable = typeof hash === 'string' && /^\$2[aby]\$\d{2}\$.{53}$/.test(hash)
+  const usable = hasPassword(hash)
   try {
     const ok = await bcrypt.compare(String(password ?? ''), usable ? (hash as string) : DUMMY_HASH)
     return usable && ok

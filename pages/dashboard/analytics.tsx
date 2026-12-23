@@ -38,7 +38,7 @@ interface StatsResponse {
   recent_campaigns: CampaignRow[]
   chatbot_stats: Array<{ name: string; trigger_count: number; is_active: boolean }>
   top_links: Array<{ short_code: string; original_url: string; click_count: number }>
-  instances: Array<{ id: string; display_name: string | null; phone_number: string | null; status: string; type: string }>
+  instances: Array<{ id: string; display_name: string | null; phone_number: string | null; status: string; type: string; instance_type: string | null }>
 }
 
 const RANGES: Array<{ id: string; key: Key }> = [
@@ -296,7 +296,7 @@ export default function AnalyticsPage() {
                           <span className={inst.status === 'connected' ? 'h-2.5 w-2.5 shrink-0 rounded-full bg-success' : inst.status === 'qr_pending' ? 'h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-warning' : 'h-2.5 w-2.5 shrink-0 rounded-full bg-line-strong'} aria-hidden="true" />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-ink">{inst.display_name || inst.phone_number || t('wa_number')}</p>
-                            <p className="text-xs text-muted"><span dir="ltr">{inst.phone_number || '—'}</span> · {inst.type === 'cloud_api' ? 'Cloud API' : 'WhatsApp Web'}</p>
+                            <p className="text-xs text-muted"><span dir="ltr">{inst.phone_number || '—'}</span> · {inst.instance_type === 'cloud_api' ? 'Cloud API' : 'WhatsApp Web'}</p>
                           </div>
                           <Badge tone={inst.status === 'connected' ? 'success' : inst.status === 'qr_pending' ? 'warning' : 'neutral'}>{INSTANCE_STATUS[inst.status] ? t(INSTANCE_STATUS[inst.status]) : inst.status}</Badge>
                         </li>

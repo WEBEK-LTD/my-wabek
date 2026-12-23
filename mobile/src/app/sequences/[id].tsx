@@ -12,6 +12,7 @@ import { Avatar, Badge, Btn, Card, Chips, T, useToast } from '@/components/ui'
 import { CardTitle, TimelineItem, usePrompt, useRunner } from '@/components/CrmKit'
 import { AreaScreen, durationText } from '@/components/SalesKit'
 import type { IconName } from '@/components/Icon'
+import { usePhone } from '@/lib/usePhone'
 
 interface Step { id: string; position: number; delay_minutes: number; kind: 'text' | 'template' | 'media' | 'task'; config: Record<string, unknown>; stats: { sent?: number; failed?: number; skipped?: number; task?: number; replied?: number } }
 interface Enr { id: string; contact_id: string; status: string; next_step: number | null; next_run_at: string | null; stop_reason: string | null; enrolled_by: string; enrolled_at: string; contact: { id: string; name: string | null; phone: string } | null }
@@ -22,6 +23,7 @@ export default function SequenceDetail() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { fmtNumber, fmtRelative, fmtDate } = useI18n()
   const st = useSalesT()
+  const { who } = usePhone()
   const toast = useToast()
   const { can } = useFeatures()
   const { run, busy } = useRunner(toast)
@@ -32,7 +34,7 @@ export default function SequenceDetail() {
   const canEdit = can({ feature: 'allow_sequences', perm: 'crm_automation', need: 'edit' })
 
   const stop = async (e: Enr) => {
-    const ok = await ask({ title: st('sq_stop_q'), message: e.contact?.name || (e.contact ? `+${e.contact.phone}` : ''), confirm: st('sq_stop'), destructive: true, noInput: true })
+    const ok = await ask({ title: st('sq_stop_q'), message: who(e.contact?.name, e.contact?.phone, ''), confirm: st('sq_stop'), destructive: true, noInput: true })
     if (ok) void run(e.id, () => api(`/api/crm/automation/enrollments/${e.id}`, { method: 'PATCH', body: { action: 'stop' } }), st('sq_stopped'), r.silentReload)
   }
   const stepText = (s: Step) => {
@@ -65,7 +67,7 @@ export default function SequenceDetail() {
           </View>
           <Card padded={false}>
             {d.enrollments.length === 0 ? <T size={13} color={C.muted} style={{ padding: 14 }}>{st('sq_enr_empty')}</T> : d.enrollments.map((e, i) => {
-              const name = e.contact?.name || (e.contact ? `+${e.contact.phone}` : '—')
+              const name = who(e.contact?.name, e.contact?.phone)
               return (
                 <View key={e.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderTopWidth: i ? 1 : 0, borderTopColor: C.lineSoft }}>
                   <Pressable accessibilityRole="button" accessibilityLabel={name} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}

@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await authRateLimitAsync(req, res))) return
   if (!(await hitRateLimit(`register:${getClientIp(req)}`, 10, 60 * 60))) {
-    return res.status(429).json({ error: 'Too many registrations from this network. Please try again later.' })
+    return res.status(429).json({ error: 'Too many registrations from this network. Please try again later.', code: 'rate_limited' })
   }
 
   try {
@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Check if registration is allowed
     const allowReg = await getSetting('allow_registration', 'true')
     if (allowReg === 'false' || allowReg === false) {
-      return res.status(403).json({ error: 'Registration is currently disabled' })
+      return res.status(403).json({ error: 'Registration is currently disabled', code: 'registration_disabled' })
     }
     if (await maintenanceOn()) return res.status(503).json(maintenanceError(pickLang(req.cookies?.wabek_lang, req.headers['accept-language'])))
 

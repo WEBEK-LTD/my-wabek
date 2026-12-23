@@ -1,5 +1,5 @@
 // One AI video campaign: counts, pause / resume / cancel / send all, and each video's views and plays.
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { FlatList, RefreshControl, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { useI18n } from '@/i18n'
@@ -13,6 +13,8 @@ import { C } from '@/lib/theme'
 import { Badge, Btn, Card, Empty, Loader, Screen, T, TopBar, useToast } from '@/components/ui'
 import { GateView, Stat, usePrompt, useRunner } from '@/components/CrmKit'
 import { Guard, MoreButton, Row } from '@/components/ops/OpsKit'
+import { usePhone } from '@/lib/usePhone'
+import { useMorePages } from '@/lib/paged'
 
 type Action = 'pause' | 'resume' | 'cancel' | 'send_all'
 const VIDEO_TONE: Record<VideoItem['status'], 'brand' | 'success' | 'danger' | 'neutral' | 'warning'> = { queued: 'neutral', rendering: 'brand', ready: 'warning', sending: 'brand', sent: 'success', failed: 'danger', cancelled: 'neutral' }
@@ -29,6 +31,7 @@ export default function VideoCampaignScreen() {
 function Body() {
   const o = useOpsT()
   const { fmtNumber, fmtRelative } = useI18n()
+  const { who } = usePhone()
   const { allowed } = useFeatures()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
@@ -36,10 +39,10 @@ function Body() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const c = useApi<{ campaign: VideoCampaign }>(id ? `/api/ai-videos/campaigns/${id}` : null, { pollMs: 20000 })
   const v = useApi<{ videos: VideoItem[]; next_before: string | null }>(id ? '/api/ai-videos/videos' : null, { query: { campaign_id: id }, pollMs: 30000 })
-  const [extra, setExtra] = useState<VideoItem[]>([])
-  const [cursor, setCursor] = useState<string | null>(null)
-  const [more, setMore] = useState(false)
-  useEffect(() => { setExtra([]); setCursor(v.data?.next_before ?? null) }, [v.data])
+  const list = useMorePages<{ videos: VideoItem[]; next_before: string | null }>(String(id), v.data, last => (last.next_before ? api('/api/ai-videos/videos', { query: { campaign_id: id, before: last.next_before } }) : null))
+  const cursor = list.all[list.all.length - 1]?.next_before
+  const more = list.loading
+  const { loadMore } = list
 
   const x = c.data?.campaign
   if (c.loading && !x) return <><TopBar title={o('videos_title')} /><Loader /></>
@@ -56,15 +59,7 @@ function Body() {
   const actions: Action[] = x.status === 'generating' ? ['pause', 'cancel'] : x.status === 'paused' ? ['resume', 'cancel'] : []
   if (x.counts.ready > 0 && x.status !== 'cancelled') actions.unshift('send_all')
 
-  const loadMore = async () => {
-    if (!cursor || more) return
-    setMore(true)
-    try {
-      const r = await api<{ videos: VideoItem[]; next_before: string | null }>('/api/ai-videos/videos', { query: { campaign_id: x.id, before: cursor } })
-      setExtra(e => [...e, ...r.videos]); setCursor(r.next_before)
-    } catch { /* tap again */ } finally { setMore(false) }
-  }
-  const videos = [...(v.data?.videos || []), ...extra]
+  const videos = list.all.flatMap(p => p.videos)
 
   return (
     <>
@@ -107,7 +102,7 @@ function Body() {
           <View style={{ marginHorizontal: 16 }}>
             <Card padded={false} style={{ overflow: 'hidden', borderRadius: 0, borderTopWidth: index === 0 ? 1 : 0, borderTopLeftRadius: index === 0 ? 20 : 0, borderTopRightRadius: index === 0 ? 20 : 0, borderBottomLeftRadius: index === videos.length - 1 ? 20 : 0, borderBottomRightRadius: index === videos.length - 1 ? 20 : 0 }}>
               <Row icon={i.status === 'failed' ? 'alert' : i.plays ? 'play' : 'video'} tone={VIDEO_TONE[i.status] === 'warning' ? 'warning' : VIDEO_TONE[i.status] === 'success' ? 'success' : VIDEO_TONE[i.status] === 'danger' ? 'danger' : 'brand'}
-                title={i.customer_name || i.phone || '—'}
+                title={who(i.customer_name, i.phone)}
                 subtitle={o('videos_views_plays', { views: fmtNumber(i.views), plays: fmtNumber(i.plays), clicks: fmtNumber(i.cta_clicks) })}
                 meta={i.first_viewed_at ? o('videos_first_view', { when: fmtRelative(i.first_viewed_at) }) : i.sent_at ? o('videos_sent_at', { when: fmtRelative(i.sent_at) }) : null}
                 right={<Badge label={o(`videos_v_${i.status}` as OpsKey)} tone={VIDEO_TONE[i.status]} />}

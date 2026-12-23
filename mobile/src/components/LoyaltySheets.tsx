@@ -6,10 +6,12 @@ import { adjustPoints, parseAmount, phoneDigits } from '@/lib/growth/core'
 import { Btn, Field, Segmented, useToast } from './ui'
 import { useRunner } from './CrmKit'
 import { OptionChips, Sheet } from './GrowthKit'
+import { usePhone } from '@/lib/usePhone'
 
 /** Add or remove points for any customer by phone (the web "Adjust points" dialog). */
 export function AdjustSheet({ visible, onClose, onDone, phone: fixedPhone, name: fixedName }: { visible: boolean; onClose: () => void; onDone: () => void; phone?: string; name?: string | null }) {
   const gt = useGT()
+  const { who } = usePhone()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
   const [mode, setMode] = useState<'add' | 'remove'>('add')
@@ -23,7 +25,7 @@ export function AdjustSheet({ visible, onClose, onDone, phone: fixedPhone, name:
     if (ok) { setPoints(''); setNote(''); setPhone(''); onClose() }
   }
   return (
-    <Sheet visible={visible} title={fixedName || (fixedPhone ? `+${fixedPhone}` : gt('gr_l_adjust'))} onClose={onClose}>
+    <Sheet visible={visible} title={who(fixedName, fixedPhone, gt('gr_l_adjust'))} onClose={onClose}>
       <Segmented<'add' | 'remove'> value={mode} onChange={setMode} items={[{ key: 'add', label: gt('gr_l_add_points') }, { key: 'remove', label: gt('gr_l_remove_points') }]} />
       {!fixedPhone ? <Field label={gt('gr_q_customer_phone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" ltr hint={gt('gr_phone_hint')} /> : null}
       <Field label={gt('gr_l_points')} value={points} onChangeText={setPoints} keyboardType="number-pad" ltr />

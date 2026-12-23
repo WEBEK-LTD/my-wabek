@@ -14,6 +14,7 @@ import { Avatar, Badge, Btn, Card, Chips, Ltr, Segmented, T, useToast } from '@/
 import { useRunner } from '@/components/CrmKit'
 import { Icon, type IconName } from '@/components/Icon'
 import { AreaScreen, Grid, Kpi } from '@/components/SalesKit'
+import { usePhone } from '@/lib/usePhone'
 
 interface Journey { id: string; name: string; description: string | null; status: 'draft' | 'active' | 'paused' | 'archived'; published_version: number | null; draft_graph: { nodes: JNode[]; edges: JEdge[] } | null; enrolled_total: number; converted_total: number }
 interface Stats { version: number; nodes: Record<string, { entered?: number; converted?: number; exited?: number; failed?: number; waiting?: number }>; totals: Record<string, number> }
@@ -34,6 +35,7 @@ function detail(n: JNode, n2s: (v: number) => string, st: ReturnType<typeof useS
 }
 
 export default function JourneyDetail() {
+  const { who } = usePhone()
   const { id } = useLocalSearchParams<{ id: string }>()
   const { fmtNumber, fmtRelative, isRTL } = useI18n()
   const st = useSalesT()
@@ -108,7 +110,7 @@ export default function JourneyDetail() {
               </View>
               <Card padded={false}>
                 {(e.data?.enrolments || []).length === 0 ? <T size={13} color={C.muted} style={{ padding: 14 }}>{e.loading ? '…' : st('jn_no_people')}</T> : e.data!.enrolments.map((x, i) => {
-                  const name = x.contact_name || (x.phone ? `+${x.phone}` : '—')
+                  const name = who(x.contact_name, x.phone)
                   return (
                     <Pressable key={x.id} accessibilityRole="button" accessibilityLabel={name} disabled={!x.contact_id}
                       onPress={() => x.contact_id && router.push({ pathname: '/contact/[id]', params: { id: x.contact_id } })}

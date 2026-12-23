@@ -23,7 +23,7 @@ type LoginResponse = {
 
 export default function Login() {
   const { t } = useI18n()
-  const { completeSignIn } = useAuth()
+  const { completeSignIn, ended } = useAuth()
   const errText = useErrorText()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -68,7 +68,7 @@ export default function Login() {
   return (
     <AuthShell
       title={t('welcome_back')}
-      subtitle={t('sign_in_sub')}
+      subtitle={ended ? t('error_session') : t('sign_in_sub')}
       footer={
         <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
           <T size={14} color={C.muted}>{t('no_account')}</T>

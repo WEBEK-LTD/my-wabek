@@ -1,4 +1,5 @@
 // Deals & pipelines (web API: pages/api/crm/deals/*, pages/api/crm/pipelines/*; rules: lib/crm/deals.ts).
+import { latinDigits } from './digits'
 
 export type DealStatus = 'open' | 'won' | 'lost'
 export const DEAL_STATUSES: DealStatus[] = ['open', 'won', 'lost']
@@ -93,8 +94,7 @@ export const dateOnly = (s: string) => new Date(`${s}T12:00:00`)
  * is refused, because it can mean both. Same rules as the server: lib/crm/logic.ts parseMoney.
  */
 export function parseAmount(input: string): number | null {
-  const s = input.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) & 15)) // Arabic, Persian digits
-    .replace(/[\u066C\u060C]/g, ',').replace(/\u066B/g, '.').replace(/\s/g, '')
+  const s = latinDigits(input).replace(/\u060C/g, ',').replace(/\s/g, '')
   const at = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'))
   // The last separator starts the decimals, unless it is used twice or is the comma of "1,250".
   const whole = at < 0 || s.indexOf(s[at]) < at || /^[1-9]\d{0,2},\d{3}$/.test(s)

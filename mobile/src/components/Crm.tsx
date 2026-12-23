@@ -10,6 +10,7 @@ import { C } from '@/lib/theme'
 import { Icon } from './Icon'
 import { showOptions, type SheetItem } from './OptionsSheet'
 import { Badge, T, useToast } from './ui'
+import { usePhone } from '@/lib/usePhone'
 
 export { showOptions, type SheetItem }
 
@@ -44,6 +45,7 @@ const PRIO_TONE: Record<string, 'neutral' | 'warning' | 'danger' | 'brand'> = { 
 export function TaskItem({ task, me, onChanged, last, hideContact }: { task: CrmTask; me: string; onChanged: () => void; last?: boolean; hideContact?: boolean }) {
   const { t, fmtDate, fmtTime, fmtRelative } = useI18n()
   const toast = useToast()
+  const { who } = usePhone()
   const errText = useErrorText()
   const done = task.status === 'done'
   const bucket = done ? null : taskBucket(task.due_at)
@@ -95,7 +97,7 @@ export function TaskItem({ task, me, onChanged, last, hideContact }: { task: Crm
           {!hideContact && task.contact ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '60%' }}>
               <Icon name="user" size={13} color={C.chipInk} />
-              <T size={12} color={C.chipInk} numberOfLines={1}>{task.contact.name || `+${task.contact.phone}`}</T>
+              <T size={12} color={C.chipInk} numberOfLines={1}>{who(task.contact.name, task.contact.phone)}</T>
             </View>
           ) : null}
           {task.assignee && task.assignee.id !== me ? <T size={12} color={C.muted} numberOfLines={1}>· {task.assignee.name}</T> : null}

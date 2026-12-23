@@ -31,9 +31,10 @@ export default function Home() {
   const { me } = useAuth()
   const errText = useErrorText()
   const [period, setPeriod] = useState<Period>('today')
-  const stats = useApi<DashboardStats>('/api/dashboard/stats', { pollMs: 30000 })
-  const inst = useApi<{ instances: Instance[] }>('/api/whatsapp/instances', { pollMs: 30000 })
-  const inbox = useApi<{ conversations: Conversation[]; total: number }>('/api/inbox', { query: { status: 'open' }, pollMs: 15000 })
+  const stats = useApi<DashboardStats>('/api/dashboard/stats', { query: { range: period === '30d' ? 30 : 7 }, pollMs: 30000 })
+  const inst = useApi<{ instances: Instance[]; limited?: boolean }>('/api/whatsapp/instances', { pollMs: 30000 })
+  // Chats whose last message is the customer's. An older server does not know the filter (no `ai` in its answer).
+  const inbox = useApi<{ conversations: Conversation[]; total: number; ai?: string[] }>('/api/inbox', { query: { status: 'open', ai: 'awaiting' }, pollMs: 15000 })
 
   const hour = new Date().getHours()
   const greet: Key = hour < 12 ? 'good_morning' : hour < 18 ? 'good_afternoon' : 'good_evening'
@@ -43,15 +44,20 @@ export default function Home() {
     const chart = stats.data?.daily_chart || []
     const days = period === 'today' ? 1 : period === '7d' ? 7 : 30
     const now = sumChart(chart, days)
-    const prev = days < 30 ? sumChart(chart, days, days) : null
-    const delta = prev && prev.sent > 0 ? Math.round(((now.sent - prev.sent) / prev.sent) * 100) : period === '30d' ? stats.data?.stats.mom_growth ?? null : null
-    return { sent: now.sent, delta }
+    // Today is not over: it is not compared with a whole yesterday.
+    const s = stats.data?.stats
+    const delta = period !== 'today' && (s?.range_prev_sent || 0) > 0 ? s?.range_growth ?? null : null
+    return { sent: now.sent, received: now.received, delivery: now.sent > 0 ? Math.round((now.delivered / now.sent) * 100) : 0, delta }
   }, [stats.data, period])
 
   const numbers = inst.data?.instances || []
   const down = numbers.filter(n => !['connected', 'activating', 'reconnecting'].includes(numberState(n)))
-  const waiting = (inbox.data?.conversations || []).slice(0, 3)
+  const waiting = (inbox.data?.conversations || []).filter(c => c.last_message?.direction !== 'outbound').slice(0, 3)
+  const waitingTotal = inbox.data?.ai?.includes('awaiting') ? inbox.data.total : 0
+  const restricted = !!stats.data?.restricted
   const s = stats.data?.stats
+  /** Of the chosen period: the day's own figures, or the server's for 7 / 30 days. */
+  const rate = period === 'today' ? kpi.delivery : s?.delivery_rate ?? 0
 
   const refreshing = stats.refreshing || inst.refreshing || inbox.refreshing
   const onRefresh = () => { void stats.refresh(); void inst.refresh(); void inbox.refresh() }
@@ -80,7 +86,7 @@ export default function Home() {
               </View>
               <IconBtn name="headset" label={t('contact_support')} tone="dark" onPress={() => router.push('/support')} />
             </View>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 18 }}>
+            {restricted ? null : <View style={{ flexDirection: 'row', gap: 8, marginTop: 18 }}>
               {periods.map(p => {
                 const on = p.key === period
                 return (
@@ -95,13 +101,19 @@ export default function Home() {
                   </Pressable>
                 )
               })}
-            </View>
+            </View>}
           </SafeAreaView>
         </DeepBg>
 
         <View style={[{ marginTop: -74, marginHorizontal: 16, padding: 18, borderRadius: 26, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }, shadow.card]}>
           {stats.error && !stats.data ? (
             <ErrorView message={errText(stats.error)} onRetry={stats.reload} />
+          ) : restricted ? (
+            <>
+              <T size={13} color={C.muted}>{t('open_chats')}</T>
+              <Ltr w="bold" size={34} style={{ lineHeight: 44 }}>{fmtNumber(s?.open_conversations || 0)}</Ltr>
+              <T size={12.5} color={C.muted}>{t('home_restricted')}</T>
+            </>
           ) : (
             <>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -120,15 +132,17 @@ export default function Home() {
                 ) : null}
               </View>
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-                <MiniStat label={t('delivered')} value={s ? `${s.delivery_rate}%` : '—'} pct={s?.delivery_rate ?? 0} colors={[C.teal, C.teal]} />
-                <MiniStat label={t('read_short')} value={s ? `${s.read_rate}%` : '—'} pct={s?.read_rate ?? 0} colors={[C.teal, C.green]} />
+                <MiniStat label={t('delivered')} value={s ? `${rate}%` : '—'} pct={s ? rate : 0} colors={[C.teal, C.teal]} />
+                {period === 'today'
+                  ? <MiniStat label={t('received')} value={s ? fmtNumber(kpi.received) : '—'} pct={Math.min(100, kpi.received * 5)} colors={[C.teal, C.green]} />
+                  : <MiniStat label={t('read_short')} value={s ? `${s.read_rate}%` : '—'} pct={s?.read_rate ?? 0} colors={[C.teal, C.green]} />}
                 <MiniStat label={t('open_chats')} value={s ? fmtNumber(s.open_conversations) : '—'} pct={Math.min(100, (s?.open_conversations ?? 0) * 5)} colors={[C.green, C.green]} />
               </View>
             </>
           )}
         </View>
 
-        {numbers.length === 0 && inst.data ? (
+        {numbers.length === 0 && inst.data && !inst.data.limited ? (
           <Pressable accessibilityRole="button" onPress={() => router.push('/numbers/add')} style={{ marginTop: 14, marginHorizontal: 16 }}>
             <LinearGradient colors={[C.teal, C.deep2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 16, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" color="#FFFFFF" /></View>
@@ -141,7 +155,7 @@ export default function Home() {
           </Pressable>
         ) : null}
 
-        {down.length > 0 ? (
+        {down.length > 0 && !inst.data?.limited ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => (down.length === 1 && !isCloud(down[0]) ? router.push({ pathname: '/numbers/pair', params: { instanceId: down[0].id, phone: down[0].phone_number || '' } }) : router.replace('/numbers'))}
@@ -201,7 +215,7 @@ export default function Home() {
         <SavingsWidget />
 
         <View style={{ marginHorizontal: 16 }}>
-          <SectionTitle action={{ label: inbox.data?.total ? `${t('see_all')} (${inbox.data.total})` : t('see_all'), onPress: () => router.replace('/inbox') }}>{t('waiting_reply')}</SectionTitle>
+          <SectionTitle action={{ label: waitingTotal ? `${t('see_all')} (${fmtNumber(waitingTotal)})` : t('see_all'), onPress: () => router.replace({ pathname: '/inbox', params: { view: 'awaiting' } }) }}>{t('waiting_reply')}</SectionTitle>
           <Card padded={false} style={{ overflow: 'hidden' }}>
             {inbox.loading && !inbox.data ? (
               <View style={{ padding: 20 }}><T size={13} color={C.muted}>{t('loading')}</T></View>

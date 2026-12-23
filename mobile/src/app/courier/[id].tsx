@@ -2,7 +2,6 @@
 import React, { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import * as ImagePicker from 'expo-image-picker'
 import { useI18n, type Key } from '@/i18n'
 import { useApi } from '@/lib/useApi'
 import { ApiError } from '@/lib/api'
@@ -13,6 +12,9 @@ import { Badge, Btn, Card, Chips, Loader, Ltr, Screen, T, TopBar, useToast } fro
 import { Icon, type IconName } from '@/components/Icon'
 import { ActionBar, CardTitle, GateView, InfoRow, useRunner } from '@/components/CrmKit'
 import { SignaturePad, type Strokes } from '@/components/SignaturePad'
+import { usePhone } from '@/lib/usePhone'
+import { latinDigits } from '@/lib/digits'
+import { useTakePhoto } from '@/lib/camera'
 
 const inputStyle = { minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface2, paddingHorizontal: 14, fontSize: 16, color: C.ink } as const
 
@@ -20,6 +22,7 @@ export default function StopScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { t } = useI18n()
   const money = useMoney()
+  const { phoneText } = usePhone()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
   const q = useApi<CourierRoute>('/api/delivery/me', { pollMs: 60000 })
@@ -30,6 +33,7 @@ export default function StopScreen() {
   const [cash, setCash] = useState('')
   const [code, setCode] = useState('')
   const [sig, setSig] = useState<Strokes>([])
+  const takePhoto = useTakePhoto()
   const [reason, setReason] = useState<string>('no_answer')
   const [note, setNote] = useState('')
   // Again when the order was paid or changed while the stop was open.
@@ -39,15 +43,9 @@ export default function StopScreen() {
   const act = (key: string, body: Record<string, unknown>, ok?: string, after?: () => void) =>
     run(key, async () => { const r = await stopAction(String(id), body); setLocal(r.job) }, ok, () => { after?.(); void q.silentReload() })
 
-  const photo = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync()
-    const r = perm.granted
-      ? await ImagePicker.launchCameraAsync({ quality: 0.6, base64: true, allowsEditing: false })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.6, base64: true })
-    const a = r.canceled ? null : r.assets?.[0]
-    if (!a?.base64) return
-    await act('photo', { action: 'photo', photo: `data:${a.mimeType === 'image/png' ? 'image/png' : 'image/jpeg'};base64,${a.base64}` }, t('courier_photo_saved'))
-  }
+  const photo = () => takePhoto({ quality: 0.6, base64: true, allowsEditing: false }, a => {
+    if (a.base64) void act('photo', { action: 'photo', photo: `data:${a.mimeType === 'image/png' ? 'image/png' : 'image/jpeg'};base64,${a.base64}` }, t('courier_photo_saved'))
+  })
   const open = (url: string | null) => { if (url) void Linking.openURL(url) }
 
   if (q.error && !q.data) return <Screen><TopBar title={t('courier_title')} /><GateView error={q.error} area={t('hub_courier')} onRetry={q.reload} notFound="courier_not_courier" /></Screen>
@@ -71,7 +69,7 @@ export default function StopScreen() {
             <T w="bold" size={18} style={{ flexShrink: 1 }}>{stop.customer_name || t('courier_customer')}</T>
             <Badge label={t(`courier_st_${stop.status}` as Key)} tone={STOP_TONE[stop.status]} dot />
           </View>
-          {stop.customer_phone ? <Ltr size={13.5} color={C.muted} style={{ alignSelf: 'flex-start' }}>{`+${stop.customer_phone}`}</Ltr> : null}
+          {stop.customer_phone ? <Ltr size={13.5} color={C.muted} style={{ alignSelf: 'flex-start' }}>{phoneText(stop.customer_phone)}</Ltr> : null}
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Icon name="pin" size={16} color={C.muted} />
             <T size={14} style={{ flex: 1 }}>{[stop.address_text, stop.city].filter(Boolean).join(', ') || t('courier_no_address')}</T>
@@ -101,7 +99,7 @@ export default function StopScreen() {
             {stop.cod_amount > 0 ? (
               <View style={{ gap: 6 }}>
                 <T w="semibold" size={13.5}>{t('courier_cash_received')}</T>
-                <TextInput value={cash} onChangeText={v => setCash(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" style={[inputStyle, { textAlign: 'left', writingDirection: 'ltr' }]} accessibilityLabel={t('courier_cash_received')} />
+                <TextInput value={cash} onChangeText={v => setCash(latinDigits(v).replace(',', '.').replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" style={[inputStyle, { textAlign: 'left', writingDirection: 'ltr' }]} accessibilityLabel={t('courier_cash_received')} />
               </View>
             ) : null}
             {proof.require_photo || stop.has_photo ? (
@@ -127,7 +125,7 @@ export default function StopScreen() {
                   <T w="semibold" size={13.5}>{t('courier_code')}</T>
                   {stop.otp_sent_at && !stop.otp_locked ? (
                     <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <TextInput value={code} onChangeText={v => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" placeholder="0000" placeholderTextColor={C.faint}
+                      <TextInput value={code} onChangeText={v => setCode(latinDigits(v).replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" placeholder="0000" placeholderTextColor={C.faint}
                         style={[inputStyle, { flex: 1, textAlign: 'center', letterSpacing: 6, writingDirection: 'ltr' }]} accessibilityLabel={t('courier_code')} />
                       <Btn title={t('courier_confirm')} variant="teal" size="md" disabled={code.length < 4} loading={busy === 'otp_verify'}
                         onPress={() => void act('otp_verify', { action: 'otp_verify', code }, t('courier_code_ok'), () => setCode(''))} />

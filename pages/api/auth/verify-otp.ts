@@ -32,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (!(await hitRateLimit(`otp-verify:${givenId}`, 10, 15 * 60))) {
-    return res.status(429).json({ error: 'Too many attempts. Please try again later.' })
+    return res.status(429).json({ error: 'Too many attempts. Please try again later.', code: 'rate_limited' })
   }
 
   try {

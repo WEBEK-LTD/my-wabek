@@ -13,6 +13,8 @@ import { Btn, Loader, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { showOptions } from '@/components/Crm'
 import { ActionBar, GateView, InfoRow, TimelineItem, usePrompt, useRunner } from '@/components/CrmKit'
 import { Guard, LinkBox, Panel, ToneBadge, useCanEdit } from '@/components/GrowthKit'
+import { usePhone } from '@/lib/usePhone'
+import { dialDigits } from '@/lib/digits'
 
 interface Detail { quote: QuoteRow; link: string; views: { id: string; started_at: string; seconds: number; device: string | null }[] }
 
@@ -30,6 +32,7 @@ function Body() {
   const { t, fmtDate, fmtRelative, fmtNumber } = useI18n()
   const gt = useGT()
   const money = useMoney()
+  const { phoneText } = usePhone()
   const toast = useToast()
   const { busy, run } = useRunner(toast)
   const [prompt, ask] = usePrompt()
@@ -42,8 +45,8 @@ function Body() {
 
   const decided = quoteDecided(q.status)
   const send = async () => {
-    if (!q.customer_phone) { toast(gt('gr_q_need_phone'), 'error'); return }
-    const r = await ask({ title: gt('gr_q_send_title', { number: q.number }), message: gt('gr_q_send_sub', { phone: `+${q.customer_phone}` }), noInput: true, confirm: gt('gr_send') })
+    if (!dialDigits(q.customer_phone)) { toast(gt('gr_q_need_phone'), 'error'); return }
+    const r = await ask({ title: gt('gr_q_send_title', { number: q.number }), message: gt('gr_q_send_sub', { phone: phoneText(q.customer_phone) }), noInput: true, confirm: gt('gr_send') })
     if (r) await run('send', () => api(`/api/growth/quotes/${q.id}/send`, { method: 'POST' }), gt('gr_q_sent_toast'), d.silentReload)
   }
   const more = () => showOptions(q.number, [
@@ -78,7 +81,7 @@ function Body() {
           </View>
           <View>
             <InfoRow icon="user" label={gt('gr_q_customer')} value={q.customer_name || q.customer_company || '—'} />
-            {q.customer_phone ? <InfoRow icon="phone" label={gt('gr_q_customer_phone')} value={`+${q.customer_phone}`} ltr /> : null}
+            {q.customer_phone ? <InfoRow icon="phone" label={gt('gr_q_customer_phone')} value={phoneText(q.customer_phone)} ltr /> : null}
             <InfoRow icon="calendar" label={gt('gr_q_valid')} value={q.valid_until ? fmtDate(q.valid_until) : '—'} last />
           </View>
         </Panel>

@@ -1,8 +1,8 @@
 // Money and short number formatting in the app's language (Latin digits in Arabic, like the web app).
 import { localeOf, useI18n, type Lang } from '@/i18n'
+import { symbolOrder } from './symbol-order'
 
-/** Arabic "10 US$": the mark keeps the sign on the right side of its letters (else "$US"). */
-export const symbolOrder = (amount: string): string => amount.replace(/([A-Za-z][$£¥€])(?!\u200e)/g, '$1\u200e')
+export { symbolOrder }
 
 const decimalsOf = (currency: string) => (/^(KWD|BHD|OMR|JOD|TND)$/.test(currency) ? 3 : 2)
 

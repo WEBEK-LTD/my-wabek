@@ -12,6 +12,7 @@ import { C } from '@/lib/theme'
 import { useSalesT, type SalesKey } from '@/i18n/sales'
 import { Badge, Btn, Card, T, useToast } from '@/components/ui'
 import { CardTitle, InfoRow } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 interface ContactLike { id: string; name?: string | null; phone?: string; company_id?: string | null; company_role?: string | null; branch_id?: string | null; rfm_segment?: string | null; churn_risk?: number | null }
 interface Summary { id: string; summary: string; next_step: string | null; key_points: string[]; created_at: string }
@@ -22,7 +23,8 @@ export function ContactSalesBlock({ contact, canEdit }: { contact: ContactLike; 
   const toast = useToast()
   const errText = useErrorText()
   const { can, allowed } = useFeatures()
-  const name = contact.name || (contact.phone ? `+${contact.phone}` : '')
+  const { who } = usePhone()
+  const name = who(contact.name, contact.phone, '')
   const showCompany = !!contact.company_id && can({ feature: 'allow_companies', perm: 'b2b' })
   const showBranch = !!contact.branch_id && can({ feature: 'allow_branches', perm: 'b2b' })
   const showRfm = !!contact.rfm_segment && can({ feature: 'allow_rfm', perm: 'insights' })

@@ -6,7 +6,7 @@
 // told to complete the deletion (subscription, data). Team members cannot
 // delete the owner's account.
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { comparePassword, bumpTokenVersion, type JWTPayload } from './auth'
+import { comparePassword, hasPassword, bumpTokenVersion, type JWTPayload } from './auth'
 import { supabaseAdmin } from './supabase'
 import { hitRateLimit, logAction, getClientIp } from './middleware'
 import { sendAdminPush } from './mobile-push'
@@ -44,7 +44,7 @@ export async function handleAccountDeletion(
     res.status(404).json({ error: 'Account not found', code: 'not_found' })
     return
   }
-  if (row.password_hash && !(await comparePassword(String(password ?? ''), row.password_hash))) {
+  if (hasPassword(row.password_hash) && !(await comparePassword(String(password ?? ''), row.password_hash))) {
     res.status(400).json({ error: 'Wrong password', code: 'wrong_password' })
     return
   }

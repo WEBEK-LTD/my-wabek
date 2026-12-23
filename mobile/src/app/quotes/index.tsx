@@ -11,6 +11,7 @@ import type { QuoteRow, QuoteStats } from '@/lib/growth/types'
 import { Chips, Empty, Loader, Ltr, Screen, T, TopBar } from '@/components/ui'
 import { GateView, SearchBox, useDebounced } from '@/components/CrmKit'
 import { Fab, Guard, Tiles, ToneBadge, useCanEdit } from '@/components/GrowthKit'
+import { usePhone } from '@/lib/usePhone'
 
 export default function Quotes() {
   const gt = useGT()
@@ -76,12 +77,13 @@ function QuoteCard({ q }: { q: QuoteRow }) {
   const { fmtRelative, fmtDate } = useI18n()
   const gt = useGT()
   const money = useMoney()
+  const { who } = usePhone()
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${q.number} ${q.customer_name || ''}`} onPress={() => router.push(`/quotes/${q.id}`)}
       style={({ pressed }) => [{ marginHorizontal: 16, padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, gap: 8 }, pressed && { opacity: 0.8 }]}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <T w="semibold" size={15} numberOfLines={1}>{q.customer_name || q.customer_company || (q.customer_phone ? `+${q.customer_phone}` : gt('gr_q_no_customer'))}</T>
+          <T w="semibold" size={15} numberOfLines={1}>{who(q.customer_name || q.customer_company, q.customer_phone, gt('gr_q_no_customer'))}</T>
           <T size={12.5} color={C.muted} numberOfLines={1}>{[q.number, q.title].filter(Boolean).join(' · ')}</T>
         </View>
         <View style={{ alignItems: 'flex-end', gap: 2 }}>

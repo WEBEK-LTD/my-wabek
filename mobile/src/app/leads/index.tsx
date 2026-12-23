@@ -11,6 +11,7 @@ import { Badge, Empty, Loader, Ltr, Screen, Segmented, T, TopBar } from '@/compo
 import { Icon } from '@/components/Icon'
 import { GateView } from '@/components/CrmKit'
 import { Guard, openWeb } from '@/components/GrowthKit'
+import { usePhone } from '@/lib/usePhone'
 
 type Tab = 'forms' | 'chats'
 
@@ -69,6 +70,7 @@ function Forms({ header }: { header: React.ReactNode }) {
 function Chats({ header }: { header: React.ReactNode }) {
   const { fmtRelative } = useI18n()
   const gt = useGT()
+  const { who } = usePhone()
   const d = useApi<{ sessions: ChatSession[] }>('/api/lead-capture/chats', { query: { limit: 100 } })
   if (d.error && !d.data) return <GateView error={d.error} area={gt('gr_ld_tab_chats')} onRetry={d.reload} />
   return (
@@ -80,10 +82,10 @@ function Chats({ header }: { header: React.ReactNode }) {
       ListHeaderComponent={<View>{header}{d.loading && !d.data ? <Loader /> : null}</View>}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
       renderItem={({ item }) => (
-        <Pressable accessibilityRole="button" accessibilityLabel={item.name || item.phone || gt('gr_ld_visitor')} disabled={!item.contact} onPress={() => item.contact && router.push(`/contact/${item.contact.id}`)}
+        <Pressable accessibilityRole="button" accessibilityLabel={who(item.contact?.name || item.name, item.phone, gt('gr_ld_visitor'))} disabled={!item.contact} onPress={() => item.contact && router.push(`/contact/${item.contact.id}`)}
           style={({ pressed }) => [{ marginHorizontal: 16, padding: 14, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, gap: 6 }, pressed && { opacity: 0.8 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <T w="semibold" size={14.5} style={{ flex: 1 }} numberOfLines={1}>{item.contact?.name || item.name || (item.phone ? `+${item.phone.replace(/\D/g, '')}` : gt('gr_ld_visitor'))}</T>
+            <T w="semibold" size={14.5} style={{ flex: 1 }} numberOfLines={1}>{who(item.contact?.name || item.name, item.phone, gt('gr_ld_visitor'))}</T>
             <Badge label={item.status === 'handed_off' ? gt('gr_ld_handed_off') : gt('gr_ld_open')} tone={item.status === 'handed_off' ? 'success' : 'brand'} dot />
           </View>
           {item.question ? <T size={13} numberOfLines={3}>{item.question}</T> : null}

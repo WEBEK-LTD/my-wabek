@@ -11,6 +11,7 @@ import { Btn, Field, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
 import { refusalText, useAbandon, type LinkRefusal } from '@/lib/numbers'
+import { dialDigits } from '@/lib/digits'
 
 const TTL = 60
 
@@ -19,7 +20,7 @@ export default function Pair() {
   const { t } = useI18n()
   const toast = useToast()
   const errText = useErrorText()
-  const [phone, setPhone] = useState(p.phone ? `+${String(p.phone).replace(/\D/g, '')}` : '')
+  const [phone, setPhone] = useState(dialDigits(p.phone) ? `+${dialDigits(p.phone)}` : '')
   const [instanceId, setInstanceId] = useState<string | undefined>(p.instanceId || undefined)
   const [code, setCode] = useState<string | null>(null)
   const [left, setLeft] = useState(TTL)
@@ -127,6 +128,7 @@ export default function Pair() {
                 ))}
               </View>
               {left === 0 ? <T size={13} color={C.danger} style={{ textAlign: 'center' }}>{t('code_expired')}</T> : null}
+              {error ? <T size={13} color={C.danger} style={{ textAlign: 'center' }} accessibilityLiveRegion="polite">{error}</T> : null}
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Btn title={t('copy')} icon="copy" variant="outline" size="md" style={{ flex: 1 }} onPress={async () => { await Clipboard.setStringAsync((code || '').replace('-', '')); toast(t('copied')) }} />
                 {left === 0 ? <Btn title={t('new_code')} icon="refresh" variant="dark" size="md" style={{ flex: 1 }} onPress={getCode} loading={busy} /> : null}

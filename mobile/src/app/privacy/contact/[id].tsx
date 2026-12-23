@@ -10,6 +10,7 @@ import { C } from '@/lib/theme'
 import { Badge, Card, Loader, Ltr, Screen, T, TopBar } from '@/components/ui'
 import { CardTitle, GateView, InfoRow, TimelineItem } from '@/components/CrmKit'
 import { Guard } from '@/components/ops/OpsKit'
+import { usePhone } from '@/lib/usePhone'
 
 const PURPOSES = ['marketing', 'service', 'transactional', 'profiling']
 
@@ -25,6 +26,7 @@ export default function ContactConsent() {
 function Body() {
   const o = useOpsT()
   const { fmtDate, fmtTime } = useI18n()
+  const { phoneText, who } = usePhone()
   const { id } = useLocalSearchParams<{ id: string }>()
   const q = useApi<ContactPrivacy>(id ? `/api/governance/privacy/contacts/${id}` : null)
   if (q.loading && !q.data) return <><TopBar title={o('pv_contact')} /><Loader /></>
@@ -32,10 +34,10 @@ function Body() {
   const { contact, consent, history } = q.data
   return (
     <>
-      <TopBar title={contact.name || contact.phone || o('pv_contact')} subtitle={o('pv_contact')} />
+      <TopBar title={who(contact.name, contact.phone, o('pv_contact'))} subtitle={o('pv_contact')} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} tintColor={C.teal} />}>
         <Card>
-          {contact.phone ? <InfoRow icon="phone" label={o('pv_phone')} value={`+${contact.phone.replace(/^\+/, '')}`} ltr onPress={() => router.push(`/contact/${contact.id}`)} /> : null}
+          {contact.phone ? <InfoRow icon="phone" label={o('pv_phone')} value={phoneText(contact.phone) || '—'} ltr onPress={() => router.push(`/contact/${contact.id}`)} /> : null}
           <InfoRow icon="alert" label={o('pv_opted_out')} value={o(contact.opted_out ? 'ops_yes' : 'ops_no')} valueColor={contact.opted_out ? C.danger : undefined} last />
         </Card>
         <Card style={{ gap: 4 }}>

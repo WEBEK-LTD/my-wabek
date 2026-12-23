@@ -59,6 +59,7 @@ const en = {
   ib_not_channel_admin: 'This number is not an admin of the Channel.',
   ib_no_posts: 'No updates posted yet',
   // CRM AI
+  ib_f_waiting: 'Waiting for a reply',
   ib_f_unhappy: 'Unhappy',
   ib_f_hot: 'Hot leads',
   ib_sent_negative: 'Unhappy',
@@ -227,6 +228,7 @@ const ar: Record<keyof typeof en, string> = {
   ib_post_failed: 'لم يُنشر',
   ib_not_channel_admin: 'هذا الرقم ليس مشرفًا على القناة.',
   ib_no_posts: 'لم تُنشر تحديثات بعد',
+  ib_f_waiting: 'تنتظر الرد',
   ib_f_unhappy: 'غير راضين',
   ib_f_hot: 'عملاء مهتمون جدًا',
   ib_sent_negative: 'غير راضٍ',

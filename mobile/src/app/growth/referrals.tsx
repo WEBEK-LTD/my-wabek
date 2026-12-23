@@ -9,6 +9,7 @@ import { Avatar, Empty, Loader, Ltr, Screen, Segmented, T, TopBar } from '@/comp
 import { GateView } from '@/components/CrmKit'
 import { Guard, Tiles, ToneBadge, shareLink } from '@/components/GrowthKit'
 import { IconBtn } from '@/components/ui'
+import { usePhone } from '@/lib/usePhone'
 
 interface Code { id: string; code: string; name: string | null; phone: string; clicks: number; signups: number; conversions: number; points_earned: number; link: string }
 interface Ref { id: string; friend_phone: string; friend_name: string | null; status: string; order_amount: number | null; created_at: string; code: { code: string; name: string | null; phone: string } | null }
@@ -30,6 +31,7 @@ function Body() {
   const { fmtNumber, fmtRelative } = useI18n()
   const gt = useGT()
   const money = useMoney()
+  const { who } = usePhone()
   const [tab, setTab] = useState<'referrals' | 'codes'>('referrals')
   const d = useApi<Answer>('/api/growth/referrals')
   const s = d.data?.stats
@@ -54,7 +56,7 @@ function Body() {
         <View style={{ marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.lineSoft }}>
           <Ltr w="bold" size={14} color={C.muted} style={{ width: 24 }}>{String(index + 1)}</Ltr>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <T w="medium" size={14.5} numberOfLines={1}>{item.name || `+${item.phone}`}</T>
+            <T w="medium" size={14.5} numberOfLines={1}>{who(item.name, item.phone)}</T>
             <T size={12} color={C.muted} numberOfLines={1}>{gt('gr_r_code_line', { clicks: fmtNumber(item.clicks), signups: fmtNumber(item.signups), conv: fmtNumber(item.conversions) })}</T>
           </View>
           <IconBtn name="send" label={gt('gr_share')} size={40} onPress={() => void shareLink(item.link)} />
@@ -66,10 +68,10 @@ function Body() {
     <FlatList data={d.data?.referrals || []} keyExtractor={r => r.id} refreshControl={refresh} contentContainerStyle={{ paddingBottom: 40, flexGrow: 1 }} ListHeaderComponent={header}
       renderItem={({ item }) => (
         <View style={{ marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: C.lineSoft }}>
-          <Avatar name={item.friend_name || item.friend_phone} size={38} />
+          <Avatar name={who(item.friend_name, item.friend_phone)} size={38} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <T w="medium" size={14.5} numberOfLines={1}>{item.friend_name || `+${item.friend_phone}`}</T>
-            <T size={12} color={C.muted} numberOfLines={1}>{gt('gr_r_by', { name: item.code?.name || (item.code?.phone ? `+${item.code.phone}` : '—'), when: fmtRelative(item.created_at) })}</T>
+            <T w="medium" size={14.5} numberOfLines={1}>{who(item.friend_name, item.friend_phone)}</T>
+            <T size={12} color={C.muted} numberOfLines={1}>{gt('gr_r_by', { name: who(item.code?.name, item.code?.phone), when: fmtRelative(item.created_at) })}</T>
           </View>
           <View style={{ alignItems: 'flex-end', gap: 4 }}>
             <ToneBadge label={gt(`gr_rs_${item.status}` as GrowthKey)} tone={TONE[item.status] || 'neutral'} />

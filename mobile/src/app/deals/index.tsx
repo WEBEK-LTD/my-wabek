@@ -10,6 +10,7 @@ import { Avatar, Badge, Chips, Empty, Loader, Ltr, Screen, Segmented, T, TopBar 
 import { Icon } from '@/components/Icon'
 import { showOptions } from '@/components/Crm'
 import { GateView, PillButton, SearchBox, useDebounced } from '@/components/CrmKit'
+import { usePhone } from '@/lib/usePhone'
 
 type View_ = 'board' | 'list'
 type ListStatus = DealStatus | 'all'
@@ -133,7 +134,8 @@ function DealCard({ deal, stage, showStage }: { deal: Deal; stage: Stage | null;
   const money = useMoney()
   const close = deal.status === 'open' ? closeState(deal.expected_close_date) : null
   const closeColor = close === 'overdue' ? C.danger : close === 'soon' ? C.warning : C.muted
-  const contact = deal.contact ? deal.contact.name || (deal.contact.phone ? `+${deal.contact.phone}` : '') : ''
+  const { who } = usePhone()
+  const contact = deal.contact ? who(deal.contact.name, deal.contact.phone, '') : ''
   const owner = deal.owner_member?.name || deal.owner_member?.email || ''
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={deal.title} onPress={() => router.push(`/deals/${deal.id}`)}

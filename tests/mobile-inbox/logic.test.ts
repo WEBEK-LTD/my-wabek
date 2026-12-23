@@ -6,6 +6,7 @@ import {
   mentionToken, splitMentions, mentionsOf, mentionQuery, insertMention, inboxPushRoute, chatHref, reviewRuns, extraFiles, CHANNEL_LIMITS,
 } from '../../mobile/src/lib/inbox/logic'
 import { CHANNEL_LIMITS as SERVER_LIMITS } from '../../lib/channels/types'
+import { isCloud } from '../../mobile/src/lib/types'
 import { metaWindow as serverWindow, smsSegments as serverSegments } from '../../lib/channels/rules'
 
 const H = 3600 * 1000
@@ -142,4 +143,11 @@ test('review queue groups a turn and its planned actions', () => {
   assert.deepEqual(runs[1].actions, ['book'])
   assert.equal(runs[1].reply, 'Hello!')
   assert.equal(runs[1].expired, false)
+})
+
+test('the kind of a number comes from instance_type, the old type column can be wrong', () => {
+  assert.equal(isCloud({ instance_type: 'cloud_api', type: 'wa_web' }), true)
+  assert.equal(isCloud({ instance_type: 'wa_web', type: 'cloud_api' }), false)
+  assert.equal(isCloud({ instance_type: null, type: 'cloud_api' }), true)
+  assert.equal(isCloud(null), false)
 })

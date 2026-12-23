@@ -45,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Get reseller's own instances
     const { data: instances } = await db
       .from('whatsapp_instances')
-      .select('id, display_name, phone_number, status, type')
+      .select('id, display_name, phone_number, status, type, instance_type')
       .eq('user_id', user.userId)
       .eq('status', 'connected')
 
