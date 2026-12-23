@@ -7,7 +7,8 @@
 // so a stop is never missed even when an event was.
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
-import { fillTemplate, messageVars, stepDueAt, stopReason, parseBusinessHours, type StepKind, type BusinessHours } from './logic'
+import { activeOrOwner } from '@/lib/crm/server'
+import { fillTemplate, isUuid, messageVars, stepDueAt, stopReason, parseBusinessHours, type StepKind, type BusinessHours } from './logic'
 import { pickSendInstance, sendToContact, type SendInstance } from './send'
 import type { AutomationPlan } from './plan-fields'
 import type { DB } from './server'
@@ -104,15 +105,11 @@ export async function stopForDeal(db: DB, ownerId: string, deal: { id: string; c
   return rows.length ? stopEnrollments(db, ownerId, rows as unknown as EnrollmentRow[], status === 'won' ? 'deal_won' : 'deal_lost') : 0
 }
 
-async function resolveAssignee(db: DB, ownerId: string, target: unknown, dealOwner: string | null, contactOwner: string | null): Promise<string> {
-  if (target === 'deal_owner') return dealOwner || contactOwner || ownerId
-  if (target === 'contact_owner') return contactOwner || dealOwner || ownerId
-  if (typeof target === 'string' && target !== 'account_owner') {
-    if (target === ownerId) return ownerId
-    const { data } = await db.from('team_members').select('id').eq('owner_id', ownerId).eq('user_id', target).eq('status', 'active').limit(1)
-    if (data?.length) return target
-  }
-  return ownerId
+/** The person a task or a notice is for; someone who left the account is skipped. */
+export async function resolvePerson(db: DB, ownerId: string, target: unknown, dealOwner: string | null, contactOwner: string | null): Promise<string> {
+  if (target === 'deal_owner') return activeOrOwner(db, ownerId, [dealOwner, contactOwner])
+  if (target === 'contact_owner') return activeOrOwner(db, ownerId, [contactOwner, dealOwner])
+  return isUuid(target) ? activeOrOwner(db, ownerId, [target]) : ownerId
 }
 
 /** Every-minute pass: send the due steps. */
@@ -172,7 +169,7 @@ export async function runDueSteps(db: DB, planOf: (ownerId: string) => Promise<A
       let errText: string | null = null
       if (step.kind === 'task') {
         const c = step.config
-        const assignee = await resolveAssignee(db, e.user_id, c.assignee, (deal?.owner_member_id as string | null) || null, (contact.owner_id as string | null) || null)
+        const assignee = await resolvePerson(db, e.user_id, c.assignee, (deal?.owner_member_id as string | null) || null, (contact.owner_id as string | null) || null)
         const vars = messageVars({ contact: contact as never, deal: deal as never })
         const title = fillTemplate(String(c.title || ''), vars).slice(0, 200) || seq.name
         const hours = Number(c.due_in_hours ?? 24)

@@ -97,6 +97,12 @@ export async function isAccountPerson(db: DB, ownerId: string, id: string): Prom
   return !!data?.length
 }
 
+/** The first of these people who is still in the account, else its owner. */
+export async function activeOrOwner(db: DB, ownerId: string, ids: (string | null | undefined)[]): Promise<string> {
+  for (const id of ids) if (id && await isAccountPerson(db, ownerId, id)) return id
+  return ownerId
+}
+
 /* ── Lifecycle ────────────────────────────────────────────────────────────── */
 
 /**

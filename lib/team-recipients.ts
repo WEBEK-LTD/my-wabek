@@ -1,9 +1,10 @@
 // Which team members of an account may receive a notification (web bell or
-// mobile push) about something in a dashboard section. Server-only.
+// mobile push), or get work, about something in a dashboard section. Server-only.
 //
-// A member receives it only while their membership is active, their level on
-// the section is at least "view", and — for things about one WhatsApp number —
-// the number is one they may use (Team → Inboxes, see lib/inbox-access.ts).
+// A member counts only while their membership is active, their level on the
+// section is at least "view" (or "edit", where they must be able to answer), and
+// — for things about one WhatsApp number — the number is one they may use
+// (Team → Inboxes, see lib/inbox-access.ts).
 import { supabaseAdmin } from './supabase'
 import { effectivePermissions, levelAllows, type MemberRoleName, type PermGroup } from './team-permissions'
 
@@ -17,7 +18,7 @@ export const NO_NUMBER = 'none'
 export interface TeamAudience {
   /** Active members of the account (user ids). */
   active: Set<string>
-  /** Active members who may see this notification. */
+  /** Active members with that level on the section and that number. */
   allowed: Set<string>
 }
 
@@ -26,6 +27,7 @@ export async function teamAudience(
   group: PermGroup | null,
   instanceId?: string | null,
   onlyUserIds?: string[],
+  need: 'view' | 'edit' = 'view',
 ): Promise<TeamAudience | null> {
   const out: TeamAudience = { active: new Set(), allowed: new Set() }
   const db = supabaseAdmin()
@@ -53,7 +55,7 @@ export async function teamAudience(
     const role: MemberRoleName = m.role === 'admin' || m.role === 'agent' ? m.role : 'viewer'
     if (group) {
       const perms = effectivePermissions(role, m.permissions)
-      if (!levelAllows(perms[group], 'view')) continue
+      if (!levelAllows(perms[group], need)) continue
     }
     if (instanceId) {
       const numbers = byMember[uid]
@@ -62,4 +64,14 @@ export async function teamAudience(
     out.allowed.add(uid)
   }
   return out
+}
+
+/**
+ * Whether the owner or a team member may open a conversation of this number
+ * (null: another channel, or the number was deleted).
+ */
+export async function mayOpenConversation(ownerId: string, personId: string, instanceId: string | null): Promise<boolean> {
+  if (personId === ownerId) return true
+  const team = await teamAudience(ownerId, 'inbox', instanceId || NO_NUMBER, [personId])
+  return !!team?.allowed.has(personId)
 }

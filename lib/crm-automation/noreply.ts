@@ -3,7 +3,8 @@
 // A customer message on a conversation starts (or keeps) a "waiting" watch.
 // When nobody has answered after X minutes (business minutes when set), the
 // assignee — or the account owner when unassigned — is alerted; after a
-// further Y minutes it is escalated to the manager. A person's reply (inbox,
+// further Y minutes it is escalated to the manager. Someone who cannot open that
+// conversation is skipped: the owner gets the alert. A person's reply (inbox,
 // support desk, API, app — not bots, campaigns or sequences) ends the watch.
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { isHumanReply, noReplyDueTimes } from './logic'
@@ -11,6 +12,7 @@ import { loadSettingsSafe, personName, type AutomationSettings, type DB } from '
 import type { AutomationPlan } from './plan-fields'
 import { clip, notifyPerson } from './notify'
 import { contactLabel } from '@/lib/channels/phone-display'
+import { mayOpenConversation } from '@/lib/team-recipients'
 
 async function humanReplySince(db: DB, ownerId: string, contactId: string, since: string, instanceId: string | null): Promise<boolean> {
   let q = db.from('messages').select('meta').eq('user_id', ownerId).eq('contact_id', contactId).eq('direction', 'outbound').gt('created_at', since)
@@ -90,11 +92,12 @@ export async function runNoReplyAlerts(db: DB, planOf: (ownerId: string) => Prom
 
       const { data: contact } = await db.from('contacts').select('name, phone').eq('id', w.contact_id).maybeSingle()
       const label = contactLabel(contact as { name?: string | null; phone?: string | null } | null)
+      const alertTo = async (id: string | null) => (id && await mayOpenConversation(w.user_id, id, w.instance_id) ? id : w.user_id)
       const minutes = Math.max(1, Math.round((Date.now() - Date.parse(w.waiting_since)) / 60_000))
       const link = `/dashboard/chat?contact=${w.contact_id}`
 
       if (pass.kind === 'alert') {
-        const to = (conv.assigned_to as string | null) || w.user_id
+        const to = await alertTo(conv.assigned_to)
         // Claim first so overlapping runs alert once.
         const { data: claimed } = await db.from('crm_noreply_watch').update({ alerted_at: new Date().toISOString(), alerted_to: to, updated_at: new Date().toISOString() })
           .eq('conversation_id', w.conversation_id).is('alerted_at', null).select('conversation_id')
@@ -107,8 +110,7 @@ export async function runNoReplyAlerts(db: DB, planOf: (ownerId: string) => Prom
         out.alerts++
       } else {
         const assignee = (conv.assigned_to as string | null) || null
-        let to = settings.escalate_to || w.user_id
-        if (to === assignee && to !== w.user_id) to = w.user_id
+        const to = await alertTo(settings.escalate_to === assignee ? null : settings.escalate_to)
         const { data: claimed } = await db.from('crm_noreply_watch').update({ escalated_at: new Date().toISOString(), escalated_to: to, updated_at: new Date().toISOString() })
           .eq('conversation_id', w.conversation_id).is('escalated_at', null).select('conversation_id')
         if (!claimed?.length) continue

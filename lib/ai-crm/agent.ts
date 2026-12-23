@@ -19,7 +19,7 @@ import { isMissingDbObject } from '@/lib/db-compat'
 import { anyKeywordMatches, isMediaPlaceholder, splitList } from '@/lib/bot-text'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
-import { NO_NUMBER } from '@/lib/team-recipients'
+import { mayOpenConversation, NO_NUMBER } from '@/lib/team-recipients'
 import { kbForMessage, finishKbAnswer } from '@/lib/crm-support/kb'
 import { rankArticles } from '@/lib/crm-support/kb-search'
 import {
@@ -243,7 +243,8 @@ async function handoff(
     ? await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('id', target.conversationId).maybeSingle()
     : await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('contact_id', p.contactId).eq('instance_id', cfg.instance_id).maybeSingle()
   if (conv) {
-    if (cfg.handoff_assign_to && !(conv as { assigned_to?: string | null }).assigned_to) patch.assigned_to = cfg.handoff_assign_to
+    if (cfg.handoff_assign_to && !(conv as { assigned_to?: string | null }).assigned_to
+      && await mayOpenConversation(p.userId, cfg.handoff_assign_to, target ? null : cfg.instance_id)) patch.assigned_to = cfg.handoff_assign_to
     await db.from('conversation_assignments').update(patch).eq('id', (conv as { id: string }).id)
   }
   // The customer asked for a person: tell them someone is coming.

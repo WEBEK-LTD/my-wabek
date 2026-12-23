@@ -181,3 +181,81 @@ test('a deal and a task keep the person who left, but cannot be given to one', a
   assert.equal((await call(tasks, boss, { id: mine }, 'PATCH', { assignee_id: former })).status, 400)
   assert.deepEqual(tables.crm_tasks.map(x => [x.title, x.assignee_id]), [['Call back', former], ['Call', agent]])
 })
+
+/* ── Who gets new work ───────────────────────────────────────────── */
+
+const text = 'Hello, what is the price?'
+const convs = (rows: Row[]) => rows.map(r => ({ id: randomUUID(), owner_id: boss, contact_id: randomUUID(), status: 'open', priority: null, ...r }))
+const planAndDb = async () => {
+  const { planCache, loadSettings } = await import('../../lib/crm-automation/server')
+  const { supabaseAdmin } = await import('../../lib/supabase')
+  return { planOf: planCache(), settings: () => loadSettings(supabaseAdmin(), boss), client: supabaseAdmin() }
+}
+
+/** Everyone who got one of the next `n` new conversations of a number (null: it stayed unassigned). */
+async function newChats(instanceId: string | null, n = 6) {
+  const { routeConversation } = await import('../../lib/crm-automation/assignment')
+  const { planOf, settings, client } = await planAndDb()
+  const got = new Set<string | null>()
+  for (let i = 0; i < n; i++) {
+    const [conversation] = convs([{ instance_id: instanceId, assigned_to: null }]) as never[]
+    tables.conversation_assignments.push(conversation)
+    got.add((await routeConversation({ db: client, ownerId: boss, plan: await planOf(boss), settings: await settings(), conversation, contact: null, text, fromAd: false })).assignedTo)
+  }
+  return got
+}
+
+test('new conversations go to people who can answer on that number', async () => {
+  assert.deepEqual(await newChats(A2), new Set([boss, agent]))
+  assert.deepEqual(await newChats(B2), new Set([boss, agent, onlyB]))
+  assert.deepEqual(await newChats(null), new Set([boss, agent])) // the number was deleted
+  tables.crm_automation_settings[0].assign_pool = [reader, books, onlyB]
+  assert.deepEqual(await newChats(A2), new Set([null]))
+  assert.deepEqual(await newChats(B2), new Set([onlyB]))
+})
+
+test('people who left: a rule for them is skipped, a pool of them means nobody was chosen', async () => {
+  const forThem = { user_id: boss, is_active: true, match_type: 'language', match_config: { languages: ['en'] }, strategy: 'round_robin' }
+  tables.crm_routing_rules = [{ id: rule, position: 1, target_members: [gone], ...forThem }, { id: randomUUID(), position: 2, target_members: [onlyB], ...forThem }]
+  tables.crm_automation_settings[0].assign_pool = [gone]
+  assert.deepEqual(await newChats(B2), new Set([onlyB]))
+  assert.deepEqual(await newChats(A2), new Set([boss, agent]))
+})
+
+test('new deals go to people who can edit the CRM', async () => {
+  const { assignNewDeal } = await import('../../lib/crm-automation/assignment')
+  const { planOf, client } = await planAndDb()
+  const got = new Set<string | null>()
+  for (let i = 0; i < 6; i++) {
+    const id = randomUUID()
+    tables.crm_deals.push({ id, user_id: boss, owner_member_id: null, status: 'open' })
+    got.add(await assignNewDeal(client, boss, await planOf(boss), id))
+  }
+  assert.deepEqual(got, new Set([boss, agent, onlyB]))
+})
+
+test('work of someone who left: a number nobody can take over does not hold back the rest', async () => {
+  const { reassignLeavers } = await import('../../lib/crm-automation/assignment')
+  const { planOf, settings, client } = await planAndDb()
+  tables.crm_automation_settings[0].assign_pool = [onlyB]
+  tables.conversation_assignments = convs([
+    { instance_id: A2, assigned_to: gone, updated_at: '2026-01-03' }, { instance_id: B2, assigned_to: gone, updated_at: '2026-01-02' },
+    { instance_id: B2, assigned_to: reader, updated_at: '2026-01-01' },
+  ])
+  tables.crm_deals = [{ id: randomUUID(), user_id: boss, owner_member_id: gone, status: 'open' }]
+  assert.equal(await reassignLeavers(client, boss, await planOf(boss), await settings(), 1), 2)
+  assert.deepEqual(tables.conversation_assignments.map(c => c.assigned_to), [gone, onlyB, reader])
+  assert.equal(tables.crm_deals[0].owner_member_id, onlyB)
+})
+
+test('no reply: the owner is alerted when the person cannot open the conversation', async () => {
+  const { runNoReplyAlerts } = await import('../../lib/crm-automation/noreply')
+  const { planOf, client } = await planAndDb()
+  const past = new Date(Date.now() - 3600_000).toISOString()
+  tables.conversation_assignments = convs([{ instance_id: A2, assigned_to: books }, { instance_id: A2, assigned_to: onlyB }, { instance_id: B2, assigned_to: onlyB }])
+  tables.crm_noreply_watch = tables.conversation_assignments.map(c => ({
+    conversation_id: c.id, user_id: boss, contact_id: c.contact_id, instance_id: c.instance_id, waiting_since: past, alert_due_at: past, alerted_at: null, escalated_at: null,
+  }))
+  assert.equal((await runNoReplyAlerts(client, planOf, Date.now() + 5000)).alerts, 3)
+  assert.deepEqual(tables.crm_noreply_watch.map(w => w.alerted_to), [boss, boss, onlyB])
+})

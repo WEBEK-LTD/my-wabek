@@ -28,9 +28,9 @@ import type { AutomationPlan } from './plan-fields'
 import { personName, type DB } from './server'
 import { pickSendInstance, sendToContact } from './send'
 import { clip, notifyPerson } from './notify'
-import { assignNewDeal, chooseMember, loadTeamState } from './assignment'
+import { assignNewDeal, chooseMember, leadPool, loadTeamState } from './assignment'
 import { loadSettingsSafe } from './server'
-import { enroll, stopForDeal } from './sequences'
+import { enroll, resolvePerson, stopForDeal } from './sequences'
 
 export interface RuleRow {
   id: string; user_id: string; name: string; is_active: boolean; trigger: RuleTrigger
@@ -77,17 +77,8 @@ const contactFacts = (c: Subject['contact']): ContactFacts | null => c ? {
   variables: (c.variables && typeof c.variables === 'object' ? c.variables : null) as Record<string, unknown> | null, owner_id: (c.owner_id as string) || null,
 } : null
 
-async function resolvePerson(db: DB, ownerId: string, target: unknown, s: Subject): Promise<string> {
-  const dealOwner = (s.deal?.owner_member_id as string | null) || null
-  const contactOwner = (s.contact?.owner_id as string | null) || null
-  if (target === 'deal_owner') return dealOwner || contactOwner || ownerId
-  if (target === 'contact_owner') return contactOwner || dealOwner || ownerId
-  if (typeof target === 'string' && target && target !== 'account_owner' && target !== ownerId) {
-    const { data } = await db.from('team_members').select('id').eq('owner_id', ownerId).eq('user_id', target).eq('status', 'active').limit(1)
-    if (data?.length) return target
-  }
-  return ownerId
-}
+const personFor = (db: DB, ownerId: string, target: unknown, s: Subject) =>
+  resolvePerson(db, ownerId, target, s.deal?.owner_member_id || null, (s.contact?.owner_id as string | null) || null)
 
 function subjectLink(rule: RuleRow, s: Subject): string {
   if (s.deal) return `/dashboard/crm/deals?deal=${s.deal.id}`
@@ -123,7 +114,7 @@ async function runAction(db: DB, ownerId: string, plan: AutomationPlan, rule: Ru
         return r.ok ? out(true, undefined, r.method) : out(false, r.code, r.error)
       }
       case 'create_task': {
-        const assignee = await resolvePerson(db, ownerId, a.assignee, s)
+        const assignee = await personFor(db, ownerId, a.assignee, s)
         const title = fillTemplate(a.title || '', vars).slice(0, 200) || rule.name
         const { data, error } = await db.from('crm_tasks').insert({
           user_id: ownerId, title, description: a.description ? fillTemplate(a.description, vars).slice(0, 4000) : null,
@@ -149,12 +140,13 @@ async function runAction(db: DB, ownerId: string, plan: AutomationPlan, rule: Ru
         let member: string | null = null
         if (a.mode === 'round_robin' || a.mode === 'load') {
           const settings = await loadSettingsSafe(db, ownerId)
-          member = await chooseMember(db, ownerId, await loadTeamState(db, ownerId), {
-            pool: settings.assign_pool, strategy: a.mode, cursor: settings.rr_cursor,
+          const team = await loadTeamState(db, ownerId, { section: 'crm' })
+          member = await chooseMember(db, ownerId, team, {
+            pool: leadPool(settings, team), strategy: a.mode, cursor: settings.rr_cursor,
             respectAvailability: settings.respect_availability, useShifts: plan.allow_shifts && settings.respect_shifts,
           })
           if (member) await db.from('crm_automation_settings').update({ rr_cursor: member }).eq('user_id', ownerId)
-        } else member = await resolvePerson(db, ownerId, a.mode, s)
+        } else member = await personFor(db, ownerId, a.mode, s)
         if (!member) return out(false, 'nobody_available')
         if (s.deal) {
           if (s.deal.owner_member_id === member) return out(true, 'unchanged')
@@ -182,7 +174,7 @@ async function runAction(db: DB, ownerId: string, plan: AutomationPlan, rule: Ru
         return out(true, n ? undefined : 'unchanged')
       }
       case 'notify': {
-        const to = await resolvePerson(db, ownerId, a.assignee, s)
+        const to = await personFor(db, ownerId, a.assignee, s)
         const message = fillTemplate(a.message || '', vars).slice(0, 500)
         const r = await notifyPerson({
           ownerId, to, channels: a.channels || ['in_app'], code: 'crm_automation_notify', params: { rule: clip(rule.name, 80), message },

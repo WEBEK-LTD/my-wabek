@@ -41,6 +41,7 @@ export async function runCrmAutomationJobs(opts: { budgetMs: number; now?: Date 
       for (const row of data || []) {
         if (Date.now() > until - 500) break
         moved += await reassignLeavers(db, row.user_id as string, await planOf(row.user_id as string), normalizeSettings(row))
+          .catch(e => { console.error('[crm-automation] hand-over failed:', (e as Error).message); return 0 })
       }
       return { moved }
     })

@@ -46,7 +46,7 @@ export async function crmAutomationInbound(p: {
       const { data: contact } = await db.from('contacts').select('id, phone, name, tags, lifecycle_stage, source, variables').eq('id', p.contactId).eq('user_id', p.ownerId).maybeSingle()
       await routeConversation({
         db, ownerId: p.ownerId, plan, settings,
-        conversation: { id: conv.id as string, assigned_to: (conv.assigned_to as string | null) || null, priority: (conv.priority as string | null) || null },
+        conversation: { id: conv.id as string, instance_id: p.instanceId, assigned_to: (conv.assigned_to as string | null) || null, priority: (conv.priority as string | null) || null },
         contact: contact ? {
           id: contact.id as string, phone: contact.phone as string, name: (contact.name as string) || null, tags: (contact.tags as string[]) || [],
           lifecycle_stage: (contact.lifecycle_stage as string) || null, source: (contact.source as string) || null,
