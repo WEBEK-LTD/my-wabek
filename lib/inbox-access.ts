@@ -78,3 +78,34 @@ export async function saveConversationAssignment(
     .insert({ ...row, instance_id: instanceId }).select().single()
   return { data, error }
 }
+
+/**
+ * A message moved the conversation of a contact on one number or one channel
+ * account: created when missing, else brought to the top and, with `reopen`
+ * (the customer wrote), opened again unless it is in Spam. Priority, assignee,
+ * tags and notes belong to the team and are never written on an existing row.
+ */
+export async function touchConversation(
+  db: Db,
+  key: { owner_id: string; contact_id: string } & ({ instance_id: string } | { instance_id: null; channel: string; channel_account_id: string }),
+  opts: { reopen: boolean }
+): Promise<string | null> {
+  const now = new Date().toISOString()
+  const times = { last_message_at: now, last_activity: now, updated_at: now }
+  const find = async () => {
+    const q = db.from('conversation_assignments').select('id, status').eq('owner_id', key.owner_id).eq('contact_id', key.contact_id)
+    const { data } = await (key.instance_id === null ? q.eq('channel_account_id', key.channel_account_id) : q.eq('instance_id', key.instance_id)).maybeSingle()
+    return data as { id: string; status: string } | null
+  }
+  let existing = await find()
+  if (!existing) {
+    const { data, error } = await db.from('conversation_assignments').insert({ ...key, status: 'open', priority: 'normal', ...times }).select('id').maybeSingle()
+    if (!error && data) return data.id as string
+    existing = await find() // created concurrently
+    if (!existing) { console.error('[inbox] conversation insert failed:', error?.message); return null }
+  }
+  const reopen = opts.reopen && existing.status !== 'open' && existing.status !== 'spam'
+  const { error } = await db.from('conversation_assignments').update({ ...times, ...(reopen ? { status: 'open' } : {}) }).eq('id', existing.id)
+  if (error) console.error('[inbox] conversation update failed:', error.message)
+  return existing.id
+}

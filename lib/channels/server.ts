@@ -20,6 +20,7 @@ import { notifyNewMessage } from '@/lib/notifications'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { recordContactSource } from '@/lib/crm/source'
 import { mergePlan, type MergeableContact } from '@/lib/crm/core'
+import { touchConversation } from '@/lib/inbox-access'
 import { markConversationRead } from '@/lib/inbox-unread'
 import { contentMatchesMime, sanitizeDisplayFilename, uploadMediaBuffer } from '@/lib/media-storage'
 import { safeFetch } from '@/lib/security'
@@ -260,26 +261,7 @@ async function hostEmailAttachments(acc: ChannelAccount, msg: InboundMessage): P
 // ── Conversations ────────────────────────────────────────────────────────────
 
 export async function upsertChannelConversation(db: DB, acc: ChannelAccount, contactId: string, opts: { reopen: boolean }): Promise<string | null> {
-  const now = new Date().toISOString()
-  const find = async () => {
-    const { data } = await db.from('conversation_assignments').select('id, status')
-      .eq('owner_id', acc.user_id).eq('contact_id', contactId).eq('channel_account_id', acc.id).maybeSingle()
-    return data as { id: string; status: string } | null
-  }
-  let existing = await find()
-  if (!existing) {
-    const { data, error } = await db.from('conversation_assignments').insert({
-      owner_id: acc.user_id, contact_id: contactId, instance_id: null, channel: acc.channel, channel_account_id: acc.id,
-      status: 'open', priority: 'normal', last_message_at: now, last_activity: now, updated_at: now,
-    }).select('id').maybeSingle()
-    if (!error && data) return data.id as string
-    existing = await find() // created concurrently
-    if (!existing) { console.error('[channels] conversation insert failed:', error?.message); return null }
-  }
-  const patch: Record<string, unknown> = { last_message_at: now, last_activity: now, updated_at: now }
-  if (opts.reopen && existing.status !== 'open' && existing.status !== 'spam') patch.status = 'open'
-  await db.from('conversation_assignments').update(patch).eq('id', existing.id)
-  return existing.id
+  return touchConversation(db, { owner_id: acc.user_id, contact_id: contactId, instance_id: null, channel: acc.channel, channel_account_id: acc.id }, opts)
 }
 
 // ── Inbound ──────────────────────────────────────────────────────────────────

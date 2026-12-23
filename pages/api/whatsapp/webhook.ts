@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { verifyWebhook, verifyMetaSignature, parseWebhookPayload, fetchInboundMedia, WebhookMessage, WebhookStatus } from '@/lib/whatsapp'
 import { uploadMediaBuffer } from '@/lib/media-storage'
 import { insertMessage } from '@/lib/message-insert'
+import { touchConversation } from '@/lib/inbox-access'
 import { notifyNewMessage } from '@/lib/notifications'
 import { crmAutomationInbound } from '@/lib/crm-automation/inbound'
 import { runInboundBots } from '@/lib/bot-orchestrator'
@@ -187,20 +188,8 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
     instance_id: instance.id, provider: 'cloud_api',
   })
 
-  // Auto-create inbox conversation — scoped to this instance (inbox)
-  try {
-    await db.from('conversation_assignments').upsert({
-      owner_id:        instance.user_id,
-      contact_id:      contactId,
-      instance_id:     instance.id,
-      status:          'open',
-      priority:        'normal',
-      last_message_at: new Date().toISOString(),
-      updated_at:      new Date().toISOString(),
-      last_activity:   new Date().toISOString(),
-      review_status:   'active',
-    }, { onConflict: 'owner_id,contact_id,instance_id', ignoreDuplicates: false })
-  } catch {}
+  // Inbox conversation of this contact — scoped to this instance (inbox)
+  if (contactId) await touchConversation(db, { owner_id: instance.user_id, contact_id: contactId, instance_id: instance.id }, { reopen: true })
 
   // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
   await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: inserted.id, type: resolvedType, mediaUrl })
