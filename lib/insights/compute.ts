@@ -1,13 +1,14 @@
 // CRM insights computation (#90, #91): per-customer RFM / CLV / churn risk
 // and the account's next-month revenue forecast. Server-only.
 //
-// Aggregates come from SQL functions (migration 233); the scoring is the
+// Aggregates come from SQL functions (migrations 233, 452); the scoring is the
 // pure code in ./core.ts. One run = one crm_insight_runs row; customer rows
 // are upserted and the latest segment / risk copied onto contacts
 // (insights_apply_contacts) so segments and the contacts list can use them.
 import { supabaseAdmin } from '@/lib/supabase'
 import { setLifecycle } from '@/lib/crm/server'
 import { getCommerceSettings } from '@/lib/commerce/settings'
+import { selectAll } from '@/lib/reports/server'
 import {
   computeChurnRisk, computeClv, forecastRevenue, nextMonthStart, scoreRfm, DAY_MS,
   type ForecastDeal, type ForecastResult, type ForecastSubscription, type RfmSegment,
@@ -48,10 +49,16 @@ function monthSeries(rows: Array<{ month: string; revenue: unknown; recurring_re
   return used.map(k => ({ month: k, revenue: num(by.get(k)?.revenue), recurring: num(by.get(k)?.recurring_revenue), orders: num(by.get(k)?.orders) }))
 }
 
-async function rpcRows<T>(db: DB, fn: string, args: Record<string, unknown>): Promise<T[]> {
+interface ContactStats {
+  customers: { contact_id: string; orders_count: number; revenue: unknown; first_order_at: string; last_order_at: string; orders_90: number; orders_prev_90: number }[]
+  messages: { contact_id: string; in_30: number; in_31_90: number; out_30: number; last_inbound_at: string | null }[]
+  support: { contact_id: string; open_tickets: number; breached_tickets: number; survey_kind: string | null; survey_score: number | null }[]
+}
+
+async function rpc<T>(db: DB, fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await db.rpc(fn, args)
   if (error) throw error
-  return (data || []) as T[]
+  return data as T
 }
 
 /** Open deals (stage probability unless the deal overrides it) in the base currency. */
@@ -75,10 +82,8 @@ async function forecastDeals(db: DB, ownerId: string, currency: string): Promise
 
 /** Active commerce subscriptions with their per-run amount (Σ quantity × current product price). */
 async function forecastSubscriptions(db: DB, ownerId: string): Promise<ForecastSubscription[]> {
-  const { data, error } = await db.from('commerce_subscriptions')
-    .select('items, interval_unit, interval_count, next_run_on').eq('user_id', ownerId).eq('status', 'active').limit(5000)
-  if (error) throw error
-  const subs = (data || []) as Array<{ items: unknown; interval_unit: 'day' | 'week' | 'month'; interval_count: number; next_run_on: string }>
+  const subs = await selectAll<{ items: unknown; interval_unit: 'day' | 'week' | 'month'; interval_count: number; next_run_on: string }>(db.from('commerce_subscriptions')
+    .select('items, interval_unit, interval_count, next_run_on').eq('user_id', ownerId).eq('status', 'active').order('id'), 10_000)
   const ids = Array.from(new Set(subs.flatMap(s => (Array.isArray(s.items) ? s.items : []).map((i: { product_id?: string }) => i?.product_id).filter(Boolean) as string[])))
   const prices = new Map<string, number>()
   for (let i = 0; i < ids.length; i += 200) {
@@ -101,11 +106,10 @@ export async function computeInsights(ownerId: string, trigger: 'scheduled' | 'm
   const [plan, settings, commerce] = await Promise.all([getIbPlan(ownerId), loadInsightSettings(ownerId), getCommerceSettings(ownerId, db).catch(() => null)])
   const currency = commerce?.base_currency || 'USD'
 
-  const [customers, messages, support, monthly] = await Promise.all([
-    rpcRows<{ contact_id: string; orders_count: number; revenue: unknown; first_order_at: string; last_order_at: string; orders_90: number; orders_prev_90: number }>(db, 'insights_customer_stats', { p_user: ownerId }),
-    rpcRows<{ contact_id: string; in_30: number; in_31_90: number; out_30: number; last_inbound_at: string | null }>(db, 'insights_message_stats', { p_user: ownerId }),
-    rpcRows<{ contact_id: string; open_tickets: number; breached_tickets: number; survey_kind: string | null; survey_score: number | null }>(db, 'insights_support_stats', { p_user: ownerId }),
-    rpcRows<{ month: string; orders: number; revenue: unknown; recurring_revenue: unknown }>(db, 'insights_monthly_revenue', { p_user: ownerId, p_months: 6 }),
+  // One value with every customer: read as rows it would end at 1000, and the rest would be cleared below.
+  const [{ customers, messages, support }, monthly] = await Promise.all([
+    rpc<ContactStats>(db, 'insights_contact_stats', { p_user: ownerId }),
+    rpc<{ month: string; orders: number; revenue: unknown; recurring_revenue: unknown }[]>(db, 'insights_monthly_revenue', { p_user: ownerId, p_months: 6 }),
   ])
   const msgBy = new Map(messages.map(m => [m.contact_id, m]))
   const supBy = new Map(support.map(s => [s.contact_id, s]))
@@ -172,8 +176,9 @@ export async function computeInsights(ownerId: string, trigger: 'scheduled' | 'm
   let marked = 0
   if (settings.auto_at_risk && plan.features.allow_churn_forecast) {
     const ids = rows.filter(r => r.churn_risk >= settings.at_risk_threshold).map(r => r.contact_id)
-    for (let i = 0; i < ids.length; i += 500) {
-      const { data } = await db.from('contacts').select('id').eq('user_id', ownerId).in('id', ids.slice(i, i + 500)).in('lifecycle_stage', ['customer', 'repeat', 'vip'])
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await db.from('contacts').select('id').eq('user_id', ownerId).in('id', ids.slice(i, i + 200)).in('lifecycle_stage', ['customer', 'repeat', 'vip'])
+      if (error) throw error
       const part = (data || []).map(d => d.id as string)
       if (part.length) marked += await setLifecycle(db, ownerId, part, 'at_risk', null, 'auto')
     }
