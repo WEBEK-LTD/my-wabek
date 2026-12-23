@@ -101,6 +101,35 @@ export function isExpired(validUntil: string | null | undefined, now = new Date(
   return end.getTime() < now.getTime()
 }
 
+/** The status people see: a sent or opened quote past its validity date is expired. */
+export function liveStatus(q: { status: string; valid_until?: string | null }, now = new Date()): string {
+  return (q.status === 'sent' || q.status === 'viewed') && isExpired(q.valid_until, now) ? 'expired' : q.status
+}
+
+export interface CurrencyFigures { currency: string; quotes: number; open_value: number; accepted_value: number }
+
+/** Figures over all quotes. Money is kept per currency, the currency of most quotes first. */
+export function quoteFigures(rows: Array<{ status: string; valid_until?: string | null; currency: string; total: unknown; view_count?: number | null }>, now = new Date()) {
+  const by_status: Record<string, number> = {}
+  const money = new Map<string, CurrencyFigures>()
+  const add = (sum: number, total: unknown) => Math.round((sum + (Number(total) || 0)) * 1000) / 1000 // up to three decimals (KWD)
+  let viewed = 0
+  for (const r of rows) {
+    const status = liveStatus(r, now)
+    by_status[status] = (by_status[status] || 0) + 1
+    if (status !== 'draft' && Number(r.view_count) > 0) viewed++
+    const m = money.get(r.currency) || { currency: r.currency, quotes: 0, open_value: 0, accepted_value: 0 }
+    money.set(r.currency, m)
+    m.quotes++
+    if (status === 'sent' || status === 'viewed') m.open_value = add(m.open_value, r.total)
+    if (status === 'accepted') m.accepted_value = add(m.accepted_value, r.total)
+  }
+  return {
+    total: rows.length, sent: rows.length - (by_status.draft || 0), viewed, by_status,
+    by_currency: [...money.values()].sort((a, b) => b.quotes - a.quotes || a.currency.localeCompare(b.currency)),
+  }
+}
+
 /** Money in the quote's language (Arabic keeps Latin digits, like the dashboard). */
 export function formatMoney(n: number, currency: string, lang: string): string {
   const locale = lang === 'ar' ? 'ar-u-nu-latn' : lang === 'en' ? 'en-GB' : lang

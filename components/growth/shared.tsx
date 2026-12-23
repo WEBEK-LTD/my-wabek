@@ -1,5 +1,5 @@
 // Building blocks shared by the CRM growth pages.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -8,7 +8,7 @@ import { StarIcon as StarSolid } from '@heroicons/react/20/solid'
 import UpgradeWall from '@/components/UpgradeWall'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
-import { Button, Tabs, Textarea, cn } from '@/components/ui'
+import { Button, Input, Tabs, Textarea, cn, type InputProps } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/growth/common'
 import type { GrowthSettings } from '@/lib/growth/settings'
@@ -86,6 +86,48 @@ export function useMoney() {
     if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v)
     try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 2 }).format(v) } catch { return `${v.toFixed(2)} ${currency}` }
   }
+}
+
+/** Money per currency, never added up: the first amount in full size, the others after it. */
+export function Amounts({ items }: { items: Array<{ currency?: string | null; value: number }> }) {
+  const money = useMoney()
+  const [first, ...rest] = items.some(i => i.value) ? items.filter(i => i.value) : items
+  return (
+    <>
+      <bdi>{money(first?.value, first?.currency)}</bdi>
+      {rest.map(i => <bdi key={i.currency} className="ms-2 whitespace-nowrap text-base font-semibold text-body">{`+ ${money(i.value, i.currency)}`}</bdi>)}
+    </>
+  )
+}
+
+/**
+ * Number field for a value that always has one (days, delays): it can be emptied and typed over,
+ * `onChange` gets numbers from `min` to `max` only, and leaving the field shows the number in use.
+ */
+export function NumberInput({ value, onChange, min, max, ...rest }: Omit<InputProps, 'type' | 'value' | 'onChange' | 'onBlur' | 'min' | 'max'> & {
+  value: number; onChange: (n: number) => void; min: number; max: number
+}) {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <Input {...rest} type="number" dir="ltr" min={min} max={max} value={text ?? value} onBlur={() => setText(null)}
+      onChange={e => {
+        setText(e.target.value)
+        if (e.target.value) onChange(Math.min(max, Math.max(min, Number(e.target.value))))
+      }} />
+  )
+}
+
+/** `value` once it has not changed for `ms` (search boxes that ask the server). */
+export function useDebounced<T>(value: T, ms = 300): T {
+  const [v, setV] = useState(value)
+  useEffect(() => { const x = setTimeout(() => setV(value), ms); return () => clearTimeout(x) }, [value, ms])
+  return v
+}
+
+/** Page number of a list; another `filter` starts at page 1 again. */
+export function usePage(filter: string): [page: number, setPage: (page: number) => void] {
+  const [at, setAt] = useState({ filter, page: 1 })
+  return [at.filter === filter ? at.page : 1, page => setAt({ filter, page })]
 }
 
 /** Per-language message editor: one tab per language, the default text as placeholder. */

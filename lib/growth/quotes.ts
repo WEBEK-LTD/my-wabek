@@ -1,7 +1,7 @@
 // Quotes (roadmap #56) — database side.
 import { supabaseAdmin } from '@/lib/supabase'
 import { digits, randomCode } from './core/loyalty-core'
-import { computeQuoteTotals, formatMoney, formatQuoteNumber, isExpired, type DiscountType } from './core/quote-math'
+import { computeQuoteTotals, formatMoney, formatQuoteNumber, liveStatus, type DiscountType } from './core/quote-math'
 export { formatMoney }
 import { firstName, renderTemplate } from './core/text'
 import { createOrderFromQuote, markDealWon } from './adapters'
@@ -99,8 +99,19 @@ export async function createQuote(userId: string, body: Record<string, unknown>,
 
 /** Expire sent / viewed quotes past their validity date (lazy, when read). */
 export function withLiveStatus(q: QuoteRow): QuoteRow {
-  if ((q.status === 'sent' || q.status === 'viewed') && isExpired(q.valid_until)) return { ...q, status: 'expired' }
-  return q
+  return { ...q, status: liveStatus(q) as QuoteRow['status'] }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Query = any
+
+/** Limits a quotes query to one live status: liveStatus() as a filter. */
+export function whereLiveStatus<T extends Query>(query: T, status: string): T {
+  const q: Query = query
+  const today = new Date().toISOString().slice(0, 10)
+  if (status === 'expired') return q.or(`status.eq.expired,and(status.in.(sent,viewed),valid_until.lt.${today})`)
+  const same = q.eq('status', status)
+  return status === 'sent' || status === 'viewed' ? same.or(`valid_until.is.null,valid_until.gte.${today}`) : same
 }
 
 export async function sendQuote(q: QuoteRow, sentBy?: string | null): Promise<{ ok: boolean; error?: string; code?: string }> {
