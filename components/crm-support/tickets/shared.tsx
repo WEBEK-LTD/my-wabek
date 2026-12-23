@@ -97,7 +97,7 @@ export function SlaChip({ ticket, compact }: { ticket: Ticket; compact?: boolean
 export function PersonChip({ id, people, size = 'xs' }: { id: string | null; people: Person[]; size?: 'xs' | 'sm' }) {
   const { t } = useT(common)
   const p = id ? people.find(x => x.id === id) : null
-  if (!p) return <span className="inline-flex items-center gap-1.5 text-xs text-muted"><UserCircleIcon className="h-5 w-5" aria-hidden="true" />{t('unassigned')}</span>
+  if (!p) return <span className="inline-flex items-center gap-1.5 text-xs text-muted"><UserCircleIcon className="h-5 w-5" aria-hidden="true" />{t(id && people.length ? 'former_member' : 'unassigned')}</span>
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-body">
       <Avatar name={p.name} size={size} />

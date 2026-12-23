@@ -29,11 +29,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const email = String(invite.email || '').toLowerCase()
 
+  const invited = (invite.permissions as { instances?: unknown } | null)?.instances
+  const invitedIds = Array.isArray(invited) ? invited.filter(x => typeof x === 'string').slice(0, 50) : []
+
   // Single use: only the request that flips pending → active (and clears the
   // token) may continue.
   const consume = async (userId: string | null) => {
     const { data } = await db.from('team_members').update({
       ...(userId ? { user_id: userId } : {}),
+      ...(invitedIds.length ? { numbers_limited: true } : {}),
       status: 'active',
       joined_at: new Date().toISOString(),
       invite_token: null,
@@ -41,13 +45,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return !!data?.length
   }
 
-  // Numbers chosen in the invite (permissions.instances) → team_member_instances.
+  // Numbers chosen in the invite → team_member_instances. The membership is limited (numbers_limited)
+  // from the moment it is active, so a number that cannot be added here is missing, never open.
   const applyInviteNumbers = async (memberUserId: string) => {
-    const ids = (invite.permissions as { instances?: unknown } | null)?.instances
-    if (!Array.isArray(ids) || ids.length === 0) return
-    const { data: owned } = await db.from('whatsapp_instances').select('id').eq('user_id', invite.owner_id).in('id', ids.filter(x => typeof x === 'string').slice(0, 50))
+    if (!invitedIds.length) return
+    const { data: owned, error } = await db.from('whatsapp_instances').select('id').eq('user_id', invite.owner_id).in('id', invitedIds)
     const rows = (owned || []).map(o => ({ member_user_id: memberUserId, instance_id: o.id }))
-    if (rows.length) await db.from('team_member_instances').insert(rows)
+    const failed = error || (rows.length ? (await db.from('team_member_instances').upsert(rows, { onConflict: 'member_user_id,instance_id', ignoreDuplicates: true })).error : null)
+    if (failed) console.error('[team accept] numbers of the invitation were not saved:', failed.message)
   }
 
   const { data: existing } = await db.from('users')

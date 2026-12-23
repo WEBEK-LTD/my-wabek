@@ -44,7 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const patch: Record<string, unknown> = {}
     if (b.owner_id !== undefined) {
-      if (b.owner_id && !(await isAccountPerson(db, ownerId, b.owner_id))) return res.status(400).json({ error: 'Invalid owner_id', code: 'invalid_owner' })
+      if (b.owner_id && b.owner_id !== contact.owner_id && !(await isAccountPerson(db, ownerId, b.owner_id))) return res.status(400).json({ error: 'Invalid owner_id', code: 'invalid_owner' })
       patch.owner_id = b.owner_id
     }
     if (b.fields) {

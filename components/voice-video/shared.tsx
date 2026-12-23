@@ -25,7 +25,8 @@ export interface VvOverview {
   credentials?: Credential[]
   service?: { configured: boolean }
   numbers?: number
-  instances?: { id: string; display_name?: string | null; phone_number?: string | null; instance_type?: string | null; status?: string | null }[]
+  /** no_access: a member limited to other numbers cannot send from it. */
+  instances?: { id: string; display_name?: string | null; phone_number?: string | null; instance_type?: string | null; status?: string | null; no_access?: boolean }[]
   services?: { id: string; name: string }[]
   members?: { id: string; name: string }[]
 }

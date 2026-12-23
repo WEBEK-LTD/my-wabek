@@ -4,6 +4,7 @@ import { v1Channels } from '@/lib/channels/v1'
 import { sendOnChannel, upsertChannelConversation, type ChannelAccount } from '@/lib/channels/server'
 import { isPlaceholderPhone } from '@/lib/channels/types'
 import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 // POST /api/v1/channels/messages — send on a non-WhatsApp channel. Permission: send.
 //   { conversation_id, text }                       reply in an existing channel conversation
@@ -23,6 +24,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   logCtx.channel = 'other' // the account's channel once known (below)
   logCtx.content = typeof b.text === 'string' ? b.text : null
   const db = supabaseAdmin()
+  // Dashboard session of a member limited to some WhatsApp numbers: no channel conversations.
+  if (g.auth.actualUserId && await getAllowedInstances(db, g.auth.actualUserId, g.auth.userId)) return res.status(403).json({ error: 'You do not have access to this conversation', code: 'instance_forbidden' })
   let conversationId = typeof b.conversation_id === 'string' && UUID.test(b.conversation_id) ? b.conversation_id : ''
   if (!conversationId) {
     const accId = String(b.channel_account_id || ''), contactId = String(b.contact_id || '')

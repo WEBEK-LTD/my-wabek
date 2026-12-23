@@ -29,8 +29,8 @@ export type TaskPatch = z.infer<typeof taskPatchSchema>
 export const newTaskReminder = (t: TaskCreate): string | null => (t.remind_at === undefined ? t.due_at ?? null : t.remind_at)
 
 /** Contact, conversation and assignee must belong to the account. Returns an error code or null. */
-export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], t: Partial<TaskCreate>): Promise<string | null> {
-  if (t.assignee_id && !people.some(p => p.id === t.assignee_id)) return 'invalid_assignee'
+export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], t: Partial<TaskCreate>, assigneeNow: string | null = null): Promise<string | null> {
+  if (t.assignee_id && t.assignee_id !== assigneeNow && !people.some(p => p.id === t.assignee_id)) return 'invalid_assignee'
   if (t.contact_id) {
     const { data } = await db.from('contacts').select('id').eq('id', t.contact_id).eq('user_id', ownerId).maybeSingle()
     if (!data) return 'invalid_contact'

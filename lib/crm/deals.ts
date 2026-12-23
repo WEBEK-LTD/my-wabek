@@ -539,12 +539,14 @@ export async function updateDeal(ownerId: string, actorId: string | null, id: st
 
   // References / move
   const moving = v.pipeline_id !== undefined || v.stage_id !== undefined
+  // A deal keeps the owner it has, also one who left the team since.
+  const newOwner = v.owner_member_id !== before.owner_member_id ? v.owner_member_id : undefined
   let pipeline: CrmPipeline | null = null
-  if (moving || v.contact_id || v.conversation_id || v.owner_member_id) {
+  if (moving || v.contact_id || v.conversation_id || newOwner) {
     const pipelineChanged = v.pipeline_id !== undefined && v.pipeline_id !== before.pipeline_id
     const refs = await resolveRefs(db, ownerId, {
       pipeline_id: v.pipeline_id, stage_id: v.stage_id ?? (pipelineChanged ? undefined : before.stage_id),
-      contact_id: v.contact_id, conversation_id: v.conversation_id, owner_member_id: v.owner_member_id,
+      contact_id: v.contact_id, conversation_id: v.conversation_id, owner_member_id: newOwner,
     }, pipelineChanged ? { ...before, stage_id: '' } : before)
     pipeline = refs.pipeline
     if (refs.pipeline_id !== before.pipeline_id) patch.pipeline_id = refs.pipeline_id

@@ -7,6 +7,7 @@ import { sendMobilePush } from '@/lib/mobile-push'
 import { renderEmail, normalizeEmailLang } from '@/lib/email-templates'
 import { sendEmail, appBaseUrl } from '@/lib/email'
 import { noteText } from './core'
+import { activeOrOwner } from './server'
 import { contactLabel as contactText } from '@/lib/channels/phone-display'
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -52,8 +53,8 @@ export interface ReminderTask {
 export async function sendTaskReminder(t: ReminderTask): Promise<{ bell: boolean; push: boolean; email: boolean }> {
   const out = { bell: false, push: false, email: false }
   const db = supabaseAdmin()
-  const to = t.assignee_id || t.created_by || t.user_id
   try {
+    const to = await activeOrOwner(db, t.user_id, [t.assignee_id, t.created_by])
     const [{ data: person }, contactRes, { data: owner }] = await Promise.all([
       db.from('users').select('id, name, email, language, timezone, is_active').eq('id', to).maybeSingle(),
       t.contact_id ? db.from('contacts').select('name, phone').eq('id', t.contact_id).maybeSingle() : Promise.resolve({ data: null }),

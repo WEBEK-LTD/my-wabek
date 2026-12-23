@@ -56,12 +56,16 @@ These actions are available only to the account owner, whatever the member's rol
 
 ## Restricting access to numbers
 
-If you have more than one number:
+A member can use **all** your numbers until you limit them. To limit a member:
 
-1. In **Team**, find the member's **Inbox Access** section.
-2. Select the numbers they may access.
+1. In **Team**, find the member and look at **Inboxes** (when you invite someone, the same choice is in the invitation).
+2. Click the numbers they may use.
 
-If you select none, the member can access **all** inboxes.
+A limited member sees and answers only the chats on those numbers. This applies everywhere: the inbox, a customer's page and files, voice-note transcripts, AI summaries, message logs and notifications. They can also start campaigns only from those numbers.
+
+- Chats on other channels (Instagram, SMS, email…) and chats of a number you deleted stay hidden from them.
+- When the last of their numbers is deleted or deselected, the member shows **No numbers** and sees no chats until you choose another number.
+- **All numbers** removes the limit again, also for numbers you add later.
 
 ## Performance
 
@@ -81,3 +85,9 @@ Reviews are written in the language you use WABEK in. The suggested reply is in 
 ## Removing a member
 
 Delete the member from the list. They lose access to your account immediately.
+
+- **Settings:** WABEK takes them out of lead assignment, routing rules, escalations, the AI agent's hand-off, branches and record-access teams.
+- **Their work:** deals, tasks, tickets and customers stay in the former member's name until you give them to someone else. You can edit them at any time. With **Hand over open work when someone leaves the team** on (CRM → Assignment & alerts), open conversations and deals move to the next person by themselves.
+- **Record access:** members who see only their teams' records no longer see what the former member owned until you hand it over. You and team admins still see everything.
+
+A **suspended** member is skipped in the same places, and no longer listed there. If you save one of these settings while they are suspended, add them again after you reactivate them.

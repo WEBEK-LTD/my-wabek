@@ -4,6 +4,7 @@ import { capsOf, listCredentials, loadSettings, ratesOf, usageThisMonth, check, 
 import { estimateVoice, estimateVideos, DEFAULT_RATES } from './costs'
 import { voiceServiceConfig } from './service-auth'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 export const isManager = (c: Ctx) => !c.user.actualUserId || c.user.memberRole === 'admin'
 
@@ -14,7 +15,8 @@ export async function buildOverview(c: Ctx) {
     const caps = capsOf(access, settings)
     const rates = ratesOf(settings)
     const estMinutes = caps.minutes > 0 ? caps.minutes : 300
-    const [numbers, instances, services, members] = await Promise.all([
+    const [allowed, numbers, instances, services, members] = await Promise.all([
+      getAllowedInstances(db, c.actorId, userId),
       db.from('voice_numbers').select('id', { count: 'exact', head: true }).eq('user_id', userId),
       db.from('whatsapp_instances').select('id, display_name, phone_number, instance_type, status').eq('user_id', userId).order('created_at'),
       db.from('appointment_services').select('id, name').eq('user_id', userId).eq('is_active', true).order('sort_order'),
@@ -47,7 +49,7 @@ export async function buildOverview(c: Ctx) {
       credentials,
       service: { configured: !!(await voiceServiceConfig()) },
       numbers: numbers.count || 0,
-      instances: instances.data || [],
+      instances: (instances.data || []).map(i => (allowed && !allowed.includes(i.id) ? { ...i, no_access: true } : i)),
       services: services.error ? [] : services.data || [],
       members: (members as { id: string; name?: string | null; email?: string | null }[]).map(m => ({ id: m.id, name: m.name || m.email || '' })),
     }

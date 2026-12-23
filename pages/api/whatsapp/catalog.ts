@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
+import { memberMayUseInstance } from '@/lib/inbox-access'
 import { supabaseAdmin } from '@/lib/supabase'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { checkSendAllowed } from '@/lib/wa-smart-send'
@@ -23,6 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('id', instance_id).eq('user_id', user.userId).eq('type', 'cloud_api').single()
 
     if (!instance) return res.status(404).json({ error: 'Cloud API instance not found (catalog requires Cloud API)' })
+    if (!(await memberMayUseInstance(db, user, instance_id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
 
     const guard = await checkSendAllowed(user.userId, to)
     if (!guard.allowed) return res.status(403).json({ error: guard.error, code: guard.code })

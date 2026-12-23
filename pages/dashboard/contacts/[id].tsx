@@ -484,8 +484,8 @@ export default function ContactDetailPage() {
                   <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('history_hidden_title')}
                     description={t('history_hidden_desc')} />
                 ) : messages.length === 0 ? (
-                  <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t('no_messages_title')}
-                    description={t('no_messages_desc')} />
+                  <EmptyState size="sm" icon={ChatBubbleLeftRightIcon} title={t(data?.stats?.total ? 'other_numbers_title' : 'no_messages_title')}
+                    description={t(data?.stats?.total ? 'other_numbers_desc' : 'no_messages_desc')} />
                 ) : (
                   <ol className="space-y-4">
                     {timeline.map(g => (

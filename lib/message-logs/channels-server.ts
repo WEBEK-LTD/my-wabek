@@ -198,7 +198,7 @@ export async function channelDetail(db: Db, s: LogScope, kind: string, id: strin
   const { data: v, error } = await db.from('message_log_groups').select(GROUP_COLS).eq('id', id).eq('kind', kind).eq('user_id', s.ownerId).maybeSingle()
   if (error) { viewError('groups', error); return null }
   if (!v) return null
-  if (s.instances && v.instance_id && !s.instances.includes(v.instance_id as string)) return null
+  if (s.instances && !s.instances.includes(v.instance_id as string)) return null
   const row = groupViewToRow(v as unknown as GroupViewRow)
   const table = kind === 'group_message' ? 'wa_group_messages' : 'wa_newsletter_posts'
   const [rec, job] = await Promise.all([

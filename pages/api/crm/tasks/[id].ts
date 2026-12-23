@@ -50,7 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const own = task.assignee_id === ctx.actorId
     const selfServiceOnly = Object.keys(p).every(k => k === 'status' || k === 'remind_at')
     if (!canEdit && !(own && selfServiceOnly)) return forbidden()
-    const bad = await checkTaskLinks(db, ownerId, people, p)
+    const bad = await checkTaskLinks(db, ownerId, people, p, task.assignee_id)
     if (bad) return res.status(400).json({ error: 'Invalid task link', code: bad })
 
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }

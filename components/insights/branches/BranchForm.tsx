@@ -56,7 +56,7 @@ export function BranchForm({ open, onClose, branch, onSaved, isAdmin }: { open: 
     onSuccess: () => { toast.success(branch ? t('saved') : t('created')); onSaved(); onClose() },
     onError: (e: unknown) => {
       const code = (errorBody(e) as { code?: string } | undefined)?.code || ''
-      const map: Record<string, string> = { invalid_name: t('err_invalid_name'), invalid_code: t('err_invalid_code'), invalid_hours: t('err_invalid_hours'), invalid_timezone: t('err_invalid_timezone'), duplicate_code: t('err_duplicate_code'), plan_limit: t('err_plan_limit'), invalid_member: t('err_invalid_member'), member_forbidden: t('err_forbidden') }
+      const map: Record<string, string> = { invalid_name: t('err_invalid_name'), invalid_code: t('err_invalid_code'), invalid_hours: t('err_invalid_hours'), invalid_timezone: t('err_invalid_timezone'), duplicate_code: t('err_duplicate_code'), plan_limit: t('err_plan_limit'), member_forbidden: t('err_forbidden') }
       setErr(map[code] || t('err_generic'))
     },
   })

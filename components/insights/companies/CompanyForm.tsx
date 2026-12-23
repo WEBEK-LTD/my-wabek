@@ -7,7 +7,7 @@ import toast from 'react-hot-toast'
 import { BuildingOffice2Icon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui'
 import { errorBody } from '@/components/campaigns/shared'
-import { usePeople } from '@/components/crm/shared'
+import { formerMember, useCrmT, usePeople } from '@/components/crm/shared'
 import { useT } from '@/lib/i18n-local'
 import { COMPANY_SIZES } from '@/lib/crm-companies/core'
 import dict from '@/locales/dashboard/insights/companies'
@@ -28,6 +28,7 @@ const fromRow = (c: CompanyRow | null): Form => ({
 
 export function CompanyForm({ open, onClose, company, onSaved, industries = [] }: { open: boolean; onClose: () => void; company: CompanyRow | null; onSaved: (c: CompanyRow) => void; industries?: string[] }) {
   const { t } = useT(dict)
+  const { t: tc } = useCrmT()
   const { people } = usePeople(open)
   const [f, setF] = useState<Form>(fromRow(company))
   const [err, setErr] = useState<{ code?: string; existing?: { id?: string; name?: string } } | null>(null)
@@ -74,7 +75,7 @@ export function CompanyForm({ open, onClose, company, onSaved, industries = [] }
           <Field label={t('f_industry')}><Input value={f.industry} onChange={set('industry')} list="ib-industries" maxLength={80} dir="auto" /></Field>
           <Field label={t('f_size')}><Select value={f.size} onChange={set('size')} options={[{ value: '', label: '—' }, ...COMPANY_SIZES.map(s => ({ value: s, label: s }))]} /></Field>
           <Field label={t('f_phone')}><Input value={f.phone} onChange={set('phone')} dir="ltr" inputMode="tel" maxLength={40} /></Field>
-          <Field label={t('f_owner')}><Select value={f.owner_id} onChange={set('owner_id')} options={[{ value: '', label: t('f_owner_none') }, ...people.map(p => ({ value: p.id, label: p.name }))]} /></Field>
+          <Field label={t('f_owner')}><Select value={f.owner_id} onChange={set('owner_id')} options={[{ value: '', label: t('f_owner_none') }, ...people.map(p => ({ value: p.id, label: p.name })), ...formerMember(people, f.owner_id, tc('former_member'))]} /></Field>
           <Field label={t('f_tags')}><Input value={f.tags} onChange={set('tags')} placeholder={t('f_tags_ph')} dir="auto" /></Field>
         </div>
         <fieldset className="space-y-3">

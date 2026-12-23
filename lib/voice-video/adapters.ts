@@ -4,7 +4,7 @@
 //   summarizeCall      → own AI prompt, else first caller lines. lib/ai-crm/summary.ts only
 //                        summarises a contact's stored messages (no transcript input), so it is not used.
 //   pickCallbackOwner  → lib/crm-automation/assignment.ts chooseMember (lead assignment, availability,
-//                        shifts)                                                fallback: the number's callback assignee
+//                        shifts, may edit the CRM)                              fallback: the number's callback assignee
 //   recordConsentEvent → lib/governance/consent.ts recordConsent (consent log)  fallback: no-op (the call row keeps the disclosure text)
 import { getAIClient } from '@/lib/ai-engine'
 import { fallbackSummary, type TranscriptEntry } from './voice/rules'
@@ -36,26 +36,27 @@ export async function summarizeCall(p: { ownerId: string; transcript: Transcript
  * Callback task owner. When the account uses lead assignment (plan
  * allow_lead_assignment + settings on), the number's callback assignee is kept
  * if they can take work now (availability / shifts); otherwise the account's
- * default strategy picks someone. Anything else → the number's assignee.
+ * default strategy picks someone who may edit the CRM. Anything else → the
+ * number's assignee, unless that person left the team.
  */
 export async function pickCallbackOwner(p: { ownerId: string; numberAssignee: string | null }): Promise<string | null> {
   try {
-    const [{ supabaseAdmin }, { automationPlanFor, loadSettingsSafe }, { chooseMember, loadTeamState }] = await Promise.all([
+    const [{ supabaseAdmin }, { automationPlanFor, loadSettingsSafe }, { chooseMember, leadPool, loadTeamState }] = await Promise.all([
       import('@/lib/supabase'), import('@/lib/crm-automation/server'), import('@/lib/crm-automation/assignment'),
     ])
-    const plan = await automationPlanFor(p.ownerId)
-    if (!plan.allow_lead_assignment) return p.numberAssignee
     const db = supabaseAdmin()
+    const [plan, team] = await Promise.all([automationPlanFor(p.ownerId), loadTeamState(db, p.ownerId, { section: 'crm' })])
+    const numberAssignee = p.numberAssignee && team.active.has(p.numberAssignee) ? p.numberAssignee : null
+    if (!plan.allow_lead_assignment) return numberAssignee
     const settings = await loadSettingsSafe(db, p.ownerId)
-    if (!settings.assign_enabled || !settings.assign_conversations) return p.numberAssignee
-    const team = await loadTeamState(db, p.ownerId)
+    if (!settings.assign_enabled || !settings.assign_conversations) return numberAssignee
     const rules = { respectAvailability: settings.respect_availability, useShifts: plan.allow_shifts && settings.respect_shifts }
-    if (p.numberAssignee) {
-      const own = await chooseMember(db, p.ownerId, team, { pool: [p.numberAssignee], strategy: 'round_robin', cursor: null, ...rules })
+    if (numberAssignee) {
+      const own = await chooseMember(db, p.ownerId, { ...team, people: [numberAssignee] }, { pool: [], strategy: 'round_robin', cursor: null, ...rules })
       if (own) return own
     }
-    const member = await chooseMember(db, p.ownerId, team, { pool: settings.assign_pool, strategy: settings.assign_strategy, cursor: settings.rr_cursor, ...rules })
-    if (!member) return p.numberAssignee
+    const member = await chooseMember(db, p.ownerId, team, { pool: leadPool(settings, team), strategy: settings.assign_strategy, cursor: settings.rr_cursor, ...rules })
+    if (!member) return numberAssignee
     await db.from('crm_automation_settings').update({ rr_cursor: member }).eq('user_id', p.ownerId)
     return member
   } catch (e) {

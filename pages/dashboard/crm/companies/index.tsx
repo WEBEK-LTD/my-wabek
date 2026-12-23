@@ -57,7 +57,7 @@ export default function CompaniesPage() {
     { key: 'size', header: t('col_size'), hideBelow: 'lg', cell: r => <span className="text-sm tabular text-body">{r.size ? t('employees', { v: r.size }) : '—'}</span> },
     { key: 'contacts', header: t('col_contacts'), align: 'end', cell: r => <span className="tabular text-sm">{fmtNumber(r.contacts_count || 0)}</span> },
     { key: 'deals', header: t('col_deals'), align: 'end', hideBelow: 'sm', cell: r => <span className="tabular text-sm">{fmtNumber(r.deals_count || 0)}</span> },
-    { key: 'owner', header: t('col_owner'), hideBelow: 'lg', cell: r => <PersonChip person={person(r.owner_id)} me={me} /> },
+    { key: 'owner', header: t('col_owner'), hideBelow: 'lg', cell: r => <PersonChip person={person(r.owner_id)} former={!!r.owner_id && people.length > 0} me={me} /> },
     { key: 'updated', header: t('col_updated'), hideBelow: 'lg', align: 'end', cell: r => <span className="text-xs text-muted">{fmtRelative(r.updated_at)}</span> },
   ]
 

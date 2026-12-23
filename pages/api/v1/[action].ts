@@ -12,6 +12,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { recordContactSource } from '@/lib/crm/source'
 import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 // Per-IP ceiling before authentication (slows key guessing), then the
 // per-API-key limit. Both are shared across serverless instances and answer
@@ -120,6 +121,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (instance_id) {
       instanceQuery = instanceQuery.eq('id', instance_id)
     }
+    // Dashboard session of a team member: only the numbers they may use.
+    const ownNumbers = auth.actualUserId ? await getAllowedInstances(db, auth.actualUserId, auth.userId) : null
+    if (ownNumbers) instanceQuery = instanceQuery.in('id', ownNumbers)
     const { data: instances } = await instanceQuery.order('created_at', { ascending: true }).limit(instance_id ? 1 : 50)
     // Prefer the account's default connected number, then any connected, then any
     const instance = instances?.find(i => i.is_default && i.status === 'connected')
@@ -483,10 +487,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
   // GET /api/v1/instances - List this account's WhatsApp numbers (safe fields only)
   if (req.method === 'GET' && action === 'instances') {
-    const { data, error } = await db.from('whatsapp_instances')
+    const ownNumbers = auth.actualUserId ? await getAllowedInstances(db, auth.actualUserId, auth.userId) : null
+    const list = db.from('whatsapp_instances')
       .select('id, display_name, phone_number, status, instance_type, is_default, created_at')
       .eq('user_id', auth.userId)
       .order('created_at', { ascending: true })
+    const { data, error } = await (ownNumbers ? list.in('id', ownNumbers) : list)
     if (error) return res.status(500).json({ error: 'Failed to load instances' })
     return res.status(200).json({ instances: data || [] })
   }

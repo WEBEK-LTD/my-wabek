@@ -3,6 +3,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { resolveWixCaller } from '@/lib/wix-auth'
 import { getAuthUser, memberCan } from '@/lib/auth'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 // POST /api/wix/send-test { to, message, wa_instance_id? } — test message for
 // the Wix notifications page (Wix app iframe or the WABEK dashboard).
@@ -28,12 +29,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   // Instance (must be the caller's): the one asked for, else the default
-  // connected number, else the oldest connected one.
+  // connected number, else the oldest connected one. Members limited to some
+  // numbers send from those only.
+  const allowed = await getAllowedInstances(db, caller.session?.actualUserId || userId, userId)
   let q = db.from('whatsapp_instances')
     .select('id, user_id, status, is_default, instance_type, type, phone_number_id, access_token, created_at')
     .eq('user_id', userId)
   if (wa_instance_id) q = q.eq('id', String(wa_instance_id))
   else q = q.eq('status', 'connected')
+  if (allowed) q = q.in('id', allowed)
   const { data: rows } = await q.order('created_at', { ascending: true }).limit(wa_instance_id ? 1 : 20)
   const inst = rows?.find(r => r.is_default && r.status === 'connected') || rows?.[0]
 

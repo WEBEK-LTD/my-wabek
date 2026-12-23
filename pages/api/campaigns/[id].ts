@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
+import { memberMayUseInstance } from '@/lib/inbox-access'
 import { isCronRequest, getCronSecret } from '@/lib/security'
 import { logAction } from '@/lib/middleware'
 import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, resolveProvider } from '@/lib/wa-smart-send'
@@ -93,6 +94,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   let userId: string
   let campaign: any = null
+  // Members limited to some numbers may change and start campaigns only on those.
+  let mayUseNumber = async (_instanceId: string) => true
 
   if (isSystemCall) {
     if (req.method !== 'POST' || req.body?.action !== 'start') {
@@ -107,6 +110,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const authed = await requireMemberAccess(req, res, 'campaigns')
     if (!authed) return
     userId = authed.userId
+    mayUseNumber = instanceId => memberMayUseInstance(db, authed, instanceId)
     const { data, error } = await db.from('campaigns').select('*').eq('id', id).eq('user_id', userId).maybeSingle()
     if (error) return res.status(500).json({ error: 'Failed to load campaign' })
     campaign = withTemplateFields(data)
@@ -126,6 +130,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .eq('id', b.instance_id).eq('user_id', userId).maybeSingle()
       if (!inst) return res.status(400).json({ error: 'Instance not found' })
     }
+    if (!(await mayUseNumber(b.instance_id || campaign.instance_id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
 
     let scheduledAt: string | null | undefined = b.scheduled_at === null ? null : undefined
     if (b.scheduled_at) {
@@ -162,7 +167,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'POST') {
     const { action } = req.body || {}
 
-    if (action === 'start') return startCampaign()
+    if (action === 'start') {
+      if (!(await mayUseNumber(campaign.instance_id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+      return startCampaign()
+    }
 
     if (action === 'pause') {
       // Running (incl. between batches) or queued campaigns can be paused.

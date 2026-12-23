@@ -1,6 +1,7 @@
 // Branches & regions (#98) — server side.
 import { supabaseAdmin } from '@/lib/supabase'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
+import { activePeople } from '@/lib/team-people'
 import { ENTITY_TABLES, sanitizeBranch, type BranchEntity, type BranchError } from './core'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -9,7 +10,7 @@ const num = (v: unknown) => { const x = typeof v === 'number' ? v : parseFloat(S
 export const BRANCH_COLUMNS = 'id, name, code, region, address, hours, timezone, phone, instance_id, is_active, position, created_at, updated_at'
 
 export class BranchErr extends Error {
-  constructor(public code: BranchError | 'plan_limit' | 'not_found' | 'invalid_instance' | 'invalid_member' | 'forbidden' | 'duplicate_code', public extra: Record<string, unknown> = {}) { super(code) }
+  constructor(public code: BranchError | 'plan_limit' | 'not_found' | 'invalid_instance' | 'forbidden' | 'duplicate_code', public extra: Record<string, unknown> = {}) { super(code) }
 }
 
 async function checkInstance(db: DB, ownerId: string, instanceId: string | null | undefined) {
@@ -47,15 +48,22 @@ export async function updateBranch(db: DB, ownerId: string, id: string, raw: unk
   return data
 }
 
-/** Replace the team of a branch: [{ member_id, role }] — members must be active team members of the account. */
+/**
+ * Replace the team of a branch: [{ member_id, role }]. Only active team members
+ * change: someone who left is ignored, and a suspended member keeps the branch,
+ * because without one they would see every branch once they are back.
+ */
 export async function setMembers(db: DB, ownerId: string, branchId: string, members: Array<{ member_id: string; role: 'manager' | 'member' }>) {
-  const ids = Array.from(new Set(members.map(m => m.member_id)))
-  if (ids.length) {
-    const { data } = await db.from('team_members').select('user_id').eq('owner_id', ownerId).eq('status', 'active').in('user_id', ids)
-    if ((data || []).length !== ids.length) throw new BranchErr('invalid_member')
+  const active = await activePeople(db, ownerId)
+  active.delete(ownerId)
+  const ids = Array.from(new Set(members.map(m => m.member_id))).filter(id => active.has(id))
+  const { data: before, error: readErr } = await db.from('crm_branch_members').select('member_id').eq('user_id', ownerId).eq('branch_id', branchId)
+  if (readErr) throw readErr
+  const replaced = (before || []).map(r => r.member_id as string).filter(id => active.has(id))
+  if (replaced.length) {
+    const { error: delErr } = await db.from('crm_branch_members').delete().eq('user_id', ownerId).eq('branch_id', branchId).in('member_id', replaced)
+    if (delErr) throw delErr
   }
-  const { error: delErr } = await db.from('crm_branch_members').delete().eq('user_id', ownerId).eq('branch_id', branchId)
-  if (delErr) throw delErr
   if (ids.length) {
     const rows = ids.map(id => ({ user_id: ownerId, branch_id: branchId, member_id: id, role: members.find(m => m.member_id === id)?.role === 'manager' ? 'manager' : 'member' }))
     const { error } = await db.from('crm_branch_members').insert(rows)

@@ -238,7 +238,7 @@ export default function Company360Page() {
                   {c.phone && <div className="flex items-start gap-2"><PhoneIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dd dir="ltr">{c.phone}</dd></div>}
                   {addr && <div className="flex items-start gap-2"><MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dd dir="auto">{addr}</dd></div>}
                   {c.size && <div className="flex items-start gap-2"><BuildingOffice2Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><dd>{t('employees', { v: c.size })}</dd></div>}
-                  <div><dt className="text-xs text-muted">{t('f_owner')}</dt><dd className="mt-1"><PersonChip person={owner} me={me} /></dd></div>
+                  <div><dt className="text-xs text-muted">{t('f_owner')}</dt><dd className="mt-1"><PersonChip person={owner} former={!!c.owner_id && people.length > 0} me={me} /></dd></div>
                   {c.tags?.length > 0 && <div><dt className="text-xs text-muted">{t('f_tags')}</dt><dd className="mt-1 flex flex-wrap gap-1">{c.tags.map(x => <Badge key={x} size="sm">{x}</Badge>)}</dd></div>}
                   {c.notes && <div><dt className="text-xs text-muted">{t('f_notes')}</dt><dd className="mt-1 whitespace-pre-line text-body" dir="auto">{c.notes}</dd></div>}
                 </dl>

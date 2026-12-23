@@ -11,14 +11,14 @@ import {
 } from '@heroicons/react/24/outline'
 import {
   Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, Dropdown, EmptyState, Field, Input, Modal,
-  PageHeader, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Tabs, cn,
+  PageHeader, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Tabs,
 } from '@/components/ui'
 import { useAuthStore } from '@/lib/store'
 import { CopyField, ErrorState, Notice, apiError } from '@/components/settings/Shared'
 import { PerformancePanel, ReviewsPanel, NoteModal, REVIEWS_PER_PAGE, useReviewNow } from '@/components/settings/TeamPanels'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/team'
-import PermissionsEditor, { presetValue } from '@/components/settings/PermissionsEditor'
+import PermissionsEditor, { NumberPicker, presetValue } from '@/components/settings/PermissionsEditor'
 import { PERM_GROUPS, PERM_PRESETS, PRESET_MAPS, userCan } from '@/lib/team-permissions'
 
 // Labels are dictionary keys (locales/dashboard/team.ts).
@@ -56,8 +56,9 @@ export default function TeamPage() {
   const [tab, setTab]           = useState<'members' | 'performance' | 'reviews'>('members')
   const [range, setRange]       = useState<'1d' | '7d' | '30d'>('7d')
   const [showInvite, setShowInvite] = useState(false)
-  const [form, setForm] = useState({ name: '', email: '', perms: presetValue('support'), instances: [] as string[] })
-  const [permEdit, setPermEdit] = useState<{ member: any; value: any; instances: string[] } | null>(null)
+  // instances: null = all numbers
+  const [form, setForm] = useState({ name: '', email: '', perms: presetValue('support'), instances: null as string[] | null })
+  const [permEdit, setPermEdit] = useState<{ member: any; value: any; instances: string[] | null } | null>(null)
   const [inviteUrl, setInviteUrl] = useState('')
   const [roleChange, setRoleChange] = useState<{ member: any; role: string } | null>(null)
   const [toSuspend, setToSuspend] = useState<any>(null)
@@ -110,7 +111,7 @@ export default function TeamPage() {
       onSuccess: (r) => {
         qc.invalidateQueries('team')
         setInviteUrl(r.data.inviteUrl)
-        setForm({ name: '', email: '', perms: presetValue('support'), instances: [] })
+        setForm({ name: '', email: '', perms: presetValue('support'), instances: null })
         toast.success(t('inviteCreated'))
       },
       onError: (e) => toast.error(apiError(e, t('inviteError'))),
@@ -133,10 +134,11 @@ export default function TeamPage() {
     }
   )
 
-  const openInvite = () => { setShowInvite(true); setInviteUrl(''); setForm({ name: '', email: '', perms: presetValue('support'), instances: [] }) }
+  const openInvite = () => { setShowInvite(true); setInviteUrl(''); setForm({ name: '', email: '', perms: presetValue('support'), instances: null }) }
   const closeInvite = () => { setShowInvite(false); setInviteUrl('') }
 
   const instancesList = data?.instances || []
+  const showNumbers = isOwner && (instancesList.length > 0 || members.some(m => m.numbers_limited))
 
   return (
     <DashboardLayout title={t('title')}>
@@ -196,7 +198,7 @@ export default function TeamPage() {
                       <TH>{t('th_member')}</TH>
                       <TH>{t('th_role')}</TH>
                       <TH>{t('th_status')}</TH>
-                      {isOwner && instancesList.length > 0 && <TH>{t('th_inboxes')}</TH>}
+                      {showNumbers && <TH>{t('th_inboxes')}</TH>}
                       <TH>{t('th_added')}</TH>
                       {isOwner && <TH align="end"><span className="sr-only">{t('th_actions')}</span></TH>}
                     </TR>
@@ -207,7 +209,7 @@ export default function TeamPage() {
                       const role = roleMeta ? { ...roleMeta, label: t(roleMeta.label) } : { label: member.role, tone: 'neutral' }
                       const statusMeta = STATUS_META[member.status]
                       const status = statusMeta ? { ...statusMeta, label: t(statusMeta.label) } : { label: member.status, tone: 'neutral' }
-                      const allowed = member.allowed_instances || []
+                      const allowed = member.numbers_limited ? member.allowed_instances || [] : null
                       return (
                         <TR key={member.id}>
                           <TD>
@@ -225,35 +227,19 @@ export default function TeamPage() {
                               {isOwner && member.status !== 'suspended' && (
                                 <Button size="sm" variant="ghost" icon={ShieldCheckIcon}
                                   aria-label={t('permissionsTitle', { name: member.name || member.email })}
-                                  onClick={() => setPermEdit({ member, value: { preset: member.preset || 'custom', areas: { ...member.permissions } }, instances: [...(member.allowed_instances || [])] })}>
+                                  onClick={() => setPermEdit({ member, value: { preset: member.preset || 'custom', areas: { ...member.permissions } }, instances: allowed && [...allowed] })}>
                                   {t('permissions')}
                                 </Button>
                               )}
                             </div>
                           </TD>
                           <TD><Badge tone={status.tone} dot>{status.label}</Badge></TD>
-                          {isOwner && instancesList.length > 0 && (
+                          {showNumbers && (
                             <TD>
                               {member.status === 'active' ? (
-                                <div className="flex max-w-[18rem] flex-wrap gap-1.5" role="group" aria-label={t('inboxesGroup')}>
-                                  {instancesList.map(inst => {
-                                    const on = allowed.includes(inst.id)
-                                    return (
-                                      <button
-                                        key={inst.id}
-                                        type="button"
-                                        aria-pressed={on}
-                                        onClick={() => updateMut.mutate({ id: member.id, toggle_instance: inst.id })}
-                                        className={cn('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition',
-                                          on ? 'border-transparent bg-brand-gradient text-[#04282C]' : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink')}
-                                      >
-                                        {on && <CheckIcon className="h-3 w-3" aria-hidden="true" />}
-                                        {inst.display_name || (inst.phone_number === 'pending' ? t('pendingNumber') : <span dir="ltr">{inst.phone_number}</span>)}
-                                      </button>
-                                    )
-                                  })}
-                                  {allowed.length === 0 && <span className="self-center text-[11px] text-muted">{t('all')}</span>}
-                                </div>
+                                <NumberPicker t={t} className="max-w-[18rem]" numbers={instancesList} value={allowed}
+                                  onAll={() => updateMut.mutate({ id: member.id, instances: [], numbers_limited: false })}
+                                  onToggle={id => updateMut.mutate({ id: member.id, toggle_instance: id })} />
                               ) : <span className="text-xs text-muted">—</span>}
                             </TD>
                           )}
@@ -279,7 +265,7 @@ export default function TeamPage() {
                     })}
                   </TBody>
                 </Table>
-                {isOwner && instancesList.length > 0 && (
+                {showNumbers && (
                   <p className="border-t border-line-soft px-5 py-3 text-xs text-muted">{t('inboxesHint')}</p>
                 )}
               </Card>
@@ -346,7 +332,7 @@ export default function TeamPage() {
             <CopyField value={inviteUrl} className="py-2.5" />
           </div>
         ) : (
-          <form id="invite-form" className="space-y-5" onSubmit={e => { e.preventDefault(); inviteMut.mutate({ name: form.name, email: form.email, permissions: form.perms, instances: form.instances }) }}>
+          <form id="invite-form" className="space-y-5" onSubmit={e => { e.preventDefault(); inviteMut.mutate({ name: form.name, email: form.email, permissions: form.perms, instances: form.instances || [], numbers_limited: !!form.instances }) }}>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('fullName')} required>
                 <Input value={form.name} onChange={e => setForm(d => ({ ...d, name: e.target.value }))} placeholder={t('namePlaceholder')} />
@@ -367,7 +353,7 @@ export default function TeamPage() {
         icon={ShieldCheckIcon}
         title={permEdit ? t('permissionsTitle', { name: permEdit.member.name || permEdit.member.email }) : ''}
         description={t('permissionsDesc')}
-        footer={<><Button variant="secondary" onClick={() => setPermEdit(null)}>{t('cancel')}</Button><Button loading={updateMut.isLoading} onClick={() => permEdit && updateMut.mutate({ id: permEdit.member.id, permissions: permEdit.value, instances: permEdit.instances })}>{t('savePermissions')}</Button></>}
+        footer={<><Button variant="secondary" onClick={() => setPermEdit(null)}>{t('cancel')}</Button><Button loading={updateMut.isLoading} onClick={() => permEdit && updateMut.mutate({ id: permEdit.member.id, permissions: permEdit.value, instances: permEdit.instances || [], numbers_limited: !!permEdit.instances })}>{t('savePermissions')}</Button></>}
       >
         {permEdit && <PermissionsEditor t={t} value={permEdit.value} onChange={v => setPermEdit(x => (x ? { ...x, value: v } : x))} numbers={instancesList} selectedNumbers={permEdit.instances} onNumbersChange={ids => setPermEdit(x => (x ? { ...x, instances: ids } : x))} />}
       </Modal>

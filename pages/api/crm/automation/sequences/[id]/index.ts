@@ -1,8 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, fieldErrors, check, qstr } from '@/lib/crm-automation/server'
 import { isUuid, sanitizeSequence } from '@/lib/crm-automation/logic'
-import { enrollmentOut, saveSteps, stepRefsOk, stepStats } from '@/lib/crm-automation/sequences-api'
+import { enrollmentOut, saveSteps, stepStats } from '@/lib/crm-automation/sequences-api'
+import { withActivePerson } from '@/lib/crm-automation/rules-api'
 import { loadSteps } from '@/lib/crm-automation/sequences'
+import { activePeople } from '@/lib/team-people'
 
 // GET    /api/crm/automation/sequences/:id?status=&before= — sequence, steps (with stats), enrollments (50 per page)
 // PUT    /api/crm/automation/sequences/:id — update settings and/or steps
@@ -21,17 +23,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       check(await db.from('crm_sequences').delete().eq('id', id).eq('user_id', ownerId))
       return res.status(200).json({ ok: true })
     }
+    const people = await activePeople(db, ownerId)
     if (req.method === 'PUT') {
       const parsed = sanitizeSequence(req.body, true)
       if (!parsed.ok) return fieldErrors(res, parsed.errors)
-      if (parsed.steps && !(await stepRefsOk(db, ownerId, parsed.steps))) return fieldErrors(res, [{ field: 'steps', code: 'assignee_not_found' }])
       if (parsed.seq.instance_id) {
         const { data: inst } = await db.from('whatsapp_instances').select('id').eq('id', parsed.seq.instance_id).eq('user_id', ownerId).maybeSingle()
         if (!inst) return fieldErrors(res, [{ field: 'instance_id', code: 'not_found' }])
       }
       if (Object.keys(parsed.seq).length) check(await db.from('crm_sequences').update({ ...parsed.seq, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', ownerId))
       if (parsed.steps) {
-        await saveSteps(db, ownerId, id, parsed.steps)
+        await saveSteps(db, ownerId, id, parsed.steps.map(s => ({ ...s, config: withActivePerson(s.config, ownerId, people) })))
         // Active enrollments past the new last step finish on their next run.
       }
     }
@@ -51,7 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const cm = new Map((contacts || []).map(c => [c.id as string, c]))
     return res.status(200).json({
       sequence: check(fresh),
-      steps: steps.map(s => ({ ...s, stats: stats[s.id] || {} })),
+      steps: steps.map(s => ({ ...s, config: withActivePerson((s.config || {}) as Record<string, unknown>, ownerId, people), stats: stats[s.id] || {} })),
       enrollments: enrollments.map(e => ({ ...enrollmentOut(e), contact: cm.get(e.contact_id as string) || null })),
     })
   } catch (e) {

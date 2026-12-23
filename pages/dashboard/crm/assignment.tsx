@@ -93,6 +93,7 @@ function AssignTab({ meta, canEdit, settings }: { meta: AutomationMeta; canEdit:
           <div>
             <p className="mb-2 text-[13px] font-medium text-ink">{t('pool')}</p>
             <PeoplePicker people={meta.people} me={meta.me} value={f.assign_pool} onChange={ids => setF({ ...f, assign_pool: ids })} emptyLabel={t('pool_all')} />
+            <p className="mt-2 text-xs text-muted">{t('skip_convs')} {t('skip_deals')}</p>
           </div>
           <div className="flex flex-col gap-3">
             <p className="text-[13px] font-medium text-ink">{t('applies')}</p>
@@ -220,6 +221,7 @@ function RouteModal({ open, onClose, route, meta }: { open: boolean; onClose: ()
           <p className="mb-1 text-[13px] font-medium text-ink">{t('send_to')}</p>
           <p className="mb-2 text-xs text-muted">{t('send_to_hint')}</p>
           <PeoplePicker people={meta.people} me={meta.me} value={r.target_members} onChange={ids => setR({ ...r, target_members: ids })} />
+          <p className="mt-2 text-xs text-muted">{t('skip_convs')}</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('strategy')}>
@@ -284,7 +286,7 @@ function RoutingTab({ meta, canEdit }: { meta: AutomationMeta; canEdit: boolean 
                     <p className="truncate text-sm font-semibold text-ink" dir="auto">{r.name}</p>
                     <p className="truncate text-xs text-muted" dir="auto">{t(`match_${r.match_type}` as K)} · {matchSummary(r, t, fmtNumber)}</p>
                   </div>
-                  <AvatarGroup size="xs" max={4} people={people.map(p => ({ name: p.name, src: p.avatar_url }))} />
+                  {people.length ? <AvatarGroup size="xs" max={4} people={people.map(p => ({ name: p.name, src: p.avatar_url }))} /> : <Badge size="sm" tone="warning">{t('route_nobody')}</Badge>}
                   {r.set_priority && r.set_priority !== 'normal' && <Badge size="sm" tone={r.set_priority === 'urgent' ? 'danger' : 'warning'}>{tc(`prio_${r.set_priority}` as 'prio_high')}</Badge>}
                   {lockedType && <Badge size="sm" tone="violet" icon={LockClosedIcon}>{t('pro_only')}</Badge>}
                   <span className="hidden text-xs text-muted tabular sm:inline">{t('hits', { n: fmtNumber(r.hit_count || 0) })}{r.last_hit_at ? ` · ${t('last_hit', { when: fmtRelative(r.last_hit_at) })}` : ''}</span>

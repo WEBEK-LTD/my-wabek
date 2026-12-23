@@ -21,11 +21,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const contact = await findContact(ctx.db, ctx.userId, q)
     if (!contact) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
     if (req.method === 'POST') {
+      // The summary covers the contact's chats on every number.
+      if (ctx.instances) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
       const lang = typeof q.lang === 'string' && /^[a-z]{2}$/.test(q.lang) ? q.lang : null
       const s = await summarizeContact({ ownerId: ctx.userId, contactId: contact.id, trigger: 'api', uiLang: lang, access: ctx.access })
       return res.status(201).json({ summary: out(s as unknown as Record<string, unknown>) })
     }
-    const { data, error } = await ctx.db.from('ai_summaries').select('*').eq('user_id', ctx.userId).eq('contact_id', contact.id).order('created_at', { ascending: false }).limit(5)
+    const list = ctx.db.from('ai_summaries').select('*').eq('user_id', ctx.userId).eq('contact_id', contact.id).order('created_at', { ascending: false }).limit(5)
+    const { data, error } = await (ctx.instances ? list.in('instance_id', ctx.instances) : list)
     if (error) throw error
     return res.status(200).json({ summaries: (data || []).map(out) })
   } catch (e) {

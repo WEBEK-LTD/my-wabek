@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ids = (Array.isArray(b.product_ids) ? b.product_ids : []).filter(isUuid).slice(0, 30)
   if (!ids.length) return res.status(400).json({ error: 'Choose at least one product', code: 'no_products' })
   const instanceId = isUuid(b.instance_id) ? b.instance_id : null
-  if (instanceId && c.user.actualUserId && !(await memberMayUseInstance(supabaseAdmin(), c.user, instanceId))) return res.status(403).json({ error: 'You cannot send from this number', code: 'member_forbidden' })
+  if (!(await memberMayUseInstance(supabaseAdmin(), c.user, instanceId || ''))) return res.status(403).json({ error: 'You cannot send from this number', code: 'member_forbidden' })
   const contactId = isUuid(b.contact_id) ? b.contact_id : null
   const db = supabaseAdmin()
   try {

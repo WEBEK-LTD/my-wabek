@@ -99,11 +99,6 @@ export function check<T>(r: { data: T; error: unknown }): T {
 
 export { accountPeople }
 
-/** Active person ids of the account (owner + active team members). */
-export async function peopleIds(db: DB, ownerId: string): Promise<string[]> {
-  return (await accountPeople(db, ownerId)).map(p => p.id)
-}
-
 /* ── Account settings (crm_automation_settings) ─────────────────────────── */
 
 export interface AutomationSettings {

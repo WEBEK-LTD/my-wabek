@@ -50,18 +50,19 @@ Rules run within about a minute, whatever changed the deal or contact: the dashb
 
 - **Round-robin** — everyone in turn, or **by load** — the person with the fewest open conversations and deals.
 - Choose who takes new leads (nobody selected = the whole team).
+- Only people who can do the work are chosen: a conversation goes to someone who may reply in the inbox and use its WhatsApp number, a new deal to someone who may edit the CRM. When nobody qualifies, it stays unassigned.
 - People set to **Away** are skipped; with shift schedules, only people on shift right now.
-- When someone leaves the team, their open conversations and deals are handed to the next person.
+- When someone leaves the team or is suspended, their open conversations and deals are handed to the next person.
 
 A person you assign by hand is never replaced. Every automatic assignment is listed in **Recent assignments**.
 
 ## Routing rules
 
-**CRM → Assignment & alerts → Routing rules.** For each customer message on an unassigned conversation, the rules are checked in order and the first match decides who gets it: **country** (from the phone number), **language** (detected from the message or the contact field `language`), **contact source**; and with routing rules in your plan also **VIP** customers, **high value** (open deals worth at least an amount), **keywords**, **came from an ad** and **contact tag**. A rule can send to one person or share between several, and raise the conversation's **inbox priority** to High or Urgent — priority is raised even when someone is already assigned.
+**CRM → Assignment & alerts → Routing rules.** For each customer message on an unassigned conversation, the rules are checked in order and the first match decides who gets it: **country** (from the phone number), **language** (detected from the message or the contact field `language`), **contact source**; and with routing rules in your plan also **VIP** customers, **high value** (open deals worth at least an amount), **keywords**, **came from an ad** and **contact tag**. A rule can send to one person or share between several, and raise the conversation's **inbox priority** to High or Urgent — priority is raised even when someone is already assigned. If nobody it sends to can take the conversation (away, no access to the inbox or to that number, no longer in the team), the next rule is tried, then the automatic assignment.
 
 ## No-reply alerts
 
-**CRM → Assignment & alerts → No-reply alerts.** When a customer's message stays unanswered for X minutes, the assignee (or the account owner when nobody is assigned) gets a bell and push alert; after a further Y minutes it is escalated to the manager you choose, also by email. With **business hours** on, only time inside your opening hours counts. Only an answer from a person ends the wait — bots, campaigns and sequences do not.
+**CRM → Assignment & alerts → No-reply alerts.** When a customer's message stays unanswered for X minutes, the assignee (or the account owner when nobody is assigned) gets a bell and push alert; after a further Y minutes it is escalated to the manager you choose, also by email. When the assignee or the manager cannot open that conversation, the account owner is alerted instead. With **business hours** on, only time inside your opening hours counts. Only an answer from a person ends the wait — bots, campaigns and sequences do not.
 
 To follow up customers who go quiet after a quote, create an automation rule *The customer does not reply* → *Create a task*.
 

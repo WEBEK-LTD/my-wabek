@@ -1,16 +1,14 @@
 // Teams for record access (#99): a named group of members with an optional
 // lead. Members with the "team" scope see the records of their teams.
 import { supabaseAdmin } from '../supabase'
-import { accountPeople } from './server'
+import { activePeople } from '../team-people'
 import { forgetScopes } from './scope'
 
 export class TeamError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message) }
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/** Validates a posted team against the account's people. */
+/** Validates a posted team. */
 export async function cleanTeamInput(ownerId: string, b: Record<string, unknown>, partial: boolean) {
   const out: { name?: string; lead_id?: string | null; member_ids?: string[] } = {}
   if (b.name !== undefined || !partial) {
@@ -18,18 +16,13 @@ export async function cleanTeamInput(ownerId: string, b: Record<string, unknown>
     if (!name) throw new TeamError(400, 'invalid_name', 'Enter a team name')
     out.name = name
   }
-  const people = await accountPeople(ownerId)
-  const ids = new Set(people.filter(p => p.role !== 'owner').map(p => p.id))
-  if (b.lead_id !== undefined) {
-    if (b.lead_id === null || b.lead_id === '') out.lead_id = null
-    else if (typeof b.lead_id === 'string' && UUID.test(b.lead_id) && ids.has(b.lead_id)) out.lead_id = b.lead_id
-    else throw new TeamError(400, 'invalid_lead', 'Invalid team lead')
-  }
+  // People who left or are suspended are dropped: the rest of the team still saves.
+  const people = await activePeople(supabaseAdmin(), ownerId)
+  const isMember = (x: unknown): x is string => typeof x === 'string' && x !== ownerId && people.has(x)
+  if (b.lead_id !== undefined) out.lead_id = isMember(b.lead_id) ? b.lead_id : null
   if (b.member_ids !== undefined) {
     if (!Array.isArray(b.member_ids) || b.member_ids.length > 200) throw new TeamError(400, 'invalid_members', 'Invalid members')
-    const list = [...new Set(b.member_ids.filter((x): x is string => typeof x === 'string'))]
-    if (list.some(id => !ids.has(id))) throw new TeamError(400, 'invalid_members', 'Invalid members')
-    out.member_ids = list
+    out.member_ids = [...new Set(b.member_ids.filter(isMember))]
   }
   return out
 }

@@ -4,6 +4,8 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCrm, dbFail, isUuid } from '@/lib/crm-support/server'
 import { signedFileUrl } from '@/lib/crm-support/files-storage'
+import { mayOpenFile } from '@/lib/crm-support/files'
+import { getAllowedInstances } from '@/lib/inbox-access'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
@@ -11,10 +13,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!caller) return
   const { id } = req.query
   if (!isUuid(id)) return res.status(400).json({ error: 'Invalid id' })
-  const { data: row, error } = await supabaseAdmin().from('contact_files')
-    .select('name, storage_path, external_url').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
+  const db = supabaseAdmin()
+  const { data: row, error } = await db.from('contact_files')
+    .select('name, source, message_id, storage_path, external_url').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
   if (error) return dbFail(res, 'files.download', error)
-  if (!row) return res.status(404).json({ error: 'File not found' })
+  try {
+    if (!row || !(await mayOpenFile(row, await getAllowedInstances(db, caller.actorId, caller.ownerId)))) return res.status(404).json({ error: 'File not found' })
+  } catch (e) { return dbFail(res, 'files.access', e as Error) }
 
   res.setHeader('Cache-Control', 'private, no-store')
   if (!row.storage_path) {

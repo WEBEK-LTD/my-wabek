@@ -12,7 +12,8 @@ import { applySegmentConditions, cleanSegmentConditions } from '@/lib/segments'
 import { setLifecycle, isAccountPerson } from '@/lib/crm/server'
 import { isLifecycleStage } from '@/lib/crm/core'
 import { createDeal } from '@/lib/crm/deals'
-import { isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
+import { saveConversationAssignment } from '@/lib/inbox-access'
+import { mayOpenConversation } from '@/lib/team-recipients'
 import { safeFetch } from '@/lib/security'
 import { loadSettings as loadSendQuality } from '@/lib/number-health/server/settings'
 import { budgetBlocks } from '@/lib/number-health/server/costs'
@@ -284,7 +285,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
           const assignee = asStr(config.assignee_id)
           const { error } = await saveConversationAssignment(db, {
             owner_id: userId, contact_id: contact.id, instance_id: inst?.id || null, status: 'open',
-            ...(assignee && (await isValidAssignee(db, userId, assignee)) ? { assigned_to: assignee } : {}),
+            ...(assignee && (await mayOpenConversation(userId, assignee, inst?.id || null)) ? { assigned_to: assignee } : {}),
             updated_at: new Date().toISOString(), last_activity: new Date().toISOString(),
           })
           if (error) return { status: 'failed', reason: 'db', detail: { error: error.message } }

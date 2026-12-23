@@ -1,6 +1,7 @@
 import { smartSend, smartSendWAWeb, SmartSendResult } from '@/lib/wa-smart-send'
 import { supabaseAdmin } from './supabase'
-import { isValidAssignee, saveConversationAssignment } from './inbox-access'
+import { saveConversationAssignment } from './inbox-access'
+import { mayOpenConversation } from './team-recipients'
 import { emitWebhookEvent } from './outgoing-webhooks'
 import { z } from 'zod'
 import { anyKeywordMatches, cleanKeywords, isMediaPlaceholder, normalizeText, toLatinDigits } from './bot-text'
@@ -579,22 +580,17 @@ async function executeNode(
       const assignedTo = node.data.assigned_to as string
       if (assignedTo) {
         const contactId = env.contactId || await findContactId(session.user_id, session.contact_phone)
-        // The assignee must be the owner or one of the owner's team members
-        const assigneeOk = await isValidAssignee(db, session.user_id, assignedTo)
         const target = channelTargetOf(instance)
-        if (contactId && assigneeOk && target) {
-          const { error } = await db.from('conversation_assignments').update({ assigned_to: assignedTo, status: 'open', updated_at: new Date().toISOString() })
-            .eq('id', target.conversationId).eq('owner_id', session.user_id)
-          if (error) console.error('[CHATBOT] assign failed:', error.message)
-        } else if (contactId && assigneeOk) {
-          const { error } = await saveConversationAssignment(db, {
-            owner_id: session.user_id,
-            contact_id: contactId,
-            instance_id: (instance.id as string) || null,
-            assigned_to: assignedTo,
-            status: 'open',
-            updated_at: new Date().toISOString(),
-          })
+        const instanceId = target ? null : (instance.id as string) || null
+        // The owner, or a team member who can open this conversation; else it waits, open, for anyone.
+        const patch = {
+          ...(await mayOpenConversation(session.user_id, assignedTo, instanceId) ? { assigned_to: assignedTo } : {}),
+          status: 'open', updated_at: new Date().toISOString(),
+        }
+        if (contactId) {
+          const { error } = target
+            ? await db.from('conversation_assignments').update(patch).eq('id', target.conversationId).eq('owner_id', session.user_id)
+            : await saveConversationAssignment(db, { owner_id: session.user_id, contact_id: contactId, instance_id: instanceId, ...patch })
           if (error) console.error('[CHATBOT] assign failed:', error.message)
         }
       }

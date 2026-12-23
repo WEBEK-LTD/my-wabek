@@ -6,7 +6,7 @@ import { useQueryClient } from 'react-query'
 import { CheckCircleIcon, UserIcon } from '@heroicons/react/24/outline'
 import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui'
 import { TASK_PRIORITIES, remindPresetTime } from '@/lib/crm/core'
-import { crmErrorText, fromLocalInput, toLocalInput, usePeople, useCrmT, type CrmKey } from './shared'
+import { crmErrorText, formerMember, fromLocalInput, toLocalInput, usePeople, useCrmT, type CrmKey } from './shared'
 import { contactLabel as contactText } from '@/lib/channels/phone-display'
 
 export interface TaskLike {
@@ -173,7 +173,7 @@ export function TaskModal({ open, onClose, task, defaults, contactLabel }: {
           </Field>
           <Field label={t('task_assignee')}>
             <Select value={assignee} onChange={e => setAssignee(e.target.value)}
-              options={[{ value: '', label: t('unassigned') }, ...people.map(p => ({ value: p.id, label: p.id === me ? t('me_suffix', { name: p.name }) : p.name }))]} />
+              options={[{ value: '', label: t('unassigned') }, ...people.map(p => ({ value: p.id, label: p.id === me ? t('me_suffix', { name: p.name }) : p.name })), ...formerMember(people, assignee, t('former_member'))]} />
           </Field>
         </div>
         {err && title.trim() && <p role="alert" className="text-sm text-danger">{err}</p>}

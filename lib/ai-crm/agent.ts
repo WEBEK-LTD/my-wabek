@@ -19,6 +19,7 @@ import { isMissingDbObject } from '@/lib/db-compat'
 import { anyKeywordMatches, isMediaPlaceholder, splitList } from '@/lib/bot-text'
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
+import { mayOpenConversation, NO_NUMBER } from '@/lib/team-recipients'
 import { kbForMessage, finishKbAnswer } from '@/lib/crm-support/kb'
 import { rankArticles } from '@/lib/crm-support/kb-search'
 import {
@@ -62,10 +63,16 @@ interface LogRow {
   user_id: string; instance_id: string; contact_id: string | null; run_id: string; kind: string; status: string
   payload?: unknown; result?: unknown; reason?: string | null; confidence?: number | null
   inbound_excerpt?: string | null; reply_text?: string | null; error?: string | null
+  /**
+   * A turn on another channel: its conversation, added to the payload of every row. Review approvals
+   * answer there, and members limited to some numbers do not see the turn (instance_id only names the
+   * number whose agent answered).
+   */
+  via?: { channel: string; channel_account_id: string; channel_conversation_id: string }
 }
 async function log(db: DB, rows: LogRow[]): Promise<void> {
   if (!rows.length) return
-  const { error } = await db.from('ai_agent_actions').insert(rows.map(r => ({ payload: {}, result: {}, ...r })))
+  const { error } = await db.from('ai_agent_actions').insert(rows.map(({ via, ...r }) => ({ result: {}, ...r, payload: typeof r.payload === 'string' ? r.payload : { ...(r.payload || {}), ...via } })))
   if (error) console.error('[ai-agent] log failed:', error.message)
 }
 
@@ -96,9 +103,10 @@ export async function runAgentTurn(p: {
 
   const runId = randomUUID()
   const excerpt = p.message.slice(0, 500)
-  const base = { user_id: p.userId, instance_id: cfgInstanceId, contact_id: p.contactId, run_id: runId, inbound_excerpt: excerpt }
-  // Where the reply goes (review approvals send it there too).
-  const via = target ? { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } : {}
+  const base = {
+    user_id: p.userId, instance_id: cfgInstanceId, contact_id: p.contactId, run_id: runId, inbound_excerpt: excerpt,
+    ...(target ? { via: { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } } : {}),
+  }
   const today = new Date(); today.setUTCHours(0, 0, 0, 0)
 
   const [{ data: contact }, insightRes, turnsRes] = await Promise.all([
@@ -180,7 +188,7 @@ export async function runAgentTurn(p: {
   }
 
   const reply = finishKbAnswer(decision.reply, ctxData.kb)
-  const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, ...via, ...(goal ? { journey_goal: true } : {}) }
+  const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, ...(goal ? { journey_goal: true } : {}) }
 
   // 5b. Human review: nothing is sent until approved in the dashboard.
   if (needsReview(cfg.review_mode, decision.actions)) {
@@ -235,7 +243,8 @@ async function handoff(
     ? await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('id', target.conversationId).maybeSingle()
     : await db.from('conversation_assignments').select('id, assigned_to').eq('owner_id', p.userId).eq('contact_id', p.contactId).eq('instance_id', cfg.instance_id).maybeSingle()
   if (conv) {
-    if (cfg.handoff_assign_to && !(conv as { assigned_to?: string | null }).assigned_to) patch.assigned_to = cfg.handoff_assign_to
+    if (cfg.handoff_assign_to && !(conv as { assigned_to?: string | null }).assigned_to
+      && await mayOpenConversation(p.userId, cfg.handoff_assign_to, target ? null : cfg.instance_id)) patch.assigned_to = cfg.handoff_assign_to
     await db.from('conversation_assignments').update(patch).eq('id', (conv as { id: string }).id)
   }
   // The customer asked for a person: tell them someone is coming.
@@ -253,7 +262,7 @@ async function handoff(
   })
   // Mobile app: opens the conversation (owner + inbox members of this number).
   await sendMobilePush(p.userId, 'ai_handoff', { name: who, preview: p.message.slice(0, 120) },
-    { contact_id: p.contactId, ...(conv ? { conversation_id: (conv as { id: string }).id } : {}) }, { instanceId: cfg.instance_id })
+    { contact_id: p.contactId, ...(conv ? { conversation_id: (conv as { id: string }).id } : {}) }, { instanceId: target ? NO_NUMBER : cfg.instance_id })
 }
 
 // ── Context ───────────────────────────────────────────────────────────────────
@@ -505,8 +514,10 @@ export async function startAgentForContact(p: {
 
     const runId = randomUUID()
     const excerpt = goal ? `[journey] ${goal.slice(0, 480)}` : '[journey]'
-    const base = { user_id: p.ownerId, instance_id: cfgInstanceId, contact_id: c.id, run_id: runId, inbound_excerpt: excerpt }
-    const via = target ? { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } : {}
+    const base = {
+      user_id: p.ownerId, instance_id: cfgInstanceId, contact_id: c.id, run_id: runId, inbound_excerpt: excerpt,
+      ...(target ? { via: { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } } : {}),
+    }
     const turn = { userId: p.ownerId, instanceId: instanceId as string, instance, contactId: c.id, message: goal || 'follow up' }
     const ctxData = await buildContext(db, turn, cfg, plan, c, access, settings)
     // An opening message proposes no actions.
@@ -531,10 +542,10 @@ export async function startAgentForContact(p: {
       })
     } catch (e) {
       const msg = (e as Error)?.message || 'ai_error'
-      await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200), payload: { journey: true, ...via } }])
+      await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200), payload: { journey: true } }])
       return { ok: false, reason: 'error', error: msg.slice(0, 200) }
     }
-    const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, journey: true, journey_id: p.journeyId || null, ...via }
+    const meta = { topic: decision.topic, intent: decision.intent, language: decision.language, flags: decision.flags, journey: true, journey_id: p.journeyId || null }
     if (decision.handoff) {
       // The checks rejected the opening: nothing is sent, a person takes over (the journey assigns the conversation).
       await log(db, [{ ...base, kind: 'blocked', status: 'skipped', reason: decision.handoff, payload: { ...meta, draft: decision.reply || null }, confidence: decision.confidence }])

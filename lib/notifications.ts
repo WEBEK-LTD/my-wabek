@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabase'
 import { sendMobilePush } from './mobile-push'
-import { teamAudience } from './team-recipients'
+import { NO_NUMBER, teamAudience } from './team-recipients'
 import type { PermGroup } from './team-permissions'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
@@ -59,15 +59,15 @@ export async function notifyCampaignComplete(userId: string, campaignName: strin
   await sendMobilePush(userId, 'campaign_done', { name: campaignName, sent, failed })
 }
 
-/** `instanceId`: the number the message arrived on (limits which team members are told). */
-export async function notifyNewMessage(userId: string, from: string, preview: string, instanceId?: string | null) {
-  await notifyAccount(userId, 'inbox', instanceId, {
+/** `instanceId`: the number the message arrived on, null for another channel (limits which team members are told). */
+export async function notifyNewMessage(userId: string, from: string, preview: string, instanceId: string | null) {
+  await notifyAccount(userId, 'inbox', instanceId || NO_NUMBER, {
     type: 'message',
     title: `New message from ${from}`,
     body: preview.slice(0, 100),
     link: '/dashboard/chat',
   })
-  await sendMobilePush(userId, 'message', { from, preview: preview.slice(0, 160) }, instanceId ? { instance_id: instanceId } : {}, { instanceId })
+  await sendMobilePush(userId, 'message', { from, preview: preview.slice(0, 160) }, instanceId ? { instance_id: instanceId } : {}, { instanceId: instanceId || NO_NUMBER })
 }
 
 export async function notifyInstanceConnected(userId: string, phoneNumber: string, instanceId?: string | null) {

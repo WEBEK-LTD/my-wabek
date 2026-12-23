@@ -1,6 +1,6 @@
 // Shared by the dashboard and public sequence APIs: save steps, stats, list rows.
 import type { StepInput } from './logic'
-import { check, peopleIds, type DB } from './server'
+import { check, type DB } from './server'
 
 /** Replace a sequence's steps (keeps ids of steps that are kept, so their stats stay). */
 export async function saveSteps(db: DB, ownerId: string, sequenceId: string, steps: StepInput[]): Promise<void> {
@@ -15,14 +15,6 @@ export async function saveSteps(db: DB, ownerId: string, sequenceId: string, ste
     if (s.id && known.has(s.id)) check(await db.from('crm_sequence_steps').update(row).eq('id', s.id).eq('user_id', ownerId))
     else check(await db.from('crm_sequence_steps').insert({ ...row, user_id: ownerId, sequence_id: sequenceId }))
   }
-}
-
-/** Task assignees in steps must be people of the account. */
-export async function stepRefsOk(db: DB, ownerId: string, steps: StepInput[]): Promise<boolean> {
-  const ids = steps.map(s => s.config.assignee).filter(v => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v)) as string[]
-  if (!ids.length) return true
-  const people = new Set(await peopleIds(db, ownerId))
-  return ids.every(id => people.has(id))
 }
 
 export async function enrollmentCounts(db: DB, ownerId: string): Promise<Map<string, Record<string, number>>> {
