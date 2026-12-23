@@ -72,6 +72,8 @@ export function useErrorText() {
     if (e.code === 'PLAN_LIMIT') return t('error_plan_limit')
     if (e.code === 'member_forbidden' || e.code === 'owner_only') return t('error_forbidden')
     if (e.code === 'invalid_phone') return t('err_invalid_phone')
+    if (e.code === 'invalid_email') return t('err_email')
+    if (e.code === 'contact_exists') return t('err_contact_exists')
     if (e.code === 'pairing_failed') return t('err_pairing')
     if (e.code === 'WA_WEB_NOT_CONFIGURED') return t('err_server_not_ready')
     if (e.code === 'wrong_password') return t('err_wrong_password')

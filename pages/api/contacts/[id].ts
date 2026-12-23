@@ -5,10 +5,11 @@ import { onSubscriptionChanged } from '@/lib/opt-out'
 import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 import { z } from 'zod'
 import { auditChange, governDelete } from '@/lib/governance/audit'
+import { cleanEmail, contactFieldError } from '@/lib/contact-input'
 
 const updateSchema = z.object({
   name: z.string().max(200).nullable().optional(),
-  email: z.string().email().max(254).nullable().optional().or(z.literal('')),
+  email: z.preprocess(v => (typeof v === 'string' ? cleanEmail(v) : v), z.string().email().max(254).nullable().optional().or(z.literal(''))),
   tags: z.array(z.string().max(100)).max(50).optional(),
   variables: z.record(z.string().max(1000)).optional(),
   is_blocked: z.boolean().optional(),
@@ -87,7 +88,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'PUT') {
     if (await readOnlyGuard(res, user.userId, 'contacts', id, { body: req.body, allowKeys: ['opted_out', 'is_blocked'] })) return // platform growth: over the Free limit after a trial
     const parsed = updateSchema.safeParse(req.body || {})
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid data', details: parsed.error.errors })
+    if (!parsed.success) return res.status(400).json(contactFieldError(parsed.error.errors))
     const { data, error } = await db.from('contacts').update({ ...parsed.data, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', user.userId).select().single()
     if (error) {
       console.error('[contacts] update error:', error.message)

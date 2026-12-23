@@ -210,6 +210,7 @@ const ar: { [K in keyof typeof en]: string } = {
   contact_name: 'الاسم',
   contact_phone: 'الرقم مع كود الدولة',
   contact_saved: 'تم حفظ جهة الاتصال',
+  err_contact_exists: 'هذا الرقم محفوظ بالفعل في جهات الاتصال.',
   quick_replies: 'الردود السريعة',
   no_quick_replies: 'لا توجد ردود سريعة. أنشئها من الموقع.',
   tap_to_copy: 'اضغط على الرد لنسخه',

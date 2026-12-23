@@ -121,5 +121,8 @@ export const RAMADAN_COUNTRIES = new Set([
   'SO', 'DJ', 'KM', 'MV', 'AL', 'XK', 'TD', 'BF', 'SL',
 ])
 
+/** Calling codes with their country, for pickers (Kazakhstan shares 7 with Russia). */
+export const CALLING_CODES = ROWS.filter(r => r[0] !== '76' && r[0] !== '77').map(([code, iso2]) => ({ code, iso2 }))
+
 /** ISO-2 codes we know, for pickers. */
 export const KNOWN_COUNTRIES: string[] = Array.from(new Set(ROWS.map(r => r[1]))).sort()

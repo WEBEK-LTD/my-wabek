@@ -11,11 +11,16 @@ import { VAR_PREFIX, unescapeFormula } from '@/lib/contacts-export'
 import { recordContactSource } from '@/lib/crm/source'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { cleanEmail, contactFieldError } from '@/lib/contact-input'
+import { normalizePhone, phoneProblem, plainPhone, storedForms } from '@/lib/integrations/util'
+
+// The import sends its file in parts; older clients send up to 5 MB at once.
+export const config = { api: { bodyParser: { sizeLimit: '6mb' } }, maxDuration: 26 }
 
 const createSchema = z.object({
   phone: z.string().min(5).max(64),
   name: z.string().max(200).optional(),
-  email: z.string().email().max(254).optional(),
+  email: z.preprocess(v => (typeof v === 'string' ? cleanEmail(v) || undefined : v), z.string().email().max(254).optional()),
   tags: z.array(z.string().max(100)).max(50).default([]),
   variables: z.record(z.string().max(1000)).default({}),
 })
@@ -52,16 +57,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'POST') {
     try {
       const body = createSchema.parse(req.body)
-      // Phones are stored as digits only (as the importer does), so "+966 50…"
-      // and "96650…" are the same contact.
-      body.phone = body.phone.replace(/\D/g, '')
-      if (body.phone.length < 5 || body.phone.length > 20) {
-        return res.status(400).json({ error: 'Invalid data', details: [{ path: ['phone'], message: 'Invalid phone number' }] })
-      }
+      // Phones are stored as digits only with the country code first, as
+      // WhatsApp sends them, so "+966 50…" and "0096650…" are the same contact.
+      // A number that starts with 0 has no country code and reaches nobody.
+      if (phoneProblem(body.phone)) return res.status(400).json(contactFieldError([{ path: ['phone'], message: 'Invalid phone number' }]))
+      body.phone = normalizePhone(body.phone)
 
       // Check duplicate
-      const { data: existing } = await db.from('contacts').select('id').eq('user_id', user.userId).eq('phone', body.phone).maybeSingle()
-      if (existing) return res.status(409).json({ error: 'Contact with this phone already exists' })
+      const taken = { error: 'Contact with this phone already exists', code: 'contact_exists', field: 'phone' }
+      const { data: existing } = await db.from('contacts').select('id').eq('user_id', user.userId).in('phone', storedForms(body.phone)).limit(1)
+      if (existing?.length) return res.status(409).json(taken)
 
       // Plan: max_contacts
       const lim = await checkPlanLimit(user.userId, 'contacts')
@@ -73,6 +78,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         ...body,
       }).select().single()
 
+      if (error?.code === '23505') return res.status(409).json(taken)
       if (error) {
         console.error('[contacts] create error:', error.message)
         return res.status(500).json({ error: 'Failed to create contact' })
@@ -84,14 +90,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await recordContactSource(db, user.userId, [data.id], 'manual')
       return res.status(201).json({ contact: data })
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ error: 'Invalid data', details: err.errors })
+      if (err instanceof z.ZodError) return res.status(400).json(contactFieldError(err.errors))
       return res.status(500).json({ error: 'Failed to create contact' })
     }
   }
 
-  // Bulk import via CSV
+  // Bulk import via CSV: { csv_data, up_to_limit? }. Over the plan's contact limit
+  // the import is refused, or with up_to_limit the first new contacts that fit are added.
   if (req.method === 'PUT') {
-    const { csv_data } = req.body || {}
+    const { csv_data, up_to_limit } = req.body || {}
     if (!csv_data || typeof csv_data !== 'string') return res.status(400).json({ error: 'csv_data required' })
     if (csv_data.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'CSV too large' })
 
@@ -114,10 +121,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // the upsert never touches the same (user_id, phone) twice.
     type Row = { phone: string; name: string; email: string; tags: string[]; vars: Record<string, string> }
     const byPhone = new Map<string, Row>()
+    let invalid = 0, repeated = 0
     for (const row of (parsed.data as Array<Record<string, string>>)) {
-      const phone = typeof row?.phone === 'string' ? row.phone.replace(/\D/g, '') : ''
-      if (!phone) continue
-      if (!byPhone.has(phone) && byPhone.size >= 20000) continue
+      if (phoneProblem(row?.phone)) { invalid++; continue }
+      const phone = normalizePhone(row.phone)
+      if (byPhone.has(phone)) repeated++
+      else if (byPhone.size >= 20000) continue
       const vars: Record<string, string> = {}
       for (const { column, key } of varColumns) {
         const v = clean(row[column], 1000)
@@ -127,7 +136,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       byPhone.set(phone, {
         phone,
         name: clean(row.name, 200),
-        email: clean(row.email, 254),
+        email: cleanEmail(clean(row.email, 254)),
         tags: typeof row.tags === 'string'
           ? clean(row.tags, 10000).split(';').map(t => t.trim().slice(0, 100)).filter(Boolean).slice(0, 50)
           : [],
@@ -140,31 +149,37 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Existing contacts for these phones: an empty CSV cell must not erase a
     // saved name/email, and imported tags are added to the saved ones.
     type Prev = { name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null }
-    const existing = new Map<string, Prev>()
-    for (let i = 0; i < phones.length; i += 500) {
+    type Saved = Prev & { phone: string }
+    const existing = new Map<string, Saved>()
+    for (let i = 0; i < phones.length; i += 125) {
       const { data: found, error: findErr } = await db.from('contacts')
         .select('phone, name, email, tags, variables')
-        .eq('user_id', user.userId).in('phone', phones.slice(i, i + 500))
+        .eq('user_id', user.userId).in('phone', phones.slice(i, i + 125).flatMap(storedForms))
       if (findErr) {
         console.error('[contacts] import lookup error:', findErr.message)
         return res.status(500).json({ error: 'Import failed' })
       }
-      for (const c of found || []) existing.set(c.phone, c as Prev)
+      for (const c of (found || []) as Saved[]) {
+        const phone = plainPhone(c.phone)
+        if (c.phone === phone || !existing.has(phone)) existing.set(phone, c)
+      }
     }
-    const newCount = phones.length - existing.size
+    const fresh = rows.filter(r => !existing.has(r.phone))
 
     // Plan: max_contacts — only rows that would be NEW count against it
     const lim = await checkPlanLimit(user.userId, 'contacts')
-    if (newCount > 0 && (!lim.allowed || (lim.limit > 0 && lim.current + newCount > lim.limit))) {
+    const room = !lim.allowed ? 0 : lim.limit > 0 ? Math.max(0, lim.limit - lim.current) : fresh.length
+    if (fresh.length > room && up_to_limit !== true) {
       return res.status(403).json({
         ...contactLimitError(lim.limit),
-        detail: `This import would add ${newCount} new contact(s); your plan allows ${lim.limit} and you have ${lim.current}.`,
+        detail: `This import would add ${fresh.length} new contact(s); your plan allows ${lim.limit} and you have ${lim.current}.`,
       })
     }
+    const leftOut = new Set(fresh.slice(room).map(r => r.phone))
 
     // Every row carries the same columns (no id: the DB default applies to new
     // rows and existing rows keep theirs), with the saved values filled in.
-    const payload = rows.map(r => {
+    const payload = rows.filter(r => !leftOut.has(r.phone)).map(r => {
       const prev = existing.get(r.phone)
       const prevTags = Array.isArray(prev?.tags) ? prev!.tags : []
       // Imported custom fields are merged into the saved ones (empty cells
@@ -176,7 +191,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       return {
         user_id: user.userId,
-        phone: r.phone,
+        phone: prev?.phone || r.phone,
         name: r.name || prev?.name || null,
         email: r.email || prev?.email || null,
         tags: Array.from(new Set([...prevTags, ...r.tags])).slice(0, 100),
@@ -195,13 +210,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       imported += data?.length || 0
       // Source of the NEW contacts only (existing ones keep theirs).
-      await recordContactSource(db, user.userId, (data || []).filter(r => !existing.has(r.phone)).map(r => r.id), 'import')
+      await recordContactSource(db, user.userId, (data || []).filter(r => !existing.has(plainPhone(r.phone))).map(r => r.id), 'import')
     }
     return res.status(200).json({
       imported,
       total: payload.length,
-      inserted: newCount,
+      inserted: fresh.length - leftOut.size,
       updated: existing.size,
+      invalid,
+      repeated,
+      limited: leftOut.size,
     })
   }
 

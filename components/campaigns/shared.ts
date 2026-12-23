@@ -103,7 +103,7 @@ export function translateServerMessage(msg: string): string {
   return msg
 }
 
-export interface ApiErrBody { error?: string; message?: string; detail?: string; code?: string; upgrade_required?: boolean; limit?: number }
+export interface ApiErrBody { error?: string; message?: string; detail?: string; code?: string; field?: string; upgrade_required?: boolean; limit?: number }
 
 export function errorBody(e: unknown): ApiErrBody | undefined {
   return (e as { response?: { data?: ApiErrBody } })?.response?.data

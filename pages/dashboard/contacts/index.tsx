@@ -24,6 +24,8 @@ import { errorBody, useTeamRole } from '@/components/campaigns/shared'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/contacts'
 import { contactLabel, phoneText } from '@/lib/channels/phone-display'
+import { cleanEmail, isEmail } from '@/lib/contact-input'
+import { phoneProblem } from '@/lib/integrations/util'
 import common from '@/locales/dashboard/common-a'
 
 interface Contact {
@@ -181,20 +183,21 @@ export default function ContactsPage() {
   const invalidate = () => { qc.invalidateQueries('contacts'); qc.invalidateQueries('contacts-tags'); qc.invalidateQueries('segments') }
 
   /* ── Single contact ─────────────────────────────── */
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ phone: string; name: string; email: string; tags: string }>()
+  const { register, handleSubmit, reset, setError, formState: { errors } } = useForm<{ phone: string; name: string; email: string; tags: string }>()
   const createMut = useMutation(
     (body: object) => axios.post('/api/contacts', body),
     {
       onSuccess: () => { invalidate(); reset(); setShowAdd(false); toast.success(t('added_toast')) },
       onError: (e: unknown) => {
-        const st = (e as { response?: { status?: number } })?.response?.status
-        toast.error(st === 409 ? t('exists') : apiError(e, t('add_failed')))
+        const d = errorBody(e)
+        if (d?.field === 'phone' || d?.field === 'email') setError(d.field, { type: d.code }, { shouldFocus: true })
+        else toast.error(apiError(e, t('add_failed')))
       },
     },
   )
   const onSubmit = (f: { phone: string; name: string; email: string; tags: string }) => {
     createMut.mutate({
-      phone: f.phone.trim(), name: f.name.trim() || undefined, email: f.email.trim() || undefined,
+      phone: f.phone.trim(), name: f.name.trim() || undefined, email: cleanEmail(f.email) || undefined,
       tags: f.tags ? f.tags.split(',').map(s => s.trim()).filter(Boolean) : [],
     })
   }
@@ -530,13 +533,16 @@ export default function ContactsPage() {
       {/* Add contact */}
       <Modal open={showAdd} onClose={() => setShowAdd(false)} icon={UserIcon} title={t('new_contact')}
         footer={<><Button variant="secondary" onClick={() => setShowAdd(false)}>{tc('cancel')}</Button><Button type="submit" form="add-contact" loading={createMut.isLoading}>{t('add')}</Button></>}>
-        <form id="add-contact" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-          <Field label={t('f_phone')} required hint={t('f_phone_hint')} error={errors.phone ? t('f_phone_error') : undefined}>
+        <form id="add-contact" noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
+          <Field label={t('f_phone')} required hint={t('f_phone_hint')} error={errors.phone ? t(errors.phone.type === 'contact_exists' ? 'exists' : 'f_phone_error') : undefined}>
             <Input dir="ltr" type="tel" icon={PhoneIcon} placeholder="+966501234567"
-              {...register('phone', { required: true, validate: v => v.replace(/\D/g, '').length >= 5 })} />
+              {...register('phone', { validate: v => !phoneProblem(v) })} />
           </Field>
-          <Field label={t('f_name')}><Input icon={UserIcon} placeholder={t('f_name_ph')} {...register('name')} /></Field>
-          <Field label={t('f_email')}><Input dir="ltr" type="email" icon={EnvelopeIcon} placeholder="ahmed@example.com" {...register('email')} /></Field>
+          <Field label={t('f_name')}><Input icon={UserIcon} placeholder={t('f_name_ph')} maxLength={200} {...register('name')} /></Field>
+          <Field label={t('f_email')} error={errors.email ? t('f_email_error') : undefined}>
+            <Input dir="ltr" type="email" icon={EnvelopeIcon} placeholder="ahmed@example.com"
+              {...register('email', { validate: v => !cleanEmail(v) || isEmail(cleanEmail(v)) })} />
+          </Field>
           <Field label={t('f_tags')} hint={t('f_tags_hint')}><Input icon={TagIcon} placeholder={t('f_tags_ph')} {...register('tags')} /></Field>
         </form>
       </Modal>
