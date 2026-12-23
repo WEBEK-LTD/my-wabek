@@ -57,10 +57,10 @@ curl -X POST https://waabek.com/api/v1/governance/consent \
 ```
 
 ```json
-{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10" }
+{ "id": "6f1c9a52-0d7e-4a7f-9c41-2b8f0e3d5a10", "opted_out": false }
 ```
 
-The entry is linked to the contact with that phone number when it exists. The log is append-only: to record a withdrawal, post a new entry with `"status": "withdrawn"`.
+The entry is linked to the contact with that phone number when it exists. For the purposes `marketing` and `all`, `withdrawn` also unsubscribes the contact (a new number is saved as an unsubscribed contact) and `granted` subscribes it again, unless the customer unsubscribed with STOP or the opt-out was set another way. `opted_out` is the state afterwards. The log is append-only: to record a withdrawal, post a new entry with `"status": "withdrawn"`.
 
 ## Read the consent log
 

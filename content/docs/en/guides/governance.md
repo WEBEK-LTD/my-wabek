@@ -41,18 +41,18 @@ Records who changed what and when — deals, customers, tasks, tickets, team per
 Every opt-in and opt-out is logged with its time, channel, source, purpose, the text the customer saw and the law that applies (Saudi PDPL, Turkish KVKK, Egypt PDPL, EU GDPR):
 
 - **STOP / START** replies on WhatsApp, the opt-out switch on a contact and the API's opt-out calls are recorded automatically.
-- **Record consent** adds consent captured elsewhere (a signed form, a phone call, a shop visit).
+- **Record consent** adds consent captured elsewhere (a signed form, a phone call, a shop visit). **Withdrawn** for marketing also unsubscribes the customer: campaigns, journeys and marketing emails stop. **Granted** subscribes them again if the withdrawal was recorded here or through the API; a customer who unsubscribed with STOP writes START.
 - Your website can record consent with [the Governance API](/docs/api/governance).
 
 The log is append-only: a withdrawal is a new entry, so the history stays complete.
 
 **Data requests** (Privacy & consent → Data requests): find the customer, then
 
-- **Export all data** — a `.zip` with the contact, messages, conversations, deals, tasks, notes, tickets, orders, appointments and consent records (access / portability request).
-- **Anonymise** — removes names, phone, email and message text everywhere; the records stay for your reports.
-- **Erase** — deletes the contact, conversations, messages, notes and tasks; deals, tickets and orders stay without personal data.
+- **Export all data** — a `.zip` with the contact and every record about them: messages, files list, calls, deals, quotes, tickets, orders, deliveries, appointments, forms, campaigns, consent and more (access / portability request).
+- **Anonymise** — removes the name, phone, email, message texts, files and notes everywhere; the records stay for your reports.
+- **Erase** — deletes the contact with their conversations, messages, files, notes and tasks; deals, tickets, orders, invoices and other business records stay without personal data.
 
-Erase and anonymise need the owner or a team admin and the last 4 digits of the phone number to confirm. They cannot be undone. Every request is logged.
+Erase and anonymise need the owner or a team admin and a confirmation: the last 4 digits of the phone number, or the name for a customer without one (Instagram, Messenger, Telegram, email). They cannot be undone. The result lists what was deleted and what was cleaned; if something could not be removed, press **Continue** to finish. Amounts, the dated consent log with a masked number, blocked numbers and the email unsubscribe list stay, as do backups made earlier and copies in connected services. Every request is logged.
 
 ## Login security
 

@@ -53,7 +53,8 @@ export function placeholderPhone(channel: ExtraChannel, accountRef: string, exte
   return `x-${PREFIX[channel]}-${body || 'z'}-${salt}`
 }
 
-export const isPlaceholderPhone = (phone: unknown): boolean => typeof phone === 'string' && /^x-[a-z]{2,3}-/.test(phone)
+/** Also true for `anon-…`, the phone of an anonymised contact (lib/governance/privacy-logic.ts). */
+export const isPlaceholderPhone = (phone: unknown): boolean => typeof phone === 'string' && /^(x-[a-z]{2,3}|anon)-/.test(phone)
 
 /** Phone to show in the UI ("+966…"), or null for a placeholder. */
 export function displayPhone(phone: unknown): string | null {
