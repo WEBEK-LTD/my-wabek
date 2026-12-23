@@ -157,6 +157,19 @@ export function phoneVariants(to: string): string[] {
   return Array.from(out)
 }
 
+/** The account's contact with this phone number, so that a message sent to it shows in its chat. Creates none. */
+export async function contactIdByPhone(userId: string, to: string): Promise<string | null> {
+  if (!userId || !to) return null
+  const { data, error } = await supabaseAdmin().from('contacts').select('id')
+    .eq('user_id', userId).in('phone', phoneVariants(to)).order('created_at', { ascending: true }).limit(1)
+  if (error) console.error('[smart-send] contact lookup failed:', error.message)
+  return data?.[0]?.id || null
+}
+
+/** Platform messages (codes, notices to the account's own people) belong to no chat. */
+const chatOf = async (userId: string, to: string, contactId: string | null | undefined, source: string) =>
+  contactId || (source === 'notification' ? null : await contactIdByPhone(userId, to))
+
 /**
  * Returns whether `userId` may send to `to` right now:
  *  - the account is not suspended or deleted (seen within a minute);
@@ -550,11 +563,12 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
 
     if (!existing) {
       const rowId = uuidv4()
+      const chat = templateKey === 'OTP' ? contactId || null : await chatOf(userId, to, contactId, source)
       const { error: insertErr } = await db.from('messages').insert({
         id: rowId,
         user_id: userId,
         instance_id: instanceId,
-        contact_id: contactId || null,
+        contact_id: chat,
         wa_message_id: messageId,
         direction: 'outbound',
         type: storedMessageType(messageType).type,
@@ -568,7 +582,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
       if (insertErr) {
         console.error(`[smart-send] DB insert error: ${insertErr.message}`)
       } else if (templateKey !== 'OTP') {
-        await emitMessageSent({ userId, instanceId, to: cleanPhone, messageId, rowId, contactId, type: messageType, content: text, source, method, campaignId, template: templateUsed })
+        await emitMessageSent({ userId, instanceId, to: cleanPhone, messageId, rowId, contactId: chat, type: messageType, content: text, source, method, campaignId, template: templateUsed })
       }
     } else {
       console.log(`[smart-send] skip duplicate wa_message_id=${messageId}`)
@@ -637,10 +651,11 @@ export async function smartSendWAWeb(params: {
     }
 
     if (shouldInsert) {
+      const chat = await chatOf(userId, to, contactId, source)
       const { error: insertErr } = await insertMessage({
         user_id: userId,
         instance_id: instanceId,
-        contact_id: contactId || null,
+        contact_id: chat,
         wa_message_id: messageId,
         direction: 'outbound',
         type: messageType,
@@ -654,7 +669,7 @@ export async function smartSendWAWeb(params: {
         console.error(`[smart-send] DB insert error:`, insertErr)
       } else {
         console.log(`[smart-send] ✅ message saved to DB wa_message_id=${messageId}`)
-        await emitMessageSent({ userId, instanceId, to: cleanPhone, messageId, contactId, type: messageType, content: text, source, method: 'text', campaignId })
+        await emitMessageSent({ userId, instanceId, to: cleanPhone, messageId, contactId: chat, type: messageType, content: text, source, method: 'text', campaignId })
       }
     }
 
@@ -746,8 +761,9 @@ export async function smartSendMedia(params: {
     return fail({ messageId: null, method: 'media', inWindow, error: e?.response?.data?.error?.message || 'Media send failed', errorCode: provider === 'wa_web' ? waWebErrorCode(e?.message) : (metaErrorCode(e) || undefined) })
   }
 
+  const chat = await chatOf(userId, to, contactId, source)
   const { error: insertErr } = await insertMessage({
-    user_id: userId, instance_id: instance.id, contact_id: contactId || null,
+    user_id: userId, instance_id: instance.id, contact_id: chat,
     wa_message_id: messageId, direction: 'outbound',
     type: mediaType, content: caption || '',
     media_url: mediaUrl, media_mime_type: params.mimeType || null, media_filename: params.filename || null,
@@ -756,7 +772,7 @@ export async function smartSendMedia(params: {
     status: 'sent', meta: { method: 'media', source, ...(extraMeta || {}), ...(sentBy ? { sent_by: sentBy } : {}), ...(params.apiKeyId ? { api_key_id: params.apiKeyId } : {}) },
   })
   if (insertErr) console.error('[smart-send] media DB insert error:', insertErr)
-  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId, type: mediaType, content: caption || '', source, method: 'media', campaignId })
+  else await emitMessageSent({ userId, instanceId: instance.id, to: cleanPhone, messageId, contactId: chat, type: mediaType, content: caption || '', source, method: 'media', campaignId })
 
   return { messageId, method: 'media', inWindow }
 }

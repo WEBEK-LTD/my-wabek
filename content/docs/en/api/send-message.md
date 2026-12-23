@@ -32,7 +32,7 @@ Requires a plan with API access (otherwise `403` `plan_no_api`) and, for keys wi
 | `message` | string | Yes | Message text. |
 | `instance_id` | string | No | ID of the sending number. If omitted, your **default** number is used when it is connected, otherwise your oldest connected number. |
 | `template` | string | No | Name of an approved template used if the recipient is outside the 24-hour window (Cloud API). |
-| `template_params` | object or array | No | Template body parameters, used with `template`: an object for named parameters (`{"customer_name": "Sara"}`) or an array for positional ones (`["Sara", "1042"]` → `{{1}}`, `{{2}}`). |
+| `template_params` | object or array | No | Template body parameters, used with `template`: an object for named parameters (`{"customer_name": "Sara"}`) or an array for positional ones (`["Sara", "1042"]` → `{{1}}`, `{{2}}`). Leave it out for a template without variables. |
 | `template_language` | string | No | The template's approved language code exactly as shown in WhatsApp Manager (for example `ar`, `en`, `en_US`). |
 | `customer_name` | string | No | Customer name for the default template outside the window. Defaults to `Customer`. |
 | `code` | string or number | No | A 4–8 digit verification code. When present, the message is sent through an Authentication template. |
@@ -53,7 +53,7 @@ Requires a plan with API access (otherwise `403` `plan_no_api`) and, for keys wi
 
 Templates are tried in `template_language` first (when given), then `ar`, `en` and `en_US`; a language in which the template does not exist (Meta error `132001`) is skipped. See [24-hour window and templates](/docs/getting-started/messaging-window).
 
-> **Warning:** Before every send, WABEK checks the monthly message limit and that the recipient is not blocked or opted out. If sending is not allowed, status `403` is returned and the message is not sent.
+> **Warning:** Before every send, WABEK checks the monthly message limit and that the recipient is not blocked or opted out. If sending is not allowed, status `403` is returned and the message is not sent. A template is also refused (`403` `budget_cap`) once your [monthly messaging budget](/docs/guides/number-health) is reached and set to stop template sends; verification codes are never held back.
 
 ## Response
 
@@ -72,7 +72,7 @@ Templates are tried in `template_language` first (when given), then `ar`, `en` a
 | `message_id` | string or null | WhatsApp's message ID (may be `null` for some WhatsApp Web messages) |
 | `idempotent_replay` | boolean | Only present (`true`) when this is the stored result of an earlier request with the same `Idempotency-Key` |
 
-The message is saved in the inbox as an outbound message.
+The message is saved as an outbound message and, when the number is one of your contacts, shows in that customer’s chat. A verification code is not stored: the message reads `[OTP]`.
 
 ## Errors
 
@@ -80,10 +80,10 @@ The message is saved in the inbox as an outbound message.
 |---|---|---|
 | `400` | `{"error": "to and message required"}` | Missing field |
 | `401` | `{"error": "Invalid API key"}` | Invalid key |
-| `403` | `{"error": "Recipient has opted out", "code": "opted_out"}` | Plan limit, opt-out or block; also `plan_no_api` / `permission_denied` |
+| `403` | `{"error": "Recipient has opted out", "code": "opted_out"}` | Plan limit, opt-out, block or budget (`budget_cap`); also `plan_no_api` / `permission_denied` |
 | `404` | `{"error": "No connected WhatsApp instance"}` | No number on the account |
 | `409` | `{"error": "A request with this Idempotency-Key is still in progress", "code": "idempotency_in_progress"}` | Another request with the same `Idempotency-Key` hasn't finished yet. Wait, then retry with the same key |
-| `422` | See below | Outside the window and every template attempt failed |
+| `422` | See below | Outside the window and every template attempt failed. With `code: "template_params"` the template needs values: `params_needed` says how many |
 | `429` | `{"error": "Too many requests", "code": "rate_limited", "retryAfter": 60}` + `Retry-After` header | Request limit exceeded |
 | `502` | `{"error": "Failed to send message", "detail": "..."}` | The WhatsApp provider rejected the message |
 
