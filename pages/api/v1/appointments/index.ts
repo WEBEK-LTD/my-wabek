@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { ALL_STATUSES } from '@/lib/appointments/core'
 import { v1Auth } from '@/lib/appointments/api-v1'
-import { appointmentOut, bookAppointment, check, cleanPhoneOrNull, ensureSettings, isUuid, sendError, str } from '@/lib/appointments/server'
+import { appointmentOut, bookAppointment, check, cleanPhoneOrNull, ensureSettings, isUuid, loadSettings, sendError, str } from '@/lib/appointments/server'
+import { storedForms } from '@/lib/integrations/util'
 import { apiRecordAccess, applyAccess, newContactFields } from '@/lib/governance/scope'
 
 /**
@@ -21,10 +22,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const statuses = String(req.query.status || '').split(',').filter(s => (ALL_STATUSES as readonly string[]).includes(s))
       if (statuses.length) q = q.in('status', statuses)
       const phone = cleanPhoneOrNull(req.query.phone)
-      if (phone) q = q.eq('customer_phone', phone)
+      if (phone) q = q.in('customer_phone', storedForms(phone))
       if (isUuid(req.query.staff_id)) q = q.eq('staff_id', req.query.staff_id)
-      const rows = (check(await q.order('starts_at').limit(500)) || []) as never[]
-      return res.status(200).json({ appointments: rows.map(appointmentOut) })
+      const [found, settings] = await Promise.all([q.order('starts_at').limit(500), loadSettings(db, userId)])
+      const rows = (check(found) || []) as never[]
+      return res.status(200).json({ appointments: rows.map(a => appointmentOut(a, settings)) })
     }
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
@@ -36,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         source: 'api', createdBy: seen.memberId, newContact: newContactFields(seen), notify: b.notify !== false,
       })
       if (!r.ok) return res.status(r.code === 'slot_taken' ? 409 : 400).json({ error: r.error, code: r.code })
-      return res.status(201).json({ appointment: appointmentOut(r.appointment) })
+      return res.status(201).json({ appointment: appointmentOut(r.appointment, settings) })
     }
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (e) {

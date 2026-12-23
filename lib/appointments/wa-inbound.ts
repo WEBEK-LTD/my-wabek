@@ -7,15 +7,16 @@
 //     menu: service → day → time → name. Cloud API inside the 24 h window gets
 //     interactive lists; WhatsApp Web gets numbered text menus.
 //   • replies to a confirmation / reminder: 1 / YES = confirm, 2 = reschedule,
-//     3 = cancel.
+//     3 = cancel (only what the settings still allow). One number with several
+//     appointments: 1 confirms all of them, 2 and 3 ask which one.
 //   • YES to a waitlist offer books the freed slot.
 import { supabaseAdmin } from '@/lib/supabase'
 import { WAITLIST_WORDS } from '@/locales/dashboard/appointments/whatsapp'
-import { cleanPhone, keywordOf, matchesKeyword, parseChoice, westernDigits } from './core'
-import { fmtDay, fmtTime, fmtMoney, messageLang, sendCustomerMenu, sendCustomerText, waText, type Instance, type Lang } from './messaging'
+import { cleanPhone, foldWord, keywordOf, matchesKeyword, parseChoice, westernDigits } from './core'
+import { fmtDay, fmtTime, fmtMoney, fmtWhen, messageLang, sendCustomerMenu, sendCustomerText, waText, type Instance, type Lang } from './messaging'
 import {
-  availableSlots, bookAppointment, cancelAppointment, check, clearWaSession, getAppointment, loadServices, loadSettings, loadStaff,
-  NotMigrated, planAccess, rescheduleAppointment, setWaSession, type DB, type Settings,
+  availableSlots, bookAppointment, bookUrl, cancelAppointment, check, clearWaSession, customerCanChange, getAppointment, isUuid, loadServices, loadSettings, loadStaff,
+  NotMigrated, notifyCustomer, planAccess, rescheduleAppointment, setWaSession, type AppointmentRow, type DB, type Settings,
 } from './server'
 import { acceptOffer, joinWaitlist, nextOpenDays } from './waitlist'
 
@@ -100,49 +101,76 @@ async function invalid(c: Ctx, kind: string, state: Record<string, any>): Promis
 
 // ── Booking menu ──────────────────────────────────────────────────────────────
 
-async function startBooking(c: Ctx) {
-  const services = (await loadServices(c.db, c.settings.user_id, { activeOnly: true, publicOnly: true }))
-  if (!services.length) return say(c, waText(c.lang, 'no_slots', { service: c.settings.business_name || '' }))
-  if (services.length === 1) return askDay(c, services[0].id)
-  await save(c, 'booking', { step: 'service', services: services.slice(0, MAX_OPTIONS).map(s => s.id) })
-  await menu(c, waText(c.lang, 'menu_services', { business: c.settings.business_name || '' }), services.map(s => ({
-    title: s.name,
-    description: `${s.duration_min} min${s.price > 0 ? ` · ${fmtMoney(s.price, c.settings.currency, c.lang)}` : ''}`,
-  })))
+/** One page of a longer list: with more than ten entries the last row opens the next page. */
+function pageOf<T>(list: T[], offset = 0): { shown: T[]; more: boolean } {
+  const rest = list.slice(offset)
+  return rest.length > MAX_OPTIONS ? { shown: rest.slice(0, MAX_OPTIONS - 1), more: true } : { shown: rest, more: false }
 }
 
-async function askDay(c: Ctx, serviceId: string, kind: 'booking' | 'reschedule' = 'booking', extra: Record<string, unknown> = {}) {
-  const services = await loadServices(c.db, c.settings.user_id, { activeOnly: true })
+async function startBooking(c: Ctx, offset = 0) {
+  const services = (await loadServices(c.db, c.settings.user_id, { activeOnly: true, publicOnly: true }))
+  if (!services.length) return say(c, waText(c.lang, 'no_services', { business: c.settings.business_name || '' }))
+  if (services.length === 1) return askDay(c, services[0].id)
+  const { shown, more } = pageOf(services, offset)
+  await save(c, 'booking', { step: 'service', services: shown.map(s => s.id), ...(more ? { next: offset + shown.length } : {}) })
+  await menu(c, waText(c.lang, 'menu_services', { business: c.settings.business_name || '' }), [
+    ...shown.map(s => ({
+      title: s.name,
+      description: `${waText(c.lang, 'minutes', { n: s.duration_min })}${s.price > 0 ? ` · ${fmtMoney(s.price, c.settings.currency, c.lang)}` : ''}`,
+    })),
+    ...(more ? [{ title: waText(c.lang, 'more_services') }] : []),
+  ])
+}
+
+/** Moving an appointment: which one, its staff member, and the other appointments the same question was about. */
+interface Move { appointment_id: string; staff_id: string | null; rest?: string[] }
+const moveOf = (st: Record<string, any>): Move => ({ appointment_id: st.appointment_id, staff_id: st.staff_id || null, rest: st.rest || [] })
+
+async function askDay(c: Ctx, serviceId: string, move?: Move, offset = 0): Promise<unknown> {
+  const kind = move ? 'reschedule' : 'booking'
+  const services = await loadServices(c.db, c.settings.user_id, { activeOnly: !move })
   const service = services.find(s => s.id === serviceId)
   if (!service) return clearWaSession(c.db, c.settings.user_id, c.phone)
-  const days = (await nextOpenDays(c.db, c.settings, serviceId, 21)).slice(0, MAX_OPTIONS)
-  if (!days.length) {
-    await save(c, 'booking', { step: 'no_slots', service_id: serviceId })
-    await say(c, waText(c.lang, 'no_slots', { service: service.name }))
-    return
+  let days = await nextOpenDays(c.db, c.settings, serviceId, 21, move && { staffId: move.staff_id, excludeAppointmentId: move.appointment_id })
+  if (!days.length && move?.staff_id) {
+    // Their staff member has no time (or left): offer the others.
+    move = { ...move, staff_id: null }
+    days = await nextOpenDays(c.db, c.settings, serviceId, 21, { excludeAppointmentId: move.appointment_id })
   }
-  await save(c, kind, { ...extra, step: 'day', service_id: serviceId, days: days.map(d => d.date) })
-  const header = kind === 'reschedule' ? waText(c.lang, 'menu_reschedule', { service: service.name }) : waText(c.lang, 'menu_days', { service: service.name })
-  await menu(c, header, days.map(d => ({ title: fmtDay(d.date, c.lang) })))
+  if (!days.length) {
+    const waitlist = !move && c.settings.waitlist_enabled
+    if (waitlist) await save(c, 'booking', { step: 'no_slots', service_id: serviceId })
+    else await clearWaSession(c.db, c.settings.user_id, c.phone)
+    return say(c, waText(c.lang, waitlist ? 'no_slots' : 'no_slots_plain', { service: service.name, business: c.settings.business_name || '' }))
+  }
+  const { shown, more } = pageOf(days, offset)
+  await save(c, kind, { ...move, step: 'day', service_id: serviceId, days: shown.map(d => d.date), ...(more ? { next: offset + shown.length } : {}) })
+  await menu(c, waText(c.lang, move ? 'menu_reschedule' : 'menu_days', { service: service.name }), [
+    ...shown.map(d => ({ title: fmtDay(d.date, c.lang) })), ...(more ? [{ title: waText(c.lang, 'list_more') }] : []),
+  ])
 }
 
-async function askSlot(c: Ctx, kind: 'booking' | 'reschedule', state: Record<string, any>, date: string) {
-  const services = await loadServices(c.db, c.settings.user_id, { activeOnly: true })
+async function askSlot(c: Ctx, state: Record<string, any>, date: string, move?: Move): Promise<unknown> {
+  const services = await loadServices(c.db, c.settings.user_id, { activeOnly: !move })
   const service = services.find(s => s.id === state.service_id)
   if (!service) return clearWaSession(c.db, c.settings.user_id, c.phone)
   const staff = await loadStaff(c.db, c.settings.user_id, { activeOnly: true })
   const [day] = await availableSlots(c.db, c.settings.user_id, c.settings, {
-    service, staff, fromDate: date, days: 1, excludeAppointmentId: state.appointment_id,
-    ...(kind === 'reschedule' && state.staff_id ? { staffId: state.staff_id } : {}),
+    service, staff, fromDate: date, days: 1, excludeAppointmentId: move?.appointment_id, ...(move?.staff_id ? { staffId: move.staff_id } : {}),
   })
   // Spread the choices over the day when there are more than fit in one menu.
   const all = day?.slots || []
   const step = Math.max(1, Math.ceil(all.length / MAX_OPTIONS))
   const slots = all.filter((_, i) => i % step === 0).slice(0, MAX_OPTIONS)
-  if (!slots.length) return askDay(c, service.id, kind, kind === 'reschedule' ? { appointment_id: state.appointment_id, staff_id: state.staff_id } : {})
-  await save(c, kind, { ...state, invalid: 0, step: 'slot', date, slots })
+  if (!slots.length) return askDay(c, service.id, move)
+  await save(c, move ? 'reschedule' : 'booking', { ...move, step: 'slot', service_id: service.id, date, slots })
   await menu(c, waText(c.lang, 'menu_slots', { day: fmtDay(date, c.lang) }), slots.map(s => ({ title: fmtTime(Date.parse(s.start), c.settings.timezone, c.lang) })))
 }
+
+/** The time went in the meantime; every other refusal is not about the time. */
+const TIME_CODES = ['slot_taken', 'outside_hours', 'too_soon', 'invalid_time']
+
+const sayFailed = (c: Ctx) => say(c, waText(c.lang, 'booking_failed', { book: bookUrl(c.settings), business: c.settings.business_name || '' }))
 
 async function book(c: Ctx, state: Record<string, any>, name: string | null) {
   const slot = state.slot as { start: string; staff_id: string }
@@ -151,10 +179,10 @@ async function book(c: Ctx, state: Record<string, any>, name: string | null) {
   const r = await bookAppointment(c.db, c.settings.user_id, c.settings, access, {
     serviceId: state.service_id, staffId: slot.staff_id, startsAt: slot.start, name, phone: c.phone, source: 'whatsapp', instance: c.instance,
   })
-  if (!r.ok) {
-    await say(c, waText(c.lang, 'slot_taken'))
-    return askDay(c, state.service_id)
-  }
+  if (r.ok) return
+  if (!TIME_CODES.includes(r.code)) { console.error('[appointments] WhatsApp booking refused:', r.code); return sayFailed(c) }
+  await say(c, waText(c.lang, 'slot_taken'))
+  return askDay(c, state.service_id)
 }
 
 async function contactName(c: Ctx): Promise<string | null> {
@@ -166,39 +194,95 @@ async function contactName(c: Ctx): Promise<string | null> {
   return c.contactName
 }
 
+// ── Answers to a confirmation or reminder ─────────────────────────────────────
+
+/** The appointments a question was about that can still be answered. */
+async function askedAbout(c: Ctx, ids: unknown[]): Promise<AppointmentRow[]> {
+  const list = Array.from(new Set(ids.filter(isUuid)))
+  if (!list.length) return []
+  const rows = check(await c.db.from('appointments').select('*').eq('user_id', c.settings.user_id).in('id', list).in('status', ['pending', 'confirmed'])
+    .gt('starts_at', new Date().toISOString()).order('starts_at')) as AppointmentRow[]
+  return rows || []
+}
+
+/** The question stays open for the appointments that are left. */
+async function keepAsking(c: Ctx, ids: string[]) {
+  const left = await askedAbout(c, ids)
+  if (!left.length) return clearWaSession(c.db, c.settings.user_id, c.phone)
+  return setWaSession(c.db, c.settings.user_id, c.phone, c.instance?.id || null, 'reminder', { ids: left.map(a => a.id) }, new Date(left[left.length - 1].starts_at))
+}
+
+/**
+ * A bare "1" or "ok" answers our question only while it is the last thing we
+ * wrote: after a later message (a person in the chat, a campaign, another
+ * question) it means that one.
+ */
+async function wroteSince(c: Ctx): Promise<boolean> {
+  if (!c.contactId) return false
+  const { data } = await c.db.from('messages').select('meta').eq('user_id', c.settings.user_id).eq('contact_id', c.contactId).eq('direction', 'outbound')
+    .order('created_at', { ascending: false }).limit(1)
+  const last = (data as { meta: { source?: string } | null }[] | null)?.[0]
+  return !!last && last.meta?.source !== 'appointments'
+}
+
+async function changeAppointment(c: Ctx, action: 'cancel' | 'move', a: AppointmentRow, rest: string[]): Promise<void> {
+  if (!customerCanChange(c.settings, a) || (action === 'move' && !a.service_id)) {
+    await keepAsking(c, [a.id, ...rest])
+    await say(c, waText(c.lang, 'cancel_too_late', { business: c.settings.business_name || '' }))
+    return
+  }
+  if (action === 'move') { await askDay(c, a.service_id as string, { appointment_id: a.id, staff_id: a.staff_id, rest }); return }
+  await keepAsking(c, rest)
+  await cancelAppointment(c.db, c.settings, a, { by: 'customer' })
+}
+
+async function answerReminder(c: Ctx, s: Session): Promise<boolean> {
+  const st = s.state || {}
+  const kw = keywordOf(c.text)
+  const list = await askedAbout(c, st.ids || [st.appointment_id])
+  if (!list.length) { await clearWaSession(c.db, c.settings.user_id, c.phone); return false }
+  const ids = list.map(a => a.id)
+
+  if (s.kind === 'which') {
+    const n = choice(c, (st.options || []).length)
+    if (!n) return invalid(c, 'which', st)
+    const a = list.find(x => x.id === st.options[n - 1])
+    if (!a) { await keepAsking(c, ids); return false }
+    await changeAppointment(c, st.action, a, ids.filter(id => id !== a.id))
+    return true
+  }
+
+  const n = s.kind === 'reminder' ? parseChoice(c.text, 3) : null
+  const action = n === 1 || kw === 'yes' || kw === 'confirm' ? 'confirm' : n === 2 || kw === 'reschedule' ? 'move' : n === 3 || kw === 'cancel' ? 'cancel' : null
+  if (!action || ((n || kw === 'yes') && await wroteSince(c))) return false
+  if (action === 'confirm') {
+    const at = new Date().toISOString()
+    const done = check(await c.db.from('appointments').update({ customer_confirmed_at: at, status: 'confirmed', updated_at: at }).in('id', ids).in('status', ['pending', 'confirmed']).select('*')) as AppointmentRow[]
+    await clearWaSession(c.db, c.settings.user_id, c.phone)
+    if (done.length === 1) await notifyCustomer(c.db, c.settings, done[0], 'confirmed_reply', { instance: c.instance })
+    else await say(c, waText(c.lang, 'confirmed_many', { name: list[0].customer_name || '', list: (await describe(c, list)).map(x => `• ${x.title} — ${x.description}`).join('\n') }))
+    return true
+  }
+  if (list.length === 1) { await changeAppointment(c, action, list[0], []); return true }
+  const options = list.slice(0, MAX_OPTIONS)
+  await save(c, 'which', { ids, action, options: options.map(a => a.id) })
+  await menu(c, waText(c.lang, action === 'cancel' ? 'which_cancel' : 'which_move'), await describe(c, options))
+  return true
+}
+
+/** "Tue 15 Dec, 10:30" + the service, for messages about several appointments. */
+async function describe(c: Ctx, list: AppointmentRow[]) {
+  const services = await loadServices(c.db, c.settings.user_id)
+  return list.map(a => ({ title: fmtWhen(a.starts_at, c.settings.timezone, c.lang), description: services.find(s => s.id === a.service_id)?.name || c.settings.business_name || '' }))
+}
+
 // ── Sessions ──────────────────────────────────────────────────────────────────
 
 async function continueSession(c: Ctx, s: Session): Promise<boolean> {
   const st = s.state || {}
   const kw = keywordOf(c.text)
 
-  if (s.kind === 'confirm' || s.kind === 'reminder') {
-    const a = await getAppointment(c.db, c.settings.user_id, String(st.appointment_id || ''))
-    if (!a || !['pending', 'confirmed'].includes(a.status)) { await clearWaSession(c.db, c.settings.user_id, c.phone); return false }
-    const n = s.kind === 'reminder' ? parseChoice(c.text, 3) : null
-    if (n === 1 || kw === 'yes' || kw === 'confirm') {
-      const r = await c.db.from('appointments').update({ customer_confirmed_at: new Date().toISOString(), status: 'confirmed', updated_at: new Date().toISOString() }).eq('id', a.id).select('*').single()
-      await clearWaSession(c.db, c.settings.user_id, c.phone)
-      const { notifyCustomer } = await import('./server')
-      await notifyCustomer(c.db, c.settings, check(r) as never, 'confirmed_reply', { instance: c.instance })
-      return true
-    }
-    if (n === 2 || kw === 'reschedule') {
-      if (!a.service_id) return false
-      await askDay(c, a.service_id, 'reschedule', { appointment_id: a.id, staff_id: a.staff_id })
-      return true
-    }
-    if (n === 3 || kw === 'cancel') {
-      await clearWaSession(c.db, c.settings.user_id, c.phone)
-      if (!c.settings.allow_customer_cancel || Date.parse(a.starts_at) - Date.now() < c.settings.cancel_notice_min * 60_000) {
-        await say(c, waText(c.lang, 'cancel_too_late', { business: c.settings.business_name || '' }))
-        return true
-      }
-      await cancelAppointment(c.db, c.settings, a, { by: 'customer' })
-      return true
-    }
-    return false
-  }
+  if (s.kind === 'confirm' || s.kind === 'reminder' || s.kind === 'which') return answerReminder(c, s)
 
   if (s.kind === 'waitlist_offer') {
     if (kw === 'yes' || kw === 'confirm' || parseChoice(c.text, 1) === 1) {
@@ -218,49 +302,53 @@ async function continueSession(c: Ctx, s: Session): Promise<boolean> {
 
   if (s.kind === 'booking' || s.kind === 'reschedule') {
     const kind = s.kind as 'booking' | 'reschedule'
+    const move = kind === 'reschedule' ? moveOf(st) : undefined
     if (westernDigits(c.text) === '0') {
-      if (kind === 'booking') await startBooking(c)
-      else await askDay(c, st.service_id, 'reschedule', { appointment_id: st.appointment_id, staff_id: st.staff_id })
+      if (move) await askDay(c, st.service_id, move)
+      else await startBooking(c)
       return true
     }
     if (st.step === 'service') {
-      const n = choice(c, (st.services || []).length)
+      const n = choice(c, (st.services || []).length + (st.next ? 1 : 0))
       if (!n) return invalid(c, kind, st)
-      await askDay(c, st.services[n - 1])
+      if (n > st.services.length) await startBooking(c, st.next)
+      else await askDay(c, st.services[n - 1])
       return true
     }
     if (st.step === 'no_slots') {
-      if (WAITLIST_WORDS.includes(c.text.toLowerCase())) {
-        await clearWaSession(c.db, c.settings.user_id, c.phone)
-        await joinWaitlist(c.db, c.settings.user_id, { serviceId: st.service_id, phone: c.phone, name: await contactName(c), contactId: c.contactId })
-        const services = await loadServices(c.db, c.settings.user_id)
-        await say(c, waText(c.lang, 'waitlist_joined', { service: services.find(x => x.id === st.service_id)?.name || '' }))
-        return true
-      }
       await clearWaSession(c.db, c.settings.user_id, c.phone)
-      return false
+      if (!WAITLIST_WORDS.includes(foldWord(c.text).replace(/[.!؟?،,]+$/, ''))) return false
+      await joinWaitlist(c.db, c.settings.user_id, { serviceId: st.service_id, phone: c.phone, name: await contactName(c), contactId: c.contactId })
+      const services = await loadServices(c.db, c.settings.user_id)
+      await say(c, waText(c.lang, 'waitlist_joined', { service: services.find(x => x.id === st.service_id)?.name || '' }))
+      return true
     }
     if (st.step === 'day') {
-      const n = choice(c, (st.days || []).length)
+      const n = choice(c, (st.days || []).length + (st.next ? 1 : 0))
       if (!n) return invalid(c, kind, st)
-      await askSlot(c, kind, st, st.days[n - 1])
+      if (n > st.days.length) await askDay(c, st.service_id, move, st.next)
+      else await askSlot(c, st, st.days[n - 1], move)
       return true
     }
     if (st.step === 'slot') {
       const n = choice(c, (st.slots || []).length)
       if (!n) return invalid(c, kind, st)
       const slot = st.slots[n - 1]
-      if (kind === 'reschedule') {
-        await clearWaSession(c.db, c.settings.user_id, c.phone)
-        const a = await getAppointment(c.db, c.settings.user_id, String(st.appointment_id || ''))
-        if (!a) return true
-        const r = await rescheduleAppointment(c.db, c.settings, a, { startsAt: slot.start, staffId: slot.staff_id })
-        if (!r.ok) await askDay(c, st.service_id, 'reschedule', { appointment_id: st.appointment_id, staff_id: st.staff_id })
+      if (move) {
+        await keepAsking(c, move.rest || [])
+        const a = await getAppointment(c.db, c.settings.user_id, String(move.appointment_id || ''))
+        // Minutes have passed since the menu: the same rule once more.
+        if (!a || !customerCanChange(c.settings, a)) { await say(c, waText(c.lang, 'cancel_too_late', { business: c.settings.business_name || '' })); return true }
+        const r = await rescheduleAppointment(c.db, c.settings, a, { startsAt: slot.start, staffId: slot.staff_id, byCustomer: true })
+        if (r.ok) return true
+        if (!TIME_CODES.includes(r.code)) { await sayFailed(c); return true }
+        await say(c, waText(c.lang, 'slot_taken'))
+        await askDay(c, st.service_id, move)
         return true
       }
       const name = await contactName(c)
       if (name) { await book(c, { ...st, slot }, name); return true }
-      await save(c, 'booking', { ...st, step: 'name', slot })
+      await save(c, 'booking', { ...st, invalid: 0, step: 'name', slot })
       await say(c, waText(c.lang, 'ask_name'))
       return true
     }

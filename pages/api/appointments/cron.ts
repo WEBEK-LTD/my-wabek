@@ -3,6 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireCron } from '@/lib/security'
 import { runSchedulingJobs } from '@/lib/appointments/cron'
 
+export const config = { maxDuration: 26 }
+
 // POST /api/appointments/cron — every minute from netlify/functions/appointments-runner.mts.
 // Auth: x-cron-secret header.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

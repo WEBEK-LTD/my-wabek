@@ -7,7 +7,7 @@ import { checkPlanLimit } from '@/lib/middleware'
 import { upsertContactFromCustomer } from '@/lib/integrations/server'
 import { normalizePhone, phoneProblem } from '@/lib/integrations/util'
 import { loadSettings } from '@/lib/crm-qw/server'
-import { countryOfPhone } from '@/lib/number-health/countries'
+import { accountCountryCode } from '@/lib/country-code'
 import { recordContactSource } from '@/lib/crm/source'
 import { createDeal } from '@/lib/crm/deals'
 import { journeyAccess, underLimit, type JourneyAccess } from './plan'
@@ -251,15 +251,9 @@ export function validateLead(fields: FormField[], values: Record<string, unknown
   return bad.length ? { ok: false, fields: bad } : { ok: true, values: out }
 }
 
-/** Country code for numbers typed without one: the form's own, the account's default for orders, the country of its WhatsApp number. */
-async function localCountryCode(db: DB, userId: string, block: Block): Promise<string> {
-  if (block.country_code) return String(block.country_code)
-  const cod = (await loadSettings(db, userId).catch(() => null))?.cod.default_country_code
-  if (cod) return cod
-  const { data } = await db.from('whatsapp_instances').select('phone_number, is_default, status').eq('user_id', userId).not('phone_number', 'is', null).order('created_at', { ascending: true }).limit(20)
-  const own = (data || []).find(i => i.is_default) || (data || []).find(i => i.status === 'connected') || (data || [])[0]
-  return countryOfPhone(own?.phone_number)?.code || ''
-}
+/** Country code for numbers typed without one: the form's own, else the account's. */
+const localCountryCode = async (db: DB, userId: string, block: Block): Promise<string> =>
+  (block.country_code ? String(block.country_code) : accountCountryCode(db, userId))
 
 /**
  * A lead from a form block: contact (created or updated, source "form" with the

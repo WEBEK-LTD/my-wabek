@@ -24,7 +24,8 @@ export const SCOPE_COLUMNS = {
   task: ['assignee_id', 'created_by'],
   ticket: ['assignee_id', 'created_by'],
   order: ['created_by'],
-  appointment: ['created_by'],
+  // Bookings from the public page or WhatsApp were made by nobody of the team: they belong to the person they are booked with.
+  appointment: ['created_by', 'staff_member_id'],
   // crm/gaps: inbox conversations (conversation_assignments) and quotes.
   conversation: ['assigned_to'],
   quote: ['created_by'],

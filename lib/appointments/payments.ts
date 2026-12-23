@@ -2,7 +2,8 @@
 //
 // Small adapter so the booking code does not depend on one payment system:
 //   createPaymentLink() → { url, externalId, expiresAt }
-//   checkPayment()      → 'paid' | 'pending' | 'expired'
+//   refreshPayment()    → 'paid' | 'pending' | 'expired'
+//   closePayment()      closes the payment page of a booking that is gone
 // The built-in provider is Stripe Checkout on the ACCOUNT'S OWN Stripe keys
 // (Settings → Appointments → Deposits; secrets encrypted with lib/secret-box
 // like reseller own-keys). When the account set Stripe up in Commerce only
@@ -16,6 +17,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
 import { decryptAccountSecrets } from '@/lib/commerce/payments'
+import { toStripeAmount } from '@/lib/stripe-amount'
 
 type DB = ReturnType<typeof supabaseAdmin>
 
@@ -49,32 +51,31 @@ export interface PaymentProvider {
   name: string
   create(req: PaymentRequest, paymentId: string): Promise<{ url: string; externalId: string; expiresAt: string }>
   check(externalId: string): Promise<'paid' | 'pending' | 'expired'>
+  /** Closes an open payment page. 'paid' = the customer was faster. */
+  expire(externalId: string): Promise<'paid' | 'pending' | 'expired'>
 }
 
 export function stripeClient(secretKey: string): Stripe {
   return new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 1, timeout: 20000 })
 }
 
-/** Zero-decimal currencies are sent in whole units (Stripe docs: "zero-decimal currencies"). */
-const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf'])
-export const toMinorUnits = (amount: number, currency: string) =>
-  ZERO_DECIMAL.has(currency.toLowerCase()) ? Math.round(amount) : Math.round(amount * 100)
+/** Minutes a payment link stays open: Checkout Sessions last between 30 minutes and 24 hours. */
+export const linkMinutes = (holdMinutes: number) => Math.min(24 * 60, Math.max(30, holdMinutes))
 
 function stripeProvider(secretKey: string): PaymentProvider {
   const stripe = stripeClient(secretKey)
   return {
     name: 'stripe',
     async create(req, paymentId) {
-      // Checkout Sessions expire between 30 minutes and 24 hours after creation.
-      const minutes = Math.min(24 * 60, Math.max(30, req.holdMinutes))
-      const expiresAt = Math.floor(Date.now() / 1000) + minutes * 60
+      // One minute more than Stripe's 30: the request itself takes a moment.
+      const expiresAt = Math.floor(Date.now() / 1000) + Math.max(31, linkMinutes(req.holdMinutes)) * 60
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         line_items: [{
           quantity: 1,
           price_data: {
             currency: req.currency.toLowerCase(),
-            unit_amount: toMinorUnits(req.amount, req.currency),
+            unit_amount: toStripeAmount(req.amount, req.currency),
             product_data: { name: req.description.slice(0, 250) },
           },
         }],
@@ -94,6 +95,15 @@ function stripeProvider(secretKey: string): PaymentProvider {
       if (s.payment_status === 'paid' || s.payment_status === 'no_payment_required') return 'paid'
       if (s.status === 'expired') return 'expired'
       return 'pending'
+    },
+    async expire(externalId) {
+      try {
+        await stripe.checkout.sessions.expire(externalId)
+        return 'expired'
+      } catch {
+        // Paid or expired in the meantime: Stripe says which.
+        return this.check(externalId)
+      }
     },
   }
 }
@@ -153,6 +163,29 @@ export async function refreshPayment(db: DB, settings: PaymentSettings | null, p
     console.error('[appointments] payment check failed:', [x?.type, x?.code, x?.statusCode].filter(Boolean).join(' '))
     return 'pending'
   }
+}
+
+/**
+ * The booking behind an open payment is over: its payment page is closed, so
+ * nobody pays for something that is gone. 'paid' = the customer already paid;
+ * the caller records it (markPaymentPaid).
+ */
+export async function closePayment(db: DB, settings: PaymentSettings | null, paymentId: string | null | undefined): Promise<'paid' | 'closed'> {
+  if (!paymentId) return 'closed'
+  const { data } = await db.from('appointment_payments').select('id, user_id, external_id, status').eq('id', paymentId).maybeSingle()
+  const p = data as { id: string; user_id: string; external_id: string | null; status: string } | null
+  if (!p || p.status !== 'pending') return p?.status === 'paid' ? 'paid' : 'closed'
+  const provider = p.external_id ? await providerFor(db, p.user_id, settings) : null
+  if (provider) {
+    try {
+      if ((await provider.expire(p.external_id as string)) === 'paid') return 'paid'
+    } catch (e) {
+      const x = e as { type?: string; code?: string; statusCode?: number }
+      console.error('[appointments] payment could not be closed:', [x?.type, x?.code, x?.statusCode].filter(Boolean).join(' '))
+    }
+  }
+  await db.from('appointment_payments').update({ status: 'expired' }).eq('id', p.id).eq('status', 'pending')
+  return 'closed'
 }
 
 /** Live test of a Stripe secret key (balance read). Never returns the key or Stripe's message. */

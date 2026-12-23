@@ -1,7 +1,7 @@
 // Warranties & maintenance — calendar-date logic (pure, browser-safe).
 // Dates are plain "YYYY-MM-DD" strings (Postgres `date`), never instants.
 
-import { failureReason, type FailureReason } from '../message-logs/reasons'
+import { isFinalFailure } from '../message-logs/reasons'
 
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/
 
@@ -95,11 +95,6 @@ export function reminderHours(tz?: string | null, now: Date = new Date()): boole
   return hour >= 9 && hour < 20
 }
 
-// Trying again cannot help (or could send it twice): the person has to act.
-const FINAL: FailureReason[] = [
-  'not_on_whatsapp', 'invalid_recipient', 'outside_window', 'marketing_opt_out', 'opted_out', 'blocked_contact', 'template_params', 'template_missing',
-  'template_paused', 'template_disabled', 'template_format', 'text_too_long', 'not_confirmed',
-]
 const RETRY_EVERY = 3600_000
 const RETRY_FOR = 3 * 86_400_000
 
@@ -111,7 +106,7 @@ export const NO_FAILURE: ReminderResult = { reminder_error: null, reminder_faile
 export function reminderFailed(error: string | null | undefined, failedAt: string | null | undefined, now: Date): ReminderResult {
   const reason = error || 'send_failed'
   const first = failedAt || now.toISOString()
-  const again = !FINAL.includes(failureReason(reason, reason)) && now.getTime() - Date.parse(first) < RETRY_FOR
+  const again = !isFinalFailure(reason) && now.getTime() - Date.parse(first) < RETRY_FOR
   return { reminder_error: reason.slice(0, 300), reminder_failed_at: first, reminder_retry_at: again ? new Date(now.getTime() + RETRY_EVERY).toISOString() : null }
 }
 

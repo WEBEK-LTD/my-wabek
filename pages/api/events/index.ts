@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { randomBytes } from 'crypto'
-import { ensureSettings, check, requireScheduling, sendError, underLimit } from '@/lib/appointments/server'
-import { eventPageUrl, type EventRow } from '@/lib/appointments/events'
+import { selectAll } from '@/lib/reports/server'
+import { ensureSettings, check, loadSettings, requireScheduling, sendError, underLimit } from '@/lib/appointments/server'
+import { attendance, eventPageUrl, registrationCounts, type EventRow } from '@/lib/appointments/events'
 import { eventSlugBase, parseEvent } from '@/lib/appointments/event-input'
 import { monthStartInTz } from '@/lib/tz-dates'
 
@@ -12,12 +13,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, userId, access } = ctx
   try {
     if (req.method === 'GET') {
-      const events = (check(await db.from('crm_events').select('*').eq('user_id', userId).order('starts_at', { ascending: false }).limit(200)) || []) as EventRow[]
-      const ids = events.map(e => e.id)
-      const { data: regs } = ids.length ? await db.from('event_registrations').select('event_id, status').in('event_id', ids) : { data: [] }
-      const count = (id: string, st: string[]) => (regs || []).filter((r: { event_id: string; status: string }) => r.event_id === id && st.includes(r.status)).length
+      const events = await selectAll<EventRow>(db.from('crm_events').select('*').eq('user_id', userId).order('starts_at', { ascending: false }).order('id'))
+      const [counts, settings] = await Promise.all([registrationCounts(db, events.map(e => e.id)), loadSettings(db, userId)])
+      const of = (id: string) => { const a = attendance(counts.get(id) || {}); return { registered: a.registered, checked_in: a.checked_in, pending: a.pending_payment } }
       return res.status(200).json({
-        events: events.map(e => ({ ...e, price: Number(e.price) || 0, url: eventPageUrl(e.slug), registered: count(e.id, ['registered', 'checked_in']), checked_in: count(e.id, ['checked_in']), pending: count(e.id, ['pending_payment']) })),
+        events: events.map(e => ({ ...e, price: Number(e.price) || 0, url: eventPageUrl(e.slug), ...of(e.id) })),
+        timezone: settings.timezone,
         limit: access.maxEventsMonth,
       })
     }

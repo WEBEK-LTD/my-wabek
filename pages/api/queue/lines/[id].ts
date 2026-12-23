@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { ensureSettings, check, isUuid, requireScheduling, sendError, str } from '@/lib/appointments/server'
 import { callNext, lineSummary, lineUrl, setTicketStatus, takeTicket, todaysTickets, ticketUrl, type LineRow, type TicketRow } from '@/lib/appointments/queue'
 import { ticketLabel } from '@/lib/appointments/core'
+import { typedPhone } from '@/lib/country-code'
 
 const STATUSES: TicketRow['status'][] = ['waiting', 'called', 'done', 'skipped', 'cancelled']
 const intIn = (v: unknown, min: number, max: number) => { const n = parseInt(String(v ?? ''), 10); return Number.isInteger(n) && n >= min && n <= max ? n : null }
@@ -51,10 +52,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(200).json({ ...(await view(line)), called: called ? { ...called, label: ticketLabel(line.prefix, called.number) } : null })
       }
       if (b.action === 'add') {
-        const phone = str(b.phone, 30)
-        if (phone && phone.replace(/[^0-9]/g, '').length < 7) return res.status(400).json({ error: 'Invalid phone', code: 'invalid_fields', fields: ['phone'] })
-        await takeTicket(db, line, { name: str(b.name, 120) || null, phone: phone || null })
-        return res.status(200).json(await view(line))
+        const raw = str(b.phone, 30)
+        const phone = raw ? await typedPhone(db, userId, raw) : null
+        if (raw && !phone) return res.status(400).json({ error: 'Invalid phone', code: 'invalid_fields', fields: ['phone'] })
+        const t = await takeTicket(db, line, { name: str(b.name, 120) || null, phone })
+        return res.status(200).json({ ...(await view(line)), added: { label: ticketLabel(line.prefix, t.number), existing: !!t.existing, sent: phone ? !!t.message_sent_at : null } })
       }
       if (b.action === 'ticket') {
         if (!isUuid(b.ticket_id) || !STATUSES.includes(b.status as TicketRow['status'])) return res.status(400).json({ error: 'Invalid ticket', code: 'invalid_fields' })

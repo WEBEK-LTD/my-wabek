@@ -1,5 +1,5 @@
 // Request-body validation for the scheduling dashboard APIs (server-side).
-import { HEX_COLOR_RE, sanitizeWorkingHours } from './core'
+import { HEX_COLOR_RE, hoursProblems, sanitizeWorkingHours } from './core'
 import { str } from './server'
 
 type Body = Record<string, unknown>
@@ -45,7 +45,7 @@ export function parseStaff(b: Body, create: boolean): Parsed<Record<string, unkn
   if ('phone' in b) { const p = str(b.phone, 30).replace(/[^0-9+]/g, ''); v.phone = p || null }
   if ('color' in b) { if (HEX_COLOR_RE.test(String(b.color))) v.color = b.color; else bad.push('color') }
   if ('is_active' in b) v.is_active = b.is_active === true
-  if ('working_hours' in b) v.working_hours = sanitizeWorkingHours(b.working_hours)
+  if ('working_hours' in b) { if (hoursProblems(b.working_hours).length) bad.push('working_hours'); else v.working_hours = sanitizeWorkingHours(b.working_hours) }
   if ('sort_order' in b) { const n = intIn(b.sort_order, 0, 10000); if (n !== null) v.sort_order = n }
   if ('member_user_id' in b) v.member_user_id = typeof b.member_user_id === 'string' && b.member_user_id ? b.member_user_id : null
   return bad.length ? { ok: false, fields: bad } : { ok: true, value: v }

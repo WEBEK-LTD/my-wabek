@@ -7,6 +7,7 @@ import {
   loadOwnStripeRow, ownKeysCustomer, ownStripeState, parseOwnKeysSubscriptionId, resellerOwnStripe, stripeErrorSummary,
 } from './reseller-stripe'
 import { reverseResellerEarning } from './reseller-reversal'
+import { fromStripeAmount, toStripeAmount } from './stripe-amount'
 
 type DB = ReturnType<typeof supabaseAdmin>
 export type BillingCycle = 'monthly' | 'yearly'
@@ -38,20 +39,9 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 
 // ── Money ─────────────────────────────────────────────────────────────────────
 
-/** Currencies Stripe charges in whole units (no cents): amount 100 = 100, not 1.00. */
-const ZERO_DECIMAL_CURRENCIES = new Set([
-  'bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf',
-])
-
-/** Decimal amount → Stripe's smallest currency unit (zero-decimal safe). */
-export function toMinorUnits(amount: number, currency: string): number {
-  return ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toLowerCase()) ? Math.round(amount) : Math.round(amount * 100)
-}
-
-/** Stripe's smallest currency unit → decimal amount (zero-decimal safe). */
-export function fromMinorUnits(minor: number, currency: string): number {
-  return ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toLowerCase()) ? minor : round2(minor / 100)
-}
+/** Decimal amount ↔ Stripe's smallest currency unit (lib/stripe-amount.ts). */
+export const toMinorUnits = toStripeAmount
+export const fromMinorUnits = (minor: number, currency: string): number => round2(fromStripeAmount(minor, currency))
 
 /**
  * Reseller plans are priced in USD only: reseller earnings are computed

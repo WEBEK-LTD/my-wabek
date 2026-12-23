@@ -27,7 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!e) return res.status(404).json({ error: 'Not found' })
     const { data: pay } = reg.status === 'pending_payment' && reg.payment_id ? await db.from('appointment_payments').select('url, status').eq('id', reg.payment_id).maybeSingle() : { data: null }
     return res.status(200).json({
-      ticket: { code: reg.ticket_code, name: reg.name, status: reg.status, checked_in_at: reg.checked_in_at },
+      ticket: { code: reg.ticket_code, name: reg.name, status: reg.status, checked_in_at: reg.checked_in_at, sent: !!reg.ticket_sent_at },
       pay_url: (pay as { url?: string; status?: string } | null)?.status === 'pending' ? (pay as { url?: string }).url : null,
       event: { title: e.title, venue: e.venue, starts_at: e.starts_at, ends_at: e.ends_at, cover_url: e.cover_url, slug: e.slug },
       business: { name: settings.business_name || '', logo_url: settings.logo_url, brand_color: settings.brand_color, timezone: settings.timezone },

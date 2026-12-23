@@ -5,10 +5,13 @@
 // to /e/t/<code>) → staff scan it at the door (/dashboard/events/<id>/check-in)
 // → attendance report.
 import { randomCode } from '@/lib/security'
-import { cleanPhone } from './core'
-import { fmtWhen, messageLang, pickInstance, publicUrl, sendCustomerImage, sendCustomerText, waText } from './messaging'
-import { createPaymentLink, paymentsConfigured } from './payments'
-import { check, findOrCreateContact, planAccess, type DB, type Settings } from './server'
+import { hitRateLimit } from '@/lib/middleware'
+import { typedPhone } from '@/lib/country-code'
+import { storedForms } from '@/lib/integrations/util'
+import { fmtMoney, fmtWhen, messageLang, pickInstance, publicUrl, sendCustomerImage, sendCustomerText, waText, type SendResult } from './messaging'
+import { amountText, tellBusiness } from './notices'
+import { closePayment, createPaymentLink, linkMinutes, paymentsConfigured } from './payments'
+import { check, findOrCreateContact, markPaymentPaid, planAccess, tellOrphanPayment, tellPaymentDown, type DB, type Settings } from './server'
 
 export interface EventRow {
   id: string; user_id: string; slug: string; title: string; description: string | null; venue: string | null
@@ -19,6 +22,7 @@ export interface RegistrationRow {
   id: string; user_id: string; event_id: string; contact_id: string | null; name: string; phone: string; email: string | null
   ticket_code: string; status: 'pending_payment' | 'registered' | 'checked_in' | 'cancelled'; payment_id: string | null
   hold_expires_at: string | null; checked_in_at: string | null; checked_in_by: string | null; ticket_sent_at: string | null; created_at: string
+  cancel_reason?: string | null
 }
 
 export const ticketPageUrl = (code: string) => publicUrl(`/e/t/${code}`)
@@ -40,22 +44,63 @@ export async function seatsTaken(db: DB, eventId: string): Promise<number> {
 }
 
 export type RegisterResult =
-  | { ok: true; registration: RegistrationRow; payUrl?: string }
+  /** `already`: the number was registered before; its ticket or payment link went out again on WhatsApp. */
+  | { ok: true; registration: RegistrationRow; payUrl?: string; already?: boolean; notified?: SendResult }
   | { ok: false; code: 'closed' | 'full' | 'invalid_phone' | 'payment_failed' | 'payments_unavailable'; error: string }
 
-export async function registerForEvent(db: DB, settings: Settings, ev: EventRow, p: { name: string; phone: string; email?: string | null; notify?: boolean; skipPayment?: boolean }): Promise<RegisterResult> {
-  const phone = cleanPhone(p.phone)
-  if (phone.length < 7 || phone.length > 15) return { ok: false, code: 'invalid_phone', error: 'A valid WhatsApp number is required' }
-  if (!ev.registration_open || Date.parse(ev.ends_at || ev.starts_at) < Date.now()) return { ok: false, code: 'closed', error: 'Registration is closed' }
+/** How often a number gets its ticket again from the public page (anybody can type any number there). */
+const RESEND_PER_HOUR = 2
 
-  // Already registered with this number → the same ticket (sent again).
-  const { data: existing } = await db.from('event_registrations').select('*').eq('event_id', ev.id).eq('phone', phone).neq('status', 'cancelled').limit(1)
-  if (existing?.length) {
-    const r = existing[0] as RegistrationRow
-    if (r.status !== 'pending_payment' && p.notify !== false) await sendTicket(db, settings, ev, r)
-    return { ok: true, registration: r }
+const activeByPhone = async (db: DB, eventId: string, phone: string): Promise<RegistrationRow | null> => {
+  const rows = check(await db.from('event_registrations').select('*').eq('event_id', eventId).in('phone', storedForms(phone)).neq('status', 'cancelled').limit(1)) as RegistrationRow[]
+  return rows?.[0] || null
+}
+
+const paymentUrl = async (db: DB, reg: RegistrationRow): Promise<string | null> => {
+  if (reg.status !== 'pending_payment' || !reg.payment_id) return null
+  const { data } = await db.from('appointment_payments').select('url, status').eq('id', reg.payment_id).maybeSingle()
+  const p = data as { url: string | null; status: string } | null
+  return p?.status === 'pending' ? p.url : null
+}
+
+async function sendPaymentLink(db: DB, settings: Settings, ev: EventRow, reg: RegistrationRow, url: string): Promise<SendResult> {
+  const lang = await messageLang(db, ev.user_id, settings.message_language)
+  return sendCustomerText({
+    db, userId: ev.user_id, instance: await pickInstance(db, ev.user_id, settings.instance_id), phone: reg.phone, contactId: reg.contact_id,
+    text: waText(lang, 'event_pending', { event: ev.title, minutes: linkMinutes(settings.hold_minutes), pay: url }),
+    messageKind: { kind: 'events_payment', params: [reg.name || '-', ev.title, fmtMoney(Number(ev.price) || 0, ev.currency, lang), url] },
+  })
+}
+
+/** Sends the ticket again, or the payment link of a ticket that is not paid yet. */
+export async function resend(db: DB, settings: Settings, ev: EventRow, reg: RegistrationRow): Promise<SendResult> {
+  if (reg.status !== 'pending_payment') return sendTicket(db, settings, ev, reg)
+  const url = await paymentUrl(db, reg)
+  return url ? sendPaymentLink(db, settings, ev, reg, url) : { ok: false, error: 'no_payment_link' }
+}
+
+export async function registerForEvent(db: DB, settings: Settings, ev: EventRow, p: {
+  name: string; phone: string; email?: string | null; notify?: boolean
+  /** Added in the dashboard: also after registration closed. */
+  staff?: boolean
+  /** Staff: a free ticket. Somebody who has not paid yet gets their ticket and the open payment ends. */
+  skipPayment?: boolean
+  /** Staff: also when the event is full. */
+  overCapacity?: boolean
+}): Promise<RegisterResult> {
+  const phone = await typedPhone(db, ev.user_id, p.phone)
+  if (!phone) return { ok: false, code: 'invalid_phone', error: 'A valid WhatsApp number with the country code is required' }
+  if (!p.staff && (!ev.registration_open || Date.parse(ev.ends_at || ev.starts_at) < Date.now())) return { ok: false, code: 'closed', error: 'Registration is closed' }
+
+  const again = async (r: RegistrationRow): Promise<RegisterResult> => {
+    if (p.staff && p.skipPayment && r.status === 'pending_payment') return freeTicket(db, settings, ev, r, p.notify !== false)
+    const may = p.notify !== false && (p.staff || await hitRateLimit(`event-resend:${ev.id}:${phone}`, RESEND_PER_HOUR, 3600))
+    return { ok: true, registration: r, already: true, notified: may ? await resend(db, settings, ev, r) : undefined, payUrl: (p.staff && await paymentUrl(db, r)) || undefined }
   }
-  if (ev.capacity && (await seatsTaken(db, ev.id)) >= ev.capacity) return { ok: false, code: 'full', error: 'This event is full' }
+  const existing = await activeByPhone(db, ev.id, phone)
+  if (existing) return again(existing)
+  const full: RegisterResult = { ok: false, code: 'full', error: 'This event is full' }
+  if (ev.capacity && !p.overCapacity && (await seatsTaken(db, ev.id)) >= ev.capacity) return full
 
   const paid = Number(ev.price) > 0 && !p.skipPayment
   if (paid) {
@@ -65,13 +110,23 @@ export async function registerForEvent(db: DB, settings: Settings, ev: EventRow,
   const contactId = await findOrCreateContact(db, ev.user_id, phone, p.name, p.email || null)
   let reg: RegistrationRow | null = null
   for (let i = 0; i < 3 && !reg; i++) {
-    const r = await db.from('event_registrations').insert({
-      user_id: ev.user_id, event_id: ev.id, contact_id: contactId, name: p.name.slice(0, 120), phone, email: p.email || null,
-      ticket_code: randomCode(12), status: paid ? 'pending_payment' : 'registered',
-      hold_expires_at: paid ? new Date(Date.now() + settings.hold_minutes * 60_000).toISOString() : null,
-    }).select('*').single()
-    if (!r.error) reg = r.data as RegistrationRow
-    else if ((r.error as { code?: string }).code !== '23505') check(r as { data: unknown; error: unknown })
+    // Counted and added in one step, so two people cannot get the last place.
+    const r = await db.rpc('event_register', {
+      p_event: ev.id, p_over: p.overCapacity === true,
+      p_row: {
+        contact_id: contactId, name: p.name.slice(0, 120), phone, email: p.email || null, ticket_code: randomCode(12),
+        status: paid ? 'pending_payment' : 'registered',
+        hold_expires_at: paid ? new Date(Date.now() + linkMinutes(settings.hold_minutes) * 60_000).toISOString() : null,
+      },
+    })
+    if (!r.error) {
+      reg = ((r.data || []) as RegistrationRow[])[0] || null
+      if (!reg) return full
+    } else if ((r.error as { code?: string }).code !== '23505') check(r as { data: unknown; error: unknown })
+    else {
+      const twin = await activeByPhone(db, ev.id, phone) // the same form sent twice
+      if (twin) return again(twin)
+    }
   }
   if (!reg) throw new Error('registration failed')
 
@@ -82,40 +137,129 @@ export async function registerForEvent(db: DB, settings: Settings, ev: EventRow,
         description: ev.title, customerEmail: p.email || null,
         successUrl: `${ticketPageUrl(reg.ticket_code)}?paid=1`, cancelUrl: eventPageUrl(ev.slug), holdMinutes: settings.hold_minutes,
       })
-      await db.from('event_registrations').update({ payment_id: link.paymentId, hold_expires_at: link.expiresAt }).eq('id', reg.id)
-      if (p.notify !== false) {
-        const lang = await messageLang(db, ev.user_id, settings.message_language)
-        await sendCustomerText({ db, userId: ev.user_id, instance: await pickInstance(db, ev.user_id, settings.instance_id), phone, contactId, text: waText(lang, 'event_pending', { event: ev.title, minutes: settings.hold_minutes, pay: link.url }) })
-      }
-      return { ok: true, registration: { ...reg, payment_id: link.paymentId }, payUrl: link.url }
+      check(await db.from('event_registrations').update({ payment_id: link.paymentId, hold_expires_at: link.expiresAt }).eq('id', reg.id).select('id'))
+      reg = { ...reg, payment_id: link.paymentId, hold_expires_at: link.expiresAt }
+      const notified = p.notify !== false ? await sendPaymentLink(db, settings, ev, reg, link.url) : undefined
+      return { ok: true, registration: reg, payUrl: link.url, notified }
     } catch (e) {
       console.error('[events] payment link failed:', (e as Error)?.message)
       await db.from('event_registrations').delete().eq('id', reg.id)
+      if (!p.staff) await tellPaymentDown(db, ev.user_id)
       return { ok: false, code: 'payment_failed', error: 'The payment link could not be created' }
     }
   }
-  if (p.notify !== false) await sendTicket(db, settings, ev, reg)
-  return { ok: true, registration: reg }
+  return { ok: true, registration: reg, notified: p.notify !== false ? await sendTicket(db, settings, ev, reg) : undefined }
+}
+
+const byId = async (db: DB, id: string) => check(await db.from('event_registrations').select('*').eq('id', id).maybeSingle()) as RegistrationRow | null
+
+/** A complimentary ticket for somebody who has not paid yet. */
+async function freeTicket(db: DB, settings: Settings, ev: EventRow, r: RegistrationRow, notify: boolean): Promise<RegisterResult> {
+  if ((await closePayment(db, settings, r.payment_id)) === 'paid') {
+    await markPaymentPaid(db, r.payment_id as string) // they were faster: the ticket went out with the payment
+    return { ok: true, registration: (await byId(db, r.id)) || r, already: true, notified: { ok: true } }
+  }
+  const upd = check(await db.from('event_registrations').update({ status: 'registered', hold_expires_at: null }).eq('id', r.id).eq('status', 'pending_payment').select('*').maybeSingle()) as RegistrationRow | null
+  if (!upd) return { ok: true, registration: (await byId(db, r.id)) || r, already: true }
+  return { ok: true, registration: upd, notified: notify ? await sendTicket(db, settings, ev, upd) : undefined }
 }
 
 /** QR image + caption on WhatsApp (falls back to the text with the ticket link). */
-export async function sendTicket(db: DB, settings: Settings, ev: EventRow, reg: RegistrationRow): Promise<boolean> {
+export async function sendTicket(db: DB, settings: Settings, ev: EventRow, reg: RegistrationRow): Promise<SendResult> {
   const lang = await messageLang(db, ev.user_id, settings.message_language)
-  const caption = waText(lang, 'event_ticket', {
-    event: ev.title, when: fmtWhen(ev.starts_at, settings.timezone, lang), venue: ev.venue || settings.address || '', link: ticketPageUrl(reg.ticket_code),
+  const when = fmtWhen(ev.starts_at, settings.timezone, lang)
+  const link = ticketPageUrl(reg.ticket_code)
+  const caption = waText(lang, 'event_ticket', { event: ev.title, when, venue: ev.venue || settings.address || '', link })
+  const r = await sendCustomerImage({
+    db, userId: ev.user_id, instance: await pickInstance(db, ev.user_id, settings.instance_id), phone: reg.phone, imageUrl: ticketQrUrl(reg.ticket_code), caption, contactId: reg.contact_id,
+    messageKind: { kind: 'events_ticket', params: [reg.name || '-', ev.title, when, link] },
   })
-  const r = await sendCustomerImage({ db, userId: ev.user_id, instance: await pickInstance(db, ev.user_id, settings.instance_id), phone: reg.phone, imageUrl: ticketQrUrl(reg.ticket_code), caption, contactId: reg.contact_id })
   if (r.ok) await db.from('event_registrations').update({ ticket_sent_at: new Date().toISOString() }).eq('id', reg.id)
-  return r.ok
+  return r
 }
 
-export async function onTicketPaid(db: DB, settings: Settings, registrationId: string): Promise<void> {
-  const { data } = await db.from('event_registrations').select('*').eq('id', registrationId).maybeSingle()
-  const reg = data as RegistrationRow | null
-  if (!reg || reg.status === 'registered' || reg.status === 'checked_in') return
-  const upd = await db.from('event_registrations').update({ status: 'registered', hold_expires_at: null }).eq('id', reg.id).select('*').single()
-  const { data: ev } = await db.from('crm_events').select('*').eq('id', reg.event_id).maybeSingle()
-  if (upd.data && ev) await sendTicket(db, settings, ev as EventRow, upd.data as RegistrationRow)
+/**
+ * Cancels a registration once and closes its payment page. `unpaid` = released
+ * because nobody paid in time: when the customer paid at the last moment the
+ * ticket stands.
+ */
+export async function cancelRegistration(db: DB, settings: Settings, r: RegistrationRow, by: 'staff' | 'unpaid'): Promise<RegistrationRow> {
+  let paidNow = false
+  if (r.status === 'pending_payment' && (await closePayment(db, settings, r.payment_id)) === 'paid') {
+    await markPaymentPaid(db, r.payment_id as string, { quiet: by === 'staff' })
+    if (by === 'unpaid') return (await byId(db, r.id)) || r
+    paidNow = true
+  }
+  let q = db.from('event_registrations').update({ status: 'cancelled', hold_expires_at: null, cancel_reason: by }).eq('id', r.id)
+  q = by === 'unpaid' ? q.eq('status', 'pending_payment') : q.neq('status', 'cancelled')
+  const done = check(await q.select('*').maybeSingle()) as RegistrationRow | null
+  if (done && paidNow) {
+    // Cancelled while they were paying: nobody has heard about this money yet.
+    const { data: p } = await db.from('appointment_payments').select('amount, currency').eq('id', r.payment_id as string).maybeSingle()
+    const { data: ev } = await db.from('crm_events').select('id, user_id, title').eq('id', r.event_id).maybeSingle()
+    if (p && ev) await tellTicketRefund(db, ev as EventRow, done, p as { amount: number; currency: string })
+  }
+  return done || (await byId(db, r.id)) || r
+}
+
+const tellTicketRefund = (db: DB, ev: Pick<EventRow, 'id' | 'user_id' | 'title'>, reg: RegistrationRow, p: { amount: number; currency: string }) => {
+  const name = reg.name || `+${reg.phone}`, amount = amountText(p.amount, p.currency)
+  return tellBusiness(db, ev.user_id, {
+    code: 'events_refund_due', params: { name, amount, event: ev.title }, link: `/dashboard/events/${ev.id}`,
+    title: `${name} paid for a cancelled ticket`, body: `“${ev.title}”: refund ${amount} in Stripe, then mark it as refunded in the list of registrations.`,
+  })
+}
+
+interface TicketPayment { id: string; user_id: string; ref_id: string; amount: number; currency: string }
+
+/** The money for a ticket arrived (called once per payment by markPaymentPaid). */
+export async function onTicketPaid(db: DB, settings: Settings, p: TicketPayment, quiet = false): Promise<void> {
+  const reg = await byId(db, p.ref_id)
+  if (!reg) return tellOrphanPayment(db, p)
+  const ev = check(await db.from('crm_events').select('*').eq('id', reg.event_id).maybeSingle()) as EventRow | null
+  if (!ev) return tellOrphanPayment(db, p)
+
+  const give = async (r: RegistrationRow): Promise<boolean> => {
+    const upd = await db.from('event_registrations').update({ status: 'registered', payment_id: p.id, hold_expires_at: null, cancel_reason: null })
+      .eq('id', r.id).eq('status', r.status).select('*').maybeSingle()
+    if ((upd.error as { code?: string } | null)?.code === '23505') return false
+    const row = check(upd) as RegistrationRow | null
+    if (!row) return false
+    if (!quiet) await sendTicket(db, settings, ev, row)
+    return true
+  }
+  const refund = async () => {
+    await db.from('event_registrations').update({ payment_id: p.id }).eq('id', reg.id).eq('status', 'cancelled')
+    await tellTicketRefund(db, ev, reg, p)
+  }
+
+  if (reg.status === 'registered' || reg.status === 'checked_in') return
+  if (reg.status === 'pending_payment' && await give(reg)) return
+  const now = (await byId(db, reg.id)) || reg
+  if (now.status !== 'cancelled') return
+  // Cancelled by the business, or the event is over: the money goes back.
+  if (now.cancel_reason !== 'unpaid' || Date.parse(ev.ends_at || ev.starts_at) < Date.now()) return refund()
+  // They registered again in the meantime: this payment is for that ticket.
+  const newer = await activeByPhone(db, ev.id, reg.phone)
+  if (newer) {
+    if (newer.status !== 'pending_payment') return refund()
+    if ((await closePayment(db, settings, newer.payment_id)) === 'paid') { // they paid twice
+      await markPaymentPaid(db, newer.payment_id as string)
+      return refund()
+    }
+    if (!(await give(newer))) return refund()
+    await db.from('appointment_payments').update({ ref_id: newer.id }).eq('id', p.id)
+    return
+  }
+  // The place was free when they started to pay: it stays theirs, even as one more than planned.
+  if (!(await give(now))) return refund()
+  if (ev.capacity && (await seatsTaken(db, ev.id)) > ev.capacity) {
+    const name = reg.name || `+${reg.phone}`
+    await tellBusiness(db, ev.user_id, {
+      code: 'events_over_capacity', params: { name, event: ev.title }, link: `/dashboard/events/${ev.id}`,
+      title: `“${ev.title}” has one person more than planned`, body: `${name} paid just after their place was given to somebody else. They have a ticket.`,
+    })
+  }
 }
 
 export type CheckInResult =
@@ -137,12 +281,22 @@ export async function checkIn(db: DB, userId: string, eventId: string, rawCode: 
   return { result: 'checked_in', registration: upd.data as RegistrationRow }
 }
 
-export function attendance(regs: RegistrationRow[]) {
-  const active = regs.filter(r => r.status !== 'cancelled')
-  const checked = active.filter(r => r.status === 'checked_in')
-  const registered = active.filter(r => r.status !== 'pending_payment')
+export type RegistrationCounts = Partial<Record<RegistrationRow['status'], number>>
+
+/** Registrations per event and status (counted in the database: a list ends at 1000 rows). */
+export async function registrationCounts(db: DB, eventIds: string[]): Promise<Map<string, RegistrationCounts>> {
+  const out = new Map<string, RegistrationCounts>(eventIds.map(id => [id, {}]))
+  if (!eventIds.length) return out
+  const rows = check(await db.rpc('event_registration_counts', { p_events: eventIds })) as { event_id: string; status: RegistrationRow['status']; n: number }[]
+  for (const r of rows || []) out.get(r.event_id)![r.status] = Number(r.n)
+  return out
+}
+
+export function attendance(c: RegistrationCounts) {
+  const checked = c.checked_in || 0
+  const registered = (c.registered || 0) + checked
   return {
-    registered: registered.length, checked_in: checked.length, pending_payment: active.length - registered.length,
-    cancelled: regs.length - active.length, rate: registered.length ? Math.round((checked.length / registered.length) * 100) : 0,
+    registered, checked_in: checked, pending_payment: c.pending_payment || 0, cancelled: c.cancelled || 0,
+    rate: registered ? Math.round((checked / registered) * 100) : 0,
   }
 }

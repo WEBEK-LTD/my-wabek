@@ -5,9 +5,9 @@
 // verified with the account's whsec_ secret.
 // Docs: https://docs.stripe.com/api/checkout/sessions/create · https://docs.stripe.com/webhooks
 import Stripe from 'stripe'
-import { currencyDecimals } from '../money'
+import { fromStripeAmount, toStripeAmount } from '../../stripe-amount'
 import type { ProviderAdapter, LinkContext, LinkResult, WebhookInput, WebhookResult, ProviderAccount } from './types'
-import { ProviderError, minorUnits, header, UUID_RE } from './types'
+import { ProviderError, header, UUID_RE } from './types'
 
 const API_VERSION = '2023-10-16' as const
 
@@ -15,13 +15,6 @@ function client(account: ProviderAccount) {
   const key = account.secrets.secret_key
   if (!key) throw new ProviderError('stripe', 'Stripe secret key missing')
   return new Stripe(key, { apiVersion: API_VERSION, maxNetworkRetries: 1, timeout: 15000 })
-}
-
-// Stripe: 3-decimal currencies are sent in thousandths with a trailing 0 (KWD 1.235 → 1230).
-function stripeAmount(amount: number, currency: string): number {
-  const d = currencyDecimals(currency)
-  if (d === 3) return Math.round(amount * 100) * 10
-  return minorUnits(amount, d)
 }
 
 export const stripeAdapter: ProviderAdapter = {
@@ -33,7 +26,7 @@ export const stripeAdapter: ProviderAdapter = {
         mode: 'payment',
         line_items: [{
           quantity: 1,
-          price_data: { currency: ctx.currency.toLowerCase(), unit_amount: stripeAmount(ctx.amount, ctx.currency), product_data: { name: ctx.description.slice(0, 250) } },
+          price_data: { currency: ctx.currency.toLowerCase(), unit_amount: toStripeAmount(ctx.amount, ctx.currency), product_data: { name: ctx.description.slice(0, 250) } },
         }],
         success_url: ctx.urls.success,
         cancel_url: ctx.urls.cancel,
@@ -62,8 +55,7 @@ export const stripeAdapter: ProviderAdapter = {
     if (!event.type.startsWith('checkout.session.')) return { events: [] }
     const s = event.data.object as Stripe.Checkout.Session
     const paymentId = s.metadata?.wabek_payment_id || (UUID_RE.test(String(s.client_reference_id || '')) ? s.client_reference_id : null)
-    const d = currencyDecimals(String(s.currency || 'usd').toUpperCase())
-    const amount = typeof s.amount_total === 'number' ? s.amount_total / 10 ** d : null
+    const amount = typeof s.amount_total === 'number' ? fromStripeAmount(s.amount_total, String(s.currency || 'usd')) : null
     const base = { eventId: event.id, paymentId, providerRef: s.id, amount, method: 'card' as const, raw: { event: event.type, session: s.id, payment_intent: s.payment_intent } }
     if ((event.type === 'checkout.session.completed' && s.payment_status === 'paid') || event.type === 'checkout.session.async_payment_succeeded') return { events: [{ ...base, status: 'paid' }] }
     if (event.type === 'checkout.session.async_payment_failed') return { events: [{ ...base, status: 'failed' }] }

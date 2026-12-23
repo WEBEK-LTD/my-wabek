@@ -1,8 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { ALL_STATUSES } from '@/lib/appointments/core'
 import {
-  appointmentOut, bookAppointment, check, ensureSettings, isUuid, requireScheduling, sendError, str,
+  appointmentOut, bookAppointment, ensureSettings, isUuid, loadSettings, requireScheduling, sendError, sendingOut, str, type AppointmentRow,
 } from '@/lib/appointments/server'
+import { selectAll } from '@/lib/reports/server'
 import { applyBranch } from '@/lib/crm-branches/scope'
 import { applyAccess, newContactFields, recordAccess } from '@/lib/governance/scope'
 
@@ -27,8 +28,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (statuses.length) q = q.in('status', statuses)
       const search = str(req.query.q, 60).replace(/[%,()]/g, '')
       if (search) q = q.or(`customer_name.ilike.%${search}%,customer_phone.ilike.%${search.replace(/[^0-9]/g, '') || search}%`)
-      const rows = (check(await q.order('starts_at').limit(2000)) || []) as never[]
-      return res.status(200).json({ appointments: rows.map(appointmentOut) })
+      const [rows, settings] = await Promise.all([selectAll<AppointmentRow>(q.order('starts_at').order('id'), 20_000), loadSettings(db, userId)])
+      return res.status(200).json({ appointments: rows.map(a => appointmentOut(a, settings)) })
     }
     if (req.method === 'POST') {
       const b = (req.body || {}) as Record<string, unknown>
@@ -41,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         requestDeposit: b.request_deposit === true, notify: b.notify !== false,
       })
       if (!r.ok) return res.status(r.code === 'slot_taken' ? 409 : 400).json({ error: r.error, code: r.code })
-      return res.status(201).json({ appointment: appointmentOut(r.appointment), pay_url: r.payUrl || null, risk: r.risk })
+      return res.status(201).json({ appointment: appointmentOut(r.appointment, settings), pay_url: r.payUrl || null, risk: r.risk, notified: sendingOut(r.notified) })
     }
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (e) {

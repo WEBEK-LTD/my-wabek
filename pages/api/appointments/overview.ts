@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { googleConfig } from '@/lib/appointments/google'
-import { dateKeyIn, addDays, wallToUtc } from '@/lib/appointments/core'
+import { dateKeyIn, addDays, riskLevel, wallToUtc } from '@/lib/appointments/core'
 import { paymentsConfigured } from '@/lib/appointments/payments'
 import { bookUrl, check, loadSettings, NotMigrated, planAccess, publicSettings, sendError } from '@/lib/appointments/server'
 import { applyAccess, applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
@@ -48,11 +48,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       booking_url: settings.slug ? bookUrl(settings) : null,
       google_available: !!(await googleConfig()),
       instances: instances.data || [],
-      setup: { services: services.count || 0, staff: staff.count || 0, has_number: (instances.data || []).length > 0 },
+      setup: { services: services.count || 0, staff: staff.count || 0, has_number: (instances.data || []).some(i => ['connected', 'active', 'open', 'ready'].includes(String(i.status))) },
       stats: {
         today: active.length,
         today_pending: active.filter(r => r.status === 'pending' || r.status === 'pending_payment').length,
-        today_high_risk: active.filter(r => (r.risk_score || 0) >= settings.no_show_threshold && ['pending', 'confirmed', 'pending_payment'].includes(r.status)).length,
+        today_high_risk: active.filter(r => riskLevel(r.risk_score || 0, settings.no_show_threshold) === 'high' && ['pending', 'confirmed', 'pending_payment'].includes(r.status)).length,
         week: week.count || 0,
         waitlist: waiting.count || 0,
       },

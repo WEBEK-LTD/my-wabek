@@ -23,7 +23,7 @@ function match(row: Row, key: string, raw: string): boolean {
   const val = raw.slice(i + 1)
   const v = field(row, key)
   switch (op) {
-    case 'eq': return String(v) === val
+    case 'eq': return (Array.isArray(v) ? `{${v.join(',')}}` : String(v)) === val
     case 'neq': return String(v) !== val
     case 'in': return val.replace(/^\(|\)$/g, '').split(',').includes(String(v))
     case 'is': return val === 'null' ? v === null || v === undefined : String(v) === val

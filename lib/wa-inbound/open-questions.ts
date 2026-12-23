@@ -37,5 +37,5 @@ export async function answerOpenQuestion(p: {
 /** A confirmation or reminder of an appointment is waiting for an answer (not the booking menu: there the word is no choice). */
 async function appointmentWaits(userId: string, from: string): Promise<boolean> {
   const { data } = await supabaseAdmin().from('appointment_wa_sessions').select('kind, expires_at').eq('user_id', userId).eq('phone', cleanPhone(from)).maybeSingle()
-  return !!data && ['confirm', 'reminder'].includes(data.kind) && Date.parse(data.expires_at) > Date.now()
+  return !!data && ['confirm', 'reminder', 'which'].includes(data.kind) && Date.parse(data.expires_at) > Date.now()
 }

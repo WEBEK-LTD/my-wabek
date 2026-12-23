@@ -50,7 +50,7 @@ test('computeSlots: split shifts and latestStart', () => {
 })
 
 test('sanitizeWorkingHours drops invalid and overlapping ranges', () => {
-  const wh = sanitizeWorkingHours({ mon: [{ start: '13:00', end: '12:00' }, { start: '09:00', end: '12:00' }, { start: '11:00', end: '14:00' }], xyz: [], tue: 'no' })
+  const wh = sanitizeWorkingHours({ mon: [{ start: '13:00', end: '13:00' }, { start: '09:00', end: '12:00' }, { start: '11:00', end: '14:00' }], xyz: [], tue: 'no' })
   assert.deepEqual(wh, { mon: [{ start: '09:00', end: '12:00' }] })
   assert.ok(withinWorkingHours(Date.UTC(2026, 11, 14, 11, 0), 60, wh, 'UTC'))
   assert.ok(!withinWorkingHours(Date.UTC(2026, 11, 14, 11, 30), 60, wh, 'UTC'))
@@ -75,8 +75,8 @@ test('dueReminders', () => {
   assert.deepEqual(dueReminders({ startsAt: start, createdAt: 0, offsets: [1440, 120], sent: [], now: start - 23 * H }), [1440])
   assert.deepEqual(dueReminders({ startsAt: start, createdAt: 0, offsets: [1440, 120], sent: [1440], now: start - 23 * H }), [])
   assert.deepEqual(dueReminders({ startsAt: start, createdAt: 0, offsets: [1440, 120], sent: [1440], now: start - 1 * H }), [120])
-  // both overdue (cron outage): only the closest
-  assert.deepEqual(dueReminders({ startsAt: start, createdAt: 0, offsets: [1440, 120], sent: [], now: start - 1 * H }), [120])
+  // both overdue (cron outage): both are due, the closest first; one message covers them
+  assert.deepEqual(dueReminders({ startsAt: start, createdAt: 0, offsets: [1440, 120], sent: [], now: start - 1 * H }), [120, 1440])
   // booked 3h ahead: the 24h reminder is skipped
   assert.deepEqual(dueReminders({ startsAt: start, createdAt: start - 3 * H, offsets: [1440, 120], sent: [], now: start - 2.5 * H }), [])
   assert.deepEqual(dueReminders({ startsAt: start, createdAt: start - 3 * H, offsets: [1440, 120], sent: [], now: start - 1.5 * H }), [120])
@@ -144,6 +144,6 @@ test('planGoogleSync: busy blocks, our events moved / deleted', async () => {
     { start: '2026-12-14T07:00:00.000Z', end: '2026-12-14T08:00:00.000Z', external_id: 'a' },
     { start: '2026-12-14T21:00:00.000Z', end: '2026-12-15T21:00:00.000Z', external_id: 'c' },
   ])
-  assert.deepEqual(plan.moved, [{ appointmentId: 'A1', start: '2026-12-14T15:00:00.000Z', end: '2026-12-14T15:30:00.000Z' }])
-  assert.deepEqual(plan.deleted, ['A2'])
+  assert.deepEqual(plan.moved, [{ appointmentId: 'A1', eventId: 'e', start: '2026-12-14T15:00:00.000Z', end: '2026-12-14T15:30:00.000Z' }])
+  assert.deepEqual(plan.deleted, [{ appointmentId: 'A2', eventId: 'f' }])
 })

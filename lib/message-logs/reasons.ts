@@ -136,6 +136,17 @@ export function failureReason(code: unknown, message?: unknown): FailureReason {
   return 'unknown'
 }
 
+// Trying again cannot help (or could send it twice): a person has to act.
+const FINAL_REASONS: ReadonlySet<FailureReason> = new Set<FailureReason>([
+  'not_on_whatsapp', 'invalid_recipient', 'outside_window', 'marketing_opt_out', 'opted_out', 'blocked_contact', 'template_params', 'template_missing',
+  'template_paused', 'template_disabled', 'template_format', 'text_too_long', 'not_confirmed',
+])
+
+/** Whether sending the same message again later is pointless. `error` = the code or message of the failed send. */
+export function isFinalFailure(error: unknown): boolean {
+  return FINAL_REASONS.has(failureReason(error, error))
+}
+
 /** Raw code + message of a messages row (meta.error_code / error_msg and older spellings). */
 export function errorFromMeta(meta: Record<string, unknown> | null | undefined): { code: string | null; message: string | null } {
   if (!meta || typeof meta !== 'object') return { code: null, message: null }

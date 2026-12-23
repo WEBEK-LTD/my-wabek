@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { check, isUuid, requireScheduling, sendError } from '@/lib/appointments/server'
+import { leaveWaitlist } from '@/lib/appointments/waitlist'
+import { check, isUuid, loadSettings, requireScheduling, sendError } from '@/lib/appointments/server'
 import { outOfScope } from '@/lib/governance/scope'
 
 // DELETE /api/appointments/waitlist/:id — removes the person from the waitlist.
@@ -12,8 +13,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const row = check(await ctx.db.from('appointment_waitlist').select('contact_id').eq('id', id).eq('user_id', ctx.userId).maybeSingle()) as { contact_id: string | null } | null
     if (!row || await outOfScope(ctx.user, 'contact', row.contact_id)) return res.status(404).json({ error: 'Not found' })
-    const rows = check(await ctx.db.from('appointment_waitlist').update({ status: 'removed', updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', ctx.userId).select('id')) as unknown[]
-    if (!rows?.length) return res.status(404).json({ error: 'Not found' })
+    if (!(await leaveWaitlist(ctx.db, await loadSettings(ctx.db, ctx.userId), id))) return res.status(404).json({ error: 'Not found' })
     return res.status(200).json({ removed: true })
   } catch (e) {
     return sendError(res, e)
