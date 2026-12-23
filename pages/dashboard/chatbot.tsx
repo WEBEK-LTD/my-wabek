@@ -12,6 +12,7 @@ import {
 import { ChatbotFlowEditor, ChatbotFlowDraft, TRIGGER_TYPES } from '@/components/automation/ChatbotFlowEditor'
 import { ChatPreview, ChatMessage } from '@/components/automation/ChatPreview'
 import { FlowEdge, FlowNode } from '@/components/automation/chatbotNodes'
+import { formerNumberName, type FormerNumber } from '@/components/numbers/former-number'
 import { LoadError } from '@/components/analytics/LoadError'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
@@ -43,8 +44,11 @@ function testerLine(line: string, t: ChatbotT): string {
 
 interface Flow {
   id: string; name: string; trigger_type: string; trigger_keywords: string[] | null; instance_id: string | null
+  former_instance_id?: string | null; former_number?: FormerNumber | null
   nodes: FlowNode[] | null; edges: FlowEdge[] | null; is_active: boolean; trigger_count: number | null; created_at: string; updated_at?: string
 }
+const numberDeleted = (f: Flow) => !f.instance_id && !!f.former_instance_id
+
 interface TestTarget { id: string; name: string; nodes?: FlowNode[]; edges?: FlowEdge[]; trigger_type?: string; trigger_keywords?: string[] }
 
 const newDraft = (): ChatbotFlowDraft => ({
@@ -95,7 +99,7 @@ export default function ChatbotPage() {
   const openBuilder = (flow?: Flow) => {
     setEditing(flow ? {
       id: flow.id, name: flow.name, trigger_type: flow.trigger_type, trigger_keywords: flow.trigger_keywords || [],
-      instance_id: flow.instance_id || '', nodes: flow.nodes || [], edges: flow.edges || [],
+      instance_id: numberDeleted(flow) ? undefined : flow.instance_id || '', former_number: flow.former_number, nodes: flow.nodes || [], edges: flow.edges || [],
     } : newDraft())
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 })
   }
@@ -103,7 +107,7 @@ export default function ChatbotPage() {
   const saveFlow = async (d: ChatbotFlowDraft) => {
     setSaving(true)
     try {
-      const payload = { name: d.name, trigger_type: d.trigger_type, trigger_keywords: d.trigger_type === 'keyword' ? d.trigger_keywords : [], instance_id: d.instance_id || null, nodes: d.nodes, edges: d.edges }
+      const payload = { name: d.name, trigger_type: d.trigger_type, trigger_keywords: d.trigger_type === 'keyword' ? d.trigger_keywords : [], instance_id: d.instance_id === '' ? null : d.instance_id, nodes: d.nodes, edges: d.edges }
       if (d.id) await axios.put(`/api/chatbot/${d.id}`, payload)
       else await axios.post('/api/chatbot', payload)
       toast.success(t('saved'))
@@ -146,12 +150,14 @@ export default function ChatbotPage() {
     const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
     if (code === 'plan_feature') return t('err_upgrade_chatbot')
     if (code === 'keywords_required') return t('e_keywords_required')
+    if (code === 'number_removed') return tc('err_number_removed')
     return apiError(e, fallback)
   }
 
-  const instanceName = (id: string | null) => {
-    if (!id) return t('all_numbers')
-    const i = allInstances.find(x => x.id === id)
+  const instanceName = (flow: Flow) => {
+    if (numberDeleted(flow)) return <span className="text-warning">{tc('former_number', { name: formerNumberName(flow.former_number) })}</span>
+    if (!flow.instance_id) return t('all_numbers')
+    const i = allInstances.find(x => x.id === flow.instance_id)
     return i?.display_name || i?.phone_number || t('specific_number')
   }
 
@@ -226,7 +232,7 @@ export default function ChatbotPage() {
                         <div><dd className="tabular text-lg font-bold text-ink">{formatNumber(flow.trigger_count || 0)}</dd><dt className="text-2xs text-muted">{t('runs')}</dt></div>
                       </dl>
 
-                      <p className="text-xs text-muted">{instanceName(flow.instance_id)} · {t('created_on', { date: fmtDate(flow.created_at) })}</p>
+                      <p className="text-xs text-muted">{instanceName(flow)} · {t('created_on', { date: fmtDate(flow.created_at) })}</p>
 
                       <div className="mt-auto flex items-center gap-2">
                         <Button size="sm" variant="secondary" icon={PencilSquareIcon} className="flex-1" onClick={() => openBuilder(flow)}>{tc('edit')}</Button>

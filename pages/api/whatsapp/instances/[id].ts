@@ -4,7 +4,10 @@ import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { logAction, getClientIp } from '@/lib/middleware'
 import { toPublicInstance } from '@/lib/whatsapp'
-import { callWAServer, isValidInstanceId } from '@/lib/wa-web'
+import { numberImpact, removeNumber } from '@/lib/number-removal'
+
+// Deleting a number also moves its message history (lib/number-removal.ts).
+export const config = { maxDuration: 26 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'instances')
@@ -22,7 +25,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!instance || !(await memberMayUseInstance(db, user, instance.id))) return res.status(404).json({ error: 'Instance not found' })
 
   if (req.method === 'GET') {
-    return res.status(200).json({ instance: toPublicInstance(instance) })
+    if (!req.query.impact) return res.status(200).json({ instance: toPublicInstance(instance) })
+    // ?impact=1: what deleting the number would stop (confirmation dialog).
+    try {
+      return res.status(200).json({ instance: toPublicInstance(instance), impact: await numberImpact(db, user.userId, instance.id) })
+    } catch (e) {
+      console.error('[instances] impact failed:', (e as Error)?.message)
+      return res.status(500).json({ error: 'Failed to load instance' })
+    }
   }
 
   if (req.method === 'PUT') {
@@ -49,19 +59,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === 'DELETE') {
-    // QR (Baileys) numbers: log the session out and drop its saved creds on
-    // the WA server too, or it keeps running (and reconnecting) after the row
-    // is gone. A failure there must not block deleting the row.
-    if (instance.instance_type === 'wa_web' && isValidInstanceId(instance.id)) {
-      try {
-        await callWAServer(`/instance/${instance.id}`, undefined, { method: 'DELETE' })
-      } catch (err) {
-        console.error(`[instances] WA server delete failed for ${instance.id}:`, err instanceof Error ? err.message : err)
-      }
+    let removal: Awaited<ReturnType<typeof removeNumber>>
+    try {
+      removal = await removeNumber({ ownerId: user.userId, instanceId: instance.id, byUserId: user.actualUserId || user.userId })
+    } catch (e) {
+      console.error(`[instances] delete failed for ${instance.id}:`, (e as Error)?.message)
+      return res.status(500).json({ error: 'Failed to delete the number. Nothing was changed.', code: 'delete_failed' })
     }
-    await db.from('whatsapp_instances').delete().eq('id', id).eq('user_id', user.userId)
-    await logAction({ userId: user.userId, action: 'delete_instance', resource: 'whatsapp_instance', resourceId: id, ipAddress: getClientIp(req) })
-    return res.status(200).json({ success: true })
+    if (!removal) return res.status(404).json({ error: 'Instance not found' })
+    await logAction({ userId: user.userId, action: 'delete_instance', resource: 'whatsapp_instance', resourceId: id, details: { ...removal, by: user.actualUserId || null }, ipAddress: getClientIp(req) })
+    return res.status(200).json({ success: true, removal })
   }
 
   return res.status(405).json({ error: 'Method not allowed' })

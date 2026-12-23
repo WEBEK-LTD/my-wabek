@@ -7,7 +7,7 @@ import { useI18n, type Key } from '@/i18n'
 import { useAuth } from '@/lib/auth'
 import { useApi, useErrorText } from '@/lib/useApi'
 import { C, shadow } from '@/lib/theme'
-import { type Conversation, type DashboardStats, type Instance, instanceName, isConnected } from '@/lib/types'
+import { type Conversation, type DashboardStats, type Instance, instanceName, isCloud, numberState } from '@/lib/types'
 import { Avatar, Card, DeepBg, ErrorView, IconBtn, Ltr, SectionTitle, T } from '@/components/ui'
 import { Icon, type IconName } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
@@ -49,7 +49,7 @@ export default function Home() {
   }, [stats.data, period])
 
   const numbers = inst.data?.instances || []
-  const down = numbers.filter(n => !isConnected(n.status))
+  const down = numbers.filter(n => !['connected', 'activating', 'reconnecting'].includes(numberState(n)))
   const waiting = (inbox.data?.conversations || []).slice(0, 3)
   const s = stats.data?.stats
 
@@ -144,7 +144,7 @@ export default function Home() {
         {down.length > 0 ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => (down.length === 1 ? router.push({ pathname: '/numbers/pair', params: { instanceId: down[0].id, phone: down[0].phone_number || '' } }) : router.replace('/numbers'))}
+            onPress={() => (down.length === 1 && !isCloud(down[0]) ? router.push({ pathname: '/numbers/pair', params: { instanceId: down[0].id, phone: down[0].phone_number || '' } }) : router.replace('/numbers'))}
             style={{ marginTop: 14, marginHorizontal: 16, padding: 14, borderRadius: 20, backgroundColor: '#FFF4F2', borderWidth: 1, borderColor: '#F6D3CC', flexDirection: 'row', alignItems: 'center', gap: 12 }}
           >
             <PulseDot color={C.dangerDot} size={10} />

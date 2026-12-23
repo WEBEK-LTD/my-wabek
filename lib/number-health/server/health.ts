@@ -6,6 +6,7 @@ import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { resolveProvider } from '@/lib/wa-smart-send'
 import { normQuality, normTier, normNumberStatus, qualityDropped, tierRank, limitUsagePct } from '../tiers'
 import { webHealthScore, type WebStats } from '../web-score'
+import { markCloudNotActive } from '@/lib/cloud-number'
 import { fetchPhoneHealth, GraphError } from './graph'
 import { raiseAlert } from './alerts'
 import { hasFeature } from './access'
@@ -79,6 +80,8 @@ export async function applyCloudSnapshot(inst: Instance, snap: HealthSnapshot, s
       details: { restriction: next.restriction || undefined, prev: prev ? { quality_rating: prev.quality_rating, messaging_limit_tier: prev.messaging_limit_tier, number_status: prev.number_status } : null },
     })
   }
+  // Told on the first check too: such a number neither sends nor receives.
+  if (snap.number_status && normNumberStatus(snap.number_status) === 'DISCONNECTED') await markCloudNotActive(inst, 'DISCONNECTED')
   if (!prev || !(await hasFeature(inst.user_id, 'allow_number_health'))) return
 
   const phone = phoneLabel(inst)

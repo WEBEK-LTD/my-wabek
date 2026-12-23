@@ -23,6 +23,7 @@ import KbSuggestions from '@/components/crm-support/kb/KbSuggestions'
 import { CustomerPanel } from '@/components/inbox/CustomerPanel'
 import { TemplatesModal, type InboxTemplate, type TemplateParams } from '@/components/inbox/TemplatesModal'
 import { apiErrorText, dayLabel, isAiMessage, windowState } from '@/components/inbox/utils'
+import { formerNumberName } from '@/components/numbers/former-number'
 // Unified inbox: Instagram / Messenger / Telegram / SMS / email (lib/channels)
 import { ChannelBadge } from '@/components/channels/ChannelBadge'
 import { ChannelComposerNote, ChannelCounter, useChannelInbox, isChannelConv, channelThreadState } from '@/components/channels/inbox'
@@ -48,13 +49,18 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Channel conversations (lib/channels) only take their own account's messages; WhatsApp ones never take channel messages. */
 const sameChannel = (conv: any, m: any) => (conv.channel_account_id || null) === (m.channel_account_id || null)
 
-/** Same thread = same contact on the same number (a conversation without a number matches any). */
+/** Same number (a conversation that never had one matches any; one whose number was deleted only its own history). */
+const sameNumber = (conv: any, m: any) =>
+  !conv.instance_id && conv.former_instance_id ? (m.former_instance_id || m.instance_id) === conv.former_instance_id
+    : !conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id
+
+/** Same thread = same contact on the same number. */
 const sameThread = (conv: any, m: any) =>
-  !!conv && m.contact_id === conv.contact_id && sameChannel(conv, m) && (!conv.instance_id || !m.instance_id || m.instance_id === conv.instance_id)
+  !!conv && m.contact_id === conv.contact_id && sameChannel(conv, m) && sameNumber(conv, m)
 
 /** The listed conversation a message belongs to. */
 const convMatches = (c: any, m: any) =>
-  c.contact_id === m.contact_id && sameChannel(c, m) && (!m.instance_id || !c.instance_id || c.instance_id === m.instance_id)
+  c.contact_id === m.contact_id && sameChannel(c, m) && sameNumber(c, m)
 
 /** Header / list title: name, the channel handle, the phone — never a placeholder phone. */
 const convTitle = (conv: any): string =>
@@ -275,6 +281,7 @@ export default function ChatPage() {
       const params: Record<string, string | number> = { contact_id: conv.contact_id, limit: 50, _t: Date.now() }
       if (conv.channel_account_id) params.channel_account_id = conv.channel_account_id
       else if (conv.instance_id) params.instance_id = conv.instance_id
+      else if (conv.former_instance_id) params.former_instance_id = conv.former_instance_id
       const { data } = await axios.get('/api/whatsapp/messages', { params })
       if (seq !== openSeqRef.current) return // another conversation was opened meanwhile
       setMessages(data.messages || [])
@@ -298,6 +305,7 @@ export default function ChatPage() {
       const params: Record<string, string | number> = { contact_id: conv.contact_id, limit: 50, before: first.created_at }
       if (conv.channel_account_id) params.channel_account_id = conv.channel_account_id
       else if (conv.instance_id) params.instance_id = conv.instance_id
+      else if (conv.former_instance_id) params.former_instance_id = conv.former_instance_id
       const { data } = await axios.get('/api/whatsapp/messages', { params })
       if (seq !== openSeqRef.current) return
       const older: any[] = data.messages || []
@@ -832,7 +840,7 @@ export default function ChatPage() {
   const channelState = channelThreadState(activeConv, messages, text, channelInbox.limits)
 
   // 24-hour window of the conversation's number
-  const win = activeConv && !isChannelConv(activeConv) ? windowState(messages, activeConv.whatsapp_instances || (activeConv.instance_id ? { id: activeConv.instance_id } : null)) : { kind: 'na' as const }
+  const win = activeConv && !isChannelConv(activeConv) && !activeConv.former_number ? windowState(messages, activeConv.whatsapp_instances || (activeConv.instance_id ? { id: activeConv.instance_id } : null)) : { kind: 'na' as const }
   const effectiveWin = windowWarning === 'outside' && win.kind !== 'na' ? { kind: 'closed' as const, lastInbound: null } : win
 
   // Thread with day separators
@@ -937,6 +945,7 @@ export default function ChatPage() {
                     {activeConv.whatsapp_instances && (
                       <span className="hidden truncate lg:inline">· {activeConv.whatsapp_instances.display_name || <bdi dir="ltr">{activeConv.whatsapp_instances.phone_number}</bdi>}</span>
                     )}
+                    {activeConv.former_number && <span className="truncate text-warning">· {t('former_number', { name: formerNumberName(activeConv.former_number) })}</span>}
                   </p>
                 </div>
                 <div className={cn('hidden shrink-0', !(isWide && showDetails) && 'sm:block')}>

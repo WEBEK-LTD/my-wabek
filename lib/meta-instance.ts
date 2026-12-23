@@ -1,15 +1,21 @@
-// Saving a Cloud API number that came from Meta login (Embedded Signup /
-// OAuth redirect). Server-only.
+// Saving a Cloud API number, from Meta login (Embedded Signup / OAuth redirect)
+// or from the form (POST /api/whatsapp/instances). Server-only.
 //
-// Same rules as POST /api/whatsapp/instances (manual connect):
 //   - the Graph phone lookup must succeed with the token (proves the token can
 //     use this number) — errors are never swallowed;
+//   - IDs that certainly do not belong together are refused before saving;
 //   - one WABEK account per phone_number_id (`number_in_use`);
 //   - the same number on the same account refreshes that row (reconnect)
-//     instead of adding a duplicate.
+//     instead of adding a duplicate;
+//   - a number that is not registered with the Cloud API is registered, and
+//     stays disconnected when Meta refuses that (lib/cloud-number.ts).
 import { supabaseAdmin } from './supabase'
-import { GRAPH_BASE_URL, GRAPH_SUBSCRIBE_BASE_URL } from './whatsapp'
+import { GRAPH_BASE_URL, getPhoneNumberInfo, type PhoneNumberInfo } from './whatsapp'
 import { checkInstanceCreateAllowed } from './wa-smart-send'
+import { CLOUD_PROBLEMS, activateCloudNumber, checkWebhook, isWrongAccount, lookupProblem, problemText, wabaProblem, type CloudProblem, type CloudProblemCode } from './cloud-number'
+import { attachRemovedNumber } from './number-removal'
+import { notifyNumberRestored } from './notifications'
+import { isUnregistered } from './number-state'
 import { v4 as uuidv4 } from 'uuid'
 import { platformKeys } from './platform-keys'
 
@@ -50,9 +56,38 @@ export async function inspectMetaUserToken(token: string): Promise<{ wabaIds: st
   }
 }
 
+/**
+ * May this account open Meta sign-in? Also at the plan limit when it has a
+ * Cloud API number: that is how its token is renewed. saveMetaInstance()
+ * refuses a number that would be one too many.
+ */
+export async function checkMetaSignupAllowed(userId: string): Promise<{ allowed: boolean; error?: string }> {
+  const limit = await checkInstanceCreateAllowed(userId)
+  if (limit.allowed) return limit
+  const { data } = await supabaseAdmin().from('whatsapp_instances').select('id').eq('user_id', userId).not('phone_number_id', 'is', null).limit(1)
+  return data?.length ? { allowed: true } : limit
+}
+
 export type SaveMetaInstanceResult =
-  | { ok: true; instanceId: string; reconnected: boolean; webhookSubscribed: boolean }
-  | { ok: false; status: number; code: 'missing_phone' | 'meta_lookup_failed' | 'number_in_use' | 'PLAN_LIMIT' | 'save_failed'; error: string }
+  | {
+    ok: true; instanceId: string; reconnected: boolean; webhookSubscribed: boolean
+    instance: Record<string, any>
+    /** Why customers' messages cannot arrive / why the number is not registered; null when all is well. */
+    webhook: CloudProblem | null
+    registration: CloudProblem | null
+  }
+  | {
+    ok: false; status: number; error: string
+    code: 'missing_phone' | 'meta_lookup_failed' | 'number_in_use' | 'PLAN_LIMIT' | 'save_failed' | CloudProblemCode
+    /** meta_lookup_failed: what Meta said. */
+    problem?: CloudProblem
+  }
+
+const refused = (code: CloudProblemCode): SaveMetaInstanceResult => ({ ok: false, status: 400, code, error: CLOUD_PROBLEMS[code] })
+const inUse: SaveMetaInstanceResult = {
+  ok: false, status: 409, code: 'number_in_use',
+  error: 'This WhatsApp number (Phone Number ID) is already connected to another WABEK account. Remove it from that account first, or contact support.',
+}
 
 /**
  * Resolve (phone_number_id from the WABA when only the WABA is known), verify
@@ -64,90 +99,114 @@ export async function saveMetaInstance(p: {
   token: string
   phoneNumberId?: string
   wabaId?: string
+  /** Typed by hand: the IDs may be mixed up. */
+  typed?: boolean
+  phoneNumber?: string
   displayName?: string
 }): Promise<SaveMetaInstanceResult> {
+  const db = supabaseAdmin()
   let phoneNumberId = isGraphId(p.phoneNumberId) ? p.phoneNumberId : ''
   let wabaId = isGraphId(p.wabaId) ? p.wabaId : ''
+  if (phoneNumberId && phoneNumberId === wabaId) return refused('same_ids')
 
   // No WABA from the client: the token's own grants (Embedded Signup).
-  if (!wabaId) {
-    const info = await inspectMetaUserToken(p.token)
-    if (info?.wabaIds.length) wabaId = info.wabaIds[0]
+  const granted = wabaId ? [] : (await inspectMetaUserToken(p.token))?.wabaIds || []
+
+  if (!phoneNumberId) {
+    wabaId = wabaId || granted[0] || ''
+    if (!wabaId) return { ok: false, status: 400, code: 'missing_phone', error: 'Meta did not return a WhatsApp number. Please finish the signup steps and try again.' }
+    const r = await graphGet(`/${wabaId}/phone_numbers?fields=id`, p.token)
+    const ids = ((r.ok && Array.isArray(r.data?.data) ? r.data.data : []) as { id?: unknown }[]).map(n => String(n?.id || '')).filter(isGraphId)
+    if (!ids.length) return { ok: false, status: 400, code: 'missing_phone', error: 'No WhatsApp number was found in this WhatsApp Business account.' }
+    // Signing in again renews the number the account already has.
+    const { data: own } = await db.from('whatsapp_instances').select('phone_number_id').eq('user_id', p.userId).in('phone_number_id', ids).limit(1)
+    phoneNumberId = String(own?.[0]?.phone_number_id || ids[0])
   }
 
-  let phoneNumber = ''
-  let verifiedName = ''
-  if (phoneNumberId) {
-    const r = await graphGet(`/${phoneNumberId}?fields=id,display_phone_number,verified_name`, p.token)
-    if (!r.ok || String(r.data?.id || '') !== phoneNumberId) {
-      return { ok: false, status: 400, code: 'meta_lookup_failed', error: 'Meta did not confirm access to this WhatsApp number. Please try again.' }
-    }
-    phoneNumber = r.data.display_phone_number || ''
-    verifiedName = r.data.verified_name || ''
-  } else if (wabaId) {
-    const r = await graphGet(`/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name`, p.token)
-    const first = r.ok ? r.data?.data?.[0] : null
-    if (!first?.id || !isGraphId(String(first.id))) {
-      return { ok: false, status: 400, code: 'missing_phone', error: 'No WhatsApp number was found in this WhatsApp Business account.' }
-    }
-    phoneNumberId = String(first.id)
-    phoneNumber = first.display_phone_number || ''
-    verifiedName = first.verified_name || ''
-  } else {
-    return { ok: false, status: 400, code: 'missing_phone', error: 'Meta did not return a WhatsApp number. Please finish the signup steps and try again.' }
+  let info: PhoneNumberInfo
+  try {
+    info = await getPhoneNumberInfo(phoneNumberId, p.token)
+  } catch (e) {
+    const problem = lookupProblem(e)
+    console.error('[meta-instance] phone lookup failed:', problem.message)
+    return { ok: false, status: 400, code: 'meta_lookup_failed', error: 'Meta did not confirm access to this WhatsApp number. Please try again.', problem }
   }
 
-  const db = supabaseAdmin()
+  if (wabaId && p.typed) {
+    const wrong = await wabaProblem(phoneNumberId, wabaId, p.token)
+    if (isWrongAccount(wrong)) return refused(wrong.code)
+  }
+  for (const id of wabaId ? [] : granted) {
+    if (isWrongAccount(await wabaProblem(phoneNumberId, id, p.token))) continue
+    wabaId = id
+    break
+  }
+
   const { data: sameNumber, error: findErr } = await db.from('whatsapp_instances')
-    .select('id, user_id, created_at')
+    .select('id, user_id, created_at, display_name, waba_id')
     .eq('phone_number_id', phoneNumberId)
     .order('created_at', { ascending: false })
     .limit(10)
   if (findErr) return { ok: false, status: 500, code: 'save_failed', error: 'Failed to save the WhatsApp number' }
-  if (sameNumber?.some(r => r.user_id !== p.userId)) {
-    return { ok: false, status: 409, code: 'number_in_use', error: 'This WhatsApp number is already connected to another WABEK account.' }
-  }
+  if (sameNumber?.some(r => r.user_id !== p.userId)) return inUse
   const ownRow = sameNumber?.find(r => r.user_id === p.userId) || null
   if (!ownRow) {
     const limit = await checkInstanceCreateAllowed(p.userId)
     if (!limit.allowed) return { ok: false, status: 403, code: 'PLAN_LIMIT', error: limit.error || 'Plan limit reached' }
   }
 
+  const now = new Date().toISOString()
+  const phoneNumber = info.display_phone_number || p.phoneNumber || ''
+  const unregistered = isUnregistered(info.status)
   const fields = {
-    display_name: (verifiedName || p.displayName || phoneNumber || 'WhatsApp Business').slice(0, 100),
+    display_name: (p.displayName || ownRow?.display_name || info.verified_name || phoneNumber || 'WhatsApp Business').slice(0, 100),
     phone_number: phoneNumber,
     phone_number_id: phoneNumberId,
-    waba_id: wabaId || null,
+    waba_id: wabaId || ownRow?.waba_id || null,
     access_token: p.token,
     instance_type: 'cloud_api',
-    status: 'connected',
+    status: unregistered ? 'disconnected' : 'connected',
     webhook_url: `${process.env.NEXT_PUBLIC_APP_URL}/api/whatsapp/webhook`,
+    meta_status: info.status || null,
+    meta_checked_at: now,
+    lost_notified_at: null,
+    ...(unregistered ? {} : { registration_error: null }),
   }
   const { data: saved, error } = ownRow
-    ? await db.from('whatsapp_instances').update({ ...fields, updated_at: new Date().toISOString() })
-      .eq('id', ownRow.id).eq('user_id', p.userId).select('id').single()
-    : await db.from('whatsapp_instances').insert({ id: uuidv4(), user_id: p.userId, ...fields }).select('id').single()
+    ? await db.from('whatsapp_instances').update({ ...fields, updated_at: now })
+      .eq('id', ownRow.id).eq('user_id', p.userId).select('*').single()
+    : await db.from('whatsapp_instances').insert({ id: uuidv4(), user_id: p.userId, ...fields }).select('*').single()
   if (error || !saved) {
     // Unique guard (migration 042): another account claimed it at the same moment.
-    if (error?.code === '23505') return { ok: false, status: 409, code: 'number_in_use', error: 'This WhatsApp number is already connected to another WABEK account.' }
+    if (error?.code === '23505') return inUse
     console.error('[meta-instance] save failed:', error?.message)
     return { ok: false, status: 500, code: 'save_failed', error: 'Failed to save the WhatsApp number' }
   }
 
-  // Subscribe our app to the WABA's webhooks (Embedded Signup does not).
-  let webhookSubscribed = false
-  if (wabaId) {
+  // The number is saved: what follows is kept on its row and shown on its card.
+  const step = async (name: string, run: () => Promise<CloudProblem | null>): Promise<CloudProblem | null> => {
     try {
-      const r = await fetch(`${GRAPH_SUBSCRIBE_BASE_URL}/${wabaId}/subscribed_apps`, {
-        method: 'POST', headers: { Authorization: `Bearer ${p.token}` }, signal: AbortSignal.timeout(8000),
-      })
-      const d = await r.json().catch(() => ({}))
-      webhookSubscribed = !!d?.success
-      if (!webhookSubscribed) console.error('[meta-instance] subscribed_apps:', d?.error?.message || r.status)
+      return await run()
     } catch (e) {
-      console.error('[meta-instance] subscribed_apps failed:', e instanceof Error ? e.message : e)
+      console.error(`[meta-instance] ${name} of ${saved.id} failed:`, (e as Error)?.message)
+      return { code: 'other' }
     }
   }
+  const [webhook, registration] = await Promise.all([
+    step('webhook subscription', () => checkWebhook(saved, { subscribe: true })),
+    unregistered ? step('registration', () => activateCloudNumber(saved)) : null,
+  ])
+  if (await attachRemovedNumber(p.userId, saved.id)) await notifyNumberRestored(p.userId, phoneNumber, saved.id)
 
-  return { ok: true, instanceId: saved.id as string, reconnected: !!ownRow, webhookSubscribed }
+  const { data: instance } = await db.from('whatsapp_instances').select('*').eq('id', saved.id).maybeSingle()
+  return {
+    ok: true, instanceId: saved.id as string, reconnected: !!ownRow, webhookSubscribed: !webhook,
+    instance: instance || saved, webhook, registration,
+  }
+}
+
+/** One English line about what is still missing, for clients without texts for the codes. */
+export const missingStep = (r: { webhook: CloudProblem | null; registration: CloudProblem | null }) => {
+  const p = r.registration || r.webhook
+  return p ? problemText(p) : undefined
 }

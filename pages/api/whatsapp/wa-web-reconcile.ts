@@ -1,18 +1,28 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireCron } from '@/lib/security'
-import { reconcileWAWebStatuses } from '@/lib/wa-web'
+import { reconcileWAWebStatuses } from '@/lib/wa-web-state'
+import { finishNumberRemovals } from '@/lib/number-removal'
 
-// POST /api/whatsapp/wa-web-reconcile — cron only (x-cron-secret).
-// Marks QR numbers whose session is gone from the Baileys server as
-// disconnected, so the dashboard asks for a new scan.
+export const config = { maxDuration: 26 }
+
+// POST /api/whatsapp/wa-web-reconcile — cron only (x-cron-secret), every 5
+// minutes from netlify/functions/campaign-runner.mts. Corrects the status of QR
+// numbers, tells the owners of numbers that lost their connection, and finishes
+// deleted numbers (message history, QR session).
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!requireCron(req, res)) return
+  let removals: unknown = null
+  try {
+    removals = await finishNumberRemovals()
+  } catch (e) {
+    console.error('[wa-web-reconcile] removed numbers:', (e as Error)?.message)
+  }
   try {
     const result = await reconcileWAWebStatuses()
-    return res.status(200).json({ ok: true, ...result })
+    return res.status(200).json({ ok: true, ...result, removals })
   } catch (e) {
     console.error('[wa-web-reconcile] error:', (e as Error)?.message)
-    return res.status(502).json({ ok: false, error: 'WA Web server unreachable' })
+    return res.status(502).json({ ok: false, error: 'WA Web server unreachable', removals })
   }
 }

@@ -10,6 +10,7 @@ import { C, shadow } from '@/lib/theme'
 import { Btn, Field, Ltr, Screen, T, TopBar, useToast } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { PulseDot } from '@/components/Floating'
+import { useAbandon } from '@/lib/numbers'
 
 const TTL = 60
 
@@ -25,6 +26,8 @@ export default function Pair() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [linked, setLinked] = useState(false)
+  const keep = useRef(false)
+  useAbandon(instanceId, linked, keep)
   const poll = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => () => { if (poll.current) clearInterval(poll.current) }, [])
@@ -131,7 +134,7 @@ export default function Pair() {
           </>
         )}
         {!linked ? (
-          <Pressable accessibilityRole="link" onPress={() => router.replace({ pathname: '/numbers/qr', params: instanceId ? { instanceId } : {} })} style={{ alignSelf: 'center', padding: 8 }}>
+          <Pressable accessibilityRole="link" onPress={() => { keep.current = true; router.replace({ pathname: '/numbers/qr', params: instanceId ? { instanceId } : {} }) }} style={{ alignSelf: 'center', padding: 8 }}>
             <T w="semibold" size={14} color={C.chipInk}>{t('use_qr_instead')}</T>
           </Pressable>
         ) : null}

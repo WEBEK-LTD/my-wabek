@@ -7,6 +7,7 @@ import { nhAccess } from '@/lib/number-health/server/access'
 import { isWebInstance, recipients24h, refreshWebNumber } from '@/lib/number-health/server/health'
 import { ownerTz } from '@/lib/number-health/server/costs'
 import { cloudSeverity, limitUsagePct, normQuality } from '@/lib/number-health/tiers'
+import { numberState } from '@/lib/number-state'
 import { webHealthScore } from '@/lib/number-health/web-score'
 import { capToday, schedule, type WarmupPlan } from '@/lib/number-health/warmup'
 
@@ -80,6 +81,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       name: inst.display_name || inst.name || null,
       phone_number: inst.phone_number || null,
       status: inst.status,
+      state: numberState({ ...inst, status: inst.status, has_register_pin: !!inst.register_pin }),
       type: web ? 'wa_web' : 'cloud_api',
       severity,
       quality_rating: web ? null : normQuality(st?.quality_rating),

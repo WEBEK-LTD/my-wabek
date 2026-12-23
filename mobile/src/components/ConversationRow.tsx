@@ -52,6 +52,11 @@ export function ConversationRow({ c, last, compact, insight }: { c: Conversation
               <T w="bold" size={10} color={isCloud(inst) ? C.blue : C.chipInk} style={{ lineHeight: 14 }} numberOfLines={1}>{inst.display_name || inst.phone_number || ''}</T>
             </View>
           ) : null}
+          {c.former_number && !compact ? (
+            <View style={{ height: 18, paddingHorizontal: 6, borderRadius: 6, justifyContent: 'center', backgroundColor: C.warningBg, flexShrink: 1 }}>
+              <T w="bold" size={10} color={C.warning} style={{ lineHeight: 14 }} numberOfLines={1}>{t('number_removed_name', { name: c.former_number.display_name || c.former_number.phone_number || 'WhatsApp' })}</T>
+            </View>
+          ) : null}
           <View style={{ flex: 1 }} />
           <T size={11.5} w={waitingLong ? 'semibold' : 'regular'} color={waitingLong ? '#B4501F' : C.muted}>{fmtRelative(c.last_message_at || lm?.created_at)}</T>
         </View>

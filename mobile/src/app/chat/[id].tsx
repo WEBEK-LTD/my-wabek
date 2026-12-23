@@ -111,7 +111,7 @@ export default function Chat() {
   const load = useCallback(async () => {
     if (!conv) return
     try {
-      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : { instance_id: conv.instance_id || undefined }), limit } })
+      const r = await api<{ messages: Message[] }>('/api/whatsapp/messages', { query: { contact_id: conv.contact_id, ...(conv.channel_account_id ? { channel_account_id: conv.channel_account_id } : conv.instance_id ? { instance_id: conv.instance_id } : { former_instance_id: conv.former_instance_id || undefined }), limit } })
       setMessages(prev => {
         const pending = (prev || []).filter(m => m.local)
         return [...(r.messages || []), ...pending.filter(p => !(r.messages || []).some(m => m.content === p.content && m.direction === 'outbound' && Math.abs(new Date(m.created_at).getTime() - new Date(p.created_at).getTime()) < 120000))]

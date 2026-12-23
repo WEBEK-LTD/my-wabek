@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { ofFormerNumber } from '@/lib/number-removal'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -9,6 +10,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * GET ?contact_id=&instance_id=&limit=50[&page=N | &before=<created_at ISO>]
  * Messages oldest → newest. `before` returns the page just before that time
  * (thread "load older"); `has_more` says whether older ones remain.
+ * `former_instance_id` instead of `instance_id`: the thread of a deleted number.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Members whose inbox level is 'none' may not read conversations.
@@ -20,6 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { contact_id, instance_id, page = '1', limit = '50', before } = req.query
     // Unified inbox (migration 250): a channel conversation's thread.
     const channelAccountId = typeof req.query.channel_account_id === 'string' && UUID_RE.test(req.query.channel_account_id) ? req.query.channel_account_id : null
+    const formerId = typeof req.query.former_instance_id === 'string' && UUID_RE.test(req.query.former_instance_id) ? req.query.former_instance_id : null
     const pageNum = Math.max(1, parseInt(page as string) || 1)
     const limitNum = Math.min(Math.max(1, parseInt(limit as string) || 50), 100)
     const offset = (pageNum - 1) * limitNum
@@ -43,6 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (channelAccountId) query = allowed ? query.in('instance_id', allowed).eq('channel_account_id', channelAccountId) : query.eq('channel_account_id', channelAccountId)
     else if (instance_id) query = query.eq('instance_id', instance_id as string)
     else if (allowed) query = query.in('instance_id', allowed)
+    else if (formerId) query = query.or(ofFormerNumber(formerId))
 
     const { data, error, count } = await query
     if (error) return res.status(500).json({ error: 'Failed to load messages' })

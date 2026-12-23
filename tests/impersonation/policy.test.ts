@@ -126,6 +126,7 @@ test('block list: every required area is covered', () => {
     ['POST', '/api/settings/passkeys/register', 'passkeys'], ['POST', '/api/auth/passkey/register', 'auth_flows'],
     ['POST', '/api/auth/verify-otp', 'auth_flows'], ['GET', '/api/auth/sso/start', 'auth_flows'],
     ['PUT', '/api/governance/security', 'login_security'], ['POST', '/api/governance/security/sso', 'sso'],
+    ['GET', '/api/whatsapp/instances/7c9e6679-7425-40de-944b-e07fc1f90ae7/register', 'number_pin'],
     // deleting the account
     ['POST', '/api/settings/delete-account', 'delete_account'], ['POST', '/api/mobile/delete-account', 'mobile_api'],
     // API key secrets
@@ -160,6 +161,7 @@ test('block list: the work support is there for stays allowed', () => {
     ['POST', '/api/instances'], ['PUT', '/api/integrations/whmcs'], ['POST', '/api/automation'], ['POST', '/api/chat/send'],
     ['POST', '/api/channels/accounts'], ['PUT', '/api/settings/wix-settings'], ['POST', '/api/commerce/payment-accounts'],
     ['GET', '/api/governance/backups'], ['GET', '/api/contacts'], ['DELETE', '/api/contacts/7c9e6679-7425-40de-944b-e07fc1f90ae7'],
+    ['POST', '/api/whatsapp/instances/7c9e6679-7425-40de-944b-e07fc1f90ae7/register'],
   ]
   for (const [m, p] of allowed) assert.equal(blocked(m, p), null, `${m} ${p}`)
   assert.deepEqual([...ADMIN_ALLOWED_DURING_IMPERSONATION].sort(), ['/api/admin/impersonate/extend', '/api/admin/impersonate/stop'])

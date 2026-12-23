@@ -81,6 +81,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         id: uuidv4(),
         user_id: user.userId,
         instance_id: src.instance_id,
+        ...(!src.instance_id && src.former_instance_id ? { former_instance_id: src.former_instance_id } : {}),
         name: `${String(src.name || '').slice(0, 200 - suffix.length)}${suffix}`,
         message: src.message,
         media_url: src.media_url || null,

@@ -41,6 +41,17 @@ export default defineMessages({
     preview_online: 'online',
     row_duplicate: 'Duplicate',
     row_stop: 'Stop campaign',
+    row_number_deleted: 'Its WhatsApp number was deleted',
+
+    // DeletedNumberNotice
+    dn_title: 'The number of this campaign was deleted ({name})',
+    dn_body: 'It can’t send without a number. Connect the same phone again and it gets its number back, or choose another number. Sending then goes on where it stopped, without duplicates, when you start it.',
+    dn_choose: 'Choose another number',
+    dn_use: 'Send from this number',
+    dn_numbers: 'WhatsApp numbers',
+    dn_no_template: 'This number has no approved template {name}. Choose another number, or create the template there first.',
+    dn_saved: 'Number saved. Start the campaign when you are ready.',
+    dn_failed: 'Couldn’t save the number',
   },
   ar: {
     row_recipients: '{n} مستلم',
@@ -76,6 +87,16 @@ export default defineMessages({
     preview_online: 'متصل الآن',
     row_duplicate: 'نسخ',
     row_stop: 'إنهاء الحملة',
+    row_number_deleted: 'حُذف رقم واتساب الخاص بها',
+
+    dn_title: 'حُذف رقم هذه الحملة ({name})',
+    dn_body: 'لا يمكنها الإرسال من دون رقم. اربط الهاتف نفسه من جديد ليعود إليها رقمها، أو اختر رقمًا آخر. بعدها يستمر الإرسال من حيث توقف ومن دون تكرار عندما تبدؤه بنفسك.',
+    dn_choose: 'اختر رقمًا آخر',
+    dn_use: 'أرسل من هذا الرقم',
+    dn_numbers: 'أرقام واتساب',
+    dn_no_template: 'لا يوجد في هذا الرقم قالب معتمد باسم {name}. اختر رقمًا آخر أو أنشئ القالب فيه أولًا.',
+    dn_saved: 'حُفظ الرقم. ابدأ الحملة عندما تكون مستعدًا.',
+    dn_failed: 'تعذّر حفظ الرقم',
   },
   fr: {
     row_recipients: '{n} destinataires',
@@ -111,6 +132,16 @@ export default defineMessages({
     preview_online: 'en ligne',
     row_duplicate: 'Dupliquer',
     row_stop: 'Arrêter la campagne',
+    row_number_deleted: 'Son numéro WhatsApp a été supprimé',
+
+    dn_title: 'Le numéro de cette campagne a été supprimé ({name})',
+    dn_body: 'Elle ne peut pas envoyer sans numéro. Reconnectez le même téléphone pour qu’elle retrouve son numéro, ou choisissez-en un autre. L’envoi reprendra là où il s’est arrêté, sans doublons, quand vous le lancerez.',
+    dn_choose: 'Choisir un autre numéro',
+    dn_use: 'Envoyer depuis ce numéro',
+    dn_numbers: 'Numéros WhatsApp',
+    dn_no_template: 'Ce numéro n’a pas de modèle approuvé {name}. Choisissez un autre numéro ou créez-y d’abord le modèle.',
+    dn_saved: 'Numéro enregistré. Lancez la campagne quand vous êtes prêt.',
+    dn_failed: 'Impossible d’enregistrer le numéro',
   },
   tr: {
     row_recipients: '{n} alıcı',
@@ -146,5 +177,15 @@ export default defineMessages({
     preview_online: 'çevrimiçi',
     row_duplicate: 'Kopyala',
     row_stop: 'Kampanyayı durdur',
+    row_number_deleted: 'WhatsApp numarası silindi',
+
+    dn_title: 'Bu kampanyanın numarası silindi ({name})',
+    dn_body: 'Numara olmadan gönderim yapamaz. Aynı telefonu yeniden bağlarsanız numarasına geri kavuşur; isterseniz başka bir numara seçin. Siz başlattığınızda gönderim kaldığı yerden, tekrar etmeden devam eder.',
+    dn_choose: 'Başka bir numara seçin',
+    dn_use: 'Bu numaradan gönder',
+    dn_numbers: 'WhatsApp numaraları',
+    dn_no_template: 'Bu numarada {name} adlı onaylı şablon yok. Başka bir numara seçin veya önce şablonu orada oluşturun.',
+    dn_saved: 'Numara kaydedildi. Hazır olduğunuzda kampanyayı başlatın.',
+    dn_failed: 'Numara kaydedilemedi',
   },
 })

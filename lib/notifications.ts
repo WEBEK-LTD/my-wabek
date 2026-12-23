@@ -1,6 +1,7 @@
 import { supabaseAdmin } from './supabase'
 import { sendMobilePush } from './mobile-push'
 import { teamAudience } from './team-recipients'
+import { insertCodedNotification, type NotificationCode } from './notification-codes'
 import type { PermGroup } from './team-permissions'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
@@ -70,9 +71,21 @@ export async function notifyNewMessage(userId: string, from: string, preview: st
   await sendMobilePush(userId, 'message', { from, preview: preview.slice(0, 160) }, instanceId ? { instance_id: instanceId } : {}, { instanceId })
 }
 
+/** Notice about one number to the owner and the members who use it, in each reader's language. */
+async function notifyNumber(ownerId: string, instanceId: string | null | undefined, n: { type: NotifType; code: NotificationCode; phone: string; title: string; body: string; link: string }) {
+  const send = (userId: string) => insertCodedNotification({ userId, type: n.type, code: n.code, params: { phone: n.phone }, title: n.title, body: n.body, link: n.link })
+  await send(ownerId)
+  try {
+    const audience = await teamAudience(ownerId, 'numbers', instanceId)
+    await Promise.all(Array.from(audience?.allowed || []).map(send))
+  } catch (e) {
+    console.error('Team notification error:', e)
+  }
+}
+
 export async function notifyInstanceConnected(userId: string, phoneNumber: string, instanceId?: string | null) {
-  await notifyAccount(userId, 'numbers', instanceId, {
-    type: 'success',
+  await notifyNumber(userId, instanceId, {
+    type: 'success', code: 'number_connected', phone: phoneNumber,
     title: 'WhatsApp Connected',
     body: `${phoneNumber} is now connected`,
     link: '/dashboard/instances',
@@ -80,12 +93,35 @@ export async function notifyInstanceConnected(userId: string, phoneNumber: strin
   await sendMobilePush(userId, 'number_connected', { phone: phoneNumber }, {}, { instanceId })
 }
 
+/** `instanceId` also makes the notice open the reconnect dialog of that number. */
 export async function notifyInstanceDisconnected(userId: string, phoneNumber: string, instanceId?: string | null) {
-  await notifyAccount(userId, 'numbers', instanceId, {
-    type: 'warning',
+  await notifyNumber(userId, instanceId, {
+    type: 'warning', code: 'number_disconnected', phone: phoneNumber,
     title: 'WhatsApp Disconnected',
     body: `${phoneNumber} disconnected. Reconnect to continue sending messages.`,
-    link: '/dashboard/instances',
+    link: instanceId ? `/dashboard/instances?reconnect=${instanceId}` : '/dashboard/instances',
   })
   await sendMobilePush(userId, 'number_disconnected', { phone: phoneNumber }, {}, { instanceId })
+}
+
+/** Meta does not have this Cloud API number registered (lib/cloud-number.ts). */
+export async function notifyNumberNotActive(userId: string, phoneNumber: string, instanceId: string) {
+  await notifyNumber(userId, instanceId, {
+    type: 'warning', code: 'number_not_active', phone: phoneNumber,
+    title: 'WhatsApp number not active',
+    body: `Meta reports ${phoneNumber} as not registered, so it cannot send or receive messages. Open this notice to finish the registration.`,
+    link: `/dashboard/instances?reconnect=${instanceId}`,
+  })
+  await sendMobilePush(userId, 'number_disconnected', { phone: phoneNumber }, {}, { instanceId })
+}
+
+/** A number that was deleted before is connected again and has its history back (lib/number-removal.ts). */
+export async function notifyNumberRestored(userId: string, phoneNumber: string, instanceId: string) {
+  await notifyNumber(userId, instanceId, {
+    type: 'success', code: 'number_restored', phone: phoneNumber,
+    title: `${phoneNumber} is back with its history`,
+    body: 'Its chats, campaigns and automations belong to it again. Campaigns are paused, and automations and AI replies are off: turn on the ones you need.',
+    link: '/dashboard/instances',
+  })
+  await sendMobilePush(userId, 'number_connected', { phone: phoneNumber }, {}, { instanceId })
 }

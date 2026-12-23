@@ -178,14 +178,21 @@ export async function fetchInboundMedia(
   }
 }
 
+export interface PhoneNumberInfo { display_phone_number?: string; verified_name?: string; status?: string }
+
 export async function getPhoneNumberInfo(
   phoneNumberId: string,
   accessToken: string
-): Promise<Record<string, unknown>> {
+): Promise<PhoneNumberInfo> {
   const client = waAxios(accessToken)
-  // Only long-standing fields: a field Meta drops in a newer Graph version fails the whole check.
-  const { data } = await client.get(`/${phoneNumberId}?fields=display_phone_number,verified_name`)
-  return data
+  const read = async (fields: string) => (await client.get(`/${phoneNumberId}?fields=${fields}`, { timeout: 8000 })).data as PhoneNumberInfo
+  try {
+    return await read('display_phone_number,verified_name,status')
+  } catch (e) {
+    // A field Meta drops in a newer Graph version fails the whole check: ask again for the long-standing ones only.
+    if ((e as { response?: { data?: { error?: { code?: number } } } })?.response?.data?.error?.code !== 100) throw e
+    return read('display_phone_number,verified_name')
+  }
 }
 
 /** Meta's own reason for a failed Graph call, safe to show to the account owner (never includes the token). */
@@ -367,11 +374,13 @@ const PUBLIC_INSTANCE_FIELDS = [
   'id', 'user_id', 'name', 'display_name', 'phone_number', 'phone_number_id', 'waba_id',
   'status', 'instance_type', 'type', 'is_default', 'qr_code', 'webhook_url',
   'last_seen_at', 'battery_level', 'is_phone_connected', 'created_at', 'updated_at',
+  'offline_since', 'lost_notified_at', 'meta_status', 'meta_checked_at', 'registration_error', 'webhook_error',
 ] as const
 
 export function toPublicInstance(row: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
   if (!row) return null
   const out: Record<string, unknown> = {}
   for (const k of PUBLIC_INSTANCE_FIELDS) if (k in row) out[k] = row[k]
+  if ('register_pin' in row) out.has_register_pin = !!row.register_pin
   return out
 }

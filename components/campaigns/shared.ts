@@ -129,6 +129,7 @@ export function knownCodeMessage(d: ApiErrBody | undefined): string | null {
     case 'opted_out': return tc('err_opted_out')
     case 'blocked': return tc('err_blocked')
     case 'no_instance': return tc('err_no_instance')
+    case 'number_removed': return tc('err_number_removed')
     case 'campaign_busy': return tc('err_campaign_busy')
     case 'count_failed': return tc('err_count_failed')
     case 'plan_feature': return tc('err_feature_not_in_plan')

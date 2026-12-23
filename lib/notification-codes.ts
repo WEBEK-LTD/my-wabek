@@ -23,6 +23,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'ticket_customer_reply' | 'delivery_cancelled' | 'migration_request_new'
   // admin "Log in as user" (lib/impersonation/server.ts)
   | 'support_access'
+  // WhatsApp numbers (lib/notifications.ts)
+  | 'number_connected' | 'number_disconnected' | 'number_restored' | 'number_not_active'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 

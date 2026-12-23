@@ -1,8 +1,9 @@
+import Link from 'next/link'
 import { useMutation } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  ArrowPathIcon, CloudIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, FireIcon, InformationCircleIcon, ShieldExclamationIcon,
+  ArrowPathIcon, CloudIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, FireIcon, InformationCircleIcon, ShieldExclamationIcon, SignalSlashIcon,
 } from '@heroicons/react/24/outline'
 import { Button, Card, Donut, ProgressBar, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
@@ -16,7 +17,7 @@ export interface HealthEvent {
 }
 export interface WebStats { sent: number; failed: number; recipients: number; repliers: number; blocks: number; peakDay: number; ageDays: number | null; daily?: Array<{ day: string; sent: number; failed: number }> }
 export interface NumberHealth {
-  id: string; name: string | null; phone_number: string | null; status: string; type: 'cloud_api' | 'wa_web'; severity: Severity
+  id: string; name: string | null; phone_number: string | null; status: string; /** lib/number-state.ts */ state?: string; type: 'cloud_api' | 'wa_web'; severity: Severity
   quality_rating: string | null; messaging_limit_tier: string | null; number_status: string | null; flagged: boolean
   restriction: Record<string, unknown> | null; last_checked_at: string | null; last_error: string | null
   usage: { recipients: number; pct: number | null } | null
@@ -86,6 +87,10 @@ export function HealthCard({ n, canEdit, onChanged }: { n: NumberHealth; canEdit
 
       {!web ? (
         <div className="flex flex-col gap-4 px-5 pb-5">
+          {n.state === 'unregistered' && (
+            <p className="flex items-start gap-2 rounded-xl bg-danger-bg px-3 py-2 text-sm text-danger"><SignalSlashIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t('unregistered_note')} <Link href={`/dashboard/instances?reconnect=${n.id}`} className="font-semibold underline">{t('unregistered_cta')}</Link></span></p>
+          )}
           {n.flagged && (
             <p className="flex items-start gap-2 rounded-xl bg-danger-bg px-3 py-2 text-sm text-danger"><ShieldExclamationIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t('flagged_note')}</p>
           )}

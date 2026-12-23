@@ -24,6 +24,7 @@ import { useT } from '@/lib/i18n-local'
 import { useTranslation } from '@/hooks/useTranslation'
 import messages from '@/locales/dashboard/message-logs/page'
 import chMessages from '@/locales/dashboard/message-logs/channels'
+import common from '@/locales/dashboard/common-a'
 
 type Range = '1' | '7' | '30' | '90' | 'custom'
 type Msgs = typeof messages.en
@@ -34,6 +35,7 @@ const TABS: LogsTab[] = ['api', 'system', 'webhooks', 'email', 'groups']
 export default function LogsPage() {
   const { t, fmtNumber, fmtDateTime, fmtDate, fmtTime } = useT(messages)
   const ct = useT(chMessages).t
+  const tc = useT(common).t
   const router = useRouter()
   const { isRTL } = useTranslation()
   const [tab, setTab] = useState<LogsTab>('api')
@@ -114,9 +116,11 @@ export default function LogsPage() {
     }
   }
 
+  const numberLabel = (i: LogOptions['instances'][number]) => (i.deleted ? tc('former_number', { name: i.name }) : i.name)
   const instName = (id: string | null) => {
     if (!id) return null
-    return opts.data?.instances.find(i => i.id === id)?.name || t('unknown_number')
+    const n = opts.data?.instances.find(i => i.id === id)
+    return n ? numberLabel(n) : t('unknown_number')
   }
   const chLabel = (c: string) => ((CHANNEL_KEYS as readonly string[]).includes(c) ? t(`ch_${c}` as keyof Msgs) : t('ch_other'))
 
@@ -257,7 +261,7 @@ export default function LogsPage() {
                       <Select value={channel} onChange={e => setChannel(e.target.value)} options={[{ value: '', label: t('channel_all') }, ...CHANNEL_KEYS.map(c => ({ value: c, label: chLabel(c) }))]} />
                     </Field>
                     <Field label={t('f_number')}>
-                      <Select value={instance} onChange={e => setInstance(e.target.value)} options={[{ value: '', label: t('number_all') }, ...(opts.data?.instances || []).map(i => ({ value: i.id, label: i.name }))]} />
+                      <Select value={instance} onChange={e => setInstance(e.target.value)} options={[{ value: '', label: t('number_all') }, ...(opts.data?.instances || []).map(i => ({ value: i.id, label: numberLabel(i) }))]} />
                     </Field>
                     {tab === 'system' ? (
                       <Field label={t('f_source')}>

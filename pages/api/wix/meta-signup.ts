@@ -2,7 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { platformKeys } from '@/lib/platform-keys'
 import { verifyWixInstance, getWixInstanceParam, getLinkedUserId, wixAppConfigured } from '@/lib/wix-auth'
 import { createMetaOAuthState } from '@/lib/meta-oauth'
-import { checkInstanceCreateAllowed } from '@/lib/wa-smart-send'
+import { checkMetaSignupAllowed } from '@/lib/meta-instance'
 
 // Meta Embedded Signup started from the Wix app page. Requires a VERIFIED
 // Wix instance (the Wix iframe has no WABEK cookie); the account comes from
@@ -21,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { META_APP_ID: appId, META_CONFIG_ID: configId } = await platformKeys(['META_APP_ID', 'META_CONFIG_ID'] as const)
   if (!appId) return res.status(500).json({ error: 'META_APP_ID not configured' })
 
-  const limit = await checkInstanceCreateAllowed(userId)
+  const limit = await checkMetaSignupAllowed(userId)
   if (!limit.allowed) return res.status(403).json({ error: limit.error, code: 'PLAN_LIMIT' })
 
   const oauthState = await createMetaOAuthState({ userId, source: 'wix', wixInstance: instanceParam })

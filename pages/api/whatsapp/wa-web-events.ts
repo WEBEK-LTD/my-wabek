@@ -6,7 +6,9 @@ import { isValidInstanceId } from '@/lib/wa-web'
 import { crmAutomationInbound } from '@/lib/crm-automation/inbound'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { insertMessage } from '@/lib/message-insert'
-import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected } from '@/lib/notifications'
+import { notifyNewMessage } from '@/lib/notifications'
+import { expireWebQr, markWebConnected, markWebLost, markWebOffline, saveWebQr } from '@/lib/wa-web-state'
+import { removeNumber } from '@/lib/number-removal'
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { handleOptKeyword } from '@/lib/opt-out'
@@ -77,7 +79,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     switch (event) {
       case 'qr_updated': {
-        await db.from('whatsapp_instances').update({ qr_code: data.qrCode, status: 'qr_pending' }).eq('id', instanceId)
+        await saveWebQr(instanceId, data.qrCode || null)
+        break
+      }
+
+      // The codes of an attempt nobody scanned have ended.
+      case 'qr_expired': {
+        const { data: inst } = await db.from('whatsapp_instances').select('user_id, phone_number').eq('id', instanceId).maybeSingle()
+        // No dialog open any more either: the attempt leaves no number behind.
+        if (inst?.phone_number === 'pending' && data.watched === false) await removeNumber({ ownerId: inst.user_id, instanceId })
+        else await expireWebQr(instanceId)
         break
       }
 
@@ -92,27 +103,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
 
       case 'connected': {
-        // Build update — only include display_name if we actually received one
-        // (never overwrite existing name with null/empty)
-        const connUpdate: Record<string, unknown> = {
-          status: 'connected',
-          phone_number: data.phoneNumber || 'unknown',
-          qr_code: null,
-          last_seen_at: new Date().toISOString(),
-        }
-        if (data.displayName) connUpdate.display_name = data.displayName
-
-        await db.from('whatsapp_instances').update(connUpdate).eq('id', instanceId)
-
-        const { data: inst } = await db.from('whatsapp_instances').select('user_id, phone_number').eq('id', instanceId).maybeSingle()
-        if (inst) await notifyInstanceConnected(inst.user_id, data.phoneNumber || inst.phone_number, instanceId)
+        await markWebConnected(instanceId, { phoneNumber: data.phoneNumber, displayName: data.displayName })
         break
       }
 
       case 'disconnected': {
-        const { data: inst } = await db.from('whatsapp_instances').select('user_id, phone_number').eq('id', instanceId).maybeSingle()
-        await db.from('whatsapp_instances').update({ status: 'disconnected', qr_code: null }).eq('id', instanceId)
-        if (inst) await notifyInstanceDisconnected(inst.user_id, inst.phone_number, instanceId)
+        // 515: WhatsApp asks for a new connection (after each scan), it follows at once.
+        if (data.shouldReconnect && data.statusCode === 515) break
+        if (data.shouldReconnect) await markWebOffline(instanceId)
+        else await markWebLost(instanceId)
         break
       }
 

@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { v4 as uuidv4 } from 'uuid'
 import { checkPlanFeature, getUserPlanOrThrow } from '@/lib/middleware'
 import { chatbotFlowSchema, keywordsForTrigger } from '@/lib/chatbot-engine'
+import { withFormerNumbers } from '@/lib/number-removal'
 
 // POST: same validation as PUT (whitelisted fields, sizes, trigger types).
 const createSchema = chatbotFlowSchema.extend({
@@ -22,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'GET') {
     const { data } = await db.from('chatbot_flows').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
-    return res.status(200).json({ flows: data || [] })
+    return res.status(200).json({ flows: await withFormerNumbers(db, user.userId, data || []) })
   }
 
   if (req.method === 'POST') {

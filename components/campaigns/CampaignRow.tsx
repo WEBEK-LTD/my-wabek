@@ -26,6 +26,7 @@ export interface CampaignRowData {
   completed_at?: string | null
   template_name?: string | null
   meta?: Record<string, any> | null
+  instance_id?: string | null
 }
 
 export type CampaignRowAction = 'start' | 'pause' | 'cancel' | 'duplicate'
@@ -47,6 +48,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
   const running = isCampaignActive(c)
   const startable = ['draft', 'scheduled', 'paused'].includes(c.status) && !running
   const stoppable = ['draft', 'scheduled', 'running', 'paused'].includes(c.status)
+  const numberDeleted = startable && c.instance_id === null
   const limitPaused = c.status === 'paused' && c.meta?.paused_reason === 'plan_limit'
   const href = `/dashboard/campaigns/${c.id}`
 
@@ -68,6 +70,9 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
               <span className="flex items-center gap-1 text-warning"><CalendarDaysIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtDateTime(c.scheduled_at)}</span>
             ) : (
               <span className="flex items-center gap-1"><ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />{fmtDate(c.completed_at || c.created_at)}</span>
+            )}
+            {numberDeleted && (
+              <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{t('row_number_deleted')}</span>
             )}
             {limitPaused && (
               <span className="flex items-center gap-1 text-danger"><ExclamationTriangleIcon className="h-3.5 w-3.5" aria-hidden="true" />{tc('err_month_limit')}</span>
@@ -94,7 +99,7 @@ export function CampaignRow({ c, canWrite, busy, onAction, onDelete }: {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {canWrite && startable && (
+          {canWrite && startable && !numberDeleted && (
             <Button size="sm" icon={PlayIcon} loading={busy} onClick={() => onAction('start')}>
               {c.status === 'paused' ? t('row_resume') : c.status === 'scheduled' ? t('row_start_now') : t('row_start')}
             </Button>

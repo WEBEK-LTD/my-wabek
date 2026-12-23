@@ -20,6 +20,7 @@ import {
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { v4 as uuidv4 } from 'uuid'
 import { createCampaignGate, type GateDecision, type SendOverride } from '@/lib/number-health/server/campaign-gate'
+import { withFormerNumbers } from '@/lib/number-removal'
 
 export const config = {
   api: {
@@ -113,13 +114,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
   }
 
-  if (req.method === 'GET') return res.status(200).json({ campaign })
+  if (req.method === 'GET') return res.status(200).json({ campaign: (await withFormerNumbers(db, userId, [campaign]))[0] })
 
   if (req.method === 'PUT') {
     const parsed = updateSchema.safeParse(req.body || {})
     if (!parsed.success) return res.status(400).json({ error: 'Invalid data', details: parsed.error.errors })
     const b = parsed.data
-    if (!['draft', 'scheduled'].includes(campaign.status)) return res.status(400).json({ error: 'Cannot edit running campaign' })
+    // A paused campaign cannot be edited, but one whose number was deleted may continue from another number.
+    const newNumber = campaign.status === 'paused' && !campaign.instance_id && !!b.instance_id && Object.keys(b).length === 1
+    if (!newNumber && !['draft', 'scheduled'].includes(campaign.status)) return res.status(400).json({ error: 'Cannot edit running campaign' })
 
     if (b.instance_id) {
       const { data: inst } = await db.from('whatsapp_instances').select('id')
@@ -134,6 +137,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const prevMeta = (campaign.meta as Record<string, unknown>) || {}
     const nextMeta: Record<string, unknown> = { ...prevMeta }
+    if (b.instance_id && nextMeta.paused_reason === 'number_removed') nextMeta.paused_reason = undefined
     if (b.template_language !== undefined) nextMeta.template_language = b.template_language || undefined
     if (b.template_param_names !== undefined) nextMeta.template_param_names = b.template_param_names?.length ? b.template_param_names : undefined
     if (b.template_variables !== undefined) nextMeta.template_variables_explicit = Array.isArray(b.template_variables) || undefined
@@ -144,13 +148,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data, error } = await writeCampaignCompat({
       name: b.name, message: b.message, media_url: b.media_url, scheduled_at: scheduledAt,
       delay_seconds: b.delay_seconds,
-      ...(b.instance_id ? { instance_id: b.instance_id } : {}),
+      ...(b.instance_id ? { instance_id: b.instance_id, ...(campaign.former_instance_id ? { former_instance_id: null } : {}) } : {}),
       ...(b.template_name !== undefined ? { template_name: b.template_name || null } : {}),
       ...(b.template_language !== undefined ? { template_language: b.template_language || null } : {}),
       ...(b.template_variables !== undefined ? { template_variables: b.template_variables ?? null } : {}),
       meta: JSON.parse(JSON.stringify(nextMeta)),
       updated_at: new Date().toISOString(),
-    }, row => db.from('campaigns').update(row).eq('id', id).eq('user_id', userId).in('status', ['draft', 'scheduled']).select().maybeSingle())
+    }, row => db.from('campaigns').update(row).eq('id', id).eq('user_id', userId).in('status', newNumber ? ['paused'] : ['draft', 'scheduled']).select().maybeSingle())
     if (error) {
       console.error('[Campaign] update error:', error.message)
       return res.status(500).json({ error: 'Failed to update campaign' })
@@ -266,6 +270,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    if (!campaign.instance_id) {
+      return res.status(400).json({ error: 'The WhatsApp number of this campaign was deleted. Connect it again or choose another number.', code: 'number_removed' })
+    }
     // The instance must belong to the campaign owner
     const { data: instance } = await db.from('whatsapp_instances').select('*')
       .eq('id', campaign.instance_id).eq('user_id', userId).maybeSingle()

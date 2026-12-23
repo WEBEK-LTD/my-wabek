@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { escapeFilterValue } from '@/lib/security'
 import { getAllowedInstances, canUseInstance, ownsContact, isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
 import { unreadByConversation } from '@/lib/inbox-unread'
+import { ofFormerNumber, withFormerNumbers } from '@/lib/number-removal'
 import { v4 as uuidv4 } from 'uuid'
 import { isChannel } from '@/lib/channels/types'
 import { channelEnrichment } from '@/lib/channels/inbox'
@@ -131,6 +132,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (m?.[0]) return m[0]
         if (selectedInstance) return null
       }
+      if (!scope && conv.former_instance_id) {
+        const { data: m } = await base().or(ofFormerNumber(conv.former_instance_id))
+        return m?.[0] || null
+      }
       const { data: m } = await base()
       return m?.[0] || null
     }))
@@ -154,7 +159,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Channel conversations: the connected account and the customer's handle there.
     const channelInfo = await channelEnrichment(db, ownerId, rows)
 
-    const conversations = rows.map((conv, i) => ({
+    // Conversations of a deleted number keep their history; there is no number to reply from.
+    const conversations = (await withFormerNumbers(db, ownerId, rows)).map((conv, i) => ({
       ...conv,
       ...(conv.channel_account_id ? channelInfo(conv) : {}),
       last_message:       lastMessages[i] || null,

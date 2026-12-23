@@ -55,6 +55,18 @@ Use this if you already have a Meta app and the number's details.
 
 Once connected, each number shows its **Instance ID**, **Phone Number ID** and **Webhook URL**. Copy the **Instance ID** if you need to target the number in API requests.
 
+### If a number is saved but does not work yet
+
+WABEK checks the number with Meta when you connect it, and regularly afterwards. The number's card shows what is missing:
+
+| On the card | What it means | What to do |
+|---|---|---|
+| **Finish registration** | Meta has not activated the number for WABEK: it can neither send nor receive | Click **Activate the number**. If the number already has a two-step verification PIN, enter it |
+| **Waiting for Meta** | The number is registered and Meta is confirming it | Wait a few minutes, then click **Check again** |
+| **Cannot receive messages** | The number can send, but customers' messages do not reach WABEK | Follow the steps on the card. Usually the WhatsApp Business Account ID is wrong, or the token has no `whatsapp_business_management` permission |
+
+When WABEK registers a number, it sets a two-step verification PIN. The account owner can see it in the number's menu under **Show two-step PIN**. Meta asks for it if you move the number to another provider.
+
 ### Before sending through the Cloud API
 
 - Create your templates in Meta Business Manager and wait for approval (status `APPROVED`).
@@ -73,7 +85,8 @@ Once connected, each number shows its **Instance ID**, **Phone Number ID** and *
 ### Keeping the session alive
 
 - Keep the phone online and do not log out of linked devices.
-- If the status becomes **disconnected**, click **Reconnect** and scan the code again.
+- **Reconnecting** means the connection dropped for a moment and is coming back by itself. You do not have to do anything.
+- If the number stays offline for more than 5 minutes, or was logged out on the phone, you get one notice. Open it, or click **Reconnect**, and scan the code again.
 
 ## Number of numbers
 
@@ -81,4 +94,10 @@ How many numbers you can connect depends on your plan. When you reach the limit 
 
 ## Remove a number
 
-Click the trash icon next to the number. Sending and receiving through it inside WABEK stops immediately.
+Open the number's menu and choose to delete it. Before you confirm, the dialog shows what stops and what stays.
+
+- **What stops:** sending and receiving through this number. Running and scheduled campaigns are paused, and its automations, chatbots and AI replies are switched off.
+- **What stays:** all messages, conversations and reports, and your campaigns and automations. You can move those to another number.
+- **If you connect the same phone again,** everything belongs to it again. Campaigns, automations and AI replies stay off until you start them.
+
+You do not need to delete a number to change its access token: use **Reconnect** in its menu.
