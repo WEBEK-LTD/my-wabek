@@ -25,6 +25,7 @@ import { displayPhone } from '@/lib/channels/types'
 import { inboundContact } from '@/lib/wa-inbound/contact'
 import { arrival, editMessage, isAnswerable, lateColumns, markUnreadFrom } from '@/lib/wa-inbound/message'
 import { answerOpenQuestion } from '@/lib/wa-inbound/open-questions'
+import { endWatchOf } from '@/lib/crm-automation/noreply'
 
 // Inbound WA Web media arrives as base64 data: URLs inside the JSON body.
 export const config = { api: { bodyParser: { sizeLimit: '25mb' } } }
@@ -226,42 +227,45 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
         await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: savedId, type: data.type || 'text', mediaUrl })
         // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
-        await crmAutomationInbound({ ownerId: instance.user_id, instanceId, contactId, text: data.text || data.caption || null })
+        await crmAutomationInbound({ ownerId: instance.user_id, instanceId, contactId, messageId: savedId || null, text: data.text || data.caption || null })
         // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
         if (data.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: data.location })
 
         // A contact card, a poll, an invitation …: for the team to read, not an answer to anything.
         if (!isAnswerable(data.type)) break
 
+        // From here a step that takes the message has answered it: the team is not told that the customer waits.
+        const answered = () => endWatchOf(savedId)
+
         // An answer the shop is waiting for (COD order, recurring order) comes before the STOP words.
-        if (await answerOpenQuestion({ instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break
+        if (await answerOpenQuestion({ instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) { await answered(); break }
         // STOP / START keywords: record the choice, confirm once, no bot replies
-        if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) break
+        if (data.text && await handleOptKeyword({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId })) { await answered(); break }
 
         // CRM: chat media → contact files; a CSAT / NPS answer (numbered reply) is recorded and ends here.
         // Replies to a scheduling prompt sent in the last 30 min (crm/appointments) win over other pending flows.
-        if (await handleRecentSchedulingReply({ instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break
-        if (await crmInbound({ ownerId: instance.user_id, from: data.from, text: data.text, contactId, messageId: savedId, mediaUrl, mediaMimeType: data.mimeType || data.mimetype || null, mediaFilename: data.filename || null })) break
+        if (await handleRecentSchedulingReply({ instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) { await answered(); break }
+        if (await crmInbound({ ownerId: instance.user_id, from: data.from, text: data.text, contactId, messageId: savedId, mediaUrl, mediaMimeType: data.mimeType || data.mimetype || null, mediaFilename: data.filename || null })) { await answered(); break }
         // CRM: COD order answers (no bot reply), payment receipts
         if (await handleQuickWinsInbound({
           userId: instance.user_id, instanceId, provider: 'wa_web', from: data.from, contactId,
           waMessageId: data.messageId || null, messageRowId: savedId, type: data.type || 'text',
           text: data.text || data.caption || null, mediaUrl, mimeType: data.mimeType || data.mimetype || null,
-        })) break
+        })) { await answered(); break }
         // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
-        if (!tooLate && await queuePhoto({ userId: instance.user_id, instanceId, contactId, from: data.from, messageRowId: savedId, type: data.type || 'text', mediaUrl, mimeType: data.mimeType || data.mimetype || null })) break
+        if (!tooLate && await queuePhoto({ userId: instance.user_id, instanceId, contactId, from: data.from, messageRowId: savedId, type: data.type || 'text', mediaUrl, mimeType: data.mimeType || data.mimetype || null })) break // answered once the cards are sent (lib/insights/photo.ts)
 
         // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
-        if (data.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) break
+        if (data.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: data.from, text: data.text, contactId, contactName: data.pushName })) { await answered(); break }
 
         // Commerce: shared location → delivery address, NOTIFY / PRICE / PAUSE keywords.
         const commerceMsg = { type: data.type || 'text', text: data.text || null, location: data.location || null, order: null, replyId: null }
         if (mightBeCommerce(commerceMsg) && await handleCommerceInbound({
           ...commerceMsg, userId: instance.user_id, instanceId, from: data.from, contactId, contactName: data.pushName || null,
-        })) break
+        })) { await answered(); break }
 
         // CRM journeys: a reply a running journey waits for ("wait for reply") goes to that journey only.
-        if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: data.from, text: data.text, contactId })) break
+        if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: data.from, text: data.text, contactId })) { await answered(); break }
 
         // Bot replies — automation → chatbot → AI, at most one of them
         // answers. Long delays and AI replies that do not fit in the time

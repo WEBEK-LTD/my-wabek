@@ -23,6 +23,7 @@ import { recordInboundSource } from '@/lib/crm-qw/attribution'
 import { inboundContact } from '@/lib/wa-inbound/contact'
 import { arrival, editMessage, isAnswerable, isNotice, lateColumns, markUnreadFrom } from '@/lib/wa-inbound/message'
 import { answerOpenQuestion } from '@/lib/wa-inbound/open-questions'
+import { endWatchOf } from '@/lib/crm-automation/noreply'
 
 // Raw body is required to verify X-Hub-Signature-256.
 export const config = { api: { bodyParser: false } }
@@ -203,43 +204,46 @@ async function handleInboundMessage(msg: WebhookMessage, instances: Map<string, 
   // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
   await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: inserted.id, type: resolvedType, mediaUrl })
   // CRM automation (observer, never replies): stop sequences on reply, routing / lead assignment, no-reply watch.
-  await crmAutomationInbound({ ownerId: instance.user_id, instanceId: instance.id, contactId, text: msg.text, fromAd: !!msg.referral })
+  await crmAutomationInbound({ ownerId: instance.user_id, instanceId: instance.id, contactId, messageId: inserted.id || null, text: msg.text, fromAd: !!msg.referral })
   // Field team: a shared location becomes the customer's map point (passive — never replies, never ends the flow).
   if (msg.location) await captureSharedLocation({ ownerId: instance.user_id, contactId, location: msg.location })
 
   // A contact card or something that cannot be shown: for the team to read, not an answer to anything.
   if (!answerable) return
 
+  // From here a step that takes the message has answered it: the team is not told that the customer waits.
+  const answered = () => endWatchOf(inserted.id)
+
   // An answer the shop is waiting for (COD order, recurring order) comes before the STOP words.
-  if (await answerOpenQuestion({ instance, from: msg.from, text: msg.text, buttonPayload: msg.buttonPayload, contactId, contactName: msg.contactName })) return
+  if (await answerOpenQuestion({ instance, from: msg.from, text: msg.text, buttonPayload: msg.buttonPayload, contactId, contactName: msg.contactName })) return answered()
   // STOP / START keywords: record the choice, confirm once, no bot replies
-  if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return
+  if (msg.text && await handleOptKeyword({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId })) return answered()
 
   // CRM: chat media → contact files; a CSAT / NPS answer is recorded and ends here.
   // Replies to a scheduling prompt sent in the last 30 min (crm/appointments) win over other pending flows.
-  if (await handleRecentSchedulingReply({ instance, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, contactName: msg.contactName })) return
-  if (msg.flowReply && await (await import('@/lib/wa-flows/inbound')).handleFlowReply({ instance, from: msg.from, flowReply: msg.flowReply, contactId, contactName: msg.contactName })) return
-  if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return
+  if (await handleRecentSchedulingReply({ instance, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, contactName: msg.contactName })) return answered()
+  if (msg.flowReply && await (await import('@/lib/wa-flows/inbound')).handleFlowReply({ instance, from: msg.from, flowReply: msg.flowReply, contactId, contactName: msg.contactName })) return answered()
+  if (await crmInbound({ ownerId: instance.user_id, from: msg.from, text: msg.text, replyId: msg.buttonPayload, contactId, messageId: inserted.id, mediaUrl, mediaMimeType, mediaFilename })) return answered()
   // CRM: COD order answers (no bot reply), payment receipts
   if (await handleQuickWinsInbound({
     userId: instance.user_id, instanceId: instance.id, provider: 'cloud_api', from: msg.from, contactId,
     waMessageId: msg.messageId, messageRowId: inserted.id || null, type: resolvedType, text: msg.text || null,
     mediaUrl, mimeType: mediaMimeType, buttonPayload: msg.buttonPayload || null, buttonText: msg.text || null,
-  })) return
+  })) return answered()
   // CRM insights: a product photo → catalog matches ('auto' mode answers with product cards, so the bots stay quiet)
-  if (!tooLate && await queuePhoto({ userId: instance.user_id, instanceId: instance.id, contactId, from: msg.from, messageRowId: inserted.id || null, type: resolvedType, mediaUrl, mimeType: mediaMimeType })) return
+  if (!tooLate && await queuePhoto({ userId: instance.user_id, instanceId: instance.id, contactId, from: msg.from, messageRowId: inserted.id || null, type: resolvedType, mediaUrl, mimeType: mediaMimeType })) return // answered once the cards are sent (lib/insights/photo.ts)
 
   // Loyalty keywords (points / rewards / redeem) and referral codes — lib/growth
-  if (msg.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId, contactName: msg.contactName })) return
+  if (msg.text && await (await import('@/lib/growth/inbound')).handleGrowthInbound({ userId: instance.user_id, instance, from: msg.from, text: msg.text, contactId, contactName: msg.contactName })) return answered()
 
   // Commerce: catalog cart → order, shared location → delivery address, NOTIFY / PRICE / PAUSE keywords.
   if (mightBeCommerce(msg) && await handleCommerceInbound({
     userId: instance.user_id, instanceId: instance.id, from: msg.from, contactId, contactName: msg.contactName,
     type: msg.type, text: msg.text, location: msg.location, order: msg.order, replyId: msg.buttonPayload || null,
-  })) return
+  })) return answered()
 
   // CRM journeys: a reply a running journey waits for ("wait for reply") goes to that journey only.
-  if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: msg.from, text: msg.text, contactId })) return
+  if (await (await import('@/lib/journeys/inbound')).handleJourneyReply({ userId: instance.user_id, from: msg.from, text: msg.text, contactId })) return answered()
 
   // Bot replies — automation → chatbot → AI, at most one of them answers.
   // Long delays and AI replies that do not fit in the budget are scheduled.

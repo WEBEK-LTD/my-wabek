@@ -1,6 +1,6 @@
 // Shared building blocks of the CRM automation pages: data hooks, access,
 // error text, plan lock, weekly hours editor, people pickers, delays.
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import { LockClosedIcon, SparklesIcon, CheckIcon } from '@heroicons/react/24/outline'
@@ -93,13 +93,18 @@ const delayUnit = (minutes: number): DelayUnit => (minutes && minutes % 1440 ===
 /** Number + unit editor for a delay stored in minutes. */
 export function DelayInput({ minutes, onChange, disabled, label, allowZero = true }: { minutes: number; onChange: (m: number) => void; disabled?: boolean; label: string; allowZero?: boolean }) {
   const { t } = useAutoT()
-  // The unit stays as chosen while the number changes: a field emptied to type "3" days is 0 minutes for a moment.
-  const [chosen, setChosen] = useState<DelayUnit | null>(null)
-  const unit = chosen && (minutes * 100) % DELAY_UNIT[chosen] === 0 ? chosen : delayUnit(minutes)
-  const amount = minutes / DELAY_UNIT[unit]
+  // Number and unit stay as they were typed ("0.33 days" is 475 minutes): only another value from outside changes the unit.
+  const [unit, setUnit] = useState<DelayUnit>(() => delayUnit(minutes))
+  const sent = useRef(minutes)
+  useEffect(() => {
+    if (minutes !== sent.current && minutes % DELAY_UNIT[unit]) setUnit(delayUnit(minutes))
+    sent.current = minutes
+  }, [minutes]) // eslint-disable-line react-hooks/exhaustive-deps
+  const amount = Math.round((minutes / DELAY_UNIT[unit]) * 100) / 100
   const change = (n: number, u: DelayUnit) => {
-    setChosen(u)
-    onChange(Math.max(0, Math.min(525600, Math.round(n * DELAY_UNIT[u]))) || (allowZero ? 0 : DELAY_UNIT[u]))
+    setUnit(u)
+    sent.current = Math.max(0, Math.min(525600, Math.round(n * DELAY_UNIT[u]))) || (allowZero ? 0 : DELAY_UNIT[u])
+    onChange(sent.current)
   }
   return (
     <div className="flex items-center gap-2">

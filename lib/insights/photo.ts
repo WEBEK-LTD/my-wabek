@@ -21,6 +21,7 @@ import { detectLang, normLang } from '@/lib/commerce/status'
 import { matchProducts, parsePhotoJson, type PhotoAttributes, type ProductMatch } from './photo-match'
 import { getIbPlan, underLimit } from './plan'
 import { loadInsightSettings } from './settings'
+import { endWatchOf } from '@/lib/crm-automation/noreply'
 
 type DB = ReturnType<typeof supabaseAdmin>
 const IMAGE_MIME = /^image\/(jpeg|jpg|png|webp|gif)$/i
@@ -191,7 +192,7 @@ export async function sendProductCards(p: {
 
 /* ── Processing ───────────────────────────────────────────────────────────── */
 
-interface PhotoRow { id: string; user_id: string; contact_id: string | null; instance_id: string | null; phone: string; media_url: string; media_mime_type: string | null; mode: 'suggest' | 'auto'; attempts: number; status: string }
+interface PhotoRow { id: string; user_id: string; contact_id: string | null; instance_id: string | null; message_id: string | null; phone: string; media_url: string; media_mime_type: string | null; mode: 'suggest' | 'auto'; attempts: number; status: string }
 
 /** Read one claimed request; returns the updated row. */
 export async function processPhoto(db: DB, r: PhotoRow, now = new Date()): Promise<Record<string, unknown> | null> {
@@ -226,6 +227,7 @@ export async function processPhoto(db: DB, r: PhotoRow, now = new Date()): Promi
   })
   if (r.mode === 'auto' && good.length) {
     const sent = await sendProductCards({ ownerId: r.user_id, phone: r.phone, productIds: good.map(m => m.product_id), instanceId: r.instance_id, contactId: r.contact_id })
+    if (sent.ok) await endWatchOf(r.message_id)
     return upd({ replied_at: sent.ok ? new Date().toISOString() : null, reply_error: sent.ok ? null : sent.error || 'send_failed' })
   }
   return row
@@ -238,7 +240,7 @@ export async function processPhotoQueue(deadline: number): Promise<{ processed: 
   // Requests stuck in 'processing' for 10 minutes (crashed run) go back to the queue.
   await db.from('crm_photo_requests').update({ status: 'queued' }).eq('status', 'processing').lt('updated_at', new Date(Date.now() - 10 * 60_000).toISOString())
   while (Date.now() < deadline) {
-    const { data } = await db.from('crm_photo_requests').select('id, user_id, contact_id, instance_id, phone, media_url, media_mime_type, mode, attempts, status')
+    const { data } = await db.from('crm_photo_requests').select('id, user_id, contact_id, instance_id, message_id, phone, media_url, media_mime_type, mode, attempts, status')
       .eq('status', 'queued').order('created_at', { ascending: true }).limit(5)
     if (!data?.length) break
     for (const row of data as PhotoRow[]) {

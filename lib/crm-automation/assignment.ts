@@ -201,6 +201,23 @@ export async function assignNewDeal(db: DB, ownerId: string, plan: AutomationPla
   return member
 }
 
+/** New deals that nobody could take when they came (everyone away or off shift): tried again. */
+export async function assignWaitingDeals(db: DB, ownerId: string, plan: AutomationPlan, settings: AutomationSettings, until: number): Promise<number> {
+  if (!plan.allow_lead_assignment || !settings.assign_enabled || !settings.assign_deals) return 0
+  const { data, error } = await db.rpc('crm_deals_never_assigned', { p_user: ownerId, p_limit: 40 })
+  if (error) {
+    if (isMissingDbObject(error)) { warnMissingOnce('crm_deals_never_assigned (migration 555)', error); return 0 }
+    throw error
+  }
+  let n = 0
+  for (const d of (data || []) as { deal_id: string }[]) {
+    // Nobody free for this one = nobody free for the next.
+    if (Date.now() > until || !(await assignNewDeal(db, ownerId, plan, d.deal_id))) break
+    n++
+  }
+  return n
+}
+
 /**
  * Open conversations and deals of people who are no longer active in the
  * account go to someone else (default strategy), at most `limit` per pass.

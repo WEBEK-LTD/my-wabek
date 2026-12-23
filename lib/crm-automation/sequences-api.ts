@@ -2,19 +2,16 @@
 import type { StepInput } from './logic'
 import { check, type DB } from './server'
 
-/** Replace a sequence's steps (keeps ids of steps that are kept, so their stats stay). */
+/**
+ * Replace a sequence's steps (kept steps keep their id, so their stats stay).
+ * The people inside go on after the last step they received, or, when that one
+ * was removed, with the first kept step behind it (migration 555).
+ */
 export async function saveSteps(db: DB, ownerId: string, sequenceId: string, steps: StepInput[]): Promise<void> {
-  const existing = (check(await db.from('crm_sequence_steps').select('id').eq('sequence_id', sequenceId).eq('user_id', ownerId)) || []) as { id: string }[]
-  const keep = new Set(steps.map(s => s.id).filter(Boolean) as string[])
-  const removed = existing.filter(e => !keep.has(e.id)).map(e => e.id)
-  if (removed.length) check(await db.from('crm_sequence_steps').delete().in('id', removed).eq('user_id', ownerId))
-  const known = new Set(existing.map(e => e.id))
-  for (let i = 0; i < steps.length; i++) {
-    const s = steps[i]
-    const row = { position: i, delay_minutes: s.delay_minutes, kind: s.kind, config: s.config, updated_at: new Date().toISOString() }
-    if (s.id && known.has(s.id)) check(await db.from('crm_sequence_steps').update(row).eq('id', s.id).eq('user_id', ownerId))
-    else check(await db.from('crm_sequence_steps').insert({ ...row, user_id: ownerId, sequence_id: sequenceId }))
-  }
+  check(await db.rpc('crm_sequence_save_steps', {
+    p_user: ownerId, p_sequence: sequenceId,
+    p_steps: steps.map(s => ({ id: s.id || null, delay_minutes: s.delay_minutes, kind: s.kind, config: s.config })),
+  }))
 }
 
 export async function enrollmentCounts(db: DB, ownerId: string): Promise<Map<string, Record<string, number>>> {

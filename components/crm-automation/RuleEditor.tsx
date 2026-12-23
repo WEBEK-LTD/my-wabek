@@ -2,16 +2,17 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-import { useQueryClient } from 'react-query'
+import { useQuery, useQueryClient } from 'react-query'
 import { BoltIcon, PlusIcon, TrashIcon, ArrowUpIcon, ArrowDownIcon } from '@heroicons/react/24/outline'
 import { Badge, Button, Checkbox, Field, Input, Modal, Select, Switch, Textarea, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import {
-  ACTION_TYPES, CONDITION_FIELDS, CONDITION_OPS, DEAL_TRIGGERS, LIFECYCLE_VALUES, RULE_TRIGGERS,
+  ACTION_TYPES, actionFits, CONDITION_FIELDS, conditionFits, CONDITION_OPS, DEAL_TRIGGERS, LIFECYCLE_VALUES, RULE_TRIGGERS,
   type ActionType, type RuleAction, type RuleCondition, type RuleTrigger, type TriggerConfig,
 } from '@/lib/crm-automation/logic'
 import dict from '@/locales/dashboard/crm-automation/rules'
 import { autoErrorText, errFields, personTargetOptions, useAutoT, type AutomationMeta } from './shared'
+import { useDebounced } from '@/components/growth/shared'
 
 type K = keyof typeof dict.en
 export interface RuleDraft {
@@ -27,7 +28,6 @@ const TRIGGER_GROUPS: Array<{ key: K; triggers: RuleTrigger[] }> = [
   { key: 'group_follow_up', triggers: ['task_overdue', 'customer_no_reply'] },
 ]
 
-const DEAL_ONLY_ACTIONS: ActionType[] = ['move_stage']
 const VALUE_OPS = new Set(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains', 'not_contains'])
 
 function newAction(type: ActionType): RuleAction {
@@ -42,14 +42,26 @@ function newAction(type: ActionType): RuleAction {
 }
 
 export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onClose: () => void; draft: RuleDraft | null; meta: AutomationMeta }) {
-  const { t } = useT(dict)
+  const { t, fmtNumber } = useT(dict)
   const { t: tc } = useAutoT()
   const qc = useQueryClient()
   const [r, setR] = useState<RuleDraft>(emptyRule())
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [bad, setBad] = useState<Set<string>>(new Set())
-  useEffect(() => { if (open) { setR(draft ? JSON.parse(JSON.stringify(draft)) : emptyRule()); setErr(null); setBad(new Set()) } }, [open, draft])
+  const [removed, setRemoved] = useState('')
+  const [includeStuck, setIncludeStuck] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    setR(draft ? JSON.parse(JSON.stringify(draft)) : emptyRule()); setErr(null); setBad(new Set()); setRemoved('')
+    setIncludeStuck(!!draft?.trigger_config.from && Date.parse(draft.trigger_config.from) === 0)
+  }, [open, draft])
+
+  // "A deal stays too long in a stage": how many are already there, and should the rule run for them?
+  const idle = useDebounced(r.trigger === 'deal_idle' ? r.trigger_config : null)
+  const stuck = useQuery(['crm-automation-stuck', idle?.days, idle?.pipeline_id, idle?.stage_id],
+    () => axios.get('/api/crm/automation/rules/stuck', { params: { days: idle!.days, pipeline_id: idle!.pipeline_id || undefined, stage_id: idle!.stage_id || undefined } }).then(x => x.data.count as number),
+    { enabled: open && !!idle, keepPreviousData: true })
 
   const isDeal = DEAL_TRIGGERS.includes(r.trigger)
   const allStages = useMemo(() => meta.pipelines.flatMap(p => p.stages.map(s => ({ ...s, pipelineName: p.name }))), [meta.pipelines])
@@ -67,9 +79,20 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
     return { ...x, actions: a }
   })
 
+  // Deal conditions and actions make no sense for a trigger without a deal: they go, and the editor says which.
+  const setTrigger = (trigger: RuleTrigger) => {
+    const conds = r.conditions.filter(c => !conditionFits(trigger, c)), acts = r.actions.filter(a => !actionFits(trigger, a))
+    setRemoved([...conds.map(c => t(`cond_${c.field.replace('.', '_')}` as K)), ...acts.map(a => t(`action_${a.type}` as K))].join(' · '))
+    setBad(new Set()); setErr(null); setIncludeStuck(false)
+    setR(x => ({
+      ...x, trigger, trigger_config: trigger === 'deal_idle' ? { days: 7 } : trigger === 'customer_no_reply' ? { days: 3, scope: 'quote' } : {},
+      conditions: x.conditions.filter(c => conditionFits(trigger, c)), actions: x.actions.filter(a => actionFits(trigger, a)),
+    }))
+  }
+
   const save = async () => {
     setBusy(true); setErr(null); setBad(new Set())
-    const body = { name: r.name, is_active: r.is_active, trigger: r.trigger, trigger_config: r.trigger_config, conditions: r.conditions, actions: r.actions }
+    const body = { name: r.name, is_active: r.is_active, trigger: r.trigger, trigger_config: r.trigger_config, conditions: r.conditions, actions: r.actions, ...(r.trigger === 'deal_idle' ? { include_stuck: includeStuck } : {}) }
     try {
       if (r.id) await axios.patch(`/api/crm/automation/rules/${r.id}`, body)
       else await axios.post('/api/crm/automation/rules', body)
@@ -79,13 +102,13 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
     } catch (e) {
       const f = errFields(e)
       setBad(new Set(f.map(x => x.field)))
-      setErr(f.some(x => x.field === 'name') ? t('err_field_name') : f.some(x => x.field.startsWith('actions')) ? t('err_field_actions') : autoErrorText(e, tc))
+      setErr(f.some(x => x.field === 'name') ? t('err_field_name') : f.some(x => x.field.startsWith('conditions')) ? t('err_field_conditions') : f.some(x => x.field.startsWith('actions')) ? t('err_field_actions') : autoErrorText(e, tc))
     } finally { setBusy(false) }
   }
 
   const condValueInput = (c: RuleCondition, i: number) => {
     if (!VALUE_OPS.has(c.op)) return null
-    const common = { size: 'sm' as const, 'aria-label': t('value') }
+    const common = { size: 'sm' as const, 'aria-label': t('value'), invalid: bad.has(`conditions.${i}`) && !c.value }
     if (c.field === 'deal.pipeline_id') return <Select {...common} value={c.value || ''} onChange={e => setCond(i, { value: e.target.value })} options={[{ value: '', label: '—' }, ...meta.pipelines.map(p => ({ value: p.id, label: p.name }))]} />
     if (c.field === 'deal.stage_id') return <Select {...common} value={c.value || ''} onChange={e => setCond(i, { value: e.target.value })} options={[{ value: '', label: '—' }, ...stageOptions(null)]} />
     if (c.field === 'deal.owner_member_id') return <Select {...common} value={c.value || ''} onChange={e => setCond(i, { value: e.target.value })} options={[{ value: '', label: '—' }, ...meta.people.map(p => ({ value: p.id, label: p.name }))]} />
@@ -199,7 +222,7 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
           <h3 id="sec-when" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink"><Badge tone="brand" size="sm">1</Badge>{t('when')}</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('when')} srOnlyLabel className="sm:col-span-2">
-              <Select value={r.trigger} onChange={e => setR(x => ({ ...x, trigger: e.target.value as RuleTrigger, trigger_config: e.target.value === 'deal_idle' ? { days: 7 } : e.target.value === 'customer_no_reply' ? { days: 3, scope: 'quote' } : {} }))}
+              <Select value={r.trigger} onChange={e => setTrigger(e.target.value as RuleTrigger)}
                 options={TRIGGER_GROUPS.flatMap(g => g.triggers.filter(x => (RULE_TRIGGERS as readonly string[]).includes(x)).map(x => ({ value: x, label: `${t(g.key)} · ${t(`trigger_${x}` as K)}` })))} />
             </Field>
             {isDeal && (
@@ -217,6 +240,9 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
             {(r.trigger === 'deal_idle' || r.trigger === 'customer_no_reply') && (
               <Field label={t('days')}><Input size="sm" type="number" dir="ltr" min={1} max={r.trigger === 'deal_idle' ? 365 : 90} value={r.trigger_config.days ?? 7} onChange={e => setCfg({ days: Math.max(1, Number(e.target.value) || 1) })} /></Field>
             )}
+            {r.trigger === 'deal_idle' && (includeStuck || !!stuck.data) && (
+              <Checkbox className="sm:col-span-2" checked={includeStuck} onChange={e => setIncludeStuck(e.target.checked)} label={t('stuck_include', { n: fmtNumber(stuck.data || 0) })} description={t('stuck_hint')} />
+            )}
             {r.trigger === 'customer_no_reply' && (
               <Field label={t('scope')} hint={r.trigger_config.scope === 'message' ? t('scope_message_hint') : undefined}><Select size="sm" value={r.trigger_config.scope || 'quote'} onChange={e => setCfg({ scope: e.target.value as 'quote' | 'message' })} options={[{ value: 'quote', label: t('scope_quote') }, { value: 'message', label: t('scope_message') }]} /></Field>
             )}
@@ -227,6 +253,7 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
               <Field label={t('tag')} hint={t('any_tag')}><Input size="sm" dir="auto" maxLength={50} value={r.trigger_config.tag || ''} onChange={e => setCfg({ tag: e.target.value || null })} /></Field>
             )}
           </div>
+          {removed && <p role="status" className="mt-3 rounded-xl bg-warning-bg px-3 py-2 text-sm text-warning">{t('removed_for_trigger', { what: removed })}</p>}
         </section>
 
         {/* Only if */}
@@ -241,7 +268,7 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
               {r.conditions.map((c, i) => (
                 <li key={i} className={cn('grid items-center gap-2 rounded-xl bg-surface p-2 sm:grid-cols-[1.2fr_1fr_1.2fr_auto]', bad.has(`conditions.${i}`) && 'ring-1 ring-danger')}>
                   <Select size="sm" aria-label={t('value')} value={c.field} onChange={e => setCond(i, { field: e.target.value as RuleCondition['field'], value: '' })}
-                    options={CONDITION_FIELDS.filter(f => isDeal || !f.startsWith('deal.')).map(f => ({ value: f, label: t(`cond_${f.replace('.', '_')}` as K) }))} />
+                    options={CONDITION_FIELDS.filter(f => conditionFits(r.trigger, { field: f })).map(f => ({ value: f, label: t(`cond_${f.replace('.', '_')}` as K) }))} />
                   <Select size="sm" aria-label={t('value')} value={c.op} onChange={e => setCond(i, { op: e.target.value as RuleCondition['op'] })} options={CONDITION_OPS.map(o => ({ value: o, label: t(`op_${o}` as K) }))} />
                   <div className="flex gap-2">
                     {c.field === 'contact.field' && <Input size="sm" dir="ltr" className="font-mono" placeholder={t('field_key')} aria-label={t('field_key')} value={c.key || ''} onChange={e => setCond(i, { key: e.target.value.replace(/[^\w.-]/g, '') })} />}
@@ -267,7 +294,7 @@ export function RuleEditor({ open, onClose, draft, meta }: { open: boolean; onCl
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-chip text-xs font-semibold text-chip-ink tabular">{i + 1}</span>
                   <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
                     <Select size="sm" aria-label={t('add_action')} value={a.type} onChange={e => setR(x => ({ ...x, actions: x.actions.map((y, j) => (j === i ? newAction(e.target.value as ActionType) : y)) }))}
-                      options={ACTION_TYPES.filter(x => isDeal || !DEAL_ONLY_ACTIONS.includes(x)).map(x => ({ value: x, label: t(`action_${x}` as K) }))} />
+                      options={ACTION_TYPES.filter(x => actionFits(r.trigger, { type: x })).map(x => ({ value: x, label: t(`action_${x}` as K) }))} />
                   </div>
                   <span className="ms-auto flex">
                     <Button size="icon" variant="ghost" aria-label="↑" icon={ArrowUpIcon} disabled={i === 0} onClick={() => moveAction(i, -1)} />

@@ -148,12 +148,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Existing contacts for these phones: an empty CSV cell must not erase a
     // saved name/email, and imported tags are added to the saved ones.
-    type Prev = { name: string | null; email: string | null; tags: string[] | null; variables: Record<string, unknown> | null; owner_id: string | null; branch_id: string | null }
+    type Prev = { name: string | null; email: string | null; source: string | null; tags: string[] | null; variables: Record<string, unknown> | null; owner_id: string | null; branch_id: string | null }
     type Saved = Prev & { phone: string }
     const existing = new Map<string, Saved>()
     for (let i = 0; i < phones.length; i += 125) {
       const { data: found, error: findErr } = await db.from('contacts')
-        .select('phone, name, email, tags, variables, owner_id, branch_id')
+        .select('phone, name, email, source, tags, variables, owner_id, branch_id')
         .eq('user_id', user.userId).in('phone', phones.slice(i, i + 125).flatMap(storedForms))
       if (findErr) {
         console.error('[contacts] import lookup error:', findErr.message)
@@ -198,6 +198,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         phone: prev?.phone || r.phone,
         name: r.name || prev?.name || null,
         email: r.email || prev?.email || null,
+        source: prev ? prev.source : 'import', // from the start: an import starts no "tag added" rules
         tags: Array.from(new Set([...prevTags, ...r.tags])).slice(0, 100),
         variables,
         ...('owner_id' in added ? { owner_id: prev ? prev.owner_id : added.owner_id } : {}),

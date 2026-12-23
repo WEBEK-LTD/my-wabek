@@ -35,13 +35,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (Object.keys(parsed.seq).length) check(await db.from('crm_sequences').update({ ...parsed.seq, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', ownerId))
       if (parsed.steps) {
         await saveSteps(db, ownerId, id, parsed.steps.map(s => ({ ...s, config: withActivePerson(s.config, ownerId, people) })))
-        // Active enrollments past the new last step finish on their next run.
       }
     }
-    const [fresh, steps, stats] = await Promise.all([
+    const [fresh, steps, stats, inside] = await Promise.all([
       db.from('crm_sequences').select('*').eq('id', id).maybeSingle(),
       loadSteps(db, ownerId, id),
       stepStats(db, ownerId, id),
+      db.from('crm_sequence_enrollments').select('id', { count: 'exact', head: true }).eq('sequence_id', id).eq('user_id', ownerId).eq('status', 'active'),
     ])
     const access = await recordAccess(ctx.user)
     let q = applyContactAccess(db.from('crm_sequence_enrollments').select(innerContact('*', access)).eq('sequence_id', id).eq('user_id', ownerId), access)
@@ -55,6 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const cm = new Map((contacts || []).map(c => [c.id as string, c]))
     return res.status(200).json({
       sequence: check(fresh),
+      active: inside.count || 0,
       steps: steps.map(s => ({ ...s, config: withActivePerson((s.config || {}) as Record<string, unknown>, ownerId, people), stats: stats[s.id] || {} })),
       enrollments: enrollments.map(e => ({ ...enrollmentOut(e), contact: cm.get(e.contact_id as string) || null })),
     })

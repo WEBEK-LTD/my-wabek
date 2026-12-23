@@ -22,25 +22,42 @@ const contact = (n: number, owner: string) => ({ id: id(n), user_id: owner, phon
 
 describe('automation runner', () => {
   let executeRule: typeof import('../../lib/crm-automation/engine').executeRule
+  let processEvents: typeof import('../../lib/crm-automation/engine').processEvents
   let scanTimeTriggers: typeof import('../../lib/crm-automation/engine').scanTimeTriggers
   let runDueSteps: typeof import('../../lib/crm-automation/sequences').runDueSteps
   let sendToContact: typeof import('../../lib/crm-automation/send').sendToContact
   const empty = (): Record<string, Row[]> => ({
     users: [], team_members: [], contacts: [], messages: [], whatsapp_instances: [],
     crm_sequences: [], crm_sequence_steps: [], crm_sequence_enrollments: [], crm_sequence_deliveries: [],
-    crm_automation_rules: [], crm_automation_runs: [], crm_automation_settings: [], crm_assignment_log: [], crm_member_presence: [], crm_member_shifts: [],
+    crm_noreply_watch: [], commerce_orders: [], appointments: [], crm_deals: [],
+    crm_automation_events: [], crm_automation_rules: [], crm_automation_runs: [], crm_automation_settings: [], crm_assignment_log: [], crm_member_presence: [], crm_member_shifts: [],
   })
   const tables = empty()
+  const down = new Set<string>()
   const sent: { userId: string; instanceId: string; to: string }[] = []
   let fake: FakeDb
   let db: DB
 
   before(async () => {
-    fake = await startFakeDb(tables, { unique: { crm_automation_runs: ['rule_id', 'dedupe_key'] } })
+    fake = await startFakeDb(tables, {
+      unique: { crm_automation_runs: ['rule_id', 'dedupe_key'] }, down,
+      rpc: {
+        // Stand-ins for migration 555 (the real ones choose and give the accounts turns).
+        crm_sequence_due: () => tables.crm_sequence_enrollments.filter(e => e.status === 'active' && String(e.next_run_at) <= new Date().toISOString()),
+        crm_automation_claim_events: a => {
+          const rows = tables.crm_automation_events.filter(e => !e.processed_at && !e.claimed_at).slice(0, Number(a.p_limit))
+          for (const e of rows) Object.assign(e, { claimed_at: new Date().toISOString(), attempts: Number(e.attempts) + 1 })
+          return rows
+        },
+        crm_rule_due: a => tables.contacts.map((c, i) => ({ deal_id: null, contact_id: c.id, task_id: null, dedupe_key: `k${i}` }))
+          .map(d => ({ ...d, run: tables.crm_automation_runs.find(r => r.rule_id === a.p_rule && r.dedupe_key === d.dedupe_key) }))
+          .filter(d => !d.run || d.run.error === 'interrupted').slice(0, Number(a.p_limit)).map(({ run, ...d }) => ({ ...d, resume: !!run })),
+      },
+    })
     process.env.NEXT_PUBLIC_SUPABASE_URL = fake.url
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
     // Loaded only now: lib/supabase reads the address when it is loaded.
-    ;({ executeRule, scanTimeTriggers } = await import('../../lib/crm-automation/engine'))
+    ;({ executeRule, processEvents, scanTimeTriggers } = await import('../../lib/crm-automation/engine'))
     ;({ runDueSteps } = await import('../../lib/crm-automation/sequences'))
     ;({ sendToContact } = await import('../../lib/crm-automation/send'))
     const wa = await import('../../lib/wa-smart-send')
@@ -79,45 +96,100 @@ describe('automation runner', () => {
     assert.deepEqual([r.ok, r.code, sent.length], [false, 'no_instance', 0])
   })
 
-  test('"no reply to our message" runs once until the customer writes again', async () => {
+  test('time triggers: everything the database reports is handled, in batches, and a cut-off run goes on where it stopped', async () => {
     const owner = id(1)
     tables.whatsapp_instances = [number(11, owner)]
-    tables.contacts = [contact(21, owner), contact(22, owner)]
+    tables.contacts = Array.from({ length: 45 }, (_, i) => contact(100 + i, owner))
     tables.crm_automation_rules = [{
       id: id(61), user_id: owner, name: 'Chase', is_active: true, trigger: 'customer_no_reply', trigger_config: { days: 3, scope: 'message' }, conditions: [],
-      actions: [{ type: 'send_whatsapp', text: 'Still interested?' }], run_count: 0,
+      actions: [{ type: 'send_whatsapp', text: 'Still interested?' }, { type: 'add_tag', tag: 'chased' }], run_count: 0,
     }]
-    let n = 0
-    const write = (contactId: string, meta: Row | null, days = 0) =>
-      tables.messages.push({ id: `m-${++n}`, user_id: owner, contact_id: contactId, campaign_id: null, direction: meta ? 'outbound' : 'inbound', created_at: ago(days), meta })
-    const agent = { source: 'live_chat', sent_by: owner }
-    const passDays = (days: number) => {
-      for (const r of [...tables.messages, ...tables.crm_automation_runs]) r.created_at = new Date(Date.parse(String(r.created_at)) - days * DAY).toISOString()
-    }
-    const scan = async () => (await scanTimeTriggers(db, planOf, soon())).runs
+    // One was cut off after its message: only the tag is missing.
+    tables.crm_automation_runs = [{ id: id(900), rule_id: id(61), user_id: owner, contact_id: id(100), dedupe_key: 'k0', status: 'failed', error: 'interrupted', detail: [{ type: 'send_whatsapp', ok: true }], created_at: ago(0.1) }]
+    assert.equal((await scanTimeTriggers(db, planOf, soon())).runs, 45)
+    assert.equal(sent.length, 44)
+    assert.ok(!sent.some(s => s.to === '20100000000100'))
+    assert.ok(tables.contacts.every(c => (c.tags as string[]).includes('chased')))
+    assert.ok(tables.crm_automation_runs.every(r => r.status === 'success' && !r.error))
+  })
 
-    write(id(21), null, 4)
-    write(id(21), agent, 3.5)
-    write(id(22), { source: 'chatbot' }, 3.5) // an automatic message is not waited on
-    assert.equal(await scan(), 1)
-    assert.deepEqual(sent.map(s => s.to), ['201000000021'])
-    assert.equal(await scan(), 0)
+  const tagRule = (n: number, owner: string, tag: string) => ({ id: id(n), user_id: owner, name: tag, is_active: true, trigger: 'tag_added', trigger_config: { tag: 'new' }, conditions: [], actions: [{ type: 'add_tag', tag }], run_count: 0, created_at: ago(1) })
+  const tagEvent = (n: number, owner: string, contactId: string) => ({ id: n, user_id: owner, kind: 'tag_added', deal_id: null, contact_id: contactId, data: { tags: ['new'] }, attempts: 0, processed_at: null, claimed_at: null })
 
-    passDays(3.5) // the reminder is now the last message of the chat
-    assert.equal(await scan(), 0)
+  test('events: all are done until the time is used, a failure stays in the queue, the others go on', async () => {
+    const [a, b] = [id(1), id(2)]
+    tables.contacts = [contact(21, a), contact(22, b)]
+    tables.crm_automation_rules = [tagRule(61, a, 'x'), tagRule(62, b, 'y')]
+    tables.crm_automation_events = [...Array.from({ length: 50 }, (_, i) => tagEvent(i + 1, a, id(21))), tagEvent(51, b, id(22))]
+    const failing = async (owner: string) => { if (owner === b) throw new Error('database away'); return plan }
+    const r = await processEvents(db, failing, soon())
+    assert.equal(r.events, 50)
+    const last = tables.crm_automation_events[50]
+    assert.deepEqual([last.processed_at, last.attempts, !!last.claimed_at], [null, 1, true]) // tried again when the claim ends
+    last.claimed_at = null
+    assert.equal((await processEvents(db, planOf, soon())).runs, 1)
+    assert.deepEqual(tables.contacts[1].tags, ['y'])
+  })
 
-    write(id(21), agent) // we write again, the customer stays silent
-    passDays(3.5)
-    assert.equal(await scan(), 0)
+  test('events: out of time, they are free for the next run', async () => {
+    const a = id(1)
+    tables.contacts = [contact(21, a)]
+    tables.crm_automation_rules = [tagRule(61, a, 'x'), tagRule(62, a, 'y')]
+    tables.crm_automation_events = [tagEvent(1, a, id(21)), tagEvent(2, a, id(21))]
+    let over = false
+    const until = { valueOf: () => (over ? 0 : Date.now() + 5000) } as unknown as number // "time is up" once the first rule ran
+    const r = await processEvents(db, async () => { over = tables.crm_automation_runs.length > 0; return plan }, until)
+    assert.equal(r.events, 1)
+    assert.deepEqual(tables.crm_automation_events.map(e => [!!e.processed_at, e.claimed_at]).slice(1), [[false, null]])
+    assert.equal((await processEvents(db, planOf, soon())).events, 1)
+    assert.equal(tables.crm_automation_runs.length, 4) // each rule once per event
+  })
 
-    write(id(21), null) // the customer answers, then stops answering again
-    passDays(0.1)
-    write(id(21), agent)
-    passDays(2)
-    assert.equal(await scan(), 0)
-    passDays(1.5)
-    assert.equal(await scan(), 1)
-    assert.equal(sent.length, 2)
+  const enrolled = (over: Row = {}, seq: Row = {}) => {
+    const a = id(1)
+    tables.whatsapp_instances = [number(11, a)]
+    tables.contacts = [contact(21, a)]
+    tables.crm_sequences = [{ id: id(31), user_id: a, name: 'S', is_active: true, instance_id: null, send_window: null, stop_on_payment: true, ...seq }]
+    tables.crm_sequence_steps = [{ id: id(41), user_id: a, sequence_id: id(31), position: 0, delay_minutes: 0, kind: 'text', config: { text: 'Hello' } }]
+    tables.crm_sequence_enrollments = [{ id: id(51), user_id: a, sequence_id: id(31), contact_id: id(21), deal_id: null, status: 'active', next_step: 0, next_run_at: ago(0.001), enrolled_at: ago(2), ...over }]
+    return a
+  }
+  test('a sequence stops for a payment since the start, not for an old order that was touched', async () => {
+    const a = enrolled()
+    const order = { id: id(81), user_id: a, contact_id: id(21), payment_status: 'paid', paid_at: ago(30), updated_at: ago(1) }
+    tables.commerce_orders = [order]
+    assert.equal((await runDueSteps(db, planOf, soon())).sent, 1)
+    enrolled()
+    tables.commerce_orders = [{ ...order, paid_at: ago(1) }]
+    assert.equal((await runDueSteps(db, planOf, soon())).sent, 0)
+    assert.equal(tables.crm_sequence_enrollments[0].stop_reason, 'payment')
+  })
+  test('hours without an open day hold the message; a check that failed is not "no"', async () => {
+    const closed = { timezone: 'UTC', days: Array.from({ length: 7 }, () => ({ open: false, start: '09:00', end: '17:00' })) }
+    enrolled({}, { send_window: closed })
+    assert.equal((await runDueSteps(db, planOf, soon())).sent, 0)
+    assert.equal(tables.crm_sequence_enrollments[0].status, 'active')
+    assert.ok(Date.parse(String(tables.crm_sequence_enrollments[0].next_run_at)) > Date.now() + 50 * 60_000)
+    enrolled()
+    down.add('commerce_orders')
+    assert.equal((await runDueSteps(db, planOf, soon())).sent, 0)
+    down.clear()
+    assert.equal(tables.crm_sequence_enrollments[0].status, 'active')
+  })
+
+  test('an alert is ended by the automatic step that answered the message, and only by that message', async () => {
+    const { watchInbound, endWatchOf } = await import('../../lib/crm-automation/noreply')
+    const a = id(1)
+    const settings = { noreply_enabled: true, noreply_minutes: 15, escalate_enabled: false, noreply_business_hours: false } as never
+    const hello = (messageId: string) => watchInbound({ db, ownerId: a, plan, settings, conversationId: id(91), contactId: id(21), instanceId: id(11), messageId })
+    await hello(id(101)) // STOP, answered by the confirmation
+    assert.equal(tables.crm_noreply_watch.length, 1)
+    await endWatchOf(id(101))
+    assert.equal(tables.crm_noreply_watch.length, 0)
+    await hello(id(102)) // a question, then the answer to a survey: the question still waits
+    await hello(id(103))
+    await endWatchOf(id(103))
+    assert.deepEqual(tables.crm_noreply_watch.map(w => w.message_id), [id(102)])
   })
 
   test('round robin of a rule moves on although the assignment settings were never saved', async () => {

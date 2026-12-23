@@ -1,12 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, fieldErrors, check } from '@/lib/crm-automation/server'
 import { sanitizeRule, type RuleAction } from '@/lib/crm-automation/logic'
-import { checkRuleRefs, withActivePerson, withWebhookSecrets } from '@/lib/crm-automation/rules-api'
+import { checkRuleRefs, idleStart, withActivePerson, withWebhookSecrets } from '@/lib/crm-automation/rules-api'
 import { withinLimit } from '@/lib/crm-automation/plan-fields'
 import { activePeople } from '@/lib/team-people'
 
 // GET  /api/crm/automation/rules — rules with their last run
-// POST /api/crm/automation/rules — create (plan: allow_deal_automation, max_automation_rules)
+// POST /api/crm/automation/rules — create (plan: allow_deal_automation, max_automation_rules);
+//      `include_stuck: true` (trigger deal_idle) also runs for deals that are already stuck
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const ctx = await requireAutomation(req, res, req.method === 'POST' ? { feature: 'allow_deal_automation' } : {})
@@ -45,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: `Your plan allows ${ctx.plan.max_automation_rules} automation rules.`, code: 'plan_limit', limit: ctx.plan.max_automation_rules, upgrade_required: true })
     }
     const actions = withWebhookSecrets((req.body as Record<string, unknown>)?.actions, (parsed.rule.actions || []).map(a => withActivePerson(a, ownerId, people)))
-    const row = check(await db.from('crm_automation_rules').insert({ ...parsed.rule, actions, user_id: ownerId, created_by: ctx.actorId }).select('*').single())
+    const row = check(await db.from('crm_automation_rules').insert({ ...parsed.rule, trigger_config: idleStart(parsed.rule, (req.body as Record<string, unknown>)?.include_stuck), actions, user_id: ownerId, created_by: ctx.actorId }).select('*').single())
     return res.status(201).json({ rule: row })
   } catch (e) {
     return autoDbError(res, e, 'rules')

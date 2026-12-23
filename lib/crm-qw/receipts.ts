@@ -13,6 +13,7 @@ import {
 import { RECEIPT_TEXTS } from './texts'
 import { readReceiptImage, visionProvider } from './vision'
 import { applyCommerceReceipt, commerceOrdersById, openCommerceOrders, undoCommerceReceipt } from '@/lib/commerce/receipts-hook'
+import { endWatchOf } from '@/lib/crm-automation/noreply'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>
@@ -219,6 +220,7 @@ export async function processReceipt(db: DB, r: Row): Promise<Row | null> {
   if (saved.status === 'auto_matched') {
     if (s.reply_on_match && await replyReceipt(db, saved, s, 'matched', order)) {
       await db.from('crm_payment_receipts').update({ auto_replied: true }).eq('id', r.id)
+      await endWatchOf(r.message_id) // paid and confirmed: nobody has to answer
     }
   } else if (saved.status === 'needs_review' && s.reply_on_review && !r.auto_replied) {
     if (await replyReceipt(db, saved, s, 'review', order)) await db.from('crm_payment_receipts').update({ auto_replied: true }).eq('id', r.id)

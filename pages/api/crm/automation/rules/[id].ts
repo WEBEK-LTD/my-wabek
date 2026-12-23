@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAutomation, autoDbError, fieldErrors, check, qstr } from '@/lib/crm-automation/server'
-import { isUuid, sanitizeRule, type RuleAction } from '@/lib/crm-automation/logic'
-import { checkRuleRefs, withActivePerson, withWebhookSecrets } from '@/lib/crm-automation/rules-api'
+import { isUuid, sanitizeRule, type RuleAction, type RuleInput } from '@/lib/crm-automation/logic'
+import { checkRuleRefs, idleStart, withActivePerson, withWebhookSecrets } from '@/lib/crm-automation/rules-api'
 import { activePeople } from '@/lib/team-people'
 import { applyAccess, applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
@@ -51,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const body = (req.body || {}) as Record<string, unknown>
     // Changing actions or conditions without the trigger keeps the current trigger.
-    const parsed = sanitizeRule({ ...body, ...(body.trigger_config !== undefined && body.trigger === undefined ? { trigger: rule.trigger } : {}) }, true)
+    const parsed = sanitizeRule({ ...body, ...(body.trigger_config !== undefined && body.trigger === undefined ? { trigger: rule.trigger } : {}) }, true, rule as unknown as RuleInput)
     if (!parsed.ok) return fieldErrors(res, parsed.errors)
     const refErr = await checkRuleRefs(db, ownerId, parsed.rule)
     if (refErr.length) return fieldErrors(res, refErr)
@@ -59,6 +59,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'Your plan does not include follow-up sequences.', code: 'plan_feature', feature: 'allow_sequences', upgrade_required: true })
     }
     const patch: Record<string, unknown> = { ...parsed.rule, updated_at: new Date().toISOString() }
+    const cfg = idleStart(parsed.rule, body.include_stuck, rule as unknown as RuleInput)
+    if (cfg) patch.trigger_config = cfg
     if (parsed.rule.actions) {
       const people = await activePeople(db, ownerId)
       patch.actions = withWebhookSecrets(body.actions, parsed.rule.actions.map(a => withActivePerson(a, ownerId, people)), (rule.actions || []) as RuleAction[])

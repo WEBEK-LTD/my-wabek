@@ -84,6 +84,9 @@ function RuleCard({ rule, meta, canEdit, onEdit, onLog, onDelete }: { rule: Rule
             <Badge size="sm" dot tone={STATUS_TONE[rule.last_run.status]}>{tc(`run_${rule.last_run.status}` as 'run_success')}</Badge>
             {t('last_run', { when: fmtRelative(rule.last_run.created_at) })}
           </button>
+        ) : rule.last_run_at ? (
+          // The last runs are looked up for a week; an older one is known from the rule itself.
+          <button type="button" onClick={onLog} className="hover:text-ink">{t('last_run', { when: fmtRelative(rule.last_run_at) })}</button>
         ) : <span>{t('never_ran')}</span>}
         {rule.run_count > 0 && <span className="tabular">{t('runs_n', { n: fmtNumber(rule.run_count) })}</span>}
         {rule.failures_7d > 0 && <button type="button" onClick={onLog} className="font-medium text-danger hover:underline">{t('failures_n', { n: fmtNumber(rule.failures_7d) })}</button>}

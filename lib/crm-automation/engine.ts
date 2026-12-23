@@ -4,14 +4,16 @@
 // lifecycle changed, tag added) come from crm_automation_events, written by
 // database triggers whatever changed the row (dashboard, API, bots, imports,
 // connectors). Time triggers (deal idle N days in a stage, task overdue,
-// customer did not reply to our quote / message in N days) are scanned. Each
-// run is logged in crm_automation_runs with one outcome per action.
+// customer did not reply to our quote / message in N days) are scanned
+// (crm_rule_due() returns what is still to do). Each run is logged in
+// crm_automation_runs with one outcome per action.
 //
-// Safety: an event is claimed before it runs (exactly once across overlapping
-// runners); time triggers fire once per thing (dedupe_key), and "no reply to
-// our message" once until the customer writes again; one rule runs at most
-// MAX_RUNS_PER_ENTITY_DAY times a day for the same deal / contact (stops loops
-// such as "tag added → add tag").
+// Safety: an event is claimed for two minutes before it runs and marked
+// processed when it is done, so a run that is cut off loses nothing; a rule
+// runs once per event (dedupe_key) and goes on after its last action; time
+// triggers fire once per thing (dedupe_key), and "no reply to our message" once
+// until the customer writes again; one rule runs at most MAX_RUNS_PER_ENTITY_DAY
+// times a day for the same deal / contact (stops loops such as "tag added → add tag").
 import { randomUUID } from 'node:crypto'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { safeFetch } from '@/lib/security'
@@ -22,7 +24,7 @@ import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { publicContact, publicTask } from '@/lib/crm/v1'
 import type { CrmDeal } from '@/lib/crm/types'
 import {
-  conditionsHold, dedupe, eventMatchesRule, fillTemplate, isOurMessage, messageVars, triggersForEvent, MAX_RUNS_PER_ENTITY_DAY, OUR_MESSAGE_FILTER,
+  conditionsHold, eventMatchesRule, fillTemplate, messageVars, triggersForEvent, MAX_RUNS_PER_ENTITY_DAY, OUR_SOURCES,
   type ContactFacts, type DealFacts, type QueuedEvent, type RuleAction, type RuleCondition, type RuleTrigger, type TriggerConfig,
 } from './logic'
 import type { AutomationPlan } from './plan-fields'
@@ -32,6 +34,7 @@ import { clip, notifyPerson } from './notify'
 import { assignNewDeal, chooseMember, leadPool, loadTeamState } from './assignment'
 import { loadSettingsSafe } from './server'
 import { enroll, resolvePerson, stopForDeal } from './sequences'
+import { perAccount } from '@/lib/take-turns'
 
 export interface RuleRow {
   id: string; user_id: string; name: string; is_active: boolean; trigger: RuleTrigger
@@ -52,17 +55,20 @@ const CONTACT_COLS = 'id, phone, name, email, tags, source, source_detail, lifec
 async function loadSubject(db: DB, ownerId: string, ids: { dealId?: string | null; contactId?: string | null; taskId?: string | null }): Promise<Subject> {
   const s: Subject = { deal: null, contact: null, task: null }
   if (ids.taskId) {
-    const { data } = await db.from('crm_tasks').select('*').eq('id', ids.taskId).eq('user_id', ownerId).maybeSingle()
+    const { data, error } = await db.from('crm_tasks').select('*').eq('id', ids.taskId).eq('user_id', ownerId).maybeSingle()
+    if (error) throw error
     s.task = data || null
     ids = { dealId: ids.dealId || (data?.deal_id as string | null), contactId: ids.contactId || (data?.contact_id as string | null) }
   }
   if (ids.dealId) {
-    const { data } = await db.from('crm_deals').select(DEAL_COLS).eq('id', ids.dealId).eq('user_id', ownerId).maybeSingle()
+    const { data, error } = await db.from('crm_deals').select(DEAL_COLS).eq('id', ids.dealId).eq('user_id', ownerId).maybeSingle()
+    if (error) throw error
     s.deal = (data as Subject['deal']) || null
   }
   const contactId = ids.contactId || (s.deal?.contact_id as string | null) || null
   if (contactId) {
-    const { data } = await db.from('contacts').select(CONTACT_COLS).eq('id', contactId).eq('user_id', ownerId).maybeSingle()
+    const { data, error } = await db.from('contacts').select(CONTACT_COLS).eq('id', contactId).eq('user_id', ownerId).maybeSingle()
+    if (error) throw error
     s.contact = (data as Subject['contact']) || null
   }
   return s
@@ -216,213 +222,198 @@ async function runAction(db: DB, ownerId: string, plan: AutomationPlan, rule: Ru
   }
 }
 
+/** Runs the actions after `done`, noting each one before it starts: an action that was cut off is not repeated. */
+async function runActions(db: DB, plan: AutomationPlan, rule: RuleRow, s: Subject, runId: string, done: ActionOutcome[], until: number): Promise<'success' | 'partial' | 'failed' | 'later'> {
+  const actions = (rule.actions || []).slice(0, 10)
+  const vars = await varsFor(db, s)
+  const detail = [...done]
+  const save = async (patch: Record<string, unknown>) => {
+    const { error } = await db.from('crm_automation_runs').update(patch).eq('id', runId)
+    if (error) throw error
+  }
+  for (let i = done.length; i < actions.length; i++) {
+    if (i > done.length) {
+      if (Date.now() > until) { await save({ detail, error: 'interrupted' }); return 'later' }
+    }
+    if (i > 0) await save({ detail: [...detail, { type: actions[i].type, ok: false, code: 'interrupted' }] })
+    detail.push(await runAction(db, rule.user_id, plan, rule, actions[i], s, vars))
+  }
+  const okN = detail.filter(d => d.ok).length
+  const status = okN === detail.length ? 'success' : okN ? 'partial' : 'failed'
+  await save({ status, detail, error: status === 'success' ? null : (detail.find(d => !d.ok)?.code || null) })
+  await db.from('crm_automation_rules').update({ run_count: (rule.run_count || 0) + 1, last_run_at: new Date().toISOString() }).eq('id', rule.id)
+  rule.run_count = (rule.run_count || 0) + 1
+  return status
+}
+
 /**
  * Claim a run (dedupe), check conditions + loop guard, run the actions, log.
  * Returns null when the run was skipped before any action (already ran /
- * conditions false / guard).
+ * conditions false / guard), 'later' when `until` passed between two actions:
+ * called again with `resume`, it goes on after the ones that are done.
  */
-export async function executeRule(db: DB, plan: AutomationPlan, rule: RuleRow, s: Subject, dedupeKey: string | null, opts: { recordSkip?: boolean } = {}): Promise<'success' | 'partial' | 'failed' | null> {
+export async function executeRule(db: DB, plan: AutomationPlan, rule: RuleRow, s: Subject, dedupeKey: string | null, opts: { recordSkip?: boolean; resume?: boolean; until?: number } = {}): Promise<'success' | 'partial' | 'failed' | 'later' | null> {
   if (!plan.allow_deal_automation) return null
+  const until = opts.until ?? Infinity
+  if (opts.resume && dedupeKey) {
+    const { data: earlier, error } = await db.from('crm_automation_runs').select('id, detail, error').eq('rule_id', rule.id).eq('dedupe_key', dedupeKey).maybeSingle()
+    if (error) throw error
+    if (earlier && earlier.error !== 'interrupted') return null // already ran
+    if (earlier) {
+      // The new time keeps other runs away from it for a while.
+      const { error: e } = await db.from('crm_automation_runs').update({ created_at: new Date().toISOString() }).eq('id', earlier.id)
+      if (e) throw e
+      return runActions(db, plan, rule, s, earlier.id as string, (earlier.detail || []) as ActionOutcome[], until)
+    }
+  }
+  const row = {
+    user_id: rule.user_id, rule_id: rule.id, trigger: rule.trigger, deal_id: s.deal?.id || null, contact_id: s.contact?.id || null,
+    task_id: (s.task?.id as string) || null, dedupe_key: dedupeKey,
+  }
   if (!conditionsHold(rule.conditions, dealFacts(s.deal), contactFacts(s.contact))) {
     // Time triggers: remember the miss so the same deal / task is not re-checked every minute.
-    if (opts.recordSkip && dedupeKey) {
-      await db.from('crm_automation_runs').insert({ user_id: rule.user_id, rule_id: rule.id, trigger: rule.trigger, deal_id: s.deal?.id || null, contact_id: s.contact?.id || null, task_id: (s.task?.id as string) || null, status: 'skipped', error: 'conditions', dedupe_key: dedupeKey })
-    }
+    if (opts.recordSkip && dedupeKey) await db.from('crm_automation_runs').insert({ ...row, status: 'skipped', error: 'conditions' })
     return null
   }
   // Loop guard (same rule, same deal / contact, last 24 h).
   const entity = s.deal ? ['deal_id', s.deal.id] : s.contact ? ['contact_id', s.contact.id] : null
   if (entity) {
-    const { count } = await db.from('crm_automation_runs').select('id', { count: 'exact', head: true })
+    const { count, error } = await db.from('crm_automation_runs').select('id', { count: 'exact', head: true })
       .eq('rule_id', rule.id).eq(entity[0], entity[1]).neq('status', 'skipped').gte('created_at', new Date(Date.now() - 86400_000).toISOString())
+    if (error) throw error
     if ((count || 0) >= MAX_RUNS_PER_ENTITY_DAY) {
-      await db.from('crm_automation_runs').insert({ user_id: rule.user_id, rule_id: rule.id, trigger: rule.trigger, deal_id: s.deal?.id || null, contact_id: s.contact?.id || null, task_id: (s.task?.id as string) || null, status: 'skipped', error: 'loop_guard', dedupe_key: dedupeKey })
+      await db.from('crm_automation_runs').insert({ ...row, status: 'skipped', error: 'loop_guard' })
       return null
     }
   }
   const { data: run, error } = await db.from('crm_automation_runs').insert({
-    user_id: rule.user_id, rule_id: rule.id, trigger: rule.trigger, deal_id: s.deal?.id || null, contact_id: s.contact?.id || null,
-    task_id: (s.task?.id as string) || null, status: 'failed', dedupe_key: dedupeKey,
+    ...row, status: 'failed', error: 'interrupted', detail: rule.actions?.length ? [{ type: rule.actions[0].type, ok: false, code: 'interrupted' }] : [],
   }).select('id').single()
   if (error) {
     if ((error as { code?: string }).code === '23505') return null // already ran
     throw error
   }
-  const vars = await varsFor(db, s)
-  const detail: ActionOutcome[] = []
-  for (const a of (rule.actions || []).slice(0, 10)) detail.push(await runAction(db, rule.user_id, plan, rule, a, s, vars))
-  const okN = detail.filter(d => d.ok).length
-  const status = okN === detail.length ? 'success' : okN ? 'partial' : 'failed'
-  await db.from('crm_automation_runs').update({ status, detail, error: status === 'success' ? null : (detail.find(d => !d.ok)?.code || null) }).eq('id', run.id)
-  await db.from('crm_automation_rules').update({ run_count: (rule.run_count || 0) + 1, last_run_at: new Date().toISOString() }).eq('id', rule.id)
-  rule.run_count = (rule.run_count || 0) + 1
-  return status
+  return runActions(db, plan, rule, s, run.id as string, [], until)
 }
 
 /* ── Event queue ──────────────────────────────────────────────────────────── */
 
 interface EventRow { id: number; user_id: string; kind: QueuedEvent['kind']; deal_id: string | null; contact_id: string | null; data: Record<string, unknown>; attempts: number }
 
+/** An event that failed this often is given up (it is tried again every two minutes). */
+const MAX_ATTEMPTS = 20
+
 export async function processEvents(db: DB, planOf: (ownerId: string) => Promise<AutomationPlan>, until: number): Promise<{ events: number; runs: number; assigned: number; stopped: number }> {
   const out = { events: 0, runs: 0, assigned: 0, stopped: 0 }
-  const { data: pending, error } = await db.from('crm_automation_events').select('id').is('processed_at', null).order('id').limit(60)
-  if (error) {
-    if (isMissingDbObject(error)) { warnMissingOnce('crm_automation_events (migration 190)', error); return out }
-    throw error
-  }
-  if (!pending?.length) return out
-  // Claim the batch in one statement.
-  const { data: claimed } = await db.from('crm_automation_events').update({ processed_at: new Date().toISOString() })
-    .in('id', pending.map(p => p.id)).is('processed_at', null).select('*')
   const rulesBy = new Map<string, RuleRow[]>()
   const rulesOf = async (ownerId: string) => {
     if (!rulesBy.has(ownerId)) {
-      const { data } = await db.from('crm_automation_rules').select('*').eq('user_id', ownerId).eq('is_active', true).order('created_at')
+      const { data, error } = await db.from('crm_automation_rules').select('*').eq('user_id', ownerId).eq('is_active', true).order('created_at')
+      if (error) throw error
       rulesBy.set(ownerId, (data || []) as RuleRow[])
     }
     return rulesBy.get(ownerId)!
   }
-  const rows = ((claimed || []) as EventRow[]).sort((a, b) => a.id - b.id)
-  for (let i = 0; i < rows.length; i++) {
-    const ev = rows[i]
-    if (Date.now() > until) {
-      // Out of time: hand the rest back to the next run.
-      await db.from('crm_automation_events').update({ processed_at: null }).in('id', rows.slice(i).map(r => r.id))
-      break
+  const done = (id: number) => db.from('crm_automation_events').update({ processed_at: new Date().toISOString() }).eq('id', id)
+  /** false = out of time, the event goes on in the next run. */
+  const handle = async (ev: EventRow): Promise<boolean> => {
+    const plan = await planOf(ev.user_id)
+    if (ev.kind === 'deal_created' && ev.deal_id && !ev.data?.owner_member_id) {
+      if (await assignNewDeal(db, ev.user_id, plan, ev.deal_id)) out.assigned++
     }
-    out.events++
-    try {
-      const plan = await planOf(ev.user_id)
-      if (ev.kind === 'deal_created' && ev.deal_id && !ev.data?.owner_member_id) {
-        if (await assignNewDeal(db, ev.user_id, plan, ev.deal_id)) out.assigned++
-      }
-      const s = await loadSubject(db, ev.user_id, { dealId: ev.deal_id, contactId: ev.contact_id })
-      if ((ev.kind === 'deal_won' || ev.kind === 'deal_lost') && s.deal) {
-        out.stopped += await stopForDeal(db, ev.user_id, { id: s.deal.id, contact_id: s.deal.contact_id }, ev.kind === 'deal_won' ? 'won' : 'lost').catch(() => 0)
-      }
-      if (!plan.allow_deal_automation) continue
-      if (ev.deal_id && !s.deal) continue // deleted meanwhile
-      const triggers = triggersForEvent(ev.kind)
-      for (const rule of (await rulesOf(ev.user_id)).filter(r => triggers.includes(r.trigger))) {
-        if (!eventMatchesRule(rule, { kind: ev.kind, data: ev.data || {} }, s.deal)) continue
-        const r = await executeRule(db, plan, rule, s, `ev:${ev.id}`)
-        if (r) out.runs++
-      }
-    } catch (e) {
-      console.error('[crm-automation] event failed:', ev.id, (e as Error).message)
-      if ((ev.attempts || 0) < 3) await db.from('crm_automation_events').update({ processed_at: null, attempts: (ev.attempts || 0) + 1 }).eq('id', ev.id)
+    const s = await loadSubject(db, ev.user_id, { dealId: ev.deal_id, contactId: ev.contact_id })
+    if ((ev.kind === 'deal_won' || ev.kind === 'deal_lost') && s.deal) {
+      out.stopped += await stopForDeal(db, ev.user_id, { id: s.deal.id, contact_id: s.deal.contact_id }, ev.kind === 'deal_won' ? 'won' : 'lost')
     }
+    if (!plan.allow_deal_automation) return true
+    if (ev.deal_id && !s.deal) return true // deleted meanwhile
+    const triggers = triggersForEvent(ev.kind)
+    for (const rule of (await rulesOf(ev.user_id)).filter(r => triggers.includes(r.trigger))) {
+      if (!eventMatchesRule(rule, { kind: ev.kind, data: ev.data || {} }, s.deal)) continue
+      if (Date.now() > until) return false
+      const r = await executeRule(db, plan, rule, s, `ev:${ev.id}`, { resume: ev.attempts > 1, until })
+      if (r === 'later') return false
+      if (r) out.runs++
+    }
+    return true
+  }
+
+  while (Date.now() < until) {
+    const { data, error } = await db.rpc('crm_automation_claim_events', { p_limit: 40, p_share: 10 })
+    if (error) {
+      if (isMissingDbObject(error)) { warnMissingOnce('crm_automation_claim_events (migration 555)', error); return out }
+      throw error
+    }
+    const rows = ((data || []) as EventRow[]).sort((a, b) => a.id - b.id)
+    if (!rows.length) break
+    await perAccount(rows, async mine => {
+      for (let i = 0; i < mine.length; i++) {
+        const ev = mine[i]
+        let finished = false
+        if (Date.now() <= until) {
+          try {
+            finished = await handle(ev)
+          } catch (e) {
+            // Stays claimed: tried again when the claim ends.
+            console.error('[crm-automation] event failed:', ev.id, (e as Error).message)
+            if (ev.attempts >= MAX_ATTEMPTS) await done(ev.id)
+            continue
+          }
+        }
+        if (finished) { await done(ev.id); out.events++; continue }
+        // Out of time: this one and the rest go to the next run.
+        await db.from('crm_automation_events').update({ claimed_at: null }).in('id', mine.slice(i).map(r => r.id))
+        return
+      }
+    })
   }
   return out
 }
 
 /* ── Time triggers ────────────────────────────────────────────────────────── */
 
-const DAY = 86400_000
-const LOOKBACK_DAYS = 3
+interface DueRow { deal_id: string | null; contact_id: string | null; task_id: string | null; dedupe_key: string; resume: boolean }
 
-async function alreadyRan(db: DB, ruleId: string, keys: string[]): Promise<Set<string>> {
-  if (!keys.length) return new Set()
-  const { data } = await db.from('crm_automation_runs').select('dedupe_key').eq('rule_id', ruleId).in('dedupe_key', keys)
-  return new Set((data || []).map(r => r.dedupe_key as string))
-}
-
-/** Our own messages to customers, not campaigns or automatic ones (the rows still need isOurMessage). */
-const ourMessages = (db: DB, ownerId: string) =>
-  db.from('messages').select('id, contact_id, created_at, meta').eq('user_id', ownerId).eq('direction', 'outbound').is('campaign_id', null).or(OUR_MESSAGE_FILTER)
-
-/**
- * Is the customer still silent about what we sent at `since`? For a message
- * (not a quote) also: we have not written to them again, and the rule has not
- * run yet in this silence, i.e. since the customer's last message.
- */
-async function stillSilent(db: DB, rule: RuleRow, contactId: string, since: string, message: boolean): Promise<boolean> {
-  const { data: last, error } = await db.from('messages').select('created_at').eq('user_id', rule.user_id).eq('contact_id', contactId).eq('direction', 'inbound')
-    .order('created_at', { ascending: false }).limit(1)
-  if (error) throw error
-  const lastInbound = (last?.[0]?.created_at as string) || null
-  if (lastInbound && Date.parse(lastInbound) > Date.parse(since)) return false
-  if (!message) return true
-  let ran = db.from('crm_automation_runs').select('id').eq('rule_id', rule.id).eq('contact_id', contactId).in('status', ['success', 'partial'])
-  if (lastInbound) ran = ran.gt('created_at', lastInbound)
-  const [r, n] = await Promise.all([ran.limit(1), ourMessages(db, rule.user_id).eq('contact_id', contactId).gt('created_at', since).limit(25)])
-  if (r.error || n.error) throw r.error || n.error
-  return !r.data?.length && !(n.data || []).some(m => isOurMessage(m.meta as Record<string, unknown> | null))
-}
+/** How many deals / contacts / tasks of one rule are handled before the next rule gets its turn. */
+const DUE_BATCH = 20
 
 export async function scanTimeTriggers(db: DB, planOf: (ownerId: string) => Promise<AutomationPlan>, until: number): Promise<{ checked: number; runs: number }> {
   const out = { checked: 0, runs: 0 }
-  const { data: rules, error } = await db.from('crm_automation_rules').select('*')
+  const { data, error } = await db.from('crm_automation_rules').select('*')
     .eq('is_active', true).in('trigger', ['deal_idle', 'task_overdue', 'customer_no_reply']).order('scanned_at', { ascending: true, nullsFirst: true }).limit(50)
   if (error) {
     if (isMissingDbObject(error)) return out
     throw error
   }
-  for (const rule of (rules || []) as RuleRow[]) {
-    if (Date.now() > until) break
-    // Mark first, so rules of accounts without the feature do not hold the head of the queue.
-    await db.from('crm_automation_rules').update({ scanned_at: new Date().toISOString() }).eq('id', rule.id)
-    const plan = await planOf(rule.user_id)
-    if (!plan.allow_deal_automation) continue
-    out.checked++
-    const cfg = rule.trigger_config || {}
-    const now = Date.now()
-    try {
-      if (rule.trigger === 'deal_idle') {
-        const days = Math.max(1, Number(cfg.days) || 7)
-        let q = db.from('crm_deals').select('id, stage_changed_at').eq('user_id', rule.user_id).eq('status', 'open')
-          .lte('stage_changed_at', new Date(now - days * DAY).toISOString()).gte('stage_changed_at', new Date(now - (days + LOOKBACK_DAYS) * DAY).toISOString())
-        if (cfg.pipeline_id) q = q.eq('pipeline_id', cfg.pipeline_id)
-        if (cfg.stage_id) q = q.eq('stage_id', cfg.stage_id)
-        const { data } = await q.order('stage_changed_at', { ascending: false }).limit(100)
-        const items = (data || []).map(d => ({ id: d.id as string, key: dedupe.idle(d.id as string, String(d.stage_changed_at)) }))
-        const done = await alreadyRan(db, rule.id, items.map(i => i.key))
-        for (const it of items.filter(i => !done.has(i.key)).slice(0, 20)) {
-          if (Date.now() > until) break
-          if (await executeRule(db, plan, rule, await loadSubject(db, rule.user_id, { dealId: it.id }), it.key, { recordSkip: true })) out.runs++
-        }
-      } else if (rule.trigger === 'task_overdue') {
-        const { data } = await db.from('crm_tasks').select('id, due_at').eq('user_id', rule.user_id).eq('status', 'open')
-          .lt('due_at', new Date(now).toISOString()).gte('due_at', new Date(now - LOOKBACK_DAYS * DAY).toISOString()).order('due_at', { ascending: false }).limit(100)
-        const items = (data || []).map(t => ({ id: t.id as string, key: dedupe.overdue(t.id as string, String(t.due_at)) }))
-        const done = await alreadyRan(db, rule.id, items.map(i => i.key))
-        for (const it of items.filter(i => !done.has(i.key)).slice(0, 20)) {
-          if (Date.now() > until) break
-          if (await executeRule(db, plan, rule, await loadSubject(db, rule.user_id, { taskId: it.id }), it.key, { recordSkip: true })) out.runs++
-        }
-      } else if (rule.trigger === 'customer_no_reply') {
-        const days = Math.max(1, Number(cfg.days) || 3)
-        const from = new Date(now - (days + LOOKBACK_DAYS) * DAY).toISOString()
-        const to = new Date(now - days * DAY).toISOString()
-        const items: { contactId: string; dealId: string | null; key: string; since: string }[] = []
-        if (cfg.scope === 'message') {
-          // Our last message to the contact, with nothing after it.
-          const { data, error: mErr } = await ourMessages(db, rule.user_id)
-            .not('contact_id', 'is', null).gte('created_at', from).lte('created_at', to).order('created_at', { ascending: false }).limit(300)
-          if (mErr) throw mErr
-          const seen = new Set<string>()
-          for (const m of data || []) {
-            if (seen.has(m.contact_id as string) || !isOurMessage(m.meta as Record<string, unknown> | null)) continue
-            seen.add(m.contact_id as string)
-            items.push({ contactId: m.contact_id as string, dealId: null, key: dedupe.noReply('msg', m.id as string), since: m.created_at as string })
+  let rules = (data || []) as RuleRow[]
+  while (rules.length && Date.now() < until) {
+    const more: RuleRow[] = []
+    await perAccount(rules, async mine => {
+      for (const rule of mine) {
+        if (Date.now() > until) return
+        // Mark first, so rules of accounts without the feature do not hold the head of the queue.
+        await db.from('crm_automation_rules').update({ scanned_at: new Date().toISOString() }).eq('id', rule.id)
+        try {
+          const plan = await planOf(rule.user_id)
+          if (!plan.allow_deal_automation) continue
+          out.checked++
+          const due = await db.rpc('crm_rule_due', { p_rule: rule.id, p_sources: OUR_SOURCES, p_limit: DUE_BATCH })
+          if (due.error) throw due.error
+          const rows = (due.data || []) as DueRow[]
+          for (const it of rows) {
+            if (Date.now() > until) return
+            const s = await loadSubject(db, rule.user_id, { dealId: it.deal_id, contactId: it.contact_id, taskId: it.task_id })
+            const r = await executeRule(db, plan, rule, s, it.dedupe_key, { recordSkip: true, resume: it.resume, until })
+            if (r === 'later') return
+            if (r) out.runs++
           }
-        } else {
-          const { data } = await db.from('quotes').select('id, contact_id, deal_id, sent_at').eq('user_id', rule.user_id).in('status', ['sent', 'viewed'])
-            .not('contact_id', 'is', null).gte('sent_at', from).lte('sent_at', to).limit(100)
-          for (const qt of data || []) items.push({ contactId: qt.contact_id as string, dealId: (qt.deal_id as string) || null, key: dedupe.noReply('quote', qt.id as string), since: qt.sent_at as string })
-        }
-        const done = await alreadyRan(db, rule.id, items.map(i => i.key))
-        let n = 0
-        for (const it of items.filter(i => !done.has(i.key))) {
-          if (Date.now() > until || n >= 20) break
-          if (!(await stillSilent(db, rule, it.contactId, it.since, cfg.scope === 'message'))) continue
-          n++
-          if (await executeRule(db, plan, rule, await loadSubject(db, rule.user_id, { contactId: it.contactId, dealId: it.dealId }), it.key, { recordSkip: true })) out.runs++
+          if (rows.length === DUE_BATCH) more.push(rule)
+        } catch (e) {
+          console.error('[crm-automation] time trigger failed:', rule.id, (e as Error).message)
         }
       }
-    } catch (e) {
-      console.error('[crm-automation] time trigger failed:', rule.id, (e as Error).message)
-    }
+    })
+    rules = more
   }
   return out
 }

@@ -20,6 +20,8 @@ export async function crmAutomationInbound(p: {
   /** Instagram / Messenger / Telegram / SMS / email conversation (lib/channels/bots.ts). */
   channelAccountId?: string | null
   contactId: string | null
+  /** The stored message (messages.id): an automatic step that answers it ends the wait (endWatchOf). */
+  messageId: string | null
   /** The message text (media: caption or empty). */
   text: string | null | undefined
   /** Cloud API: the first message came from a click-to-WhatsApp ad (msg.referral). */
@@ -55,7 +57,7 @@ export async function crmAutomationInbound(p: {
         text: String(p.text || ''), fromAd: !!p.fromAd,
       })
     }
-    await watchInbound({ db, ownerId: p.ownerId, plan, settings, conversationId: conv.id as string, contactId: p.contactId, instanceId: p.instanceId })
+    await watchInbound({ db, ownerId: p.ownerId, plan, settings, conversationId: conv.id as string, contactId: p.contactId, instanceId: p.instanceId, messageId: p.messageId })
   } catch (e) {
     console.error('[crm-automation] inbound hook failed:', (e as Error).message)
   }

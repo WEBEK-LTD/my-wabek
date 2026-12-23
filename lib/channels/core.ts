@@ -94,7 +94,7 @@ export function parseMetaWebhook(body: unknown): { channel: 'messenger' | 'insta
         else if (url) links.push(url)
       }
       // A kind Meta does not pass on, or a file without its address: the team still sees that something came.
-      const text = [str(m.text), ...links].filter(Boolean).join('\n') 
+      const text = [str(m.text), ...links].filter(Boolean).join('\n')
       messages.push({
         accountExternalId: accountId,
         // For an echo the customer is the recipient.

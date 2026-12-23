@@ -24,6 +24,7 @@ import { channelInstance, type ChannelBotTarget } from './bot-target'
 import { keywordLang, pickSmsLang, smsOptConfirmation } from './sms-compliance'
 import type { ChannelAccount } from './server'
 import type { InboundMessage } from './core'
+import { endWatchOf } from '@/lib/crm-automation/noreply'
 
 export interface BotSendResult { ok: boolean; messageId: string | null; error?: string }
 
@@ -107,8 +108,9 @@ export async function runChannelBots(p: {
     }
     if (decision.automation) {
       const { crmAutomationInbound } = await import('@/lib/crm-automation/inbound')
-      await crmAutomationInbound({ ownerId, instanceId: null, channelAccountId: acc.id, contactId: contact.id, text: msg.text })
+      await crmAutomationInbound({ ownerId, instanceId: null, channelAccountId: acc.id, contactId: contact.id, messageId: p.messageRowId, text: msg.text })
     }
+    if (decision.optKeyword) await endWatchOf(p.messageRowId) // recorded and confirmed: nothing to answer
     if (decision.skipped) {
       if (decision.skipped !== 'off' && decision.skipped !== 'echo') console.log(`[channels/bots] ${acc.channel} no reply: ${decision.skipped}`)
       return
@@ -116,7 +118,7 @@ export async function runChannelBots(p: {
     // A reply a running journey waits for goes to that journey only.
     if (decision.automation) {
       const { handleJourneyReply } = await import('@/lib/journeys/inbound')
-      if (await handleJourneyReply({ userId: ownerId, from: isPlaceholderPhone(contact.phone) ? '0' : contact.phone, text: msg.text, contactId: contact.id })) return
+      if (await handleJourneyReply({ userId: ownerId, from: isPlaceholderPhone(contact.phone) ? '0' : contact.phone, text: msg.text, contactId: contact.id })) return endWatchOf(p.messageRowId)
     }
     if (!anyReplyBot(settings) || await isAccountSuspended(ownerId)) return
 
