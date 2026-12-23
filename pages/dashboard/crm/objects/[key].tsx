@@ -1,5 +1,5 @@
 // CRM › Custom object records (roadmap #97): list, form and detail generated from the schema.
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
@@ -47,10 +47,12 @@ export default function ObjectRecordsPage() {
   const refresh = () => { qc.invalidateQueries(['crm-object-records', key]); qc.invalidateQueries('crm-objects') }
 
   // ?record=<id> deep link (company 360) opens the record.
+  const tRef = useRef(t), tiRef = useRef(ti)
+  tRef.current = t; tiRef.current = ti
   useEffect(() => {
     const id = router.query.record
     if (typeof id !== 'string' || !id || !key) return
-    axios.get(`/api/crm/objects/${key}/records/${id}`).then(r => setEditing(r.data.record)).catch(() => {})
+    axios.get(`/api/crm/objects/${key}/records/${id}`).then(r => setEditing(r.data.record)).catch(e => toast.error(e?.response?.status === 404 ? tRef.current('record_gone') : insErrorText(e, tiRef.current)))
   }, [router.query.record, key])
 
   const delTypeM = useMutation(() => axios.delete(`/api/crm/objects/${key}`), { onSuccess: () => { toast.success(t('deleted')); qc.invalidateQueries('crm-objects'); router.push('/dashboard/crm/objects') }, onError: (e: unknown) => { toast.error(insErrorText(e, ti)) } })

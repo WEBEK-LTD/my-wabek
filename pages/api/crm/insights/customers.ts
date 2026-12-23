@@ -4,6 +4,7 @@ import { toLatinDigits } from '@/lib/bot-text'
 import { isRfmSegment } from '@/lib/insights/core'
 import { applyBranch } from '@/lib/crm-branches/scope'
 import { applyContactAccess, recordAccess } from '@/lib/governance/scope'
+import { totalPastEnd } from '@/lib/contacts-query'
 
 /**
  * GET /api/crm/insights/customers — customers with their insight row.
@@ -46,6 +47,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     query = applyContactAccess(query, await recordAccess(ctx.user), 'contact')
     const [col, asc] = SORTS[sortKey]
     const { data, error, count } = await query.order(col, { ascending: asc }).order('contact_id').range(from, to)
+    const past = totalPastEnd(error)
+    if (past !== null) return res.status(200).json({ customers: [], total: past, page, limit })
     if (error) throw error
     return res.status(200).json({ customers: data || [], total: count || 0, page, limit })
   } catch (e) { return ibDbError(res, e, 'insights customers') }

@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { wellFormedFetch, wellFormedJson } from '@/lib/well-formed'
+import axios from 'axios'
+import { wellFormedBody, wellFormedFetch, wellFormedJson } from '@/lib/well-formed'
 
 const clean = (v: unknown) => JSON.parse(wellFormedJson(JSON.stringify(v)))
 
@@ -37,4 +38,15 @@ test('wellFormedFetch repairs JSON bodies and leaves files alone', async () => {
   assert.equal(seen[0].toString(), '{"t":""}')
   assert.equal(seen[1].toString(), '\\u0000')
   assert.equal(seen[2].length, 0)
+})
+
+test('the same for axios, still sent as JSON', async () => {
+  let seen = '', type = ''
+  const server = createServer((req, res) => { type = String(req.headers['content-type']); req.on('data', c => { seen += c }); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end('{"ok":true}') }) })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const { data } = await axios.post(url, { t: `a${'🙂'.slice(0, 1)}` }, { transformRequest: wellFormedBody, proxy: false })
+  server.close()
+  assert.deepEqual([seen, data], ['{"t":"a"}', { ok: true }])
+  assert.match(type, /^application\/json/)
 })

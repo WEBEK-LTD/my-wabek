@@ -18,6 +18,7 @@ import { waAddress } from '@/lib/channels/types'
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { teamAudience } from '@/lib/team-recipients'
 import { recordVisible } from '@/lib/governance/scope'
+import { wellFormedFetch } from '@/lib/well-formed'
 
 type Instance = { id: string; user_id?: string; instance_type?: string; type?: string; phone_number_id?: string | null; access_token?: string | null; waba_id?: string | null; status?: string; is_default?: boolean }
 
@@ -112,7 +113,7 @@ export async function sendInteractive(p: {
   if (!guard.allowed) return { ok: false, error: guard.code || 'blocked' }
   if (!(await isInWindow(p.userId, phone, inst.id))) return { ok: false, error: 'outside_window' }
   try {
-    const r = await fetch(`${GRAPH_BASE_URL}/${inst.phone_number_id}/messages`, {
+    const r = await wellFormedFetch(`${GRAPH_BASE_URL}/${inst.phone_number_id}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${inst.access_token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: phone, type: 'interactive', interactive: p.interactive }),

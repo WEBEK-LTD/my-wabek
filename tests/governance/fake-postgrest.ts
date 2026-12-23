@@ -73,7 +73,11 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     for await (const chunk of req) body += chunk
     calls.push(`${req.method} ${m?.[1] || u.pathname}`)
     const send = (status: number, data: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(data)) }
-    if (fn) { const r = fn(JSON.parse(body || '{}')); return send(200, Array.isArray(r) ? r.slice(0, MAX_ROWS) : r) }
+    if (fn) {
+      let r: unknown
+      try { r = fn(JSON.parse(body || '{}')) } catch (e) { return send(500, { code: 'XX000', message: (e as Error).message }) }
+      return send(200, Array.isArray(r) ? r.slice(0, MAX_ROWS) : r)
+    }
     if (!m) return send(404, { message: 'not found' })
     const name = m[1]
     if (opts.down?.has(name)) return send(500, { code: 'XX000', message: 'database error' })

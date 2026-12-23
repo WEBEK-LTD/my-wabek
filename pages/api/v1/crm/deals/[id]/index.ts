@@ -1,7 +1,7 @@
 import { withCrmApi } from '@/lib/crm/api-v1'
 import { getDeal, updateDeal, deleteDeal, listDealActivities, serializeDeal } from '@/lib/crm/deals'
 import { apiRecordAccess, recordVisible } from '@/lib/governance/scope'
-import { auditChange, governDelete, snapshotRecord } from '@/lib/governance/audit'
+import { auditChange, deleteFailed, governDelete, snapshotRecord } from '@/lib/governance/audit'
 
 // GET    /api/v1/crm/deals/{id}   (crm:read)  → { deal, activities }
 // PATCH  /api/v1/crm/deals/{id}   (crm:write) → { deal }   (PUT accepted too)
@@ -17,7 +17,7 @@ export default withCrmApi(['GET', 'PATCH', 'PUT', 'DELETE'], async (req, res, { 
   }
   const actor = { userId: ownerId, actualUserId: auth.actualUserId || auth.createdBy || undefined, email: '' }
   if (req.method === 'DELETE') {
-    await governDelete(req, actor, 'deal', id) // recycle bin + audit (governance)
+    if (!(await governDelete(req, actor, 'deal', id))) return deleteFailed(res) // recycle bin + audit (governance)
     await deleteDeal(ownerId, id)
     return res.status(200).json({ success: true })
   }

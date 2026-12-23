@@ -17,6 +17,7 @@ import { insertMessage } from '@/lib/message-insert'
 import type { KindMessage } from '@/lib/wa-message-kinds'
 import { appBaseUrl } from '@/lib/email'
 import { WA_TEXT, type WaKey } from '@/locales/dashboard/appointments/whatsapp'
+import { wellFormedBody } from '@/lib/well-formed'
 
 type DB = ReturnType<typeof supabaseAdmin>
 export type Lang = 'en' | 'ar' | 'fr' | 'tr'
@@ -166,7 +167,7 @@ export async function sendCustomerMenu(p: {
           }],
         },
       },
-    }, { headers: { Authorization: `Bearer ${inst.access_token}` }, timeout: 15000 })
+    }, { headers: { Authorization: `Bearer ${inst.access_token}` }, transformRequest: wellFormedBody, timeout: 15000 })
     const messageId: string | null = data?.messages?.[0]?.id || null
     const saved = await insertMessage({
       user_id: p.userId, instance_id: inst.id, contact_id: p.contactId || null, wa_message_id: messageId,

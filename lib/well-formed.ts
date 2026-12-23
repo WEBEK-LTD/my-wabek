@@ -14,3 +14,9 @@ export function wellFormedJson(json: string): string {
 /** fetch for JSON requests that carry people's text. */
 export const wellFormedFetch: typeof fetch = (input, init) =>
   fetch(input, typeof init?.body === 'string' ? { ...init, body: wellFormedJson(init.body) } : init)
+
+/** The same for axios: `axios.post(url, body, { transformRequest: wellFormedBody, … })`. */
+export const wellFormedBody = [(body: unknown, headers?: { set?: (name: string, value: string) => void }) => {
+  headers?.set?.('Content-Type', 'application/json')
+  return wellFormedJson(JSON.stringify(body))
+}]

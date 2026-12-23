@@ -356,6 +356,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
               ? body.template_language
               : null
             const { templateLanguageOrder } = await import('@/lib/wa-smart-send')
+            const { withCustomerWord } = await import('@/lib/campaign-text')
             // The given language first, then 'ar' -> 'en' -> 'en_US'
             const tmplLanguages = templateLanguageOrder(requestedLang)
             const tmplAttempts: { language: string; components: string; ok: boolean; status?: number; error?: string }[] = []
@@ -371,7 +372,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                     to,
                     templateName,
                     languageCode: language,
-                    components: variant.components,
+                    components: explicitTemplate ? variant.components : withCustomerWord(variant.components, language),
                   })
                   result = { messageId: tmplResult?.messages?.[0]?.id }
                   tmplAttempts.push({ language, components: variant.label, ok: true })

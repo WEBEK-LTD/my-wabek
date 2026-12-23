@@ -88,7 +88,9 @@ function SettingsCard({ initial, onSaved }: { initial: ServiceSettings; onSaved:
   const { t } = useAdminT(messages)
   const [s, setS] = useState(initial)
   const [busy, setBusy] = useState(false)
-  useEffect(() => setS(initial), [initial])
+  // The list loads again with every filter: only settings that really changed replace what is being typed.
+  const stored = JSON.stringify(initial)
+  useEffect(() => setS(JSON.parse(stored)), [stored])
   const save = async () => {
     setBusy(true)
     try { await axios.put('/api/admin/migrations', s); toast.success(t('settings_saved')); onSaved() } catch (e) { toast.error(apiError(e)) } finally { setBusy(false) }

@@ -13,6 +13,7 @@ import {
 import { resolveProvider } from '@/lib/wa-smart-send'
 import { v4 as uuidv4 } from 'uuid'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { selectAll } from '@/lib/reports/server'
 
 const createSchema = z.object({
   name: z.string().min(1).max(200),
@@ -49,12 +50,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data, error } = await db.from('campaigns').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
-    if (error) {
-      console.error('[campaigns] list error:', error.message)
+    let rows: Record<string, any>[]
+    try {
+      rows = await selectAll(db.from('campaigns').select('*').eq('user_id', user.userId).order('created_at', { ascending: false }).order('id'), 3000)
+    } catch (e) {
+      console.error('[campaigns] list error:', (e as Error)?.message)
       return res.status(500).json({ error: 'Failed to load campaigns' })
     }
-    return res.status(200).json({ campaigns: (data || []).map(c => withTemplateFields(c)) })
+    return res.status(200).json({ campaigns: rows.map(c => withTemplateFields(c)) })
   }
 
   if (req.method === 'POST') {

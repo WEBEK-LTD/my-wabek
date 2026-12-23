@@ -6,6 +6,7 @@ import { GRAPH_BASE_URL } from '../whatsapp'
 import { checkSendAllowed, emitMessageSent, isInWindow, resolveProvider, smartSend, smartSendWAWeb, type SmartSendResult } from '../wa-smart-send'
 import { insertMessage } from '../message-insert'
 import type { KindMessage } from '../wa-message-kinds'
+import { wellFormedFetch } from '../well-formed'
 
 export interface CrmInstance {
   id: string
@@ -95,7 +96,7 @@ export async function sendCloudList(p: {
     if (!guard.allowed) return { ok: false, messageId: null, error: guard.code || 'blocked' }
     if (!(await isInWindow(p.ownerId, to, inst.id))) return { ok: false, messageId: null, error: 'outside_window' }
     const rows = p.rows.slice(0, 10).map(r => ({ id: r.id.slice(0, 200), title: r.title.slice(0, 24), ...(r.description ? { description: r.description.slice(0, 72) } : {}) }))
-    const res = await fetch(`${GRAPH_BASE_URL}/${inst.phone_number_id}/messages`, {
+    const res = await wellFormedFetch(`${GRAPH_BASE_URL}/${inst.phone_number_id}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${inst.access_token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -16,6 +16,7 @@ import { fetchPhoneHealth, GraphError } from './graph'
 import { raiseAlert } from './alerts'
 import { hasFeature } from './access'
 import { loadSettings } from './settings'
+import { selectAll } from '@/lib/reports/server'
 
 type Db = ReturnType<typeof supabaseAdmin>
 export type Instance = Record<string, any>
@@ -281,12 +282,11 @@ async function finishWarmups(db: Db): Promise<void> {
 export async function runHealthCron(limit = 150, budgetMs = 20_000): Promise<{ checked: number; errors: number }> {
   const started = Date.now()
   const db = supabaseAdmin()
-  const { data: rows, error } = await db.from('whatsapp_instances').select('*').in('status', ['connected', 'active', 'open', 'ready']).limit(1000)
-  if (error) throw new Error(error.message)
+  const rows = await selectAll<any>(db.from('whatsapp_instances').select('*').in('status', ['connected', 'active', 'open', 'ready']).order('id'), 20000)
   await finishWarmups(db)
-  const { data: states } = await db.from('number_health_state').select('instance_id, last_checked_at').limit(5000)
-  const last = new Map((states || []).map(s => [s.instance_id, s.last_checked_at ? Date.parse(s.last_checked_at) : 0]))
-  const ordered = (rows || []).sort((a, b) => (last.get(a.id) || 0) - (last.get(b.id) || 0))
+  const states = await selectAll<{ instance_id: string; last_checked_at: string | null }>(db.from('number_health_state').select('instance_id, last_checked_at').order('instance_id'), 20000)
+  const last = new Map(states.map(s => [s.instance_id, s.last_checked_at ? Date.parse(s.last_checked_at) : 0]))
+  const ordered = rows.sort((a, b) => (last.get(a.id) || 0) - (last.get(b.id) || 0))
   const allowed = new Map<string, boolean>()
   let checked = 0, errors = 0
   for (const inst of ordered) {

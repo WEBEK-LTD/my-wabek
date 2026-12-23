@@ -5,7 +5,7 @@ import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, requireCrm, str } from '@/lib/crm/server'
 import { checkTaskLinks, enrichTasks, reminderPatch, taskPatchSchema } from '@/lib/crm/tasks'
 import { recordAccess, recordVisible } from '@/lib/governance/scope'
-import { auditChange, governDelete } from '@/lib/governance/audit'
+import { auditChange, deleteFailed, governDelete } from '@/lib/governance/audit'
 
 /**
  * GET    /api/crm/tasks/:id → { task }
@@ -37,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (req.method === 'DELETE') {
       if (!canEdit) return forbidden()
-      await governDelete(req, ctx.user, 'task', id, task) // recycle bin + audit (governance)
+      if (!(await governDelete(req, ctx.user, 'task', id, task))) return deleteFailed(res) // recycle bin + audit (governance)
       const { error: delErr } = await db.from('crm_tasks').delete().eq('id', id).eq('user_id', ownerId)
       if (delErr) return crmDbError(res, delErr, 'task delete')
       return res.status(200).json({ success: true })

@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { checkSendAllowed } from '@/lib/wa-smart-send'
 import { recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
+import { wellFormedFetch } from '@/lib/well-formed'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'inbox')
@@ -52,7 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    const response = await fetch(`${GRAPH_BASE_URL}/${instance.phone_number_id}/messages`, {
+    const response = await wellFormedFetch(`${GRAPH_BASE_URL}/${instance.phone_number_id}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${instance.access_token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

@@ -1,6 +1,7 @@
 // Graph API reads for number health (server only). Uses the number's own
 // access token (whatsapp_instances.access_token), like every other Cloud call.
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
+import { wellFormedFetch } from '@/lib/well-formed'
 
 export interface PhoneHealth {
   quality_rating: string | null
@@ -61,7 +62,7 @@ export async function fetchPhoneHealth(phoneNumberId: string, token: string): Pr
 
 /** POST /{waba-id}/message_templates — returns Meta's { id, status, category }. */
 export async function createMessageTemplate(wabaId: string, token: string, body: Record<string, unknown>): Promise<{ id?: string; status?: string; category?: string }> {
-  const r = await fetch(`${GRAPH_BASE_URL}/${encodeURIComponent(wabaId)}/message_templates`, {
+  const r = await wellFormedFetch(`${GRAPH_BASE_URL}/${encodeURIComponent(wabaId)}/message_templates`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

@@ -27,6 +27,9 @@ const schema = z.object({
   }).nullable().optional(),
 })
 
+/** Why a recipient waits (campaign_deferred_sends.reason). */
+const WAIT_REASONS = ['quiet_hours', 'weekend', 'ramadan', 'best_time'] as const
+
 const EDITABLE = ['draft', 'scheduled', 'paused']
 
 // Per-campaign options of the send-quality features:
@@ -75,10 +78,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const A = row('A'), B = row('B')
       ab = { A, B, ...abWinner(A, B, (options.ab_metric as AbMetric) || 'reply'), state: options.ab_state, winner: options.ab_winner, decide_at: options.ab_results?.decide_at || null, test_size: options.ab_test_size }
     }
-    const { data: deferred } = await db.from('campaign_deferred_sends').select('reason, not_before').eq('campaign_id', id).is('done_at', null).limit(5000)
+    const parked = () => db.from('campaign_deferred_sends')
+    const [{ data: first }, ...counts] = await Promise.all([
+      parked().select('not_before').eq('campaign_id', id).is('done_at', null).order('not_before').limit(1),
+      ...WAIT_REASONS.map(reason => parked().select('contact_id', { count: 'exact', head: true }).eq('campaign_id', id).eq('reason', reason).is('done_at', null)),
+    ])
     const waiting: Record<string, number> = {}
-    for (const d of deferred || []) waiting[d.reason] = (waiting[d.reason] || 0) + 1
-    const next = (deferred || []).map(d => d.not_before).sort()[0] || null
+    WAIT_REASONS.forEach((reason, i) => { const n = (counts[i] as { count: number | null }).count; if (n) waiting[reason] = n })
+    const next = (first as { not_before: string }[] | null)?.[0]?.not_before || null
     return res.status(200).json({
       access, options, ab, waiting, next_deferred_at: next, click_block: await clickBlock().catch(() => null),
       account_rules: { saved: settings.saved, enabled: settings.rules_enabled, rules: settings.rules, budget: settings.monthly_budget },

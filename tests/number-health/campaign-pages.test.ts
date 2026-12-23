@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { applySegmentConditions, cleanSegmentConditions } from '../../lib/segments'
 import { likeText, orValue, textArray } from '../../lib/pg-filter'
 import { couponValueOk, parseDaysBefore, sanitizeConfig } from '../../lib/growth/auto-config'
-import { customerWord } from '../../lib/campaign-text'
+import { customerWord, withCustomerWord } from '../../lib/campaign-text'
 import { metaErrorCode } from '../../lib/message-logs/reasons'
 import { isComplete } from '../../components/contacts/segmentRules'
 import { startResultMessage } from '../../components/campaigns/shared'
@@ -69,4 +69,12 @@ test('what the start button answers when the campaign waits', () => {
   assert.match(say('deferred').text, /2026/)
   assert.deepEqual([say('deferred').ok, say('ab_wait').ok, say('warmup_cap').ok, say('budget_cap', 'paused').ok], [true, true, true, false])
   assert.equal(new Set(['deferred', 'ab_wait', 'warmup_cap', 'budget_cap'].map(c => say(c).text)).size, 4)
+})
+
+test('a template addresses a nameless customer in its own language', () => {
+  const parts = (name: string) => [{ type: 'body', parameters: [{ type: 'text', parameter_name: 'customer_name', text: name }, { type: 'text', parameter_name: 'offer_details', text: 'Customer' }] }]
+  assert.deepEqual(withCustomerWord(parts('Customer'), 'ar')[0].parameters.map(p => p.text), [customerWord('ar'), 'Customer'])
+  assert.deepEqual(withCustomerWord(parts('Sara'), 'ar'), parts('Sara'))
+  assert.deepEqual(withCustomerWord(parts('Customer'), 'en_US'), parts('Customer'))
+  assert.deepEqual(withCustomerWord([{ type: 'header' }], 'fr'), [{ type: 'header' }])
 })

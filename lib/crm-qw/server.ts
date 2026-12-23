@@ -14,6 +14,7 @@ import { checkSendAllowed, emitMessageSent, isInWindow, resolveProvider, sendTem
 import { insertMessage } from '@/lib/message-insert'
 import { isMetaAuthError, markCloudInstanceAuthFailed } from '@/lib/instance-health'
 import { newContact } from '../outgoing-webhooks'
+import { wellFormedBody } from '@/lib/well-formed'
 
 export type DB = ReturnType<typeof supabaseAdmin>
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -383,7 +384,7 @@ export async function sendBotMessage(p: {
   let method: QwSendResult['method'] = 'text'
   try {
     if (inWindow) {
-      const client = axios.create({ baseURL: GRAPH_BASE_URL, headers: { Authorization: `Bearer ${instance.access_token}` }, timeout: 15000 })
+      const client = axios.create({ baseURL: GRAPH_BASE_URL, headers: { Authorization: `Bearer ${instance.access_token}` }, transformRequest: wellFormedBody, timeout: 15000 })
       const body = p.buttons?.length
         ? {
             messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'interactive',

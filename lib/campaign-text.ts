@@ -30,3 +30,12 @@ export function freeTextParams(body: string): string[] | null {
 const CUSTOMER_WORD: Record<string, string> = { ar: 'عميلنا العزيز', fr: 'cher client', tr: 'değerli müşterimiz' }
 /** How a template in this language addresses a contact without a name. */
 export const customerWord = (language?: string | null): string => CUSTOMER_WORD[String(language || '').slice(0, 2).toLowerCase()] || 'Customer'
+
+/** Components of a template in this language: a nameless contact's "Customer" becomes the word of that language. */
+export function withCustomerWord<T>(components: T[], language: string): T[] {
+  const word = customerWord(language)
+  if (word === 'Customer') return components
+  type Part = { parameters?: { parameter_name?: string; text?: string }[] }
+  return components.map(c => ((c as Part)?.parameters
+    ? { ...c, parameters: (c as Part).parameters!.map(p => (p?.parameter_name === 'customer_name' && p.text === 'Customer' ? { ...p, text: word } : p)) } : c))
+}

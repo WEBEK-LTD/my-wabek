@@ -2,7 +2,7 @@
 //
 //   const before = await snapshotRecord(ownerId, 'deal', id)        // before an update / delete
 //   await auditChange(req, user, 'deal', id, before, after)          // after an update
-//   await governDelete(req, user, 'deal', id)                        // right before a delete
+//   if (!(await governDelete(req, user, 'deal', id))) return deleteFailed(res) // right before a delete
 //   await governDeleteContacts(req, user, ids)                       // deletes many contacts
 //   await audit(req, user, { action: 'export', entity_type: 'export', summary: 'contacts.csv' })
 //
@@ -10,7 +10,7 @@
 // an audit or recycle-bin failure must not break the change itself. Events are
 // only stored while the account's plan includes the audit log; snapshots only
 // while it includes backups (recycle bin). Server-side only.
-import type { NextApiRequest } from 'next'
+import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '../supabase'
 import { getUserPlan, getUserPlanOrThrow } from '../middleware'
 import { isMissingDbObject, warnMissingOnce } from '../db-compat'
@@ -145,20 +145,24 @@ export async function snapshotRecord(ownerId: string, entity: BinEntity, id: str
   }
 }
 
+/** The answer when governDelete said no: nothing was deleted. */
+export const deleteFailed = (res: NextApiResponse) => res.status(500).json({ error: 'Nothing was deleted, because no copy could be kept in the recycle bin. Try again.', code: 'delete_failed' })
+
 /**
  * Call right before deleting a record: keeps a restorable copy in the recycle
  * bin (plan with backups) and records the deletion in the audit trail. The
  * database makes the copy (migration 573): the record, the rows deleted with
  * it and the ones that would lose their link to it (chats, deals, tickets…).
+ * false = the copy could not be made: do not delete (`return deleteFailed(res)`).
  */
-export async function governDelete(req: NextApiRequest | null | undefined, actor: Actor, entity: BinEntity, id: string, row?: Record<string, unknown> | null): Promise<void> {
+export async function governDelete(req: NextApiRequest | null | undefined, actor: Actor, entity: BinEntity, id: string, row?: Record<string, unknown> | null): Promise<boolean> {
   const ownerId = actor.userId
   try {
     const data = row || await snapshotRecord(ownerId, entity, id)
-    if (!data) return
+    if (!data) return true
     const cfg = BIN_TABLES[entity]
     const label = cfg.label.map(k => data[k]).filter(v => typeof v === 'string' && v).join(' · ').slice(0, 200) || null
-    const plan = await govPlanOf(ownerId)
+    const plan = govPlanFrom(await getUserPlanOrThrow(ownerId))
     if (plan.allow_backups && binMissingUntil <= Date.now()) {
       const days = (await govSettings(ownerId)).recycle_bin_days || 30
       const { error } = await supabaseAdmin().rpc('governance_bin', {
@@ -167,12 +171,14 @@ export async function governDelete(req: NextApiRequest | null | undefined, actor
       })
       if (error) {
         if (isMissingDbObject(error)) { warnMissingOnce('governance_bin (573)', error); binMissingUntil = Date.now() + 5 * 60_000 }
-        else console.error('[recycle-bin] snapshot failed:', error.message)
+        else { console.error('[recycle-bin] snapshot failed:', error.message); return false }
       }
     }
     await audit(req, actor, ownerId, { action: 'delete', entity_type: entity, entity_id: id, summary: label, before: data })
+    return true
   } catch (e) {
     console.error('[recycle-bin] error:', e)
+    return false
   }
 }
 

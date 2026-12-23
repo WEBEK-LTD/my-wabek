@@ -4,7 +4,7 @@ import { accountPeople, crmDbError, str } from '@/lib/crm/server'
 import { checkTaskLinks, reminderPatch, taskPatchSchema } from '@/lib/crm/tasks'
 import { publicTask, v1Crm } from '@/lib/crm/v1'
 import { apiRecordAccess, recordVisible } from '@/lib/governance/scope'
-import { governDelete } from '@/lib/governance/audit'
+import { deleteFailed, governDelete } from '@/lib/governance/audit'
 
 /** GET / PATCH / DELETE /api/v1/crm/tasks/:id — PATCH takes any task field and status (open|done|cancelled). */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!task) return res.status(404).json({ error: 'Task not found', code: 'not_found' })
   if (req.method === 'GET') return res.status(200).json({ task: publicTask(task) })
   if (req.method === 'DELETE') {
-    await governDelete(req, { userId: ownerId, actualUserId: ctx.auth.actualUserId || ctx.auth.createdBy || undefined, email: '' }, 'task', id, task) // recycle bin + audit (governance)
+    if (!(await governDelete(req, { userId: ownerId, actualUserId: ctx.auth.actualUserId || ctx.auth.createdBy || undefined, email: '' }, 'task', id, task))) return deleteFailed(res) // recycle bin + audit (governance)
     const { error: dErr } = await db.from('crm_tasks').delete().eq('id', id).eq('user_id', ownerId)
     if (dErr) return crmDbError(res, dErr, 'v1 task delete')
     return res.status(200).json({ success: true })

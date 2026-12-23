@@ -5,6 +5,7 @@ import { randomCode } from '@/lib/security'
 import { rateLimitByKey, refuseOverPlanLimit } from '@/lib/middleware'
 import { checkLinkDestination, LINK_REJECTION_MESSAGES } from '@/lib/link-safety'
 import { v4 as uuidv4 } from 'uuid'
+import { selectAll } from '@/lib/reports/server'
 
 const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 // Per account: enough for any campaign workflow, too few for a spam run.
@@ -16,12 +17,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const { data, error } = await db.from('tracked_links').select('*').eq('user_id', user.userId).order('created_at', { ascending: false })
-    if (error) {
-      console.error('[links] list error:', error.message)
+    try {
+      return res.status(200).json({ links: await selectAll(db.from('tracked_links').select('*').eq('user_id', user.userId).order('created_at', { ascending: false }).order('id'), 5000) })
+    } catch (e) {
+      console.error('[links] list error:', (e as Error)?.message)
       return res.status(500).json({ error: 'Failed to load links' })
     }
-    return res.status(200).json({ links: data || [] })
   }
 
   if (req.method === 'POST') {

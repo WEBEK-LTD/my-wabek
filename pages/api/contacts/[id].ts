@@ -5,7 +5,7 @@ import { getAllowedInstances } from '@/lib/inbox-access'
 import { onSubscriptionChanged } from '@/lib/opt-out'
 import { readOnlyGuard } from '@/lib/platform-growth/trial/server'
 import { z } from 'zod'
-import { auditChange, governDelete } from '@/lib/governance/audit'
+import { auditChange, deleteFailed, governDelete } from '@/lib/governance/audit'
 import { cleanEmail, contactFieldError } from '@/lib/contact-input'
 import { chunks } from '@/lib/contacts-query'
 import { messageFilter, recordAccess, recordVisible, rowInAccess } from '@/lib/governance/scope'
@@ -128,7 +128,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'DELETE') {
     // Handling a customer's conversation is not enough to delete them: they must be in the person's own list.
     if (!rowInAccess(access, 'contact', contact)) return res.status(404).json({ error: 'Contact not found' })
-    await governDelete(req, user, 'contact', id, contact) // recycle bin + audit (governance)
+    if (!(await governDelete(req, user, 'contact', id, contact))) return deleteFailed(res) // recycle bin + audit (governance)
     const { error } = await db.from('contacts').delete().eq('id', id).eq('user_id', user.userId)
     if (error) {
       console.error('[contacts] delete error:', error.message)

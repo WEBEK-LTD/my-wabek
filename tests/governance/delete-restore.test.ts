@@ -21,13 +21,14 @@ const tables: Record<string, Row[]> = {
   sub_accounts: [], governance_settings: [{ user_id: OWNER, recycle_bin_days: 14 }], recycle_bin: [], audit_events: [],
   contacts: [], journey_seen: [], crm_deals: [], crm_deal_activities: [], crm_notes: [], crm_pipelines: [], crm_stages: [],
 }
+let binDown = false
 const actor = { userId: OWNER, actualUserId: OWNER, email: 'owner@example.test' } as never
 
 before(async () => {
   db = await startFakeDb(tables, {
     rpc: {
       governance_restore_item: args => { rpc.push({ name: 'restore', args }); return restoreAnswer },
-      governance_bin: args => { rpc.push({ name: 'bin', args }); return 1 },
+      governance_bin: args => { if (binDown) throw new Error('canceling statement due to timeout'); rpc.push({ name: 'bin', args }); return 1 },
       crm_delete_pipeline: args => { rpc.push({ name: 'pipeline', args }); return tables.crm_deals.filter(d => d.pipeline_id === args.p_pipeline).length },
     },
   })
@@ -50,8 +51,15 @@ test('a deleted record is copied by the database, for the days of the account', 
   assert.deepEqual([rpc[0].name, args], ['bin', { p_user: OWNER, p_entity: 'contact', p_ids: [id], p_by: MEMBER }])
   assert.equal(Math.round((Date.parse(String(p_until)) - Date.now()) / 86400_000), 14)
   assert.equal(tables.audit_events.at(-1)!.summary, 'A · 100')
+  // The copy cannot be made: the caller is told not to delete, and the audit trail stays as it is.
+  const noted = tables.audit_events.length
+  binDown = true
+  assert.equal(await auditLib.governDelete(null, actor, 'contact', id), false)
+  binDown = false
+  assert.equal(tables.audit_events.length, noted)
+  assert.equal(await auditLib.governDelete(null, actor, 'contact', randomUUID()), true) // nothing there
   // No recycle bin in the plan: no copy.
-  await auditLib.governDelete(null, { userId: PLAIN, email: '' }, 'contact', plain)
+  assert.equal(await auditLib.governDelete(null, { userId: PLAIN, email: '' }, 'contact', plain), true)
   assert.equal(rpc.length, 1)
 })
 

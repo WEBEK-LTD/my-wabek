@@ -24,6 +24,7 @@ import type { KindMessage } from '@/lib/wa-message-kinds'
 import { isHiddenNumber, waAddress } from '@/lib/channels/types'
 import { v4 as uuidv4 } from 'uuid'
 import { logId, maskPhone } from '@/lib/governance/privacy-logic'
+import { withCustomerWord } from '@/lib/campaign-text'
 
 // ── Template language fallback ────────────────────────────────
 // A template is approved per language; the language code must match exactly
@@ -70,7 +71,7 @@ export async function sendTemplateWithFallback(p: {
     try {
       const result = await sendTemplateMessage({
         phoneNumberId: p.phoneNumberId, accessToken: p.accessToken, to: p.to,
-        templateName: p.templateName, languageCode: language, components: p.components,
+        templateName: p.templateName, languageCode: language, components: withCustomerWord(p.components, language),
       })
       workingLangCache.set(cacheKey, language)
       if (workingLangCache.size > 2000) workingLangCache.clear()
