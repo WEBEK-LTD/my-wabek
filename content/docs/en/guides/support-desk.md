@@ -118,13 +118,13 @@ In the [inbox](/docs/guides/inbox), **From your knowledge base** suggests articl
 
 1. **CRM → Contracts → Templates → New template**: name, contract language (English, Arabic, French, Turkish) and text. Use `{{variable_name}}` for values that change; built-in: `{{contact_name}}`, `{{contact_phone}}`, `{{contact_email}}`, `{{company_name}}`, `{{date}}`.
 2. **New contract**: choose the customer (or a WhatsApp number), the template, fill in the values (a missing customer name or email is asked for here and used for this contract only), choose how long the link is valid (3, 7, 14 or 30 days) and optionally edit the WhatsApp message (`{link}` places the link).
-3. **Send on WhatsApp** — or **Save as draft**. If WhatsApp does not accept the message, copy the link and share it another way.
+3. **Send on WhatsApp** — or **Save as draft** (the link validity and the message are kept for the later send). If WhatsApp does not accept the message, copy the link and share it another way.
 
 The customer opens the link and goes through **Review → Verify → Sign**: a 6-digit code is sent to the **same WhatsApp number** (valid 10 minutes, 5 attempts), then they **Draw** or **Type** their signature and accept the consent text. They can also **Decline** with a reason.
 
 Statuses: **Draft**, **Sent**, **Viewed**, **Signed**, **Declined**, **Expired**, **Voided**. After signing, a PDF with the contract text, the signature and the **audit trail** (times, IP address, device, SHA-256 document fingerprint) is created. **Download signed PDF** from the contract; it is also saved in the customer's **Files** (category Contract). **Resend link** makes the old link stop working; **Void** cancels a contract for good.
 
-> **Note:** On a Cloud API number, a code to a signer outside the 24-hour window is sent with an approved authentication template. If the code cannot be delivered, the signer sees an error and should contact you. See [The 24-hour window](/docs/getting-started/messaging-window).
+> **Note:** On a Cloud API number, a code to a signer outside the 24-hour window is sent with an approved authentication template: choose one for the **Signing code** under **Messages outside 24 hours** on the Contracts page. If the code cannot be delivered, the signer sees an error and should contact you. See [The 24-hour window](/docs/getting-started/messaging-window).
 
 ## Warranties and maintenance
 
@@ -132,7 +132,7 @@ Statuses: **Draft**, **Sent**, **Viewed**, **Signed**, **Declined**, **Expired**
 
 - **Warranties** — product, serial number, purchase date, coverage start and **Warranty length** (or a custom end date), and a **WhatsApp reminder** a chosen number of days before it ends, sent once with an offer to extend. The row shows whether it was delivered; if not, it says why. Statuses: **Active**, **Expiring soon** (30 days or less), **Expired**, **Void**.
 - **Maintenance** — maintenance plans: a service, **Repeat every** N months, the next visit, an optional contract end date and linked warranty. A reminder is sent once before each visit (a changed date gets its own reminder); **Mark done** records the visit and sets the next one one interval later.
-- **QR registration** — a page per product (`https://waabek.com/warranty/<link>`). Print its QR code on the box or invoice: buyers enter their name and number (and the serial, if **Ask for the serial number** is on), become a contact (within your contact limit) with a registered warranty, and can get a welcome message.
+- **QR registration** — a page per product (`https://waabek.com/warranty/<link>`). Print its QR code on the box or invoice: buyers enter their name and number (and the serial, if **Ask for the serial number** is on), become a contact (within your contact limit) with a registered warranty, and can get a welcome message. While a page only accepts printed serials ([Warranty labels](/docs/guides/field-team#warranty-labels)), it always asks for the number.
 
 Reminders go out between 9:00 and 20:00 in your account's time zone. When your number is offline, WABEK tries again for three days. In the menu of a row, **Send reminder now** (or **again**) sends it at once.
 

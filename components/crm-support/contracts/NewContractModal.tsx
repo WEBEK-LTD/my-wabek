@@ -8,7 +8,9 @@ import { DocumentPlusIcon, PaperAirplaneIcon, PlusIcon, UserIcon, XMarkIcon } fr
 import { Avatar, Button, Field, Input, Modal, Select, Spinner, Textarea, Floating } from '@/components/ui'
 import { apiError } from '@/components/analytics/format'
 import { useT } from '@/lib/i18n-local'
+import { contractDate, isLanguage, normalizePhone } from '@/lib/crm-support/contracts-core'
 import { missingVariables, templateVariables } from '@/lib/crm-support/template'
+import { usePermissions } from '@/components/layout/usePermissions'
 import messages from '@/locales/dashboard/crm-support/contracts'
 import { TemplatePreview } from './TemplateEditorModal'
 import { BUILTIN_VARS, displayPhone, type ContractTemplate, type SendResult } from './shared'
@@ -24,7 +26,8 @@ export default function NewContractModal({ open, onClose, templates, presetConta
   onDone: (r: SendResult & { sent: boolean }) => void
   onCreateTemplate: () => void
 }) {
-  const { t, fmtDate } = useT(messages)
+  const { t } = useT(messages)
+  const timeZone = (usePermissions().me as { timezone?: string | null } | null | undefined)?.timezone
   const [templateId, setTemplateId] = useState('')
   const [contact, setContact] = useState<PickedContact | null>(null)
   const [search, setSearch] = useState('')
@@ -64,15 +67,19 @@ export default function NewContractModal({ open, onClose, templates, presetConta
   // Built-in values of the text that this customer does not have: typed here, for this contract only.
   const used = template ? templateVariables(template.body) : []
   const asked = [...(contact && !contact.name ? ['contact_name'] : []), ...(contact ? !contact.email : true) ? ['contact_email'] : []].filter(v => used.includes(v))
+  const phoneDigits = normalizePhone(contact ? contact.phone : phone)
   const auto: Record<string, string> = {
     contact_name: contact?.name || signerName,
-    contact_phone: contact ? displayPhone(contact.phone) : phone ? displayPhone(phone) : '',
+    contact_phone: phoneDigits ? displayPhone(phoneDigits) : '',
     contact_email: contact?.email || '',
-    date: fmtDate(new Date()),
+    date: contractDate(isLanguage(template?.language) ? template!.language : 'en', timeZone),
   }
   const all = { ...auto, ...values }
   const missing = template ? missingVariables(template.body, { ...all, company_name: 'x', contact_phone: all.contact_phone || 'x' }) : []
-  const phoneOk = !!contact || /^\+?\d[\d\s-]{6,18}$/.test(phone.trim())
+  const phoneOk = !!phoneDigits
+  const phoneError = !phoneOk && (contact || phone.trim().length >= 8) ? t('nc_phone_bad') : null
+  // An official number sends the signing code outside 24 hours only as an approved code template.
+  const { data: noCodeTemplate } = useQuery('contract-code-template', () => axios.get('/api/crm/contracts/templates', { params: { check: 'code' } }).then(r => r.data.code_template_missing as boolean), { enabled: open, retry: false })
   const ready = !!template && phoneOk && !!title.trim() && missing.length === 0
   const dir = template?.language === 'ar' ? 'rtl' : 'ltr'
 
@@ -83,7 +90,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
     setBusy(send ? 'send' : 'draft')
     try {
       const r = await axios.post('/api/crm/contracts', {
-        template_id: template.id, title: title.trim(), contact_id: contact?.id, phone: contact ? undefined : phone.replace(/[^\d]/g, ''),
+        template_id: template.id, title: title.trim(), contact_id: contact?.id, phone: contact ? undefined : phoneDigits,
         signer_name: contact?.name || (contact ? values.contact_name : signerName)?.trim() || undefined, variables: values, send,
         expires_days: Number(days), message: message.trim() || undefined,
       })
@@ -146,10 +153,11 @@ export default function NewContractModal({ open, onClose, templates, presetConta
             {!contact && (
               <div className="grid gap-3 rounded-card border border-dashed border-line-strong p-3 sm:grid-cols-2">
                 <p className="text-xs font-medium text-muted sm:col-span-2">{t('nc_or_phone')}</p>
-                <Input dir="ltr" inputMode="tel" value={phone} placeholder={t('nc_phone_ph')} onChange={e => setPhone(e.target.value)} aria-label={t('d_phone')} />
+                <Input dir="ltr" inputMode="tel" value={phone} placeholder={t('nc_phone_ph')} onChange={e => setPhone(e.target.value)} aria-label={t('d_phone')} aria-invalid={!!phoneError} />
                 <Input value={signerName} maxLength={120} placeholder={t('nc_signer_name')} onChange={e => setSignerName(e.target.value)} aria-label={t('nc_signer_name')} />
               </div>
             )}
+            {phoneError && <p role="alert" className="-mt-2 text-xs text-danger">{phoneError}</p>}
 
             <Field label={t('nc_title_label')} required>
               <Input value={title} maxLength={200} onChange={e => setTitle(e.target.value)} />
@@ -187,6 +195,7 @@ export default function NewContractModal({ open, onClose, templates, presetConta
                 <Textarea rows={2} maxLength={1500} value={message} onChange={e => setMessage(e.target.value)} />
               </Field>
             </div>
+            {noCodeTemplate && <p className="rounded-card bg-warning-bg px-3 py-2 text-xs leading-relaxed text-warning">{t('nc_code_template')}</p>}
             {missing.length > 0 && <p className="text-xs text-warning">{t('nc_missing', { list: missing.map(name).join(', ') })}</p>}
           </div>
 

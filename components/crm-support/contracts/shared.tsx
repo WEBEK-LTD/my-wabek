@@ -23,6 +23,9 @@ export interface ContractSummary {
   has_pdf: boolean
   signed_pdf_hash: string | null
   body_hash: string | null
+  /** Chosen for the send while it is a draft. */
+  send_days?: number | null
+  send_message?: string | null
   signature_method: 'draw' | 'type' | null
   created_at: string
   updated_at: string

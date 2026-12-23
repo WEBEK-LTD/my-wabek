@@ -1,7 +1,7 @@
 // GET  /api/field/kiosks → tablets, queue lines, numbers, catalog categories, plan usage
 // POST /api/field/kiosks { name, branch_label?, modes, queue_line_id?, instance_id?, settings?, exit_pin? } → tablet + pairing code
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { DEVICE_COLUMNS, newPairCode, pinDigest, publicDevice, type DeviceRow } from '@/lib/field-team/kiosk'
+import { DEVICE_COLUMNS, newPairCode, pinDigest, productCategories, publicDevice, type DeviceRow } from '@/lib/field-team/kiosk'
 import { isExitPin, kioskSettingsProblem, sanitizeKioskSettings, sanitizeModes } from '@/lib/field-team/core/kiosk'
 import { listBranches } from '@/lib/field-team/adapters'
 import { badRequest, body, check, isUuid, planLimitError, requireField, sendError, str, underLimit } from '@/lib/field-team/server'
@@ -12,18 +12,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, ownerId } = ctx
   try {
     if (req.method === 'GET') {
-      const [devices, { data: lines }, { data: numbers }, { data: cats }, branches] = await Promise.all([
+      const [devices, { data: lines }, { data: numbers }, categories, branches] = await Promise.all([
         db.from('kiosk_devices').select(DEVICE_COLUMNS).eq('user_id', ownerId).order('created_at'),
         db.from('queue_lines').select('id, name, is_open').eq('user_id', ownerId).order('created_at'),
         db.from('whatsapp_instances').select('id, display_name, phone_number, status').eq('user_id', ownerId).order('created_at'),
-        db.from('commerce_products').select('category').eq('user_id', ownerId).eq('is_active', true).not('category', 'is', null).limit(2000),
+        productCategories(db, ownerId),
         listBranches(db, ownerId),
       ])
       const rows = (check(devices) || []) as DeviceRow[]
       return res.status(200).json({
         devices: rows.map(d => publicDevice(d)),
         lines: lines || [], numbers: (numbers || []).filter(n => (n as { phone_number?: string }).phone_number), branches,
-        categories: Array.from(new Set(((cats || []) as { category: string }[]).map(c => c.category))).sort(),
+        categories,
         plan: { limit: ctx.access.limits.kiosk, used: rows.length },
       })
     }

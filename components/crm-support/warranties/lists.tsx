@@ -161,7 +161,7 @@ export function useWarrantyEditor(opts: { today: string; fixedContact?: ContactR
 }
 
 /** Modals + mutations for maintenance plans (create / edit / delete / mark done). */
-export function useMaintenanceEditor(opts: { today: string; fixedContact?: ContactRef | null; warranties?: Warranty[]; invalidate: string[] }) {
+export function useMaintenanceEditor(opts: { today: string; fixedContact?: ContactRef | null; invalidate: string[] }) {
   const { t, fmtDate } = useT(messages)
   const qc = useQueryClient()
   const [editing, setEditing] = useState<MaintenancePlan | null | 'new'>(null)
@@ -187,7 +187,7 @@ export function useMaintenanceEditor(opts: { today: string; fixedContact?: Conta
   const current = editing === 'new' ? null : editing
   const ui = (
     <>
-      <MaintenanceFormModal open={editing !== null} initial={current} fixedContact={opts.fixedContact} warranties={opts.warranties} today={opts.today}
+      <MaintenanceFormModal open={editing !== null} initial={current} fixedContact={opts.fixedContact} today={opts.today}
         saving={save.isLoading} onClose={() => setEditing(null)}
         onSave={v => save.mutate({ id: current?.id, data: maintenanceBody(v) })} />
       <ConfirmDialog destructive open={!!deleting} onClose={() => setDeleting(null)} onConfirm={() => { if (deleting) del.mutate(deleting.id) }}

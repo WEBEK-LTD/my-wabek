@@ -12,12 +12,30 @@ import {
 } from './warranty-dates'
 import { newContact } from '../outgoing-webhooks'
 import { takeTurns } from '@/lib/take-turns'
+import { likeText, orValue } from '@/lib/pg-filter'
+import { toLatinDigits } from '@/lib/bot-text'
 
 type Body = Record<string, unknown>
 
 export const WARRANTY_COLUMNS = 'id, contact_id, product_name, serial_number, purchase_date, starts_on, expires_on, status, source, registration_page_id, instance_id, remind_days_before, reminder_sent_at, reminder_error, reminder_retry_at, notes, created_at, updated_at, contacts(id, name, phone)'
 export const MAINTENANCE_COLUMNS = 'id, contact_id, warranty_id, instance_id, title, interval_months, next_due_on, last_done_on, ends_on, remind_days_before, reminder_sent_for, reminder_error, reminder_retry_at, is_active, notes, created_at, updated_at, contacts(id, name, phone), warranties(id, product_name)'
-export const PAGE_COLUMNS = 'id, slug, title, product_name, warranty_months, ask_serial, welcome_message, instance_id, tag, is_active, registrations, created_at, updated_at'
+export const PAGE_COLUMNS = 'id, slug, title, product_name, warranty_months, ask_serial, serial_mode, welcome_message, instance_id, tag, is_active, registrations, created_at, updated_at'
+
+/** ?page=&limit= of the lists (50 rows a page). */
+export function pageOf(req: { query: Partial<Record<string, string | string[]>> }) {
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit || ''), 10) || 50, 1), 200)
+  const page = Math.max(parseInt(String(req.query.page || ''), 10) || 1, 1)
+  return { page, limit, from: (page - 1) * limit, to: page * limit - 1 }
+}
+
+/** .or() filter for what was typed in the search box: product, serial number, customer's name or number (column record_text, migration 575). */
+export function recordSearch(q: unknown): string | null {
+  const text = toLatinDigits(String(q || '')).trim().replace(/\s+/g, ' ').slice(0, 100)
+  if (!text) return null
+  // "+20 100 123" and "0100 123" find 20100123…
+  const digits = /^[+\d\s().-]+$/.test(text) ? text.replace(/\D/g, '').replace(/^0+/, '') : ''
+  return [text, digits.length >= 4 && digits !== text ? digits : ''].filter(Boolean).map(v => `record_text.ilike.${orValue(`%${likeText(v)}%`)}`).join(',')
+}
 
 /** Today's date in the account's time zone. */
 export async function accountToday(ownerId: string): Promise<string> {
@@ -172,7 +190,7 @@ export async function pageLabels(pageId: string): Promise<number> {
 /** Digits of an international phone number, or null (8–15 digits, E.164). */
 export function normalizePhone(v: unknown): string | null {
   if (typeof v !== 'string') return null
-  let d = v.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[^\d+]/g, '')
+  let d = toLatinDigits(v).replace(/[^\d+]/g, '')
   if (d.startsWith('00')) d = d.slice(2)
   d = d.replace(/\D/g, '')
   return d.length >= 8 && d.length <= 15 && !d.startsWith('0') ? d : null
@@ -224,7 +242,9 @@ const MAINTENANCE_TEXT: Record<Lang, string> = {
 
 const langOf = (v: unknown): Lang => (v === 'ar' || v === 'fr' || v === 'tr' ? v : 'en')
 
-function fmtDate(iso: string, lang: Lang): string {
+/** A date as it is written in the messages ("23 December 2026"). */
+export function messageDate(iso: string, language: unknown): string {
+  const lang = langOf(language)
   try {
     const [y, m, d] = iso.split('-').map(Number)
     return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang === 'en' ? 'en-GB' : lang, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
@@ -234,14 +254,14 @@ function fmtDate(iso: string, lang: Lang): string {
 
 /** Values of the approved template: customer, product or plan, date, business. */
 export const reminderParams = (lang: unknown, name: string | null | undefined, product: string, date: string, business: string) =>
-  [name || '', product, fmtDate(date, langOf(lang)), business]
+  [name || '', product, messageDate(date, lang), business]
 
 /** Reminder text for one customer (account text when set, else the built-in one). */
 export function reminderText(kind: 'warranty' | 'maintenance', custom: string | null | undefined, lang: unknown, vars: { name?: string | null; product: string; date: string }): string {
   const l = langOf(lang)
   const base = custom && custom.trim() ? custom : (kind === 'warranty' ? WARRANTY_TEXT : MAINTENANCE_TEXT)[l]
   const fallbackName = { en: 'there', ar: 'عميلنا العزيز', fr: '', tr: '' }[l]
-  return fillReminder(base, { name: vars.name || fallbackName, product: vars.product, date: fmtDate(vars.date, l) }).replace(/ {2,}/g, ' ')
+  return fillReminder(base, { name: vars.name || fallbackName, product: vars.product, date: messageDate(vars.date, l) }).replace(/ {2,}/g, ' ')
 }
 
 interface OwnerCtx { allowed: boolean; lang: Lang; today: string; daytime: boolean; warrantyText: string | null; maintenanceText: string | null; business: string }
@@ -373,6 +393,7 @@ export async function loadRegistrationPage(slug: string): Promise<(PublicRegistr
   return {
     id: data.id, user_id: data.user_id, instance_id: data.instance_id, tag: data.tag, welcome_message: data.welcome_message,
     slug: data.slug, title: data.title, product_name: data.product_name, warranty_months: data.warranty_months,
-    ask_serial: data.ask_serial !== false, business_name: (owner as { name?: string } | null)?.name || '',
+    // A page that checks the printed serial always asks for it.
+    ask_serial: data.ask_serial !== false || data.serial_mode === 'validated', business_name: (owner as { name?: string } | null)?.name || '',
   }
 }

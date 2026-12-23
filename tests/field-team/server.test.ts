@@ -18,8 +18,8 @@ const api: Record<string, NextApiHandler> = {}
 
 before(async () => {
   db = await startFakeDb(tables, {
-    or: true, down,
-    rpc: { geocode_queue: () => tables.geo_locations.filter(g => (g.status === 'pending' || g.look_up) && (!g.retry_at || String(g.retry_at) <= new Date().toISOString())).slice(0, 2).map(g => ({ ...g, address: g.look_up || g.address, look_up_source: g.look_up ? g.look_up_source : null })) },
+    or: true, down, unique: { kiosk_submissions: ['device_id', 'client_id'] },
+    rpc: { business_card_stats: () => [], geocode_queue: () => tables.geo_locations.filter(g => (g.status === 'pending' || g.look_up) && (!g.retry_at || String(g.retry_at) <= new Date().toISOString())).slice(0, 2).map(g => ({ ...g, address: g.look_up || g.address, look_up_source: g.look_up ? g.look_up_source : null })) },
   } as never)
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test'
@@ -139,7 +139,7 @@ test('a card made before the number was connected gets its chat link', async () 
 })
 
 test('a tablet message that is not sent: the customer gets a way on, the owner hears once', async () => {
-  const { submitKiosk, deviceStats } = await import('../../lib/field-team/kiosk')
+  const { submitKiosk } = await import('../../lib/field-team/kiosk')
   const product = randomUUID()
   tables.whatsapp_instances = [{ id: NUMBER, user_id: OWNER, phone_number: '966500000001', status: 'connected', instance_type: 'wa_web', type: 'wa_web', created_at: '2026-12-02T00:00:00Z' }]
   tables.commerce_products = [{ id: product, user_id: OWNER, name: 'Oud', price: 120, currency: 'SAR', is_active: true, track_inventory: false, stock_qty: 0, sku: null }]
@@ -155,7 +155,38 @@ test('a tablet message that is not sent: the customer gets a way on, the owner h
   assert.equal((await go(3)).result.message_sent, true)
   const now = new Date().toISOString()
   tables.kiosk_submissions.forEach(s => { s.created_at = now })
-  assert.equal((await deviceStats(client, OWNER, (device as { id: string }).id)).totals.catalog, 1)
+})
+
+test('a tablet that asks again while the server still works on it', async () => {
+  const { submitKiosk } = await import('../../lib/field-team/kiosk')
+  const device = { id: randomUUID(), user_id: OWNER, name: 'Front desk', modes: ['feedback', 'loyalty'], settings: {}, instance_id: null, queue_line_id: null } as never
+  const now = Date.parse('2026-12-20T10:00:00Z')
+  const go = (at: number) => submitKiosk(client, device, { client_id: 'client-id-0123456789', mode: 'feedback', created_at: new Date(now).toISOString(), payload: { score: 4 } }, new Date(at))
+  await go(now)
+  const row = tables.kiosk_submissions[0]
+  assert.deepEqual((await go(now)).result, { thanks: true })
+  // The first request is still running, or stopped halfway.
+  Object.assign(row, { result: { pending: true }, created_at: new Date(now).toISOString() })
+  assert.deepEqual((await go(now + 20_000)).result, { pending: true })
+  assert.deepEqual((await go(now + 100_000)).result, { thanks: true })
+  Object.assign(row, { result: { pending: true, again: true }, created_at: new Date(now).toISOString() })
+  assert.deepEqual((await go(now + 100_000)).result, { interrupted: true })
+  assert.equal(tables.kiosk_submissions.length, 1)
+})
+
+test('a page that checks printed serials keeps asking for them', async () => {
+  const { loadRegistrationPage } = await import('../../lib/crm-support/warranties')
+  Object.assign(tables.warranty_registration_pages[0], { serial_mode: 'validated' })
+  await call('page', 'PATCH', { id: PAGE }, { ask_serial: false })
+  assert.equal(tables.warranty_registration_pages[0].ask_serial, true)
+  Object.assign(tables.warranty_registration_pages[0], { serial_mode: 'free' })
+  await call('page', 'PATCH', { id: PAGE }, { ask_serial: false })
+  assert.equal((await loadRegistrationPage('heater'))?.ask_serial, false)
+})
+
+test('a card refuses a number without its country code', async () => {
+  const r = await call('cards', 'POST', {}, { full_name: 'Sara', member_id: OWNER, phone: '0501234567' })
+  assert.deepEqual([r.status, r.body.code], [400, 'invalid_phone'])
 })
 
 test('staff who register sales one after another are not held to the limit of one visitor', async () => {

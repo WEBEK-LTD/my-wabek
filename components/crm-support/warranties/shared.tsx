@@ -1,6 +1,7 @@
 // Warranties & maintenance — shared types, badges and form modals (#80).
 import { useEffect, useState } from 'react'
 import axios from 'axios'
+import { useQuery } from 'react-query'
 import { MagnifyingGlassIcon, ShieldCheckIcon, UserIcon, WrenchScrewdriverIcon, QrCodeIcon } from '@heroicons/react/24/outline'
 import { Avatar, Badge, Button, Checkbox, Field, Input, Modal, Select, Switch, Textarea, Tabs, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
@@ -56,6 +57,8 @@ export interface RegPage {
   product_name: string
   warranty_months: number
   ask_serial: boolean
+  /** 'validated': only the printed serials register, so the page always asks for one. */
+  serial_mode?: string
   /** Printed labels that open this page. */
   labels: number
   welcome_message: string | null
@@ -281,8 +284,8 @@ export function maintenanceBody(v: MaintenanceFormValue) {
   }
 }
 
-export function MaintenanceFormModal({ open, initial, fixedContact, warranties, today, saving, onClose, onSave }: {
-  open: boolean; initial?: MaintenancePlan | null; fixedContact?: ContactRef | null; warranties?: Warranty[]; today: string; saving: boolean
+export function MaintenanceFormModal({ open, initial, fixedContact, today, saving, onClose, onSave }: {
+  open: boolean; initial?: MaintenancePlan | null; fixedContact?: ContactRef | null; today: string; saving: boolean
   onClose: () => void; onSave: (v: MaintenanceFormValue) => void
 }) {
   const { t, fmtNumber } = useT(messages)
@@ -302,7 +305,10 @@ export function MaintenanceFormModal({ open, initial, fixedContact, warranties, 
   useEffect(() => { if (open) setV(make()) }, [open, initial?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = <K extends keyof MaintenanceFormValue>(k: K, val: MaintenanceFormValue[K]) => setV(s => ({ ...s, [k]: val }))
   const valid = !!v.contact && !!v.title.trim() && !!v.next_due_on
-  const linkable = (warranties || []).filter(w => !v.contact || w.contact_id === v.contact.id)
+  const contactId = v.contact?.id
+  const { data: linkable = [] } = useQuery(['crm-warranties', contactId], () => axios.get('/api/crm/warranties', { params: { contact_id: contactId } }).then(r => r.data), {
+    enabled: open && !!contactId, retry: false, select: (d: { warranties: Warranty[] }) => d.warranties,
+  })
 
   return (
     <Modal open={open} onClose={onClose} icon={WrenchScrewdriverIcon} size="lg" title={initial ? t('edit_plan') : t('new_plan')}
@@ -313,7 +319,7 @@ export function MaintenanceFormModal({ open, initial, fixedContact, warranties, 
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); if (valid) onSave(v) }}>
         {!fixedContact && (
           <div className="sm:col-span-2">
-            <Field label={t('f_contact')} required><ContactPicker value={v.contact} onChange={c => set('contact', c)} /></Field>
+            <Field label={t('f_contact')} required><ContactPicker value={v.contact} onChange={c => setV(s => ({ ...s, contact: c, warranty_id: '' }))} /></Field>
           </div>
         )}
         <div className="sm:col-span-2">
@@ -381,6 +387,7 @@ export function PageFormModal({ open, initial, instances, baseUrl, saving, slugE
   useEffect(() => { if (open) { setV(make()); setSlugTouched(!!initial) } }, [open, initial?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = <K extends keyof PageFormValue>(k: K, val: PageFormValue[K]) => setV(s => ({ ...s, [k]: val }))
   const autoSlug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+  const validated = initial?.serial_mode === 'validated'
   const slugOk = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/.test(v.slug)
   const valid = slugOk && !!v.title.trim() && !!v.product_name.trim()
 
@@ -427,7 +434,7 @@ export function PageFormModal({ open, initial, instances, baseUrl, saving, slugE
           </div>
         )}
         <div className="flex flex-col gap-3 sm:col-span-2">
-          <Switch checked={v.ask_serial} onChange={c => set('ask_serial', c)} label={t('f_ask_serial')} />
+          <Switch checked={v.ask_serial || validated} disabled={validated} onChange={c => set('ask_serial', c)} label={t('f_ask_serial')} description={validated ? t('f_ask_serial_on') : undefined} />
           {initial && <Switch checked={v.is_active} onChange={c => set('is_active', c)} label={t('f_page_active')} />}
         </div>
       </form>

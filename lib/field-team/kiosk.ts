@@ -24,9 +24,10 @@ import type { KindMessage } from '@/lib/wa-message-kinds'
 import { fieldWaText } from '@/locales/dashboard/field-team/whatsapp'
 import { recordConsent } from './adapters'
 import {
-  KIOSK_DEFAULTS, OFFLINE_NO_MESSAGE_AFTER_MS, PAIR_CODE_TTL_MIN, isClientId, isKioskMode, kioskPhone, pairCode, sanitizeKioskSettings,
+  CLAIM_TIMEOUT_MS, KIOSK_DEFAULTS, OFFLINE_NO_MESSAGE_AFTER_MS, PAIR_CODE_TTL_MIN, isClientId, isKioskMode, kioskPhone, pairCode, sanitizeKioskSettings,
   type KioskMode, type KioskSettings,
 } from './core/kiosk'
+import { totalPastEnd } from '@/lib/contacts-query'
 import { HttpError, accountBrand, badRequest, check, fieldAccess, str, type DB } from './server'
 
 export interface DeviceRow {
@@ -93,16 +94,45 @@ export async function deviceFromRequest(db: DB, req: NextApiRequest): Promise<De
   return d && d.is_active ? d : null
 }
 
+export interface KioskProduct { id: string; name: string; description: string | null; category: string | null; image_url: string | null; price: number; currency: string; compare_at_price: number | null; in_stock: boolean }
+
 export interface KioskConfig {
   device: { id: string; name: string; branch: string | null; modes: KioskMode[]; exit_pin_digest: string | null }
   settings: KioskSettings
   business: { name: string; logo_url: string | null; language: string; country_code: string | null }
   consent_text: string
   queue: { id: string; name: string; is_open: boolean; waiting: number; est_wait_min: number } | null
-  products: { id: string; name: string; description: string | null; category: string | null; image_url: string | null; price: number; currency: string; compare_at_price: number | null; in_stock: boolean }[]
+  /** The first ones; the tablet loads the others from /api/kiosk/products. */
+  products: KioskProduct[]
+  products_total: number
   categories: string[]
   feedback_enabled: boolean
   generated_at: string
+}
+
+/** Active products of the tablet's catalog (or its one category), by name. */
+export async function kioskProducts(db: DB, d: DeviceRow, p: { category?: string | null; from?: number; limit?: number }): Promise<{ products: KioskProduct[]; total: number }> {
+  const only = sanitizeKioskSettings(d.settings).catalog_category || p.category
+  const from = Math.max(0, p.from || 0)
+  let q = db.from('commerce_products').select('id, name, description, category, image_url, price, currency, compare_at_price, track_inventory, stock_qty, is_active', { count: 'exact' })
+    .eq('user_id', d.user_id).eq('is_active', true)
+  if (only) q = q.eq('category', only)
+  const { data, error, count } = await q.order('name').order('id').range(from, from + (p.limit || 60) - 1)
+  const past = totalPastEnd(error)
+  if (error && past === null) check({ data, error })
+  return {
+    total: past ?? (count || 0),
+    products: ((data || []) as (ProductRow & { compare_at_price: number | null })[]).map(r => ({
+      id: r.id, name: r.name, description: r.description ? r.description.slice(0, 400) : null, category: r.category || null, image_url: r.image_url || null,
+      price: Number(r.price) || 0, currency: r.currency, compare_at_price: r.compare_at_price ? Number(r.compare_at_price) : null,
+      in_stock: !r.track_inventory || r.stock_qty > 0,
+    })),
+  }
+}
+
+/** Every category that has an active product. */
+export async function productCategories(db: DB, ownerId: string): Promise<string[]> {
+  return ((check(await db.rpc('product_categories', { p_user: ownerId })) || []) as { category: string }[]).map(c => c.category)
 }
 
 /** Everything the tablet needs (cached on the tablet for offline use). */
@@ -122,25 +152,20 @@ export async function kioskConfig(db: DB, d: DeviceRow): Promise<KioskConfig> {
       queue = { id: line.id, name: line.name, is_open: !!line.is_open, waiting, est_wait_min: waiting * Math.max(1, Number(line.avg_service_min) || 1) }
     }
   }
-  let products: KioskConfig['products'] = []
+  let products: KioskProduct[] = []
+  let products_total = 0
   let categories: string[] = []
   if (modes.includes('catalog')) {
-    let q = db.from('commerce_products').select('id, name, description, category, image_url, price, currency, compare_at_price, track_inventory, stock_qty, is_active')
-      .eq('user_id', d.user_id).eq('is_active', true).order('name').limit(300)
-    if (settings.catalog_category) q = q.eq('category', settings.catalog_category)
-    const { data: rows } = await q
-    products = ((rows || []) as (ProductRow & { compare_at_price: number | null })[]).map(p => ({
-      id: p.id, name: p.name, description: p.description ? p.description.slice(0, 400) : null, category: p.category || null, image_url: p.image_url || null,
-      price: Number(p.price) || 0, currency: p.currency, compare_at_price: p.compare_at_price ? Number(p.compare_at_price) : null,
-      in_stock: !p.track_inventory || p.stock_qty > 0,
-    }))
-    categories = Array.from(new Set(products.map(p => p.category).filter((c): c is string => !!c))).sort()
+    const [first, all] = await Promise.all([kioskProducts(db, d, { limit: 300 }), settings.catalog_category ? [settings.catalog_category] : productCategories(db, d.user_id)])
+    products = first.products
+    products_total = first.total
+    categories = all
   }
   return {
     device: { id: d.id, name: d.name, branch: d.branch_label, modes, exit_pin_digest: d.exit_pin_hash },
     settings, business: { name: business, logo_url: settings.logo_url || brand.logo_url, language: lang, country_code: settings.country_code },
     consent_text: settings.consent_text || fieldWaText(lang, 'kiosk_consent_default', { business: business || '—' }),
-    queue, products, categories,
+    queue, products, products_total, categories,
     feedback_enabled: modes.includes('feedback'),
     generated_at: new Date().toISOString(),
   }
@@ -207,6 +232,7 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
   }
 
   // Claim (device, client_id).
+  let subId = ''
   const claim = await db.from('kiosk_submissions').insert({
     user_id: d.user_id, device_id: d.id, client_id: input.client_id, mode: input.mode, phone, name, consent, consent_text: consentText,
     score: input.mode === 'feedback' ? score : null, comment: input.mode === 'feedback' ? str(p.comment, 1000) : null,
@@ -214,12 +240,17 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
   }).select('id').single()
   if (claim.error) {
     if ((claim.error as { code?: string }).code === '23505') {
-      const { data: prev } = await db.from('kiosk_submissions').select('result, status').eq('device_id', d.id).eq('client_id', input.client_id).maybeSingle()
-      return { ok: true, duplicate: true, result: ((prev as { result?: Record<string, unknown> } | null)?.result) || {} }
-    }
-    check(claim as { data: unknown; error: unknown })
-  }
-  const subId = (claim.data as { id: string }).id
+      const prev = check(await db.from('kiosk_submissions').select('id, result, created_at').eq('device_id', d.id).eq('client_id', input.client_id).maybeSingle()) as { id: string; result: Record<string, unknown> | null; created_at: string } | null
+      if (!prev?.result?.pending) return { ok: true, duplicate: true, result: prev?.result || {} }
+      // Still being applied: the tablet asks again. One that stopped halfway is applied once more, never a third time.
+      if (now.getTime() - Date.parse(prev.created_at) < CLAIM_TIMEOUT_MS) return { ok: true, duplicate: true, result: { pending: true } }
+      if (prev.result.again) return { ok: true, duplicate: true, result: { interrupted: true } }
+      const taken = check(await db.from('kiosk_submissions').update({ created_at: now.toISOString(), result: { ...LOCK_RESULT, again: true } })
+        .eq('id', prev.id).eq('created_at', prev.created_at).select('id')) as { id: string }[]
+      if (!taken.length) return { ok: true, duplicate: true, result: { pending: true } }
+      subId = prev.id
+    } else check(claim as { data: unknown; error: unknown })
+  } else subId = (claim.data as { id: string }).id
 
   try {
     const result: Record<string, unknown> = {}
@@ -235,12 +266,12 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
       if (d.queue_line_id && !stale) {
         const { data: line } = await db.from('queue_lines').select('*').eq('id', d.queue_line_id).eq('user_id', d.user_id).maybeSingle()
         if (line && (line as LineRow).is_open) {
-          const ticket = await takeTicket(db, line as LineRow, { name, phone, notify: !!phone })
+          const ticket = await takeTicket(db, line as LineRow, { name, phone, notify: !!phone, instanceId: d.instance_id })
           const st = await loadSchedulingSettings(db, d.user_id)
           const tickets = await todaysTickets(db, line as LineRow, st.timezone)
           const qs = queueStats(tickets, ticket.id, (line as LineRow).avg_service_min)
           patch.queue_ticket_id = ticket.id
-          Object.assign(result, { ticket: ticketLabel((line as LineRow).prefix, ticket.number), ahead: qs.ahead, wait_min: qs.waitMin })
+          Object.assign(result, { ticket: ticketLabel((line as LineRow).prefix, ticket.number), ahead: qs.ahead, wait_min: qs.waitMin, ...(phone ? { message_sent: !!ticket.message_sent_at } : {}) })
         } else {
           result.queue_closed = true
         }
@@ -272,7 +303,8 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
         if (r.ok) { balance = r.balance; added = settings.signup_points }
       }
       Object.assign(result, { new_member: isNew, points_balance: balance, points_added: added })
-      if (!stale) {
+      // The welcome is for new members; someone who joined before only sees the balance.
+      if (isNew && !stale) {
         const text = fieldWaText(lang, added ? 'loyalty_welcome_points' : 'loyalty_welcome', { business: business || '—', name: name || '', points: added })
         const s = await sendText({ userId: d.user_id, phone, text, instanceId: d.instance_id, contactId, messageKind: { kind: 'kiosk_welcome', params: [name || '', business || '—'] } })
         result.message_sent = s.ok
@@ -322,17 +354,11 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
 /** Dashboard stats for one device (last 30 days). */
 export async function deviceStats(db: DB, ownerId: string, deviceId: string) {
   const since = new Date(Date.now() - 30 * 86400_000).toISOString()
-  const { data } = await db.from('kiosk_submissions').select('id, mode, status, name, phone, score, comment, result, created_at, client_created_at, product:commerce_products(name)')
-    .eq('user_id', ownerId).eq('device_id', deviceId).gte('created_at', since).order('created_at', { ascending: false }).limit(500)
-  // Rows still being applied do not count; a product counts when it was sent.
-  const rows = ((data || []) as { mode: KioskMode; status: string; result: { message_sent?: boolean } | null; score: number | null; created_at: string; client_created_at: string | null }[])
-    .filter(r => r.status === 'done' && (r.mode !== 'catalog' || r.result?.message_sent === true))
-  const by = (m: KioskMode) => rows.filter(r => r.mode === m).length
-  const scores = rows.filter(r => r.mode === 'feedback' && typeof r.score === 'number').map(r => r.score as number)
-  const offline = rows.filter(r => r.client_created_at && Date.parse(r.created_at) - Date.parse(r.client_created_at) > 120_000).length
-  return {
-    totals: { checkin: by('checkin'), loyalty: by('loyalty'), feedback: by('feedback'), catalog: by('catalog'), offline_synced: offline },
-    avg_score: scores.length ? Math.round((scores.reduce((s, x) => s + x, 0) / scores.length) * 100) / 100 : null,
-    recent: (data || []).slice(0, 50),
-  }
+  const [stats, recent] = await Promise.all([
+    db.rpc('kiosk_device_stats', { p_user: ownerId, p_device: deviceId, p_since: since }),
+    db.from('kiosk_submissions').select('id, mode, status, name, phone, score, comment, result, created_at, client_created_at, product:commerce_products(name)')
+      .eq('user_id', ownerId).eq('device_id', deviceId).gte('created_at', since).order('created_at', { ascending: false }).order('id').limit(50),
+  ])
+  const { avg_score, ...totals } = (check(stats) as { checkin: number; loyalty: number; feedback: number; catalog: number; offline_synced: number; avg_score: number | null }[])[0]
+  return { totals, avg_score: avg_score === null ? null : Number(avg_score), recent: check(recent) || [] }
 }

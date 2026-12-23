@@ -72,7 +72,7 @@ Modes:
 | Rate the visit | Five faces and a comment | A CSAT answer in **CRM → CSAT** |
 | Browse catalog | Products by category | The product card sent to their WhatsApp |
 
-The consent text shown with the WhatsApp box is saved with each sign-up. The tablet resets to the start screen after the idle time you set. Without internet the tablet keeps working: submissions are stored on the tablet and sent later (no WhatsApp message is sent for items older than 6 hours). Staff open the staff menu by **holding the logo for 3 seconds** (and the exit PIN, if set).
+The consent text shown with the WhatsApp box is saved with each sign-up. The tablet resets to the start screen after the idle time you set, and goes back to its own language when a customer picked another one. Set the **Country calling code** so customers can type their local number (`050 123 4567` or `50 123 4567`): the tablet shows the full number it will use. Someone who is already a member sees the balance and gets no second welcome message. Without internet the tablet keeps working: submissions are stored on the tablet and sent later (no WhatsApp message is sent for items older than 6 hours). Staff open the staff menu by **holding the logo for 3 seconds** (and the exit PIN, if set: type it and tap **OK**). **Remove PIN** in the tablet's settings turns it off. A big catalog loads **Show more** products from the internet; the first 300 also work offline.
 
 When a message cannot be sent, the tablet shows a **QR code** the customer scans to write to your shop, and you get a notification. With an official (Cloud API) number, customers who have not written to you in the last 24 hours can only be reached with an approved template: choose one for the welcome and product messages under **Shop tablets** (see [Messages outside 24 hours](/docs/getting-started/messaging-window#messages-outside-24-hours)).
 
@@ -84,7 +84,7 @@ Registration pages stay in **CRM → Warranties → QR pages**. In **Warranty la
 2. **Print** the PDF (A4 24 / 14 / 40 labels or Letter 30, optional cut lines; large batches come in files of 480 labels) or download a **CSV** for a print shop.
 3. Each QR opens `/warranty/<page>?s=<serial>`: the serial is filled in and counted as a scan.
 
-Turn on **Only accept printed serials** for a page to refuse serials that are not in your batches. A serial can be registered once on every page: a copied label is refused and shown as **copied labels refused**. **Void unused serials** cancels the rest of a batch (for example a lost roll of labels).
+Turn on **Only accept printed serials** for a page to refuse serials that are not in your batches. A serial can be registered once on every page: a copied label is refused and shown as **copied labels refused**. **Void unused serials** cancels the rest of a batch (for example a lost roll of labels). When you delete a warranty that was registered with a label, the label can be registered again.
 
 Labels already on boxes keep working: when you change the link of a registration page, the old link still opens it, and a page that has printed labels can be turned off but not deleted. New batches can only be made for pages that are turned on.
 

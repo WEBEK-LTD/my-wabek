@@ -57,6 +57,7 @@ const KINDS = {
   helpdesk_ticket: { area: 'helpdesk', params: ['customer', 'ticket', 'status', 'business'], min: 3 },
   contracts_link: { area: 'contracts', params: ['customer', 'contract', 'link', 'business'], min: 3 },
   contracts_signed: { area: 'contracts', params: ['customer', 'contract', 'business'], min: 2 },
+  contracts_code: { area: 'contracts', params: ['code'], min: 1, category: 'authentication' },
 
   // lib/field-team/kiosk.ts
   kiosk_welcome: { area: 'kiosk', params: ['customer', 'store'], category: 'marketing' },

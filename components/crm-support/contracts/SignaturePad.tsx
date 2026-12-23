@@ -7,8 +7,8 @@ export interface SignaturePadHandle {
   toPng: () => string | null
 }
 
-export const SignaturePad = forwardRef<SignaturePadHandle, { onChange?: (empty: boolean) => void; className?: string; ariaLabel?: string }>(
-  function SignaturePad({ onChange, className, ariaLabel }, ref) {
+export const SignaturePad = forwardRef<SignaturePadHandle, { onChange?: (empty: boolean) => void; className?: string; ariaLabel?: string; /** A signature drawn before (PNG data URL). */ initial?: string | null }>(
+  function SignaturePad({ onChange, className, ariaLabel, initial }, ref) {
     const canvas = useRef<HTMLCanvasElement | null>(null)
     const drawing = useRef(false)
     const strokes = useRef(0)
@@ -31,12 +31,26 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { onChange?: (empty: 
       onChange?.(true)
     }, [onChange])
 
+    const before = useRef(initial)
     useEffect(() => {
       setup()
+      if (before.current) {
+        const img = new Image()
+        img.onload = () => {
+          const c = canvas.current
+          if (!c || strokes.current) return
+          const r = c.getBoundingClientRect()
+          c.getContext('2d')!.drawImage(img, 0, 0, r.width, r.height)
+          strokes.current = 1
+          onChange?.(false)
+        }
+        img.src = before.current
+        before.current = null
+      }
       const onResize = () => { if (!strokes.current) setup() }
       window.addEventListener('resize', onResize)
       return () => window.removeEventListener('resize', onResize)
-    }, [setup])
+    }, [setup]) // eslint-disable-line react-hooks/exhaustive-deps
 
     useImperativeHandle(ref, () => ({
       clear: setup,

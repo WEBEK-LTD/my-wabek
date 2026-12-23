@@ -14,11 +14,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!body.template_id && !body.body) return res.status(400).json({ error: 'template_id (or body + title) is required', code: 'template_required' })
   if (!body.phone && !body.contact_id) return res.status(400).json({ error: 'phone is required', code: 'phone_required' })
   try {
-    const r = await createContract(auth.ownerId, auth.actorId, body, { access: auth.access })
+    const r = await createContract(auth.ownerId, auth.actorId, { ...body, message: undefined }, { access: auth.access })
     if (!r.ok) return res.status(r.status).json({ error: r.error, code: r.code, missing: r.missing })
     if (body.send === false) return res.status(201).json({ contract: contractSummary(r.contract) })
-    const days = parseInt(String(body.expires_days || ''), 10)
-    const s = await sendContractLink(r.contract, { actorId: auth.actorId || undefined, days: Number.isFinite(days) ? days : undefined })
+    const s = await sendContractLink(r.contract, { actorId: auth.actorId || undefined })
     return res.status(201).json({ contract: contractSummary(s.contract), signing_url: s.link, delivered: s.delivered, delivery_error: s.code })
   } catch (e) {
     console.error('[v1:contracts] create failed:', e)

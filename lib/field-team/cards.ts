@@ -8,6 +8,7 @@ import type { IncomingHttpHeaders } from 'http'
 import { newLinkCode } from '@/lib/crm-qw/logic'
 import { hashClickIp } from '@/lib/link-safety'
 import { appBaseUrl } from '@/lib/email'
+import { toLatinDigits } from '@/lib/bot-text'
 import { CARD_SLUG_RE, SOCIALS, cardSlug, safeWebsite, socialUrl, type Social } from './core/vcard'
 import { badRequest, check, isUuid, str, type DB } from './server'
 
@@ -23,8 +24,8 @@ export const cardUrl = (slug: string) => `${appBaseUrl()}/card/${slug}`
 
 const digits = (v: unknown): string | null => {
   if (typeof v !== 'string') return null
-  const d = v.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/\D/g, '').replace(/^00/, '')
-  return d.length >= 8 && d.length <= 15 ? d : null
+  const d = toLatinDigits(v).replace(/\D/g, '').replace(/^00/, '')
+  return d.length >= 8 && d.length <= 15 && !d.startsWith('0') ? d : null
 }
 const email = (v: unknown): string | null => (typeof v === 'string' && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(v.trim()) ? v.trim().slice(0, 200) : null)
 const httpsPhoto = (v: unknown): string | null => (typeof v === 'string' && /^https:\/\/[^\s"'<>]{4,600}$/.test(v.trim()) ? v.trim() : null)
@@ -126,39 +127,14 @@ export async function ensureRepLink(db: DB, card: Pick<CardRow, 'id' | 'user_id'
 }
 
 /** Card stats per rep: views, saves, WhatsApp taps, and leads / messages through the rep's link. */
-export async function cardStats(db: DB, ownerId: string, cards: CardRow[], days = 30) {
-  const since = new Date(Date.now() - days * 86400_000).toISOString()
-  const ids = cards.map(c => c.id)
-  const links = cards.map(c => c.wa_link_id).filter((x): x is string => !!x)
-  const [{ data: ev }, { data: touches }] = await Promise.all([
-    ids.length ? db.from('business_card_events').select('card_id, kind').eq('user_id', ownerId).in('card_id', ids).gte('created_at', since).limit(50000) : Promise.resolve({ data: [] }),
-    links.length ? db.from('crm_attributions').select('link_id, contact_id, first_touch, created_at').eq('user_id', ownerId).in('link_id', links).limit(20000) : Promise.resolve({ data: [] }),
-  ])
-  const out = new Map<string, { views: number; saves: number; whatsapp: number; calls: number; emails: number; leads: number; leads_period: number; conversations: number }>()
-  for (const c of cards) out.set(c.id, { views: 0, saves: 0, whatsapp: 0, calls: 0, emails: 0, leads: 0, leads_period: 0, conversations: 0 })
-  for (const e of (ev || []) as { card_id: string; kind: string }[]) {
-    const s = out.get(e.card_id)
-    if (!s) continue
-    if (e.kind === 'view') s.views++
-    else if (e.kind === 'vcard') s.saves++
-    else if (e.kind === 'whatsapp') s.whatsapp++
-    else if (e.kind === 'call') s.calls++
-    else if (e.kind === 'email') s.emails++
-  }
-  const byLink = new Map(cards.filter(c => c.wa_link_id).map(c => [c.wa_link_id as string, c.id]))
-  const leadSets = new Map<string, Set<string>>()
-  for (const t of (touches || []) as { link_id: string; contact_id: string | null; first_touch: boolean; created_at: string }[]) {
-    const cardId = byLink.get(t.link_id)
-    const s = cardId ? out.get(cardId) : null
-    if (!s || !cardId) continue
-    s.conversations++
-    if (t.first_touch && t.contact_id) {
-      const set = leadSets.get(cardId) || new Set<string>()
-      if (!set.has(t.contact_id)) { set.add(t.contact_id); s.leads++; if (t.created_at >= since) s.leads_period++ }
-      leadSets.set(cardId, set)
-    }
-  }
-  return out
+export interface CardStats { views: number; saves: number; whatsapp: number; calls: number; emails: number; leads: number; leads_period: number; conversations: number }
+
+export async function cardStats(db: DB, ownerId: string, cards: CardRow[], days = 30): Promise<Map<string, CardStats>> {
+  if (!cards.length) return new Map()
+  const rows = (check(await db.rpc('business_card_stats', {
+    p_user: ownerId, p_cards: cards.map(c => c.id), p_since: new Date(Date.now() - days * 86400_000).toISOString(),
+  })) || []) as ({ card_id: string } & CardStats)[]
+  return new Map(rows.map(({ card_id, ...stats }) => [card_id, stats]))
 }
 
 // ── Public page ──────────────────────────────────────────────────────────────

@@ -38,12 +38,12 @@ interface ListResponse {
 interface Stats { totals: Record<'checkin' | 'loyalty' | 'feedback' | 'catalog' | 'offline_synced', number>; avg_score: number | null; recent: { id: string; mode: Mode; name: string | null; phone: string | null; score: number | null; result: Record<string, unknown>; created_at: string; product?: { name?: string } | null }[] }
 
 interface Form {
-  name: string; branch_label: string; modes: Mode[]; queue_line_id: string; instance_id: string; exit_pin: string
+  name: string; branch_label: string; modes: Mode[]; queue_line_id: string; instance_id: string; exit_pin: string; remove_pin: boolean
   welcome: string; consent_text: string; signup_points: string; catalog_category: string; idle_seconds: string; language: string; country_code: string; brand_color: string; logo_url: string
 }
-const EMPTY: Form = { name: '', branch_label: '', modes: ['checkin', 'loyalty', 'feedback', 'catalog'], queue_line_id: '', instance_id: '', exit_pin: '', welcome: '', consent_text: '', signup_points: '0', catalog_category: '', idle_seconds: '60', language: 'auto', country_code: '', brand_color: '#12B5BE', logo_url: '' }
+const EMPTY: Form = { name: '', branch_label: '', modes: ['checkin', 'loyalty', 'feedback', 'catalog'], queue_line_id: '', instance_id: '', exit_pin: '', remove_pin: false, welcome: '', consent_text: '', signup_points: '0', catalog_category: '', idle_seconds: '60', language: 'auto', country_code: '', brand_color: '#12B5BE', logo_url: '' }
 const toForm = (d: Device): Form => ({
-  name: d.name, branch_label: d.branch_label || '', modes: d.modes, queue_line_id: d.queue_line_id || '', instance_id: d.instance_id || '', exit_pin: '',
+  name: d.name, branch_label: d.branch_label || '', modes: d.modes, queue_line_id: d.queue_line_id || '', instance_id: d.instance_id || '', exit_pin: '', remove_pin: false,
   welcome: d.settings.welcome || '', consent_text: d.settings.consent_text || '', signup_points: String(d.settings.signup_points || 0), catalog_category: d.settings.catalog_category || '',
   idle_seconds: String(d.settings.idle_seconds || 60), language: d.settings.language || 'auto', country_code: d.settings.country_code || '', brand_color: d.settings.brand_color || '#12B5BE', logo_url: d.settings.logo_url || '',
 })
@@ -64,7 +64,7 @@ function DeviceModal({ open, onClose, device, data, onSaved }: { open: boolean; 
     setBusy(true); setErr({})
     const payload = {
       name: f.name.trim(), branch_label: f.branch_label.trim() || null, modes: f.modes, queue_line_id: f.queue_line_id || null, instance_id: f.instance_id || null,
-      ...(f.exit_pin ? { exit_pin: f.exit_pin } : {}),
+      ...(f.exit_pin ? { exit_pin: f.exit_pin } : f.remove_pin ? { exit_pin: null } : {}),
       settings: {
         welcome: f.welcome, consent_text: f.consent_text, signup_points: f.signup_points || '0', catalog_category: f.catalog_category || null,
         idle_seconds: f.idle_seconds || '60', language: f.language, country_code: f.country_code, brand_color: f.brand_color, logo_url: f.logo_url,
@@ -144,7 +144,8 @@ function DeviceModal({ open, onClose, device, data, onSaved }: { open: boolean; 
         </section>
         <section className="grid gap-4 sm:grid-cols-2">
           <h3 className="eyebrow sm:col-span-2">{t('section_lock')}</h3>
-          <Field label={t('f_pin')} hint={device?.has_exit_pin && !f.exit_pin ? t('f_pin_set') : t('f_pin_hint')} error={!pinOk ? t('err_invalid_pin') : undefined}>
+          <Field label={t('f_pin')} hint={!device?.has_exit_pin || f.exit_pin ? t('f_pin_hint') : f.remove_pin ? t('f_pin_removed') : t('f_pin_set')} error={!pinOk ? t('err_invalid_pin') : undefined}
+            labelAction={device?.has_exit_pin && !f.exit_pin ? <button type="button" className="text-xs font-medium text-link hover:text-link-hover" onClick={() => set('remove_pin', !f.remove_pin)}>{f.remove_pin ? t('f_pin_keep') : t('f_pin_remove')}</button> : undefined}>
             <Input dir="ltr" inputMode="numeric" type="password" autoComplete="new-password" maxLength={8} value={f.exit_pin} onChange={e => set('exit_pin', e.target.value.replace(/\D/g, ''))} />
           </Field>
         </section>

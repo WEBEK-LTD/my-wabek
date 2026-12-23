@@ -7,8 +7,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getAuthUser, getTokenFromRequest, memberCan } from '@/lib/auth'
 import { getClientIp, hitRateLimit } from '@/lib/middleware'
 import { businessName } from '@/lib/crm-support/server'
-import { loadRegistrationPage, normalizePhone, reminderParams, upsertContactForRegistration } from '@/lib/crm-support/warranties'
-import { daysBetween, expiryFromMonths, fillReminder, isIsoDate, todayIn } from '@/lib/crm-support/warranty-dates'
+import { accountToday, loadRegistrationPage, messageDate, normalizePhone, reminderParams, upsertContactForRegistration } from '@/lib/crm-support/warranties'
+import { daysBetween, expiryFromMonths, fillReminder, isIsoDate } from '@/lib/crm-support/warranty-dates'
 import { sendCrmText } from '@/lib/crm-support/messaging'
 import { checkSerialForRegistration, claimSerial, recordScan } from '@/lib/field-team/serials'
 
@@ -30,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : ''
   const phone = normalizePhone(body.phone)
   const serial = typeof body.serial_number === 'string' ? body.serial_number.trim().slice(0, 120) : ''
-  const today = todayIn('UTC')
+  const today = await accountToday(page.user_id)
   if (!name) return res.status(400).json({ error: 'Enter your name', field: 'name' })
   if (!phone) return res.status(400).json({ error: 'Enter your WhatsApp number with the country code', field: 'phone' })
   if (page.ask_serial && !serial) return res.status(400).json({ error: 'Enter the serial number', field: 'serial_number' })
@@ -48,8 +48,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Printed serial labels (field-team #118): unknown / void serials are refused before anything is stored.
   const serialCheck = await checkSerialForRegistration(page, serial)
-  const serialError = (code: string) => {
-    void recordScan(page, { serial: serialCheck.serial, text: serial, outcome: code === 'serial_used' ? 'duplicate' : code === 'serial_void' ? 'void' : 'unknown', headers: req.headers, remote: req.socket?.remoteAddress })
+  const serialError = async (code: string) => {
+    await recordScan(page, { serial: serialCheck.serial, text: serial, outcome: code === 'serial_used' ? 'duplicate' : code === 'serial_void' ? 'void' : 'unknown', headers: req.headers, remote: req.socket?.remoteAddress })
     return res.status(400).json({ error: 'Invalid serial number', field: 'serial_number', code })
   }
   if (!serialCheck.ok && serialCheck.code !== 'serial_used') return serialError(serialCheck.code)
@@ -76,13 +76,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await db.from('warranties').delete().eq('id', created.id)
       return serialError('serial_used')
     }
-    if (serialCheck.serial) void recordScan(page, { serial: serialCheck.serial, text: serial, outcome: 'registered', headers: req.headers, remote: req.socket?.remoteAddress })
+    if (serialCheck.serial) await recordScan(page, { serial: serialCheck.serial, text: serial, outcome: 'registered', headers: req.headers, remote: req.socket?.remoteAddress })
     const { data: pg } = await db.from('warranty_registration_pages').select('registrations').eq('id', page.id).maybeSingle()
     await db.from('warranty_registration_pages').update({ registrations: ((pg as { registrations?: number } | null)?.registrations || 0) + 1 }).eq('id', page.id)
 
     if (page.welcome_message) {
-      const text = fillReminder(page.welcome_message, { name, product: page.product_name, date: expires })
       const { data: owner } = await db.from('users').select('language').eq('id', page.user_id).maybeSingle()
+      const text = fillReminder(page.welcome_message, { name, product: page.product_name, date: messageDate(expires, owner?.language) })
       // Best-effort (never throws).
       await sendCrmText({ ownerId: page.user_id, to: phone, text, instanceId: page.instance_id, contactId: contact.id,
         messageKind: { kind: 'support_warranty_registered', params: reminderParams(owner?.language, name, page.product_name, expires, await businessName(page.user_id)) } })

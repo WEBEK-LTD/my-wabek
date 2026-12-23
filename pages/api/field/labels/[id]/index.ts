@@ -27,9 +27,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ batch: { id: batch.id, name: batch.name }, serials: serials.slice(0, 5000) })
     }
     if (req.method === 'DELETE') {
-      const r = await db.from('warranty_serials').update({ status: 'void' }).eq('user_id', ownerId).eq('batch_id', id).eq('status', 'unused').select('id')
+      const r = await db.from('warranty_serials').update({ status: 'void' }, { count: 'exact' }).eq('user_id', ownerId).eq('batch_id', id).eq('status', 'unused')
       check(r)
-      return res.status(200).json({ ok: true, voided: r.data?.length || 0 })
+      return res.status(200).json({ ok: true, voided: r.count || 0 })
     }
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (e) {

@@ -34,10 +34,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!inst) parsed.value.instance_id = null
   }
   const slug = parsed.value.slug as string | undefined
-  if (slug) {
-    const { data: cur } = await db.from('warranty_registration_pages').select('slug, old_slugs').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
-    const page = cur as { slug: string; old_slugs: string[] } | null
-    if (page && page.slug !== slug) {
+  if (slug || parsed.value.ask_serial === false) {
+    const { data: cur } = await db.from('warranty_registration_pages').select('slug, old_slugs, serial_mode').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
+    const page = cur as { slug: string; old_slugs: string[]; serial_mode?: string } | null
+    // The check of the printed serials needs the field.
+    if (page?.serial_mode === 'validated' && parsed.value.ask_serial === false) parsed.value.ask_serial = true
+    if (page && slug && page.slug !== slug) {
       if (await pageSlugTaken(slug, id)) return res.status(409).json(SLUG_TAKEN)
       parsed.value.old_slugs = [...page.old_slugs.filter(x => x !== slug), page.slug]
     }

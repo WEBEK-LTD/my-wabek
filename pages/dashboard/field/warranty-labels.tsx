@@ -1,7 +1,7 @@
 // Field team → Warranty QR labels (roadmap #118): printable serial batches, serial checks, scan analytics.
 // Registration itself (pages, warranties) lives in CRM → Warranties.
 import { useEffect, useState, useMemo } from 'react'
-import { useMutation, useQuery, useQueryClient } from 'react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
@@ -22,12 +22,14 @@ import common from '@/locales/dashboard/field-team/common'
 const LAYOUTS = ['a4_3x8', 'a4_2x7', 'a4_4x10', 'letter_3x10'] as const
 type Layout = (typeof LAYOUTS)[number]
 interface RegPage { id: string; slug: string; title: string; product_name: string; serial_mode?: 'free' | 'validated'; is_active: boolean; registrations: number }
-interface Batch { id: string; page_id: string; name: string; prefix: string; quantity: number; label_layout: Layout; created_at: string; registered: number; scanned: number }
+interface Batch { id: string; page_id: string; name: string; prefix: string; quantity: number; label_layout: Layout; created_at: string; registered: number; scanned: number; printable: number }
 interface Analytics {
   totals: { views: number; registered: number; duplicate: number; unknown: number; void: number }
   countries: { key: string; n: number }[]; devices: { key: string; n: number }[]; trend: { day: string; views: number; registered: number }[]
+  trend_step: 'day' | 'week'
 }
-interface Data { pages: RegPage[]; batches: Batch[]; analytics: Analytics; days: number; plan: { limit: number; used: number } }
+interface BatchPage { batches: Batch[]; batches_total: number }
+interface Data { pages: RegPage[]; analytics: Analytics; days: number; plan: { limit: number; used: number } }
 
 function BatchModal({ open, onClose, pages, remaining, onCreated }: { open: boolean; onClose: () => void; pages: RegPage[]; remaining: number | null; onCreated: () => void }) {
   const { t, fmtNumber } = useT(messages)
@@ -82,7 +84,7 @@ function PrintMenu({ batch }: { batch: Batch }) {
   const [layout, setLayout] = useState<Layout>(batch.label_layout)
   const [outline, setOutline] = useState(false)
   const [part, setPart] = useState(1)
-  const parts = Math.max(1, Math.ceil(batch.quantity / LABELS_PER_PART))
+  const parts = Math.max(1, Math.ceil(batch.printable / LABELS_PER_PART))
   const url = `/api/field/labels/${batch.id}/pdf?layout=${layout}&lang=${lang}&part=${part}${outline ? '&outline=1' : ''}`
   return (
     <>
@@ -94,7 +96,7 @@ function PrintMenu({ batch }: { batch: Batch }) {
           {parts > 1 && (
             <Field label={t('print_part')} hint={t('print_part_hint', { n: fmtNumber(LABELS_PER_PART) })}>
               <Select value={String(part)} onChange={e => setPart(Number(e.target.value))}
-                options={Array.from({ length: parts }, (_, i) => ({ value: String(i + 1), label: t('print_part_range', { from: fmtNumber(i * LABELS_PER_PART + 1), to: fmtNumber(Math.min(batch.quantity, (i + 1) * LABELS_PER_PART)) }) }))} />
+                options={Array.from({ length: parts }, (_, i) => ({ value: String(i + 1), label: t('print_part_range', { from: fmtNumber(i * LABELS_PER_PART + 1), to: fmtNumber(Math.min(batch.printable, (i + 1) * LABELS_PER_PART)) }) }))} />
             </Field>
           )}
           <Checkbox label={t('print_outline')} checked={outline} onChange={e => setOutline(e.target.checked)} />
@@ -135,6 +137,10 @@ function LabelsScreen() {
   const [creating, setCreating] = useState(false)
   const [voiding, setVoiding] = useState<Batch | null>(null)
   const q = useQuery<Data>(['field-labels', days], () => axios.get('/api/field/labels', { params: { days } }).then(r => r.data), { keepPreviousData: true })
+  const bq = useInfiniteQuery<BatchPage>(['field-labels', 'batches'], ({ pageParam = 1 }) => axios.get('/api/field/labels', { params: { batches_page: pageParam } }).then(r => r.data), {
+    enabled: q.isSuccess, getNextPageParam: (last, all) => (last.batches.length && all.reduce((n, p) => n + p.batches.length, 0) < last.batches_total ? all.length + 1 : undefined),
+  })
+  const batches = Array.from(new Map((bq.data?.pages || []).flatMap(p => p.batches).map(b => [b.id, b])).values())
   const mode = useMutation((p: { page_id: string; serial_mode: 'free' | 'validated' }) => axios.patch('/api/field/labels/pages', p), {
     onSuccess: () => { qc.invalidateQueries('field-labels'); toast.success(tc('saved')) }, onError: e => { toast.error(errText(e)) },
   })
@@ -171,7 +177,7 @@ function LabelsScreen() {
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="lg:col-span-2">
-              <h3 className="mb-3 text-sm font-semibold text-ink">{t('trend')}</h3>
+              <h3 className="mb-3 text-sm font-semibold text-ink">{t('trend')}{data.analytics.trend_step === 'week' && <span className="ms-2 text-xs font-normal text-muted">{t('trend_weeks')}</span>}</h3>
               <AreaChart height={220} ariaLabel={t('trend')} labels={data.analytics.trend.map(d => shortDay(d.day))}
                 series={[{ name: t('series_scans'), data: data.analytics.trend.map(d => d.views), color: CHART_COLORS[0] }, { name: t('series_registered'), data: data.analytics.trend.map(d => d.registered), color: CHART_COLORS[1] }]}
                 formatValue={v => fmtNumber(v)} showLegend />
@@ -198,7 +204,7 @@ function LabelsScreen() {
           </Card>
           <Card padding="none">
             <CardHeader title={t('batches')} />
-            {!data.batches.length ? <p className="px-5 pb-6 text-sm text-muted">{t('batches_empty')}</p> : (
+            {bq.isError && !bq.data ? <LoadError onRetry={() => bq.refetch()} /> : !bq.data ? <div className="px-5 pb-6"><Skeleton className="h-24" /></div> : !batches.length ? <p className="px-5 pb-6 text-sm text-muted">{t('batches_empty')}</p> : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-sm">
                   <thead><tr className="border-y border-line-soft bg-surface-2 text-start text-xs font-medium uppercase tracking-wide text-muted">
@@ -206,7 +212,7 @@ function LabelsScreen() {
                     <th className="px-4 py-2.5"><span className="sr-only">{tc('more')}</span></th>
                   </tr></thead>
                   <tbody className="divide-y divide-line-soft">
-                    {data.batches.map(b => (
+                    {batches.map(b => (
                       <tr key={b.id}>
                         <td className="px-4 py-3"><p className="font-medium text-ink" dir="auto">{b.name}</p>{b.prefix && <p className="font-mono text-xs text-muted" dir="ltr">{b.prefix}-…</p>}</td>
                         <td className="px-4 py-3 text-body" dir="auto">{pageOf(b.page_id)?.product_name || '—'}</td>
@@ -216,7 +222,7 @@ function LabelsScreen() {
                         <td className="px-4 py-3 text-muted">{fmtDate(b.created_at)}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1">
-                            <PrintMenu batch={b} />
+                            {b.printable > 0 && <PrintMenu batch={b} />}
                             <Dropdown align="end" label={tc('more')} triggerClassName="h-9 w-9 justify-center text-muted hover:bg-surface-3 hover:text-ink" trigger={<EllipsisHorizontalIcon className="h-5 w-5" />}
                               items={[
                                 { label: t('download_csv'), icon: ArrowDownTrayIcon, href: `/api/field/labels/${b.id}?format=csv` },
@@ -228,6 +234,11 @@ function LabelsScreen() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {bq.hasNextPage && (
+              <div className="flex justify-center border-t border-line-soft px-4 py-3">
+                <Button size="sm" variant="secondary" loading={bq.isFetchingNextPage} onClick={() => { void bq.fetchNextPage().then(r => { if (r.isError) toast.error(errText(r.error)) }) }}>{t('load_more')}</Button>
               </div>
             )}
           </Card>

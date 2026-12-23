@@ -132,3 +132,14 @@ test('a warranty of another account cannot be sent', async () => {
   assert.equal((await call('w', W, 'POST')).status, 404)
   assert.equal(sent.length, 0)
 })
+
+test('the search box finds a warranty by product, serial number, customer and number', async () => {
+  const { pageOf, recordSearch } = await import('../../lib/crm-support/warranties')
+  assert.equal(recordSearch('  '), null)
+  assert.equal(recordSearch('Fan  5'), 'record_text.ilike."%Fan 5%"')
+  assert.equal(recordSearch('a,b)'), 'record_text.ilike."%a,b)%"')
+  assert.equal(recordSearch('+٩٦٦ 50-000'), 'record_text.ilike."%+966 50-000%",record_text.ilike."%96650000%"')
+  assert.equal(recordSearch('0501234'), 'record_text.ilike."%0501234%",record_text.ilike."%501234%"')
+  assert.deepEqual(pageOf({ query: { page: '3' } }), { page: 3, limit: 50, from: 100, to: 149 })
+  assert.deepEqual(pageOf({ query: { page: '-1', limit: '9999' } }), { page: 1, limit: 200, from: 0, to: 199 })
+})

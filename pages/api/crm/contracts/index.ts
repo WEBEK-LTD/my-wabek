@@ -48,8 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const r = await createContract(caller.ownerId, caller.actorId, req.body || {}, { access })
       if (!r.ok) return res.status(r.status).json({ error: r.error, code: r.code, missing: r.missing })
       if (req.body?.send === true) {
-        const days = parseInt(String(req.body?.expires_days || ''), 10)
-        const s = await sendContractLink(r.contract, { actorId: caller.actorId, days: Number.isFinite(days) ? days : undefined, message: typeof req.body?.message === 'string' ? req.body.message.slice(0, 1500) : null, meta: requestMeta(req) })
+        const s = await sendContractLink(r.contract, { actorId: caller.actorId, meta: requestMeta(req) })
         return res.status(201).json({ contract: contractSummary(s.contract), link: s.link, delivered: s.delivered, delivery_error: s.error })
       }
       return res.status(201).json({ contract: contractSummary(r.contract) })

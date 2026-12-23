@@ -21,7 +21,7 @@ export default function ContactWarrantiesPanel({ contactId, contactName, contact
   const fixedContact = { id: contactId, name: contactName || null, phone: contactPhone || '' }
   const invalidate = ['crm-warranties', 'crm-maintenance']
   const wEd = useWarrantyEditor({ today, fixedContact, invalidate })
-  const mEd = useMaintenanceEditor({ today, fixedContact, warranties: ws.data?.warranties, invalidate })
+  const mEd = useMaintenanceEditor({ today, fixedContact, invalidate })
 
   if (ws.isError) return <div className="border-t border-line-soft"><CrmErrorState error={ws.error} onRetry={() => ws.refetch()} size="sm" /></div>
   const loading = ws.isLoading || ms.isLoading

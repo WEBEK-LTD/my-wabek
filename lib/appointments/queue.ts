@@ -22,6 +22,8 @@ export interface TicketRow {
   status: 'waiting' | 'called' | 'done' | 'skipped' | 'cancelled'; public_token: string
   notified_ahead: boolean; notified_next: boolean; called_at: string | null; finished_at: string | null; created_at: string
   message_sent_at?: string | null
+  /** The number that writes about this ticket (the tablet's own one). */
+  instance_id?: string | null
 }
 /** `existing`: the phone already had an open number today. */
 export type TakenTicket = TicketRow & { existing?: boolean }
@@ -35,7 +37,7 @@ export async function todaysTickets(db: DB, line: LineRow, tz: string): Promise<
 }
 
 /** Takes a number (public QR page, or staff adding a walk-in). Same phone today → same ticket. */
-export async function takeTicket(db: DB, line: LineRow, p: { name?: string | null; phone?: string | null; notify?: boolean }): Promise<TakenTicket> {
+export async function takeTicket(db: DB, line: LineRow, p: { name?: string | null; phone?: string | null; notify?: boolean; instanceId?: string | null }): Promise<TakenTicket> {
   const settings = await loadSettings(db, line.user_id)
   const day = dateKeyIn(Date.now(), settings.timezone)
   const phone = p.phone ? cleanPhone(p.phone) : null
@@ -49,7 +51,7 @@ export async function takeTicket(db: DB, line: LineRow, p: { name?: string | nul
   const id = randomUUID()
   const rows = check(await db.rpc('queue_join', {
     p_line: line.id, p_date: day, p_phones: forms,
-    p_row: { id, customer_name: p.name ? p.name.slice(0, 120) : null, customer_phone: phone, contact_id: contactId },
+    p_row: { id, customer_name: p.name ? p.name.slice(0, 120) : null, customer_phone: phone, contact_id: contactId, instance_id: p.instanceId || null },
   })) as TicketRow[] | null
   let row = rows?.[0]
   if (!row) throw new Error('could not take a number')
@@ -74,7 +76,7 @@ async function sendTicketMessage(db: DB, line: LineRow, t: TicketRow, key: 'queu
   if (!t.customer_phone) return false
   const settings = await loadSettings(db, line.user_id)
   const lang = await messageLang(db, line.user_id, settings.message_language)
-  const instance = await pickInstance(db, line.user_id, settings.instance_id)
+  const instance = await pickInstance(db, line.user_id, t.instance_id || settings.instance_id)
   const number = ticketLabel(line.prefix, t.number), name = t.customer_name || '-'
   const messageKind: KindMessage = key === 'queue_joined' ? { kind: 'queue_number', params: [name, number, line.name, ticketUrl(t)] }
     : key === 'queue_called' ? { kind: 'queue_turn', params: [name, number, line.name] }

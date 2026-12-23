@@ -189,7 +189,7 @@ function CardTile({ c, canEdit, canDelete, onEdit, onQr, onDelete }: { c: CardRo
         <p className="mx-5 mt-3 rounded-lg bg-warning-bg px-3 py-2 text-xs text-warning">{t('no_number')} <a href="/dashboard/numbers" className="font-medium underline">{t('connect_number')}</a></p>
       )}
       <dl className="mt-4 grid grid-cols-4 gap-1 border-y border-line-soft bg-surface-2 px-3 py-3 text-center">
-        {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['tile_leads', s?.leads]] as const).map(([k, v]) => (
+        {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['tile_leads', s?.leads_period]] as const).map(([k, v]) => (
           <div key={k} className="min-w-0">
             <dt className="truncate text-[11px] text-muted" title={k === 'tile_leads' ? t('leads_hint') : undefined}>{t(k)}</dt>
             <dd className="text-base font-semibold tabular-nums text-ink">{fmtNumber(v ?? 0)}</dd>

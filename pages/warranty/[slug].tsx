@@ -1,4 +1,5 @@
 // Public QR warranty registration page: /warranty/:slug (#80). Mobile first.
+import { toLatinDigits } from '@/lib/bot-text'
 import { useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
@@ -39,8 +40,9 @@ export default function WarrantyRegisterPage({ page, serial }: Props) {
     if (!page) return
     const errs: Record<string, string> = {}
     if (!form.name.trim()) errs.name = t('f_name')
-    const digits = form.phone.replace(/[^\d]/g, '')
-    if (digits.length < 8 || digits.length > 16) errs.phone = t('f_phone_hint')
+    // Same rule as the server: with the country code, in any digits.
+    const digits = toLatinDigits(form.phone).replace(/[^\d]/g, '').replace(/^00/, '')
+    if (digits.length < 8 || digits.length > 16 || digits.startsWith('0')) errs.phone = t('f_phone_hint')
     if (page.ask_serial && !form.serial.trim()) errs.serial_number = t('f_serial_hint')
     if (!form.consent) errs.consent = t('consent')
     setErrors(errs)

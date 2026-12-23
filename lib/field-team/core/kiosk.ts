@@ -78,13 +78,21 @@ export const isExitPin = (v: unknown): v is string => typeof v === 'string' && /
 /** Client submission id from the tablet (uuid-ish, used for offline de-duplication). */
 export const isClientId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v)
 
-/** Phone digits (8–15, E.164) from what a customer typed, with an optional default country code. */
+/**
+ * Phone digits (8–15, E.164) from what a customer typed. With the shop's country code a local
+ * number ("0501234567" or "501234567") is completed; "+" or "00" means it is typed in full.
+ */
 export function kioskPhone(raw: unknown, defaultCc?: string | null): string | null {
   if (typeof raw !== 'string') return null
   let d = raw.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x6f0)).replace(/[^\d+]/g, '')
   if (d.startsWith('+')) d = d.slice(1)
   else if (d.startsWith('00')) d = d.slice(2)
-  else if (d.startsWith('0') && defaultCc && /^\d{1,4}$/.test(defaultCc)) d = defaultCc + d.slice(1)
+  else if (defaultCc && /^\d{1,4}$/.test(defaultCc)) {
+    // Local numbers have at most 10 digits (11 in Brazil and China); a longer one already has its country code.
+    const local = defaultCc === '55' || defaultCc === '86' ? 11 : 10
+    if (d.startsWith('0')) d = defaultCc + d.slice(1)
+    else if (d.length <= local && !(d.startsWith(defaultCc) && d.length - defaultCc.length >= 8)) d = defaultCc + d
+  }
   d = d.replace(/\D/g, '')
   return d.length >= 8 && d.length <= 15 && !d.startsWith('0') ? d : null
 }
@@ -93,6 +101,9 @@ export function kioskPhone(raw: unknown, defaultCc?: string | null): string | nu
 export const OFFLINE_MAX_AGE_MS = 7 * 86400_000
 /** Submissions older than this are stored but no WhatsApp message is sent for them. */
 export const OFFLINE_NO_MESSAGE_AFTER_MS = 6 * 3600_000
+
+/** A submission that never finished on the server (it stopped halfway) may be taken over after this time. */
+export const CLAIM_TIMEOUT_MS = 90_000
 
 export interface QueuedSubmission { client_id: string; mode: KioskMode; created_at: string; payload: Record<string, unknown>; tries: number }
 

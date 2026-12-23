@@ -4,7 +4,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireCrm, dbFail, isUuid } from '@/lib/crm-support/server'
-import { MAINTENANCE_COLUMNS, accountToday, parseMaintenanceInput } from '@/lib/crm-support/warranties'
+import { MAINTENANCE_COLUMNS, accountToday, pageOf, parseMaintenanceInput, recordSearch } from '@/lib/crm-support/warranties'
+import { totalPastEnd } from '@/lib/contacts-query'
 import { maintenanceState } from '@/lib/crm-support/warranty-dates'
 import { applyContactAccess, innerContact, recordAccess, recordVisible } from '@/lib/governance/scope'
 
@@ -17,18 +18,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const withState = (r: Record<string, unknown>) => ({ ...r, state: maintenanceState(r as never, today) })
 
   if (req.method === 'GET') {
-    const list = (select: string) => db.from('maintenance_plans').select(select).eq('user_id', caller.ownerId)
-      .order('is_active', { ascending: false }).order('next_due_on', { ascending: true }).limit(1000)
+    const list = (select: string, head = false) => db.from('maintenance_plans').select(select, { count: 'exact', head }).eq('user_id', caller.ownerId)
+    const out = (rows: unknown) => ((rows || []) as Record<string, unknown>[]).map(withState)
     const contactId = req.query.contact_id
-    let q
     if (contactId !== undefined) {
       if (!isUuid(contactId)) return res.status(400).json({ error: 'Invalid contact_id' })
       if (!(await recordVisible(access, 'contact', contactId))) return res.status(404).json({ error: 'Contact not found', field: 'contact_id' })
-      q = list(MAINTENANCE_COLUMNS).eq('contact_id', contactId)
-    } else q = applyContactAccess(list(innerContact(MAINTENANCE_COLUMNS, access)), access)
-    const { data, error } = await q
-    if (error) return dbFail(res, 'maintenance.list', error)
-    return res.status(200).json({ plans: (data || []).map(r => withState(r as unknown as Record<string, unknown>)), today })
+      const { data, error, count } = await list(MAINTENANCE_COLUMNS).eq('contact_id', contactId)
+        .order('is_active', { ascending: false }).order('next_due_on').order('id').limit(1000)
+      if (error) return dbFail(res, 'maintenance.list', error)
+      return res.status(200).json({ plans: out(data), total: count || 0, today })
+    }
+    const { page, limit, from, to } = pageOf(req)
+    const open = (select: string, head = false) => applyContactAccess(list(innerContact(select, access), head), access)
+    let q = open(MAINTENANCE_COLUMNS)
+    if (req.query.filter === 'due') q = q.lte('attention_on', today)
+    const match = recordSearch(req.query.q)
+    if (match) q = q.or(match)
+    const [{ data, error, count }, all, due] = await Promise.all([
+      q.order('is_active', { ascending: false }).order('next_due_on').order('id').range(from, to),
+      page > 1 ? null : open('id', true),
+      // due soon or overdue
+      page > 1 ? null : open('id', true).lte('attention_on', today),
+    ])
+    const past = totalPastEnd(error)
+    if (error && past === null) return dbFail(res, 'maintenance.list', error)
+    return res.status(200).json({
+      plans: out(data), total: past ?? (count || 0), page, limit, today,
+      ...(all && due && !all.error && !due.error ? { counts: { all: all.count || 0, due: due.count || 0 } } : {}),
+    })
   }
 
   const parsed = parseMaintenanceInput((req.body || {}) as Record<string, unknown>, { partial: false })

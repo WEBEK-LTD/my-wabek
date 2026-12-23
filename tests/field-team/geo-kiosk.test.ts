@@ -63,6 +63,14 @@ test('pair codes, PINs and phones', () => {
   assert.equal(kioskPhone('٠٥٠١٢٣٤٥٦٧', '966'), '966501234567')
   assert.equal(kioskPhone('0501234567'), null)
   assert.equal(kioskPhone('123'), null)
+  // A local number without its 0; a full number without "+"; another country.
+  assert.equal(kioskPhone('501234567', '966'), '966501234567')
+  assert.equal(kioskPhone('1001234567', '20'), '201001234567')
+  assert.equal(kioskPhone('966501234567', '966'), '966501234567')
+  assert.equal(kioskPhone('201001234567', '966'), '201001234567')
+  assert.equal(kioskPhone('+971501234567', '966'), '971501234567')
+  assert.equal(kioskPhone('11987654321', '55'), '5511987654321')
+  assert.equal(kioskPhone('501234567'), '501234567')
 })
 
 test('offline queue pruning and back-off', () => {

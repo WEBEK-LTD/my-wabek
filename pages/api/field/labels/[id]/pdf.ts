@@ -26,8 +26,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!page) throw new HttpError(404, 'not_found', 'Registration page not found')
     const all = (await batchSerials(db, ownerId, id)).filter(s => req.query.all === '1' || s.status !== 'void')
     const parts = Math.max(1, Math.ceil(all.length / LABELS_PER_PART))
-    const part = Math.min(parts, Math.max(1, parseInt(String(req.query.part || '1'), 10) || 1))
+    const part = Math.max(1, parseInt(String(req.query.part || '1'), 10) || 1)
     const serials = all.slice((part - 1) * LABELS_PER_PART, part * LABELS_PER_PART)
+    if (!serials.length) throw new HttpError(404, 'no_labels', all.length ? 'This part does not exist' : 'This batch has no labels to print')
     const lang = ['en', 'ar', 'fr', 'tr'].includes(String(req.query.lang)) ? String(req.query.lang) : 'en'
     const pdf = await buildLabelSheet({
       layout: layoutById(req.query.layout || batch.label_layout).id, product: page.product_name, caption: translate(messages, lang, 'label_caption'),

@@ -13,35 +13,38 @@ import { useT } from '@/lib/i18n-local'
 import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/kiosk'
 import { QrCode } from '@/components/appointments/QrCode'
-import type { KioskConfig } from '@/lib/field-team/kiosk'
+import type { KioskConfig, KioskProduct } from '@/lib/field-team/kiosk'
 import type { KioskMode } from '@/lib/field-team/core/kiosk'
 import { kioskPhone } from '@/lib/field-team/core/kiosk'
 import {
-  KioskHttpError, flushQueue, getCachedConfig, getToken, pair, pinMatches, queueSize, refreshConfig, setCachedConfig, setToken, submit, type SubmitOutcome,
+  KioskHttpError, flushQueue, getCachedConfig, getToken, loadProducts, pair, pinMatches, queueSize, refreshConfig, retryNow, setCachedConfig, setToken, submit, type SubmitOutcome,
 } from '@/lib/field-team/kiosk-client'
 
-type Screen = { k: 'home' } | { k: 'checkin' } | { k: 'loyalty' } | { k: 'feedback' } | { k: 'catalog' } | { k: 'product'; id: string }
+type Screen = { k: 'home' } | { k: 'checkin' } | { k: 'loyalty' } | { k: 'feedback' } | { k: 'catalog' } | { k: 'product'; product: KioskProduct }
   | { k: 'result'; mode: KioskMode; outcome: SubmitOutcome; product?: string }
 const MODE_ICON: Record<KioskMode, React.ElementType> = { checkin: QueueListIcon, loyalty: GiftIcon, feedback: FaceSmileIcon, catalog: ShoppingBagIcon }
 const FACES = ['😞', '🙁', '😐', '🙂', '😍']
 
-function useLang(cfg: KioskConfig | null) {
+/** The tablet's language; the one a customer picks is for that customer only. */
+function useLang(cfg: KioskConfig | null, chosen: string | null) {
+  const own = cfg?.settings.language && cfg.settings.language !== 'auto' ? cfg.settings.language : cfg?.business.language
+  const want = chosen || own
   useEffect(() => {
-    const want = cfg?.settings.language && cfg.settings.language !== 'auto' ? cfg.settings.language : cfg?.business.language
     if (!want) return
-    try { if (localStorage.getItem('wabek_kiosk_lang_chosen')) return } catch { /* no storage */ }
-    whenLangLoaded(want, () => { setStoredLang(want); window.dispatchEvent(new CustomEvent('langchange', { detail: want })) })
-  }, [cfg?.settings.language, cfg?.business.language])
+    let stop = false
+    whenLangLoaded(want, () => { if (!stop) { setStoredLang(want); window.dispatchEvent(new CustomEvent('langchange', { detail: want })) } })
+    return () => { stop = true }
+  }, [want])
 }
 
-function Keypad({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+function Keypad({ value, onChange, label, onOk }: { value: string; onChange: (v: string) => void; label: string; /** An OK key instead of "+". */ onOk?: () => void }) {
   const { t } = useT(messages)
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '0', '⌫']
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', onOk ? 'OK' : '+', '0', '⌫']
   return (
     <div className="grid grid-cols-3 gap-2" role="group" aria-label={label} dir="ltr">
       {keys.map(k => (
         <button key={k} type="button" aria-label={k === '⌫' ? t('delete_digit') : k}
-          onClick={() => onChange(k === '⌫' ? value.slice(0, -1) : k === '+' ? (value.startsWith('+') ? value : `+${value}`) : `${value}${k}`.slice(0, 18))}
+          onClick={() => k === 'OK' ? onOk?.() : onChange(k === '⌫' ? value.slice(0, -1) : k === '+' ? (value.startsWith('+') ? value : `+${value}`) : `${value}${k}`.slice(0, 18))}
           className="flex h-16 items-center justify-center rounded-2xl border border-line bg-surface text-2xl font-semibold text-ink shadow-sm active:scale-[0.97] active:bg-surface-3">
           {k === '⌫' ? <BackspaceIcon className="h-7 w-7" aria-hidden="true" /> : k}
         </button>
@@ -88,11 +91,17 @@ export default function KioskPage() {
   const [online, setOnline] = useState(true)
   const [pending, setPending] = useState(0)
   const [staff, setStaff] = useState<'pin' | 'menu' | null>(null)
+  const [chosenLang, setChosenLang] = useState<string | null>(null)
+  const [browse, setBrowse] = useState<Browse>(NO_BROWSE)
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useLang(cfg)
+  useLang(cfg, chosenLang)
+  const home = useCallback(() => { setScreen({ k: 'home' }); setBrowse(NO_BROWSE) }, [])
+  /** Ready for the next customer. */
+  const startOver = useCallback(() => { home(); setChosenLang(null) }, [home])
 
   // Boot: cached config first (offline), then the server.
   useEffect(() => {
+    try { localStorage.removeItem('wabek_kiosk_lang_chosen') } catch { /* no storage */ }
     setCfg(getCachedConfig())
     setOnline(navigator.onLine)
     setPending(queueSize())
@@ -133,8 +142,8 @@ export default function KioskPage() {
   const idleMs = (cfg?.settings.idle_seconds || 60) * 1000
   const bump = useCallback(() => {
     if (idle.current) clearTimeout(idle.current)
-    idle.current = setTimeout(() => { setScreen({ k: 'home' }); setStaff(null) }, idleMs)
-  }, [idleMs])
+    idle.current = setTimeout(() => { startOver(); setStaff(null) }, idleMs)
+  }, [idleMs, startOver])
   useEffect(() => {
     const evs = ['pointerdown', 'keydown', 'touchstart']
     evs.forEach(e => window.addEventListener(e, bump, { passive: true }))
@@ -158,15 +167,15 @@ export default function KioskPage() {
       </Head>
       {!ready ? null : !cfg ? <PairScreen onPaired={c => { setCfg(c); setScreen({ k: 'home' }) }} /> : (
         <>
-          <TopBar cfg={cfg} online={online} pending={pending} onHome={() => setScreen({ k: 'home' })} onStaff={() => setStaff(cfg.device.exit_pin_digest ? 'pin' : 'menu')} showHome={screen.k !== 'home'} />
+          <TopBar cfg={cfg} online={online} pending={pending} onLang={setChosenLang} onHome={home} onStaff={() => setStaff(cfg.device.exit_pin_digest ? 'pin' : 'menu')} showHome={screen.k !== 'home'} />
           <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-5 pb-8 pt-4 sm:px-8">
             {screen.k === 'home' && <Home cfg={cfg} go={m => setScreen({ k: m })} />}
-            {screen.k === 'checkin' && <CheckinFlow cfg={cfg} onDone={o => setScreen({ k: 'result', mode: 'checkin', outcome: after(o) })} onBack={() => setScreen({ k: 'home' })} />}
-            {screen.k === 'loyalty' && <LoyaltyFlow cfg={cfg} onDone={o => setScreen({ k: 'result', mode: 'loyalty', outcome: after(o) })} onBack={() => setScreen({ k: 'home' })} />}
-            {screen.k === 'feedback' && <FeedbackFlow onDone={o => setScreen({ k: 'result', mode: 'feedback', outcome: after(o) })} onBack={() => setScreen({ k: 'home' })} />}
-            {screen.k === 'catalog' && <Catalog cfg={cfg} open={id => setScreen({ k: 'product', id })} onBack={() => setScreen({ k: 'home' })} />}
-            {screen.k === 'product' && <ProductFlow cfg={cfg} id={screen.id} onDone={(o, name) => setScreen({ k: 'result', mode: 'catalog', outcome: after(o), product: name })} onBack={() => setScreen({ k: 'catalog' })} />}
-            {screen.k === 'result' && <Result screen={screen} onHome={() => setScreen({ k: 'home' })} fmtNumber={fmtNumber} fmtTime={fmtTime} />}
+            {screen.k === 'checkin' && <CheckinFlow cfg={cfg} onDone={o => setScreen({ k: 'result', mode: 'checkin', outcome: after(o) })} onRefused={reload} onBack={home} />}
+            {screen.k === 'loyalty' && <LoyaltyFlow cfg={cfg} onDone={o => setScreen({ k: 'result', mode: 'loyalty', outcome: after(o) })} onRefused={reload} onBack={home} />}
+            {screen.k === 'feedback' && <FeedbackFlow onDone={o => setScreen({ k: 'result', mode: 'feedback', outcome: after(o) })} onRefused={reload} onBack={home} />}
+            {screen.k === 'catalog' && <Catalog cfg={cfg} browse={browse} setBrowse={setBrowse} open={product => setScreen({ k: 'product', product })} onBack={home} />}
+            {screen.k === 'product' && <ProductFlow cfg={cfg} product={screen.product} onRefused={reload} onDone={(o, name) => setScreen({ k: 'result', mode: 'catalog', outcome: after(o), product: name })} onBack={() => setScreen({ k: 'catalog' })} />}
+            {screen.k === 'result' && <Result screen={screen} online={online} onOutcome={o => { setPending(queueSize()); setScreen({ ...screen, outcome: o }) }} onHome={startOver} fmtNumber={fmtNumber} fmtTime={fmtTime} />}
           </main>
           {staff && <StaffPanel cfg={cfg} stage={staff} setStage={setStaff} pending={pending}
             onSync={() => flushQueue(true).then(setPending)} onReload={reload}
@@ -177,15 +186,11 @@ export default function KioskPage() {
   )
 }
 
-function TopBar({ cfg, online, pending, onHome, onStaff, showHome }: { cfg: KioskConfig; online: boolean; pending: number; onHome: () => void; onStaff: () => void; showHome: boolean }) {
+function TopBar({ cfg, online, pending, onLang, onHome, onStaff, showHome }: { cfg: KioskConfig; online: boolean; pending: number; onLang: (code: string) => void; onHome: () => void; onStaff: () => void; showHome: boolean }) {
   const { t, fmtNumber, lang } = useT(messages)
   const press = useRef<ReturnType<typeof setTimeout> | null>(null)
   const start = () => { press.current = setTimeout(onStaff, 2500) }
   const stop = () => { if (press.current) clearTimeout(press.current) }
-  const changeLang = (code: string) => whenLangLoaded(code, () => {
-    try { localStorage.setItem('wabek_kiosk_lang_chosen', '1') } catch { /* ignore */ }
-    setStoredLang(code); window.dispatchEvent(new CustomEvent('langchange', { detail: code }))
-  })
   return (
     <header className="flex items-center gap-3 border-b border-line-soft bg-surface px-5 py-3 sm:px-8">
       <button type="button" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onContextMenu={e => e.preventDefault()} aria-label={t('staff')}
@@ -198,11 +203,11 @@ function TopBar({ cfg, online, pending, onHome, onStaff, showHome }: { cfg: Kios
       </button>
       <div className="ms-auto flex items-center gap-2">
         {!online && <span className="flex items-center gap-1.5 rounded-full bg-warning-bg px-3 py-1.5 text-sm font-medium text-warning"><SignalSlashIcon className="h-4 w-4" aria-hidden="true" />{t('offline')}</span>}
-        {pending > 0 && <span className="flex items-center gap-1.5 rounded-full bg-surface-3 px-3 py-1.5 text-sm text-muted"><CloudArrowUpIcon className="h-4 w-4" aria-hidden="true" />{t('pending', { n: fmtNumber(pending) })}</span>}
+        {pending > 0 && <span className="flex items-center gap-1.5 rounded-full bg-surface-3 px-3 py-1.5 text-sm text-muted"><CloudArrowUpIcon className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">{t('pending', { n: fmtNumber(pending) })}</span><span className="sm:hidden">{fmtNumber(pending)}</span></span>}
         <label className="relative flex items-center">
           <span className="sr-only">{t('language')}</span>
           <LanguageIcon className="pointer-events-none absolute start-3 h-5 w-5 text-muted" aria-hidden="true" />
-          <select value={lang} onChange={e => changeLang(e.target.value)} className="h-12 rounded-full border border-line bg-surface pe-4 ps-10 text-base">
+          <select value={lang} onChange={e => onLang(e.target.value)} className="h-12 rounded-full border border-line bg-surface pe-4 ps-10 text-base">
             {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
           </select>
         </label>
@@ -228,7 +233,7 @@ function PairScreen({ onPaired }: { onPaired: (c: KioskConfig) => void }) {
       <p className="h-16 rounded-2xl border border-line bg-surface text-center font-mono text-4xl font-bold leading-[4rem] tracking-[0.4em]" dir="ltr" aria-live="polite">{code || '······'}</p>
       {err && <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-center text-base text-danger">{err}</p>}
       <div className="grid grid-cols-3 gap-2" dir="ltr">
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((k, i) => k === '' ? <span key={i} /> : (
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((k, i) => k === '' ? <span key="gap" /> : (
           <button key={k} type="button" aria-label={k === '⌫' ? t('delete_digit') : k} onClick={() => setCode(c => (k === '⌫' ? c.slice(0, -1) : (c + k).slice(0, 6)))}
             className="flex h-16 items-center justify-center rounded-2xl border border-line bg-surface text-2xl font-semibold active:bg-surface-3">
             {k === '⌫' ? <BackspaceIcon className="h-7 w-7" aria-hidden="true" /> : k}
@@ -281,7 +286,10 @@ function useForm(cfg: KioskConfig, needPhone: boolean, needConsent: boolean) {
     setErrors(e)
     return Object.keys(e).length ? null : { name: name.trim() || null, phone: p ? `+${p}` : null, consent }
   }
-  return { name, setName, phone, setPhone, consent, setConsent, errors, setErrors, validate }
+  // A number typed without its country code: show the full one that will be used.
+  const full = /^\+|^00/.test(phone) ? null : kioskPhone(phone, cfg.settings.country_code)
+  const hint = full && full !== phone ? t('phone_full', { n: `\u2066+${full}\u2069` }) : cfg.settings.country_code ? t('phone_hint_cc', { cc: `\u2066+${cfg.settings.country_code}\u2069` }) : t('phone_hint')
+  return { name, setName, phone, setPhone, consent, setConsent, errors, setErrors, validate, hint }
 }
 
 function FlowCard({ title, desc, children, onBack }: { title: string; desc?: string; children: React.ReactNode; onBack: () => void }) {
@@ -303,7 +311,7 @@ function invalidMessage(t: (k: 'phone_bad' | 'consent_required' | 'mode_off' | '
   return t('error')
 }
 
-function CheckinFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: SubmitOutcome) => void; onBack: () => void }) {
+function CheckinFlow({ cfg, onDone, onRefused, onBack }: { cfg: KioskConfig; onDone: (o: SubmitOutcome) => void; onRefused: () => void; onBack: () => void }) {
   const { t } = useT(messages)
   const f = useForm(cfg, false, false)
   const [busy, setBusy] = useState(false)
@@ -313,7 +321,7 @@ function CheckinFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: Su
     setBusy(true); setErr(null)
     const o = await submit('checkin', { name: v.name, phone: v.phone, consent: !!v.phone && f.consent })
     setBusy(false)
-    if (o.kind === 'invalid') setErr(invalidMessage(t, o)); else onDone(o)
+    if (o.kind === 'invalid') { setErr(invalidMessage(t, o)); onRefused() } else onDone(o)
   }
   return (
     <FlowCard title={t('checkin_title')} desc={cfg.queue && !cfg.queue.is_open ? t('queue_closed') : t('checkin_desc')} onBack={onBack}>
@@ -321,7 +329,7 @@ function CheckinFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: Su
         <div className="flex flex-col gap-5">
           <BigInput label={t('name_optional')} value={f.name} maxLength={120} onChange={e => f.setName(e.target.value)} dir="auto" autoComplete="off" />
           <BigInput label={t('phone_optional')} value={f.phone} inputMode="none" readOnly dir="ltr" placeholder="+" error={f.errors.phone} aria-describedby="k-phone-hint" />
-          <p id="k-phone-hint" className="-mt-3 text-base text-muted">{t('phone_hint')}</p>
+          <p id="k-phone-hint" className="-mt-3 text-base text-muted" aria-live="polite">{f.hint}</p>
           {f.phone.trim() && <Consent text={cfg.consent_text} checked={f.consent} onChange={f.setConsent} />}
         </div>
         <div className="flex flex-col gap-4">
@@ -334,7 +342,7 @@ function CheckinFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: Su
   )
 }
 
-function LoyaltyFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: SubmitOutcome) => void; onBack: () => void }) {
+function LoyaltyFlow({ cfg, onDone, onRefused, onBack }: { cfg: KioskConfig; onDone: (o: SubmitOutcome) => void; onRefused: () => void; onBack: () => void }) {
   const { t } = useT(messages)
   const f = useForm(cfg, true, true)
   const [busy, setBusy] = useState(false)
@@ -344,7 +352,7 @@ function LoyaltyFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: Su
     setBusy(true); setErr(null)
     const o = await submit('loyalty', { name: v.name, phone: v.phone, consent: true })
     setBusy(false)
-    if (o.kind === 'invalid') setErr(invalidMessage(t, o)); else onDone(o)
+    if (o.kind === 'invalid') { setErr(invalidMessage(t, o)); onRefused() } else onDone(o)
   }
   return (
     <FlowCard title={t('loyalty_title')} desc={t('loyalty_desc')} onBack={onBack}>
@@ -352,7 +360,7 @@ function LoyaltyFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: Su
         <div className="flex flex-col gap-5">
           <BigInput label={t('name')} value={f.name} maxLength={120} onChange={e => f.setName(e.target.value)} dir="auto" autoComplete="off" />
           <BigInput label={t('phone')} value={f.phone} inputMode="none" readOnly dir="ltr" placeholder="+" error={f.errors.phone} />
-          <p className="-mt-3 text-base text-muted">{t('phone_hint')}</p>
+          <p className="-mt-3 text-base text-muted" aria-live="polite">{f.hint}</p>
           <Consent text={cfg.consent_text} checked={f.consent} onChange={f.setConsent} error={f.errors.consent} />
           {f.errors.consent && <p role="alert" className="-mt-3 text-base text-danger">{f.errors.consent}</p>}
         </div>
@@ -366,17 +374,18 @@ function LoyaltyFlow({ cfg, onDone, onBack }: { cfg: KioskConfig; onDone: (o: Su
   )
 }
 
-function FeedbackFlow({ onDone, onBack }: { onDone: (o: SubmitOutcome) => void; onBack: () => void }) {
+function FeedbackFlow({ onDone, onRefused, onBack }: { onDone: (o: SubmitOutcome) => void; onRefused: () => void; onBack: () => void }) {
   const { t } = useT(messages)
   const [score, setScore] = useState<number | null>(null)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
   const go = async () => {
     if (!score) return
-    setBusy(true)
+    setBusy(true); setErr(null)
     const o = await submit('feedback', { score, comment: comment.trim() || null })
     setBusy(false)
-    onDone(o)
+    if (o.kind === 'invalid') { setErr(invalidMessage(t, o)); onRefused() } else onDone(o)
   }
   return (
     <FlowCard title={t('feedback_title')} onBack={onBack}>
@@ -396,6 +405,7 @@ function FeedbackFlow({ onDone, onBack }: { onDone: (o: SubmitOutcome) => void; 
             <textarea rows={3} maxLength={1000} value={comment} onChange={e => setComment(e.target.value)} dir="auto"
               className="rounded-2xl border border-line bg-surface px-5 py-4 text-xl outline-none focus:border-brand focus:ring-4 focus:ring-brand/20" />
           </label>
+          {err && <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-base text-danger">{err}</p>}
           <PrimaryButton onClick={go} busy={busy}>{t('submit')}</PrimaryButton>
         </>
       )}
@@ -407,10 +417,33 @@ function money(v: number, currency: string, locale: string) {
   try { return symbolOrder(new Intl.NumberFormat(locale, { style: 'currency', currency }).format(v)) } catch { return `${v} ${currency}` }
 }
 
-function Catalog({ cfg, open, onBack }: { cfg: KioskConfig; open: (id: string) => void; onBack: () => void }) {
+/** Chosen category and the products loaded on top of the tablet's own list; kept while a product is open. */
+interface Browse { cat: string | null; extra: Record<string, KioskProduct[]>; totals: Record<string, number> }
+const NO_BROWSE: Browse = { cat: null, extra: {}, totals: {} }
+
+function Catalog({ cfg, browse, setBrowse, open, onBack }: { cfg: KioskConfig; browse: Browse; setBrowse: React.Dispatch<React.SetStateAction<Browse>>; open: (p: KioskProduct) => void; onBack: () => void }) {
   const { t, locale } = useT(messages)
-  const [cat, setCat] = useState<string | null>(null)
-  const shown = useMemo(() => cfg.products.filter(p => !cat || p.category === cat), [cfg.products, cat])
+  const { cat, extra, totals } = browse
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const own = useCallback((c: string | null) => cfg.products.filter(p => !c || p.category === c), [cfg.products])
+  const shown = useMemo(() => Array.from(new Map([...own(cat), ...(extra[cat || ''] || [])].map(p => [p.id, p])).values()), [own, extra, cat])
+  // The tablet keeps the first 300 products; the rest of a bigger catalog comes from the server.
+  const partial = (cfg.products_total ?? 0) > cfg.products.length
+  const total = totals[cat || ''] ?? (cat ? undefined : cfg.products_total)
+  const more = partial && (total === undefined || shown.length < total)
+  const load = async (category: string | null, from: number) => {
+    setBusy(true); setFailed(false)
+    try {
+      const r = await loadProducts(category, from)
+      const k = category || ''
+      setBrowse(b => ({ ...b, extra: { ...b.extra, [k]: [...(b.extra[k] || []), ...r.products] }, totals: { ...b.totals, [k]: r.total } }))
+    } catch { setFailed(true) } finally { setBusy(false) }
+  }
+  const setCat = (c: string | null) => {
+    setBrowse(b => ({ ...b, cat: c })); setFailed(false)
+    if (c && partial && totals[c] === undefined) void load(c, own(c).length)
+  }
   return (
     <FlowCard title={t('catalog_title')} onBack={onBack}>
       {cfg.categories.length > 1 && (
@@ -422,10 +455,10 @@ function Catalog({ cfg, open, onBack }: { cfg: KioskConfig; open: (id: string) =
           ))}
         </div>
       )}
-      {!shown.length ? <p className="py-10 text-center text-lg text-muted">{t('catalog_empty')}</p> : (
+      {!shown.length ? !busy && !failed && <p className="py-10 text-center text-lg text-muted">{t('catalog_empty')}</p> : (
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
           {shown.map(p => (
-            <button key={p.id} type="button" onClick={() => open(p.id)} className="flex flex-col overflow-hidden rounded-3xl border border-line bg-surface text-start shadow-sm active:scale-[0.99]">
+            <button key={p.id} type="button" onClick={() => open(p)} className="flex flex-col overflow-hidden rounded-3xl border border-line bg-surface text-start shadow-sm active:scale-[0.99]">
               <span className="flex aspect-square w-full items-center justify-center bg-surface-3">
                 {p.image_url
                   // eslint-disable-next-line @next/next/no-img-element
@@ -441,23 +474,23 @@ function Catalog({ cfg, open, onBack }: { cfg: KioskConfig; open: (id: string) =
           ))}
         </div>
       )}
+      {failed && <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-center text-base text-danger">{t('catalog_failed')}</p>}
+      {more && <PrimaryButton onClick={() => load(cat, shown.length)} busy={busy}>{t('show_more')}</PrimaryButton>}
     </FlowCard>
   )
 }
 
-function ProductFlow({ cfg, id, onDone, onBack }: { cfg: KioskConfig; id: string; onDone: (o: SubmitOutcome, name: string) => void; onBack: () => void }) {
+function ProductFlow({ cfg, product: p, onDone, onRefused, onBack }: { cfg: KioskConfig; product: KioskProduct; onDone: (o: SubmitOutcome, name: string) => void; onRefused: () => void; onBack: () => void }) {
   const { t, locale } = useT(messages)
-  const p = cfg.products.find(x => x.id === id)
   const f = useForm(cfg, true, true)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  if (!p) return <FlowCard title={t('catalog_empty')} onBack={onBack}>{null}</FlowCard>
   const go = async () => {
     const v = f.validate(); if (!v) return
     setBusy(true); setErr(null)
     const o = await submit('catalog', { product_id: p.id, name: v.name, phone: v.phone, consent: true })
     setBusy(false)
-    if (o.kind === 'invalid') setErr(invalidMessage(t, o)); else onDone(o, p.name)
+    if (o.kind === 'invalid') { setErr(invalidMessage(t, o)); onRefused() } else onDone(o, p.name)
   }
   return (
     <FlowCard title={t('send_title', { name: p.name })} onBack={onBack}>
@@ -488,9 +521,24 @@ function ProductFlow({ cfg, id, onDone, onBack }: { cfg: KioskConfig; id: string
   )
 }
 
-function Result({ screen, onHome, fmtNumber, fmtTime }: { screen: Extract<Screen, { k: 'result' }>; onHome: () => void; fmtNumber: (n: number) => string; fmtTime: (v: string) => string }) {
+function Result({ screen, online, onOutcome, onHome, fmtNumber, fmtTime }: { screen: Extract<Screen, { k: 'result' }>; online: boolean; onOutcome: (o: SubmitOutcome) => void; onHome: () => void; fmtNumber: (n: number) => string; fmtTime: (v: string) => string }) {
   const { t } = useT(messages)
-  const [left, setLeft] = useState(screen.outcome.kind === 'done' && screen.outcome.result.chat_url ? 45 : 12)
+  const sending = screen.outcome.kind === 'queued' && online
+  const [left, setLeft] = useState(12)
+  const stay = sending || (screen.outcome.kind === 'done' && screen.outcome.result.chat_url) ? 45 : 12
+  useEffect(() => { setLeft(stay) }, [stay, screen.outcome.kind])
+  // The answer took too long: ask again while the customer is still here.
+  const answered = useRef(onOutcome)
+  answered.current = onOutcome
+  useEffect(() => {
+    const queued = screen.outcome
+    if (!sending || queued.kind !== 'queued') return
+    let stop = false
+    let timer: ReturnType<typeof setTimeout>
+    const again = () => { timer = setTimeout(async () => { const o = await retryNow(queued.item); if (stop) return; if (o) answered.current(o); else again() }, 4000) }
+    again()
+    return () => { stop = true; clearTimeout(timer) }
+  }, [sending, screen.outcome])
   useEffect(() => { const i = setInterval(() => setLeft(n => { if (n <= 1) { clearInterval(i); onHome(); return 0 } return n - 1 }), 1000); return () => clearInterval(i) }, [onHome])
   const o = screen.outcome
   const r = o.kind === 'done' ? o.result : {}
@@ -499,13 +547,15 @@ function Result({ screen, onHome, fmtNumber, fmtTime }: { screen: Extract<Screen
   let title = ''
   const lines: string[] = []
   let big: string | null = null
-  if (o.kind === 'queued') { title = screen.mode === 'feedback' ? t('feedback_thanks') : t('checked_in'); lines.push(t('saved_offline')) }
+  if (o.kind === 'queued') { title = screen.mode === 'feedback' ? t('feedback_thanks') : screen.mode === 'checkin' ? t('checked_in') : t('received'); lines.push(sending ? t('still_sending') : t('saved_offline')) }
+  else if (o.kind === 'invalid') { title = t('not_done'); lines.push(invalidMessage(t, o)!) }
+  else if (r.interrupted) { title = t('not_done'); lines.push(t('error')) }
   else if (screen.mode === 'checkin') {
     if (typeof r.ticket === 'string') {
       title = t('ticket_title'); big = r.ticket
       lines.push(Number(r.ahead) > 0 ? t('ticket_ahead', { n: fmtNumber(Number(r.ahead)) }) : t('ticket_none_ahead'))
       if (Number(r.wait_min) > 0) lines.push(t('ticket_wait', { min: fmtNumber(Number(r.wait_min)) }))
-      lines.push(t('ticket_whatsapp'))
+      if (r.message_sent) lines.push(t('ticket_whatsapp'))
     } else { title = t('checked_in'); lines.push(r.queue_closed ? t('queue_closed') : t('checked_in_desc')) }
     const a = r.appointment as { starts_at: string; service: string | null } | undefined
     if (a) lines.push(a.service ? t('appointment_service', { service: a.service, time: fmtTime(a.starts_at) }) : t('appointment', { time: fmtTime(a.starts_at) }))
@@ -516,7 +566,7 @@ function Result({ screen, onHome, fmtNumber, fmtTime }: { screen: Extract<Screen
     if (r.message_sent) lines.push(t('loyalty_whatsapp'))
   } else if (screen.mode === 'feedback') title = t('feedback_thanks')
   else if (screen.mode === 'catalog') { title = r.message_sent === false ? t('not_sent') : t('sent'); if (screen.product) lines.push(screen.product); if (chatUrl) lines.push(t('scan_to_chat')) }
-  const warn = screen.mode === 'catalog' && o.kind === 'done' && r.message_sent === false
+  const warn = o.kind === 'invalid' || !!r.interrupted || (screen.mode === 'catalog' && o.kind === 'done' && r.message_sent === false)
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 py-10 text-center" aria-live="polite">
       <span className={cn('flex h-24 w-24 items-center justify-center rounded-full', warn ? 'bg-warning-bg text-warning' : 'text-white')} style={warn ? undefined : { background: 'var(--kiosk-accent)' }}>
@@ -543,6 +593,10 @@ function StaffPanel({ cfg, stage, setStage, pending, onSync, onReload, onUnpair 
     if (stage !== 'pin' || pin.length < 4 || !cfg.device.exit_pin_digest) return
     pinMatches(cfg.device.id, pin, cfg.device.exit_pin_digest).then(ok => { if (ok) { setStage('menu'); setPin('') } else if (pin.length >= 8) { setWrong(true); setPin('') } })
   }, [pin, stage, cfg.device, setStage])
+  const checkPin = async () => {
+    if (cfg.device.exit_pin_digest && await pinMatches(cfg.device.id, pin, cfg.device.exit_pin_digest)) setStage('menu'); else setWrong(true)
+    setPin('')
+  }
   const item = 'flex h-14 w-full items-center justify-center rounded-2xl border border-line bg-surface px-5 text-lg font-semibold'
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" role="dialog" aria-modal="true" aria-label={t('staff_menu')}>
@@ -552,7 +606,7 @@ function StaffPanel({ cfg, stage, setStage, pending, onSync, onReload, onUnpair 
             <h2 className="text-center text-xl font-bold">{t('staff_pin')}</h2>
             <p className="h-14 rounded-2xl border border-line text-center font-mono text-3xl leading-[3.5rem] tracking-[0.5em]" dir="ltr">{'•'.repeat(pin.length)}</p>
             {wrong && <p role="alert" className="text-center text-danger">{t('staff_wrong')}</p>}
-            <Keypad value={pin} onChange={v => { setWrong(false); setPin(v.replace(/\D/g, '').slice(0, 8)) }} label={t('staff_pin')} />
+            <Keypad value={pin} onChange={v => { setWrong(false); setPin(v.replace(/\D/g, '').slice(0, 8)) }} label={t('staff_pin')} onOk={() => { if (pin) void checkPin() }} />
             <button type="button" className={item} onClick={() => setStage(null)}>{t('staff_close')}</button>
           </div>
         ) : confirmUnpair ? (
