@@ -108,7 +108,7 @@ export function TaskRow({ task, me, canEdit, onEdit, hideContact, compact }: {
               <UserIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><bdi className="truncate">{contactName(task.contact)}</bdi>
             </Link>
           )}
-          {!compact && <PersonChip person={task.assignee} me={me} />}
+          {!compact && <PersonChip person={task.assignee} former={!!task.assignee_id} me={me} />}
         </div>
         {!compact && task.description && <p className="mt-1.5 line-clamp-2 text-xs text-body" dir="auto">{task.description}</p>}
       </div>

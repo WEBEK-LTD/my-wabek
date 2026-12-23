@@ -193,7 +193,7 @@ export async function updateTicket(ownerId: string, actorId: string | null, id: 
   const { data: cur } = await db.from('helpdesk_tickets').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
   if (!cur) return { ok: false, status: 404, error: 'Ticket not found', code: 'not_found' }
   const before = cur as TicketRow
-  const bad = await checkRefs(db, ownerId, { category_id: input.category_id, assignee_id: input.assignee_id })
+  const bad = await checkRefs(db, ownerId, { category_id: input.category_id, assignee_id: input.assignee_id === before.assignee_id ? null : input.assignee_id })
   if (bad) return { ok: false, status: 400, error: `Invalid ${bad}`, code: 'invalid_reference' }
 
   const now = new Date()
@@ -318,7 +318,7 @@ export async function sweepSla(now: Date): Promise<{ breached: number; escalated
     const link = `/dashboard/tickets/${t.id}`
     await createNotification({ userId: t.user_id, type: 'warning', title, body, link })
     if (managerOk && manager !== t.user_id) { await createNotification({ userId: manager!, type: 'warning', title, body, link }); escalated++ }
-    if (t.assignee_id && t.assignee_id !== manager && t.assignee_id !== t.user_id) await createNotification({ userId: t.assignee_id, type: 'warning', title, body, link })
+    if (t.assignee_id && t.assignee_id !== manager && t.assignee_id !== t.user_id && await isAccountPerson(t.user_id, t.assignee_id)) await createNotification({ userId: t.assignee_id, type: 'warning', title, body, link })
   }
   return { breached, escalated }
 }

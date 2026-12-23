@@ -28,6 +28,10 @@ export function usePeople(enabled = true) {
   return { people: q.data?.people || [], me: q.data?.me || '', plan: q.data?.plan, isLoading: q.isLoading, error: q.error }
 }
 
+/** Extra option of a list of people: whoever the record belongs to, when that person left the team. */
+export const formerMember = (people: { id: string }[], id: string | null | undefined, label: string) =>
+  id && people.length && !people.some(p => p.id === id) ? [{ value: id, label }] : []
+
 /** CRM section level of the signed-in person (owners / team admins: edit). */
 export function useCrmAccess() {
   const u = useAuthStore(s => s.user)
@@ -123,9 +127,10 @@ export function ScorePill({ score }: { score: number }) {
   return <Badge tone={tone} size="sm" aria-label={t('score_aria', { n: score })}><span className="tabular">{fmtNumber(score)}</span> · {t(`band_${band}` as CrmKey)}</Badge>
 }
 
-export function PersonChip({ person, me, size = 'xs' }: { person: Pick<Person, 'id' | 'name' | 'avatar_url'> | null | undefined; me?: string; size?: 'xs' | 'sm' }) {
+/** `former`: the record belongs to someone who left the team (`person` is empty). */
+export function PersonChip({ person, former, me, size = 'xs' }: { person: Pick<Person, 'id' | 'name' | 'avatar_url'> | null | undefined; former?: boolean; me?: string; size?: 'xs' | 'sm' }) {
   const { t } = useCrmT()
-  if (!person) return <span className="text-xs text-muted">{t('unassigned')}</span>
+  if (!person) return <span className="text-xs text-muted">{t(former ? 'former_member' : 'unassigned')}</span>
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <Avatar name={person.name} src={person.avatar_url} size={size} />

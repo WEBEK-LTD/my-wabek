@@ -165,3 +165,19 @@ test('a record access team still saves when a member or the lead is suspended', 
   assert.deepEqual([tables.governance_teams[0].name, tables.governance_teams[0].lead_id], ['Riyadh', null])
   assert.deepEqual(tables.governance_team_members.map(m => m.member_id), [agent])
 })
+
+test('a deal and a task keep the person who left, but cannot be given to one', async () => {
+  const deals = (await import('../../pages/api/crm/deals/[id]/index')).default as Handler
+  const tasks = (await import('../../pages/api/crm/tasks/[id]')).default as Handler
+  const former = randomUUID(), theirs = randomUUID(), mine = randomUUID()
+  const deal = { user_id: boss, pipeline_id: pipeline, stage_id: stage, title: 'Deal', value: 100, currency: 'SAR', status: 'open', position: 1024, contact_id: null }
+  tables.crm_deals = [{ ...deal, id: theirs, owner_member_id: former }, { ...deal, id: mine, owner_member_id: agent }]
+  assert.equal((await call(deals, boss, { id: theirs }, 'PUT', { value: 500, owner_member_id: former })).status, 200)
+  assert.equal((await call(deals, boss, { id: mine }, 'PUT', { value: 500, owner_member_id: former })).status, 400)
+  assert.deepEqual(tables.crm_deals.map(d => [d.value, d.owner_member_id]), [[500, former], [100, agent]])
+
+  tables.crm_tasks = [{ id: theirs, user_id: boss, title: 'Call', status: 'open', assignee_id: former }, { id: mine, user_id: boss, title: 'Call', status: 'open', assignee_id: agent }]
+  assert.equal((await call(tasks, boss, { id: theirs }, 'PATCH', { title: 'Call back', assignee_id: former })).status, 200)
+  assert.equal((await call(tasks, boss, { id: mine }, 'PATCH', { assignee_id: former })).status, 400)
+  assert.deepEqual(tables.crm_tasks.map(x => [x.title, x.assignee_id]), [['Call back', former], ['Call', agent]])
+})

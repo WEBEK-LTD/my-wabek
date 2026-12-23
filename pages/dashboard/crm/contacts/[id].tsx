@@ -23,7 +23,7 @@ import { TaskRow, type TaskRowData } from '@/components/crm/TaskRow'
 import { Timeline } from '@/components/crm/Timeline'
 import { ContactAiCard } from '@/components/ai-crm/ContactAiCard'
 import {
-  ScoreRing, SourceLabel, StageBadge, contactName, crmErrorText, useCrmT, type CrmKey, type CrmPlan, type Person,
+  ScoreRing, SourceLabel, StageBadge, contactName, crmErrorText, formerMember, useCrmT, type CrmKey, type CrmPlan, type Person,
 } from '@/components/crm/shared'
 import { LIFECYCLE_STAGES, PER_OCCURRENCE_RULES, scoreBand, type ScoreLine, type ScoreRules } from '@/lib/crm/core'
 import { useT } from '@/lib/i18n-local'
@@ -319,7 +319,7 @@ export default function CrmContactPage() {
                   </Field>
                   <Field label={t('owner')}>
                     <Select size="sm" value={c.owner_id || ''} disabled={!canEdit} onChange={e => patch({ owner_id: e.target.value || null }, t('owner_changed'))}
-                      options={[{ value: '', label: tc('unassigned') }, ...d.people.map(p => ({ value: p.id, label: p.id === d.me ? tc('you') : p.name }))]} />
+                      options={[{ value: '', label: tc('unassigned') }, ...d.people.map(p => ({ value: p.id, label: p.id === d.me ? tc('you') : p.name })), ...formerMember(d.people, c.owner_id, tc('former_member'))]} />
                   </Field>
                 </div>
 

@@ -26,7 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!parsed.success) return res.status(400).json({ error: 'Invalid data', code: 'invalid_request', details: parsed.error.errors })
   const p = parsed.data
   try {
-    const bad = await checkTaskLinks(db, ownerId, await accountPeople(db, ownerId), p)
+    const bad = await checkTaskLinks(db, ownerId, await accountPeople(db, ownerId), p, task.assignee_id)
     if (bad) return res.status(400).json({ error: 'Invalid task link', code: bad })
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
     for (const k of ['title', 'description', 'priority', 'due_at', 'assignee_id', 'contact_id', 'deal_id', 'conversation_id'] as const) if (p[k] !== undefined) patch[k] = p[k]

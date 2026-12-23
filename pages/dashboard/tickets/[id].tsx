@@ -13,6 +13,7 @@ import { usePermissions } from '@/components/layout/usePermissions'
 import { Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, PageHeader, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { apiError } from '@/components/analytics/format'
 import { CrmErrorState, errorCode } from '@/components/crm-support/StateViews'
+import { formerMember } from '@/components/crm/shared'
 import {
   ALL_STATUSES, PriorityBadge, SlaChip, StatusBadge, personName, useTicketText,
   type Category, type Person, type Ticket,
@@ -215,7 +216,7 @@ export default function TicketDetailPage() {
                 </SideRow>
                 <SideRow label={t('f_assignee')}>
                   <Select size="sm" disabled={!canEdit} value={ticket.assignee_id || ''} onChange={e => update.mutate({ assignee_id: e.target.value || null })}
-                    options={[{ value: '', label: tc('unassigned') }, ...people.map(p => ({ value: p.id, label: p.name }))]} aria-label={t('f_assignee')} />
+                    options={[{ value: '', label: tc('unassigned') }, ...people.map(p => ({ value: p.id, label: p.name })), ...formerMember(people, ticket.assignee_id, tc('former_member'))]} aria-label={t('f_assignee')} />
                 </SideRow>
                 <SideRow label={t('f_category')}>
                   <Select size="sm" disabled={!canEdit} value={ticket.category_id || ''} onChange={e => update.mutate({ category_id: e.target.value || null })}

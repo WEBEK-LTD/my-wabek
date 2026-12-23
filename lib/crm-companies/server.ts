@@ -20,8 +20,11 @@ export async function countCompanies(db: DB, ownerId: string): Promise<number> {
   return count || 0
 }
 
-async function checkOwner(db: DB, ownerId: string, values: Partial<CompanyInput>) {
-  if (values.owner_id && !(await isAccountPerson(db, ownerId, values.owner_id))) throw new CompanyErr('invalid_owner')
+async function checkOwner(db: DB, ownerId: string, values: Partial<CompanyInput>, companyId?: string) {
+  if (!values.owner_id || await isAccountPerson(db, ownerId, values.owner_id)) return
+  // A company keeps the owner it has, also one who left the team since.
+  const { data } = companyId ? await db.from('crm_companies').select('id').eq('id', companyId).eq('user_id', ownerId).eq('owner_id', values.owner_id).maybeSingle() : { data: null }
+  if (!data) throw new CompanyErr('invalid_owner')
 }
 
 /** Create a company. A domain already used by the account → CompanyErr('duplicate_domain', { id }). */
@@ -45,7 +48,7 @@ export async function createCompany(db: DB, ownerId: string, actorId: string | n
 export async function updateCompany(db: DB, ownerId: string, id: string, raw: unknown) {
   const v = sanitizeCompany(raw, true)
   if (!v.ok) throw new CompanyErr(v.error)
-  await checkOwner(db, ownerId, v.values)
+  await checkOwner(db, ownerId, v.values, id)
   if (v.values.domain) {
     const { data: dup } = await db.from('crm_companies').select('id, name').eq('user_id', ownerId).eq('domain', v.values.domain).neq('id', id).maybeSingle()
     if (dup) throw new CompanyErr('duplicate_domain', { id: dup.id, name: dup.name })
