@@ -164,6 +164,15 @@ export function paymentStatusFor(amountPaid: number, total: number, currency = '
   return paid + 10 ** -currencyDecimals(currency) / 2 >= due ? 'paid' : 'partially_paid'
 }
 
+/**
+ * What a provider's payment settles of the amount that was asked. Cards are
+ * charged in hundredths, so 10.124 dinars charged as 10.12 are paid in full;
+ * what a bank adds on top (card installments) is not the store's money.
+ */
+export function settledAmount(asked: number, charged?: number | null): number {
+  return !charged || charged <= 0 || charged > asked - 0.006 ? asked : charged
+}
+
 /** Display formatting (server messages and UI). Latin digits in Arabic, like the rest of the UI. */
 export function formatMoney(amount: number, currency: string, lang = 'en'): string {
   const locale = lang === 'ar' ? 'ar-u-nu-latn' : lang === 'en' ? 'en-GB' : lang

@@ -10,7 +10,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { encryptSecret, decryptSecret } from '@/lib/secret-box'
 import { appBaseUrl } from '@/lib/email'
 import { PROVIDERS, isPaymentProvider, MANUAL_METHODS, type PaymentMethod, type PaymentProvider, type ManualMethod } from '../constants'
-import { formatMoney, roundMoney, toNumber } from '../money'
+import { formatMoney, roundMoney, settledAmount, toNumber } from '../money'
 import { messageText, renderText, normLang } from '../status'
 import { assertNotOnHold, getOrder, recordPayment, logEvent, settleInstallments, CommerceError, type OrderRow } from '../orders'
 import { getCommerceSettings, type DB } from '../settings'
@@ -250,7 +250,7 @@ async function applyEvent(db: DB, account: ProviderAccount, ev: PaymentEvent) {
   if (!pay) { console.warn(`[commerce] ${account.provider} event for an unknown payment`, ev.eventId); return }
 
   if (ev.status === 'paid') {
-    const amount = ev.amount && ev.amount > 0 ? Math.min(ev.amount, toNumber(pay.amount) * 1.001) : toNumber(pay.amount)
+    const amount = settledAmount(toNumber(pay.amount), ev.amount)
     try {
       await recordPayment(userId, { orderId: pay.order_id, amount, provider: account.provider, method: ev.method || pay.method, paymentId: pay.id, installmentId: pay.installment_id, raw: ev.raw })
     } catch (e) {
