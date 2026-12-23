@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useMutation, useQuery, useQueryClient } from 'react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
@@ -52,11 +52,12 @@ function FlowCard({ f, numberName, canEdit, busy, onSend, onAction }: {
 }) {
   const { t, fmtDate, fmtNumber } = useT(messages)
   const Icon = KIND_ICON[f.kind]
-  const changed = f.status === 'published' && f.published_at && Date.parse(f.updated_at) - Date.parse(f.published_at) > 5000
-  const canPublish = f.status !== 'published' || changed
+  const live = f.status === 'published'
+  const numberGone = !f.instance_id
+  const canPublish = !numberGone && (!live || f.pending_changes)
   const errors = f.validation_errors || []
   const more = [
-    ...(f.meta_flow_id ? [{ label: t('refresh'), icon: ArrowPathIcon, onClick: () => onAction(f, 'refresh') }] : []),
+    ...(f.meta_flow_id && !numberGone ? [{ label: t('refresh'), icon: ArrowPathIcon, onClick: () => onAction(f, 'refresh') }] : []),
     ...(f.status === 'published' ? [{ label: t('deprecate'), icon: NoSymbolIcon, onClick: () => onAction(f, 'deprecate') }] : []),
     { label: t('delete'), icon: TrashIcon, danger: true, divider: !!f.meta_flow_id, onClick: () => onAction(f, 'delete') },
   ]
@@ -90,11 +91,14 @@ function FlowCard({ f, numberName, canEdit, busy, onSend, onAction }: {
             </ul>
           </div>
         )}
+        {numberGone && f.status !== 'deprecated' && (
+          <p className="flex items-start gap-1.5 rounded-xl border border-warning/30 bg-warning-bg p-3 text-xs text-warning"><ExclamationTriangleIcon className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />{t('number_gone')}</p>
+        )}
         <p className="mt-auto text-xs text-muted">{f.published_at ? t('published_on', { date: fmtDate(f.published_at) }) : t('updated_on', { date: fmtDate(f.updated_at) })}</p>
       </div>
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line-soft px-4 py-3">
-          {f.status === 'published' && <Button size="sm" icon={PaperAirplaneIcon} onClick={() => onSend(f)}>{t('send')}</Button>}
+          {live && !numberGone && <Button size="sm" icon={PaperAirplaneIcon} onClick={() => onSend(f)}>{t('send')}</Button>}
           {canPublish && f.status !== 'deprecated' && (
             <Button size="sm" variant={f.status === 'published' ? 'secondary' : 'primary'} icon={RocketLaunchIcon} loading={busy} onClick={() => onAction(f, 'publish')}>
               {f.status === 'published' ? t('republish') : t('publish')}
@@ -113,7 +117,10 @@ function FlowCard({ f, numberName, canEdit, busy, onSend, onAction }: {
 function Responses({ flows }: { flows: FlowItem[] }) {
   const { t, fmtRelative, fmtDateTime, fmtDate, fmtNumber } = useT(messages)
   const [flowId, setFlowId] = useState('')
-  const q = useQuery<{ sends: FlowSend[] }>(['wa-flow-sends', flowId], () => axios.get('/api/wa-flows/sends', { params: { flow_id: flowId || undefined, limit: 100 } }).then(r => r.data), { keepPreviousData: true })
+  const q = useInfiniteQuery<{ sends: FlowSend[]; next_cursor: string | null }>(['wa-flow-sends', flowId],
+    ({ pageParam }) => axios.get('/api/wa-flows/sends', { params: { flow_id: flowId || undefined, limit: 50, cursor: pageParam } }).then(r => r.data),
+    { keepPreviousData: true, getNextPageParam: p => p.next_cursor || undefined })
+  const sends = q.data?.pages.flatMap(p => p.sends)
   const columns: Column<FlowSend>[] = [
     {
       key: 'contact', header: t('col_contact'), cell: s => (
@@ -153,9 +160,15 @@ function Responses({ flows }: { flows: FlowItem[] }) {
           <Select aria-label={t('col_flow')} value={flowId} onChange={e => setFlowId(e.target.value)} options={[{ value: '', label: t('filter_all') }, ...flows.map(f => ({ value: f.id, label: f.name }))]} />
         </div>
       </div>
-      {q.isError ? <LoadError onRetry={() => q.refetch()} /> : (
-        <DataTable columns={columns} rows={q.data?.sends} rowKey={s => s.id} loading={q.isLoading} minWidth={0}
+      {q.isError && !sends ? <LoadError onRetry={() => q.refetch()} /> : (
+        <DataTable columns={columns} rows={sends} rowKey={s => s.id} loading={q.isLoading} minWidth={0}
           empty={<EmptyState icon={ChatBubbleLeftRightIcon} title={t('responses_empty')} description={t('responses_empty_desc')} />} />
+      )}
+      {q.hasNextPage && (
+        <div className="flex flex-col items-center gap-2 border-t border-line-soft p-4">
+          {q.isError && <p role="alert" className="text-sm text-danger">{t('action_failed')}</p>}
+          <Button size="sm" variant="secondary" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>{t('load_more')}</Button>
+        </div>
       )}
     </Card>
   )
@@ -169,7 +182,7 @@ function FlowsHome({ o }: { o: FlowsOverview }) {
   const [tab, setTab] = useState('flows')
   const [creating, setCreating] = useState(false)
   const [sending, setSending] = useState<FlowItem | null>(null)
-  const [confirm, setConfirm] = useState<{ f: FlowItem; a: 'deprecate' | 'delete' } | null>(null)
+  const [confirm, setConfirm] = useState<{ f: FlowItem; a: 'publish' | 'deprecate' | 'delete' } | null>(null)
   const q = useQuery<{ flows: FlowItem[]; limit: number; used: number }>('wa-flows', () => axios.get('/api/wa-flows').then(r => r.data))
   const flows = q.data?.flows || []
   const numbers = useMemo(() => new Map((o.instances || []).map(i => [i.id, i.display_name || i.phone_number || ''])), [o.instances])
@@ -187,9 +200,9 @@ function FlowsHome({ o }: { o: FlowsOverview }) {
       if (a === 'publish') { const live = data?.flow?.status === 'published'; if (live && !data.flow.validation_errors?.length) toast.success(t('toast_published')); else toast.error(t(live ? 'toast_changes_failed' : 'toast_publish_errors')) }
       else toast.success(t(a === 'refresh' ? 'toast_refreshed' : a === 'deprecate' ? 'toast_deprecated' : 'toast_deleted'))
     },
-    onError: (e: unknown) => void toast.error(errText(e, t('action_failed'))),
+    onError: (e: unknown) => { setConfirm(null); toast.error(errText(e, t('action_failed'))) },
   })
-  const onAction = (f: FlowItem, a: 'publish' | 'refresh' | 'deprecate' | 'delete') => (a === 'deprecate' || a === 'delete' ? setConfirm({ f, a }) : act.mutate({ f, a }))
+  const onAction = (f: FlowItem, a: 'publish' | 'refresh' | 'deprecate' | 'delete') => (a === 'deprecate' || a === 'delete' || (a === 'publish' && f.status === 'published') ? setConfirm({ f, a }) : act.mutate({ f, a }))
 
   return (
     <div className="flex flex-col gap-6">
@@ -229,9 +242,10 @@ function FlowsHome({ o }: { o: FlowsOverview }) {
 
       {canEdit && <NewFlowModal open={creating} onClose={() => setCreating(false)} />}
       {canEdit && <SendFlowModal flow={sending} onClose={() => setSending(null)} />}
-      <ConfirmDialog destructive open={!!confirm} onClose={() => setConfirm(null)} onConfirm={() => { if (confirm) act.mutate(confirm) }}
-        title={confirm?.a === 'delete' ? t('delete_title') : t('deprecate_title')} description={confirm?.a === 'delete' ? t('delete_desc') : t('deprecate_desc')}
-        confirmLabel={confirm?.a === 'delete' ? t('delete') : t('deprecate')} cancelLabel={t('cancel')} loading={act.isLoading} />
+      <ConfirmDialog destructive={confirm?.a !== 'publish'} open={!!confirm} onClose={() => setConfirm(null)} onConfirm={() => { if (confirm) act.mutate(confirm) }}
+        title={t(confirm?.a === 'delete' ? 'delete_title' : confirm?.a === 'publish' ? 'republish_title' : 'deprecate_title')}
+        description={t(confirm?.a === 'delete' ? 'delete_desc' : confirm?.a === 'publish' ? 'republish_desc' : 'deprecate_desc')}
+        confirmLabel={t(confirm?.a === 'delete' ? 'delete' : confirm?.a === 'publish' ? 'republish' : 'deprecate')} cancelLabel={t('cancel')} loading={act.isLoading} />
     </div>
   )
 }

@@ -3,7 +3,10 @@
 import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
-import { checkPlanLimit } from '@/lib/middleware'
+import { checkPlanLimit, hitRateLimit } from '@/lib/middleware'
+import { insertCodedNotification } from '@/lib/notification-codes'
+import { knownFields, nameFields } from '@/lib/crm/import-fields'
+import { isLatinName, slugKey } from '@/lib/crm-objects/core'
 import { upsertContactFromCustomer } from '@/lib/integrations/server'
 import { normalizePhone, phoneProblem } from '@/lib/integrations/util'
 import { loadSettings } from '@/lib/crm-qw/server'
@@ -14,7 +17,8 @@ import { journeyAccess, underLimit, type JourneyAccess } from './plan'
 import { HttpError, check, str, type DB } from './server'
 import { fireJourneyEvent } from './runtime'
 import {
-  PAGE_TEMPLATES, RESERVED_SLUGS, SLUG_RE, sanitizeBlocks, sanitizeSeo, sanitizeTheme, slugify, templateBlocks, type Block, type FormField, type PageTemplate,
+  PAGE_TEMPLATES, RESERVED_SLUGS, SLUG_RE, linkProblems, ownSeoTitle, pageLink, sanitizeBlocks, sanitizeSeo, sanitizeTheme, slugify, templateBlocks,
+  type Block, type FormField, type KnownKey, type PageTemplate,
 } from './landing-blocks'
 
 export const PAGE_COLS = 'id, kind, published_kind, slug, title, status, template, language, theme, seo, blocks, published_at, views, clicks, leads, created_at, updated_at'
@@ -57,7 +61,7 @@ export async function createPage(db: DB, userId: string, actorId: string, access
   const slug = requested || await uniqueSlug(db, title)
   const row = check(await db.from('landing_pages').insert({
     user_id: userId, kind, slug, title, template: tpl === 'blank' ? null : tpl, language: lang, blocks: t.blocks,
-    theme: sanitizeTheme({}), seo: sanitizeSeo({ title }), created_by: actorId,
+    theme: sanitizeTheme({}), seo: sanitizeSeo({}), created_by: actorId,
   }).select('id, slug, kind').single()) as { id: string; slug: string; kind: string }
   return row
 }
@@ -81,9 +85,9 @@ export async function savePage(db: DB, userId: string, id: string, body: Record<
   }
   if ('kind' in body) { if (body.kind === 'bio' || body.kind === 'landing') patch.kind = body.kind; else errors.push('kind') }
   if ('language' in body) { if (LANGS.includes(String(body.language))) patch.language = body.language; else errors.push('language') }
-  if ('blocks' in body) { const b = sanitizeBlocks(body.blocks); if (!b) errors.push('blocks'); else patch.blocks = b }
+  if ('blocks' in body) { const b = sanitizeBlocks(body.blocks, true); if (!b) errors.push('blocks'); else patch.blocks = b }
   if ('theme' in body) patch.theme = sanitizeTheme(body.theme)
-  if ('seo' in body) patch.seo = sanitizeSeo(body.seo)
+  if ('seo' in body) patch.seo = sanitizeSeo(body.seo, true)
   if (errors.length) throw new HttpError(400, 'invalid_fields', 'Some fields are not valid', { fields: errors })
   check(await db.from('landing_pages').update(patch).eq('id', id).eq('user_id', userId))
   return getPage(db, userId, id)
@@ -91,10 +95,16 @@ export async function savePage(db: DB, userId: string, id: string, body: Record<
 
 export async function setPublished(db: DB, userId: string, id: string, publish: boolean) {
   const p = await getPage(db, userId, id)
+  if (publish) {
+    // A link that visitors would not get is said, not left out quietly.
+    const seo = p.seo as { image_url?: string } | null
+    const bad = (sanitizeBlocks(p.blocks, true) || []).filter(b => Object.keys(linkProblems(b)).length).map(b => b.id)
+    if (bad.length || (seo?.image_url && !pageLink(seo.image_url))) throw new HttpError(400, 'invalid_links', 'Some links are not finished', { blocks: bad, ...(bad.length ? {} : { seo: true }) })
+  }
   const patch = publish
     ? {
       status: 'published', published_title: p.title, published_kind: p.kind, published_language: p.language,
-      published_blocks: p.blocks, published_theme: p.theme, published_seo: p.seo, published_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      published_blocks: sanitizeBlocks(p.blocks), published_theme: p.theme, published_seo: { ...sanitizeSeo(p.seo), title: ownSeoTitle(p.seo as { title?: string }, p.title as string) }, published_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     }
     : { status: 'unpublished', updated_at: new Date().toISOString() }
   check(await db.from('landing_pages').update(patch).eq('id', id).eq('user_id', userId))
@@ -127,17 +137,22 @@ export async function pageAnalytics(db: DB, userId: string, id: string, days: nu
 
 export async function pageSources(db: DB, userId: string) {
   const safe = async <T,>(p: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> => { try { const r = await p; return r.error ? [] : r.data || [] } catch { return [] } }
-  const [products, reviews, instances, booking, pipelines, stages] = await Promise.all([
+  const [products, reviews, instances, booking, pipelines, stages, pages, fields] = await Promise.all([
     safe(db.from('commerce_products').select('id, name, price, currency, image_url').eq('user_id', userId).eq('is_active', true).order('name').limit(300)),
     safe(db.from('review_requests').select('id, name, rating, feedback, feedback_at').eq('user_id', userId).gte('rating', 4).not('feedback', 'is', null).order('feedback_at', { ascending: false }).limit(100)),
     safe(db.from('whatsapp_instances').select('id, display_name, phone_number, status, is_default').eq('user_id', userId).limit(20)),
     safe(db.from('appointment_settings').select('slug, booking_enabled').eq('user_id', userId).limit(1)),
     safe(db.from('crm_pipelines').select('id, name, position').eq('user_id', userId).order('position').limit(50)),
     safe(db.from('crm_stages').select('id, pipeline_id, name, position').eq('user_id', userId).order('position').limit(500)),
+    safe(db.from('landing_pages').select('id, blocks').eq('user_id', userId).limit(200)),
+    knownFields(db, userId).catch(() => []),
   ])
+  // What the forms of the account ask already, so the same question keeps its field and another one gets its own.
+  const known: KnownKey[] = [...fields, ...(pages as Array<{ id: string; blocks: unknown }>).flatMap(p => (sanitizeBlocks(p.blocks) || [])
+    .flatMap(b => (b.type === 'form' ? (b.fields as FormField[]).map(f => ({ key: f.key, label: f.label, page_id: p.id })) : [])))]
   const b = (booking as Array<Record<string, unknown>>)[0]
   return {
-    products, reviews: (reviews as Array<Record<string, unknown>>).filter(r => String(r.feedback || '').trim()),
+    fields: known, products, reviews: (reviews as Array<Record<string, unknown>>).filter(r => String(r.feedback || '').trim()),
     numbers: (instances as Array<Record<string, unknown>>).filter(i => i.phone_number).map(i => ({ id: i.id, label: i.display_name || i.phone_number, phone: String(i.phone_number).replace(/[^0-9]/g, ''), connected: i.status === 'connected', is_default: i.is_default === true })),
     booking_path: b?.slug && b.booking_enabled !== false ? `/book/${b.slug}` : null,
     pipelines: (pipelines as Array<Record<string, unknown>>).map(p => ({ ...p, stages: (stages as Array<Record<string, unknown>>).filter(s => s.pipeline_id === p.id) })),
@@ -271,35 +286,123 @@ export async function submitLead(p: { slug: string; blockId: string; values: Rec
   const v = validateLead(block.fields as FormField[], p.values, await localCountryCode(db, page.user_id as string, block))
   if (!v.ok) throw new HttpError(400, 'invalid_fields', 'Please check the highlighted fields', { fields: v.fields })
   const userId = page.user_id as string
-  const { phone, name, email, ...rest } = v.values
-  const contactId = await upsertContactFromCustomer(db, userId, { phone, name, email, tags: block.tag ? [String(block.tag)] : [] }, {
+  const utm = p.utm && Object.keys(p.utm).length ? p.utm : null
+  const done = await saveLead(db, userId, page as LeadPage, block, v.values, utm)
+  const { data: event } = await db.from('landing_page_events').insert({
+    page_id: page.id, user_id: userId, kind: 'lead', block_id: block.id, visitor: visitorHash(p.ip, p.ua),
+    referrer: p.referrer?.slice(0, 500) || null, utm, contact_id: done?.contactId || null, deal_id: done?.dealId || null,
+  }).select('id').single()
+  await db.rpc('landing_page_bump', { p_page: page.id, p_field: 'leads' })
+  if (!done) {
+    // No room for another contact: the answers wait for the owner, the visitor is thanked.
+    check(await db.from('landing_page_waiting_leads').upsert({
+      user_id: userId, page_id: page.id, event_id: event?.id || null, phone: v.values.phone, data: v.values, block, utm, taken_at: null, created_at: new Date().toISOString(),
+    }, { onConflict: 'page_id,phone' }))
+    await noticeWaiting(userId, page.id as string).catch(e => console.error('[landing] notice failed:', (e as Error)?.message))
+  } else await startJourneys(userId, page as LeadPage, v.values, done.contactId)
+  return { contactId: done?.contactId || null, dealId: done?.dealId || null, message: String(block.success_message || '') }
+}
+
+type LeadPage = LiveRow & { id: string; slug: string }
+
+const startJourneys = (userId: string, page: LeadPage, { phone: _p, name: _n, email: _e, ...rest }: Record<string, string>, contactId: string) =>
+  fireJourneyEvent(userId, { type: 'form_submitted', data: { page_id: page.id, page: page.slug, ...rest } }, { contactId })
+
+/** The contact (and deal) of one set of answers. Null: the plan has no room for another contact. */
+async function saveLead(db: DB, userId: string, page: LeadPage, block: Block, values: Record<string, string>, utm: Record<string, string> | null): Promise<{ contactId: string; dealId: string | null } | null> {
+  const { phone, name, email: _email, ...rest } = values
+  const fields = (block.fields as FormField[]) || []
+  // An e-mail question counts as the contact's address whatever its field is called.
+  const mail = fields.filter(f => f.type === 'email' || f.key === 'email').map(f => values[f.key]).find(x => x && EMAIL_RE.test(x))
+  const contactId = await upsertContactFromCustomer(db, userId, { phone, name, email: mail, tags: block.tag ? [String(block.tag)] : [] }, {
     checkLimit: async () => (await checkPlanLimit(userId, 'contacts')).allowed,
   })
-  if (!contactId) throw new HttpError(409, 'contact_limit', 'This form cannot take new entries right now')
+  if (!contactId) return null
+  const labelOf = (key: string) => fields.find(f => f.key === key)?.label || key
   if (Object.keys(rest).length) {
     const { data: c } = await db.from('contacts').select('variables').eq('id', contactId).eq('user_id', userId).maybeSingle()
     const variables = { ...((c?.variables as Record<string, unknown>) || {}), ...rest }
     await db.from('contacts').update({ variables, updated_at: new Date().toISOString() }).eq('id', contactId).eq('user_id', userId)
+    // "field_1" says nothing on the contact: the question becomes the field's name.
+    const unnamed = Object.keys(rest).filter(k => slugKey(labelOf(k), '') !== k || !isLatinName(labelOf(k)))
+    if (unnamed.length) await nameFields(db, userId, Object.fromEntries(unnamed.map(k => [k, labelOf(k)])))
   }
-  await recordContactSource(db, userId, [contactId], 'form', { form: liveOf(page as LiveRow).title, landing_page_id: page.id, slug: page.slug, ...(p.utm && Object.keys(p.utm).length ? { utm: p.utm } : {}) })
+  await recordContactSource(db, userId, [contactId], 'form', { form: liveOf(page).title, landing_page_id: page.id, slug: page.slug, ...(utm ? { utm } : {}) })
   let dealId: string | null = null
   if (block.create_deal === true) {
     try {
       const deal = await createDeal(userId, null, {
         title: name || phone, contact_id: contactId, source: 'website',
         ...(block.pipeline_id ? { pipeline_id: block.pipeline_id } : {}), ...(block.stage_id ? { stage_id: block.stage_id } : {}),
-        notes: Object.entries(rest).map(([k, val]) => `${k}: ${val}`).join('\n').slice(0, 2000) || undefined,
+        notes: Object.entries(rest).map(([k, val]) => `${labelOf(k)}: ${val}`).join('\n').slice(0, 2000) || undefined,
       })
       dealId = deal.id
     } catch (e) {
       console.error('[landing] deal from lead failed:', (e as Error)?.message)
     }
   }
-  await db.from('landing_page_events').insert({
-    page_id: page.id, user_id: userId, kind: 'lead', block_id: block.id, visitor: visitorHash(p.ip, p.ua),
-    referrer: p.referrer?.slice(0, 500) || null, utm: p.utm && Object.keys(p.utm).length ? p.utm : null, contact_id: contactId, deal_id: dealId,
+  return { contactId, dealId }
+}
+
+// ── Leads that wait for room in the plan ─────────────────────────────────────
+
+/** One notice a day per page. */
+async function noticeWaiting(userId: string, pageId: string) {
+  if (!(await hitRateLimit(`landing-waiting:${pageId}`, 1, 86_400))) return
+  await insertCodedNotification({
+    userId, type: 'warning', code: 'landing_leads_waiting', params: {}, link: `/dashboard/landing-pages/${pageId}?tab=analytics`,
+    title: 'New leads are waiting', body: 'Your plan has no room for more contacts. The people who filled in your landing page are kept: make room or upgrade, then add them to your contacts.',
   })
-  await db.rpc('landing_page_bump', { p_page: page.id, p_field: 'leads' })
-  await fireJourneyEvent(userId, { type: 'form_submitted', data: { page_id: page.id, page: page.slug, ...rest } }, { contactId })
-  return { contactId, dealId, message: String(block.success_message || '') }
+}
+
+export interface WaitingLead { id: string; phone: string; name: string | null; answers: Array<{ label: string; value: string }>; created_at: string }
+
+export async function waitingLeads(db: DB, userId: string, pageId: string): Promise<{ leads: WaitingLead[]; total: number }> {
+  const { data, count, error } = await db.from('landing_page_waiting_leads').select('id, phone, data, block, created_at', { count: 'exact' })
+    .eq('user_id', userId).eq('page_id', pageId).order('created_at', { ascending: false }).limit(100)
+  if (error) { if (isMissingDbObject(error)) return { leads: [], total: 0 }; throw new Error(error.message) }
+  return {
+    total: count ?? (data || []).length,
+    leads: (data || []).map(r => {
+      const values = (r.data || {}) as Record<string, string>
+      const fields = ((r.block as Block | null)?.fields as FormField[]) || []
+      return {
+        id: r.id as string, phone: r.phone as string, name: values.name || null, created_at: r.created_at as string,
+        answers: Object.entries(values).filter(([k]) => k !== 'phone' && k !== 'name').map(([k, value]) => ({ label: fields.find(f => f.key === k)?.label || k, value })),
+      }
+    }),
+  }
+}
+
+/** Turns waiting leads into contacts, oldest first, as far as the plan has room and `budgetMs` allows. */
+export async function addWaitingLeads(db: DB, userId: string, pageId: string, budgetMs = 15_000): Promise<{ added: number; left: number; full: boolean }> {
+  const page = await getPage(db, userId, pageId) as unknown as LeadPage
+  const until = Date.now() + budgetMs
+  let added = 0, full = false
+  while (Date.now() < until && !full) {
+    const free = `taken_at.is.null,taken_at.lt.${new Date(Date.now() - 300_000).toISOString()}`
+    const next = check(await db.from('landing_page_waiting_leads').select('id, event_id, data, block, utm').eq('user_id', userId).eq('page_id', pageId).or(free)
+      .order('created_at', { ascending: true }).limit(1).maybeSingle())
+    if (!next) break
+    // Taken by one request only.
+    const mine = check(await db.from('landing_page_waiting_leads').update({ taken_at: new Date().toISOString() }).eq('id', next.id).or(free).select('id').maybeSingle())
+    if (!mine) continue
+    const values = next.data as Record<string, string>
+    const done = await saveLead(db, userId, page, next.block as Block, values, next.utm as Record<string, string> | null)
+    if (!done) {
+      full = true
+      check(await db.from('landing_page_waiting_leads').update({ taken_at: null }).eq('id', next.id))
+      break
+    }
+    if (next.event_id) await db.from('landing_page_events').update({ contact_id: done.contactId, deal_id: done.dealId }).eq('id', next.event_id)
+    check(await db.from('landing_page_waiting_leads').delete().eq('id', next.id).eq('user_id', userId))
+    await startJourneys(userId, page, values, done.contactId)
+    added++
+  }
+  const { count } = await db.from('landing_page_waiting_leads').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('page_id', pageId)
+  return { added, left: count || 0, full }
+}
+
+export async function deleteWaitingLead(db: DB, userId: string, pageId: string, id: string) {
+  check(await db.from('landing_page_waiting_leads').delete().eq('id', id).eq('user_id', userId).eq('page_id', pageId))
 }

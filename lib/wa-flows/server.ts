@@ -22,6 +22,9 @@ import { buildBookingFlow, buildQuoteFlow, validateFlowJson, BOOKING_FIRST_SCREE
 import { generateFlowKeyPair, newFlowToken } from './crypto'
 import { flowText, defaultMessage } from './texts'
 import type { BookingInitialData } from './endpoint'
+import { stableJson } from '@/lib/stable-json'
+import { toLatinDigits } from '@/lib/bot-text'
+import { underLimit } from '@/lib/onboarding/plan'
 import {
   createFlow, deprecateFlow, getFlowStatus, publishFlow, sendFlowMessage, updateFlowMetadata, uploadBusinessPublicKey, uploadFlowJson,
   GraphError, META_CATEGORY, type MetaValidationError,
@@ -61,8 +64,19 @@ export function dbCheck<T>(r: { data: T; error: unknown }, what: string): T {
 
 // ── Rows ──────────────────────────────────────────────────────────────────────
 
-/** Settings as the dashboard sees them (no key material, no build map). */
-export function flowOut(f: FlowRow) {
+/**
+ * The screens customers open are not the ones the saved settings give any more
+ * (undefined for a flow that is not live). Texts of the message, the services
+ * and the pipeline are read when they are needed, so they are not part of this.
+ */
+export function pendingChanges(f: FlowRow, defs: CustomFieldDef[]): boolean | undefined {
+  if (!isLive(f)) return undefined
+  if (!f.flow_json) return true
+  return stableJson(buildFlow(f.kind, f.language, f.settings, defs).json) !== stableJson(f.flow_json)
+}
+
+/** Settings as the dashboard sees them (no key material, no build map). `defs`: the account's custom fields, to say whether changes wait for publishing. */
+export function flowOut(f: FlowRow, defs?: CustomFieldDef[]) {
   const { _endpoint, ...settings } = (f.settings || {}) as Record<string, unknown>
   for (const k of Object.keys(settings)) if (k.startsWith('_')) delete settings[k]
   return {
@@ -71,6 +85,7 @@ export function flowOut(f: FlowRow) {
     header_text: f.header_text, body_text: f.body_text, cta_text: f.cta_text,
     sends_count: f.sends_count, responses_count: f.responses_count, published_at: f.published_at,
     created_at: f.created_at, updated_at: f.updated_at,
+    ...(defs ? { pending_changes: pendingChanges(f, defs) ?? false } : {}),
     endpoint_ready: f.kind !== 'booking' || !!(_endpoint as { public_key?: string } | undefined)?.public_key,
   }
 }
@@ -85,6 +100,12 @@ export async function countFlows(db: DB, userId: string): Promise<number> {
   const r = await db.from('wa_flows').select('id', { count: 'exact', head: true }).eq('user_id', userId).neq('status', 'deprecated')
   dbCheck(r as { data: unknown; error: unknown }, 'count flows')
   return r.count || 0
+}
+
+/** A retired flow that comes back takes a place on the plan like a new one. */
+export async function assertFlowPlace(db: DB, userId: string, limit: number): Promise<void> {
+  if (underLimit(limit, await countFlows(db, userId))) return
+  throw new FlowError(403, 'plan_limit', `Your plan allows ${limit} WhatsApp Flows. Deprecate one or upgrade your plan.`, { limit, upgrade_required: true })
 }
 
 // ── Numbers ───────────────────────────────────────────────────────────────────
@@ -171,8 +192,9 @@ const metaErrors = (list: MetaValidationError[]) => list.slice(0, 50).map(e => (
   ...(e.line_start ? { line: e.line_start } : {}),
 }))
 
+/** Stores what happened on Meta. `updated_at` is the last time somebody changed the flow, so it stays. */
 async function saveFlow(db: DB, flow: FlowRow, patch: Partial<FlowRow>): Promise<FlowRow> {
-  const r = await db.from('wa_flows').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', flow.id).eq('user_id', flow.user_id).select('*').single()
+  const r = await db.from('wa_flows').update(patch).eq('id', flow.id).eq('user_id', flow.user_id).select('*').single()
   return dbCheck(r, 'save the flow') as FlowRow
 }
 
@@ -190,6 +212,8 @@ const isLive = (f: Pick<FlowRow, 'status' | 'meta_flow_id'>) => f.status === 'pu
  * one is really published the live one stays as it is (status, Meta id, build
  * map): the new id waits in `settings._pending` and Meta's validation errors
  * are stored on the row. A flow that is not live gets the status 'error'.
+ * Nothing new on the screens: nothing is published, because the forms customers
+ * already received would close for no reason.
  */
 export async function publishOnMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
   const live = isLive(flow)
@@ -219,6 +243,10 @@ export async function publishOnMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
   const publishedSettings = (): Record<string, unknown> => ({ ...settings, _built: built })
   try {
     if (flow.kind === 'booking') settings._endpoint = await ensureEndpointKey(db, flow, inst)
+
+    if (live && pendingChanges(flow, defs) === false) {
+      return await saveFlow(db, flow, { settings: publishedSettings(), validation_errors: [] })
+    }
 
     const oldMetaId = flow.meta_flow_id
     // Only a version that was never published can still take a new form.
@@ -280,7 +308,8 @@ export async function refreshFromMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
 }
 
 export async function deprecateOnMeta(db: DB, flow: FlowRow): Promise<FlowRow> {
-  if (flow.meta_flow_id && flow.status === 'published') {
+  // Its number was removed: nothing left to call Meta with.
+  if (flow.meta_flow_id && flow.status === 'published' && flow.instance_id) {
     const inst = await getCloudInstance(db, flow.user_id, flow.instance_id)
     try { await deprecateFlow(flow.meta_flow_id, String(inst.access_token)) } catch (e) {
       if (e instanceof GraphError) throw new FlowError(502, 'meta_error', e.message)
@@ -352,7 +381,7 @@ export type SendResult =
   | { ok: false; status: number; code: SendFailCode; error: string }
 
 const fail = (status: number, code: SendFailCode, error: string): SendResult => ({ ok: false, status, code, error })
-const digitsOnly = (v: unknown) => (typeof v === 'string' ? v.replace(/[^0-9]/g, '').replace(/^0+/, '') : '')
+const digitsOnly = (v: unknown) => (typeof v === 'string' ? toLatinDigits(v).replace(/[^0-9]/g, '').replace(/^0+/, '') : '')
 
 /**
  * Sends a published flow to one contact (by id) or phone. Refuses sample
@@ -435,8 +464,7 @@ export async function sendFlow(db: DB, p: { flow: FlowRow; contactId?: string | 
     status: 'sent', meta: { method: 'interactive', source: `wa_flow_${p.source}`, flow_id: flow.id, ...(p.sentBy ? { sent_by: p.sentBy } : {}) },
   })
   if (!saved.error) await emitMessageSent({ userId: flow.user_id, instanceId: String(inst.id), to: phone, messageId: wamid, rowId: saved.id, contactId: contact?.id as string | undefined, type: 'interactive', content, source: `wa_flow_${p.source}`, method: 'interactive' })
-  const { data: cur } = await db.from('wa_flows').select('sends_count').eq('id', flow.id).maybeSingle()
-  await db.from('wa_flows').update({ sends_count: ((cur as { sends_count?: number } | null)?.sends_count || 0) + 1 }).eq('id', flow.id)
+  await db.rpc('capture_count', { p_kind: 'wa_flow_sent', p_id: flow.id })
   return { ok: true, send: { ...sendOut(row), wa_message_id: wamid } }
 }
 

@@ -228,6 +228,7 @@ export const PERSON_TABLES: readonly PersonTable[] = [
   { area: 'warranties', table: 'warranties', erase: 'delete', anonymise: { notes: null } },
 
   { area: 'forms', table: 'lead_form_submissions', erase: { data: {}, page_url: null, referrer: null, ip_hash: null } },
+  { area: 'forms', table: 'landing_page_waiting_leads', contact: null, phone: ['phone'], erase: 'delete' },
   { area: 'forms', table: 'kiosk_submissions', phone: ['phone'], erase: { phone: null, name: null, comment: null, result: {}, error: null } },
   { area: 'forms', table: 'chat_widget_sessions', phone: ['phone'], email: 'email', erase: 'delete',
     anonymise: { name: null, phone: null, email: null, question: null, transcript: [], page_url: null, ip_hash: null } },

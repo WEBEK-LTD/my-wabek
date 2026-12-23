@@ -18,7 +18,7 @@ export async function landingServerProps(kind: 'landing' | 'bio', ctx: GetServer
     const query = ctx.resolvedUrl.split('?')[1]
     return { redirect: { destination: `${publicPath(page.kind, page.slug)}${query ? `?${query}` : ''}`, permanent: false } }
   }
-  ctx.res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300')
+  ctx.res.setHeader('Cache-Control', 'public, s-maxage=60')
   const { id: _id, ...rest } = page
   // __seo.lang: pages/_document.tsx renders <html lang/dir> in the page's language.
   return { props: { page: rest as unknown as PublicProps['page'], url, lang: page.language, __seo: { lang: page.language } } as PublicProps }

@@ -38,6 +38,8 @@ WhatsApp Flows are interactive forms that open inside the chat. Instead of typin
 
 Publishing uploads the flow to Meta. If Meta finds a problem, the flow shows **Needs attention** with Meta's explanation; fix it and publish again. A published flow cannot be edited on Meta: when you change it, **Publish changes** creates a new version and retires the old one. If Meta refuses the new version, the old one stays live for your customers and the reasons are shown on the flow.
 
+Settings that are not part of the screens apply as soon as you save. If the number of a flow was removed, open the flow, choose another number and publish it again. A retired flow that you publish again counts against your plan's number of flows.
+
 ## Send a flow
 
 Click **Send** on a published flow and pick a contact or type a WhatsApp number.

@@ -9,6 +9,7 @@
 //   UTM capture · prefilled WhatsApp text · wa.me links · hand-off codes
 //   rate-limit keys
 import { normalizeFieldValue, type FieldType as CrmFieldType } from '@/lib/crm/core'
+import { toLatinDigits } from '@/lib/bot-text'
 
 /* ── Shared formats ───────────────────────────────────────────────────────── */
 
@@ -49,7 +50,7 @@ const intIn = (v: unknown, min: number, max: number, d: number): number => {
 /** International number as digits (E.164 without +). Accepts +, 00, spaces, dashes, brackets. */
 export function normalizePhone(raw: unknown): string | null {
   if (typeof raw !== 'string' && typeof raw !== 'number') return null
-  const s = String(raw).trim()
+  const s = toLatinDigits(String(raw)).trim()
   if (!s || s.length > 32 || /[^0-9+\s().\-]/.test(s)) return null
   let d = s.replace(/\D/g, '')
   if (d.startsWith('00')) d = d.slice(2)
@@ -190,7 +191,7 @@ function cleanValue(f: FormField, raw: unknown): { ok: true; value: string | boo
     case 'email': { const e = normalizeEmail(s); return e ? { ok: true, value: e } : { ok: false, error: 'invalid_email' } }
     case 'phone': { const p = normalizePhone(s); return p ? { ok: true, value: p } : { ok: false, error: 'invalid_phone' } }
     case 'number': {
-      const n = s.replace(/[\s,]/g, '')
+      const n = toLatinDigits(s).replace(/٫/g, '.').replace(/[\s,٬]/g, '')
       return /^-?\d{1,15}(\.\d{1,6})?$/.test(n) ? { ok: true, value: String(Number(n)) } : { ok: false, error: 'invalid_number' }
     }
     case 'date': {
@@ -207,7 +208,7 @@ function cleanValue(f: FormField, raw: unknown): { ok: true; value: string | boo
  * Unknown keys are ignored. CRM custom fields are normalised for their type
  * (a value the CRM field cannot take is reported on that form field).
  */
-export function validateSubmission(fields: FormField[], input: unknown, crmDefs: CrmFieldDef[] = []):
+export function validateSubmission(fields: FormField[], input: unknown, crmDefs: CrmFieldDef[] = [], words: { yes: string; no: string } = { yes: 'yes', no: 'no' }):
   { ok: true; result: MappedSubmission } | { ok: false; errors: Record<string, ValueError> } {
   const values = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>
   const errors: Record<string, ValueError> = {}
@@ -225,7 +226,7 @@ export function validateSubmission(fields: FormField[], input: unknown, crmDefs:
     if (f.map === 'phone') contact.phone = String(v.value)
     else if (f.map === 'name') contact.name = text.slice(0, 200)
     else if (f.map === 'email') contact.email = text
-    else if (f.map === 'note') notes.push(`${f.label}: ${text}`)
+    else if (f.map === 'note') notes.push(`${f.label}: ${typeof v.value === 'boolean' ? (v.value ? words.yes : words.no) : text}`)
     else if (f.map.startsWith('field:')) {
       const key = f.map.slice(6)
       const def = defs.get(key)
@@ -356,6 +357,11 @@ export function normalizeDomain(raw: unknown): string | null {
   s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/\.$/, '')
   if (!s.includes('.') && s !== 'localhost') return null
   return HOST_RE.test(s) && s.length <= 253 ? s : null
+}
+
+/** Entries that are no website, as they were typed. */
+export function wrongDomains(list: string[]): string[] {
+  return list.map(d => d.trim()).filter(d => d && !normalizeDomain(d))
 }
 
 export function sanitizeDomains(raw: unknown): string[] {

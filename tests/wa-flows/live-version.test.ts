@@ -114,3 +114,23 @@ test('a time that was taken: the same button works again and the second answer i
   assert.equal((send().result as Row).appointment_id, 'ap1')
   assert.equal(tables.wa_flows[0].responses_count, 1)
 })
+
+test('the same screens are not published again, and settings alone are live at once', async () => {
+  await publish()
+  asked.length = 0
+  const before = await server.getFlow(db, OWNER, FLOW)
+  const f = await publish()
+  assert.deepEqual([f.meta_flow_id, asked], [before.meta_flow_id, []])
+  assert.equal(server.flowOut(f, []).pending_changes, false)
+  tables.wa_flows[0].language = 'ar'
+  assert.equal(server.flowOut(await server.getFlow(db, OWNER, FLOW), []).pending_changes, true)
+})
+
+test('a flow whose number is gone can be retired without Meta; a retired one counts again when it comes back', async () => {
+  tables.wa_flows = [flowRow({ instance_id: null })]
+  const f = await server.deprecateOnMeta(db, await server.getFlow(db, OWNER, FLOW))
+  assert.deepEqual([f.status, asked], ['deprecated', []])
+  tables.wa_flows = [flowRow(), flowRow({ id: '20000000-0000-4000-8000-000000000002', status: 'deprecated' })]
+  await assert.rejects(server.assertFlowPlace(db, OWNER, 1), (e: { code?: string; status?: number }) => e.code === 'plan_limit' && e.status === 403)
+  await server.assertFlowPlace(db, OWNER, 2)
+})

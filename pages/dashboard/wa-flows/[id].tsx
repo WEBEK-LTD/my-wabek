@@ -9,7 +9,7 @@ import {
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Input, PageHeader, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Switch, Tabs, Textarea, cn } from '@/components/ui'
 import { LoadError } from '@/components/analytics/LoadError'
 import { CurrencyField } from '@/components/CurrencyField'
 import { useT } from '@/lib/i18n-local'
@@ -18,6 +18,7 @@ import common from '@/locales/dashboard/wa-flows/common'
 import { defaultMessage } from '@/lib/wa-flows/texts'
 import { FlowsGate, LANG_NAMES, STATUS_TONE, useFlowErrText, type FieldMode, type FlowItem, type FlowKind, type FlowsOverview } from '@/components/wa-flows/shared'
 import { FlowScreens, MessageBubble } from '@/components/wa-flows/FlowPreview'
+import { stableJson } from '@/lib/stable-json'
 
 type Lang = 'en' | 'ar' | 'fr' | 'tr'
 const LANGS: Lang[] = ['en', 'ar', 'fr', 'tr']
@@ -129,6 +130,11 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
     number: !f.instance_id ? t('invalid_number') : null,
     texts: !f.body_text.trim() || !f.cta_text.trim() ? t('invalid_texts') : null,
   }
+  // A form customers already received closes when new screens are published, so that is asked first.
+  const screens = JSON.stringify({ kind, language: f.language, settings: f.settings })
+  const live = flow?.status === 'published' && !!flow.instance_id
+  const newScreens = live && (previewKey !== screens || !preview.data ? dirty || !!flow?.pending_changes : stableJson(preview.data.flow_json) !== stableJson(flow?.flow_json))
+  const [asking, setAsking] = useState(false)
   const valid = !errors.name && !errors.number && !errors.texts && !productsMissing
 
   const save = useMutation(async (publish: boolean) => {
@@ -140,12 +146,16 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
     } else {
       saved = (await axios.post('/api/wa-flows', { ...body, kind })).data.flow
     }
-    if (publish) saved = (await axios.post(`/api/wa-flows/${saved.id}/publish`)).data.flow
-    return { saved, publish }
+    // Saved already when publishing fails: the next try must change this flow, not make another one.
+    let failed: unknown = null
+    if (publish) { try { saved = (await axios.post(`/api/wa-flows/${saved.id}/publish`)).data.flow } catch (e) { failed = e } }
+    return { saved, publish, failed }
   }, {
-    onSuccess: ({ saved, publish }) => {
+    onSettled: () => setAsking(false),
+    onSuccess: ({ saved, publish, failed }) => {
       qc.invalidateQueries('wa-flows'); qc.invalidateQueries('wa-flows-overview'); qc.setQueryData(['wa-flow', saved.id], { flow: saved })
-      if (publish) { if (saved.status === 'published' && !saved.validation_errors?.length) toast.success(tc('toast_published')); else toast.error(tc(saved.status === 'published' ? 'toast_changes_failed' : 'toast_publish_errors')) }
+      if (failed) toast.error(t('saved_not_published', { reason: errText(failed, tc('action_failed')) }), { duration: 7000 })
+      else if (publish) { if (saved.status === 'published' && !saved.validation_errors?.length) toast.success(tc('toast_published')); else toast.error(tc(saved.status === 'published' ? 'toast_changes_failed' : 'toast_publish_errors')) }
       else toast.success(t('saved'))
       if (!flow) router.replace(`/dashboard/wa-flows/${saved.id}`)
     },
@@ -172,13 +182,16 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
             {dirty && <span className="text-xs text-muted">{t('unsaved')}</span>}
             <div className="hidden gap-2 lg:flex">
               <Button variant="secondary" onClick={() => save.mutate(false)} loading={save.isLoading && save.variables === false} disabled={!valid || (!dirty && !!flow)}>{t('save')}</Button>
-              <Button icon={RocketLaunchIcon} onClick={() => save.mutate(true)} loading={save.isLoading && save.variables === true} disabled={!valid}>{t('save_publish')}</Button>
+              <Button icon={RocketLaunchIcon} onClick={() => (newScreens ? setAsking(true) : save.mutate(true))} loading={save.isLoading && save.variables === true} disabled={!valid || (live && !dirty && !flow?.pending_changes)}>{t('save_publish')}</Button>
             </div>
           </div>
         )} />
 
-      {flow?.status === 'published' && dirty && (
-        <p className="flex items-start gap-2 rounded-card border border-line bg-surface-2 p-4 text-sm text-body"><BoltIcon className="mt-0.5 h-4 w-4 shrink-0 text-brand-ink" aria-hidden="true" />{t('published_note')}</p>
+      {flow && !flow.instance_id && flow.status !== 'deprecated' && (
+        <p className="flex items-start gap-2 rounded-card border border-warning/30 bg-warning-bg p-4 text-sm text-warning"><ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t('number_gone')}</p>
+      )}
+      {live && (dirty || flow?.pending_changes) && (
+        <p className="flex items-start gap-2 rounded-card border border-line bg-surface-2 p-4 text-sm text-body"><BoltIcon className="mt-0.5 h-4 w-4 shrink-0 text-brand-ink" aria-hidden="true" />{t(quote ? 'published_note_quote' : 'published_note_booking')}</p>
       )}
       {metaErrors.length > 0 && (
         <div role="alert" className="rounded-card border border-danger/25 bg-danger-bg p-4 text-sm text-danger">
@@ -196,7 +209,7 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('f_number')} hint={t('f_number_hint')} required>
-                <Select value={f.instance_id} disabled={ro || flow?.status === 'published'} onChange={e => set('instance_id', e.target.value)}
+                <Select value={f.instance_id} placeholder={t('f_number_pick')} disabled={ro || live} onChange={e => set('instance_id', e.target.value)}
                   options={(o.instances || []).map(i => ({ value: i.id, label: i.cloud ? (i.display_name || i.phone_number || i.id) : t('f_number_web', { name: i.display_name || i.phone_number || '' }), disabled: !i.cloud }))} />
               </Field>
               <Field label={t('f_language')} hint={t('f_language_hint')}>
@@ -312,10 +325,12 @@ function Builder({ o, flow, kind }: { o: FlowsOverview; flow: FlowItem | null; k
         </div>
       </div>
 
+      <ConfirmDialog open={asking} onClose={() => setAsking(false)} onConfirm={() => save.mutate(true)} loading={save.isLoading}
+        title={tc('republish_title')} description={tc('republish_desc')} confirmLabel={tc('republish')} cancelLabel={tc('cancel')} />
       {canEdit && (
         <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-line bg-surface/95 p-3 backdrop-blur lg:hidden">
           <Button className="flex-1" variant="secondary" onClick={() => save.mutate(false)} loading={save.isLoading && save.variables === false} disabled={!valid || (!dirty && !!flow)}>{t('save')}</Button>
-          <Button className="flex-1" icon={RocketLaunchIcon} onClick={() => save.mutate(true)} loading={save.isLoading && save.variables === true} disabled={!valid}>{t('save_publish')}</Button>
+          <Button className="flex-1" icon={RocketLaunchIcon} onClick={() => (newScreens ? setAsking(true) : save.mutate(true))} loading={save.isLoading && save.variables === true} disabled={!valid || (live && !dirty && !flow?.pending_changes)}>{t('save_publish')}</Button>
         </div>
       )}
     </div>

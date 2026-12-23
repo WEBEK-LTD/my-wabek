@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { flowOut, getFlow, publishOnMeta } from '@/lib/wa-flows/server'
+import { assertFlowPlace, flowOut, getFlow, loadCustomDefs, publishOnMeta } from '@/lib/wa-flows/server'
 import { requireFlows, sendFlowError } from '@/lib/wa-flows/api'
 import { isUuid } from '@/lib/wa-flows/types'
 
@@ -11,8 +11,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const id = String(req.query.id || '')
   if (!isUuid(id)) return res.status(404).json({ error: 'Flow not found', code: 'not_found' })
   try {
-    const flow = await publishOnMeta(ctx.db, await getFlow(ctx.db, ctx.ownerId, id))
-    return res.status(200).json({ flow: flowOut(flow) })
+    const current = await getFlow(ctx.db, ctx.ownerId, id)
+    if (current.status === 'deprecated') await assertFlowPlace(ctx.db, ctx.ownerId, ctx.plan.limits.max_wa_flows)
+    const flow = await publishOnMeta(ctx.db, current)
+    return res.status(200).json({ flow: flowOut(flow, await loadCustomDefs(ctx.db, ctx.ownerId)) })
   } catch (e) {
     return sendFlowError(res, e)
   }

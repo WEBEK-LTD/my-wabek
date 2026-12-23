@@ -1,14 +1,15 @@
 // CRM → Website lead capture (#26) and chat widget hand-off (#111).
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import {
   ChatBubbleLeftRightIcon, CodeBracketIcon, CursorArrowRaysIcon, DocumentTextIcon, InboxArrowDownIcon, PaperAirplaneIcon,
 } from '@heroicons/react/24/outline'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { usePermissions } from '@/components/layout/usePermissions'
-import { PageHeader, StatCard, Tabs } from '@/components/ui'
+import { ConfirmDialog, PageHeader, StatCard, Tabs } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/lead-capture/common'
-import { LeadCaptureGate, LockedPanel } from '@/components/lead-capture/shared'
+import { LeadCaptureGate, LockedPanel, UnsavedContext } from '@/components/lead-capture/shared'
 import FormsTab from '@/components/lead-capture/FormsTab'
 import ButtonTab from '@/components/lead-capture/ButtonTab'
 import ChatTab from '@/components/lead-capture/ChatTab'
@@ -24,11 +25,20 @@ export default function LeadCapturePage() {
   const router = useRouter()
   const canEdit = usePermissions().can('lead_capture', 'edit')
   const tab: Tab = TABS.includes(router.query.tab as Tab) ? (router.query.tab as Tab) : 'forms'
-  const setTab = (id: string) => router.replace({ query: { ...router.query, tab: id } }, undefined, { shallow: true })
+  const goTab = (id: string) => router.replace({ query: { ...router.query, tab: id } }, undefined, { shallow: true })
+  const dirty = useRef(false)
+  const setDirty = useCallback((v: boolean) => { dirty.current = v }, [])
+  const [leaveTo, setLeaveTo] = useState<string | null>(null)
+  const setTab = (id: string) => { if (dirty.current && id !== tab) setLeaveTo(id); else goTab(id) }
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (dirty.current) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
 
   return (
     <DashboardLayout title={t('page_title')}>
-      <LeadCaptureGate>
+      <UnsavedContext.Provider value={setDirty}><LeadCaptureGate>
         {o => {
           const f = o.plan.features
           return (
@@ -59,7 +69,9 @@ export default function LeadCapturePage() {
             </div>
           )
         }}
-      </LeadCaptureGate>
+      </LeadCaptureGate></UnsavedContext.Provider>
+      <ConfirmDialog destructive open={!!leaveTo} onClose={() => setLeaveTo(null)} onConfirm={() => { if (leaveTo) goTab(leaveTo); setLeaveTo(null) }}
+        title={t('leave_title')} description={t('leave_desc')} confirmLabel={t('leave_confirm')} cancelLabel={t('leave_stay')} />
     </DashboardLayout>
   )
 }

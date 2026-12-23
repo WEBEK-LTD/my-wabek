@@ -41,6 +41,8 @@ export type NotificationCode = 'login_verified' | 'gift_redeemed' | 'payment_fai
   | 'support_waiting'
   // customer journeys stopped because the plan no longer has them (lib/journeys/runtime.ts)
   | 'journeys_plan_paused'
+  // landing page answers without room for another contact (lib/journeys/landing.ts)
+  | 'landing_leads_waiting'
   // WhatsApp numbers (lib/notifications.ts)
   | 'number_connected' | 'number_disconnected' | 'number_restored' | 'number_not_active'
   // a client's refund or payment dispute (lib/reseller-reversal.ts)

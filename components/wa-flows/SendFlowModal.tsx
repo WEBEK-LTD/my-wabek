@@ -10,6 +10,7 @@ import type { CrmContactRef } from '@/lib/crm/types'
 import { useT } from '@/lib/i18n-local'
 import messages from '@/locales/dashboard/wa-flows/common'
 import { useFlowErrText, type FlowItem } from './shared'
+import { toLatinDigits } from '@/lib/bot-text'
 
 export function SendFlowModal({ flow, onClose }: { flow: FlowItem | null; onClose: () => void }) {
   const { t } = useT(messages)
@@ -19,7 +20,7 @@ export function SendFlowModal({ flow, onClose }: { flow: FlowItem | null; onClos
   const [phone, setPhone] = useState('')
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { if (flow) { setContact(null); setPhone(''); setError(null) } }, [flow])
-  const digits = phone.replace(/[^0-9]/g, '')
+  const digits = toLatinDigits(phone).replace(/[^0-9]/g, '')
   const valid = !!contact || (digits.length >= 7 && digits.length <= 15)
   const send = useMutation(() => axios.post(`/api/wa-flows/${flow!.id}/send`, contact ? { contact_id: contact.id } : { phone: digits }).then(r => r.data), {
     onSuccess: () => {

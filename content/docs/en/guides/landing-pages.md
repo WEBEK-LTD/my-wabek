@@ -35,6 +35,10 @@ Click **New page**, choose a template for your industry (restaurant, salon & cli
 
 **Lead form phone numbers** are saved with their country code. When a visitor types a local number such as `01012345678`, the form's *Country code for local numbers* is added (empty: the country of your WhatsApp number). A number that cannot be right is refused with a message at the field.
 
+**Links** must start with `https://` (typing `www.shop.com` is enough, WABEK adds the rest). A link that is not finished stays in the draft with a mark; the page can be published once it is corrected.
+
+**Your own questions** are saved as custom fields named after the question. If your account already has a field with the same name, the answer goes there. Once the page is live, a question keeps its field even when you reword it.
+
 Reorder blocks with the arrows, duplicate or remove them. The phone preview shows the draft exactly as visitors will see it.
 
 ## 3. Design, link and SEO
@@ -44,13 +48,13 @@ Reorder blocks with the arrows, duplicate or remove them. The phone preview show
 
 ## 4. Publish
 
-The editor saves a draft as you type. **Publish** makes it live; after later changes to anything — blocks, name, design, page type, language or SEO — **Update live page** publishes them, and until then visitors see the published version. If you publish the page as the other type, the old link (`/p/…` or `/bio/…`) leads to the new one. **Take offline** shows visitors a “not available” page until you publish again. **Delete** removes the page, its link and its statistics for good and frees a page in your plan; people who filled in its form stay in **Contacts**.
+The editor saves a draft as you type. **Publish** makes it live within about a minute; after later changes to anything — blocks, name, design, page type, language or SEO — **Update live page** publishes them, and until then visitors see the published version. If you publish the page as the other type, the old link (`/p/…` or `/bio/…`) leads to the new one. **Take offline** shows visitors a “not available” page until you publish again. **Delete** removes the page, its link and its statistics for good and frees a page in your plan; people who filled in its form stay in **Contacts**.
 
 ## 5. Leads and analytics
 
 Each form submission:
 
-1. Creates the contact (or updates it — names and emails are never overwritten with blanks), within your plan's contact limit.
+1. Creates the contact (or updates it — names and emails are never overwritten with blanks), within your plan's contact limit. Over the limit nothing is lost: the lead waits in the page's **Analytics** tab, you get a notice, and **Add to contacts** saves the waiting leads once there is room.
 2. Saves the extra answers as custom fields and adds the form's tag.
 3. Records the **source** as *Form* with this page (and UTM parameters), shown in CRM reports.
 4. Optionally creates a **deal** in the chosen pipeline stage.

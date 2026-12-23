@@ -4,6 +4,9 @@
 // Testimonials never hold free text: the block stores ids of the account's own
 // review_requests (rated 4–5 with a comment), resolved on the server.
 
+import { stableJson } from '../stable-json'
+import { fieldKeys, isLatinName, slugKey } from '../crm-objects/core'
+
 export const BLOCK_TYPES = ['profile', 'hero', 'text', 'image', 'products', 'booking', 'form', 'whatsapp', 'testimonials', 'links', 'social'] as const
 export type BlockType = (typeof BLOCK_TYPES)[number]
 
@@ -29,9 +32,17 @@ export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/
 /** Slugs that would be confusing or clash with app routes. */
 export const RESERVED_SLUGS = new Set(['admin', 'api', 'app', 'dashboard', 'login', 'signup', 'auth', 'docs', 'help', 'support', 'pricing', 'billing', 'status', 'blog', 'legal', 'terms', 'privacy', 'waabek', 'wabek', 'www', 'mail', 'static', 'assets', 'new', 'edit', 'preview'])
 
+const FIELD_KEY = /^[a-z][a-z0-9_]{0,39}$/
 const HEX = /^#[0-9a-fA-F]{6}$/
 const s = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
-const url = (v: unknown) => { const u = s(v, 2000); return /^https:\/\/[^\s<>"']+$/i.test(u) ? u : '' }
+/** A link as visitors get it: https only; "www.shop.com" becomes "https://www.shop.com". '' = not usable. */
+export function pageLink(v: unknown): string {
+  let u = s(v, 2000)
+  if (/^[^\s<>"'/:?#@]+\.[^\s<>"'/:?#@.]{2,}(?:[/?#][^\s<>"']*)?$/.test(u)) u = `https://${u}`
+  return /^https:\/\/[^\s<>"'/]+[^\s<>"']*$/i.test(u) ? u : ''
+}
+/** In a draft a link that is not finished stays as typed; visitors never get it. */
+const url = (v: unknown, draft?: boolean) => pageLink(v) || (draft ? s(v, 2000) : '')
 const ids = (v: unknown, max: number) => (Array.isArray(v) ? Array.from(new Set(v.map(x => s(x, 40)).filter(x => /^[0-9a-f-]{36}$/i.test(x)))).slice(0, max) : [])
 
 export function sanitizeTheme(raw: unknown): PageTheme {
@@ -44,10 +55,13 @@ export function sanitizeTheme(raw: unknown): PageTheme {
   }
 }
 
-export function sanitizeSeo(raw: unknown): PageSeo {
+export function sanitizeSeo(raw: unknown, draft?: boolean): PageSeo {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  return { title: s(r.title, 70), description: s(r.description, 170), image_url: url(r.image_url), noindex: r.noindex === true }
+  return { title: s(r.title, 70), description: s(r.description, 170), image_url: url(r.image_url, draft), noindex: r.noindex === true }
 }
+
+/** The page's name as SEO title is no title of its own: it follows a new name. */
+export const ownSeoTitle = (seo: { title?: unknown } | null | undefined, pageTitle: string) => { const x = s(seo?.title, 70); return x === s(pageTitle, 70) ? '' : x }
 
 function cleanFields(v: unknown): FormField[] {
   const list = Array.isArray(v) ? v : []
@@ -55,7 +69,7 @@ function cleanFields(v: unknown): FormField[] {
   for (const x of list.slice(0, 12)) {
     const o = (x || {}) as Record<string, unknown>
     const key = s(o.key, 40).toLowerCase()
-    if (!/^[a-z][a-z0-9_]{0,39}$/.test(key) || out.some(f => f.key === key)) continue
+    if (!FIELD_KEY.test(key) || out.some(f => f.key === key)) continue
     const type = (FORM_FIELD_TYPES as readonly string[]).includes(String(o.type)) ? (o.type as FormField['type']) : 'text'
     out.push({
       key, label: s(o.label, 80) || key, type, required: o.required === true || key === 'phone',
@@ -67,19 +81,19 @@ function cleanFields(v: unknown): FormField[] {
   return out
 }
 
-export function sanitizeBlock(raw: unknown): Block | null {
+export function sanitizeBlock(raw: unknown, draft?: boolean): Block | null {
   const o = (raw || {}) as Record<string, unknown>
   const id = s(o.id, 40)
   const type = String(o.type) as BlockType
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || !(BLOCK_TYPES as readonly string[]).includes(type)) return null
   switch (type) {
-    case 'profile': return { id, type, name: s(o.name, 80), bio: s(o.bio, 300), avatar_url: url(o.avatar_url) }
+    case 'profile': return { id, type, name: s(o.name, 80), bio: s(o.bio, 300), avatar_url: url(o.avatar_url, draft) }
     case 'hero': return {
-      id, type, title: s(o.title, 120), subtitle: s(o.subtitle, 300), image_url: url(o.image_url),
-      cta_label: s(o.cta_label, 40), cta_target: (CTA_TARGETS as readonly string[]).includes(String(o.cta_target)) ? o.cta_target : 'whatsapp', cta_url: url(o.cta_url),
+      id, type, title: s(o.title, 120), subtitle: s(o.subtitle, 300), image_url: url(o.image_url, draft),
+      cta_label: s(o.cta_label, 40), cta_target: (CTA_TARGETS as readonly string[]).includes(String(o.cta_target)) ? o.cta_target : 'whatsapp', cta_url: url(o.cta_url, draft),
     }
     case 'text': return { id, type, heading: s(o.heading, 120), body: s(o.body, 3000) }
-    case 'image': return { id, type, image_url: url(o.image_url), alt: s(o.alt, 160), link: url(o.link) }
+    case 'image': return { id, type, image_url: url(o.image_url, draft), alt: s(o.alt, 160), link: url(o.link, draft) }
     case 'products': return { id, type, title: s(o.title, 120), product_ids: ids(o.product_ids, 12), button: o.button === 'link' ? 'link' : 'whatsapp' }
     case 'booking': return { id, type, title: s(o.title, 120), label: s(o.label, 40) }
     case 'form': return {
@@ -92,25 +106,44 @@ export function sanitizeBlock(raw: unknown): Block | null {
     case 'links': return {
       id, type, items: (Array.isArray(o.items) ? o.items : []).slice(0, 20).map(x => {
         const it = (x || {}) as Record<string, unknown>
-        return { id: s(it.id, 40) || Math.random().toString(36).slice(2, 10), label: s(it.label, 60), url: url(it.url) }
-      }).filter(it => it.label && it.url),
+        return { id: s(it.id, 40) || Math.random().toString(36).slice(2, 10), label: s(it.label, 60), url: url(it.url, draft) }
+      }).filter(it => draft || (it.label && it.url)),
     }
     case 'social': return {
       id, type, items: (Array.isArray(o.items) ? o.items : []).slice(0, 12).map(x => {
         const it = (x || {}) as Record<string, unknown>
-        return { network: (SOCIAL_NETWORKS as readonly string[]).includes(String(it.network)) ? String(it.network) : 'website', url: url(it.url) }
-      }).filter(it => it.url),
+        return { network: (SOCIAL_NETWORKS as readonly string[]).includes(String(it.network)) ? String(it.network) : 'website', url: url(it.url, draft) }
+      }).filter(it => draft || it.url),
     }
   }
   return null
 }
 
-export function sanitizeBlocks(raw: unknown): Block[] | null {
+export type LinkProblem = 'https' | 'missing'
+/** Links of a block that visitors would not get, by field ("cta_url", "items.2.url"). */
+export function linkProblems(b: Block): Record<string, LinkProblem> {
+  const out: Record<string, LinkProblem> = {}
+  const look = (field: string, v: unknown, needed = false) => {
+    if (!s(v, 2000)) { if (needed) out[field] = 'missing' } else if (!pageLink(v)) out[field] = 'https'
+  }
+  const items = (Array.isArray(b.items) ? b.items : []) as Array<Record<string, unknown>>
+  switch (b.type) {
+    case 'profile': look('avatar_url', b.avatar_url); break
+    case 'hero': look('image_url', b.image_url); if (b.cta_target === 'url') look('cta_url', b.cta_url, !!s(b.cta_label, 40)); break
+    case 'image': look('image_url', b.image_url); look('link', b.link); break
+    case 'links': items.forEach((it, i) => { look(`items.${i}.url`, it.url, !!s(it.label, 60)); if (s(it.url, 2000) && !s(it.label, 60)) out[`items.${i}.label`] = 'missing' }); break
+    case 'social': items.forEach((it, i) => look(`items.${i}.url`, it.url)); break
+  }
+  return out
+}
+
+/** `draft`: as the editor keeps it, with links that are not finished. */
+export function sanitizeBlocks(raw: unknown, draft?: boolean): Block[] | null {
   if (!Array.isArray(raw) || raw.length > 40) return null
   const out: Block[] = []
   const seen = new Set<string>()
   for (const b of raw) {
-    const c = sanitizeBlock(b)
+    const c = sanitizeBlock(b, draft)
     if (!c || seen.has(c.id)) continue
     seen.add(c.id)
     out.push(c)
@@ -192,6 +225,9 @@ const T: Record<Lang, Record<string, string>> = {
 let bid = 0
 const nb = (type: BlockType, data: Record<string, unknown> = {}): Block => ({ id: `b${++bid}`, type, ...data })
 
+/** Name field of a new form, in the page's language. */
+export const nameLabel = (lang: string) => (T[lang as Lang] || T.en).name
+
 export function templateBlocks(t: PageTemplate | 'blank', lang: string): { kind: 'landing' | 'bio'; blocks: Block[] } {
   bid = 0
   const L: Lang = (['en', 'ar', 'fr', 'tr'] as const).includes(lang as Lang) ? (lang as Lang) : 'en'
@@ -238,12 +274,32 @@ export function templateBlocks(t: PageTemplate | 'blank', lang: string): { kind:
 
 export interface PageContent { title: string; kind: string; language: string; theme: unknown; seo: unknown; blocks: unknown }
 
-/** JSON with sorted keys: the database does not keep the order in which they were written. */
-const stable = (v: unknown): string => JSON.stringify(v, (_k, x) =>
-  x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x)
-
 /** Visitors would see the same page (both as the server stores them). */
 export function samePage(a: PageContent, b: PageContent): boolean {
-  const of = (p: PageContent) => stable([String(p.title || '').trim(), p.kind, p.language, sanitizeTheme(p.theme), sanitizeSeo(p.seo), sanitizeBlocks(p.blocks)])
+  const of = (p: PageContent) => stableJson([String(p.title || '').trim(), p.kind, p.language, sanitizeTheme(p.theme), { ...sanitizeSeo(p.seo), title: ownSeoTitle(sanitizeSeo(p.seo), String(p.title || '')) }, sanitizeBlocks(p.blocks)])
   return of(a) === of(b)
+}
+
+// ── Keys of form fields ──────────────────────────────────────────────────────
+
+/** A field the account knows: a custom field of its contacts, or one of another page's form. */
+export interface KnownKey { key: string; label: string; page_id?: string }
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+/**
+ * Where the answers to a form field are saved on the contact. Two questions
+ * never share a key in the account; the same question ("City" on two pages)
+ * does. `others` = keys of the form's other fields.
+ */
+export function formFieldKey(label: string, type: FormField['type'], others: string[], known: KnownKey[]): string {
+  if (type === 'email' && !others.includes('email')) return 'email'
+  const free = (k: string) => !others.includes(k) && k !== 'phone' && k !== 'email'
+  const hit = known.find(f => FIELD_KEY.test(f.key) && free(f.key) && same(f.label, label))
+  if (hit) return hit.key
+  // A contact's field without a name of its own ("budget") is the field "Budget".
+  const plain = known.find(f => f.label === f.key && free(f.key) && isLatinName(label) && f.key === slugKey(label, ''))
+  if (plain) return plain.key
+  const taken = new Set(known.map(f => f.key))
+  for (const k of fieldKeys(label)) if (free(k) && !taken.has(k)) return k
+  return 'field'
 }

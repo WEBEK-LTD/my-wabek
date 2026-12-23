@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   RL, buildPrefill, embedLang, extractUtm, handoffCodeFrom, handoffText, hostAllowed, normalizeDomain, pageMatches, safeRedirectUrl,
-  sanitizeButtonConfig, sanitizeChatConfig, sanitizeDomains, sanitizeStyle, shouldShowOnPage, transcriptNote, utmSummary, waMeLink,
+  sanitizeButtonConfig, sanitizeChatConfig, sanitizeDomains, wrongDomains, sanitizeStyle, shouldShowOnPage, transcriptNote, utmSummary, waMeLink,
   appendTranscript, HANDOFF_CODE_RE,
 } from '@/lib/lead-capture/core'
 
@@ -101,4 +101,8 @@ test('rate-limit keys are scoped and never contain raw input', () => {
   assert.equal(RL.welcomePhone('u1', '201001234567').max, 1)
   const keys = Object.values(RL).map(fn => (fn as (a: string, b: string) => { key: string })('x', 'y').key)
   assert.equal(new Set(keys).size, keys.length)
+})
+
+test('wrong websites are named', () => {
+  assert.deepEqual(wrongDomains(['shop.com', ' ', '*.shop.com', 'https://a.shop.com/x', 'my shop', 'shop']), ['my shop', 'shop'])
 })

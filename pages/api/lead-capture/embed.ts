@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { z } from 'zod'
 import { PLAN_FEATURE_ERROR } from '@/lib/onboarding/plan'
-import { isUuid, normalizePhone, sanitizeButtonConfig, sanitizeChatConfig, sanitizeDomains } from '@/lib/lead-capture/core'
+import { isUuid, normalizePhone, sanitizeButtonConfig, sanitizeChatConfig, sanitizeDomains, wrongDomains } from '@/lib/lead-capture/core'
 import { check, embedOut, ensureEmbed, newPublicKey, requireLeadCapture, sendError, type EmbedRow } from '@/lib/lead-capture/server'
 
 const schema = z.object({
@@ -40,7 +40,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (b.chat_enabled && !plan.features.allow_chat_widget) return res.status(403).json(PLAN_FEATURE_ERROR('allow_chat_widget'))
 
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
-    if (b.allowed_domains !== undefined) patch.allowed_domains = sanitizeDomains(b.allowed_domains)
+    if (b.allowed_domains !== undefined) {
+      const wrong = wrongDomains(b.allowed_domains)
+      if (wrong.length) return res.status(400).json({ error: 'Some websites are not valid', code: 'invalid_domains', domains: wrong })
+      patch.allowed_domains = sanitizeDomains(b.allowed_domains)
+    }
     let instancePhone: string | null = null
     if (b.instance_id !== undefined) {
       if (b.instance_id === null) patch.instance_id = null

@@ -34,6 +34,8 @@ export interface FlowItem {
   header_text: string | null; body_text: string | null; cta_text: string | null
   sends_count: number; responses_count: number; published_at: string | null; created_at: string; updated_at: string
   endpoint_ready: boolean
+  /** Live, and the saved screens differ from the ones customers open. */
+  pending_changes?: boolean
 }
 
 export interface FlowSend {
@@ -57,7 +59,9 @@ export function useFlowsOverview() {
 export function useFlowErrText() {
   const { t } = useT(messages)
   return (e: unknown, fallback?: string) => {
-    const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+    const data = (e as { response?: { data?: { code?: string; limit?: number } } })?.response?.data
+    const code = data?.code
+    if (code === 'plan_limit' && typeof data?.limit === 'number') return t('limit_reached', { limit: data.limit })
     const key = code ? (`err_${code}` as keyof typeof messages.en) : null
     if (key && key in messages.en) return t(key)
     return apiError(e, fallback)

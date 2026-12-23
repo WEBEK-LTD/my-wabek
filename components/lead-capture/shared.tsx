@@ -1,5 +1,5 @@
 // Website lead capture — shared types, data hook, plan gate and small UI pieces.
-import React, { useState } from 'react'
+import React, { createContext, useContext, useEffect, useState } from 'react'
 import { useQuery } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -176,8 +176,17 @@ export function ViewOnlyNotice() {
 }
 
 /** Sticky save / discard bar for settings forms. */
+/** The page asks before it leaves a tab whose changes are not saved. */
+export const UnsavedContext = createContext<((dirty: boolean) => void) | null>(null)
+
 export function SaveBar({ dirty, saving, onSave, onDiscard, label }: { dirty: boolean; saving: boolean; onSave: () => void; onDiscard: () => void; label?: string }) {
   const { t } = useT(common)
+  const tell = useContext(UnsavedContext)
+  useEffect(() => {
+    if (!tell) return
+    tell(dirty)
+    return () => tell(false)
+  }, [tell, dirty])
   if (!dirty) return null
   return (
     <div className="sticky bottom-3 z-20 mt-2 flex flex-col gap-3 rounded-panel border border-line bg-surface/95 px-4 py-3 shadow-dropdown backdrop-blur sm:flex-row sm:items-center sm:justify-between">

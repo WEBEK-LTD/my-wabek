@@ -14,10 +14,11 @@ import { AreaChart, Badge, Button, Card, ConfirmDialog, Dropdown, EmptyState, Fi
 import { GateFor, useJourneyError } from '@/components/journeys/Gate'
 import { BlockEditor, type Sources } from '@/components/journeys/landing/BlockEditor'
 import { BLOCK_ICON } from '@/components/journeys/landing/blockMeta'
+import { WaitingLeads } from '@/components/journeys/landing/WaitingLeads'
 import { PageView, type ViewPage } from '@/components/journeys/landing/PageView'
 import { useT } from '@/lib/i18n-local'
 import { draftSaver } from '@/lib/journeys/draft-saver'
-import { BLOCK_TYPES, DEFAULT_SEO, DEFAULT_THEME, SLUG_RE, samePage, type Block, type BlockType, type PageSeo, type PageTheme } from '@/lib/journeys/landing-blocks'
+import { BLOCK_TYPES, DEFAULT_SEO, DEFAULT_THEME, SLUG_RE, linkProblems, nameLabel, ownSeoTitle, pageLink, samePage, sanitizeBlocks, sanitizeTheme, type Block, type BlockType, type PageSeo, type PageTheme } from '@/lib/journeys/landing-blocks'
 import messages from '@/locales/dashboard/journeys/landing'
 import common from '@/locales/dashboard/journeys/common'
 
@@ -28,15 +29,17 @@ interface PageRow {
   published_title: string | null; published_kind: PageRow['kind'] | null; published_language: string | null
 }
 type Draft = Pick<PageRow, 'title' | 'blocks' | 'theme' | 'seo' | 'language' | 'kind'>
+/** An SEO title that only repeats the page's name is none: it follows a new name. */
+const loadedPage = (p: PageRow): PageRow => ({ ...p, seo: { ...DEFAULT_SEO, ...p.seo, title: ownSeoTitle(p.seo, p.title) } })
 const draftOf = (p: PageRow): Draft => ({ title: p.title, blocks: p.blocks, theme: p.theme, seo: p.seo, language: p.language, kind: p.kind })
 interface Analytics { days: number; totals: { views: number; clicks: number; leads: number }; conversion: number; series: Array<{ day: string; views: number; clicks: number; leads: number }>; top_blocks: Array<{ key: string; n: number }>; sources: Array<{ source: string; n: number }> }
 const SWATCHES = ['#12B5BE', '#25D366', '#0F766E', '#2563EB', '#7C3AED', '#DB2777', '#EA580C', '#CA8A04', '#111827']
-const NEW_BLOCK: Record<BlockType, () => Record<string, unknown>> = {
+const NEW_BLOCK: Record<BlockType, (lang: string) => Record<string, unknown>> = {
   profile: () => ({ name: '', bio: '', avatar_url: '' }), hero: () => ({ title: '', subtitle: '', image_url: '', cta_label: '', cta_target: 'whatsapp', cta_url: '' }),
   text: () => ({ heading: '', body: '' }), image: () => ({ image_url: '', alt: '', link: '' }), products: () => ({ title: '', product_ids: [], button: 'whatsapp' }),
   booking: () => ({ title: '', label: '' }), whatsapp: () => ({ label: '', message: '', number: '' }), testimonials: () => ({ title: '', review_ids: [] }),
   links: () => ({ items: [] }), social: () => ({ items: [] }),
-  form: () => ({ title: '', fields: [{ key: 'name', label: 'Name', type: 'text', required: true }, { key: 'phone', label: 'WhatsApp', type: 'tel', required: true }], submit_label: '', success_message: '', consent_text: '', tag: 'landing-lead', create_deal: false, pipeline_id: '', stage_id: '' }),
+  form: lang => ({ title: '', fields: [{ key: 'name', label: nameLabel(lang), type: 'text', required: true }, { key: 'phone', label: 'WhatsApp', type: 'tel', required: true }], submit_label: '', success_message: '', consent_text: '', tag: 'landing-lead', create_deal: false, pipeline_id: '', stage_id: '' }),
 }
 
 export default function LandingEditorPage() {
@@ -57,8 +60,10 @@ export default function LandingEditorPage() {
   const [days, setDays] = useState(30)
   const [slugInput, setSlugInput] = useState('')
   const loaded = useRef(false)
+  // A notice about waiting leads opens the tab that shows them.
+  useEffect(() => { if (router.query.tab === 'analytics') setTab('analytics') }, [router.query.tab])
   useEffect(() => {
-    if (q.data && !loaded.current) { loaded.current = true; pageRef.current = q.data.page; draftSave.reset(draftOf(q.data.page)); setDraft(q.data.page); setSlugInput(q.data.page.slug); setOpenBlock(q.data.page.blocks[0]?.id || null) }
+    if (q.data && !loaded.current) { loaded.current = true; const p = loadedPage(q.data.page); pageRef.current = p; draftSave.reset(draftOf(p)); setDraft(p); setSlugInput(q.data.page.slug); setOpenBlock(q.data.page.blocks[0]?.id || null) }
   }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const readOnly = !canEdit
 
@@ -131,7 +136,7 @@ export default function LandingEditorPage() {
     setDraft(pageRef.current)
   }
   const setBlocks = (blocks: Block[]) => update({ blocks })
-  const sources: Sources = src.data?.sources || { products: [], reviews: [], numbers: [], booking_path: null, pipelines: [] }
+  const sources: Sources = src.data?.sources || { fields: [], products: [], reviews: [], numbers: [], booking_path: null, pipelines: [] }
   const base = src.data?.base_url || ''
   const pathOf = (kind: string) => (draft ? `${base}/${kind === 'bio' ? 'bio' : 'p'}/${draft.slug}` : '')
   const publicUrl = draft ? pathOf(draft.status === 'published' ? q.data?.page.published_kind || draft.kind : draft.kind) : ''
@@ -143,7 +148,7 @@ export default function LandingEditorPage() {
     const reviews: ViewPage['reviews'] = {}
     for (const r of sources.reviews) { const parts = String(r.name || '').trim().split(/\s+/).filter(Boolean); reviews[r.id] = { id: r.id, author: parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0] || '', rating: r.rating, text: r.feedback } }
     const def = sources.numbers.find(n => n.is_default && n.connected) || sources.numbers.find(n => n.connected) || sources.numbers[0]
-    return { kind: draft.kind, title: draft.title, language: draft.language, theme: { ...DEFAULT_THEME, ...draft.theme }, blocks: draft.blocks, products, reviews, booking_path: sources.booking_path, wa_number: def?.phone || null }
+    return { kind: draft.kind, title: draft.title, language: draft.language, theme: sanitizeTheme({ ...DEFAULT_THEME, ...draft.theme }), blocks: sanitizeBlocks(draft.blocks) || [], products, reviews, booking_path: sources.booking_path, wa_number: def?.phone || null }
   }, [draft, sources])
 
   if (!id || q.isLoading || (!draft && !q.isError)) {
@@ -158,8 +163,18 @@ export default function LandingEditorPage() {
     { title: live.published_title || live.title, kind: live.published_kind || live.kind, language: live.published_language || live.language, theme: live.published_theme, seo: live.published_seo, blocks: live.published_blocks || [] })
   const dirty = draftSave.dirty, saving = draftSave.saving
   const addBlock = (type: BlockType) => {
-    const b = { id: `b${Math.random().toString(36).slice(2, 9)}`, type, ...NEW_BLOCK[type]() } as Block
+    const b = { id: `b${Math.random().toString(36).slice(2, 9)}`, type, ...NEW_BLOCK[type](draft.language) } as Block
     setBlocks([...draft.blocks, b]); setOpenBlock(b.id)
+  }
+  const seoImageBad = !!draft.seo.image_url?.trim() && !pageLink(draft.seo.image_url)
+  const publishNow = async () => {
+    const bad = draft.blocks.find(b => Object.keys(linkProblems(b)).length)
+    if (bad || seoImageBad) {
+      if (bad) { setTab('content'); setOpenBlock(bad.id) } else setTab('seo')
+      toast.error(t('fix_links'))
+      return
+    }
+    if (await saveNow()) publish.mutate('publish')
   }
   const move = (i: number, d: -1 | 1) => { const arr = [...draft.blocks]; const [x] = arr.splice(i, 1); arr.splice(i + d, 0, x); setBlocks(arr) }
   const saveSlug = () => {
@@ -196,7 +211,7 @@ export default function LandingEditorPage() {
           {canEdit && published && <Button size="sm" variant="ghost" icon={EyeSlashIcon} loading={publish.isLoading && publish.variables === 'unpublish'} onClick={() => publish.mutate('unpublish')}>{t('unpublish')}</Button>}
           {canEdit && <Button size="icon-sm" variant="ghost" icon={TrashIcon} aria-label={t('delete_page')} onClick={() => setDeleting(true)} />}
           {canEdit && <Button size="sm" icon={RocketLaunchIcon} loading={publish.isLoading && publish.variables === 'publish'} disabled={published && !liveDiffers}
-            onClick={async () => { if (await saveNow()) publish.mutate('publish') }}>
+            onClick={publishNow}>
             {published ? t('update_live') : t('publish')}</Button>}
         </div>
 
@@ -205,6 +220,7 @@ export default function LandingEditorPage() {
 
         {tab === 'analytics' ? (
           <div className="flex flex-col gap-4">
+            <WaitingLeads pageId={id} canEdit={canEdit} />
             <div className="flex justify-end"><Tabs variant="segmented" size="sm" value={String(days)} onChange={v => setDays(Number(v))} idPrefix="lp-days" aria-label={t('period')} tabs={[7, 30, 90].map(d => ({ id: String(d), label: t('last_days', { n: d }) }))} /></div>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatCard label={t('views')} value={fmtNumber(analytics.data?.totals.views ?? 0)} icon={EyeIcon} loading={analytics.isLoading} />
@@ -250,7 +266,8 @@ export default function LandingEditorPage() {
                   {!draft.blocks.length && <EmptyState variant="card" icon={Squares2X2Icon} title={t('no_blocks')} description={t('no_blocks_desc')} />}
                   <ul className="space-y-3">
                     {draft.blocks.map((b, i) => (
-                      <BlockEditor key={b.id} block={b} open={openBlock === b.id} onToggle={() => setOpenBlock(o => (o === b.id ? null : b.id))} readOnly={readOnly} sources={sources}
+                      <BlockEditor key={b.id} block={b} open={openBlock === b.id} onToggle={() => setOpenBlock(o => (o === b.id ? null : b.id))} readOnly={readOnly} sources={sources} pageId={id}
+                        liveFields={((live?.published_blocks || []).find(x => x.id === b.id)?.fields as Array<{ key: string }> | undefined)?.map(f => f.key)}
                         onChange={nb => setBlocks((pageRef.current || draft).blocks.map(x => (x.id === b.id ? nb : x)))} onMove={d => move(i, d)} first={i === 0} last={i === draft.blocks.length - 1}
                         onDuplicate={() => { const copy = { ...JSON.parse(JSON.stringify(b)), id: `b${Math.random().toString(36).slice(2, 9)}` }; const arr = [...draft.blocks]; arr.splice(i + 1, 0, copy); setBlocks(arr); setOpenBlock(copy.id) }}
                         onDelete={() => setBlocks(draft.blocks.filter(x => x.id !== b.id))} />
@@ -268,7 +285,7 @@ export default function LandingEditorPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       {SWATCHES.map(c => <button key={c} type="button" disabled={readOnly} aria-label={c} aria-pressed={draft.theme.color === c} onClick={() => update({ theme: { ...draft.theme, color: c } })}
                         className={cn('h-9 w-9 rounded-full border-2 transition', draft.theme.color === c ? 'border-ink ring-2 ring-brand-teal/30' : 'border-transparent')} style={{ background: c }} />)}
-                      <Input className="w-32" dir="ltr" value={draft.theme.color} disabled={readOnly} aria-label={t('accent_hex')} maxLength={7} onChange={e => update({ theme: { ...draft.theme, color: e.target.value } })} />
+                      <Input className="w-32" dir="ltr" value={draft.theme.color} disabled={readOnly} aria-label={t('accent_hex')} maxLength={7} invalid={!/^#[0-9a-fA-F]{6}$/.test(draft.theme.color)} onChange={e => update({ theme: { ...draft.theme, color: e.target.value } })} />
                     </div>
                   </Field>
                   <div className="grid gap-4 sm:grid-cols-3">
@@ -293,7 +310,7 @@ export default function LandingEditorPage() {
                   </Field>
                   <Field label={t('seo_title')} hint={t('chars', { n: (draft.seo.title || '').length, max: 70 })}><Input value={draft.seo.title} disabled={readOnly} dir="auto" maxLength={70} onChange={e => update({ seo: { ...DEFAULT_SEO, ...draft.seo, title: e.target.value } })} placeholder={draft.title} /></Field>
                   <Field label={t('seo_description')} hint={t('chars', { n: (draft.seo.description || '').length, max: 170 })}><Textarea value={draft.seo.description} disabled={readOnly} rows={3} dir="auto" maxLength={170} onChange={e => update({ seo: { ...DEFAULT_SEO, ...draft.seo, description: e.target.value } })} /></Field>
-                  <Field label={t('seo_image')} hint={t('seo_image_hint')}><Input value={draft.seo.image_url} disabled={readOnly} dir="ltr" placeholder="https://" onChange={e => update({ seo: { ...DEFAULT_SEO, ...draft.seo, image_url: e.target.value } })} /></Field>
+                  <Field label={t('seo_image')} hint={t('seo_image_hint')} error={seoImageBad ? t('link_https') : undefined}><Input value={draft.seo.image_url} disabled={readOnly} dir="ltr" placeholder="https://" onChange={e => update({ seo: { ...DEFAULT_SEO, ...draft.seo, image_url: e.target.value } })} /></Field>
                   <Switch checked={draft.seo.noindex} disabled={readOnly} onChange={v => update({ seo: { ...DEFAULT_SEO, ...draft.seo, noindex: v } })} label={t('seo_noindex')} description={t('seo_noindex_hint')} />
                   <div>
                     <p className="mb-2 text-xs font-medium text-muted">{t('search_preview')}</p>
