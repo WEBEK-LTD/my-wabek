@@ -18,12 +18,12 @@ export default function ConversationTickets({ conversationId, instanceId, contac
   const { can } = usePermissions()
   const [open, setOpen] = useState(false)
   const allowed = can('support', 'view')
-  const { data, isError } = useQuery<{ tickets: Ticket[]; people: Person[]; categories: Category[] }>(
+  const { data } = useQuery<{ tickets: Ticket[]; people: Person[]; categories: Category[] }>(
     ['crm-tickets', 'conversation', conversationId],
     () => axios.get('/api/crm/tickets', { params: { conversation_id: conversationId, status: 'all', limit: 5 } }).then(r => r.data),
     { enabled: allowed && !!conversationId, retry: false, staleTime: 30000 },
   )
-  if (!allowed || isError || !data) return null
+  if (!allowed || !data) return null
   const canEdit = can('support', 'edit')
   return (
     <section className="flex flex-col gap-3 border-b border-line-soft px-5 py-4">
