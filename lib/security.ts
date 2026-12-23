@@ -242,3 +242,12 @@ export function pick<T extends Record<string, unknown>>(src: unknown, keys: read
 export function escapeFilterValue(s: unknown): string {
   return String(s ?? '').replace(/[,()*%\\:."]/g, ' ').trim().slice(0, 100)
 }
+
+/**
+ * A typed or pasted phone number ("+20 100 123 4567", "0020100…", "٠١٠٠…") the
+ * way numbers are stored: digits, no leading zeros. '' for any other term.
+ */
+export function phoneSearch(term: unknown): string {
+  const s = String(term ?? '').replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15)).replace(/[\s\u200e\u200f\u2010-\u2015\u202a-\u202e\u2066-\u2069+#()./-]/g, '')
+  return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : ''
+}

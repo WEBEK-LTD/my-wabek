@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
-import { escapeFilterValue } from '@/lib/security'
+import { escapeFilterValue, phoneSearch } from '@/lib/security'
 import { getAllowedInstances, canUseInstance, ownsContact, isValidAssignee, saveConversationAssignment } from '@/lib/inbox-access'
 import { unreadByConversation } from '@/lib/inbox-unread'
 import { v4 as uuidv4 } from 'uuid'
@@ -88,7 +88,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: matches, error: searchErr } = await db.from('contacts')
         .select('id')
         .eq('user_id', ownerId)
-        .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
+        .or(`name.ilike.%${search}%,phone.ilike.%${phoneSearch(search) || search}%`)
         .limit(300) // keeps the contact_id=in.(…) URL short
       if (searchErr) {
         console.error('[inbox] search error:', searchErr.message)

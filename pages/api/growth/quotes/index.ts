@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail, str } from '@/lib/growth/api'
 import { createQuote, quotesThisMonth, withLiveStatus, type QuoteRow } from '@/lib/growth/quotes'
 import { underLimit } from '@/lib/growth/plan'
-import { escapeFilterValue } from '@/lib/security'
+import { escapeFilterValue, phoneSearch } from '@/lib/security'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const search = str(req.query.q, 80)
     if (search) {
       const v = escapeFilterValue(search)
-      q = q.or(`number.ilike.%${v}%,customer_name.ilike.%${v}%,customer_phone.ilike.%${v}%,title.ilike.%${v}%`)
+      q = q.or(`number.ilike.%${v}%,customer_name.ilike.%${v}%,customer_phone.ilike.%${phoneSearch(search) || v}%,title.ilike.%${v}%`)
     }
     const { data, error } = await q
     if (error) throw error

@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce, orderLimitReached, ORDER_LIMIT_ERROR, isManager } from '@/lib/commerce/access'
 import { createOrder } from '@/lib/commerce/orders'
 import { ORDER_STATUSES, PAYMENT_STATUSES } from '@/lib/commerce/constants'
-import { allow, body, q, page, likeTerm, isUuid, sendError } from '@/lib/commerce/api'
+import { allow, body, q, page, orderSearch, isUuid, sendError } from '@/lib/commerce/api'
 import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
 import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
 
@@ -32,11 +32,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (isUuid(contact)) query = query.eq('contact_id', contact)
       const phone = q(req, 'phone').replace(/\D/g, '')
       if (phone.length >= 7) query = query.eq('customer_phone', phone)
-      const term = likeTerm(q(req, 'q'))
-      if (term) {
-        const n = parseInt(term.replace(/^#/, ''), 10)
-        query = /^#?\d{1,9}$/.test(term) ? query.or(`number.eq.${n},customer_phone.ilike.%${term.replace(/\D/g, '')}%`) : query.or(`customer_name.ilike.%${term}%,payment_reference.ilike.%${term}%`)
-      }
+      const search = orderSearch(q(req, 'q'))
+      if (search) query = query.or(search)
       const from = q(req, 'from'); const to = q(req, 'to')
       if (/^\d{4}-\d{2}-\d{2}$/.test(from)) query = query.gte('created_at', `${from}T00:00:00Z`)
       if (/^\d{4}-\d{2}-\d{2}$/.test(to)) query = query.lte('created_at', `${to}T23:59:59Z`)
