@@ -7,6 +7,7 @@ import { logAction } from '@/lib/middleware'
 import { smartSend, smartSendWAWeb, smartSendMedia, getTemplateName, resolveProvider } from '@/lib/wa-smart-send'
 import { notifyCampaignComplete } from '@/lib/notifications'
 import { applyCampaignFilter, CampaignContactFilter } from '@/lib/segments'
+import { AUDIENCE_NOT_OPEN, audienceInAccess, recordAccess } from '@/lib/governance/scope'
 import {
   parseScheduledAt, userTimeZone, personalize, cleanTemplateParam, buildTemplateBodyParams, campaignTemplateFields,
   campaignTemplateExtraFields, campaignMediaUrl, withTemplateFields, writeCampaignCompat, buildTemplateComponents, guessMediaType,
@@ -111,6 +112,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return res.status(500).json({ error: 'Failed to load campaign' })
     campaign = withTemplateFields(data)
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
+    if ((req.method === 'PUT' || req.body?.action === 'start') && !audienceInAccess(await recordAccess(authed), (campaign.contact_filter as CampaignContactFilter)?.limit)) {
+      return res.status(403).json(AUDIENCE_NOT_OPEN)
+    }
   }
 
   if (req.method === 'GET') return res.status(200).json({ campaign })

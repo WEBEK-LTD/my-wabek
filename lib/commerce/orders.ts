@@ -3,6 +3,7 @@
 // delivery address, and the lookups other modules use (receipt matching,
 // store connectors). Server-side only.
 import { supabaseAdmin } from '@/lib/supabase'
+import { FULL_ACCESS, applyAccess } from '@/lib/governance/scope'
 import { isCurrency, type OrderStatus, type CommerceLang } from './constants'
 import { computeTotals, rateFor, roundMoney, toNumber, formatMoney, needsDiscountApproval, paymentStatusFor, listPrice } from './money'
 import { matchZone, zoneFee, isLatLng, mapsUrl, type ZoneLike } from './geo'
@@ -252,7 +253,7 @@ export async function createOrder(orderInput: CreateOrderInput): Promise<{ order
   if (['chat', 'api', 'subscription'].includes(input.source)) {
     await notifyAccount(input.userId, {
       code: 'commerce_order_new', type: 'info', title: `New order #${order.number}`, body: `${order.customer_name || phone}: ${formatMoney(order.total, currency, 'en')}`,
-      link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, customer: order.customer_name || phone, total: formatMoney(order.total, currency, 'en') },
+      orderId: order.id, link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, customer: order.customer_name || phone, total: formatMoney(order.total, currency, 'en') },
     })
   }
   return { order, items: (itemRows || []) as OrderItemRow[], warnings }
@@ -462,7 +463,7 @@ export async function recordPayment(userId: string, p: PaymentRecord): Promise<{
   if (ps === 'paid') {
     await notifyAccount(userId, {
       code: 'commerce_order_paid', type: 'success', title: `Order #${order.number} paid`, body: formatMoney(paid, order.currency, 'en'),
-      link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: formatMoney(paid, order.currency, 'en'), method: p.method || p.provider },
+      orderId: order.id, link: `/dashboard/commerce/orders/${order.id}`, params: { number: order.number, total: formatMoney(paid, order.currency, 'en'), method: p.method || p.provider },
     })
     if (order.status === 'new' || order.status === 'confirmed') {
       try { order = await updateOrderStatus(userId, order.id, { to: 'paid', actorId: p.actorId }) } catch { /* e.g. approval pending: the payment is recorded, the status stays */ }
@@ -492,13 +493,13 @@ export async function decideApproval(userId: string, orderId: string, approve: b
  * unpaid or partly paid orders of the last 60 days, ranked by reference,
  * amount still due, customer phone and currency. Used by receipt reading.
  */
-export async function findOrdersForPaymentMatch(userId: string, input: MatchInput & { limit?: number }) {
+export async function findOrdersForPaymentMatch(userId: string, input: MatchInput & { limit?: number }, access = FULL_ACCESS) {
   const db = supabaseAdmin()
   const since = new Date(Date.now() - 60 * 86400000).toISOString()
-  const { data, error } = await db.from('commerce_orders')
+  const { data, error } = await applyAccess(db.from('commerce_orders')
     .select('id, number, total, amount_paid, currency, payment_reference, customer_phone, customer_name, status, payment_status, created_at')
     .eq('user_id', userId).in('payment_status', ['unpaid', 'pending', 'partially_paid']).not('status', 'in', '(cancelled,returned)')
-    .gte('created_at', since).order('created_at', { ascending: false }).limit(500)
+    .gte('created_at', since), access, 'order').order('created_at', { ascending: false }).limit(500)
   if (error) throw error
   const rows = (data || []).map(o => ({ ...(o as Record<string, unknown>), id: String(o.id), number: Number(o.number), total: num(o.total), amount_paid: num(o.amount_paid), currency: String(o.currency), payment_reference: (o.payment_reference as string) || null, customer_phone: (o.customer_phone as string) || null, created_at: String(o.created_at) }))
   return rankPaymentMatches(rows, input).slice(0, Math.min(20, input.limit || 5))
@@ -525,7 +526,7 @@ export interface ExternalOrderInput {
  * owns the stock) and no WhatsApp message is sent on creation; status changes
  * after that notify the customer like any order.
  */
-export async function upsertExternalOrder(userId: string, source: string, o: ExternalOrderInput): Promise<{ order: OrderRow; created: boolean }> {
+export async function upsertExternalOrder(userId: string, source: string, o: ExternalOrderInput, actorId?: string | null): Promise<{ order: OrderRow; created: boolean }> {
   const db = supabaseAdmin()
   const extId = String(o.external_id || '').slice(0, 200)
   if (!extId) throw new CommerceError('external_id_required', 'external_id required')
@@ -550,7 +551,7 @@ export async function upsertExternalOrder(userId: string, source: string, o: Ext
   const sub = o.items.reduce((s, i) => s + num(i.unit_price) * Math.max(1, Math.floor(num(i.quantity))), 0)
   const discountPct = sub > 0 && o.discount_total ? Math.min(100, (num(o.discount_total) / sub) * 100) : 0
   const { order } = await createOrder({
-    userId, customerPhone: o.customer_phone, customerName: o.customer_name, currency: o.currency, source: 'external',
+    userId, actorId, customerPhone: o.customer_phone, customerName: o.customer_name, currency: o.currency, source: 'external',
     externalSource: source, externalId: extId, address: o.address || null, deliveryFee: o.delivery_fee ?? 0, discountPct,
     notes: o.notes, reserveStock: false,
     items: o.items.map(i => ({ product_id: i.external_product_id && map.get(i.external_product_id) ? map.get(i.external_product_id)! : null, name: i.name, sku: i.sku, unit_price: i.unit_price, quantity: i.quantity })),

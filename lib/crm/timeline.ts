@@ -13,6 +13,7 @@
 // page starts strictly before the last event returned.
 import { contactDeals } from './contact-deals'
 import type { DB, Person } from './server'
+import { applyAccess, messageFilter, type RecordAccess } from '@/lib/governance/scope'
 
 export const TIMELINE_KINDS = ['message', 'campaign', 'store', 'link_click', 'note', 'task', 'lifecycle', 'deal'] as const
 export type TimelineFilter = (typeof TIMELINE_KINDS)[number]
@@ -47,6 +48,8 @@ export async function contactTimeline(db: DB, opts: {
   only?: TimelineFilter[] | null
   canInbox: boolean
   canCampaigns: boolean
+  /** Who is looking: other people's deals, tasks and conversations stay out. */
+  access: RecordAccess
 }): Promise<{ events: TimelineEvent[]; next_before: string | null }> {
   const { ownerId, contact } = opts
   const before = opts.before && !Number.isNaN(Date.parse(opts.before)) ? new Date(opts.before).toISOString() : null
@@ -55,12 +58,13 @@ export async function contactTimeline(db: DB, opts: {
   const lt = <T extends { lt: (c: string, v: string) => T }>(q: T, col = 'created_at') => (before ? q.lt(col, before) : q)
 
   const none = Promise.resolve({ data: [] as Row[], error: null })
-  const wantMessages = opts.canInbox && want('message')
-  const wantCampaigns = (opts.canInbox || opts.canCampaigns) && want('campaign')
-  const wantStore = (opts.canInbox || opts.canCampaigns) && want('store')
+  const threads = await messageFilter(opts.access, contact.id)
+  const wantMessages = threads && opts.canInbox && want('message')
+  const wantCampaigns = threads && (opts.canInbox || opts.canCampaigns) && want('campaign')
+  const wantStore = threads && (opts.canInbox || opts.canCampaigns) && want('store')
 
-  const msgQuery = () => lt(db.from('messages').select('id, direction, content, type, status, campaign_id, created_at, meta')
-    .eq('user_id', ownerId).eq('contact_id', contact.id))
+  const msgQuery = () => threads!(lt(db.from('messages').select('id, direction, content, type, status, campaign_id, created_at, meta')
+    .eq('user_id', ownerId).eq('contact_id', contact.id)))
 
   const [msgs, camps, store, clicks, notes, tasks, life, merges, deals] = await Promise.all([
     wantMessages ? msgQuery().is('campaign_id', null).order('created_at', { ascending: false }).limit(PAGE) : none,
@@ -72,10 +76,10 @@ export async function contactTimeline(db: DB, opts: {
         .eq('tracked_links.user_id', ownerId).eq('contact_phone', contact.phone), 'clicked_at').order('clicked_at', { ascending: false }).limit(PAGE)
       : none,
     want('note') ? lt(db.from('crm_notes').select('*').eq('user_id', ownerId).eq('contact_id', contact.id)).order('created_at', { ascending: false }).limit(PAGE) : none,
-    want('task') ? lt(db.from('crm_tasks').select('*').eq('user_id', ownerId).eq('contact_id', contact.id)).order('created_at', { ascending: false }).limit(PAGE) : none,
+    want('task') ? lt(applyAccess(db.from('crm_tasks').select('*').eq('user_id', ownerId).eq('contact_id', contact.id), opts.access, 'task')).order('created_at', { ascending: false }).limit(PAGE) : none,
     want('lifecycle') ? lt(db.from('crm_lifecycle_history').select('*').eq('user_id', ownerId).eq('contact_id', contact.id)).order('created_at', { ascending: false }).limit(PAGE) : none,
     !opts.only?.length ? lt(db.from('crm_merge_log').select('id, merged_snapshot, merged_by, created_at').eq('user_id', ownerId).eq('primary_contact_id', contact.id)).order('created_at', { ascending: false }).limit(PAGE) : none,
-    want('deal') ? contactDeals(db, ownerId, contact.id).catch(() => []) : Promise.resolve([]),
+    want('deal') ? contactDeals(db, ownerId, contact.id, opts.access).catch(() => []) : Promise.resolve([]),
   ])
   for (const r of [msgs, camps, store, notes, tasks, life]) if (r.error) throw r.error
   // Optional sources: a missing relation (older schema) just has no events.

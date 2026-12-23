@@ -8,6 +8,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await requireDelivery(req, res)
   if (!ctx) return
   try {
-    return res.status(200).json({ orders: await assignableOrders(ctx.db, ctx.ownerId, q(req, 'q')) })
+    return res.status(200).json({ orders: await assignableOrders(ctx.db, ctx.ownerId, q(req, 'q'), ctx.records) })
   } catch (e) { return sendError(res, e) }
 }

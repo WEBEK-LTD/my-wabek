@@ -3,6 +3,7 @@ import { requireAutomation, autoDbError, check, qstr } from '@/lib/crm-automatio
 import { isUuid } from '@/lib/crm-automation/logic'
 import { stopEnrollments } from '@/lib/crm-automation/sequences'
 import { enrollmentOut } from '@/lib/crm-automation/sequences-api'
+import { outOfScope } from '@/lib/governance/scope'
 
 // GET   /api/crm/automation/enrollments/:id — the enrollment and its step history
 // PATCH /api/crm/automation/enrollments/:id { action: 'stop' }
@@ -15,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { db, ownerId } = ctx
   try {
     const e = check(await db.from('crm_sequence_enrollments').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle())
-    if (!e) return res.status(404).json({ error: 'Not found', code: 'not_found' })
+    if (!e || await outOfScope(ctx.user, 'contact', e.contact_id)) return res.status(404).json({ error: 'Not found', code: 'not_found' })
     if (req.method === 'PATCH') {
       if (req.body?.action !== 'stop') return res.status(400).json({ error: 'Unknown action', code: 'invalid_fields' })
       await stopEnrollments(db, ownerId, [e as never], 'manual')

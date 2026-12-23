@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireCommerce } from '@/lib/commerce/access'
 import { validateProduct, onProductChanged, type ProductRow } from '@/lib/commerce/catalog'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
+import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'PUT', 'DELETE'])) return
@@ -18,7 +19,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!before) return res.status(404).json({ error: 'Product not found' })
 
     if (req.method === 'GET') {
-      const { data: alerts } = await db.from('commerce_stock_alerts').select('*').eq('product_id', id).order('created_at', { ascending: false }).limit(100)
+      const access = await recordAccess(c.user)
+      const { data: alerts } = await applyContactAccess(db.from('commerce_stock_alerts').select(innerContact('*', access)).eq('product_id', id), access).order('created_at', { ascending: false }).limit(100)
       return res.status(200).json({ product: before, alerts: alerts || [] })
     }
     if (req.method === 'DELETE') {

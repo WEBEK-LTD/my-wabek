@@ -14,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const id = q(req, 'id')
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let job: Record<string, any> = await getJob(ctx.db, ctx.ownerId, id)
+    let job: Record<string, any> = await getJob(ctx.db, ctx.ownerId, id, ctx.records)
     if (req.method === 'PATCH') {
       const b = body(req)
       const actor = { kind: 'staff' as const, id: ctx.actorId }
@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       } else if (isDateKey(b.route_date)) {
         job = check(await ctx.db.from('delivery_jobs').update({ route_date: b.route_date, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', ctx.ownerId).select('*').single()) || job
       }
-      if (b.cash_collected !== undefined) { await setCash(ctx.db, job, b.cash_collected, actor); job = await getJob(ctx.db, ctx.ownerId, id) }
+      if (b.cash_collected !== undefined) { await setCash(ctx.db, job, b.cash_collected, actor); job = await getJob(ctx.db, ctx.ownerId, id, ctx.records) }
       if (b.notes !== undefined) job = check(await ctx.db.from('delivery_jobs').update({ notes: str(b.notes, 1000) || null, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', ctx.ownerId).select('*').single()) || job
       if (b.status !== undefined) {
         if (!isJobStatus(b.status)) return res.status(400).json({ error: 'Unknown status', code: 'invalid_status' })

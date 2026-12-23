@@ -4,16 +4,22 @@
 // seeing everything (accounts that do not use branches are unchanged).
 import { supabaseAdmin } from '@/lib/supabase'
 import type { JWTPayload } from '@/lib/auth'
+import { isMissingDbObject } from '@/lib/db-compat'
 
 type DB = ReturnType<typeof supabaseAdmin>
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Q = any
 
-/** null = every branch; else the branch ids the person may see. Never throws (null on errors before migration 231). */
+/**
+ * null = every branch; else the branch ids the person may see, the one they
+ * joined first in front. null before migration 231; throws when it cannot be
+ * read, so a limited person never gets every branch by accident.
+ */
 export async function branchScope(db: DB, ownerId: string, user: Pick<JWTPayload, 'actualUserId' | 'memberRole'>): Promise<string[] | null> {
   if (!user.actualUserId || user.memberRole === 'admin') return null
-  const { data, error } = await db.from('crm_branch_members').select('branch_id').eq('user_id', ownerId).eq('member_id', user.actualUserId)
-  if (error || !data?.length) return null
+  const { data, error } = await db.from('crm_branch_members').select('branch_id').eq('user_id', ownerId).eq('member_id', user.actualUserId).order('created_at')
+  if (error && !isMissingDbObject(error)) throw new Error(`Branches could not be checked: ${error.message}`)
+  if (!data?.length) return null
   return Array.from(new Set(data.map(r => r.branch_id as string)))
 }
 

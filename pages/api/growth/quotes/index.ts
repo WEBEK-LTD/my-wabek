@@ -1,11 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
-import { growthGuard, dbFail, str } from '@/lib/growth/api'
+import { growthGuard, dbFail, str, uuid } from '@/lib/growth/api'
 import { createQuote, quotesThisMonth, withLiveStatus, type QuoteRow } from '@/lib/growth/quotes'
 import { underLimit } from '@/lib/growth/plan'
 import { escapeFilterValue } from '@/lib/security'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { CUSTOMER_NOT_OPEN, OUT_OF_SCOPE, applyAccess, hiddenLink, recordAccess } from '@/lib/governance/scope'
 
 const LIST_COLS = 'id, number, title, customer_name, customer_phone, customer_company, currency, total, status, valid_until, sent_at, first_viewed_at, last_viewed_at, view_count, view_seconds, accepted_at, declined_at, deal_id, created_at, updated_at'
 
@@ -17,19 +16,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(ctx.user)
     if (req.method === 'POST') {
       const limit = ctx.plan!.limits.max_quotes_month
       const used = await quotesThisMonth(ctx.ownerId)
       if (!underLimit(limit, used)) {
         return res.status(403).json({ error: `Your plan allows ${limit} quotes per month.`, code: 'plan_limit', limit, current: used, upgrade_required: true })
       }
+      const hidden = await hiddenLink(access, { contact: uuid(req.body?.contact_id), deal: uuid(req.body?.deal_id) })
+      if (hidden) return hidden === 'contact' ? res.status(400).json(CUSTOMER_NOT_OPEN) : res.status(404).json(OUT_OF_SCOPE)
       const quote = await createQuote(ctx.ownerId, req.body || {}, ctx.actorId)
       return res.status(201).json({ quote })
     }
-    let q = db.from('quotes').select(LIST_COLS).eq('user_id', ctx.ownerId).order('created_at', { ascending: false }).limit(300)
-    // Record scope (#99: quotes the member created, or their team's) and branch scope (#98: quotes.branch_id, migration 336).
-    const [scope, bScope] = await Promise.all([recordScopeFor(ctx.user), branchScope(db, ctx.ownerId, ctx.user)])
-    q = applyBranch(applyScope(q, scope, SCOPE_COLUMNS.quote), bScope, null)
+    let q = applyAccess(db.from('quotes').select(LIST_COLS).eq('user_id', ctx.ownerId), access, 'quote').order('created_at', { ascending: false }).limit(300)
     const search = str(req.query.q, 80)
     if (search) {
       const v = escapeFilterValue(search)

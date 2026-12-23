@@ -14,6 +14,7 @@ import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { insertMessage } from '@/lib/message-insert'
 import { insertCodedNotification, type NotificationCode } from '@/lib/notification-codes'
 import { teamAudience } from '@/lib/team-recipients'
+import { recordVisible } from '@/lib/governance/scope'
 
 type Instance = { id: string; user_id?: string; instance_type?: string; type?: string; phone_number_id?: string | null; access_token?: string | null; status?: string; is_default?: boolean }
 
@@ -122,10 +123,12 @@ export async function notifyAccount(ownerId: string, p: {
   params: Record<string, string | number>
   /** Restrict to the owner + team admins (e.g. approvals). */
   managersOnly?: boolean
+  /** About one order: only members who may see it are told. */
+  orderId?: string
 }): Promise<void> {
   try {
     const recipients = new Set<string>([ownerId])
-    const audience = await teamAudience(ownerId, 'commerce').catch(() => null)
+    const audience = await teamAudience(ownerId, 'commerce', null, undefined, p.orderId ? access => recordVisible(access, 'order', p.orderId) : undefined).catch(() => null)
     if (audience && !p.managersOnly) audience.allowed.forEach(id => recipients.add(id))
     for (const userId of recipients) {
       await insertCodedNotification({ userId, type: p.type, code: p.code, params: p.params, title: p.title, body: p.body, link: p.link })

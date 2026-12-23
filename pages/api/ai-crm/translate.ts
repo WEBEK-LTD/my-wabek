@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireAi, sendError, isUuid, ownContact, featureOn } from '@/lib/ai-crm/server'
 import { customerLanguage, translateInbound, translateOutgoing } from '@/lib/ai-crm/translate'
 import { normLang } from '@/lib/ai-crm/core'
+import { readableMessages, recordAccess, recordVisible } from '@/lib/governance/scope'
 
 /**
  * GET  /api/ai-crm/translate?contact_id= — translation toggle of the conversation + customer language
@@ -16,6 +17,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const on = featureOn(ctx.access, ctx.settings, 'translation')
   try {
+    const access = await recordAccess(ctx.user)
+    const contactId = (req.method === 'GET' ? req.query : req.body || {}).contact_id
+    if (isUuid(contactId) && !(await recordVisible(access, 'contact', contactId))) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
     if (req.method === 'GET') {
       const id = req.query.contact_id
       if (!isUuid(id)) return res.status(400).json({ error: 'contact_id is required', code: 'invalid_fields' })
@@ -36,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ enabled: b.enabled, customer_lang: lang || await customerLanguage(ctx.db, ctx.ownerId, b.contact_id) })
     }
     if (b.mode === 'inbound') {
-      const ids = Array.isArray(b.message_ids) ? b.message_ids.filter(isUuid) : []
+      const ids = await readableMessages(access, Array.isArray(b.message_ids) ? b.message_ids.filter(isUuid).slice(0, 200) : [])
       const target = normLang(b.target)
       if (!ids.length || !target) return res.status(400).json({ error: 'message_ids and target are required', code: 'invalid_fields' })
       return res.status(200).json({ translations: await translateInbound(ctx.db, ctx.ownerId, ctx.access, ids, target) })

@@ -4,6 +4,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess, type JWTPayload } from '@/lib/auth'
+import { recordAccess, type RecordAccess } from '@/lib/governance/scope'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { encryptSecret, decryptSecret } from '@/lib/secret-box'
@@ -42,7 +43,7 @@ export async function planAccess(userId: string): Promise<VvAccess> {
 }
 
 export type Feature = 'voice' | 'video'
-export interface Ctx { user: JWTPayload; db: DB; access: VvAccess; userId: string; actorId: string }
+export interface Ctx { user: JWTPayload; db: DB; access: VvAccess; records: RecordAccess; userId: string; actorId: string }
 
 /**
  * requireMemberAccess('voice_video') + the plan flag for `feature` (null = either).
@@ -65,7 +66,7 @@ export async function requireVoiceVideo(req: NextApiRequest, res: NextApiRespons
     res.status(403).json({ error: 'Your plan does not include this feature', code: 'plan_feature', feature: f, upgrade_required: true })
     return null
   }
-  return { user, db: supabaseAdmin(), access, userId: user.userId, actorId: user.actualUserId || user.userId }
+  return { user, db: supabaseAdmin(), access, records: await recordAccess(user), userId: user.userId, actorId: user.actualUserId || user.userId }
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────

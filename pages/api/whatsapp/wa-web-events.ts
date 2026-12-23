@@ -209,7 +209,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         // Notification
-        await notifyNewMessage(instance.user_id, data.pushName || data.from, content, instanceId)
+        await notifyNewMessage(instance.user_id, data.pushName || data.from, content, instanceId, contactId)
 
         emit(instance.user_id, 'message_received', {
           message_id: data.messageId || null, id: msgErr ? null : savedId, from: data.from, name: data.pushName || null,

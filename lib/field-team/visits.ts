@@ -6,7 +6,8 @@ import { uploadCrmFile, signedCrmUrl, isSafeCrmPath } from '@/lib/crm-support/cr
 import { haversineKm, isValidPoint } from './core/route'
 import { canMove, emptyVisit, mergeVisit, plausibleTime, visitState, type VisitState } from './core/visits'
 import { setContactLocation } from './geo'
-import { HttpError, badRequest, check, isUuid, ownContact, str, type DB, type FieldCtx } from './server'
+import { HttpError, badRequest, check, fieldRecords, isUuid, ownContact, str, type DB, type FieldCtx } from './server'
+import { applyAccess } from '../governance/scope'
 
 export const VISIT_COLUMNS = 'id, user_id, contact_id, company_id, rep_id, planned_date, route_position, status, purpose, outcome, checkin_at, checkin_lat, checkin_lng, checkin_accuracy_m, checkin_distance_m, checkout_at, checkout_lat, checkout_lng, notes, photos, client_id, version, created_by, updated_by, created_at, updated_at'
 
@@ -46,7 +47,7 @@ export async function planVisits(ctx: FieldCtx, b: Record<string, unknown>): Pro
   const date = typeof b.planned_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.planned_date) ? b.planned_date : null
   if (!date) throw badRequest('invalid_date', 'Choose a date', 'planned_date')
   const rep = await repFor(ctx, b.rep_id)
-  const { data: own } = await ctx.db.from('contacts').select('id').eq('user_id', ctx.ownerId).in('id', contactIds)
+  const { data: own } = await applyAccess(ctx.db.from('contacts').select('id').eq('user_id', ctx.ownerId).in('id', contactIds), await fieldRecords(ctx), 'contact')
   const valid = new Set(((own || []) as { id: string }[]).map(c => c.id))
   const { data: existing } = await ctx.db.from('field_visits').select('contact_id').eq('user_id', ctx.ownerId).eq('planned_date', date).eq('rep_id', rep).in('contact_id', Array.from(valid)).in('status', ['planned', 'in_progress'])
   const have = new Set(((existing || []) as { contact_id: string }[]).map(v => v.contact_id))

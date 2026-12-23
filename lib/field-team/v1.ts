@@ -9,6 +9,7 @@ import { authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, permissionDeni
 import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import type { JWTPayload } from '@/lib/auth'
 import { fieldAccess, planFeatureError, type FieldCtx, type FieldFeature } from './server'
+import { apiRecordAccess } from '@/lib/governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const KEY_LIMIT = { maxRequests: 100, windowMs: 60 * 1000 }
@@ -34,5 +35,5 @@ export async function requireFieldApi(req: NextApiRequest, res: NextApiResponse,
   const user = { userId: auth.userId, actualUserId: auth.actualUserId, email: '', role: 'user', memberRole: auth.memberRole, memberPermissions: auth.memberPermissions } as JWTPayload
   // API keys act for the account (manager rights) unless a team member's dashboard session calls.
   const isManager = !auth.actualUserId || auth.memberRole === 'admin'
-  return { user, db: supabaseAdmin(), ownerId: auth.userId, actorId, access, isManager }
+  return { user, db: supabaseAdmin(), ownerId: auth.userId, actorId, access, isManager, records: await apiRecordAccess(auth) }
 }

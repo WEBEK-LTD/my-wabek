@@ -4,6 +4,7 @@ import { autoDbError, check } from '@/lib/crm-automation/server'
 import { isUuid } from '@/lib/crm-automation/logic'
 import { stopEnrollments } from '@/lib/crm-automation/sequences'
 import { enrollmentOut } from '@/lib/crm-automation/sequences-api'
+import { apiOutOfScope } from '@/lib/governance/scope'
 
 /**
  * GET    /api/v1/automation/enrollments/:id — status, next step, step history
@@ -16,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isUuid(id)) return res.status(404).json({ error: 'Enrollment not found', code: 'not_found' })
   try {
     const e = check(await ctx.db.from('crm_sequence_enrollments').select('*').eq('id', id).eq('user_id', ctx.ownerId).maybeSingle())
-    if (!e) return res.status(404).json({ error: 'Enrollment not found', code: 'not_found' })
+    if (!e || await apiOutOfScope(ctx.auth, 'contact', e.contact_id)) return res.status(404).json({ error: 'Enrollment not found', code: 'not_found' })
     if (req.method === 'DELETE') await stopEnrollments(ctx.db, ctx.ownerId, [e as never], 'api')
     const [fresh, history] = await Promise.all([
       ctx.db.from('crm_sequence_enrollments').select('*').eq('id', id).maybeSingle(),

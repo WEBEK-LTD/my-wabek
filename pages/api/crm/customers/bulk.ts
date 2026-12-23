@@ -3,6 +3,8 @@ import { chunks, isUuid, runLimited, scanContacts } from '@/lib/contacts-query'
 import { isLifecycleStage, normalizeFieldValue, parseCrmFilter, type LifecycleStage } from '@/lib/crm/core'
 import { applyCrmExtras, applyCrmFilter, baseFilter } from '@/lib/crm/query'
 import { crmDbError, isAccountPerson, requireCrm, setLifecycle } from '@/lib/crm/server'
+import { applyAccess, recordAccess } from '@/lib/governance/scope'
+import { audit } from '@/lib/governance/audit'
 
 /**
  * POST /api/crm/customers/bulk — bulk edit from the CRM list.
@@ -10,7 +12,8 @@ import { crmDbError, isAccountPerson, requireCrm, setLifecycle } from '@/lib/crm
  *   { action: 'set_owner', owner_id: uuid | null }
  *   { action: 'set_field', key, value }            (value '' / null clears it)
  *   { action: 'add_tag' | 'remove_tag', tags: string[] }
- * Target: { ids: uuid[] } (≤ 1000) or { filter: {…CRM filter} } (≤ 50,000).
+ * Target: { ids: uuid[] } (≤ 1000) or { filter: {…CRM filter} } (≤ 50,000);
+ * only customers the person may see (record access, branches).
  * → { success, action, matched, affected }
  */
 const MAX_IDS = 1000
@@ -59,7 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Target
   let ids: string[] | null = null
   const filter = body.filter && typeof body.filter === 'object' && !Array.isArray(body.filter)
-    ? parseCrmFilter(body.filter as Record<string, unknown>) : null
+    ? parseCrmFilter({ ...body.filter, ...((body.filter as Record<string, unknown>).owner === 'me' ? { owner: ctx.actorId } : {}) }) : null
   if (!filter) {
     if (!Array.isArray(body.ids) || !body.ids.length || body.ids.some(i => !isUuid(i))) return res.status(400).json({ error: 'ids array required' })
     ids = Array.from(new Set(body.ids as string[]))
@@ -68,17 +71,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     // Resolve the target rows (id, tags, variables).
+    const access = await recordAccess(ctx.user)
     const rows: Row[] = []
     if (filter) {
-      const { count, error } = await applyCrmFilter(db.from('contacts').select('id', { count: 'exact', head: true }), ownerId, filter)
+      const { count, error } = await applyAccess(applyCrmFilter(db.from('contacts').select('id', { count: 'exact', head: true }), ownerId, filter), access, 'contact')
       if (error) return crmDbError(res, error, 'bulk count')
       if ((count || 0) > MAX_FILTER) return res.status(400).json({ error: `Too many contacts for one bulk action (max ${MAX_FILTER}). Narrow the filter.`, code: 'bulk_too_many', limit: MAX_FILTER })
       await scanContacts<Row>(db, ownerId, baseFilter(filter), {
-        select: 'id, created_at, tags, variables', max: MAX_FILTER, where: q => applyCrmExtras(q, filter), onRows: r => { rows.push(...r) },
+        select: 'id, created_at, tags, variables', max: MAX_FILTER, where: q => applyAccess(applyCrmExtras(q, filter), access, 'contact'), onRows: r => { rows.push(...r) },
       })
     } else {
       await runLimited(chunks(ids!, 200), 6, async part => {
-        const { data, error } = await db.from('contacts').select('id, created_at, tags, variables').eq('user_id', ownerId).in('id', part)
+        const { data, error } = await applyAccess(db.from('contacts').select('id, created_at, tags, variables').eq('user_id', ownerId).in('id', part), access, 'contact')
         if (error) throw error
         rows.push(...((data || []) as Row[]))
       })
@@ -124,6 +128,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const { count, error } = await db.from('contacts').update({ ...w.patch, updated_at: now }, { count: 'exact' }).eq('user_id', ownerId).in('id', w.ids)
         if (error) throw error
         affected += count || 0
+      })
+    }
+    if (affected) {
+      await audit(req, ctx.user, {
+        action: 'update', entity_type: 'contact', summary: `bulk ${action}: ${affected} contacts`,
+        after: stage ? { lifecycle_stage: stage } : action === 'set_owner' ? { owner_id: ownerTo } : action === 'set_field' ? { [fieldKey]: fieldValue } : { tags },
       })
     }
     return res.status(200).json({ success: true, action, matched, affected })

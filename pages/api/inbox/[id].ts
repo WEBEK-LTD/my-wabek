@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances, isValidAssignee } from '@/lib/inbox-access'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { maybeSendSurvey } from '@/lib/crm-support/surveys'
+import { outOfScope } from '@/lib/governance/scope'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -19,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'PUT') {
     const { data: conv } = await db.from('conversation_assignments').select('id, instance_id')
       .eq('id', id).eq('owner_id', ownerId).maybeSingle()
-    if (!conv) return res.status(404).json({ error: 'Conversation not found' })
+    if (!conv || await outOfScope(user, 'conversation', id)) return res.status(404).json({ error: 'Conversation not found' })
 
     // Team members restricted to specific inboxes may only touch those
     const allowed = await getAllowedInstances(db, user.actualUserId || user.userId, ownerId)

@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { growthGuard, dbFail } from '@/lib/growth/api'
 import { AUTO_KINDS, DEFAULT_CONFIG, sanitizeConfig } from '@/lib/growth/auto-campaigns'
+import { customerRowsInAccess, recordAccess } from '@/lib/governance/scope'
 
 // GET /api/growth/auto-campaigns — the three campaigns (stored or default) with 30-day results.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -11,10 +12,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
   try {
+    const access = await recordAccess(ctx.user)
     const [{ data: rows, error }, { data: sends }, { data: recent }] = await Promise.all([
       db.from('auto_campaigns').select('*').eq('user_id', ctx.ownerId),
       db.from('auto_campaign_sends').select('campaign_id, status').eq('user_id', ctx.ownerId).gte('created_at', since).limit(20000),
-      db.from('auto_campaign_sends').select('id, campaign_id, phone, status, error, created_at').eq('user_id', ctx.ownerId).order('created_at', { ascending: false }).limit(50),
+      db.from('auto_campaign_sends').select('id, campaign_id, contact_id, phone, status, error, created_at').eq('user_id', ctx.ownerId).order('created_at', { ascending: false }).limit(access.limited ? 500 : 50),
     ])
     if (error) throw error
     const campaigns = AUTO_KINDS.map(kind => {
@@ -27,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     })
     const kindOf = new Map((rows || []).map(r => [r.id, r.kind]))
-    return res.status(200).json({ campaigns, recent: (recent || []).map(r => ({ ...r, kind: kindOf.get(r.campaign_id) || null })) })
+    return res.status(200).json({ campaigns, recent: (await customerRowsInAccess(access, recent || [])).slice(0, 50).map(({ contact_id: _, ...r }) => ({ ...r, kind: kindOf.get(r.campaign_id) || null })) })
   } catch (e) {
     return dbFail(res, e, 'load automatic campaigns')
   }

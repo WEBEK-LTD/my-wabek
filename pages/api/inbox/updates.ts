@@ -4,8 +4,8 @@
  * Authenticated replacement for the old anon-key Supabase Realtime
  * subscription in the live chat. Returns the owner's messages created after
  * the cursor (with a small overlap so late-committing rows are not missed —
- * clients de-duplicate by id), restricted to the inboxes the acting team
- * member may see.
+ * clients de-duplicate by id), restricted to the inboxes and conversations
+ * the acting team member may see.
  *
  * Call without `after` to obtain an initial server-side cursor.
  */
@@ -13,6 +13,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances } from '@/lib/inbox-access'
+import { readableMessages, recordAccess, threadRowsInScope } from '@/lib/governance/scope'
 
 const OVERLAP_MS = 15000
 const MAX_ROWS = 200
@@ -34,10 +35,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ownerId = user.userId
   const now = Date.now()
 
-  const allowed = await getAllowedInstances(db, user.actualUserId || user.userId, ownerId)
+  const [allowed, access] = await Promise.all([getAllowedInstances(db, user.actualUserId || user.userId, ownerId), recordAccess(user)])
 
-  const statusIds = (typeof req.query.status_ids === 'string' ? req.query.status_ids.split(',') : [])
-    .filter(id => UUID_RE.test(id)).slice(0, 50)
+  const statusIds = await readableMessages(access, (typeof req.query.status_ids === 'string' ? req.query.status_ids.split(',') : [])
+    .filter(id => UUID_RE.test(id)).slice(0, 50))
   let statuses: { id: string; status: string; wa_message_id: string | null }[] = []
   if (statusIds.length) {
     let sq = db.from('messages').select('id, status, wa_message_id').eq('user_id', ownerId).in('id', statusIds)
@@ -77,7 +78,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const freshRows = fresh.data || []
-  const messages = [...(late.data || []), ...freshRows]
+  const messages = await threadRowsInScope(access, [...(late.data || []), ...freshRows])
   const cursor = freshRows.length ? freshRows[freshRows.length - 1].created_at : afterIso
 
   return res.status(200).json({ messages, cursor, statuses })

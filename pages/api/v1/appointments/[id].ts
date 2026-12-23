@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { v1Auth } from '@/lib/appointments/api-v1'
 import { appointmentOut, cancelAppointment, ensureSettings, getAppointment, isUuid, rescheduleAppointment, sendError, str } from '@/lib/appointments/server'
+import { apiRecordAccess, rowInAccess } from '@/lib/governance/scope'
 
 /**
  * GET   /api/v1/appointments/:id
@@ -15,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isUuid(id)) return res.status(404).json({ error: 'Not found' })
   try {
     const a = await getAppointment(db, userId, id)
-    if (!a) return res.status(404).json({ error: 'Not found' })
+    if (!a || !rowInAccess(await apiRecordAccess(ctx.auth), 'appointment', { ...a })) return res.status(404).json({ error: 'Not found' })
     if (req.method === 'GET') return res.status(200).json({ appointment: appointmentOut(a) })
     if (req.method !== 'PATCH') return res.status(405).json({ error: 'Method not allowed' })
     const b = (req.body || {}) as Record<string, unknown>

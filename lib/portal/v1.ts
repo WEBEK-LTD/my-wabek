@@ -9,10 +9,11 @@ import {
   authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError,
 } from '@/lib/api-key-auth'
 import { portalPlan, type DB } from './server'
+import type { ApiKeyAuth } from '@/lib/api-key-auth'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
-export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string } | null> {
+export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string; auth: ApiKeyAuth } | null> {
   if (handleCors(req, res)) return null
   if (!(await ipLimiter(req, res))) return null
   const auth = await authenticateApiKey(req, { allowJwt: true, route: '/api/v1/portal' })
@@ -25,5 +26,5 @@ export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise
   if (!(await apiAuthMemberCan(auth, 'portal', String(req.method || 'GET')))) { res.status(403).json(MEMBER_FORBIDDEN_ERROR); return null }
   const plan = await portalPlan(auth.userId).catch(() => null)
   if (!plan?.allowed) { res.status(403).json({ error: 'Your plan does not include the customer portal', code: 'plan_feature', feature: 'allow_customer_portal', upgrade_required: true }); return null }
-  return { db: supabaseAdmin(), userId: auth.userId }
+  return { db: supabaseAdmin(), userId: auth.userId, auth }
 }

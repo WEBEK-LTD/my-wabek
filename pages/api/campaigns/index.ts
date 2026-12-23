@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireMemberAccess } from '@/lib/auth'
 import { checkPlanLimit } from '@/lib/middleware'
-import { applyCampaignFilter } from '@/lib/segments'
+import { applyCampaignFilter, type CampaignContactFilter } from '@/lib/segments'
+import { ownAudience, recordAccess } from '@/lib/governance/scope'
 import {
   parseScheduledAt, campaignTemplateFields, campaignTemplateExtraFields, campaignMediaUrl, resolveContactFilter, userTimeZone,
   writeCampaignCompat, withTemplateFields,
@@ -71,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const srcMeta = (src.meta || {}) as Record<string, unknown>
       const meta: Record<string, unknown> = {}
       for (const k of COPY_META_KEYS) if (srcMeta[k] !== undefined && srcMeta[k] !== null) meta[k] = srcMeta[k]
-      const filter = (src.contact_filter || { all: true }) as Record<string, unknown>
+      const filter = ownAudience(await recordAccess(user), (src.contact_filter || { all: true }) as CampaignContactFilter)
       const { count, error: cntErr } = await applyCampaignFilter(
         db.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', user.userId).eq('is_blocked', false).eq('opted_out', false),
         filter)
@@ -117,7 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         scheduledAt = parsed
       }
 
-      const resolved = await resolveContactFilter(db, user.userId, body.contact_filter, body.segment_id)
+      const resolved = await resolveContactFilter(db, user.userId, body.contact_filter, body.segment_id, await recordAccess(user))
       if ('error' in resolved) return res.status(400).json({ error: resolved.error })
       const contactFilter = resolved.filter
 

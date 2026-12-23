@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { applyOrderAction, orderRisk, sendConfirmation, syncOrderToStore, type OrderTransition } from '@/lib/crm-qw/cod'
 import { actorOf, audit, dbError, loadSettings, qwPlan, requireQwAccess, upgradeError } from '@/lib/crm-qw/server'
+import { codOrderVisible, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/crm/cod/orders/:id → order + timeline + receipts
 // POST /api/crm/cod/orders/:id { action, reason? }
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const { data: order, error } = await db.from('crm_orders').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
     if (error) throw error
-    if (!order) return res.status(404).json({ error: 'Order not found' })
+    if (!order || !(await codOrderVisible(await recordAccess(user), order))) return res.status(404).json({ error: 'Order not found' })
 
     if (req.method === 'GET') {
       const [{ data: events }, { data: receipts }, { data: blocked }] = await Promise.all([

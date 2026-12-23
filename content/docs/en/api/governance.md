@@ -115,7 +115,7 @@ Newest first. Opt-out keywords on WhatsApp and the opt-out switch in the dashboa
 
 ## Record access and the CRM API
 
-When the account limits what team members see (CRM → Record access), the CRM endpoints — `/api/v1/crm/deals`, `/api/v1/crm/tasks`, `/api/v1/crm/contacts/{id}`, `/api/v1/tickets` — apply the same rule to **keys created by a team member** and to dashboard sessions of members: they only list and open the records that member may see; other records answer `404 not_found`. Keys created by the owner are not affected.
+When the account limits what team members see (CRM → Record access), the CRM endpoints — `/api/v1/crm/deals`, `/api/v1/crm/tasks`, `/api/v1/crm/contacts/{id}`, `/api/v1/tickets` — and every other endpoint that returns or changes customer data apply the same rule to **keys created by a team member** and to dashboard sessions of members: they only list and open the records that member may see; other records answer `404 not_found`. Keys created by the owner are not affected.
 
 ## IP allow-list
 

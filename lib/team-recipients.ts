@@ -3,9 +3,11 @@
 //
 // A member receives it only while their membership is active, their level on
 // the section is at least "view", and — for things about one WhatsApp number —
-// the number is one they may use (Team → Inboxes; no rows = all numbers).
+// the number is one they may use (Team → Inboxes; no rows = all numbers). Things
+// about one customer (`about`) go only to members whose record access has them.
 import { supabaseAdmin } from './supabase'
 import { effectivePermissions, levelAllows, type MemberRoleName, type PermGroup } from './team-permissions'
+import { limitsInUse, recordAccess, type RecordAccess } from './governance/scope'
 
 export interface TeamAudience {
   /** Active members of the account (user ids). */
@@ -19,6 +21,7 @@ export async function teamAudience(
   group: PermGroup | null,
   instanceId?: string | null,
   onlyUserIds?: string[],
+  about?: (access: RecordAccess) => Promise<boolean>,
 ): Promise<TeamAudience | null> {
   const out: TeamAudience = { active: new Set(), allowed: new Set() }
   const db = supabaseAdmin()
@@ -54,6 +57,21 @@ export async function teamAudience(
       if (limited && limited.length && !limited.includes(instanceId)) continue
     }
     out.allowed.add(uid)
+  }
+
+  if (about && out.allowed.size) {
+    try {
+      if (await limitsInUse(ownerId)) await Promise.all((members as Record<string, unknown>[]).map(async m => {
+        const uid = m.user_id as string
+        if (!out.allowed.has(uid)) return
+        const role: MemberRoleName = m.role === 'admin' || m.role === 'agent' ? m.role : 'viewer'
+        const access = await recordAccess({ userId: ownerId, actualUserId: uid, memberRole: role, memberPermissions: effectivePermissions(role, m.permissions) })
+        if (access.limited && !(await about(access))) out.allowed.delete(uid)
+      }))
+    } catch (e) {
+      console.error('[team-recipients]', (e as Error)?.message)
+      return null
+    }
   }
   return out
 }

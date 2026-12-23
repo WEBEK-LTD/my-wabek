@@ -4,7 +4,9 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import { authenticateApiKey, apiAuthMemberCan, apiKeyHasPermission, apiPlanAllowed, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError } from '@/lib/api-key-auth'
+import { importJobs } from '@/lib/integrations/import-server'
 import { rollbackAllowed } from '@/lib/integrations/importers'
+import { apiRecordAccess } from '@/lib/governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 
@@ -19,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!apiKeyHasPermission(auth, 'contacts:read')) return res.status(403).json(permissionDeniedError('contacts:read'))
   if (!(await apiAuthMemberCan(auth, 'contacts', 'GET'))) return res.status(403).json(MEMBER_FORBIDDEN_ERROR)
   const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20))
-  const { data, error } = await supabaseAdmin().from('contact_import_jobs').select('*').eq('user_id', auth.userId).order('created_at', { ascending: false }).limit(limit)
+  const { data, error } = await importJobs(supabaseAdmin(), auth.userId, await apiRecordAccess(auth)).order('created_at', { ascending: false }).limit(limit)
   if (error) return res.status(500).json({ error: 'Could not load imports', code: 'server_error' })
   return res.status(200).json({
     data: (data || []).map(j => ({

@@ -1,6 +1,6 @@
 // A tiny in-memory stand-in for PostgREST, enough for the auth-path tests:
-// GET with eq / neq / in / is / gt / lt / gte / lte filters, order, limit and
-// exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
+// GET with eq / neq / in / is / like / gt / lt / gte / lte filters (also on a JSON
+// path such as meta->>rev), order, limit, offset and exact counts, POST (insert, upsert), PATCH (update), DELETE, rpc. Unknown
 // tables answer like a database without the migration (PGRST205), so "table
 // missing" fallbacks are exercised too.
 import { createServer, type Server } from 'node:http'
@@ -13,16 +13,21 @@ export interface FakeDb { tables: Record<string, Row[]>; url: string; close: () 
 const MAX_ROWS = 1000
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or'])
 
+const field = (row: Row, key: string): unknown => {
+  return key.split(/->>?/).reduce<unknown>((o, k) => (o as Row | null | undefined)?.[k], row)
+}
+
 function match(row: Row, key: string, raw: string): boolean {
   const i = raw.indexOf('.')
   const op = raw.slice(0, i)
   const val = raw.slice(i + 1)
-  const v = row[key]
+  const v = field(row, key)
   switch (op) {
     case 'eq': return String(v) === val
     case 'neq': return String(v) !== val
     case 'in': return val.replace(/^\(|\)$/g, '').split(',').includes(String(v))
     case 'is': return val === 'null' ? v === null || v === undefined : String(v) === val
+    case 'like': return v !== null && v !== undefined && new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')}$`, 's').test(String(v))
     case 'gt': return v !== null && v !== undefined && String(v) > val
     case 'lt': return v !== null && v !== undefined && String(v) < val
     case 'gte': return v !== null && v !== undefined && String(v) >= val
@@ -37,6 +42,8 @@ export interface FakeDbOptions {
   rpc?: Record<string, (args: Row) => unknown>
   /** Unique columns per table: a second row answers 409 / 23505. */
   unique?: Record<string, string[]>
+  /** Tables that cannot be read or written right now (500). */
+  down?: Set<string>
 }
 
 export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOptions = {}): Promise<FakeDb> {
@@ -49,9 +56,10 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     for await (const chunk of req) body += chunk
     calls.push(`${req.method} ${m?.[1] || u.pathname}`)
     const send = (status: number, data: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(data)) }
-    if (fn) return send(200, fn(JSON.parse(body || '{}')))
+    if (fn) { const r = fn(JSON.parse(body || '{}')); return send(200, Array.isArray(r) ? r.slice(0, MAX_ROWS) : r) }
     if (!m) return send(404, { message: 'not found' })
     const name = m[1]
+    if (opts.down?.has(name)) return send(500, { code: 'XX000', message: 'database error' })
     if (!(name in tables)) return send(404, { code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` })
     const filters = [...u.searchParams.entries()].filter(([k]) => !RESERVED.has(k))
     const rows = tables[name]
@@ -60,24 +68,32 @@ export async function startFakeDb(tables: Record<string, Row[]>, opts: FakeDbOpt
     const out = (list: Row[]) => send(200, single ? (list[0] ?? null) : list)
     if (req.method === 'GET' || req.method === 'HEAD') {
       const found = rows.filter(hit)
-      const [col, dir] = (u.searchParams.get('order') || '').split('.')
-      if (col) found.sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : String(a[col]) > String(b[col]) ? 1 : 0) * (dir === 'desc' ? -1 : 1))
-      const list = found.slice(0, Math.min(Number(u.searchParams.get('limit') ?? MAX_ROWS), MAX_ROWS))
-      return send(200, single ? (list[0] ?? null) : list, { 'Content-Range': `0-${Math.max(0, list.length - 1)}/${found.length}` })
+      const order = (u.searchParams.get('order') || '').split(',').filter(Boolean).map(o => o.split('.'))
+      found.sort((a, b) => {
+        const [col, dir] = order.find(([c]) => String(field(a, c)) !== String(field(b, c))) || []
+        return col ? (String(field(a, col)) < String(field(b, col)) ? -1 : 1) * (dir === 'desc' ? -1 : 1) : 0
+      })
+      const from = Number(u.searchParams.get('offset') ?? 0)
+      const list = found.slice(from, from + Math.min(Number(u.searchParams.get('limit') ?? MAX_ROWS), MAX_ROWS))
+      return send(200, single ? (list[0] ?? null) : list, { 'Content-Range': `${from}-${Math.max(from, from + list.length - 1)}/${found.length}` })
     }
     if (req.method === 'POST') {
       const input = JSON.parse(body || '{}')
       const list = (Array.isArray(input) ? input : [input]).map((r: Row) => ({ id: randomUUID(), created_at: new Date().toISOString(), ...r }))
-      const conflict = String(req.headers.prefer || '').includes('resolution=merge-duplicates') ? u.searchParams.get('on_conflict')?.split(',') : null
+      const prefer = String(req.headers.prefer || '')
+      const conflict = prefer.includes('resolution=') ? u.searchParams.get('on_conflict')?.split(',') : null
       const keys = opts.unique?.[name]
-      const same = (cols: string[], a: Row, b: Row) => cols.every(c => a[c] === b[c])
+      const same = (cols: string[], a: Row, b: Row) => cols.every(c => a[c] != null && a[c] === b[c])
       if (!conflict && keys && list.some((r: Row) => rows.some(x => same(keys, x, r)))) return send(409, { code: '23505', message: 'duplicate key value violates unique constraint' })
+      const saved: Row[] = []
       for (const r of list) {
         const existing = conflict && rows.find(x => same(conflict, x, r))
+        if (existing && prefer.includes('ignore-duplicates')) continue
         if (existing) Object.assign(existing, r)
         else rows.push(r)
+        saved.push(r)
       }
-      return out(list)
+      return out(saved)
     }
     if (req.method === 'PATCH') {
       const patch = JSON.parse(body || '{}')

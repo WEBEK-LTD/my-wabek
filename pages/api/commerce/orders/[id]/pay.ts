@@ -5,6 +5,7 @@ import { requireCommerce } from '@/lib/commerce/access'
 import { createPayment } from '@/lib/commerce/payments'
 import { isPaymentProvider } from '@/lib/commerce/constants'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['POST'])) return
@@ -12,6 +13,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!c) return
   const id = q(req, 'id')
   if (!isUuid(id)) return res.status(404).json({ error: 'Order not found' })
+  if (await outOfScope(c.user, 'order', id)) return res.status(404).json({ error: 'Order not found', code: 'not_found' })
   const b = body(req)
   const provider = b.provider === 'manual' ? 'manual' : isPaymentProvider(b.provider) ? b.provider : null
   if (!provider) return res.status(400).json({ error: 'Choose a payment method', code: 'invalid_provider' })

@@ -1,6 +1,7 @@
 import { withIbApi, publicCompany } from '@/lib/insights/v1'
 import { isUuid } from '@/lib/insights/server'
 import { company360, companyErrorStatus, updateCompany } from '@/lib/crm-companies/server'
+import { apiRecordAccess } from '@/lib/governance/scope'
 
 // GET    /api/v1/crm/companies/:id (crm:read) → { company, contacts: [{ id, name, phone, email, role }], rollups }
 // PATCH  /api/v1/crm/companies/:id (crm:write) { any company field } → { company }
@@ -9,7 +10,7 @@ export default withIbApi('b2b', 'allow_companies', ['GET', 'PATCH', 'DELETE'], a
   const id = String(req.query.id || '')
   if (!isUuid(id)) return res.status(404).json({ error: 'Company not found', code: 'not_found' })
   if (req.method === 'GET') {
-    const out = await company360(ctx.db, ctx.ownerId, id)
+    const out = await company360(ctx.db, ctx.ownerId, id, await apiRecordAccess(ctx.auth))
     if (!out) return res.status(404).json({ error: 'Company not found', code: 'not_found' })
     return res.status(200).json({
       company: publicCompany(out.company as Record<string, unknown>),

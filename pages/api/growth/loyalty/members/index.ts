@@ -5,6 +5,7 @@ import { applyPoints, getOrCreateAccount } from '@/lib/growth/loyalty'
 import { recordPurchase } from '@/lib/growth/purchase'
 import { digits } from '@/lib/growth/core/loyalty-core'
 import { escapeFilterValue } from '@/lib/security'
+import { CUSTOMER_NOT_OPEN, customerRowsInAccess, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/growth/loyalty/members?q=  — customers with points
 // POST /api/growth/loyalty/members     — { action: 'adjust', phone, points, note }
@@ -15,8 +16,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(ctx.user)
     if (req.method === 'GET') {
-      let q = db.from('loyalty_accounts').select('*').eq('user_id', ctx.ownerId).order('points_balance', { ascending: false }).limit(300)
+      let q = db.from('loyalty_accounts').select('*').eq('user_id', ctx.ownerId).order('points_balance', { ascending: false }).limit(access.limited ? 1000 : 300)
       const search = str(req.query.q, 60)
       if (search) {
         const v = escapeFilterValue(search)
@@ -24,11 +26,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       const { data, error } = await q
       if (error) throw error
-      return res.status(200).json({ members: data || [] })
+      return res.status(200).json({ members: (await customerRowsInAccess(access, data || [])).slice(0, 300) })
     }
     const b = (req.body || {}) as Record<string, unknown>
     const phone = digits(b.phone)
     if (phone.length < 7) return res.status(400).json({ error: 'Enter a valid phone number with country code', code: 'invalid_phone' })
+    if (await recipientOutOfScope(access, { phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
     if (b.action === 'purchase') {
       const amount = Number(b.amount)
       if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Enter the order amount', code: 'invalid_amount' })

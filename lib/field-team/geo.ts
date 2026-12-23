@@ -18,6 +18,7 @@ import { hitRateLimit } from '@/lib/middleware'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { MIN_GAP_MS, addressFromFields, normalizeAddress, orderAddress, parseResponse, queryKey, requestUrl, sharedLocation, type Geocoder, type GeoHit } from './core/geocode'
 import { addUsage, check, fieldAccess, underLimit, usageThisMonth, type DB } from './server'
+import { applyAccess, type RecordAccess } from '@/lib/governance/scope'
 
 export interface FieldSettings {
   user_id: string; geocoder: Geocoder | 'off'; has_key: boolean; key_last4: string | null; auto_geocode: boolean
@@ -240,7 +241,7 @@ export interface MapPoint {
 }
 
 /** Every located contact of the account (filters are applied in the browser). */
-export async function mapPoints(db: DB, ownerId: string): Promise<{ points: MapPoint[]; pending: number; not_found: number; total_contacts: number }> {
+export async function mapPoints(db: DB, ownerId: string, access: RecordAccess): Promise<{ points: MapPoint[]; pending: number; not_found: number; total_contacts: number }> {
   const geo: { contact_id: string; lat: number; lng: number; address: string | null; source: string }[] = []
   for (let from = 0; from < 20000; from += 1000) {
     const { data, error } = await db.from('geo_locations').select('contact_id, lat, lng, address, source').eq('user_id', ownerId).eq('status', 'ok').not('contact_id', 'is', null).range(from, from + 999)
@@ -255,7 +256,7 @@ export async function mapPoints(db: DB, ownerId: string): Promise<{ points: MapP
   for (let i = 0; i < ids.length; i += 300) {
     const chunk = ids.slice(i, i + 300)
     const [{ data: cs }, { data: vs }] = await Promise.all([
-      db.from('contacts').select('id, name, phone, lifecycle_stage, tags, owner_id').eq('user_id', ownerId).in('id', chunk),
+      applyAccess(db.from('contacts').select('id, name, phone, lifecycle_stage, tags, owner_id').eq('user_id', ownerId).in('id', chunk), access, 'contact'),
       db.from('field_visits').select('id, contact_id, status, planned_date, checkout_at').eq('user_id', ownerId).in('contact_id', chunk).order('checkout_at', { ascending: false, nullsFirst: false }).limit(3000),
     ])
     for (const c of (cs || []) as ({ id: string } & Parameters<typeof contacts.set>[1])[]) contacts.set(c.id, c)

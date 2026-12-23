@@ -35,7 +35,7 @@ interface TagFacets { tags: Array<{ tag: string; count: number }>; distinct: num
 type BulkAction = 'delete' | 'block' | 'unblock' | 'add_tag' | 'remove_tag'
 type StatusFilter = 'all' | 'active' | 'blocked' | 'opted_out'
 type ExportFormat = 'csv' | 'xlsx'
-interface BulkResult { action: BulkAction; matched: number; affected: number; tags?: string[] }
+interface BulkResult { action: BulkAction; matched: number; affected: number; remaining: number; tags?: string[] }
 
 const PAGE_SIZE = 100
 const CHIP_LIMIT = 12
@@ -234,15 +234,15 @@ export default function ContactsPage() {
   const bulkMut = useMutation(
     async ({ action, tags }: { action: BulkAction; tags?: string[] }): Promise<BulkResult> => {
       const { data: r } = await axios.post('/api/contacts/bulk', { action, tags, ...bulkTarget() })
-      return { action, matched: Number(r.matched) || 0, affected: Number(r.affected ?? r.deleted) || 0, tags }
+      return { action, matched: Number(r.matched) || 0, affected: Number(r.affected ?? r.deleted) || 0, remaining: Number(r.remaining) || 0, tags }
     },
     {
-      onSuccess: ({ action, affected, tags }) => {
+      onSuccess: ({ action, affected, remaining, tags }) => {
         invalidate()
         const n = formatNumber(affected)
         const list = (tags || []).join(t('list_sep'))
         const msg: Record<BulkAction, string> = {
-          delete: t('bulk_deleted', { n }), block: t('bulk_blocked', { n }), unblock: t('bulk_unblocked', { n }),
+          delete: remaining ? t('bulk_deleted_part', { n, rest: formatNumber(remaining) }) : t('bulk_deleted', { n }), block: t('bulk_blocked', { n }), unblock: t('bulk_unblocked', { n }),
           add_tag: t('bulk_tagged', { tags: list, n }), remove_tag: t('bulk_untagged', { tags: list, n }),
         }
         toast.success(msg[action])

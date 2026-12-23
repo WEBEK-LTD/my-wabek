@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { check, requireVoiceVideo, reserveUsage, sendError } from '@/lib/voice-video/server'
 import { campaignCounts } from '@/lib/voice-video/video/stats'
+import { AUDIENCE_NOT_OPEN, audienceInAccess } from '@/lib/governance/scope'
 
 /**
  * GET   /api/ai-videos/campaigns/{id}
@@ -25,6 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method !== 'PATCH') return res.status(405).json({ error: 'Method not allowed' })
     const action = String((req.body || {}).action || '')
     const now = new Date().toISOString()
+    if ((action === 'resume' || action === 'send_all') && !audienceInAccess(ctx.records, c.audience?.limit)) return res.status(403).json(AUDIENCE_NOT_OPEN)
     if (action === 'pause' && c.status === 'generating') check(await db.from('ai_video_campaigns').update({ status: 'paused', updated_at: now }).eq('id', id))
     else if (action === 'resume' && c.status === 'paused') check(await db.from('ai_video_campaigns').update({ status: 'generating', updated_at: now }).eq('id', id))
     else if (action === 'send_all') {

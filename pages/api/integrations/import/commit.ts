@@ -7,6 +7,7 @@ import { MAX_IMPORT_ROWS, toCandidates, type ImportTarget, type Strategy } from 
 import { isImportSource } from '@/lib/integrations/importers'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { linkImportToProject } from '@/lib/migration/server'
+import { recordAccess } from '@/lib/governance/scope'
 
 export const config = { api: { bodyParser: { sizeLimit: '8mb' } } }
 
@@ -28,19 +29,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const cands = toCandidates(rows, mapping, { defaultCc: str(req.body?.default_cc, 4).replace(/\D/g, '') || undefined, extraTags: tag ? [tag] : [] })
   if (dryRun) {
     try {
-      const { contactIds: _ids, ...r } = await commitImport(db, user.userId, cands, strategy, { dryRun: true }) // eslint-disable-line @typescript-eslint/no-unused-vars
+      const { contactIds: _ids, ...r } = await commitImport(db, user.userId, cands, strategy, { dryRun: true, access: await recordAccess(user) }) // eslint-disable-line @typescript-eslint/no-unused-vars
       return res.status(200).json({ dry_run: true, ...r })
     } catch (e) { return sendError(res, e, 'import.dry_run') }
   }
   let jobId: string | null = null
   try {
+    const access = await recordAccess(user)
     const { data: job, error: jobErr } = await db.from('contact_import_jobs').insert({
       user_id: user.userId, source, file_name: str(req.body?.file_name, 200) || null, status: 'running', mapping, strategy,
       total_rows: rows.length, created_by: user.actualUserId || null,
     }).select('id').single()
     if (jobErr && !isMissingDbObject(jobErr)) throw jobErr
     jobId = job?.id || null
-    const { contactIds: _ids, changes: _c, ...r } = await commitImport(db, user.userId, cands, strategy, { jobId }) // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { contactIds: _ids, changes: _c, ...r } = await commitImport(db, user.userId, cands, strategy, { jobId, access }) // eslint-disable-line @typescript-eslint/no-unused-vars
     if (jobId) await db.from('contact_import_jobs').update({
       status: 'done', created_count: r.created, updated_count: r.updated, skipped_count: r.skipped + r.limited, invalid_count: r.invalid,
       finished_at: new Date().toISOString(),

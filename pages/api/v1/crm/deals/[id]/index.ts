@@ -1,6 +1,6 @@
 import { withCrmApi } from '@/lib/crm/api-v1'
 import { getDeal, updateDeal, deleteDeal, listDealActivities, serializeDeal } from '@/lib/crm/deals'
-import { apiOutOfScope } from '@/lib/governance/scope'
+import { apiRecordAccess, recordVisible } from '@/lib/governance/scope'
 import { auditChange, governDelete, snapshotRecord } from '@/lib/governance/audit'
 
 // GET    /api/v1/crm/deals/{id}   (crm:read)  → { deal, activities }
@@ -8,8 +8,9 @@ import { auditChange, governDelete, snapshotRecord } from '@/lib/governance/audi
 //        any deal field; stage_id moves it (deal.stage_changed); status won|lost|open (+ lost_reason) → deal.won / deal.lost
 // DELETE /api/v1/crm/deals/{id}   (crm:write) → { success: true }
 export default withCrmApi(['GET', 'PATCH', 'PUT', 'DELETE'], async (req, res, { ownerId, actorId, body, auth }) => {
-  if (await apiOutOfScope(auth, 'deal', String(req.query.id || ''))) return res.status(404).json({ error: 'Deal not found', code: 'not_found' })
   const id = String(req.query.id || '')
+  const access = await apiRecordAccess(auth)
+  if (!(await recordVisible(access, 'deal', id))) return res.status(404).json({ error: 'Deal not found', code: 'not_found' })
   if (req.method === 'GET') {
     const [deal, activities] = await Promise.all([getDeal(ownerId, id), listDealActivities(ownerId, id)])
     return res.status(200).json({ deal: serializeDeal(deal), activities: activities.map(({ actor, user_id: _u, ...a }) => ({ ...a, actor: actor ? { id: actor.id, name: actor.name } : null })) })
@@ -22,7 +23,7 @@ export default withCrmApi(['GET', 'PATCH', 'PUT', 'DELETE'], async (req, res, { 
   }
   const { before_id: _b, after_id: _a, ...fields } = body
   const before = await snapshotRecord(ownerId, 'deal', id)
-  const deal = await updateDeal(ownerId, actorId, id, fields)
+  const deal = await updateDeal(ownerId, actorId, id, fields, access)
   await auditChange(req, actor, 'deal', id, before, deal as unknown as Record<string, unknown>)
   return res.status(200).json({ deal: serializeDeal(deal) })
 })

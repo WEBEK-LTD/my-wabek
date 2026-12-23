@@ -2,6 +2,7 @@
 // Starter: on demand from the contact profile / inbox. Pro+: also automatic
 // when a conversation is resolved (ai_jobs 'summary', queued by the cron).
 import { supabaseAdmin } from '@/lib/supabase'
+import type { MessageFilter } from '@/lib/governance/scope'
 import { langName, parseSummary } from './core'
 import { fenceConversation, type Turn } from './safety'
 import { AiError, meteredComplete, planAccess, recentMessages, type Access } from './server'
@@ -15,10 +16,12 @@ export async function summarizeContact(p: {
   ownerId: string; contactId: string; instanceId?: string | null; trigger: SummaryRow['trigger']; actorId?: string | null
   /** Language to write the summary in (the reader's UI language). */
   uiLang?: string | null; access?: Access
+  /** Leaves out the conversations the person asking may not read. */
+  threads?: MessageFilter | null
 }): Promise<SummaryRow> {
   const db = supabaseAdmin()
   const access = p.access || await planAccess(p.ownerId)
-  const msgs = await recentMessages(db, p.ownerId, p.contactId, { limit: 60, instanceId: p.instanceId || null })
+  const msgs = await recentMessages(db, p.ownerId, p.contactId, { limit: 60, instanceId: p.instanceId || null, threads: p.threads })
   if (!msgs.some(m => m.direction === 'inbound')) throw new AiError('no_messages', 422, 'No customer message to summarise')
 
   const audio = msgs.filter(m => m.type === 'audio' || m.type === 'ptt').map(m => m.id)

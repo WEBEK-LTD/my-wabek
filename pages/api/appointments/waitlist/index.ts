@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { cleanPhone, isDateKey } from '@/lib/appointments/core'
 import { joinWaitlist } from '@/lib/appointments/waitlist'
 import { check, findOrCreateContact, isUuid, requireScheduling, sendError, str } from '@/lib/appointments/server'
+import { CUSTOMER_NOT_OPEN, applyContactAccess, innerContact, newContactFields, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 // GET /api/appointments/waitlist?status= · POST { service_id, staff_id?, phone, name?, preferred_date?, notes? }
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -9,9 +10,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return
   const { db, userId } = ctx
   try {
+    const seen = await recordAccess(ctx.user)
     if (req.method === 'GET') {
       const st = String(req.query.status || 'open')
-      let q = db.from('appointment_waitlist').select('*').eq('user_id', userId)
+      let q = applyContactAccess(db.from('appointment_waitlist').select(innerContact('*', seen)).eq('user_id', userId), seen)
       q = st === 'all' ? q : st === 'open' ? q.in('status', ['waiting', 'offered']) : q.eq('status', st)
       return res.status(200).json({ waitlist: check(await q.order('created_at').limit(500)) || [] })
     }
@@ -23,7 +25,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: svc } = await db.from('appointment_services').select('id').eq('id', b.service_id as string).eq('user_id', userId).maybeSingle()
       if (!svc) return res.status(400).json({ error: 'Choose a service', code: 'invalid_fields', fields: ['service_id'] })
       const name = str(b.name, 120) || null
-      const contactId = await findOrCreateContact(db, userId, phone, name)
+      // The waitlist belongs to whoever has the customer.
+      if (await recipientOutOfScope(seen, { phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
+      const contactId = await findOrCreateContact(db, userId, phone, name, null, newContactFields(seen))
       const row = await joinWaitlist(db, userId, { serviceId: b.service_id as string, staffId: isUuid(b.staff_id) ? b.staff_id : null, phone, name, preferredDate: (b.preferred_date as string) || null, notes: str(b.notes, 500) || null, contactId })
       return res.status(201).json({ id: row.id })
     }

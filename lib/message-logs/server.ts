@@ -11,12 +11,13 @@
 // Scoping (same rules as the inbox APIs):
 //   - the account is the owner (requireAuth resolves sub-accounts / members);
 //   - members limited to some numbers (Team → Inboxes) only see those numbers;
-//   - members with a record scope (#99) only see messages of conversations
-//     assigned to their scope (or unassigned), and no rejected sends / webhooks.
+//   - members with a record scope (#99) or in branches (#98) only see messages
+//     of conversations assigned to their scope (or unassigned) with customers
+//     of their branches, and no rejected sends / webhooks.
 import { supabaseAdmin } from '../supabase'
 import type { JWTPayload } from '../auth'
 import { getAllowedInstances } from '../inbox-access'
-import { recordScopeFor } from '../governance/scope'
+import { applyAccess, branchContact, recordAccess } from '../governance/scope'
 import { getUserPlanOrThrow } from '../middleware'
 import { isMissingDbObject } from '../db-compat'
 import {
@@ -50,22 +51,20 @@ export interface LogScope {
   ownerId: string
   /** null = every number of the account. */
   instances: string[] | null
-  /** null = every contact; else only these contacts' messages (record scope). */
+  /** null = every contact; else only these contacts' messages (record scope, branches). */
   contacts: string[] | null
-  /** Rejected sends and webhooks have no contact: hidden for record-scoped members. */
+  /** Rejected sends and webhooks have no contact: hidden for limited members. */
   accountWide: boolean
 }
 
-export async function scopeFor(db: Db, user: Pick<JWTPayload, 'userId' | 'actualUserId' | 'memberRole'>): Promise<LogScope> {
+export async function scopeFor(db: Db, user: Pick<JWTPayload, 'userId' | 'actualUserId' | 'memberRole' | 'memberPermissions'>): Promise<LogScope> {
   const ownerId = user.userId
   const acting = user.actualUserId || user.userId
-  const [instances, rec] = await Promise.all([getAllowedInstances(db, acting, ownerId), recordScopeFor(user)])
-  if (rec.mode === 'all') return { ownerId, instances, contacts: null, accountWide: true }
-  const ids = rec.memberIds.filter(id => UUID.test(id))
-  let q = db.from('conversation_assignments').select('contact_id').eq('owner_id', ownerId)
-  q = ids.length ? q.or(`assigned_to.in.(${ids.join(',')}),assigned_to.is.null`) : q.is('assigned_to', null)
-  const { data } = await q.order('last_message_at', { ascending: false, nullsFirst: false }).limit(SCOPED_CONTACTS_MAX)
-  const contacts = Array.from(new Set((data || []).map(r => r.contact_id as string).filter(Boolean)))
+  const [instances, access] = await Promise.all([getAllowedInstances(db, acting, ownerId), recordAccess(user)])
+  if (!access.limited) return { ownerId, instances, contacts: null, accountWide: true }
+  const { data } = await applyAccess(db.from('conversation_assignments').select(branchContact('contact_id', access)).eq('owner_id', ownerId), access, 'conversation')
+    .order('last_message_at', { ascending: false, nullsFirst: false }).limit(SCOPED_CONTACTS_MAX)
+  const contacts = Array.from(new Set(((data || []) as unknown as { contact_id: string | null }[]).map(r => r.contact_id).filter((x): x is string => !!x)))
   return { ownerId, instances, contacts, accountWide: false }
 }
 

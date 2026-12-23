@@ -5,6 +5,7 @@ import { hitRateLimit } from '@/lib/middleware'
 import { discoverAddresses, loadFieldSettings, mapPoints, publicSettings } from '@/lib/field-team/geo'
 import { listCompaniesForMap } from '@/lib/field-team/adapters'
 import { accountPeople, requireField, sendError, usageThisMonth } from '@/lib/field-team/server'
+import { recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (settings.auto_geocode && settings.geocoder !== 'off' && (await hitRateLimit(`field:discover:${ownerId}`, 1, 3600))) {
       queued = await discoverAddresses(db, ownerId, settings, 500).catch(e => { console.error('[field-map] discover failed:', (e as Error)?.message); return 0 })
     }
-    const [data, people, usage, companies] = await Promise.all([mapPoints(db, ownerId), accountPeople(db, ownerId), usageThisMonth(db, ownerId), listCompaniesForMap(db, ownerId)])
+    const [data, people, usage, companies] = await Promise.all([mapPoints(db, ownerId, await recordAccess(ctx.user)), accountPeople(db, ownerId), usageThisMonth(db, ownerId), listCompaniesForMap(db, ownerId)])
     const stages = Array.from(new Set(data.points.map(p => p.lifecycle_stage).filter((s): s is string => !!s))).sort()
     const tags = Array.from(new Set(data.points.flatMap(p => p.tags))).sort().slice(0, 300)
     return res.status(200).json({

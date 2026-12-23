@@ -1,6 +1,8 @@
 // Branches & regions (#98) — server side.
 import { supabaseAdmin } from '@/lib/supabase'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
+import { applyAccess, applyCodAccess, codSelect, idsInAccess, type RecordAccess } from '@/lib/governance/scope'
+import { selectAll } from '@/lib/reports/server'
 import { ENTITY_TABLES, sanitizeBranch, type BranchEntity, type BranchError } from './core'
 
 type DB = ReturnType<typeof supabaseAdmin>
@@ -63,13 +65,18 @@ export async function setMembers(db: DB, ownerId: string, branchId: string, memb
   }
 }
 
-/** Tag rows with a branch (or clear it). Returns how many rows changed. */
-export async function assignBranch(db: DB, ownerId: string, entity: BranchEntity, ids: string[], branchId: string | null) {
+const ENTITY_ACCESS = { contacts: 'contact', deals: 'deal', orders: 'order', cod_orders: 'cod_order', appointments: 'appointment' } as const
+
+/** Tag rows the person may see with a branch (or clear it; people limited to branches: only with one of theirs). Returns how many rows changed. */
+export async function assignBranch(db: DB, ownerId: string, entity: BranchEntity, ids: string[], branchId: string | null, access: RecordAccess) {
+  if (access.branches && (!branchId || !access.branches.includes(branchId))) throw new BranchErr('forbidden')
   if (branchId) {
     const { data } = await db.from('crm_branches').select('id').eq('user_id', ownerId).eq('id', branchId).maybeSingle()
     if (!data) throw new BranchErr('not_found')
   }
-  const { data, error } = await db.from(ENTITY_TABLES[entity]).update({ branch_id: branchId }).eq('user_id', ownerId).in('id', ids.slice(0, 500)).select('id')
+  const rows = await idsInAccess(access, ENTITY_ACCESS[entity], ids.slice(0, 500))
+  if (!rows.length) return 0
+  const { data, error } = await db.from(ENTITY_TABLES[entity]).update({ branch_id: branchId }).eq('user_id', ownerId).in('id', rows).select('id')
   if (error) throw error
   return data?.length || 0
 }
@@ -78,19 +85,18 @@ export async function assignBranch(db: DB, ownerId: string, entity: BranchEntity
  * Per-branch report for the last `days` days (and a "no branch" bucket):
  * contacts, open deals (count / value), won deals value, orders (count /
  * revenue in base currency), upcoming appointments and no-shows in the period.
+ * It counts the records the person may see.
  */
-export async function branchReport(db: DB, ownerId: string, scope: string[] | null, days = 30) {
+export async function branchReport(db: DB, ownerId: string, access: RecordAccess, days = 30) {
   const since = new Date(Date.now() - days * 86_400_000).toISOString()
   const nowIso = new Date().toISOString()
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const scoped = (q: any): any => (scope ? q.in('branch_id', scope.length ? scope : ['00000000-0000-0000-0000-000000000000']) : q)
   const [contacts, deals, won, orders, cod, appts] = await Promise.all([
-    scoped(db.from('contacts').select('branch_id').eq('user_id', ownerId).not('branch_id', 'is', null)).limit(50000),
-    scoped(db.from('crm_deals').select('branch_id, value').eq('user_id', ownerId).eq('status', 'open')).limit(20000),
-    scoped(db.from('crm_deals').select('branch_id, value').eq('user_id', ownerId).eq('status', 'won').gte('closed_at', since)).limit(20000),
-    scoped(db.from('commerce_orders').select('branch_id, total, exchange_rate').eq('user_id', ownerId).not('status', 'in', '(cancelled,returned)').gte('created_at', since)).limit(20000),
-    scoped(db.from('crm_orders').select('branch_id, total').eq('user_id', ownerId).not('status', 'in', '(cancelled,failed,flagged,no_answer)').gte('created_at', since)).limit(20000),
-    scoped(db.from('appointments').select('branch_id, status, starts_at').eq('user_id', ownerId).gte('starts_at', since)).limit(20000),
+    applyAccess(db.from('contacts').select('branch_id').eq('user_id', ownerId).not('branch_id', 'is', null), access, 'contact').limit(50000),
+    applyAccess(db.from('crm_deals').select('branch_id, value').eq('user_id', ownerId).eq('status', 'open'), access, 'deal').limit(20000),
+    applyAccess(db.from('crm_deals').select('branch_id, value').eq('user_id', ownerId).eq('status', 'won').gte('closed_at', since), access, 'deal').limit(20000),
+    applyAccess(db.from('commerce_orders').select('branch_id, total, exchange_rate').eq('user_id', ownerId).not('status', 'in', '(cancelled,returned)').gte('created_at', since), access, 'order').limit(20000),
+    applyCodAccess(db.from('crm_orders').select(codSelect('branch_id, total', access)).eq('user_id', ownerId).not('status', 'in', '(cancelled,failed,flagged,no_answer)').gte('created_at', since), access).limit(20000),
+    applyAccess(db.from('appointments').select('branch_id, status, starts_at').eq('user_id', ownerId).gte('starts_at', since), access, 'appointment').limit(20000),
   ])
   for (const r of [contacts, deals, won, orders, cod, appts] as Array<{ error: unknown }>) if (r.error) throw r.error
   type Row = { contacts: number; open_deals: number; open_value: number; won_value: number; orders: number; revenue: number; upcoming: number; no_shows: number; past_appointments: number }
@@ -101,7 +107,7 @@ export async function branchReport(db: DB, ownerId: string, scope: string[] | nu
   for (const d of (deals.data || []) as R[]) { const r = row(d.branch_id as string | null); r.open_deals++; r.open_value += num(d.value) }
   for (const d of (won.data || []) as R[]) row(d.branch_id as string | null).won_value += num(d.value)
   for (const o of (orders.data || []) as R[]) { const r = row(o.branch_id as string | null); r.orders++; r.revenue += num(o.total) / (num(o.exchange_rate) || 1) }
-  for (const o of (cod.data || []) as R[]) { const r = row(o.branch_id as string | null); r.orders++; r.revenue += num(o.total) }
+  for (const o of (cod.data || []) as unknown as R[]) { const r = row(o.branch_id as string | null); r.orders++; r.revenue += num(o.total) }
   for (const a of (appts.data || []) as R[]) {
     const r = row(a.branch_id as string | null)
     if (String(a.starts_at) >= nowIso && ['pending', 'confirmed'].includes(String(a.status))) r.upcoming++
@@ -123,20 +129,19 @@ export function branchErrorStatus(e: unknown): { status: number; body: Record<st
   }
 }
 
-/** Tag untagged contacts / orders that came in on a branch's WhatsApp number (SQL branches_autotag). */
+/** Tag what has no branch yet: contacts / orders by the WhatsApp number they came in on, then deals, appointments, quotes and orders by their customer (SQL branches_autotag). */
 export async function autotagBranches(db: DB, ownerId: string): Promise<number> {
   const { data, error } = await db.rpc('branches_autotag', { p_user: ownerId })
   if (error) throw error
   return Number(data) || 0
 }
 
-/** Runner: every account with a branch linked to a WhatsApp number. */
+/** Runner: every account with an active branch. */
 export async function runBranchAutotag(deadline: number): Promise<{ accounts: number; tagged: number }> {
   const db = supabaseAdmin()
-  const { data, error } = await db.from('crm_branches').select('user_id').not('instance_id', 'is', null).eq('is_active', true).limit(5000)
-  if (error) throw error
+  const rows = await selectAll<{ user_id: string }>(db.from('crm_branches').select('user_id').eq('is_active', true).order('id'))
   let accounts = 0, tagged = 0
-  for (const userId of Array.from(new Set((data || []).map(r => r.user_id as string)))) {
+  for (const userId of Array.from(new Set(rows.map(r => r.user_id)))) {
     if (Date.now() > deadline) break
     try { tagged += await autotagBranches(db, userId); accounts++ } catch (e) { console.error('[branches] autotag failed:', userId, (e as Error)?.message) }
   }

@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { logAction } from '@/lib/middleware'
 import { sendError, str } from '@/lib/integrations/api'
 import { importAuth, rollbackImport } from '@/lib/integrations/import-server'
+import { recordAccess } from '@/lib/governance/scope'
 
 // POST /api/integrations/import/rollback { job_id } — undo one import batch
 // (created contacts deleted, changed contacts restored, imported notes removed;
@@ -15,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const jobId = str(req.body?.job_id, 40)
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return res.status(400).json({ error: 'job_id required', code: 'invalid_input' })
   try {
-    const r = await rollbackImport(db, user.userId, jobId, user.actualUserId || user.userId)
+    const r = await rollbackImport(db, req, user, jobId, await recordAccess(user))
     await logAction({ userId: user.actualUserId || user.userId, action: 'contacts_import_rolled_back', resource: 'contacts', details: { job_id: jobId, ...r } })
     return res.status(200).json(r)
   } catch (e) {

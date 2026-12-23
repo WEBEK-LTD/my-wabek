@@ -7,6 +7,7 @@
 // Each part consumes its own monthly quota; a part out of quota is left out.
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { recordVisible, type RecordAccess } from '@/lib/governance/scope'
 import { BUILTIN_FIELDS, decideFieldUpdate, normalizeExtracted, parseInsight, routedPriority, type Insight } from './core'
 import { fenceConversation, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
@@ -161,10 +162,10 @@ async function storeFieldValues(
 }
 
 /** Accept (optionally edited) or reject a suggestion. */
-export async function decideSuggestion(db: DB, ownerId: string, actorId: string, id: string, accept: boolean, editedValue?: string): Promise<{ ok: boolean; code?: string }> {
+export async function decideSuggestion(db: DB, ownerId: string, actorId: string, id: string, accept: boolean, editedValue: string | undefined, access: RecordAccess): Promise<{ ok: boolean; code?: string }> {
   const { data: s } = await db.from('ai_field_suggestions').select('*').eq('id', id).eq('user_id', ownerId).maybeSingle()
   const row = s as { id: string; contact_id: string; field_key: string; value: string; status: string } | null
-  if (!row) return { ok: false, code: 'not_found' }
+  if (!row || !(await recordVisible(access, 'contact', row.contact_id))) return { ok: false, code: 'not_found' }
   if (row.status !== 'pending') return { ok: false, code: 'already_decided' }
   if (accept) {
     let value = typeof editedValue === 'string' && editedValue.trim() ? editedValue.trim().slice(0, 500) : row.value

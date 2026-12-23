@@ -9,11 +9,12 @@ import {
 } from '../api-key-auth'
 import { effectivePermissions, levelAllows } from '../team-permissions'
 import { PLAN_FEATURE_ERROR, planAllows } from './server'
+import { apiRecordAccess, type RecordAccess } from '../governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 
-/** Returns the account owner id, or null after responding. */
-export async function v1ContractsAuth(req: NextApiRequest, res: NextApiResponse, permission: ApiKeyPermission): Promise<{ ownerId: string; actorId: string | null } | null> {
+/** Returns the account owner id and what the caller may see, or null after responding. */
+export async function v1ContractsAuth(req: NextApiRequest, res: NextApiResponse, permission: ApiKeyPermission): Promise<{ ownerId: string; actorId: string | null; access: RecordAccess } | null> {
   if (handleCors(req, res)) return null
   if (!(await ipLimiter(req, res))) return null
   const auth = await authenticateApiKey(req, { allowJwt: true, route: '/api/v1' })
@@ -32,5 +33,5 @@ export async function v1ContractsAuth(req: NextApiRequest, res: NextApiResponse,
     res.status(500).json({ error: 'Could not check your plan. Try again.' })
     return null
   }
-  return { ownerId: auth.userId, actorId: auth.createdBy || auth.actualUserId || null }
+  return { ownerId: auth.userId, actorId: auth.createdBy || auth.actualUserId || null, access: await apiRecordAccess(auth) }
 }

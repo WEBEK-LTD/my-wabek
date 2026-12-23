@@ -10,6 +10,7 @@ import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { accountToday, normalizePhone, parseWarrantyInput, upsertContactForRegistration } from '@/lib/crm-support/warranties'
 import { warrantyState } from '@/lib/crm-support/warranty-dates'
 import { phoneVariants } from '@/lib/wa-smart-send'
+import { apiRecordAccess, applyContactAccess, innerContact, newContactFields, recordVisible } from '@/lib/governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 const COLUMNS = 'id, contact_id, product_name, serial_number, purchase_date, starts_on, expires_on, status, source, remind_days_before, reminder_sent_at, notes, created_at, updated_at, contacts(name, phone)'
@@ -39,35 +40,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const db = supabaseAdmin()
   const ownerId = auth.userId
-  const today = await accountToday(ownerId)
+  const [today, access] = await Promise.all([accountToday(ownerId), apiRecordAccess(auth)])
   const q = { ...req.query, ...(typeof req.body === 'object' && req.body ? req.body : {}) } as Record<string, unknown>
 
   // Resolve the contact from contact_id or phone.
   let contactId: string | null = null
+  const notFound = () => res.status(404).json({ error: 'Contact not found', code: 'contact_not_found' })
   if (q.contact_id !== undefined) {
     if (!isUuid(q.contact_id)) return res.status(400).json({ error: 'Invalid contact_id' })
     const { data } = await db.from('contacts').select('id').eq('id', q.contact_id).eq('user_id', ownerId).maybeSingle()
-    if (!data) return res.status(404).json({ error: 'Contact not found', code: 'contact_not_found' })
+    if (!data || !(await recordVisible(access, 'contact', data.id))) return notFound()
     contactId = data.id
   } else if (q.phone !== undefined) {
     const phone = normalizePhone(String(q.phone))
     if (!phone) return res.status(400).json({ error: 'Invalid phone (international format, digits only)' })
+    const { data } = await db.from('contacts').select('id').eq('user_id', ownerId).in('phone', phoneVariants(phone)).limit(1)
+    contactId = data?.[0]?.id || null
+    if (contactId && !(await recordVisible(access, 'contact', contactId))) return notFound()
     if (write) {
-      const c = await upsertContactForRegistration(ownerId, phone, typeof q.name === 'string' ? q.name.trim().slice(0, 120) : '', null)
+      const c = await upsertContactForRegistration(ownerId, phone, typeof q.name === 'string' ? q.name.trim().slice(0, 120) : '', null, newContactFields(access))
       if (!c) return res.status(403).json(contactLimitError(0))
       contactId = c.id
-    } else {
-      const { data } = await db.from('contacts').select('id').eq('user_id', ownerId).in('phone', phoneVariants(phone)).limit(1)
-      if (!data?.[0]) return res.status(200).json({ warranties: [] })
-      contactId = data[0].id
-    }
+    } else if (!contactId) return res.status(200).json({ warranties: [] })
   }
 
   if (req.method === 'GET') {
     const limit = Math.min(Math.max(parseInt(String(q.limit || '100'), 10) || 100, 1), 500)
-    let query = db.from('warranties').select(COLUMNS).eq('user_id', ownerId).order('expires_on', { ascending: true }).limit(limit)
-    if (contactId) query = query.eq('contact_id', contactId)
-    const { data, error } = await query
+    const list = (select: string) => db.from('warranties').select(select).eq('user_id', ownerId).order('expires_on', { ascending: true }).limit(limit)
+    const { data, error } = await (contactId ? list(COLUMNS).eq('contact_id', contactId) : applyContactAccess(list(innerContact(COLUMNS, access)), access))
     if (error) return res.status(500).json({ error: 'Could not load warranties' })
     const status = typeof q.status === 'string' ? q.status : null
     const rows = (data || []).map(r => out(r as Record<string, any>, today)).filter(r => !status || r.state === status || (status === 'active' && r.state === 'expiring'))

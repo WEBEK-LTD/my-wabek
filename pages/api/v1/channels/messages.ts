@@ -4,6 +4,7 @@ import { v1Channels } from '@/lib/channels/v1'
 import { sendOnChannel, upsertChannelConversation, type ChannelAccount } from '@/lib/channels/server'
 import { isPlaceholderPhone } from '@/lib/channels/types'
 import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
+import { apiOutOfScope, apiRecordAccess, recipientOutOfScope } from '@/lib/governance/scope'
 
 // POST /api/v1/channels/messages — send on a non-WhatsApp channel. Permission: send.
 //   { conversation_id, text }                       reply in an existing channel conversation
@@ -24,6 +25,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   logCtx.content = typeof b.text === 'string' ? b.text : null
   const db = supabaseAdmin()
   let conversationId = typeof b.conversation_id === 'string' && UUID.test(b.conversation_id) ? b.conversation_id : ''
+  if (conversationId && await apiOutOfScope(g.auth, 'conversation', conversationId)) return res.status(404).json({ error: 'Not found' })
   if (!conversationId) {
     const accId = String(b.channel_account_id || ''), contactId = String(b.contact_id || '')
     if (!UUID.test(accId) || !UUID.test(contactId)) return res.status(400).json({ error: 'conversation_id, or channel_account_id and contact_id, required', code: 'invalid_target' })
@@ -31,7 +33,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       db.from('channel_accounts').select('*').eq('id', accId).eq('user_id', g.auth.userId).maybeSingle(),
       db.from('contacts').select('id, phone, email, name').eq('id', contactId).eq('user_id', g.auth.userId).maybeSingle(),
     ])
-    if (!acc || !contact) return res.status(404).json({ error: 'Not found' })
+    if (!acc || !contact || await recipientOutOfScope(await apiRecordAccess(g.auth), { contactId, channel_account_id: accId })) return res.status(404).json({ error: 'Not found' })
     const a = acc as ChannelAccount
     logCtx.channel = a.channel
     const { data: ident } = await db.from('channel_identities').select('id').eq('channel_account_id', a.id).eq('contact_id', contact.id).limit(1)

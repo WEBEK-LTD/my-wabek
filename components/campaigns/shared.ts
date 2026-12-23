@@ -3,6 +3,7 @@ import { useAuthStore } from '@/lib/store'
 import type { Tone } from '@/components/ui'
 import { getStoredLang } from '@/lib/i18n'
 import { localeFor, translate, useT } from '@/lib/i18n-local'
+import { apiCodeMessage } from '@/lib/api-error-text'
 import common from '@/locales/dashboard/common-a'
 
 /* ── Numbers ──────────────────────────────────────────────── */
@@ -131,6 +132,7 @@ export function knownCodeMessage(d: ApiErrBody | undefined): string | null {
     case 'no_instance': return tc('err_no_instance')
     case 'campaign_busy': return tc('err_campaign_busy')
     case 'count_failed': return tc('err_count_failed')
+    case 'audience_not_open': return apiCodeMessage(d, currentLang())
     case 'plan_feature': return tc('err_feature_not_in_plan')
     case 'invalid_phone': return tc('err_invalid_phone')
     default: return null

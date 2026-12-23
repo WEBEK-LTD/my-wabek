@@ -6,7 +6,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import {
   authenticateApiKey, apiAuthMemberCan, apiKeyHasPermission, apiPlanAllowed,
-  MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError,
+  MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError, type ApiKeyAuth,
 } from '@/lib/api-key-auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { automationPlanFor, type DB } from './server'
@@ -14,7 +14,7 @@ import type { AutomationPlan } from './plan-fields'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60_000 })
 
-export interface V1AutoCtx { ownerId: string; actorId: string | null; plan: AutomationPlan; db: DB }
+export interface V1AutoCtx { auth: ApiKeyAuth; ownerId: string; actorId: string | null; plan: AutomationPlan; db: DB }
 
 export async function v1Automation(req: NextApiRequest, res: NextApiResponse, methods: string[]): Promise<V1AutoCtx | null> {
   if (handleCors(req, res)) return null
@@ -37,5 +37,5 @@ export async function v1Automation(req: NextApiRequest, res: NextApiResponse, me
     return null
   }
   if (req.body && typeof req.body === 'string') { try { req.body = JSON.parse(req.body) } catch { req.body = {} } }
-  return { ownerId: auth.userId, actorId: auth.via === 'jwt' ? auth.actualUserId || auth.userId : null, plan, db: supabaseAdmin() }
+  return { auth, ownerId: auth.userId, actorId: auth.via === 'jwt' ? auth.actualUserId || auth.userId : null, plan, db: supabaseAdmin() }
 }

@@ -3,6 +3,7 @@ import { chDbError, requireChannels } from '@/lib/channels/plan'
 import { requireMemberAccess } from '@/lib/auth'
 import { exportMembers, usableInstance } from '@/lib/wa-groups/server'
 import { isWaServerError, loadGroup, waServerError } from '@/lib/wa-groups/api'
+import { recordAccess } from '@/lib/governance/scope'
 
 // POST /api/wa-groups/:id/export { consent: true, note?, tag_existing?, phones?: string[] }
 // Members → contacts tagged "group: <subject>", with the consent recorded on
@@ -22,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const inst = await usableInstance(ctx.db, ctx.ownerId, ctx.actorId, group.instance_id)
     const r = await exportMembers(ctx.db, {
-      ownerId: ctx.ownerId, actorId: ctx.actorId, group, ownPhone: inst?.phone_number || null,
+      ownerId: ctx.ownerId, actorId: ctx.actorId, access: await recordAccess(ctx.user), group, ownPhone: inst?.phone_number || null,
       tagExisting: b.tag_existing === true, only, note,
     }).catch(e => ({ thrown: e }))
     if ('thrown' in r) {

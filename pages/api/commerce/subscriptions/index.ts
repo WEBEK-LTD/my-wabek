@@ -5,6 +5,8 @@ import { requireCommerce } from '@/lib/commerce/access'
 import { validateSubscription } from '@/lib/commerce/validate'
 import { isoDay } from '@/lib/commerce/schedule'
 import { allow, body, isUuid, q, page, likeTerm, sendError } from '@/lib/commerce/api'
+import { ensureContact } from '@/lib/crm-qw/server'
+import { CUSTOMER_NOT_OPEN, applyContactAccess, innerContact, newContactFields, recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -12,16 +14,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!c) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(c.user)
     if (req.method === 'GET') {
       const pg = page(req, 25)
-      let query = db.from('commerce_subscriptions').select('*', { count: 'exact' }).eq('user_id', c.ownerId)
+      let query = applyContactAccess(db.from('commerce_subscriptions').select(innerContact('*', access), { count: 'exact' }).eq('user_id', c.ownerId), access)
       const status = q(req, 'status')
       if (['active', 'paused', 'cancelled'].includes(status)) query = query.eq('status', status)
       const term = likeTerm(q(req, 'q'))
       if (term) query = query.or(`customer_name.ilike.%${term}%,customer_phone.ilike.%${term.replace(/\D/g, '') || term}%`)
       if (isUuid(q(req, 'contact_id'))) query = query.eq('contact_id', q(req, 'contact_id'))
-      const { data, count, error } = await query.order('next_run_on').range(pg.from, pg.to)
+      const { data: rows, count, error } = await query.order('next_run_on').range(pg.from, pg.to)
       if (error) throw error
+      const data = rows as unknown as { items: unknown }[] | null
       const productIds = [...new Set((data || []).flatMap(s => (Array.isArray(s.items) ? s.items : []).map((i: any) => i.product_id)).filter(isUuid))]
       const { data: products } = productIds.length ? await db.from('commerce_products').select('id, name, price, currency, image_url').in('id', productIds) : { data: [] }
       return res.status(200).json({ subscriptions: data || [], products: products || [], total: count || 0, page: pg.page, limit: pg.limit })
@@ -41,6 +45,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data: ct } = await db.from('contacts').select('id').eq('user_id', c.ownerId).in('phone', [v.values.customer_phone as string, `+${v.values.customer_phone}`]).limit(1)
       contactId = ct?.[0]?.id || null
     }
+    // A recurring order belongs to whoever has the customer.
+    if (await recipientOutOfScope(access, { contactId, phone: v.values.customer_phone })) return res.status(400).json(CUSTOMER_NOT_OPEN)
+    if (!contactId && access.limited) contactId = await ensureContact(db, c.ownerId, v.values.customer_phone as string, v.values.customer_name as string | null, newContactFields(access))
     const { data, error } = await db.from('commerce_subscriptions').insert({ ...v.values, user_id: c.ownerId, contact_id: contactId }).select('*').maybeSingle()
     if (error) throw error
     return res.status(201).json({ subscription: data })

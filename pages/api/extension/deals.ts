@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireExtension, sendError } from '@/lib/extension/server'
 import { assertCrmEnabled, createDeal, sendCrmError, updateDeal, CrmError } from '@/lib/crm/deals'
+import { recordVisible } from '@/lib/governance/scope'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -20,11 +21,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!UUID_RE.test(String(b.contact_id || ''))) return res.status(400).json({ error: 'contact_id required', code: 'invalid' })
       const body: Record<string, unknown> = { contact_id: b.contact_id, title: b.title }
       for (const k of ['value', 'currency', 'pipeline_id', 'stage_id']) if (b[k] !== undefined && b[k] !== '') body[k] = b[k]
-      const deal = await createDeal(ctx.ownerId, ctx.actorId, body, { source: 'chrome_extension' })
+      const deal = await createDeal(ctx.ownerId, ctx.actorId, body, { source: 'chrome_extension', access: ctx.access })
       return res.status(201).json({ deal })
     }
     const id = String(req.query.id || '')
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Not found' })
+    if (!UUID_RE.test(id) || !(await recordVisible(ctx.access, 'deal', id))) return res.status(404).json({ error: 'Not found' })
     const body: Record<string, unknown> = {}
     if (b.stage_id !== undefined) body.stage_id = b.stage_id
     if (b.status !== undefined) body.status = b.status

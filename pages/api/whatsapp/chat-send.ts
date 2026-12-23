@@ -14,6 +14,7 @@ import { NextApiRequest, NextApiResponse } from 'next'
 import { requireMemberAccess } from '@/lib/auth'
 import { memberMayUseInstance } from '@/lib/inbox-access'
 import { markConversationRead } from '@/lib/inbox-unread'
+import { recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, isInWindow } from '@/lib/wa-smart-send'
 import { sanitizeDisplayFilename } from '@/lib/media-storage'
@@ -98,6 +99,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!instance) return res.status(404).json({ error: 'Instance not found' })
   // Members limited to some numbers (Team → Inboxes) can only reply from those.
   if (!(await memberMayUseInstance(db, user, instance.id))) return res.status(403).json({ error: 'You do not have access to this number', code: 'instance_forbidden' })
+  if (await recipientOutOfScope(await recordAccess(user), { contactId: contact_id, phone: to, instance_id: instance.id })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
   // A reply means the conversation was read (resets its unread count for the team).
   const markReplied = async () => {
     if (typeof contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(contact_id)) await markConversationRead(db, user.userId, { contactId: contact_id, instanceId: instance.id })

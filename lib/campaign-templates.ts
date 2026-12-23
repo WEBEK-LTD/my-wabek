@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from './supabase'
 import { CampaignContactFilter, cleanSegmentConditions } from './segments'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { ownAudience, type RecordAccess } from './governance/scope'
 
 const LANG = /^[a-z]{2,3}(_[A-Z]{2,4})?$/
 
@@ -21,13 +22,15 @@ export const campaignTemplateFields = {
 
 /**
  * Resolve a campaign audience filter: a segment id is turned into a copy of
- * that segment's rules (the segment must belong to the account).
+ * that segment's rules (the segment must belong to the account). `access`: of
+ * the person who chooses it.
  */
 export async function resolveContactFilter(
   db: ReturnType<typeof supabaseAdmin>,
   userId: string,
   raw: { tags?: string[]; all?: boolean; segment_id?: string; tag_operator?: 'any' | 'all' },
-  segmentId?: string
+  segmentId: string | undefined,
+  access: RecordAccess
 ): Promise<{ filter: CampaignContactFilter } | { error: string }> {
   const sid = segmentId || raw.segment_id
   if (sid) {
@@ -35,11 +38,11 @@ export async function resolveContactFilter(
       .eq('id', sid).eq('user_id', userId).maybeSingle()
     if (!seg) return { error: 'Segment not found' }
     const conditions = cleanSegmentConditions(seg.conditions) || []
-    return { filter: { segment_id: seg.id, conditions, operator: seg.operator === 'OR' ? 'OR' : 'AND' } }
+    return { filter: ownAudience<CampaignContactFilter>(access, { segment_id: seg.id, conditions, operator: seg.operator === 'OR' ? 'OR' : 'AND' }) }
   }
   const tags = (raw.tags || []).map(t => t.trim()).filter(Boolean)
-  if (!tags.length) return { filter: { all: true } }
-  return { filter: raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags } }
+  if (!tags.length) return { filter: ownAudience<CampaignContactFilter>(access, { all: true }) }
+  return { filter: ownAudience<CampaignContactFilter>(access, raw.tag_operator === 'all' ? { tags, tag_operator: 'all' } : { tags }) }
 }
 
 export async function userTimeZone(db: ReturnType<typeof supabaseAdmin>, userId: string): Promise<string | null> {

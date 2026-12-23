@@ -5,8 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { accountPeople, dbFail, isUuid, requireCrm, str } from '@/lib/crm-support/server'
 import { TICKET_SELECT, createTicket, parsePriority, parseStatus } from '@/lib/crm-support/tickets'
 import { TICKET_STATUSES } from '@/lib/crm-support/sla'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { applyAccess, branchContact, recordAccess } from '@/lib/governance/scope'
 
 const parseTags = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map(x => x.trim().slice(0, 40)).filter(Boolean).slice(0, 20) : undefined)
 
@@ -15,16 +14,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!caller) return
   const { ownerId, actorId } = caller
   const db = supabaseAdmin()
+  const access = await recordAccess(caller.user)
 
   if (req.method === 'GET') {
     const q = req.query
     const limit = Math.min(Math.max(parseInt(String(q.limit || '50'), 10) || 50, 1), 200)
     const offset = Math.max(parseInt(String(q.offset || '0'), 10) || 0, 0)
-    const scope = await recordScopeFor(caller.user) // governance #99
-    // Branch scope (#98): members assigned to branches see tickets of customers in those branches.
-    const bScope = await branchScope(db, ownerId, caller.user)
-    const select = bScope ? TICKET_SELECT.replace('contact:contacts(id, name, phone)', 'contact:contacts!inner(id, name, phone, branch_id)') : TICKET_SELECT
-    let query = applyBranch(applyScope(db.from('helpdesk_tickets').select(select, { count: 'exact' }).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket), bScope, null, 'contact.branch_id')
+    // Members assigned to branches (#98) see tickets of customers in those branches.
+    let query = applyAccess(db.from('helpdesk_tickets').select(branchContact(TICKET_SELECT, access), { count: 'exact' }).eq('user_id', ownerId), access, 'ticket', 'contact')
     const status = String(q.status || '')
     if (status === 'active') query = query.not('status', 'in', '(resolved,closed)')
     else if (parseStatus(status)) query = query.eq('status', status)
@@ -48,8 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return dbFail(res, 'tickets.list', error)
 
     // Counts per status (one small query; the list is the bigger one).
-    const countCols: string = bScope ? 'status, sla_breached, contact:contacts!inner(branch_id)' : 'status, sla_breached'
-    const { data: all, error: cErr } = await applyBranch(applyScope(db.from('helpdesk_tickets').select(countCols).eq('user_id', ownerId), scope, SCOPE_COLUMNS.ticket), bScope, null, 'contact.branch_id').limit(10000)
+    const { data: all, error: cErr } = await applyAccess(db.from('helpdesk_tickets').select(branchContact('status, sla_breached', access)).eq('user_id', ownerId), access, 'ticket').limit(10000)
     if (cErr) return dbFail(res, 'tickets.counts', cErr)
     const counts: Record<string, number> = Object.fromEntries(TICKET_STATUSES.map(s => [s, 0]))
     let breached = 0
@@ -81,7 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       source: b.source === 'conversation' ? 'conversation' : b.source === 'mobile' ? 'mobile' : 'dashboard',
       tags: parseTags(b.tags),
       notify_customer: b.notify_customer === true,
-    })
+    }, access)
     if (!r.ok) return r.dbError ? dbFail(res, 'tickets.create', r.dbError) : res.status(r.status).json({ error: r.error, code: r.code })
     return res.status(201).json({ ticket: r.ticket })
   }

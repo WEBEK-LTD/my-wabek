@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { isTaskPriority, isTaskStatus } from './core'
 import type { DB, Person } from './server'
+import { hiddenLink, type RecordAccess } from '@/lib/governance/scope'
 
 const iso = z.string().refine(v => !Number.isNaN(Date.parse(v)), 'invalid date').transform(v => new Date(v).toISOString())
 
@@ -25,8 +26,8 @@ export const taskPatchSchema = taskCreateSchema.partial().extend({
 export type TaskCreate = z.infer<typeof taskCreateSchema>
 export type TaskPatch = z.infer<typeof taskPatchSchema>
 
-/** Contact, conversation and assignee must belong to the account. Returns an error code or null. */
-export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], t: Partial<TaskCreate>): Promise<string | null> {
+/** Contact, deal, conversation and assignee must belong to the account and be open to the caller. Returns an error code or null. */
+export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], t: Partial<TaskCreate>, access: RecordAccess): Promise<string | null> {
   if (t.assignee_id && !people.some(p => p.id === t.assignee_id)) return 'invalid_assignee'
   if (t.contact_id) {
     const { data } = await db.from('contacts').select('id').eq('id', t.contact_id).eq('user_id', ownerId).maybeSingle()
@@ -40,7 +41,8 @@ export async function checkTaskLinks(db: DB, ownerId: string, people: Person[], 
     const { data } = await db.from('conversation_assignments').select('id, contact_id').eq('id', t.conversation_id).eq('owner_id', ownerId).maybeSingle()
     if (!data) return 'invalid_conversation'
   }
-  return null
+  const hidden = await hiddenLink(access, { contact: t.contact_id, deal: t.deal_id, conversation: t.conversation_id })
+  return hidden && `invalid_${hidden}`
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

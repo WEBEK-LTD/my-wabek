@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isMissingDbObject } from '@/lib/db-compat'
+import { AUDIENCE_NOT_OPEN, audienceInAccess, recordAccess } from '@/lib/governance/scope'
 import { nhAccess } from '@/lib/number-health/server/access'
 import { loadSettings } from '@/lib/number-health/server/settings'
 import { abWinner, type AbMetric } from '@/lib/number-health/optimize'
@@ -33,8 +34,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!user) return
   const id = typeof req.query.id === 'string' ? req.query.id : ''
   const db = supabaseAdmin()
-  const { data: campaign } = await db.from('campaigns').select('id, status, instance_id, scheduled_at, meta, template_name, message').eq('id', id).eq('user_id', user.userId).maybeSingle()
+  const { data: campaign } = await db.from('campaigns').select('id, status, instance_id, scheduled_at, meta, template_name, message, contact_filter').eq('id', id).eq('user_id', user.userId).maybeSingle()
   if (!campaign) return res.status(404).json({ error: 'Campaign not found' })
+  if (req.method !== 'GET' && !audienceInAccess(await recordAccess(user), campaign.contact_filter?.limit)) return res.status(403).json(AUDIENCE_NOT_OPEN)
   let access
   try { access = await nhAccess(user.userId) } catch { return res.status(500).json({ error: 'Failed to load plan' }) }
 

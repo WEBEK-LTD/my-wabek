@@ -2,6 +2,7 @@ import { supabaseAdmin } from './supabase'
 import { sendMobilePush } from './mobile-push'
 import { teamAudience } from './team-recipients'
 import type { PermGroup } from './team-permissions'
+import { inInbox, type RecordAccess } from './governance/scope'
 
 type NotifType = 'info' | 'success' | 'warning' | 'error' | 'message' | 'campaign' | 'system'
 
@@ -35,10 +36,10 @@ export async function createNotification(params: {
  */
 async function notifyAccount(ownerId: string, group: PermGroup, instanceId: string | null | undefined, params: {
   type: NotifType; title: string; body?: string; link?: string
-}) {
+}, about?: (access: RecordAccess) => Promise<boolean>) {
   await createNotification({ userId: ownerId, ...params })
   try {
-    const audience = await teamAudience(ownerId, group, instanceId)
+    const audience = await teamAudience(ownerId, group, instanceId, undefined, about)
     const ids = audience ? Array.from(audience.allowed) : []
     if (!ids.length) return
     await supabaseAdmin().from('notifications').insert(ids.map(id => ({
@@ -59,15 +60,16 @@ export async function notifyCampaignComplete(userId: string, campaignName: strin
   await sendMobilePush(userId, 'campaign_done', { name: campaignName, sent, failed })
 }
 
-/** `instanceId`: the number the message arrived on (limits which team members are told). */
-export async function notifyNewMessage(userId: string, from: string, preview: string, instanceId?: string | null) {
+/** `instanceId`: the number the message arrived on, `contactId` (and `channelAccountId`): its conversation. They limit which team members are told. */
+export async function notifyNewMessage(userId: string, from: string, preview: string, instanceId: string | null, contactId: string | null, channelAccountId?: string) {
+  const about = contactId ? inInbox(userId, contactId, { instance_id: instanceId, channel_account_id: channelAccountId }) : undefined
   await notifyAccount(userId, 'inbox', instanceId, {
     type: 'message',
     title: `New message from ${from}`,
     body: preview.slice(0, 100),
     link: '/dashboard/chat',
-  })
-  await sendMobilePush(userId, 'message', { from, preview: preview.slice(0, 160) }, instanceId ? { instance_id: instanceId } : {}, { instanceId })
+  }, about)
+  await sendMobilePush(userId, 'message', { from, preview: preview.slice(0, 160) }, instanceId ? { instance_id: instanceId } : {}, { instanceId, about })
 }
 
 export async function notifyInstanceConnected(userId: string, phoneNumber: string, instanceId?: string | null) {

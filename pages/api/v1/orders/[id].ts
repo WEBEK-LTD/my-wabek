@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { applyOrderAction } from '@/lib/crm-qw/cod'
 import { loadSettings } from '@/lib/crm-qw/server'
 import { publicOrder, v1Auth, v1Body } from '@/lib/crm-qw/api-v1'
+import { apiRecordAccess, codOrderVisible } from '@/lib/governance/scope'
 
 // GET  /api/v1/orders/:id — one order (id, or ?by=external_id&source=woocommerce)
 // POST /api/v1/orders/:id { action: 'cancel' | 'mark_paid' } — e.g. the store cancelled it, or it was paid elsewhere.
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   else return res.status(400).json({ error: 'Invalid id' })
   const { data: order, error } = await q.maybeSingle()
   if (error) return res.status(503).json({ error: 'Orders are not available right now' })
-  if (!order) return res.status(404).json({ error: 'Order not found' })
+  if (!order || !(await codOrderVisible(await apiRecordAccess(auth), order))) return res.status(404).json({ error: 'Order not found' })
   if (req.method === 'GET') return res.status(200).json({ order: publicOrder(order) })
   if (req.method === 'POST') {
     const action = String(v1Body(req).action || '')

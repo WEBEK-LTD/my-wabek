@@ -28,7 +28,5 @@ export function dbFail(res: NextApiResponse, err: unknown, what: string) {
 
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export const idParam = (req: NextApiRequest) => {
-  const v = String(req.query.id || '')
-  return UUID_RE.test(v) ? v : null
-}
+export const uuid = (v: unknown): string | null => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
+export const idParam = (req: NextApiRequest) => uuid(String(req.query.id || ''))

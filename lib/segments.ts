@@ -2,6 +2,7 @@
 // endpoints and for campaigns that target a segment.
 import { escapeFilterValue } from './security'
 import { supabaseAdmin } from './supabase'
+import { applyAccess, applyAudienceLimit, type AudienceLimit, type RecordAccess } from './governance/scope'
 
 export interface SegmentCondition { field: string; operator: string; value: string }
 
@@ -76,7 +77,7 @@ export function applySegmentConditions<Q>(query: Q, conditions: SegmentCondition
 
 /**
  * Campaign audience filter stored in campaigns.contact_filter:
- *   { all: true } | { tags: [...], tag_operator? } | { segment_id, conditions, operator }
+ *   { all: true } | { tags: [...], tag_operator? } | { segment_id, conditions, operator }, + limit?
  * tag_operator: 'any' (default — has at least one of the tags) or 'all'.
  * The segment's rules are copied in at creation so editing or deleting the
  * segment later does not silently change who a scheduled campaign targets.
@@ -88,6 +89,7 @@ export interface CampaignContactFilter {
   segment_id?: string
   conditions?: SegmentCondition[]
   operator?: 'AND' | 'OR'
+  limit?: AudienceLimit
 }
 
 export function applyCampaignFilter<Q>(query: Q, filter: CampaignContactFilter | null | undefined): Q {
@@ -95,7 +97,7 @@ export function applyCampaignFilter<Q>(query: Q, filter: CampaignContactFilter |
   const f = filter || {}
   if (Array.isArray(f.tags) && f.tags.length) q = f.tag_operator === 'all' ? q.contains('tags', f.tags) : q.overlaps('tags', f.tags)
   if (Array.isArray(f.conditions) && f.conditions.length) q = applySegmentConditions(q, f.conditions, f.operator || 'AND')
-  return q
+  return applyAudienceLimit(q, f.limit)
 }
 
 /**
@@ -118,4 +120,22 @@ export async function countSegmentContacts(userId: string, conditions: SegmentCo
     conditions, operator)
   const { count } = await query
   return count || 0
+}
+
+/**
+ * Live counts for a list of segments (contacts change after a segment is
+ * saved), of the customers the person may see. The stored contact_count is
+ * only kept when counting fails.
+ */
+export async function countSegments(userId: string, rows: Record<string, any>[], access: RecordAccess): Promise<void> {
+  await Promise.all(rows.slice(0, 100).map(async seg => {
+    const conditions = cleanSegmentConditions(Array.isArray(seg.conditions) ? seg.conditions : [])
+    if (!conditions) return
+    const { count, error } = await applySegmentConditions(
+      applyAccess(supabaseAdmin().from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', userId), access, 'contact'),
+      conditions, seg.operator === 'OR' ? 'OR' : 'AND')
+    if (error || typeof count !== 'number') return
+    seg.contact_count = count
+    seg.counted_at = new Date().toISOString()
+  }))
 }

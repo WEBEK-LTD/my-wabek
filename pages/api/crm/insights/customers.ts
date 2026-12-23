@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, paging, str, likeTerm } from '@/lib/insights/server'
 import { isRfmSegment } from '@/lib/insights/core'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { applyBranch } from '@/lib/crm-branches/scope'
+import { applyContactAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * GET /api/crm/insights/customers — customers with their insight row.
@@ -25,7 +26,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const search = likeTerm(str(q.search))
   const sortKey = SORTS[str(q.sort)] ? str(q.sort) : view === 'at_risk' ? 'risk' : 'clv'
   try {
-    const scope = await branchScope(ctx.db, ctx.ownerId, ctx.user)
     let query = ctx.db.from('crm_customer_insights')
       .select('*, contact:contacts!inner(id, name, phone, email, lifecycle_stage, branch_id, company_id, opted_out, is_blocked)', { count: 'exact' })
       .eq('user_id', ctx.ownerId)
@@ -37,7 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (level === 'low' || level === 'medium' || level === 'high') query = query.eq('churn_level', level)
     if (search) query = query.or(`name.ilike.%${search}%,phone.ilike.%${search.replace(/\D/g, '') || search}%`, { foreignTable: 'contacts' })
     const branch = str(q.branch)
-    query = applyBranch(query, scope, branch === 'none' || /^[0-9a-f-]{36}$/i.test(branch) ? branch : null, 'contact.branch_id')
+    query = applyBranch(query, null, branch === 'none' || /^[0-9a-f-]{36}$/i.test(branch) ? branch : null, 'contact.branch_id')
+    query = applyContactAccess(query, await recordAccess(ctx.user), 'contact')
     const [col, asc] = SORTS[sortKey]
     const { data, error, count } = await query.order(col, { ascending: asc }).order('contact_id').range(from, to)
     if (error) throw error

@@ -3,6 +3,7 @@ import { requireAutomation, autoDbError, fieldErrors, check, qstr } from '@/lib/
 import { isUuid, sanitizeSequence } from '@/lib/crm-automation/logic'
 import { enrollmentOut, saveSteps, stepRefsOk, stepStats } from '@/lib/crm-automation/sequences-api'
 import { loadSteps } from '@/lib/crm-automation/sequences'
+import { applyContactAccess, innerContact, recordAccess } from '@/lib/governance/scope'
 
 // GET    /api/crm/automation/sequences/:id?status=&before= — sequence, steps (with stats), enrollments (50 per page)
 // PUT    /api/crm/automation/sequences/:id — update settings and/or steps
@@ -40,12 +41,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       loadSteps(db, ownerId, id),
       stepStats(db, ownerId, id),
     ])
-    let q = db.from('crm_sequence_enrollments').select('*').eq('sequence_id', id).eq('user_id', ownerId)
+    const access = await recordAccess(ctx.user)
+    let q = applyContactAccess(db.from('crm_sequence_enrollments').select(innerContact('*', access)).eq('sequence_id', id).eq('user_id', ownerId), access)
     const status = qstr(req.query.status)
     if (['active', 'completed', 'stopped', 'failed'].includes(status)) q = q.eq('status', status)
     const before = qstr(req.query.before)
     if (before && !Number.isNaN(Date.parse(before))) q = q.lt('enrolled_at', new Date(before).toISOString())
-    const enrollments = check(await q.order('enrolled_at', { ascending: false }).limit(50)) || []
+    const enrollments = (check(await q.order('enrolled_at', { ascending: false }).limit(50)) || []) as unknown as Record<string, unknown>[]
     const contactIds = Array.from(new Set(enrollments.map(e => e.contact_id as string)))
     const { data: contacts } = contactIds.length ? await db.from('contacts').select('id, name, phone').eq('user_id', ownerId).in('id', contactIds) : { data: [] }
     const cm = new Map((contacts || []).map(c => [c.id as string, c]))

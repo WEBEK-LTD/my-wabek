@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { renderEmail } from '@/lib/email-templates'
 import { appBaseUrl } from '@/lib/email'
 import { teamAudience } from '@/lib/team-recipients'
+import { recordAccessById } from '@/lib/governance/scope'
 import { dueNow, weeklyPeriod } from './core/schedule'
 import { teamTotals } from './core/brief'
 import { accountTz, getSettings, moneyFor, reportsAccess, type DB, type ReportSettings } from './server'
@@ -51,6 +52,7 @@ export async function runReportJobs(now = new Date()): Promise<{ checked: number
       const cache: { weekly?: Map<string, WeeklySummary>; day?: TeamDay } = {}
 
       for (const { s, d } of due) {
+        if (Date.now() - started > BUDGET_MS) break
         const person = personOf.get(s.member_id)
         const isOwner = s.member_id === ownerId
         const allowed = s.kind === 'weekly' ? access.weekly && (isOwner || !!audience?.allowed.has(s.member_id)) : access.brief && (isOwner || !!activeAny?.active.has(s.member_id))
@@ -64,8 +66,10 @@ export async function runReportJobs(now = new Date()): Promise<{ checked: number
         if (s.kind === 'weekly') {
           cache.weekly ||= new Map()
           const period = weeklyPeriod(d.localDay)
-          const key = `${period.from}`
-          if (!cache.weekly.has(key)) cache.weekly.set(key, await weeklySummary(db, ownerId, period, now))
+          // One summary for everybody with full access; a limited person gets their own.
+          const records = await recordAccessById(ownerId, s.member_id)
+          const key = `${period.from}${records.limited ? s.member_id : ''}`
+          if (!cache.weekly.has(key)) cache.weekly.set(key, await weeklySummary(db, ownerId, period, now, records))
           results = await deliverWeekly(db, ownerId, s, person, lang, settings, cache.weekly.get(key)!, d.periodKey)
         } else {
           if (!cache.day) {

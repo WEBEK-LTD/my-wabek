@@ -7,11 +7,12 @@ import { handleCors, rateLimitAsync, rateLimitByKey } from '@/lib/middleware'
 import {
   authenticateApiKey, apiKeyHasPermission, apiPlanAllowed, apiAuthMemberCan, MEMBER_FORBIDDEN_ERROR, PLAN_NO_API_ERROR, permissionDeniedError,
 } from '@/lib/api-key-auth'
+import { apiRecordAccess, type RecordAccess } from '@/lib/governance/scope'
 import { reportsAccess, type DB } from './server'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 120, windowMs: 60_000 })
 
-export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string } | null> {
+export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise<{ db: DB; userId: string; records: RecordAccess } | null> {
   if (handleCors(req, res)) return null
   if (!['GET', 'HEAD'].includes(String(req.method || 'GET').toUpperCase())) { res.setHeader('Allow', 'GET'); res.status(405).json({ error: 'Method not allowed' }); return null }
   if (!(await ipLimiter(req, res))) return null
@@ -23,5 +24,11 @@ export async function v1Auth(req: NextApiRequest, res: NextApiResponse): Promise
   if (!(await apiAuthMemberCan(auth, 'reports', 'GET'))) { res.status(403).json(MEMBER_FORBIDDEN_ERROR); return null }
   const access = await reportsAccess(auth.userId).catch(() => null)
   if (!access?.bi) { res.status(403).json({ error: 'Your plan does not include BI connectors', code: 'plan_feature', feature: 'allow_bi_connectors', upgrade_required: true }); return null }
-  return { db: supabaseAdmin(), userId: auth.userId }
+  try {
+    return { db: supabaseAdmin(), userId: auth.userId, records: await apiRecordAccess(auth) }
+  } catch (e) {
+    console.error('[reports] v1:', (e as Error)?.message)
+    res.status(500).json({ error: 'Something went wrong' })
+    return null
+  }
 }

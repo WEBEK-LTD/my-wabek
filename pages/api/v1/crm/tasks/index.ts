@@ -4,7 +4,7 @@ import { notifyTaskAssigned } from '@/lib/crm/notify'
 import { accountPeople, crmDbError, str } from '@/lib/crm/server'
 import { checkTaskLinks, taskCreateSchema } from '@/lib/crm/tasks'
 import { publicTask, v1Crm } from '@/lib/crm/v1'
-import { apiRecordScope, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { apiRecordAccess, applyAccess } from '@/lib/governance/scope'
 
 /**
  * GET  /api/v1/crm/tasks?status=open|done|cancelled&assignee_id&contact_id&deal_id&due_before&limit (≤ 200)
@@ -16,9 +16,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await v1Crm(req, res, ['GET', 'POST'])
   if (!ctx) return
   const { db, ownerId } = ctx
+  const access = await apiRecordAccess(ctx.auth)
   if (req.method === 'GET') {
-    let q = db.from('crm_tasks').select('*').eq('user_id', ownerId)
-    q = applyScope(q, await apiRecordScope(ctx.auth), SCOPE_COLUMNS.task) // governance #99
+    let q = applyAccess(db.from('crm_tasks').select('*').eq('user_id', ownerId), access, 'task')
     const status = str(req.query.status)
     if (isTaskStatus(status)) q = q.eq('status', status)
     for (const k of ['assignee_id', 'contact_id', 'deal_id'] as const) {
@@ -37,12 +37,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const t = parsed.data
   try {
     const people = await accountPeople(db, ownerId)
-    const bad = await checkTaskLinks(db, ownerId, people, t)
+    const bad = await checkTaskLinks(db, ownerId, people, t, access)
     if (bad) return res.status(400).json({ error: 'Invalid task link', code: bad })
     const assignee = t.assignee_id ?? ctx.actorId ?? ownerId
     const { data, error } = await db.from('crm_tasks').insert({
       user_id: ownerId, title: t.title, description: t.description?.trim() || null, priority: t.priority || 'normal',
-      due_at: t.due_at ?? null, remind_at: t.remind_at ?? t.due_at ?? null, assignee_id: assignee, created_by: ctx.actorId,
+      due_at: t.due_at ?? null, remind_at: t.remind_at ?? t.due_at ?? null, assignee_id: assignee, created_by: ctx.actorId || access.memberId,
       contact_id: t.contact_id ?? null, deal_id: t.deal_id ?? null, conversation_id: t.conversation_id ?? null, kind: t.kind || 'task',
     }).select().single()
     if (error) return crmDbError(res, error, 'v1 task create')

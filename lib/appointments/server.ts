@@ -297,8 +297,8 @@ export async function availableSlots(db: DB, userId: string, settings: Settings,
 
 // ── Contacts & risk ───────────────────────────────────────────────────────────
 
-/** Existing contact for the phone, or a new one (when the plan's contact limit allows). */
-export async function findOrCreateContact(db: DB, userId: string, phone: string, name?: string | null, email?: string | null): Promise<string | null> {
+/** Existing contact for the phone, or a new one with the columns in `added` (when the plan's contact limit allows). */
+export async function findOrCreateContact(db: DB, userId: string, phone: string, name?: string | null, email?: string | null, added: Record<string, unknown> = {}): Promise<string | null> {
   const p = cleanPhone(phone)
   if (!p) return null
   const { data: found } = await db.from('contacts').select('id, name, email').eq('user_id', userId).in('phone', [p, `+${p}`]).limit(1)
@@ -312,7 +312,7 @@ export async function findOrCreateContact(db: DB, userId: string, phone: string,
   }
   const limit = await checkPlanLimit(userId, 'contacts')
   if (!limit.allowed) return null
-  const { data: created } = await db.from('contacts').insert({ user_id: userId, phone: p, name: name ? name.slice(0, 200) : null, email: email || null, tags: [] }).select('id').maybeSingle()
+  const { data: created } = await db.from('contacts').insert({ user_id: userId, phone: p, name: name ? name.slice(0, 200) : null, email: email || null, tags: [], ...added }).select('id').maybeSingle()
   return (created as { id: string } | null)?.id || null
 }
 
@@ -398,6 +398,8 @@ export interface BookInput {
   notes?: string | null
   source: BookSource
   createdBy?: string | null
+  /** Columns of the customer when the booking creates them (newContactFields). */
+  newContact?: Record<string, unknown>
   /** Dashboard only: book outside working hours / notice rules. */
   override?: boolean
   /** Dashboard only: ask this customer for the deposit even if not required by settings. */
@@ -445,7 +447,7 @@ export async function bookAppointment(db: DB, userId: string, settings: Settings
 
   const name = (input.name || '').trim().slice(0, 120) || null
   const email = typeof input.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()) ? input.email.trim().slice(0, 200) : null
-  const contactId = await findOrCreateContact(db, userId, phone, name, email)
+  const contactId = await findOrCreateContact(db, userId, phone, name, email, input.newContact)
   const risk = await riskFor(db, userId, phone, start, false, false)
   const level = riskLevel(risk.score)
   const highRisk = settings.no_show_protection && input.source !== 'dashboard' && risk.score >= settings.no_show_threshold

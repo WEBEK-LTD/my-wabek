@@ -32,8 +32,8 @@ interface Preview { total: number; counts: Record<string, number>; samples: Reco
 interface Job { id: string; source: string; file_name: string | null; status: string; total_rows: number; created_count: number; updated_count: number; skipped_count: number; invalid_count: number; notes_count?: number; created_at: string; can_rollback?: boolean }
 
 const MAX_BYTES = 5 * 1024 * 1024
-const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid'] as const
-const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger' } as const
+const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid', 'hidden'] as const
+const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger', hidden: 'neutral' } as const
 const COUNTRY_CODES = ['', '966', '971', '20', '965', '974', '973', '968', '962', '90', '212', '213', '216', '33', '44', '1']
 
 export default function ImportContactsPage() {
@@ -351,7 +351,8 @@ export default function ImportContactsPage() {
             {step === 'preview' && preview && loaded && (
               <div className="space-y-5">
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-                  {VERDICTS.map(v => <StatCard key={v} label={t(`v_${v}` as Key)} value={fmtNumber(preview.counts[v] || 0)} />)}
+                  {/* Only somebody limited to some customers can meet hidden ones. */}
+                  {VERDICTS.filter(v => v !== 'hidden' || preview.counts.hidden).map(v => <StatCard key={v} label={t(`v_${v}` as Key)} value={fmtNumber(preview.counts[v] || 0)} />)}
                 </div>
                 <Card>
                   <CardHeader title={t('strategy_title')} subtitle={t('strategy_desc', { n: fmtNumber(preview.counts.update || 0) })} />
@@ -376,7 +377,7 @@ export default function ImportContactsPage() {
                           <TD><Badge size="sm" tone={VERDICT_TONE[v]} dot>{t(`v_${v}` as Key)}</Badge></TD>
                           <TD>{s.name || '—'}</TD>
                           <TD><span dir="ltr">{s.phone ? `+${s.phone}` : '—'}</span></TD>
-                          <TD className="text-muted">{s.error ? t(`e_${s.error}` as Key) : s.existing_name ? t('existing', { name: s.existing_name }) : v === 'email_match' ? t('email_match_note') : ''}</TD>
+                          <TD className="text-muted">{s.error ? t(`e_${s.error}` as Key) : s.existing_name ? t('existing', { name: s.existing_name }) : v === 'email_match' ? t('email_match_note') : v === 'hidden' ? t('hidden_note') : ''}</TD>
                         </TR>
                       )))}
                     </TBody>

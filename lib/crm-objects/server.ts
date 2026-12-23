@@ -1,6 +1,8 @@
 // Custom objects (#97) — server side: object types and their records.
 import { supabaseAdmin } from '@/lib/supabase'
 import { underLimit, type IbPlan } from '@/lib/insights/plan'
+import { FULL_ACCESS, applyAccess, applyContactAccess, hiddenLink, recordVisible, type RecordAccess } from '@/lib/governance/scope'
+import { selectAll } from '@/lib/reports/server'
 import {
   importRowToValues, recordTitle, sanitizeObjectType, validateRecordValues,
   type ObjectField, type ObjectRelations, type ObjectTypeError, type RecordError,
@@ -20,12 +22,27 @@ export class ObjectErr extends Error {
 export const TYPE_COLUMNS = 'id, user_id, key, label, label_plural, icon, description, fields, primary_field, relations, source, position, created_at, updated_at'
 export const RECORD_COLUMNS = 'id, type_id, title, values, contact_id, company_id, deal_id, external_id, created_by, created_at, updated_at, contact:contacts(id, name, phone), company:crm_companies(id, name), deal:crm_deals(id, title)'
 
-export async function listTypes(db: DB, ownerId: string): Promise<Array<ObjectTypeRow & { records_count: number }>> {
+/**
+ * Records a limited person may see, newest first: one linked to a customer or
+ * a deal they may not see is left out, one without such a link is not. A link
+ * can be empty, so this is decided after reading. `customerOpen`: the filter
+ * names one customer who is already checked.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function visibleRecords(db: DB, ownerId: string, access: RecordAccess, where: (q: any) => any, customerOpen = false): Promise<{ id: string; type_id: string }[]> {
+  const q = where(db.from('crm_object_records').select('id, type_id, contact_id, deal_id, contact:contacts(id), deal:crm_deals(id)').eq('user_id', ownerId))
+  const rows = await selectAll<{ id: string; type_id: string; contact_id: string | null; deal_id: string | null; contact: unknown; deal: unknown }>(
+    applyAccess(applyContactAccess(q, access, 'contact'), access, 'deal', '', 'deal').order('updated_at', { ascending: false }).order('id'))
+  return rows.filter(r => (!r.contact_id || r.contact || customerOpen) && (!r.deal_id || r.deal))
+}
+
+export async function listTypes(db: DB, ownerId: string, access: RecordAccess = FULL_ACCESS): Promise<Array<ObjectTypeRow & { records_count: number }>> {
   const { data, error } = await db.from('crm_object_types').select(`${TYPE_COLUMNS}, crm_object_records(count)`).eq('user_id', ownerId).order('position').order('created_at')
   if (error) throw error
+  const visible = access.limited ? await visibleRecords(db, ownerId, access, q => q) : null
   return (data || []).map(r => {
     const x = r as unknown as ObjectTypeRow & { crm_object_records?: Array<{ count: number }> }
-    const n = x.crm_object_records?.[0]?.count ?? 0
+    const n = visible ? visible.filter(v => v.type_id === x.id).length : x.crm_object_records?.[0]?.count ?? 0
     delete x.crm_object_records
     return { ...x, records_count: n }
   })
@@ -60,8 +77,8 @@ export async function updateType(db: DB, ownerId: string, key: string, raw: unkn
   return data as ObjectTypeRow
 }
 
-/** Links of a record must be rows of this account, and allowed by the type. */
-async function checkLinks(db: DB, ownerId: string, type: ObjectTypeRow, raw: Record<string, unknown>) {
+/** Links of a record must be rows of this account that are open to the caller, and allowed by the type. */
+async function checkLinks(db: DB, ownerId: string, type: ObjectTypeRow, raw: Record<string, unknown>, access: RecordAccess) {
   const out: { contact_id?: string | null; company_id?: string | null; deal_id?: string | null } = {}
   const pairs: Array<[keyof ObjectRelations, 'contact_id' | 'company_id' | 'deal_id', string]> = [['contact', 'contact_id', 'contacts'], ['company', 'company_id', 'crm_companies'], ['deal', 'deal_id', 'crm_deals']]
   for (const [rel, col, table] of pairs) {
@@ -70,17 +87,22 @@ async function checkLinks(db: DB, ownerId: string, type: ObjectTypeRow, raw: Rec
     if (v === null || v === '') { out[col] = null; continue }
     if (!type.relations?.[rel] || typeof v !== 'string') throw new ObjectErr('invalid_link', { field: col })
     const { data } = await db.from(table).select('id').eq('user_id', ownerId).eq('id', v).maybeSingle()
-    if (!data) throw new ObjectErr('invalid_link', { field: col })
+    if (!data || (rel !== 'company' && !(await recordVisible(access, rel, v)))) throw new ObjectErr('invalid_link', { field: col })
     out[col] = v
   }
   return out
 }
 
-export async function createRecord(db: DB, ownerId: string, actorId: string | null, type: ObjectTypeRow, raw: Record<string, unknown>) {
+/** `access`: who creates it (without it: the account itself). */
+export async function createRecord(db: DB, ownerId: string, actorId: string | null, type: ObjectTypeRow, raw: Record<string, unknown>, access: RecordAccess = FULL_ACCESS) {
   const v = validateRecordValues(type.fields, raw.values)
   if (!v.ok) throw new ObjectErr('invalid_values', { errors: v.errors })
-  const links = await checkLinks(db, ownerId, type, raw)
+  const links = await checkLinks(db, ownerId, type, raw, access)
   const externalId = typeof raw.external_id === 'string' && raw.external_id.trim() ? raw.external_id.trim().slice(0, 120) : null
+  if (externalId && access.limited) {
+    const { data: cur } = await db.from('crm_object_records').select('contact_id, deal_id').eq('type_id', type.id).eq('external_id', externalId).maybeSingle()
+    if (cur && await hiddenLink(access, { contact: cur.contact_id, deal: cur.deal_id })) throw new ObjectErr('not_found')
+  }
   const row = { user_id: ownerId, type_id: type.id, values: v.values, title: recordTitle(type.fields, type.primary_field, v.values), ...links, external_id: externalId, created_by: actorId }
   const { data, error } = externalId
     ? await db.from('crm_object_records').upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'type_id,external_id' }).select(RECORD_COLUMNS).single()
@@ -89,9 +111,15 @@ export async function createRecord(db: DB, ownerId: string, actorId: string | nu
   return data
 }
 
-export async function updateRecord(db: DB, ownerId: string, type: ObjectTypeRow, id: string, raw: Record<string, unknown>) {
-  const { data: cur, error: curErr } = await db.from('crm_object_records').select('id, values').eq('user_id', ownerId).eq('type_id', type.id).eq('id', id).maybeSingle()
-  if (curErr) throw curErr
+/** One record, or null when there is none or its customer or deal is not open to the caller. */
+export async function getRecord(db: DB, ownerId: string, type: ObjectTypeRow, id: string, access: RecordAccess) {
+  const { data, error } = await db.from('crm_object_records').select(RECORD_COLUMNS).eq('user_id', ownerId).eq('type_id', type.id).eq('id', id).maybeSingle()
+  if (error) throw error
+  return data && !(await hiddenLink(access, { contact: data.contact_id, deal: data.deal_id })) ? data : null
+}
+
+export async function updateRecord(db: DB, ownerId: string, type: ObjectTypeRow, id: string, raw: Record<string, unknown>, access: RecordAccess) {
+  const cur = await getRecord(db, ownerId, type, id, access)
   if (!cur) throw new ObjectErr('not_found')
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (raw.values !== undefined) {
@@ -100,26 +128,39 @@ export async function updateRecord(db: DB, ownerId: string, type: ObjectTypeRow,
     patch.values = v.values
     patch.title = recordTitle(type.fields, type.primary_field, v.values)
   }
-  Object.assign(patch, await checkLinks(db, ownerId, type, raw))
+  Object.assign(patch, await checkLinks(db, ownerId, type, raw, access))
   const { data, error } = await db.from('crm_object_records').update(patch).eq('id', id).select(RECORD_COLUMNS).single()
   if (error) throw error
   return data
 }
 
-export async function listRecords(db: DB, ownerId: string, type: ObjectTypeRow, q: { search?: string; contact?: string; company?: string; deal?: string; from: number; to: number }) {
-  let query = db.from('crm_object_records').select(RECORD_COLUMNS, { count: 'exact' }).eq('user_id', ownerId).eq('type_id', type.id)
+export async function listRecords(db: DB, ownerId: string, type: ObjectTypeRow, q: { search?: string; contact?: string; company?: string; deal?: string; from: number; to: number }, access: RecordAccess) {
   const s = (q.search || '').replace(/[%_*\\(),."]/g, ' ').trim()
-  if (s) query = query.ilike('title', `%${s}%`)
-  if (q.contact) query = query.eq('contact_id', q.contact)
-  if (q.company) query = query.eq('company_id', q.company)
-  if (q.deal) query = query.eq('deal_id', q.deal)
-  const { data, error, count } = await query.order('updated_at', { ascending: false }).order('id').range(q.from, q.to)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const filters = (query: any) => {
+    query = query.eq('type_id', type.id)
+    if (s) query = query.ilike('title', `%${s}%`)
+    if (q.contact) query = query.eq('contact_id', q.contact)
+    if (q.company) query = query.eq('company_id', q.company)
+    if (q.deal) query = query.eq('deal_id', q.deal)
+    return query
+  }
+  const read = () => db.from('crm_object_records').select(RECORD_COLUMNS, { count: 'exact' }).eq('user_id', ownerId)
+  if (access.limited) {
+    if (q.contact && !(await recordVisible(access, 'contact', q.contact))) return { records: [], total: 0 }
+    const visible = await visibleRecords(db, ownerId, access, filters, !!q.contact)
+    const ids = visible.slice(q.from, q.to + 1).map(r => r.id)
+    const { data, error } = await read().in('id', ids).order('updated_at', { ascending: false }).order('id')
+    if (error) throw error
+    return { records: data || [], total: visible.length }
+  }
+  const { data, error, count } = await (filters(read()) as ReturnType<typeof read>).order('updated_at', { ascending: false }).order('id').range(q.from, q.to)
   if (error) throw error
   return { records: data || [], total: count || 0 }
 }
 
 /** Import CSV rows (columns = field keys or labels; optional external_id column upserts). */
-export async function importRecords(db: DB, ownerId: string, actorId: string | null, type: ObjectTypeRow, rows: Array<Record<string, unknown>>) {
+export async function importRecords(db: DB, ownerId: string, actorId: string | null, type: ObjectTypeRow, rows: Array<Record<string, unknown>>, access: RecordAccess) {
   const result = { created: 0, updated: 0, skipped: [] as Array<{ row: number; error: string }> }
   for (let i = 0; i < rows.length && i < 5000; i++) {
     const r = rows[i]
@@ -130,7 +171,7 @@ export async function importRecords(db: DB, ownerId: string, actorId: string | n
         const { data } = await db.from('crm_object_records').select('id').eq('type_id', type.id).eq('external_id', ext).maybeSingle()
         existed = !!data
       }
-      await createRecord(db, ownerId, actorId, type, { values: importRowToValues(type.fields, r), ...(ext ? { external_id: ext } : {}) })
+      await createRecord(db, ownerId, actorId, type, { values: importRowToValues(type.fields, r), ...(ext ? { external_id: ext } : {}) }, access)
       if (existed) result.updated++; else result.created++
     } catch (e) {
       result.skipped.push({ row: i + 1, error: e instanceof ObjectErr ? (e.code === 'invalid_values' ? ((e.extra.errors as RecordError[])?.[0]?.error || 'invalid_values') : e.code) : 'db_error' })

@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { v1Delivery } from '@/lib/delivery/api-v1'
-import { check, createJobs, getSettings, isUuid, jobOut, sendError, type OrderRef } from '@/lib/delivery/server'
+import { check, createJobs, getSettings, isUuid, jobOut, jobsInAccess, sendError, type OrderRef } from '@/lib/delivery/server'
 import { dayKey, isDateKey, isJobStatus } from '@/lib/delivery/core'
 
 /**
@@ -18,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const statuses = String(req.query.status || '').split(',').filter(isJobStatus)
       if (statuses.length) q = q.in('status', statuses)
       if (isUuid(req.query.courier_id)) q = q.eq('courier_id', req.query.courier_id)
-      const rows = (check(await q.order('sequence').limit(1000)) || []) as Record<string, unknown>[]
+      const rows = await jobsInAccess(ctx.records, (check(await q.order('sequence').limit(1000)) || []) as Record<string, unknown>[])
       return res.status(200).json({ date, jobs: rows.map(j => jobOut(j)) })
     }
     const b = (req.body || {}) as Record<string, unknown>

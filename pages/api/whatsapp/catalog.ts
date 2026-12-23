@@ -3,6 +3,7 @@ import { requireMemberAccess } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { GRAPH_BASE_URL } from '@/lib/whatsapp'
 import { checkSendAllowed } from '@/lib/wa-smart-send'
+import { recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await requireMemberAccess(req, res, 'inbox')
@@ -23,6 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq('id', instance_id).eq('user_id', user.userId).eq('type', 'cloud_api').single()
 
     if (!instance) return res.status(404).json({ error: 'Cloud API instance not found (catalog requires Cloud API)' })
+    if (await recipientOutOfScope(await recordAccess(user), { phone: to, instance_id })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
 
     const guard = await checkSendAllowed(user.userId, to)
     if (!guard.allowed) return res.status(403).json({ error: guard.error, code: guard.code })

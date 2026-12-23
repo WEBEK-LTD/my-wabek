@@ -3,7 +3,7 @@ import { memberCan } from '@/lib/auth'
 import { isUuidLike } from '@/lib/crm/core'
 import { accountPeople, crmDbError, ownContact, requireCrm, str } from '@/lib/crm/server'
 import { TIMELINE_KINDS, contactTimeline, type TimelineFilter } from '@/lib/crm/timeline'
-import { outOfScope } from '@/lib/governance/scope'
+import { recordAccess, recordVisible } from '@/lib/governance/scope'
 
 /**
  * GET /api/crm/contacts/:id/timeline?before=<ISO>&only=message,note,…
@@ -15,8 +15,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ctx = await requireCrm(req, res)
   if (!ctx) return
   const id = str(req.query.id)
-  if (await outOfScope(ctx.user, 'contact', id)) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
   if (!isUuidLike(id)) return res.status(404).json({ error: 'Contact not found' })
+  const access = await recordAccess(ctx.user)
+  if (!(await recordVisible(access, 'contact', id))) return res.status(404).json({ error: 'Contact not found', code: 'not_found' })
   try {
     const contact = await ownContact(ctx.db, ctx.ownerId, id, 'id, phone, created_at')
     if (!contact) return res.status(404).json({ error: 'Contact not found' })
@@ -32,6 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       only,
       canInbox,
       canCampaigns,
+      access,
     })
     return res.status(200).json({ ...out, hidden: { messages: !canInbox } })
   } catch (e) {

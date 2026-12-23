@@ -3,6 +3,7 @@ import { v1Auth } from '@/lib/lead-capture/api-v1'
 import { sendError } from '@/lib/lead-capture/server'
 import { exportFileName, parseExportFilter, submissionsCsv } from '@/lib/lead-capture/export'
 import { loadExport } from '@/lib/lead-capture/export-server'
+import { apiRecordAccess } from '@/lib/governance/scope'
 
 export const config = { api: { responseLimit: '8mb' } }
 
@@ -20,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const p = parseExportFilter(req.query as Record<string, unknown>)
   if (!p.ok) return res.status(400).json({ error: p.error, code: p.code })
   try {
-    const r = await loadExport(ctx.db, ctx.userId, p.filter)
+    const r = await loadExport(ctx.db, ctx.userId, p.filter, await apiRecordAccess(ctx.auth))
     if ('missing' in r) return res.status(404).json({ error: 'Form not found', code: 'not_found', forms: r.missing })
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Export-Rows', String(r.rows.length))

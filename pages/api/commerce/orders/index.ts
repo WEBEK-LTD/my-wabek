@@ -6,8 +6,8 @@ import { requireCommerce, orderLimitReached, ORDER_LIMIT_ERROR, isManager } from
 import { createOrder } from '@/lib/commerce/orders'
 import { ORDER_STATUSES, PAYMENT_STATUSES } from '@/lib/commerce/constants'
 import { allow, body, q, page, likeTerm, isUuid, sendError } from '@/lib/commerce/api'
-import { recordScopeFor, applyScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
-import { applyBranch, branchScope } from '@/lib/crm-branches/scope'
+import { CUSTOMER_NOT_OPEN, applyAccess, hiddenLink, recordAccess } from '@/lib/governance/scope'
+import { applyBranch } from '@/lib/crm-branches/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['GET', 'POST'])) return
@@ -15,13 +15,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!c) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(c.user)
     if (req.method === 'GET') {
       const pg = page(req, 25)
-      const scope = await recordScopeFor(c.user) // governance #99
-      let query = applyScope(db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.ownerId), scope, SCOPE_COLUMNS.order)
-      // &branch=<id>|none; members assigned to branches see their branches only (crm/insights-b2b)
-      const branch = q(req, 'branch')
-      query = applyBranch(query, await branchScope(db, c.ownerId, c.user), isUuid(branch) || branch === 'none' ? branch : null)
+      let query = applyAccess(db.from('commerce_orders').select('*', { count: 'exact' }).eq('user_id', c.ownerId), access, 'order')
+      const branch = q(req, 'branch') // <id> | none
+      query = applyBranch(query, null, isUuid(branch) || branch === 'none' ? branch : null)
       const status = q(req, 'status')
       if ((ORDER_STATUSES as readonly string[]).includes(status)) query = query.eq('status', status)
       if (status === 'open') query = query.in('status', ['new', 'confirmed', 'paid', 'shipped'])
@@ -43,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { data, count, error } = await query.order('created_at', { ascending: false }).range(pg.from, pg.to)
       if (error) throw error
       // Counts per status for the tabs.
-      const { data: all } = await applyScope(db.from('commerce_orders').select('status, approval_status').eq('user_id', c.ownerId), scope, SCOPE_COLUMNS.order).limit(10000)
+      const { data: all } = await applyAccess(db.from('commerce_orders').select('status, approval_status').eq('user_id', c.ownerId), access, 'order').limit(10000)
       const counts: Record<string, number> = { all: 0, approval: 0 }
       for (const r of all || []) { counts.all++; counts[r.status] = (counts[r.status] || 0) + 1; if (r.approval_status === 'pending') counts.approval++ }
       return res.status(200).json({ orders: data || [], total: count || 0, page: pg.page, limit: pg.limit, counts })
@@ -51,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (await orderLimitReached(c.ownerId, c.access)) return res.status(403).json(ORDER_LIMIT_ERROR(c.access.maxOrdersMonth))
     const b = body(req)
+    if (isUuid(b.contact_id) && await hiddenLink(access, { contact: b.contact_id })) return res.status(400).json(CUSTOMER_NOT_OPEN)
     const result = await createOrder({
       userId: c.ownerId, actorId: c.actorId,
       contactId: isUuid(b.contact_id) ? b.contact_id : null,

@@ -12,6 +12,8 @@ import {
 import { agentStats, csatBy, type MsgRow, type SurveyRow } from './core/agents'
 import { accountTz, moneyFor, people, selectAll, soft, type DB, type Person, type ReportSettings, getSettings } from './server'
 import { toNumber, toBase } from '@/lib/commerce/money'
+import { applyAccess, branchContact, FULL_ACCESS, inScope, type RecordAccess } from '@/lib/governance/scope'
+import { applyBranch } from '@/lib/crm-branches/scope'
 
 export interface Filters { pipeline_id?: string | null; owner_id?: string | null; source?: string | null }
 
@@ -51,9 +53,9 @@ const kpi = (value: number | null, prev: number | null | undefined, compare: boo
 const DEAL_COLS = 'id, title, pipeline_id, stage_id, value, currency, probability, status, lost_reason, source, owner_member_id, contact_id, created_at, closed_at, stage_changed_at, expected_close_date'
 
 /** Deals that matter for [sinceIso, …): every open deal + those created or closed since. */
-export async function loadDeals(db: DB, ownerId: string, sinceIso: string, f: Filters): Promise<DealRow[]> {
-  let q = db.from('crm_deals').select(DEAL_COLS).eq('user_id', ownerId)
-    .or(`status.eq.open,created_at.gte.${sinceIso},closed_at.gte.${sinceIso}`)
+export async function loadDeals(db: DB, ownerId: string, sinceIso: string, f: Filters, access: RecordAccess = FULL_ACCESS): Promise<DealRow[]> {
+  let q = applyAccess(db.from('crm_deals').select(DEAL_COLS).eq('user_id', ownerId)
+    .or(`status.eq.open,created_at.gte.${sinceIso},closed_at.gte.${sinceIso}`), access, 'deal')
   if (f.pipeline_id) q = q.eq('pipeline_id', f.pipeline_id)
   if (f.owner_id) q = q.eq('owner_member_id', f.owner_id)
   const rows = await selectAll<DealRow>(q.order('created_at'), 50000)
@@ -93,10 +95,10 @@ async function firstTouch(db: DB, ownerId: string, contactIds: string[]): Promis
   return m
 }
 
-async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: string, commerceBase: string, conv: (a: number, c: string) => number | null, withProducts: boolean): Promise<{ total: number; byProduct: Map<string, { name: string; quantity: number; value: number }> }> {
+async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: string, commerceBase: string, conv: (a: number, c: string) => number | null, withProducts: boolean, access: RecordAccess): Promise<{ total: number; byProduct: Map<string, { name: string; quantity: number; value: number }> }> {
   const orders = await selectAll<{ id: string; status: string; currency: string; base_currency: string; exchange_rate: number; total: number; subtotal: number }>(
-    db.from('commerce_orders').select('id, status, currency, base_currency, exchange_rate, total, subtotal').eq('user_id', ownerId)
-      .gte('created_at', fromIso).lt('created_at', toIso), 30000)
+    applyAccess(db.from('commerce_orders').select('id, status, currency, base_currency, exchange_rate, total, subtotal').eq('user_id', ownerId)
+      .gte('created_at', fromIso).lt('created_at', toIso), access, 'order'), 30000)
   let total = 0
   const ok = orders.filter(o => o.status !== 'cancelled' && o.status !== 'returned' && o.status !== 'new')
   const factor = new Map<string, number>()
@@ -127,27 +129,33 @@ async function ordersRevenue(db: DB, ownerId: string, fromIso: string, toIso: st
   return { total: round2(total), byProduct }
 }
 
-async function loadMessages(db: DB, ownerId: string, fromIso: string, toIso: string): Promise<MsgRow[]> {
+/** Messages of the range. A limited person gets the conversations with the customers they or their teams wrote to, in their branches. */
+async function loadMessages(db: DB, ownerId: string, fromIso: string, toIso: string, access: RecordAccess): Promise<MsgRow[]> {
   // One day of context before the range so a reply early in the range finds its question.
   const ctxFrom = new Date(Date.parse(fromIso) - 86400000).toISOString()
   const rows = await selectAll<{ contact_id: string | null; direction: 'inbound' | 'outbound'; created_at: string; sent_by: string | null }>(
-    db.from('messages').select('contact_id, direction, created_at, sent_by:meta->>sent_by').eq('user_id', ownerId)
-      .gte('created_at', ctxFrom).lt('created_at', toIso).order('created_at'), 80000)
-  return rows
+    applyBranch(db.from('messages').select(branchContact('contact_id, direction, created_at, sent_by:meta->>sent_by', access)).eq('user_id', ownerId)
+      .gte('created_at', ctxFrom).lt('created_at', toIso), access.branches, null, 'contacts.branch_id').order('created_at'), 80000)
+  if (access.scope.mode === 'all') return rows
+  const theirs = new Set(rows.filter(m => inScope(access, m.sent_by)).map(m => m.contact_id))
+  return rows.filter(m => theirs.has(m.contact_id))
 }
 
-async function taskCounts(db: DB, ownerId: string, f: Filters): Promise<{ open: number; overdue: number }> {
-  let q1 = db.from('crm_tasks').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('status', 'open')
-  let q2 = db.from('crm_tasks').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('status', 'open').lt('due_at', new Date().toISOString())
+async function taskCounts(db: DB, ownerId: string, f: Filters, access: RecordAccess): Promise<{ open: number; overdue: number }> {
+  const open = () => applyAccess(db.from('crm_tasks').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('status', 'open'), access, 'task')
+  let q1 = open()
+  let q2 = open().lt('due_at', new Date().toISOString())
   if (f.owner_id) { q1 = q1.eq('assignee_id', f.owner_id); q2 = q2.eq('assignee_id', f.owner_id) }
   const [a, b] = await Promise.all([q1, q2])
   return { open: a.error ? 0 : a.count || 0, overdue: b.error ? 0 : b.count || 0 }
 }
 
-export interface BuildOpts { range: DayRange; compare: CompareMode; granularity?: Granularity | null; filters: Filters; advanced: boolean; settings?: ReportSettings }
+/** `access`: the records of the person who reads the report (default: the whole account). */
+export interface BuildOpts { range: DayRange; compare: CompareMode; granularity?: Granularity | null; filters: Filters; advanced: boolean; settings?: ReportSettings; access?: RecordAccess }
 
 export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): Promise<SalesReport> {
   const settings = o.settings || await getSettings(db, ownerId)
+  const access = o.access || FULL_ACCESS
   const [tz, money, st, team] = await Promise.all([accountTz(db, ownerId), moneyFor(db, ownerId, settings), loadStages(db, ownerId), people(db, ownerId)])
   const cmp = compareRange(o.range, o.compare)
   const cur = rangeBounds(o.range, tz)
@@ -155,7 +163,7 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
   const g = o.granularity || autoGranularity(o.range)
   const since = prev && prev.fromIso < cur.fromIso ? prev.fromIso : cur.fromIso
 
-  let deals = await loadDeals(db, ownerId, since, o.filters)
+  let deals = await loadDeals(db, ownerId, since, o.filters, access)
   // Source filter (deal.source, else the contact's first touch).
   const needTouch = o.advanced || !!o.filters.source
   const touches = needTouch ? await firstTouch(db, ownerId, Array.from(new Set(deals.filter(d => d.contact_id && (!d.source || d.source === 'manual')).map(d => d.contact_id!)))) : new Map<string, string>()
@@ -176,9 +184,9 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
 
   const commerceBase = money.base
   const [orders, ordersPrev, tasks] = await Promise.all([
-    ordersRevenue(db, ownerId, cur.fromIso, cur.toIso, commerceBase, conv, o.advanced),
-    prev ? ordersRevenue(db, ownerId, prev.fromIso, prev.toIso, commerceBase, conv, false) : Promise.resolve(null),
-    taskCounts(db, ownerId, o.filters),
+    ordersRevenue(db, ownerId, cur.fromIso, cur.toIso, commerceBase, conv, o.advanced, access),
+    prev ? ordersRevenue(db, ownerId, prev.fromIso, prev.toIso, commerceBase, conv, false, access) : Promise.resolve(null),
+    taskCounts(db, ownerId, o.filters, access),
   ])
 
   const nameOf = new Map(team.map(p => [p.id, p.name]))
@@ -223,14 +231,14 @@ export async function buildSalesReport(db: DB, ownerId: string, o: BuildOpts): P
     .sort((a, b) => b.value - a.value).slice(0, 50)
 
   const [msgs, surveys] = await Promise.all([
-    loadMessages(db, ownerId, cur.fromIso, cur.toIso),
-    selectAll<SurveyRow>(db.from('helpdesk_surveys').select('kind, score, agent_id, status').eq('user_id', ownerId).gte('sent_at', cur.fromIso).lt('sent_at', cur.toIso), 20000),
+    loadMessages(db, ownerId, cur.fromIso, cur.toIso, access),
+    selectAll<SurveyRow>(applyAccess(db.from('helpdesk_surveys').select(branchContact('kind, score, agent_id, status', access)).eq('user_id', ownerId).gte('sent_at', cur.fromIso).lt('sent_at', cur.toIso), access, 'survey'), 20000),
   ])
   const a = agentStats(msgs, Date.parse(cur.fromIso), Date.parse(cur.toIso))
   const cs = csatBy(surveys)
   const wonBy = new Map((report.by_owner || []).map(b => [b.key, b]))
   const ids = new Set<string>([...a.agents.map(x => x.member_id), ...Array.from(wonBy.keys()).filter(Boolean), ...team.filter(p => p.active).map(p => p.id)])
-  report.agents = Array.from(ids).filter(id => nameOf.has(id) || a.agents.some(x => x.member_id === id)).map(id => {
+  report.agents = Array.from(ids).filter(id => inScope(access, id) && (nameOf.has(id) || a.agents.some(x => x.member_id === id))).map(id => {
     const s = a.agents.find(x => x.member_id === id)
     const w = wonBy.get(id)
     const c = cs.get(id)

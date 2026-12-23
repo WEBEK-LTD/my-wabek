@@ -12,6 +12,7 @@ import { type ProductRow } from '@/lib/commerce/catalog'
 import { productCaption } from '@/lib/commerce/cards'
 import { detectLang, normLang } from '@/lib/commerce/status'
 import { allow, body, isUuid, sendError } from '@/lib/commerce/api'
+import { recipientOutOfScope, recordAccess } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['POST'])) return
@@ -27,6 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const contactId = isUuid(b.contact_id) ? b.contact_id : null
   const db = supabaseAdmin()
   try {
+    if (await recipientOutOfScope(await recordAccess(c.user), { phone: to, contactId, instance_id: instanceId })) return res.status(404).json({ error: 'Conversation not found', code: 'not_found' })
     const s = await getCommerceSettings(c.ownerId, db)
     const { data } = await db.from('commerce_products').select('*').eq('user_id', c.ownerId).in('id', ids)
     const products = (data || []) as ProductRow[]

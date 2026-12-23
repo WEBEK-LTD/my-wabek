@@ -4,6 +4,7 @@ import { buildSalesReport, type SalesReport } from './data'
 import { localDay, presetRange } from './core/dates'
 import { metricDef, type ValueKind, type Widget } from './core/widgets'
 import { accountTz, getSettings, type DB } from './server'
+import type { RecordAccess } from '@/lib/governance/scope'
 
 export type WidgetData =
   | { kind: 'kpi'; value: number | null; prev: number | null; change: number | null }
@@ -16,7 +17,7 @@ export interface WidgetResult { data: WidgetData; value_kind: ValueKind; currenc
 
 const sig = (w: Widget) => JSON.stringify([w.filters.range, w.filters.compare, w.filters.pipeline_id, w.filters.owner_id, w.filters.source])
 
-export async function widgetResults(db: DB, ownerId: string, widgets: Widget[], advanced: boolean): Promise<Record<string, WidgetResult>> {
+export async function widgetResults(db: DB, ownerId: string, widgets: Widget[], advanced: boolean, access: RecordAccess): Promise<Record<string, WidgetResult>> {
   const tz = await accountTz(db, ownerId)
   const settings = await getSettings(db, ownerId)
   const today = localDay(Date.now(), tz)
@@ -33,7 +34,7 @@ export async function widgetResults(db: DB, ownerId: string, widgets: Widget[], 
     const key = sig(w)
     if (!reports.has(key)) {
       reports.set(key, buildSalesReport(db, ownerId, {
-        range, compare: w.filters.compare ? 'previous' : 'none', settings, advanced,
+        range, compare: w.filters.compare ? 'previous' : 'none', settings, advanced, access,
         filters: { pipeline_id: w.filters.pipeline_id, owner_id: advanced ? w.filters.owner_id : null, source: advanced ? w.filters.source : null },
       }))
     }

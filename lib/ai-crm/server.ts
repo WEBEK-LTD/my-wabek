@@ -6,6 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { memberCan, requireAuth, type JWTPayload, type MemberArea } from '@/lib/auth'
 import { getUserPlanOrThrow } from '@/lib/middleware'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
+import type { MessageFilter } from '@/lib/governance/scope'
 import { AI_FEATURES, FEATURE_PLAN, monthStart, underLimit, type AiFeature, type ExtractMode } from './core'
 import { aiComplete, aiConfigured, AiUnavailable, type CompleteInput, type CompleteOutput } from './provider'
 
@@ -207,12 +208,13 @@ export async function ownContact(db: DB, ownerId: string, id: string, select = '
   return data as Record<string, any> | null // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-/** Recent messages of a contact (oldest first), optionally on one number. */
-export async function recentMessages(db: DB, ownerId: string, contactId: string, opts: { limit?: number; instanceId?: string | null; since?: string | null } = {}) {
+/** Recent messages of a contact (oldest first), optionally on one number or only the threads its reader may see. */
+export async function recentMessages(db: DB, ownerId: string, contactId: string, opts: { limit?: number; instanceId?: string | null; since?: string | null; threads?: MessageFilter | null } = {}) {
   let q = db.from('messages').select('id, direction, content, type, created_at, meta, instance_id')
     .eq('user_id', ownerId).eq('contact_id', contactId).order('created_at', { ascending: false }).limit(Math.min(opts.limit || 40, 200))
   if (opts.instanceId) q = q.eq('instance_id', opts.instanceId)
   if (opts.since) q = q.gte('created_at', opts.since)
+  if (opts.threads) q = opts.threads(q)
   const { data, error } = await q
   if (error) throw error
   return ((data || []) as { id: string; direction: string; content: string | null; type: string; created_at: string; meta: Record<string, unknown> | null; instance_id: string | null }[]).reverse()

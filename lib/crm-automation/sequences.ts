@@ -7,6 +7,7 @@
 // so a stop is never missed even when an event was.
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { notifyTaskAssigned } from '@/lib/crm/notify'
+import { FULL_ACCESS, recordVisible, type RecordAccess } from '@/lib/governance/scope'
 import { fillTemplate, messageVars, stepDueAt, stopReason, parseBusinessHours, type StepKind, type BusinessHours } from './logic'
 import { pickSendInstance, sendToContact, type SendInstance } from './send'
 import type { AutomationPlan } from './plan-fields'
@@ -36,7 +37,10 @@ export type EnrollError = 'not_found' | 'inactive' | 'no_steps' | 'contact_not_f
 export async function enroll(db: DB, p: {
   ownerId: string; plan: AutomationPlan; sequenceId: string; contactId: string; dealId?: string | null
   by: 'manual' | 'rule' | 'api'; byUser?: string | null; ruleId?: string | null
+  /** What the caller may see; customers and deals outside it do not exist for them. */
+  access?: RecordAccess
 }): Promise<{ ok: true; enrollment: EnrollmentRow } | { ok: false; code: EnrollError }> {
+  const access = p.access || FULL_ACCESS
   if (!p.plan.allow_sequences) return { ok: false, code: 'plan_feature' }
   const { data: seq, error } = await db.from('crm_sequences').select('*').eq('id', p.sequenceId).eq('user_id', p.ownerId).maybeSingle()
   if (error) throw error
@@ -45,12 +49,12 @@ export async function enroll(db: DB, p: {
   const steps = await loadSteps(db, p.ownerId, p.sequenceId)
   if (!steps.length) return { ok: false, code: 'no_steps' }
   const { data: contact } = await db.from('contacts').select('id, opted_out, is_blocked').eq('id', p.contactId).eq('user_id', p.ownerId).maybeSingle()
-  if (!contact) return { ok: false, code: 'contact_not_found' }
+  if (!contact || !(await recordVisible(access, 'contact', contact.id))) return { ok: false, code: 'contact_not_found' }
   if (contact.opted_out || contact.is_blocked) return { ok: false, code: 'opted_out' }
   let dealId: string | null = null
   if (p.dealId) {
     const { data: deal } = await db.from('crm_deals').select('id').eq('id', p.dealId).eq('user_id', p.ownerId).maybeSingle()
-    dealId = deal?.id || null
+    dealId = deal && await recordVisible(access, 'deal', deal.id) ? deal.id : null
   }
   const now = new Date()
   const { data: row, error: insErr } = await db.from('crm_sequence_enrollments').insert({

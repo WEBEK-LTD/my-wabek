@@ -6,7 +6,7 @@ import { dbFail, isUuid, str } from '@/lib/crm-support/server'
 import { jsonBody, requireCrmApi } from '@/lib/crm-support/v1'
 import { commentTicket, parsePriority, parseStatus, updateTicket } from '@/lib/crm-support/tickets'
 import { publicTicket } from '@/lib/crm-support/ticket-api'
-import { apiRecordScope, rowInScope, SCOPE_COLUMNS } from '@/lib/governance/scope'
+import { apiOutOfScope } from '@/lib/governance/scope'
 
 const SELECT = '*, contact:contacts(id, name, phone), category:helpdesk_categories(id, name)'
 
@@ -22,8 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const load = () => (byNumber ? db.from('helpdesk_tickets').select(SELECT).eq('user_id', ownerId).eq('number', Number(raw)) : db.from('helpdesk_tickets').select(SELECT).eq('user_id', ownerId).eq('id', raw)).maybeSingle()
   const { data: ticket, error } = await load()
   if (error) return dbFail(res, 'v1.tickets.get', error)
-  if (!ticket) return res.status(404).json({ error: 'Ticket not found', code: 'not_found' })
-  if (!rowInScope(await apiRecordScope(caller.auth), ticket as unknown as Record<string, unknown>, SCOPE_COLUMNS.ticket)) return res.status(404).json({ error: 'Ticket not found', code: 'not_found' })
+  if (!ticket || await apiOutOfScope(caller.auth, 'ticket', ticket.id)) return res.status(404).json({ error: 'Ticket not found', code: 'not_found' })
 
   if (req.method === 'GET') {
     const { data: events } = await db.from('helpdesk_ticket_events').select('type, body, data, created_at').eq('ticket_id', ticket.id).neq('type', 'note').order('created_at')

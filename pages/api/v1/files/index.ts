@@ -10,6 +10,7 @@ import { effectivePermissions, levelAllows } from '@/lib/team-permissions'
 import { normalizePhone } from '@/lib/crm-support/warranties'
 import { signedFileUrl } from '@/lib/crm-support/files-storage'
 import { phoneVariants } from '@/lib/wa-smart-send'
+import { apiOutOfScope } from '@/lib/governance/scope'
 
 const ipLimiter = rateLimitAsync({ maxRequests: 300, windowMs: 60 * 1000 })
 
@@ -42,6 +43,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } else {
     return res.status(400).json({ error: 'contact_id or phone required' })
   }
+  if (await apiOutOfScope(auth, 'contact', contactId!)) return res.status(404).json({ error: 'Contact not found', code: 'contact_not_found' })
 
   const { data, error } = await db.from('contact_files')
     .select('id, contact_id, name, mime_type, size_bytes, category, source, note, created_at, storage_path, external_url')

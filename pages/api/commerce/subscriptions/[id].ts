@@ -5,6 +5,7 @@ import { requireCommerce } from '@/lib/commerce/access'
 import { validateSubscription } from '@/lib/commerce/validate'
 import { isoDay } from '@/lib/commerce/schedule'
 import { allow, body, isUuid, q, sendError } from '@/lib/commerce/api'
+import { outOfScope } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!allow(req, res, ['PUT', 'DELETE'])) return
@@ -15,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = supabaseAdmin()
   try {
     const { data: sub } = await db.from('commerce_subscriptions').select('*').eq('id', id).eq('user_id', c.ownerId).maybeSingle()
-    if (!sub) return res.status(404).json({ error: 'Subscription not found' })
+    if (!sub || await outOfScope(c.user, 'contact', sub.contact_id)) return res.status(404).json({ error: 'Subscription not found' })
     if (req.method === 'DELETE') {
       const { error } = await db.from('commerce_subscriptions').delete().eq('id', id).eq('user_id', c.ownerId)
       if (error) throw error

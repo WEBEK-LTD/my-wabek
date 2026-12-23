@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requireArea, ibDbError, bodyOf, uuidList } from '@/lib/insights/server'
 import { sendWinBack } from '@/lib/insights/winback'
 import { getGrowthPlan } from '@/lib/growth/plan'
+import { idsInAccess, recordAccess } from '@/lib/governance/scope'
 
 /**
  * POST /api/crm/insights/winback { contact_ids: [] (≤ 50) }
@@ -11,9 +12,9 @@ import { getGrowthPlan } from '@/lib/growth/plan'
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await requireArea(req, res, 'insights', { feature: 'allow_churn_forecast', methods: ['POST'] })
   if (!ctx) return
-  const ids = uuidList(bodyOf(req).contact_ids, 50)
-  if (!ids.length) return res.status(400).json({ error: 'Choose at least one customer', code: 'no_contacts' })
   try {
+    const ids = await idsInAccess(await recordAccess(ctx.user), 'contact', uuidList(bodyOf(req).contact_ids, 50))
+    if (!ids.length) return res.status(400).json({ error: 'Choose at least one customer', code: 'no_contacts' })
     const growth = await getGrowthPlan(ctx.ownerId)
     if (!growth.features.allow_auto_campaigns) {
       return res.status(403).json({ error: 'Win-back messages need the automatic campaigns feature.', code: 'plan_feature', feature: 'allow_auto_campaigns', upgrade_required: true })

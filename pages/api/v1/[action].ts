@@ -12,6 +12,7 @@ import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
 import { isMissingDbObject, warnMissingOnce } from '@/lib/db-compat'
 import { recordContactSource } from '@/lib/crm/source'
 import { apiSendContext, withApiSendLog } from '@/lib/message-logs/record'
+import { apiRecordAccess, applyAccess, CUSTOMER_NOT_OPEN, newContactFields, recipientOutOfScope, rowInAccess } from '@/lib/governance/scope'
 
 // Per-IP ceiling before authentication (slows key guessing), then the
 // per-API-key limit. Both are shared across serverless instances and answer
@@ -131,6 +132,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(404).json({ error: 'No connected WhatsApp instance' })
     }
     logCtx.instanceId = instance.id
+    if (await recipientOutOfScope(await apiRecordAccess(auth), { phone: to, instance_id: instance.id })) { logCtx.errorCode = 'customer_not_open'; return res.status(400).json(CUSTOMER_NOT_OPEN) }
 
     // Plan limit + opt-out, checked once here because some paths below send
     // templates directly (the inner smartSend calls are told it is done).
@@ -381,7 +383,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'GET' && action === 'contacts') {
     const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? ''), 10) || 100, 1), 500)
     const cursorRaw = typeof req.query.cursor === 'string' ? req.query.cursor : ''
-    let q = db.from('contacts').select('*').eq('user_id', auth.userId)
+    let q = applyAccess(db.from('contacts').select('*').eq('user_id', auth.userId), await apiRecordAccess(auth), 'contact')
       .order('created_at', { ascending: true }).order('id', { ascending: true })
     if (cursorRaw) {
       let cur: { t?: string; id?: string } | null = null
@@ -411,12 +413,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (typeof name === 'string') row.name = name.slice(0, 200)
     if (typeof email === 'string') row.email = email.slice(0, 200)
     if (Array.isArray(tags)) row.tags = tags.filter(t => typeof t === 'string').slice(0, 50)
-    const { data: before } = await db.from('contacts').select('id').eq('user_id', auth.userId).eq('phone', phone).limit(1)
+    const access = await apiRecordAccess(auth)
+    const { data: before } = await db.from('contacts').select('id, owner_id, branch_id').eq('user_id', auth.userId).eq('phone', phone).limit(1)
     const isNew = !before?.length
     if (isNew) {
       const lim = await checkPlanLimit(auth.userId, 'contacts')
       if (!lim.allowed) return res.status(403).json(contactLimitError(lim.limit))
-    }
+      Object.assign(row, newContactFields(access))
+    } else if (!rowInAccess(access, 'contact', before[0])) return res.status(400).json(CUSTOMER_NOT_OPEN)
     const { data, error } = await db.from('contacts').upsert(row, { onConflict: 'user_id,phone' }).select().single()
     if (error) return res.status(500).json({ error: 'Failed to save contact' })
     if (isNew) {

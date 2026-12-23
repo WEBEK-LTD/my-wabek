@@ -3,6 +3,7 @@ import { v1Growth } from '@/lib/growth/v1'
 import { getOrCreateCode, referralLink, registerReferral } from '@/lib/growth/referrals'
 import { loadSettings } from '@/lib/growth/settings'
 import { digits } from '@/lib/growth/core/loyalty-core'
+import { apiRecordAccess, OUT_OF_SCOPE, recipientOutOfScope } from '@/lib/governance/scope'
 
 // GET  /api/v1/growth/referrals?phone=&name=  — the customer's referral code and link (created on first call) (contacts:read)
 // POST /api/v1/growth/referrals               — { code, phone, name? } a friend signed up with a code (contacts:write)
@@ -12,6 +13,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === 'GET') {
     const phone = digits(req.query.phone)
     if (phone.length < 7) return res.status(400).json({ error: 'phone required' })
+    if (await recipientOutOfScope(await apiRecordAccess(g.auth), { phone })) return res.status(404).json(OUT_OF_SCOPE)
     const c = await getOrCreateCode(g.auth.userId, phone, { name: typeof req.query.name === 'string' ? req.query.name.slice(0, 120) : null })
     return res.status(200).json({ code: c.code, link: referralLink(c.code), clicks: c.clicks, signups: c.signups, conversions: c.conversions, points_earned: c.points_earned })
   }

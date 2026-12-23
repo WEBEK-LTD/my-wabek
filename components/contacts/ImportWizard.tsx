@@ -148,7 +148,7 @@ export function ImportWizard({ open, onClose, onImported }: ImportWizardProps) {
     setImporting(true); setError('')
     try {
       const { data } = await axios.put('/api/contacts', { csv_data: csv })
-      setResult({ imported: data.imported ?? 0, total: data.total ?? valid.length, skipped })
+      setResult({ imported: data.imported ?? 0, total: data.total ?? valid.length, skipped: skipped + (data.skipped ?? 0) })
       setStep('result')
       onImported()
     } catch (e) {

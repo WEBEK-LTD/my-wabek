@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '@/lib/supabase'
 import { reviewReceipt } from '@/lib/crm-qw/receipts'
 import { actorOf, dbError, requireQwAccess } from '@/lib/crm-qw/server'
+import { applyCodAccess, codOrderVisible, codSelect, recordAccess, recordVisible } from '@/lib/governance/scope'
 
 // GET  /api/crm/receipts/:id → receipt, candidate orders, open orders of the customer, audit trail
 // POST /api/crm/receipts/:id { action: 'approve' | 'reject', order_id?, note?, notify? }
@@ -14,15 +15,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const { data: receipt, error } = await db.from('crm_payment_receipts').select('*').eq('id', id).eq('user_id', user.userId).maybeSingle()
     if (error) throw error
-    if (!receipt) return res.status(404).json({ error: 'Receipt not found' })
+    const access = await recordAccess(user)
+    if (!receipt || !(await recordVisible(access, 'contact', receipt.contact_id))) return res.status(404).json({ error: 'Receipt not found' })
 
     if (req.method === 'GET') {
       const candidateIds = (Array.isArray(receipt.candidates) ? receipt.candidates : []).map((c: { orderId: string }) => c.orderId).filter(Boolean)
       const since = new Date(Date.now() - 60 * 86400000).toISOString()
+      const orders = () => applyCodAccess(db.from('crm_orders').select(codSelect('id, order_number, total, currency, customer_name, phone, created_at, status, payment_status', access)).eq('user_id', user.userId), access)
       const [{ data: candidates }, { data: openOrders }, { data: events }, { data: contact }] = await Promise.all([
-        candidateIds.length ? db.from('crm_orders').select('id, order_number, total, currency, customer_name, phone, created_at, status, payment_status').in('id', candidateIds).eq('user_id', user.userId) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
-        db.from('crm_orders').select('id, order_number, total, currency, customer_name, phone, created_at, status, payment_status')
-          .eq('user_id', user.userId).eq('payment_status', 'unpaid').not('status', 'in', '(cancelled,no_answer)').gte('created_at', since).order('created_at', { ascending: false }).limit(100),
+        candidateIds.length ? orders().in('id', candidateIds) : Promise.resolve({ data: [] }),
+        orders().eq('payment_status', 'unpaid').not('status', 'in', '(cancelled,no_answer)').gte('created_at', since).order('created_at', { ascending: false }).limit(100),
         db.from('crm_qw_audit').select('id, action, actor_type, actor_id, detail, created_at').eq('user_id', user.userId).eq('entity_id', id).order('created_at').limit(50),
         receipt.contact_id ? db.from('contacts').select('id, name, phone').eq('id', receipt.contact_id).maybeSingle() : Promise.resolve({ data: null }),
       ])
@@ -41,7 +43,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const action = req.body?.action
     if (action !== 'approve' && action !== 'reject') return res.status(400).json({ error: 'Unknown action' })
     if (['approved', 'rejected'].includes(receipt.status)) return res.status(409).json({ error: 'Already decided', code: 'already_decided' })
-    const orderId = typeof req.body?.order_id === 'string' && /^[0-9a-f-]{36}$/i.test(req.body.order_id) ? req.body.order_id : null
+    const orderId = typeof req.body?.order_id === 'string' && /^[0-9a-f-]{36}$/i.test(req.body.order_id) ? req.body.order_id : receipt.matched_order_id
+    if (action === 'approve' && orderId && access.limited) {
+      const { data: order } = await db.from('crm_orders').select('contact_id, branch_id').eq('id', orderId).eq('user_id', user.userId).maybeSingle()
+      if (order && !(await codOrderVisible(access, order))) return res.status(400).json({ error: 'Order not found', code: 'order_not_found' })
+    }
     const out = await reviewReceipt(db, receipt, { action, orderId, note: req.body?.note || null, actorId: actorOf(user).actorId, notify: req.body?.notify !== false })
     if ('error' in out) return res.status(400).json({ error: out.error === 'order_required' ? 'Choose the order this payment is for' : 'Order not found', code: out.error })
     return res.status(200).json({ receipt: out })

@@ -6,6 +6,7 @@ import { importAuth } from '@/lib/integrations/import-server'
 import { normalizePhone } from '@/lib/integrations/util'
 import { MAX_CHAT_MESSAGES, chatToNotes, type ChatMessage } from '@/lib/integrations/importers/whatsapp-chat'
 import { linkImportToProject } from '@/lib/migration/server'
+import { CUSTOMER_NOT_OPEN, newContactFields, recordAccess, recordVisible } from '@/lib/governance/scope'
 import messages from '@/locales/dashboard/whitelabel-migrate/importers'
 
 export const config = { api: { bodyParser: { sizeLimit: '8mb' } } }
@@ -47,6 +48,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const { data: found, error: findErr } = await db.from('contacts').select('id, name, tags').eq('user_id', user.userId).eq('phone', phone).maybeSingle()
     if (findErr) throw findErr
+    const access = await recordAccess(user)
+    if (found && !(await recordVisible(access, 'contact', found.id))) return res.status(400).json(CUSTOMER_NOT_OPEN)
     const summary = { contact: found ? 'existing' : 'new', contact_name: found?.name || name || null, messages: msgs.length, notes: notes.length, first: msgs[0].at, last: msgs[msgs.length - 1].at }
     if (dryRun) return res.status(200).json({ dry_run: true, ...summary })
 
@@ -56,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!contactId) {
       const limit = await checkPlanLimit(user.userId, 'contacts')
       if (!limit.allowed) return res.status(403).json({ error: 'Your plan’s contact limit is reached', code: 'contact_limit' })
-      const { data, error } = await db.from('contacts').insert({ user_id: user.userId, phone, name: name || null, tags: tag ? [tag] : [], variables: {} }).select('id').single()
+      const { data, error } = await db.from('contacts').insert({ user_id: user.userId, phone, name: name || null, tags: tag ? [tag] : [], variables: {}, ...newContactFields(access) }).select('id').single()
       if (error) throw error
       contactId = data.id
       action = 'created'

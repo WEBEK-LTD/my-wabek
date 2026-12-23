@@ -8,6 +8,7 @@ import {
   buildMessage, campaignStats, EMPTY_STATS, LANGS, LIFECYCLE_STAGES, loadSettings, providerOf, readyToSend, sendOne,
   type CampaignRow, type Lang,
 } from '@/lib/email-marketing/server'
+import { AUDIENCE_NOT_OPEN, audienceInAccess, ownAudience, recordAccess } from '@/lib/governance/scope'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const EDITABLE = new Set(['draft', 'scheduled'])
@@ -46,6 +47,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const b = (req.body || {}) as Record<string, unknown>
+    const action = req.method === 'POST' ? String(b.action || '') : ''
+    const access = await recordAccess(ctx.user)
+    if ((req.method === 'PUT' || action === 'schedule' || action === 'send_now') && !audienceInAccess(access, campaign.audience?.limit)) return res.status(403).json(AUDIENCE_NOT_OPEN)
 
     if (req.method === 'PUT') {
       if (!EDITABLE.has(campaign.status)) return res.status(409).json({ error: 'This campaign can no longer be edited', code: 'not_editable' })
@@ -56,18 +60,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (typeof b.from_name === 'string' || b.from_name === null) patch.from_name = b.from_name ? String(b.from_name).replace(/[\r\n"<>]/g, '').slice(0, 120) : null
       if (typeof b.language === 'string' && LANGS.includes(b.language as Lang)) patch.language = b.language
       if (b.blocks !== undefined) patch.blocks = cleanBlocks(b.blocks)
-      if (b.audience !== undefined) patch.audience = cleanAudience(b.audience, LIFECYCLE_STAGES, RFM_BUCKETS)
+      if (b.audience !== undefined) patch.audience = ownAudience(access, cleanAudience(b.audience, LIFECYCLE_STAGES, RFM_BUCKETS))
       const { data, error: uErr } = await db.from('email_mkt_campaigns').update(patch).eq('id', id).eq('user_id', ownerId).select('*').single()
       if (uErr) throw uErr
       return res.status(200).json({ campaign: data })
     }
 
     // POST actions
-    const action = String(b.action || '')
     if (action === 'duplicate') {
       const { data, error: iErr } = await db.from('email_mkt_campaigns').insert({
         user_id: ownerId, name: `${campaign.name} (copy)`.slice(0, 120), subject: campaign.subject, preheader: campaign.preheader,
-        from_name: campaign.from_name, language: campaign.language, blocks: campaign.blocks, audience: campaign.audience, created_by: ctx.actorId,
+        from_name: campaign.from_name, language: campaign.language, blocks: campaign.blocks, audience: ownAudience(access, campaign.audience), created_by: ctx.actorId,
       }).select('*').single()
       if (iErr) throw iErr
       return res.status(201).json({ campaign: data })

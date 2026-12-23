@@ -346,7 +346,7 @@ export async function handleChannelInbound(acc: ChannelAccount, msg: InboundMess
   if (!msg.echo) {
     await markAccount(db, acc.id, { last_inbound_at: new Date().toISOString(), ...(acc.status === 'error' ? { status: 'active', last_error: null } : {}) })
     const who = contact.name || msg.name || msg.username || msg.senderId
-    await notifyNewMessage(acc.user_id, who, previewOf(msg), null)
+    await notifyNewMessage(acc.user_id, who, previewOf(msg), null, contact.id, acc.id)
     await emitWebhookEvent(acc.user_id, 'message_received', {
       id, message_id: msg.messageId, channel: acc.channel, channel_account_id: acc.id, from: msg.senderId,
       name: contact.name || msg.name || null, message: content, type: msg.type, media_url: media?.url || null, contact_id: contact.id,

@@ -6,6 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireCrm, dbFail, isUuid } from '@/lib/crm-support/server'
 import { MAINTENANCE_COLUMNS, accountToday, parseMaintenanceInput } from '@/lib/crm-support/warranties'
 import { isIsoDate, maintenanceState, nextDueAfterDone } from '@/lib/crm-support/warranty-dates'
+import { recordAccess, recordVisible } from '@/lib/governance/scope'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'PATCH' && req.method !== 'DELETE') return res.status(405).json({ error: 'Method not allowed' })
@@ -14,9 +15,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { id } = req.query
   if (!isUuid(id)) return res.status(400).json({ error: 'Invalid id' })
   const db = supabaseAdmin()
-  const { data: row, error } = await db.from('maintenance_plans').select('id, interval_months').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
+  const { data: row, error } = await db.from('maintenance_plans').select('id, contact_id, interval_months').eq('id', id).eq('user_id', caller.ownerId).maybeSingle()
   if (error) return dbFail(res, 'maintenance.get', error)
-  if (!row) return res.status(404).json({ error: 'Maintenance plan not found' })
+  const access = await recordAccess(caller.user)
+  if (!row || !(await recordVisible(access, 'contact', row.contact_id))) return res.status(404).json({ error: 'Maintenance plan not found' })
 
   if (req.method === 'DELETE') {
     const { error: dErr } = await db.from('maintenance_plans').delete().eq('id', id).eq('user_id', caller.ownerId)
@@ -35,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!parsed.ok) return res.status(400).json({ error: parsed.error, field: parsed.field })
     if (parsed.value.contact_id) {
       const { data: c } = await db.from('contacts').select('id').eq('id', parsed.value.contact_id as string).eq('user_id', caller.ownerId).maybeSingle()
-      if (!c) return res.status(404).json({ error: 'Contact not found', field: 'contact_id' })
+      if (!c || !(await recordVisible(access, 'contact', c.id))) return res.status(404).json({ error: 'Contact not found', field: 'contact_id' })
     }
     patch = parsed.value
     if (patch.next_due_on) patch.reminder_sent_for = null

@@ -6,6 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { appBaseUrl } from '@/lib/email'
 import { getJwtSecret } from '@/lib/security'
 import { applySegmentConditions, cleanSegmentConditions } from '@/lib/segments'
+import { applyAudienceLimit, idsInAccess, type RecordAccess } from '@/lib/governance/scope'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { translate } from '@/lib/i18n-local'
 import { LIFECYCLE_STAGES } from '@/lib/crm/core'
@@ -172,8 +173,10 @@ export async function rfmRows(db: DB, ownerId: string) {
   return computeRfm(orders)
 }
 
-export async function rfmSummary(db: DB, ownerId: string): Promise<Record<RfmBucket, number>> {
-  return countBuckets(await rfmRows(db, ownerId))
+export async function rfmSummary(db: DB, ownerId: string, access: RecordAccess): Promise<Record<RfmBucket, number>> {
+  const rows = await rfmRows(db, ownerId)
+  const seen = new Set(await idsInAccess(access, 'contact', rows.map(r => r.contact_id)))
+  return countBuckets(rows.filter(r => seen.has(r.contact_id)))
 }
 
 /**
@@ -206,7 +209,7 @@ export async function resolveAudience(db: DB, ownerId: string, spec: AudienceSpe
     if (spec.type === 'tags' && spec.tags?.length) q = spec.tag_operator === 'all' ? q.contains('tags', spec.tags) : q.overlaps('tags', spec.tags)
     if (spec.type === 'lifecycle' && spec.stages?.length) q = q.in('lifecycle_stage', spec.stages)
     if (segment) q = applySegmentConditions(q, cleanSegmentConditions(segment.conditions) || [], segment.operator)
-    return q
+    return applyAudienceLimit(q, spec.limit)
   }
   const take = (rows: { id: string; name: string | null; email: string | null }[]) => {
     for (const r of rows) {

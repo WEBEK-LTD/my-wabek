@@ -4,6 +4,7 @@ import { codKpis } from '@/lib/crm-qw/logic'
 import { createOrder, parseOrderInput } from '@/lib/crm-qw/cod'
 import { dateRange } from '@/lib/crm-qw/reports'
 import { actorOf, dbError, loadSettings, monthStartIso, qwPlan, requireQwAccess, upgradeError } from '@/lib/crm-qw/server'
+import { applyCodAccess, codSelect, recordAccess } from '@/lib/governance/scope'
 
 // GET  /api/crm/cod/orders?from&to&status&q&page → orders, KPIs, daily outcomes, plan usage
 // POST /api/crm/cod/orders  → manual order (same fields as POST /api/v1/orders)
@@ -15,12 +16,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!user) return
   const db = supabaseAdmin()
   try {
+    const access = await recordAccess(user)
     if (req.method === 'POST') {
       const plan = await qwPlan(user.userId)
       if (!plan.features.allow_cod_confirm) return res.status(403).json(upgradeError('allow_cod_confirm'))
       const input = parseOrderInput(req.body || {}, 'manual')
       if (typeof input === 'string') return res.status(400).json({ error: input, code: 'invalid_order' })
-      const r = await createOrder(user.userId, input, { type: 'user', id: actorOf(user).actorId })
+      const r = await createOrder(user.userId, input, { type: 'user', id: actorOf(user).actorId }, access)
       if (!r.ok) return r.code === 'not_migrated' ? dbError(res, { code: '42P01' }, 'create order') : res.status(r.code === 'db_error' ? 500 : 400).json({ error: r.error, code: r.code })
       return res.status(201).json({ order: r.order })
     }
@@ -33,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const q = String(req.query.q || '').trim().slice(0, 60)
     const page = Math.max(0, parseInt(String(req.query.page || '0'), 10) || 0)
 
-    let list = db.from('crm_orders').select('*', { count: 'exact' }).eq('user_id', user.userId).gte('created_at', fromIso).lt('created_at', toIso)
+    let list = applyCodAccess(db.from('crm_orders').select(codSelect('*', access), { count: 'exact' }).eq('user_id', user.userId).gte('created_at', fromIso).lt('created_at', toIso), access)
     if (status === 'attention') list = list.in('status', ['failed', 'flagged', 'no_answer'])
     else if (status === 'waiting') list = list.in('status', ['pending', 'awaiting_reply', 'reschedule_requested'])
     else if (STATUSES.includes(status)) list = list.eq('status', status)
@@ -45,9 +47,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) throw error
 
     // KPIs over the whole period (light columns, capped)
-    const { data: all, error: kErr } = await db.from('crm_orders').select('status, total, sent_at, created_at, currency, payment_status')
-      .eq('user_id', user.userId).gte('created_at', fromIso).lt('created_at', toIso).limit(20000)
+    const { data, error: kErr } = await applyCodAccess(db.from('crm_orders').select(codSelect('status, total, sent_at, created_at, currency, payment_status', access))
+      .eq('user_id', user.userId).gte('created_at', fromIso).lt('created_at', toIso), access).limit(20000)
     if (kErr) throw kErr
+    const all = data as any[] | null // eslint-disable-line @typescript-eslint/no-explicit-any
     const settings = await loadSettings(db, user.userId)
     const kpis = codKpis(all || [], settings.cod.cost_per_failed_delivery)
     const days = new Map<string, { confirmed: number; cancelled: number; waiting: number }>()
