@@ -219,6 +219,24 @@ export async function loadSettings(userId: string): Promise<GrowthSettings> {
   return sanitizeSettings(data?.settings || {}, DEFAULT_SETTINGS)
 }
 
+const WORDS_TTL_MS = 30_000
+const wordsCache = new Map<string, { words: string[]; until: number }>()
+
+/** The account's own words for "balance" (none while the program or its answers are off). Read for every short customer message, so kept for 30 seconds. */
+export async function balanceWords(userId: string): Promise<string[]> {
+  const hit = wordsCache.get(userId)
+  if (hit && hit.until > Date.now()) return hit.words
+  let loyalty: LoyaltySettings
+  try { loyalty = (await loadSettings(userId)).loyalty } catch (e) {
+    console.error('[growth/settings] balance words:', (e as Error)?.message)
+    return []
+  }
+  const words = loyalty.enabled && loyalty.keywords_enabled ? loyalty.extra_keywords : []
+  if (wordsCache.size > 5000) wordsCache.clear()
+  wordsCache.set(userId, { words, until: Date.now() + WORDS_TTL_MS })
+  return words
+}
+
 /** Merge a partial update (only the sections / keys sent) into the stored settings. */
 export async function saveSettings(userId: string, patch: unknown): Promise<GrowthSettings> {
   const current = await loadSettings(userId)
@@ -226,6 +244,7 @@ export async function saveSettings(userId: string, patch: unknown): Promise<Grow
   const { error } = await supabaseAdmin().from('growth_settings')
     .upsert({ user_id: userId, settings: next, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
   if (error) throw error
+  wordsCache.delete(userId)
   return next
 }
 
