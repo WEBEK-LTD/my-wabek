@@ -5,6 +5,7 @@ import { ClockIcon, FaceFrownIcon, FaceSmileIcon, FireIcon, LockClosedIcon, Spar
 import { Badge, Button, Card, cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import common from '@/locales/dashboard/ai-crm/common'
+import agentText from '@/locales/dashboard/ai-crm/agent'
 
 export type AiFeature = 'agent' | 'summary' | 'extraction' | 'sentiment' | 'transcription' | 'translation' | 'tone' | 'coaching'
 export type CommonKey = keyof typeof common.en
@@ -58,6 +59,14 @@ export function useAiErrorText() {
     if (code === 'plan_feature') return t('lock_desc')
     return t('failed')
   }
+}
+
+/** Why the AI is paused for a customer (reasons of lib/ai-crm/pause.ts); empty when unknown. */
+export function usePauseReason() {
+  const { t } = useT(common)
+  const { t: ta } = useT(agentText)
+  return (reason: string | null | undefined): string =>
+    reason === 'manual' ? t('paused_manual') : `r_${reason}` in agentText.en ? ta(`r_${reason}` as keyof typeof agentText.en) : ''
 }
 
 const S_TONE: Record<string, 'success' | 'neutral' | 'warning' | 'danger'> = { positive: 'success', neutral: 'neutral', negative: 'warning', angry: 'danger' }

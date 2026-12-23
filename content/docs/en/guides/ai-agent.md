@@ -50,7 +50,12 @@ What it can do (each switch is off until you turn it on):
 
 ### Hand-off to your team
 
-The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI stays off for that customer until you turn it back on from the contact.
+The agent stops and hands the conversation to your team when the customer asks for a person (the number's escalation words), when they are a VIP (lifecycle *VIP* or a `vip` tag), when they are angry, when it is not sure, or when a guardrail would be broken. The conversation's priority is raised, it can be assigned to a team member, you get a notification, and the AI is paused for that customer. The inbox shows **AI paused** with the reason above the conversation.
+
+- The AI answers the customer again once you mark the conversation as **resolved**, or press **Turn AI back on** above it.
+- A customer who **asked for a person** stays with your team until you turn the AI back on yourself, in the conversation or with the **AI auto-reply** switch on the contact's page.
+
+**Max agent replies per customer per day** is not a pause: when a customer reaches it, your team is notified once, the agent stays silent for that customer for the rest of the day (in your account's time zone) and answers again the next day.
 
 ### Human review
 
@@ -74,7 +79,7 @@ Every reply, question, saved field, booking, product, quote, payment link, deal 
 - **Sentiment and buying intent** — badges in the conversation list, filters **Unhappy** and **Hot leads**, and the lead-score rule *AI: buying intent* (in CRM settings). With routing on, angry customers become *urgent* and unhappy or hot conversations *high* priority.
 - **Found in the chat** — email, name and your custom fields found in the conversation. Accept, edit or dismiss each value, or let the AI fill empty fields when it is sure (existing values are never overwritten automatically).
 - **Voice notes** — a transcript under each voice note, also searchable in **Voice notes**. If a voice note is the customer's last message and the number's AI is on, the AI answers its text.
-- **Live translation** — the translate button in a conversation's header shows the customer's messages in your language and translates your replies to theirs before sending. The originals are kept under each message.
+- **Live translation** — the translate button in a conversation's header shows the customer's messages in your language and translates your replies to theirs before sending. The originals are kept under each message. A message that could not be translated does not count towards your monthly limit.
 
 ## Writing style ("sounds like you")
 

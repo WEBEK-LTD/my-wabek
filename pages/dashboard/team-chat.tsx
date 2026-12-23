@@ -15,7 +15,7 @@ import { useT } from '@/lib/i18n-local'
 import dict from '@/locales/dashboard/crm-automation/team-chat'
 import { autoErrorText, autoRetry, PlanLocked, useAutoT } from '@/components/crm-automation/shared'
 import { usePlanFeatures } from '@/components/crm/shared'
-import type { ChatRef } from '@/lib/crm-automation/logic'
+import { mergeMessages, type ChatRef } from '@/lib/crm-automation/logic'
 import { errorBody } from '@/components/campaigns/shared'
 
 interface Channel { id: string; kind: 'channel' | 'dm'; name: string | null; topic: string | null; is_default: boolean; last_message_at: string | null; unread: number; other_id: string | null }
@@ -116,6 +116,10 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
   const [sending, setSending] = useState(false)
   const [mention, setMention] = useState<{ q: string; start: number } | null>(null)
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null)
+  const msgsRef = useRef(msgs)
+  msgsRef.current = msgs
+  // Newest message received by loading or polling. Sending does not move it: a colleague may have written just before.
+  const cursor = useRef(new Date(0).toISOString())
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const composerRef = useRef<HTMLFormElement>(null)
@@ -123,7 +127,7 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
   const other = channel.kind === 'dm' ? byId.get(channel.other_id || '') : null
   const title = channel.kind === 'dm' ? other?.name || '—' : `#${channel.name}`
 
-  const markRead = useCallback(() => { axios.post(`/api/team-chat/channels/${channel.id}/read`).then(() => qc.invalidateQueries(['team-chat', 'channels'])).catch(() => {}) }, [channel.id, qc])
+  const markRead = useCallback((until: string) => { axios.post(`/api/team-chat/channels/${channel.id}/read`, { until }).then(() => qc.invalidateQueries(['team-chat', 'channels'])).catch(() => {}) }, [channel.id, qc])
   const scrollDown = () => window.requestAnimationFrame(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight })
 
   useEffect(() => {
@@ -131,7 +135,9 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
     setLoading(true); setError(null); setMsgs([]); setText(''); setRefs([])
     axios.get(`/api/team-chat/channels/${channel.id}/messages`).then(r => {
       if (!alive) return
-      setMsgs(r.data.messages); setHasMore(r.data.has_more); setLoading(false); scrollDown(); markRead()
+      setMsgs(r.data.messages); setHasMore(r.data.has_more); setLoading(false); scrollDown()
+      const last = r.data.messages[r.data.messages.length - 1]
+      if (last) { cursor.current = last.created_at; markRead(last.created_at) }
     }).catch(e => { if (alive) { setError(e); setLoading(false) } })
     return () => { alive = false }
   }, [channel.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -140,26 +146,27 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
   useEffect(() => {
     if (loading || error) return
     const i = window.setInterval(async () => {
-      const last = msgs[msgs.length - 1]?.created_at || new Date(0).toISOString()
       try {
-        const r = await axios.get(`/api/team-chat/channels/${channel.id}/messages`, { params: { after: last } })
-        if (r.data.messages.length) {
+        const r = await axios.get(`/api/team-chat/channels/${channel.id}/messages`, { params: { after: cursor.current } })
+        const got: Msg[] = r.data.messages
+        if (got.length) cursor.current = got[got.length - 1].created_at
+        if (got.some(x => !msgsRef.current.some(y => y.id === x.id))) {
           const el = listRef.current
           const atBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80
-          setMsgs(m => [...m, ...r.data.messages.filter((x: Msg) => !m.some(y => y.id === x.id))])
+          setMsgs(m => mergeMessages(m, got))
           if (atBottom) scrollDown()
-          markRead()
+          markRead(cursor.current)
         }
       } catch { /* next tick */ }
     }, 5000)
     return () => window.clearInterval(i)
-  }, [channel.id, msgs, loading, error, markRead])
+  }, [channel.id, loading, error, markRead])
 
   const older = async () => {
     const first = msgs[0]
     if (!first) return
     const r = await axios.get(`/api/team-chat/channels/${channel.id}/messages`, { params: { before: first.created_at } })
-    setMsgs(m => [...r.data.messages, ...m]); setHasMore(r.data.has_more)
+    setMsgs(m => mergeMessages(m, r.data.messages)); setHasMore(r.data.has_more)
   }
   const send = async () => {
     const body = text.trim()
@@ -167,7 +174,7 @@ function Thread({ channel, people, me, onBack }: { channel: Channel; people: Cha
     setSending(true)
     try {
       const r = await axios.post(`/api/team-chat/channels/${channel.id}/messages`, { body, refs })
-      setMsgs(m => [...m, r.data.message]); setText(''); setRefs([]); scrollDown(); qc.invalidateQueries(['team-chat', 'channels'])
+      setMsgs(m => mergeMessages(m, [r.data.message])); setText(''); setRefs([]); scrollDown(); qc.invalidateQueries(['team-chat', 'channels'])
     } catch (e) { toast.error(autoErrorText(e, tc) || t('send_failed')) } finally { setSending(false) }
   }
   const onType = (v: string, caret: number) => {

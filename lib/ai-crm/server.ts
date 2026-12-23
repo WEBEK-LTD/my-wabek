@@ -131,18 +131,34 @@ export async function consumeQuota(ownerId: string, f: AiFeature, limit: number,
   return data === true
 }
 
+/** Gives units back when no usable answer came (ai_release_quota, migration 424). */
+export async function releaseQuota(ownerId: string, f: AiFeature, amount = 1): Promise<void> {
+  const { error } = await supabaseAdmin().rpc('ai_release_quota', { p_user: ownerId, p_feature: f, p_amount: amount })
+  if (!error) return
+  if (isMissingDbObject(error)) warnMissingOnce('ai_release_quota()', error)
+  else console.error('[ai-crm] giving quota back failed:', (error as { message?: string }).message)
+}
+
 export async function addTokens(ownerId: string, f: AiFeature, out: Pick<CompleteOutput, 'inputTokens' | 'outputTokens'>): Promise<void> {
   const { error } = await supabaseAdmin().rpc('ai_add_tokens', { p_user: ownerId, p_feature: f, p_in: out.inputTokens | 0, p_out: out.outputTokens | 0 })
   if (error && !isMissingDbObject(error)) console.error('[ai-crm] token metering failed:', (error as { message?: string }).message)
 }
 
-/** One metered model call: quota first (refused → AiError quota_exceeded), tokens recorded after. */
+/**
+ * One metered model call: quota first (refused → AiError quota_exceeded, given
+ * back when the call fails), tokens recorded after.
+ */
 export async function meteredComplete(ownerId: string, f: AiFeature, access: Access, input: CompleteInput): Promise<CompleteOutput> {
   if (!(await aiConfigured())) throw new AiUnavailable()
   if (!(await consumeQuota(ownerId, f, access.limits[f]))) throw new AiError('quota_exceeded', 429, 'Monthly AI limit reached for this feature')
-  const out = await aiComplete(input)
-  await addTokens(ownerId, f, out)
-  return out
+  try {
+    const out = await aiComplete(input)
+    await addTokens(ownerId, f, out)
+    return out
+  } catch (e) {
+    await releaseQuota(ownerId, f)
+    throw e
+  }
 }
 
 export interface UsageRow { feature: AiFeature; used: number; limit: number; input_tokens: number; output_tokens: number }

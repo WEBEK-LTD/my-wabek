@@ -43,10 +43,10 @@ and tell the customer that a member of staff will follow up.
 
 When the customer types one of the escalation keywords:
 
-1. The assistant stops replying to that customer (the contact shows an **AI Off** badge).
+1. The assistant stops replying to that customer. The inbox shows **AI paused** above the conversation, and the contact's page shows **Auto-reply paused**.
 2. You get a "Customer requested human agent" notification linking to the inbox.
 
-To turn the assistant back on for that customer, open the contact's page and click **Enable AI**. The same button lets you switch the assistant off for a specific customer manually.
+To turn the assistant back on for that customer, press **Turn AI back on** in the conversation, or use the **AI auto-reply** switch on the contact's page. The same switch turns the assistant off for one customer.
 
 ## Testing
 

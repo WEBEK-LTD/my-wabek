@@ -42,7 +42,7 @@ No. Only the account owner can manage and view keys.
 
 ## How do I stop the AI assistant for one customer?
 
-On the contact's page, click **Disable AI**. The assistant also stops automatically if the customer types one of the escalation keywords. See [AI assistant](/docs/guides/ai-assistant).
+On the contact's page, turn off the **AI auto-reply** switch. The assistant also stops automatically if the customer types one of the escalation keywords. See [AI assistant](/docs/guides/ai-assistant).
 
 ## Does WABEK sign webhook notifications?
 

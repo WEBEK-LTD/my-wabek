@@ -20,6 +20,8 @@ import { anyKeywordMatches, isMediaPlaceholder, splitList } from '@/lib/bot-text
 import { insertCodedNotification } from '@/lib/notification-codes'
 import { sendMobilePush } from '@/lib/mobile-push'
 import { mayOpenConversation, NO_NUMBER } from '@/lib/team-recipients'
+import { accountTz } from '@/lib/reports/server'
+import { dayStartInTz } from '@/lib/tz-dates'
 import { kbForMessage, finishKbAnswer } from '@/lib/crm-support/kb'
 import { rankArticles } from '@/lib/crm-support/kb-search'
 import {
@@ -30,12 +32,13 @@ import { buildAgentPrompt, type PromptField, type PromptProduct, type PromptServ
 import { looksLikeInjection, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
 import { isTimeoutError } from '@/lib/ai-client'
-import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, type DB } from './server'
+import { accessFromPlan, addTokens, consumeQuota, featureOn, loadSettings, releaseQuota, type DB } from './server'
 import { executeAction, type ExecCtx } from './agent-tools'
 import { sendAiText } from './send'
 import { customerText } from './texts'
 import { channelTargetOf, CHANNEL_AGENT_ACTIONS, messageScopeColumn } from '@/lib/channels/bot-target'
 import { activeGoal, clearGoal, cleanGoal, setGoal } from './goals'
+import { setAiPause } from './pause'
 import { channelInstance, type ChannelBotTarget } from '@/lib/channels/bot-target'
 import { isPlaceholderPhone, type Channel } from '@/lib/channels/types'
 
@@ -76,6 +79,9 @@ async function log(db: DB, rows: LogRow[]): Promise<void> {
   if (error) console.error('[ai-agent] log failed:', error.message)
 }
 
+/** The daily reply limit counts from midnight in the account's time zone. */
+const startOfDay = async (db: DB, userId: string) => dayStartInTz(new Date(), await accountTz(db, userId)).toISOString()
+
 const AGENT_MIN_MS = 6000
 
 export async function runAgentTurn(p: {
@@ -107,12 +113,12 @@ export async function runAgentTurn(p: {
     user_id: p.userId, instance_id: cfgInstanceId, contact_id: p.contactId, run_id: runId, inbound_excerpt: excerpt,
     ...(target ? { via: { channel: target.channel, channel_account_id: target.accountId, channel_conversation_id: target.conversationId } } : {}),
   }
-  const today = new Date(); today.setUTCHours(0, 0, 0, 0)
+  const today = await startOfDay(db, p.userId)
 
   const [{ data: contact }, insightRes, turnsRes] = await Promise.all([
     db.from('contacts').select('id, name, phone, email, variables, lifecycle_stage, tags').eq('id', p.contactId).eq('user_id', p.userId).maybeSingle(),
     db.from('ai_conversation_insights').select('sentiment').eq('user_id', p.userId).eq('contact_id', p.contactId).maybeSingle(),
-    db.from('ai_agent_actions').select('id', { count: 'exact', head: true }).eq('user_id', p.userId).eq('contact_id', p.contactId).eq('kind', 'reply').gte('created_at', today.toISOString()),
+    db.from('ai_agent_actions').select('id', { count: 'exact', head: true }).eq('user_id', p.userId).eq('contact_id', p.contactId).eq('kind', 'reply').gte('created_at', today),
   ])
   const c = (contact || {}) as { name?: string | null; email?: string | null; variables?: Record<string, string> | null; lifecycle_stage?: string | null; tags?: unknown }
 
@@ -124,6 +130,12 @@ export async function runAgentTurn(p: {
     turnsToday: turnsRes.count || 0, maxTurnsPerDay: cfg.max_turns_per_day,
   })
   if (pre) {
+    if (pre === 'daily_cap') {
+      // The team was told once today: silent until tomorrow.
+      const { count } = await db.from('ai_agent_actions').select('id', { count: 'exact', head: true })
+        .eq('user_id', p.userId).eq('contact_id', p.contactId).eq('kind', 'handoff').eq('reason', pre).gte('created_at', today)
+      if (count) return { handled: true, sent: false }
+    }
     await handoff(db, cfg, p, base, pre, '', null)
     return { handled: true, sent: false }
   }
@@ -234,9 +246,12 @@ async function handoff(
   base: Omit<LogRow, 'kind' | 'status'>, reason: HandoffReason, note: string, decision: AgentDecision | null,
 ): Promise<void> {
   if (!p.contactId) return
-  // Pause the AI for this customer (same switch as the inbox "AI off" toggle) and raise the conversation.
-  await db.from('contacts').update({ ai_opted_out: true }).eq('id', p.contactId).eq('user_id', p.userId)
-  await clearGoal(db, p.userId, p.contactId) // a journey's goal ends with the hand-off
+  // Pause the AI for this customer (same switch as on the contact page) and raise the conversation.
+  // The daily limit pauses nothing: it ends by itself tomorrow.
+  if (reason !== 'daily_cap') {
+    await setAiPause(db, p.userId, p.contactId, reason).catch(e => console.error('[ai-agent] pause failed:', (e as Error)?.message))
+    await clearGoal(db, p.userId, p.contactId) // a journey's goal ends with the hand-off
+  }
   const patch: Record<string, unknown> = { priority: reason === 'angry' ? 'urgent' : 'high', status: 'open', updated_at: new Date().toISOString() }
   const target = channelTargetOf(p.instance)
   const { data: conv } = target
@@ -253,7 +268,7 @@ async function handoff(
     ack = customerText('handoff', guessLanguage(p.message))
     await sendAiText({ userId: p.userId, instance: p.instance, to: p.from, text: ack, contactId: p.contactId })
   }
-  await log(db, [{ ...base, kind: 'handoff', status: 'done', reason, payload: { note, draft: decision?.reply || null, flags: decision?.flags || [] }, confidence: decision?.confidence ?? null, reply_text: ack }])
+  await log(db, [{ ...base, kind: 'handoff', status: 'done', reason, payload: { note, draft: decision?.reply || null, flags: decision?.flags || [], conversation_id: (conv as { id: string } | null)?.id || null }, confidence: decision?.confidence ?? null, reply_text: ack }])
   const who = p.contactName || (target ? 'Customer' : `+${p.from}`)
   await insertCodedNotification({
     userId: p.userId, type: 'warning', code: 'ai_handoff', params: { name: who, reason },
@@ -503,9 +518,8 @@ export async function startAgentForContact(p: {
     if (!aiSettings?.is_enabled) return { ok: false, reason: 'ai_off' }
     if (!(await aiConfigured())) return { ok: false, reason: 'ai_off' }
     if (!(await checkAILimit(p.ownerId)).allowed) return { ok: false, reason: 'quota' }
-    const today = new Date(); today.setUTCHours(0, 0, 0, 0)
     const { count: turnsToday } = await db.from('ai_agent_actions').select('id', { count: 'exact', head: true })
-      .eq('user_id', p.ownerId).eq('contact_id', c.id).eq('kind', 'reply').gte('created_at', today.toISOString())
+      .eq('user_id', p.ownerId).eq('contact_id', c.id).eq('kind', 'reply').gte('created_at', await startOfDay(db, p.ownerId))
     if ((turnsToday || 0) >= cfg.max_turns_per_day) return { ok: false, reason: 'daily_cap' }
     if (!(await consumeQuota(p.ownerId, 'agent', access.limits.agent))) return { ok: false, reason: 'quota' }
 
@@ -542,6 +556,7 @@ export async function startAgentForContact(p: {
       })
     } catch (e) {
       const msg = (e as Error)?.message || 'ai_error'
+      await releaseQuota(p.ownerId, 'agent')
       await log(db, [{ ...base, kind: 'blocked', status: 'failed', error: msg.slice(0, 200), payload: { journey: true } }])
       return { ok: false, reason: 'error', error: msg.slice(0, 200) }
     }

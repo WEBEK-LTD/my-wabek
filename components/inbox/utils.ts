@@ -85,6 +85,9 @@ export function isAiMessage(m: any): boolean {
 const ERROR_CODES: Record<string, InboxCopyKey> = {
   templates_cloud_only: 'err_templates_cloud_only',
   template_not_approved: 'err_template_not_approved',
+  template_incomplete: 'err_template_changed',
+  template_unsupported: 'err_template_changed',
+  invalid_media: 'tpl_https_only',
   no_inbound: 'err_no_inbound',
   opted_out: 'err_blocked',
   blocked: 'err_blocked',

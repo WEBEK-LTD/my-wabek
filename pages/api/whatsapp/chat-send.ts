@@ -6,7 +6,9 @@
  * Outside 24h window → 403 outside_window (the agent must wait for the
  *                       customer, or send an approved template)
  * { template: { name, language, params } } → approved Meta template
- *                       (Cloud API numbers only; works in or out of the window)
+ *                       (Cloud API numbers only; works in or out of the window);
+ *                       header_media, header_params and button_params fill a
+ *                       header file, a header variable and dynamic link buttons
  *
  * All sends go through lib/wa-smart-send (plan limit, opt-out, SSRF check).
  */
@@ -16,9 +18,11 @@ import { memberMayUseInstance } from '@/lib/inbox-access'
 import { markConversationRead } from '@/lib/inbox-unread'
 import { supabaseAdmin } from '@/lib/supabase'
 import { smartSend, smartSendWAWeb, smartSendMedia, resolveProvider, isInWindow } from '@/lib/wa-smart-send'
-import { sanitizeDisplayFilename } from '@/lib/media-storage'
+import { assertSafeMediaUrl, sanitizeDisplayFilename } from '@/lib/media-storage'
 import { getMessageTemplates } from '@/lib/whatsapp'
-import { cleanTemplateParam } from '@/lib/campaign-templates'
+import {
+  buildTemplateComponents, campaignMediaUrl, campaignTemplateExtraFields, cleanTemplateParam, mediaFileName, templateExtras,
+} from '@/lib/campaign-templates'
 
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/
 const TEMPLATE_LANG = /^[a-z]{2,3}(_[A-Za-z]{2,4})?$/
@@ -27,18 +31,24 @@ const MAX_PARAMS = 20
 
 type TemplateParams = { kind: 'positional'; values: string[] } | { kind: 'named'; values: Record<string, string> }
 
-/** Validates `{ name, language, params }`; params is an array ({{1}}…) or an object ({{name}}…). */
-function parseTemplate(raw: unknown): { name: string; language: string; params: TemplateParams } | { error: string } {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'template must be an object' }
-  const t = raw as Record<string, unknown>
-  if (typeof t.name !== 'string' || !TEMPLATE_NAME.test(t.name)) return { error: 'Invalid template name' }
-  if (typeof t.language !== 'string' || !TEMPLATE_LANG.test(t.language)) return { error: 'Invalid template language' }
-  const p = t.params
-  if (p === undefined || p === null) return { name: t.name, language: t.language, params: { kind: 'positional', values: [] } }
+const HEADER_MEDIA = new Set(['image', 'video', 'document'])
+
+interface ParsedTemplate {
+  name: string
+  language: string
+  params: TemplateParams
+  headerParams: TemplateParams
+  headerMedia: { type: string; url: string; filename: string | null; mime: string | null } | null
+  buttons: Array<{ index: number; text: string }>
+}
+
+/** Text values of a template: an array ({{1}}…) or an object ({{name}}…). */
+function parseParams(p: unknown): TemplateParams | { error: string } {
+  if (p === undefined || p === null) return { kind: 'positional', values: [] }
   if (Array.isArray(p)) {
     if (p.length > MAX_PARAMS) return { error: 'Too many template parameters' }
     if (p.some(v => typeof v !== 'string' && typeof v !== 'number')) return { error: 'Template parameters must be strings' }
-    return { name: t.name, language: t.language, params: { kind: 'positional', values: p.map(v => cleanTemplateParam(String(v))) } }
+    return { kind: 'positional', values: p.map(v => cleanTemplateParam(String(v))) }
   }
   if (typeof p === 'object') {
     const entries = Object.entries(p as Record<string, unknown>)
@@ -49,9 +59,34 @@ function parseTemplate(raw: unknown): { name: string; language: string; params: 
       if (typeof v !== 'string' && typeof v !== 'number') return { error: 'Template parameters must be strings' }
       values[k] = cleanTemplateParam(String(v))
     }
-    return { name: t.name, language: t.language, params: { kind: 'named', values } }
+    return { kind: 'named', values }
   }
   return { error: 'params must be an array or an object' }
+}
+
+/** Validates `{ name, language, params, header_media, header_params, button_params }`. */
+function parseTemplate(raw: unknown): ParsedTemplate | { error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'template must be an object' }
+  const t = raw as Record<string, unknown>
+  if (typeof t.name !== 'string' || !TEMPLATE_NAME.test(t.name)) return { error: 'Invalid template name' }
+  if (typeof t.language !== 'string' || !TEMPLATE_LANG.test(t.language)) return { error: 'Invalid template language' }
+  const params = parseParams(t.params)
+  if ('error' in params) return params
+  const headerParams = parseParams(t.header_params)
+  if ('error' in headerParams) return headerParams
+  const buttons = campaignTemplateExtraFields.template_button_params.safeParse(t.button_params ?? [])
+  if (!buttons.success) return { error: 'Invalid template button_params' }
+  let headerMedia: ParsedTemplate['headerMedia'] = null
+  if (t.header_media !== undefined && t.header_media !== null) {
+    const m = t.header_media as Record<string, unknown>
+    const url = campaignMediaUrl.safeParse(m.url)
+    if (typeof m.type !== 'string' || !HEADER_MEDIA.has(m.type) || !url.success) return { error: 'Invalid template header_media' }
+    headerMedia = {
+      type: m.type, url: url.data, mime: typeof m.mime_type === 'string' ? m.mime_type.slice(0, 100) : null,
+      filename: m.filename && typeof m.filename === 'string' ? sanitizeDisplayFilename(m.filename) : m.type === 'document' ? mediaFileName(url.data) : null,
+    }
+  }
+  return { name: t.name, language: t.language, params, headerParams, headerMedia, buttons: buttons.data || [] }
 }
 
 /** Body text with the parameters filled in — stored as the message content shown in the inbox. */
@@ -128,8 +163,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           return res.status(400).json({ error: 'Template not found or not approved for this number', code: 'template_not_approved' })
         }
         body = (found.components || []).find((c: any) => c?.type === 'BODY')?.text || ''
+        const needs = templateExtras(found.components || [])
+        if (needs.blocked) {
+          return res.status(400).json({ error: 'This template cannot be sent from the inbox: it needs a location, a code, a form, products or cards', code: 'template_unsupported' })
+        }
+        const format = needs.headerFormat?.toLowerCase() || ''
+        if ((HEADER_MEDIA.has(format) && parsed.headerMedia?.type !== format)
+          || (needs.headerVariableCount > 0 && !Object.keys(parsed.headerParams.values).length)
+          || needs.urlButtons.some(b => !parsed.buttons.some(given => given.index === b.index))) {
+          return res.status(400).json({ error: 'This template also needs a file or text for its header, or the link of a button. Send it from the inbox on the web, or update the app.', code: 'template_incomplete' })
+        }
       } catch (e: any) {
         console.warn('[live_chat] template lookup failed:', e?.response?.data?.error?.message || e?.message)
+      }
+    }
+    if (parsed.headerMedia) {
+      try { parsed.headerMedia.url = await assertSafeMediaUrl(parsed.headerMedia.url) } catch {
+        return res.status(400).json({ error: 'Media URL not allowed', code: 'invalid_media' })
       }
     }
 
@@ -151,7 +201,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       forceTemplate: true,
       templateNameOverride: parsed.name,
       templateLanguage: parsed.language,
-      templateComponents: parameters.length ? [{ type: 'body', parameters }] : [],
+      templateComponents: buildTemplateComponents({
+        bodyParams: parameters,
+        headerFormat: parsed.headerMedia?.type || 'TEXT',
+        headerParams: Object.values(parsed.headerParams.values),
+        headerParamName: parsed.headerParams.kind === 'named' ? Object.keys(parsed.headerParams.values)[0] : null,
+        mediaUrl: parsed.headerMedia?.url,
+        mediaName: parsed.headerMedia?.filename,
+        buttonParams: parsed.buttons,
+      }),
+      ...(parsed.headerMedia ? {
+        messageType: parsed.headerMedia.type,
+        media: { media_url: parsed.headerMedia.url, media_mime_type: parsed.headerMedia.mime, media_filename: parsed.headerMedia.filename },
+      } : {}),
       sentBy,
     })
     if (r.error) return res.status(r.blocked ? 403 : 502).json({ error: r.error, code: r.blocked })

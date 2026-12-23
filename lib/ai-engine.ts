@@ -8,6 +8,7 @@ import { enqueueBotJob } from './bot-jobs'
 import { finishKbAnswer, kbForMessage } from './crm-support/kb'
 import { channelTargetOf, messageScopeColumn } from './channels/bot-target'
 import { getAIClient, isTimeoutError } from './ai-client'
+import { setAiPause } from './ai-crm/pause'
 
 // ── Cost guards ───────────────────────────────────────────────────────────────
 export const AI_MAX_TOKENS_CAP = 500
@@ -225,7 +226,7 @@ export async function processAIReply(params: {
   const escWords = splitList(settings.escalation_keywords || DEFAULT_ESCALATION_KEYWORDS)
   if (anyKeywordMatches(message, escWords)) {
     console.log(`[AI] escalation triggered`)
-    if (contactId) await db.from('contacts').update({ ai_opted_out: true }).eq('id', contactId).eq('user_id', userId)
+    if (contactId) await setAiPause(db, userId, contactId, 'explicit_request').catch(e => console.error('[AI] pause failed:', e?.message))
     await db.from('notifications').insert({ user_id: userId, type: 'warning', title: '👤 Customer requested human agent', body: `${contactName || from} wants a human`, link: '/dashboard/chat' })
     return false
   }

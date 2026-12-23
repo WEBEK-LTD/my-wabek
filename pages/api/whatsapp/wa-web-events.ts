@@ -6,6 +6,7 @@ import { isValidInstanceId } from '@/lib/wa-web'
 import { crmAutomationInbound } from '@/lib/crm-automation/inbound'
 import { runInboundBots } from '@/lib/bot-orchestrator'
 import { insertMessage } from '@/lib/message-insert'
+import { touchConversation } from '@/lib/inbox-access'
 import { notifyNewMessage, notifyInstanceConnected, notifyInstanceDisconnected } from '@/lib/notifications'
 import { v4 as uuidv4 } from 'uuid'
 import { emitWebhookEvent } from '@/lib/outgoing-webhooks'
@@ -217,22 +218,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           instance_id: instanceId, provider: 'wa_web',
         })
 
-        // Auto-create inbox conversation — scoped to this instance (inbox)
-        try {
-          await db.from('conversation_assignments').upsert({
-            owner_id:        instance.user_id,
-            contact_id:      contactId,
-            instance_id:     instanceId,
-            status:          'open',
-            priority:        'normal',
-            last_message_at: new Date().toISOString(),
-            updated_at:      new Date().toISOString(),
-            last_activity:   new Date().toISOString(),
-            review_status:   'active',
-          }, { onConflict: 'owner_id,contact_id,instance_id', ignoreDuplicates: false })
-        } catch (e: any) {
-          console.error('[wa-web-events] conversation upsert error:', e?.message)
-        }
+        // Inbox conversation of this contact — scoped to this instance (inbox)
+        if (contactId) await touchConversation(db, { owner_id: instance.user_id, contact_id: contactId, instance_id: instanceId }, { reopen: true })
 
         // CRM AI (lib/ai-crm): queue voice-note transcription + conversation analysis — never replies.
         await aiInboundObserve({ ownerId: instance.user_id, contactId, messageId: msgErr ? null : savedId, type: data.type || 'text', mediaUrl })

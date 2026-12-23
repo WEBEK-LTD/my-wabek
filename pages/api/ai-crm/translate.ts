@@ -7,10 +7,13 @@ import { getAllowedInstances } from '@/lib/inbox-access'
 /**
  * GET  /api/ai-crm/translate?contact_id= — translation toggle of the conversation + customer language
  * PUT  /api/ai-crm/translate { contact_id, enabled, customer_lang? } — turn live translation on / off
- * POST /api/ai-crm/translate { mode: 'inbound', message_ids, target }   — translate customer messages (cached)
+ * POST /api/ai-crm/translate { mode: 'inbound', message_ids, target }   — translate customer messages (cached):
+ *      { translations, failed: [ids without a translation] }; 502 ai_bad_output when none came back
  * POST /api/ai-crm/translate { mode: 'outbound', contact_id, text, target? } — the agent's reply in the customer's
  *      language; nothing is sent here (the inbox sends it, then keeps the original via /annotations)
  */
+export const config = { maxDuration: 26 }
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!['GET', 'PUT', 'POST'].includes(String(req.method))) { res.setHeader('Allow', 'GET, PUT, POST'); return res.status(405).json({ error: 'Method not allowed' }) }
   const ctx = await requireAi(req, res, 'inbox', { write: req.method === 'PUT' || (req.method === 'POST' && (req.body || {}).mode === 'outbound') })
@@ -41,7 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const target = normLang(b.target)
       if (!ids.length || !target) return res.status(400).json({ error: 'message_ids and target are required', code: 'invalid_fields' })
       const allowed = await getAllowedInstances(ctx.db, ctx.actorId, ctx.ownerId)
-      return res.status(200).json({ translations: await translateInbound(ctx.db, ctx.ownerId, ctx.access, ids, target, allowed) })
+      return res.status(200).json(await translateInbound(ctx.db, ctx.ownerId, ctx.access, ids, target, allowed))
     }
     if (b.mode === 'outbound') {
       if (!isUuid(b.contact_id) || typeof b.text !== 'string') return res.status(400).json({ error: 'contact_id and text are required', code: 'invalid_fields' })

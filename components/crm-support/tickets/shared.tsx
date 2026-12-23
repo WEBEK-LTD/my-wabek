@@ -1,5 +1,5 @@
 // Shared ticket UI: labels, badges, SLA chip, assignee, create modal.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -169,12 +169,13 @@ export function CreateTicketModal({ open, onClose, people, categories, prefill, 
   const { t, priority: prLabel } = useTicketText()
   const { t: tc } = useT(commonA)
   const qc = useQueryClient()
-  const blank = useMemo(() => ({
+  const blank = () => ({
     subject: prefill?.subject || '', description: '', priority: 'normal' as TicketPriority, category_id: '', assignee_id: '',
     contact: prefill?.contact || null, notify_customer: false,
-  }), [prefill])
+  })
   const [f, setF] = useState(blank)
-  useEffect(() => { if (open) setF(blank) }, [open, blank])
+  // Callers build `prefill` on every render: only opening the dialog resets what was typed.
+  useEffect(() => { if (open) setF(blank()) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const mut = useMutation(
     () => axios.post('/api/crm/tickets', {

@@ -226,34 +226,77 @@ export function mediaFileName(url: string): string {
   try { return decodeURIComponent(last).slice(0, 120) || 'document' } catch { return last.slice(0, 120) || 'document' }
 }
 
+/** The part of a template WABEK has no field for: Meta refuses the template without its values. */
+export type TemplateBlock = 'location' | 'code' | 'form' | 'products' | 'cards'
+const BLOCKING_BUTTONS: Record<string, TemplateBlock> = { COPY_CODE: 'code', OTP: 'code', FLOW: 'form', MPM: 'products', SPM: 'products' }
+
+/**
+ * What a template (`components` as Meta lists them) needs besides the body variables:
+ *  - headerFormat TEXT (with headerVariableCount, and headerParamName when the
+ *    variable has a name), IMAGE, VIDEO or DOCUMENT (a media link on every send);
+ *  - urlButtons: URL buttons with a dynamic suffix ({{1}}) need a value.
+ * `blocked`: why it cannot be sent at all. `unsupported` marks templates
+ * campaigns cannot fill: also catalog buttons, more than one or a named header variable.
+ */
+export function templateExtras(components: any[]) {
+  const header = components.find((c: any) => c.type === 'HEADER')
+  const headerFormat = header ? String(header.format || 'TEXT').toUpperCase() : null
+  const headerText: string = header && headerFormat === 'TEXT' ? String(header.text || '') : ''
+  const headerVars = (headerText.match(/\{\{\s*[a-z0-9_]+\s*\}\}/gi) || []).map(m => m.replace(/[{}\s]/g, ''))
+  const headerParamName = headerVars.find(v => !/^\d+$/.test(v)) || null
+  const buttons = ((components.find((c: any) => c.type === 'BUTTONS')?.buttons || []) as any[])
+    .map((b, index) => ({ index, type: String(b.type || '').toUpperCase(), text: String(b.text || ''), url: String(b.url || '') }))
+  const blocked: TemplateBlock | null =
+    headerFormat === 'LOCATION' ? 'location'
+      : headerFormat === 'PRODUCT' ? 'products'
+        : components.some((c: any) => c.type === 'CAROUSEL') ? 'cards'
+          : buttons.map(b => BLOCKING_BUTTONS[b.type]).find(Boolean) || null
+  return {
+    headerFormat,
+    headerText,
+    headerVariableCount: headerVars.length,
+    headerParamName,
+    urlButtons: buttons.filter(b => b.type === 'URL' && /\{\{\s*1\s*\}\}/.test(b.url)).map(b => ({ index: b.index, text: b.text, url: b.url })),
+    blocked,
+    unsupported: !!blocked || buttons.some(b => b.type === 'CATALOG') || headerVars.length > 1 || !!headerParamName,
+  }
+}
+
 type Param = { type: string; text?: string; parameter_name?: string; [k: string]: unknown }
 
 /**
  * All template components for one contact: header (media or text param),
  * body params and dynamic URL buttons. Components without parameters are
- * left out (Meta rejects an empty `parameters` array).
+ * left out (Meta rejects an empty `parameters` array). Without a `contact`
+ * (written by a person for one customer) the values are sent as typed.
  */
 export function buildTemplateComponents(p: {
   bodyParams: Param[]
   headerFormat?: string | null
   headerParams?: string[] | null
+  /** Name of the header variable ({{customer}}); null when it is {{1}}. */
+  headerParamName?: string | null
   mediaUrl?: string | null
+  /** File name of a document header; without one the end of the link. */
+  mediaName?: string | null
   buttonParams?: Array<{ index: number; text: string }> | null
-  contact: CampaignContactVars
+  contact?: CampaignContactVars
 }): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = []
   const fmt = String(p.headerFormat || '').toUpperCase()
+  const fill = (v: string, fallbackName: string) => (p.contact ? personalize(v, p.contact, fallbackName) : v)
   if ((fmt === 'IMAGE' || fmt === 'VIDEO' || fmt === 'DOCUMENT') && p.mediaUrl) {
     const kind = fmt.toLowerCase()
     const media: Record<string, string> = { link: p.mediaUrl }
-    if (kind === 'document') media.filename = mediaFileName(p.mediaUrl)
+    if (kind === 'document') media.filename = p.mediaName || mediaFileName(p.mediaUrl)
     out.push({ type: 'header', parameters: [{ type: kind, [kind]: media }] })
   } else if (fmt === 'TEXT' && p.headerParams?.length) {
-    out.push({ type: 'header', parameters: p.headerParams.map(v => ({ type: 'text', text: cleanTemplateParam(personalize(v, p.contact, 'Customer')).slice(0, 60) })) })
+    const name = p.headerParamName ? { parameter_name: p.headerParamName } : {}
+    out.push({ type: 'header', parameters: p.headerParams.map(v => ({ type: 'text', ...name, text: cleanTemplateParam(fill(v, 'Customer')).slice(0, 60) })) })
   }
   if (p.bodyParams.length) out.push({ type: 'body', parameters: p.bodyParams })
   for (const b of p.buttonParams || []) {
-    const text = personalize(b.text, p.contact, '').trim()
+    const text = fill(b.text, '').trim()
     if (!text) continue
     out.push({ type: 'button', sub_type: 'url', index: String(b.index), parameters: [{ type: 'text', text: text.slice(0, 2000) }] })
   }

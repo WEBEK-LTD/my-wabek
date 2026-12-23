@@ -9,7 +9,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { parseDataUrl } from '@/lib/media-storage'
 import { normLang } from './core'
 import { MAX_AUDIO_BYTES, sttProvider, transcribeAudio } from './provider'
-import { consumeQuota, featureOn, loadSettings, planAccess } from './server'
+import { consumeQuota, featureOn, loadSettings, planAccess, releaseQuota } from './server'
 
 export type TranscribeOutcome = 'done' | 'off' | 'quota' | 'too_large' | 'failed' | 'not_audio' | 'not_configured' | 'exists'
 
@@ -66,6 +66,7 @@ export async function transcribeMessage(ownerId: string, messageId: string, opts
     await save({ transcript: t.text.slice(0, 8000), transcript_lang: normLang(t.language), audio_seconds: t.seconds, transcript_status: 'done' })
   } catch (e) {
     console.error('[ai-crm] transcription failed:', (e as Error)?.message)
+    await releaseQuota(ownerId, 'transcription')
     await save({ transcript_status: 'failed' })
     return 'failed'
   }

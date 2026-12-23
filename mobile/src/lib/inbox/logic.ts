@@ -1,6 +1,7 @@
 // Pure rules of the mobile inbox (no React / Expo imports, so node:test can load them).
 // Mirrors the web: lib/channels/rules.ts + types.ts (limits, Meta window, SMS parts),
 // components/ai-crm/inbox.tsx (sentiment / intent filters) and lib/crm-automation/logic.ts (mentions).
+import type { Template } from '../types'
 
 export const CHANNELS = ['whatsapp', 'instagram', 'messenger', 'telegram', 'sms', 'email'] as const
 export type Channel = (typeof CHANNELS)[number]
@@ -102,6 +103,33 @@ export function threadSubject(messages: { meta?: unknown; created_at: string }[]
     if (typeof s === 'string' && s.trim()) return s.trim()
   }
   return null
+}
+
+// ── Approved templates ───────────────────────────────────────────────────────
+
+// Values are kept by variable name; "#" cannot be part of one.
+export const TPL_HEADER = '#header'
+export const tplLink = (index: number) => `#link${index}`
+
+/** Body variables in order: "1", "2" … or their names. */
+export const tplVars = (tpl: Template): string[] =>
+  tpl.parameterFormat === 'NAMED' ? tpl.paramNames : Array.from({ length: tpl.variableCount }, (_, i) => String(i + 1))
+
+/** The kind of file a template starts with. */
+export const tplFile = (tpl: Template) => (['image', 'video', 'document'] as const).find(k => k === tpl.headerFormat?.toLowerCase())
+
+/** `template` of /api/whatsapp/chat-send (web: components/inbox/TemplatesModal.tsx). */
+export function templateRequest(tpl: Template, values: Record<string, string>, media: { url: string; filename: string; mime_type: string } | null) {
+  const v = (key: string) => (values[key] || '').trim()
+  const file = tplFile(tpl)
+  return {
+    name: tpl.name,
+    language: tpl.language,
+    params: tpl.parameterFormat === 'NAMED' ? Object.fromEntries(tplVars(tpl).map(k => [k, v(k)])) : tplVars(tpl).map(v),
+    ...(tpl.headerVariableCount ? { header_params: tpl.headerParamName ? { [tpl.headerParamName]: v(TPL_HEADER) } : [v(TPL_HEADER)] } : {}),
+    ...(file && media ? { header_media: { type: file, ...media } } : {}),
+    ...(tpl.urlButtons?.length ? { button_params: tpl.urlButtons.map(b => ({ index: b.index, text: v(tplLink(b.index)) })) } : {}),
+  }
 }
 
 // ── CRM AI ───────────────────────────────────────────────────────────────────

@@ -10,7 +10,7 @@ import { isMissingDbObject } from '@/lib/db-compat'
 import { BUILTIN_FIELDS, decideFieldUpdate, normalizeExtracted, parseInsight, routedPriority, type Insight } from './core'
 import { fenceConversation, type Turn } from './safety'
 import { aiComplete, aiConfigured } from './provider'
-import { addTokens, consumeQuota, featureOn, loadSettings, planAccess, recentMessages, type DB } from './server'
+import { addTokens, consumeQuota, featureOn, loadSettings, planAccess, recentMessages, releaseQuota, type DB } from './server'
 
 interface FieldDef { key: string; label: string; type: string; options: string[] }
 
@@ -42,6 +42,10 @@ export async function analyzeContact(ownerId: string, contactId: string, opts: {
   if (doSentiment && !(await consumeQuota(ownerId, 'sentiment', access.limits.sentiment))) doSentiment = false
   if (doExtract && !(await consumeQuota(ownerId, 'extraction', access.limits.extraction))) doExtract = false
   if (!doSentiment && !doExtract) return { insight: null, suggested: 0, applied: 0, skipped: 'quota' }
+  const giveBack = async () => {
+    if (doSentiment) await releaseQuota(ownerId, 'sentiment')
+    if (doExtract) await releaseQuota(ownerId, 'extraction')
+  }
 
   const turns: Turn[] = await withTranscripts(db, msgs)
   const parts = [
@@ -53,10 +57,10 @@ export async function analyzeContact(ownerId: string, contactId: string, opts: {
     system: `You analyse a WhatsApp conversation between a business and one customer for the business's CRM.\nReturn JSON with:\n${parts}`,
     user: fenceConversation(turns, { maxChars: 7000, perTurn: 900 }),
     json: true, maxTokens: 500, temperature: 0,
-  })
+  }).catch(async e => { await giveBack(); throw e })
   await addTokens(ownerId, doSentiment ? 'sentiment' : 'extraction', out)
   const insight = parseInsight(out.text)
-  if (!insight) return { insight: null, suggested: 0, applied: 0, skipped: 'unparseable' }
+  if (!insight) { await giveBack(); return { insight: null, suggested: 0, applied: 0, skipped: 'unparseable' } }
 
   if (doSentiment) {
     await db.from('ai_conversation_insights').upsert({

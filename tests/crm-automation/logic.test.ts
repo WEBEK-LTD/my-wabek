@@ -6,7 +6,7 @@ import {
   sanitizeRule, sanitizeAction, sanitizeCondition, eventMatchesRule, triggersForEvent, conditionsHold, fillTemplate, messageVars,
   pickRoundRobin, pickByLoad, eligibleMembers, withinHours, wallClock, effectiveStatus, routingRuleMatches, sanitizeRoutingRule,
   detectLanguage, noReplyDueTimes, isHumanReply, isOurMessage, sanitizeStep, sanitizeSequence, stepDueAt, nextOpenTime, stopReason,
-  dmKey, sanitizeRefs, extractMentions, dedupe, splitDelay, type DealFacts, type ContactFacts, type BusinessHours,
+  dmKey, sanitizeRefs, extractMentions, mergeMessages, dedupe, splitDelay, type DealFacts, type ContactFacts, type BusinessHours,
 } from '../../lib/crm-automation/logic'
 import { automationPlanFrom, withinLimit, AUTO_PLAN_FIELDS } from '../../lib/crm-automation/plan-fields'
 import { DASHBOARD_SECTIONS, findActive, isItemLocked } from '../../components/layout/nav'
@@ -356,4 +356,10 @@ test('team chat: dm key, refs, mentions', () => {
   assert.equal(refs.length, 5)
   assert.deepEqual(refs[0], { type: 'deal', id: ST, label: 'A' })
   assert.deepEqual(extractMentions(`hi @[Omar Saleh](${U2}) and @[Nour](${U3}) @[Omar](${U2}) @[x](nope)`), [U2, U3])
+})
+
+test('team chat: a colleague who wrote just before me is shown once, in the order of writing', () => {
+  const [first, colleague, mine] = ['01', '02.5', '02.512345'].map(s => ({ id: s, created_at: `2026-03-01T10:00:${s}+00:00` }))
+  const sent = mergeMessages([first], [mine])
+  assert.deepEqual(mergeMessages(sent, [colleague, mine]), [first, colleague, mine])
 })

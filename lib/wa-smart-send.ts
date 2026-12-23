@@ -11,7 +11,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { budgetBlocks } from './number-health/server/costs'
 import { sendTextMessage, sendTemplateMessage, sendMediaMessage } from '@/lib/whatsapp'
 import { sendWAWebMessage, sendWAWebMedia } from '@/lib/wa-web'
-import { insertMessage, storedMessageType } from '@/lib/message-insert'
+import { insertMessage, storedMessageType, type MessageRow } from '@/lib/message-insert'
 import { logSendFailure } from '@/lib/message-logs/record'
 import { metaErrorCode, waWebErrorCode } from '@/lib/message-logs/reasons'
 import { assertSafeMediaUrl } from '@/lib/media-storage'
@@ -255,6 +255,8 @@ interface SmartSendParams {
   messageKind?: KindMessage
   forceTemplate?: boolean
   messageType?: string
+  /** File in the template's header, stored with the message so the inbox shows what was sent (its kind is `messageType`). */
+  media?: Pick<MessageRow, 'media_url' | 'media_mime_type' | 'media_filename'>
   source?: 'support_reply' | 'campaign' | 'ai_assistant' | 'chatbot' | 'flow' | 'automation' | 'api' | 'notification' | 'live_chat'
   campaignId?: string
   ticketId?: string
@@ -561,6 +563,7 @@ export async function smartSend(params: SmartSendParams): Promise<SmartSendResul
         direction: 'outbound',
         type: storedMessageType(messageType).type,
         content: text,
+        ...params.media,
         status: 'sent',
         campaign_id: campaignId || null,
         to_phone: cleanPhone,

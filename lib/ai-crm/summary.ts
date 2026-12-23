@@ -4,7 +4,7 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { langName, parseSummary } from './core'
 import { fenceConversation, type Turn } from './safety'
-import { AiError, meteredComplete, planAccess, recentMessages, type Access } from './server'
+import { AiError, meteredComplete, planAccess, recentMessages, releaseQuota, type Access } from './server'
 
 export interface SummaryRow {
   id: string; contact_id: string; instance_id: string | null; summary: string; next_step: string | null; key_points: string[]
@@ -40,7 +40,7 @@ JSON: {"summary": "<3-5 sentences: who the customer is, what they want, what was
     json: true, maxTokens: 600, temperature: 0.2,
   })
   const s = parseSummary(out.text)
-  if (!s) throw new AiError('ai_bad_output', 502, 'The AI returned an unusable summary')
+  if (!s) { await releaseQuota(p.ownerId, 'summary'); throw new AiError('ai_bad_output', 502, 'The AI returned an unusable summary') }
   const { data, error } = await db.from('ai_summaries').insert({
     user_id: p.ownerId, contact_id: p.contactId, instance_id: p.instanceId || null, summary: s.summary, next_step: s.nextStep || null,
     key_points: s.keyPoints, trigger: p.trigger, message_count: msgs.length, last_message_at: msgs[msgs.length - 1].created_at,

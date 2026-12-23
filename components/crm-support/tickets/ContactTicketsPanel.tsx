@@ -17,7 +17,7 @@ export default function ContactTicketsPanel({ contactId, contactName, contactPho
     () => axios.get('/api/crm/tickets', { params: { contact_id: contactId, status: 'all', limit: 20, sort: 'created' } }).then(r => r.data),
     { retry: false },
   )
-  if (isError) return <CrmErrorState size="sm" error={error} onRetry={() => refetch()} />
+  if (isError && !data) return <CrmErrorState size="sm" error={error} onRetry={() => refetch()} />
   if (isLoading || !data) return <div className="p-5"><Skeleton lines={3} /></div>
   return (
     <div>

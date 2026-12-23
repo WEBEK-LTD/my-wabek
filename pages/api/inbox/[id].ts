@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { getAllowedInstances, isValidAssignee } from '@/lib/inbox-access'
 import { isMissingDbObject } from '@/lib/db-compat'
 import { maybeSendSurvey } from '@/lib/crm-support/surveys'
+import { endHandoff } from '@/lib/ai-crm/pause'
 
 const STATUSES = ['open', 'pending', 'resolved', 'spam']
 const PRIORITIES = ['low', 'normal', 'high', 'urgent']
@@ -88,6 +89,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('[inbox] update error:', error.message)
       return res.status(500).json({ error: 'Failed to update conversation' })
     }
+    if (status === 'resolved' && data?.contact_id) await endHandoff(db, ownerId, data).catch(e => console.error('[inbox] AI resume error:', e?.message))
     // CRM: CSAT / NPS survey after a closed conversation (when the account turned it on).
     // (WhatsApp conversations only: a closed Instagram / Telegram / SMS / email thread gets no WhatsApp message.)
     const onWhatsApp = !data?.channel || data.channel === 'whatsapp'
