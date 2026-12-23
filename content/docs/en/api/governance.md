@@ -93,7 +93,7 @@ Newest first. Opt-out keywords on WhatsApp and the opt-out switch in the dashboa
 
 | Query | |
 |---|---|
-| `entity_type` | `deal`, `contact`, `task`, `ticket`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
+| `entity_type` | `deal`, `pipeline`, `contact`, `task`, `ticket`, `settings`, `permissions`, `team`, `export`, `privacy`, `consent`, `security`, `session`, `backup`, `retention`, `recycle_bin`, `workspace` |
 | `action` | `create`, `update`, `delete`, `restore`, `export`, `erase`, `anonymise`, `grant`, `withdraw`, `enable`, `disable`, `revoke`, `login`, `switch`, `invite`, `accept`, `download` |
 | `actor_id` | Who did it (user id) |
 | `entity_id` | One record |

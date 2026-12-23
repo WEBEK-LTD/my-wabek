@@ -1,5 +1,6 @@
-// Recycle bin through lib/governance against an in-memory PostgREST: what a copy
-// holds and what a restore answers. The database function itself: migration 448.
+// Recycle bin and pipeline deletion through lib/governance and lib/crm against
+// an in-memory PostgREST: what a copy holds, what a restore answers, and when a
+// pipeline may be deleted. The database functions themselves: migrations 448, 449.
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,6 +12,7 @@ let restoreAnswer: unknown = null
 let db: FakeDb
 let auditLib: typeof import('../../lib/governance/audit')
 let recycle: typeof import('../../lib/governance/recycle')
+let deals: typeof import('../../lib/crm/deals')
 
 const tables: Record<string, Row[]> = {
   users: [{ id: OWNER, email: 'owner@example.test', plan_id: 'biz' }, { id: PLAIN, email: 'plain@example.test', plan_id: 'free' }],
@@ -24,6 +26,7 @@ before(async () => {
   db = await startFakeDb(tables, {
     rpc: {
       governance_restore_item: args => { rpc.push({ name: 'restore', args }); return restoreAnswer },
+      crm_delete_pipeline: args => { rpc.push({ name: 'pipeline', args }); return tables.crm_deals.filter(d => d.pipeline_id === args.p_pipeline).length },
     },
   })
   process.env.NEXT_PUBLIC_SUPABASE_URL = db.url
@@ -31,6 +34,7 @@ before(async () => {
   process.env.JWT_SECRET = 'governance-test-secret-0123456789abcdef'
   auditLib = await import('../../lib/governance/audit')
   recycle = await import('../../lib/governance/recycle')
+  deals = await import('../../lib/crm/deals')
 })
 after(async () => { await db.close() })
 beforeEach(() => { rpc.length = 0; tables.recycle_bin = [] })
@@ -70,4 +74,31 @@ test('recycle bin list: a page past the end shows the last one', async () => {
   tables.recycle_bin = Array.from({ length: 201 }, (_, i) => ({ id: `i${i}`, user_id: OWNER, entity_type: 'deal', deleted_at: '2026-01-01', expires_at: '2999-01-01', restored_at: null }))
   const r = await recycle.listBin(OWNER, { page: 9 })
   assert.deepEqual([r.total, r.page, r.limit], [201, 2, 200])
+})
+
+test('pipeline: refused while deals are hidden from the caller, otherwise deleted with a copy', async () => {
+  const [a, b] = [randomUUID(), randomUUID()]
+  tables.crm_pipelines.push({ id: a, user_id: OWNER, name: 'A', position: 0 }, { id: b, user_id: OWNER, name: 'B', position: 1 })
+  tables.crm_deals.push({ id: randomUUID(), user_id: OWNER, pipeline_id: a, branch_id: 'b1' }, { id: randomUUID(), user_id: OWNER, pipeline_id: a, branch_id: 'b2' })
+  await assert.rejects(deals.deletePipeline(OWNER, a, { actorId: MEMBER, viewer: { branchScope: ['b1'] } }),
+    (e: { status: number; code: string; extra: Row }) => e.status === 403 && e.code === 'hidden_deals' && e.extra.hidden === 1)
+  assert.equal(rpc.length, 0)
+  assert.equal((await deals.deletePipeline(OWNER, a, { actorId: MEMBER, viewer: {} })).deals, 2)
+  assert.deepEqual(rpc[0].args, { p_user: OWNER, p_pipeline: a, p_by: MEMBER, p_bin_days: 14 })
+})
+
+test('pipeline: a plan without a recycle bin keeps no copy, the last pipeline stays', async () => {
+  const [a, b] = [randomUUID(), randomUUID()]
+  tables.crm_pipelines.push({ id: a, user_id: PLAIN, name: 'A' })
+  await assert.rejects(deals.deletePipeline(PLAIN, a), (e: { code: string }) => e.code === 'last_stage')
+  tables.crm_pipelines.push({ id: b, user_id: PLAIN, name: 'B' })
+  await deals.deletePipeline(PLAIN, a)
+  assert.equal(rpc[0].args.p_bin_days, null)
+})
+
+test('deal counts: every stage is counted, not only the first 200', async () => {
+  const ids = Array.from({ length: 230 }, () => randomUUID())
+  tables.crm_deals.push({ id: randomUUID(), user_id: OWNER, stage_id: ids[229] })
+  const counts = await deals.dealCounts(OWNER, 'stage_id', ids)
+  assert.deepEqual([Object.keys(counts).length, counts[ids[229]], counts[ids[0]]], [230, 1, 0])
 })

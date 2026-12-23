@@ -2,7 +2,7 @@
 // CSV export. No server imports.
 
 export const AUDIT_ENTITY_TYPES = [
-  'deal', 'contact', 'task', 'ticket', 'order', 'appointment',
+  'deal', 'pipeline', 'contact', 'task', 'ticket', 'order', 'appointment',
   'settings', 'team', 'permissions', 'api_key', 'export', 'privacy', 'consent',
   'security', 'session', 'backup', 'retention', 'recycle_bin', 'workspace', 'impersonation',
 ] as const

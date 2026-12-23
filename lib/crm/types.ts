@@ -124,4 +124,4 @@ export const MAX_STAGES_PER_PIPELINE = 20
 /** Error codes returned by the CRM API ({ error, code }). */
 export type CrmErrorCode =
   | 'crm_disabled' | 'crm_api_disabled' | 'plan_limit_pipelines' | 'plan_limit_open_deals'
-  | 'not_found' | 'invalid' | 'stage_limit' | 'last_stage' | 'conflict' | 'unavailable'
+  | 'not_found' | 'invalid' | 'stage_limit' | 'last_stage' | 'hidden_deals' | 'conflict' | 'unavailable'

@@ -55,7 +55,7 @@ Your first pipeline (*Sales pipeline*, in your account language) is created the 
 
 When you remove a stage that has deals, you choose a stage to **Move its deals to**; the move happens when you save.
 
-> **Warning:** **Delete pipeline** deletes its stages and all its deals for good. Your account always keeps at least one pipeline.
+> **Warning:** **Delete pipeline** deletes its stages and every deal in it, including deals of other team members. On the Business plan the deals go to the [recycle bin](/docs/guides/governance) and can be restored; on other plans they are gone for good. A team member who cannot see all of its deals cannot delete the pipeline. Your account always keeps at least one pipeline.
 
 ## 2. Work your deals
 
