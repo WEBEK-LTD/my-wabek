@@ -54,13 +54,13 @@ export function qboStatus(inv: any): InvoicePaymentStatus { // eslint-disable-li
 }
 
 function mapInvoice(inv: any): InvoiceResult { // eslint-disable-line @typescript-eslint/no-explicit-any
-  return { externalId: str(inv?.Id), number: str(inv?.DocNumber) || undefined, status: qboStatus(inv), raw: inv }
+  return { externalId: str(inv?.Id), number: str(inv?.DocNumber) || undefined, status: qboStatus(inv), total: Number(inv?.TotalAmt) || undefined, raw: inv }
 }
 
-function toCustomer(c: any): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
+function toCustomer(c: any, cc?: string): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
     externalId: str(c.Id), name: str(c.DisplayName), firstName: str(c.GivenName) || undefined, lastName: str(c.FamilyName) || undefined,
-    phone: normalizePhone(c.Mobile?.FreeFormNumber || c.PrimaryPhone?.FreeFormNumber), email: str(c.PrimaryEmailAddr?.Address) || undefined,
+    phone: normalizePhone(c.Mobile?.FreeFormNumber || c.PrimaryPhone?.FreeFormNumber, cc), email: str(c.PrimaryEmailAddr?.Address) || undefined,
     updatedAt: str(c.MetaData?.LastUpdatedTime) || undefined,
   }
 }
@@ -76,7 +76,7 @@ export const connector: AccountingConnector = {
     const start = Number(cursor) || 1
     const res = await query<{ Customer?: unknown[] }>(ctx, `select * from Customer STARTPOSITION ${start} MAXRESULTS 100`)
     const list = res.Customer || []
-    return { items: list.map(toCustomer), next: list.length >= 100 ? String(start + 100) : null }
+    return { items: list.map(c => toCustomer(c, ctx.countryCode)), next: list.length >= 100 ? String(start + 100) : null }
   },
 
   async upsertCustomer(ctx, c) {

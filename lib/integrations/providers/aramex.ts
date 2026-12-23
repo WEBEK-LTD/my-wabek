@@ -56,13 +56,13 @@ export function buildShipment(ctx: ConnectorContext, req: ShipmentRequest) {
     },
   })
   const cod = req.codAmount && req.codAmount > 0
-  const domestic = str(req.receiver.country || s.account_country).toUpperCase() === str(req.sender?.country || s.account_country).toUpperCase()
+  const domestic = str(req.receiver.country || s.account_country).toUpperCase() === str(req.sender?.country || s.sender_country || s.account_country).toUpperCase()
   return {
     ClientInfo: clientInfo(ctx),
     LabelInfo: { ReportID: 9201, ReportType: 'URL' },
     Shipments: [{
       Reference1: req.reference,
-      Shipper: party(req.sender || { name: str(s.sender_name), phone: str(s.sender_phone), city: str(s.sender_city), country: s.account_country, line1: str(s.sender_address) }, str(s.account_number)),
+      Shipper: party(req.sender || { name: str(s.sender_name), phone: str(s.sender_phone), city: str(s.sender_city), country: s.sender_country || s.account_country, line1: str(s.sender_address) }, str(s.account_number)),
       Consignee: party(req.receiver),
       ShippingDateTime: `/Date(${Date.now()})/`,
       Details: {

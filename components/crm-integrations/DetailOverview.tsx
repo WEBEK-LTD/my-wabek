@@ -8,11 +8,12 @@ import {
 import { Badge, Button, Card, CardHeader, EmptyState, ProgressBar, StatCard, Table, TBody, TD, TH, THead, TR } from '@/components/ui'
 import { CopyField } from '@/components/campaigns/copy'
 import { useT } from '@/lib/i18n-local'
+import { sendErrorText } from '@/lib/send-error-text'
 import messages from '@/locales/dashboard/crm-integrations/connectors'
 import type { ProviderDef } from '@/lib/integrations/registry'
 import { NOTIFY_DEFS } from '@/lib/integrations/messages'
 import { ShipmentsPanel } from './ShipmentsPanel'
-import { errMessage, type Gate, type PublicConnection } from './shared'
+import { errorKey, errMessage, type Gate, type PublicConnection } from './shared'
 
 type Key = keyof typeof messages.en
 
@@ -247,7 +248,7 @@ function MessagesSummary({ data, onOpenTab }: { data: DetailResponse; onOpenTab:
 }
 
 export function ActivityTab({ events, def }: { events: EventRow[]; def: ProviderDef }) {
-  const { t, fmtDateTime } = useT(messages)
+  const { t, fmtDateTime, lang } = useT(messages)
   if (!events.length) return <EmptyState variant="card" icon={ClockIcon} title={t('a_empty')} description={t('a_empty_desc')} />
   const label = (e: EventRow) => {
     const notifyKey = `n_key_${e.event}` as Key
@@ -265,7 +266,7 @@ export function ActivityTab({ events, def }: { events: EventRow[]; def: Provider
               <TD className="whitespace-nowrap text-muted">{fmtDateTime(e.created_at)}</TD>
               <TD sub={e.direction === 'out' ? t('dir_out', { name: def.name }) : t(`dir_${e.direction}` as Key)}>{label(e)}</TD>
               <TD><Badge size="sm" tone={e.status === 'ok' ? 'success' : e.status === 'error' ? 'danger' : 'neutral'}>{t(`st_${e.status}` as Key)}</Badge></TD>
-              <TD className="max-w-[320px]"><span className="line-clamp-2 break-words text-sm text-muted" dir="auto">{[e.external_id, detailText(e, t)].filter(Boolean).join(' · ') || '—'}</span></TD>
+              <TD className="max-w-[320px]"><span className="line-clamp-2 break-words text-sm text-muted" dir="auto">{[e.external_id, detailText(e, t, lang)].filter(Boolean).join(' · ') || '—'}</span></TD>
             </TR>
           ))}
         </TBody>
@@ -274,8 +275,11 @@ export function ActivityTab({ events, def }: { events: EventRow[]; def: Provider
   )
 }
 
-function detailText(e: EventRow, t: (k: Key) => string): string {
+function detailText(e: EventRow, t: (k: Key) => string, lang: string): string {
   if (!e.detail) return ''
   const k = `dt_${e.detail}` as Key
-  return (messages.en as Record<string, string>)[k] ? t(k) : e.detail
+  if ((messages.en as Record<string, string>)[k]) return t(k)
+  if (e.direction === 'notify' && e.status === 'error') return sendErrorText(e.detail, lang)
+  const known = errorKey(e.detail)
+  return known ? t(known as Key) : e.detail
 }

@@ -10,12 +10,15 @@ import {
 } from './providers'
 import {
   type ConnectionRow, type Db, categoryAllowed, contextFor, encryptCredentials, errorCode, errorText, integrationGate, logEvent, markError, markWorking,
-  releaseDedupe,
+  failClaim, finishClaim,
   upsertContactFromCustomer, upsertRecord,
 } from './server'
 import {
   type MsgLang, type NotifyKey, NOTIFY_SHIPMENT_STAGES, SHIPMENT_STATUS_TEXT, buildMessage, formatMoney, isNotifyOn, pickLang,
 } from './messages'
+import { orderInvoiceLines, orderTaxRate, totalDiffers } from './invoice'
+import { isFinalFailure } from '../message-logs/reasons'
+import type { KindMessage } from '../wa-message-kinds'
 import type {
   InboundEvent, InvoiceRequest, InvoiceResult, NormalizedCart, NormalizedCustomer, NormalizedDeal, NormalizedOrder,
   OrderStage, Page, ShipmentRequest, TrackingResult,
@@ -23,6 +26,7 @@ import type {
 import { ConnectorError } from './types'
 import { codOrderChangedInStore } from './cod-hook'
 import { isoDate } from './util'
+import { timeShare } from '../take-turns'
 import { isHiddenNumber, isPlaceholderPhone } from '../channels/types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -35,9 +39,13 @@ const ACTIVE = ['connected', 'error']
 const gateCache = new Map<string, { at: number; gate: Awaited<ReturnType<typeof integrationGate>> }>()
 /** Whether the account's plan still includes this connection's category (downgrades stop background work). */
 export async function planAllows(db: Db, row: Pick<ConnectionRow, 'user_id' | 'category' | 'import_only'>): Promise<boolean> {
+  return (await planSays(db, row)) === true
+}
+/** null: the plan could not be read just now. */
+async function planSays(db: Db, row: Pick<ConnectionRow, 'user_id' | 'category' | 'import_only'>): Promise<boolean | null> {
   let hit = gateCache.get(row.user_id)
   if (!hit || Date.now() - hit.at > 60_000) {
-    try { hit = { at: Date.now(), gate: await integrationGate(row.user_id, db) } } catch { return false }
+    try { hit = { at: Date.now(), gate: await integrationGate(row.user_id, db) } } catch { return null }
     gateCache.set(row.user_id, hit)
     if (gateCache.size > 500) gateCache.clear()
   }
@@ -46,7 +54,7 @@ export async function planAllows(db: Db, row: Pick<ConnectionRow, 'user_id' | 'c
 }
 
 // ── WhatsApp send ───────────────────────────────────────────────────────────
-export async function sendWhatsApp(db: Db, userId: string, phone: string, text: string, instanceId?: string | null): Promise<{ ok: boolean; error?: string }> {
+export async function sendWhatsApp(db: Db, userId: string, phone: string, text: string, instanceId?: string | null, messageKind?: KindMessage): Promise<{ ok: boolean; error?: string }> {
   const to = String(phone || '').replace(/\D/g, '')
   if (to.length < 8) return { ok: false, error: 'no_phone' }
   const { data: instances } = await db.from('whatsapp_instances').select('*').eq('user_id', userId).order('created_at', { ascending: true })
@@ -56,7 +64,7 @@ export async function sendWhatsApp(db: Db, userId: string, phone: string, text: 
   if (!instance) return { ok: false, error: 'no_connected_number' }
   const r = resolveProvider(instance) === 'wa_web'
     ? await smartSendWAWeb({ userId, instanceId: instance.id, to, text, source: 'notification' })
-    : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to, text, forceTemplate: false, source: 'notification' })
+    : await smartSend({ userId, instanceId: instance.id, phoneNumberId: instance.phone_number_id, accessToken: instance.access_token, to, text, forceTemplate: false, source: 'notification', messageKind })
   return r.error ? { ok: false, error: String(r.error) } : { ok: true }
 }
 
@@ -66,25 +74,39 @@ async function accountLang(db: Db, row: ConnectionRow): Promise<MsgLang> {
   return pickLang((data as any)?.language, 'ar')
 }
 
-/** Send one notification once (dedupe key), logging the outcome. */
-async function notify(db: Db, row: ConnectionRow, key: NotifyKey, phone: string, vars: Record<string, string>, dedupe: string, externalId?: string): Promise<boolean> {
-  if (!isNotifyOn(row.settings, key)) return false
+/** What an approved template says for a message: the values of MESSAGE_KINDS in their order. */
+function kindOf(key: NotifyKey, v: Record<string, string>): KindMessage {
+  const link = v.tracking_url || v.tracking_number
+  switch (key) {
+    case 'order_created': return { kind: 'stores_order_received', params: [v.customer_name, v.order_number, v.total, v.store_name] }
+    case 'order_shipped': return { kind: 'stores_order_shipped', params: [v.customer_name, v.order_number, link, v.store_name] }
+    case 'order_delivered': return { kind: 'stores_order_delivered', params: [v.customer_name, v.order_number, v.store_name] }
+    case 'order_cancelled': return { kind: 'stores_order_cancelled', params: [v.customer_name, v.order_number, v.store_name] }
+    case 'shipment_update': return { kind: 'stores_shipment_update', params: [v.customer_name, v.order_number || v.tracking_number, v.status, link] }
+    case 'abandoned_cart': return { kind: 'stores_cart', params: [v.customer_name, v.store_name, v.checkout_url] }
+  }
+}
+
+/**
+ * Send one notification once (dedupe key), logging the outcome. 'later' = not
+ * sent because of something that passes (no number connected, a send that timed out …).
+ */
+async function notify(db: Db, row: ConnectionRow, key: NotifyKey, phone: string, vars: Record<string, string>, dedupe: string, externalId?: string): Promise<'sent' | 'no' | 'later'> {
+  if (!isNotifyOn(row.settings, key)) return 'no'
   if (!phone) {
     await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'notify', event: key, status: 'skipped', externalId, detail: 'no_phone' })
-    return false
+    return 'no'
   }
   const dedupeKey = `${row.id}:${dedupe}:${key}`
   const claimed = await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'notify', event: key, externalId, detail: `to ${phone}`, dedupeKey })
-  if (!claimed) return false
+  if (!claimed) return 'no'
   const lang = await accountLang(db, row)
   const text = buildMessage(key, lang, vars, row.settings?.templates)
-  const r = await sendWhatsApp(db, row.user_id, phone, text, row.settings?.instance_id)
-  if (!r.ok) {
-    await releaseDedupe(db, dedupeKey)
-    await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'notify', event: key, status: 'error', externalId, detail: r.error })
-    return false
-  }
-  return true
+  const r = await sendWhatsApp(db, row.user_id, phone, text, row.settings?.instance_id, kindOf(key, vars))
+  if (r.ok) return 'sent'
+  const error = r.error || 'failed'
+  await failClaim(db, dedupeKey, error)
+  return error !== 'no_phone' && !isFinalFailure(error) ? 'later' : 'no'
 }
 
 // ── Orders ──────────────────────────────────────────────────────────────────
@@ -121,12 +143,46 @@ async function contactFor(db: Db, row: ConnectionRow, c: NormalizedCustomer, che
   }
 }
 
-/** Store an order and send the notifications its new stage calls for. */
-export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrder, opts: { notify: boolean; bulk?: boolean; checkLimit?: () => Promise<boolean> }) {
-  const { data: prev } = await db.from('integration_records').select('id, stage').eq('connection_id', row.id).eq('kind', 'order').eq('external_id', o.externalId).maybeSingle()
+const STEP: Record<OrderStage, number> = { unknown: 0, pending: 0, confirmed: 1, processing: 2, shipped: 3, delivered: 4, cancelled: 5, refunded: 5 }
+
+/**
+ * An order only goes forward, except when it is cancelled or refunded: what WABEK
+ * knows from the customer (confirmed) or the carrier (delivered) is not undone by
+ * a store that has not caught up. A cancelled order that is worked on again goes on.
+ */
+export function nextStage(known: OrderStage | null | undefined, news: OrderStage): OrderStage {
+  if (known && news === 'unknown') return known
+  if (!known || news === 'cancelled' || news === 'refunded') return news
+  if (STEP[known] === 5) return STEP[news] >= 1 ? news : known
+  return STEP[news] >= STEP[known] ? news : known
+}
+
+interface ProcessOptions {
+  /** Messages to the customer. */
+  notify: boolean
+  /** Invoices and carrier tracking. Default: the same as `notify`. */
+  follow?: boolean
+  bulk?: boolean
+  /** The store says it is a new order (for one without a date). */
+  created?: boolean
+  checkLimit?: () => Promise<boolean>
+}
+
+/** Store an order and do what its new stage calls for: messages, invoice, carrier tracking. */
+export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrder, opts: ProcessOptions) {
+  const { data: prev, error } = await db.from('integration_records').select('id, stage, data').eq('connection_id', row.id).eq('kind', 'order').eq('external_id', o.externalId).maybeSingle()
+  if (error) throw error
+  const before = (prev?.data || {}) as Partial<NormalizedOrder> & { codDecision?: string; codDecidedAt?: string }
+  const stage = nextStage(prev?.stage as OrderStage | null, o.stage)
+  const order = {
+    ...o, stage,
+    // A shipment made in WABEK is not always known to the store.
+    ...(!o.trackingNumber && before.trackingNumber ? { trackingNumber: before.trackingNumber, trackingUrl: before.trackingUrl, carrier: before.carrier } : {}),
+    ...(before.codDecision ? { codDecision: before.codDecision, codDecidedAt: before.codDecidedAt } : {}),
+  }
   const checkLimit = opts.checkLimit || contactLimitChecker(row.user_id)
   const contactId = await contactFor(db, row, o.customer, checkLimit, opts.bulk)
-  const rec = await upsertRecord(db, row, 'order', o.externalId, o, { stage: o.stage, phone: o.customer.phone, contactId })
+  const rec = await upsertRecord(db, row, 'order', o.externalId, order, { stage, phone: o.customer.phone, contactId })
   if (o.customer.phone) {
     await db.from('integration_records').update({ stage: 'converted' })
       .eq('connection_id', row.id).eq('kind', 'cart').eq('phone', o.customer.phone).eq('stage', 'open')
@@ -134,27 +190,31 @@ export async function processOrder(db: Db, row: ConnectionRow, o: NormalizedOrde
   if (prev && COD_SOURCES.includes(row.provider)) await codOrderChangedInStore(db, row, o)
   // Trendyol forbids contacting buyers off-platform (and hides their phone); Foodics
   // orders are point-of-sale tickets — neither gets customer messages.
-  if (!opts.notify || row.provider === 'trendyol' || row.provider === 'foodics') return rec
-  const lang = await accountLang(db, row)
-  const vars = orderVars(row, o, lang)
-  const phone = o.customer.phone
-  // "New" = first time we see it AND created recently (an update to an old order
-  // that predates the connection must not send "Order received").
+  const follow = opts.follow ?? opts.notify
+  if (!follow || row.provider === 'trendyol' || row.provider === 'foodics') return rec
+
+  // "New" = first time we see it AND created recently. An old order that WABEK
+  // meets for the first time (somebody edited a note) is stored and nothing else:
+  // its customer got the parcel long ago, and its invoice exists.
   const created = o.createdAt ? Date.parse(o.createdAt) : NaN
-  const isNew = !prev && (!Number.isFinite(created) || Date.now() - created < 48 * 3600_000)
-  if (isNew && (o.stage === 'pending' || o.stage === 'confirmed' || o.stage === 'processing' || o.stage === 'unknown')) {
+  const isNew = !prev && (Number.isFinite(created) ? Date.now() - created < 48 * 3600_000 : opts.created === true)
+  if (!prev && !isNew) return rec
+  const lang = await accountLang(db, row)
+  const vars = orderVars(row, order, lang)
+  const tell = (key: NotifyKey) => (opts.notify ? notify(db, row, key, o.customer.phone, vars, o.externalId, o.externalId) : null)
+  if (isNew && (stage === 'pending' || stage === 'confirmed' || stage === 'processing' || stage === 'unknown')) {
     // Unpaid COD orders go to the COD confirmation bot (lib/crm-qw/cod.ts); when it
     // takes the order (confirmation sent, or flagged for review) we stay quiet.
     const handled = o.isCod && !o.paid && row.settings?.cod_handoff !== false ? await handOffCod(db, row, o) : false
-    if (!handled) await notify(db, row, 'order_created', phone, vars, o.externalId, o.externalId)
+    if (!handled) await tell('order_created')
   }
-  if (prev?.stage !== o.stage) {
-    if (o.stage === 'shipped') await notify(db, row, 'order_shipped', phone, vars, o.externalId, o.externalId)
-    if (o.stage === 'delivered') await notify(db, row, 'order_delivered', phone, vars, o.externalId, o.externalId)
-    if (o.stage === 'cancelled' && prev) await notify(db, row, 'order_cancelled', phone, vars, o.externalId, o.externalId)
-    if (o.trackingNumber && o.stage === 'shipped') await registerShipmentFromOrder(db, row, rec.id, o)
-    await afterOrderStage(db, row, rec.id, o)
+  if (prev?.stage !== stage) {
+    if (stage === 'shipped') await tell('order_shipped')
+    if (stage === 'delivered') await tell('order_delivered')
+    if (stage === 'cancelled' && prev) await tell('order_cancelled')
+    if (order.trackingNumber && stage === 'shipped') await registerShipmentFromOrder(db, row, rec.id, order)
   }
+  if (prev?.stage !== stage || (o.paid && !before.paid)) await afterOrderStage(db, row, rec.id, order)
   return rec
 }
 
@@ -175,18 +235,24 @@ async function registerShipmentFromOrder(db: Db, row: ConnectionRow, recordId: s
 }
 
 /** Accounting: auto-invoice orders when they reach the configured stage (Business plan). */
-async function afterOrderStage(db: Db, store: ConnectionRow, recordId: string, o: NormalizedOrder) {
-  const { data: accts } = await db.from('integration_connections').select('*').eq('user_id', store.user_id).eq('category', 'accounting').eq('status', 'connected')
+export async function afterOrderStage(db: Db, store: Pick<ConnectionRow, 'user_id'>, recordId: string, o: NormalizedOrder) {
+  // Also while the program refuses the keys: the invoice is then tried again (retryInvoices).
+  const { data: accts } = await db.from('integration_connections').select('*').eq('user_id', store.user_id).eq('category', 'accounting').in('status', ACTIVE)
   for (const acct of (accts || []) as ConnectionRow[]) {
-    const when = acct.settings?.auto_invoice_on as string | undefined // 'confirmed' | 'delivered'
-    if (!when || when === 'off') continue
-    const reached = when === 'delivered' ? o.stage === 'delivered' : (o.stage === 'confirmed' || o.paid)
-    if (!reached) continue
+    if (!invoiceIsDue(acct, o)) continue
     const gate = await integrationGate(store.user_id, db)
     if (!gate.features.allow_accounting_connectors) return
-    try { await createInvoiceForOrder(db, acct, recordId, o, { eInvoice: gate.features.allow_einvoicing && acct.settings?.einvoice === true }) }
-    catch (e) { await logEvent(db, { userId: store.user_id, connectionId: acct.id, direction: 'out', event: 'invoice.create', status: 'error', externalId: o.externalId, detail: errorText(e) }) }
+    // A failure is in the activity of the connection.
+    try { await createInvoiceForOrder(db, acct, recordId, o, { eInvoice: gate.features.allow_einvoicing && acct.settings?.einvoice === true, retry: true }) } catch { /* logged */ }
   }
+}
+
+function invoiceIsDue(acct: ConnectionRow, o: NormalizedOrder): boolean {
+  if (o.stage === 'cancelled' || o.stage === 'refunded') return false
+  const when = acct.settings?.auto_invoice_on as string | undefined
+  if (when === 'delivered') return o.stage === 'delivered'
+  // An order that is being packed or on its way was confirmed, also when the store has no step for it.
+  return when === 'confirmed' && (o.paid || STEP[o.stage] >= STEP.confirmed)
 }
 
 // ── Inbound events (webhooks) ───────────────────────────────────────────────
@@ -198,9 +264,19 @@ export async function handleInbound(db: Db, row: ConnectionRow, events: InboundE
       switch (ev.kind) {
         case 'order.created':
         case 'order.updated':
-          await processOrder(db, row, ev.order, { notify: true, checkLimit })
+          await processOrder(db, row, ev.order, { notify: true, checkLimit, created: ev.kind === 'order.created' })
           await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: ev.kind, externalId: ev.order.externalId, detail: ev.order.stage })
           break
+        case 'order.stage': {
+          const { data: rec } = await db.from('integration_records').select('data').eq('connection_id', row.id).eq('kind', 'order').eq('external_id', ev.orderId).maybeSingle()
+          if (!rec) continue
+          const known = rec.data as NormalizedOrder
+          await processOrder(db, row, {
+            ...known, stage: ev.stage, trackingNumber: ev.trackingNumber || known.trackingNumber, trackingUrl: ev.trackingUrl || known.trackingUrl, carrier: ev.carrier || known.carrier,
+          }, { notify: true, checkLimit })
+          await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'in', event: 'order.updated', externalId: ev.orderId, detail: ev.stage })
+          break
+        }
         case 'customer.upsert': {
           const contactId = await contactFor(db, row, ev.customer, checkLimit)
           await upsertRecord(db, row, 'customer', ev.customer.externalId, ev.customer, { phone: ev.customer.phone, contactId })
@@ -242,6 +318,9 @@ async function storeCart(db: Db, row: ConnectionRow, cart: NormalizedCart) {
   await upsertRecord(db, row, 'cart', cart.externalId, cart, { stage: keep, phone: cart.customer.phone })
 }
 
+/** A cart that could not be asked about waits this long; then it is too late for a reminder. */
+const CART_MAX_AGE = 3 * 24 * 3600_000
+
 /** Carts left `cart_delay_minutes` (default 60) without an order → one reminder. */
 export async function processDueCarts(db: Db, budgetMs = 8000): Promise<number> {
   const started = Date.now()
@@ -250,24 +329,35 @@ export async function processDueCarts(db: Db, budgetMs = 8000): Promise<number> 
   if (error) throw error
   let sent = 0
   const conns = new Map<string, ConnectionRow | null>()
+  const close = (id: string, stage: string) => db.from('integration_records').update({ stage }).eq('id', id).eq('stage', 'open')
+  /** Something else is in the way: the cart stays open and comes up again after the store's delay. */
+  const later = async (id: string) => {
+    const { data } = await db.from('integration_records').select('created_at').eq('id', id).maybeSingle()
+    if (data && Date.now() - Date.parse(data.created_at) > CART_MAX_AGE) await close(id, 'expired')
+    else await db.from('integration_records').update({ synced_at: new Date().toISOString() }).eq('id', id)
+  }
   for (const c of (carts || []) as { id: string; connection_id: string; external_id: string; data: NormalizedCart; phone: string | null }[]) {
     if (Date.now() - started > budgetMs) break
     if (!conns.has(c.connection_id)) {
-      const { data } = await db.from('integration_connections').select('*').eq('id', c.connection_id).maybeSingle()
+      const { data, error: failed } = await db.from('integration_connections').select('*').eq('id', c.connection_id).maybeSingle()
+      if (failed) continue
       conns.set(c.connection_id, (data as ConnectionRow) || null)
     }
     const row = conns.get(c.connection_id)
-    if (!row || !ACTIVE.includes(row.status) || !(await planAllows(db, row))) { await db.from('integration_records').update({ stage: 'expired' }).eq('id', c.id); continue }
+    if (!row || !ACTIVE.includes(row.status)) { await close(c.id, 'expired'); continue }
+    const allowed = await planSays(db, row)
+    if (allowed !== true) { await (allowed === null ? later(c.id) : close(c.id, 'expired')); continue }
     const cart = c.data
     const lang = await accountLang(db, row)
-    const ok = cart.checkoutUrl ? await notify(db, row, 'abandoned_cart', c.phone || '', {
+    const result = cart.checkoutUrl ? await notify(db, row, 'abandoned_cart', c.phone || '', {
       customer_name: (cart.customer?.firstName || cart.customer?.name || '').split(' ')[0],
       total: cart.total?.amount ? formatMoney(cart.total.amount, cart.total.currency, lang) : '',
       store_name: row.display_name || getProvider(row.provider)?.name || '',
       checkout_url: cart.checkoutUrl,
-    }, c.external_id, c.external_id) : false
-    await db.from('integration_records').update({ stage: ok ? 'notified' : 'skipped' }).eq('id', c.id)
-    if (ok) sent++
+    }, c.external_id, c.external_id) : 'no'
+    if (result === 'later') await later(c.id)
+    else await close(c.id, result === 'sent' ? 'notified' : 'skipped')
+    if (result === 'sent') sent++
   }
   return sent
 }
@@ -494,105 +584,196 @@ export async function createShipment(db: Db, row: ConnectionRow, req: ShipmentRe
   }).select('*').single()
   if (error) throw error
   await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'shipment.create', externalId: r.trackingNumber, detail: req.reference })
-  if (opts.orderRecordId) await markOrderShipped(db, opts.orderRecordId, r.trackingNumber, r.trackingUrl, getProvider(row.provider)?.name || row.provider)
+  if (opts.orderRecordId) await moveOrder(db, opts.orderRecordId, 'shipped', { notify: opts.notify !== false, trackingNumber: r.trackingNumber, trackingUrl: r.trackingUrl, carrier: getProvider(row.provider)?.name || row.provider })
   return data
 }
 
-/** Order record → shipped with tracking: push back to the store and tell the customer. */
-async function markOrderShipped(db: Db, orderRecordId: string, trackingNumber: string, trackingUrl: string, carrier: string) {
+/**
+ * A carrier moved the parcel of a store order: the order record follows, the store
+ * is told, and what belongs to the stage happens as if the store had said it.
+ */
+async function moveOrder(db: Db, orderRecordId: string, stage: 'shipped' | 'delivered', p: { notify: boolean; trackingNumber: string; trackingUrl: string; carrier: string }) {
   const found = await codOrder(db, orderRecordId)
-  if (!found) return
+  if (!found || nextStage(found.rec.stage as OrderStage, stage) !== stage) return
   const { rec, row } = found
-  const o = { ...(rec.data as NormalizedOrder), stage: 'shipped' as OrderStage, trackingNumber, trackingUrl, carrier }
-  try { await STORE_CONNECTORS[row.provider]?.pushOrderStatus?.(await contextFor(row, db), rec.external_id, 'shipped', { trackingNumber, trackingUrl, carrier }) }
+  const parcel = { trackingNumber: p.trackingNumber, trackingUrl: p.trackingUrl, carrier: p.carrier }
+  // First the record: the store answers with a webhook of its own, which then is no news.
+  await processOrder(db, row, { ...(rec.data as NormalizedOrder), stage, ...parcel }, { notify: p.notify, follow: true })
+  if (row.status === 'disconnected') return
+  try { await STORE_CONNECTORS[row.provider]?.pushOrderStatus?.(await contextFor(row, db), rec.external_id, stage, parcel) }
   catch (e) { await logEvent(db, { userId: row.user_id, connectionId: row.id, direction: 'out', event: 'order.status', status: 'error', externalId: rec.external_id, detail: errorText(e) }) }
-  await processOrder(db, row, o, { notify: true })
 }
+
+const OVER = ['delivered', 'returned', 'cancelled']
 
 /** Apply a tracking result to a stored shipment and send the WhatsApp update when the stage changed. */
 export async function applyTracking(db: Db, carrierRow: ConnectionRow, t: TrackingResult) {
-  const { data: s } = await db.from('integration_shipments').select('*').eq('connection_id', carrierRow.id).eq('tracking_number', t.trackingNumber).maybeSingle()
+  const { data: s, error } = await db.from('integration_shipments').select('*').eq('connection_id', carrierRow.id).eq('tracking_number', t.trackingNumber).maybeSingle()
+  if (error) throw error
   if (!s) return
-  const changed = s.stage !== t.stage && t.stage !== 'unknown'
+  // Carriers also send older steps late: a parcel that arrived is not on its way again.
+  const stage = t.stage === 'unknown' || (OVER.includes(s.stage) && !OVER.includes(t.stage)) ? s.stage : t.stage
+  const changed = s.stage !== stage
   await db.from('integration_shipments').update({
-    stage: t.stage === 'unknown' ? s.stage : t.stage, status_text: t.description?.slice(0, 300) || s.status_text,
-    events: (t.events || []).slice(0, 50), last_checked_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    ...(t.stage === 'delivered' ? { delivered_at: t.deliveredAt || new Date().toISOString() } : {}),
+    stage, ...(stage === t.stage && t.description ? { status_text: t.description.slice(0, 300) } : {}),
+    ...(t.events?.length ? { events: t.events.slice(0, 50) } : {}), last_checked_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    ...(stage === 'delivered' && !s.delivered_at ? { delivered_at: t.deliveredAt && Number.isFinite(Date.parse(t.deliveredAt)) ? t.deliveredAt : new Date().toISOString() } : {}),
   }).eq('id', s.id)
-  if (!changed || !s.notify_whatsapp || !NOTIFY_SHIPMENT_STAGES.includes(t.stage) || s.last_notified_stage === t.stage) return
-  const lang = await accountLang(db, carrierRow)
-  const ok = await notify(db, carrierRow, 'shipment_update', s.recipient_phone || '', {
-    customer_name: String(s.recipient_name || '').split(' ')[0],
-    order_number: s.order_reference || '', status: SHIPMENT_STATUS_TEXT[t.stage]?.[lang] || t.stage,
-    carrier: getProvider(carrierRow.provider)?.name || '', tracking_number: s.tracking_number, tracking_url: s.tracking_url || '',
-  }, `${s.tracking_number}:${t.stage}`, s.tracking_number)
-  if (ok) await db.from('integration_shipments').update({ last_notified_stage: t.stage }).eq('id', s.id)
-  if (t.stage === 'delivered' && s.order_record_id) {
-    const found = await codOrder(db, s.order_record_id)
-    if (found) {
-      try { await STORE_CONNECTORS[found.row.provider]?.pushOrderStatus?.(await contextFor(found.row, db), found.rec.external_id, 'delivered') } catch { /* logged by the store side */ }
-      await db.from('integration_records').update({ stage: 'delivered' }).eq('id', found.rec.id)
-    }
+  if (!changed) return
+  let told = false
+  if (s.notify_whatsapp && NOTIFY_SHIPMENT_STAGES.includes(stage) && s.last_notified_stage !== stage) {
+    const lang = await accountLang(db, carrierRow)
+    told = (await notify(db, carrierRow, 'shipment_update', s.recipient_phone || '', {
+      customer_name: String(s.recipient_name || '').split(' ')[0],
+      order_number: s.order_reference || '', status: SHIPMENT_STATUS_TEXT[stage]?.[lang] || stage,
+      carrier: getProvider(carrierRow.provider)?.name || '', tracking_number: s.tracking_number, tracking_url: s.tracking_url || '',
+    }, `${s.tracking_number}:${stage}`, s.tracking_number)) === 'sent'
+    if (told) await db.from('integration_shipments').update({ last_notified_stage: stage }).eq('id', s.id)
+  }
+  // One message about the delivery is enough: the carrier's, else the store's.
+  if (stage === 'delivered' && s.order_record_id) {
+    await moveOrder(db, s.order_record_id, 'delivered', { notify: s.notify_whatsapp && !told, trackingNumber: s.tracking_number, trackingUrl: s.tracking_url || '', carrier: getProvider(carrierRow.provider)?.name || '' })
   }
 }
 
-/** Poll carriers for open shipments (oldest-checked first). */
+/** Poll carriers for open shipments: the ones not looked at for longest of every connection, connections sharing the time. */
 export async function pollShipments(db: Db, budgetMs = 8000): Promise<number> {
-  const started = Date.now()
-  const { data: rows } = await db.from('integration_shipments').select('id, connection_id, tracking_number, last_checked_at')
-    .not('stage', 'in', '(delivered,returned,cancelled)')
-    .or(`last_checked_at.is.null,last_checked_at.lt.${new Date(Date.now() - 55 * 60_000).toISOString()}`)
-    .order('last_checked_at', { ascending: true, nullsFirst: true }).limit(100)
+  const until = Date.now() + budgetMs
+  const { data: rows, error } = await db.rpc('integration_shipments_due', { p_each: 25, p_limit: 500 })
+  if (error) throw error
   const byConn = new Map<string, string[]>()
-  for (const r of rows || []) byConn.set(r.connection_id, [...(byConn.get(r.connection_id) || []), r.tracking_number])
+  for (const r of (rows || []) as { connection_id: string; tracking_number: string }[]) byConn.set(r.connection_id, [...(byConn.get(r.connection_id) || []), r.tracking_number])
+  const queue = Array.from(byConn.entries())
+  const checked = (connId: string, numbers: string[]) =>
+    db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', numbers)
   let n = 0
-  for (const [connId, numbers] of Array.from(byConn.entries())) {
-    if (Date.now() - started > budgetMs) break
-    const { data: row } = await db.from('integration_connections').select('*').eq('id', connId).maybeSingle()
-    if (!row || row.status === 'disconnected' || !(await planAllows(db, row as ConnectionRow))) {
-      await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', numbers)
-      continue
-    }
-    const conn = SHIPPING_CONNECTORS[(row as ConnectionRow).provider]
-    if (!conn) continue
+  for (let i = 0; i < queue.length; i++) {
+    if (Date.now() >= until) break
+    const [connId, numbers] = queue[i]
+    const { data: row, error: failed } = await db.from('integration_connections').select('*').eq('id', connId).maybeSingle()
+    if (failed) continue
+    const conn = row ? SHIPPING_CONNECTORS[(row as ConnectionRow).provider] : undefined
+    if (!row || !conn || row.status === 'disconnected' || !(await planAllows(db, row as ConnectionRow))) { await checked(connId, numbers); continue }
     try {
-      const results = await conn.track(await contextFor(row as ConnectionRow, db), numbers.slice(0, 25))
+      const share = Date.now() + timeShare(until - Date.now(), queue.length - i, 1000)
+      const results = await conn.track(await contextFor(row as ConnectionRow, db), numbers, share)
       if (row.last_error) await markWorking(db, row as ConnectionRow)
-      for (const t of results) { await applyTracking(db, row as ConnectionRow, t); n++ }
+      for (const t of results) {
+        try { await applyTracking(db, row as ConnectionRow, t); n++ }
+        catch (e) { await logEvent(db, { userId: row.user_id, connectionId: connId, direction: 'in', event: 'shipment.update', status: 'error', externalId: t.trackingNumber, detail: errorText(e) }) }
+      }
+      // Asked about but not in the answer; numbers there was no time for come first next time.
       const seen = new Set(results.map(r => r.trackingNumber))
-      const missing = numbers.slice(0, 25).filter(x => !seen.has(x))
-      if (missing.length) await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', missing)
+      if (Date.now() < share) { const missing = numbers.filter(x => !seen.has(x)); if (missing.length) await checked(connId, missing) }
     } catch (e) {
       await markError(db, row as ConnectionRow, e)
-      await db.from('integration_shipments').update({ last_checked_at: new Date().toISOString() }).eq('connection_id', connId).in('tracking_number', numbers.slice(0, 25))
+      await checked(connId, numbers)
     }
   }
   return n
 }
 
 // ── Accounting ──────────────────────────────────────────────────────────────
-function invoiceFromOrder(o: NormalizedOrder, eInvoice: boolean): InvoiceRequest {
-  const lines = (o.items || []).filter(i => i.quantity > 0).map(i => ({
-    description: i.name || 'Item', quantity: i.quantity, sku: i.sku,
-    unitPrice: i.unitPrice ?? (i.total !== undefined ? i.total / Math.max(1, i.quantity) : 0),
-  }))
+const INVOICE_WORDS: Record<MsgLang, { shipping: string; other: string; item: string; note: string }> = {
+  en: { shipping: 'Shipping', other: 'Other charges', item: 'Order', note: 'Order' },
+  ar: { shipping: 'الشحن', other: 'رسوم أخرى', item: 'طلب', note: 'طلب' },
+  fr: { shipping: 'Livraison', other: 'Autres frais', item: 'Commande', note: 'Commande' },
+  tr: { shipping: 'Kargo', other: 'Diğer ücretler', item: 'Sipariş', note: 'Sipariş' },
+}
+
+export function invoiceFromOrder(o: NormalizedOrder, eInvoice: boolean, lang: MsgLang = 'en'): InvoiceRequest {
+  const words = INVOICE_WORDS[lang]
   return {
     reference: o.number || o.externalId, customer: o.customer, currency: o.total.currency || 'SAR',
-    issueDate: isoDate(), lines: lines.length ? lines : [{ description: `Order ${o.number}`, quantity: 1, unitPrice: o.total.amount }],
-    notes: `Order ${o.number}`, eInvoice,
+    issueDate: isoDate(), lines: orderInvoiceLines(o, words), taxIncluded: true, taxRate: orderTaxRate(o),
+    notes: `${words.note} ${o.number}`, eInvoice,
   }
 }
 
-export async function createInvoiceForOrder(db: Db, acct: ConnectionRow, orderRecordId: string, o: NormalizedOrder, opts: { eInvoice: boolean }): Promise<InvoiceResult | null> {
+/** Passing trouble (keys, network, limits, the program's own errors): the invoice is tried again. */
+const passes = (e: unknown) => !(e instanceof ConnectorError) || ['auth_failed', 'forbidden', 'rate_limited', 'provider_timeout', 'provider_unreachable'].includes(e.code) || (e.status ?? 0) >= 500
+
+/**
+ * One invoice per order and program, also when two events arrive at once or the
+ * button is pressed twice. null = there is one already, or it is being made now.
+ */
+export async function createInvoiceForOrder(db: Db, acct: ConnectionRow, orderRecordId: string, o: NormalizedOrder, opts: {
+  eInvoice: boolean
+  /** Automatic: try again later when the trouble passes. */
+  retry?: boolean
+  /** The failed line in the activity this is another try of. */
+  again?: { id: string; first: number }
+  /** Asked for by hand: a run that was cut off long ago does not count as an invoice. */
+  takeOver?: boolean
+}): Promise<InvoiceResult | null> {
   const conn = ACCOUNTING_CONNECTORS[acct.provider]
   if (!conn?.createInvoice) throw new ConnectorError('not_supported', 'This provider does not create invoices')
-  const { data: existing } = await db.from('integration_records').select('id').eq('connection_id', acct.id).eq('kind', 'invoice').eq('local_ref', orderRecordId).maybeSingle()
+  const { data: existing, error } = await db.from('integration_records').select('id').eq('connection_id', acct.id).eq('kind', 'invoice').eq('local_ref', orderRecordId).limit(1).maybeSingle()
+  if (error) throw error
   if (existing) return null
-  const ctx = await contextFor(acct, db)
-  const inv = await conn.createInvoice(ctx, invoiceFromOrder(o, opts.eInvoice))
-  await upsertRecord(db, acct, 'invoice', inv.externalId, { ...inv, reference: o.number, total: o.total, customer: o.customer, source: 'order' }, { stage: inv.status, phone: o.customer.phone, localRef: orderRecordId })
-  await logEvent(db, { userId: acct.user_id, connectionId: acct.id, direction: 'out', event: 'invoice.create', externalId: inv.externalId, detail: o.number })
+  const claim = `${acct.id}:invoice:${orderRecordId}`
+  const log = { userId: acct.user_id, connectionId: acct.id, direction: 'out' as const }
+  if (opts.again) {
+    const { data: mine, error: taken } = await db.from('integration_events').update({ dedupe_key: claim, status: 'skipped', detail: o.number, retry_at: null })
+      .eq('id', opts.again.id).not('retry_at', 'is', null).select('id')
+    if (taken?.code === '23505') { await db.from('integration_events').update({ retry_at: null }).eq('id', opts.again.id); return null }
+    if (taken) throw taken
+    if (!mine?.length) return null
+  } else {
+    if (opts.takeOver) {
+      await db.from('integration_events').update({ dedupe_key: null, status: 'error', detail: 'provider_timeout' })
+        .eq('dedupe_key', claim).eq('status', 'skipped').lt('created_at', new Date(Date.now() - 15 * 60_000).toISOString())
+    }
+    if (!(await logEvent(db, { ...log, event: 'invoice.create', status: 'skipped', externalId: o.externalId, detail: o.number, dedupeKey: claim }))) return null
+  }
+  let inv: InvoiceResult
+  try {
+    inv = await conn.createInvoice(await contextFor(acct, db), invoiceFromOrder(o, opts.eInvoice, await accountLang(db, acct)))
+  } catch (e) {
+    // After 1, 2, 4 … hours, for about three days.
+    const age = opts.again ? Date.now() - opts.again.first : 0
+    const wait = Math.max(3600_000, age)
+    await failClaim(db, claim, errorText(e), opts.retry && passes(e) && age < 3 * 24 * 3600_000 ? { at: new Date(Date.now() + wait).toISOString(), recordId: orderRecordId } : undefined)
+    if (errorCode(e) === 'auth_failed') await markError(db, acct, e)
+    throw e
+  }
+  // The claim stays when this fails: the invoice exists, and a second one must not be made.
+  await finishClaim(db, claim, { externalId: inv.externalId, detail: [inv.number, o.number].filter(Boolean).join(' · ') })
+  const wrong = totalDiffers(inv.total, o.total.amount)
+  await upsertRecord(db, acct, 'invoice', inv.externalId, {
+    ...inv, reference: o.number, total: o.total, ...(wrong ? { invoiceTotal: inv.total } : {}), customer: o.customer, source: 'order',
+  }, { stage: inv.status, phone: o.customer.phone, localRef: orderRecordId })
+  if (wrong) await logEvent(db, { ...log, event: 'invoice.total', status: 'error', externalId: inv.externalId, detail: `${inv.total} ≠ ${o.total.amount} ${o.total.currency}` })
   return inv
+}
+
+/** Automatic invoices that failed for a passing reason. */
+export async function retryInvoices(db: Db, budgetMs = 3000): Promise<number> {
+  const until = Date.now() + budgetMs
+  const { data: rows, error } = await db.from('integration_events').select('id, connection_id, record_id, created_at').lte('retry_at', new Date().toISOString())
+    .order('retry_at', { ascending: true }).limit(20)
+  if (error) throw error
+  let made = 0
+  for (const r of rows || []) {
+    if (Date.now() >= until) break
+    const [{ data: acct }, { data: rec }] = await Promise.all([
+      db.from('integration_connections').select('*').eq('id', r.connection_id).maybeSingle(),
+      db.from('integration_records').select('id, data, stage').eq('id', r.record_id).maybeSingle(),
+    ])
+    const o = rec && { ...(rec.data as NormalizedOrder), stage: rec.stage as OrderStage }
+    // No longer wanted: the store or the program was removed, the order cancelled, automatic invoices switched off.
+    if (!acct || !o || !ACTIVE.includes(acct.status) || !(await planAllows(db, acct as ConnectionRow)) || !invoiceIsDue(acct as ConnectionRow, o)) {
+      await db.from('integration_events').update({ retry_at: null }).eq('id', r.id)
+      continue
+    }
+    try {
+      const gate = await integrationGate(acct.user_id, db)
+      if (await createInvoiceForOrder(db, acct as ConnectionRow, rec.id, o, {
+        eInvoice: gate.features.allow_einvoicing && acct.settings?.einvoice === true, retry: true, again: { id: r.id, first: Date.parse(r.created_at) },
+      })) made++
+    } catch { /* logged, and the new line has its own time */ }
+  }
+  return made
 }
 
 export async function createInvoiceForDeal(db: Db, acct: ConnectionRow, deal: NormalizedDeal, opts: { eInvoice: boolean }): Promise<InvoiceResult> {
@@ -604,7 +785,9 @@ export async function createInvoiceForDeal(db: Db, acct: ConnectionRow, deal: No
     currency: deal.amount?.currency || 'SAR', issueDate: isoDate(), lines: [{ description: deal.title, quantity: 1, unitPrice: amount }],
     notes: deal.title, eInvoice: opts.eInvoice,
   })
-  await upsertRecord(db, acct, 'invoice', inv.externalId, { ...inv, reference: deal.title, total: deal.amount, customer: deal.contact, source: 'deal' }, { stage: inv.status, phone: deal.contact?.phone, localRef: `deal:${deal.externalId}` })
+  // The value of a deal is without tax: the program adds it, and its total is the one to show.
+  const total = inv.total && deal.amount ? { ...deal.amount, amount: inv.total } : deal.amount
+  await upsertRecord(db, acct, 'invoice', inv.externalId, { ...inv, reference: deal.title, total, customer: deal.contact, source: 'deal' }, { stage: inv.status, phone: deal.contact?.phone, localRef: `deal:${deal.externalId}` })
   await logEvent(db, { userId: acct.user_id, connectionId: acct.id, direction: 'out', event: 'invoice.create', externalId: inv.externalId, detail: deal.title })
   return inv
 }
@@ -753,8 +936,7 @@ export async function onDealWon(userId: string, deal: NormalizedDeal, db: Db = s
         out.push({ connectionId: row.id, provider: row.provider, externalId: inv.externalId })
       }
     } catch (e) {
-      await releaseDedupe(db, dedupeKey)
-      await logEvent(db, { userId, connectionId: row.id, direction: 'out', event: `deal.${action}`, status: 'error', externalId: deal.externalId, detail: errorText(e) })
+      await failClaim(db, dedupeKey, errorText(e))
       out.push({ connectionId: row.id, provider: row.provider, error: errorText(e) })
     }
   }
@@ -823,10 +1005,10 @@ export async function runIntegrationsCron(budgetMs = 20000): Promise<Record<stri
   const db = supabaseAdmin()
   const started = Date.now()
   const left = () => budgetMs - (Date.now() - started)
-  const out: Record<string, number> = { carts: 0, shipments: 0, invoices: 0, reconnected: 0, polled_orders: 0, crm: 0 }
+  const out: Record<string, number> = { carts: 0, shipments: 0, new_invoices: 0, invoices: 0, reconnected: 0, polled_orders: 0, crm: 0 }
   // Each job has its share of the time, and one that fails does not take the others with it.
   const jobs: Array<[string, number, (db: Db, budget: number) => Promise<number>]> = [
-    ['carts', 4000, processDueCarts], ['shipments', 4000, pollShipments], ['invoices', 3000, refreshInvoices], ['reconnected', 2000, retryRefused],
+    ['carts', 4000, processDueCarts], ['shipments', 4000, pollShipments], ['new_invoices', 3000, retryInvoices], ['invoices', 3000, refreshInvoices], ['reconnected', 2000, retryRefused],
   ]
   for (const [name, budget, run] of jobs) {
     try { out[name] = await run(db, Math.min(budget, left())) } catch (e) { console.error(`[integrations cron] ${name}:`, errorText(e)) }

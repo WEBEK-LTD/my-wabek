@@ -73,9 +73,9 @@ async function findPartner(ctx: ConnectorContext, c: NormalizedCustomer): Promis
   return c.email ? (await read([['email', '=ilike', c.email]]))[0] : undefined
 }
 
-function toCustomer(p: any): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
+function toCustomer(p: any, cc?: string): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
-    externalId: String(p.id), name: str(p.name), phone: normalizePhone(p.mobile || p.phone), email: p.email ? str(p.email) : undefined,
+    externalId: String(p.id), name: str(p.name), phone: normalizePhone(p.mobile || p.phone, cc), email: p.email ? str(p.email) : undefined,
     createdAt: p.create_date ? str(p.create_date) : undefined, updatedAt: p.write_date ? str(p.write_date) : undefined,
   }
 }
@@ -89,7 +89,9 @@ export const connector: CrmConnector = {
   async verify(ctx) {
     const id = await uid(ctx)
     const { url, db } = cfg(ctx)
-    return { accountId: `${db}:${id}`, accountName: url.replace(/^https:\/\//, '') }
+    const host = url.replace(/^https:\/\//, '')
+    // Every Odoo has a user 2 in a database that may have the same name elsewhere.
+    return { accountId: `${host}:${db}:${id}`, accountName: host }
   },
 
   async listContacts(ctx, cursor, since) {
@@ -97,7 +99,7 @@ export const connector: CrmConnector = {
     const domain: unknown[] = [['type', '=', 'contact']]
     if (since) domain.push(['write_date', '>', since.replace('T', ' ').slice(0, 19)])
     const rows: any[] = await execute(ctx, 'res.partner', 'search_read', [domain], { fields: await fields(ctx), limit: 200, offset, order: 'id asc' }) || [] // eslint-disable-line @typescript-eslint/no-explicit-any
-    return { items: rows.map(toCustomer), next: rows.length >= 200 ? String(offset + 200) : null }
+    return { items: rows.map(r => toCustomer(r, ctx.countryCode)), next: rows.length >= 200 ? String(offset + 200) : null }
   },
 
   async upsertContact(ctx, c, opts) {
@@ -147,7 +149,7 @@ export const connector: CrmConnector = {
     return rows.map(r => ({
       externalId: String(r.id), title: str(r.name), won: true, stage: 'won', closedAt: r.date_closed ? str(r.date_closed) : undefined,
       amount: { amount: Number(r.expected_revenue) || 0, currency: Array.isArray(r.company_currency) ? str(r.company_currency[1]) : '' },
-      contact: { externalId: Array.isArray(r.partner_id) ? String(r.partner_id[0]) : '', name: Array.isArray(r.partner_id) ? str(r.partner_id[1]) : '', phone: normalizePhone(r.phone), email: r.email_from ? str(r.email_from) : undefined },
+      contact: { externalId: Array.isArray(r.partner_id) ? String(r.partner_id[0]) : '', name: Array.isArray(r.partner_id) ? str(r.partner_id[1]) : '', phone: normalizePhone(r.phone, ctx.countryCode), email: r.email_from ? str(r.email_from) : undefined },
     }))
   },
 }

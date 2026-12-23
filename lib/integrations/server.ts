@@ -165,6 +165,20 @@ function httpFor(def: ProviderDef): HttpClient {
   }) as HttpClient
 }
 
+const countryCache = new Map<string, { at: number; code: string }>()
+/** Calling code for numbers the provider sends without one (looked up at most every 10 minutes). */
+async function countryCodeOf(db: Db, userId: string): Promise<string> {
+  const hit = countryCache.get(userId)
+  if (hit && Date.now() - hit.at < 600_000) return hit.code
+  const { accountCountryCode } = await import('../country-code')
+  const code = await accountCountryCode(db, userId).catch(() => '')
+  if (countryCache.size > 500) countryCache.clear()
+  countryCache.set(userId, { at: Date.now(), code })
+  return code
+}
+/** Providers whose numbers have no fixed country. */
+const ANY_COUNTRY: ProviderId[] = ['shopify', 'odoo', 'zoho_crm', 'qoyod', 'daftra', 'xero', 'quickbooks']
+
 /** Build the runtime context for a stored connection; refreshed tokens are persisted. */
 export async function contextFor(row: ConnectionRow, db: Db = supabaseAdmin()): Promise<ConnectorContext> {
   const def = getProvider(row.provider)
@@ -181,6 +195,7 @@ export async function contextFor(row: ConnectionRow, db: Db = supabaseAdmin()): 
     http: spec ? retryWithNewToken(http, () => ctx, spec) : http,
     oauthClient: (await oauthClientFor(def)) || undefined,
     platform: await platformValues(row.provider),
+    countryCode: ANY_COUNTRY.includes(def.id) ? (await countryCodeOf(db, row.user_id)) || undefined : undefined,
     onCredentials: async (next) => {
       const enc = encryptCredentials(row.id, next)
       row.credentials = enc
@@ -262,8 +277,16 @@ export async function logEvent(db: Db, e: {
   return true
 }
 
-export async function releaseDedupe(db: Db, key: string) {
-  await db.from('integration_events').update({ dedupe_key: null }).eq('dedupe_key', key)
+/** What was claimed with `key` did not happen: its line in the activity says why, and it may be tried again. */
+export async function failClaim(db: Db, key: string, reason: string, retry?: { at: string; recordId: string }) {
+  await db.from('integration_events').update({
+    dedupe_key: null, status: 'error', detail: reason.slice(0, 1000), ...(retry ? { retry_at: retry.at, record_id: retry.recordId } : {}),
+  }).eq('dedupe_key', key)
+}
+
+/** The claimed step is done. */
+export async function finishClaim(db: Db, key: string, done: { externalId?: string; detail?: string }) {
+  await db.from('integration_events').update({ status: 'ok', ...(done.externalId ? { external_id: done.externalId.slice(0, 200) } : {}), ...(done.detail ? { detail: done.detail.slice(0, 1000) } : {}) }).eq('dedupe_key', key)
 }
 
 export async function upsertRecord(db: Db, row: ConnectionRow, kind: 'order' | 'customer' | 'cart' | 'product' | 'invoice' | 'deal' | 'contact', externalId: string, data: unknown, extra: { stage?: string | null; phone?: string | null; contactId?: string | null; localRef?: string | null } = {}) {

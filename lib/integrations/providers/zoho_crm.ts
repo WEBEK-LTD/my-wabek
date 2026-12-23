@@ -42,10 +42,10 @@ export const oauth: OAuthSpec = {
 const api = (ctx: ConnectorContext) => `${str((ctx.settings as Record<string, string>).api_domain) || 'https://www.zohoapis.com'}/crm/v6`
 async function headers(ctx: ConnectorContext) { return { Authorization: `Zoho-oauthtoken ${await accessToken(ctx, oauth)}` } }
 
-function toCustomer(c: any): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
+function toCustomer(c: any, cc?: string): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
     externalId: str(c.id), name: str(c.Full_Name) || fullName(c.First_Name, c.Last_Name), firstName: str(c.First_Name) || undefined, lastName: str(c.Last_Name) || undefined,
-    phone: normalizePhone(c.Mobile || c.Phone), email: str(c.Email) || undefined, updatedAt: str(c.Modified_Time) || undefined,
+    phone: normalizePhone(c.Mobile || c.Phone, cc), email: str(c.Email) || undefined, updatedAt: str(c.Modified_Time) || undefined,
   }
 }
 
@@ -102,7 +102,7 @@ export const connector: CrmConnector = {
     ensureOk(r, 'Zoho contacts')
     const info = r.data?.info || {}
     const next = info.more_records ? (info.next_page_token ? `t:${info.next_page_token}` : `p:${(Number(info.page) || 1) + 1}`) : null
-    return { items: (r.data?.data || []).map(toCustomer), next }
+    return { items: (r.data?.data || []).map((c: unknown) => toCustomer(c, ctx.countryCode)), next }
   },
 
   async upsertContact(ctx, c, opts) {
@@ -141,7 +141,7 @@ export const connector: CrmConnector = {
     if (r.status === 204) return []
     ensureOk(r, 'Zoho deals')
     const rows: any[] = r.data?.data || [] // eslint-disable-line @typescript-eslint/no-explicit-any
-    return rows.filter(d => !since || str(d.Modified_Time || d.Closing_Date) > since).map(d => ({
+    return rows.filter(d => !since || !(Date.parse(str(d.Modified_Time || d.Closing_Date)) <= Date.parse(since))).map(d => ({
       externalId: str(d.id), title: str(d.Deal_Name), won: true, stage: str(d.Stage), closedAt: str(d.Closing_Date) || undefined,
       amount: { amount: Number(d.Amount) || 0, currency: str(d.Currency) },
       contact: d.Contact_Name?.id ? { externalId: str(d.Contact_Name.id), name: str(d.Contact_Name.name), phone: '' } : undefined,

@@ -1,7 +1,8 @@
 // Small pure helpers shared by the connectors (no server-only imports).
-import type { HttpClient, HttpRequest, HttpResponse, NormalizedCustomer, OrderStage, ShipmentStage } from './types'
+import type { HttpClient, HttpRequest, HttpResponse, NormalizedCustomer, OrderStage, ShipmentStage, TrackingResult } from './types'
 import { ConnectorError } from './types'
 import { toLatinDigits } from '../bot-text'
+import { CALLING_CODES } from '../number-health/countries'
 
 /** fetch-based HTTP client with a timeout, JSON / form bodies and query params. */
 export const fetchHttp: HttpClient = async <T,>(req: HttpRequest): Promise<HttpResponse<T>> => {
@@ -84,6 +85,13 @@ export function phoneProblem(raw: unknown, defaultCc?: string): PhoneProblem | n
 export const storedForms = (phone: string): string[] => [phone, `+${phone}`, `00${phone}`]
 export const plainPhone = (stored: string): string => stored.replace(/^(\+|00)/, '')
 
+/** Calling code of a country (ISO-2, as stores write it in an address); '' = unknown. */
+export const callingCode = (iso2: unknown): string => {
+  const country = str(iso2).trim().toUpperCase()
+  return SHARED_CODES[country] || CALLING_CODES.find(c => c.iso2 === country)?.code || ''
+}
+const SHARED_CODES: Record<string, string> = { CA: '1', PR: '1', DO: '1', JM: '1', TT: '1', BS: '1', BB: '1', KZ: '7' }
+
 /** Phone from a country code + national number pair (Salla / Zid style). */
 export function joinPhone(code: unknown, num: unknown): string {
   const c = String(code ?? '').replace(/[^\d]/g, '')
@@ -141,6 +149,25 @@ export function shipmentStageFromText(text: unknown): ShipmentStage {
   if (/(transit|departed|arrived|hub|transfer|yolda|aktarma|forward)/.test(s)) return 'in_transit'
   if (/(created|registered|information received|data received|new|oluşturuldu)/.test(s)) return 'created'
   return 'unknown'
+}
+
+/**
+ * Asks a carrier about one number after the other. A number it does not know is
+ * the result for that number only; refused keys or a carrier that is down end
+ * the run, and what was read until then counts.
+ */
+export async function trackEach(numbers: string[], until: number | undefined, one: (n: string) => Promise<TrackingResult>): Promise<TrackingResult[]> {
+  const out: TrackingResult[] = []
+  for (const n of numbers) {
+    if (until && out.length && Date.now() >= until) break
+    try { out.push(await one(n)) } catch (e) {
+      const own = e instanceof ConnectorError && ['not_found', 'provider_error'].includes(e.code) && (e.status ?? 500) < 500
+      if (own) { out.push({ trackingNumber: n, stage: 'unknown', description: '', events: [] }); continue }
+      if (out.length) break
+      throw e
+    }
+  }
+  return out
 }
 
 /** Constant-time string compare (webhook signatures). */

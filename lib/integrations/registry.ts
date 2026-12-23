@@ -253,7 +253,8 @@ const SENDER: CredentialField[] = [
 ]
 
 export const ADVANCED_SETTINGS: Partial<Record<ProviderId, CredentialField[]>> = {
-  aramex: SENDER, smsa: SENDER, bosta: SENDER, yurtici: SENDER, mng: SENDER,
+  // Bosta, Yurtiçi and MNG send from the address in the merchant's own account there.
+  aramex: SENDER, smsa: SENDER,
   qoyod: [
     { key: 'product_id', type: 'text' }, { key: 'inventory_id', type: 'text' }, { key: 'tax_percent', type: 'text', placeholder: '15' },
     { key: 'approve_invoices', type: 'checkbox' },

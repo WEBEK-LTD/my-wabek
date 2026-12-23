@@ -36,7 +36,9 @@ Each store connection can send these WhatsApp messages. Turn each one on or off 
 
 Placeholders such as `{{customer_name}}`, `{{order_number}}`, `{{total}}`, `{{tracking_url}}` and `{{checkout_url}}` are filled in for each order. A line whose link or number is empty for an order is left out.
 
-After connecting, run **Initial import** on the **Overview** tab to bring in existing customers, orders and products. Imported orders never trigger WhatsApp messages. Customers with a phone number become WABEK contacts tagged with the store's name (you can turn this off in **Settings**). The import saves its place all the time: if you leave the page, **Continue import** goes on from there. A list your keys may not read (for example products) is skipped, and the page says so.
+After connecting, run **Initial import** on the **Overview** tab to bring in existing customers, orders and products. Imported orders never trigger WhatsApp messages, and neither does an older order that WABEK sees for the first time because somebody edited it in the store: messages are sent for orders of the last two days and for changes to orders WABEK already has. Customers with a phone number become WABEK contacts tagged with the store's name (you can turn this off in **Settings**). The import saves its place all the time: if you leave the page, **Continue import** goes on from there. A list your keys may not read (for example products) is skipped, and the page says so.
+
+If your number is an official WhatsApp (Cloud API) number, WhatsApp only delivers these messages outside the 24-hour window as approved templates. Choose a template for each message at the bottom of the **WhatsApp messages** tab.
 
 ### Salla
 
@@ -94,14 +96,15 @@ WABEK checks open shipments about once an hour. Bosta also pushes delivery updat
 | Yurtiçi Kargo | Web-service username and password from your Yurtiçi Kargo account manager |
 | MNG Kargo | Client ID and client secret from the MNG Kargo API portal, plus your customer number and password |
 
-Set your sender name, phone and address under **Settings → Advanced** on the carrier connection.
+For Aramex and SMSA, set your sender name, phone and address under **Settings → Advanced** on the carrier connection. Bosta, Yurtiçi Kargo and MNG Kargo use the address in your account with them.
 
 ## Accounting and e-invoicing
 
 Accounting connections (Business plan) can:
 
 - **Sync customers**: customers are created or matched by phone number and email.
-- **Create invoices from orders**: automatically when an order is paid or confirmed, or when it is delivered (**Settings → Create invoices automatically**), or by hand from **Synced data → Orders → Invoice**.
+- **Create invoices from orders**: automatically when an order is paid or confirmed, or when it is delivered (**Settings → Create invoices automatically**), or by hand from **Synced data → Orders → Invoice**. Each order gets one invoice per accounting system. If the system cannot be reached or refuses WABEK's keys, WABEK tries again for three days.
+- **Keep the amounts equal**: the invoice asks for what the customer paid. Discounts are taken off the items, delivery and other charges get their own lines, and VAT is taken as included. If the accounting system still comes out at another total (for example because of its own tax setup), the difference is shown next to the invoice.
 - **Create invoices from won deals**: see [Won deals](#won-deals).
 - **Bring payment status back**: open invoices are checked about once an hour and shown as Unpaid, Partly paid, Paid or Void.
 

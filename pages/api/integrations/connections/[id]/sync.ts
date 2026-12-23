@@ -29,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (action === 'restart') {
       await db.from('integration_connections').update({ sync_cursor: { ...(row.sync_cursor || {}), import: null, import_done_at: null } }).eq('id', row.id)
-      row.sync_cursor = { ...(row.sync_cursor || {}), import: null }
+      row.sync_cursor = { ...(row.sync_cursor || {}), import: null, import_done_at: null }
       return res.status(200).json(await runImportStep(db, row, 7000))
     }
     if (action === 'import') return res.status(200).json(await runImportStep(db, row, 7000))

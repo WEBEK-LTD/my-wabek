@@ -48,9 +48,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'DELETE') {
-      await db.from('integration_connections').update({
+      const { error: failed } = await db.from('integration_connections').update({
         status: 'disconnected', credentials: {}, external_account_id: null, updated_at: new Date().toISOString(),
       }).eq('id', row.id)
+      if (failed) throw failed
       await logEvent(db, { userId: ownerId, connectionId: row.id, direction: 'sync', event: 'disconnected' })
       await logAction({ userId: user.actualUserId || ownerId, action: 'integration_disconnected', resource: 'integration_connections', resourceId: row.id, details: { provider: row.provider } })
       return res.status(200).json({ ok: true })

@@ -7,7 +7,7 @@ import { connectorAuth, sendError, str } from '@/lib/integrations/api'
 import { CATEGORY_FEATURE, PROVIDERS, getProvider, missingFields } from '@/lib/integrations/registry'
 import { anyConnector, STORE_CONNECTORS } from '@/lib/integrations/providers'
 import {
-  canAddConnection, categoryAllowed, contextFor, encryptCredentials, errorText, integrationGate, listConnections,
+  canAddConnection, categoryAllowed, contextFor, decryptCredentials, encryptCredentials, errorText, integrationGate, listConnections,
   logEvent, newWebhookToken, oauthClientFor, planError, publicConnection, type ConnectionRow,
 } from '@/lib/integrations/server'
 import { appBaseUrl } from '@/lib/integrations/engine'
@@ -87,7 +87,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (insErr) throw insErr
     const conn = inserted as ConnectionRow
 
-    let verified: { accountId: string; accountName: string }
+    let verified: { accountId: string; accountName: string; settings?: Record<string, string> }
     try {
       const connector = anyConnector(def.id)
       if (!connector) throw new ConnectorError('not_supported', 'Provider not available')
@@ -97,11 +97,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return sendError(res, e instanceof ConnectorError ? e : new ConnectorError('auth_failed', errorText(e)), 'connect.verify')
     }
 
-    const same = verified.accountId ? current.find(c => c.external_account_id === verified.accountId) : undefined
+    Object.assign(settings, verified.settings || {})
+    // SMSA, Bosta and Qoyod have no account of their own to compare: there the key tells.
+    const sameKey = (c: ConnectionRow) => { const saved = decryptCredentials(c).api_key; return !!saved && saved === secrets.api_key }
+    const same = current.find(c => (!!verified.accountId && c.external_account_id === verified.accountId) || sameKey(c))
     if (same || !room) await db.from('integration_connections').delete().eq('id', id)
     if (same) {
       const { data: renewed, error } = await db.from('integration_connections').update({
-        credentials: encryptCredentials(same.id, secrets), settings: { ...(same.settings || {}), ...settings },
+        external_account_id: verified.accountId || same.external_account_id, credentials: encryptCredentials(same.id, secrets), settings: { ...(same.settings || {}), ...settings },
         status: 'connected', last_error: null, last_error_at: null, updated_at: new Date().toISOString(),
       }).eq('id', same.id).select('*').single()
       if (error) throw error
@@ -112,7 +115,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!room) return res.status(403).json(planError('max_integration_connections', gate.maxConnections))
 
     const { data: updated, error: upErr } = await db.from('integration_connections').update({
-      status: 'connected', external_account_id: verified.accountId || null, display_name: verified.accountName || def.name,
+      status: 'connected', external_account_id: verified.accountId || null, settings, display_name: verified.accountName || def.name,
       updated_at: new Date().toISOString(),
     }).eq('id', id).select('*').single()
     if (upErr) {

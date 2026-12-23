@@ -45,15 +45,15 @@ export function xeroStatus(inv: any): InvoicePaymentStatus { // eslint-disable-l
 }
 
 function mapInvoice(inv: any): InvoiceResult { // eslint-disable-line @typescript-eslint/no-explicit-any
-  return { externalId: str(inv?.InvoiceID), number: str(inv?.InvoiceNumber) || undefined, status: xeroStatus(inv), url: inv?.InvoiceID ? `https://go.xero.com/AccountsReceivable/View.aspx?InvoiceID=${inv.InvoiceID}` : undefined, raw: inv }
+  return { externalId: str(inv?.InvoiceID), number: str(inv?.InvoiceNumber) || undefined, status: xeroStatus(inv), total: Number(inv?.Total) || undefined, url: inv?.InvoiceID ? `https://go.xero.com/AccountsReceivable/View.aspx?InvoiceID=${inv.InvoiceID}` : undefined, raw: inv }
 }
 
-function toCustomer(c: any): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
+function toCustomer(c: any, cc?: string): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
   const phones: any[] = c.Phones || [] // eslint-disable-line @typescript-eslint/no-explicit-any
   const p = phones.find(x => x.PhoneType === 'MOBILE' && x.PhoneNumber) || phones.find(x => x.PhoneNumber)
   return {
     externalId: str(c.ContactID), name: str(c.Name), firstName: str(c.FirstName) || undefined, lastName: str(c.LastName) || undefined,
-    phone: p ? normalizePhone(`+${str(p.PhoneCountryCode)}${str(p.PhoneAreaCode)}${str(p.PhoneNumber)}`) || normalizePhone(p.PhoneNumber) : '',
+    phone: p ? normalizePhone(`${p.PhoneCountryCode ? '+' : ''}${str(p.PhoneCountryCode)}${str(p.PhoneAreaCode)}${str(p.PhoneNumber)}`, cc) : '',
     email: str(c.EmailAddress) || undefined, updatedAt: str(c.UpdatedDateUTC) || undefined,
   }
 }
@@ -69,7 +69,7 @@ export const connector: AccountingConnector = {
     const page = Number(cursor) || 1
     const r = ensureOk(await ctx.http<any>({ url: `${API}/Contacts`, headers: await headers(ctx), query: { page, where: 'IsCustomer==true' } }), 'Xero contacts') // eslint-disable-line @typescript-eslint/no-explicit-any
     const list: any[] = r.data?.Contacts || [] // eslint-disable-line @typescript-eslint/no-explicit-any
-    return { items: list.map(toCustomer), next: list.length >= 100 ? String(page + 1) : null }
+    return { items: list.map(c => toCustomer(c, ctx.countryCode)), next: list.length >= 100 ? String(page + 1) : null }
   },
 
   async upsertCustomer(ctx, c) {
@@ -91,11 +91,12 @@ export const connector: AccountingConnector = {
     const s = ctx.settings as Record<string, string>
     const contact = await connector.upsertCustomer(ctx, inv.customer)
     const r = ensureOk(await ctx.http<any>({ // eslint-disable-line @typescript-eslint/no-explicit-any
-      method: 'POST', url: `${API}/Invoices`, headers: await headers(ctx),
+      method: 'POST', url: `${API}/Invoices`, headers: await headers(ctx), query: { unitdp: 4 }, // prices of one piece with 4 decimals
       json: { Invoices: [{
         Type: 'ACCREC', Contact: { ContactID: contact.externalId }, Date: inv.issueDate, DueDate: inv.dueDate || inv.issueDate,
         Reference: inv.reference, CurrencyCode: inv.currency, Status: s.invoice_status === 'DRAFT' ? 'DRAFT' : 'AUTHORISED',
-        LineItems: inv.lines.map(l => ({ Description: l.description, Quantity: l.quantity, UnitAmount: l.unitPrice, AccountCode: str(s.account_code) || '200', ItemCode: l.sku || undefined })),
+        ...(inv.taxIncluded ? { LineAmountTypes: 'Inclusive' } : {}),
+        LineItems: inv.lines.map(l => ({ Description: l.sku ? `${l.description} (${l.sku})` : l.description, Quantity: l.quantity, UnitAmount: l.unitPrice, AccountCode: str(s.account_code) || '200' })),
       }] },
     }), 'Xero create invoice')
     return mapInvoice(r.data?.Invoices?.[0])

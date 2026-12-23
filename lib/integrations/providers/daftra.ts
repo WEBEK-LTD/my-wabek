@@ -5,7 +5,7 @@
 // verify: filter syntax and payment_status codes against docs.daftra.com.
 import type { AccountingConnector, ConnectorContext, InvoicePaymentStatus, InvoiceResult, NormalizedCustomer } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, fullName, normalizePhone, str } from '../util'
+import { callingCode, ensureOk, fullName, normalizePhone, str } from '../util'
 
 function base(ctx: ConnectorContext) {
   const sub = str((ctx.settings as Record<string, string>).subdomain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\.daftra\.com.*$/, '')
@@ -24,14 +24,15 @@ export function mapDaftraInvoice(inv: any, sub: string): InvoiceResult { // esli
     externalId: str(inv?.id), number: str(inv?.no) || undefined, status,
     url: inv?.id ? `https://${sub}.daftra.com/owner/invoices/view/${inv.id}` : undefined,
     eInvoiceStatus: str(inv?.zatca_status || inv?.eta_status || inv?.einvoice_status) || undefined, // verify: field name
+    total: Number(inv?.summary_total) || undefined, // verify: field name
     raw: inv,
   }
 }
 
-function toCustomer(c: any): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
+function toCustomer(c: any, cc?: string): NormalizedCustomer { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
     externalId: str(c.id), name: str(c.business_name) || fullName(c.first_name, c.last_name), firstName: str(c.first_name) || undefined, lastName: str(c.last_name) || undefined,
-    phone: normalizePhone(c.phone2 || c.phone1), email: str(c.email) || undefined, createdAt: str(c.created) || undefined,
+    phone: normalizePhone(c.phone2 || c.phone1, callingCode(c.country_code) || cc), email: str(c.email) || undefined, createdAt: str(c.created) || undefined,
   }
 }
 
@@ -46,7 +47,7 @@ export const connector: AccountingConnector = {
   async listCustomers(ctx, cursor) {
     const page = Number(cursor) || 1
     const r = ensureOk(await ctx.http<any>({ url: `${base(ctx)}/clients.json`, headers: headers(ctx), query: { page, limit: 100 } }), 'Daftra clients') // eslint-disable-line @typescript-eslint/no-explicit-any
-    const items = (r.data?.data || []).map((x: any) => toCustomer(x.Client || x)) // eslint-disable-line @typescript-eslint/no-explicit-any
+    const items = (r.data?.data || []).map((x: any) => toCustomer(x.Client || x, ctx.countryCode)) // eslint-disable-line @typescript-eslint/no-explicit-any
     const pages = Number(r.data?.pagination?.page_count) || 1
     return { items, next: page < pages ? String(page + 1) : null }
   },

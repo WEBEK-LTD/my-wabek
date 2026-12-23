@@ -2,7 +2,8 @@
 // verify: paths/fields against SMSA's current Swagger (ecomapis.smsaexpress.com/swagger).
 import type { ConnectorContext, ShipmentStage, ShippingConnector, TrackingResult } from '../types'
 import { ConnectorError } from '../types'
-import { ensureOk, shipmentStageFromText, str } from '../util'
+import { ensureOk, shipmentStageFromText, str, trackEach } from '../util'
+import { keyId } from './_basic'
 
 function base(ctx: ConnectorContext) {
   return (ctx.settings as Record<string, string>).environment === 'sandbox'
@@ -38,7 +39,7 @@ export const connector: ShippingConnector = {
     const r = await ctx.http({ url: `${base(ctx)}/api/track/single/0`, headers: headers(ctx) }) // verify
     if (r.status === 401 || r.status === 403) throw new ConnectorError('auth_failed', 'SMSA rejected the API key', r.status)
     if (r.status >= 500) ensureOk(r, 'SMSA login')
-    return { accountId: 'smsa', accountName: 'SMSA Express' }
+    return { accountId: keyId('smsa', ctx.credentials.api_key), accountName: 'SMSA Express' }
   },
 
   async createShipment(ctx, req) {
@@ -69,13 +70,11 @@ export const connector: ShippingConnector = {
     return { trackingNumber: awb, trackingUrl: connector.trackingUrl(awb), raw: r.data }
   },
 
-  async track(ctx, numbers) {
-    const out: TrackingResult[] = []
-    for (const n of numbers) {
+  track(ctx, numbers, until) {
+    return trackEach(numbers, until, async n => {
       const r = ensureOk(await ctx.http<any>({ url: `${base(ctx)}/api/track/single/${encodeURIComponent(n)}`, headers: headers(ctx) }), 'SMSA tracking') // eslint-disable-line @typescript-eslint/no-explicit-any
-      out.push(mapTrack(n, Array.isArray(r.data) ? r.data[0] : r.data))
-    }
-    return out
+      return mapTrack(n, Array.isArray(r.data) ? r.data[0] : r.data)
+    })
   },
 
   trackingUrl: n => `https://www.smsaexpress.com/trackingdetails?tracknumbers=${encodeURIComponent(n)}`,
