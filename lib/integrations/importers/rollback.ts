@@ -1,19 +1,47 @@
 // Rollback of one import batch (#130) — the pure decision part. A batch can be
 // undone for ROLLBACK_DAYS: contacts it created are deleted, contacts it
 // changed get their earlier name / email / tags / variables back, notes it
-// added are deleted. A contact edited after the import (updated_at later than
-// the batch end + a grace minute) is left alone and reported as "kept".
+// added are deleted. A created contact edited after the import (updated_at later
+// than the batch end + a grace minute) is left alone and reported as "kept"; the
+// database also keeps those with messages, notes, deals … (crm_contacts_in_use).
+// On a changed contact only what the import wrote is taken back, and only where
+// nobody changed it since: a tag a chatbot added later stays.
 export const ROLLBACK_DAYS = 30
 const GRACE_MS = 2 * 60 * 1000
 
 export interface RollbackItem { contact_id: string | null; note_id: string | null; action: 'created' | 'updated' | 'note'; before: unknown }
-export interface ContactState { id: string; updated_at: string | null }
+export interface ContactFields { name: string | null; email: string | null; tags: string[]; variables: Record<string, unknown> }
+export interface ContactState extends Partial<{ [K in keyof ContactFields]: ContactFields[K] | null }> { id: string; updated_at: string | null }
+/** contact_import_items.before of a changed contact: its earlier values, and in `set` what the import wrote (missing on older batches). */
+type Before = Partial<ContactFields> & { set?: Partial<ContactFields> }
 
 export interface RollbackPlan {
   deleteContacts: string[]
-  restore: Array<{ id: string; patch: { name: string | null; email: string | null; tags: string[]; variables: Record<string, unknown> } }>
+  restore: Array<{ id: string; patch: Partial<ContactFields> }>
   deleteNotes: string[]
   kept: number
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+function restorePatch(before: Before, set: Partial<ContactFields>, now: ContactState): Partial<ContactFields> | null {
+  const patch: Partial<ContactFields> = {}
+  if ('name' in set && same(now.name, set.name)) patch.name = before.name ?? null
+  if ('email' in set && same(now.email, set.email)) patch.email = before.email ?? null
+  if (set.tags) {
+    const had = new Set(before.tags || [])
+    const added = new Set(set.tags.filter(t => !had.has(t)))
+    const tags = (now.tags || []).filter(t => !added.has(t))
+    if (tags.length !== (now.tags || []).length) patch.tags = tags
+  }
+  if (set.variables) {
+    const old = before.variables || {}
+    const vars = { ...(now.variables || {}) }
+    const mine = Object.entries(set.variables).filter(([k, v]) => !same(v, old[k]) && same(vars[k], v))
+    for (const [k] of mine) if (k in old) vars[k] = old[k]; else delete vars[k]
+    if (mine.length) patch.variables = vars
+  }
+  return Object.keys(patch).length ? patch : null
 }
 
 export function rollbackAllowed(job: { status: string; dry_run?: boolean | null; finished_at: string | null; rolled_back_at?: string | null }, now = Date.now()): { ok: boolean; reason?: 'not_finished' | 'dry_run' | 'already' | 'expired' } {
@@ -35,10 +63,16 @@ export function planRollback(items: RollbackItem[], contacts: ContactState[], fi
   for (const it of items) {
     if (it.action === 'note') { if (it.note_id) plan.deleteNotes.push(it.note_id); continue }
     if (!it.contact_id || !state.has(it.contact_id)) continue // already deleted
+    const b = (it.before || {}) as Before
+    if (it.action === 'updated' && b.set) {
+      const patch = restorePatch(b, b.set, state.get(it.contact_id)!)
+      if (patch) plan.restore.push({ id: it.contact_id, patch })
+      else plan.kept++
+      continue
+    }
     if (touched(it.contact_id)) { plan.kept++; continue }
     if (it.action === 'created') plan.deleteContacts.push(it.contact_id)
     else {
-      const b = (it.before || {}) as { name?: string | null; email?: string | null; tags?: string[]; variables?: Record<string, unknown> }
       plan.restore.push({ id: it.contact_id, patch: { name: b.name ?? null, email: b.email ?? null, tags: Array.isArray(b.tags) ? b.tags : [], variables: b.variables && typeof b.variables === 'object' ? b.variables : {} } })
     }
   }

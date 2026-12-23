@@ -55,11 +55,13 @@ Team members calling with their dashboard session need the **Contacts** section 
 
 `POST /api/v1/imports/{id}/rollback`
 
-Contacts the batch created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. Contacts edited after the import are kept (`kept`). Possible within 30 days of the import.
+Contacts the batch created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. Contacts used or edited after the import (messages, notes, tasks, deals, orders, files…) are kept (`kept`). Possible within 30 days of the import.
 
 ```json
-{ "data": { "deleted": 1702, "restored": 96, "notes": 0, "kept": 3 } }
+{ "data": { "deleted": 1702, "restored": 96, "notes": 0, "kept": 3, "done": true, "bin_days": 30 } }
 ```
+
+`done` is `false` when a very large batch needs another call: send the same request again until it is `true`. `bin_days` is how long the deleted contacts can be restored from the recycle bin, or `null` when the plan has no backups.
 
 | Status | `code` | Meaning |
 |---|---|---|

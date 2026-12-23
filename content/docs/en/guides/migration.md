@@ -40,7 +40,7 @@ WABEK recognises the column names of each tool's export (for example *Person - P
 
 ### Rollback
 
-Every import is a batch. In the import history, **Roll back** undoes a batch for 30 days: contacts it created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. Contacts you edited after the import are kept.
+Every import is a batch. In the import history, **Roll back** undoes a batch for 30 days: contacts it created are deleted, contacts it changed get their earlier name, email, tags and custom fields back, and notes it added are removed. A contact that has been used since stays: one with messages, notes, tasks, deals, orders, files or an owner, and one you edited. On contacts the import changed, only what the import wrote is taken back; a tag or value added later stays. You see the counts before you confirm. If your plan includes backups, the deleted contacts go to the **recycle bin** first.
 
 ### WhatsApp chats
 

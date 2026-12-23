@@ -31,6 +31,8 @@ type Loaded = LoadedRows
 interface Preview { total: number; counts: Record<string, number>; samples: Record<string, Array<{ row: number; phone: string; name: string; email: string; error?: string; existing_name?: string | null }>> }
 interface Job { id: string; source: string; file_name: string | null; status: string; total_rows: number; created_count: number; updated_count: number; skipped_count: number; invalid_count: number; notes_count?: number; created_at: string; can_rollback?: boolean }
 
+interface RollbackCounts { deleted: number; restored: number; notes: number; kept: number; done: boolean; bin_days: number | null }
+
 const MAX_BYTES = 5 * 1024 * 1024
 const VERDICTS = ['new', 'update', 'email_match', 'duplicate_in_file', 'invalid'] as const
 const VERDICT_TONE = { new: 'success', update: 'brand', email_match: 'warning', duplicate_in_file: 'neutral', invalid: 'danger' } as const
@@ -71,11 +73,15 @@ export default function ImportContactsPage() {
     setError(k && k in importerMessages.en ? ti(k) : errMessage(e, t as never))
   }
   const sourceLabel = (src: string) => (`s_${src}` in messages.en ? t(`s_${src}` as Key) : `s_${src}` in importerMessages.en ? ti(`s_${src}` as IKey) : src)
+  // What a rollback would do, shown before it is confirmed.
+  const rollbackPlan = useQuery(['crm-import-rollback', rollbackJob?.id], () => axios.post('/api/integrations/import/rollback', { job_id: rollbackJob!.id, preview: true }).then(r => r.data as RollbackCounts),
+    { enabled: !!rollbackJob, retry: false, cacheTime: 0, onError: e => { showError(null, e); setRollbackJob(null) } })
   const rollback = async () => {
     if (!rollbackJob) return
     setBusy(true); setError(null)
     try {
-      const r = await axios.post('/api/integrations/import/rollback', { job_id: rollbackJob.id })
+      let r: { data: RollbackCounts }
+      do r = await axios.post('/api/integrations/import/rollback', { job_id: rollbackJob.id }); while (!r.data.done)
       toast.success(ti('rollback_done', { deleted: fmtNumber(r.data.deleted), restored: fmtNumber(r.data.restored), notes: fmtNumber(r.data.notes), kept: fmtNumber(r.data.kept) }))
       refetch()
     } catch (e) { showError(null, e) }
@@ -439,8 +445,13 @@ export default function ImportContactsPage() {
                 )}
               </Card>
             )}
-            <ConfirmDialog open={!!rollbackJob} onClose={() => setRollbackJob(null)} onConfirm={rollback} loading={busy} destructive
-              title={ti('rollback_title')} description={ti('rollback_body', { days: info.rollback_days || 30 })} confirmLabel={ti('rollback_confirm')} />
+            <ConfirmDialog open={!!rollbackJob} onClose={() => setRollbackJob(null)} onConfirm={rollback} loading={busy || !rollbackPlan.data} destructive
+              title={ti('rollback_title')} confirmLabel={ti('rollback_confirm')}
+              description={!rollbackPlan.data ? ti('rollback_checking') : [
+                ti('rollback_counts', { deleted: fmtNumber(rollbackPlan.data.deleted), notes: fmtNumber(rollbackPlan.data.notes), restored: fmtNumber(rollbackPlan.data.restored) }),
+                rollbackPlan.data.kept > 0 && ti('rollback_kept', { kept: fmtNumber(rollbackPlan.data.kept) }),
+                rollbackPlan.data.deleted > 0 && (rollbackPlan.data.bin_days ? ti('rollback_bin', { days: fmtNumber(rollbackPlan.data.bin_days) }) : ti('rollback_no_bin')),
+              ].filter(Boolean).map(line => <span key={line as string} className="mb-2 block last:mb-0">{line}</span>)} />
           </>
         )}
       </div>

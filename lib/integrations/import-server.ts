@@ -7,6 +7,8 @@ import { integrationGate, planError } from './server'
 import { type Candidate, type ExistingContact, type Strategy, classify, mergePatch } from './import'
 import { isMissingDbObject } from '../db-compat'
 import { type ContactState, type RollbackItem, planRollback, rollbackAllowed } from './importers/rollback'
+import { govPlanOf } from '../governance/audit'
+import { govSettings } from '../governance/settings'
 
 /** contacts permission (edit for writes) + the plan's allow_contact_import. */
 export async function importAuth(req: NextApiRequest, res: NextApiResponse, db: Db, write: boolean): Promise<JWTPayload | null> {
@@ -97,7 +99,7 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
       if (error) result.skipped++
       else {
         result.updated++
-        if (opts.jobId) items.push({ job_id: opts.jobId, user_id: userId, contact_id: e!.id, action: 'updated', before: { name: e!.name, email: e!.email, tags: e!.tags || [], variables: e!.variables || {} } })
+        if (opts.jobId) items.push({ job_id: opts.jobId, user_id: userId, contact_id: e!.id, action: 'updated', before: { name: e!.name, email: e!.email, tags: e!.tags || [], variables: e!.variables || {}, set: patch } })
       }
     }))
   }
@@ -112,43 +114,88 @@ export async function commitImport(db: Db, userId: string, cands: Candidate[], s
   return result
 }
 
-/** Undo one import batch (see importers/rollback.ts). Returns the counts. */
-export async function rollbackImport(db: Db, userId: string, jobId: string, actorId: string | null): Promise<{ deleted: number; restored: number; notes: number; kept: number }> {
-  const { data: job, error: jobErr } = await db.from('contact_import_jobs').select('id, status, dry_run, finished_at, rolled_back_at').eq('id', jobId).eq('user_id', userId).maybeSingle()
+export interface RollbackResult {
+  deleted: number; restored: number; notes: number; kept: number
+  /** false: a very large batch ran out of time; call again to go on (the counts then include this call's). */
+  done: boolean
+  /** Days the deleted contacts stay in the recycle bin; null when the plan has none. */
+  bin_days: number | null
+}
+
+/**
+ * Undo one import batch (see importers/rollback.ts). Contacts used since the
+ * import (messages, notes, deals …) are kept. `preview` only counts.
+ */
+export async function rollbackImport(db: Db, userId: string, jobId: string, actorId: string | null, opts: { preview?: boolean } = {}): Promise<RollbackResult> {
+  const deadline = Date.now() + 18_000
+  const { data: job, error: jobErr } = await db.from('contact_import_jobs').select('id, status, dry_run, finished_at, rolled_back_at, rollback_result').eq('id', jobId).eq('user_id', userId).maybeSingle()
   if (jobErr) throw jobErr
   if (!job) throw Object.assign(new Error('Import not found'), { status: 404, code: 'not_found' })
   const ok = rollbackAllowed(job as never)
   if (!ok.ok) throw Object.assign(new Error('This import cannot be rolled back'), { status: 409, code: `rollback_${ok.reason}` })
-  const items: RollbackItem[] = []
+  const items: Array<RollbackItem & { id: string }> = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('contact_import_items').select('contact_id, note_id, action, before').eq('job_id', jobId).eq('user_id', userId).range(from, from + 999)
+    const { data, error } = await db.from('contact_import_items').select('id, contact_id, note_id, action, before').eq('job_id', jobId).eq('user_id', userId).order('id').range(from, from + 999)
     if (error) throw error
-    items.push(...((data || []) as RollbackItem[]))
+    items.push(...((data || []) as Array<RollbackItem & { id: string }>))
     if (!data || data.length < 1000) break
   }
   const ids = Array.from(new Set(items.map(i => i.contact_id).filter(Boolean) as string[]))
   const contacts: ContactState[] = []
-  for (let i = 0; i < ids.length; i += 300) {
-    const { data, error } = await db.from('contacts').select('id, updated_at').eq('user_id', userId).in('id', ids.slice(i, i + 300))
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db.from('contacts').select('id, updated_at, name, email, tags, variables').eq('user_id', userId).in('id', ids.slice(i, i + 200))
     if (error) throw error
     contacts.push(...((data || []) as ContactState[]))
   }
   const plan = planRollback(items, contacts, (job as { finished_at: string }).finished_at)
-  for (let i = 0; i < plan.deleteNotes.length; i += 300) {
-    const { error } = await db.from('crm_notes').delete().eq('user_id', userId).in('id', plan.deleteNotes.slice(i, i + 300))
-    if (error) throw error
+  const binDays = (await govPlanOf(userId)).allow_backups ? (await govSettings(userId)).recycle_bin_days || 30 : null
+  const result: RollbackResult = { deleted: 0, restored: 0, notes: 0, kept: plan.kept, done: true, bin_days: binDays }
+
+  if (opts.preview) {
+    for (let i = 0; i < plan.deleteContacts.length; i += 1000) {
+      const part = plan.deleteContacts.slice(i, i + 1000)
+      const { data, error } = await db.rpc('crm_contacts_in_use', { p_owner: userId, p_ids: part, p_job: jobId })
+      if (error) throw error
+      result.kept += (data || []).length
+      result.deleted += part.length - (data || []).length
+    }
+    return { ...result, restored: plan.restore.length, notes: plan.deleteNotes.length }
   }
+
+  // Counts of an earlier call that ran out of time.
+  const earlier = (job as { rollback_result?: Partial<RollbackResult> | null }).rollback_result
+  for (const k of ['deleted', 'restored', 'notes'] as const) result[k] = earlier?.[k] || 0
+  const save = (patch: Record<string, unknown>) => db.from('contact_import_jobs').update({
+    rollback_result: { deleted: result.deleted, restored: result.restored, notes: result.notes, kept: result.kept }, ...patch,
+  }).eq('id', jobId).eq('user_id', userId)
+  const pause = async (): Promise<RollbackResult> => { await save({}); return { ...result, done: false } }
+
+  for (let i = 0; i < plan.deleteContacts.length; i += 300) {
+    if (Date.now() > deadline) return pause()
+    const part = plan.deleteContacts.slice(i, i + 300)
+    const { data, error } = await db.rpc('contact_import_delete', { p_owner: userId, p_job: jobId, p_ids: part, p_by: actorId, p_bin_days: binDays })
+    if (error) throw error
+    result.deleted += Number(data) || 0
+    result.kept += part.length - (Number(data) || 0)
+  }
+  const itemOf = new Map(items.filter(i => i.action === 'updated').map(i => [i.contact_id, i.id]))
   for (let i = 0; i < plan.restore.length; i += 20) {
-    await Promise.all(plan.restore.slice(i, i + 20).map(async r => {
+    if (Date.now() > deadline) return pause()
+    const part = plan.restore.slice(i, i + 20)
+    await Promise.all(part.map(async r => {
       const { error } = await db.from('contacts').update({ ...r.patch, updated_at: new Date().toISOString() }).eq('id', r.id).eq('user_id', userId)
       if (error) throw error
     }))
+    // Done with these: a second call must not look at them again.
+    const { error } = await db.from('contact_import_items').delete().eq('job_id', jobId).in('id', part.map(r => itemOf.get(r.id)))
+    if (error) throw error
+    result.restored += part.length
   }
-  for (let i = 0; i < plan.deleteContacts.length; i += 300) {
-    const { error } = await db.from('contacts').delete().eq('user_id', userId).in('id', plan.deleteContacts.slice(i, i + 300))
+  for (let i = 0; i < plan.deleteNotes.length; i += 200) {
+    const { error } = await db.from('crm_notes').delete().eq('user_id', userId).in('id', plan.deleteNotes.slice(i, i + 200))
     if (error) throw error
   }
-  const result = { deleted: plan.deleteContacts.length, restored: plan.restore.length, notes: plan.deleteNotes.length, kept: plan.kept }
-  await db.from('contact_import_jobs').update({ status: 'rolled_back', rolled_back_at: new Date().toISOString(), rolled_back_by: actorId, rollback_result: result }).eq('id', jobId).eq('user_id', userId)
+  result.notes += plan.deleteNotes.length
+  await save({ status: 'rolled_back', rolled_back_at: new Date().toISOString(), rolled_back_by: actorId })
   return result
 }

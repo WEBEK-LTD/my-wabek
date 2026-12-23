@@ -75,7 +75,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // An "updated" item restores name / email / tags / variables: keep the ones we did not touch.
       if (action === 'updated') {
         const { data: full } = await db.from('contacts').select('name, email, variables').eq('id', contactId).maybeSingle()
-        before = { ...(before as object), email: full?.email ?? null, variables: full?.variables ?? {} }
+        before = { ...(before as object), email: full?.email ?? null, variables: full?.variables ?? {}, set: { tags: [...(found!.tags || []), tag] } }
       }
       items.push({ job_id: job.id, user_id: user.userId, contact_id: contactId, action, before })
     }
