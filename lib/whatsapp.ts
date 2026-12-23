@@ -80,6 +80,41 @@ export async function sendTextMessage({
   }
 }
 
+/**
+ * A text value for a template variable. Meta refuses line breaks, tabs, more
+ * than four spaces in a row and empty values: lines are joined with " - " (a
+ * space after punctuation), an empty value becomes "-", a text over `max`
+ * characters ends at a word.
+ */
+export function cleanTemplateText(value: unknown, max = 1024): string {
+  let out = ''
+  for (const raw of String(value ?? '').split(/[\r\n\u2028\u2029]+/)) {
+    const line = raw.replace(/\t+/g, ' ').replace(/ {5,}/g, ' ').trim()
+    if (line) out += out ? `${/[.,:;!?…،؛؟]$/.test(out) ? ' ' : ' - '}${line.replace(/^[-•*]\s+/, '')}` : line
+  }
+  if (out.length > max) {
+    const cut = out.slice(0, max - 1)
+    const space = cut.lastIndexOf(' ')
+    out = `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\uD800-\uDBFF]$/, '')}…`
+  }
+  return out || '-'
+}
+
+// Meta's limits for one text value; a button's value is part of a link or a code and is never reworded.
+const TEMPLATE_TEXT_MAX: Record<string, number> = { header: 60, body: 1024 }
+
+/** Every text value of a template in a form Meta accepts. Media, currency, date, payload and coupon values stay as they are. */
+function cleanTemplateComponents(components: unknown[]): unknown[] {
+  return (components as { type?: string; parameters?: { type?: string; text?: unknown }[] }[]).map(c => {
+    if (!Array.isArray(c?.parameters)) return c
+    const max = TEMPLATE_TEXT_MAX[String(c.type).toLowerCase()]
+    return {
+      ...c,
+      parameters: c.parameters.map(p => (p?.type !== 'text' ? p : { ...p, text: max ? cleanTemplateText(p.text, max) : String(p.text ?? '').replace(/[\r\n\t]+/g, '') })),
+    }
+  })
+}
+
 export async function sendTemplateMessage({
   phoneNumberId,
   accessToken,
@@ -96,7 +131,7 @@ export async function sendTemplateMessage({
     template: {
       name: templateName,
       language: { code: languageCode },
-      components,
+      components: cleanTemplateComponents(components),
     },
   })
   return data

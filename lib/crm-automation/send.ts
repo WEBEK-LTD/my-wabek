@@ -65,7 +65,7 @@ export async function sendToContact(p: {
     const tplOpts = tpl ? {
       templateNameOverride: tpl.name,
       templateLanguage: tpl.lang || 'en',
-      templateComponents: tplParams.length ? [{ type: 'body', parameters: tplParams.map(v => ({ type: 'text', text: (v || '-').slice(0, 1000) })) }] : [],
+      templateComponents: tplParams.length ? [{ type: 'body', parameters: tplParams.map(text => ({ type: 'text', text })) }] : [],
     } : {}
 
     if (m.kind === 'media' && m.media?.url) {

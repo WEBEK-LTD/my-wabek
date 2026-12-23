@@ -386,7 +386,7 @@ export async function sendBotMessage(p: {
       method = p.buttons?.length ? 'buttons' : 'text'
     } else if (p.template?.name) {
       const components: unknown[] = []
-      if (p.template.bodyParams.length) components.push({ type: 'body', parameters: p.template.bodyParams.map(t => ({ type: 'text', text: String(t).slice(0, 1000) })) })
+      if (p.template.bodyParams.length) components.push({ type: 'body', parameters: p.template.bodyParams.map(text => ({ type: 'text', text })) })
       ;(p.template.buttonPayloads || []).forEach((payload, index) => {
         components.push({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload }] })
       })

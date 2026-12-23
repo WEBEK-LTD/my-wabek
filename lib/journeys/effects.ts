@@ -108,7 +108,7 @@ export function liveEffects(ctx: LiveCtx): Effects {
       to: contact.phone, text, contactId: contact.id, source: 'automation', extraMeta: meta,
       ...(tpl ? {
         templateNameOverride: tpl.name, templateLanguage: tpl.language, forceTemplate: true,
-        templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(p => ({ type: 'text', text: (p || '-').replace(/[\r\n\t]+/g, ' ').slice(0, 1000) })) }] : [],
+        templateComponents: tpl.params.length ? [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }] : [],
       } : {}),
     })
     if (r.error) return { status: 'failed', reason: r.blocked || (r.error === 'outside_window' ? 'outside_window' : 'send_failed'), detail: { error: r.error } }

@@ -61,7 +61,7 @@ export async function sendGrowthMessage(p: {
       ...(tpl ? {
         templateNameOverride: tpl,
         templateLanguage: p.settings.messaging.template_language || undefined,
-        templateComponents: [{ type: 'body', parameters: [{ type: 'text', text: p.text.replace(/\n+/g, ' ').slice(0, 1000) }] }],
+        templateComponents: [{ type: 'body', parameters: [{ type: 'text', text: p.text }] }],
       } : {}),
     })
     if (r.error) return { ok: false, error: r.error, code: r.blocked || (r.error === 'outside_window' ? 'outside_window' : 'send_failed') }

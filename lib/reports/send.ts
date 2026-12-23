@@ -49,8 +49,7 @@ export async function sendWhatsApp(p: {
       ...(tpl ? {
         templateNameOverride: tpl.name as string,
         templateLanguage: tpl.lang || 'en',
-        // WhatsApp template parameters cannot contain new lines or tabs.
-        templateComponents: [{ type: 'body', parameters: tpl.params.map(v => ({ type: 'text', text: (v || '-').replace(/[\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 1000) })) }],
+        templateComponents: [{ type: 'body', parameters: tpl.params.map(text => ({ type: 'text', text })) }],
       } : {}),
     })
     if (r.error) return { status: 'failed', error: String(r.error).slice(0, 200) }

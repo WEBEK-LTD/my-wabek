@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from './supabase'
 import { CampaignContactFilter, cleanSegmentConditions } from './segments'
 import { isMissingDbObject, warnMissingOnce } from './db-compat'
+import { cleanTemplateText } from './whatsapp'
 
 const LANG = /^[a-z]{2,3}(_[A-Z]{2,4})?$/
 
@@ -121,11 +122,8 @@ export function personalize(text: string, c: CampaignContactVars, fallbackName?:
     .replace(/\{([\w.-]+)\}/g, (m, b) => { const k = String(b).toLowerCase(); return has(k) ? vars[k] : m })
 }
 
-/** Meta template text parameters may not contain newlines/tabs or 4+ spaces. */
-export function cleanTemplateParam(v: string): string {
-  const out = String(v || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 1024)
-  return out || '-'
-}
+/** A template variable as it will be sent (previews show the same); an empty {placeholder} leaves no double space. */
+export const cleanTemplateParam = (v: string): string => cleanTemplateText(String(v || '').replace(/ {2,}/g, ' '))
 
 /**
  * Build the template BODY parameters for one contact.
