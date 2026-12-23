@@ -185,6 +185,9 @@ function CardTile({ c, canEdit, canDelete, onEdit, onQr, onDelete }: { c: CardRo
         <h3 className="truncate text-base font-semibold text-ink"><bdi>{c.full_name}</bdi></h3>
         <p className="truncate text-sm text-muted"><bdi>{[c.job_title, c.branch_label].filter(Boolean).join(' · ') || '—'}</bdi></p>
       </div>
+      {!c.wa_code && !c.whatsapp && (
+        <p className="mx-5 mt-3 rounded-lg bg-warning-bg px-3 py-2 text-xs text-warning">{t('no_number')} <a href="/dashboard/numbers" className="font-medium underline">{t('connect_number')}</a></p>
+      )}
       <dl className="mt-4 grid grid-cols-4 gap-1 border-y border-line-soft bg-surface-2 px-3 py-3 text-center">
         {([['views', s?.views], ['tile_saves', s?.saves], ['tile_wa', s?.whatsapp], ['tile_leads', s?.leads]] as const).map(([k, v]) => (
           <div key={k} className="min-w-0">

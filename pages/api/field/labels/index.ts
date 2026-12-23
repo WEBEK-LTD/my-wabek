@@ -37,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'POST') {
       const b = body(req)
       if (!isUuid(b.page_id)) throw badRequest('invalid_page', 'Choose a registration page', 'page_id')
-      const { data: page } = await db.from('warranty_registration_pages').select('id').eq('id', b.page_id).eq('user_id', ownerId).maybeSingle()
+      const { data: page } = await db.from('warranty_registration_pages').select('id').eq('id', b.page_id).eq('user_id', ownerId).eq('is_active', true).maybeSingle()
       if (!page) throw badRequest('invalid_page', 'Choose a registration page', 'page_id')
       const name = str(b.name, 120)
       if (!name) throw badRequest('invalid_name', 'Name is required', 'name')

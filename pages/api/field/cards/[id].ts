@@ -27,7 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (patch.slug && patch.slug !== card.slug) patch.slug = await freeSlug(db, String(patch.full_name || card.full_name), String(patch.slug), id)
     const row = check(await db.from('business_cards').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', ownerId).select('*').single()) as CardRow
     if (row.wa_link_id && typeof patch.is_active === 'boolean') await db.from('crm_wa_links').update({ is_active: patch.is_active }).eq('id', row.wa_link_id).eq('user_id', ownerId)
-    const linkId = row.wa_link_id || (b.create_link === true ? await ensureRepLink(db, row, ctx.actorId) : null)
+    const linkId = row.wa_link_id || await ensureRepLink(db, row, ctx.actorId)
     return res.status(200).json({ card: { ...row, wa_link_id: linkId, url: cardUrl(row.slug) } })
   } catch (e) {
     return sendError(res, e, 'field/cards')

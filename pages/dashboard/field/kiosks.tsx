@@ -16,6 +16,8 @@ import { LoadError } from '@/components/analytics/LoadError'
 import { FieldGate, usageText, useFieldErrorText } from '@/components/field-team/FieldGate'
 import { QrCode } from '@/components/appointments/QrCode'
 import { useT } from '@/lib/i18n-local'
+import { sendErrorText } from '@/lib/send-error-text'
+import { OfficialTemplates } from '@/components/whatsapp/OfficialTemplates'
 import { LANGUAGES } from '@/lib/i18n'
 import messages from '@/locales/dashboard/field-team/kiosks'
 import common from '@/locales/dashboard/field-team/common'
@@ -178,7 +180,7 @@ function PairModal({ device, onClose, onNewCode, busy }: { device: Device | null
 }
 
 function ActivityModal({ device, onClose }: { device: Device | null; onClose: () => void }) {
-  const { t, fmtNumber, fmtRelative } = useT(messages)
+  const { t, lang, fmtNumber, fmtRelative } = useT(messages)
   const { t: tc } = useT(common)
   const q = useQuery<{ stats: Stats }>(['kiosk-stats', device?.id], () => axios.get(`/api/field/kiosks/${device!.id}`).then(r => r.data), { enabled: !!device })
   const s = q.data?.stats
@@ -205,6 +207,7 @@ function ActivityModal({ device, onClose }: { device: Device | null; onClose: ()
                     <li key={r.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
                       <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate text-ink" dir="auto">{r.name || (r.phone ? `+${r.phone}` : t('anonymous'))}</span>
+                      {r.result?.message_sent === false && <Badge size="sm" tone="warning" title={r.result.message_error === 'stale' ? t('sent_late') : sendErrorText(r.result.message_error, lang)}>{r.result.message_error === 'stale' ? t('sent_late') : t('not_sent')}</Badge>}
                       {detail && <span className="shrink-0 text-xs text-muted" dir="auto">{detail}</span>}
                       <span className="shrink-0 text-xs text-muted">{fmtRelative(r.created_at)}</span>
                     </li>
@@ -315,6 +318,7 @@ function KiosksScreen() {
         <DeviceModal open={!!editing} onClose={() => setEditing(null)} device={editing === 'new' ? null : editing} data={data}
           onSaved={(d, created) => { setEditing(null); qc.invalidateQueries('field-kiosks'); toast.success(tc('saved')); if (created) setPairing(d) }} />
       )}
+      {!!data?.devices.length && <OfficialTemplates area="kiosk" />}
       <PairModal device={pairing} onClose={() => setPairing(null)} busy={patch.isLoading} onNewCode={() => pairing && patch.mutate({ id: pairing.id, body: { new_code: true } })} />
       <ActivityModal device={activity} onClose={() => setActivity(null)} />
       <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} destructive

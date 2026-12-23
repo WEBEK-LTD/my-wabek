@@ -88,7 +88,7 @@ export async function metricSamples(db: DB, ownerId: string, metric: Metric, fro
     for (const r of rows) if (r.agent_id && typeof r.score === 'number') out.push({ member: r.agent_id, value: r.score })
   } else if (metric === 'visits') {
     const rows = await page<{ rep_id: string | null }>((a, b) => db.from('field_visits').select('rep_id')
-      .eq('user_id', ownerId).eq('status', 'done').gte('checkout_at', from).lt('checkout_at', to).not('rep_id', 'is', null).range(a, b))
+      .eq('user_id', ownerId).eq('status', 'done').gte('completed_at', from).lt('completed_at', to).not('rep_id', 'is', null).range(a, b))
     for (const r of rows) if (r.rep_id) out.push({ member: r.rep_id, value: 1 })
   } else if (metric === 'response_time') {
     // Look back one day so a wait that started just before the period is measured.
@@ -178,13 +178,19 @@ export async function runChallengeJobs(db: DB, now = new Date(), deadlineMs = Da
     const claimed = await db.from('team_challenges').update({ status: 'ended', ended_at: now.toISOString(), results: { rows, computed_at: now.toISOString() }, computed_at: now.toISOString(), updated_at: now.toISOString() })
       .eq('id', c.id).eq('status', 'active').select('id')
     if (!claimed.data?.length) continue
-    out.ended++
     const winners = prizeWinners(rows, c.prizes)
     if (winners.length) {
-      await db.from('challenge_rewards').upsert(winners.map(w => ({
+      const { error } = await db.from('challenge_rewards').insert(winners.map(w => ({
         user_id: c.user_id, challenge_id: c.id, member_id: w.row.member_id, team_name: w.row.team, rank: w.prize.rank, score: w.row.score, prize: w.prize.text,
-      })), { onConflict: 'challenge_id,rank,member_id', ignoreDuplicates: true }).then(() => undefined, () => undefined)
+      })))
+      // 23505: written by an earlier run. Anything else: the next run ends the challenge again.
+      if (error && error.code !== '23505') {
+        console.error(`[field-challenges] rewards of ${c.id} not written:`, error.message)
+        await db.from('team_challenges').update({ status: 'active', ended_at: null, results: null }).eq('id', c.id)
+        continue
+      }
     }
+    out.ended++
     const badges = badgesFor(rows, c.mode)
     if (badges.length) await db.from('member_badges').upsert(badges.map(b => ({ user_id: c.user_id, member_id: b.member, challenge_id: c.id, badge: b.badge })), { onConflict: 'challenge_id,member_id,badge', ignoreDuplicates: true })
     if (c.notify) {

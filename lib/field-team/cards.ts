@@ -107,11 +107,15 @@ export async function ensureRepLink(db: DB, card: Pick<CardRow, 'id' | 'user_id'
     const code = newLinkCode(() => randomInt(0, 1_000_000) / 1_000_000, attempt < 4 ? 6 : 7)
     const { data, error } = await db.from('crm_wa_links').insert({
       user_id: card.user_id, instance_id: inst.id, phone: String(inst.phone_number).replace(/\D/g, ''), code, created_by: actorId,
-      name: `${card.full_name} · card`.slice(0, 120), channel: 'salesperson', source_label: card.full_name.slice(0, 120), prefilled_text: null,
+      name: `${card.full_name} · card`.slice(0, 120), channel: 'salesperson', source_label: card.full_name.slice(0, 120), prefilled_text: null, is_active: true,
     }).select('id').single()
     if (!error) {
-      await db.from('business_cards').update({ wa_link_id: data.id }).eq('id', card.id)
-      return data.id as string
+      const { data: mine } = await db.from('business_cards').update({ wa_link_id: data.id }).eq('id', card.id).is('wa_link_id', null).select('id')
+      if (mine?.length) return data.id as string
+      // Another request made the link first.
+      await db.from('crm_wa_links').delete().eq('id', data.id)
+      const { data: now } = await db.from('business_cards').select('wa_link_id').eq('id', card.id).maybeSingle()
+      return (now as { wa_link_id: string | null } | null)?.wa_link_id || null
     }
     if ((error as { code?: string }).code !== '23505') { console.error('[cards] link create failed:', error.message); return null }
   }
@@ -172,8 +176,10 @@ export async function loadPublicCard(db: DB, slug: string): Promise<(PublicCard 
   const access = await fieldAccess(c.user_id).catch(() => null)
   if (!access?.features.cards) return null
   let waUrl: string | null = null
-  if (c.wa_link_id) {
-    const { data: link } = await db.from('crm_wa_links').select('code, is_active').eq('id', c.wa_link_id).maybeSingle()
+  // The number may have been connected after the card was made.
+  const linkId = c.wa_link_id || await ensureRepLink(db, c, c.member_id)
+  if (linkId) {
+    const { data: link } = await db.from('crm_wa_links').select('code, is_active').eq('id', linkId).maybeSingle()
     if (link && (link as { is_active: boolean }).is_active) waUrl = `${appBaseUrl()}/w/${(link as { code: string }).code}`
   }
   if (!waUrl && c.whatsapp) waUrl = `https://wa.me/${c.whatsapp}`

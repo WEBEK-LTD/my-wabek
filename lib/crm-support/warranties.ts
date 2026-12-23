@@ -156,6 +156,19 @@ export function parsePageInput(body: Body, opts: { partial: boolean }): Parsed<R
   return { ok: true, value: out }
 }
 
+/** A link that belongs, or once belonged, to another registration page (labels with it may be on sold boxes). */
+export async function pageSlugTaken(slug: string, exceptId?: string): Promise<boolean> {
+  const { data } = await supabaseAdmin().from('warranty_registration_pages').select('id').contains('old_slugs', [slug]).limit(2)
+  return ((data || []) as { id: string }[]).some(p => p.id !== exceptId)
+}
+
+/** Printed labels of a page that customers may still scan. */
+export async function pageLabels(pageId: string): Promise<number> {
+  const { count, error } = await supabaseAdmin().from('warranty_serials').select('id', { count: 'exact', head: true }).eq('page_id', pageId).neq('status', 'void')
+  if (error) throw error
+  return count || 0
+}
+
 /** Digits of an international phone number, or null (8–15 digits, E.164). */
 export function normalizePhone(v: unknown): string | null {
   if (typeof v !== 'string') return null
@@ -345,7 +358,10 @@ export async function loadRegistrationPage(slug: string): Promise<(PublicRegistr
   const clean = String(slug || '').trim().toLowerCase()
   if (!/^[a-z0-9-]{3,60}$/.test(clean)) return null
   const db = supabaseAdmin()
-  const { data, error } = await db.from('warranty_registration_pages').select('*').ilike('slug', clean).eq('is_active', true).maybeSingle()
+  const live = () => db.from('warranty_registration_pages').select('*').eq('is_active', true)
+  let { data, error } = await live().ilike('slug', clean).maybeSingle()
+  // The page's link was changed after its labels were printed.
+  if (!data && !error) ({ data, error } = await live().contains('old_slugs', [clean]).limit(1).maybeSingle())
   if (error) {
     if (!isMissingDbObject(error)) console.error('[warranty-page] load failed:', error.message)
     return null

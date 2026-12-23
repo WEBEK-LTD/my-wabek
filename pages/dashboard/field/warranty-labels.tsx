@@ -1,6 +1,6 @@
 // Field team → Warranty QR labels (roadmap #118): printable serial batches, serial checks, scan analytics.
 // Registration itself (pages, warranties) lives in CRM → Warranties.
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from 'react-query'
 import axios from 'axios'
 import toast from 'react-hot-toast'
@@ -144,12 +144,13 @@ function LabelsScreen() {
   const data = q.data
   const remaining = data && data.plan.limit >= 0 ? Math.max(0, data.plan.limit - data.plan.used) : null
   const regionName = (() => { try { return new Intl.DisplayNames([lang], { type: 'region' }) } catch { return null } })()
+  const openPages = useMemo(() => (data?.pages || []).filter(p => p.is_active), [data?.pages])
   const pageOf = (id: string) => data?.pages.find(p => p.id === id)
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow={tc('eyebrow')} title={t('title')} description={t('description')}
-        actions={canEdit && data?.pages.length ? <Button icon={PlusIcon} disabled={remaining === 0} onClick={() => setCreating(true)}>{t('new_batch')}</Button> : null}>
+        actions={canEdit && openPages.length ? <Button icon={PlusIcon} disabled={remaining === 0} onClick={() => setCreating(true)}>{t('new_batch')}</Button> : null}>
         {data && <p className={cn('text-xs', remaining === 0 ? 'text-warning' : 'text-muted')}>{usageText(tc, data.plan.used, data.plan.limit, n => fmtNumber(n))}</p>}
       </PageHeader>
       {q.isLoading ? (
@@ -186,7 +187,7 @@ function LabelsScreen() {
               {data.pages.map(p => (
                 <li key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-ink" dir="auto">{p.product_name}</p>
+                    <p className="flex items-center gap-2 font-medium text-ink"><span className="truncate" dir="auto">{p.product_name}</span>{!p.is_active && <Badge size="sm" tone="neutral">{t('page_off')}</Badge>}</p>
                     <p className="truncate text-sm text-muted" dir="auto">{p.title} · {t('registrations', { n: fmtNumber(p.registrations) })}</p>
                   </div>
                   <Switch size="sm" disabled={!canEdit || mode.isLoading} checked={p.serial_mode === 'validated'} label={t('serial_check')} description={t('serial_check_desc')}
@@ -230,7 +231,7 @@ function LabelsScreen() {
               </div>
             )}
           </Card>
-          <BatchModal open={creating} onClose={() => setCreating(false)} pages={data.pages} remaining={remaining} onCreated={() => { setCreating(false); qc.invalidateQueries('field-labels') }} />
+          <BatchModal open={creating} onClose={() => setCreating(false)} pages={openPages} remaining={remaining} onCreated={() => { setCreating(false); qc.invalidateQueries('field-labels') }} />
           <ConfirmDialog open={!!voiding} onClose={() => setVoiding(null)} destructive title={t('void_unused')} description={voiding ? t('void_confirm', { name: voiding.name }) : ''}
             confirmLabel={t('void_unused')} onConfirm={() => { if (voiding) voidBatch.mutate(voiding.id); setVoiding(null) }} />
         </>

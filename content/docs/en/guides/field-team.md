@@ -51,6 +51,8 @@ Create a card for each rep (owners and admins create any card; a rep can create 
 - **Save contact** downloads a vCard.
 - **QR & link** shows a QR code to print on flyers or packaging (downloadable as SVG).
 
+The chat button appears by itself as soon as a WhatsApp number is connected, also on cards you made earlier.
+
 Per rep you see views, saved contacts, WhatsApp taps and leads.
 
 > Apple Wallet and Google Wallet passes need your own Apple developer certificate / Google issuer account, so they are not generated. Customers save the vCard or add the card to their home screen.
@@ -72,6 +74,8 @@ Modes:
 
 The consent text shown with the WhatsApp box is saved with each sign-up. The tablet resets to the start screen after the idle time you set. Without internet the tablet keeps working: submissions are stored on the tablet and sent later (no WhatsApp message is sent for items older than 6 hours). Staff open the staff menu by **holding the logo for 3 seconds** (and the exit PIN, if set).
 
+When a message cannot be sent, the tablet shows a **QR code** the customer scans to write to your shop, and you get a notification. With an official (Cloud API) number, customers who have not written to you in the last 24 hours can only be reached with an approved template: choose one for the welcome and product messages under **Shop tablets** (see [Messages outside 24 hours](/docs/getting-started/messaging-window#messages-outside-24-hours)).
+
 ## Warranty labels
 
 Registration pages stay in **CRM → Warranties → QR pages**. In **Warranty labels**:
@@ -82,11 +86,13 @@ Registration pages stay in **CRM → Warranties → QR pages**. In **Warranty la
 
 Turn on **Only accept printed serials** for a page to refuse serials that are not in your batches. A serial can be registered once on every page: a copied label is refused and shown as **copied labels refused**. **Void unused serials** cancels the rest of a batch (for example a lost roll of labels).
 
+Labels already on boxes keep working: when you change the link of a registration page, the old link still opens it, and a page that has printed labels can be turned off but not deleted. New batches can only be made for pages that are turned on.
+
 ## Team challenges
 
 Owners and admins create a challenge with:
 
-- **What counts:** deals won, revenue won (one currency), reply speed (minutes to the first human reply, lower wins, 5 replies minimum), CSAT (3 answers minimum), visits done, tasks done.
+- **What counts:** deals won, revenue won (one currency), reply speed (minutes to the first human reply, lower wins, 5 replies minimum), CSAT (3 answers minimum), visits done (also when the office marks the visit as done), tasks done.
 - **Who competes:** chosen members (or everyone), or teams.
 - **Period**, an optional **target** (progress bar and a badge) and **prizes** for ranks 1–3.
 

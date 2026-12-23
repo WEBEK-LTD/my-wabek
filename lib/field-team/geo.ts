@@ -16,7 +16,7 @@ import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hitRateLimit } from '@/lib/middleware'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
-import { MIN_GAP_MS, addressFromFields, normalizeAddress, orderAddress, parseResponse, queryKey, requestUrl, sharedLocation, type Geocoder, type GeoHit } from './core/geocode'
+import { MIN_GAP_MS, addressFromFields, addressKeys, normalizeAddress, orderAddress, parseResponse, queryKey, requestUrl, sharedLocation, type Geocoder, type GeoHit } from './core/geocode'
 import { addUsage, check, fieldAccess, underLimit, usageThisMonth, type DB } from './server'
 import { applyAccess, type RecordAccess } from '@/lib/governance/scope'
 
@@ -68,6 +68,8 @@ export async function saveFieldSettings(db: DB, ownerId: string, b: Record<strin
     patch.geocoder_key_last4 = k ? k.slice(-4) : null
   }
   check(await db.from('field_settings').upsert(patch, { onConflict: 'user_id' }))
+  // Look-ups that waited for these settings go on.
+  await db.from('geo_locations').update({ retry_at: null }).eq('user_id', ownerId).eq('status', 'pending').not('retry_at', 'is', null)
 }
 
 // ── Geocoding ────────────────────────────────────────────────────────────────
@@ -128,7 +130,7 @@ export async function setContactLocation(db: DB, ownerId: string, contactId: str
   const hasPoint = typeof p.lat === 'number' && typeof p.lng === 'number'
   const row = {
     user_id: ownerId, contact_id: contactId, lat: hasPoint ? p.lat : null, lng: hasPoint ? p.lng : null,
-    address: p.address ? p.address.slice(0, 500) : null, source: p.source, status: hasPoint ? 'ok' : 'pending',
+    address: p.address ? p.address.slice(0, 500) : null, source: p.source, status: hasPoint ? 'ok' : 'pending', retry_at: null,
     accuracy_m: p.accuracy_m ?? null, provider: hasPoint ? null : undefined, attempts: 0,
     geocoded_at: hasPoint ? new Date().toISOString() : null, updated_at: new Date().toISOString(),
   }
@@ -162,45 +164,43 @@ export async function captureSharedLocation(p: { ownerId: string; contactId: str
  * custom field. Returns how many rows were added.
  */
 export async function discoverAddresses(db: DB, ownerId: string, s: FieldSettings, limit = 500): Promise<number> {
-  const { data: known } = await db.from('geo_locations').select('contact_id').eq('user_id', ownerId).not('contact_id', 'is', null).limit(20000)
-  const have = new Set(((known || []) as { contact_id: string }[]).map(r => r.contact_id))
-  let added = 0
-  // Orders with a delivery address (newest first, one per contact).
-  const { data: orders } = await db.from('commerce_orders').select('contact_id, address, created_at').eq('user_id', ownerId).not('contact_id', 'is', null).not('address', 'is', null)
-    .order('created_at', { ascending: false }).limit(2000)
-  for (const o of (orders || []) as { contact_id: string; address: unknown }[]) {
-    if (added >= limit) break
-    if (have.has(o.contact_id)) continue
-    const a = orderAddress(o.address)
-    if (!a) continue
-    have.add(o.contact_id)
-    await setContactLocation(db, ownerId, o.contact_id, { lat: a.lat, lng: a.lng, address: a.address, source: 'order' })
-    added++
-  }
-  // Address custom field.
-  if (added < limit) {
-    for (let from = 0; from < 20000 && added < limit; from += 1000) {
-      const { data: cs, error } = await db.from('contacts').select('id, custom_fields').eq('user_id', ownerId).not('custom_fields', 'is', null).range(from, from + 999)
-      if (error || !cs?.length) break
-      for (const c of cs as { id: string; custom_fields: unknown }[]) {
-        if (added >= limit) break
-        if (have.has(c.id)) continue
-        const addr = addressFromFields(c.custom_fields, s.address_field)
-        if (!addr) continue
-        have.add(c.id)
-        await setContactLocation(db, ownerId, c.id, { address: addr, source: 'address_field' })
-        added++
+  const have = new Set<string>()
+  const each = async (fn: string, args: Record<string, unknown>, add: (row: Record<string, unknown>) => LocationInput | null) => {
+    let after: string | null = null
+    while (have.size < limit) {
+      const rows: Record<string, unknown>[] = check(await db.rpc(fn, { p_user: ownerId, ...args, p_after: after, p_limit: 500 })) || []
+      for (const r of rows) {
+        const id = String(r.contact_id)
+        after = id
+        const point = have.size < limit && !have.has(id) ? add(r) : null
+        if (!point) continue
+        have.add(id)
+        await setContactLocation(db, ownerId, id, point)
       }
-      if (cs.length < 1000) break
+      if (rows.length < 500) break
     }
   }
-  return added
+  await each('field_order_addresses', {}, r => {
+    const a = orderAddress(r.address)
+    return a && { lat: a.lat, lng: a.lng, address: a.address, source: 'order' }
+  })
+  await each('field_contact_addresses', { p_keys: addressKeys(s.address_field) }, r => {
+    const address = addressFromFields(r.fields, s.address_field)
+    return address ? { address, source: 'address_field' } : null
+  })
+  return have.size
 }
 
 /** Cron: geocode pending addresses one by one until the deadline. */
 export async function runGeocodeSweep(db: DB, deadlineMs: number): Promise<{ done: number; not_found: number; failed: number }> {
   const out = { done: 0, not_found: 0, failed: 0 }
-  const { data: rows } = await db.from('geo_locations').select('id, user_id, address, attempts').eq('status', 'pending').lt('attempts', 4).order('updated_at').limit(40)
+  const { data: rows, error } = await db.rpc('geocode_queue', { p_limit: 40 })
+  if (error) console.error('[field-geo] queue failed:', error.message)
+  // This account's rows would only stand in the way of the others for now.
+  const wait = async (userId: string) => {
+    settings.set(userId, null)
+    await db.from('geo_locations').update({ retry_at: new Date(Date.now() + 3600_000).toISOString() }).eq('user_id', userId).eq('status', 'pending')
+  }
   const settings = new Map<string, (FieldSettings & { key: string | null }) | null>()
   for (const r of (rows || []) as { id: string; user_id: string; address: string | null; attempts: number }[]) {
     if (Date.now() > deadlineMs - 2500) break
@@ -208,8 +208,9 @@ export async function runGeocodeSweep(db: DB, deadlineMs: number): Promise<{ don
     if (s === undefined) {
       const access = await fieldAccess(r.user_id).catch(() => null)
       s = access?.features.map ? await loadFieldSettings(db, r.user_id).catch(() => null) : null
-      if (s && !s.auto_geocode) s = null
+      if (s && (!s.auto_geocode || s.geocoder === 'off')) s = null
       settings.set(r.user_id, s)
+      if (!s) await wait(r.user_id)
     }
     const addr = normalizeAddress(r.address)
     if (!s || !addr) {
@@ -218,7 +219,7 @@ export async function runGeocodeSweep(db: DB, deadlineMs: number): Promise<{ don
     }
     const g = await geocodeAddress(db, r.user_id, addr, s)
     if (g.status === 'busy') { await new Promise(res => setTimeout(res, 1100)); continue }
-    if (g.status === 'limit' || g.status === 'no_provider') { settings.set(r.user_id, null); continue }
+    if (g.status === 'limit' || g.status === 'no_provider') { await wait(r.user_id); continue }
     if (g.status === 'ok') {
       out.done++
       await db.from('geo_locations').update({ lat: g.hit.lat, lng: g.hit.lng, status: 'ok', provider: g.provider, geocoded_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', r.id)
@@ -257,11 +258,11 @@ export async function mapPoints(db: DB, ownerId: string, access: RecordAccess): 
     const chunk = ids.slice(i, i + 300)
     const [{ data: cs }, { data: vs }] = await Promise.all([
       applyAccess(db.from('contacts').select('id, name, phone, lifecycle_stage, tags, owner_id').eq('user_id', ownerId).in('id', chunk), access, 'contact'),
-      db.from('field_visits').select('id, contact_id, status, planned_date, checkout_at').eq('user_id', ownerId).in('contact_id', chunk).order('checkout_at', { ascending: false, nullsFirst: false }).limit(3000),
+      db.from('field_visits').select('id, contact_id, status, planned_date, completed_at').eq('user_id', ownerId).in('contact_id', chunk).order('completed_at', { ascending: false, nullsFirst: false }).limit(3000),
     ])
     for (const c of (cs || []) as ({ id: string } & Parameters<typeof contacts.set>[1])[]) contacts.set(c.id, c)
-    for (const v of (vs || []) as { id: string; contact_id: string; status: string; planned_date: string | null; checkout_at: string | null }[]) {
-      if (v.status === 'done' && v.checkout_at && !lastVisit.has(v.contact_id)) lastVisit.set(v.contact_id, v.checkout_at)
+    for (const v of (vs || []) as { id: string; contact_id: string; status: string; planned_date: string | null; completed_at: string | null }[]) {
+      if (v.status === 'done' && v.completed_at && !lastVisit.has(v.contact_id)) lastVisit.set(v.contact_id, v.completed_at)
       if ((v.status === 'planned' || v.status === 'in_progress') && !openVisit.has(v.contact_id)) openVisit.set(v.contact_id, { id: v.id, planned_date: v.planned_date, status: v.status })
     }
   }

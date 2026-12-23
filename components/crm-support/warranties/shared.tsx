@@ -56,6 +56,8 @@ export interface RegPage {
   product_name: string
   warranty_months: number
   ask_serial: boolean
+  /** Printed labels that open this page. */
+  labels: number
   welcome_message: string | null
   instance_id: string | null
   tag: string | null
@@ -400,7 +402,7 @@ export function PageFormModal({ open, initial, instances, baseUrl, saving, slugE
           <Input value={v.title} maxLength={120} placeholder={t('f_page_title_ph')} onChange={e => set('title', e.target.value)} dir="auto" />
         </Field>
         <div className="sm:col-span-2">
-          <Field label={t('f_slug')} hint={t('f_slug_hint')} error={slugError || (v.slug && !slugOk ? t('f_slug_hint') : undefined)} required>
+          <Field label={t('f_slug')} hint={initial && v.slug !== initial.slug ? t('f_slug_old') : t('f_slug_hint')} error={slugError || (v.slug && !slugOk ? t('f_slug_hint') : undefined)} required>
             <div dir="ltr">
               <Input value={v.slug} maxLength={60} className="font-mono" startAdornment={<span className="whitespace-nowrap text-xs text-muted">{baseUrl.replace(/^https?:\/\//, '')}</span>}
                 onChange={e => { setSlugTouched(true); set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')) }} />

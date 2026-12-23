@@ -11,6 +11,7 @@ import { cn } from '@/components/ui'
 import { useT } from '@/lib/i18n-local'
 import { LANGUAGES, setStoredLang, whenLangLoaded } from '@/lib/i18n'
 import messages from '@/locales/public/kiosk'
+import { QrCode } from '@/components/appointments/QrCode'
 import type { KioskConfig } from '@/lib/field-team/kiosk'
 import type { KioskMode } from '@/lib/field-team/core/kiosk'
 import { kioskPhone } from '@/lib/field-team/core/kiosk'
@@ -488,10 +489,12 @@ function ProductFlow({ cfg, id, onDone, onBack }: { cfg: KioskConfig; id: string
 
 function Result({ screen, onHome, fmtNumber, fmtTime }: { screen: Extract<Screen, { k: 'result' }>; onHome: () => void; fmtNumber: (n: number) => string; fmtTime: (v: string) => string }) {
   const { t } = useT(messages)
-  const [left, setLeft] = useState(12)
+  const [left, setLeft] = useState(screen.outcome.kind === 'done' && screen.outcome.result.chat_url ? 45 : 12)
   useEffect(() => { const i = setInterval(() => setLeft(n => { if (n <= 1) { clearInterval(i); onHome(); return 0 } return n - 1 }), 1000); return () => clearInterval(i) }, [onHome])
   const o = screen.outcome
   const r = o.kind === 'done' ? o.result : {}
+  // The message could not be sent: the customer can write to the shop from the own phone.
+  const chatUrl = screen.mode === 'catalog' && typeof r.chat_url === 'string' ? r.chat_url : null
   let title = ''
   const lines: string[] = []
   let big: string | null = null
@@ -511,7 +514,7 @@ function Result({ screen, onHome, fmtNumber, fmtTime }: { screen: Extract<Screen
     lines.push(t('loyalty_balance', { n: fmtNumber(Number(r.points_balance) || 0) }))
     if (r.message_sent) lines.push(t('loyalty_whatsapp'))
   } else if (screen.mode === 'feedback') title = t('feedback_thanks')
-  else if (screen.mode === 'catalog') { title = r.message_sent === false ? t('error') : t('sent'); if (screen.product) lines.push(screen.product) }
+  else if (screen.mode === 'catalog') { title = r.message_sent === false ? t('not_sent') : t('sent'); if (screen.product) lines.push(screen.product); if (chatUrl) lines.push(t('scan_to_chat')) }
   const warn = screen.mode === 'catalog' && o.kind === 'done' && r.message_sent === false
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 py-10 text-center" aria-live="polite">
@@ -521,6 +524,7 @@ function Result({ screen, onHome, fmtNumber, fmtTime }: { screen: Extract<Screen
       <h1 className="text-4xl font-bold" dir="auto">{title}</h1>
       {big && <p className="rounded-3xl border-4 px-10 py-4 font-mono text-7xl font-black tracking-wider" style={{ borderColor: 'var(--kiosk-accent)' }} dir="ltr">{big}</p>}
       {lines.map((l, i) => <p key={i} className="text-xl text-body" dir="auto">{l}</p>)}
+      {chatUrl && <div className="rounded-3xl bg-white p-4"><QrCode value={chatUrl} size={220} label={t('scan_to_chat')} /></div>}
       <button type="button" onClick={onHome} className="mt-4 h-16 rounded-2xl border border-line bg-surface px-10 text-xl font-semibold">{t('done')}</button>
       <p className="text-sm text-muted">{t('reset_soon', { n: fmtNumber(left) })}</p>
     </div>

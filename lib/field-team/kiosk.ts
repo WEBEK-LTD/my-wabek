@@ -14,10 +14,13 @@ import { takeTicket, todaysTickets, type LineRow } from '@/lib/appointments/queu
 import { loadSettings as loadSchedulingSettings, findOrCreateContact } from '@/lib/appointments/server'
 import { dateKeyIn, queueStats, ticketLabel } from '@/lib/appointments/core'
 import { getOrCreateAccount, applyPoints } from '@/lib/growth/loyalty'
-import { sendImage, sendText } from '@/lib/commerce/messaging'
+import { pickInstance, sendImage, sendText } from '@/lib/commerce/messaging'
+import { formatMoney } from '@/lib/commerce/money'
+import { insertCodedNotification } from '@/lib/notification-codes'
 import { productCaption } from '@/lib/commerce/cards'
 import { normLang } from '@/lib/commerce/status'
 import type { ProductRow } from '@/lib/commerce/catalog'
+import type { KindMessage } from '@/lib/wa-message-kinds'
 import { fieldWaText } from '@/locales/dashboard/field-team/whatsapp'
 import { recordConsent } from './adapters'
 import {
@@ -146,6 +149,23 @@ export async function kioskConfig(db: DB, d: DeviceRow): Promise<KioskConfig> {
 export interface SubmitInput { client_id: unknown; mode: unknown; created_at?: unknown; payload?: unknown }
 export interface SubmitResult { ok: true; duplicate?: boolean; result: Record<string, unknown> }
 
+/** The owner hears once in 30 days that the tablet's messages do not arrive (each one is in the tablet's activity). */
+async function tellMessageFailed(db: DB, d: DeviceRow) {
+  const { data } = await db.from('notifications').select('id').eq('user_id', d.user_id).eq('code', 'kiosk_message_failed').gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString()).limit(1)
+  if (data?.length) return
+  await insertCodedNotification({
+    userId: d.user_id, type: 'warning', code: 'kiosk_message_failed', params: { name: d.name }, link: '/dashboard/field/kiosks',
+    title: `Tablet “${d.name}” could not send a WhatsApp message`, body: 'Open the tablet’s activity to see why.',
+  })
+}
+
+/** Link that opens a chat with the shop, for the customer to write first. */
+async function chatLink(d: DeviceRow, text: string): Promise<string | null> {
+  const inst = await pickInstance(d.user_id, d.instance_id) as { phone_number?: string | null } | null
+  const phone = String(inst?.phone_number || '').replace(/\D/g, '')
+  return phone.length >= 8 ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}` : null
+}
+
 const LOCK_RESULT = { pending: true }
 
 /**
@@ -254,8 +274,9 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
       Object.assign(result, { new_member: isNew, points_balance: balance, points_added: added })
       if (!stale) {
         const text = fieldWaText(lang, added ? 'loyalty_welcome_points' : 'loyalty_welcome', { business: business || '—', name: name || '', points: added })
-        const s = await sendText({ userId: d.user_id, phone, text, instanceId: d.instance_id, contactId })
+        const s = await sendText({ userId: d.user_id, phone, text, instanceId: d.instance_id, contactId, messageKind: { kind: 'kiosk_welcome', params: [name || '', business || '—'] } })
         result.message_sent = s.ok
+        if (!s.ok) { result.message_error = s.error; await tellMessageFailed(db, d) }
       }
     }
 
@@ -275,11 +296,18 @@ export async function submitKiosk(db: DB, d: DeviceRow, input: SubmitInput, now 
 
     if (input.mode === 'catalog' && product && phone) {
       const caption = `${fieldWaText(lang, 'catalog_intro', { business: business || '—' })}\n\n${productCaption(product, normLang(lang))}`
+      const messageKind: KindMessage = { kind: 'kiosk_product', params: [name || '', product.name, formatMoney(Number(product.price) || 0, product.currency, normLang(lang)), product.product_url || ''] }
       const s = stale ? { ok: false, error: 'stale' } : product.image_url
-        ? await sendImage({ userId: d.user_id, phone, imageUrl: product.image_url, caption, instanceId: d.instance_id, contactId })
-        : await sendText({ userId: d.user_id, phone, text: caption, instanceId: d.instance_id, contactId })
+        ? await sendImage({ userId: d.user_id, phone, imageUrl: product.image_url, caption, instanceId: d.instance_id, contactId, messageKind })
+        : await sendText({ userId: d.user_id, phone, text: caption, instanceId: d.instance_id, contactId, messageKind })
       result.message_sent = s.ok
-      if (!s.ok && s.error) result.message_error = s.error
+      if (!s.ok) {
+        result.message_error = s.error
+        if (!stale) {
+          await tellMessageFailed(db, d)
+          result.chat_url = await chatLink(d, product.name)
+        }
+      }
     }
 
     await db.from('kiosk_submissions').update({ ...patch, result, status: 'done' }).eq('id', subId)
@@ -296,7 +324,9 @@ export async function deviceStats(db: DB, ownerId: string, deviceId: string) {
   const since = new Date(Date.now() - 30 * 86400_000).toISOString()
   const { data } = await db.from('kiosk_submissions').select('id, mode, status, name, phone, score, comment, result, created_at, client_created_at, product:commerce_products(name)')
     .eq('user_id', ownerId).eq('device_id', deviceId).gte('created_at', since).order('created_at', { ascending: false }).limit(500)
-  const rows = (data || []) as { mode: KioskMode; score: number | null; created_at: string; client_created_at: string | null }[]
+  // Rows still being applied do not count; a product counts when it was sent.
+  const rows = ((data || []) as { mode: KioskMode; status: string; result: { message_sent?: boolean } | null; score: number | null; created_at: string; client_created_at: string | null }[])
+    .filter(r => r.status === 'done' && (r.mode !== 'catalog' || r.result?.message_sent === true))
   const by = (m: KioskMode) => rows.filter(r => r.mode === m).length
   const scores = rows.filter(r => r.mode === 'feedback' && typeof r.score === 'number').map(r => r.score as number)
   const offline = rows.filter(r => r.client_created_at && Date.parse(r.created_at) - Date.parse(r.client_created_at) > 120_000).length
