@@ -1,7 +1,8 @@
 // One team chat channel or DM: messages (polled every 5 s with ?after=, like the web),
 // @mentions, links to a conversation / deal / contact, delete my own messages.
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'

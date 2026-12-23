@@ -18,6 +18,16 @@ if (Platform.OS !== 'web') {
   })
 }
 
+/** The notification switches of this phone, as last set in Account. */
+export async function savedPushPrefs(): Promise<Partial<PushPrefs>> {
+  try {
+    const v = JSON.parse((await getItem(KEYS.pushPrefs)) || '{}') as Record<string, unknown>
+    return Object.fromEntries((['messages', 'numbers', 'campaigns'] as const).filter(k => typeof v?.[k] === 'boolean').map(k => [k, v[k]]))
+  } catch {
+    return {}
+  }
+}
+
 async function currentLang(): Promise<'en' | 'ar'> {
   return (await getItem(KEYS.lang)) === 'ar' ? 'ar' : 'en'
 }
@@ -46,7 +56,7 @@ export async function registerPush(): Promise<'granted' | 'denied' | 'unavailabl
     const token = String(data)
     await api('/api/mobile/push-token', {
       method: 'POST',
-      body: { token, provider: type === 'ios' ? 'apns' : 'fcm', platform: Platform.OS, locale: await currentLang() },
+      body: { token, provider: type === 'ios' ? 'apns' : 'fcm', platform: Platform.OS, locale: await currentLang(), prefs: await savedPushPrefs() },
     })
     await setItem(KEYS.pushToken, token)
     return 'granted'

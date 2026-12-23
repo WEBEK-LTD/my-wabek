@@ -27,7 +27,7 @@ export default function DeleteAccount() {
     try {
       await api('/api/mobile/delete-account', { method: 'POST', body: { password, confirm: 'DELETE' } })
       toast(t('delete_done'))
-      await signOut()
+      await signOut({ forget: true })
       router.replace('/welcome')
     } catch (e) {
       setError(e instanceof ApiError && e.code === 'wrong_password' ? t('err_wrong_password') : e instanceof ApiError && e.code === 'owner_only' ? t('owner_only') : errText(e))

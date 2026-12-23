@@ -46,6 +46,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     if (req.method === 'POST') {
+      // The switches: what the app sends, then what this person chose on this phone before (older apps send none).
+      const { data: row, error: rowErr } = await db.from('mobile_push_tokens').select('user_id, actual_user_id, prefs').eq('token', token).maybeSingle()
+      if (rowErr) throw rowErr
+      const same = !!row && row.user_id === user.userId && (row.actual_user_id || null) === (user.actualUserId || null)
       const platform = body.platform === 'ios' || body.platform === 'android' ? body.platform : 'unknown'
       const { error } = await db.from('mobile_push_tokens').upsert({
         token,
@@ -54,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         actual_user_id: user.actualUserId || null,
         platform,
         locale,
-        prefs: { messages: true, numbers: true, campaigns: true, ...prefs },
+        prefs: { messages: true, numbers: true, campaigns: true, ...(same ? (row.prefs as object || {}) : {}), ...prefs },
         last_seen_at: new Date().toISOString(),
       }, { onConflict: 'token' })
       if (error) throw error

@@ -1,6 +1,7 @@
 // Shared pieces of the CRM parity screens (deals, orders, COD, tickets, appointments).
 import React, { useCallback, useRef, useState } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native'
+import { KeyboardAvoidingView, Platform, Pressable, TextInput, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n, type Key } from '@/i18n'

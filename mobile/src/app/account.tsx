@@ -8,10 +8,11 @@ import Constants from 'expo-constants'
 import { useFieldT } from '@/i18n/field'
 import { useI18n } from '@/i18n'
 import { useAuth } from '@/lib/auth'
+import { useSignOut } from '@/lib/useSignOut'
 import { API_URL } from '@/lib/api'
 import { useApi } from '@/lib/useApi'
-import { getItem, setItem } from '@/lib/storage'
-import { pushPermission, registerPush, updatePush, type PushPrefs } from '@/lib/push'
+import { setItem, KEYS } from '@/lib/storage'
+import { pushPermission, registerPush, savedPushPrefs, updatePush, type PushPrefs } from '@/lib/push'
 import { biometricInfo, isLockEnabled, setLockEnabled, authenticate, type Biometric } from '@/lib/lock'
 import { C, shadow } from '@/lib/theme'
 import type { DashboardStats } from '@/lib/types'
@@ -24,14 +25,13 @@ import { useManager } from '@/lib/ops/useManager'
 import { MenuSection } from '@/components/ops/MenuSection'
 import type { WorkspacesAnswer } from '@/lib/ops/types'
 
-const PREFS_KEY = 'wabek_push_prefs'
-
 type PlanFeatures = { plan: { id: string; name: string } | null; features: { max_messages_month?: number | null } }
 
 export default function Account() {
   const ft = useFieldT()
   const { t, lang, setLang, fmtDate, fmtNumber } = useI18n()
-  const { me, isAdmin, signOut } = useAuth()
+  const { me, isAdmin } = useAuth()
+  const confirmSignOut = useSignOut()
   const toast = useToast()
   const o = useOpsT()
   const { can } = useFeatures()
@@ -50,8 +50,7 @@ export default function Account() {
   useEffect(() => {
     void biometricInfo().then(setBio)
     void isLockEnabled().then(setLock)
-    void getItem(PREFS_KEY).then(v => { if (v) try { setPrefs({ ...prefs, ...JSON.parse(v) }) } catch { /* ignore */ } })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void savedPushPrefs().then(p => setPrefs(cur => ({ ...cur, ...p })))
   }, [])
   useFocusEffect(useCallback(() => { void pushPermission().then(setPerm) }, []))
 
@@ -73,10 +72,10 @@ export default function Account() {
   const setPref = async (k: keyof PushPrefs, v: boolean) => {
     const next = { ...prefs, [k]: v }
     setPrefs(next)
-    await setItem(PREFS_KEY, JSON.stringify(next))
+    await setItem(KEYS.pushPrefs, JSON.stringify(next))
     try {
       if (!(await updatePush({ prefs: { [k]: v } })) && v) await registerPush()
-    } catch { /* saved locally; synced on next start */ }
+    } catch { /* saved on the phone; sent with the registration at the next start */ }
   }
 
   const switchLang = () => {
@@ -87,12 +86,6 @@ export default function Account() {
     }
     if (Platform.OS === 'web') return void apply()
     Alert.alert(t('restart_title'), t('restart_body'), [{ text: t('cancel'), style: 'cancel' }, { text: t('restart'), onPress: () => void apply() }])
-  }
-
-  const confirmSignOut = () => {
-    const go = async () => { await signOut(); router.replace('/welcome') }
-    if (Platform.OS === 'web') return void go()
-    Alert.alert(t('sign_out'), t('sign_out_q'), [{ text: t('cancel'), style: 'cancel' }, { text: t('sign_out'), style: 'destructive', onPress: () => void go() }])
   }
 
   return (

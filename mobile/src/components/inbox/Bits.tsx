@@ -1,7 +1,8 @@
 // Small pieces of the inbox screens: channel badges, AI badges, the channel
 // composer notes, voice-note transcripts and the AI summary sheet.
 import React, { useEffect, useState } from 'react'
-import { Modal, Pressable, ScrollView, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
 import { useInboxT, type InboxKey } from '@/i18n/inbox'

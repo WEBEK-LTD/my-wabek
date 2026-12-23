@@ -3,6 +3,10 @@ import { AppState } from 'react-native'
 import { api, ApiError, loadToken, saveToken, setUnauthorizedHandler } from './api'
 import { getItem, KEYS } from './storage'
 import { registerPush, unregisterPush } from './push'
+import { readJson, removeFile, writeJson } from './disk'
+import { closeStore, openStore } from './field/store'
+import { storeKey } from './field/queue'
+import { useWhileFailing } from './useWhileFailing'
 
 export interface Me {
   id: string
@@ -31,12 +35,20 @@ interface AuthValue {
   /** Store a token from login / verify / register and load the profile. */
   completeSignIn: (token: string) => Promise<void>
   refreshMe: () => Promise<void>
-  signOut: () => Promise<void>
+  /** Move to another account of this person: `run` makes the server change the session. */
+  switchAccount: (run: () => Promise<unknown>) => Promise<void>
+  /** `forget`: the account is gone, so work on this phone that was not sent goes too. */
+  signOut: (opts?: { forget?: boolean }) => Promise<void>
 }
 
 const Ctx = createContext<AuthValue | null>(null)
 
 const DAY = 24 * 60 * 60 * 1000
+/** With a known profile the app opens after this long; a slow answer still arrives later. */
+const START_WAIT = 4000
+/** The last known profile and plan (lib/features.tsx), so the app also starts without signal. */
+export const PROFILE_FILE = 'session-profile.json'
+export const FEATURES_FILE = 'session-features.json'
 
 async function fetchMe(): Promise<Me> {
   const data = await api<{ user?: Me } & Partial<Me>>('/api/auth/me')
@@ -50,17 +62,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signingOut = useRef(false)
   /** Started without network: notifications are registered when the app comes back to the front. */
   const pushPending = useRef(false)
+  /** The profile on screen is the last known one, not the server's answer yet. */
+  const [stale, setStale] = useState(false)
 
-  const signOut = useCallback(async () => {
+  /** The session was there when the app started (no sign-in since). */
+  const restored = useRef(false)
+
+  const putMe = useCallback((u: Me) => {
+    writeJson(PROFILE_FILE, u)
+    openStore(storeKey(u), restored.current)
+    setMe(u)
+    setStale(false)
+  }, [])
+
+  const register = useCallback(() => registerPush().then(r => { pushPending.current = r === 'unavailable' }), [])
+
+  const signOut = useCallback(async (opts: { forget?: boolean } = {}) => {
     if (signingOut.current) return
     signingOut.current = true
+    restored.current = false
     try {
+      closeStore(opts.forget)
+      removeFile(PROFILE_FILE)
+      removeFile(FEATURES_FILE)
       await unregisterPush()
     } catch {
       /* best effort */
     }
     await saveToken(null)
     setMe(null)
+    setStale(false)
     setStatus('signedOut')
     signingOut.current = false
   }, [])
@@ -85,9 +116,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const refreshMe = useCallback(async () => {
-    const u = await fetchMe()
-    setMe(u)
-  }, [])
+    putMe(await fetchMe())
+  }, [putMe])
+
+  const switchAccount = useCallback(async (run: () => Promise<unknown>) => {
+    // No sync while the session changes: visits of one account must not be sent to the other.
+    openStore(null)
+    try {
+      await run()
+    } catch (e) {
+      if (me) openStore(storeKey(me))
+      throw e
+    }
+    // From here on the old profile is wrong, also when the new one cannot be loaded yet.
+    removeFile(PROFILE_FILE)
+    removeFile(FEATURES_FILE)
+    setStale(true)
+    await refreshMe()
+  }, [me, refreshMe])
 
   useEffect(() => {
     ;(async () => {
@@ -97,24 +143,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         void unregisterPush()
         return
       }
-      try {
-        await maybeRefreshToken()
-        setMe(await fetchMe())
+      restored.current = true
+      const known = readJson<Me | null>(PROFILE_FILE, null)
+      /** Go on with the last known profile (or none); useWhileFailing loads it as soon as there is a connection. */
+      const openWithKnown = () => {
+        if (known) { openStore(storeKey(known), true); setMe(known) }
+        pushPending.current = true
+        setStale(true)
         setStatus('signedIn')
-        void registerPush()
-      } catch (e) {
-        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-          await saveToken(null)
-          setStatus('signedOut')
-          void unregisterPush()
-        } else {
-          // Offline start: keep the session, screens show their own errors.
-          pushPending.current = true
-          setStatus('signedIn')
-        }
       }
+      const load = (async () => {
+        await maybeRefreshToken()
+        return fetchMe()
+      })()
+      const answer = await Promise.race([
+        load.then(u => ({ u }), (e: unknown) => ({ e })),
+        ...(known ? [new Promise<null>(r => setTimeout(() => r(null), START_WAIT))] : []),
+      ])
+      if (answer && 'u' in answer) {
+        putMe(answer.u)
+        setStatus('signedIn')
+        void register()
+      } else if (answer && answer.e instanceof ApiError && (answer.e.status === 401 || answer.e.status === 403)) {
+        await signOut()
+      } else openWithKnown()
     })()
-  }, [maybeRefreshToken])
+    // Once, when the app starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // No answer yet: again, until there is one or the session turns out to be over.
+  useWhileFailing(status === 'signedIn' && stale, async () => {
+    try {
+      await refreshMe()
+      if (pushPending.current) void register()
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) return void signOut()
+      throw e
+    }
+  })
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', s => {
@@ -122,22 +189,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (status === 'signedOut') void unregisterPush()
       if (status !== 'signedIn') return
       void maybeRefreshToken()
-      if (pushPending.current) void registerPush().then(r => { pushPending.current = r === 'unavailable' })
+      if (pushPending.current) void register()
+      if (!stale) void refreshMe().catch(() => { /* the known profile stays */ })
     })
     return () => sub.remove()
-  }, [status, maybeRefreshToken])
+  }, [status, stale, maybeRefreshToken, refreshMe, register])
 
   const completeSignIn = useCallback(async (token: string) => {
     await saveToken(token)
-    const u = await fetchMe()
-    setMe(u)
+    restored.current = false
+    putMe(await fetchMe())
     setStatus('signedIn')
-    void registerPush()
-  }, [])
+    void register()
+  }, [putMe, register])
 
   const value = useMemo<AuthValue>(
-    () => ({ status, me, isAdmin: me?.role === 'admin', completeSignIn, refreshMe, signOut }),
-    [status, me, completeSignIn, refreshMe, signOut],
+    () => ({ status, me, isAdmin: me?.role === 'admin', completeSignIn, refreshMe, switchAccount, signOut }),
+    [status, me, completeSignIn, refreshMe, switchAccount, signOut],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -4,7 +4,6 @@ import { router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useAuth } from '@/lib/auth'
 import { useI18n } from '@/i18n'
-import { lockGate } from '@/lib/lock'
 import { LogoTile } from '@/components/Brand'
 import { T } from '@/components/ui'
 import { C } from '@/lib/theme'
@@ -56,7 +55,7 @@ export default function Splash() {
   useEffect(() => {
     if (status === 'loading') return
     const id = setTimeout(() => {
-      if (status === 'signedIn') router.replace(lockGate.active ? '/lock' : '/home')
+      if (status === 'signedIn') router.replace('/home')
       else router.replace('/welcome')
     }, 1500)
     return () => clearTimeout(id)

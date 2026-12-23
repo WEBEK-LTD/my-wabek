@@ -1,6 +1,7 @@
 // Shared pieces of the growth / marketing / portal / partner screens (track M3).
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, Share, View } from 'react-native'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, Share, View } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { router } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import * as WebBrowser from 'expo-web-browser'

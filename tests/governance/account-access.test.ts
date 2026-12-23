@@ -164,6 +164,22 @@ test('the app takes its phone off the list after its session has ended', async (
   assert.deepEqual(tokens(), [])
 })
 
+test('the notification switches survive a new registration of the same phone', async () => {
+  const o = user(), other = user()
+  const token = phoneToken()
+  const send = async (u: Row, method: string, body: Row) => assert.equal((await call('mobile/push-token', await sign(u), { method, body: { token, provider: 'apns', platform: 'ios', ...body } })).code, 200)
+  const prefs = () => tables.mobile_push_tokens.find(t => t.token === token)!.prefs
+  await send(o, 'POST', {})
+  assert.deepEqual(prefs(), { messages: true, numbers: true, campaigns: true })
+  await send(o, 'PUT', { prefs: { messages: false } })
+  await send(o, 'POST', {}) // app 1.1.0: sends none
+  assert.deepEqual(prefs(), { messages: false, numbers: true, campaigns: true })
+  await send(o, 'POST', { prefs: { campaigns: false } })
+  assert.deepEqual(prefs(), { messages: false, numbers: true, campaigns: false })
+  await send(other, 'POST', {})
+  assert.deepEqual(prefs(), { messages: true, numbers: true, campaigns: true }, 'another person on this phone starts fresh')
+})
+
 test('single sign-on: only the owner in person sets the identity provider, and hears of it', async () => {
   const o = user({ language: 'en' })
   const { m: admin } = member(o, 'admin')

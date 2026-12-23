@@ -1,9 +1,20 @@
+import { useSyncExternalStore } from 'react'
 import { Platform } from 'react-native'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { getItem, setItem, KEYS } from './storage'
 
-/** Shared between the root layout (shows the lock screen) and the lock screen (clears it). */
-export const lockGate = { active: false }
+// While locked, components/LockCover covers every screen, components/AppModal
+// hides open sheets and tapped notifications wait (lib/pendingRoute.ts).
+let locked = false
+const listeners = new Set<() => void>()
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
+export const isLocked = () => locked
+export function setLocked(on: boolean): void {
+  if (locked === on) return
+  locked = on
+  listeners.forEach(l => l())
+}
+export const useLocked = () => useSyncExternalStore(subscribe, isLocked, isLocked)
 
 export type Biometric = { available: boolean; kind: 'face' | 'finger' }
 

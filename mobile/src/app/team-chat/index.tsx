@@ -1,6 +1,7 @@
 // Team chat: channels and direct messages of the account's people (GET /api/team-chat/channels, polled like the web).
 import React, { useState } from 'react'
-import { Modal, Pressable, RefreshControl, ScrollView, View } from 'react-native'
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
+import { Modal } from '@/components/AppModal'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useI18n } from '@/i18n'
